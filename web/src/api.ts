@@ -115,6 +115,12 @@ export interface StoreSearchResult {
   pageSize: number;
 }
 
+export interface Settings {
+  usdbUser: string | null;
+  usdbPassSet: boolean;
+  settingsPath: string;
+}
+
 export const api = {
   status: () => req<UsdxStatus>('GET', '/api/status'),
   storeStatus: () => req<StoreStatus>('GET', '/api/store/status'),
@@ -124,6 +130,9 @@ export const api = {
       `/api/store/search?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}&start=${page}`),
   storeDownload: (id: number) => req<{ job: StoreJob }>('POST', `/api/store/download/${id}`),
   storeCoverUrl: (id: number) => `/api/store/cover/${id}`,
+  settings: () => req<Settings>('GET', '/api/settings'),
+  saveSettings: (data: { usdbUser?: string; usdbPass?: string }) =>
+    req<{ ok: boolean }>('PUT', '/api/settings', data),
   library: () => req<{ songs: Song[]; scanning: boolean; scannedAt: number }>('GET', '/api/library'),
   song: (id: string) => req<Song>('GET', `/api/library/${encodeURIComponent(id)}`),
   rescan: () => req<{ songs: number; ms: number }>('POST', '/api/rescan'),

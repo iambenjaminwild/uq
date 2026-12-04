@@ -71,13 +71,18 @@ export class UsdbClient {
   async login(): Promise<boolean> {
     if (!this.cfg.user || !this.cfg.pass) return false;
     const body = new URLSearchParams({ user: this.cfg.user, pass: this.cfg.pass, login: 'Login' });
-    const res = await this.req('/', { method: 'POST', body, headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+    const res = await this.req('/index.php?link=login', { method: 'POST', body, headers: { 'content-type': 'application/x-www-form-urlencoded' } });
     const text = await res.text();
     this.loggedIn = !/login\s+(invalid|failed|incorrect)|incorrect/i.test(text) && this.cookies.size > 0;
     return this.loggedIn;
   }
 
   isLoggedIn() { return this.loggedIn; }
+
+  reset() {
+    this.cookies.clear();
+    this.loggedIn = false;
+  }
 
   /** POST ?link=list with order/filters/pagination; returns parsed song rows. */
   async listSongs(opts: {
@@ -137,17 +142,28 @@ export class UsdbClient {
     return { coverUrl, pageUrls: [...new Set(pageUrls)] };
   }
 
-  /** POST ?link=gettxt&id=N&wd=1 → raw .txt/.ult content from <textarea>. */
+  /** Fetch the song's .txt/.ult chart. Tries the editsongs page first (same
+   *  textarea ulstar-cli uses), falls back to the gettxt endpoint. */
   async getTxt(id: number): Promise<string> {
-    const res = await this.req(`/index.php?link=gettxt&id=${id}`, {
+    const decode = (s: string) =>
+      s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+       .replace(/&quot;/g, '"').replace(/&#0?39;/g, "'");
+    const extract = (html: string) => {
+      const m = /<textarea[^>]*>([\s\S]*?)<\/textarea>/i.exec(html);
+      return m ? decode(m[1]) : null;
+    };
+    const res = await this.req(`/?link=editsongs&id=${id}`);
+    const txt = extract(await res.text());
+    if (txt && txt.includes(':')) return txt;
+
+    const res2 = await this.req(`/index.php?link=gettxt&id=${id}`, {
       method: 'POST',
       body: 'wd=1',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
     });
-    const html = await res.text();
-    const m = /<textarea[^>]*>([\s\S]*?)<\/textarea>/i.exec(html);
-    if (!m) throw new Error('usdb: no textarea in gettxt response (login required?)');
-    return m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'");
+    const txt2 = extract(await res2.text());
+    if (!txt2) throw new Error('usdb: no chart textarea in response (login required?)');
+    return txt2;
   }
 
   async cover(id: number): Promise<Buffer | null> {
@@ -308,6 +324,14 @@ export class Store {
         const got = await ytdlpAudio(url, outBase);
         if (got) { audioFile = path.basename(got); break; }
       }
+    }
+
+    // last resort: YouTube search (same trick ultrastar-cli uses)
+    if (!audioFile) {
+      job.message = 'searching YouTube…';
+      const outBase = path.join(dir, path.basename(wantAudioName).replace(/\.[^.]+$/, ''));
+      const got = await ytdlpAudio(`ytsearch1:${artist} ${title}`, outBase);
+      if (got) audioFile = path.basename(got);
     }
 
     // ensure #MP3 points at a real local file

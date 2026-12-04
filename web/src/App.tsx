@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { api, mediaUrl, type PartyState, type Playlist, type Song, type StoreSearchResult, type StoreSong, type StoreStatus, type UsdxStatus } from './api';
+import { api, mediaUrl, type PartyState, type Playlist, type Settings, type Song, type StoreSearchResult, type StoreSong, type StoreStatus, type UsdxStatus } from './api';
 import { ensureName, setVoterName, voterId, voterName } from './voter';
 import { useParty } from './useParty';
 import './styles.css';
@@ -25,6 +25,7 @@ export default function App() {
   const [bulkMsg, setBulkMsg] = useState('');
   const [selected, setSelected] = useState<Song | null>(null);
   const [name, setName] = useState(voterName());
+  const [showSettings, setShowSettings] = useState(false);
   const [favorites, setFavorites] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem('usdx-favorites') ?? '[]')); }
     catch { return new Set(); }
@@ -158,7 +159,10 @@ export default function App() {
           <button className={`tab ${tab === 'playlists' ? 'active' : ''}`} onClick={() => setTab('playlists')}>Playlists</button>
           <button className={`tab ${tab === 'store' ? 'active' : ''}`} onClick={() => setTab('store')}>Store</button>
         </nav>
-        <button className="name-chip" onClick={changeName} title="Change display name">{name || 'Guest'}</button>
+        <div className="topbar-right">
+          <button className="icon-btn" title="Settings" onClick={() => setShowSettings(true)}>⚙</button>
+          <button className="name-chip" onClick={changeName} title="Change display name">{name || 'Guest'}</button>
+        </div>
       </header>
 
       <main className="main">
@@ -266,6 +270,63 @@ export default function App() {
           onClose={() => setSelected(null)}
         />
       )}
+      {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
+    </div>
+  );
+}
+
+function SettingsModal({ onClose }: { onClose: () => void }) {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [user, setUser] = useState('');
+  const [pass, setPass] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api.settings().then(s => {
+      setSettings(s);
+      setUser(s.usdbUser ?? '');
+    }).catch(() => setMsg('Failed to load settings'));
+  }, []);
+
+  const save = async () => {
+    setBusy(true); setMsg('');
+    try {
+      await api.saveSettings({ usdbUser: user.trim(), ...(pass ? { usdbPass: pass } : {}) });
+      setPass('');
+      setMsg('Saved.');
+      // try logging in right away so the Store tab is ready
+      try { await api.storeLogin(); setMsg('Saved — usdb login OK.'); }
+      catch { setMsg('Saved — usdb login failed, check credentials.'); }
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={e => e.stopPropagation()}>
+        <button className="close" onClick={onClose}>✕</button>
+        <div className="body">
+          <h2 style={{ marginTop: 8 }}>Settings</h2>
+          <h3 className="muted" style={{ fontSize: 14, margin: '14px 0 4px' }}>usdb store (usdb.animux.de)</h3>
+          <p className="muted" style={{ fontSize: 13 }}>Login for the Store tab. Create a free account on usdb.animux.de if you don't have one.</p>
+          <label className="field">
+            <span>Username</span>
+            <input value={user} onChange={e => setUser(e.target.value)} autoComplete="username" />
+          </label>
+          <label className="field">
+            <span>Password {settings?.usdbPassSet && <em>(saved — leave blank to keep)</em>}</span>
+            <input type="password" value={pass} onChange={e => setPass(e.target.value)}
+              autoComplete="current-password" placeholder={settings?.usdbPassSet ? '••••••••' : ''} />
+          </label>
+          {msg && <div className="notice">{msg}</div>}
+          <div className="actions">
+            <button className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+          </div>
+          {settings && <div className="muted small">Stored at {settings.settingsPath}</div>}
+        </div>
+      </div>
     </div>
   );
 }

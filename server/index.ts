@@ -50,6 +50,15 @@ function loadStoreConfig(file: Record<string, unknown>): StoreConfig {
 const fileConfig = loadFileConfig();
 const config = loadConfig(fileConfig);
 const storeConfig = loadStoreConfig(fileConfig);
+
+// UI-saved settings (e.g. usdb login) persist next to the songs dir so they
+// survive container rebuilds — songsDir's parent is a mounted volume on NAS.
+const settingsPath = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue.json');
+try {
+  const saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+  if (typeof saved.usdbUser === 'string') storeConfig.user = saved.usdbUser;
+  if (typeof saved.usdbPass === 'string') storeConfig.pass = saved.usdbPass;
+} catch { /* no saved settings yet */ }
 if (!config.songsDir) {
   console.error('No songsDir configured. Copy config.example.json to config.json and set songsDir/playlistsDir,');
   console.error('or set USDX_SONGS_DIR / USDX_PLAYLISTS_DIR environment variables.');
@@ -134,6 +143,34 @@ app.post('/api/rescan', (_req, res) => {
   const result = library.scan();
   broadcastParty();
   res.json(result);
+});
+
+// ---------- settings ----------
+
+app.get('/api/settings', (_req, res) => {
+  res.json({
+    usdbUser: storeConfig.user ?? null,
+    usdbPassSet: !!storeConfig.pass,
+    settingsPath,
+  });
+});
+
+app.put('/api/settings', (req, res) => {
+  const { usdbUser, usdbPass } = (req.body ?? {}) as { usdbUser?: string; usdbPass?: string };
+  let saved: Record<string, unknown> = {};
+  try { saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { /* fresh */ }
+  if (usdbUser !== undefined) {
+    storeConfig.user = usdbUser || undefined;
+    saved.usdbUser = usdbUser;
+  }
+  if (usdbPass !== undefined) {
+    storeConfig.pass = usdbPass || undefined;
+    saved.usdbPass = usdbPass;
+  }
+  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+  fs.writeFileSync(settingsPath, JSON.stringify(saved, null, 2), 'utf8');
+  usdb.reset(); // force re-login with new creds on next store call
+  res.json({ ok: true });
 });
 
 // ---------- usdb store ----------

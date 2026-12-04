@@ -266,3 +266,16 @@ audio { width: 100%; margin: 10px 0; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 .notice.error { color: #ff8080; border-color: #803030; }
+
+/* ---------- Settings ---------- */
+.topbar-right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.field { display: block; margin: 10px 0; }
+.field span { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+.field input {
+  width: 100%; padding: 10px 12px; border-radius: 10px;
+  background: var(--bg3); border: 1px solid var(--border);
+  color: inherit; font-size: 15px; box-sizing: border-box;
+}
+.field input:focus { outline: none; border-color: var(--accent); }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
