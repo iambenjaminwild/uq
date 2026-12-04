@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, mediaUrl, type PartyState, type Playlist, type Song, type UsdxStatus } from './api';
+import { io } from 'socket.io-client';
+import { api, mediaUrl, type PartyState, type Playlist, type Song, type StoreSearchResult, type StoreSong, type StoreStatus, type UsdxStatus } from './api';
 import { ensureName, setVoterName, voterId, voterName } from './voter';
 import { useParty } from './useParty';
 import './styles.css';
 
-type Tab = 'songs' | 'queue' | 'playlists';
+type Tab = 'songs' | 'queue' | 'playlists' | 'store';
 type SortMode = 'title' | 'artist' | 'year' | 'bpm' | 'votes' | 'newest';
 
 export default function App() {
@@ -155,6 +156,7 @@ export default function App() {
             Queue{party && party.queue.length > 0 ? ` (${party.queue.length})` : ''}
           </button>
           <button className={`tab ${tab === 'playlists' ? 'active' : ''}`} onClick={() => setTab('playlists')}>Playlists</button>
+          <button className={`tab ${tab === 'store' ? 'active' : ''}`} onClick={() => setTab('store')}>Store</button>
         </nav>
         <button className="name-chip" onClick={changeName} title="Change display name">{name || 'Guest'}</button>
       </header>
@@ -252,6 +254,7 @@ export default function App() {
 
         {tab === 'queue' && <QueueView party={party} onOpen={setSelected} />}
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} onOpen={setSelected} />}
+        {tab === 'store' && <StoreView />}
       </main>
 
       {selected && (
@@ -669,6 +672,139 @@ function PlaylistsView({ songs, party, onOpen }: {
           </div>
         ))}
       </div>
+    </>
+  );
+}
+
+// ---------- Store (usdb.animux.de catalog) ----------
+
+function StoreView() {
+  const [status, setStatus] = useState<StoreStatus | null>(null);
+  const [artist, setArtist] = useState('');
+  const [title, setTitle] = useState('');
+  const [page, setPage] = useState(0);
+  const [result, setResult] = useState<StoreSearchResult | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const refreshStatus = () => api.storeStatus().then(setStatus).catch(() => {});
+
+  useEffect(() => {
+    refreshStatus();
+    const s = io();
+    const onStore = (st: StoreStatus) => setStatus(st);
+    s.on('store', onStore);
+    return () => { s.off('store', onStore); };
+  }, []);
+
+  const search = async (p = page) => {
+    setSearching(true); setError('');
+    try {
+      const r = await api.storeSearch(artist.trim(), title.trim(), p);
+      setResult(r); setPage(p);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally { setSearching(false); }
+  };
+
+  const connect = async () => {
+    setBusy(true); setError('');
+    try { await api.storeLogin(); await refreshStatus(); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const download = async (id: number) => {
+    try { await api.storeDownload(id); await refreshStatus(); }
+    catch (e) { setError((e as Error).message); }
+  };
+
+  const jobFor = (id: number) => status?.jobs.find(j => j.id === id);
+  const activeJobs = (status?.jobs ?? []).filter(j => j.status !== 'done' && j.status !== 'error').slice(-10).reverse();
+  const recentDone = (status?.jobs ?? []).filter(j => j.status === 'done' || j.status === 'error').slice(-5).reverse();
+
+  return (
+    <>
+      <div className="controls">
+        <div className="search-row">
+          <input placeholder="Artist" value={artist} onChange={e => setArtist(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && search(0)} />
+          <input placeholder="Title" value={title} onChange={e => setTitle(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && search(0)} />
+          <button className="btn primary" onClick={() => search(0)} disabled={searching || !status?.loggedIn}>
+            {searching ? 'Searching…' : 'Search usdb'}
+          </button>
+        </div>
+        <div className="filter-row">
+          {!status ? <span className="count-label">Loading…</span> : !status.configured ? (
+            <span className="count-label">Store not configured — add <code>usdbUser</code>/<code>usdbPass</code> to config.json on the server.</span>
+          ) : !status.loggedIn ? (
+            <>
+              <span className="count-label">usdb credentials found but not logged in.</span>
+              <button className="btn small primary" onClick={connect} disabled={busy}>{busy ? 'Connecting…' : 'Connect to usdb'}</button>
+            </>
+          ) : (
+            <span className="count-label">Connected to usdb · downloads go straight into your songs folder</span>
+          )}
+        </div>
+        {error && <div className="notice error">{error}</div>}
+      </div>
+
+      {activeJobs.length > 0 && (
+        <div className="store-jobs">
+          {activeJobs.map(j => (
+            <div className="store-job" key={j.id}>
+              <span className="spinner" /> {j.song ? `${j.song.artist} - ${j.song.title}` : `#${j.id}`} — {j.message}
+            </div>
+          ))}
+        </div>
+      )}
+      {recentDone.length > 0 && (
+        <div className="store-jobs done">
+          {recentDone.map(j => (
+            <div className="store-job" key={j.id}>
+              {j.status === 'done' ? '✓' : '✕'} {j.song ? `${j.song.artist} - ${j.song.title}` : `#${j.id}`} — {j.message}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {result && (
+        <div className="store-results">
+          <div className="filter-row">
+            <span className="count-label">
+              {result.total != null ? `${result.total} results` : 'results'} — page {result.page + 1}
+            </span>
+            <button className="btn small" disabled={result.page === 0 || searching} onClick={() => search(result.page - 1)}>← Prev</button>
+            <button className="btn small" disabled={searching || (result.songs.length < result.pageSize)} onClick={() => search(result.page + 1)}>Next →</button>
+          </div>
+          {result.songs.map(s => {
+            const job = jobFor(s.id);
+            const downloading = job && !['done', 'error'].includes(job.status);
+            return (
+              <div className="store-row" key={s.id}>
+                <img className="store-cover" src={api.storeCoverUrl(s.id)} alt="" loading="lazy"
+                  onError={e => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
+                <div className="grow">
+                  <div className="t">{s.artist} — {s.title}</div>
+                  <div className="s">
+                    {[s.genre, s.year, s.language, s.edition, s.goldenNotes && 'golden notes', s.rating && `★${s.rating}`]
+                      .filter(Boolean).join(' · ')}
+                  </div>
+                  {job && <div className="s">{job.message}</div>}
+                </div>
+                <button className="btn small primary"
+                  disabled={!!downloading || job?.status === 'done'}
+                  onClick={() => download(s.id)}>
+                  {job?.status === 'done' ? 'Downloaded' : downloading ? job!.status : 'Download'}
+                </button>
+              </div>
+            );
+          })}
+          {result.songs.length === 0 && <div className="empty">No songs found.</div>}
+        </div>
+      )}
     </>
   );
 }

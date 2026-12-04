@@ -81,8 +81,49 @@ export interface UsdxStatus {
   lastPushAt: number | null;
 }
 
+export interface StoreSong {
+  id: number;
+  artist: string;
+  title: string;
+  genre: string;
+  year: string;
+  edition: string;
+  goldenNotes: string;
+  language: string;
+  creator: string;
+  rating: string;
+  sampleUrl: string;
+}
+
+export interface StoreJob {
+  id: number;
+  status: 'queued' | 'fetching' | 'downloading' | 'done' | 'error';
+  message: string;
+  song?: StoreSong;
+}
+
+export interface StoreStatus {
+  configured: boolean;
+  loggedIn: boolean;
+  jobs: StoreJob[];
+}
+
+export interface StoreSearchResult {
+  songs: StoreSong[];
+  total: number | null;
+  page: number;
+  pageSize: number;
+}
+
 export const api = {
   status: () => req<UsdxStatus>('GET', '/api/status'),
+  storeStatus: () => req<StoreStatus>('GET', '/api/store/status'),
+  storeLogin: () => req<{ ok: boolean }>('POST', '/api/store/login'),
+  storeSearch: (artist: string, title: string, page = 0) =>
+    req<StoreSearchResult>('GET',
+      `/api/store/search?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}&start=${page}`),
+  storeDownload: (id: number) => req<{ job: StoreJob }>('POST', `/api/store/download/${id}`),
+  storeCoverUrl: (id: number) => `/api/store/cover/${id}`,
   library: () => req<{ songs: Song[]; scanning: boolean; scannedAt: number }>('GET', '/api/library'),
   song: (id: string) => req<Song>('GET', `/api/library/${encodeURIComponent(id)}`),
   rescan: () => req<{ songs: number; ms: number }>('POST', '/api/rescan'),

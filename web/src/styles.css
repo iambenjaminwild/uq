@@ -236,3 +236,33 @@ audio { width: 100%; margin: 10px 0; }
   .meta-grid dd { text-align: left; }
   .bulk-bar { bottom: 0; border-radius: var(--radius) var(--radius) 0 0; }
 }
+
+/* ---------- Store ---------- */
+.store-results { display: flex; flex-direction: column; gap: 8px; }
+.store-row {
+  display: flex; align-items: center; gap: 12px;
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 12px; padding: 10px 12px;
+}
+.store-cover {
+  width: 52px; height: 52px; border-radius: 8px; object-fit: cover;
+  background: var(--bg3); flex-shrink: 0;
+}
+.store-row .t { font-weight: 600; }
+.store-row .s { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.store-jobs {
+  display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px;
+}
+.store-job {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 10px; padding: 8px 12px; font-size: 13.5px;
+}
+.store-jobs.done .store-job { opacity: .75; font-size: 12.5px; }
+.spinner {
+  width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0;
+  border: 2px solid var(--muted); border-top-color: transparent;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.notice.error { color: #ff8080; border-color: #803030; }

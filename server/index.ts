@@ -10,17 +10,21 @@ import { resolveMedia, streamFile } from './media.js';
 import {
   listPlaylists, parsePlaylist, playlistFileName, writePlaylist,
 } from './playlists.js';
+import { UsdbClient, Store } from './usdb.js';
 import type { PlaylistEntry } from './types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 
-function loadConfig(): Config {
+function loadFileConfig(): Record<string, unknown> {
   const cfgPath = path.join(ROOT, 'config.json');
-  let file: Record<string, unknown> = {};
   if (fs.existsSync(cfgPath)) {
-    file = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    return JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
   }
+  return {};
+}
+
+function loadConfig(file: Record<string, unknown>): Config {
   return {
     songsDir: process.env.USDX_SONGS_DIR ?? (file.songsDir as string) ?? '',
     playlistsDir: process.env.USDX_PLAYLISTS_DIR ?? (file.playlistsDir as string) ?? '',
@@ -29,7 +33,23 @@ function loadConfig(): Config {
   };
 }
 
-const config = loadConfig();
+interface StoreConfig {
+  baseUrl: string;
+  user?: string;
+  pass?: string;
+}
+
+function loadStoreConfig(file: Record<string, unknown>): StoreConfig {
+  return {
+    baseUrl: process.env.USDX_USDB_URL ?? (file.usdbUrl as string) ?? 'https://usdb.animux.de',
+    user: process.env.USDX_USDB_USER ?? (file.usdbUser as string),
+    pass: process.env.USDX_USDB_PASS ?? (file.usdbPass as string),
+  };
+}
+
+const fileConfig = loadFileConfig();
+const config = loadConfig(fileConfig);
+const storeConfig = loadStoreConfig(fileConfig);
 if (!config.songsDir) {
   console.error('No songsDir configured. Copy config.example.json to config.json and set songsDir/playlistsDir,');
   console.error('or set USDX_SONGS_DIR / USDX_PLAYLISTS_DIR environment variables.');
@@ -41,6 +61,8 @@ if (!config.playlistsDir) {
 
 const library = new Library(config);
 const party = new Party();
+const usdb = new UsdbClient(storeConfig);
+const store = new Store(usdb, config.songsDir);
 const app = express();
 app.use(express.json({ limit: '1mb' }));
 
@@ -112,6 +134,80 @@ app.post('/api/rescan', (_req, res) => {
   const result = library.scan();
   broadcastParty();
   res.json(result);
+});
+
+// ---------- usdb store ----------
+
+app.get('/api/store/status', async (_req, res) => {
+  res.json(store.status());
+});
+
+app.post('/api/store/login', async (_req, res) => {
+  try {
+    const ok = await store.ensureLogin();
+    res.json({ ok });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+app.get('/api/store/search', async (req, res) => {
+  const { artist, title, order, start } = req.query as Record<string, string>;
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required — set usdbUser/usdbPass in config.json or USDX_USDB_USER/USDX_USDB_PASS' });
+    }
+    const filters: Record<string, string> = {};
+    if (artist) filters.interpret = artist;
+    if (title) filters.title = title;
+    const page = Math.max(0, Number(start ?? 0) || 0);
+    const result = await usdb.listSongs({ order: order || 'id', start: page * 50, limit: 50, filters });
+    res.json({ ...result, page, pageSize: 50 });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+app.get('/api/store/song/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    const [txt, det] = await Promise.all([
+      usdb.getTxt(id).catch(() => null),
+      usdb.detail(id).catch(() => ({ coverUrl: null, pageUrls: [] as string[] })),
+    ]);
+    res.json({
+      id,
+      txt: txt ? txt.slice(0, 200_000) : null,
+      coverUrl: det.coverUrl,
+      pageUrls: det.pageUrls,
+      job: store.jobs.get(id) ?? null,
+    });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+app.get('/api/store/cover/:id', async (req, res) => {
+  const buf = await usdb.cover(Number(req.params.id));
+  if (!buf) return res.status(404).end();
+  res.set('content-type', 'image/jpeg').send(buf);
+});
+
+app.post('/api/store/download/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    const job = store.enqueue(id);
+    res.json({ job });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+app.get('/api/store/jobs', (_req, res) => {
+  res.json({ jobs: [...store.jobs.values()] });
 });
 
 // ---------- playlists ----------
@@ -341,11 +437,22 @@ const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: true } });
 io.on('connection', socket => {
   socket.emit('party', partyPayload());
+  socket.emit('store', store.status());
   socket.on('vote', ({ voterId, name, songId }) => {
     const song = songId ? library.song(String(songId)) : null;
     if (voterId && song) party.vote(String(voterId), String(name ?? 'Guest').slice(0, 40), song.id);
   });
 });
+
+store.onJob = (job) => {
+  io.emit('store', store.status());
+  if (job.status === 'done') {
+    // new files on disk → refresh the library
+    const r = library.scan();
+    broadcastParty();
+    console.log(`Store: downloaded usdb #${job.id} (${job.message}); library now ${r.songs} songs`);
+  }
+};
 
 // initial scan (async-ish: scanLibrary is sync; run it and report)
 console.log(`Scanning ${config.songsDir} ...`);

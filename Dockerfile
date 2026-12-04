@@ -12,6 +12,8 @@ RUN npm run build
 
 # ---------- runtime stage ----------
 FROM node:22-alpine
+# yt-dlp + ffmpeg are used by the Store tab to pull audio from video links.
+RUN apk add --no-cache yt-dlp ffmpeg
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./

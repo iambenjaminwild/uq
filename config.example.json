@@ -2,5 +2,8 @@
   "songsDir": "C:/Program Files (x86)/UltraStar Deluxe/songs",
   "playlistsDir": "C:/Program Files (x86)/UltraStar Deluxe/playlists",
   "port": 8484,
-  "host": "0.0.0.0"
+  "host": "0.0.0.0",
+  "usdbUrl": "https://usdb.animux.de",
+  "usdbUser": "",
+  "usdbPass": ""
 }
