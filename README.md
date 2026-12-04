@@ -67,6 +67,22 @@ If `playlistsDir` is omitted it defaults to `<songsDir>/../playlists`.
 
 Guests open `http://<pc-ip>:8484` on the same Wi-Fi.
 
+## Docker (e.g. on a UGREEN NAS)
+
+```bash
+git clone <repo> usdx-companion   # or copy the folder to the NAS
+cd usdx-companion
+# edit docker-compose.yml: set USDX_SONGS_DIR / USDX_PLAYLISTS_DIR and the volume path
+docker compose up -d --build
+```
+
+The multi-stage image builds the frontend inside Docker — the NAS doesn't need
+Node.js. Songs and playlists are bind-mounted; playlist writes require the mount
+to be writable. Guests open `http://<nas-ip>:8484`.
+
+To rebuild after pulling changes: `docker compose up -d --build`.
+Logs: `docker compose logs -f`.
+
 ## Dev mode
 
 ```bash

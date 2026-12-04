@@ -1,0 +1,19 @@
+services:
+  usdx-companion:
+    build: .
+    container_name: usdx-companion
+    restart: unless-stopped
+    ports:
+      - "8484:8484"
+    environment:
+      # Point these at your UltraStar songs / playlists folders on the NAS.
+      # If the music lives on the NAS itself, mount it below and use the
+      # container path shown in the volume mapping.
+      USDX_SONGS_DIR: /music/ultrastar/songs
+      USDX_PLAYLISTS_DIR: /music/ultrastar/playlists
+      PORT: "8484"
+      HOST: 0.0.0.0
+    volumes:
+      # Edit the left side to wherever your songs folder lives on the NAS.
+      # Songs and playlists must be writable for playlist editing to work.
+      - /volume1/music/ultrastar:/music/ultrastar
