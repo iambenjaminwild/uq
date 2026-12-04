@@ -1,0 +1,56 @@
+export interface Song {
+  /** unique id: path of the .ult/.txt file relative to songsDir */
+  id: string;
+  /** path of the song folder relative to songsDir, e.g. "/Artist - Title" */
+  path: string;
+  /** file name of the .ult file, e.g. "Artist - Title.txt" */
+  file: string;
+  title: string;
+  artist: string;
+  /** artist + " : " + title — the key USDX playlists match on */
+  artistTitle: string;
+  language: string;
+  languages: string[];
+  genre: string;
+  year: string;
+  album: string;
+  composer: string;
+  creator: string;
+  author: string;
+  bpm: number | null;
+  /** song length in ms from #LENGTH (beat-based files) */
+  lengthMs: number | null;
+  startMs: number | null;
+  endMs: number | null;
+  audio: string | null; // file name of audio track
+  cover: string | null;
+  background: string | null;
+  video: string | null;
+  tags: string[];
+  comment: string | null;
+  /** true if the referenced audio file exists on disk */
+  hasAudio: boolean;
+  /** true if a cover/background image exists */
+  hasCover: boolean;
+  hasBackground: boolean;
+  /** ms timestamp of the .ult file */
+  modified: number;
+  /** number of note lines in the file (difficulty hint) */
+  noteCount: number;
+}
+
+export interface PlaylistEntry {
+  artist: string;
+  title: string;
+}
+
+export interface Playlist {
+  /** file name, e.g. "Party.upl" */
+  file: string;
+  /** display name from #Name: or file name without extension */
+  name: string;
+  fixedOrder: boolean;
+  entries: PlaylistEntry[];
+  /** resolved songs that match entries (in order), plus unmatched count */
+  songs: (Song | null)[];
+}

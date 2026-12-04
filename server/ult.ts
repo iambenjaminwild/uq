@@ -1,0 +1,183 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { decodeUlt } from './encoding.js';
+import type { Song } from './types.js';
+
+const ULT_EXTENSIONS = new Set(['.txt', '.ult']);
+const IGNORED_DIRS = new Set(['.git', '.gitignore', '.idea', '_temp', 'node_modules']);
+const AUDIO_EXTENSIONS = new Set(['.mp3', '.ogg', '.oga', '.wav', '.flac', '.m4a', '.aac', '.opus', '.wma']);
+const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp']);
+
+/** Tags we parse from the #TAG: value header block. */
+interface RawTags {
+  [key: string]: string;
+}
+
+function parseHeader(text: string): { tags: RawTags; rest: string } {
+  const tags: RawTags = {};
+  const lines = text.split(/\r?\n/);
+  let i = 0;
+  for (; i < lines.length; i++) {
+    const line = lines[i].replace(/^﻿/, '');
+    if (line.startsWith(':')) break; // start of note data
+    if (!line.startsWith('#')) continue;
+    const colon = line.indexOf(':');
+    if (colon === -1) continue;
+    const key = line.slice(1, colon).trim().toUpperCase();
+    const value = line.slice(colon + 1).trim();
+    tags[key] = value;
+  }
+  return { tags, rest: lines.slice(i).join('\n') };
+}
+
+function parseMs(value: string | undefined): number | null {
+  if (!value) return null;
+  // #LENGTH can be "mm:ss" or milliseconds
+  const mmss = /^(\d+):(\d+(?:\.\d+)?)$/.exec(value.trim());
+  if (mmss) return Math.round((Number(mmss[1]) * 60 + Number(mmss[2])) * 1000);
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(n) : null;
+}
+
+function firstExisting(dir: string, candidates: (string | undefined)[]): string | null {
+  for (const c of candidates) {
+    if (!c) continue;
+    // tag values may contain subpaths or be absolute-ish; try as given and basename
+    for (const p of [path.join(dir, c), path.join(dir, path.basename(c))]) {
+      try {
+        if (fs.existsSync(p) && fs.statSync(p).isFile()) return p;
+      } catch { /* ignore */ }
+    }
+  }
+  return null;
+}
+
+function findByPattern(dir: string, re: RegExp, exts: Set<string>): string | null {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  for (const e of entries) {
+    if (!e.isFile()) continue;
+    if (exts.has(path.extname(e.name).toLowerCase()) && re.test(e.name)) {
+      return path.join(dir, e.name);
+    }
+  }
+  return null;
+}
+
+function countNotes(rest: string): number {
+  let n = 0;
+  for (const line of rest.split('\n')) {
+    if (/^\s*\d/.test(line)) n++;
+  }
+  return n;
+}
+
+export function parseUltFile(ultPath: string, songsDir: string): Song | null {
+  let buf: Buffer;
+  try {
+    buf = fs.readFileSync(ultPath);
+  } catch {
+    return null;
+  }
+  const text = decodeUlt(buf);
+  const { tags, rest } = parseHeader(text);
+
+  const title = tags['TITLE'];
+  const artist = tags['ARTIST'];
+  if (!title && !artist) return null;
+
+  const songDir = path.dirname(ultPath);
+  const relDir = path.relative(songsDir, songDir).split(path.sep).join('/');
+  const fileName = path.basename(ultPath);
+
+  const audioTag = tags['MP3'] || tags['AUDIO'] || tags['INSTRUMENTAL'] || tags['VOCALS'];
+  const audioPath = firstExisting(songDir, [audioTag]) ??
+    findByPattern(songDir, /\.(mp3|ogg|wav|flac)$/i, AUDIO_EXTENSIONS);
+  const audioFile = audioPath ? path.basename(audioPath) : null;
+
+  let cover = firstExisting(songDir, [tags['COVER']]);
+  if (!cover) {
+    cover = findByPattern(songDir, /\[co\]/i, IMAGE_EXTENSIONS) ??
+      findByPattern(songDir, /cover/i, IMAGE_EXTENSIONS);
+  }
+  let background = firstExisting(songDir, [tags['BACKGROUND']]);
+  if (!background) {
+    background = findByPattern(songDir, /\[bg\]/i, IMAGE_EXTENSIONS) ??
+      findByPattern(songDir, /background/i, IMAGE_EXTENSIONS);
+  }
+  const video = firstExisting(songDir, [tags['VIDEO']]);
+
+  const language = tags['LANGUAGE'] || '';
+  const languages = language
+    ? language.split(/[;,/]/).map(s => s.trim()).filter(Boolean)
+    : [];
+
+  const bpm = tags['BPM'] ? Number.parseFloat(tags['BPM']) : NaN;
+  const noteCount = countNotes(rest);
+
+  return {
+    id: path.relative(songsDir, ultPath).split(path.sep).join('/'),
+    path: relDir ? '/' + relDir : '/',
+    file: fileName,
+    title: title || fileName.replace(/\.[^.]+$/, ''),
+    artist: artist || '',
+    artistTitle: `${artist || ''} : ${title || fileName}`,
+    language,
+    languages,
+    genre: tags['GENRE'] || '',
+    year: tags['YEAR'] || '',
+    album: tags['ALBUM'] || '',
+    composer: tags['COMPOSER'] || '',
+    creator: tags['CREATOR'] || '',
+    author: tags['AUTHOR'] || '',
+    bpm: Number.isFinite(bpm) ? bpm : null,
+    lengthMs: parseMs(tags['LENGTH']),
+    startMs: parseMs(tags['START']),
+    endMs: parseMs(tags['END']),
+    audio: audioFile,
+    cover: cover ? path.basename(cover) : null,
+    background: background ? path.basename(background) : null,
+    video: video ? path.basename(video) : null,
+    tags: (tags['TAGS'] || '').split(/[;,]/).map(s => s.trim()).filter(Boolean),
+    comment: tags['COMMENT'] || null,
+    hasAudio: audioPath !== null,
+    hasCover: cover !== null,
+    hasBackground: background !== null,
+    modified: fs.statSync(ultPath).mtimeMs,
+    noteCount,
+  };
+}
+
+export function scanLibrary(songsDir: string): Song[] {
+  const songs: Song[] = [];
+  const stack: string[] = [songsDir];
+  while (stack.length) {
+    const dir = stack.pop()!;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    const subdirs: string[] = [];
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (!IGNORED_DIRS.has(e.name) && !e.name.startsWith('._')) subdirs.push(full);
+      } else if (e.isFile()) {
+        const ext = path.extname(e.name).toLowerCase();
+        if (ULT_EXTENSIONS.has(ext) && !e.name.startsWith('._')) {
+          const song = parseUltFile(full, songsDir);
+          if (song) songs.push(song);
+        }
+      }
+    }
+    stack.push(...subdirs);
+  }
+  songs.sort((a, b) => a.artistTitle.localeCompare(b.artistTitle));
+  return songs;
+}

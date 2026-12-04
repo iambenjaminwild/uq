@@ -1,0 +1,104 @@
+export interface Song {
+  id: string;
+  path: string;
+  file: string;
+  title: string;
+  artist: string;
+  artistTitle: string;
+  language: string;
+  languages: string[];
+  genre: string;
+  year: string;
+  album: string;
+  composer: string;
+  creator: string;
+  author: string;
+  bpm: number | null;
+  lengthMs: number | null;
+  startMs: number | null;
+  endMs: number | null;
+  audio: string | null;
+  cover: string | null;
+  background: string | null;
+  video: string | null;
+  tags: string[];
+  comment: string | null;
+  hasAudio: boolean;
+  hasCover: boolean;
+  hasBackground: boolean;
+  modified: number;
+  difficulty: number | null;
+}
+
+export interface PlaylistEntry { artist: string; title: string }
+
+export interface Playlist {
+  file: string;
+  name: string;
+  fixedOrder: boolean;
+  entries: PlaylistEntry[];
+  songs: (Song | null)[];
+}
+
+export interface QueueItem {
+  songId: string;
+  addedBy: string;
+  addedAt: number;
+  votes: number;
+  song: Song | null;
+}
+
+export interface VoteInfo { count: number; votes: { voterId: string; name: string }[] }
+
+export interface PartyState {
+  queue: QueueItem[];
+  votes: Record<string, VoteInfo>;
+  nowPlaying: string | null;
+  voters: Record<string, string>;
+}
+
+async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error((err as { error?: string }).error ?? res.statusText);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  library: () => req<{ songs: Song[]; scanning: boolean; scannedAt: number }>('GET', '/api/library'),
+  rescan: () => req<{ songs: number; ms: number }>('POST', '/api/rescan'),
+  playlists: () => req<{ playlists: Playlist[] }>('GET', '/api/playlists'),
+  createPlaylist: (name: string, fixedOrder = false) =>
+    req('POST', '/api/playlists', { name, fixedOrder }),
+  updatePlaylist: (file: string, data: { name?: string; fixedOrder?: boolean; entries?: PlaylistEntry[] }) =>
+    req('PUT', `/api/playlists/${encodeURIComponent(file)}`, data),
+  deletePlaylist: (file: string) => req('DELETE', `/api/playlists/${encodeURIComponent(file)}`),
+  addToPlaylist: (file: string, artist: string, title: string) =>
+    req('POST', `/api/playlists/${encodeURIComponent(file)}/songs`, { artist, title }),
+  removeFromPlaylist: (file: string, artist: string, title: string) =>
+    req('DELETE', `/api/playlists/${encodeURIComponent(file)}/songs?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`),
+  party: () => req<PartyState>('GET', '/api/party'),
+  setName: (voterId: string, name: string) => req('POST', '/api/party/name', { voterId, name }),
+  vote: (voterId: string, name: string, songId: string) =>
+    req('POST', '/api/party/vote', { voterId, name, songId }),
+  unvote: (voterId: string, songId: string) =>
+    req('DELETE', `/api/party/vote/${encodeURIComponent(songId)}?voterId=${encodeURIComponent(voterId)}`),
+  queueAdd: (voterId: string, name: string, songId: string) =>
+    req('POST', '/api/party/queue', { voterId, name, songId }),
+  queueRemove: (songId: string) => req('DELETE', `/api/party/queue/${encodeURIComponent(songId)}`),
+  queueMove: (songId: string, index: number) =>
+    req('POST', `/api/party/queue/${encodeURIComponent(songId)}/move`, { index }),
+  queueClear: () => req('POST', '/api/party/queue/clear'),
+  nowPlaying: (songId: string | null) => req('POST', '/api/party/nowplaying', { songId }),
+  pushQueue: () => req<{ ok: boolean; count: number }>('POST', '/api/party/push'),
+};
+
+export function mediaUrl(songId: string, kind: 'audio' | 'cover' | 'background'): string {
+  return `/media/${kind}/${encodeURIComponent(songId)}`;
+}
