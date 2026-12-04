@@ -68,12 +68,17 @@ function findByPattern(dir: string, re: RegExp, exts: Set<string>): string | nul
   return null;
 }
 
-function countNotes(rest: string): number {
-  let n = 0;
+function parseNotes(rest: string): { count: number; lyrics: string[] } {
+  const lyrics: string[] = [];
+  let count = 0;
   for (const line of rest.split('\n')) {
-    if (/^\s*\d/.test(line)) n++;
+    if (!/^\s*\d/.test(line)) continue;
+    count++;
+    // note line: <start> <duration> <pitch> <pitch2> <effect> <effectparam> <text...>
+    const tokens = line.trim().split(/\s+/);
+    lyrics.push(tokens.length > 6 ? tokens.slice(6).join(' ') : '');
   }
-  return n;
+  return { count, lyrics };
 }
 
 export function parseUltFile(ultPath: string, songsDir: string): Song | null {
@@ -117,7 +122,7 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
     : [];
 
   const bpm = tags['BPM'] ? Number.parseFloat(tags['BPM']) : NaN;
-  const noteCount = countNotes(rest);
+  const { count: noteCount, lyrics } = parseNotes(rest);
 
   return {
     id: path.relative(songsDir, ultPath).split(path.sep).join('/'),
@@ -138,6 +143,8 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
     lengthMs: parseMs(tags['LENGTH']),
     startMs: parseMs(tags['START']),
     endMs: parseMs(tags['END']),
+    previewStartMs: parseMs(tags['PREVIEWSTART']),
+    lyrics,
     audio: audioFile,
     cover: cover ? path.basename(cover) : null,
     background: background ? path.basename(background) : null,

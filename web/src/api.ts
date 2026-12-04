@@ -17,6 +17,8 @@ export interface Song {
   lengthMs: number | null;
   startMs: number | null;
   endMs: number | null;
+  previewStartMs: number | null;
+  lyrics?: string[];
   audio: string | null;
   cover: string | null;
   background: string | null;
@@ -70,8 +72,19 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export interface UsdxStatus {
+  songsDir: string;
+  playlistsDir: string;
+  songCount: number;
+  playlistCount: number;
+  partyQueue: { exists: boolean; modified: number | null; entries: number } | null;
+  lastPushAt: number | null;
+}
+
 export const api = {
+  status: () => req<UsdxStatus>('GET', '/api/status'),
   library: () => req<{ songs: Song[]; scanning: boolean; scannedAt: number }>('GET', '/api/library'),
+  song: (id: string) => req<Song>('GET', `/api/library/${encodeURIComponent(id)}`),
   rescan: () => req<{ songs: number; ms: number }>('POST', '/api/rescan'),
   playlists: () => req<{ playlists: Playlist[] }>('GET', '/api/playlists'),
   createPlaylist: (name: string, fixedOrder = false) =>
@@ -81,6 +94,11 @@ export const api = {
   deletePlaylist: (file: string) => req('DELETE', `/api/playlists/${encodeURIComponent(file)}`),
   addToPlaylist: (file: string, artist: string, title: string) =>
     req('POST', `/api/playlists/${encodeURIComponent(file)}/songs`, { artist, title }),
+  addToPlaylistBulk: (file: string, songs: { artist: string; title: string }[]) =>
+    req<{ ok: boolean; added: number; skipped: number }>(
+      'POST', `/api/playlists/${encodeURIComponent(file)}/songs/bulk`, { songs }),
+  movePlaylistSongs: (file: string, index: number, dir: -1 | 1) =>
+    req('POST', `/api/playlists/${encodeURIComponent(file)}/songs/move`, { index, dir }),
   removeFromPlaylist: (file: string, artist: string, title: string) =>
     req('DELETE', `/api/playlists/${encodeURIComponent(file)}/songs?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`),
   party: () => req<PartyState>('GET', '/api/party'),
@@ -91,6 +109,8 @@ export const api = {
     req('DELETE', `/api/party/vote/${encodeURIComponent(songId)}?voterId=${encodeURIComponent(voterId)}`),
   queueAdd: (voterId: string, name: string, songId: string) =>
     req('POST', '/api/party/queue', { voterId, name, songId }),
+  queueAddBulk: (songIds: string[]) =>
+    req<{ ok: boolean; added: number }>('POST', '/api/party/queue/bulk', { songIds }),
   queueRemove: (songId: string) => req('DELETE', `/api/party/queue/${encodeURIComponent(songId)}`),
   queueMove: (songId: string, index: number) =>
     req('POST', `/api/party/queue/${encodeURIComponent(songId)}/move`, { index }),

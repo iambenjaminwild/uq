@@ -45,10 +45,18 @@ const app = express();
 app.use(express.json({ limit: '1mb' }));
 
 // ---------- helpers ----------
-function publicSong(s: ReturnType<Library['song']>) {
+function publicSong(s: ReturnType<Library['song']> | null) {
   if (!s) return null;
-  const { noteCount, ...rest } = s as typeof s & { noteCount: number };
+  const { noteCount, lyrics, ...rest } = s;
   return { ...rest, difficulty: noteCount ? Math.min(5, Math.round(noteCount / 120)) : null };
+}
+
+/** Playlist payload with embedded songs stripped of lyrics (they're big). */
+function publicPlaylist(p: ReturnType<Library['rescanPlaylists']>[number]) {
+  return {
+    ...p,
+    songs: p.songs.map(s => publicSong(s)),
+  };
 }
 
 function partyPayload() {
@@ -72,7 +80,32 @@ app.get('/api/library', (_req, res) => {
 app.get('/api/library/:id', (req, res) => {
   const song = library.song(req.params.id);
   if (!song) return res.status(404).json({ error: 'not found' });
-  res.json(publicSong(song));
+  const { noteCount, ...rest } = song;
+  res.json({
+    ...rest,
+    difficulty: noteCount ? Math.min(5, Math.round(noteCount / 120)) : null,
+    // lyrics included in detail view only
+  });
+});
+
+let lastPushAt: number | null = null;
+
+app.get('/api/status', (_req, res) => {
+  const pqPath = path.join(config.playlistsDir, 'Party Queue.upl');
+  let partyQueue: { exists: boolean; modified: number | null; entries: number } | null = null;
+  try {
+    const stat = fs.statSync(pqPath);
+    const pl = parsePlaylist(pqPath, library.byArtistTitle);
+    partyQueue = { exists: true, modified: stat.mtimeMs, entries: pl?.entries.length ?? 0 };
+  } catch { /* doesn't exist yet */ }
+  res.json({
+    songsDir: config.songsDir,
+    playlistsDir: config.playlistsDir,
+    songCount: library.songs.length,
+    playlistCount: library.playlists.length,
+    partyQueue,
+    lastPushAt,
+  });
 });
 
 app.post('/api/rescan', (_req, res) => {
@@ -83,7 +116,7 @@ app.post('/api/rescan', (_req, res) => {
 
 // ---------- playlists ----------
 app.get('/api/playlists', (_req, res) => {
-  res.json({ playlists: library.rescanPlaylists() });
+  res.json({ playlists: library.rescanPlaylists().map(publicPlaylist) });
 });
 
 app.post('/api/playlists', (req, res) => {
@@ -135,6 +168,52 @@ app.post('/api/playlists/:file/songs', (req, res) => {
   res.json({ ok: true });
 });
 
+/** Bulk add: { songs: [{ artist, title }, ...] } — dedupes against existing entries. */
+app.post('/api/playlists/:file/songs/bulk', (req, res) => {
+  const { songs: toAdd } = req.body ?? {};
+  const file = req.params.file;
+  const filePath = path.join(config.playlistsDir, file);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'playlist not found' });
+  if (!Array.isArray(toAdd)) return res.status(400).json({ error: 'songs array required' });
+  const pl = parsePlaylist(filePath, library.byArtistTitle);
+  if (!pl) return res.status(500).json({ error: 'parse failed' });
+  const existing = new Set(pl.entries.map(e => `${e.artist} : ${e.title}`));
+  let added = 0;
+  for (const e of toAdd) {
+    if (!e || typeof e.artist !== 'string' || typeof e.title !== 'string') continue;
+    const key = `${e.artist} : ${e.title}`;
+    if (!existing.has(key)) {
+      existing.add(key);
+      pl.entries.push({ artist: e.artist, title: e.title });
+      added++;
+    }
+  }
+  writePlaylist(config.playlistsDir, file, pl.name, pl.fixedOrder, pl.entries);
+  res.json({ ok: true, added, skipped: toAdd.length - added });
+});
+
+/** Reorder a playlist's entries: { entries: [{artist,title},...] } or move one up/down. */
+app.post('/api/playlists/:file/songs/move', (req, res) => {
+  const { index, dir, entries } = req.body ?? {};
+  const file = req.params.file;
+  const filePath = path.join(config.playlistsDir, file);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'playlist not found' });
+  const pl = parsePlaylist(filePath, library.byArtistTitle);
+  if (!pl) return res.status(500).json({ error: 'parse failed' });
+  if (Array.isArray(entries)) {
+    pl.entries = entries.filter((e: PlaylistEntry) => e && typeof e.artist === 'string' && typeof e.title === 'string');
+  } else if (typeof index === 'number' && (dir === -1 || dir === 1)) {
+    const j = index + dir;
+    if (j >= 0 && j < pl.entries.length) {
+      [pl.entries[index], pl.entries[j]] = [pl.entries[j], pl.entries[index]];
+    }
+  } else {
+    return res.status(400).json({ error: 'entries or index+dir required' });
+  }
+  writePlaylist(config.playlistsDir, file, pl.name, pl.fixedOrder, pl.entries);
+  res.json({ ok: true });
+});
+
 app.delete('/api/playlists/:file/songs', (req, res) => {
   const { artist, title } = req.query;
   const file = req.params.file;
@@ -170,6 +249,18 @@ app.delete('/api/party/vote/:songId', (req, res) => {
   if (!voterId) return res.status(400).json({ error: 'voterId required' });
   party.unvote(String(voterId), req.params.songId);
   res.json({ ok: true });
+});
+
+app.post('/api/party/queue/bulk', (req, res) => {
+  const { songIds } = req.body ?? {};
+  if (!Array.isArray(songIds)) return res.status(400).json({ error: 'songIds array required' });
+  let added = 0;
+  // queueAdd unshifts, so iterate in reverse to preserve the requested order
+  for (const id of [...songIds].reverse()) {
+    const song = library.song(String(id));
+    if (song && party.queueAdd(song, 'bulk')) added++;
+  }
+  res.json({ ok: true, added });
 });
 
 app.post('/api/party/queue', (req, res) => {
@@ -215,6 +306,7 @@ app.post('/api/party/push', (_req, res) => {
   }).filter((e): e is PlaylistEntry => e !== null);
   if (entries.length === 0) return res.status(400).json({ error: 'queue is empty' });
   writePlaylist(config.playlistsDir, file, 'Party Queue', true, entries);
+  lastPushAt = Date.now();
   res.json({ ok: true, count: entries.length });
 });
 

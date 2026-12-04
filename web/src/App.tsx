@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, mediaUrl, type PartyState, type Playlist, type Song } from './api';
+import { api, mediaUrl, type PartyState, type Playlist, type Song, type UsdxStatus } from './api';
 import { ensureName, setVoterName, voterId, voterName } from './voter';
 import { useParty } from './useParty';
 import './styles.css';
 
 type Tab = 'songs' | 'queue' | 'playlists';
+type SortMode = 'title' | 'artist' | 'year' | 'bpm' | 'votes' | 'newest';
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('songs');
@@ -16,7 +17,11 @@ export default function App() {
   const [decade, setDecade] = useState('');
   const [tag, setTag] = useState('');
   const [favOnly, setFavOnly] = useState(false);
-  const [sort, setSort] = useState<'az' | 'votes'>('az');
+  const [sort, setSort] = useState<SortMode>('title');
+  const [selectMode, setSelectMode] = useState(false);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [bulkPlaylist, setBulkPlaylist] = useState('');
+  const [bulkMsg, setBulkMsg] = useState('');
   const [selected, setSelected] = useState<Song | null>(null);
   const [name, setName] = useState(voterName());
   const [favorites, setFavorites] = useState<Set<string>>(() => {
@@ -24,6 +29,11 @@ export default function App() {
     catch { return new Set(); }
   });
   const party = useParty();
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
+
+  useEffect(() => {
+    api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
+  }, []);
 
   useEffect(() => {
     api.library().then(r => {
@@ -92,11 +102,45 @@ export default function App() {
       }
       return true;
     });
-    if (sort === 'votes' && party) {
-      list = [...list].sort((a, b) => (party.votes[b.id]?.count ?? 0) - (party.votes[a.id]?.count ?? 0));
-    }
-    return list;
+    const cmp = (a: Song, b: Song): number => {
+      switch (sort) {
+        case 'artist': return a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title);
+        case 'year': return (parseInt(b.year, 10) || 0) - (parseInt(a.year, 10) || 0);
+        case 'bpm': return (b.bpm ?? -1) - (a.bpm ?? -1);
+        case 'newest': return b.modified - a.modified;
+        case 'votes': return (party?.votes[b.id]?.count ?? 0) - (party?.votes[a.id]?.count ?? 0);
+        default: return a.title.localeCompare(b.title) || a.artist.localeCompare(b.artist);
+      }
+    };
+    return [...list].sort(cmp);
   }, [songs, query, lang, genre, decade, tag, favOnly, sort, favorites, party]);
+
+  const toggleCheck = (id: string) => {
+    setChecked(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+
+  const bulkSongs = useMemo(
+    () => songs.filter(s => checked.has(s.id)),
+    [songs, checked]
+  );
+
+  const bulkAddToPlaylist = async () => {
+    if (!bulkPlaylist || bulkSongs.length === 0) return;
+    const entries = bulkSongs.map(s => ({ artist: s.artist, title: s.title }));
+    const r = await api.addToPlaylistBulk(bulkPlaylist, entries);
+    setBulkMsg(`Added ${r.added} song${r.added === 1 ? '' : 's'} to ${bulkPlaylist.replace(/\.upl$/i, '')}${r.skipped ? ` (${r.skipped} already in it)` : ''}`);
+    setTimeout(() => setBulkMsg(''), 4000);
+  };
+
+  const bulkQueue = async () => {
+    const r = await api.queueAddBulk([...checked]);
+    setBulkMsg(`Queued ${r.added} song${r.added === 1 ? '' : 's'}`);
+    setTimeout(() => setBulkMsg(''), 4000);
+  };
 
   const voteCount = (id: string) => party?.votes[id]?.count ?? 0;
   const isQueued = (id: string) => !!party?.queue.some(q => q.songId === id);
@@ -148,12 +192,42 @@ export default function App() {
                   {facets.tags.map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
                 <button className={`chip ${favOnly ? 'active' : ''}`} onClick={() => setFavOnly(f => !f)}>★ Favorites</button>
-                <select className="chip" value={sort} onChange={e => setSort(e.target.value as 'az' | 'votes')}>
-                  <option value="az">A → Z</option>
+                <select className="chip" value={sort} onChange={e => setSort(e.target.value as SortMode)}>
+                  <option value="title">Title A–Z</option>
+                  <option value="artist">Artist A–Z</option>
                   <option value="votes">Most voted</option>
+                  <option value="newest">Recently added</option>
+                  <option value="year">Year</option>
+                  <option value="bpm">BPM</option>
                 </select>
+                <button className={`chip ${selectMode ? 'active' : ''}`}
+                  onClick={() => { setSelectMode(m => !m); setChecked(new Set()); }}>
+                  {selectMode ? 'Done' : 'Select'}
+                </button>
                 <span className="count-label">{filtered.length} songs</span>
               </div>
+
+              {selectMode && (
+                <div className="bulk-bar">
+                  <span>{checked.size} selected</span>
+                  <button className="btn small" onClick={() => setChecked(new Set(filtered.map(s => s.id)))}>All</button>
+                  <button className="btn small" onClick={() => setChecked(new Set())}>None</button>
+                  <select className="chip" value={bulkPlaylist} onChange={e => setBulkPlaylist(e.target.value)}>
+                    <option value="">Add to playlist…</option>
+                    {playlists.map(p => <option key={p.file} value={p.file}>{p.name}</option>)}
+                  </select>
+                  <button className="btn small primary" disabled={!bulkPlaylist || checked.size === 0}
+                    onClick={bulkAddToPlaylist}>Add</button>
+                  <button className="btn small" disabled={checked.size === 0} onClick={bulkQueue}>＋ Queue</button>
+                  <button className="btn small" disabled={checked.size === 0}
+                    onClick={() => {
+                      bulkSongs.forEach(s => toggleFav(s.id));
+                      setBulkMsg(`Updated favorites (${checked.size})`);
+                      setTimeout(() => setBulkMsg(''), 3000);
+                    }}>★ Fav</button>
+                  {bulkMsg && <span className="bulk-msg">{bulkMsg}</span>}
+                </div>
+              )}
             </div>
 
             {scanning && <div className="notice">Scanning your UltraStar library…</div>}
@@ -165,6 +239,9 @@ export default function App() {
                   votes={voteCount(s.id)}
                   queued={isQueued(s.id)}
                   fav={favorites.has(s.id)}
+                  selectMode={selectMode}
+                  checked={checked.has(s.id)}
+                  onCheck={() => toggleCheck(s.id)}
                   onOpen={() => { ensureName(); setSelected(s); }}
                 />
               ))}
@@ -190,12 +267,18 @@ export default function App() {
   );
 }
 
-function SongCard({ song, votes, queued, fav, onOpen }: {
-  song: Song; votes: number; queued: boolean; fav: boolean; onOpen: () => void;
+function SongCard({ song, votes, queued, fav, selectMode, checked, onCheck, onOpen }: {
+  song: Song; votes: number; queued: boolean; fav: boolean;
+  selectMode: boolean; checked: boolean; onCheck: () => void; onOpen: () => void;
 }) {
   const cover = song.hasCover ? mediaUrl(song.id, 'cover') : undefined;
   return (
-    <div className="song-card" onClick={onOpen}>
+    <div className={`song-card ${checked ? 'checked' : ''}`} onClick={selectMode ? onCheck : onOpen}>
+      {selectMode && (
+        <div className={`checkbox ${checked ? 'on' : ''}`} onClick={e => { e.stopPropagation(); onCheck(); }}>
+          {checked ? '✓' : ''}
+        </div>
+      )}
       <div className="thumb" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
         {!cover && '♪'}
       </div>
@@ -220,7 +303,9 @@ function SongModal({ song, party, fav, onToggleFav, onClose }: {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [addingTo, setAddingTo] = useState('');
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [detail, setDetail] = useState<Song | null>(null);
   const [msg, setMsg] = useState('');
+  const previewStarted = useRef(false);
   const myId = voterId();
   const myName = voterName() || 'Guest';
   const votes = party?.votes[song.id];
@@ -229,9 +314,12 @@ function SongModal({ song, party, fav, onToggleFav, onClose }: {
   const isNowPlaying = party?.nowPlaying === song.id;
 
   useEffect(() => {
+    setDetail(null);
+    previewStarted.current = false;
+    api.song(song.id).then(setDetail).catch(() => {});
     api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
     return () => { audioRef.current?.pause(); };
-  }, []);
+  }, [song.id]);
 
   const act = async (fn: () => Promise<unknown>, okMsg = '') => {
     try {
@@ -283,7 +371,19 @@ function SongModal({ song, party, fav, onToggleFav, onClose }: {
         </div>
         <div className="body">
           {song.hasAudio && (
-            <audio ref={audioRef} controls preload="none" src={mediaUrl(song.id, 'audio')} />
+            <audio
+              ref={audioRef}
+              controls
+              preload="none"
+              src={mediaUrl(song.id, 'audio')}
+              onLoadedMetadata={() => {
+                const t = (detail ?? song).previewStartMs;
+                if (!previewStarted.current && t && t > 0 && audioRef.current) {
+                  previewStarted.current = true;
+                  audioRef.current.currentTime = t / 1000;
+                }
+              }}
+            />
           )}
 
           <div className="actions">
@@ -320,6 +420,21 @@ function SongModal({ song, party, fav, onToggleFav, onClose }: {
           <dl className="meta-grid">
             {meta.map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
+
+          {(() => {
+            const lyrics = (detail?.lyrics ?? song.lyrics ?? []).filter(l => l.trim());
+            if (lyrics.length === 0) return null;
+            return (
+              <>
+                <div className="section-title">Lyrics ({lyrics.length} lines)</div>
+                <div className="lyrics">
+                  {lyrics.slice(0, 500).map((l, i) => <div key={i} className="lyric-line">{l}</div>)}
+                  {lyrics.length > 500 && <div className="lyric-line" style={{ color: 'var(--muted)' }}>… {lyrics.length - 500} more lines</div>}
+                </div>
+              </>
+            );
+          })()}
+
           {!song.hasAudio && <div className="notice">⚠ No audio file found for this song.</div>}
         </div>
       </div>
@@ -329,6 +444,34 @@ function SongModal({ song, party, fav, onToggleFav, onClose }: {
 
 function QueueView({ party, onOpen }: { party: PartyState | null; onOpen: (s: Song) => void }) {
   const [msg, setMsg] = useState('');
+  const [status, setStatus] = useState<UsdxStatus | null>(null);
+  const [autoSync, setAutoSync] = useState(() => localStorage.getItem('usdx-autosync') === '1');
+  const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPushSig = useRef('');
+
+  useEffect(() => {
+    api.status().then(setStatus).catch(() => {});
+  }, []);
+
+  // Auto-sync: debounce a push whenever the queue contents change
+  useEffect(() => {
+    if (!party || !autoSync || party.queue.length === 0) return;
+    const sig = party.queue.map(q => q.songId).join('|');
+    if (sig === lastPushSig.current) return;
+    if (pushTimer.current) clearTimeout(pushTimer.current);
+    pushTimer.current = setTimeout(() => {
+      api.pushQueue().then(() => api.status().then(setStatus)).catch(() => {});
+      lastPushSig.current = sig;
+    }, 2500);
+    return () => { if (pushTimer.current) clearTimeout(pushTimer.current); };
+  }, [party, autoSync]);
+
+  const toggleAutoSync = () => {
+    setAutoSync(v => {
+      localStorage.setItem('usdx-autosync', v ? '0' : '1');
+      return !v;
+    });
+  };
   const myId = voterId();
   const myName = voterName() || 'Guest';
 
@@ -350,10 +493,29 @@ function QueueView({ party, onOpen }: { party: PartyState | null; onOpen: (s: So
     <>
       <div className="notice">
         <strong>How the queue works:</strong> songs here are ordered for the night. Press
-        <em> Push to USDX</em> to write them into the "Party Queue" playlist (fixed order).
-        In USDX, select that playlist — it reloads automatically after each song.
-        New playlists need a USDX restart to appear.
+        <em> Push to USDX</em> (or enable auto-sync) to write them into the "Party Queue"
+        playlist with fixed order. In USDX, select that playlist — it reloads automatically
+        after each song. New playlists need a USDX restart to appear.
       </div>
+
+      {status && (
+        <div className="list-item" style={{ marginBottom: 14 }}>
+          <div className="grow">
+            <div className="t">UltraStar Deluxe link</div>
+            <div className="s">
+              {status.songCount} songs · {status.playlistCount} playlists in library
+              {status.partyQueue
+                ? ` · Party Queue.upl: ${status.partyQueue.entries} songs${status.lastPushAt ? ` · last push ${new Date(status.lastPushAt).toLocaleTimeString()}` : ''}`
+                : ' · Party Queue.upl not created yet'}
+            </div>
+          </div>
+          <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+            title="Automatically push queue changes to USDX (debounced)">
+            <input type="checkbox" checked={autoSync} onChange={toggleAutoSync} /> Auto-sync
+          </label>
+        </div>
+      )}
+
       {msg && <div className="notice">{msg}</div>}
 
       {party.nowPlaying && (
@@ -425,6 +587,14 @@ function PlaylistsView({ songs, party, onOpen }: {
   const removeSong = (p: Playlist, artist: string, title: string) =>
     act(() => api.removeFromPlaylist(p.file, artist, title));
 
+  const renamePlaylist = (p: Playlist) => {
+    const n = window.prompt('Playlist name:', p.name)?.trim();
+    if (n && n !== p.name) act(() => api.updatePlaylist(p.file, { name: n }), 'Renamed');
+  };
+
+  const moveSong = (p: Playlist, index: number, dir: -1 | 1) =>
+    act(() => api.movePlaylistSongs(p.file, index, dir));
+
   const removePlaylist = (p: Playlist) => {
     if (window.confirm(`Delete playlist "${p.name}"? This removes the .upl file.`)) {
       act(() => api.deletePlaylist(p.file), 'Deleted');
@@ -470,6 +640,7 @@ function PlaylistsView({ songs, party, onOpen }: {
                 title="Fixed order: USDX plays songs in playlist order">
                 {p.fixedOrder ? 'Ordered' : 'Shuffle'}
               </button>
+              <button className="icon-btn" title="Rename" onClick={e => { e.stopPropagation(); renamePlaylist(p); }}>✎</button>
               <button className="icon-btn" title="Delete playlist" onClick={e => { e.stopPropagation(); removePlaylist(p); }}>🗑</button>
               <span style={{ color: 'var(--muted)' }}>{open === p.file ? '▾' : '▸'}</span>
             </div>
@@ -487,6 +658,8 @@ function PlaylistsView({ songs, party, onOpen }: {
                         <div className="t">{e.title || '(untitled)'}</div>
                         <div className="s">{e.artist}{!song && <span className="missing"> · not in library</span>}</div>
                       </div>
+                      <button className="icon-btn" title="Move up" onClick={() => moveSong(p, i, -1)} disabled={i === 0}>↑</button>
+                      <button className="icon-btn" title="Move down" onClick={() => moveSong(p, i, 1)} disabled={i === p.entries.length - 1}>↓</button>
                       <button className="icon-btn" title="Remove" onClick={() => removeSong(p, e.artist, e.title)}>✕</button>
                     </div>
                   );

@@ -22,6 +22,10 @@ export interface Song {
   lengthMs: number | null;
   startMs: number | null;
   endMs: number | null;
+  /** #PREVIEWSTART in ms — where audio previews should begin */
+  previewStartMs: number | null;
+  /** lyric text lines extracted from note lines (may contain empty strings) */
+  lyrics: string[];
   audio: string | null; // file name of audio track
   cover: string | null;
   background: string | null;

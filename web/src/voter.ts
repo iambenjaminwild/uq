@@ -1,10 +1,22 @@
 const KEY_ID = 'usdx-voter-id';
 const KEY_NAME = 'usdx-voter-name';
 
+function randomId(): string {
+  // crypto.randomUUID requires a secure context (https/localhost) —
+  // plain http:// on a LAN IP doesn't have it, so fall back.
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
 export function voterId(): string {
   let id = localStorage.getItem(KEY_ID);
   if (!id) {
-    id = crypto.randomUUID();
+    id = randomId();
     localStorage.setItem(KEY_ID, id);
   }
   return id;
