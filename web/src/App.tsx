@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { api, mediaUrl, type PartyState, type Playlist, type Settings, type Song, type StoreSearchResult, type StoreSong, type StoreStatus, type UsdxStatus } from './api';
+import { api, mediaUrl, type ArtistProfile, type PartyState, type Playlist, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type UsdxStatus } from './api';
 import { ensureName, setVoterName, voterId, voterName } from './voter';
 import { useParty } from './useParty';
 import './styles.css';
@@ -51,6 +51,8 @@ export default function App() {
     setSongs(r.songs);
     setScanning(false);
   };
+
+  const [artistView, setArtistView] = useState<string | null>(null);
 
   const toggleFav = (id: string) => {
     setFavorites(prev => {
@@ -267,7 +269,17 @@ export default function App() {
           party={party}
           fav={favorites.has(selected.id)}
           onToggleFav={() => toggleFav(selected.id)}
+          onChanged={rescan}
+          onOpenArtist={name => { setSelected(null); setArtistView(name); }}
           onClose={() => setSelected(null)}
+        />
+      )}
+      {artistView && (
+        <ArtistModal
+          name={artistView}
+          party={party}
+          onClose={() => setArtistView(null)}
+          onOpen={s => { setArtistView(null); setSelected(s); }}
         />
       )}
       {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
@@ -360,15 +372,19 @@ function SongCard({ song, votes, queued, fav, selectMode, checked, onCheck, onOp
   );
 }
 
-function SongModal({ song, party, fav, onToggleFav, onClose }: {
+function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onClose }: {
   song: Song; party: PartyState | null; fav: boolean;
-  onToggleFav: () => void; onClose: () => void;
+  onToggleFav: () => void; onChanged: () => void;
+  onOpenArtist: (name: string) => void; onClose: () => void;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [addingTo, setAddingTo] = useState('');
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [detail, setDetail] = useState<Song | null>(null);
   const [msg, setMsg] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [editFields, setEditFields] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
   const previewStarted = useRef(false);
   const myId = voterId();
   const myName = voterName() || 'Guest';
@@ -411,6 +427,36 @@ function SongModal({ song, party, fav, onToggleFav, onClose }: {
     await api.nowPlaying(isNowPlaying ? null : song.id);
   });
 
+  const startEdit = () => {
+    setEditFields({
+      artist: song.artist, title: song.title, album: song.album,
+      genre: song.genre, year: song.year, language: song.language,
+      bpm: song.bpm?.toString() ?? '', tags: song.tags.join(', '),
+    });
+    setEditing(true);
+  };
+
+  const saveEdit = async () => {
+    setBusy(true);
+    try {
+      await api.updateSong(song.id, editFields);
+      setEditing(false);
+      setMsg('Saved — library updated.');
+      onChanged();
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+    finally { setBusy(false); }
+  };
+
+  const removeSong = async () => {
+    if (!window.confirm(`Delete "${song.artist} - ${song.title}" and its whole folder from the songs directory?`)) return;
+    setBusy(true);
+    try {
+      await api.deleteSong(song.id);
+      onChanged();
+      onClose();
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); setBusy(false); }
+  };
+
   const bg = song.hasBackground ? mediaUrl(song.id, 'background') : undefined;
   const cover = song.hasCover ? mediaUrl(song.id, 'cover') : undefined;
 
@@ -430,7 +476,10 @@ function SongModal({ song, party, fav, onToggleFav, onClose }: {
         <div className="hero" style={bg || cover ? { backgroundImage: `url(${bg ?? cover})` } : undefined}>
           <div>
             <h2>{song.title}</h2>
-            <div className="artist-big">{song.artist}</div>
+            <div className="artist-big" style={{ cursor: 'pointer' }}
+              onClick={() => song.artist && onOpenArtist(song.artist)}>
+              {song.artist} ›
+            </div>
           </div>
         </div>
         <div className="body">
@@ -463,7 +512,31 @@ function SongModal({ song, party, fav, onToggleFav, onClose }: {
             <button className="btn" onClick={markPlaying}>
               {isNowPlaying ? '■ Stop' : '▶ Now playing'}
             </button>
+            <button className="btn" onClick={editing ? () => setEditing(false) : startEdit} disabled={busy}>
+              {editing ? 'Cancel' : '✎ Edit'}
+            </button>
+            <button className="btn danger" onClick={removeSong} disabled={busy}>🗑 Delete</button>
           </div>
+
+          {editing && (
+            <div className="edit-form">
+              {([['artist', 'Artist'], ['title', 'Title'], ['album', 'Album'], ['genre', 'Genre'],
+                 ['year', 'Year'], ['language', 'Language'], ['bpm', 'BPM'], ['tags', 'Tags (comma-separated)']] as const)
+                .map(([key, label]) => (
+                  <label className="field" key={key}>
+                    <span>{label}</span>
+                    <input value={editFields[key] ?? ''}
+                      onChange={e => setEditFields(f => ({ ...f, [key]: e.target.value }))} />
+                  </label>
+                ))}
+              <div className="actions">
+                <button className="btn primary" onClick={saveEdit} disabled={busy}>
+                  {busy ? 'Saving…' : 'Save changes'}
+                </button>
+              </div>
+              <p className="muted small">Edits write to the .ult file headers — note data is untouched.</p>
+            </div>
+          )}
 
           <div className="actions">
             <select className="chip" value={addingTo} onChange={e => {
@@ -481,9 +554,11 @@ function SongModal({ song, party, fav, onToggleFav, onClose }: {
             </div>
           )}
 
-          <dl className="meta-grid">
-            {meta.map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd>{v}</dd></div>)}
-          </dl>
+          {!editing && (
+            <dl className="meta-grid">
+              {meta.map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd>{v}</dd></div>)}
+            </dl>
+          )}
 
           {(() => {
             const lyrics = (detail?.lyrics ?? song.lyrics ?? []).filter(l => l.trim());
@@ -737,6 +812,91 @@ function PlaylistsView({ songs, party, onOpen }: {
   );
 }
 
+// ---------- Artist profile ----------
+
+interface WikiSummary { title?: string; extract?: string; thumbnail?: { source: string } }
+
+function ArtistModal({ name, party, onClose, onOpen }: {
+  name: string; party: PartyState | null;
+  onClose: () => void; onOpen: (s: Song) => void;
+}) {
+  const [profile, setProfile] = useState<ArtistProfile | null>(null);
+  const [wiki, setWiki] = useState<WikiSummary | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api.artist(name).then(setProfile).catch(e => setError((e as Error).message));
+    fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name)}`)
+      .then(r => r.ok ? r.json() : null)
+      .then(setWiki)
+      .catch(() => {});
+  }, [name]);
+
+  const voteCount = (id: string) => party?.votes[id]?.count ?? 0;
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={e => e.stopPropagation()}>
+        <button className="close" onClick={onClose}>✕</button>
+        <div className="body">
+          <h2 style={{ marginTop: 8 }}>{name}</h2>
+          {error && <div className="notice error">{error}</div>}
+
+          {wiki?.extract && (
+            <div className="artist-wiki">
+              {wiki.thumbnail && <img src={wiki.thumbnail.source} alt="" />}
+              <div>
+                <div className="section-title" style={{ marginTop: 0 }}>About</div>
+                <p className="muted" style={{ fontSize: 13.5, lineHeight: 1.5 }}>{wiki.extract}</p>
+              </div>
+            </div>
+          )}
+
+          {profile && profile.topTracks.length > 0 && (
+            <>
+              <div className="section-title">Top tracks</div>
+              <div className="list">
+                {profile.topTracks.map((s, i) => (
+                  <div className="list-item" key={s.id} style={{ cursor: 'pointer' }} onClick={() => onOpen(s)}>
+                    <span style={{ color: 'var(--muted)', minWidth: 22, textAlign: 'center' }}>{i + 1}</span>
+                    <div className="grow">
+                      <div className="t">{s.title}</div>
+                      <div className="s">{s.votes} votes{s.year ? ` · ${s.year}` : ''}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          <div className="section-title">
+            Discography {profile ? `(${profile.count} in library)` : ''}
+          </div>
+          {!profile && !error && <div className="empty">Loading…</div>}
+          {profile && profile.songs.length === 0 && (
+            <div className="empty">No songs by {name} in your library yet — find them in the Store tab.</div>
+          )}
+          {profile && profile.songs.length > 0 && (
+            <div className="list">
+              {profile.songs.map(s => (
+                <div className="list-item" key={s.id} style={{ cursor: 'pointer' }} onClick={() => onOpen(s)}>
+                  <div className="grow">
+                    <div className="t">{s.title}</div>
+                    <div className="s">
+                      {[s.album, s.year, s.genre, s.language, voteCount(s.id) > 0 ? `${voteCount(s.id)} votes` : '']
+                        .filter(Boolean).join(' · ')}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ---------- Store (usdb.animux.de catalog) ----------
 
 function StoreView() {
@@ -745,6 +905,7 @@ function StoreView() {
   const [title, setTitle] = useState('');
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<StoreSearchResult | null>(null);
+  const [featured, setFeatured] = useState<StoreSong[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -758,6 +919,13 @@ function StoreView() {
     s.on('store', onStore);
     return () => { s.off('store', onStore); };
   }, []);
+
+  // Featured: newest uploads on usdb, shown when logged in and no search yet
+  useEffect(() => {
+    if (status?.loggedIn && !result) {
+      api.storeFeatured().then(r => setFeatured(r.songs)).catch(() => setFeatured([]));
+    }
+  }, [status?.loggedIn, result]);
 
   const search = async (p = page) => {
     setSearching(true); setError('');
@@ -782,8 +950,15 @@ function StoreView() {
   };
 
   const jobFor = (id: number) => status?.jobs.find(j => j.id === id);
-  const activeJobs = (status?.jobs ?? []).filter(j => j.status !== 'done' && j.status !== 'error').slice(-10).reverse();
-  const recentDone = (status?.jobs ?? []).filter(j => j.status === 'done' || j.status === 'error').slice(-5).reverse();
+  const jobs = [...(status?.jobs ?? [])].sort((a, b) => {
+    const rank = (s: string) => ({ downloading: 0, fetching: 1, queued: 2, done: 3, error: 4, cancelled: 5 }[s] ?? 6);
+    return rank(a.status) - rank(b.status);
+  });
+  const activeJobs = jobs.filter(j => !['done', 'error', 'cancelled'].includes(j.status));
+  const finishedJobs = jobs.filter(j => ['done', 'error', 'cancelled'].includes(j.status)).slice(0, 8);
+
+  const cancelJob = (id: number) => api.storeCancel(id).then(refreshStatus).catch(() => {});
+  const clearJobs = () => api.storeClearJobs().then(refreshStatus).catch(() => {});
 
   return (
     <>
@@ -812,23 +987,49 @@ function StoreView() {
         {error && <div className="notice error">{error}</div>}
       </div>
 
-      {activeJobs.length > 0 && (
+      {(activeJobs.length > 0 || finishedJobs.length > 0) && (
         <div className="store-jobs">
+          <div className="filter-row" style={{ marginBottom: 4 }}>
+            <span className="section-title" style={{ margin: 0 }}>Downloads</span>
+            {finishedJobs.length > 0 && (
+              <button className="btn small" onClick={clearJobs}>Clear finished</button>
+            )}
+          </div>
           {activeJobs.map(j => (
             <div className="store-job" key={j.id}>
-              <span className="spinner" /> {j.song ? `${j.song.artist} - ${j.song.title}` : `#${j.id}`} — {j.message}
+              {j.status === 'downloading' ? <span className="spinner" /> : <span className="muted">{j.status === 'queued' ? '⏳' : '…'}</span>}
+              <div className="grow">
+                <div>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
+                <div className="s muted small">{j.message}</div>
+                {j.progress != null && (
+                  <div className="progress"><div className="progress-fill" style={{ width: `${j.progress}%` }} /></div>
+                )}
+              </div>
+              <button className="btn small danger" onClick={() => cancelJob(j.id)}>Cancel</button>
+            </div>
+          ))}
+          {finishedJobs.map(j => (
+            <div className="store-job done" key={j.id}>
+              <span>{j.status === 'done' ? '✓' : j.status === 'cancelled' ? '⊘' : '✕'}</span>
+              <div className="grow">
+                <div>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
+                <div className="s muted small">{j.message}</div>
+              </div>
             </div>
           ))}
         </div>
       )}
-      {recentDone.length > 0 && (
-        <div className="store-jobs done">
-          {recentDone.map(j => (
-            <div className="store-job" key={j.id}>
-              {j.status === 'done' ? '✓' : '✕'} {j.song ? `${j.song.artist} - ${j.song.title}` : `#${j.id}`} — {j.message}
-            </div>
-          ))}
-        </div>
+
+      {!result && featured && featured.length > 0 && (
+        <>
+          <div className="section-title">New on usdb</div>
+          <div className="store-results">
+            {featured.map(s => (
+              <StoreSongRow key={s.id} song={s} job={jobFor(s.id)}
+                onDownload={() => download(s.id)} />
+            ))}
+          </div>
+        </>
       )}
 
       {result && (
@@ -840,32 +1041,38 @@ function StoreView() {
             <button className="btn small" disabled={result.page === 0 || searching} onClick={() => search(result.page - 1)}>← Prev</button>
             <button className="btn small" disabled={searching || (result.songs.length < result.pageSize)} onClick={() => search(result.page + 1)}>Next →</button>
           </div>
-          {result.songs.map(s => {
-            const job = jobFor(s.id);
-            const downloading = job && !['done', 'error'].includes(job.status);
-            return (
-              <div className="store-row" key={s.id}>
-                <img className="store-cover" src={api.storeCoverUrl(s.id)} alt="" loading="lazy"
-                  onError={e => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
-                <div className="grow">
-                  <div className="t">{s.artist} — {s.title}</div>
-                  <div className="s">
-                    {[s.genre, s.year, s.language, s.edition, s.goldenNotes && 'golden notes', s.rating && `★${s.rating}`]
-                      .filter(Boolean).join(' · ')}
-                  </div>
-                  {job && <div className="s">{job.message}</div>}
-                </div>
-                <button className="btn small primary"
-                  disabled={!!downloading || job?.status === 'done'}
-                  onClick={() => download(s.id)}>
-                  {job?.status === 'done' ? 'Downloaded' : downloading ? job!.status : 'Download'}
-                </button>
-              </div>
-            );
-          })}
+          {result.songs.map(s => (
+            <StoreSongRow key={s.id} song={s} job={jobFor(s.id)}
+              onDownload={() => download(s.id)} />
+          ))}
           {result.songs.length === 0 && <div className="empty">No songs found.</div>}
         </div>
       )}
     </>
+  );
+}
+
+function StoreSongRow({ song, job, onDownload }: {
+  song: StoreSong; job?: StoreJob; onDownload: () => void;
+}) {
+  const downloading = job && !['done', 'error', 'cancelled'].includes(job.status);
+  return (
+    <div className="store-row">
+      <img className="store-cover" src={api.storeCoverUrl(song.id)} alt="" loading="lazy"
+        onError={e => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
+      <div className="grow">
+        <div className="t">{song.artist} — {song.title}</div>
+        <div className="s">
+          {[song.genre, song.year, song.language, song.edition, song.goldenNotes && 'golden notes', song.rating && `★${song.rating}`]
+            .filter(Boolean).join(' · ')}
+        </div>
+        {job && <div className="s">{job.message}{job.progress != null ? ` ${job.progress}%` : ''}</div>}
+      </div>
+      <button className="btn small primary"
+        disabled={!!downloading || job?.status === 'done'}
+        onClick={onDownload}>
+        {job?.status === 'done' ? 'Downloaded' : downloading ? job!.status : 'Download'}
+      </button>
+    </div>
   );
 }

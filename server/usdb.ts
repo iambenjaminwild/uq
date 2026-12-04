@@ -1,9 +1,6 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { promisify } from 'node:util';
-
-const execFileP = promisify(execFile);
 
 export interface UsdbConfig {
   baseUrl: string;
@@ -27,8 +24,9 @@ export interface StoreSong {
 
 export interface DownloadJob {
   id: number;
-  status: 'queued' | 'fetching' | 'downloading' | 'done' | 'error';
+  status: 'queued' | 'fetching' | 'downloading' | 'done' | 'error' | 'cancelled';
   message: string;
+  progress: number | null; // 0-100 while downloading media
   song?: StoreSong;
 }
 
@@ -193,21 +191,41 @@ function safeName(s: string): string {
   return s.replace(/[\\/:*?"<>|\u001f-]/g, '').trim() || 'song';
 }
 
-async function ytdlpAudio(url: string, outBase: string): Promise<string | null> {
-  // bestaudio → mp3 via ffmpeg
-  try {
-    await execFileP('yt-dlp', [
+function ytdlpAudio(
+  url: string, outBase: string,
+  onProgress?: (pct: number) => void,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  return new Promise((resolve) => {
+    const child = spawn('yt-dlp', [
       '-f', 'bestaudio/best', '-x', '--audio-format', 'mp3',
-      '--no-playlist', '-o', `${outBase}.%(ext)s`, url,
-    ], { timeout: 300_000, maxBuffer: 4 * 1024 * 1024 });
-    for (const ext of ['mp3', 'm4a', 'ogg', 'opus', 'webm']) {
-      const p = `${outBase}.${ext}`;
-      if (fs.existsSync(p)) return p;
-    }
-    return null;
-  } catch {
-    return null;
-  }
+      '--newline', '--no-playlist', '-o', `${outBase}.%(ext)s`, url,
+    ]);
+    let buf = '';
+    const onData = (d: Buffer) => {
+      buf += d.toString();
+      const lines = buf.split('\n');
+      buf = lines.pop() ?? '';
+      for (const line of lines) {
+        const m = /\[download\]\s+([\d.]+)%/.exec(line);
+        if (m) onProgress?.(Math.min(99, Number(m[1])));
+      }
+    };
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
+    const onAbort = () => child.kill('SIGKILL');
+    signal?.addEventListener('abort', onAbort, { once: true });
+    child.on('close', (code) => {
+      signal?.removeEventListener('abort', onAbort);
+      if (code !== 0 || signal?.aborted) return resolve(null);
+      for (const ext of ['mp3', 'm4a', 'ogg', 'opus', 'webm']) {
+        const p = `${outBase}.${ext}`;
+        if (fs.existsSync(p)) return resolve(p);
+      }
+      resolve(null);
+    });
+    child.on('error', () => resolve(null));
+  });
 }
 
 async function directDownload(url: string, dest: string): Promise<boolean> {
@@ -224,6 +242,7 @@ export class Store {
   onJob?: (job: DownloadJob) => void;
   private queue: number[] = [];
   private running = false;
+  private aborts = new Map<number, AbortController>();
 
   constructor(private client: UsdbClient, private songsDir: string) {}
 
@@ -242,11 +261,32 @@ export class Store {
 
   enqueue(id: number, song?: StoreSong) {
     if (this.jobs.has(id)) return this.jobs.get(id);
-    const job: DownloadJob = { id, status: 'queued', message: 'queued', song };
+    const job: DownloadJob = { id, status: 'queued', message: 'queued', progress: null, song };
     this.jobs.set(id, job);
     this.queue.push(id);
     void this.pump();
     return job;
+  }
+
+  cancel(id: number): boolean {
+    const job = this.jobs.get(id);
+    if (!job) return false;
+    if (job.status === 'queued') {
+      this.queue = this.queue.filter(q => q !== id);
+      job.status = 'cancelled';
+      job.message = 'cancelled';
+      this.onJob?.(job);
+      return true;
+    }
+    const ac = this.aborts.get(id);
+    if (ac) { ac.abort(); return true; }
+    return false;
+  }
+
+  clearFinished() {
+    for (const [k, v] of this.jobs) {
+      if (['done', 'error', 'cancelled'].includes(v.status)) this.jobs.delete(k);
+    }
   }
 
   private async pump() {
@@ -255,13 +295,24 @@ export class Store {
     while (this.queue.length) {
       const id = this.queue.shift()!;
       const job = this.jobs.get(id)!;
+      if (job.status === 'cancelled') continue;
+      const ac = new AbortController();
+      this.aborts.set(id, ac);
       try {
         job.status = 'fetching';
         job.message = 'fetching chart…';
-        await this.download(id, job);
+        job.progress = null;
+        await this.download(id, job, ac.signal);
+        if (ac.signal.aborted) {
+          job.status = 'cancelled';
+          job.message = 'cancelled';
+        }
       } catch (e) {
-        job.status = 'error';
-        job.message = (e as Error).message;
+        job.status = ac.signal.aborted ? 'cancelled' : 'error';
+        job.message = ac.signal.aborted ? 'cancelled' : (e as Error).message;
+      } finally {
+        this.aborts.delete(id);
+        job.progress = null;
       }
       this.onJob?.(job);
       // prune old done jobs lazily
@@ -275,7 +326,7 @@ export class Store {
     this.running = false;
   }
 
-  private async download(id: number, job: DownloadJob) {
+  private async download(id: number, job: DownloadJob, signal: AbortSignal) {
     const txt = await this.client.getTxt(id);
     const headers = parseTxtHeaders(txt);
     const artist = headers['ARTIST'] || job.song?.artist || 'Unknown';
@@ -315,22 +366,28 @@ export class Store {
     const audioTag = headers['MP3'] || headers['AUDIO'] || headers['INSTRUMENTAL'] || headers['VOCALS'];
     const wantAudioName = audioTag && !/^https?:/i.test(audioTag) ? audioTag : `${dirName}.mp3`;
 
+    const onProgress = (pct: number) => {
+      job.progress = pct;
+      job.message = `downloading audio… ${pct}%`;
+      this.onJob?.(job);
+    };
     for (const url of [...new Set(mediaCandidates)]) {
       if (/\.(mp3|ogg|oga|opus|m4a|aac|flac|wav)(\?|$)/i.test(url)) {
         const dest = path.join(dir, path.basename(new URL(url).pathname) || wantAudioName);
         if (await directDownload(url, dest)) { audioFile = path.basename(dest); break; }
       } else {
         const outBase = path.join(dir, path.basename(wantAudioName).replace(/\.[^.]+$/, ''));
-        const got = await ytdlpAudio(url, outBase);
+        const got = await ytdlpAudio(url, outBase, onProgress, signal);
         if (got) { audioFile = path.basename(got); break; }
       }
+      if (signal.aborted) break;
     }
 
     // last resort: YouTube search (same trick ultrastar-cli uses)
-    if (!audioFile) {
+    if (!audioFile && !signal.aborted) {
       job.message = 'searching YouTube…';
       const outBase = path.join(dir, path.basename(wantAudioName).replace(/\.[^.]+$/, ''));
-      const got = await ytdlpAudio(`ytsearch1:${artist} ${title}`, outBase);
+      const got = await ytdlpAudio(`ytsearch1:${artist} ${title}`, outBase, onProgress, signal);
       if (got) audioFile = path.basename(got);
     }
 

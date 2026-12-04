@@ -279,3 +279,26 @@ audio { width: 100%; margin: 10px 0; }
 .field input:focus { outline: none; border-color: var(--accent); }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
+
+/* ---------- Download manager / artist / edit ---------- */
+.progress {
+  height: 6px; border-radius: 3px; background: var(--bg3);
+  margin-top: 6px; overflow: hidden;
+}
+.progress-fill {
+  height: 100%; background: var(--accent); border-radius: 3px;
+  transition: width .3s;
+}
+.edit-form {
+  background: var(--bg3); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 14px; margin: 12px 0;
+}
+.artist-wiki {
+  display: flex; gap: 14px; align-items: flex-start;
+  background: var(--bg3); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 14px; margin-bottom: 14px;
+}
+.artist-wiki img { width: 90px; height: 90px; border-radius: 10px; object-fit: cover; flex-shrink: 0; }
+.artist-wiki p { margin: 4px 0 0; }
+.store-job .grow { flex: 1; min-width: 0; }
+.store-job .s { color: var(--muted); font-size: 12px; }

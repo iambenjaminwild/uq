@@ -159,6 +159,52 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
   };
 }
 
+/**
+ * Rewrite #TAG: header values in a .ult/.txt file, preserving note data and
+ * line structure. Tags not present are appended at the end of the header
+ * block (before the first ":" note line). Writes UTF-8.
+ */
+export function updateUltTags(ultPath: string, updates: Record<string, string>): boolean {
+  let buf: Buffer;
+  try { buf = fs.readFileSync(ultPath); } catch { return false; }
+  const hadBom = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
+  const text = decodeUlt(buf);
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/);
+
+  const remaining = new Map(Object.entries(updates).map(([k, v]) => [k.toUpperCase(), v]));
+  const out: string[] = [];
+  let noteIdx = -1;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.startsWith(':')) { // start of note data — keep everything after
+      noteIdx = out.length;
+      out.push(...lines.slice(i));
+      break;
+    }
+    const m = /^#([^:]+):(.*)$/.exec(line);
+    if (m) {
+      const key = m[1].trim().toUpperCase();
+      if (remaining.has(key)) {
+        out.push(`#${m[1].trim()}: ${remaining.get(key)}`);
+        remaining.delete(key);
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  // append any new tags just before the note-data section
+  if (remaining.size) {
+    const newLines = [...remaining.entries()].map(([k, v]) => `#${k}: ${v}`);
+    out.splice(noteIdx === -1 ? out.length : noteIdx, 0, ...newLines);
+  }
+
+  const result = out.join(eol);
+  fs.writeFileSync(ultPath, (hadBom ? '\uFEFF' : '') + result, 'utf8');
+  return true;
+}
+
 export function scanLibrary(songsDir: string): Song[] {
   const songs: Song[] = [];
   const stack: string[] = [songsDir];

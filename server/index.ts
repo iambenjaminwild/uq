@@ -11,6 +11,7 @@ import {
   listPlaylists, parsePlaylist, playlistFileName, writePlaylist,
 } from './playlists.js';
 import { UsdbClient, Store } from './usdb.js';
+import { updateUltTags } from './ult.js';
 import type { PlaylistEntry } from './types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -116,6 +117,70 @@ app.get('/api/library/:id', (req, res) => {
     ...rest,
     difficulty: noteCount ? Math.min(5, Math.round(noteCount / 120)) : null,
     // lyrics included in detail view only
+  });
+});
+
+/** Resolve a song id to its absolute .ult path, guarding against traversal. */
+function songUltPath(id: string): string | null {
+  const song = library.song(id);
+  if (!song) return null;
+  const abs = path.resolve(config.songsDir, song.id);
+  const root = path.resolve(config.songsDir);
+  if (!abs.startsWith(root + path.sep)) return null;
+  return abs;
+}
+
+const EDITABLE_TAGS = ['ARTIST', 'TITLE', 'ALBUM', 'GENRE', 'YEAR', 'LANGUAGE', 'BPM', 'COMMENT', 'TAGS'] as const;
+
+app.put('/api/library/:id', (req, res) => {
+  const ultPath = songUltPath(req.params.id);
+  if (!ultPath) return res.status(404).json({ error: 'not found' });
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const updates: Record<string, string> = {};
+  for (const tag of EDITABLE_TAGS) {
+    const v = body[tag.toLowerCase()];
+    if (typeof v === 'string') updates[tag] = v.trim();
+  }
+  if (Object.keys(updates).length === 0) {
+    return res.status(400).json({ error: 'no editable fields provided' });
+  }
+  if (!updateUltTags(ultPath, updates)) {
+    return res.status(500).json({ error: 'failed to write file' });
+  }
+  library.scan();
+  broadcastParty();
+  res.json({ ok: true, song: publicSong(library.song(req.params.id) ?? null) });
+});
+
+app.delete('/api/library/:id', (req, res) => {
+  const song = library.song(req.params.id);
+  if (!song) return res.status(404).json({ error: 'not found' });
+  const songDir = path.resolve(config.songsDir, path.dirname(song.id));
+  const root = path.resolve(config.songsDir);
+  if (!songDir.startsWith(root + path.sep) && songDir !== root) {
+    return res.status(400).json({ error: 'invalid song path' });
+  }
+  fs.rmSync(songDir, { recursive: true, force: true });
+  library.scan();
+  broadcastParty();
+  res.json({ ok: true });
+});
+
+/** Artist profile: local discography + top tracks by party votes. */
+app.get('/api/artists/:name', (req, res) => {
+  const name = decodeURIComponent(req.params.name).toLowerCase();
+  const songs = library.songs.filter(s => s.artist.toLowerCase() === name);
+  const votes = party.state.votes;
+  const voteCount = (id: string) => votes[id]?.length ?? 0;
+  const withVotes = songs.map(s => ({
+    ...publicSong(s)!,
+    votes: voteCount(s.id),
+  })).sort((a, b) => b.votes - a.votes || (a.title ?? '').localeCompare(b.title ?? ''));
+  res.json({
+    artist: songs[0]?.artist ?? decodeURIComponent(req.params.name),
+    count: songs.length,
+    songs: withVotes,
+    topTracks: withVotes.filter(s => s.votes > 0).slice(0, 5),
   });
 });
 
@@ -228,6 +293,27 @@ app.get('/api/store/cover/:id', async (req, res) => {
   const buf = await usdb.cover(Number(req.params.id));
   if (!buf) return res.status(404).end();
   res.set('content-type', 'image/jpeg').send(buf);
+});
+
+app.get('/api/store/featured', async (_req, res) => {
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    const { songs } = await usdb.listSongs({ order: 'lastchange', start: 0, limit: 24 });
+    res.json({ songs });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+app.post('/api/store/cancel/:id', (req, res) => {
+  res.json({ ok: store.cancel(Number(req.params.id)) });
+});
+
+app.delete('/api/store/jobs', (_req, res) => {
+  store.clearFinished();
+  res.json({ ok: true, jobs: [...store.jobs.values()] });
 });
 
 app.post('/api/store/download/:id', async (req, res) => {

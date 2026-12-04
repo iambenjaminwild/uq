@@ -97,9 +97,17 @@ export interface StoreSong {
 
 export interface StoreJob {
   id: number;
-  status: 'queued' | 'fetching' | 'downloading' | 'done' | 'error';
+  status: 'queued' | 'fetching' | 'downloading' | 'done' | 'error' | 'cancelled';
   message: string;
+  progress: number | null;
   song?: StoreSong;
+}
+
+export interface ArtistProfile {
+  artist: string;
+  count: number;
+  songs: (Song & { votes: number })[];
+  topTracks: (Song & { votes: number })[];
 }
 
 export interface StoreStatus {
@@ -129,6 +137,9 @@ export const api = {
     req<StoreSearchResult>('GET',
       `/api/store/search?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}&start=${page}`),
   storeDownload: (id: number) => req<{ job: StoreJob }>('POST', `/api/store/download/${id}`),
+  storeFeatured: () => req<{ songs: StoreSong[] }>('GET', '/api/store/featured'),
+  storeCancel: (id: number) => req<{ ok: boolean }>('POST', `/api/store/cancel/${id}`),
+  storeClearJobs: () => req<{ ok: boolean; jobs: StoreJob[] }>('DELETE', '/api/store/jobs'),
   storeCoverUrl: (id: number) => `/api/store/cover/${id}`,
   settings: () => req<Settings>('GET', '/api/settings'),
   saveSettings: (data: { usdbUser?: string; usdbPass?: string }) =>
@@ -136,6 +147,10 @@ export const api = {
   library: () => req<{ songs: Song[]; scanning: boolean; scannedAt: number }>('GET', '/api/library'),
   song: (id: string) => req<Song>('GET', `/api/library/${encodeURIComponent(id)}`),
   rescan: () => req<{ songs: number; ms: number }>('POST', '/api/rescan'),
+  updateSong: (id: string, fields: Record<string, string>) =>
+    req<{ ok: boolean; song: Song }>('PUT', `/api/library/${encodeURIComponent(id)}`, fields),
+  deleteSong: (id: string) => req<{ ok: boolean }>('DELETE', `/api/library/${encodeURIComponent(id)}`),
+  artist: (name: string) => req<ArtistProfile>('GET', `/api/artists/${encodeURIComponent(name)}`),
   playlists: () => req<{ playlists: Playlist[] }>('GET', '/api/playlists'),
   createPlaylist: (name: string, fixedOrder = false) =>
     req('POST', '/api/playlists', { name, fixedOrder }),
