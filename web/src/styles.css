@@ -1431,3 +1431,42 @@ html { background: var(--bg); }
 .toggle-row.on .switch { background: var(--accent); }
 .toggle-row.on .switch .knob { left: 21px; }
 .toggle-row:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ---------- Now playing stage ---------- */
+.np-stage .body { padding: 0 16px 20px; }
+.nps-hero {
+  position: relative; padding: 60px 20px 16px; min-height: 150px;
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 4px;
+  background: var(--bg3) center/cover;
+}
+.nps-hero::before {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(to top, var(--bg2) 8%, transparent 75%);
+}
+.nps-hero > * { position: relative; }
+.nps-hero h2 { margin: 0; font-size: 24px; }
+.nps-eyebrow {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 12px; font-weight: 800; letter-spacing: .2em; color: var(--accent);
+}
+.nps-artist { color: var(--muted); font-size: 16px; }
+.nps-singer {
+  margin-top: 6px; align-self: flex-start;
+  background: var(--accent); color: #fff; font-weight: 700; font-size: 13px;
+  padding: 4px 12px; border-radius: 999px;
+}
+.nps-time { margin-top: 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.nps-reactions { justify-content: center; margin: 12px 0 4px; }
+.nps-reactions .reaction-btn { font-size: 24px; padding: 8px 14px; }
+.nps-lyrics {
+  max-height: 42vh; overflow-y: auto; overscroll-behavior: contain;
+  padding: 40px 8px; text-align: center;
+  mask-image: linear-gradient(to bottom, transparent, #000 18%, #000 82%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 18%, #000 82%, transparent);
+}
+.nps-line {
+  padding: 7px 0; font-size: 17px; color: var(--muted);
+  transition: color .3s, transform .3s;
+}
+.nps-line.active { color: var(--text); font-weight: 700; font-size: 19px; transform: scale(1.03); }
+.nps-line.past { opacity: .55; }

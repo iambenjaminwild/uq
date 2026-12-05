@@ -1449,12 +1449,36 @@ app.get('/api/history', (_req, res) => {
 // ---------- live reactions ----------
 const REACTION_EMOJIS = new Set(['👏', '❤️', '🔥', '😂', '🎉', '😮', '🎤', '⭐']);
 
+interface ReactionEntry { emoji: string; songId: string | null; title: string; artist: string; at: number }
+const REACTIONS_FILE = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue-reactions.json');
+let reactionLog: ReactionEntry[] = [];
+try {
+  const raw = JSON.parse(fs.readFileSync(REACTIONS_FILE, 'utf8')) as ReactionEntry[];
+  if (Array.isArray(raw)) reactionLog = raw.filter(e => e && typeof e.at === 'number');
+} catch { /* fresh */ }
+function saveReactions() {
+  try { fs.writeFileSync(REACTIONS_FILE, JSON.stringify(reactionLog.slice(-2000))); } catch { /* ignore */ }
+}
+/** Record a reaction against whatever USDX reports playing right now. */
+function recordReaction(emoji: string) {
+  const np = lastNpPayload?.state === 'playing' ? lastNpPayload : null;
+  reactionLog.push({
+    emoji,
+    songId: np?.songId ?? null,
+    title: np?.title ?? '',
+    artist: np?.artist ?? '',
+    at: Date.now(),
+  });
+  saveReactions();
+}
+
 app.post('/api/reactions', (req, res) => {
   if (!labs.jumbotron || !labs.reactions) {
     return res.status(403).json({ error: 'reactions are off (enable Jumbotron + Reactions in Settings → Labs)' });
   }
   const emoji = String(req.body?.emoji ?? '');
   if (!REACTION_EMOJIS.has(emoji)) return res.status(400).json({ error: 'unknown reaction' });
+  recordReaction(emoji);
   io.emit('reaction', { emoji, at: Date.now() });
   res.json({ ok: true });
 });
@@ -1495,6 +1519,22 @@ app.get('/api/labs/recap', (_req, res) => {
     mvp,
     firstAt: events.length ? Math.min(...events.map(e => e.date)) : null,
     lastAt: events.length ? Math.max(...events.map(e => e.date)) : null,
+    reactions: (() => {
+      const rs = reactionLog.filter(r => r.at >= since);
+      const byEmoji = new Map<string, number>();
+      const bySong = new Map<string, { title: string; artist: string; count: number }>();
+      for (const r of rs) {
+        byEmoji.set(r.emoji, (byEmoji.get(r.emoji) ?? 0) + 1);
+        if (!r.title) continue;
+        const key = r.songId ?? `${r.artist}:${r.title}`;
+        const s = bySong.get(key) ?? { title: r.title, artist: r.artist, count: 0 };
+        s.count++;
+        bySong.set(key, s);
+      }
+      const topEmoji = [...byEmoji.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+      const hyped = [...bySong.values()].sort((a, b) => b.count - a.count)[0] ?? null;
+      return { total: rs.length, topEmoji, hyped };
+    })(),
   });
 });
 
@@ -1550,10 +1590,12 @@ io.on('connection', socket => {
   // live reactions: relay emoji taps to every client (the jumbotron animates them)
   let lastReact = 0;
   socket.on('react', ({ emoji }) => {
+    if (!labs.jumbotron || !labs.reactions) return;
     const e = String(emoji ?? '').slice(0, 8);
     const now = Date.now();
-    if (!e || now - lastReact < 150) return; // light per-socket rate limit
+    if (!REACTION_EMOJIS.has(e) || now - lastReact < 150) return; // whitelist + light rate limit
     lastReact = now;
+    recordReaction(e);
     io.emit('reaction', { emoji: e, at: now });
   });
 });

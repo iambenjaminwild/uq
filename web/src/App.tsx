@@ -108,6 +108,7 @@ export default function App() {
     jumbotron: false, reactions: false, recap: false,
   });
   const [showJumbo, setShowJumbo] = useState(() => location.hash === '#jumbo');
+  const [showNowPlaying, setShowNowPlaying] = useState(false);
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
   const [turnMsg, setTurnMsg] = useState('');
   const [showPlayers, setShowPlayers] = useState(false);
@@ -243,7 +244,8 @@ export default function App() {
   const npPill = (npDisplay || nowSong) ? (
     <button className="np-pill" title="Now playing"
       onClick={() => {
-        const s = npDisplay?.song ?? nowSong;
+        if (npDisplay) { setShowNowPlaying(true); return; }
+        const s = nowSong;
         if (s) { ensureName(); setSelected(s); } else setQueueOpen(true);
       }}>
       <span className="eq"><i /><i /><i /></span>
@@ -807,6 +809,12 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+      {showNowPlaying && usdxNow?.state === 'playing' && (
+        <NowPlayingModal np={usdxNow} party={party} history={historyEntries}
+          reactionsEnabled={labs.jumbotron && labs.reactions}
+          onOpenSong={s => { setShowNowPlaying(false); setSelected(s); }}
+          onClose={() => setShowNowPlaying(false)} />
       )}
     </div>
   );
@@ -2083,6 +2091,8 @@ function RecapModal({ onClose }: { onClose: () => void }) {
       recap.mvp ? `MVP: ${recap.mvp.name} (${recap.mvp.songs} songs, avg ${recap.mvp.avg})` : '',
       recap.bestScore ? `Best score: ${recap.bestScore.player} — ${recap.bestScore.score} on "${recap.bestScore.title}"` : '',
       recap.mostSung ? `Most songs: ${recap.mostSung.name} (${recap.mostSung.songs})` : '',
+      recap.reactions.hyped ? `Crowd favourite: "${recap.reactions.hyped.title}" (${recap.reactions.hyped.count} reactions)` : '',
+      recap.reactions.total ? `${recap.reactions.total} reactions sent ${recap.reactions.topEmoji ?? ''}` : '',
       recap.genres.length ? `Genres: ${recap.genres.slice(0, 3).map(g => `${g.genre} ×${g.count}`).join(', ')}` : '',
     ].filter(Boolean).join('\n');
     navigator.clipboard?.writeText(lines).then(() => {
@@ -2125,6 +2135,19 @@ function RecapModal({ onClose }: { onClose: () => void }) {
                   <span>🎤 Most songs</span>
                   <strong>{recap.mostSung.name}</strong>
                   <span className="muted">{recap.mostSung.songs} sung</span>
+                </div>
+              )}
+              {recap.reactions.hyped && (
+                <div className="recap-row">
+                  <span>{recap.reactions.topEmoji ?? '❤️'} Crowd favourite</span>
+                  <strong>{recap.reactions.hyped.title}</strong>
+                  <span className="muted">{recap.reactions.hyped.artist} · {recap.reactions.hyped.count} reactions</span>
+                </div>
+              )}
+              {recap.reactions.total > 0 && !recap.reactions.hyped && (
+                <div className="recap-row">
+                  <span>Reactions</span>
+                  <strong>{recap.reactions.total} sent tonight {recap.reactions.topEmoji ?? ''}</strong>
                 </div>
               )}
               {recap.genres.length > 0 && (
@@ -2192,8 +2215,8 @@ function HistoryView({ entries, onOpen }: { entries: HistoryEntry[]; onOpen: (s:
     <>
       <h1 className="page-title">History</h1>
       <p className="muted" style={{ marginTop: -6 }}>
-        Songs sung via UltraQueue and scored in USDX. Songs already sung tonight are
-        marked <span className="chip" style={{ padding: '0 8px', fontSize: 12 }}>sung</span> in the library.
+        Songs sung via UltraQueue and scored in USDX. Songs already sung tonight carry
+        a <i className="bi bi-mic-fill" /> mic badge in the library.
       </p>
       {singers.length > 1 && (
         <div className="filter-row" style={{ marginBottom: 10 }}>
@@ -2330,6 +2353,98 @@ function JumboView({ party, usdxNow, songs, reactionsEnabled, onClose }: {
       </div>
 
       <div className="jumbo-clock">{new Date(clock).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
+    </div>
+  );
+}
+
+// ---------- Now playing stage ----------
+
+const REACTIONS = ['👏', '❤️', '🔥', '😂', '🎉', '😮', '🎤', '⭐'];
+
+function NowPlayingModal({ np, party, history, reactionsEnabled, onOpenSong, onClose }: {
+  np: UsdxNow; party: PartyState | null; history: HistoryEntry[];
+  reactionsEnabled: boolean;
+  onOpenSong: (s: Song) => void; onClose: () => void;
+}) {
+  const [song, setSong] = useState<Song | null>(null);
+  const [elapsed, setElapsed] = useState(() => Math.max(0, Date.now() - np.at));
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const lyricsRef = useRef<HTMLDivElement | null>(null);
+  const swipe = useSwipeDown(onClose, 90, e =>
+    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
+    !bodyRef.current || bodyRef.current.scrollTop <= 0);
+
+  useEffect(() => {
+    setSong(null);
+    if (np.songId) api.song(np.songId).then(setSong).catch(() => {});
+  }, [np.songId, np.at]);
+
+  useEffect(() => {
+    const t = setInterval(() => setElapsed(Math.max(0, Date.now() - np.at)), 1000);
+    return () => clearInterval(t);
+  }, [np.at]);
+
+  const lyrics = song?.lyrics ?? [];
+  const dur = song ? Math.max(0, (song.endMs ?? song.lengthMs ?? 0) - (song.startMs ?? 0)) : 0;
+  // approximated position — USDX reports start time, not playhead position
+  const active = dur > 0 && lyrics.length > 0
+    ? Math.min(lyrics.length - 1, Math.floor((elapsed / dur) * lyrics.length))
+    : -1;
+  useEffect(() => {
+    if (active < 0) return;
+    lyricsRef.current?.children[active]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [active]);
+
+  const singer = history.find(e => e.songId && e.songId === np.songId)?.singer
+    ?? party?.queue.find(q => q.songId === np.songId)?.addedBy
+    ?? null;
+
+  const cover = song?.hasCover ? mediaUrl(song.id, 'cover') : null;
+  const mm = Math.floor(elapsed / 60000);
+  const ss = Math.floor((elapsed % 60000) / 1000);
+
+  return (
+    <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
+      <div className="modal np-stage" style={swipe.sheetStyle} ref={bodyRef}
+        onClick={e => e.stopPropagation()} {...swipe.handlers}>
+        <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
+        <div className="nps-hero" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
+          <div className="nps-eyebrow"><span className="eq"><i /><i /><i /></span> NOW PLAYING</div>
+          <h2>{np.title || song?.title || 'Unknown'}</h2>
+          <div className="nps-artist">{np.artist || song?.artist || ''}</div>
+          {singer && <div className="nps-singer"><i className="bi bi-mic-fill" /> {singer} is singing</div>}
+          <div className="nps-time">{mm}:{String(ss).padStart(2, '0')} elapsed</div>
+        </div>
+        <div className="body">
+          {reactionsEnabled && (
+            <div className="reaction-row nps-reactions">
+              {REACTIONS.map(e => (
+                <button key={e} className="reaction-btn" title="Send to the jumbotron"
+                  onClick={() => getSocket().emit('react', { emoji: e })}>{e}</button>
+              ))}
+            </div>
+          )}
+          {lyrics.length > 0 ? (
+            <div className="nps-lyrics" ref={lyricsRef}>
+              {lyrics.map((l, i) => (
+                <div key={i} className={`nps-line ${i === active ? 'active' : i < active ? 'past' : ''}`}>{l}</div>
+              ))}
+            </div>
+          ) : (
+            <p className="muted" style={{ textAlign: 'center', padding: '18px 0' }}>
+              No lyrics in this song file — grab the mic and wing it.
+            </p>
+          )}
+          {song && (
+            <div className="actions" style={{ justifyContent: 'center', marginTop: 10 }}>
+              <button className="btn small" onClick={() => onOpenSong(song)}>
+                <i className="bi bi-info-circle" /> Song details
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -3126,7 +3241,7 @@ function QueueView({ party, onOpen, reactions }: { party: PartyState | null; onO
       )}
       {reactions && nowSong && (
         <div className="reaction-row">
-          {['👏', '❤️', '🔥', '😂', '🎉', '😮', '🎤', '⭐'].map(e => (
+          {REACTIONS.map(e => (
             <button key={e} className="reaction-btn" title="Send to the jumbotron"
               onClick={() => getSocket().emit('react', { emoji: e })}>{e}</button>
           ))}

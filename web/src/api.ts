@@ -225,6 +225,11 @@ export interface SessionRecap {
   mvp: SessionRecap['singers'][number] | null;
   firstAt: number | null;
   lastAt: number | null;
+  reactions: {
+    total: number;
+    topEmoji: string | null;
+    hyped: { title: string; artist: string; count: number } | null;
+  };
 }
 
 export const api = {
