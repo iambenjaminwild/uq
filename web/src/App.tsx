@@ -10,6 +10,11 @@ type Tab = 'songs' | 'artists' | 'albums' | 'playlists' | 'store';
 type SortMode = 'title' | 'artist' | 'year' | 'bpm' | 'votes' | 'newest';
 type ViewMode = 'grid' | 'list';
 
+function fmtTime(sec: number) {
+  const s = Math.max(0, Math.floor(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
 /** Touch-drag-down-to-dismiss for bottom sheets/modals. */
 function useSwipeDown(onClose: () => void, threshold = 90) {
   const startY = useRef<number | null>(null);
@@ -68,6 +73,8 @@ export default function App() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [preview, setPreview] = useState<Song | null>(null);
   const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [previewTime, setPreviewTime] = useState(0);
+  const [previewDur, setPreviewDur] = useState(30);
   const previewRef = useRef<Song | null>(null);
   previewRef.current = preview;
   const PREVIEW_MS = 30000;
@@ -76,19 +83,32 @@ export default function App() {
     const a = new Audio();
     a.preload = 'auto';
     audioRef.current = a;
+    const snippetStart = () => (previewRef.current?.previewStartMs ?? 0) / 1000;
     a.addEventListener('loadedmetadata', () => {
       const t = previewRef.current?.previewStartMs;
       if (t && t > 0) a.currentTime = t / 1000;
+      const start = snippetStart();
+      setPreviewDur(Math.max(1, Math.min(30, (a.duration || 30) - start)));
     });
     a.addEventListener('timeupdate', () => {
-      const start = previewRef.current?.previewStartMs ?? 0;
-      if (a.currentTime * 1000 > start + PREVIEW_MS) a.pause();
+      const start = snippetStart();
+      const pos = Math.max(0, a.currentTime - start);
+      setPreviewTime(pos);
+      if (pos * 1000 >= PREVIEW_MS) a.pause();
     });
     a.addEventListener('play', () => setPreviewPlaying(true));
     a.addEventListener('pause', () => setPreviewPlaying(false));
     a.addEventListener('ended', () => setPreviewPlaying(false));
     return () => a.pause();
   }, []);
+
+  const seekPreview = (posSec: number) => {
+    const a = audioRef.current;
+    if (!a) return;
+    a.currentTime = snippetStartSec() + Math.max(0, Math.min(posSec, previewDur));
+    setPreviewTime(Math.max(0, Math.min(posSec, previewDur)));
+  };
+  const snippetStartSec = () => (previewRef.current?.previewStartMs ?? 0) / 1000;
 
   const togglePreview = (s: Song) => {
     const a = audioRef.current;
@@ -99,6 +119,8 @@ export default function App() {
     }
     previewRef.current = s;
     setPreview(s);
+    setPreviewTime(0);
+    setPreviewDur(30);
     setPreviewPlaying(true);
     a.src = mediaUrl(s.id, 'audio');
     a.play().catch(() => setPreviewPlaying(false));
@@ -419,18 +441,33 @@ export default function App() {
 
       {preview && preview.hasAudio && (
         <div className="mini-player">
-          <div className="mp-thumb" style={preview.hasCover ? { backgroundImage: `url(${mediaUrl(preview.id, 'cover')})` } : undefined}>
-            {!preview.hasCover && <i className="bi bi-music-note-beamed" />}
+          <div className="mp-top">
+            <span className="mp-label"><i className="bi bi-earbuds" /> Preview</span>
+            <span className="mp-time">{fmtTime(previewTime)} / {fmtTime(previewDur)}</span>
           </div>
-          <div className="mp-info" onClick={() => { ensureName(); setSelected(preview); }}>
-            <div className="mp-title">{preview.title}</div>
-            <div className="mp-artist">{preview.artist}</div>
+          <div className="mp-row">
+            <div className="mp-thumb" style={preview.hasCover ? { backgroundImage: `url(${mediaUrl(preview.id, 'cover')})` } : undefined}>
+              {!preview.hasCover && <i className="bi bi-music-note-beamed" />}
+            </div>
+            <div className="mp-info" onClick={() => { ensureName(); setSelected(preview); }}>
+              <div className="mp-title">{preview.title}</div>
+              <div className="mp-artist">{preview.artist}</div>
+            </div>
+            {previewPlaying && <span className="eq"><i /><i /><i /></span>}
+            <button className="mp-btn" onClick={() => togglePreview(preview)}>
+              <i className={`bi ${previewPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
+            </button>
+            <button className="mp-btn" onClick={stopPreview}><i className="bi bi-x-lg" /></button>
           </div>
-          {previewPlaying && <span className="eq"><i /><i /><i /></span>}
-          <button className="mp-btn" onClick={() => togglePreview(preview)}>
-            <i className={`bi ${previewPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
-          </button>
-          <button className="mp-btn" onClick={stopPreview}><i className="bi bi-x-lg" /></button>
+          <input
+            className="mp-scrub"
+            type="range"
+            min={0}
+            max={previewDur}
+            step={0.1}
+            value={Math.min(previewTime, previewDur)}
+            onChange={e => seekPreview(parseFloat(e.target.value))}
+          />
         </div>
       )}
 
