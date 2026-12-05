@@ -1,32 +1,63 @@
 import type { UsdbClient } from './usdb.js';
 
+export type ChartKind = 'song' | 'album';
+
 export interface ChartEntry {
   position: number;
   artist: string;
   title: string;
-  /** usdb song id when a confident match was found */
+  kind: ChartKind;
+  /** usdb song id when a confident match was found (songs only) */
   usdbId: number | null;
+  /** cover art url from the chart feed */
+  image: string | null;
 }
 
-const CHART_URL = 'https://rss.marketingtools.apple.com/api/v2/gb/music/most-played/50/songs.json';
-const OFFICIAL_URL = 'https://www.officialcharts.com/charts/singles-chart/';
+export interface ChartResult {
+  id: string;
+  label: string;
+  url: string;
+  kind: ChartKind;
+  entries: ChartEntry[];
+}
+
+const ITUNES = 'https://itunes.apple.com/gb/rss';
+const CHART_URL = {
+  singles: `${ITUNES}/topsongs/limit=10/json`,
+  songs: `${ITUNES}/topsongs/limit=40/json`,
+  albums: `${ITUNES}/topalbums/limit=25/json`,
+};
+const CHART_PAGE = {
+  singles: 'https://www.officialcharts.com/charts/singles-chart/',
+  songs: 'https://www.officialcharts.com/charts/singles-chart/',
+  albums: 'https://www.officialcharts.com/charts/albums-chart/',
+};
+const META = {
+  singles: { label: 'UK Top 10 Singles', kind: 'song' as const },
+  songs: { label: 'UK Top 40 Songs', kind: 'song' as const },
+  albums: { label: 'UK Top Albums', kind: 'album' as const },
+};
 const CACHE_MS = 6 * 60 * 60 * 1000;
 
-let cache: { at: number; entries: ChartEntry[] } | null = null;
-let inflight: Promise<ChartEntry[]> | null = null;
+const caches = new Map<RawType, { at: number; entries: Omit<ChartEntry, 'usdbId'>[] }>();
+const inflight = new Map<RawType, Promise<Omit<ChartEntry, 'usdbId'>[]>>();
+const matchCaches = new Map<string, { at: number; entries: ChartEntry[] }>();
 
-function parseFeed(json: unknown): { artist: string; title: string }[] {
-  const feed = (json as { feed?: { results?: unknown[] } })?.feed;
-  const out: { artist: string; title: string }[] = [];
-  for (const r of feed?.results ?? []) {
-    const e = r as { 'im:name'?: { label?: string }; 'im:artist'?: { label?: string } };
-    const name = e['im:name']?.label ?? '';
+function parseFeed(json: unknown): Omit<ChartEntry, 'usdbId'>[] {
+  const feed = (json as { feed?: { entry?: unknown[] | unknown } })?.feed;
+  const raw = Array.isArray(feed?.entry) ? feed.entry : feed?.entry ? [feed.entry] : [];
+  const out: Omit<ChartEntry, 'usdbId'>[] = [];
+  for (const r of raw) {
+    const e = r as {
+      'im:name'?: { label?: string };
+      'im:artist'?: { label?: string };
+      'im:image'?: { label?: string }[] | { label?: string };
+    };
+    const title = e['im:name']?.label ?? '';
     const artist = e['im:artist']?.label ?? '';
-    // Apple returns "Artist — Title" in im:name for songs
-    const dash = name.indexOf(' — ');
-    const title = dash > 0 ? name.slice(dash + 3) : name;
-    const art = dash > 0 ? name.slice(0, dash) : artist;
-    if (art && title) out.push({ artist: art, title });
+    const imgs = Array.isArray(e['im:image']) ? e['im:image'] : e['im:image'] ? [e['im:image']] : [];
+    const image = imgs.length ? imgs[imgs.length - 1].label ?? null : null;
+    if (artist && title) out.push({ position: out.length + 1, artist, title, kind: 'song', image });
   }
   return out;
 }
@@ -34,12 +65,6 @@ function parseFeed(json: unknown): { artist: string; title: string }[] {
 const norm = (s: string) =>
   s.toLowerCase().replace(/\(.*?\)|\[.*?\]|feat\.?|ft\.?/g, ' ')
    .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
-
-async function fetchChart(): Promise<{ artist: string; title: string }[]> {
-  const res = await fetch(CHART_URL, { headers: { 'user-agent': 'UltraQueue/0.1' } });
-  if (!res.ok) throw new Error(`chart feed HTTP ${res.status}`);
-  return parseFeed(await res.json());
-}
 
 /** Find the best usdb match for a chart entry, or null. */
 async function matchUsdb(client: UsdbClient, artist: string, title: string): Promise<number | null> {
@@ -65,42 +90,71 @@ async function matchUsdb(client: UsdbClient, artist: string, title: string): Pro
   }
 }
 
-/**
- * UK chart (Apple Music GB top 50 — closest free feed to the Official
- * Singles Chart) with each entry matched against usdb where possible.
- * Requires an authenticated UsdbClient for the matching pass.
- */
-export async function getUkChart(client: UsdbClient): Promise<{
-  source: string; url: string; fetchedAt: number; songs: ChartEntry[];
-}> {
-  const now = Date.now();
-  if (!cache || now - cache.at > CACHE_MS) {
-    if (!inflight) {
-      inflight = (async () => {
-        const raw = await fetchChart();
-        // match usdb with modest concurrency — ~50 searches, cached for 6h
-        const entries: (ChartEntry | undefined)[] = new Array(raw.length);
-        let next = 0;
-        const workers = Array.from({ length: 5 }, async () => {
-          while (next < raw.length) {
-            const i = next++;
-            const s = raw[i];
-            const usdbId = await matchUsdb(client, s.artist, s.title);
-            entries[i] = { position: i + 1, artist: s.artist, title: s.title, usdbId };
-          }
-        });
-        await Promise.all(workers);
-        const done = entries.filter((e): e is ChartEntry => !!e);
-        cache = { at: Date.now(), entries: done };
-        return done;
-      })().finally(() => { inflight = null; });
-    }
-    await inflight;
+type RawType = 'songs' | 'albums';
+
+async function fetchRaw(type: RawType): Promise<Omit<ChartEntry, 'usdbId'>[]> {
+  const res = await fetch(CHART_URL[type], { headers: { 'user-agent': 'UltraQueue/0.1' } });
+  if (!res.ok) throw new Error(`chart feed HTTP ${res.status}`);
+  const entries = parseFeed(await res.json());
+  if (type === 'albums') {
+    // topalbums feed: im:name is the album title — mark kind accordingly
+    return entries.map(e => ({ ...e, kind: 'album' as const }));
   }
+  return entries;
+}
+
+async function getRaw(type: RawType): Promise<Omit<ChartEntry, 'usdbId'>[]> {
+  const now = Date.now();
+  const hit = caches.get(type);
+  if (hit && now - hit.at < CACHE_MS) return hit.entries;
+  if (!inflight.has(type)) {
+    inflight.set(type, fetchRaw(type)
+      .then(entries => {
+        if (entries.length > 0) caches.set(type, { at: Date.now(), entries });
+        return entries;
+      })
+      .finally(() => inflight.delete(type)));
+  }
+  return inflight.get(type)!;
+}
+
+/**
+ * UK charts via the iTunes/Apple RSS feeds (GB store): top 10 singles,
+ * top 40 songs and top albums. Song entries are matched against usdb
+ * (requires an authenticated UsdbClient); albums are not.
+ */
+export async function getChart(client: UsdbClient, type: 'singles' | 'songs' | 'albums'): Promise<ChartResult> {
+  const meta = META[type];
+  const mc = matchCaches.get(type);
+  if (mc && Date.now() - mc.at < CACHE_MS) {
+    return { id: type, label: meta.label, url: CHART_PAGE[type], kind: meta.kind, entries: mc.entries };
+  }
+  // singles is the top 10 slice of the songs chart — share its fetch/match
+  const rawAll = await getRaw(type === 'singles' ? 'songs' : type);
+  const raw = type === 'singles' ? rawAll.slice(0, 10) : rawAll;
+  let entries: ChartEntry[];
+  if (meta.kind === 'song') {
+    const matched = new Array<ChartEntry | undefined>(raw.length);
+    let next = 0;
+    const workers = Array.from({ length: 5 }, async () => {
+      while (next < raw.length) {
+        const i = next++;
+        const e = raw[i];
+        const usdbId = await matchUsdb(client, e.artist, e.title);
+        matched[i] = { ...e, usdbId };
+      }
+    });
+    await Promise.all(workers);
+    entries = matched.filter((e): e is ChartEntry => !!e);
+  } else {
+    entries = raw.map(e => ({ ...e, usdbId: null }));
+  }
+  if (entries.length > 0) matchCaches.set(type, { at: Date.now(), entries });
   return {
-    source: 'Apple Music UK Top 50',
-    url: OFFICIAL_URL,
-    fetchedAt: cache!.at,
-    songs: cache!.entries,
+    id: type,
+    label: meta.label,
+    url: CHART_PAGE[type],
+    kind: meta.kind,
+    entries,
   };
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { api, mediaUrl, type ArtistProfile, type PartyState, type Playlist, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type UsdxStatus } from './api';
+import { api, mediaUrl, type ArtistProfile, type PartyState, type Playlist, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type UsdxStatus } from './api';
 import { ensureName, setVoterName, voterId, voterName } from './voter';
 import { useParty, useUsdxNowPlaying } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
@@ -1796,8 +1796,7 @@ function StoreView() {
   const [featured, setFeatured] = useState<StoreSong[] | null>(null);
   const [topRated, setTopRated] = useState<StoreSong[] | null>(null);
   const [popularSongs, setPopularSongs] = useState<StoreSong[] | null>(null);
-  const [ukChart, setUkChart] = useState<{ source: string; url: string; songs: { position: number; artist: string; title: string; usdbId: number | null }[] } | null>(null);
-  const [chartState, setChartState] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle');
+  const [chartPage, setChartPage] = useState<{ type: 'singles' | 'songs' | 'albums'; data: StoreChart | null; loading: boolean; error: string } | null>(null);
   const [storeArtists, setStoreArtists] = useState<{ artist: string; count: number; sampleId: number }[] | null>(null);
   const [yearSections, setYearSections] = useState<Record<number, StoreSearchResult | 'loading' | 'error'>>({});
   const [yearPick, setYearPick] = useState('');
@@ -1823,10 +1822,6 @@ function StoreView() {
       api.storeFeatured('rating', 5).then(r => setTopRated(r.songs)).catch(() => setTopRated([]));
       api.storeFeatured('views', 6).then(r => setPopularSongs(r.songs)).catch(() => setPopularSongs([]));
       api.storeArtists().then(r => setStoreArtists(r.artists)).catch(() => setStoreArtists([]));
-      setChartState('loading');
-      api.storeUkChart()
-        .then(r => { setUkChart(r); setChartState('ok'); })
-        .catch(() => setChartState('error'));
     }
   }, [status?.loggedIn, result]);
 
@@ -1881,6 +1876,91 @@ function StoreView() {
   const cancelJob = (id: number) => api.storeCancel(id).then(refreshStatus).catch(() => {});
   const clearJobs = () => api.storeClearJobs().then(refreshStatus).catch(() => {});
 
+  const openChart = (type: 'singles' | 'songs' | 'albums') => {
+    setChartPage({ type, data: null, loading: true, error: '' });
+    api.storeChart(type)
+      .then(data => setChartPage(p => p && p.type === type ? { ...p, data, loading: false } : p))
+      .catch(e => setChartPage(p => p && p.type === type ? { ...p, loading: false, error: (e as Error).message } : p));
+  };
+
+  const jobsAside = hasJobs && (
+    <aside className="store-side">
+      <div className="store-side-head">
+        <span><i className="bi bi-download" /> Downloads</span>
+        {finishedJobs.length > 0 && (
+          <button className="btn small" onClick={clearJobs}>Clear</button>
+        )}
+      </div>
+      <div className="store-jobs">
+        {activeJobs.map(j => (
+          <div className="store-job" key={j.id}>
+            {j.status === 'downloading' ? <span className="spinner" /> : <span className="muted"><i className="bi bi-hourglass-split" /></span>}
+            <div className="grow">
+              <div className="t" style={{ fontSize: 13 }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
+              <div className="s muted small">{j.message}</div>
+              {j.progress != null && (
+                <div className="progress"><div className="progress-fill" style={{ width: `${j.progress}%` }} /></div>
+              )}
+            </div>
+            <button className="icon-btn" title="Cancel" onClick={() => cancelJob(j.id)}><i className="bi bi-x-lg" /></button>
+          </div>
+        ))}
+        {finishedJobs.map(j => (
+          <div className="store-job done" key={j.id}>
+            <span>{j.status === 'done' ? <i className="bi bi-check-lg" /> : j.status === 'cancelled' ? <i className="bi bi-slash-circle" /> : <i className="bi bi-x-lg" />}</span>
+            <div className="grow">
+              <div className="t" style={{ fontSize: 13 }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
+              <div className="s muted small">{j.message}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </aside>
+  );
+
+  if (chartPage) {
+    const ch = chartPage;
+    return (
+      <div className="store-layout">
+        <div className="store-main">
+          <button className="btn small store-back" onClick={() => setChartPage(null)}>
+            <i className="bi bi-arrow-left" /> Back to store
+          </button>
+          <h1 className="page-title">{ch.data?.label ?? 'UK chart'}</h1>
+          {ch.loading && <SkeletonStoreRows />}
+          {ch.error && (
+            <div className="notice">
+              <i className="bi bi-exclamation-triangle" /> {ch.error}
+              <button className="btn small" style={{ marginLeft: 8 }} onClick={() => openChart(ch.type)}>Retry</button>
+            </div>
+          )}
+          {ch.data && (
+            <>
+              <div className="section-title">
+                {ch.data.label}
+                <a className="chart-link" href={ch.data.url} target="_blank" rel="noreferrer">
+                  Official Charts <i className="bi bi-box-arrow-up-right" />
+                </a>
+              </div>
+              <div className="store-results chart-list">
+                {ch.data.entries.map(e => (
+                  <ChartRow key={e.position} entry={e}
+                    onDownload={() => e.usdbId != null && download(e.usdbId, {
+                      id: e.usdbId, artist: e.artist, title: e.title,
+                      genre: '', year: '', edition: '', goldenNotes: '',
+                      language: '', creator: '', rating: '', sampleUrl: '',
+                    })}
+                    onSearchArtist={() => { setChartPage(null); searchArtist(e.artist); }} />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+        {jobsAside}
+      </div>
+    );
+  }
+
   return (
     <div className="store-layout">
       <div className="store-main">
@@ -1888,7 +1968,7 @@ function StoreView() {
       {!result && status?.loggedIn && (
         <div className="store-nav">
           <button className="store-nav-chip" onClick={() => document.getElementById('store-hero')?.scrollIntoView({ behavior: 'smooth' })}>Featured</button>
-          <button className="store-nav-chip" onClick={() => document.getElementById('store-chart-sec')?.scrollIntoView({ behavior: 'smooth' })}>UK chart</button>
+          <button className="store-nav-chip" onClick={() => document.getElementById('store-charts-sec')?.scrollIntoView({ behavior: 'smooth' })}>Charts</button>
           <button className="store-nav-chip" onClick={() => document.getElementById('store-artists-sec')?.scrollIntoView({ behavior: 'smooth' })}>Artists</button>
           <button className="store-nav-chip" onClick={() => document.getElementById('store-years-sec')?.scrollIntoView({ behavior: 'smooth' })}>By year</button>
           <button className="store-nav-chip" onClick={() => document.getElementById('store-new-sec')?.scrollIntoView({ behavior: 'smooth' })}>New</button>
@@ -1944,64 +2024,26 @@ function StoreView() {
             ) : null;
           })()}
 
-          {chartState !== 'idle' && (
-            <div id="store-chart-sec">
-              <div className="section-title">
-                {ukChart?.source ?? 'UK chart'}
-                {ukChart && (
-                  <a className="chart-link" href={ukChart.url} target="_blank" rel="noreferrer">
-                    Official Charts <i className="bi bi-box-arrow-up-right" />
-                  </a>
-                )}
-              </div>
-              {chartState === 'loading' && (
-                <div className="store-results">
-                  {Array.from({ length: 8 }).map((_, i) => (
-                    <div className="store-row" key={i}>
-                      <div className="skel skel-line" style={{ width: '100%' }} />
-                    </div>
-                  ))}
-                  <p className="muted small">Fetching the UK chart and matching tracks against usdb — first load can take ~30s.</p>
-                </div>
-              )}
-              {chartState === 'error' && (
-                <div className="notice">
-                  <i className="bi bi-exclamation-triangle" /> Could not load the UK chart.
-                  <button className="btn small" style={{ marginLeft: 8 }}
-                    onClick={() => { setChartState('idle'); setUkChart(null); api.storeUkChart().then(r => { setUkChart(r); setChartState('ok'); }).catch(() => setChartState('error')); }}>
-                    Retry
-                  </button>
-                </div>
-              )}
-              {chartState === 'ok' && ukChart && ukChart.songs.length === 0 && (
-                <p className="muted small">Chart feed returned no entries.</p>
-              )}
-              {chartState === 'ok' && ukChart && ukChart.songs.length > 0 && (
-              <div className="store-results uk-chart">
-                {ukChart.songs.map(c => (
-                  <div className="store-row uk-row" key={c.position}>
-                    <span className="uk-pos">{c.position}</span>
-                    <div className="grow">
-                      <div className="t">{c.artist} — {c.title}</div>
-                    </div>
-                    {c.usdbId != null ? (
-                      <button className="btn small primary"
-                        onClick={() => download(c.usdbId!, {
-                          id: c.usdbId!, artist: c.artist, title: c.title,
-                          genre: '', year: '', edition: '', goldenNotes: '',
-                          language: '', creator: '', rating: '', sampleUrl: '',
-                        })}>
-                        <i className="bi bi-download" /> usdb
-                      </button>
-                    ) : (
-                      <span className="muted small">not on usdb</span>
-                    )}
-                  </div>
-                ))}
-              </div>
-              )}
+          <div id="store-charts-sec">
+            <div className="section-title">UK charts</div>
+            <div className="chart-cards">
+              <button className="chart-card" onClick={() => openChart('singles')}>
+                <i className="bi bi-trophy-fill" />
+                <span className="chart-card-title">UK Top 10 Singles</span>
+                <span className="chart-card-sub">This week's biggest songs</span>
+              </button>
+              <button className="chart-card" onClick={() => openChart('songs')}>
+                <i className="bi bi-music-note-beamed" />
+                <span className="chart-card-title">UK Top 40 Songs</span>
+                <span className="chart-card-sub">Full chart with usdb downloads</span>
+              </button>
+              <button className="chart-card" onClick={() => openChart('albums')}>
+                <i className="bi bi-collection-fill" />
+                <span className="chart-card-title">UK Top Albums</span>
+                <span className="chart-card-sub">This week's album chart</span>
+              </button>
             </div>
-          )}
+          </div>
 
           {storeArtists && storeArtists.length > 0 && (
             <div id="store-artists-sec">
@@ -2098,39 +2140,36 @@ function StoreView() {
       )}
       </div>
 
-      {hasJobs && (
-        <aside className="store-side">
-          <div className="store-side-head">
-            <span><i className="bi bi-download" /> Downloads</span>
-            {finishedJobs.length > 0 && (
-              <button className="btn small" onClick={clearJobs}>Clear</button>
-            )}
-          </div>
-          <div className="store-jobs">
-            {activeJobs.map(j => (
-              <div className="store-job" key={j.id}>
-                {j.status === 'downloading' ? <span className="spinner" /> : <span className="muted"><i className="bi bi-hourglass-split" /></span>}
-                <div className="grow">
-                  <div className="t" style={{ fontSize: 13 }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
-                  <div className="s muted small">{j.message}</div>
-                  {j.progress != null && (
-                    <div className="progress"><div className="progress-fill" style={{ width: `${j.progress}%` }} /></div>
-                  )}
-                </div>
-                <button className="icon-btn" title="Cancel" onClick={() => cancelJob(j.id)}><i className="bi bi-x-lg" /></button>
-              </div>
-            ))}
-            {finishedJobs.map(j => (
-              <div className="store-job done" key={j.id}>
-                <span>{j.status === 'done' ? <i className="bi bi-check-lg" /> : j.status === 'cancelled' ? <i className="bi bi-slash-circle" /> : <i className="bi bi-x-lg" />}</span>
-                <div className="grow">
-                  <div className="t" style={{ fontSize: 13 }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
-                  <div className="s muted small">{j.message}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </aside>
+      {jobsAside}
+    </div>
+  );
+}
+
+function ChartRow({ entry, onDownload, onSearchArtist }: {
+  entry: StoreChartEntry;
+  onDownload: () => void;
+  onSearchArtist: () => void;
+}) {
+  return (
+    <div className="store-row uk-row">
+      <span className="uk-pos">{entry.position}</span>
+      {entry.image
+        ? <img className="store-cover" src={entry.image} alt="" loading="lazy" />
+        : <span className="store-cover chart-cover-ph"><i className="bi bi-music-note-beamed" /></span>}
+      <div className="grow">
+        <div className="t">{entry.artist} — {entry.title}</div>
+        <div className="s muted small">{entry.kind === 'album' ? 'Album' : 'Single'}</div>
+      </div>
+      {entry.usdbId != null ? (
+        <button className="btn small primary" onClick={onDownload}>
+          <i className="bi bi-download" /> usdb
+        </button>
+      ) : entry.kind === 'song' ? (
+        <span className="muted small">not on usdb</span>
+      ) : (
+        <button className="btn small" onClick={onSearchArtist}>
+          <i className="bi bi-search" /> Artist
+        </button>
       )}
     </div>
   );

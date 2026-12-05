@@ -12,7 +12,7 @@ import {
 } from './playlists.js';
 import { UsdbClient, Store } from './usdb.js';
 import type { StoreSong } from './usdb.js';
-import { getUkChart } from './charts.js';
+import { getChart } from './charts.js';
 import { updateUltTags } from './ult.js';
 import type { PlaylistEntry } from './types.js';
 
@@ -449,12 +449,15 @@ app.get('/api/store/artists', async (_req, res) => {
 });
 
 // UK chart (Apple Music GB top 50) with usdb availability per track
-app.get('/api/store/uk-chart', async (_req, res) => {
+app.get('/api/store/chart', async (req, res) => {
+  const type = ['singles', 'songs', 'albums'].includes(String(req.query.type))
+    ? (req.query.type as 'singles' | 'songs' | 'albums')
+    : 'songs';
   try {
     if (!(await store.ensureLogin())) {
       return res.status(401).json({ error: 'usdb login required' });
     }
-    res.json(await getUkChart(usdb));
+    res.json(await getChart(usdb, type));
   } catch (e) {
     res.status(502).json({ error: (e as Error).message });
   }

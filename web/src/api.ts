@@ -137,6 +137,23 @@ export interface StoreSearchResult {
   pageSize: number;
 }
 
+export interface StoreChartEntry {
+  position: number;
+  artist: string;
+  title: string;
+  kind: 'song' | 'album';
+  usdbId: number | null;
+  image: string | null;
+}
+
+export interface StoreChart {
+  id: string;
+  label: string;
+  url: string;
+  kind: 'song' | 'album';
+  entries: StoreChartEntry[];
+}
+
 export interface Settings {
   usdbUser: string | null;
   usdbPassSet: boolean;
@@ -157,7 +174,8 @@ export const api = {
   storeBrowse: (year: number, page = 0) =>
     req<StoreSearchResult>('GET', `/api/store/browse?year=${year}&start=${page}`),
   storeArtists: () => req<{ artists: { artist: string; count: number; sampleId: number }[] }>('GET', '/api/store/artists'),
-  storeUkChart: () => req<{ source: string; url: string; fetchedAt: number; songs: { position: number; artist: string; title: string; usdbId: number | null }[] }>('GET', '/api/store/uk-chart'),
+  storeChart: (type: 'singles' | 'songs' | 'albums' = 'songs') =>
+    req<StoreChart>('GET', `/api/store/chart?type=${type}`),
   storeCancel: (id: number) => req<{ ok: boolean }>('POST', `/api/store/cancel/${id}`),
   storeClearJobs: () => req<{ ok: boolean; jobs: StoreJob[] }>('DELETE', '/api/store/jobs'),
   storeCoverUrl: (id: number) => `/api/store/cover/${id}`,
