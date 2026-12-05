@@ -41,6 +41,10 @@ export interface Song {
   modified: number;
   /** number of note lines in the file (difficulty hint) */
   noteCount: number;
+  /** true if the title carries a [DUET]/(DUET) marker */
+  duet?: boolean;
+  /** ids of other library songs that are versions of the same song */
+  variantIds?: string[];
 }
 
 export interface PlaylistEntry {

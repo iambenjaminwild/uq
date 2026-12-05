@@ -32,6 +32,7 @@ export class Library {
         if (!this.byArtistTitle.has(s.artistTitle)) this.byArtistTitle.set(s.artistTitle, s);
       }
       this.playlists = listPlaylists(this.config.playlistsDir, this.byArtistTitle);
+      this.linkVariants();
     } finally {
       this.scanning = false;
       this.lastScan = Date.now();
@@ -46,5 +47,29 @@ export class Library {
 
   song(id: string): Song | undefined {
     return this.byId.get(id);
+  }
+
+  /**
+   * Group songs that differ only by a [DUET]/(DUET) marker in the title.
+   * Songs in a multi-member group get `duet` (has the marker) and
+   * `variantIds` (the other versions) so the UI can offer a chooser.
+   */
+  private linkVariants() {
+    const DUET_MARKER = /\s*[\[\(]\s*duet\s*[\]\)]\s*/gi;
+    const isDuet = (t: string) => /[\[\(]\s*duet\s*[\]\)]/i.test(t);
+    const groups = new Map<string, Song[]>();
+    for (const s of this.songs) {
+      const baseTitle = s.title.replace(DUET_MARKER, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+      const key = `${s.artist.toLowerCase()}::${baseTitle}`;
+      const g = groups.get(key);
+      if (g) g.push(s); else groups.set(key, [s]);
+    }
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      for (const s of g) {
+        s.duet = isDuet(s.title) || s.tags.some(t => t.toLowerCase() === 'duet');
+        s.variantIds = g.filter(o => o !== s).map(o => o.id);
+      }
+    }
   }
 }

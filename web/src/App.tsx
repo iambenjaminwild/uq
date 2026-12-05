@@ -388,6 +388,7 @@ export default function App() {
           onToggleFav={() => toggleFav(selected.id)}
           onChanged={rescan}
           onOpenArtist={name => { setSelected(null); setArtistView(name); }}
+          onSwapSong={setSelected}
           onClose={() => setSelected(null)}
         />
       )}
@@ -545,6 +546,7 @@ function SongCard({ song, votes, queued, fav, selectMode, checked, onCheck, onOp
         <div className="artist">{song.artist || song.file}</div>
         <div className="badges">
           {song.language && <span className="badge lang">{song.language}</span>}
+          {song.duet && <span className="badge duet"><i className="bi bi-people-fill" /> DUET</span>}
           {votes > 0 && <span className="badge vote"><i className="bi bi-hand-thumbs-up" /> {votes}</span>}
           {queued && <span className="badge queued">queued</span>}
           {fav && <span className="badge fav"><i className="bi bi-star-fill" /></span>}
@@ -576,6 +578,7 @@ function SongRow({ song, votes, queued, fav, selectMode, checked, onCheck, onOpe
       </div>
       <div className="song-row-badges">
         {song.language && <span className="badge lang">{song.language}</span>}
+        {song.duet && <span className="badge duet"><i className="bi bi-people-fill" /> DUET</span>}
         {votes > 0 && <span className="badge vote"><i className="bi bi-hand-thumbs-up" /> {votes}</span>}
         {queued && <span className="badge queued">queued</span>}
         {fav && <span className="badge fav"><i className="bi bi-star-fill" /></span>}
@@ -584,10 +587,10 @@ function SongRow({ song, votes, queued, fav, selectMode, checked, onCheck, onOpe
   );
 }
 
-function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onClose }: {
+function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onSwapSong, onClose }: {
   song: Song; party: PartyState | null; fav: boolean;
   onToggleFav: () => void; onChanged: () => void;
-  onOpenArtist: (name: string) => void; onClose: () => void;
+  onOpenArtist: (name: string) => void; onSwapSong: (s: Song) => void; onClose: () => void;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [addingTo, setAddingTo] = useState('');
@@ -598,6 +601,7 @@ function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onC
   const [editFields, setEditFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [variants, setVariants] = useState<Song[]>([]);
   const previewStarted = useRef(false);
   const myId = voterId();
   const myName = voterName() || 'Guest';
@@ -608,9 +612,16 @@ function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onC
 
   useEffect(() => {
     setDetail(null);
+    setVariants([]);
     previewStarted.current = false;
     api.song(song.id).then(setDetail).catch(() => {});
     api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
+    // load other versions (e.g. [DUET] vs original) for the variant picker
+    const ids = song.variantIds ?? [];
+    if (ids.length) {
+      Promise.all(ids.map(id => api.song(id).catch(() => null)))
+        .then(list => setVariants([song, ...list.filter((s): s is Song => !!s)]));
+    }
     return () => { audioRef.current?.pause(); };
   }, [song.id]);
 
@@ -761,6 +772,19 @@ function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onC
               {playlists.map(p => <option key={p.file} value={p.file}>{p.name}</option>)}
             </select>
           </div>
+
+          {variants.length > 1 && (
+            <div className="variant-picker">
+              <span className="muted small"><i className="bi bi-people" /> Versions:</span>
+              {variants.map(v => (
+                <button key={v.id}
+                  className={`chip ${v.id === song.id ? 'active' : ''}`}
+                  onClick={() => v.id !== song.id && onSwapSong(v)}>
+                  {v.duet ? <><i className="bi bi-people-fill" /> Duet</> : 'Original'}
+                </button>
+              ))}
+            </div>
+          )}
           {msg && <div className="notice">{msg}</div>}
           {votes && votes.votes.length > 0 && (
             <div className="notice">

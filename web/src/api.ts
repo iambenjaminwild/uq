@@ -30,6 +30,8 @@ export interface Song {
   hasBackground: boolean;
   modified: number;
   difficulty: number | null;
+  duet?: boolean;
+  variantIds?: string[];
 }
 
 export interface PlaylistEntry { artist: string; title: string }
