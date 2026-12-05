@@ -94,8 +94,11 @@ type
       UqQrPanel:      integer;
       UqQrStatic:     integer;
       UqQrCaption:    integer;
+      UqQrCaption2:   integer;
       UqSlidersHidden: boolean;
       UqBuiltAvatars: integer;
+      UqManualMode:   boolean;
+      UqManualBtn:    integer;
 
     public
       Goto_SingScreen: boolean; //If true then next Screen in SingScreen
@@ -123,6 +126,7 @@ type
       procedure GenerateAvatars();
       procedure SyncNewAvatars();
       procedure SetPlayerAvatar(Player: integer);
+      procedure ApplyUqMode();
   end;
 
 var
@@ -249,6 +253,14 @@ begin
           AvatarTarget := PlayerAvatars[PlayerIndex];
         end;
       end;
+
+      // UltraQueue clean/manual mode toggle button
+      if (UqRosterCount > 0) and (UqManualBtn >= 0) and Button[UqManualBtn].Visible and
+         InRegion(X, Y, Button[UqManualBtn].GetMouseOverArea) then
+      begin
+        UqManualMode := not UqManualMode;
+        ApplyUqMode;
+      end;
     end;
   end;
 end;
@@ -333,6 +345,14 @@ begin
           UqSlidersHidden := not UqSlidersHidden;
           SelectsS[PlayerColor].Visible := not UqSlidersHidden;
           SelectsS[PlayerSelectLevel].Visible := not UqSlidersHidden;
+        end;
+
+      // UltraQueue: M toggles clean UQ mode vs full manual setup
+      SDLK_M:
+        if UqRosterCount > 0 then
+        begin
+          UqManualMode := not UqManualMode;
+          ApplyUqMode;
         end;
 
       // Templates for Names Mod
@@ -632,6 +652,40 @@ begin
   UqBuiltAvatars := High(AvatarsList);
 end;
 
+{ Applies UltraQueue clean vs manual mode: clean hides the avatar carousel
+  (handled per-frame in SetAvatarScroll) plus the colour/level sliders and
+  shows the roster rail; manual is the stock USDX look. }
+procedure TScreenName.ApplyUqMode();
+var
+  I: integer;
+  Clean: boolean;
+begin
+  Clean := (UqRosterCount > 0) and (not UqManualMode);
+
+  UqSlidersHidden := Clean;
+  SelectsS[PlayerColor].Visible := not UqSlidersHidden;
+  SelectsS[PlayerSelectLevel].Visible := not UqSlidersHidden;
+
+  Text[UqRosterHeader].Visible := Clean;
+  for I := 0 to UIni.IMaxPlayerCount - 1 do
+    Text[UqRosterText[I]].Visible := Clean and
+      (((I < UqRosterCount) and (I < 6)) or ((I = 6) and (UqRosterCount > 6)));
+
+  if UqQrPanel >= 0 then Statics[UqQrPanel].Visible := Clean;
+  if UqQrStatic >= 0 then Statics[UqQrStatic].Visible := Clean;
+  if UqQrCaption >= 0 then Text[UqQrCaption].Visible := Clean;
+  if UqQrCaption2 >= 0 then Text[UqQrCaption2].Visible := Clean;
+
+  if UqManualBtn >= 0 then
+  begin
+    Button[UqManualBtn].Visible := (UqRosterCount > 0);
+    if UqManualMode then
+      Button[UqManualBtn].Text[0].Text := 'Use UltraQueue'
+    else
+      Button[UqManualBtn].Text[0].Text := 'Set up manually';
+  end;
+end;
+
 procedure TScreenName.ChangeSelectPlayerPosition(Player: integer);
 begin
   Button[PlayerSelect].X := Theme.Name.PlayerSelect[Player].X + Theme.Name.PlayerSelectCurrent.X;
@@ -876,17 +930,29 @@ begin
 
   isScrolling := false;
 
-  // UltraQueue bridge widgets (right column + bottom-right panel)
-  UqRosterHeader := AddText(572, 286, 0, 0, 0, 0, 15, 0.65, 0.65, 0.75, 0,
+  // UltraQueue bridge widgets (right rail: roster list + QR panel)
+  UqRosterHeader := AddText(590, 292, 0, 0, 0, 0, 15, 0.65, 0.65, 0.75, 0,
     'ULTRAQUEUE PLAYERS', false, 0, 1, false);
   for I := 0 to UIni.IMaxPlayerCount - 1 do
-    UqRosterText[I] := AddText(576, 308 + I * 18, 0, 0, 0, 0, 16, 1, 1, 1, 0,
+    UqRosterText[I] := AddText(594, 314 + I * 17, 0, 0, 0, 0, 16, 1, 1, 1, 0,
       '', false, 0, 1, false);
   UqQrPanel := -1;
   UqQrStatic := -1;
   UqQrCaption := -1;
+  UqQrCaption2 := -1;
 
   GenerateAvatars();
+
+  // UltraQueue manual/clean-mode toggle (bottom-left, click or press M)
+  UqManualMode := false;
+  UqManualBtn := AddButton(Theme.Name.PlayerButtonName);
+  Button[UqManualBtn].X := 24;
+  Button[UqManualBtn].Y := 504;
+  Button[UqManualBtn].W := 180;
+  Button[UqManualBtn].H := 34;
+  Button[UqManualBtn].Text[0].Text := 'Set up manually';
+  Button[UqManualBtn].Selectable := false;
+  Button[UqManualBtn].Visible := false;
 
   NumVisibleAvatars := Theme.Name.PlayerScrollAvatar.NumAvatars;
   DistanceVisibleAvatars := Theme.Name.PlayerScrollAvatar.DistanceAvatars;
@@ -974,27 +1040,17 @@ begin
 
   Interaction := 0;
 
-  // UltraQueue roster list (right column, max 6 + overflow line)
+  // UltraQueue roster list content (right rail, max 6 + overflow line);
+  // visibility is applied by ApplyUqMode below
   for I := 0 to UIni.IMaxPlayerCount - 1 do
   begin
     if I < UqRosterCount then
       Text[UqRosterText[I]].Text := IntToStr(I + 1) + '. ' + Ini.Name[I]
     else
       Text[UqRosterText[I]].Text := '';
-    Text[UqRosterText[I]].Visible := (I < UqRosterCount) and (I < 6);
   end;
   if UqRosterCount > 6 then
-  begin
     Text[UqRosterText[6]].Text := '+' + IntToStr(UqRosterCount - 6) + ' more in UltraQueue';
-    Text[UqRosterText[6]].Visible := true;
-  end;
-  Text[UqRosterHeader].Visible := (UqRosterCount > 0);
-
-  // when UltraQueue owns the roster, keep the manual color/level sliders
-  // hidden by default (press O to toggle them back for manual adjustments)
-  UqSlidersHidden := (UqRosterCount > 0);
-  SelectsS[PlayerColor].Visible := not UqSlidersHidden;
-  SelectsS[PlayerSelectLevel].Visible := not UqSlidersHidden;
 
   // UltraQueue QR join code (contained panel, bottom-right corner)
   Dir := RemoteSongsDir;
@@ -1005,38 +1061,31 @@ begin
     begin
       if UqQrPanel < 0 then
       begin
-        Panel.X := 618; Panel.Y := 396; Panel.W := 178; Panel.H := 170; Panel.Z := 0.9;
+        Panel.X := 580; Panel.Y := 432; Panel.W := 200; Panel.H := 96; Panel.Z := 0.9;
         Panel.ColR := 0.05; Panel.ColG := 0.05; Panel.ColB := 0.08; Panel.Color := '';
         UqQrPanel := AddStaticColorRectangle(Panel);
-      end
-      else
-        Statics[UqQrPanel].Visible := true;
+      end;
       if UqQrStatic < 0 then
       begin
         UqQrStatic := Length(Statics);
         SetLength(Statics, UqQrStatic + 1);
         Statics[UqQrStatic] := TStatic.Create(Renderer.LoadTexture(QRPath));
-        Statics[UqQrStatic].Texture.X := 644;
-        Statics[UqQrStatic].Texture.Y := 426;
-        Statics[UqQrStatic].Texture.W := 126;
-        Statics[UqQrStatic].Texture.H := 126;
+        Statics[UqQrStatic].Texture.X := 590;
+        Statics[UqQrStatic].Texture.Y := 440;
+        Statics[UqQrStatic].Texture.W := 80;
+        Statics[UqQrStatic].Texture.H := 80;
         Statics[UqQrStatic].Texture.Z := 1;
-        Statics[UqQrStatic].Visible := true;
-      end
-      else
-        Statics[UqQrStatic].Visible := true;
+      end;
       if UqQrCaption < 0 then
-        UqQrCaption := AddText(618, 404, 178, 20, 0, 0, 13, 0.85, 0.85, 0.95, 1,
-          'Scan to join UltraQueue', false, 0, 1, false);
-      Text[UqQrCaption].Visible := true;
-    end
-    else
-    begin
-      if UqQrPanel >= 0 then Statics[UqQrPanel].Visible := false;
-      if UqQrStatic >= 0 then Statics[UqQrStatic].Visible := false;
-      if UqQrCaption >= 0 then Text[UqQrCaption].Visible := false;
+        UqQrCaption := AddText(678, 462, 96, 18, 0, 0, 13, 0.85, 0.85, 0.95, 1,
+          'Scan to join', false, 0, 1, false);
+      if UqQrCaption2 < 0 then
+        UqQrCaption2 := AddText(678, 480, 96, 18, 0, 0, 13, 0.85, 0.85, 0.95, 1,
+          'UltraQueue', false, 0, 1, false);
     end;
   end;
+
+  ApplyUqMode;
 
   if not Help.SetHelpID(ID) then
     Log.LogWarn('No Entry for Help-ID ' + ID, 'ScreenName');
@@ -1052,6 +1101,15 @@ var
   X:        real;
   Factor:   real;
 begin
+
+  // UltraQueue clean mode: the avatar carousel is hidden entirely
+  if (UqRosterCount > 0) and (not UqManualMode) then
+  begin
+    for B := 0 to High(AvatarsList) do
+      if B < Length(PlayerAvatarButton) then
+        Button[PlayerAvatarButton[B]].Visible := false;
+    Exit;
+  end;
 
   VS := Length(AvatarsList);
 

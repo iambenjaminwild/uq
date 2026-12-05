@@ -974,6 +974,50 @@ function PlayersView({ activePlayer, onActiveChange }: {
     <div className="players-view">
       <h1 className="page-title">Players</h1>
 
+      <div className="player-active">
+        {activePlayer ? (
+          <div className="pa-row">
+            <PlayerAvatar p={activePlayer} size={44} />
+            <div className="pa-meta">
+              <div className="pa-name">{activePlayer.name}</div>
+              <div className="pa-sub">
+                Playing as this player
+                {activePlayer.usdxName ? ` · USDX slot: ${activePlayer.usdxName}` : ' · matched to USDX scores by name'}
+              </div>
+            </div>
+            <div className="pa-actions">
+              <button className="icon-btn" title="Edit player" onClick={() => startEdit(activePlayer)}>
+                <i className="bi bi-pencil" />
+              </button>
+              <button className="icon-btn" title="Change avatar"
+                onClick={() => { setAvatarFor(activePlayer); setEditing(null); }}>
+                <i className="bi bi-camera" />
+              </button>
+              <button className="btn small" onClick={() => activate(null)}>Stop</button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="pa-row">
+              <span className="pa-guest"><i className="bi bi-person" /></span>
+              <div className="pa-meta">
+                <div className="pa-name">Browsing as guest</div>
+                <div className="pa-sub">Pick a player to track votes, queue adds and USDX scores</div>
+              </div>
+            </div>
+            {board && board.some(p => !p.synthetic) && (
+              <div className="pa-join">
+                {board.filter(p => !p.synthetic).map(p => (
+                  <button key={p.id} className="welcome-player" onClick={() => activate(p)}>
+                    <PlayerAvatar p={p} size={18} /> {p.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
       <div className="player-create">
         <input value={newName} onChange={e => setNewName(e.target.value)}
           placeholder="New player name…" maxLength={40}
@@ -1062,9 +1106,16 @@ function PlayersView({ activePlayer, onActiveChange }: {
                 <span className="lb-rank">{medal(p.rank)}</span>
                 <span className="lb-name">
                   <PlayerAvatar p={p} size={24} />
-                  {p.name}
-                  {p.synthetic && <em className="lb-you">usdx</em>}
-                  {activePlayer?.id === p.id && <em className="lb-you">you</em>}
+                  <span className="lb-namecol">
+                    <span className="lb-nameline">
+                      {p.name}
+                      {p.synthetic && <em className="lb-you">usdx</em>}
+                      {activePlayer?.id === p.id && <em className="lb-you">you</em>}
+                    </span>
+                    <span className="lb-sub">
+                      {p.usdx ? `${p.usdx.games} sung · avg ${p.usdx.avg} · best ${p.usdx.best}` : `${p.stats.votes} votes · ${p.stats.queued} queued`}
+                    </span>
+                  </span>
                 </span>
                 <span>{p.stats.votes}</span>
                 <span>{p.stats.queued}</span>
