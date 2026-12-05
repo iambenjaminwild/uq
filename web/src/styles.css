@@ -1188,3 +1188,24 @@ audio { width: 100%; margin: 10px 0; }
 @media (max-width: 959px) {
   .store-side { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
 }
+
+/* ---------- App boot / queue drag ---------- */
+.app-boot {
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 16px; min-height: 55vh;
+}
+.app-boot .boot-logo { font-size: 48px; font-weight: 800; letter-spacing: -2px; }
+.app-boot .boot-logo span { color: var(--accent); }
+.drag-handle {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; margin: 0 -4px 0 -6px; cursor: grab; color: var(--muted);
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  font-size: 15px;
+}
+.drag-handle:active { cursor: grabbing; color: var(--text); }
+.list-item.dragging {
+  position: relative; z-index: 5; background: var(--bg2);
+  border-radius: var(--radius); box-shadow: 0 8px 20px rgba(0,0,0,.45);
+  opacity: .97;
+}
+.list-item.drop-target { border-top: 2px solid var(--accent); }

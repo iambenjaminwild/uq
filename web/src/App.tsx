@@ -426,6 +426,13 @@ export default function App() {
       </header>
 
       <main className="main">
+        {scanning && songs.length === 0 && (
+          <div className="app-boot">
+            <div className="boot-logo">U<span>Q</span></div>
+            <span className="spinner" />
+            <div className="muted small">Loading library…</div>
+          </div>
+        )}
         {tab === 'songs' && (
           <>
             <div className="controls">
@@ -2078,6 +2085,26 @@ function QueueView({ party, onOpen }: { party: PartyState | null; onOpen: (s: So
   const [msg, setMsg] = useState('');
   const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPushSig = useRef('');
+  const [drag, setDrag] = useState<{ id: string; dy: number; over: number } | null>(null);
+  const dragMeta = useRef<{ startY: number; startIndex: number; rowH: number; len: number; id: string } | null>(null);
+
+  const onHandleMove = (e: React.PointerEvent, id: string) => {
+    const m = dragMeta.current;
+    if (!m || m.id !== id) return;
+    const dy = e.clientY - m.startY;
+    const over = Math.max(0, Math.min(m.len - 1, m.startIndex + Math.round(dy / m.rowH)));
+    setDrag(d => (d && d.dy === dy && d.over === over ? d : { id, dy, over }));
+  };
+
+  const onHandleEnd = (songId: string) => {
+    const m = dragMeta.current;
+    const over = drag?.over;
+    if (m && over !== undefined && over !== m.startIndex) {
+      act(() => api.queueMove(songId, over));
+    }
+    dragMeta.current = null;
+    setDrag(null);
+  };
 
   // Auto-sync (toggled in Settings): debounce a push when the queue changes
   useEffect(() => {
@@ -2138,7 +2165,30 @@ function QueueView({ party, onOpen }: { party: PartyState | null; onOpen: (s: So
       {party.queue.length === 0 && <div className="empty">Queue is empty — vote for or queue songs from the Songs tab.</div>}
       <div className="list">
         {party.queue.map((q, i) => q.song && (
-          <div className="list-item" key={q.songId}>
+          <div
+            className={`list-item${drag?.id === q.songId ? ' dragging' : ''}${drag && drag.over === i && drag.id !== q.songId ? ' drop-target' : ''}`}
+            key={q.songId}
+            style={drag?.id === q.songId ? { transform: `translateY(${drag.dy}px)` } : undefined}
+          >
+            <span
+              className="drag-handle" title="Drag to reorder"
+              onTouchStart={e => e.stopPropagation()}
+              onPointerDown={e => {
+                const row = (e.currentTarget as HTMLElement).closest('.list-item') as HTMLElement | null;
+                dragMeta.current = {
+                  startY: e.clientY, startIndex: i,
+                  rowH: row?.offsetHeight || 56,
+                  len: party.queue.length, id: q.songId,
+                };
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setDrag({ id: q.songId, dy: 0, over: i });
+              }}
+              onPointerMove={e => onHandleMove(e, q.songId)}
+              onPointerUp={() => onHandleEnd(q.songId)}
+              onPointerCancel={() => onHandleEnd(q.songId)}
+            >
+              <i className="bi bi-grip-vertical" />
+            </span>
             <span style={{ color: 'var(--muted)', minWidth: 22, textAlign: 'center' }}>{i + 1}</span>
             <div className="grow" style={{ cursor: 'pointer' }} onClick={() => onOpen(q.song!)}>
               <div className="t">{q.song.title}</div>
