@@ -34,6 +34,10 @@ export interface Song {
   videoRef?: string | null;
   /** YouTube video id when #VIDEO uses the v=<id> spec */
   youtubeId?: string | null;
+  /** true when the chart is flagged explicit (tags=explicit in #VIDEO spec or #TAGS) */
+  explicit?: boolean;
+  /** original #VIDEO spec stashed when the video was disabled in UltraQueue */
+  videoSpec?: string | null;
   tags: string[];
   comment: string | null;
   /** true if the referenced audio file exists on disk */

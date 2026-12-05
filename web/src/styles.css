@@ -771,6 +771,51 @@ audio { width: 100%; margin: 10px 0; }
 .modal .hero .video-preview { margin-top: 10px; }
 .modal .hero .video-preview video { max-height: 200px; }
 
+/* ---------- Player edit + avatars ---------- */
+.player-edit {
+  border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 14px; margin: 12px 0; background: var(--bg2);
+}
+.player-edit h3 { margin: 0 0 10px; font-size: 15px; }
+.player-edit input {
+  width: 100%; margin-bottom: 8px; padding: 9px 12px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg); color: var(--text); font-size: 14px;
+}
+.color-row { display: flex; gap: 8px; margin-bottom: 8px; }
+.color-swatch {
+  width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent;
+  cursor: pointer; padding: 0;
+}
+.color-swatch.selected { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+.edit-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.avatar-presets {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px;
+}
+.avatar-preset {
+  aspect-ratio: 1; border-radius: 50%; border: 2px solid var(--border);
+  background-size: cover; cursor: pointer; padding: 0;
+}
+.avatar-preset:hover { border-color: var(--accent); }
+
+.badge.explicit {
+  background: #111; color: #fff; border: 1px solid #555;
+  font-weight: 700; letter-spacing: .04em;
+}
+[data-theme="light"] .badge.explicit { background: #1a1a1a; }
+
+.lyrics-box { margin: 10px 0 4px; }
+.lyrics-fetch {
+  margin-top: 8px; padding: 12px; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--bg2);
+}
+.lyrics-fetch a { color: var(--accent); }
+.lyrics-text {
+  margin: 0; white-space: pre-wrap; word-break: break-word;
+  font-family: inherit; font-size: 14px; line-height: 1.55; color: var(--text);
+  max-height: 320px; overflow-y: auto;
+}
+
 /* ---------- Logo ---------- */
 .logo { letter-spacing: -0.5px; }
 .logo span { color: var(--accent); }

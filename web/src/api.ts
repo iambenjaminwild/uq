@@ -27,6 +27,8 @@ export interface Song {
   video: string | null;
   videoRef?: string | null;
   youtubeId?: string | null;
+  explicit?: boolean;
+  videoSpec?: string | null;
   tags: string[];
   comment: string | null;
   hasAudio: boolean;
@@ -164,12 +166,13 @@ export interface Player {
   createdAt: number;
   stats: { votes: number; queued: number; playlistAdds: number; nowPlaying: number };
   hasAvatar?: boolean;
+  usdxName?: string;
 }
 
 export interface LeaderboardEntry extends Player {
   total: number;
   rank: number;
-  usdx?: { games: number; total: number; best: number; avg: number };
+  usdx?: { games: number; total: number; best: number; avg: number; name?: string };
   synthetic?: boolean;
 }
 
@@ -243,6 +246,8 @@ export const api = {
   players: () => req<{ players: Player[] }>('GET', '/api/players'),
   leaderboard: () => req<{ players: LeaderboardEntry[] }>('GET', '/api/leaderboard'),
   createPlayer: (name: string) => req<{ player: Player }>('POST', '/api/players', { name }),
+  updatePlayer: (id: string, fields: { name?: string; color?: string; usdxName?: string | null }) =>
+    req<{ player: Player }>('PATCH', `/api/players/${encodeURIComponent(id)}`, fields),
   deletePlayer: (id: string) => req<{ ok: boolean }>('DELETE', `/api/players/${encodeURIComponent(id)}`),
   playerAvatarUrl: (id: string) => `/api/players/${encodeURIComponent(id)}/avatar`,
   uploadAvatar: (id: string, dataUrl: string) =>

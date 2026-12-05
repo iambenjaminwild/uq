@@ -16,6 +16,8 @@ export interface Player {
   stats: PlayerStats;
   /** true when a custom avatar image has been uploaded */
   hasAvatar?: boolean;
+  /** USDX player-slot name this player maps to for score matching */
+  usdxName?: string;
 }
 
 const COLORS = ['#8b5cf6', '#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#ec4899', '#14b8a6', '#f97316'];
@@ -49,7 +51,7 @@ export class Players {
 
   avatarPath(id: string): string | null {
     if (!/^[\w-]+$/.test(id)) return null;
-    for (const ext of ['.png', '.jpg', '.jpeg', '.webp', '.gif']) {
+    for (const ext of ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']) {
       const p = path.join(this.avatarDir, id + ext);
       try { if (fs.statSync(p).isFile()) return p; } catch { /* next */ }
     }
@@ -57,9 +59,9 @@ export class Players {
   }
 
   saveAvatar(id: string, buf: Buffer, ext: string): boolean {
-    if (!this.players.has(id) || !['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(ext)) return false;
+    if (!this.players.has(id) || !['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'].includes(ext)) return false;
     try {
-      for (const e of ['.png', '.jpg', '.jpeg', '.webp', '.gif']) {
+      for (const e of ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']) {
         const p = path.join(this.avatarDir, id + e);
         if (p !== path.join(this.avatarDir, id + ext)) fs.rmSync(p, { force: true });
       }
@@ -69,7 +71,7 @@ export class Players {
   }
 
   removeAvatar(id: string) {
-    for (const ext of ['.png', '.jpg', '.jpeg', '.webp', '.gif']) {
+    for (const ext of ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']) {
       fs.rmSync(path.join(this.avatarDir, id + ext), { force: true });
     }
   }
@@ -91,11 +93,15 @@ export class Players {
     return p;
   }
 
-  update(id: string, fields: { name?: string; color?: string }): Player | null {
+  update(id: string, fields: { name?: string; color?: string; usdxName?: string | null }): Player | null {
     const p = this.players.get(id);
     if (!p) return null;
     if (fields.name) p.name = fields.name.slice(0, 40);
     if (fields.color && /^#[0-9a-f]{6}$/i.test(fields.color)) p.color = fields.color;
+    if (fields.usdxName !== undefined) {
+      const v = (fields.usdxName ?? '').trim().slice(0, 60);
+      if (v) p.usdxName = v; else delete p.usdxName;
+    }
     this.save();
     return p;
   }

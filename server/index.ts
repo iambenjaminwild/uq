@@ -83,10 +83,23 @@ const app = express();
 app.use(express.json({ limit: '1mb' }));
 
 // ---------- helpers ----------
+// #VIDEO specs stashed when a video is disabled, so it can be re-enabled later.
+const VIDEO_SPECS_FILE = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue-video-specs.json');
+const videoSpecs = new Map<string, string>();
+try {
+  const raw = JSON.parse(fs.readFileSync(VIDEO_SPECS_FILE, 'utf8')) as Record<string, string>;
+  for (const [k, v] of Object.entries(raw)) if (typeof v === 'string' && v) videoSpecs.set(k, v);
+} catch { /* none stashed yet */ }
+function saveVideoSpecs() {
+  try { fs.writeFileSync(VIDEO_SPECS_FILE, JSON.stringify(Object.fromEntries(videoSpecs))); }
+  catch { /* read-only share */ }
+}
+
 function publicSong(s: ReturnType<Library['song']> | null) {
   if (!s) return null;
   const { noteCount, lyrics, ...rest } = s;
-  return { ...rest, difficulty: noteCount ? Math.min(5, Math.round(noteCount / 120)) : null };
+  return { ...rest, difficulty: noteCount ? Math.min(5, Math.round(noteCount / 120)) : null,
+    videoSpec: videoSpecs.get(s.id) ?? null };
 }
 
 /** Playlist payload with embedded songs stripped of lyrics (they're big). */
@@ -154,6 +167,7 @@ app.get('/api/library/:id', (req, res) => {
   res.json({
     ...rest,
     difficulty: noteCount ? Math.min(5, Math.round(noteCount / 120)) : null,
+    videoSpec: videoSpecs.get(song.id) ?? null,
     // lyrics included in detail view only
   });
 });
@@ -182,8 +196,16 @@ app.put('/api/library/:id', (req, res) => {
   if (Object.keys(updates).length === 0) {
     return res.status(400).json({ error: 'no editable fields provided' });
   }
+  const before = library.song(req.params.id);
   if (!updateUltTags(ultPath, updates)) {
     return res.status(500).json({ error: 'failed to write file' });
+  }
+  if (updates.VIDEO !== undefined) {
+    if (updates.VIDEO === '') {
+      if (before?.videoRef) { videoSpecs.set(req.params.id, before.videoRef); saveVideoSpecs(); }
+    } else {
+      videoSpecs.delete(req.params.id); saveVideoSpecs();
+    }
   }
   library.scan();
   broadcastParty();
@@ -626,12 +648,13 @@ app.get('/api/leaderboard', (_req, res) => {
   const usdx = usdxScores.statsByPlayer();
   const matched = new Set<string>();
   for (const p of board) {
-    const agg = usdx.get(p.name.trim().toLowerCase());
-    if (agg) { (p as Record<string, unknown>).usdx = agg; matched.add(p.name.trim().toLowerCase()); }
+    const key = (p.usdxName?.trim() || p.name).trim().toLowerCase();
+    const agg = usdx.get(key);
+    if (agg) { (p as Record<string, unknown>).usdx = agg; matched.add(key); }
   }
   // USDX player names that don't match a UQ player still get a row
   const extras = [...usdx.entries()]
-    .filter(([k]) => !matched.has(k) && !board.some(p => p.name.trim().toLowerCase() === k))
+    .filter(([k]) => !matched.has(k) && !board.some(p => (p.usdxName?.trim() || p.name).trim().toLowerCase() === k))
     .map(([k, agg], i) => ({
       id: `usdx-${k}`, name: agg.name || k, color: '#64748b', createdAt: 0,
       stats: { votes: 0, queued: 0, playlistAdds: 0, nowPlaying: 0 },
@@ -658,10 +681,11 @@ app.post('/api/players', (req, res) => {
 });
 
 app.patch('/api/players/:id', (req, res) => {
-  const { name, color } = req.body ?? {};
+  const { name, color, usdxName } = req.body ?? {};
   const p = players.update(req.params.id, {
     name: typeof name === 'string' ? name : undefined,
     color: typeof color === 'string' ? color : undefined,
+    usdxName: usdxName === null || typeof usdxName === 'string' ? usdxName : undefined,
   });
   if (!p) return res.status(404).json({ error: 'not found' });
   res.json({ player: p });
@@ -674,7 +698,7 @@ app.delete('/api/players/:id', (req, res) => {
 
 const AVATAR_MIME: Record<string, string> = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp', '.gif': 'image/gif',
+  '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml',
 };
 
 app.get('/api/players/:id/avatar', (req, res) => {
@@ -687,13 +711,13 @@ app.get('/api/players/:id/avatar', (req, res) => {
 
 app.put('/api/players/:id/avatar', (req, res) => {
   const { dataUrl } = req.body ?? {};
-  const m = typeof dataUrl === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,/.exec(dataUrl);
+  const m = typeof dataUrl === 'string' && /^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,/.exec(dataUrl);
   if (!m) return res.status(400).json({ error: 'expected a base64 image data URL' });
   const buf = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
   if (buf.length < 100 || buf.length > 2_000_000) {
     return res.status(400).json({ error: 'image must be 100B–2MB' });
   }
-  const ext = m[1] === 'jpeg' ? '.jpg' : `.${m[1]}`;
+  const ext = m[1] === 'jpeg' ? '.jpg' : m[1] === 'svg+xml' ? '.svg' : `.${m[1]}`;
   if (!players.saveAvatar(req.params.id, buf, ext)) return res.status(404).json({ error: 'player not found' });
   res.json({ ok: true });
 });

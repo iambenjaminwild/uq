@@ -669,6 +669,32 @@ function loadYouTubeApi(): Promise<unknown> {
 
 /** YouTube video preview: thumbnail first, loads the real player on tap,
  *  falls back to a YouTube link if the video refuses embedding. */
+const PLAYER_COLORS = ['#8b5cf6', '#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#ec4899', '#14b8a6', '#f97316'];
+
+function presetAvatar(emoji: string, c1: string, c2: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">` +
+    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">` +
+    `<stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/>` +
+    `</linearGradient></defs>` +
+    `<rect width="96" height="96" rx="48" fill="url(#g)"/>` +
+    `<text x="48" y="66" font-size="46" text-anchor="middle">${emoji}</text></svg>`;
+  const bytes = new TextEncoder().encode(svg);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return `data:image/svg+xml;base64,${btoa(bin)}`;
+}
+
+const PRESET_AVATARS = [
+  { emoji: '🎤', c1: '#8b5cf6', c2: '#4c1d95', label: 'Mic' },
+  { emoji: '🎧', c1: '#3b82f6', c2: '#1e3a8a', label: 'Headphones' },
+  { emoji: '⭐', c1: '#f59e0b', c2: '#92400e', label: 'Star' },
+  { emoji: '👑', c1: '#eab308', c2: '#713f12', label: 'Crown' },
+  { emoji: '⚡', c1: '#06b6d4', c2: '#155e75', label: 'Bolt' },
+  { emoji: '🎵', c1: '#ec4899', c2: '#831843', label: 'Note' },
+  { emoji: '🕺', c1: '#22c55e', c2: '#14532d', label: 'Dance' },
+  { emoji: '🎸', c1: '#f97316', c2: '#7c2d12', label: 'Guitar' },
+].map(p => ({ ...p, svg: presetAvatar(p.emoji, p.c1, p.c2) }));
+
 function YouTubePreview({ videoId }: { videoId: string }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<{ destroy?: () => void } | null>(null);
@@ -707,6 +733,52 @@ function YouTubePreview({ videoId }: { videoId: string }) {
       style={{ backgroundImage: `url(${thumb})` }} aria-label="Play music video">
       <span className="yt-play"><i className="bi bi-play-fill" /></span>
     </button>
+  );
+}
+
+/** Fetches and shows full song lyrics (lyrics.ovh), with Genius/Lyrics.com fallbacks. */
+function LyricsBox({ song }: { song: Song }) {
+  const [open, setOpen] = useState(false);
+  const [result, setResult] = useState<'idle' | 'loading' | 'ok' | 'err'>('idle');
+  const [text, setText] = useState('');
+  const q = `${song.artist} ${song.title}`.replace(/\s+/g, ' ').trim();
+  const path = `${encodeURIComponent(song.artist)}/${encodeURIComponent(song.title)}`;
+
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next && result === 'idle') {
+      setResult('loading');
+      fetch(`https://api.lyrics.ovh/v1/${path}`)
+        .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+        .then((d: { lyrics?: string }) => {
+          if (d?.lyrics?.trim()) { setText(d.lyrics); setResult('ok'); }
+          else setResult('err');
+        })
+        .catch(() => setResult('err'));
+    }
+  };
+
+  return (
+    <div className="lyrics-box">
+      <button className="btn" onClick={toggle}>
+        <i className={`bi ${open ? 'bi-chevron-up' : 'bi-text-paragraph'}`} /> {open ? 'Hide lyrics' : 'View lyrics'}
+      </button>
+      {open && (
+        <div className="lyrics-fetch">
+          {result === 'loading' && <span className="muted small">Searching for lyrics…</span>}
+          {result === 'err' && (
+            <span className="muted small">
+              No lyrics found — try{' '}
+              <a href={`https://genius.com/search?q=${encodeURIComponent(q)}`} target="_blank" rel="noreferrer">Genius</a>
+              {' or '}
+              <a href={`https://search.lyrics.com/?keyword=${encodeURIComponent(q)}`} target="_blank" rel="noreferrer">Lyrics.com</a>
+            </span>
+          )}
+          {result === 'ok' && <pre className="lyrics-text">{text}</pre>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -797,15 +869,14 @@ function PlayersView({ activePlayer, onActiveChange }: {
   const [busy, setBusy] = useState(false);
   const [confirmDel, setConfirmDel] = useState<Player | null>(null);
   const [uploadFor, setUploadFor] = useState<string | null>(null);
+  const [avatarFor, setAvatarFor] = useState<Player | null>(null);
+  const [editing, setEditing] = useState<Player | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editColor, setEditColor] = useState('');
+  const [editUsdx, setEditUsdx] = useState('');
   const fileRef = useRef<HTMLInputElement | null>(null);
 
-  const uploadAvatar = async (id: string, file: File) => {
-    const dataUrl = await new Promise<string>((res, rej) => {
-      const r = new FileReader();
-      r.onload = () => res(String(r.result));
-      r.onerror = rej;
-      r.readAsDataURL(file);
-    });
+  const applyAvatar = async (id: string, dataUrl: string) => {
     await api.uploadAvatar(id, dataUrl);
     refresh();
     if (activePlayer?.id === id) {
@@ -814,6 +885,17 @@ function PlayersView({ activePlayer, onActiveChange }: {
         if (p) onActiveChange(p);
       }).catch(() => {});
     }
+  };
+
+  const uploadAvatar = async (id: string, file: File) => {
+    const dataUrl = await new Promise<string>((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(String(r.result));
+      r.onerror = rej;
+      r.readAsDataURL(file);
+    });
+    await applyAvatar(id, dataUrl);
+    setAvatarFor(null);
   };
 
   const refresh = () => api.leaderboard()
@@ -850,6 +932,34 @@ function PlayersView({ activePlayer, onActiveChange }: {
     setMsg(p ? `Now playing as ${p.name} — votes and queue adds count toward their stats.` : 'Back to guest mode.');
   };
 
+  const startEdit = (p: Player) => {
+    setEditing(p);
+    setEditName(p.name);
+    setEditColor(p.color);
+    setEditUsdx(p.usdxName ?? '');
+    setAvatarFor(null);
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    setBusy(true);
+    try {
+      const r = await api.updatePlayer(editing.id, {
+        name: editName.trim() || editing.name,
+        color: editColor,
+        usdxName: editUsdx.trim() || null,
+      });
+      if (activePlayer?.id === editing.id) {
+        setPlayerId(editing.id);
+        setVoterName(r.player.name);
+        onActiveChange(r.player);
+      }
+      setEditing(null);
+      refresh();
+    } catch (e) { setMsg((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
   const remove = async (p: Player) => {
     setBusy(true);
     try {
@@ -876,6 +986,56 @@ function PlayersView({ activePlayer, onActiveChange }: {
         </button>
       </div>
       {msg && <div className="notice">{msg}</div>}
+
+      {editing && (
+        <div className="player-edit">
+          <h3>Edit player</h3>
+          <input value={editName} onChange={e => setEditName(e.target.value)} maxLength={40}
+            placeholder="Display name" />
+          <div className="color-row">
+            {PLAYER_COLORS.map(c => (
+              <button key={c} className={`color-swatch ${editColor === c ? 'selected' : ''}`}
+                style={{ background: c }} onClick={() => setEditColor(c)} aria-label={c} />
+            ))}
+          </div>
+          <input value={editUsdx} onChange={e => setEditUsdx(e.target.value)} maxLength={60}
+            placeholder="USDX player name (e.g. Player1) — links singing scores" />
+          <p className="muted small" style={{ margin: '4px 0 8px' }}>
+            Leave blank to match scores by display name. Set this to the player-slot name shown in USDX.
+          </p>
+          <div className="edit-actions">
+            <button className="btn" onClick={() => setEditing(null)}>Cancel</button>
+            <button className="btn primary" onClick={saveEdit} disabled={busy}>Save</button>
+          </div>
+        </div>
+      )}
+
+      {avatarFor && (
+        <div className="player-edit">
+          <h3>Avatar — {avatarFor.name}</h3>
+          <div className="avatar-presets">
+            {PRESET_AVATARS.map(p => (
+              <button key={p.label} className="avatar-preset" title={p.label}
+                style={{ backgroundImage: `url(${p.svg})` }}
+                onClick={() => applyAvatar(avatarFor.id, p.svg).then(() => setAvatarFor(null))
+                  .catch(e => setMsg((e as Error).message))} />
+            ))}
+          </div>
+          <div className="edit-actions">
+            <button className="btn" onClick={() => { setUploadFor(avatarFor.id); fileRef.current?.click(); }}>
+              <i className="bi bi-upload" /> Upload photo
+            </button>
+            {avatarFor.hasAvatar && (
+              <button className="btn" onClick={async () => {
+                await api.deleteAvatar(avatarFor.id); refresh(); setAvatarFor(null);
+              }}>
+                <i className="bi bi-person-x" /> Remove photo
+              </button>
+            )}
+            <button className="btn" onClick={() => setAvatarFor(null)}>Close</button>
+          </div>
+        </div>
+      )}
 
       {!board ? <SkeletonRows /> : board.length === 0 ? (
         <div className="empty">No players yet — add one above, then tap "Play as" to start tracking their stats.</div>
@@ -907,16 +1067,13 @@ function PlayersView({ activePlayer, onActiveChange }: {
                 <span className="lb-actions">
                   {!p.synthetic && (
                     <>
-                      <button className="icon-btn" title={p.hasAvatar ? 'Change photo' : 'Add photo'}
-                        onClick={() => { setUploadFor(p.id); fileRef.current?.click(); }}>
+                      <button className="icon-btn" title="Edit player" onClick={() => startEdit(p)}>
+                        <i className="bi bi-pencil" />
+                      </button>
+                      <button className="icon-btn" title={p.hasAvatar ? 'Change avatar' : 'Add avatar'}
+                        onClick={() => { setAvatarFor(p); setEditing(null); }}>
                         <i className="bi bi-camera" />
                       </button>
-                      {p.hasAvatar && (
-                        <button className="icon-btn" title="Remove photo"
-                          onClick={async () => { await api.deleteAvatar(p.id); refresh(); }}>
-                          <i className="bi bi-person-x" />
-                        </button>
-                      )}
                       <button className={`btn small ${activePlayer?.id === p.id ? '' : 'primary'}`}
                         onClick={() => activate(activePlayer?.id === p.id ? null : p)}>
                         {activePlayer?.id === p.id ? 'Stop' : 'Play as'}
@@ -1139,6 +1296,7 @@ function SongCard({ song, votes, queued, fav, selectMode, checked, previewActive
         <div className="badges">
           {song.language && <span className="badge lang">{song.language}</span>}
           {song.duet && <span className="badge duet"><i className="bi bi-people-fill" /> DUET</span>}
+          {song.explicit && <span className="badge explicit">EXPLICIT</span>}
           {votes > 0 && <span className="badge vote"><i className="bi bi-hand-thumbs-up" /> {votes}</span>}
           {queued && <span className="badge queued">queued</span>}
           {fav && <span className="badge fav"><i className="bi bi-star-fill" /></span>}
@@ -1179,6 +1337,7 @@ function SongRow({ song, votes, queued, fav, selectMode, checked, previewActive,
       <div className="song-row-badges">
         {song.language && <span className="badge lang">{song.language}</span>}
         {song.duet && <span className="badge duet"><i className="bi bi-people-fill" /> DUET</span>}
+        {song.explicit && <span className="badge explicit">EXPLICIT</span>}
         {votes > 0 && <span className="badge vote"><i className="bi bi-hand-thumbs-up" /> {votes}</span>}
         {queued && <span className="badge queued">queued</span>}
         {fav && <span className="badge fav"><i className="bi bi-star-fill" /></span>}
@@ -1296,8 +1455,10 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
   });
 
   const setVideoEnabled = (enabled: boolean) => act(async () => {
-    await api.updateSong(song.id, { VIDEO: enabled ? (song.videoRef ?? song.video ?? '') : '' });
-    setMsg(enabled ? 'Music video re-enabled.' : 'Music video disabled — the file is kept, the #VIDEO tag removed.');
+    await api.updateSong(song.id, { VIDEO: enabled ? (song.videoSpec ?? song.videoRef ?? song.video ?? '') : '' });
+    setMsg(enabled
+      ? 'Music video re-enabled.'
+      : 'Music video disabled — USDX will not play it on the next run. The spec is kept so you can re-enable it.');
     onChanged();
   });
 
@@ -1367,6 +1528,8 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
               {!playerActive && <span className="preview-hint">plays the full track · keeps playing if you close</span>}
             </div>
           )}
+
+          <LyricsBox song={song} />
 
           <div className="actions">
             <button className={`btn ${myVote ? 'primary' : ''}`} onClick={vote}>
@@ -1504,7 +1667,7 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
             {song.hasVideo ? (
               <div className="file-check ok">
                 <i className="bi bi-check-circle-fill" />
-                <span>Music video — {song.video}</span>
+                <span>Music video — {song.video} <span className="muted small">(plays in USDX)</span></span>
                 <button className="btn small" onClick={() => setVideoEnabled(false)} disabled={busy}>
                   Disable video
                 </button>
@@ -1512,9 +1675,20 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
             ) : song.youtubeId ? (
               <div className="file-check ok">
                 <i className="bi bi-youtube" />
-                <span>YouTube music video linked</span>
+                <span>YouTube music video — streams in USDX during play</span>
                 <button className="btn small" onClick={hideThisVideo}>
                   Hide preview
+                </button>
+                <button className="btn small" onClick={() => setVideoEnabled(false)} disabled={busy}>
+                  Disable video
+                </button>
+              </div>
+            ) : song.videoSpec ? (
+              <div className="file-check warn">
+                <i className="bi bi-slash-circle" />
+                <span>Music video disabled{song.videoSpec.startsWith('v=') ? ' (was YouTube)' : ''} — USDX will not play it</span>
+                <button className="btn small" onClick={() => setVideoEnabled(true)} disabled={busy}>
+                  Enable video
                 </button>
               </div>
             ) : song.videoRef ? (
@@ -2159,6 +2333,7 @@ function ArtistTrackRow({ song, index, playlists, menuOpen, onToggleMenu, onOpen
         <div className="t">
           {song.title}
           {song.duet && <span className="badge duet" style={{ marginLeft: 6 }}><i className="bi bi-people-fill" /> DUET</span>}
+          {song.explicit && <span className="badge explicit" style={{ marginLeft: 6 }}>EXPLICIT</span>}
         </div>
         <div className="s">
           {[song.year, song.language, song.genre, song.votes > 0 ? `${song.votes} votes` : '']
