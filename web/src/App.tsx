@@ -1259,10 +1259,15 @@ function ArtistModal({ name, party, onClose, onOpen }: {
 }) {
   const [profile, setProfile] = useState<ArtistProfile | null>(null);
   const [wiki, setWiki] = useState<WikiSummary | null>(null);
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [error, setError] = useState('');
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [plMsg, setPlMsg] = useState('');
 
   useEffect(() => {
+    setProfile(null); setWiki(null); setMenuFor(null); setPlMsg('');
     api.artist(name).then(setProfile).catch(e => setError((e as Error).message));
+    api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
     fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name)}`)
       .then(r => r.ok ? r.json() : null)
       .then(setWiki)
@@ -1270,65 +1275,146 @@ function ArtistModal({ name, party, onClose, onOpen }: {
   }, [name]);
 
   const voteCount = (id: string) => party?.votes[id]?.count ?? 0;
+  const img = wiki?.thumbnail?.source ?? null;
+
+  const addToQueue = (s: Song & { votes: number }) =>
+    api.queueAdd(voterId(), voterName() || 'Guest', s.id).catch(() => {});
+
+  const addToPlaylist = (s: Song & { votes: number }, file: string) => {
+    api.addToPlaylist(file, s.artist, s.title)
+      .then(() => { setPlMsg(`Added "${s.title}" to ${file.replace(/\.upl$/i, '')}`); setTimeout(() => setPlMsg(''), 3000); })
+      .catch(e => setPlMsg(`Error: ${(e as Error).message}`));
+    setMenuFor(null);
+  };
+
+  // group discography by album where album tags exist
+  const albumGroups = useMemo(() => {
+    if (!profile) return [] as { name: string; songs: (Song & { votes: number })[] }[];
+    const m = new Map<string, (Song & { votes: number })[]>();
+    for (const s of profile.songs) {
+      const key = s.album || '';
+      const g = m.get(key);
+      if (g) g.push(s); else m.set(key, [s]);
+    }
+    return [...m.entries()]
+      .sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)))
+      .map(([album, songs]) => ({ name: album || 'Singles & loose tracks', songs }));
+  }, [profile]);
+
+  const albumCount = albumGroups.filter(g => g.name !== 'Singles & loose tracks').length;
+  const totalVotes = profile?.songs.reduce((n, s) => n + voteCount(s.id), 0) ?? 0;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={e => e.stopPropagation()}>
+      <div className="modal artist-modal" onClick={e => e.stopPropagation()}>
         <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
+
+        <div className="artist-hero" style={img ? { backgroundImage: `url(${img})` } : undefined}>
+          <div className="artist-hero-img">
+            {img ? <img src={img} alt={name} /> : <i className="bi bi-person-badge" />}
+          </div>
+          <div className="artist-hero-text">
+            <h2>{name}</h2>
+            {profile && (
+              <div className="artist-stats">
+                <span><strong>{profile.count}</strong> songs</span>
+                {albumCount > 0 && <span><strong>{albumCount}</strong> album{albumCount === 1 ? '' : 's'}</span>}
+                {totalVotes > 0 && <span><strong>{totalVotes}</strong> votes</span>}
+              </div>
+            )}
+          </div>
+        </div>
+
         <div className="body">
-          <h2 style={{ marginTop: 8 }}>{name}</h2>
           {error && <div className="notice error">{error}</div>}
+          {plMsg && <div className="notice">{plMsg}</div>}
 
           {wiki?.extract && (
-            <div className="artist-wiki">
-              {wiki.thumbnail && <img src={wiki.thumbnail.source} alt="" />}
-              <div>
-                <div className="section-title" style={{ marginTop: 0 }}>About</div>
-                <p className="muted" style={{ fontSize: 13.5, lineHeight: 1.5 }}>{wiki.extract}</p>
-              </div>
-            </div>
+            <p className="artist-about muted">{wiki.extract}</p>
           )}
 
           {profile && profile.topTracks.length > 0 && (
             <>
-              <div className="section-title">Top tracks</div>
+              <div className="section-title"><i className="bi bi-trophy" /> Top tracks</div>
               <div className="list">
                 {profile.topTracks.map((s, i) => (
-                  <div className="list-item" key={s.id} style={{ cursor: 'pointer' }} onClick={() => onOpen(s)}>
-                    <span style={{ color: 'var(--muted)', minWidth: 22, textAlign: 'center' }}>{i + 1}</span>
-                    <div className="grow">
-                      <div className="t">{s.title}</div>
-                      <div className="s">{s.votes} votes{s.year ? ` · ${s.year}` : ''}</div>
-                    </div>
-                  </div>
+                  <ArtistTrackRow key={s.id} song={s} index={i + 1}
+                    playlists={playlists} menuOpen={menuFor === s.id}
+                    onToggleMenu={() => setMenuFor(menuFor === s.id ? null : s.id)}
+                    onOpen={() => onOpen(s)}
+                    onQueue={() => addToQueue(s)}
+                    onPlaylist={f => addToPlaylist(s, f)} />
                 ))}
               </div>
             </>
           )}
 
-          <div className="section-title">
-            Discography {profile ? `(${profile.count} in library)` : ''}
-          </div>
+          <div className="section-title">Discography{profile ? ` · ${profile.count} songs` : ''}</div>
           {!profile && !error && <SkeletonRows count={5} />}
           {profile && profile.songs.length === 0 && (
             <div className="empty">No songs by {name} in your library yet — find them in the Store tab.</div>
           )}
-          {profile && profile.songs.length > 0 && (
-            <div className="list">
-              {profile.songs.map(s => (
-                <div className="list-item" key={s.id} style={{ cursor: 'pointer' }} onClick={() => onOpen(s)}>
-                  <div className="grow">
-                    <div className="t">{s.title}</div>
-                    <div className="s">
-                      {[s.album, s.year, s.genre, s.language, voteCount(s.id) > 0 ? `${voteCount(s.id)} votes` : '']
-                        .filter(Boolean).join(' · ')}
-                    </div>
-                  </div>
-                </div>
-              ))}
+          {albumGroups.map(g => (
+            <div key={g.name} className="album-group">
+              <div className="album-group-name">
+                <i className="bi bi-vinyl" /> {g.name}
+                <span className="muted small"> · {g.songs.length}</span>
+              </div>
+              <div className="list">
+                {g.songs.map(s => (
+                  <ArtistTrackRow key={s.id} song={s}
+                    playlists={playlists} menuOpen={menuFor === s.id}
+                    onToggleMenu={() => setMenuFor(menuFor === s.id ? null : s.id)}
+                    onOpen={() => onOpen(s)}
+                    onQueue={() => addToQueue(s)}
+                    onPlaylist={f => addToPlaylist(s, f)} />
+                ))}
+              </div>
             </div>
-          )}
+          ))}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function ArtistTrackRow({ song, index, playlists, menuOpen, onToggleMenu, onOpen, onQueue, onPlaylist }: {
+  song: Song & { votes: number }; index?: number;
+  playlists: Playlist[]; menuOpen: boolean;
+  onToggleMenu: () => void; onOpen: () => void;
+  onQueue: () => void; onPlaylist: (file: string) => void;
+}) {
+  const cover = song.hasCover ? mediaUrl(song.id, 'cover') : undefined;
+  return (
+    <div className="list-item artist-track">
+      {index != null && <span className="track-index">{index}</span>}
+      <div className="track-thumb" style={cover ? { backgroundImage: `url(${cover})` } : undefined}
+        onClick={onOpen}>
+        {!cover && <i className="bi bi-music-note-beamed" />}
+      </div>
+      <div className="grow" style={{ cursor: 'pointer' }} onClick={onOpen}>
+        <div className="t">
+          {song.title}
+          {song.duet && <span className="badge duet" style={{ marginLeft: 6 }}><i className="bi bi-people-fill" /> DUET</span>}
+        </div>
+        <div className="s">
+          {[song.year, song.language, song.genre, song.votes > 0 ? `${song.votes} votes` : '']
+            .filter(Boolean).join(' · ')}
+        </div>
+      </div>
+      <button className="icon-btn" title="Add to queue" onClick={onQueue}><i className="bi bi-plus-lg" /></button>
+      <div className="track-menu-wrap">
+        <button className="icon-btn" title="Add to playlist" onClick={onToggleMenu}>
+          <i className="bi bi-music-note-list" />
+        </button>
+        {menuOpen && (
+          <div className="track-menu">
+            {playlists.length === 0 && <div className="track-menu-empty">No playlists yet</div>}
+            {playlists.map(p => (
+              <button key={p.file} onClick={() => onPlaylist(p.file)}>{p.name}</button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

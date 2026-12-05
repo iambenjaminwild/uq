@@ -330,8 +330,15 @@ export class Store {
     const txt = await this.client.getTxt(id);
     const headers = parseTxtHeaders(txt);
     const artist = headers['ARTIST'] || job.song?.artist || 'Unknown';
-    const title = headers['TITLE'] || job.song?.title || `song-${id}`;
-    const dirName = `${safeName(artist)} - ${safeName(title)}`;
+    const rawTitle = headers['TITLE'] || job.song?.title || `song-${id}`;
+    // Strip [DUET]/(DUET) from the #TITLE tag — UltraQueue badges duets
+    // itself. Folder/file names keep the marker so versions don't collide
+    // on disk, and 'duet' is added to #TAGS so the badge/pairing still works.
+    const isDuet = /[\[\(]\s*duet\s*[\]\)]/i.test(rawTitle);
+    const tagTitle = isDuet
+      ? rawTitle.replace(/\s*[\[\(]\s*duet\s*[\]\)]\s*/gi, ' ').replace(/\s+/g, ' ').trim()
+      : rawTitle;
+    const dirName = `${safeName(artist)} - ${safeName(rawTitle)}`;
     const dir = path.join(this.songsDir, dirName);
     fs.mkdirSync(dir, { recursive: true });
 
@@ -339,6 +346,15 @@ export class Store {
     const txtName = `${dirName}.txt`;
     const txtPath = path.join(dir, txtName);
     let txtOut = txt;
+    if (isDuet) {
+      txtOut = txtOut.replace(/^#TITLE:.*$/m, `#TITLE:${tagTitle}`);
+      const tags = (headers['TAGS'] || '').split(/[,;]/).map(t => t.trim()).filter(Boolean);
+      if (!tags.some(t => t.toLowerCase() === 'duet')) tags.push('duet');
+      const tagsLine = tags.join(', ');
+      txtOut = /^#TAGS:/m.test(txtOut)
+        ? txtOut.replace(/^#TAGS:.*$/m, `#TAGS:${tagsLine}`)
+        : txtOut.replace(/^(#TITLE:.*)$/m, `$1\n#TAGS:${tagsLine}`);
+    }
 
     // --- cover ---
     job.message = 'fetching cover…';
@@ -387,7 +403,7 @@ export class Store {
     if (!audioFile && !signal.aborted) {
       job.message = 'searching YouTube…';
       const outBase = path.join(dir, path.basename(wantAudioName).replace(/\.[^.]+$/, ''));
-      const got = await ytdlpAudio(`ytsearch1:${artist} ${title}`, outBase, onProgress, signal);
+      const got = await ytdlpAudio(`ytsearch1:${artist} ${rawTitle}`, outBase, onProgress, signal);
       if (got) audioFile = path.basename(got);
     }
 
