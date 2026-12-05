@@ -17,7 +17,7 @@ import { getChart } from './charts.js';
 import { updateUltTags } from './ult.js';
 import { Players, AVATAR_PRESET_URLS } from './players.js';
 import { UsdxScores, type UsdxScoreEvent } from './usdxscores.js';
-import type { PlaylistEntry } from './types.js';
+import type { PlaylistEntry, Song } from './types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -65,6 +65,10 @@ const settingsPath = path.join(path.dirname(path.resolve(config.songsDir)), '.ul
 const llmConfig: { enabled: boolean; baseUrl: string; model: string; key: string } =
   { enabled: false, baseUrl: '', model: '', key: '' };
 const integrations = { musicbrainz: true, autoCover: true };
+const labs = { suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false };
+const host = { approval: false, pin: '' };
+let savedVariantLinks: [string, string][] = [];
+let savedQueueFairness = false;
 try {
   const saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
   if (typeof saved.usdbUser === 'string') storeConfig.user = saved.usdbUser;
@@ -81,6 +85,26 @@ try {
     if (typeof l.model === 'string') llmConfig.model = l.model;
     if (typeof l.key === 'string') llmConfig.key = l.key;
   }
+  if (saved.labs && typeof saved.labs === 'object') {
+    const l = saved.labs as Record<string, unknown>;
+    for (const k of Object.keys(labs) as (keyof typeof labs)[]) {
+      if (typeof l[k] === 'boolean') labs[k] = l[k];
+    }
+  }
+  if (saved.queue && typeof saved.queue === 'object') {
+    const q = saved.queue as Record<string, unknown>;
+    if (typeof q.fairness === 'boolean') savedQueueFairness = q.fairness;
+  }
+  if (saved.host && typeof saved.host === 'object') {
+    const h = saved.host as Record<string, unknown>;
+    if (typeof h.approval === 'boolean') host.approval = h.approval;
+    if (typeof h.pin === 'string') host.pin = h.pin;
+  }
+  if (Array.isArray(saved.variantLinks)) {
+    savedVariantLinks = (saved.variantLinks as unknown[])
+      .filter((p): p is [string, string] =>
+        Array.isArray(p) && p.length === 2 && typeof p[0] === 'string' && typeof p[1] === 'string');
+  }
 } catch { /* no saved settings yet */ }
 if (!config.songsDir) {
   console.error('No songsDir configured. Copy config.example.json to config.json and set songsDir/playlistsDir,');
@@ -92,13 +116,37 @@ if (!config.playlistsDir) {
 }
 
 const library = new Library(config);
+library.setManualLinks(savedVariantLinks);
 const party = new Party();
+party.fairness = savedQueueFairness;
 const players = new Players(config.songsDir);
 const usdxScores = new UsdxScores(config.songsDir);
 const usdb = new UsdbClient(storeConfig);
 const store = new Store(usdb, config.songsDir);
 const app = express();
 app.use(express.json({ limit: '1mb' }));
+
+// ---------- host controls ----------
+// Host/guest split: when a PIN is set, destructive actions need it in the
+// x-uq-pin header. When approval is on, new players wait for a host OK.
+const pinOk = (req: express.Request) => !host.pin || req.get('x-uq-pin') === host.pin;
+function requirePin(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (pinOk(req)) return next();
+  res.status(403).json({ error: 'host-pin', message: 'Host PIN required — enter it in Settings → Host controls.' });
+}
+function saveUqSettings(patch: Record<string, unknown>) {
+  let saved: Record<string, unknown> = {};
+  try { saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { /* fresh */ }
+  Object.assign(saved, patch);
+  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+  fs.writeFileSync(settingsPath, JSON.stringify(saved, null, 2), 'utf8');
+}
+
+/** Verify the host PIN — clients call this before storing it on a device. */
+app.post('/api/host/verify', (req, res) => {
+  const { pin } = req.body ?? {};
+  res.json({ ok: !host.pin || pin === host.pin, pinSet: !!host.pin });
+});
 
 // ---------- helpers ----------
 // #VIDEO specs stashed when a video is disabled, so it can be re-enabled later.
@@ -116,8 +164,12 @@ function saveVideoSpecs() {
 function publicSong(s: ReturnType<Library['song']> | null) {
   if (!s) return null;
   const { noteCount, lyrics, ...rest } = s;
+  const manualVariantIds = [...library.manualLinks]
+    .map(l => l.split('|'))
+    .filter(p => p.includes(s.id))
+    .map(p => p.find(x => x !== s.id)!);
   return { ...rest, difficulty: noteCount ? Math.min(5, Math.round(noteCount / 120)) : null,
-    videoSpec: videoSpecs.get(s.id) ?? null };
+    videoSpec: videoSpecs.get(s.id) ?? null, manualVariantIds };
 }
 
 /** Playlist payload with embedded songs stripped of lyrics (they're big). */
@@ -182,7 +234,7 @@ const COMMAND_TTL_MS = 120_000;
 // touch USDX's avatar, '' = clear it). USDX installs it into its avatar dir.
 const USDX_AVATAR_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 
-function sendUsdxCommand(action: 'play' | 'stop', artist = '', title = '', p1 = '', p2 = '', avatar: string | null = null) {
+function sendUsdxCommand(action: 'play' | 'stop' | 'pause' | 'skip', artist = '', title = '', p1 = '', p2 = '', avatar: string | null = null) {
   const clean = (s: string) => s.replace(/[\r\n=]/g, ' ').trim().slice(0, 200);
   fs.writeFileSync(COMMAND_FILE,
     `action=${action}\nartist=${clean(artist)}\ntitle=${clean(title)}\n` +
@@ -213,6 +265,7 @@ function maybeAutoAdvance(prevState: string | undefined, state: string) {
     const singer = players.list().find(p => p.name === head.addedBy);
     sendUsdxCommand('play', head.song.artist, head.song.title,
       singer ? (singer.usdxName || singer.name) : head.addedBy);
+    recordSung(head.song, head.song.artist, head.song.title, head.addedBy);
     party.queueRemove(head.songId);
   }, AUTO_ADVANCE_DELAY_MS);
   autoAdvanceTimer.unref();
@@ -279,7 +332,27 @@ app.put('/api/library/:id', (req, res) => {
   res.json({ ok: true, song: publicSong(library.song(req.params.id) ?? null) });
 });
 
-app.delete('/api/library/:id', (req, res) => {
+/** Manually link/unlink two songs as versions of the same song. */
+app.put('/api/library/:id/variants', (req, res) => {
+  const a = library.song(req.params.id);
+  const other = typeof req.body?.songId === 'string' ? library.song(req.body.songId) : undefined;
+  if (!a || !other) return res.status(404).json({ error: 'song not found' });
+  if (a.id === other.id) return res.status(400).json({ error: 'cannot link a song to itself' });
+  library.linkVariantsManual(a.id, other.id);
+  saveUqSettings({ variantLinks: library.manualLinkPairs() });
+  res.json({ ok: true, variantIds: library.song(a.id)!.variantIds ?? [] });
+});
+
+app.delete('/api/library/:id/variants', (req, res) => {
+  const a = library.song(req.params.id);
+  const other = typeof req.body?.songId === 'string' ? library.song(req.body.songId) : undefined;
+  if (!a || !other) return res.status(404).json({ error: 'song not found' });
+  library.unlinkVariantsManual(a.id, other.id);
+  saveUqSettings({ variantLinks: library.manualLinkPairs() });
+  res.json({ ok: true, variantIds: library.song(a.id)!.variantIds ?? [] });
+});
+
+app.delete('/api/library/:id', requirePin, (req, res) => {
   const song = library.song(req.params.id);
   if (!song) return res.status(404).json({ error: 'not found' });
   const songDir = path.resolve(config.songsDir, path.dirname(song.id));
@@ -476,7 +549,7 @@ app.get('/api/status', (_req, res) => {
   });
 });
 
-app.post('/api/rescan', (_req, res) => {
+app.post('/api/rescan', requirePin, (_req, res) => {
   const result = library.scan();
   broadcastParty();
   res.json(result);
@@ -495,15 +568,21 @@ app.get('/api/settings', (_req, res) => {
       keySet: !!llmConfig.key,
     },
     integrations: { ...integrations },
+    labs: { ...labs },
+    queue: { fairness: party.fairness },
+    host: { approval: host.approval, pinSet: !!host.pin },
     settingsPath,
   });
 });
 
-app.put('/api/settings', (req, res) => {
-  const { usdbUser, usdbPass, llm, integrations: integ } = (req.body ?? {}) as {
+app.put('/api/settings', requirePin, (req, res) => {
+  const { usdbUser, usdbPass, llm, integrations: integ, labs: labCfg, queue: queueCfg, host: hostCfg } = (req.body ?? {}) as {
     usdbUser?: string; usdbPass?: string;
     llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
     integrations?: { musicbrainz?: boolean; autoCover?: boolean };
+    labs?: Partial<typeof labs>;
+    queue?: { fairness?: boolean };
+    host?: { approval?: boolean; pin?: string };
   };
   let saved: Record<string, unknown> = {};
   try { saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { /* fresh */ }
@@ -526,6 +605,21 @@ app.put('/api/settings', (req, res) => {
     if (integ.musicbrainz !== undefined) integrations.musicbrainz = !!integ.musicbrainz;
     if (integ.autoCover !== undefined) integrations.autoCover = !!integ.autoCover;
     saved.integrations = { ...integrations };
+  }
+  if (labCfg && typeof labCfg === 'object') {
+    for (const k of Object.keys(labs) as (keyof typeof labs)[]) {
+      if (typeof labCfg[k] === 'boolean') labs[k] = labCfg[k]!;
+    }
+    saved.labs = { ...labs };
+  }
+  if (queueCfg && typeof queueCfg === 'object') {
+    if (queueCfg.fairness !== undefined) party.setFairness(!!queueCfg.fairness);
+    saved.queue = { fairness: party.fairness };
+  }
+  if (hostCfg && typeof hostCfg === 'object') {
+    if (hostCfg.approval !== undefined) host.approval = !!hostCfg.approval;
+    if (hostCfg.pin !== undefined) host.pin = hostCfg.pin.slice(0, 64);
+    saved.host = { approval: host.approval, pin: host.pin };
   }
   fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
   fs.writeFileSync(settingsPath, JSON.stringify(saved, null, 2), 'utf8');
@@ -554,6 +648,130 @@ app.post('/api/labs/llm-test', async (_req, res) => {
     });
   } catch (e) {
     res.status(502).json({ error: `cannot reach ${llmConfig.baseUrl}: ${(e as Error).message}` });
+  }
+});
+
+const labOn = (name: keyof typeof labs) => llmConfig.enabled && labs[name];
+
+async function llmChat(messages: { role: string; content: string }[], maxTokens = 1200): Promise<string> {
+  const r = await fetch(`${llmConfig.baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      ...(llmConfig.key ? { authorization: `Bearer ${llmConfig.key}` } : {}),
+    },
+    body: JSON.stringify({
+      model: llmConfig.model,
+      messages,
+      temperature: 0.4,
+      max_tokens: maxTokens,
+    }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!r.ok) throw new Error(`LLM answered HTTP ${r.status}`);
+  const d = await r.json() as { choices?: { message?: { content?: string } }[] };
+  return d.choices?.[0]?.message?.content ?? '';
+}
+
+/** Extract the first JSON object/array from an LLM reply. */
+function llmJson<T>(content: string): T | null {
+  const m = /[\[{][\s\S]*[\]}]/.exec(content);
+  if (!m) return null;
+  try { return JSON.parse(m[0]) as T; } catch { return null; }
+}
+
+/** Natural-language song picker: describe a mood/request, get library picks. */
+app.post('/api/labs/suggest', async (req, res) => {
+  if (!labOn('suggester')) {
+    return res.status(403).json({ error: 'Song suggester is off or the LLM is not connected (Settings → Labs)' });
+  }
+  const prompt = String(req.body?.prompt ?? '').slice(0, 500).trim();
+  if (!prompt) return res.status(400).json({ error: 'prompt required' });
+  const MAX = 600;
+  const all = library.songs;
+  const step = Math.max(1, Math.ceil(all.length / MAX));
+  const catalog = all.filter((_, i) => i % step === 0).slice(0, MAX)
+    .map(s => `${s.id}\t${s.artist} - ${s.title}\t${s.genre || '-'}\t${s.year || '-'}\t${s.language || s.languages.join('/') || '-'}`);
+  try {
+    const content = await llmChat([
+      {
+        role: 'system',
+        content: 'You are a karaoke DJ. Pick up to 10 songs from the catalog that best fit the request. '
+          + 'Reply with ONLY JSON: {"picks":[{"id":"<song id>","reason":"<one short sentence>"}]}. '
+          + 'Use only ids that appear in the catalog.',
+      },
+      {
+        role: 'user',
+        content: `Request: ${prompt}\n\nCatalog (id<TAB>artist - title<TAB>genre<TAB>year<TAB>language):\n${catalog.join('\n')}`,
+      },
+    ], 1500);
+    const parsed = llmJson<{ picks?: { id?: string; reason?: string }[] }>(content);
+    const picks = (parsed?.picks ?? [])
+      .map(p => ({ song: p.id ? publicSong(library.song(String(p.id))) : null, reason: String(p.reason ?? '') }))
+      .filter(p => p.song !== null)
+      .slice(0, 10);
+    res.json({ picks });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+/** Metadata issues scan: missing fields, missing cover, duplicate copies. */
+app.get('/api/labs/cleanup', (_req, res) => {
+  if (!labOn('cleanup')) {
+    return res.status(403).json({ error: 'Cleanup tool is off or the LLM is not connected (Settings → Labs)' });
+  }
+  const issues = library.songs.map(s => {
+    const problems: string[] = [];
+    if (!s.artist.trim()) problems.push('no artist');
+    if (!s.title.trim()) problems.push('no title');
+    if (!s.genre.trim()) problems.push('no genre');
+    if (!s.year.trim()) problems.push('no year');
+    if (!s.hasCover) problems.push('no cover');
+    if (s.variantIds && s.variantIds.length) problems.push(`${s.variantIds.length} other cop${s.variantIds.length === 1 ? 'y' : 'ies'}`);
+    if (s.title && s.title === s.title.toUpperCase() && /[A-Z]/.test(s.title)) problems.push('ALL-CAPS title');
+    if (s.artist && s.artist === s.artist.toUpperCase() && /[A-Z]/.test(s.artist)) problems.push('ALL-CAPS artist');
+    return problems.length ? { songId: s.id, artist: s.artist, title: s.title, problems } : null;
+  }).filter((x): x is NonNullable<typeof x> => x !== null).slice(0, 300);
+  res.json({ issues, scanned: library.songs.length });
+});
+
+/** Ask the LLM to propose corrected metadata for a batch of songs. */
+app.post('/api/labs/cleanup/suggest', async (req, res) => {
+  if (!labOn('cleanup')) {
+    return res.status(403).json({ error: 'Cleanup tool is off or the LLM is not connected (Settings → Labs)' });
+  }
+  const ids: string[] = Array.isArray(req.body?.songIds) ? req.body.songIds.slice(0, 12).map(String) : [];
+  const songs = ids.map(id => library.song(id)).filter((s): s is NonNullable<typeof s> => !!s);
+  if (!songs.length) return res.status(400).json({ error: 'valid songIds required' });
+  const rows = songs.map(s =>
+    `${s.id}\tartist="${s.artist}"\ttitle="${s.title}"\tgenre="${s.genre}"\tyear="${s.year}"\tlanguage="${s.language}"\tfile="${s.file}"`);
+  try {
+    const content = await llmChat([
+      {
+        role: 'system',
+        content: 'You clean up karaoke library metadata. For each song, propose corrected '
+          + 'artist, title, genre, year and language. Fix casing (no ALL-CAPS), obvious typos, '
+          + 'and fill blanks from the artist/title/file name when confident — otherwise repeat '
+          + 'the existing value. Reply with ONLY JSON: '
+          + '{"fixes":[{"id":"<song id>","artist":"","title":"","genre":"","year":"","language":""}]}.',
+      },
+      { role: 'user', content: rows.join('\n') },
+    ], 2000);
+    const parsed = llmJson<{ fixes?: Record<string, unknown>[] }>(content);
+    const fixes = (parsed?.fixes ?? [])
+      .filter(f => typeof f.id === 'string' && library.song(f.id))
+      .map(f => ({
+        id: String(f.id),
+        fields: Object.fromEntries(
+          ['artist', 'title', 'genre', 'year', 'language']
+            .map(k => [k, typeof f[k] === 'string' ? String(f[k]).trim() : ''])
+            .filter(([, v]) => v),
+        ),
+      }));
+    res.json({ fixes });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
   }
 });
 
@@ -864,13 +1082,20 @@ app.get('/api/leaderboard', (_req, res) => {
 });
 
 /** Send a command to the patched USDX binary (play a song / stop). */
-app.post('/api/usdx/command', (req, res) => {
+app.post('/api/usdx/command', requirePin, (req, res) => {
   const { action, artist, title, songId, p1, p2, player, playerId } = req.body ?? {};
-  if (action === 'stop') {
-    sendUsdxCommand('stop');
+  if (action === 'stop' || action === 'pause' || action === 'skip') {
+    sendUsdxCommand(action);
     return res.json({ ok: true });
   }
-  if (action !== 'play') return res.status(400).json({ error: 'action must be play or stop' });
+  if (action === 'restart') {
+    // replay whatever the bridge last reported playing
+    const np = lastNpPayload;
+    if (!np || !np.artist && !np.title) return res.status(400).json({ error: 'nothing is playing to restart' });
+    sendUsdxCommand('play', np.artist, np.title);
+    return res.json({ ok: true });
+  }
+  if (action !== 'play') return res.status(400).json({ error: 'action must be play, stop, pause, skip or restart' });
   let a = typeof artist === 'string' ? artist : '';
   let t = typeof title === 'string' ? title : '';
   if (songId) {
@@ -905,6 +1130,7 @@ app.post('/api/usdx/command', (req, res) => {
   }
   sendUsdxCommand('play', a, t, playerName,
     typeof p2 === 'string' ? p2 : '', avatar);
+  recordSung(songId ? library.song(String(songId)) ?? null : null, a, t, playerName);
   res.json({ ok: true });
 });
 
@@ -954,7 +1180,7 @@ function usdxColorIndex(hex: string | undefined): number {
 function syncUsdxPlayers() {
   void writeUsdxQr();
   try {
-    const list = players.list().slice(0, 12);
+    const list = players.list().filter(p => !p.pending).slice(0, 12);
     for (const f of fs.readdirSync(config.songsDir)) {
       if (/^usdx-pavatar\d+\.(jpe?g|png|webp)$/i.test(f)) fs.rmSync(path.join(config.songsDir, f), { force: true });
     }
@@ -993,9 +1219,17 @@ app.post('/api/players', (req, res) => {
   if (!name || typeof name !== 'string' || !name.trim()) {
     return res.status(400).json({ error: 'name required' });
   }
-  const created = players.create(name.trim(), typeof color === 'string' ? color : undefined);
+  const created = players.create(name.trim(), typeof color === 'string' ? color : undefined, host.approval);
   syncUsdxPlayers();
   res.json({ player: created });
+});
+
+/** Host approves a pending player (host-pin required when approval is on). */
+app.post('/api/players/:id/approve', requirePin, (req, res) => {
+  const p = players.approve(req.params.id);
+  if (!p) return res.status(404).json({ error: 'not found' });
+  syncUsdxPlayers();
+  res.json({ player: p });
 });
 
 app.patch('/api/players/:id', (req, res) => {
@@ -1010,7 +1244,7 @@ app.patch('/api/players/:id', (req, res) => {
   res.json({ player: p });
 });
 
-app.delete('/api/players/:id', (req, res) => {
+app.delete('/api/players/:id', requirePin, (req, res) => {
   players.removeAvatar(req.params.id);
   const ok = players.remove(req.params.id);
   syncUsdxPlayers();
@@ -1124,7 +1358,7 @@ app.post('/api/party/queue/:songId/move', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/party/queue/clear', (_req, res) => {
+app.post('/api/party/queue/clear', requirePin, (_req, res) => {
   party.queueClear();
   res.json({ ok: true });
 });
@@ -1132,7 +1366,12 @@ app.post('/api/party/queue/clear', (_req, res) => {
 app.post('/api/party/nowplaying', (req, res) => {
   const { songId, playerId } = req.body ?? {};
   party.setNowPlaying(songId ? String(songId) : null);
-  if (songId) players.bump(typeof playerId === 'string' ? playerId : undefined, 'nowPlaying');
+  if (songId) {
+    players.bump(typeof playerId === 'string' ? playerId : undefined, 'nowPlaying');
+    const s = library.song(String(songId));
+    const p = typeof playerId === 'string' ? players.get(playerId) : undefined;
+    recordSung(s ?? null, s?.artist ?? '', s?.title ?? '', p?.name ?? '');
+  }
   res.json({ ok: true });
 });
 
@@ -1140,7 +1379,7 @@ app.post('/api/party/nowplaying', (req, res) => {
  * Push the current queue into a USDX playlist ("Party Queue.upl", FixedOrder On).
  * USDX hot-reloads the playlist if it is currently selected in-game.
  */
-app.post('/api/party/push', (_req, res) => {
+app.post('/api/party/push', requirePin, (_req, res) => {
   const file = 'Party Queue.upl';
   const entries: PlaylistEntry[] = party.state.queue.map(q => {
     const s = library.song(q.songId);
@@ -1150,6 +1389,117 @@ app.post('/api/party/push', (_req, res) => {
   writePlaylist(config.playlistsDir, file, 'Party Queue', true, entries);
   lastPushAt = Date.now();
   res.json({ ok: true, count: entries.length });
+});
+
+// ---------- song history ----------
+// Songs sung via UQ (auto-queue advance, now-playing marks, USDX play commands)
+// merged with real USDX score events for the History tab.
+interface HistoryEntry {
+  songId: string | null;
+  title: string;
+  artist: string;
+  singer: string;
+  at: number;
+  score?: number;
+  source: 'uq' | 'usdx';
+}
+const HISTORY_FILE = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue-history.json');
+let uqHistory: HistoryEntry[] = [];
+try {
+  const raw = JSON.parse(fs.readFileSync(HISTORY_FILE, 'utf8')) as HistoryEntry[];
+  if (Array.isArray(raw)) uqHistory = raw.filter(e => e && typeof e.at === 'number');
+} catch { /* fresh */ }
+function saveHistory() {
+  try { fs.writeFileSync(HISTORY_FILE, JSON.stringify(uqHistory.slice(-500))); } catch { /* ignore */ }
+}
+function recordSung(song: Song | null, artist: string, title: string, singer: string, at = Date.now(), score?: number) {
+  const last = uqHistory[uqHistory.length - 1];
+  if (last && (song ? last.songId === song.id : last.title === title && last.artist === artist)
+      && at - last.at < 90_000) return; // same song just logged (e.g. restart)
+  uqHistory.push({
+    songId: song?.id ?? null,
+    title: (song?.title ?? title).slice(0, 200),
+    artist: (song?.artist ?? artist).slice(0, 200),
+    singer: (singer || 'someone').slice(0, 60),
+    at,
+    ...(score !== undefined ? { score } : {}),
+    source: 'uq',
+  });
+  saveHistory();
+}
+
+app.get('/api/history', (_req, res) => {
+  const fromScores: HistoryEntry[] = usdxScores.all().map(e => {
+    const song = library.byArtistTitle.get(`${e.artist} : ${e.title}`) ?? null;
+    return { songId: song?.id ?? null, title: e.title, artist: e.artist, singer: e.player, at: e.date, score: e.score, source: 'usdx' };
+  });
+  const entries = [...uqHistory, ...fromScores]
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 400);
+  res.json({ entries });
+});
+
+// ---------- live reactions ----------
+const REACTION_EMOJIS = new Set(['👏', '❤️', '🔥', '😂', '🎉', '😮', '🎤', '⭐']);
+
+app.post('/api/reactions', (req, res) => {
+  if (!labs.jumbotron || !labs.reactions) {
+    return res.status(403).json({ error: 'reactions are off (enable Jumbotron + Reactions in Settings → Labs)' });
+  }
+  const emoji = String(req.body?.emoji ?? '');
+  if (!REACTION_EMOJIS.has(emoji)) return res.status(400).json({ error: 'unknown reaction' });
+  io.emit('reaction', { emoji, at: Date.now() });
+  res.json({ ok: true });
+});
+
+/** Session recap: tonight's singing stats (last ~16h of USDX score events). */
+app.get('/api/labs/recap', (_req, res) => {
+  if (!labs.recap) {
+    return res.status(403).json({ error: 'Session recap is off (Settings → Labs)' });
+  }
+  const since = Date.now() - 16 * 3600 * 1000;
+  const events = usdxScores.all().filter(e => e.date >= since);
+  const bySinger = new Map<string, { name: string; songs: number; best: number; total: number; bestTitle: string; bestArtist: string }>();
+  const genres = new Map<string, number>();
+  let best: { player: string; score: number; artist: string; title: string } | null = null;
+  for (const e of events) {
+    const p = bySinger.get(e.player) ?? { name: e.player, songs: 0, best: 0, total: 0, bestTitle: '', bestArtist: '' };
+    p.songs++; p.total += e.score;
+    if (e.score > p.best) { p.best = e.score; p.bestTitle = e.title; p.bestArtist = e.artist; }
+    bySinger.set(e.player, p);
+    if (!best || e.score > best.score) best = { player: e.player, score: e.score, artist: e.artist, title: e.title };
+    const song = library.byArtistTitle.get(`${e.artist} : ${e.title}`);
+    if (song?.genre) genres.set(song.genre, (genres.get(song.genre) ?? 0) + 1);
+  }
+  const singers = [...bySinger.values()]
+    .map(p => ({ ...p, avg: p.songs ? Math.round(p.total / p.songs) : 0 }))
+    .sort((a, b) => b.songs - a.songs || b.best - a.best);
+  const mvp = singers
+    .filter(s => s.songs >= 2)
+    .sort((a, b) => b.avg - a.avg)[0] ?? singers[0] ?? null;
+  res.json({
+    windowHours: 16,
+    songs: events.length,
+    singers,
+    mostSung: singers[0] ?? null,
+    bestScore: best,
+    genres: [...genres.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)
+      .map(([genre, count]) => ({ genre, count })),
+    mvp,
+    firstAt: events.length ? Math.min(...events.map(e => e.date)) : null,
+    lastAt: events.length ? Math.max(...events.map(e => e.date)) : null,
+  });
+});
+
+/** QR code for the join link, for the jumbotron screen. */
+app.get('/api/qr.png', async (_req, res) => {
+  if (!publicUrl) return res.status(404).json({ error: 'no public URL configured' });
+  try {
+    const png = await QRCode.toBuffer(publicUrl, { width: 320, margin: 1 });
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(png);
+  } catch { res.status(500).json({ error: 'qr failed' }); }
 });
 
 // ---------- media ----------
@@ -1189,6 +1539,15 @@ io.on('connection', socket => {
   socket.on('vote', ({ voterId, name, songId }) => {
     const song = songId ? library.song(String(songId)) : null;
     if (voterId && song) party.vote(String(voterId), String(name ?? 'Guest').slice(0, 40), song.id);
+  });
+  // live reactions: relay emoji taps to every client (the jumbotron animates them)
+  let lastReact = 0;
+  socket.on('react', ({ emoji }) => {
+    const e = String(emoji ?? '').slice(0, 8);
+    const now = Date.now();
+    if (!e || now - lastReact < 150) return; // light per-socket rate limit
+    lastReact = now;
+    io.emit('reaction', { emoji: e, at: now });
   });
 });
 

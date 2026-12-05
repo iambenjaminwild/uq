@@ -41,6 +41,7 @@ export interface Song {
   difficulty: number | null;
   duet?: boolean;
   variantIds?: string[];
+  manualVariantIds?: string[];
 }
 
 export interface PlaylistEntry { artist: string; title: string }
@@ -71,9 +72,13 @@ export interface PartyState {
 }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (body) headers['Content-Type'] = 'application/json';
+  const pin = localStorage.getItem('uq-host-pin');
+  if (pin) headers['x-uq-pin'] = pin;
   const res = await fetch(url, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers: Object.keys(headers).length ? headers : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
@@ -167,6 +172,7 @@ export interface Player {
   stats: { votes: number; queued: number; playlistAdds: number; nowPlaying: number };
   hasAvatar?: boolean;
   usdxName?: string;
+  pending?: boolean;
 }
 
 export interface LeaderboardEntry extends Player {
@@ -181,7 +187,43 @@ export interface Settings {
   usdbPassSet: boolean;
   llm: { enabled: boolean; baseUrl: string; model: string; keySet: boolean };
   integrations: { musicbrainz: boolean; autoCover: boolean };
+  labs: { suggester: boolean; cleanup: boolean; remote: boolean; jumbotron: boolean; reactions: boolean; recap: boolean };
+  queue: { fairness: boolean };
+  host: { approval: boolean; pinSet: boolean };
   settingsPath: string;
+}
+
+export interface Labs {
+  suggester: boolean; cleanup: boolean; remote: boolean;
+  jumbotron: boolean; reactions: boolean; recap: boolean;
+}
+
+export interface HistoryEntry {
+  songId: string | null;
+  title: string;
+  artist: string;
+  singer: string;
+  at: number;
+  score?: number;
+  source: 'uq' | 'usdx';
+}
+
+export interface SuggestPick { song: Song; reason: string }
+
+export interface CleanupIssue { songId: string; artist: string; title: string; problems: string[] }
+
+export interface CleanupFix { id: string; fields: Record<string, string> }
+
+export interface SessionRecap {
+  windowHours: number;
+  songs: number;
+  singers: { name: string; songs: number; best: number; avg: number; total: number; bestTitle: string; bestArtist: string }[];
+  mostSung: SessionRecap['singers'][number] | null;
+  bestScore: { player: string; score: number; artist: string; title: string } | null;
+  genres: { genre: string; count: number }[];
+  mvp: SessionRecap['singers'][number] | null;
+  firstAt: number | null;
+  lastAt: number | null;
 }
 
 export const api = {
@@ -208,9 +250,21 @@ export const api = {
     usdbUser?: string; usdbPass?: string;
     llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
     integrations?: { musicbrainz?: boolean; autoCover?: boolean };
+    labs?: Partial<Labs>;
+    queue?: { fairness?: boolean };
+    host?: { approval?: boolean; pin?: string };
   }) =>
     req<{ ok: boolean }>('PUT', '/api/settings', data),
+  verifyHost: (pin: string) =>
+    req<{ ok: boolean; pinSet: boolean }>('POST', '/api/host/verify', { pin }),
   llmTest: () => req<{ ok: boolean; models: string[]; modelFound: boolean }>('POST', '/api/labs/llm-test'),
+  llmSuggest: (prompt: string) =>
+    req<{ picks: SuggestPick[] }>('POST', '/api/labs/suggest', { prompt }),
+  cleanupIssues: () => req<{ issues: CleanupIssue[]; scanned: number }>('GET', '/api/labs/cleanup'),
+  cleanupSuggest: (songIds: string[]) =>
+    req<{ fixes: CleanupFix[] }>('POST', '/api/labs/cleanup/suggest', { songIds }),
+  history: () => req<{ entries: HistoryEntry[] }>('GET', '/api/history'),
+  sessionRecap: () => req<SessionRecap>('GET', '/api/labs/recap'),
   library: () => req<{ songs: Song[]; scanning: boolean; scannedAt: number }>('GET', '/api/library'),
   song: (id: string) => req<Song>('GET', `/api/library/${encodeURIComponent(id)}`),
   rescan: () => req<{ songs: number; ms: number }>('POST', '/api/rescan'),
@@ -221,6 +275,10 @@ export const api = {
   applyMusicbrainz: (id: string, url: string) =>
     req<{ ok: boolean; applied: { artist?: string; title?: string; album?: string; year?: string }; cover: boolean }>(
       'POST', `/api/library/${encodeURIComponent(id)}/musicbrainz`, { url }),
+  linkVariant: (id: string, otherId: string) =>
+    req<{ ok: boolean; variantIds: string[] }>('PUT', `/api/library/${encodeURIComponent(id)}/variants`, { songId: otherId }),
+  unlinkVariant: (id: string, otherId: string) =>
+    req<{ ok: boolean; variantIds: string[] }>('DELETE', `/api/library/${encodeURIComponent(id)}/variants`, { songId: otherId }),
   artist: (name: string) => req<ArtistProfile>('GET', `/api/artists/${encodeURIComponent(name)}`),
   playlists: () => req<{ playlists: Playlist[] }>('GET', '/api/playlists'),
   createPlaylist: (name: string, fixedOrder = false) =>
@@ -252,7 +310,7 @@ export const api = {
     req('POST', `/api/party/queue/${encodeURIComponent(songId)}/move`, { index }),
   queueClear: () => req('POST', '/api/party/queue/clear'),
   nowPlaying: (songId: string | null) => req('POST', '/api/party/nowplaying', { songId, playerId: playerId() }),
-  usdxCommand: (action: 'play' | 'stop', songId?: string) =>
+  usdxCommand: (action: 'play' | 'stop' | 'pause' | 'skip' | 'restart', songId?: string) =>
     req<{ ok: boolean }>('POST', '/api/usdx/command', { action, songId, playerId: playerId() }),
   getAutoQueue: () => req<{ enabled: boolean }>('GET', '/api/usdx/autoqueue'),
   setAutoQueue: (enabled: boolean) =>
@@ -264,6 +322,8 @@ export const api = {
   updatePlayer: (id: string, fields: { name?: string; color?: string; usdxName?: string | null }) =>
     req<{ player: Player }>('PATCH', `/api/players/${encodeURIComponent(id)}`, fields),
   deletePlayer: (id: string) => req<{ ok: boolean }>('DELETE', `/api/players/${encodeURIComponent(id)}`),
+  approvePlayer: (id: string) =>
+    req<{ player: Player }>('POST', `/api/players/${encodeURIComponent(id)}/approve`),
   playerAvatarUrl: (id: string) => `/api/players/${encodeURIComponent(id)}/avatar`,
   getAvatarPresets: () =>
     req<{ presets: { index: number; available: boolean }[] }>('GET', '/api/players/avatar-presets'),

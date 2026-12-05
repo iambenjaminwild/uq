@@ -25,6 +25,8 @@ export interface PartyState {
 
 export class Party {
   state: PartyState = { queue: [], votes: {}, nowPlaying: null, voters: {} };
+  /** round-robin ordering: everyone's first song before anyone's second */
+  fairness = false;
   listeners = new Set<() => void>();
 
   onChange(fn: () => void): () => void {
@@ -65,10 +67,22 @@ export class Party {
     }
   }
 
-  /** Re-order the queue by vote count (stable: manual order kept for ties). */
+  /** Re-order: round-robin by singer when fairness is on, votes break ties. */
   private resortQueue() {
     if (this.state.queue.length < 2) return;
-    this.state.queue.sort((a, b) => this.voteCount(b.songId) - this.voteCount(a.songId));
+    const rounds = new Map<string, number>();
+    const roundOf = this.state.queue.map(q => {
+      const r = rounds.get(q.addedBy) ?? 0;
+      rounds.set(q.addedBy, r + 1);
+      return r;
+    });
+    const order = this.state.queue.map((_, i) => i);
+    order.sort((a, b) => {
+      if (this.fairness && roundOf[a] !== roundOf[b]) return roundOf[a] - roundOf[b];
+      const v = this.voteCount(this.state.queue[b].songId) - this.voteCount(this.state.queue[a].songId);
+      return v !== 0 ? v : a - b;
+    });
+    this.state.queue = order.map(i => this.state.queue[i]);
     for (const q of this.state.queue) q.votes = this.voteCount(q.songId);
   }
 
@@ -92,6 +106,7 @@ export class Party {
       addedAt: Date.now(),
       votes: this.voteCount(song.id),
     });
+    this.resortQueue();
     this.emit();
     return true;
   }
@@ -118,6 +133,12 @@ export class Party {
     const j = i + dir;
     if (i === -1 || j < 0 || j >= this.state.queue.length) return;
     [this.state.queue[i], this.state.queue[j]] = [this.state.queue[j], this.state.queue[i]];
+    this.emit();
+  }
+
+  setFairness(on: boolean) {
+    this.fairness = on;
+    this.resortQueue();
     this.emit();
   }
 

@@ -18,6 +18,8 @@ export interface Player {
   hasAvatar?: boolean;
   /** USDX player-slot name this player maps to for score matching */
   usdxName?: string;
+  /** waiting for host approval before joining the roster */
+  pending?: boolean;
 }
 
 const COLORS = ['#8b5cf6', '#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#ec4899', '#14b8a6', '#f97316'];
@@ -145,7 +147,7 @@ export class Players {
 
   get(id: string): Player | undefined { return this.players.get(id); }
 
-  create(name: string, color?: string): Player {
+  create(name: string, color?: string, pending = false): Player {
     const p: Player = {
       id: `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
       name: name.slice(0, 40),
@@ -154,8 +156,17 @@ export class Players {
         : COLORS[this.players.size % COLORS.length],
       createdAt: Date.now(),
       stats: emptyStats(),
+      ...(pending ? { pending: true } : {}),
     };
     this.players.set(p.id, p);
+    this.save();
+    return p;
+  }
+
+  approve(id: string): Player | null {
+    const p = this.players.get(id);
+    if (!p) return null;
+    delete p.pending;
     this.save();
     return p;
   }
@@ -189,7 +200,7 @@ export class Players {
   }
 
   leaderboard() {
-    return this.list()
+    return this.list().filter(p => !p.pending)
       .map(p => ({ ...p, total: STAT_KEYS.reduce((s, k) => s + p.stats[k], 0) }))
       .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name))
       .map((p, i) => ({ ...p, rank: i + 1 }));

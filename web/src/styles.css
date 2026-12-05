@@ -1177,9 +1177,10 @@ html { background: var(--bg); }
   .modal-backdrop, .sheet-backdrop { min-height: 100dvh; }
 }
 .topbar {
-  padding-top: calc(10px + env(safe-area-inset-top, 0px));
+  padding-top: calc(16px + env(safe-area-inset-top, 0px));
   padding-left: calc(16px + env(safe-area-inset-left, 0px));
   padding-right: calc(16px + env(safe-area-inset-right, 0px));
+  gap: 12px;
 }
 .main {
   padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px));
@@ -1232,4 +1233,159 @@ html { background: var(--bg); }
   display: inline-flex; align-items: center; gap: 4px;
   background: none; border: none; color: var(--accent);
   font: inherit; font-size: 14px; padding: 4px 0; cursor: pointer;
+}
+
+/* ---------- Same-song linking ---------- */
+.variant-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.variant-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg3); font-size: 14px;
+}
+.variant-row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Queue position ---------- */
+.q-pos { display: flex; flex-direction: column; align-items: center; min-width: 26px; }
+.q-pos .q-num { font-weight: 700; font-size: 14px; line-height: 1.1; }
+.q-pos .q-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.q-pos .q-label.next { color: var(--accent); font-weight: 600; }
+
+/* ---------- Install banner ---------- */
+.install-banner {
+  display: flex; align-items: center; gap: 10px;
+  margin: 0 0 12px; padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  border-radius: var(--radius); background: var(--bg2);
+  font-size: 14px;
+}
+.install-banner > i:first-child { font-size: 20px; color: var(--accent); }
+.install-banner .grow { flex: 1; min-width: 0; }
+
+/* ---------- Tabs: right-aligned group ---------- */
+.tabs-spacer { flex: 1; }
+
+/* ---------- Turn notification ---------- */
+.turn-banner {
+  position: fixed; top: calc(var(--topbar-h, 90px) + 8px); left: 50%;
+  transform: translateX(-50%);
+  z-index: 90; padding: 10px 20px;
+  background: var(--accent); color: #fff; font-weight: 700; font-size: 15px;
+  border-radius: 999px; box-shadow: 0 6px 24px rgba(0,0,0,.35);
+  cursor: pointer; white-space: nowrap;
+  animation: turn-pop .25s ease-out;
+}
+@keyframes turn-pop { from { transform: translate(-50%, -8px); opacity: 0; } }
+
+/* ---------- USDX remote cluster ---------- */
+.remote-cluster {
+  display: flex; gap: 4px; margin-right: 8px;
+  padding: 4px; border-radius: 999px;
+  background: var(--bg2); border: 1px solid var(--border);
+  box-shadow: 0 4px 18px rgba(0,0,0,.25);
+}
+.remote-cluster button {
+  width: 38px; height: 38px; border-radius: 50%; border: none;
+  background: transparent; color: var(--text); font-size: 17px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.remote-cluster button:hover { background: var(--bg3); color: var(--accent); }
+
+/* ---------- Labs tools ---------- */
+.labs-tool {
+  margin-top: 10px; padding: 12px 14px;
+  border: 1px dashed var(--border); border-radius: var(--radius);
+}
+.labs-tool-head { font-weight: 600; font-size: 14px; margin-bottom: 8px; }
+.labs-tool-head > i { color: var(--accent); margin-right: 6px; }
+
+/* ---------- Reactions ---------- */
+.reaction-row { display: flex; gap: 6px; margin: 6px 0 12px; flex-wrap: wrap; }
+.reaction-btn {
+  font-size: 20px; padding: 6px 10px; border-radius: 999px;
+  background: var(--bg3); border: 1px solid var(--border); cursor: pointer;
+  transition: transform .12s;
+}
+.reaction-btn:active { transform: scale(1.25); }
+
+/* ---------- History ---------- */
+.hist-time { min-width: 44px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.hist-score { font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.badge.sung { background: color-mix(in srgb, var(--accent) 25%, transparent); color: var(--accent); }
+
+/* ---------- Achievements ---------- */
+.lb-badge { font-size: 12px; margin-left: 2px; cursor: default; }
+
+/* ---------- Session recap ---------- */
+.recap-card { max-width: 440px; }
+.recap-hero { text-align: center; margin: 10px 0 18px; }
+.recap-big { font-size: 52px; font-weight: 800; line-height: 1; color: var(--accent); }
+.recap-row {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 10px 12px; border-radius: 10px; background: var(--bg3);
+  margin-bottom: 8px; font-size: 14px;
+}
+.recap-row > span:first-child { font-size: 12px; color: var(--muted); }
+.recap-row.highlight { border: 1px solid var(--accent); }
+.recap-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+
+/* ---------- Jumbotron ---------- */
+.jumbo {
+  position: fixed; inset: 0; z-index: 120;
+  background: radial-gradient(1200px 600px at 70% -10%, color-mix(in srgb, var(--accent) 18%, transparent), transparent),
+              var(--bg);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.jumbo-close { position: absolute; top: 18px; right: 18px; z-index: 2; font-size: 20px; }
+.jumbo-brand {
+  padding: 26px 40px 0; font-size: 30px; font-weight: 800;
+}
+.jumbo-brand span { color: var(--accent); }
+.jumbo-brand em { font-style: normal; font-weight: 400; font-size: 16px; color: var(--muted); margin-left: 8px; }
+.jumbo-main {
+  flex: 1; display: flex; align-items: center; justify-content: space-between;
+  gap: 40px; padding: 20px 60px 60px; min-height: 0;
+}
+.jumbo-np { flex: 1; min-width: 0; text-align: left; }
+.jumbo-eyebrow {
+  font-size: 15px; letter-spacing: .25em; color: var(--accent);
+  font-weight: 700; margin-bottom: 14px;
+}
+.jumbo-cover {
+  width: min(30vw, 340px); aspect-ratio: 1; border-radius: 18px;
+  background-size: cover; background-position: center;
+  margin-bottom: 20px; box-shadow: 0 12px 48px rgba(0,0,0,.4);
+}
+.jumbo-title { font-size: clamp(34px, 5vw, 68px); font-weight: 800; line-height: 1.05; }
+.jumbo-artist { font-size: clamp(20px, 2.6vw, 36px); color: var(--muted); margin-top: 10px; }
+.jumbo-idle { color: var(--muted); font-size: clamp(26px, 3.4vw, 44px); }
+.jumbo-side { display: flex; flex-direction: column; align-items: center; gap: 18px; flex-shrink: 0; }
+.jumbo-qr { width: min(16vw, 220px); border-radius: 12px; background: #fff; padding: 10px; }
+.jumbo-qr-label { text-align: center; font-size: 15px; color: var(--muted); line-height: 1.4; }
+.jumbo-upnext { min-width: 260px; }
+.jumbo-queue-row {
+  display: flex; align-items: baseline; gap: 10px;
+  padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 17px;
+}
+.jumbo-queue-pos { font-weight: 800; color: var(--accent); min-width: 20px; }
+.jumbo-queue-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jumbo-queue-name em { font-style: normal; color: var(--muted); font-size: 14px; }
+.jumbo-queue-by { color: var(--muted); font-size: 14px; }
+.jumbo-clock {
+  position: absolute; top: 24px; right: 64px;
+  font-size: 26px; font-weight: 700; color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.jumbo-reaction {
+  position: absolute; bottom: -40px; font-size: 44px; z-index: 3;
+  animation: jumbo-float 4s ease-in forwards; pointer-events: none;
+}
+@keyframes jumbo-float {
+  0% { transform: translateY(0) scale(.6); opacity: 0; }
+  12% { opacity: 1; transform: translateY(-8vh) scale(1.1); }
+  100% { transform: translateY(-105vh) scale(1); opacity: 0; }
+}
+@media (max-width: 720px) {
+  .jumbo-main { flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 24px; padding: 16px 24px 40px; overflow-y: auto; }
+  .jumbo-side { flex-direction: row; flex-wrap: wrap; justify-content: center; }
+  .jumbo-cover { width: min(52vw, 220px); }
 }

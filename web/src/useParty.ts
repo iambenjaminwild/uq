@@ -4,7 +4,7 @@ import { api, type PartyState } from './api';
 
 let socket: Socket | null = null;
 
-function getSocket(): Socket {
+export function getSocket(): Socket {
   if (!socket) socket = io();
   return socket;
 }
