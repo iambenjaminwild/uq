@@ -222,11 +222,10 @@ audio { width: 100%; margin: 10px 0; }
 
 /* mobile polish */
 @media (max-width: 640px) {
-  .topbar { padding: 8px 10px; gap: 8px; flex-wrap: wrap; }
-  .topbar h1 { font-size: 15px; order: 0; }
-  .tabs { order: 1; flex: 1; }
-  .tab { flex: 1; padding: 10px 4px; font-size: 14px; }
-  .name-chip { order: 2; padding: 4px 10px; font-size: 12px; }
+  .topbar { padding: 8px 12px 0; gap: 6px; }
+  .topbar-main .logo { font-size: 20px; }
+  .tab { padding: 10px 12px; font-size: 14px; flex-shrink: 0; }
+  .tab.icon-only { padding: 10px 10px; }
   .main { padding: 12px; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
   .search-row input { font-size: 16px; padding: 10px 12px; } /* avoid iOS zoom */
@@ -436,3 +435,31 @@ audio { width: 100%; margin: 10px 0; }
 }
 [data-theme="light"] .song-card .thumb { color: #b9bfcc; }
 [data-theme="light"] .queue-fab { box-shadow: 0 4px 18px rgba(0,0,0,.25); }
+
+/* ---------- Header: main row + tabs row ---------- */
+.topbar { flex-direction: column; align-items: stretch; padding: 10px 16px 0; gap: 8px; }
+.topbar-main { display: flex; align-items: center; justify-content: space-between; }
+.topbar-main .logo { font-size: 24px; }
+.topbar .tabs {
+  display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none;
+  border-bottom: 1px solid var(--border);
+}
+.topbar .tabs::-webkit-scrollbar { display: none; }
+.topbar-right { margin-left: 0; }
+
+/* ---------- Songs toolbar (view toggle) ---------- */
+.songs-toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  margin: -4px 0 10px;
+}
+.songs-toolbar .count-label { margin-left: 0; }
+
+/* ---------- Filter dropdowns: cap width ---------- */
+.filter-row select.chip {
+  max-width: 180px; text-overflow: ellipsis;
+}
+@media (max-width: 700px) {
+  .filter-row select.chip { max-width: 150px; }
+  .songs-toolbar { margin-top: 0; }
+}
+.topbar { border-bottom: none; }

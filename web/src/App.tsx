@@ -179,7 +179,13 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <h1 className="logo">U<span>Q</span></h1>
+        <div className="topbar-main">
+          <h1 className="logo">U<span>Q</span></h1>
+          <div className="topbar-right">
+            <button className="icon-btn" title="Settings" onClick={() => setShowSettings(true)}><i className="bi bi-gear" /></button>
+            <button className="name-chip" onClick={changeName} title="Change display name">{name || 'Guest'}</button>
+          </div>
+        </div>
         <nav className="tabs">
           <button className={`tab ${tab === 'songs' ? 'active' : ''}`} onClick={() => setTab('songs')}>Songs</button>
           <button className={`tab ${tab === 'artists' ? 'active' : ''}`} onClick={() => setTab('artists')}>Artists</button>
@@ -193,10 +199,6 @@ export default function App() {
             <i className="bi bi-shop" />
           </button>
         </nav>
-        <div className="topbar-right">
-          <button className="icon-btn" title="Settings" onClick={() => setShowSettings(true)}><i className="bi bi-gear" /></button>
-          <button className="name-chip" onClick={changeName} title="Change display name">{name || 'Guest'}</button>
-        </div>
       </header>
 
       <main className="main">
@@ -244,6 +246,9 @@ export default function App() {
                   onClick={() => { setSelectMode(m => !m); setChecked(new Set()); }}>
                   {selectMode ? 'Done' : 'Select'}
                 </button>
+              </div>
+              <div className="songs-toolbar">
+                <span className="count-label">{filtered.length} songs</span>
                 <button className="chip" title="Grid / list view"
                   onClick={() => setViewMode(v => {
                     const next = v === 'grid' ? 'list' : 'grid';
@@ -252,7 +257,6 @@ export default function App() {
                   })}>
                   <i className={`bi ${viewMode === 'grid' ? 'bi-list-ul' : 'bi-grid-3x3-gap'}`} />
                 </button>
-                <span className="count-label">{filtered.length} songs</span>
               </div>
 
               {selectMode && (
@@ -988,15 +992,16 @@ function ArtistCard({ artist, onOpen }: { artist: ArtistInfo; onOpen: () => void
   }, []);
 
   useEffect(() => {
-    if (!visible || artist.coverId) return;
+    if (!visible) return;
     fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(artist.name)}`)
       .then(r => r.ok ? r.json() : null)
       .then((d: WikiSummary | null) => d?.thumbnail?.source && setWikiImg(d.thumbnail.source))
       .catch(() => {});
-  }, [visible, artist.coverId, artist.name]);
+  }, [visible, artist.name]);
 
   const localCover = artist.coverId ? mediaUrl(artist.coverId, 'cover') : null;
-  const img = localCover ?? wikiImg;
+  // artist photo (Wikipedia) preferred; local song cover as fallback
+  const img = wikiImg ?? localCover;
 
   return (
     <div className="song-card" ref={ref} onClick={onOpen}>
