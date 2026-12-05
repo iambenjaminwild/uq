@@ -203,6 +203,16 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const measure = () => {
+      const tb = document.querySelector('.topbar');
+      if (tb) document.documentElement.style.setProperty('--topbar-h', `${Math.round(tb.getBoundingClientRect().height)}px`);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
+
+  useEffect(() => {
     api.library().then(r => {
       setSongs(r.songs.filter((s): s is Song => !!s));
       setScanning(r.scanning);
@@ -2465,6 +2475,7 @@ function StoreView() {
   const [status, setStatus] = useState<StoreStatus | null>(null);
   const [artist, setArtist] = useState('');
   const [title, setTitle] = useState('');
+  const [q, setQ] = useState('');
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<StoreSearchResult | null>(null);
   const [featured, setFeatured] = useState<StoreSong[] | null>(null);
@@ -2509,14 +2520,23 @@ function StoreView() {
     }
   };
 
-  const search = async (p = page) => {
+  const search = async (p = page, a = artist, t = title) => {
     setSearching(true); setError('');
     try {
-      const r = await api.storeSearch(artist.trim(), title.trim(), p);
+      const r = await api.storeSearch(a.trim(), t.trim(), p);
       setResult(r); setPage(p);
     } catch (e) {
       setError((e as Error).message);
     } finally { setSearching(false); }
+  };
+
+  const pillSearch = () => {
+    const m = q.trim();
+    const sep = m.indexOf(' - ');
+    const a = sep >= 0 ? m.slice(0, sep).trim() : '';
+    const t = sep >= 0 ? m.slice(sep + 3).trim() : m;
+    setArtist(a); setTitle(t);
+    search(0, a, t);
   };
 
   const searchArtist = (name: string) => {
@@ -2639,30 +2659,31 @@ function StoreView() {
     <div className="store-layout">
       <div className="store-main">
       <h1 className="page-title">U<span>Q</span> Store</h1>
-      {!result && status?.loggedIn && (
-        <div className="store-nav">
-          <button className="store-nav-chip" onClick={() => document.getElementById('store-hero')?.scrollIntoView({ behavior: 'smooth' })}>Featured</button>
-          <button className="store-nav-chip" onClick={() => document.getElementById('store-charts-sec')?.scrollIntoView({ behavior: 'smooth' })}>Charts</button>
-          <button className="store-nav-chip" onClick={() => document.getElementById('store-artists-sec')?.scrollIntoView({ behavior: 'smooth' })}>Artists</button>
-          <button className="store-nav-chip" onClick={() => document.getElementById('store-years-sec')?.scrollIntoView({ behavior: 'smooth' })}>By year</button>
-          <button className="store-nav-chip" onClick={() => document.getElementById('store-new-sec')?.scrollIntoView({ behavior: 'smooth' })}>New</button>
-        </div>
-      )}
-      {result && (
-        <button className="btn small store-back" onClick={() => { setResult(null); setPage(0); }}>
-          <i className="bi bi-arrow-left" /> Back to store
-        </button>
-      )}
-      <div className="controls">
-        <div className="search-row">
-          <input placeholder="Artist" value={artist} onChange={e => setArtist(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && search(0)} />
-          <input placeholder="Title" value={title} onChange={e => setTitle(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && search(0)} />
-          <button className="btn primary" onClick={() => search(0)} disabled={searching || !status?.loggedIn}>
-            {searching ? 'Searching…' : 'Search usdb'}
+      <div className="store-pill">
+        {!result && status?.loggedIn && (
+          <div className="store-pill-nav">
+            <button className="store-nav-chip" onClick={() => document.getElementById('store-hero')?.scrollIntoView({ behavior: 'smooth' })}>Featured</button>
+            <button className="store-nav-chip" onClick={() => document.getElementById('store-charts-sec')?.scrollIntoView({ behavior: 'smooth' })}>Charts</button>
+            <button className="store-nav-chip" onClick={() => document.getElementById('store-artists-sec')?.scrollIntoView({ behavior: 'smooth' })}>Artists</button>
+            <button className="store-nav-chip" onClick={() => document.getElementById('store-years-sec')?.scrollIntoView({ behavior: 'smooth' })}>By year</button>
+            <button className="store-nav-chip" onClick={() => document.getElementById('store-new-sec')?.scrollIntoView({ behavior: 'smooth' })}>New</button>
+          </div>
+        )}
+        {result && (
+          <button className="btn small store-back" onClick={() => { setResult(null); setPage(0); }}>
+            <i className="bi bi-arrow-left" /> Store
+          </button>
+        )}
+        <div className="store-pill-search">
+          <i className="bi bi-search" />
+          <input placeholder="Search usdb — title or 'artist - title'" value={q} onChange={e => setQ(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && pillSearch()} />
+          <button className="btn small primary" onClick={pillSearch} disabled={searching || !status?.loggedIn}>
+            {searching ? '…' : 'Search'}
           </button>
         </div>
+      </div>
+      <div className="controls">
         <div className="filter-row">
           {!status ? <span className="count-label">Loading…</span> : !status.configured ? (
             <span className="count-label">Store not configured — add <code>usdbUser</code>/<code>usdbPass</code> to config.json on the server.</span>
