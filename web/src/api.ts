@@ -23,11 +23,13 @@ export interface Song {
   cover: string | null;
   background: string | null;
   video: string | null;
+  videoRef?: string | null;
   tags: string[];
   comment: string | null;
   hasAudio: boolean;
   hasCover: boolean;
   hasBackground: boolean;
+  hasVideo?: boolean;
   modified: number;
   difficulty: number | null;
   duet?: boolean;
@@ -81,6 +83,14 @@ export interface UsdxStatus {
   playlistCount: number;
   partyQueue: { exists: boolean; modified: number | null; entries: number } | null;
   lastPushAt: number | null;
+  usdx: {
+    fileFound: boolean;
+    state: string;
+    artist: string;
+    title: string;
+    lastWrite: number | null;
+    matchedSong: boolean;
+  };
 }
 
 export interface StoreSong {
@@ -145,6 +155,7 @@ export const api = {
   storeBrowse: (year: number, page = 0) =>
     req<StoreSearchResult>('GET', `/api/store/browse?year=${year}&start=${page}`),
   storeArtists: () => req<{ artists: { artist: string; count: number; sampleId: number }[] }>('GET', '/api/store/artists'),
+  storeUkChart: () => req<{ source: string; url: string; fetchedAt: number; songs: { position: number; artist: string; title: string; usdbId: number | null }[] }>('GET', '/api/store/uk-chart'),
   storeCancel: (id: number) => req<{ ok: boolean }>('POST', `/api/store/cancel/${id}`),
   storeClearJobs: () => req<{ ok: boolean; jobs: StoreJob[] }>('DELETE', '/api/store/jobs'),
   storeCoverUrl: (id: number) => `/api/store/cover/${id}`,
@@ -157,6 +168,7 @@ export const api = {
   updateSong: (id: string, fields: Record<string, string>) =>
     req<{ ok: boolean; song: Song }>('PUT', `/api/library/${encodeURIComponent(id)}`, fields),
   deleteSong: (id: string) => req<{ ok: boolean }>('DELETE', `/api/library/${encodeURIComponent(id)}`),
+  fixCover: (id: string) => req<{ ok: boolean; source: string }>('POST', `/api/library/${encodeURIComponent(id)}/fix-cover`),
   artist: (name: string) => req<ArtistProfile>('GET', `/api/artists/${encodeURIComponent(name)}`),
   playlists: () => req<{ playlists: Playlist[] }>('GET', '/api/playlists'),
   createPlaylist: (name: string, fixedOrder = false) =>

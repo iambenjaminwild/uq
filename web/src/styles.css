@@ -124,11 +124,13 @@ select.chip { appearance: none; }
   position: relative;
 }
 .modal .hero::after {
-  content: ''; position: absolute; inset: 0;
-  background: linear-gradient(transparent, var(--bg2));
+  content: ''; position: absolute; inset: 0; z-index: 0;
+  background: linear-gradient(transparent, rgba(0,0,0,.78));
+  pointer-events: none;
 }
-.modal .hero h2 { position: relative; margin: 0; font-size: 22px; text-shadow: 0 2px 8px #000; }
-.modal .hero .artist-big { position: relative; color: var(--muted); font-size: 15px; }
+.modal .hero > div { position: relative; z-index: 1; }
+.modal .hero h2 { position: relative; margin: 0; font-size: 22px; color: #fff; text-shadow: 0 2px 8px #000; }
+.modal .hero .artist-big { position: relative; color: rgba(255,255,255,.85); font-size: 15px; }
 .modal .body { padding: 0 16px 20px; }
 .modal .close {
   position: absolute; top: 10px; right: 10px; z-index: 2;
@@ -172,6 +174,18 @@ audio { width: 100%; margin: 10px 0; }
 .icon-btn:hover { background: var(--bg3); color: var(--text); }
 
 .section-title { font-size: 15px; color: var(--muted); margin: 18px 0 8px; text-transform: uppercase; letter-spacing: .05em; }
+.file-checks { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.file-check {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; padding: 7px 10px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg2);
+}
+.file-check.ok > i:first-child { color: #4ade80; }
+.file-check.bad > i:first-child { color: #f87171; }
+.file-check.muted { color: var(--muted); }
+.file-check .btn { margin-left: auto; flex-shrink: 0; }
+.section-title:has(.chart-link) { display: flex; align-items: center; }
 .empty { color: var(--muted); text-align: center; padding: 40px 0; }
 .notice {
   background: #1e293b; border: 1px solid #334155; color: #cbd5e1;
@@ -505,20 +519,49 @@ audio { width: 100%; margin: 10px 0; }
   .hero-arrow { width: 32px; height: 32px; font-size: 15px; }
 }
 .store-artists {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px;
+  display: flex; gap: 10px; overflow-x: auto; padding-bottom: 8px;
+  scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;
 }
+.store-artists::-webkit-scrollbar { height: 6px; }
 .store-artist {
+  flex: 0 0 104px; scroll-snap-align: start;
   background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius);
-  padding: 10px 8px; cursor: pointer; color: var(--text); text-align: center;
-  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 12px 8px; cursor: pointer; color: var(--text); text-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
 }
 .store-artist:hover { border-color: var(--accent); }
 .store-artist img {
-  width: 56px; height: 56px; border-radius: 50%; object-fit: cover;
+  width: 60px; height: 60px; border-radius: 50%; object-fit: cover;
   background: var(--bg3);
 }
 .artist-name { font-size: 13px; font-weight: 600; }
 .artist-count { font-size: 11px; color: var(--muted); }
+
+/* welcome slide + uk chart */
+.hero-welcome {
+  background: linear-gradient(120deg, #2a1b52 0%, #4a2a85 55%, #6b3fa0 100%);
+}
+.welcome-inner { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: 24px; color: #fff; }
+.welcome-title { font-size: clamp(24px, 4.5vw, 38px); }
+.welcome-sub { max-width: 520px; line-height: 1.45; }
+.welcome-chips { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.welcome-chip {
+  background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25);
+  border-radius: 999px; padding: 6px 14px; font-size: 12px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 6px;
+  backdrop-filter: blur(4px);
+}
+.chart-link {
+  margin-left: auto; font-size: 12px; color: var(--accent); font-weight: 600;
+  text-decoration: none; display: inline-flex; align-items: center; gap: 4px;
+}
+.chart-link:hover { text-decoration: underline; }
+.uk-chart .uk-row { padding: 8px 4px; }
+.uk-pos {
+  flex: 0 0 30px; text-align: center; font-weight: 800; font-size: 15px;
+  color: var(--accent); font-variant-numeric: tabular-nums;
+}
+.uk-row .t { font-size: 14px; }
 .store-browse-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
 .year-select {
   background: var(--bg2); border: 1px solid var(--border); color: var(--text);

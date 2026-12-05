@@ -12,6 +12,7 @@ import {
 } from './playlists.js';
 import { UsdbClient, Store } from './usdb.js';
 import type { StoreSong } from './usdb.js';
+import { getUkChart } from './charts.js';
 import { updateUltTags } from './ult.js';
 import type { PlaylistEntry } from './types.js';
 
@@ -163,7 +164,7 @@ function songUltPath(id: string): string | null {
   return abs;
 }
 
-const EDITABLE_TAGS = ['ARTIST', 'TITLE', 'ALBUM', 'GENRE', 'YEAR', 'LANGUAGE', 'BPM', 'COMMENT', 'TAGS'] as const;
+const EDITABLE_TAGS = ['ARTIST', 'TITLE', 'ALBUM', 'GENRE', 'YEAR', 'LANGUAGE', 'BPM', 'COMMENT', 'TAGS', 'VIDEO', 'COVER'] as const;
 
 app.put('/api/library/:id', (req, res) => {
   const ultPath = songUltPath(req.params.id);
@@ -197,6 +198,51 @@ app.delete('/api/library/:id', (req, res) => {
   library.scan();
   broadcastParty();
   res.json({ ok: true });
+});
+
+/** Try to fetch cover art for a song (Deezer, then iTunes) and write cover.jpg + #COVER tag. */
+app.post('/api/library/:id/fix-cover', async (req, res) => {
+  const song = library.song(req.params.id);
+  const ultPath = songUltPath(req.params.id);
+  if (!song || !ultPath) return res.status(404).json({ error: 'not found' });
+  const songDir = path.dirname(ultPath);
+  const query = `${song.artist} ${song.title}`.trim();
+  if (!query) return res.status(400).json({ error: 'no artist/title to search' });
+
+  const fetchBuf = async (url: string) => {
+    const r = await fetch(url, { headers: { 'user-agent': 'UltraQueue/0.1' } });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return Buffer.from(await r.arrayBuffer());
+  };
+
+  let img: Buffer | null = null;
+  let source = '';
+  try {
+    const dz = await fetch(`https://api.deezer.com/search/track?q=${encodeURIComponent(query)}&limit=5`)
+      .then(r => r.json()) as { data?: { album?: { cover_xl?: string; cover_big?: string } }[] };
+    const cover = dz.data?.find(d => d.album?.cover_xl)?.album?.cover_xl
+      ?? dz.data?.find(d => d.album?.cover_big)?.album?.cover_big;
+    if (cover) { img = await fetchBuf(cover); source = 'deezer'; }
+  } catch { /* fall through to iTunes */ }
+  if (!img) {
+    try {
+      const it = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=3`)
+        .then(r => r.json()) as { results?: { artworkUrl100?: string }[] };
+      const art = it.results?.find(r => r.artworkUrl100)?.artworkUrl100
+        ?.replace('100x100bb', '600x600bb');
+      if (art) { img = await fetchBuf(art); source = 'itunes'; }
+    } catch { /* no art found */ }
+  }
+  if (!img) return res.status(404).json({ error: 'no cover art found online' });
+  if (img.length < 2000) return res.status(502).json({ error: 'cover art response too small' });
+
+  fs.writeFileSync(path.join(songDir, 'cover.jpg'), img);
+  if (!updateUltTags(ultPath, { COVER: 'cover.jpg' })) {
+    return res.status(500).json({ error: 'failed to update chart tags' });
+  }
+  library.scan();
+  broadcastParty();
+  res.json({ ok: true, source });
 });
 
 /** Artist profile: local discography + top tracks by party votes. */
@@ -234,6 +280,21 @@ app.get('/api/status', (_req, res) => {
     playlistCount: library.playlists.length,
     partyQueue,
     lastPushAt,
+    usdx: (() => {
+      try {
+        const st = fs.statSync(NOWPLAYING_FILE);
+        return {
+          fileFound: true,
+          state: lastNpPayload?.state ?? 'unknown',
+          artist: lastNpPayload?.artist ?? '',
+          title: lastNpPayload?.title ?? '',
+          lastWrite: st.mtimeMs,
+          matchedSong: !!lastNpPayload?.songId,
+        };
+      } catch {
+        return { fileFound: false, state: 'missing', artist: '', title: '', lastWrite: null, matchedSong: false };
+      }
+    })(),
   });
 });
 
@@ -382,6 +443,18 @@ app.get('/api/store/artists', async (_req, res) => {
       .sort((a, b) => b.count - a.count)
       .slice(0, 24);
     res.json({ artists });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+// UK chart (Apple Music GB top 50) with usdb availability per track
+app.get('/api/store/uk-chart', async (_req, res) => {
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    res.json(await getUkChart(usdb));
   } catch (e) {
     res.status(502).json({ error: (e as Error).message });
   }

@@ -30,6 +30,8 @@ export interface Song {
   cover: string | null;
   background: string | null;
   video: string | null;
+  /** raw #VIDEO tag value (may point at a missing file) */
+  videoRef?: string | null;
   tags: string[];
   comment: string | null;
   /** true if the referenced audio file exists on disk */
@@ -37,6 +39,8 @@ export interface Song {
   /** true if a cover/background image exists */
   hasCover: boolean;
   hasBackground: boolean;
+  /** true if the #VIDEO file exists on disk */
+  hasVideo?: boolean;
   /** ms timestamp of the .ult file */
   modified: number;
   /** number of note lines in the file (difficulty hint) */

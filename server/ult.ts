@@ -114,7 +114,8 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
     background = findByPattern(songDir, /\[bg\]/i, IMAGE_EXTENSIONS) ??
       findByPattern(songDir, /background/i, IMAGE_EXTENSIONS);
   }
-  const video = firstExisting(songDir, [tags['VIDEO']]);
+  const videoRef = tags['VIDEO']?.trim() || null;
+  const video = firstExisting(songDir, [videoRef ?? undefined]);
 
   const language = tags['LANGUAGE'] || '';
   const languages = language
@@ -149,11 +150,13 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
     cover: cover ? path.basename(cover) : null,
     background: background ? path.basename(background) : null,
     video: video ? path.basename(video) : null,
+    videoRef,
     tags: (tags['TAGS'] || '').split(/[;,]/).map(s => s.trim()).filter(Boolean),
     comment: tags['COMMENT'] || null,
     hasAudio: audioPath !== null,
     hasCover: cover !== null,
     hasBackground: background !== null,
+    hasVideo: video !== null,
     modified: fs.statSync(ultPath).mtimeMs,
     noteCount,
   };
@@ -187,8 +190,9 @@ export function updateUltTags(ultPath: string, updates: Record<string, string>):
     if (m) {
       const key = m[1].trim().toUpperCase();
       if (remaining.has(key)) {
-        out.push(`#${m[1].trim()}: ${remaining.get(key)}`);
+        const v = remaining.get(key)!;
         remaining.delete(key);
+        if (v !== '') out.push(`#${m[1].trim()}: ${v}`); // empty value deletes the tag
         continue;
       }
     }
@@ -196,7 +200,8 @@ export function updateUltTags(ultPath: string, updates: Record<string, string>):
   }
   // append any new tags just before the note-data section
   if (remaining.size) {
-    const newLines = [...remaining.entries()].map(([k, v]) => `#${k}: ${v}`);
+    const newLines = [...remaining.entries()].filter(([, v]) => v !== '')
+      .map(([k, v]) => `#${k}: ${v}`);
     out.splice(noteIdx === -1 ? out.length : noteIdx, 0, ...newLines);
   }
 

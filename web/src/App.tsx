@@ -595,6 +595,7 @@ function SettingsModal({ theme, onTheme, onClose }: {
   theme: string; onTheme: (t: string) => void; onClose: () => void;
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [status, setStatus] = useState<UsdxStatus | null>(null);
   const [user, setUser] = useState('');
   const [pass, setPass] = useState('');
   const [msg, setMsg] = useState('');
@@ -606,6 +607,7 @@ function SettingsModal({ theme, onTheme, onClose }: {
       setSettings(s);
       setUser(s.usdbUser ?? '');
     }).catch(() => setMsg('Failed to load settings'));
+    api.status().then(setStatus).catch(() => {});
   }, []);
 
   const save = async () => {
@@ -654,6 +656,31 @@ function SettingsModal({ theme, onTheme, onClose }: {
             <button className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
           </div>
           {settings && <div className="muted small">Stored at {settings.settingsPath}</div>}
+
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>UltraStar Deluxe bridge</h3>
+          {status?.usdx ? (
+            <div className="file-checks">
+              <div className={`file-check ${status.usdx.fileFound ? 'ok' : 'bad'}`}>
+                <i className={`bi ${status.usdx.fileFound ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill'}`} />
+                <span>
+                  {status.usdx.fileFound
+                    ? `Bridge file found — ${status.usdx.state === 'playing' ? 'playing' : 'idle'}`
+                    : 'No bridge file — is the patched USDX build running with the songs share mounted?'}
+                </span>
+              </div>
+              {status.usdx.fileFound && status.usdx.lastWrite && (
+                <div className="file-check muted">
+                  <i className="bi bi-clock-history" />
+                  <span>
+                    Last update {Math.max(0, Math.round((Date.now() - status.usdx.lastWrite) / 1000))}s ago
+                    {status.usdx.state === 'playing' && status.usdx.artist
+                      ? ` — ${status.usdx.artist} - ${status.usdx.title}${status.usdx.matchedSong ? '' : ' (not in library)'}`
+                      : ''}
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : <div className="muted small">Loading…</div>}
         </div>
       </div>
     </div>
@@ -803,6 +830,7 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [variants, setVariants] = useState<Song[]>([]);
+  const [fixingCover, setFixingCover] = useState(false);
   const myId = voterId();
   const myName = voterName() || 'Guest';
   const votes = party?.votes[song.id];
@@ -870,6 +898,21 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
   };
 
   const removeSong = () => setConfirmDelete(true);
+
+  const fixCover = () => act(async () => {
+    setFixingCover(true);
+    try {
+      const r = await api.fixCover(song.id);
+      setMsg(`Cover art fetched (${r.source}) — library updated.`);
+      onChanged();
+    } finally { setFixingCover(false); }
+  });
+
+  const setVideoEnabled = (enabled: boolean) => act(async () => {
+    await api.updateSong(song.id, { VIDEO: enabled ? (song.videoRef ?? song.video ?? '') : '' });
+    setMsg(enabled ? 'Music video re-enabled.' : 'Music video disabled — the file is kept, the #VIDEO tag removed.');
+    onChanged();
+  });
 
   const doDelete = async () => {
     setBusy(true);
@@ -1019,6 +1062,45 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
               </>
             );
           })()}
+
+          <div className="section-title">Song files</div>
+          <div className="file-checks">
+            <div className={`file-check ${song.hasAudio ? 'ok' : 'bad'}`}>
+              <i className={`bi ${song.hasAudio ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill'}`} />
+              <span>{song.hasAudio ? `Audio — ${song.audio}` : 'No audio file found'}</span>
+            </div>
+            <div className={`file-check ${song.hasCover ? 'ok' : 'bad'}`}>
+              <i className={`bi ${song.hasCover ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill'}`} />
+              <span>{song.hasCover ? `Cover art — ${song.cover ?? song.background}` : 'No cover art'}</span>
+              {!song.hasCover && (
+                <button className="btn small" onClick={fixCover} disabled={fixingCover || busy}>
+                  {fixingCover ? 'Fetching…' : <><i className="bi bi-image" /> Fetch cover art</>}
+                </button>
+              )}
+            </div>
+            {song.hasVideo ? (
+              <div className="file-check ok">
+                <i className="bi bi-check-circle-fill" />
+                <span>Music video — {song.video}</span>
+                <button className="btn small" onClick={() => setVideoEnabled(false)} disabled={busy}>
+                  Disable video
+                </button>
+              </div>
+            ) : song.videoRef ? (
+              <div className="file-check bad">
+                <i className="bi bi-exclamation-triangle-fill" />
+                <span>Music video missing — #VIDEO points to {song.videoRef}</span>
+                <button className="btn small" onClick={() => setVideoEnabled(false)} disabled={busy}>
+                  Remove tag
+                </button>
+              </div>
+            ) : (
+              <div className="file-check muted">
+                <i className="bi bi-dash-circle" />
+                <span>No music video</span>
+              </div>
+            )}
+          </div>
 
           {!song.hasAudio && <div className="notice"><i className="bi bi-exclamation-triangle" /> No audio file found for this song.</div>}
         </div>
@@ -1680,6 +1762,8 @@ function StoreView() {
   const [result, setResult] = useState<StoreSearchResult | null>(null);
   const [featured, setFeatured] = useState<StoreSong[] | null>(null);
   const [topRated, setTopRated] = useState<StoreSong[] | null>(null);
+  const [popularSongs, setPopularSongs] = useState<StoreSong[] | null>(null);
+  const [ukChart, setUkChart] = useState<{ source: string; url: string; songs: { position: number; artist: string; title: string; usdbId: number | null }[] } | null>(null);
   const [storeArtists, setStoreArtists] = useState<{ artist: string; count: number; sampleId: number }[] | null>(null);
   const [yearSections, setYearSections] = useState<Record<number, StoreSearchResult | 'loading' | 'error'>>({});
   const [yearPick, setYearPick] = useState('');
@@ -1702,8 +1786,10 @@ function StoreView() {
   useEffect(() => {
     if (status?.loggedIn && !result) {
       api.storeFeatured().then(r => setFeatured(r.songs)).catch(() => setFeatured([]));
-      api.storeFeatured('rating', 12).then(r => setTopRated(r.songs)).catch(() => setTopRated([]));
+      api.storeFeatured('rating', 5).then(r => setTopRated(r.songs)).catch(() => setTopRated([]));
+      api.storeFeatured('views', 6).then(r => setPopularSongs(r.songs)).catch(() => setPopularSongs([]));
       api.storeArtists().then(r => setStoreArtists(r.artists)).catch(() => setStoreArtists([]));
+      api.storeUkChart().then(r => setUkChart(r)).catch(() => setUkChart(null));
     }
   }, [status?.loggedIn, result]);
 
@@ -1765,6 +1851,7 @@ function StoreView() {
       {!result && status?.loggedIn && (
         <div className="store-nav">
           <button className="store-nav-chip" onClick={() => document.getElementById('store-hero')?.scrollIntoView({ behavior: 'smooth' })}>Featured</button>
+          <button className="store-nav-chip" onClick={() => document.getElementById('store-chart-sec')?.scrollIntoView({ behavior: 'smooth' })}>UK chart</button>
           <button className="store-nav-chip" onClick={() => document.getElementById('store-artists-sec')?.scrollIntoView({ behavior: 'smooth' })}>Artists</button>
           <button className="store-nav-chip" onClick={() => document.getElementById('store-years-sec')?.scrollIntoView({ behavior: 'smooth' })}>By year</button>
           <button className="store-nav-chip" onClick={() => document.getElementById('store-new-sec')?.scrollIntoView({ behavior: 'smooth' })}>New</button>
@@ -1804,10 +1891,52 @@ function StoreView() {
         <SkeletonStoreRows />
       ) : !result && (
         <>
-          {topRated && topRated.length > 0 && (
-            <div id="store-hero">
-              <StoreHero songs={topRated} jobFor={jobFor}
-                onArtist={searchArtist} onDownload={download} />
+          {(() => {
+            const featuredIds = new Set((topRated ?? []).map(s => s.id));
+            const popularPicks = (popularSongs ?? []).filter(s => !featuredIds.has(s.id)).slice(0, 2);
+            const slides: (StoreSong | 'welcome')[] = [
+              'welcome',
+              ...(topRated ?? []).slice(0, 3),
+              ...popularPicks,
+            ];
+            return slides.length > 1 ? (
+              <div id="store-hero">
+                <StoreHero slides={slides} jobFor={jobFor}
+                  onArtist={searchArtist} onDownload={download} />
+              </div>
+            ) : null;
+          })()}
+
+          {ukChart && ukChart.songs.length > 0 && (
+            <div id="store-chart-sec">
+              <div className="section-title">
+                {ukChart.source}
+                <a className="chart-link" href={ukChart.url} target="_blank" rel="noreferrer">
+                  Official Charts <i className="bi bi-box-arrow-up-right" />
+                </a>
+              </div>
+              <div className="store-results uk-chart">
+                {ukChart.songs.map(c => (
+                  <div className="store-row uk-row" key={c.position}>
+                    <span className="uk-pos">{c.position}</span>
+                    <div className="grow">
+                      <div className="t">{c.artist} — {c.title}</div>
+                    </div>
+                    {c.usdbId != null ? (
+                      <button className="btn small primary"
+                        onClick={() => download(c.usdbId!, {
+                          id: c.usdbId!, artist: c.artist, title: c.title,
+                          genre: '', year: '', edition: '', goldenNotes: '',
+                          language: '', creator: '', rating: '', sampleUrl: '',
+                        })}>
+                        <i className="bi bi-download" /> usdb
+                      </button>
+                    ) : (
+                      <span className="muted small">not on usdb</span>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -1944,49 +2073,70 @@ function StoreView() {
   );
 }
 
-function StoreHero({ songs, jobFor, onArtist, onDownload }: {
-  songs: StoreSong[];
+function StoreHero({ slides, jobFor, onArtist, onDownload }: {
+  slides: (StoreSong | 'welcome')[];
   jobFor: (id: number) => StoreJob | undefined;
   onArtist: (name: string) => void;
   onDownload: (id: number, song?: StoreSong) => void;
 }) {
   const [idx, setIdx] = useState(0);
-  const count = songs.length;
+  const count = slides.length;
   useEffect(() => {
     if (count < 2) return;
     const t = setInterval(() => setIdx(i => (i + 1) % count), 6000);
     return () => clearInterval(t);
   }, [count]);
-  const s = songs[Math.min(idx, count - 1)];
-  const job = jobFor(s.id);
-  const downloading = job && !['done', 'error', 'cancelled'].includes(job.status);
-  const meta = [s.year, s.genre, s.language, s.rating && `★${s.rating}`].filter(Boolean).join(' · ');
+  const slide = slides[Math.min(idx, count - 1)];
 
   return (
     <div className="store-hero-slider">
-      {songs.map((hs, i) => (
-        <div key={hs.id} className={`hero-slide ${i === idx ? 'active' : ''}`}
-          style={{ backgroundImage: `url(${api.storeCoverUrl(hs.id)})` }} />
+      {slides.map((sl, i) => sl === 'welcome' ? (
+        <div key="welcome" className={`hero-slide hero-welcome ${i === idx ? 'active' : ''}`}>
+          <div className="welcome-inner">
+            <div className="hero-kicker"><i className="bi bi-stars" /> UltraQueue Store</div>
+            <div className="hero-title-lg welcome-title">Welcome to the UQ Store</div>
+            <div className="hero-meta-lg welcome-sub">
+              Browse the usdb catalogue — top rated, newest uploads, UK chart and
+              popular artists. Download straight into your karaoke library.
+            </div>
+            <div className="welcome-chips">
+              <span className="welcome-chip"><i className="bi bi-stars" /> Top rated</span>
+              <span className="welcome-chip"><i className="bi bi-clock-history" /> New uploads</span>
+              <span className="welcome-chip"><i className="bi bi-trophy" /> UK chart</span>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div key={sl.id} className={`hero-slide ${i === idx ? 'active' : ''}`}
+          style={{ backgroundImage: `url(${api.storeCoverUrl(sl.id)})` }} />
       ))}
-      <div className="hero-overlay" />
-      <div className="hero-content">
-        <div className="hero-kicker"><i className="bi bi-stars" /> Featured on usdb</div>
-        <button className="hero-artist-link" onClick={() => onArtist(s.artist)}>{s.artist}</button>
-        <div className="hero-title-lg">{s.title}</div>
-        <div className="hero-meta-lg">{meta}</div>
-        <button className="hero-dl-btn"
-          disabled={!!downloading || job?.status === 'done'}
-          onClick={() => onDownload(s.id, s)}>
-          {job?.status === 'done' ? <><i className="bi bi-check-lg" /> Downloaded</> : downloading ? job!.status : <><i className="bi bi-download" /> Download</>}
-        </button>
-      </div>
+      {slide !== 'welcome' && <div className="hero-overlay" />}
+      {slide !== 'welcome' && (() => {
+        const s = slide as StoreSong;
+        const job = jobFor(s.id);
+        const downloading = job && !['done', 'error', 'cancelled'].includes(job.status);
+        const meta = [s.year, s.genre, s.language, s.rating && `★${s.rating}`].filter(Boolean).join(' · ');
+        return (
+          <div className="hero-content">
+            <div className="hero-kicker"><i className="bi bi-stars" /> Featured on usdb</div>
+            <button className="hero-artist-link" onClick={() => onArtist(s.artist)}>{s.artist}</button>
+            <div className="hero-title-lg">{s.title}</div>
+            <div className="hero-meta-lg">{meta}</div>
+            <button className="hero-dl-btn"
+              disabled={!!downloading || job?.status === 'done'}
+              onClick={() => onDownload(s.id, s)}>
+              {job?.status === 'done' ? <><i className="bi bi-check-lg" /> Downloaded</> : downloading ? job!.status : <><i className="bi bi-download" /> Download</>}
+            </button>
+          </div>
+        );
+      })()}
       {count > 1 && (
         <>
           <button className="hero-arrow prev" onClick={() => setIdx(i => (i - 1 + count) % count)} aria-label="Previous"><i className="bi bi-chevron-left" /></button>
           <button className="hero-arrow next" onClick={() => setIdx(i => (i + 1) % count)} aria-label="Next"><i className="bi bi-chevron-right" /></button>
           <div className="hero-dots">
-            {songs.map((_, i) => (
-              <button key={i} className={`hero-dot ${i === idx ? 'active' : ''}`}
+            {slides.map((sl, i) => (
+              <button key={sl === 'welcome' ? 'w' : sl.id} className={`hero-dot ${i === idx ? 'active' : ''}`}
                 onClick={() => setIdx(i)} aria-label={`Slide ${i + 1}`} />
             ))}
           </div>
