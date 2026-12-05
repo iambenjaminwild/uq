@@ -22,16 +22,35 @@ export interface Player {
 
 const COLORS = ['#8b5cf6', '#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#ec4899', '#14b8a6', '#f97316'];
 const STAT_KEYS: (keyof PlayerStats)[] = ['votes', 'queued', 'playlistAdds', 'nowPlaying'];
+const AVATAR_EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'];
+
+/** Built-in avatar presets, downloaded once into .ultraqueue-avatars/presets/. */
+export const AVATAR_PRESET_URLS = [
+  'https://media.wallpics.app/thumbnails/2025/05/01/NWHdfMFWvURKLdn7uAlGLnYk04njpEkw2tmGi0aO.webp',
+  'https://media.wallpics.app/images/2026/12/04/pfp_76726_961812c2.png',
+  'https://media.wallpics.app/images/2026/12/04/pfp_76587_44bf5c92.png',
+  'https://media.wallpics.app/images/2026/12/05/pfp_77652_5f92d56c.png',
+  'https://media.wallpics.app/images/2026/12/05/pfp_77691_427903f1.png',
+  'https://media.wallpics.app/images/2026/12/03/pfp_76147_d9ab44ea.png',
+  'https://media.wallpics.app/thumbnails/2025/05/23/n42SUW3OJyEJ80XzcQXq7WiG60qssv3iHitrRbPq.webp',
+  'https://media.wallpics.app/images/2026/12/03/pfp_75914_931d08df.png',
+  'https://media.wallpics.app/images/2026/12/04/pfp_77367_1956ebc6.png',
+  'https://media.wallpics.app/images/2026/12/03/pfp_75597_f4005a8e.png',
+];
 
 export class Players {
   private players = new Map<string, Player>();
   private file: string;
   private avatarDir: string;
+  private presetsDir: string;
+  private presetsReady: Promise<void> | null = null;
 
   constructor(songsDir: string) {
     this.file = path.join(path.dirname(path.resolve(songsDir)), '.ultraqueue-players.json');
     this.avatarDir = path.join(path.dirname(path.resolve(songsDir)), '.ultraqueue-avatars');
+    this.presetsDir = path.join(this.avatarDir, 'presets');
     try { fs.mkdirSync(this.avatarDir, { recursive: true }); } catch { /* ignore */ }
+    try { fs.mkdirSync(this.presetsDir, { recursive: true }); } catch { /* ignore */ }
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Player[];
       for (const p of raw) if (p?.id && p?.name) this.players.set(p.id, { ...p, stats: { ...emptyStats(), ...p.stats } });
@@ -51,7 +70,7 @@ export class Players {
 
   avatarPath(id: string): string | null {
     if (!/^[\w-]+$/.test(id)) return null;
-    for (const ext of ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']) {
+    for (const ext of AVATAR_EXTS) {
       const p = path.join(this.avatarDir, id + ext);
       try { if (fs.statSync(p).isFile()) return p; } catch { /* next */ }
     }
@@ -59,9 +78,9 @@ export class Players {
   }
 
   saveAvatar(id: string, buf: Buffer, ext: string): boolean {
-    if (!this.players.has(id) || !['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'].includes(ext)) return false;
+    if (!this.players.has(id) || !AVATAR_EXTS.includes(ext)) return false;
     try {
-      for (const e of ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']) {
+      for (const e of AVATAR_EXTS) {
         const p = path.join(this.avatarDir, id + e);
         if (p !== path.join(this.avatarDir, id + ext)) fs.rmSync(p, { force: true });
       }
@@ -71,9 +90,57 @@ export class Players {
   }
 
   removeAvatar(id: string) {
-    for (const ext of ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']) {
+    for (const ext of AVATAR_EXTS) {
       fs.rmSync(path.join(this.avatarDir, id + ext), { force: true });
     }
+  }
+
+  /** Copy a downloaded preset image onto a player as their avatar. */
+  installPreset(id: string, presetIndex: number): boolean {
+    if (!this.players.has(id)) return false;
+    const src = this.presetPath(presetIndex);
+    if (!src) return false;
+    const ext = path.extname(src).toLowerCase();
+    try {
+      for (const e of AVATAR_EXTS) {
+        if (e !== ext) fs.rmSync(path.join(this.avatarDir, id + e), { force: true });
+      }
+      fs.copyFileSync(src, path.join(this.avatarDir, id + ext));
+      return true;
+    } catch { return false; }
+  }
+
+  presetPath(index: number): string | null {
+    if (index < 0 || index >= AVATAR_PRESET_URLS.length) return null;
+    for (const ext of AVATAR_EXTS) {
+      const p = path.join(this.presetsDir, `preset-${index}${ext}`);
+      try { if (fs.statSync(p).isFile()) return p; } catch { /* next */ }
+    }
+    return null;
+  }
+
+  /** Download any missing preset images. Safe to call repeatedly. */
+  ensurePresets(): Promise<void> {
+    if (!this.presetsReady) {
+      this.presetsReady = (async () => {
+        for (let i = 0; i < AVATAR_PRESET_URLS.length; i++) {
+          if (this.presetPath(i)) continue;
+          try {
+            const r = await fetch(AVATAR_PRESET_URLS[i], {
+              headers: { 'user-agent': 'UltraQueue/0.1' },
+              signal: AbortSignal.timeout(15000),
+            });
+            if (!r.ok) continue;
+            const buf = Buffer.from(await r.arrayBuffer());
+            if (buf.length < 500) continue;
+            const ct = r.headers.get('content-type') ?? '';
+            const ext = ct.includes('webp') || AVATAR_PRESET_URLS[i].endsWith('.webp') ? '.webp' : '.png';
+            fs.writeFileSync(path.join(this.presetsDir, `preset-${i}${ext}`), buf);
+          } catch { /* offline — skip this preset */ }
+        }
+      })();
+    }
+    return this.presetsReady;
   }
 
   get(id: string): Player | undefined { return this.players.get(id); }

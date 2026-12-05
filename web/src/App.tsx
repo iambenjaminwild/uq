@@ -671,29 +671,23 @@ function loadYouTubeApi(): Promise<unknown> {
  *  falls back to a YouTube link if the video refuses embedding. */
 const PLAYER_COLORS = ['#8b5cf6', '#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#ec4899', '#14b8a6', '#f97316'];
 
-function presetAvatar(emoji: string, c1: string, c2: string): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">` +
-    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">` +
-    `<stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/>` +
-    `</linearGradient></defs>` +
-    `<rect width="96" height="96" rx="48" fill="url(#g)"/>` +
-    `<text x="48" y="66" font-size="46" text-anchor="middle">${emoji}</text></svg>`;
-  const bytes = new TextEncoder().encode(svg);
-  let bin = '';
-  for (const b of bytes) bin += String.fromCharCode(b);
-  return `data:image/svg+xml;base64,${btoa(bin)}`;
+/** Downscale an uploaded image to a small square JPEG so uploads stay tiny. */
+function fileToAvatarDataUrl(file: File, maxSize = 256): Promise<string> {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.width * scale));
+      c.height = Math.max(1, Math.round(img.height * scale));
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      res(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => rej(new Error('Could not read that image'));
+    img.src = URL.createObjectURL(file);
+  });
 }
-
-const PRESET_AVATARS = [
-  { emoji: '🎤', c1: '#8b5cf6', c2: '#4c1d95', label: 'Mic' },
-  { emoji: '🎧', c1: '#3b82f6', c2: '#1e3a8a', label: 'Headphones' },
-  { emoji: '⭐', c1: '#f59e0b', c2: '#92400e', label: 'Star' },
-  { emoji: '👑', c1: '#eab308', c2: '#713f12', label: 'Crown' },
-  { emoji: '⚡', c1: '#06b6d4', c2: '#155e75', label: 'Bolt' },
-  { emoji: '🎵', c1: '#ec4899', c2: '#831843', label: 'Note' },
-  { emoji: '🕺', c1: '#22c55e', c2: '#14532d', label: 'Dance' },
-  { emoji: '🎸', c1: '#f97316', c2: '#7c2d12', label: 'Guitar' },
-].map(p => ({ ...p, svg: presetAvatar(p.emoji, p.c1, p.c2) }));
 
 function YouTubePreview({ videoId }: { videoId: string }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -870,6 +864,7 @@ function PlayersView({ activePlayer, onActiveChange }: {
   const [confirmDel, setConfirmDel] = useState<Player | null>(null);
   const [uploadFor, setUploadFor] = useState<string | null>(null);
   const [avatarFor, setAvatarFor] = useState<Player | null>(null);
+  const [presets, setPresets] = useState<number[] | null>(null);
   const [editing, setEditing] = useState<Player | null>(null);
   const [editName, setEditName] = useState('');
   const [editColor, setEditColor] = useState('');
@@ -888,12 +883,7 @@ function PlayersView({ activePlayer, onActiveChange }: {
   };
 
   const uploadAvatar = async (id: string, file: File) => {
-    const dataUrl = await new Promise<string>((res, rej) => {
-      const r = new FileReader();
-      r.onload = () => res(String(r.result));
-      r.onerror = rej;
-      r.readAsDataURL(file);
-    });
+    const dataUrl = await fileToAvatarDataUrl(file);
     await applyAvatar(id, dataUrl);
     setAvatarFor(null);
   };
@@ -907,6 +897,13 @@ function PlayersView({ activePlayer, onActiveChange }: {
     const t = setInterval(refresh, 10000);
     return () => clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    if (!avatarFor) { setPresets(null); return; }
+    api.getAvatarPresets()
+      .then(r => setPresets(r.presets.filter(p => p.available).map(p => p.index)))
+      .catch(() => setPresets([]));
+  }, [avatarFor?.id]);
 
   const create = async () => {
     const n = newName.trim();
@@ -1013,14 +1010,27 @@ function PlayersView({ activePlayer, onActiveChange }: {
       {avatarFor && (
         <div className="player-edit">
           <h3>Avatar — {avatarFor.name}</h3>
-          <div className="avatar-presets">
-            {PRESET_AVATARS.map(p => (
-              <button key={p.label} className="avatar-preset" title={p.label}
-                style={{ backgroundImage: `url(${p.svg})` }}
-                onClick={() => applyAvatar(avatarFor.id, p.svg).then(() => setAvatarFor(null))
-                  .catch(e => setMsg((e as Error).message))} />
-            ))}
-          </div>
+          {presets === null ? <SkeletonRows count={2} /> : (
+            <div className="avatar-presets">
+              {presets.map(n => (
+                <button key={n} className="avatar-preset" title={`Preset ${n + 1}`}
+                  style={{ backgroundImage: `url(${api.presetAvatarUrl(n)})` }}
+                  onClick={async () => {
+                    try {
+                      await api.applyPresetAvatar(avatarFor.id, n);
+                      refresh();
+                      if (activePlayer?.id === avatarFor.id) {
+                        api.players().then(r => {
+                          const p = r.players.find(x => x.id === avatarFor.id);
+                          if (p) onActiveChange(p);
+                        }).catch(() => {});
+                      }
+                      setAvatarFor(null);
+                    } catch (e) { setMsg((e as Error).message); }
+                  }} />
+              ))}
+            </div>
+          )}
           <div className="edit-actions">
             <button className="btn" onClick={() => { setUploadFor(avatarFor.id); fileRef.current?.click(); }}>
               <i className="bi bi-upload" /> Upload photo

@@ -14,7 +14,7 @@ import { UsdbClient, Store } from './usdb.js';
 import type { StoreSong } from './usdb.js';
 import { getChart } from './charts.js';
 import { updateUltTags } from './ult.js';
-import { Players } from './players.js';
+import { Players, AVATAR_PRESET_URLS } from './players.js';
 import { UsdxScores, type UsdxScoreEvent } from './usdxscores.js';
 import type { PlaylistEntry } from './types.js';
 
@@ -791,6 +791,30 @@ app.put('/api/players/:id/avatar', (req, res) => {
 
 app.delete('/api/players/:id/avatar', (req, res) => {
   players.removeAvatar(req.params.id);
+  res.json({ ok: true });
+});
+
+/** Built-in avatar preset gallery (images are downloaded once, then cached). */
+app.get('/api/players/avatar-presets', async (_req, res) => {
+  await players.ensurePresets();
+  const presets = AVATAR_PRESET_URLS.map((_, i) => ({ index: i, available: players.presetPath(i) !== null }));
+  res.json({ presets });
+});
+
+app.get('/api/players/avatar-presets/:n/image', (req, res) => {
+  const file = players.presetPath(Number(req.params.n));
+  if (!file) return res.status(404).json({ error: 'preset not downloaded yet' });
+  res.setHeader('Content-Type', AVATAR_MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  fs.createReadStream(file).pipe(res);
+});
+
+app.post('/api/players/:id/avatar/preset', (req, res) => {
+  const n = Number(req.body?.preset);
+  if (!Number.isInteger(n)) return res.status(400).json({ error: 'preset index required' });
+  if (!players.installPreset(req.params.id, n)) {
+    return res.status(404).json({ error: 'player not found or preset unavailable' });
+  }
   res.json({ ok: true });
 });
 

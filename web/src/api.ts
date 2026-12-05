@@ -255,6 +255,11 @@ export const api = {
     req<{ player: Player }>('PATCH', `/api/players/${encodeURIComponent(id)}`, fields),
   deletePlayer: (id: string) => req<{ ok: boolean }>('DELETE', `/api/players/${encodeURIComponent(id)}`),
   playerAvatarUrl: (id: string) => `/api/players/${encodeURIComponent(id)}/avatar`,
+  getAvatarPresets: () =>
+    req<{ presets: { index: number; available: boolean }[] }>('GET', '/api/players/avatar-presets'),
+  presetAvatarUrl: (n: number) => `/api/players/avatar-presets/${n}/image`,
+  applyPresetAvatar: (id: string, preset: number) =>
+    req<{ ok: boolean }>('POST', `/api/players/${encodeURIComponent(id)}/avatar/preset`, { preset }),
   uploadAvatar: (id: string, dataUrl: string) =>
     req<{ ok: boolean }>('PUT', `/api/players/${encodeURIComponent(id)}/avatar`, { dataUrl }),
   deleteAvatar: (id: string) =>
