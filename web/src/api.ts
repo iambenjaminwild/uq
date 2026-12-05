@@ -26,6 +26,7 @@ export interface Song {
   background: string | null;
   video: string | null;
   videoRef?: string | null;
+  youtubeId?: string | null;
   tags: string[];
   comment: string | null;
   hasAudio: boolean;
@@ -162,6 +163,7 @@ export interface Player {
   color: string;
   createdAt: number;
   stats: { votes: number; queued: number; playlistAdds: number; nowPlaying: number };
+  hasAvatar?: boolean;
 }
 
 export interface LeaderboardEntry extends Player {
@@ -242,6 +244,11 @@ export const api = {
   leaderboard: () => req<{ players: LeaderboardEntry[] }>('GET', '/api/leaderboard'),
   createPlayer: (name: string) => req<{ player: Player }>('POST', '/api/players', { name }),
   deletePlayer: (id: string) => req<{ ok: boolean }>('DELETE', `/api/players/${encodeURIComponent(id)}`),
+  playerAvatarUrl: (id: string) => `/api/players/${encodeURIComponent(id)}/avatar`,
+  uploadAvatar: (id: string, dataUrl: string) =>
+    req<{ ok: boolean }>('PUT', `/api/players/${encodeURIComponent(id)}/avatar`, { dataUrl }),
+  deleteAvatar: (id: string) =>
+    req<{ ok: boolean }>('DELETE', `/api/players/${encodeURIComponent(id)}/avatar`),
 };
 
 export function mediaUrl(songId: string, kind: 'audio' | 'cover' | 'background'): string {

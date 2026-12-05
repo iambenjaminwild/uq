@@ -119,6 +119,9 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
   }
   const videoRef = tags['VIDEO']?.trim() || null;
   const video = firstExisting(songDir, [videoRef ?? undefined]);
+  // #VIDEO can be a bare filename or a spec like "v=<youtubeId>,co=...,bg=..."
+  const yt = /(?:^|,)v=([A-Za-z0-9_-]{6,})/.exec(videoRef ?? '');
+  const youtubeId = yt ? yt[1] : null;
 
   const language = tags['LANGUAGE'] || '';
   const languages = language
@@ -154,6 +157,7 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
     background: background ? path.basename(background) : null,
     video: video ? path.basename(video) : null,
     videoRef,
+    youtubeId,
     tags: (tags['TAGS'] || '').split(/[;,]/).map(s => s.trim()).filter(Boolean),
     comment: tags['COMMENT'] || null,
     hasAudio: audioPath !== null,

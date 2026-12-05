@@ -14,6 +14,8 @@ export interface Player {
   color: string;
   createdAt: number;
   stats: PlayerStats;
+  /** true when a custom avatar image has been uploaded */
+  hasAvatar?: boolean;
 }
 
 const COLORS = ['#8b5cf6', '#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#ec4899', '#14b8a6', '#f97316'];
@@ -22,9 +24,12 @@ const STAT_KEYS: (keyof PlayerStats)[] = ['votes', 'queued', 'playlistAdds', 'no
 export class Players {
   private players = new Map<string, Player>();
   private file: string;
+  private avatarDir: string;
 
   constructor(songsDir: string) {
     this.file = path.join(path.dirname(path.resolve(songsDir)), '.ultraqueue-players.json');
+    this.avatarDir = path.join(path.dirname(path.resolve(songsDir)), '.ultraqueue-avatars');
+    try { fs.mkdirSync(this.avatarDir, { recursive: true }); } catch { /* ignore */ }
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Player[];
       for (const p of raw) if (p?.id && p?.name) this.players.set(p.id, { ...p, stats: { ...emptyStats(), ...p.stats } });
@@ -37,7 +42,36 @@ export class Players {
   }
 
   list(): Player[] {
-    return [...this.players.values()].sort((a, b) => a.name.localeCompare(b.name));
+    return [...this.players.values()]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(p => ({ ...p, hasAvatar: this.avatarPath(p.id) !== null }));
+  }
+
+  avatarPath(id: string): string | null {
+    if (!/^[\w-]+$/.test(id)) return null;
+    for (const ext of ['.png', '.jpg', '.jpeg', '.webp', '.gif']) {
+      const p = path.join(this.avatarDir, id + ext);
+      try { if (fs.statSync(p).isFile()) return p; } catch { /* next */ }
+    }
+    return null;
+  }
+
+  saveAvatar(id: string, buf: Buffer, ext: string): boolean {
+    if (!this.players.has(id) || !['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(ext)) return false;
+    try {
+      for (const e of ['.png', '.jpg', '.jpeg', '.webp', '.gif']) {
+        const p = path.join(this.avatarDir, id + e);
+        if (p !== path.join(this.avatarDir, id + ext)) fs.rmSync(p, { force: true });
+      }
+      fs.writeFileSync(path.join(this.avatarDir, id + ext), buf);
+      return true;
+    } catch { return false; }
+  }
+
+  removeAvatar(id: string) {
+    for (const ext of ['.png', '.jpg', '.jpeg', '.webp', '.gif']) {
+      fs.rmSync(path.join(this.avatarDir, id + ext), { force: true });
+    }
   }
 
   get(id: string): Player | undefined { return this.players.get(id); }

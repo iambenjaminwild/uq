@@ -668,7 +668,39 @@ app.patch('/api/players/:id', (req, res) => {
 });
 
 app.delete('/api/players/:id', (req, res) => {
+  players.removeAvatar(req.params.id);
   res.json({ ok: players.remove(req.params.id) });
+});
+
+const AVATAR_MIME: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp', '.gif': 'image/gif',
+};
+
+app.get('/api/players/:id/avatar', (req, res) => {
+  const file = players.avatarPath(req.params.id);
+  if (!file) return res.status(404).json({ error: 'no avatar' });
+  res.setHeader('Content-Type', AVATAR_MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  fs.createReadStream(file).pipe(res);
+});
+
+app.put('/api/players/:id/avatar', (req, res) => {
+  const { dataUrl } = req.body ?? {};
+  const m = typeof dataUrl === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,/.exec(dataUrl);
+  if (!m) return res.status(400).json({ error: 'expected a base64 image data URL' });
+  const buf = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
+  if (buf.length < 100 || buf.length > 2_000_000) {
+    return res.status(400).json({ error: 'image must be 100B–2MB' });
+  }
+  const ext = m[1] === 'jpeg' ? '.jpg' : `.${m[1]}`;
+  if (!players.saveAvatar(req.params.id, buf, ext)) return res.status(404).json({ error: 'player not found' });
+  res.json({ ok: true });
+});
+
+app.delete('/api/players/:id/avatar', (req, res) => {
+  players.removeAvatar(req.params.id);
+  res.json({ ok: true });
 });
 
 app.post('/api/party/vote', (req, res) => {

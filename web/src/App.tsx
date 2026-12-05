@@ -360,7 +360,7 @@ export default function App() {
           <div className="topbar-right">
             <button className="player-chip" onClick={() => setShowPlayers(true)} title="Players & leaderboard">
               {activePlayer
-                ? <><span className="player-dot" style={{ background: activePlayer.color }} />{activePlayer.name}</>
+                ? <><PlayerAvatar p={activePlayer} size={18} />{activePlayer.name}</>
                 : <><i className="bi bi-person" /> {name || 'Guest'}</>}
             </button>
             <button className="icon-btn" title="Settings" onClick={() => setShowSettings(true)}><i className="bi bi-gear" /></button>
@@ -632,6 +632,25 @@ export default function App() {
   );
 }
 
+function PlayerAvatar({ p, size = 22 }: { p: Player; size?: number }) {
+  const [err, setErr] = useState(false);
+  const initials = p.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
+  if (p.hasAvatar && !err) {
+    return (
+      <img className="player-avatar" alt=""
+        src={api.playerAvatarUrl(p.id)}
+        style={{ width: size, height: size }}
+        onError={() => setErr(true)} />
+    );
+  }
+  return (
+    <span className="player-avatar player-avatar-fallback"
+      style={{ width: size, height: size, background: p.color, fontSize: Math.max(9, size * 0.4) }}>
+      {initials}
+    </span>
+  );
+}
+
 function WelcomeModal({ onJoined, onGuest }: {
   onJoined: (p: Player) => void;
   onGuest: () => void;
@@ -682,7 +701,7 @@ function WelcomeModal({ onJoined, onGuest }: {
             <div className="welcome-players">
               {players.map(p => (
                 <button key={p.id} className="welcome-player" disabled={busy} onClick={() => join(p)}>
-                  <span className="player-dot" style={{ background: p.color }} />
+                  <PlayerAvatar p={p} size={20} />
                   {p.name}
                 </button>
               ))}
@@ -718,6 +737,25 @@ function PlayersView({ activePlayer, onActiveChange }: {
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmDel, setConfirmDel] = useState<Player | null>(null);
+  const [uploadFor, setUploadFor] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const uploadAvatar = async (id: string, file: File) => {
+    const dataUrl = await new Promise<string>((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(String(r.result));
+      r.onerror = rej;
+      r.readAsDataURL(file);
+    });
+    await api.uploadAvatar(id, dataUrl);
+    refresh();
+    if (activePlayer?.id === id) {
+      api.players().then(r => {
+        const p = r.players.find(x => x.id === id);
+        if (p) onActiveChange(p);
+      }).catch(() => {});
+    }
+  };
 
   const refresh = () => api.leaderboard()
     .then(r => setBoard(r.players))
@@ -794,7 +832,7 @@ function PlayersView({ activePlayer, onActiveChange }: {
               <div className={`lb-row ${activePlayer?.id === p.id ? 'active' : ''}`} key={p.id}>
                 <span className="lb-rank">{medal(p.rank)}</span>
                 <span className="lb-name">
-                  <span className="player-dot" style={{ background: p.color }} />
+                  <PlayerAvatar p={p} size={24} />
                   {p.name}
                   {p.synthetic && <em className="lb-you">usdx</em>}
                   {activePlayer?.id === p.id && <em className="lb-you">you</em>}
@@ -810,6 +848,16 @@ function PlayersView({ activePlayer, onActiveChange }: {
                 <span className="lb-actions">
                   {!p.synthetic && (
                     <>
+                      <button className="icon-btn" title={p.hasAvatar ? 'Change photo' : 'Add photo'}
+                        onClick={() => { setUploadFor(p.id); fileRef.current?.click(); }}>
+                        <i className="bi bi-camera" />
+                      </button>
+                      {p.hasAvatar && (
+                        <button className="icon-btn" title="Remove photo"
+                          onClick={async () => { await api.deleteAvatar(p.id); refresh(); }}>
+                          <i className="bi bi-person-x" />
+                        </button>
+                      )}
                       <button className={`btn small ${activePlayer?.id === p.id ? '' : 'primary'}`}
                         onClick={() => activate(activePlayer?.id === p.id ? null : p)}>
                         {activePlayer?.id === p.id ? 'Stop' : 'Play as'}
@@ -828,6 +876,14 @@ function PlayersView({ activePlayer, onActiveChange }: {
           </p>
         </>
       )}
+
+      <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }}
+        onChange={e => {
+          const f = e.target.files?.[0];
+          if (f && uploadFor) uploadAvatar(uploadFor, f).catch(err => setMsg((err as Error).message));
+          e.target.value = '';
+          setUploadFor(null);
+        }} />
 
       {confirmDel && (
         <ConfirmDialog
@@ -891,6 +947,13 @@ function SettingsModal({ theme, onTheme, onClose }: {
               </button>
             ))}
           </div>
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Playback</h3>
+          <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <input type="checkbox" style={{ width: 'auto' }}
+              checked={localStorage.getItem('usdx-hide-videos') === '1'}
+              onChange={e => localStorage.setItem('usdx-hide-videos', e.target.checked ? '1' : '0')} />
+            <span>Hide music video previews in song view</span>
+          </label>
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>usdb store (usdb.animux.de)</h3>
           <p className="muted" style={{ fontSize: 13 }}>Login for the Store tab. Create a free account on usdb.animux.de if you don't have one.</p>
           <label className="field">
@@ -1082,6 +1145,20 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [variants, setVariants] = useState<Song[]>([]);
   const [fixingCover, setFixingCover] = useState(false);
+  const [hideVideos, setHideVideos] = useState(() => {
+    if (localStorage.getItem('usdx-hide-videos') === '1') return true;
+    try { return (JSON.parse(localStorage.getItem('usdx-hidden-video-ids') ?? '[]') as string[]).includes(song.id); }
+    catch { return false; }
+  });
+
+  const hideThisVideo = () => {
+    try {
+      const ids = JSON.parse(localStorage.getItem('usdx-hidden-video-ids') ?? '[]') as string[];
+      if (!ids.includes(song.id)) ids.push(song.id);
+      localStorage.setItem('usdx-hidden-video-ids', JSON.stringify(ids));
+    } catch { /* ignore */ }
+    setHideVideos(true);
+  };
   const myId = voterId();
   const myName = voterName() || 'Guest';
   const votes = party?.votes[song.id];
@@ -1199,6 +1276,19 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
             </div>
           </div>
         </div>
+        {!hideVideos && song.youtubeId && (
+          <div className="video-preview">
+            <iframe
+              src={`https://www.youtube-nocookie.com/embed/${song.youtubeId}?rel=0`}
+              title="Music video" allowFullScreen loading="lazy"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" />
+          </div>
+        )}
+        {!hideVideos && !song.youtubeId && song.hasVideo && song.video && (
+          <div className="video-preview">
+            <video controls preload="metadata" src={mediaUrl(song.id, 'video')} />
+          </div>
+        )}
         <div className="body">
           {song.hasAudio && (
             <div className="preview-bar">
@@ -1365,6 +1455,14 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
                 <span>Music video — {song.video}</span>
                 <button className="btn small" onClick={() => setVideoEnabled(false)} disabled={busy}>
                   Disable video
+                </button>
+              </div>
+            ) : song.youtubeId ? (
+              <div className="file-check ok">
+                <i className="bi bi-youtube" />
+                <span>YouTube music video linked</span>
+                <button className="btn small" onClick={hideThisVideo}>
+                  Hide preview
                 </button>
               </div>
             ) : song.videoRef ? (

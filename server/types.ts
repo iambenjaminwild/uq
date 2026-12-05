@@ -30,8 +30,10 @@ export interface Song {
   cover: string | null;
   background: string | null;
   video: string | null;
-  /** raw #VIDEO tag value (may point at a missing file) */
+  /** raw #VIDEO tag value (may point at a missing file or a YouTube spec) */
   videoRef?: string | null;
+  /** YouTube video id when #VIDEO uses the v=<id> spec */
+  youtubeId?: string | null;
   tags: string[];
   comment: string | null;
   /** true if the referenced audio file exists on disk */
