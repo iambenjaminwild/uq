@@ -1,0 +1,99 @@
+diff --git a/src/base/UMain.pas b/src/base/UMain.pas
+index 4f6d775..470e413 100644
+--- a/src/base/UMain.pas
++++ b/src/base/UMain.pas
+@@ -86,6 +86,7 @@ implementation
+   UPlaylist,
+   UMusic,
+   URecord,
++  URemoteCommands,
+   UBeatTimer,
+   UPlatform,
+   URenderer,
+@@ -329,6 +330,9 @@ procedure MainLoop;
+       // reload the songs if requested (F5)
+       ReloadSongsIfRequested;
+ 
++      // remote commands (UltraQueue bridge)
++      PollRemoteCommands;
++
+       // display
+       Done := not Display.Draw;
+       Renderer.SwapBuffers;
+diff --git a/src/screens/UScreenMain.pas b/src/screens/UScreenMain.pas
+index df7a6ae..c911720 100644
+--- a/src/screens/UScreenMain.pas
++++ b/src/screens/UScreenMain.pas
+@@ -77,6 +77,7 @@ implementation
+   ULanguage,
+   ULog,
+   UNote,
++  UNowPlaying,
+   UParty,
+   URenderer,
+   USkins,
+@@ -310,6 +311,8 @@ procedure TScreenMain.OnShow;
+ begin
+   inherited;
+ 
++  UNowPlaying.ReportNowPlayingIdle;
++
+   SoundLib.StartBgMusic;
+ 
+   ScreenSong.Mode := smNormal;
+diff --git a/src/screens/UScreenScore.pas b/src/screens/UScreenScore.pas
+index c887dde..153356e 100644
+--- a/src/screens/UScreenScore.pas
++++ b/src/screens/UScreenScore.pas
+@@ -226,6 +226,7 @@ implementation
+   ULog,
+   UMenuStatic,
+   UNote,
++  UNowPlaying,
+   UPathUtils,
+   UScreenPopup,
+   UScreenSong,
+@@ -1146,6 +1147,8 @@ procedure TScreenScore.OnShow;
+   FinishScreenDraw := false;
+   PreviewEnd := 0;
+ 
++  UNowPlaying.ReportNowPlayingIdle;
++
+   {**
+    * Turn backgroundmusic on
+    *}
+diff --git a/src/screens/controllers/UScreenSingController.pas b/src/screens/controllers/UScreenSingController.pas
+index 1b7b303..0d96901 100644
+--- a/src/screens/controllers/UScreenSingController.pas
++++ b/src/screens/controllers/UScreenSingController.pas
+@@ -211,6 +211,7 @@ implementation
+   URecord,
+   UParty,
+   UPathUtils,
++  UNowPlaying,
+   USong,
+   UUnicodeUtils,
+   UWebcam,
+@@ -1139,6 +1140,9 @@ procedure TScreenSingController.LoadNextSong();
+     MedleyEnd := GetTimeFromBeat(CurrentSong.Medley.EndBeat) + CurrentSong.Medley.FadeOut_time;
+   end;
+ 
++  // report the song that is about to play to external integrations
++  UNowPlaying.ReportNowPlaying(CurrentSong);
++
+   {*
+    * == Background ==
+    * We have five types of backgrounds:
+diff --git a/src/ultrastardx.dpr b/src/ultrastardx.dpr
+index 3c445a7..a19c3d7 100644
+--- a/src/ultrastardx.dpr
++++ b/src/ultrastardx.dpr
+@@ -214,6 +214,8 @@ uses
+   USingNotes        in 'base\USingNotes.pas',
+   UPathUtils        in 'base\UPathUtils.pas',
+   UNote             in 'base\UNote.pas',
++  UNowPlaying       in 'base\UNowPlaying.pas',
++  URemoteCommands   in 'base\URemoteCommands.pas',
+   UBeatTimer        in 'base\UBeatTimer.pas',
+ 
+   UText             in 'base\UText.pas',
