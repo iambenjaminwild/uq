@@ -302,3 +302,70 @@ audio { width: 100%; margin: 10px 0; }
 .artist-wiki p { margin: 4px 0 0; }
 .store-job .grow { flex: 1; min-width: 0; }
 .store-job .s { color: var(--muted); font-size: 12px; }
+
+/* ---------- Queue FAB ---------- */
+.queue-fab {
+  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+  z-index: 40; display: inline-flex; align-items: center; gap: 8px;
+  background: var(--accent); color: #fff; border: none;
+  border-radius: 999px; padding: 12px 22px; font-size: 15px; font-weight: 600;
+  cursor: pointer; box-shadow: 0 4px 18px rgba(0,0,0,.5);
+}
+.queue-fab:hover { filter: brightness(1.1); }
+.queue-fab .bi { font-size: 17px; }
+
+/* ---------- Icon-only tabs ---------- */
+.tab.icon-only { padding: 10px 12px; font-size: 17px; }
+.tab .bi { display: block; line-height: 1; }
+
+/* ---------- Artists / albums grid fallbacks ---------- */
+.thumb-fallback {
+  width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+  color: var(--muted); font-size: 34px;
+}
+
+/* ---------- Store layout + downloads widget ---------- */
+.store-layout { display: block; }
+@media (min-width: 960px) {
+  .store-layout {
+    display: grid; grid-template-columns: 1fr 320px; gap: 18px; align-items: start;
+  }
+  .store-side {
+    position: sticky; top: 12px;
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 12px;
+    max-height: calc(100vh - 140px); overflow-y: auto;
+  }
+}
+.store-side-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-weight: 600; font-size: 14px; margin-bottom: 8px;
+}
+.store-side-head .bi { margin-right: 6px; color: var(--accent); }
+@media (max-width: 959px) {
+  .store-side {
+    position: fixed; left: 12px; right: 12px; bottom: 76px; z-index: 45;
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 10px 12px;
+    max-height: 42vh; overflow-y: auto;
+    box-shadow: 0 -4px 24px rgba(0,0,0,.5);
+  }
+}
+
+/* ---------- Modal legibility ---------- */
+.modal { font-size: 15px; }
+.modal .body { font-size: 15px; line-height: 1.5; }
+.modal .artist-big { font-size: 17px; color: var(--text); font-weight: 500; }
+.modal .muted, .modal .meta-grid dt { color: #aab1c0; }
+.modal .meta-grid { font-size: 15px; }
+.modal .list-item .s, .modal .section-title + .muted { color: #aab1c0; }
+
+/* ---------- Store mobile ---------- */
+@media (max-width: 640px) {
+  .store-row { padding: 10px; gap: 10px; }
+  .store-cover { width: 46px; height: 46px; }
+  .store-row .t { font-size: 14px; }
+  .store-row .btn { padding: 8px 10px; font-size: 12.5px; white-space: nowrap; }
+  .store-results .filter-row { flex-wrap: wrap; }
+  .store-results .filter-row .count-label { margin-left: 0; width: 100%; order: -1; }
+}

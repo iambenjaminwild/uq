@@ -12,6 +12,7 @@
     "start": "tsx server/index.ts"
   },
   "dependencies": {
+    "bootstrap-icons": "^1.13.2",
     "express": "^4.21.2",
     "iconv-lite": "^0.6.3",
     "socket.io": "^4.8.1",

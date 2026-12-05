@@ -3,9 +3,10 @@ import { io } from 'socket.io-client';
 import { api, mediaUrl, type ArtistProfile, type PartyState, type Playlist, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type UsdxStatus } from './api';
 import { ensureName, setVoterName, voterId, voterName } from './voter';
 import { useParty } from './useParty';
+import 'bootstrap-icons/font/bootstrap-icons.css';
 import './styles.css';
 
-type Tab = 'songs' | 'queue' | 'playlists' | 'store';
+type Tab = 'songs' | 'artists' | 'albums' | 'queue' | 'playlists' | 'store';
 type SortMode = 'title' | 'artist' | 'year' | 'bpm' | 'votes' | 'newest';
 
 export default function App() {
@@ -155,14 +156,19 @@ export default function App() {
         <h1>Ultra<span>Queue</span></h1>
         <nav className="tabs">
           <button className={`tab ${tab === 'songs' ? 'active' : ''}`} onClick={() => setTab('songs')}>Songs</button>
-          <button className={`tab ${tab === 'queue' ? 'active' : ''}`} onClick={() => setTab('queue')}>
-            Queue{party && party.queue.length > 0 ? ` (${party.queue.length})` : ''}
+          <button className={`tab ${tab === 'artists' ? 'active' : ''}`} onClick={() => setTab('artists')}>Artists</button>
+          <button className={`tab ${tab === 'albums' ? 'active' : ''}`} onClick={() => setTab('albums')}>Albums</button>
+          <button className={`tab icon-only ${tab === 'playlists' ? 'active' : ''}`}
+            title="Playlists" onClick={() => setTab('playlists')}>
+            <i className="bi bi-music-note-list" />
           </button>
-          <button className={`tab ${tab === 'playlists' ? 'active' : ''}`} onClick={() => setTab('playlists')}>Playlists</button>
-          <button className={`tab ${tab === 'store' ? 'active' : ''}`} onClick={() => setTab('store')}>Store</button>
+          <button className={`tab icon-only ${tab === 'store' ? 'active' : ''}`}
+            title="Store" onClick={() => setTab('store')}>
+            <i className="bi bi-shop" />
+          </button>
         </nav>
         <div className="topbar-right">
-          <button className="icon-btn" title="Settings" onClick={() => setShowSettings(true)}>⚙</button>
+          <button className="icon-btn" title="Settings" onClick={() => setShowSettings(true)}><i className="bi bi-gear" /></button>
           <button className="name-chip" onClick={changeName} title="Change display name">{name || 'Guest'}</button>
         </div>
       </header>
@@ -179,7 +185,7 @@ export default function App() {
                   onChange={e => setQuery(e.target.value)}
                 />
                 <button className="btn" onClick={rescan} disabled={scanning} title="Rescan song folder">
-                  {scanning ? 'Scanning…' : '↻'}
+                  {scanning ? 'Scanning…' : <i className="bi bi-arrow-clockwise" />}
                 </button>
               </div>
               <div className="filter-row">
@@ -199,7 +205,7 @@ export default function App() {
                   <option value="">All tags</option>
                   {facets.tags.map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
-                <button className={`chip ${favOnly ? 'active' : ''}`} onClick={() => setFavOnly(f => !f)}>★ Favorites</button>
+                <button className={`chip ${favOnly ? 'active' : ''}`} onClick={() => setFavOnly(f => !f)}><i className="bi bi-star" /> Favorites</button>
                 <select className="chip" value={sort} onChange={e => setSort(e.target.value as SortMode)}>
                   <option value="title">Title A–Z</option>
                   <option value="artist">Artist A–Z</option>
@@ -226,13 +232,13 @@ export default function App() {
                   </select>
                   <button className="btn small primary" disabled={!bulkPlaylist || checked.size === 0}
                     onClick={bulkAddToPlaylist}>Add</button>
-                  <button className="btn small" disabled={checked.size === 0} onClick={bulkQueue}>＋ Queue</button>
+                  <button className="btn small" disabled={checked.size === 0} onClick={bulkQueue}><i className="bi bi-plus-lg" /> Queue</button>
                   <button className="btn small" disabled={checked.size === 0}
                     onClick={() => {
                       bulkSongs.forEach(s => toggleFav(s.id));
                       setBulkMsg(`Updated favorites (${checked.size})`);
                       setTimeout(() => setBulkMsg(''), 3000);
-                    }}>★ Fav</button>
+                    }}><i className="bi bi-star" /> Fav</button>
                   {bulkMsg && <span className="bulk-msg">{bulkMsg}</span>}
                 </div>
               )}
@@ -258,10 +264,19 @@ export default function App() {
           </>
         )}
 
+        {tab === 'artists' && <ArtistsView songs={songs} onOpenArtist={setArtistView} />}
+        {tab === 'albums' && <AlbumsView songs={songs} onOpen={setSelected} />}
         {tab === 'queue' && <QueueView party={party} onOpen={setSelected} />}
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} onOpen={setSelected} />}
         {tab === 'store' && <StoreView />}
       </main>
+
+      {tab !== 'queue' && party && (
+        <button className="queue-fab" onClick={() => setTab('queue')}>
+          <i className="bi bi-music-note-list" />
+          Queue{party.queue.length > 0 ? ` · ${party.queue.length}` : ''}
+        </button>
+      )}
 
       {selected && (
         <SongModal
@@ -318,7 +333,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={e => e.stopPropagation()}>
-        <button className="close" onClick={onClose}>✕</button>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
         <div className="body">
           <h2 style={{ marginTop: 8 }}>Settings</h2>
           <h3 className="muted" style={{ fontSize: 14, margin: '14px 0 4px' }}>usdb store (usdb.animux.de)</h3>
@@ -352,7 +367,7 @@ function SongCard({ song, votes, queued, fav, selectMode, checked, onCheck, onOp
     <div className={`song-card ${checked ? 'checked' : ''}`} onClick={selectMode ? onCheck : onOpen}>
       {selectMode && (
         <div className={`checkbox ${checked ? 'on' : ''}`} onClick={e => { e.stopPropagation(); onCheck(); }}>
-          {checked ? '✓' : ''}
+          {checked ? <i className="bi bi-check-lg" /> : ''}
         </div>
       )}
       <div className="thumb" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
@@ -363,9 +378,9 @@ function SongCard({ song, votes, queued, fav, selectMode, checked, onCheck, onOp
         <div className="artist">{song.artist || song.file}</div>
         <div className="badges">
           {song.language && <span className="badge lang">{song.language}</span>}
-          {votes > 0 && <span className="badge vote">▲ {votes}</span>}
+          {votes > 0 && <span className="badge vote"><i className="bi bi-hand-thumbs-up" /> {votes}</span>}
           {queued && <span className="badge queued">queued</span>}
-          {fav && <span className="badge fav">★</span>}
+          {fav && <span className="badge fav"><i className="bi bi-star-fill" /></span>}
         </div>
       </div>
     </div>
@@ -472,7 +487,7 @@ function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onC
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={e => e.stopPropagation()}>
-        <button className="close" onClick={onClose}>✕</button>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
         <div className="hero" style={bg || cover ? { backgroundImage: `url(${bg ?? cover})` } : undefined}>
           <div>
             <h2>{song.title}</h2>
@@ -501,21 +516,21 @@ function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onC
 
           <div className="actions">
             <button className={`btn ${myVote ? 'primary' : ''}`} onClick={vote}>
-              {myVote ? '✓ Voted' : '▲ Vote'}{votes ? ` (${votes.count})` : ''}
+              {myVote ? <><i className="bi bi-check-lg" /> Voted</> : <><i className="bi bi-hand-thumbs-up" /> Vote</>}{votes ? ` (${votes.count})` : ''}
             </button>
             <button className={`btn ${inQueue ? 'primary' : ''}`} onClick={addToQueue} disabled={inQueue}>
-              {inQueue ? 'In queue' : '＋ Queue'}
+              {inQueue ? 'In queue' : <><i className="bi bi-plus-lg" /> Queue</>}
             </button>
             <button className={`btn ${fav ? 'primary' : ''}`} onClick={onToggleFav}>
-              {fav ? '★ Saved' : '☆ Save'}
+              {fav ? <><i className="bi bi-star-fill" /> Saved</> : <><i className="bi bi-star" /> Save</>}
             </button>
             <button className="btn" onClick={markPlaying}>
-              {isNowPlaying ? '■ Stop' : '▶ Now playing'}
+              {isNowPlaying ? <><i className="bi bi-stop-circle" /> Stop</> : <><i className="bi bi-play-circle" /> Now playing</>}
             </button>
             <button className="btn" onClick={editing ? () => setEditing(false) : startEdit} disabled={busy}>
-              {editing ? 'Cancel' : '✎ Edit'}
+              {editing ? 'Cancel' : <><i className="bi bi-pencil" /> Edit</>}
             </button>
-            <button className="btn danger" onClick={removeSong} disabled={busy}>🗑 Delete</button>
+            <button className="btn danger" onClick={removeSong} disabled={busy}><i className="bi bi-trash" /> Delete</button>
           </div>
 
           {editing && (
@@ -543,7 +558,7 @@ function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onC
               const f = e.target.value;
               if (f) addToPlaylist(f);
             }}>
-              <option value="">＋ Add to playlist…</option>
+              <option value="">Add to playlist…</option>
               {playlists.map(p => <option key={p.file} value={p.file}>{p.name}</option>)}
             </select>
           </div>
@@ -574,7 +589,7 @@ function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onC
             );
           })()}
 
-          {!song.hasAudio && <div className="notice">⚠ No audio file found for this song.</div>}
+          {!song.hasAudio && <div className="notice"><i className="bi bi-exclamation-triangle" /> No audio file found for this song.</div>}
         </div>
       </div>
     </div>
@@ -680,10 +695,10 @@ function QueueView({ party, onOpen }: { party: PartyState | null; onOpen: (s: So
               <div className="t">{q.song.title}</div>
               <div className="s">{q.song.artist} · added by {q.addedBy}{q.votes > 0 ? ` · ${q.votes} votes` : ''}</div>
             </div>
-            <button className="icon-btn" title="Move up" onClick={() => act(() => api.queueMove(q.songId, i - 1))} disabled={i === 0}>↑</button>
-            <button className="icon-btn" title="Move down" onClick={() => act(() => api.queueMove(q.songId, i + 1))} disabled={i === party.queue.length - 1}>↓</button>
-            <button className="btn small" onClick={() => act(() => api.nowPlaying(q.songId))}>▶</button>
-            <button className="icon-btn" title="Remove" onClick={() => act(() => api.queueRemove(q.songId))}>✕</button>
+            <button className="icon-btn" title="Move up" onClick={() => act(() => api.queueMove(q.songId, i - 1))} disabled={i === 0}><i className="bi bi-chevron-up" /></button>
+            <button className="icon-btn" title="Move down" onClick={() => act(() => api.queueMove(q.songId, i + 1))} disabled={i === party.queue.length - 1}><i className="bi bi-chevron-down" /></button>
+            <button className="btn small" onClick={() => act(() => api.nowPlaying(q.songId))}><i className="bi bi-play-fill" /></button>
+            <button className="icon-btn" title="Remove" onClick={() => act(() => api.queueRemove(q.songId))}><i className="bi bi-x-lg" /></button>
           </div>
         ))}
       </div>
@@ -779,9 +794,9 @@ function PlaylistsView({ songs, party, onOpen }: {
                 title="Fixed order: USDX plays songs in playlist order">
                 {p.fixedOrder ? 'Ordered' : 'Shuffle'}
               </button>
-              <button className="icon-btn" title="Rename" onClick={e => { e.stopPropagation(); renamePlaylist(p); }}>✎</button>
-              <button className="icon-btn" title="Delete playlist" onClick={e => { e.stopPropagation(); removePlaylist(p); }}>🗑</button>
-              <span style={{ color: 'var(--muted)' }}>{open === p.file ? '▾' : '▸'}</span>
+              <button className="icon-btn" title="Rename" onClick={e => { e.stopPropagation(); renamePlaylist(p); }}><i className="bi bi-pencil" /></button>
+              <button className="icon-btn" title="Delete playlist" onClick={e => { e.stopPropagation(); removePlaylist(p); }}><i className="bi bi-trash" /></button>
+              <span style={{ color: 'var(--muted)' }}>{open === p.file ? <i className="bi bi-chevron-down" /> : <i className="bi bi-chevron-right" />}</span>
             </div>
             {open === p.file && (
               <div className="playlist-body">
@@ -797,9 +812,9 @@ function PlaylistsView({ songs, party, onOpen }: {
                         <div className="t">{e.title || '(untitled)'}</div>
                         <div className="s">{e.artist}{!song && <span className="missing"> · not in library</span>}</div>
                       </div>
-                      <button className="icon-btn" title="Move up" onClick={() => moveSong(p, i, -1)} disabled={i === 0}>↑</button>
-                      <button className="icon-btn" title="Move down" onClick={() => moveSong(p, i, 1)} disabled={i === p.entries.length - 1}>↓</button>
-                      <button className="icon-btn" title="Remove" onClick={() => removeSong(p, e.artist, e.title)}>✕</button>
+                      <button className="icon-btn" title="Move up" onClick={() => moveSong(p, i, -1)} disabled={i === 0}><i className="bi bi-chevron-up" /></button>
+                      <button className="icon-btn" title="Move down" onClick={() => moveSong(p, i, 1)} disabled={i === p.entries.length - 1}><i className="bi bi-chevron-down" /></button>
+                      <button className="icon-btn" title="Remove" onClick={() => removeSong(p, e.artist, e.title)}><i className="bi bi-x-lg" /></button>
                     </div>
                   );
                 })}
@@ -808,6 +823,128 @@ function PlaylistsView({ songs, party, onOpen }: {
           </div>
         ))}
       </div>
+    </>
+  );
+}
+
+// ---------- Artists & Albums browsing ----------
+
+function ArtistsView({ songs, onOpenArtist }: { songs: Song[]; onOpenArtist: (name: string) => void }) {
+  const [query, setQuery] = useState('');
+  const artists = useMemo(() => {
+    const m = new Map<string, { name: string; count: number; coverId: string | null }>();
+    for (const s of songs) {
+      const key = s.artist || 'Unknown Artist';
+      const e = m.get(key.toLowerCase()) ?? { name: key, count: 0, coverId: null };
+      e.count++;
+      if (!e.coverId && s.hasCover) e.coverId = s.id;
+      m.set(key.toLowerCase(), e);
+    }
+    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [songs]);
+
+  const filtered = artists.filter(a => a.name.toLowerCase().includes(query.toLowerCase()));
+
+  return (
+    <>
+      <div className="controls">
+        <div className="search-row">
+          <input placeholder="Search artists…" value={query} onChange={e => setQuery(e.target.value)} />
+          <span className="count-label">{filtered.length} artists</span>
+        </div>
+      </div>
+      <div className="grid">
+        {filtered.map(a => (
+          <div className="song-card" key={a.name} onClick={() => onOpenArtist(a.name)}>
+            <div className="thumb">
+              {a.coverId
+                ? <img src={mediaUrl(a.coverId, 'cover')} alt="" loading="lazy" />
+                : <div className="thumb-fallback"><i className="bi bi-person-badge" /></div>}
+            </div>
+            <div className="meta">
+              <div className="title">{a.name}</div>
+              <div className="artist">{a.count} song{a.count === 1 ? '' : 's'}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+      {filtered.length === 0 && <div className="empty">No artists match.</div>}
+    </>
+  );
+}
+
+function AlbumsView({ songs, onOpen }: { songs: Song[]; onOpen: (s: Song) => void }) {
+  const [query, setQuery] = useState('');
+  const [openAlbum, setOpenAlbum] = useState<string | null>(null);
+  const albums = useMemo(() => {
+    const m = new Map<string, { name: string; artist: string; count: number; coverId: string | null; songs: Song[] }>();
+    for (const s of songs) {
+      const name = s.album || 'Unknown Album';
+      const key = `${name}|${s.artist}`.toLowerCase();
+      const e = m.get(key) ?? { name, artist: s.artist, count: 0, coverId: null, songs: [] };
+      e.count++;
+      e.songs.push(s);
+      if (!e.coverId && s.hasCover) e.coverId = s.id;
+      m.set(key, e);
+    }
+    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [songs]);
+
+  const filtered = albums.filter(a =>
+    a.name.toLowerCase().includes(query.toLowerCase()) ||
+    a.artist.toLowerCase().includes(query.toLowerCase()));
+
+  return (
+    <>
+      <div className="controls">
+        <div className="search-row">
+          <input placeholder="Search albums or artists…" value={query} onChange={e => setQuery(e.target.value)} />
+          <span className="count-label">{filtered.length} albums</span>
+        </div>
+      </div>
+      <div className="grid">
+        {filtered.map(a => (
+          <div className="song-card" key={`${a.name}|${a.artist}`}
+            onClick={() => setOpenAlbum(openAlbum === `${a.name}|${a.artist}` ? null : `${a.name}|${a.artist}`)}>
+            <div className="thumb">
+              {a.coverId
+                ? <img src={mediaUrl(a.coverId, 'cover')} alt="" loading="lazy" />
+                : <div className="thumb-fallback"><i className="bi bi-vinyl" /></div>}
+            </div>
+            <div className="meta">
+              <div className="title">{a.name}</div>
+              <div className="artist">{a.artist} · {a.count} song{a.count === 1 ? '' : 's'}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+      {filtered.length === 0 && <div className="empty">No albums match.</div>}
+
+      {openAlbum && (() => {
+        const a = albums.find(x => `${x.name}|${x.artist}` === openAlbum);
+        if (!a) return null;
+        return (
+          <div className="modal-backdrop" onClick={() => setOpenAlbum(null)}>
+            <div className="modal" onClick={e => e.stopPropagation()}>
+              <button className="close" onClick={() => setOpenAlbum(null)}><i className="bi bi-x-lg" /></button>
+              <div className="body">
+                <h2 style={{ marginTop: 8 }}>{a.name}</h2>
+                <div className="muted" style={{ marginBottom: 10 }}>{a.artist} · {a.count} songs</div>
+                <div className="list">
+                  {a.songs.map(s => (
+                    <div className="list-item" key={s.id} style={{ cursor: 'pointer' }} onClick={() => { setOpenAlbum(null); onOpen(s); }}>
+                      <div className="grow">
+                        <div className="t">{s.title}</div>
+                        <div className="s">{[s.year, s.language, s.genre].filter(Boolean).join(' · ')}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </>
   );
 }
@@ -837,7 +974,7 @@ function ArtistModal({ name, party, onClose, onOpen }: {
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={e => e.stopPropagation()}>
-        <button className="close" onClick={onClose}>✕</button>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
         <div className="body">
           <h2 style={{ marginTop: 8 }}>{name}</h2>
           {error && <div className="notice error">{error}</div>}
@@ -956,12 +1093,14 @@ function StoreView() {
   });
   const activeJobs = jobs.filter(j => !['done', 'error', 'cancelled'].includes(j.status));
   const finishedJobs = jobs.filter(j => ['done', 'error', 'cancelled'].includes(j.status)).slice(0, 8);
+  const hasJobs = activeJobs.length > 0 || finishedJobs.length > 0;
 
   const cancelJob = (id: number) => api.storeCancel(id).then(refreshStatus).catch(() => {});
   const clearJobs = () => api.storeClearJobs().then(refreshStatus).catch(() => {});
 
   return (
-    <>
+    <div className="store-layout">
+      <div className="store-main">
       <div className="controls">
         <div className="search-row">
           <input placeholder="Artist" value={artist} onChange={e => setArtist(e.target.value)}
@@ -986,39 +1125,6 @@ function StoreView() {
         </div>
         {error && <div className="notice error">{error}</div>}
       </div>
-
-      {(activeJobs.length > 0 || finishedJobs.length > 0) && (
-        <div className="store-jobs">
-          <div className="filter-row" style={{ marginBottom: 4 }}>
-            <span className="section-title" style={{ margin: 0 }}>Downloads</span>
-            {finishedJobs.length > 0 && (
-              <button className="btn small" onClick={clearJobs}>Clear finished</button>
-            )}
-          </div>
-          {activeJobs.map(j => (
-            <div className="store-job" key={j.id}>
-              {j.status === 'downloading' ? <span className="spinner" /> : <span className="muted">{j.status === 'queued' ? '⏳' : '…'}</span>}
-              <div className="grow">
-                <div>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
-                <div className="s muted small">{j.message}</div>
-                {j.progress != null && (
-                  <div className="progress"><div className="progress-fill" style={{ width: `${j.progress}%` }} /></div>
-                )}
-              </div>
-              <button className="btn small danger" onClick={() => cancelJob(j.id)}>Cancel</button>
-            </div>
-          ))}
-          {finishedJobs.map(j => (
-            <div className="store-job done" key={j.id}>
-              <span>{j.status === 'done' ? '✓' : j.status === 'cancelled' ? '⊘' : '✕'}</span>
-              <div className="grow">
-                <div>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
-                <div className="s muted small">{j.message}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
 
       {!result && featured && featured.length > 0 && (
         <>
@@ -1048,7 +1154,43 @@ function StoreView() {
           {result.songs.length === 0 && <div className="empty">No songs found.</div>}
         </div>
       )}
-    </>
+      </div>
+
+      {hasJobs && (
+        <aside className="store-side">
+          <div className="store-side-head">
+            <span><i className="bi bi-download" /> Downloads</span>
+            {finishedJobs.length > 0 && (
+              <button className="btn small" onClick={clearJobs}>Clear</button>
+            )}
+          </div>
+          <div className="store-jobs">
+            {activeJobs.map(j => (
+              <div className="store-job" key={j.id}>
+                {j.status === 'downloading' ? <span className="spinner" /> : <span className="muted"><i className="bi bi-hourglass-split" /></span>}
+                <div className="grow">
+                  <div className="t" style={{ fontSize: 13 }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
+                  <div className="s muted small">{j.message}</div>
+                  {j.progress != null && (
+                    <div className="progress"><div className="progress-fill" style={{ width: `${j.progress}%` }} /></div>
+                  )}
+                </div>
+                <button className="icon-btn" title="Cancel" onClick={() => cancelJob(j.id)}><i className="bi bi-x-lg" /></button>
+              </div>
+            ))}
+            {finishedJobs.map(j => (
+              <div className="store-job done" key={j.id}>
+                <span>{j.status === 'done' ? <i className="bi bi-check-lg" /> : j.status === 'cancelled' ? <i className="bi bi-slash-circle" /> : <i className="bi bi-x-lg" />}</span>
+                <div className="grow">
+                  <div className="t" style={{ fontSize: 13 }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
+                  <div className="s muted small">{j.message}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </aside>
+      )}
+    </div>
   );
 }
 
