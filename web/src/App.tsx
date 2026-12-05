@@ -2461,7 +2461,7 @@ function SongCard({ song, votes, queued, sung, fav, selectMode, checked, preview
           {song.explicit && <span className="badge explicit">EXPLICIT</span>}
           {votes > 0 && <span className="badge vote"><i className="bi bi-hand-thumbs-up" /> {votes}</span>}
           {queued && <span className="badge queued">queued</span>}
-          {sung && <span className="badge sung">sung</span>}
+          {sung && <span className="badge sung" title="Played before"><i className="bi bi-mic-fill" /></span>}
           {fav && <span className="badge fav"><i className="bi bi-star-fill" /></span>}
         </div>
       </div>
@@ -2503,7 +2503,7 @@ function SongRow({ song, votes, queued, sung, fav, selectMode, checked, previewA
         {song.explicit && <span className="badge explicit">EXPLICIT</span>}
         {votes > 0 && <span className="badge vote"><i className="bi bi-hand-thumbs-up" /> {votes}</span>}
         {queued && <span className="badge queued">queued</span>}
-        {sung && <span className="badge sung">sung</span>}
+        {sung && <span className="badge sung" title="Played before"><i className="bi bi-mic-fill" /></span>}
         {fav && <span className="badge fav"><i className="bi bi-star-fill" /></span>}
       </div>
     </div>
