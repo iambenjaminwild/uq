@@ -243,11 +243,7 @@ export default function App() {
 
   const npPill = (npDisplay || nowSong) ? (
     <button className="np-pill" title="Now playing"
-      onClick={() => {
-        if (npDisplay) { setShowNowPlaying(true); return; }
-        const s = nowSong;
-        if (s) { ensureName(); setSelected(s); } else setQueueOpen(true);
-      }}>
+      onClick={() => setShowNowPlaying(true)}>
       <span className="eq"><i /><i /><i /></span>
       <span className="np-text">
         <span className="np-label">Now playing</span>
@@ -810,8 +806,11 @@ export default function App() {
           </div>
         </div>
       )}
-      {showNowPlaying && usdxNow?.state === 'playing' && (
-        <NowPlayingModal np={usdxNow} party={party} history={historyEntries}
+      {showNowPlaying && (usdxNow?.state === 'playing' || nowSong) && (
+        <NowPlayingModal
+          np={usdxNow?.state === 'playing' ? usdxNow : null}
+          fallbackSong={nowSong}
+          party={party} history={historyEntries}
           reactionsEnabled={labs.jumbotron && labs.reactions}
           onOpenSong={s => { setShowNowPlaying(false); setSelected(s); }}
           onClose={() => setShowNowPlaying(false)} />
@@ -2361,13 +2360,15 @@ function JumboView({ party, usdxNow, songs, reactionsEnabled, onClose }: {
 
 const REACTIONS = ['👏', '❤️', '🔥', '😂', '🎉', '😮', '🎤', '⭐'];
 
-function NowPlayingModal({ np, party, history, reactionsEnabled, onOpenSong, onClose }: {
-  np: UsdxNow; party: PartyState | null; history: HistoryEntry[];
+function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, onOpenSong, onClose }: {
+  np: UsdxNow | null; fallbackSong: Song | null;
+  party: PartyState | null; history: HistoryEntry[];
   reactionsEnabled: boolean;
   onOpenSong: (s: Song) => void; onClose: () => void;
 }) {
+  const songId = np?.songId ?? fallbackSong?.id ?? null;
   const [song, setSong] = useState<Song | null>(null);
-  const [elapsed, setElapsed] = useState(() => Math.max(0, Date.now() - np.at));
+  const [elapsed, setElapsed] = useState(() => Math.max(0, Date.now() - (np?.at ?? 0)));
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const lyricsRef = useRef<HTMLDivElement | null>(null);
   const swipe = useSwipeDown(onClose, 90, e =>
@@ -2376,13 +2377,14 @@ function NowPlayingModal({ np, party, history, reactionsEnabled, onOpenSong, onC
 
   useEffect(() => {
     setSong(null);
-    if (np.songId) api.song(np.songId).then(setSong).catch(() => {});
-  }, [np.songId, np.at]);
+    if (songId) api.song(songId).then(setSong).catch(() => {});
+  }, [songId, np?.at]);
 
   useEffect(() => {
+    if (!np) return;
     const t = setInterval(() => setElapsed(Math.max(0, Date.now() - np.at)), 1000);
     return () => clearInterval(t);
-  }, [np.at]);
+  }, [np]);
 
   const lyrics = song?.lyrics ?? [];
   const dur = song ? Math.max(0, (song.endMs ?? song.lengthMs ?? 0) - (song.startMs ?? 0)) : 0;
@@ -2395,11 +2397,13 @@ function NowPlayingModal({ np, party, history, reactionsEnabled, onOpenSong, onC
     lyricsRef.current?.children[active]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [active]);
 
-  const singer = history.find(e => e.songId && e.songId === np.songId)?.singer
-    ?? party?.queue.find(q => q.songId === np.songId)?.addedBy
+  const singer = history.find(e => e.songId && e.songId === songId)?.singer
+    ?? party?.queue.find(q => q.songId === songId)?.addedBy
     ?? null;
 
   const cover = song?.hasCover ? mediaUrl(song.id, 'cover') : null;
+  const title = np?.title || song?.title || fallbackSong?.title || 'Unknown';
+  const artist = np?.artist || song?.artist || fallbackSong?.artist || '';
   const mm = Math.floor(elapsed / 60000);
   const ss = Math.floor((elapsed % 60000) / 1000);
 
@@ -2411,10 +2415,10 @@ function NowPlayingModal({ np, party, history, reactionsEnabled, onOpenSong, onC
         <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
         <div className="nps-hero" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
           <div className="nps-eyebrow"><span className="eq"><i /><i /><i /></span> NOW PLAYING</div>
-          <h2>{np.title || song?.title || 'Unknown'}</h2>
-          <div className="nps-artist">{np.artist || song?.artist || ''}</div>
+          <h2>{title}</h2>
+          <div className="nps-artist">{artist}</div>
           {singer && <div className="nps-singer"><i className="bi bi-mic-fill" /> {singer} is singing</div>}
-          <div className="nps-time">{mm}:{String(ss).padStart(2, '0')} elapsed</div>
+          {np && <div className="nps-time">{mm}:{String(ss).padStart(2, '0')} elapsed</div>}
         </div>
         <div className="body">
           {reactionsEnabled && (

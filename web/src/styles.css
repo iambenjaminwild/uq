@@ -1391,7 +1391,7 @@ html { background: var(--bg); }
 }
 
 /* ---------- Remote + np-pill stack ---------- */
-.remote-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.remote-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .remote-wrap .np-pill { max-width: 320px; }
 
 /* ---------- Host tag ---------- */
