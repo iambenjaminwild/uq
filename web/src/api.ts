@@ -251,6 +251,6 @@ export const api = {
     req<{ ok: boolean }>('DELETE', `/api/players/${encodeURIComponent(id)}/avatar`),
 };
 
-export function mediaUrl(songId: string, kind: 'audio' | 'cover' | 'background'): string {
+export function mediaUrl(songId: string, kind: 'audio' | 'cover' | 'background' | 'video'): string {
   return `/media/${kind}/${encodeURIComponent(songId)}`;
 }

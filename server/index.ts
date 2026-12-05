@@ -793,6 +793,7 @@ function mediaHandler(kind: 'audio' | 'cover' | 'background' | 'video') {
 app.get('/media/audio/:id', mediaHandler('audio'));
 app.get('/media/cover/:id', mediaHandler('cover'));
 app.get('/media/background/:id', mediaHandler('background'));
+app.get('/media/video/:id', mediaHandler('video'));
 
 // ---------- static frontend ----------
 const distDir = path.join(ROOT, 'web', 'dist');

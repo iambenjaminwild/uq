@@ -651,6 +651,65 @@ function PlayerAvatar({ p, size = 22 }: { p: Player; size?: number }) {
   );
 }
 
+let ytApiPromise: Promise<unknown> | null = null;
+function loadYouTubeApi(): Promise<unknown> {
+  if (!ytApiPromise) {
+    ytApiPromise = new Promise(resolve => {
+      const w = window as unknown as { YT?: { Player: unknown }; onYouTubeIframeAPIReady?: () => void };
+      if (w.YT?.Player) return resolve(w.YT);
+      const prev = w.onYouTubeIframeAPIReady;
+      w.onYouTubeIframeAPIReady = () => { prev?.(); resolve(w.YT); };
+      const s = document.createElement('script');
+      s.src = 'https://www.youtube.com/iframe_api';
+      document.head.appendChild(s);
+    });
+  }
+  return ytApiPromise;
+}
+
+/** YouTube video preview: thumbnail first, loads the real player on tap,
+ *  falls back to a YouTube link if the video refuses embedding. */
+function YouTubePreview({ videoId }: { videoId: string }) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const playerRef = useRef<{ destroy?: () => void } | null>(null);
+  const [mode, setMode] = useState<'thumb' | 'embed' | 'failed'>('thumb');
+
+  useEffect(() => () => { try { playerRef.current?.destroy?.(); } catch { /* ignore */ } }, []);
+
+  const activate = async () => {
+    setMode('embed');
+    const YT = await loadYouTubeApi() as { Player: new (el: HTMLElement, opts: Record<string, unknown>) => { destroy?: () => void } } | undefined;
+    if (!YT?.Player || !hostRef.current) { setMode('thumb'); return; }
+    playerRef.current = new YT.Player(hostRef.current, {
+      videoId,
+      playerVars: { rel: 0, modestbranding: 1, playsinline: 1 },
+      events: { onError: () => setMode('failed') },
+    });
+  };
+
+  const thumb = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+  const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
+
+  if (mode === 'embed') {
+    return <div className="video-preview"><div ref={hostRef} /></div>;
+  }
+  if (mode === 'failed') {
+    return (
+      <a className="yt-thumb yt-fallback" href={watchUrl} target="_blank" rel="noreferrer"
+        style={{ backgroundImage: `url(${thumb})` }}>
+        <span className="yt-play"><i className="bi bi-youtube" /></span>
+        <span className="yt-note">Not embeddable — watch on YouTube</span>
+      </a>
+    );
+  }
+  return (
+    <button type="button" className="yt-thumb" onClick={activate}
+      style={{ backgroundImage: `url(${thumb})` }} aria-label="Play music video">
+      <span className="yt-play"><i className="bi bi-play-fill" /></span>
+    </button>
+  );
+}
+
 function WelcomeModal({ onJoined, onGuest }: {
   onJoined: (p: Player) => void;
   onGuest: () => void;
@@ -1274,21 +1333,14 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
               onClick={() => song.artist && onOpenArtist(song.artist)}>
               {song.artist} ›
             </div>
+            {!hideVideos && song.youtubeId && <YouTubePreview videoId={song.youtubeId} />}
+            {!hideVideos && !song.youtubeId && song.hasVideo && song.video && (
+              <div className="video-preview hero-video">
+                <video controls preload="metadata" src={mediaUrl(song.id, 'video')} />
+              </div>
+            )}
           </div>
         </div>
-        {!hideVideos && song.youtubeId && (
-          <div className="video-preview">
-            <iframe
-              src={`https://www.youtube-nocookie.com/embed/${song.youtubeId}?rel=0`}
-              title="Music video" allowFullScreen loading="lazy"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" />
-          </div>
-        )}
-        {!hideVideos && !song.youtubeId && song.hasVideo && song.video && (
-          <div className="video-preview">
-            <video controls preload="metadata" src={mediaUrl(song.id, 'video')} />
-          </div>
-        )}
         <div className="body">
           {song.hasAudio && (
             <div className="preview-bar">
