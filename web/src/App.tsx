@@ -2662,8 +2662,8 @@ function StoreView() {
   return (
     <div className="store-layout">
       <div className="store-main">
-      <h1 className="page-title">U<span>Q</span> Store</h1>
       <div className="store-pill">
+        <span className="store-brand">U<span>Q</span> Store</span>
         {!result && status?.loggedIn && (
           <div className="store-pill-nav">
             <button className="store-nav-chip" onClick={() => document.getElementById('store-hero')?.scrollIntoView({ behavior: 'smooth' })}>Featured</button>
