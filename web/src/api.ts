@@ -69,6 +69,7 @@ export interface PartyState {
   votes: Record<string, VoteInfo>;
   nowPlaying: string | null;
   voters: Record<string, string>;
+  pendingCount?: number;
 }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {

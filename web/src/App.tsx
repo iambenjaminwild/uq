@@ -103,6 +103,8 @@ export default function App() {
   const [name, setName] = useState(voterName());
   const [showSettings, setShowSettings] = useState(false);
   const [integrations, setIntegrations] = useState({ musicbrainz: true, autoCover: true });
+  const [hostCfg, setHostCfg] = useState<{ approval: boolean; pinSet: boolean }>({ approval: false, pinSet: false });
+  const [showPending, setShowPending] = useState(false);
   const [labs, setLabs] = useState<Labs>({
     suggester: false, cleanup: false, remote: false,
     jumbotron: false, reactions: false, recap: false,
@@ -286,6 +288,7 @@ export default function App() {
     api.settings().then(s => {
       if (s.integrations) setIntegrations(s.integrations);
       if (s.labs) setLabs(s.labs);
+      if (s.host) setHostCfg(s.host);
     }).catch(() => {});
     const loadHistory = () => api.history()
       .then(r => setHistoryEntries(r.entries)).catch(() => {});
@@ -319,6 +322,12 @@ export default function App() {
     setScanning(false);
   };
 
+  // light refresh — mutations (delete/edit/link) already changed server state,
+  // so skip the full disk rescan
+  const refreshLibrary = () => api.library()
+    .then(r => setSongs(r.songs.filter((s): s is Song => !!s)))
+    .catch(() => {});
+
   const [artistView, setArtistView] = useState<string | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
@@ -332,6 +341,8 @@ export default function App() {
   const playersSwipe = useSwipeDown(() => setShowPlayers(false), 90, e =>
     (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
     !playersBodyRef.current || playersBodyRef.current.scrollTop <= 0);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const [mainScrolled, setMainScrolled] = useState(false);
 
   // iOS standalone: the .main scrollport can be inert on cold launch until the
   // first touch — nudge it once after mount so scrolling works immediately.
@@ -489,6 +500,13 @@ export default function App() {
         <div className="topbar-main">
           <h1 className="logo">U<span>Q</span></h1>
           <div className="topbar-right">
+            {hostCfg.approval && (party?.pendingCount ?? 0) > 0 && (
+              <button className="icon-btn pending-btn" title={`${party!.pendingCount} player${party!.pendingCount === 1 ? '' : 's'} waiting for approval`}
+                onClick={() => setShowPending(true)}>
+                <i className="bi bi-person-plus-fill" />
+                <span className="pending-badge">{party!.pendingCount}</span>
+              </button>
+            )}
             <button className="player-chip" onClick={() => setShowPlayers(true)} title="Players & leaderboard">
               {activePlayer
                 ? <><PlayerAvatar p={activePlayer} size={18} />{activePlayer.name}</>
@@ -533,7 +551,8 @@ export default function App() {
         </div>
       )}
 
-      <main className="main">
+      <main className="main" ref={mainRef}
+        onScroll={e => setMainScrolled((e.target as HTMLElement).scrollTop > 600)}>
         {scanning && songs.length === 0 && (
           <div className="app-boot">
             <div className="boot-logo">U<span>Q</span></div>
@@ -712,6 +731,13 @@ export default function App() {
         </div>
       )}
 
+      {mainScrolled && (
+        <button className="to-top" title="Back to top"
+          onClick={() => mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}>
+          <i className="bi bi-arrow-up" />
+        </button>
+      )}
+
       <div className="fab-row">
         {labs.remote ? (
           <div className="remote-wrap">
@@ -766,7 +792,7 @@ export default function App() {
           party={party}
           fav={favorites.has(selected.id)}
           onToggleFav={() => toggleFav(selected.id)}
-          onChanged={rescan}
+          onChanged={refreshLibrary}
           onOpenArtist={name => { setSelected(null); setArtistView(name); }}
           onSwapSong={setSelected}
           onPlayFull={() => toggleFull(selected)}
@@ -816,6 +842,9 @@ export default function App() {
           </div>
         </div>
       )}
+      {showPending && (
+        <PendingModal onClose={() => setShowPending(false)} />
+      )}
       {showNowPlaying && (usdxNow?.state === 'playing' || nowSong) && (
         <NowPlayingModal
           np={usdxNow?.state === 'playing' ? usdxNow : null}
@@ -825,6 +854,65 @@ export default function App() {
           onOpenSong={s => { setShowNowPlaying(false); setSelected(s); }}
           onClose={() => setShowNowPlaying(false)} />
       )}
+    </div>
+  );
+}
+
+function PendingModal({ onClose }: { onClose: () => void }) {
+  const [list, setList] = useState<Player[] | null>(null);
+  const [msg, setMsg] = useState('');
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const swipe = useSwipeDown(onClose, 90, e =>
+    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
+    !bodyRef.current || bodyRef.current.scrollTop <= 0);
+
+  const load = () => api.players()
+    .then(r => setList(r.players.filter(p => p.pending)))
+    .catch(() => setList([]));
+  useEffect(() => { load(); }, []);
+
+  const approve = async (p: Player) => {
+    try { await api.approvePlayer(p.id); } catch (e) { setMsg((e as Error).message); }
+    load();
+  };
+  const reject = async (p: Player) => {
+    try { await api.deletePlayer(p.id); } catch (e) { setMsg((e as Error).message); }
+    load();
+  };
+
+  return (
+    <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
+      <div className="modal" style={swipe.sheetStyle} ref={bodyRef}
+        onClick={e => e.stopPropagation()} {...swipe.handlers}>
+        <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
+        <div className="body">
+          <h2 style={{ marginTop: 8 }}><i className="bi bi-person-plus" /> Waiting to join</h2>
+          {msg && <div className="notice">{msg}</div>}
+          {!list ? <SkeletonRows count={2} /> : list.length === 0 ? (
+            <div className="empty">Nobody waiting — everyone's in.</div>
+          ) : (
+            <div className="list">
+              {list.map(p => (
+                <div className="list-item" key={p.id}>
+                  <PlayerAvatar p={p} size={28} />
+                  <div className="grow">
+                    <div className="t">{p.name}</div>
+                    <div className="s">requested {new Date(p.createdAt)
+                      .toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
+                  </div>
+                  <button className="btn small" onClick={() => reject(p)}>
+                    <i className="bi bi-x-lg" /> Reject
+                  </button>
+                  <button className="btn small primary" onClick={() => approve(p)}>
+                    <i className="bi bi-check-lg" /> Approve
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

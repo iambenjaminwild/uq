@@ -181,7 +181,10 @@ function publicPlaylist(p: ReturnType<Library['rescanPlaylists']>[number]) {
 }
 
 function partyPayload() {
-  return party.snapshot(library);
+  return {
+    ...party.snapshot(library),
+    pendingCount: players.list().filter(p => p.pending).length,
+  };
 }
 
 function broadcastParty() {
@@ -1221,6 +1224,7 @@ app.post('/api/players', (req, res) => {
   }
   const created = players.create(name.trim(), typeof color === 'string' ? color : undefined, host.approval);
   syncUsdxPlayers();
+  broadcastParty();
   res.json({ player: created });
 });
 
@@ -1229,6 +1233,7 @@ app.post('/api/players/:id/approve', requirePin, (req, res) => {
   const p = players.approve(req.params.id);
   if (!p) return res.status(404).json({ error: 'not found' });
   syncUsdxPlayers();
+  broadcastParty();
   res.json({ player: p });
 });
 
@@ -1236,6 +1241,7 @@ app.post('/api/players/:id/host', requirePin, (req, res) => {
   const p = players.setHost(req.params.id, req.body?.on !== false);
   if (!p) return res.status(404).json({ error: 'not found' });
   syncUsdxPlayers();
+  broadcastParty();
   res.json({ player: p });
 });
 
@@ -1255,6 +1261,7 @@ app.delete('/api/players/:id', requirePin, (req, res) => {
   players.removeAvatar(req.params.id);
   const ok = players.remove(req.params.id);
   syncUsdxPlayers();
+  broadcastParty();
   res.json({ ok });
 });
 

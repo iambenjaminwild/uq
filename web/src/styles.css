@@ -1471,3 +1471,28 @@ html { background: var(--bg); }
 .nps-line.active { color: var(--text); font-weight: 700; font-size: 19px; transform: scale(1.03); }
 .nps-line.past { opacity: .55; }
 .remote-row { display: flex; align-items: center; gap: 8px; }
+
+/* ---------- Pending approvals button ---------- */
+.pending-btn { position: relative; }
+.pending-badge {
+  position: absolute; top: -4px; right: -4px;
+  min-width: 16px; height: 16px; padding: 0 4px;
+  background: var(--bad, #ef4444); color: #fff;
+  border-radius: 999px; font-size: 10px; font-weight: 800;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+
+/* ---------- Back to top ---------- */
+.to-top {
+  position: fixed; right: 16px; z-index: 39;
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  width: 42px; height: 42px; border-radius: 50%;
+  background: var(--bg2); color: var(--text);
+  border: 1px solid var(--border); cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0,0,0,.3);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 18px;
+  animation: totop-in .2s ease-out;
+}
+.to-top:hover { border-color: var(--accent); color: var(--accent); }
+@keyframes totop-in { from { transform: translateY(8px); opacity: 0; } }
