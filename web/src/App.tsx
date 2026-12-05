@@ -2716,6 +2716,7 @@ function StoreView() {
     const a = sep >= 0 ? m.slice(0, sep).trim() : '';
     const t = sep >= 0 ? m.slice(sep + 3).trim() : m;
     setArtist(a); setTitle(t);
+    setChartPage(null);
     search(0, a, t);
   };
 
@@ -2792,14 +2793,40 @@ function StoreView() {
     </aside>
   );
 
+  const pill = (
+    <div className={`store-pill${pillStuck ? ' stuck' : ''}`} ref={pillRef}>
+      <span className="store-brand">U<span>Q</span> Store</span>
+      {!result && !chartPage && status?.loggedIn && (
+        <div className="store-pill-nav">
+          <button className="store-nav-chip" onClick={() => document.getElementById('store-hero')?.scrollIntoView({ behavior: 'smooth' })}>Featured</button>
+          <button className="store-nav-chip" onClick={() => document.getElementById('store-charts-sec')?.scrollIntoView({ behavior: 'smooth' })}>Charts</button>
+          <button className="store-nav-chip" onClick={() => document.getElementById('store-artists-sec')?.scrollIntoView({ behavior: 'smooth' })}>Artists</button>
+          <button className="store-nav-chip" onClick={() => document.getElementById('store-years-sec')?.scrollIntoView({ behavior: 'smooth' })}>By year</button>
+          <button className="store-nav-chip" onClick={() => document.getElementById('store-new-sec')?.scrollIntoView({ behavior: 'smooth' })}>New</button>
+        </div>
+      )}
+      {(result || chartPage) && (
+        <button className="btn small store-back" onClick={() => { setResult(null); setChartPage(null); setPage(0); }}>
+          <i className="bi bi-arrow-left" /> Store
+        </button>
+      )}
+      <div className="store-pill-search">
+        <i className="bi bi-search" />
+        <input placeholder="Search usdb — title or 'artist - title'" value={q} onChange={e => setQ(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && pillSearch()} />
+        <button className="btn small primary" onClick={pillSearch} disabled={searching || !status?.loggedIn}>
+          {searching ? '…' : 'Search'}
+        </button>
+      </div>
+    </div>
+  );
+
   if (chartPage) {
     const ch = chartPage;
     return (
       <div className="store-layout">
         <div className="store-main">
-          <button className="btn small store-back" onClick={() => setChartPage(null)}>
-            <i className="bi bi-arrow-left" /> Back to store
-          </button>
+          {pill}
           <h1 className="page-title">{ch.data?.label ?? 'UK chart'}</h1>
           {ch.loading && <SkeletonStoreRows />}
           {ch.error && (
@@ -2838,31 +2865,7 @@ function StoreView() {
   return (
     <div className="store-layout">
       <div className="store-main">
-      <div className={`store-pill${pillStuck ? ' stuck' : ''}`} ref={pillRef}>
-        <span className="store-brand">U<span>Q</span> Store</span>
-        {!result && status?.loggedIn && (
-          <div className="store-pill-nav">
-            <button className="store-nav-chip" onClick={() => document.getElementById('store-hero')?.scrollIntoView({ behavior: 'smooth' })}>Featured</button>
-            <button className="store-nav-chip" onClick={() => document.getElementById('store-charts-sec')?.scrollIntoView({ behavior: 'smooth' })}>Charts</button>
-            <button className="store-nav-chip" onClick={() => document.getElementById('store-artists-sec')?.scrollIntoView({ behavior: 'smooth' })}>Artists</button>
-            <button className="store-nav-chip" onClick={() => document.getElementById('store-years-sec')?.scrollIntoView({ behavior: 'smooth' })}>By year</button>
-            <button className="store-nav-chip" onClick={() => document.getElementById('store-new-sec')?.scrollIntoView({ behavior: 'smooth' })}>New</button>
-          </div>
-        )}
-        {result && (
-          <button className="btn small store-back" onClick={() => { setResult(null); setPage(0); }}>
-            <i className="bi bi-arrow-left" /> Store
-          </button>
-        )}
-        <div className="store-pill-search">
-          <i className="bi bi-search" />
-          <input placeholder="Search usdb — title or 'artist - title'" value={q} onChange={e => setQ(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && pillSearch()} />
-          <button className="btn small primary" onClick={pillSearch} disabled={searching || !status?.loggedIn}>
-            {searching ? '…' : 'Search'}
-          </button>
-        </div>
-      </div>
+      {pill}
       <div className="controls">
         <div className="filter-row">
           {!status ? <span className="count-label">Loading…</span> : !status.configured ? (
