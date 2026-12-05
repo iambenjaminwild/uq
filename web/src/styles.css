@@ -1214,3 +1214,22 @@ html { background: var(--bg); }
   opacity: .97;
 }
 .list-item.drop-target { border-top: 2px solid var(--accent); }
+
+/* ---------- Settings menu ---------- */
+.settings-menu { display: flex; flex-direction: column; gap: 8px; }
+.settings-menu-row {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--bg3); color: var(--text); cursor: pointer;
+  font: inherit; text-align: left; transition: border-color .15s;
+}
+.settings-menu-row:hover { border-color: var(--accent); }
+.settings-menu-row > i:first-child { font-size: 18px; color: var(--accent); }
+.settings-menu-row .grow { flex: 1; min-width: 0; }
+.settings-menu-row .grow strong { display: block; font-size: 14px; }
+.settings-menu-row .grow span { display: block; font-size: 12px; margin-top: 1px; }
+.settings-back {
+  display: inline-flex; align-items: center; gap: 4px;
+  background: none; border: none; color: var(--accent);
+  font: inherit; font-size: 14px; padding: 4px 0; cursor: pointer;
+}

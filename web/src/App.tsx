@@ -1254,7 +1254,13 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
   const [llmKey, setLlmKey] = useState('');
   const [llmMsg, setLlmMsg] = useState('');
   const [llmBusy, setLlmBusy] = useState(false);
-  const swipe = useSwipeDown(onClose);
+  const [page, setPage] = useState<'main' | 'integrations' | 'labs'>('main');
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const swipe = useSwipeDown(onClose, 90, e =>
+    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
+    !modalRef.current || modalRef.current.scrollTop <= 0);
+
+  useEffect(() => { modalRef.current?.scrollTo({ top: 0 }); }, [page]);
 
   useEffect(() => {
     api.settings().then(s => {
@@ -1326,10 +1332,17 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" style={swipe.sheetStyle} onClick={e => e.stopPropagation()}>
-        <div className="sheet-grip-zone" {...swipe.handlers}><div className="sheet-grip" /></div>
+      <div className="modal" style={swipe.sheetStyle} ref={modalRef}
+        onClick={e => e.stopPropagation()} {...swipe.handlers}>
+        <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
         <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
         <div className="body">
+          {page !== 'main' && (
+            <button className="settings-back" onClick={() => setPage('main')}>
+              <i className="bi bi-chevron-left" /> Settings
+            </button>
+          )}
+          {page === 'main' && (<>
           <h2 style={{ marginTop: 8 }}>Settings</h2>
           <h3 className="muted" style={{ fontSize: 14, margin: '14px 0 4px' }}>Appearance</h3>
           <div className="actions" style={{ marginTop: 0 }}>
@@ -1347,97 +1360,25 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               onChange={e => localStorage.setItem('usdx-hide-videos', e.target.checked ? '1' : '0')} />
             <span>Hide music video previews in song view</span>
           </label>
-          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Integrations</h3>
-          <div className="file-checks">
-            <div className={`file-check ${integrations.musicbrainz ? 'ok' : 'muted'}`}>
-              <i className="bi bi-database" />
-              <span>
-                <strong>MusicBrainz</strong> — paste a release link (musicbrainz.org/release/…)
-                in a song's Edit panel to pull artist/title/album/year and cover art
-                (coverartarchive.org). No API key needed. The link is saved on the song
-                as <code>#MUSICBRAINZ</code>.{' '}
-                <a href="https://musicbrainz.org" target="_blank" rel="noreferrer">musicbrainz.org</a>
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Features</h3>
+          <div className="settings-menu">
+            <button className="settings-menu-row" onClick={() => setPage('integrations')}>
+              <i className="bi bi-puzzle" />
+              <span className="grow">
+                <strong>Integrations</strong>
+                <span className="muted">MusicBrainz, cover art, page visibility</span>
               </span>
-            </div>
-            <div className={`file-check ${integrations.autoCover ? 'ok' : 'muted'}`}>
-              <i className="bi bi-image" />
-              <span>
-                <strong>Automatic cover art</strong> — "Fetch cover art" on a song tries
-                Deezer first, then iTunes artwork. No API key needed.
+              <i className="bi bi-chevron-right muted" />
+            </button>
+            <button className="settings-menu-row" onClick={() => setPage('labs')}>
+              <i className="bi bi-flask" />
+              <span className="grow">
+                <strong>Labs</strong>
+                <span className="muted">Experimental features — AI assistant</span>
               </span>
-            </div>
+              <i className="bi bi-chevron-right muted" />
+            </button>
           </div>
-          <div className="actions" style={{ marginTop: 8 }}>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="MusicBrainz metadata + cover art lookup in the song Edit panel">
-              <input type="checkbox" checked={integrations.musicbrainz}
-                onChange={() => toggleIntegration('musicbrainz')} />
-              MusicBrainz
-            </label>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="Deezer / iTunes cover art fetch on songs missing covers">
-              <input type="checkbox" checked={integrations.autoCover}
-                onChange={() => toggleIntegration('autoCover')} />
-              Automatic cover art
-            </label>
-          </div>
-          <h4 className="muted" style={{ fontSize: 13, margin: '12px 0 4px' }}>Pages</h4>
-          <div className="actions" style={{ marginTop: 0 }}>
-            {([['artists', 'Artists'], ['albums', 'Albums'], ['playlists', 'Playlists'], ['store', 'Store']] as const)
-              .map(([key, label]) => (
-                <label key={key} className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-                  title={`${hiddenTabs.has(key) ? 'Show' : 'Hide'} the ${label} tab`}>
-                  <input type="checkbox" checked={!hiddenTabs.has(key)} onChange={() => onToggleTab(key)} />
-                  {label}
-                </label>
-              ))}
-          </div>
-
-          <h4 className="muted" style={{ fontSize: 13, margin: '14px 0 4px' }}>
-            Labs <em>— experimental features</em>
-          </h4>
-          <div className="file-checks">
-            <div className={`file-check ${llmOn ? 'ok' : 'muted'}`}>
-              <i className="bi bi-robot" />
-              <span>
-                <strong>AI assistant</strong> — connect an OpenAI-compatible endpoint
-                (Ollama, LM Studio, OpenAI…) for upcoming smart features like
-                auto-tagging and metadata cleanup.
-              </span>
-            </div>
-          </div>
-          <label className="chip" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
-            <input type="checkbox" checked={llmOn} onChange={e => setLlmOn(e.target.checked)} />
-            Enable AI assistant
-          </label>
-          {llmOn && (
-            <>
-              <label className="field">
-                <span>Base URL</span>
-                <input value={llmUrl} onChange={e => setLlmUrl(e.target.value)}
-                  placeholder="http://192.168.50.251:11434/v1" />
-              </label>
-              <label className="field">
-                <span>Model</span>
-                <input value={llmModel} onChange={e => setLlmModel(e.target.value)}
-                  placeholder="llama3.1, qwen2.5, gpt-4o-mini…" />
-              </label>
-              <label className="field">
-                <span>API key {settings?.llm.keySet && <em>(saved — leave blank to keep)</em>}</span>
-                <input type="password" value={llmKey} onChange={e => setLlmKey(e.target.value)}
-                  autoComplete="off" placeholder={settings?.llm.keySet ? '••••••••' : 'optional for local endpoints'} />
-              </label>
-              <div className="actions" style={{ marginTop: 4 }}>
-                <button className="btn small primary" onClick={saveLlm} disabled={llmBusy}>
-                  {llmBusy ? 'Working…' : 'Save'}
-                </button>
-                <button className="btn small" onClick={testLlm} disabled={llmBusy || !llmUrl.trim()}>
-                  <i className="bi bi-plug" /> Test connection
-                </button>
-              </div>
-              {llmMsg && <div className="notice">{llmMsg}</div>}
-            </>
-          )}
 
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>usdb store (usdb.animux.de)</h3>
           <p className="muted" style={{ fontSize: 13 }}>Login for the Store tab. Create a free account on usdb.animux.de if you don't have one.</p>
@@ -1505,6 +1446,103 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               <i className="bi bi-stop-circle" /> Stop USDX
             </button>
           </div>
+          </>)}
+
+          {page === 'integrations' && (<>
+          <h2 style={{ marginTop: 8 }}>Integrations</h2>
+          <div className="file-checks">
+            <div className={`file-check ${integrations.musicbrainz ? 'ok' : 'muted'}`}>
+              <i className="bi bi-database" />
+              <span>
+                <strong>MusicBrainz</strong> — paste a release link (musicbrainz.org/release/…)
+                in a song's Edit panel to pull artist/title/album/year and cover art
+                (coverartarchive.org). No API key needed. The link is saved on the song
+                as <code>#MUSICBRAINZ</code>.{' '}
+                <a href="https://musicbrainz.org" target="_blank" rel="noreferrer">musicbrainz.org</a>
+              </span>
+            </div>
+            <div className={`file-check ${integrations.autoCover ? 'ok' : 'muted'}`}>
+              <i className="bi bi-image" />
+              <span>
+                <strong>Automatic cover art</strong> — "Fetch cover art" on a song tries
+                Deezer first, then iTunes artwork. No API key needed.
+              </span>
+            </div>
+          </div>
+          <div className="actions" style={{ marginTop: 8 }}>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="MusicBrainz metadata + cover art lookup in the song Edit panel">
+              <input type="checkbox" checked={integrations.musicbrainz}
+                onChange={() => toggleIntegration('musicbrainz')} />
+              MusicBrainz
+            </label>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="Deezer / iTunes cover art fetch on songs missing covers">
+              <input type="checkbox" checked={integrations.autoCover}
+                onChange={() => toggleIntegration('autoCover')} />
+              Automatic cover art
+            </label>
+          </div>
+          <h4 className="muted" style={{ fontSize: 13, margin: '16px 0 4px' }}>Pages</h4>
+          <p className="muted" style={{ fontSize: 13 }}>Show or hide tabs in the main menu.</p>
+          <div className="actions" style={{ marginTop: 0 }}>
+            {([['artists', 'Artists'], ['albums', 'Albums'], ['playlists', 'Playlists'], ['store', 'Store']] as const)
+              .map(([key, label]) => (
+                <label key={key} className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+                  title={`${hiddenTabs.has(key) ? 'Show' : 'Hide'} the ${label} tab`}>
+                  <input type="checkbox" checked={!hiddenTabs.has(key)} onChange={() => onToggleTab(key)} />
+                  {label}
+                </label>
+              ))}
+          </div>
+          </>)}
+
+          {page === 'labs' && (<>
+          <h2 style={{ marginTop: 8 }}>Labs</h2>
+          <p className="muted" style={{ fontSize: 13 }}>Experimental features — may change or break.</p>
+          <div className="file-checks">
+            <div className={`file-check ${llmOn ? 'ok' : 'muted'}`}>
+              <i className="bi bi-robot" />
+              <span>
+                <strong>AI assistant</strong> — connect an OpenAI-compatible endpoint
+                (Ollama, LM Studio, OpenAI…) for upcoming smart features like
+                auto-tagging and metadata cleanup.
+              </span>
+            </div>
+          </div>
+          <label className="chip" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
+            <input type="checkbox" checked={llmOn} onChange={e => setLlmOn(e.target.checked)} />
+            Enable AI assistant
+          </label>
+          {llmOn && (
+            <>
+              <label className="field">
+                <span>Base URL</span>
+                <input value={llmUrl} onChange={e => setLlmUrl(e.target.value)}
+                  placeholder="http://192.168.50.251:11434/v1" />
+              </label>
+              <label className="field">
+                <span>Model</span>
+                <input value={llmModel} onChange={e => setLlmModel(e.target.value)}
+                  placeholder="llama3.1, qwen2.5, gpt-4o-mini…" />
+              </label>
+              <label className="field">
+                <span>API key {settings?.llm.keySet && <em>(saved — leave blank to keep)</em>}</span>
+                <input type="password" value={llmKey} onChange={e => setLlmKey(e.target.value)}
+                  autoComplete="off" placeholder={settings?.llm.keySet ? '••••••••' : 'optional for local endpoints'} />
+              </label>
+              <div className="actions" style={{ marginTop: 4 }}>
+                <button className="btn small primary" onClick={saveLlm} disabled={llmBusy}>
+                  {llmBusy ? 'Working…' : 'Save'}
+                </button>
+                <button className="btn small" onClick={testLlm} disabled={llmBusy || !llmUrl.trim()}>
+                  <i className="bi bi-plug" /> Test connection
+                </button>
+              </div>
+              {llmMsg && <div className="notice">{llmMsg}</div>}
+            </>
+          )}
+          </>)}
         </div>
       </div>
     </div>
