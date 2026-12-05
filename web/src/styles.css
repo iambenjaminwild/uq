@@ -647,3 +647,9 @@ audio { width: 100%; margin: 10px 0; }
 .track-menu button:hover { background: var(--bg2); }
 .track-menu-empty { padding: 10px 12px; color: var(--muted); font-size: 13px; }
 .artist-modal .body { padding-top: 44px; }
+
+/* ---------- Store page title ---------- */
+.page-title {
+  margin: 0 0 12px; font-size: 26px; font-weight: 800; letter-spacing: -0.5px;
+}
+.page-title span { color: var(--accent); }

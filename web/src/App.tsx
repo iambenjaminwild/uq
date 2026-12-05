@@ -1582,6 +1582,7 @@ function StoreView() {
   return (
     <div className="store-layout">
       <div className="store-main">
+      <h1 className="page-title">U<span>Q</span> Store</h1>
       <div className="controls">
         <div className="search-row">
           <input placeholder="Artist" value={artist} onChange={e => setArtist(e.target.value)}
