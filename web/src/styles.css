@@ -463,3 +463,11 @@ audio { width: 100%; margin: 10px 0; }
   .songs-toolbar { margin-top: 0; }
 }
 .topbar { border-bottom: none; }
+
+/* ---------- Hero text always light (over artwork) ---------- */
+.modal .hero h2 { color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,.8); }
+.modal .hero .artist-big { color: rgba(255,255,255,.85); text-shadow: 0 1px 6px rgba(0,0,0,.8); }
+
+/* ---------- Confirm dialog ---------- */
+.confirm-modal { max-width: 380px; }
+.btn.danger.solid { background: var(--bad); border-color: var(--bad); color: #fff; }

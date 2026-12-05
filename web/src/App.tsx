@@ -510,6 +510,7 @@ function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onC
   const [editing, setEditing] = useState(false);
   const [editFields, setEditFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const previewStarted = useRef(false);
   const myId = voterId();
   const myName = voterName() || 'Guest';
@@ -572,14 +573,15 @@ function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onC
     finally { setBusy(false); }
   };
 
-  const removeSong = async () => {
-    if (!window.confirm(`Delete "${song.artist} - ${song.title}" and its whole folder from the songs directory?`)) return;
+  const removeSong = () => setConfirmDelete(true);
+
+  const doDelete = async () => {
     setBusy(true);
     try {
       await api.deleteSong(song.id);
       onChanged();
       onClose();
-    } catch (e) { setMsg(`Error: ${(e as Error).message}`); setBusy(false); }
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); setBusy(false); setConfirmDelete(false); }
   };
 
   const bg = song.hasBackground ? mediaUrl(song.id, 'background') : undefined;
@@ -700,6 +702,36 @@ function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onC
           })()}
 
           {!song.hasAudio && <div className="notice"><i className="bi bi-exclamation-triangle" /> No audio file found for this song.</div>}
+        </div>
+      </div>
+      {confirmDelete && (
+        <ConfirmDialog
+          title="Delete song?"
+          message={`This permanently deletes "${song.artist} - ${song.title}" and its whole folder (chart, audio, cover) from the songs directory.`}
+          confirmLabel={busy ? 'Deleting…' : 'Delete'}
+          onConfirm={doDelete}
+          onCancel={() => setConfirmDelete(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCancel }: {
+  title: string; message: string; confirmLabel: string;
+  onConfirm: () => void; onCancel: () => void;
+}) {
+  return (
+    <div className="modal-backdrop" style={{ zIndex: 70 }} onClick={onCancel}>
+      <div className="modal confirm-modal" onClick={e => e.stopPropagation()}>
+        <div className="body" style={{ textAlign: 'center', paddingTop: 24 }}>
+          <div style={{ fontSize: 34, color: 'var(--bad)', marginBottom: 8 }}><i className="bi bi-trash" /></div>
+          <h2 style={{ margin: '0 0 8px' }}>{title}</h2>
+          <p className="muted" style={{ fontSize: 14 }}>{message}</p>
+          <div className="actions" style={{ justifyContent: 'center' }}>
+            <button className="btn" onClick={onCancel}>Cancel</button>
+            <button className="btn danger solid" onClick={onConfirm}>{confirmLabel}</button>
+          </div>
         </div>
       </div>
     </div>
@@ -829,6 +861,7 @@ function PlaylistsView({ songs, party, onOpen }: {
   const [open, setOpen] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
   const [msg, setMsg] = useState('');
+  const [confirmPl, setConfirmPl] = useState<Playlist | null>(null);
 
   const load = () => api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
   useEffect(() => { load(); }, []);
@@ -859,11 +892,7 @@ function PlaylistsView({ songs, party, onOpen }: {
   const moveSong = (p: Playlist, index: number, dir: -1 | 1) =>
     act(() => api.movePlaylistSongs(p.file, index, dir));
 
-  const removePlaylist = (p: Playlist) => {
-    if (window.confirm(`Delete playlist "${p.name}"? This removes the .upl file.`)) {
-      act(() => api.deletePlaylist(p.file), 'Deleted');
-    }
-  };
+  const removePlaylist = (p: Playlist) => setConfirmPl(p);
 
   // map artistTitle -> song for quick lookup
   const byArtistTitle = useMemo(() => {
@@ -933,6 +962,15 @@ function PlaylistsView({ songs, party, onOpen }: {
           </div>
         ))}
       </div>
+      {confirmPl && (
+        <ConfirmDialog
+          title="Delete playlist?"
+          message={`This deletes "${confirmPl.name}" (.upl file) from your playlists folder.`}
+          confirmLabel="Delete"
+          onConfirm={() => { const p = confirmPl; setConfirmPl(null); act(() => api.deletePlaylist(p.file), 'Deleted'); }}
+          onCancel={() => setConfirmPl(null)}
+        />
+      )}
     </>
   );
 }
