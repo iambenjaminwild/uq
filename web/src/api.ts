@@ -243,7 +243,7 @@ export const api = {
   queueClear: () => req('POST', '/api/party/queue/clear'),
   nowPlaying: (songId: string | null) => req('POST', '/api/party/nowplaying', { songId, playerId: playerId() }),
   usdxCommand: (action: 'play' | 'stop', songId?: string) =>
-    req<{ ok: boolean }>('POST', '/api/usdx/command', { action, songId }),
+    req<{ ok: boolean }>('POST', '/api/usdx/command', { action, songId, playerId: playerId() }),
   getAutoQueue: () => req<{ enabled: boolean }>('GET', '/api/usdx/autoqueue'),
   setAutoQueue: (enabled: boolean) =>
     req<{ ok: boolean; enabled: boolean }>('POST', '/api/usdx/autoqueue', { enabled }),

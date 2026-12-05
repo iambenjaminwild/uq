@@ -30,7 +30,9 @@ uses
   SysUtils,
   UDisplay,
   UGraphic,
+  UIni,
   ULog,
+  UNote,
   UPath,
   UPathUtils,
   USongs;
@@ -127,7 +129,7 @@ end;
 procedure ExecuteCommand(const Content: UTF8String);
 var
   Lines: TStringList;
-  Action, Artist, Title, TsStr: UTF8String;
+  Action, Artist, Title, TsStr, P1Name, P2Name: UTF8String;
   SongIndex, I: integer;
   Ts, NowEpoch: Int64;
 begin
@@ -138,6 +140,8 @@ begin
     Artist := UTF8Encode(Lines.Values['artist']);
     Title := UTF8Encode(Lines.Values['title']);
     TsStr := UTF8Encode(Lines.Values['ts']);
+    P1Name := UTF8Encode(Lines.Values['p1']);
+    P2Name := UTF8Encode(Lines.Values['p2']);
   finally
     Lines.Free;
   end;
@@ -159,6 +163,25 @@ begin
       Log.LogWarn('RemoteCommands: no song found for "' + Artist + ' - ' + Title + '"', 'URemote');
       Exit;
     end;
+    // optional player names: p1/p2 set the USDX player slots so scores are
+    // recorded under the UltraQueue player's name (and the name screen's
+    // defaults are updated for subsequent manual sings)
+    if (P1Name <> '') or (P2Name <> '') then
+    begin
+      if Length(Player) < PlayersPlay then
+        SetLength(Player, PlayersPlay);
+      if (P1Name <> '') and (Length(Player) >= 1) then
+      begin
+        Player[0].Name := P1Name;
+        if Length(Ini.Name) >= 1 then Ini.Name[0] := P1Name;
+      end;
+      if (P2Name <> '') and (Length(Player) >= 2) then
+      begin
+        Player[1].Name := P2Name;
+        if Length(Ini.Name) >= 2 then Ini.Name[1] := P2Name;
+      end;
+    end;
+
     CatSongs.Selected := SongIndex;
     if Assigned(Display) and Assigned(Display.CurrentScreen) then
       Display.FadeTo(@ScreenSing);

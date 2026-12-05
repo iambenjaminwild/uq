@@ -160,10 +160,12 @@ setInterval(readNowPlaying, 1500).unref();
 const COMMAND_FILE = path.join(config.songsDir, 'usdx-command.ucmd');
 const COMMAND_TTL_MS = 120_000;
 
-function sendUsdxCommand(action: 'play' | 'stop', artist = '', title = '') {
+function sendUsdxCommand(action: 'play' | 'stop', artist = '', title = '', p1 = '', p2 = '') {
   const clean = (s: string) => s.replace(/[\r\n=]/g, ' ').trim().slice(0, 200);
   fs.writeFileSync(COMMAND_FILE,
-    `action=${action}\nartist=${clean(artist)}\ntitle=${clean(title)}\nts=${Math.floor(Date.now() / 1000)}\n`);
+    `action=${action}\nartist=${clean(artist)}\ntitle=${clean(title)}\n` +
+    (p1 ? `p1=${clean(p1)}\n` : '') + (p2 ? `p2=${clean(p2)}\n` : '') +
+    `ts=${Math.floor(Date.now() / 1000)}\n`);
 }
 
 // Auto-play the UQ queue in USDX: when the bridge reports a song finished
@@ -185,7 +187,9 @@ function maybeAutoAdvance(prevState: string | undefined, state: string) {
     autoAdvanceTimer = null;
     const head = party.snapshot(library).queue[0];
     if (!head?.song) return;
-    sendUsdxCommand('play', head.song.artist, head.song.title);
+    const singer = players.list().find(p => p.name === head.addedBy);
+    sendUsdxCommand('play', head.song.artist, head.song.title,
+      singer ? (singer.usdxName || singer.name) : head.addedBy);
     party.queueRemove(head.songId);
   }, AUTO_ADVANCE_DELAY_MS);
   autoAdvanceTimer.unref();
@@ -706,7 +710,7 @@ app.get('/api/leaderboard', (_req, res) => {
 
 /** Send a command to the patched USDX binary (play a song / stop). */
 app.post('/api/usdx/command', (req, res) => {
-  const { action, artist, title, songId } = req.body ?? {};
+  const { action, artist, title, songId, p1, p2, player, playerId } = req.body ?? {};
   if (action === 'stop') {
     sendUsdxCommand('stop');
     return res.json({ ok: true });
@@ -720,7 +724,14 @@ app.post('/api/usdx/command', (req, res) => {
     a = s.artist; t = s.title;
   }
   if (!a.trim() && !t.trim()) return res.status(400).json({ error: 'artist or title required' });
-  sendUsdxCommand('play', a, t);
+  // resolve the UQ player to the name USDX should record scores under
+  let playerName = typeof p1 === 'string' ? p1 : typeof player === 'string' ? player : '';
+  if (playerId) {
+    const p = players.get(String(playerId));
+    if (p) playerName = p.usdxName || p.name;
+  }
+  sendUsdxCommand('play', a, t, playerName,
+    typeof p2 === 'string' ? p2 : '');
   res.json({ ok: true });
 });
 
