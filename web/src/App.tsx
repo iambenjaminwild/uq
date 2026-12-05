@@ -776,9 +776,12 @@ function LyricsBox({ song }: { song: Song }) {
   };
 
   return (
-    <div className="lyrics-box">
-      <button className="btn" onClick={toggle}>
-        <i className={`bi ${open ? 'bi-chevron-up' : 'bi-text-paragraph'}`} /> {open ? 'Hide lyrics' : 'View lyrics'}
+    <div className={`lyrics-box ${open ? 'open' : ''}`}>
+      <button className="accordion-head" onClick={toggle}>
+        <i className="bi bi-text-paragraph" />
+        <span className="accordion-label">Lyrics</span>
+        <span className="accordion-hint">{open ? 'tap to collapse' : 'fetched online'}</span>
+        <i className={`bi ${open ? 'bi-chevron-down' : 'bi-chevron-right'} accordion-chev`} />
       </button>
       {open && (
         <div className="lyrics-fetch">
@@ -1624,28 +1627,29 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
         </div>
         <div className="body song-body">
           {song.hasAudio && (
-            <div className="preview-bar">
-              <button className={`btn ${playerActive && playerPlaying ? 'primary' : ''}`} onClick={onPlayFull}>
-                {playerActive && playerPlaying
-                  ? <><i className="bi bi-pause-fill" /> Pause</>
-                  : <><i className="bi bi-play-fill" /> Play</>}
+            <div className={`preview-bar ${playerActive ? 'active' : ''}`}>
+              <button className="pp-btn" onClick={onPlayFull} aria-label="Play or pause the track">
+                <i className={`bi ${playerActive && playerPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
               </button>
-              {playerActive && (
-                <>
-                  <span className="eq"><i /><i /><i /></span>
-                  <input
-                    className="mp-scrub modal-scrub"
-                    type="range"
-                    min={0}
-                    max={playerDur || 0.1}
-                    step={0.1}
-                    value={Math.min(playerTime, playerDur)}
-                    onChange={e => onSeek(parseFloat(e.target.value))}
-                  />
-                  <span className="preview-hint">{fmtTime(playerTime)} / {fmtTime(playerDur)}</span>
-                </>
-              )}
-              {!playerActive && <span className="preview-hint">plays the full track · keeps playing if you close</span>}
+              {playerActive && playerPlaying && <span className="eq"><i /><i /><i /></span>}
+              <div className="pp-track">
+                <input
+                  className="mp-scrub"
+                  type="range"
+                  min={0}
+                  max={playerDur || 0.1}
+                  step={0.1}
+                  value={playerActive ? Math.min(playerTime, playerDur) : 0}
+                  onChange={e => onSeek(parseFloat(e.target.value))}
+                  disabled={!playerActive}
+                />
+                <div className="pp-meta">
+                  <span className="pp-time">{playerActive ? fmtTime(playerTime) : '0:00'}</span>
+                  <span className="pp-hint">
+                    {playerActive ? fmtTime(playerDur) : 'full track · keeps playing if you close'}
+                  </span>
+                </div>
+              </div>
             </div>
           )}
 
