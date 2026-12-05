@@ -16,18 +16,20 @@ interface RawTags {
 function parseHeader(text: string): { tags: RawTags; rest: string } {
   const tags: RawTags = {};
   const lines = text.split(/\r?\n/);
-  let i = 0;
-  for (; i < lines.length; i++) {
+  let restStart = -1;
+  for (let i = 0; i < lines.length; i++) {
     const line = lines[i].replace(/^﻿/, '');
-    if (line.startsWith(':')) break; // start of note data
+    // note data begins at the first ':' line; keep scanning afterwards for
+    // stray #TAG lines — some charts carry #COVER/#TAGS below the notes
+    if (restStart === -1 && line.startsWith(':')) restStart = i;
     if (!line.startsWith('#')) continue;
     const colon = line.indexOf(':');
     if (colon === -1) continue;
     const key = line.slice(1, colon).trim().toUpperCase();
     const value = line.slice(colon + 1).trim();
-    tags[key] = value;
+    if (!(key in tags)) tags[key] = value; // header occurrence wins over strays
   }
-  return { tags, rest: lines.slice(i).join('\n') };
+  return { tags, rest: restStart === -1 ? '' : lines.slice(restStart).join('\n') };
 }
 
 function parseMs(value: string | undefined): number | null {
