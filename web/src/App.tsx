@@ -2492,6 +2492,21 @@ function StoreView() {
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pillStuck, setPillStuck] = useState(false);
+  const pillRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const check = () => {
+      const el = pillRef.current;
+      if (!el) return;
+      const topbarH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-h')) || 90;
+      setPillStuck(el.getBoundingClientRect().top <= topbarH + 8);
+    };
+    check();
+    window.addEventListener('scroll', check, { passive: true });
+    window.addEventListener('resize', check);
+    return () => { window.removeEventListener('scroll', check); window.removeEventListener('resize', check); };
+  }, []);
 
   const refreshStatus = () => api.storeStatus().then(setStatus).catch(() => {});
 
@@ -2662,7 +2677,7 @@ function StoreView() {
   return (
     <div className="store-layout">
       <div className="store-main">
-      <div className="store-pill">
+      <div className={`store-pill${pillStuck ? ' stuck' : ''}`} ref={pillRef}>
         <span className="store-brand">U<span>Q</span> Store</span>
         {!result && status?.loggedIn && (
           <div className="store-pill-nav">
