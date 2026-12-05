@@ -49,6 +49,7 @@ export class Party {
     const votes = (this.state.votes[songId] ??= []);
     if (!votes.some(v => v.voterId === voterId)) {
       votes.push({ voterId, name });
+      this.resortQueue();
       this.emit();
     }
   }
@@ -59,8 +60,16 @@ export class Party {
       const next = votes.filter(v => v.voterId !== voterId);
       if (next.length) this.state.votes[songId] = next;
       else delete this.state.votes[songId];
+      this.resortQueue();
       this.emit();
     }
+  }
+
+  /** Re-order the queue by vote count (stable: manual order kept for ties). */
+  private resortQueue() {
+    if (this.state.queue.length < 2) return;
+    this.state.queue.sort((a, b) => this.voteCount(b.songId) - this.voteCount(a.songId));
+    for (const q of this.state.queue) q.votes = this.voteCount(q.songId);
   }
 
   hasVoted(voterId: string, songId: string): boolean {

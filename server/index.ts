@@ -146,10 +146,50 @@ function readNowPlaying() {
       ?? library.songs.find(s => s.artistTitle.toLowerCase() === key.toLowerCase())?.id
       ?? null;
   }
+  const prevState = lastNpPayload?.state;
   lastNpPayload = { state, artist, title, songId, at: Date.now() };
   io.emit('usdxNow', lastNpPayload);
+  maybeAutoAdvance(prevState, state);
 }
 setInterval(readNowPlaying, 1500).unref();
+
+// ---------- USDX remote commands ----------
+// The patched USDX binary polls usdx-command.ucmd in the songs root and acts on
+// key=value commands (action=play&artist=&title= / action=stop). The ts= epoch
+// lets USDX ignore stale commands left behind while it was closed.
+const COMMAND_FILE = path.join(config.songsDir, 'usdx-command.ucmd');
+const COMMAND_TTL_MS = 120_000;
+
+function sendUsdxCommand(action: 'play' | 'stop', artist = '', title = '') {
+  const clean = (s: string) => s.replace(/[\r\n=]/g, ' ').trim().slice(0, 200);
+  fs.writeFileSync(COMMAND_FILE,
+    `action=${action}\nartist=${clean(artist)}\ntitle=${clean(title)}\nts=${Math.floor(Date.now() / 1000)}\n`);
+}
+
+// Auto-play the UQ queue in USDX: when the bridge reports a song finished
+// (playing -> idle), wait for the score screen then start the queue head.
+const AUTOQUEUE_FILE = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue-autoqueue.json');
+let autoQueue = true;
+try { autoQueue = JSON.parse(fs.readFileSync(AUTOQUEUE_FILE, 'utf8')).enabled !== false; }
+catch { /* default on */ }
+function saveAutoQueue() {
+  try { fs.writeFileSync(AUTOQUEUE_FILE, JSON.stringify({ enabled: autoQueue })); } catch { /* ignore */ }
+}
+const AUTO_ADVANCE_DELAY_MS = 12_000;
+let autoAdvanceTimer: NodeJS.Timeout | null = null;
+
+function maybeAutoAdvance(prevState: string | undefined, state: string) {
+  if (autoAdvanceTimer) { clearTimeout(autoAdvanceTimer); autoAdvanceTimer = null; }
+  if (prevState !== 'playing' || state !== 'idle' || !autoQueue) return;
+  autoAdvanceTimer = setTimeout(() => {
+    autoAdvanceTimer = null;
+    const head = party.snapshot(library).queue[0];
+    if (!head?.song) return;
+    sendUsdxCommand('play', head.song.artist, head.song.title);
+    party.queueRemove(head.songId);
+  }, AUTO_ADVANCE_DELAY_MS);
+  autoAdvanceTimer.unref();
+}
 
 // ---------- API ----------
 app.get('/api/health', (_req, res) => {
@@ -662,6 +702,33 @@ app.get('/api/leaderboard', (_req, res) => {
       total: 0, rank: board.length + i + 1,
     }));
   res.json({ players: [...board, ...extras] });
+});
+
+/** Send a command to the patched USDX binary (play a song / stop). */
+app.post('/api/usdx/command', (req, res) => {
+  const { action, artist, title, songId } = req.body ?? {};
+  if (action === 'stop') {
+    sendUsdxCommand('stop');
+    return res.json({ ok: true });
+  }
+  if (action !== 'play') return res.status(400).json({ error: 'action must be play or stop' });
+  let a = typeof artist === 'string' ? artist : '';
+  let t = typeof title === 'string' ? title : '';
+  if (songId) {
+    const s = library.song(String(songId));
+    if (!s) return res.status(404).json({ error: 'song not found' });
+    a = s.artist; t = s.title;
+  }
+  if (!a.trim() && !t.trim()) return res.status(400).json({ error: 'artist or title required' });
+  sendUsdxCommand('play', a, t);
+  res.json({ ok: true });
+});
+
+app.get('/api/usdx/autoqueue', (_req, res) => res.json({ enabled: autoQueue }));
+app.post('/api/usdx/autoqueue', (req, res) => {
+  autoQueue = req.body?.enabled !== false;
+  saveAutoQueue();
+  res.json({ ok: true, enabled: autoQueue });
 });
 
 /** Receives USDX score rows synced from the Mac's Ultrastar.db. */

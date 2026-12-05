@@ -242,6 +242,11 @@ export const api = {
     req('POST', `/api/party/queue/${encodeURIComponent(songId)}/move`, { index }),
   queueClear: () => req('POST', '/api/party/queue/clear'),
   nowPlaying: (songId: string | null) => req('POST', '/api/party/nowplaying', { songId, playerId: playerId() }),
+  usdxCommand: (action: 'play' | 'stop', songId?: string) =>
+    req<{ ok: boolean }>('POST', '/api/usdx/command', { action, songId }),
+  getAutoQueue: () => req<{ enabled: boolean }>('GET', '/api/usdx/autoqueue'),
+  setAutoQueue: (enabled: boolean) =>
+    req<{ ok: boolean; enabled: boolean }>('POST', '/api/usdx/autoqueue', { enabled }),
   pushQueue: () => req<{ ok: boolean; count: number }>('POST', '/api/party/push'),
   players: () => req<{ players: Player[] }>('GET', '/api/players'),
   leaderboard: () => req<{ players: LeaderboardEntry[] }>('GET', '/api/leaderboard'),

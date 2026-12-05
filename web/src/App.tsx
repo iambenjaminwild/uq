@@ -1544,6 +1544,10 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
             <button className="btn" onClick={markPlaying}>
               {isNowPlaying ? <><i className="bi bi-stop-circle" /> Stop</> : <><i className="bi bi-play-circle" /> Now playing</>}
             </button>
+            <button className="btn" title="Start this song in UltraStar Deluxe"
+              onClick={() => act(() => api.usdxCommand('play', song.id), 'Sent to USDX — it will start within a second.')}>
+              <i className="bi bi-display" /> USDX
+            </button>
             <button className="btn" onClick={editing ? () => setEditing(false) : startEdit} disabled={busy}>
               {editing ? 'Cancel' : <><i className="bi bi-pencil" /> Edit</>}
             </button>
@@ -1748,12 +1752,22 @@ function QueueView({ party, onOpen }: { party: PartyState | null; onOpen: (s: So
   const [msg, setMsg] = useState('');
   const [status, setStatus] = useState<UsdxStatus | null>(null);
   const [autoSync, setAutoSync] = useState(() => localStorage.getItem('usdx-autosync') === '1');
+  const [autoQueue, setAutoQueue] = useState<boolean | null>(null);
   const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPushSig = useRef('');
 
   useEffect(() => {
     api.status().then(setStatus).catch(() => {});
+    api.getAutoQueue().then(r => setAutoQueue(r.enabled)).catch(() => setAutoQueue(false));
   }, []);
+
+  const toggleAutoQueue = () => {
+    setAutoQueue(v => {
+      const next = !(v ?? false);
+      api.setAutoQueue(next).then(r => setAutoQueue(r.enabled)).catch(() => setAutoQueue(v));
+      return next;
+    });
+  };
 
   // Auto-sync: debounce a push whenever the queue contents change
   useEffect(() => {
@@ -1794,10 +1808,10 @@ function QueueView({ party, onOpen }: { party: PartyState | null; onOpen: (s: So
   return (
     <>
       <div className="notice">
-        <strong>How the queue works:</strong> songs here are ordered for the night. Press
-        <em> Push to USDX</em> (or enable auto-sync) to write them into the "Party Queue"
-        playlist with fixed order. In USDX, select that playlist — it reloads automatically
-        after each song. New playlists need a USDX restart to appear.
+        <strong>How the queue works:</strong> songs are ordered by votes — the more votes a song has,
+        the sooner it plays. With <em>Auto-play in USDX</em> on, the top song starts automatically in
+        UltraStar Deluxe about 12 seconds after the previous one ends (so you can see the score first).
+        Tap <i className="bi bi-display" /> on any row to start that song in USDX immediately.
       </div>
 
       {status && (
@@ -1811,10 +1825,20 @@ function QueueView({ party, onOpen }: { party: PartyState | null; onOpen: (s: So
                 : ' · Party Queue.upl not created yet'}
             </div>
           </div>
-          <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-            title="Automatically push queue changes to USDX (debounced)">
-            <input type="checkbox" checked={autoSync} onChange={toggleAutoSync} /> Auto-sync
-          </label>
+          <span style={{ display: 'flex', gap: 6 }}>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="Automatically push queue changes to the Party Queue playlist">
+              <input type="checkbox" checked={autoSync} onChange={toggleAutoSync} /> Auto-sync
+            </label>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="Automatically start the top queued song in USDX when the previous one ends">
+              <input type="checkbox" checked={autoQueue ?? false} onChange={toggleAutoQueue} /> Auto-play in USDX
+            </label>
+            <button className="btn small" title="Stop playback and return to the song browser"
+              onClick={() => act(() => api.usdxCommand('stop'), 'Stop sent to USDX.')}>
+              <i className="bi bi-stop-circle" />
+            </button>
+          </span>
         </div>
       )}
 
@@ -1845,7 +1869,11 @@ function QueueView({ party, onOpen }: { party: PartyState | null; onOpen: (s: So
             </div>
             <button className="icon-btn" title="Move up" onClick={() => act(() => api.queueMove(q.songId, i - 1))} disabled={i === 0}><i className="bi bi-chevron-up" /></button>
             <button className="icon-btn" title="Move down" onClick={() => act(() => api.queueMove(q.songId, i + 1))} disabled={i === party.queue.length - 1}><i className="bi bi-chevron-down" /></button>
-            <button className="btn small" onClick={() => act(() => api.nowPlaying(q.songId))}><i className="bi bi-play-fill" /></button>
+            <button className="btn small" title="Mark as now playing (UQ)" onClick={() => act(() => api.nowPlaying(q.songId))}><i className="bi bi-play-fill" /></button>
+            <button className="icon-btn" title="Play this song in USDX now"
+              onClick={() => act(() => api.usdxCommand('play', q.songId), `Sent "${q.song?.title}" to USDX.`)}>
+              <i className="bi bi-display" />
+            </button>
             <button className="icon-btn" title="Remove" onClick={() => act(() => api.queueRemove(q.songId))}><i className="bi bi-x-lg" /></button>
           </div>
         ))}
