@@ -533,7 +533,10 @@ export default function App() {
             }}>
             <span className="eq"><i /><i /><i /></span>
             <span className="np-text">
-              {npDisplay ? `${npDisplay.title} — ${npDisplay.artist}` : `${nowSong!.title} — ${nowSong!.artist}`}
+              <span className="np-label">Now playing</span>
+              <span className="np-title">
+                {npDisplay ? `${npDisplay.title} — ${npDisplay.artist}` : `${nowSong!.title} — ${nowSong!.artist}`}
+              </span>
             </span>
           </button>
         )}
@@ -1065,19 +1068,49 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
 
           <div className="section-title">Song files</div>
           <div className="file-checks">
-            <div className={`file-check ${song.hasAudio ? 'ok' : 'bad'}`}>
-              <i className={`bi ${song.hasAudio ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill'}`} />
-              <span>{song.hasAudio ? `Audio — ${song.audio}` : 'No audio file found'}</span>
-            </div>
-            <div className={`file-check ${song.hasCover ? 'ok' : 'bad'}`}>
-              <i className={`bi ${song.hasCover ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill'}`} />
-              <span>{song.hasCover ? `Cover art — ${song.cover ?? song.background}` : 'No cover art'}</span>
-              {!song.hasCover && (
+            {!song.hasAudio ? (
+              <div className="file-check bad">
+                <i className="bi bi-exclamation-triangle-fill" />
+                <span>No audio file found in the song folder</span>
+              </div>
+            ) : song.audioTagged ? (
+              <div className="file-check ok">
+                <i className="bi bi-check-circle-fill" />
+                <span>Audio — {song.audio} <span className="muted small">(#AUDIO tagged)</span></span>
+              </div>
+            ) : (
+              <div className="file-check warn">
+                <i className="bi bi-exclamation-circle-fill" />
+                <span>{song.audio} found but no audio tag in chart</span>
+                <button className="btn small" disabled={busy}
+                  onClick={() => act(async () => { await api.updateSong(song.id, { AUDIO: song.audio ?? '' }); setMsg('Audio tag linked.'); onChanged(); })}>
+                  Link tag
+                </button>
+              </div>
+            )}
+            {!song.hasCover ? (
+              <div className="file-check bad">
+                <i className="bi bi-exclamation-triangle-fill" />
+                <span>No cover art in the song folder</span>
                 <button className="btn small" onClick={fixCover} disabled={fixingCover || busy}>
                   {fixingCover ? 'Fetching…' : <><i className="bi bi-image" /> Fetch cover art</>}
                 </button>
-              )}
-            </div>
+              </div>
+            ) : song.coverTagged ? (
+              <div className="file-check ok">
+                <i className="bi bi-check-circle-fill" />
+                <span>Cover art — {song.cover ?? song.background} <span className="muted small">(#COVER tagged)</span></span>
+              </div>
+            ) : (
+              <div className="file-check warn">
+                <i className="bi bi-exclamation-circle-fill" />
+                <span>{song.cover ?? song.background} found but no #COVER tag</span>
+                <button className="btn small" disabled={busy}
+                  onClick={() => act(async () => { await api.updateSong(song.id, { COVER: song.cover ?? song.background ?? '' }); setMsg('Cover tag linked.'); onChanged(); })}>
+                  Link tag
+                </button>
+              </div>
+            )}
             {song.hasVideo ? (
               <div className="file-check ok">
                 <i className="bi bi-check-circle-fill" />
@@ -1764,6 +1797,7 @@ function StoreView() {
   const [topRated, setTopRated] = useState<StoreSong[] | null>(null);
   const [popularSongs, setPopularSongs] = useState<StoreSong[] | null>(null);
   const [ukChart, setUkChart] = useState<{ source: string; url: string; songs: { position: number; artist: string; title: string; usdbId: number | null }[] } | null>(null);
+  const [chartState, setChartState] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle');
   const [storeArtists, setStoreArtists] = useState<{ artist: string; count: number; sampleId: number }[] | null>(null);
   const [yearSections, setYearSections] = useState<Record<number, StoreSearchResult | 'loading' | 'error'>>({});
   const [yearPick, setYearPick] = useState('');
@@ -1789,7 +1823,10 @@ function StoreView() {
       api.storeFeatured('rating', 5).then(r => setTopRated(r.songs)).catch(() => setTopRated([]));
       api.storeFeatured('views', 6).then(r => setPopularSongs(r.songs)).catch(() => setPopularSongs([]));
       api.storeArtists().then(r => setStoreArtists(r.artists)).catch(() => setStoreArtists([]));
-      api.storeUkChart().then(r => setUkChart(r)).catch(() => setUkChart(null));
+      setChartState('loading');
+      api.storeUkChart()
+        .then(r => { setUkChart(r); setChartState('ok'); })
+        .catch(() => setChartState('error'));
     }
   }, [status?.loggedIn, result]);
 
@@ -1907,14 +1944,39 @@ function StoreView() {
             ) : null;
           })()}
 
-          {ukChart && ukChart.songs.length > 0 && (
+          {chartState !== 'idle' && (
             <div id="store-chart-sec">
               <div className="section-title">
-                {ukChart.source}
-                <a className="chart-link" href={ukChart.url} target="_blank" rel="noreferrer">
-                  Official Charts <i className="bi bi-box-arrow-up-right" />
-                </a>
+                {ukChart?.source ?? 'UK chart'}
+                {ukChart && (
+                  <a className="chart-link" href={ukChart.url} target="_blank" rel="noreferrer">
+                    Official Charts <i className="bi bi-box-arrow-up-right" />
+                  </a>
+                )}
               </div>
+              {chartState === 'loading' && (
+                <div className="store-results">
+                  {Array.from({ length: 8 }).map((_, i) => (
+                    <div className="store-row" key={i}>
+                      <div className="skel skel-line" style={{ width: '100%' }} />
+                    </div>
+                  ))}
+                  <p className="muted small">Fetching the UK chart and matching tracks against usdb — first load can take ~30s.</p>
+                </div>
+              )}
+              {chartState === 'error' && (
+                <div className="notice">
+                  <i className="bi bi-exclamation-triangle" /> Could not load the UK chart.
+                  <button className="btn small" style={{ marginLeft: 8 }}
+                    onClick={() => { setChartState('idle'); setUkChart(null); api.storeUkChart().then(r => { setUkChart(r); setChartState('ok'); }).catch(() => setChartState('error')); }}>
+                    Retry
+                  </button>
+                </div>
+              )}
+              {chartState === 'ok' && ukChart && ukChart.songs.length === 0 && (
+                <p className="muted small">Chart feed returned no entries.</p>
+              )}
+              {chartState === 'ok' && ukChart && ukChart.songs.length > 0 && (
               <div className="store-results uk-chart">
                 {ukChart.songs.map(c => (
                   <div className="store-row uk-row" key={c.position}>
@@ -1937,6 +1999,7 @@ function StoreView() {
                   </div>
                 ))}
               </div>
+              )}
             </div>
           )}
 

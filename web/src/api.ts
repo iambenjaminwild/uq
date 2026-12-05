@@ -27,6 +27,8 @@ export interface Song {
   tags: string[];
   comment: string | null;
   hasAudio: boolean;
+  audioTagged?: boolean;
+  coverTagged?: boolean;
   hasCover: boolean;
   hasBackground: boolean;
   hasVideo?: boolean;

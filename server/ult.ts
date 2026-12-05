@@ -100,6 +100,7 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
   const fileName = path.basename(ultPath);
 
   const audioTag = tags['MP3'] || tags['AUDIO'] || tags['INSTRUMENTAL'] || tags['VOCALS'];
+  const audioTagged = !!audioTag?.trim();
   const audioPath = firstExisting(songDir, [audioTag]) ??
     findByPattern(songDir, /\.(mp3|ogg|wav|flac)$/i, AUDIO_EXTENSIONS);
   const audioFile = audioPath ? path.basename(audioPath) : null;
@@ -154,6 +155,8 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
     tags: (tags['TAGS'] || '').split(/[;,]/).map(s => s.trim()).filter(Boolean),
     comment: tags['COMMENT'] || null,
     hasAudio: audioPath !== null,
+    audioTagged,
+    coverTagged: !!tags['COVER']?.trim(),
     hasCover: cover !== null,
     hasBackground: background !== null,
     hasVideo: video !== null,

@@ -36,6 +36,10 @@ export interface Song {
   comment: string | null;
   /** true if the referenced audio file exists on disk */
   hasAudio: boolean;
+  /** true if an audio tag (#MP3/#AUDIO/...) is set in the chart */
+  audioTagged?: boolean;
+  /** true if #COVER is set in the chart */
+  coverTagged?: boolean;
   /** true if a cover/background image exists */
   hasCover: boolean;
   hasBackground: boolean;

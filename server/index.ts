@@ -164,7 +164,7 @@ function songUltPath(id: string): string | null {
   return abs;
 }
 
-const EDITABLE_TAGS = ['ARTIST', 'TITLE', 'ALBUM', 'GENRE', 'YEAR', 'LANGUAGE', 'BPM', 'COMMENT', 'TAGS', 'VIDEO', 'COVER'] as const;
+const EDITABLE_TAGS = ['ARTIST', 'TITLE', 'ALBUM', 'GENRE', 'YEAR', 'LANGUAGE', 'BPM', 'COMMENT', 'TAGS', 'VIDEO', 'COVER', 'AUDIO', 'MP3', 'BACKGROUND'] as const;
 
 app.put('/api/library/:id', (req, res) => {
   const ultPath = songUltPath(req.params.id);
