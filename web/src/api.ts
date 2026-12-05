@@ -179,6 +179,7 @@ export interface LeaderboardEntry extends Player {
 export interface Settings {
   usdbUser: string | null;
   usdbPassSet: boolean;
+  llm: { enabled: boolean; baseUrl: string; model: string; keySet: boolean };
   settingsPath: string;
 }
 
@@ -202,8 +203,12 @@ export const api = {
   storeClearJobs: () => req<{ ok: boolean; jobs: StoreJob[] }>('DELETE', '/api/store/jobs'),
   storeCoverUrl: (id: number) => `/api/store/cover/${id}`,
   settings: () => req<Settings>('GET', '/api/settings'),
-  saveSettings: (data: { usdbUser?: string; usdbPass?: string }) =>
+  saveSettings: (data: {
+    usdbUser?: string; usdbPass?: string;
+    llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
+  }) =>
     req<{ ok: boolean }>('PUT', '/api/settings', data),
+  llmTest: () => req<{ ok: boolean; models: string[]; modelFound: boolean }>('POST', '/api/labs/llm-test'),
   library: () => req<{ songs: Song[]; scanning: boolean; scannedAt: number }>('GET', '/api/library'),
   song: (id: string) => req<Song>('GET', `/api/library/${encodeURIComponent(id)}`),
   rescan: () => req<{ songs: number; ms: number }>('POST', '/api/rescan'),

@@ -481,10 +481,10 @@ audio { width: 100%; margin: 10px 0; }
 
 /* ---------- Store hero slider / browse ---------- */
 .store-pill {
-  position: sticky; top: calc(var(--topbar-h, 90px) + 4px); z-index: 9;
+  position: sticky; top: 0; z-index: 9;
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   background: transparent; border: 1px solid transparent;
-  border-radius: 999px; padding: 4px 0; margin: -14px 0 10px;
+  border-radius: 999px; padding: 4px 0; margin: -10px 0 10px;
   transition: background .15s, border-color .15s, box-shadow .15s, padding .15s;
 }
 .store-pill.stuck {
@@ -524,7 +524,7 @@ audio { width: 100%; margin: 10px 0; }
 @media (max-width: 700px) {
   .store-pill {
     border-radius: 20px; padding: 4px 0; margin-top: -8px;
-    top: calc(var(--topbar-h, 90px) + 4px); row-gap: 6px;
+    top: 0; row-gap: 6px;
   }
   .store-pill.stuck { padding: 8px 8px 8px 12px; }
   .store-brand { font-size: 15px; }

@@ -62,10 +62,19 @@ const publicUrl = (process.env.UQ_PUBLIC_URL ?? (fileConfig.publicUrl as string)
 // UI-saved settings (e.g. usdb login) persist next to the songs dir so they
 // survive container rebuilds — songsDir's parent is a mounted volume on NAS.
 const settingsPath = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue.json');
+const llmConfig: { enabled: boolean; baseUrl: string; model: string; key: string } =
+  { enabled: false, baseUrl: '', model: '', key: '' };
 try {
   const saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
   if (typeof saved.usdbUser === 'string') storeConfig.user = saved.usdbUser;
   if (typeof saved.usdbPass === 'string') storeConfig.pass = saved.usdbPass;
+  if (saved.llm && typeof saved.llm === 'object') {
+    const l = saved.llm as Record<string, unknown>;
+    if (typeof l.enabled === 'boolean') llmConfig.enabled = l.enabled;
+    if (typeof l.baseUrl === 'string') llmConfig.baseUrl = l.baseUrl;
+    if (typeof l.model === 'string') llmConfig.model = l.model;
+    if (typeof l.key === 'string') llmConfig.key = l.key;
+  }
 } catch { /* no saved settings yet */ }
 if (!config.songsDir) {
   console.error('No songsDir configured. Copy config.example.json to config.json and set songsDir/playlistsDir,');
@@ -467,12 +476,21 @@ app.get('/api/settings', (_req, res) => {
   res.json({
     usdbUser: storeConfig.user ?? null,
     usdbPassSet: !!storeConfig.pass,
+    llm: {
+      enabled: llmConfig.enabled,
+      baseUrl: llmConfig.baseUrl,
+      model: llmConfig.model,
+      keySet: !!llmConfig.key,
+    },
     settingsPath,
   });
 });
 
 app.put('/api/settings', (req, res) => {
-  const { usdbUser, usdbPass } = (req.body ?? {}) as { usdbUser?: string; usdbPass?: string };
+  const { usdbUser, usdbPass, llm } = (req.body ?? {}) as {
+    usdbUser?: string; usdbPass?: string;
+    llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
+  };
   let saved: Record<string, unknown> = {};
   try { saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { /* fresh */ }
   if (usdbUser !== undefined) {
@@ -483,10 +501,41 @@ app.put('/api/settings', (req, res) => {
     storeConfig.pass = usdbPass || undefined;
     saved.usdbPass = usdbPass;
   }
+  if (llm && typeof llm === 'object') {
+    if (llm.enabled !== undefined) llmConfig.enabled = !!llm.enabled;
+    if (llm.baseUrl !== undefined) llmConfig.baseUrl = llm.baseUrl.replace(/\/+$/, '');
+    if (llm.model !== undefined) llmConfig.model = llm.model.trim();
+    if (llm.key !== undefined) llmConfig.key = llm.key;
+    saved.llm = { ...llmConfig };
+  }
   fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
   fs.writeFileSync(settingsPath, JSON.stringify(saved, null, 2), 'utf8');
   usdb.reset(); // force re-login with new creds on next store call
   res.json({ ok: true });
+});
+
+// ---------- labs: LLM integration ----------
+
+/** Ping the configured OpenAI-compatible endpoint. */
+app.post('/api/labs/llm-test', async (_req, res) => {
+  if (!llmConfig.enabled) return res.status(400).json({ error: 'LLM integration is disabled' });
+  if (!llmConfig.baseUrl) return res.status(400).json({ error: 'no base URL configured' });
+  try {
+    const r = await fetch(`${llmConfig.baseUrl}/models`, {
+      headers: llmConfig.key ? { authorization: `Bearer ${llmConfig.key}` } : {},
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!r.ok) return res.status(502).json({ error: `${llmConfig.baseUrl} answered HTTP ${r.status}` });
+    const d = await r.json() as { data?: { id: string }[] };
+    const models = (d.data ?? []).map(m => m.id);
+    res.json({
+      ok: true,
+      models: models.slice(0, 20),
+      modelFound: !llmConfig.model || models.length === 0 || models.includes(llmConfig.model),
+    });
+  } catch (e) {
+    res.status(502).json({ error: `cannot reach ${llmConfig.baseUrl}: ${(e as Error).message}` });
+  }
 });
 
 // ---------- usdb store ----------

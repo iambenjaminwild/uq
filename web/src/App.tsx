@@ -51,6 +51,20 @@ function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('songs');
+  const [hiddenTabs, setHiddenTabs] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem('uq-hidden-tabs') ?? '[]')); }
+    catch { return new Set(); }
+  });
+  const toggleTab = (t: string) => setHiddenTabs(prev => {
+    const next = new Set(prev);
+    if (next.has(t)) next.delete(t); else next.add(t);
+    localStorage.setItem('uq-hidden-tabs', JSON.stringify([...next]));
+    return next;
+  });
+
+  useEffect(() => {
+    if (hiddenTabs.has(tab)) setTab('songs');
+  }, [hiddenTabs, tab]);
   const [activePlayer, setActivePlayer] = useState<Player | null>(null);
   const [songs, setSongs] = useState<Song[]>([]);
   const [scanning, setScanning] = useState(true);
@@ -388,16 +402,24 @@ export default function App() {
         </div>
         <nav className="tabs">
           <button className={`tab ${tab === 'songs' ? 'active' : ''}`} onClick={() => setTab('songs')}>Songs</button>
-          <button className={`tab ${tab === 'artists' ? 'active' : ''}`} onClick={() => setTab('artists')}>Artists</button>
-          <button className={`tab ${tab === 'albums' ? 'active' : ''}`} onClick={() => setTab('albums')}>Albums</button>
-          <button className={`tab icon-only ${tab === 'playlists' ? 'active' : ''}`}
-            title="Playlists" onClick={() => setTab('playlists')}>
-            <i className="bi bi-music-note-list" /><span className="tab-label">Playlists</span>
-          </button>
-          <button className={`tab icon-only ${tab === 'store' ? 'active' : ''}`}
-            title="Store" onClick={() => setTab('store')}>
-            <i className="bi bi-shop" /><span className="tab-label">Store</span>
-          </button>
+          {!hiddenTabs.has('artists') && (
+            <button className={`tab ${tab === 'artists' ? 'active' : ''}`} onClick={() => setTab('artists')}>Artists</button>
+          )}
+          {!hiddenTabs.has('albums') && (
+            <button className={`tab ${tab === 'albums' ? 'active' : ''}`} onClick={() => setTab('albums')}>Albums</button>
+          )}
+          {!hiddenTabs.has('playlists') && (
+            <button className={`tab icon-only ${tab === 'playlists' ? 'active' : ''}`}
+              title="Playlists" onClick={() => setTab('playlists')}>
+              <i className="bi bi-music-note-list" /><span className="tab-label">Playlists</span>
+            </button>
+          )}
+          {!hiddenTabs.has('store') && (
+            <button className={`tab icon-only ${tab === 'store' ? 'active' : ''}`}
+              title="Store" onClick={() => setTab('store')}>
+              <i className="bi bi-shop" /><span className="tab-label">Store</span>
+            </button>
+          )}
         </nav>
       </header>
 
@@ -630,7 +652,8 @@ export default function App() {
         />
       )}
       {showSettings && (
-        <SettingsModal theme={theme} onTheme={changeTheme} onClose={() => setShowSettings(false)} />
+        <SettingsModal theme={theme} onTheme={changeTheme} onClose={() => setShowSettings(false)}
+          hiddenTabs={hiddenTabs} onToggleTab={toggleTab} />
       )}
       {showWelcome && (
         <WelcomeModal
@@ -1200,8 +1223,9 @@ function PlayersView({ activePlayer, onActiveChange }: {
   );
 }
 
-function SettingsModal({ theme, onTheme, onClose }: {
+function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab }: {
   theme: string; onTheme: (t: string) => void; onClose: () => void;
+  hiddenTabs: Set<string>; onToggleTab: (t: string) => void;
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<UsdxStatus | null>(null);
@@ -1211,12 +1235,21 @@ function SettingsModal({ theme, onTheme, onClose }: {
   const [pass, setPass] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [llmOn, setLlmOn] = useState(false);
+  const [llmUrl, setLlmUrl] = useState('');
+  const [llmModel, setLlmModel] = useState('');
+  const [llmKey, setLlmKey] = useState('');
+  const [llmMsg, setLlmMsg] = useState('');
+  const [llmBusy, setLlmBusy] = useState(false);
   const swipe = useSwipeDown(onClose);
 
   useEffect(() => {
     api.settings().then(s => {
       setSettings(s);
       setUser(s.usdbUser ?? '');
+      setLlmOn(s.llm?.enabled ?? false);
+      setLlmUrl(s.llm?.baseUrl ?? '');
+      setLlmModel(s.llm?.model ?? '');
     }).catch(() => setMsg('Failed to load settings'));
     api.status().then(setStatus).catch(() => {});
     api.getAutoQueue().then(r => setAutoQueue(r.enabled)).catch(() => setAutoQueue(false));
@@ -1228,6 +1261,27 @@ function SettingsModal({ theme, onTheme, onClose }: {
       api.setAutoQueue(next).then(r => setAutoQueue(r.enabled)).catch(() => setAutoQueue(v));
       return next;
     });
+  };
+
+  const saveLlm = async () => {
+    setLlmBusy(true); setLlmMsg('');
+    try {
+      await api.saveSettings({
+        llm: { enabled: llmOn, baseUrl: llmUrl.trim(), model: llmModel.trim(), ...(llmKey ? { key: llmKey } : {}) },
+      });
+      setLlmKey('');
+      setLlmMsg('Saved.');
+    } catch (e) { setLlmMsg((e as Error).message); }
+    finally { setLlmBusy(false); }
+  };
+
+  const testLlm = async () => {
+    setLlmBusy(true); setLlmMsg('');
+    try {
+      const r = await api.llmTest();
+      setLlmMsg(`Connected — ${r.models.length || 'endpoint OK'}${r.models.length ? ` model${r.models.length === 1 ? '' : 's'}: ${r.models.slice(0, 3).join(', ')}${r.models.length > 3 ? '…' : ''}` : ''}${r.modelFound ? '' : ' (configured model not listed)'}`);
+    } catch (e) { setLlmMsg(`Error: ${(e as Error).message}`); }
+    finally { setLlmBusy(false); }
   };
 
   const toggleAutoSync = () => {
@@ -1293,6 +1347,63 @@ function SettingsModal({ theme, onTheme, onClose }: {
               </span>
             </div>
           </div>
+          <h4 className="muted" style={{ fontSize: 13, margin: '12px 0 4px' }}>Pages</h4>
+          <div className="actions" style={{ marginTop: 0 }}>
+            {([['artists', 'Artists'], ['albums', 'Albums'], ['playlists', 'Playlists'], ['store', 'Store']] as const)
+              .map(([key, label]) => (
+                <label key={key} className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+                  title={`${hiddenTabs.has(key) ? 'Show' : 'Hide'} the ${label} tab`}>
+                  <input type="checkbox" checked={!hiddenTabs.has(key)} onChange={() => onToggleTab(key)} />
+                  {label}
+                </label>
+              ))}
+          </div>
+
+          <h4 className="muted" style={{ fontSize: 13, margin: '14px 0 4px' }}>
+            Labs <em>— experimental features</em>
+          </h4>
+          <div className="file-checks">
+            <div className={`file-check ${llmOn ? 'ok' : 'muted'}`}>
+              <i className="bi bi-robot" />
+              <span>
+                <strong>AI assistant</strong> — connect an OpenAI-compatible endpoint
+                (Ollama, LM Studio, OpenAI…) for upcoming smart features like
+                auto-tagging and metadata cleanup.
+              </span>
+            </div>
+          </div>
+          <label className="chip" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
+            <input type="checkbox" checked={llmOn} onChange={e => setLlmOn(e.target.checked)} />
+            Enable AI assistant
+          </label>
+          {llmOn && (
+            <>
+              <label className="field">
+                <span>Base URL</span>
+                <input value={llmUrl} onChange={e => setLlmUrl(e.target.value)}
+                  placeholder="http://192.168.50.251:11434/v1" />
+              </label>
+              <label className="field">
+                <span>Model</span>
+                <input value={llmModel} onChange={e => setLlmModel(e.target.value)}
+                  placeholder="llama3.1, qwen2.5, gpt-4o-mini…" />
+              </label>
+              <label className="field">
+                <span>API key {settings?.llm.keySet && <em>(saved — leave blank to keep)</em>}</span>
+                <input type="password" value={llmKey} onChange={e => setLlmKey(e.target.value)}
+                  autoComplete="off" placeholder={settings?.llm.keySet ? '••••••••' : 'optional for local endpoints'} />
+              </label>
+              <div className="actions" style={{ marginTop: 4 }}>
+                <button className="btn small primary" onClick={saveLlm} disabled={llmBusy}>
+                  {llmBusy ? 'Working…' : 'Save'}
+                </button>
+                <button className="btn small" onClick={testLlm} disabled={llmBusy || !llmUrl.trim()}>
+                  <i className="bi bi-plug" /> Test connection
+                </button>
+              </div>
+              {llmMsg && <div className="notice">{llmMsg}</div>}
+            </>
+          )}
 
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>usdb store (usdb.animux.de)</h3>
           <p className="muted" style={{ fontSize: 13 }}>Login for the Store tab. Create a free account on usdb.animux.de if you don't have one.</p>
@@ -2543,14 +2654,11 @@ function StoreView() {
   const pillRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const scroller = pillRef.current?.closest('.main') ?? null;
     const check = () => {
-      const el = pillRef.current;
-      if (!el) return;
-      const topbarH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-h')) || 90;
-      setPillStuck(el.getBoundingClientRect().top <= topbarH + 8);
+      if (scroller) setPillStuck(scroller.scrollTop > 4);
     };
     check();
-    const scroller = pillRef.current?.closest('.main') ?? null;
     scroller?.addEventListener('scroll', check, { passive: true });
     window.addEventListener('scroll', check, { passive: true });
     window.addEventListener('resize', check);
