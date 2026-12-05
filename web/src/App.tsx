@@ -65,6 +65,57 @@ export default function App() {
   });
   const party = useParty();
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [preview, setPreview] = useState<Song | null>(null);
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const previewRef = useRef<Song | null>(null);
+  previewRef.current = preview;
+  const PREVIEW_MS = 30000;
+
+  useEffect(() => {
+    const a = new Audio();
+    a.preload = 'auto';
+    audioRef.current = a;
+    a.addEventListener('loadedmetadata', () => {
+      const t = previewRef.current?.previewStartMs;
+      if (t && t > 0) a.currentTime = t / 1000;
+    });
+    a.addEventListener('timeupdate', () => {
+      const start = previewRef.current?.previewStartMs ?? 0;
+      if (a.currentTime * 1000 > start + PREVIEW_MS) a.pause();
+    });
+    a.addEventListener('play', () => setPreviewPlaying(true));
+    a.addEventListener('pause', () => setPreviewPlaying(false));
+    a.addEventListener('ended', () => setPreviewPlaying(false));
+    return () => a.pause();
+  }, []);
+
+  const togglePreview = (s: Song) => {
+    const a = audioRef.current;
+    if (!a || !s.hasAudio) return;
+    if (preview?.id === s.id) {
+      if (a.paused) a.play().catch(() => {}); else a.pause();
+      return;
+    }
+    previewRef.current = s;
+    setPreview(s);
+    setPreviewPlaying(true);
+    a.src = mediaUrl(s.id, 'audio');
+    a.play().catch(() => setPreviewPlaying(false));
+  };
+
+  const stopPreview = () => {
+    const a = audioRef.current;
+    if (a) { a.pause(); a.removeAttribute('src'); a.load(); }
+    setPreview(null);
+    setPreviewPlaying(false);
+  };
+
+  const nowSong = party?.nowPlaying
+    ? songs.find(s => s.id === party.nowPlaying)
+      ?? party.queue.find(q => q.songId === party.nowPlaying)?.song
+      ?? null
+    : null;
 
   useEffect(() => {
     api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
@@ -328,8 +379,11 @@ export default function App() {
                     fav={favorites.has(s.id)}
                     selectMode={selectMode}
                     checked={checked.has(s.id)}
+                    previewActive={preview?.id === s.id}
+                    previewPlaying={previewPlaying}
                     onCheck={() => toggleCheck(s.id)}
                     onOpen={() => { ensureName(); setSelected(s); }}
+                    onPreview={() => togglePreview(s)}
                   />
                 ))}
               </div>
@@ -344,8 +398,11 @@ export default function App() {
                     fav={favorites.has(s.id)}
                     selectMode={selectMode}
                     checked={checked.has(s.id)}
+                    previewActive={preview?.id === s.id}
+                    previewPlaying={previewPlaying}
                     onCheck={() => toggleCheck(s.id)}
                     onOpen={() => { ensureName(); setSelected(s); }}
+                    onPreview={() => togglePreview(s)}
                   />
                 ))}
               </div>
@@ -360,10 +417,35 @@ export default function App() {
         {tab === 'store' && <StoreView />}
       </main>
 
-      <button className="queue-fab" onClick={() => setQueueOpen(true)}>
-        <i className="bi bi-music-note-list" />
-        Queue{party && party.queue.length > 0 ? ` · ${party.queue.length}` : ''}
-      </button>
+      {preview && preview.hasAudio && (
+        <div className="mini-player">
+          <div className="mp-thumb" style={preview.hasCover ? { backgroundImage: `url(${mediaUrl(preview.id, 'cover')})` } : undefined}>
+            {!preview.hasCover && <i className="bi bi-music-note-beamed" />}
+          </div>
+          <div className="mp-info" onClick={() => { ensureName(); setSelected(preview); }}>
+            <div className="mp-title">{preview.title}</div>
+            <div className="mp-artist">{preview.artist}</div>
+          </div>
+          {previewPlaying && <span className="eq"><i /><i /><i /></span>}
+          <button className="mp-btn" onClick={() => togglePreview(preview)}>
+            <i className={`bi ${previewPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
+          </button>
+          <button className="mp-btn" onClick={stopPreview}><i className="bi bi-x-lg" /></button>
+        </div>
+      )}
+
+      <div className="fab-row">
+        {nowSong && (
+          <button className="np-pill" onClick={() => setQueueOpen(true)} title="Now playing">
+            <span className="eq"><i /><i /><i /></span>
+            <span className="np-text">{nowSong.title} — {nowSong.artist}</span>
+          </button>
+        )}
+        <button className="queue-fab" onClick={() => setQueueOpen(true)}>
+          <i className="bi bi-music-note-list" />
+          Queue{party && party.queue.length > 0 ? ` · ${party.queue.length}` : ''}
+        </button>
+      </div>
 
       {queueOpen && (
         <div className="sheet-backdrop" onClick={() => setQueueOpen(false)}>
@@ -389,6 +471,9 @@ export default function App() {
           onChanged={rescan}
           onOpenArtist={name => { setSelected(null); setArtistView(name); }}
           onSwapSong={setSelected}
+          onPreview={() => togglePreview(selected)}
+          previewActive={preview?.id === selected.id}
+          previewPlaying={previewPlaying}
           onClose={() => setSelected(null)}
         />
       )}
@@ -526,9 +611,11 @@ function SkeletonStoreRows({ count = 6 }: { count?: number }) {
   );
 }
 
-function SongCard({ song, votes, queued, fav, selectMode, checked, onCheck, onOpen }: {
+function SongCard({ song, votes, queued, fav, selectMode, checked, previewActive, previewPlaying, onCheck, onOpen, onPreview }: {
   song: Song; votes: number; queued: boolean; fav: boolean;
-  selectMode: boolean; checked: boolean; onCheck: () => void; onOpen: () => void;
+  selectMode: boolean; checked: boolean;
+  previewActive: boolean; previewPlaying: boolean;
+  onCheck: () => void; onOpen: () => void; onPreview: () => void;
 }) {
   const cover = song.hasCover ? mediaUrl(song.id, 'cover') : undefined;
   return (
@@ -540,6 +627,12 @@ function SongCard({ song, votes, queued, fav, selectMode, checked, onCheck, onOp
       )}
       <div className="thumb" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
         {!cover && <i className="bi bi-music-note-beamed" />}
+        {song.hasAudio && !selectMode && (
+          <button className={`play-fab ${previewActive && previewPlaying ? 'playing' : ''}`}
+            onClick={e => { e.stopPropagation(); onPreview(); }}>
+            <i className={`bi ${previewActive && previewPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
+          </button>
+        )}
       </div>
       <div className="meta">
         <div className="title">{song.title}</div>
@@ -556,9 +649,11 @@ function SongCard({ song, votes, queued, fav, selectMode, checked, onCheck, onOp
   );
 }
 
-function SongRow({ song, votes, queued, fav, selectMode, checked, onCheck, onOpen }: {
+function SongRow({ song, votes, queued, fav, selectMode, checked, previewActive, previewPlaying, onCheck, onOpen, onPreview }: {
   song: Song; votes: number; queued: boolean; fav: boolean;
-  selectMode: boolean; checked: boolean; onCheck: () => void; onOpen: () => void;
+  selectMode: boolean; checked: boolean;
+  previewActive: boolean; previewPlaying: boolean;
+  onCheck: () => void; onOpen: () => void; onPreview: () => void;
 }) {
   const cover = song.hasCover ? mediaUrl(song.id, 'cover') : undefined;
   return (
@@ -572,6 +667,12 @@ function SongRow({ song, votes, queued, fav, selectMode, checked, onCheck, onOpe
       <div className="song-row-thumb" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
         {!cover && <i className="bi bi-music-note-beamed" />}
       </div>
+      {song.hasAudio && !selectMode && (
+        <button className={`row-play ${previewActive && previewPlaying ? 'playing' : ''}`}
+          onClick={e => { e.stopPropagation(); onPreview(); }}>
+          <i className={`bi ${previewActive && previewPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
+        </button>
+      )}
       <div className="grow">
         <div className="t">{song.title}</div>
         <div className="s">{song.artist}{song.album ? ` · ${song.album}` : ''}</div>
@@ -587,12 +688,13 @@ function SongRow({ song, votes, queued, fav, selectMode, checked, onCheck, onOpe
   );
 }
 
-function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onSwapSong, onClose }: {
+function SongModal({ song, party, fav, previewActive, previewPlaying, onToggleFav, onChanged, onOpenArtist, onSwapSong, onPreview, onClose }: {
   song: Song; party: PartyState | null; fav: boolean;
+  previewActive: boolean; previewPlaying: boolean;
   onToggleFav: () => void; onChanged: () => void;
-  onOpenArtist: (name: string) => void; onSwapSong: (s: Song) => void; onClose: () => void;
+  onOpenArtist: (name: string) => void; onSwapSong: (s: Song) => void;
+  onPreview: () => void; onClose: () => void;
 }) {
-  const audioRef = useRef<HTMLAudioElement>(null);
   const [addingTo, setAddingTo] = useState('');
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [detail, setDetail] = useState<Song | null>(null);
@@ -602,7 +704,6 @@ function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onS
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [variants, setVariants] = useState<Song[]>([]);
-  const previewStarted = useRef(false);
   const myId = voterId();
   const myName = voterName() || 'Guest';
   const votes = party?.votes[song.id];
@@ -613,7 +714,6 @@ function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onS
   useEffect(() => {
     setDetail(null);
     setVariants([]);
-    previewStarted.current = false;
     api.song(song.id).then(setDetail).catch(() => {});
     api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
     // load other versions (e.g. [DUET] vs original) for the variant picker
@@ -622,7 +722,6 @@ function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onS
       Promise.all(ids.map(id => api.song(id).catch(() => null)))
         .then(list => setVariants([song, ...list.filter((s): s is Song => !!s)]));
     }
-    return () => { audioRef.current?.pause(); };
   }, [song.id]);
 
   const act = async (fn: () => Promise<unknown>, okMsg = '') => {
@@ -709,19 +808,15 @@ function SongModal({ song, party, fav, onToggleFav, onChanged, onOpenArtist, onS
         </div>
         <div className="body">
           {song.hasAudio && (
-            <audio
-              ref={audioRef}
-              controls
-              preload="none"
-              src={mediaUrl(song.id, 'audio')}
-              onLoadedMetadata={() => {
-                const t = (detail ?? song).previewStartMs;
-                if (!previewStarted.current && t && t > 0 && audioRef.current) {
-                  previewStarted.current = true;
-                  audioRef.current.currentTime = t / 1000;
-                }
-              }}
-            />
+            <div className="preview-bar">
+              <button className={`btn ${previewActive && previewPlaying ? 'primary' : ''}`} onClick={onPreview}>
+                {previewActive && previewPlaying
+                  ? <><i className="bi bi-pause-fill" /> Pause preview</>
+                  : <><i className="bi bi-play-fill" /> Play 30s preview</>}
+              </button>
+              {previewActive && previewPlaying && <span className="eq"><i /><i /><i /></span>}
+              <span className="preview-hint">preview starts at {Math.floor(((detail ?? song).previewStartMs ?? 0) / 1000)}s · keeps playing if you close</span>
+            </div>
           )}
 
           <div className="actions">
