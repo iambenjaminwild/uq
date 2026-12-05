@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { api, mediaUrl, type ArtistProfile, type CleanupIssue, type HistoryEntry, type Labs, type PartyState, type Player, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type UsdxStatus, type LeaderboardEntry } from './api';
+import { api, mediaUrl, type ArtistProfile, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type UsdxStatus, type LeaderboardEntry } from './api';
 import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
 import { getSocket, useParty, useUsdxNowPlaying, type UsdxNow } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
@@ -817,7 +817,8 @@ export default function App() {
         <SettingsModal theme={theme} onTheme={changeTheme} onClose={() => setShowSettings(false)}
           hiddenTabs={hiddenTabs} onToggleTab={toggleTab}
           integrations={integrations} onIntegrations={setIntegrations}
-          labs={labs} onLabs={setLabs} onOpenJumbo={() => { setShowSettings(false); setShowJumbo(true); }} />
+          labs={labs} onLabs={setLabs} onLibraryChanged={refreshLibrary}
+          onOpenJumbo={() => { setShowSettings(false); setShowJumbo(true); }} />
       )}
       {showJumbo && (
         <JumboView party={party} usdxNow={usdxNow} songs={songs}
@@ -1546,12 +1547,13 @@ function PlayersView({ activePlayer, onActiveChange }: {
   );
 }
 
-function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integrations, onIntegrations, labs, onLabs, onOpenJumbo }: {
+function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integrations, onIntegrations, labs, onLabs, onOpenJumbo, onLibraryChanged }: {
   theme: string; onTheme: (t: string) => void; onClose: () => void;
   hiddenTabs: Set<string>; onToggleTab: (t: string) => void;
   integrations: { musicbrainz: boolean; autoCover: boolean };
   onIntegrations: (v: { musicbrainz: boolean; autoCover: boolean }) => void;
   labs: Labs; onLabs: (v: Labs) => void; onOpenJumbo: () => void;
+  onLibraryChanged?: () => void;
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<UsdxStatus | null>(null);
@@ -1980,7 +1982,7 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               label="Session recap" desc="End-of-night stats card: top singer, best score, party MVP." />
           </div>
           {labs.suggester && <LabsSuggest />}
-          {labs.cleanup && <LabsCleanup />}
+          {labs.cleanup && <LabsCleanup onChanged={onLibraryChanged} />}
           {(labs.jumbotron || labs.recap) && (
             <div className="actions" style={{ marginTop: 8 }}>
               {labs.jumbotron && (<>
@@ -2081,7 +2083,7 @@ function LabsSuggest() {
 
 // ---------- Labs: metadata cleanup ----------
 
-function LabsCleanup() {
+function LabsCleanup({ onChanged }: { onChanged?: () => void }) {
   const [issues, setIssues] = useState<CleanupIssue[] | null>(null);
   const [scanned, setScanned] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -2089,6 +2091,27 @@ function LabsCleanup() {
   const [msg, setMsg] = useState('');
   const [fixes, setFixes] = useState<Record<string, Record<string, string>>>({});
   const [applied, setApplied] = useState<Set<string>>(new Set());
+  const [featProps, setFeatProps] = useState<FeatProposal[] | null>(null);
+  const [featBusy, setFeatBusy] = useState(false);
+  const [featDone, setFeatDone] = useState<Set<string>>(new Set());
+
+  const featScan = async () => {
+    setFeatBusy(true); setMsg(''); setFeatDone(new Set());
+    try {
+      const r = await api.featScan();
+      setFeatProps(r.proposals);
+      if (!r.proposals.length) setMsg('No "X feat. Y" artists to fold — or their base artist isn\'t in the library.');
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+    finally { setFeatBusy(false); }
+  };
+
+  const featMerge = async (p: FeatProposal) => {
+    try {
+      await api.normalizeArtist(p.songId);
+      setFeatDone(d => new Set(d).add(p.songId));
+      onChanged?.();
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+  };
 
   const scan = async () => {
     setBusy(true); setMsg(''); setFixes({}); setApplied(new Set());
@@ -2122,7 +2145,38 @@ function LabsCleanup() {
 
   return (
     <div className="labs-tool">
-      <div className="labs-tool-head"><i className="bi bi-magic" /> Metadata cleanup</div>
+      <div className="labs-tool-head"><i className="bi bi-person-plus" /> Featuring artists</div>
+      <p className="muted small" style={{ margin: '0 0 8px' }}>
+        Songs tagged "X feat. Y" can be folded under X when X exists on its own — the feature stays in the title.
+      </p>
+      <div className="actions" style={{ marginTop: 0 }}>
+        <button className="btn small" onClick={featScan} disabled={featBusy}>
+          {featBusy ? 'Scanning…' : 'Scan for features'}
+        </button>
+        {featProps && featProps.length > 0 && (
+          <button className="btn small" onClick={async () => {
+            for (const p of featProps.filter(x => !featDone.has(x.songId))) await featMerge(p);
+          }}>
+            <i className="bi bi-check-all" /> Merge all
+          </button>
+        )}
+      </div>
+      {featProps && featProps.length > 0 && (
+        <div className="list" style={{ marginBottom: 4 }}>
+          {featProps.map(p => (
+            <div className="list-item" key={p.songId}>
+              <div className="grow">
+                <div className="t">{p.title}</div>
+                <div className="s">{p.artist} <i className="bi bi-arrow-right" /> {p.base}</div>
+              </div>
+              {featDone.has(p.songId)
+                ? <span className="s" style={{ color: 'var(--good)' }}><i className="bi bi-check-circle" /> Merged</span>
+                : <button className="btn small" onClick={() => featMerge(p)}>Merge</button>}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="labs-tool-head" style={{ marginTop: 14 }}><i className="bi bi-magic" /> Metadata cleanup</div>
       <div className="actions" style={{ marginTop: 0 }}>
         <button className="btn small" onClick={scan} disabled={busy}>
           {busy ? 'Scanning…' : 'Scan library'}
@@ -3596,9 +3650,8 @@ function ArtistCard({ artist, onOpen }: { artist: ArtistInfo; onOpen: () => void
 
   useEffect(() => {
     if (!visible) return;
-    fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(artist.name)}`)
-      .then(r => r.ok ? r.json() : null)
-      .then((d: WikiSummary | null) => d?.thumbnail?.source && setWikiImg(d.thumbnail.source))
+    fetchWikiSummary(artist.name)
+      .then(d => d?.thumbnail?.source && setWikiImg(d.thumbnail.source))
       .catch(() => {});
   }, [visible, artist.name]);
 
@@ -3708,6 +3761,15 @@ const SKIP_TITLE_RE = /^(list of|category|template|file|portal|draft)/i;
 
 /** Resolve an artist name to the best Wikipedia page, disambiguating music acts. */
 async function fetchWikiSummary(name: string): Promise<WikiSummary | null> {
+  // MusicBrainz-backed lookup first: the artist's own Wikipedia/Wikidata link,
+  // which beats guessing at search results for ambiguous names
+  try {
+    const d = await api.artistInfo(name);
+    if (d?.extract) {
+      return { title: d.title, extract: d.extract, thumbnail: d.thumbnail ? { source: d.thumbnail } : undefined };
+    }
+  } catch { /* integration off or no match — fall back to wiki search */ }
+
   const titles = [name];
   try {
     const q = `"${name}" band OR singer OR musician OR group OR rapper OR duo`;

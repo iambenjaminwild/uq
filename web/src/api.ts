@@ -216,6 +216,10 @@ export interface CleanupIssue { songId: string; artist: string; title: string; p
 
 export interface CleanupFix { id: string; fields: Record<string, string> }
 
+export interface FeatProposal {
+  songId: string; title: string; artist: string; base: string; feat: string;
+}
+
 export interface SessionRecap {
   windowHours: number;
   songs: number;
@@ -287,6 +291,12 @@ export const api = {
   unlinkVariant: (id: string, otherId: string) =>
     req<{ ok: boolean; variantIds: string[] }>('DELETE', `/api/library/${encodeURIComponent(id)}/variants`, { songId: otherId }),
   artist: (name: string) => req<ArtistProfile>('GET', `/api/artists/${encodeURIComponent(name)}`),
+  artistInfo: (name: string) =>
+    req<{ title: string; extract: string; thumbnail?: string; artist: string }>(
+      'GET', `/api/artist-info?name=${encodeURIComponent(name)}`),
+  featScan: () => req<{ proposals: FeatProposal[] }>('GET', '/api/library/feat-scan'),
+  normalizeArtist: (id: string) =>
+    req<{ ok: boolean }>('POST', `/api/library/${encodeURIComponent(id)}/normalize-artist`),
   playlists: () => req<{ playlists: Playlist[] }>('GET', '/api/playlists'),
   createPlaylist: (name: string, fixedOrder = false) =>
     req('POST', '/api/playlists', { name, fixedOrder }),

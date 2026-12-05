@@ -283,6 +283,27 @@ app.get('/api/library', (_req, res) => {
   res.json({ songs: library.songs.map(publicSong), scanning: library.scanning, scannedAt: library.lastScan });
 });
 
+// ---------- featuring-artist normalization ----------
+const FEAT_RE = /^(.+?)\s+(?:feat\.?|featuring|ft\.?)\s+(.+)$/i;
+
+app.get('/api/library/feat-scan', (_req, res) => {
+  const standalone = new Set<string>();
+  for (const s of library.songs) {
+    if (!FEAT_RE.test(s.artist.trim())) standalone.add(s.artist.trim().toLowerCase());
+  }
+  const proposals: { songId: string; title: string; artist: string; base: string; feat: string }[] = [];
+  for (const s of library.songs) {
+    const m = FEAT_RE.exec(s.artist.trim());
+    if (!m) continue;
+    const base = m[1].trim();
+    const feat = m[2].trim();
+    if (base && feat && standalone.has(base.toLowerCase())) {
+      proposals.push({ songId: s.id, title: s.title, artist: s.artist, base, feat });
+    }
+  }
+  res.json({ proposals });
+});
+
 app.get('/api/library/:id', (req, res) => {
   const song = library.song(req.params.id);
   if (!song) return res.status(404).json({ error: 'not found' });
@@ -497,6 +518,105 @@ app.post('/api/library/:id/musicbrainz', async (req, res) => {
   } catch (e) {
     res.status(502).json({ error: `MusicBrainz lookup failed: ${(e as Error).message}` });
   }
+});
+
+// ---------- MusicBrainz shared bits ----------
+const MB = 'https://musicbrainz.org/ws/2';
+const MB_UA = { 'user-agent': 'UltraQueue/0.1 (karaoke companion)' };
+let mbLastCall = 0;
+/** MusicBrainz allows ~1 req/sec — throttle all calls through here. */
+async function mbFetch(u: string) {
+  const wait = Math.max(0, 1100 - (Date.now() - mbLastCall));
+  if (wait) await new Promise(r => setTimeout(r, wait));
+  mbLastCall = Date.now();
+  const r = await fetch(u, { headers: MB_UA });
+  if (!r.ok) throw new Error(`HTTP ${r.status} from ${new URL(u).hostname}`);
+  return r.json();
+}
+
+/** Artist info via MusicBrainz → the artist's own Wikipedia/Wikidata link. */
+interface ArtistInfo { title: string; extract: string; thumbnail?: string; artist: string }
+const artistInfoCache = new Map<string, ArtistInfo | null>();
+app.get('/api/artist-info', async (req, res) => {
+  if (!integrations.musicbrainz) {
+    return res.status(403).json({ error: 'MusicBrainz integration is disabled (Settings → Integrations)' });
+  }
+  const name = String(req.query.name ?? '').trim().slice(0, 100);
+  if (!name) return res.status(400).json({ error: 'name required' });
+  const key = name.toLowerCase();
+  if (artistInfoCache.has(key)) {
+    const c = artistInfoCache.get(key);
+    return c ? res.json(c) : res.status(404).json({ error: 'no match' });
+  }
+  const remember = (v: ArtistInfo | null) => {
+    artistInfoCache.set(key, v);
+    if (artistInfoCache.size > 300) artistInfoCache.delete(artistInfoCache.keys().next().value!);
+  };
+  try {
+    const found = await mbFetch(`${MB}/artist/?query=${encodeURIComponent(`artist:"${name}"`)}&fmt=json&limit=5`) as {
+      artists?: { id: string; name: string; score?: number }[];
+    };
+    const artists = found.artists ?? [];
+    const pick = artists.find(a => a.name.toLowerCase() === key) ?? artists[0];
+    if (!pick) { remember(null); return res.status(404).json({ error: 'no artist match' }); }
+
+    const full = await mbFetch(`${MB}/artist/${pick.id}?fmt=json&inc=url-rels`) as {
+      relations?: { type?: string; url?: { resource?: string } }[];
+    };
+    const rels = full.relations ?? [];
+    const wikiRel = rels.find(r => r.type === 'wikipedia')?.url?.resource ?? '';
+    const wdRel = rels.find(r => r.type === 'wikidata')?.url?.resource ?? '';
+
+    let page = '';
+    if (/wikipedia\.org\/wiki\//.test(wikiRel)) {
+      page = decodeURIComponent(wikiRel.split('/wiki/')[1]);
+    } else if (/wikidata\.org\/wiki\/(Q\d+)/.test(wdRel)) {
+      // resolve the wikidata entity to its enwiki title
+      const qid = wdRel.match(/wikidata\.org\/wiki\/(Q\d+)/)![1];
+      try {
+        const wd = await fetch(
+          `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${qid}&props=sitelinks&sitefilter=enwiki&format=json`);
+        if (wd.ok) {
+          const d = await wd.json();
+          page = d?.entities?.[qid]?.sitelinks?.enwiki?.title ?? '';
+        }
+      } catch { /* optional */ }
+    }
+
+    let out: ArtistInfo | null = null;
+    if (page) {
+      try {
+        const wr = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(page)}`);
+        if (wr.ok) {
+          const s = await wr.json() as { title?: string; extract?: string; thumbnail?: { source: string } };
+          if (s.extract) {
+            out = { title: s.title ?? pick.name, extract: s.extract, thumbnail: s.thumbnail?.source, artist: pick.name };
+          }
+        }
+      } catch { /* fall through */ }
+    }
+    remember(out);
+    if (!out) return res.status(404).json({ error: 'no wikipedia page linked' });
+    res.json(out);
+  } catch (e) {
+    res.status(502).json({ error: `artist lookup failed: ${(e as Error).message}` });
+  }
+});
+
+app.post('/api/library/:id/normalize-artist', requirePin, (req, res) => {
+  const song = library.song(req.params.id);
+  const ultPath = songUltPath(req.params.id);
+  if (!song || !ultPath) return res.status(404).json({ error: 'not found' });
+  const m = FEAT_RE.exec(song.artist.trim());
+  if (!m) return res.status(400).json({ error: 'artist has no featuring part' });
+  const updates: Record<string, string> = { ARTIST: m[1].trim() };
+  if (!/feat\.?|featuring|ft\./i.test(song.title)) {
+    updates.TITLE = `${song.title} (feat. ${m[2].trim()})`;
+  }
+  if (!updateUltTags(ultPath, updates)) return res.status(500).json({ error: 'failed to update tags' });
+  library.scan();
+  broadcastParty();
+  res.json({ ok: true });
 });
 
 /** Artist profile: local discography + top tracks by party votes. */
