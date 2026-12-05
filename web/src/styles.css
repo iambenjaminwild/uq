@@ -681,7 +681,7 @@ audio { width: 100%; margin: 10px 0; }
   border-radius: var(--radius); overflow: hidden;
 }
 .lb-row {
-  display: grid; grid-template-columns: 44px 1.4fr repeat(5, 1fr) auto;
+  display: grid; grid-template-columns: 44px 1.4fr repeat(8, minmax(48px, 1fr)) auto;
   gap: 8px; align-items: center; padding: 10px 14px;
   border-top: 1px solid var(--border); font-size: 14px;
 }
@@ -700,11 +700,12 @@ audio { width: 100%; margin: 10px 0; }
 }
 .lb-total { font-weight: 800; color: var(--accent); }
 .lb-actions { display: flex; gap: 6px; align-items: center; }
-@media (max-width: 640px) {
-  .lb-row { grid-template-columns: 36px 1fr repeat(3, 1fr) auto; font-size: 13px; padding: 9px 10px; }
-  .lb-row > span:nth-child(5), .lb-row > span:nth-child(6) { display: none; }
-  .lb-head > span:nth-child(5), .lb-head > span:nth-child(6) { display: none; }
+@media (max-width: 720px) {
+  .lb-row { grid-template-columns: 36px 1.2fr repeat(3, 1fr) auto; font-size: 13px; padding: 9px 10px; }
+  .lb-row > span:nth-child(n+5):nth-child(-n+9),
+  .lb-head > span:nth-child(n+5):nth-child(-n+9) { display: none; }
 }
+.players-modal { max-width: 720px; }
 
 /* ---------- Logo ---------- */
 .logo { letter-spacing: -0.5px; }

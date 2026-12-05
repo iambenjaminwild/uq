@@ -65,6 +65,7 @@ export default function App() {
   const [selected, setSelected] = useState<Song | null>(null);
   const [name, setName] = useState(voterName());
   const [showSettings, setShowSettings] = useState(false);
+  const [showPlayers, setShowPlayers] = useState(false);
   const [favorites, setFavorites] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem('usdx-favorites') ?? '[]')); }
     catch { return new Set(); }
@@ -352,7 +353,7 @@ export default function App() {
         <div className="topbar-main">
           <h1 className="logo">U<span>Q</span></h1>
           <div className="topbar-right">
-            <button className="player-chip" onClick={() => setTab('players')} title="Players & leaderboard">
+            <button className="player-chip" onClick={() => setShowPlayers(true)} title="Players & leaderboard">
               {activePlayer
                 ? <><span className="player-dot" style={{ background: activePlayer.color }} />{activePlayer.name}</>
                 : <><i className="bi bi-person" /> {name || 'Guest'}</>}
@@ -371,10 +372,6 @@ export default function App() {
           <button className={`tab icon-only ${tab === 'store' ? 'active' : ''}`}
             title="Store" onClick={() => setTab('store')}>
             <i className="bi bi-shop" /><span className="tab-label">Store</span>
-          </button>
-          <button className={`tab icon-only ${tab === 'players' ? 'active' : ''}`}
-            title="Players" onClick={() => setTab('players')}>
-            <i className="bi bi-trophy" /><span className="tab-label">Players</span>
           </button>
         </nav>
       </header>
@@ -510,9 +507,6 @@ export default function App() {
         {tab === 'albums' && <AlbumsView songs={songs} loading={scanning} onOpen={setSelected} />}
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} onOpen={setSelected} />}
         {tab === 'store' && <StoreView />}
-        {tab === 'players' && (
-          <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} />
-        )}
       </main>
 
       {preview && preview.hasAudio && (
@@ -613,6 +607,16 @@ export default function App() {
       {showSettings && (
         <SettingsModal theme={theme} onTheme={changeTheme} onClose={() => setShowSettings(false)} />
       )}
+      {showPlayers && (
+        <div className="modal-backdrop" onClick={() => setShowPlayers(false)}>
+          <div className="modal players-modal" onClick={e => e.stopPropagation()}>
+            <button className="close" onClick={() => setShowPlayers(false)}><i className="bi bi-x-lg" /></button>
+            <div className="body">
+              <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -691,7 +695,7 @@ function PlayersView({ activePlayer, onActiveChange }: {
           <div className="lb-table">
             <div className="lb-row lb-head">
               <span>#</span><span>Player</span><span>Votes</span><span>Queued</span>
-              <span>Playlists</span><span>Now playing</span><span>Total</span><span />
+              <span>Playlists</span><span>Now playing</span><span>Songs</span><span>Avg</span><span>Best</span><span>Total</span><span />
             </div>
             {board.map(p => (
               <div className={`lb-row ${activePlayer?.id === p.id ? 'active' : ''}`} key={p.id}>
@@ -699,21 +703,29 @@ function PlayersView({ activePlayer, onActiveChange }: {
                 <span className="lb-name">
                   <span className="player-dot" style={{ background: p.color }} />
                   {p.name}
+                  {p.synthetic && <em className="lb-you">usdx</em>}
                   {activePlayer?.id === p.id && <em className="lb-you">you</em>}
                 </span>
                 <span>{p.stats.votes}</span>
                 <span>{p.stats.queued}</span>
                 <span>{p.stats.playlistAdds}</span>
                 <span>{p.stats.nowPlaying}</span>
-                <span className="lb-total">{p.total}</span>
+                <span>{p.usdx ? p.usdx.games : '—'}</span>
+                <span>{p.usdx ? p.usdx.avg : '—'}</span>
+                <span>{p.usdx ? p.usdx.best : '—'}</span>
+                <span className="lb-total">{p.usdx ? p.usdx.total : p.total}</span>
                 <span className="lb-actions">
-                  <button className={`btn small ${activePlayer?.id === p.id ? '' : 'primary'}`}
-                    onClick={() => activate(activePlayer?.id === p.id ? null : p)}>
-                    {activePlayer?.id === p.id ? 'Stop' : 'Play as'}
-                  </button>
-                  <button className="icon-btn" title="Delete player" onClick={() => setConfirmDel(p)}>
-                    <i className="bi bi-trash" />
-                  </button>
+                  {!p.synthetic && (
+                    <>
+                      <button className={`btn small ${activePlayer?.id === p.id ? '' : 'primary'}`}
+                        onClick={() => activate(activePlayer?.id === p.id ? null : p)}>
+                        {activePlayer?.id === p.id ? 'Stop' : 'Play as'}
+                      </button>
+                      <button className="icon-btn" title="Delete player" onClick={() => setConfirmDel(p)}>
+                        <i className="bi bi-trash" />
+                      </button>
+                    </>
+                  )}
                 </span>
               </div>
             ))}

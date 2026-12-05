@@ -15,6 +15,7 @@ import type { StoreSong } from './usdb.js';
 import { getChart } from './charts.js';
 import { updateUltTags } from './ult.js';
 import { Players } from './players.js';
+import { UsdxScores, type UsdxScoreEvent } from './usdxscores.js';
 import type { PlaylistEntry } from './types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -75,6 +76,7 @@ if (!config.playlistsDir) {
 const library = new Library(config);
 const party = new Party();
 const players = new Players(config.songsDir);
+const usdxScores = new UsdxScores(config.songsDir);
 const usdb = new UsdbClient(storeConfig);
 const store = new Store(usdb, config.songsDir);
 const app = express();
@@ -619,7 +621,33 @@ app.post('/api/party/name', (req, res) => {
 
 app.get('/api/players', (_req, res) => res.json({ players: players.list() }));
 
-app.get('/api/leaderboard', (_req, res) => res.json({ players: players.leaderboard() }));
+app.get('/api/leaderboard', (_req, res) => {
+  const board = players.leaderboard();
+  const usdx = usdxScores.statsByPlayer();
+  const matched = new Set<string>();
+  for (const p of board) {
+    const agg = usdx.get(p.name.trim().toLowerCase());
+    if (agg) { (p as Record<string, unknown>).usdx = agg; matched.add(p.name.trim().toLowerCase()); }
+  }
+  // USDX player names that don't match a UQ player still get a row
+  const extras = [...usdx.entries()]
+    .filter(([k]) => !matched.has(k) && !board.some(p => p.name.trim().toLowerCase() === k))
+    .map(([k, agg], i) => ({
+      id: `usdx-${k}`, name: agg.name || k, color: '#64748b', createdAt: 0,
+      stats: { votes: 0, queued: 0, playlistAdds: 0, nowPlaying: 0 },
+      usdx: agg, synthetic: true,
+      total: 0, rank: board.length + i + 1,
+    }));
+  res.json({ players: [...board, ...extras] });
+});
+
+/** Receives USDX score rows synced from the Mac's Ultrastar.db. */
+app.post('/api/usdx/scores', (req, res) => {
+  const { events } = req.body ?? {};
+  if (!Array.isArray(events)) return res.status(400).json({ error: 'events array required' });
+  const added = usdxScores.add(events.slice(0, 500) as UsdxScoreEvent[]);
+  res.json({ ok: true, added });
+});
 
 app.post('/api/players', (req, res) => {
   const { name, color } = req.body ?? {};

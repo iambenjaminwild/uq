@@ -167,6 +167,8 @@ export interface Player {
 export interface LeaderboardEntry extends Player {
   total: number;
   rank: number;
+  usdx?: { games: number; total: number; best: number; avg: number };
+  synthetic?: boolean;
 }
 
 export interface Settings {
