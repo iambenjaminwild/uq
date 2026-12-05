@@ -95,6 +95,7 @@ type
       UqQrStatic:     integer;
       UqQrCaption:    integer;
       UqSlidersHidden: boolean;
+      UqBuiltAvatars: integer;
 
     public
       Goto_SingScreen: boolean; //If true then next Screen in SingScreen
@@ -120,6 +121,7 @@ type
       procedure ChangeSelectPlayerPosition(Player: integer);
 
       procedure GenerateAvatars();
+      procedure SyncNewAvatars();
       procedure SetPlayerAvatar(Player: integer);
   end;
 
@@ -594,6 +596,40 @@ begin
     Avatar.Free;
   end;
 
+  UqBuiltAvatars := High(AvatarsList);
+
+end;
+
+{ Creates picker buttons for avatars appended to AvatarsList after this screen
+  was built (e.g. by the UltraQueue roster sync), so the late-registered
+  avatar indices resolve instead of falling back to the no-avatar frame. }
+procedure TScreenName.SyncNewAvatars();
+var
+  I: integer;
+  Avatar: TAvatar;
+begin
+  if UqBuiltAvatars >= High(AvatarsList) then
+    Exit;
+
+  if Length(PlayerAvatarButton) < Length(AvatarsList) + 1 then
+    SetLength(PlayerAvatarButton, Length(AvatarsList) + 1);
+
+  for I := UqBuiltAvatars + 1 to High(AvatarsList) do
+  begin
+    PlayerAvatarButton[I] := AddButton(Theme.Name.PlayerAvatar);
+    Avatar := Avatars.AddAvatar(AvatarsList[I]);
+    if (Avatar <> nil) then
+    begin
+      Button[PlayerAvatarButton[I]].Texture.Free;
+      Button[PlayerAvatarButton[I]].Texture := Avatar.GetTexture();
+      Button[PlayerAvatarButton[I]].Selectable := false;
+      Button[PlayerAvatarButton[I]].Selected := false;
+      Button[PlayerAvatarButton[I]].Visible := false;
+    end;
+    Avatar.Free;
+  end;
+
+  UqBuiltAvatars := High(AvatarsList);
 end;
 
 procedure TScreenName.ChangeSelectPlayerPosition(Player: integer);
@@ -901,6 +937,8 @@ begin
   Ini.ReloadNames;
   CountIndex := Ini.Players;
 
+  SyncNewAvatars;
+
   for I := 0 to UIni.IMaxPlayerCount-1 do
   begin
     PlayerNames[I] := Ini.Name[I];
@@ -908,7 +946,7 @@ begin
     PlayerAvatars[I] := GetArrayIndex(AvatarsMD5, Ini.PlayerAvatar[I]);
     // if it is -1 then the current saved md5 does not exist anymore (file has changed or was deleted entirely)
     // setting it to 0 just resets it to the colorized default avatar
-    if (PlayerAvatars[I] = -1) then
+    if (PlayerAvatars[I] = -1) or (PlayerAvatars[I] > UqBuiltAvatars) then
     begin
       PlayerAvatars[I] := 0;
     end;

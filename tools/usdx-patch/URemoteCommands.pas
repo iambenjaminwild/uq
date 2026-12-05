@@ -438,6 +438,16 @@ begin
       end;
     end;
 
+    // clear slots beyond the roster so players who left UltraQueue don't
+    // linger in USDX's slots with stale names/avatars
+    for Idx := Applied to UIni.IMaxPlayerCount - 1 do
+    begin
+      if Idx < Length(Ini.Name) then
+        Ini.Name[Idx] := UTF8Encode('Player' + IntToStr(Idx + 1));
+      if Idx < Length(Ini.PlayerAvatar) then
+        Ini.PlayerAvatar[Idx] := '';
+    end;
+
     UqRosterCount := Applied;
     if Applied > 0 then
     begin
