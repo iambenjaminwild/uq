@@ -6,8 +6,9 @@ import { useParty } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import './styles.css';
 
-type Tab = 'songs' | 'artists' | 'albums' | 'queue' | 'playlists' | 'store';
+type Tab = 'songs' | 'artists' | 'albums' | 'playlists' | 'store';
 type SortMode = 'title' | 'artist' | 'year' | 'bpm' | 'votes' | 'newest';
+type ViewMode = 'grid' | 'list';
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('songs');
@@ -54,6 +55,31 @@ export default function App() {
   };
 
   const [artistView, setArtistView] = useState<string | null>(null);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>(() =>
+    (localStorage.getItem('usdx-view') as ViewMode) || 'grid');
+  const [theme, setTheme] = useState(() => localStorage.getItem('usdx-theme') ?? 'auto');
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const apply = () => {
+      root.dataset.theme = theme === 'auto'
+        ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+        : theme;
+    };
+    apply();
+    if (theme === 'auto') {
+      const mq = matchMedia('(prefers-color-scheme: light)');
+      mq.addEventListener('change', apply);
+      return () => mq.removeEventListener('change', apply);
+    }
+  }, [theme]);
+
+  const changeTheme = (t: string) => {
+    setTheme(t);
+    if (t === 'auto') localStorage.removeItem('usdx-theme');
+    else localStorage.setItem('usdx-theme', t);
+  };
 
   const toggleFav = (id: string) => {
     setFavorites(prev => {
@@ -153,7 +179,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <h1>Ultra<span>Queue</span></h1>
+        <h1 className="logo">U<span>Q</span></h1>
         <nav className="tabs">
           <button className={`tab ${tab === 'songs' ? 'active' : ''}`} onClick={() => setTab('songs')}>Songs</button>
           <button className={`tab ${tab === 'artists' ? 'active' : ''}`} onClick={() => setTab('artists')}>Artists</button>
@@ -218,6 +244,14 @@ export default function App() {
                   onClick={() => { setSelectMode(m => !m); setChecked(new Set()); }}>
                   {selectMode ? 'Done' : 'Select'}
                 </button>
+                <button className="chip" title="Grid / list view"
+                  onClick={() => setViewMode(v => {
+                    const next = v === 'grid' ? 'list' : 'grid';
+                    localStorage.setItem('usdx-view', next);
+                    return next;
+                  })}>
+                  <i className={`bi ${viewMode === 'grid' ? 'bi-list-ul' : 'bi-grid-3x3-gap'}`} />
+                </button>
                 <span className="count-label">{filtered.length} songs</span>
               </div>
 
@@ -245,37 +279,66 @@ export default function App() {
             </div>
 
             {scanning && <div className="notice">Scanning your UltraStar library…</div>}
-            <div className="grid">
-              {filtered.map(s => (
-                <SongCard
-                  key={s.id}
-                  song={s}
-                  votes={voteCount(s.id)}
-                  queued={isQueued(s.id)}
-                  fav={favorites.has(s.id)}
-                  selectMode={selectMode}
-                  checked={checked.has(s.id)}
-                  onCheck={() => toggleCheck(s.id)}
-                  onOpen={() => { ensureName(); setSelected(s); }}
-                />
-              ))}
-            </div>
+            {viewMode === 'grid' ? (
+              <div className="grid">
+                {filtered.map(s => (
+                  <SongCard
+                    key={s.id}
+                    song={s}
+                    votes={voteCount(s.id)}
+                    queued={isQueued(s.id)}
+                    fav={favorites.has(s.id)}
+                    selectMode={selectMode}
+                    checked={checked.has(s.id)}
+                    onCheck={() => toggleCheck(s.id)}
+                    onOpen={() => { ensureName(); setSelected(s); }}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="list">
+                {filtered.map(s => (
+                  <SongRow
+                    key={s.id}
+                    song={s}
+                    votes={voteCount(s.id)}
+                    queued={isQueued(s.id)}
+                    fav={favorites.has(s.id)}
+                    selectMode={selectMode}
+                    checked={checked.has(s.id)}
+                    onCheck={() => toggleCheck(s.id)}
+                    onOpen={() => { ensureName(); setSelected(s); }}
+                  />
+                ))}
+              </div>
+            )}
             {!scanning && filtered.length === 0 && <div className="empty">No songs match.</div>}
           </>
         )}
 
         {tab === 'artists' && <ArtistsView songs={songs} onOpenArtist={setArtistView} />}
         {tab === 'albums' && <AlbumsView songs={songs} onOpen={setSelected} />}
-        {tab === 'queue' && <QueueView party={party} onOpen={setSelected} />}
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} onOpen={setSelected} />}
         {tab === 'store' && <StoreView />}
       </main>
 
-      {tab !== 'queue' && party && (
-        <button className="queue-fab" onClick={() => setTab('queue')}>
-          <i className="bi bi-music-note-list" />
-          Queue{party.queue.length > 0 ? ` · ${party.queue.length}` : ''}
-        </button>
+      <button className="queue-fab" onClick={() => setQueueOpen(true)}>
+        <i className="bi bi-music-note-list" />
+        Queue{party && party.queue.length > 0 ? ` · ${party.queue.length}` : ''}
+      </button>
+
+      {queueOpen && (
+        <div className="sheet-backdrop" onClick={() => setQueueOpen(false)}>
+          <div className="queue-sheet" onClick={e => e.stopPropagation()}>
+            <div className="sheet-head">
+              <span className="sheet-title"><i className="bi bi-music-note-list" /> Queue</span>
+              <button className="icon-btn" onClick={() => setQueueOpen(false)}><i className="bi bi-x-lg" /></button>
+            </div>
+            <div className="sheet-body">
+              <QueueView party={party} onOpen={setSelected} />
+            </div>
+          </div>
+        </div>
       )}
 
       {selected && (
@@ -297,12 +360,16 @@ export default function App() {
           onOpen={s => { setArtistView(null); setSelected(s); }}
         />
       )}
-      {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
+      {showSettings && (
+        <SettingsModal theme={theme} onTheme={changeTheme} onClose={() => setShowSettings(false)} />
+      )}
     </div>
   );
 }
 
-function SettingsModal({ onClose }: { onClose: () => void }) {
+function SettingsModal({ theme, onTheme, onClose }: {
+  theme: string; onTheme: (t: string) => void; onClose: () => void;
+}) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [user, setUser] = useState('');
   const [pass, setPass] = useState('');
@@ -336,7 +403,16 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
         <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
         <div className="body">
           <h2 style={{ marginTop: 8 }}>Settings</h2>
-          <h3 className="muted" style={{ fontSize: 14, margin: '14px 0 4px' }}>usdb store (usdb.animux.de)</h3>
+          <h3 className="muted" style={{ fontSize: 14, margin: '14px 0 4px' }}>Appearance</h3>
+          <div className="actions" style={{ marginTop: 0 }}>
+            {(['dark', 'light', 'auto'] as const).map(t => (
+              <button key={t} className={`chip ${theme === t ? 'active' : ''}`}
+                onClick={() => onTheme(t)}>
+                {t === 'auto' ? 'Auto' : t[0].toUpperCase() + t.slice(1)}
+              </button>
+            ))}
+          </div>
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>usdb store (usdb.animux.de)</h3>
           <p className="muted" style={{ fontSize: 13 }}>Login for the Store tab. Create a free account on usdb.animux.de if you don't have one.</p>
           <label className="field">
             <span>Username</span>
@@ -371,7 +447,7 @@ function SongCard({ song, votes, queued, fav, selectMode, checked, onCheck, onOp
         </div>
       )}
       <div className="thumb" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
-        {!cover && '♪'}
+        {!cover && <i className="bi bi-music-note-beamed" />}
       </div>
       <div className="meta">
         <div className="title">{song.title}</div>
@@ -382,6 +458,36 @@ function SongCard({ song, votes, queued, fav, selectMode, checked, onCheck, onOp
           {queued && <span className="badge queued">queued</span>}
           {fav && <span className="badge fav"><i className="bi bi-star-fill" /></span>}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function SongRow({ song, votes, queued, fav, selectMode, checked, onCheck, onOpen }: {
+  song: Song; votes: number; queued: boolean; fav: boolean;
+  selectMode: boolean; checked: boolean; onCheck: () => void; onOpen: () => void;
+}) {
+  const cover = song.hasCover ? mediaUrl(song.id, 'cover') : undefined;
+  return (
+    <div className={`list-item song-row ${checked ? 'checked' : ''}`}
+      onClick={selectMode ? onCheck : onOpen}>
+      {selectMode && (
+        <div className={`checkbox ${checked ? 'on' : ''}`} onClick={e => { e.stopPropagation(); onCheck(); }}>
+          {checked ? <i className="bi bi-check-lg" /> : ''}
+        </div>
+      )}
+      <div className="song-row-thumb" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
+        {!cover && <i className="bi bi-music-note-beamed" />}
+      </div>
+      <div className="grow">
+        <div className="t">{song.title}</div>
+        <div className="s">{song.artist}{song.album ? ` · ${song.album}` : ''}</div>
+      </div>
+      <div className="song-row-badges">
+        {song.language && <span className="badge lang">{song.language}</span>}
+        {votes > 0 && <span className="badge vote"><i className="bi bi-hand-thumbs-up" /> {votes}</span>}
+        {queued && <span className="badge queued">queued</span>}
+        {fav && <span className="badge fav"><i className="bi bi-star-fill" /></span>}
       </div>
     </div>
   );
@@ -855,21 +961,53 @@ function ArtistsView({ songs, onOpenArtist }: { songs: Song[]; onOpenArtist: (na
       </div>
       <div className="grid">
         {filtered.map(a => (
-          <div className="song-card" key={a.name} onClick={() => onOpenArtist(a.name)}>
-            <div className="thumb">
-              {a.coverId
-                ? <img src={mediaUrl(a.coverId, 'cover')} alt="" loading="lazy" />
-                : <div className="thumb-fallback"><i className="bi bi-person-badge" /></div>}
-            </div>
-            <div className="meta">
-              <div className="title">{a.name}</div>
-              <div className="artist">{a.count} song{a.count === 1 ? '' : 's'}</div>
-            </div>
-          </div>
+          <ArtistCard key={a.name} artist={a} onOpen={() => onOpenArtist(a.name)} />
         ))}
       </div>
       {filtered.length === 0 && <div className="empty">No artists match.</div>}
     </>
+  );
+}
+
+interface ArtistInfo { name: string; count: number; coverId: string | null }
+
+function ArtistCard({ artist, onOpen }: { artist: ArtistInfo; onOpen: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const [wikiImg, setWikiImg] = useState<string | null>(null);
+
+  // only fetch the Wikipedia image once the card scrolls into view
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) { setVisible(true); io.disconnect(); }
+    }, { rootMargin: '300px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!visible || artist.coverId) return;
+    fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(artist.name)}`)
+      .then(r => r.ok ? r.json() : null)
+      .then((d: WikiSummary | null) => d?.thumbnail?.source && setWikiImg(d.thumbnail.source))
+      .catch(() => {});
+  }, [visible, artist.coverId, artist.name]);
+
+  const localCover = artist.coverId ? mediaUrl(artist.coverId, 'cover') : null;
+  const img = localCover ?? wikiImg;
+
+  return (
+    <div className="song-card" ref={ref} onClick={onOpen}>
+      <div className="thumb" style={img ? { backgroundImage: `url(${img})` } : undefined}>
+        {!img && <i className="bi bi-person-badge" />}
+      </div>
+      <div className="meta">
+        <div className="title">{artist.name}</div>
+        <div className="artist">{artist.count} song{artist.count === 1 ? '' : 's'}</div>
+      </div>
+    </div>
   );
 }
 
