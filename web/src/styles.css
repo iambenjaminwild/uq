@@ -796,17 +796,24 @@ audio { width: 100%; margin: 10px 0; }
 .modal .hero .video-preview { margin-top: 10px; }
 .modal .hero .video-preview video { max-height: 200px; }
 
-/* Video section: full-bleed under the hero on mobile, contained on desktop */
-.video-section { margin: 0 -16px 12px; }
+/* Song detail: video left, metadata right on desktop; video last on mobile */
+.detail-grid {
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 16px; align-items: start; margin-top: 14px;
+}
+.video-section {
+  margin: 0; border-radius: 10px; overflow: hidden;
+  border: 1px solid var(--border); background: #000;
+}
 .video-section .yt-thumb { margin-top: 0; border-radius: 0; }
 .video-section .video-preview { border-bottom: none; }
-.video-section video { max-height: 320px; }
-@media (min-width: 640px) {
-  .video-section {
-    margin: 2px 0 12px; border-radius: 10px; overflow: hidden;
-    border: 1px solid var(--border);
-  }
-  .video-section .yt-thumb { border-radius: 0; }
+.video-section video { max-height: 260px; }
+@media (max-width: 639px) {
+  .song-body { display: flex; flex-direction: column; }
+  .song-body > * { order: 0; }
+  .detail-grid { display: contents; }
+  .detail-grid .video-section { order: 99; margin: 14px -16px 0; border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; }
+  .detail-grid .meta-grid { order: 0; }
 }
 .actions-main { margin-top: 4px; }
 .actions-secondary { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }

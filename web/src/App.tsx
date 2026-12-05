@@ -1612,17 +1612,7 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
             </div>
           </div>
         </div>
-        <div className="body">
-          {!hideVideos && song.youtubeId && (
-            <div className="video-section"><YouTubePreview videoId={song.youtubeId} /></div>
-          )}
-          {!hideVideos && !song.youtubeId && song.hasVideo && song.video && (
-            <div className="video-section">
-              <div className="video-preview">
-                <video controls preload="metadata" src={mediaUrl(song.id, 'video')} />
-              </div>
-            </div>
-          )}
+        <div className="body song-body">
           {song.hasAudio && (
             <div className="preview-bar">
               <button className={`btn ${playerActive && playerPlaying ? 'primary' : ''}`} onClick={onPlayFull}>
@@ -1724,9 +1714,21 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
           )}
 
           {!editing && (
-            <dl className="meta-grid">
-              {meta.map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd>{v}</dd></div>)}
-            </dl>
+            <div className="detail-grid">
+              {!hideVideos && song.youtubeId && (
+                <div className="video-section"><YouTubePreview videoId={song.youtubeId} /></div>
+              )}
+              {!hideVideos && !song.youtubeId && song.hasVideo && song.video && (
+                <div className="video-section">
+                  <div className="video-preview">
+                    <video controls preload="metadata" src={mediaUrl(song.id, 'video')} />
+                  </div>
+                </div>
+              )}
+              <dl className="meta-grid">
+                {meta.map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd>{v}</dd></div>)}
+              </dl>
+            </div>
           )}
 
           {(() => {
