@@ -10,6 +10,37 @@ type Tab = 'songs' | 'artists' | 'albums' | 'playlists' | 'store';
 type SortMode = 'title' | 'artist' | 'year' | 'bpm' | 'votes' | 'newest';
 type ViewMode = 'grid' | 'list';
 
+/** Touch-drag-down-to-dismiss for bottom sheets/modals. */
+function useSwipeDown(onClose: () => void, threshold = 90) {
+  const startY = useRef<number | null>(null);
+  const [dragY, setDragY] = useState(0);
+  const dragging = useRef(false);
+  return {
+    dragY,
+    sheetStyle: {
+      transform: dragY ? `translateY(${dragY}px)` : undefined,
+      transition: dragging.current ? 'none' : 'transform .18s ease-out',
+    } as React.CSSProperties,
+    handlers: {
+      onTouchStart: (e: React.TouchEvent) => {
+        startY.current = e.touches[0].clientY;
+        dragging.current = true;
+      },
+      onTouchMove: (e: React.TouchEvent) => {
+        if (startY.current == null) return;
+        setDragY(Math.max(0, e.touches[0].clientY - startY.current));
+      },
+      onTouchEnd: () => {
+        dragging.current = false;
+        if (dragY > threshold) onClose();
+        else setDragY(0);
+        startY.current = null;
+      },
+      onTouchCancel: () => { dragging.current = false; setDragY(0); startY.current = null; },
+    },
+  };
+}
+
 export default function App() {
   const [tab, setTab] = useState<Tab>('songs');
   const [songs, setSongs] = useState<Song[]>([]);
@@ -59,6 +90,7 @@ export default function App() {
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     (localStorage.getItem('usdx-view') as ViewMode) || 'grid');
   const [theme, setTheme] = useState(() => localStorage.getItem('usdx-theme') ?? 'auto');
+  const queueSwipe = useSwipeDown(() => setQueueOpen(false));
 
   useEffect(() => {
     const root = document.documentElement;
@@ -283,7 +315,9 @@ export default function App() {
             </div>
 
             {scanning && <div className="notice">Scanning your UltraStar library…</div>}
-            {viewMode === 'grid' ? (
+            {scanning ? (
+              viewMode === 'grid' ? <SkeletonGrid /> : <SkeletonRows />
+            ) : viewMode === 'grid' ? (
               <div className="grid">
                 {filtered.map(s => (
                   <SongCard
@@ -320,8 +354,8 @@ export default function App() {
           </>
         )}
 
-        {tab === 'artists' && <ArtistsView songs={songs} onOpenArtist={setArtistView} />}
-        {tab === 'albums' && <AlbumsView songs={songs} onOpen={setSelected} />}
+        {tab === 'artists' && <ArtistsView songs={songs} loading={scanning} onOpenArtist={setArtistView} />}
+        {tab === 'albums' && <AlbumsView songs={songs} loading={scanning} onOpen={setSelected} />}
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} onOpen={setSelected} />}
         {tab === 'store' && <StoreView />}
       </main>
@@ -333,8 +367,9 @@ export default function App() {
 
       {queueOpen && (
         <div className="sheet-backdrop" onClick={() => setQueueOpen(false)}>
-          <div className="queue-sheet" onClick={e => e.stopPropagation()}>
-            <div className="sheet-head">
+          <div className="queue-sheet" style={queueSwipe.sheetStyle}
+            onClick={e => e.stopPropagation()}>
+            <div className="sheet-head sheet-grip-zone" {...queueSwipe.handlers}>
               <span className="sheet-title"><i className="bi bi-music-note-list" /> Queue</span>
               <button className="icon-btn" onClick={() => setQueueOpen(false)}><i className="bi bi-x-lg" /></button>
             </div>
@@ -379,6 +414,7 @@ function SettingsModal({ theme, onTheme, onClose }: {
   const [pass, setPass] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const swipe = useSwipeDown(onClose);
 
   useEffect(() => {
     api.settings().then(s => {
@@ -403,7 +439,8 @@ function SettingsModal({ theme, onTheme, onClose }: {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={e => e.stopPropagation()}>
+      <div className="modal" style={swipe.sheetStyle} onClick={e => e.stopPropagation()}>
+        <div className="sheet-grip-zone" {...swipe.handlers}><div className="sheet-grip" /></div>
         <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
         <div className="body">
           <h2 style={{ marginTop: 8 }}>Settings</h2>
@@ -434,6 +471,56 @@ function SettingsModal({ theme, onTheme, onClose }: {
           {settings && <div className="muted small">Stored at {settings.settingsPath}</div>}
         </div>
       </div>
+    </div>
+  );
+}
+
+// ---------- Skeleton loaders ----------
+
+function SkeletonGrid({ count = 12 }: { count?: number }) {
+  return (
+    <div className="grid">
+      {Array.from({ length: count }).map((_, i) => (
+        <div className="skel-card" key={i}>
+          <div className="skel skel-thumb" />
+          <div className="skel-body">
+            <div className="skel skel-line w60" />
+            <div className="skel skel-line w40" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SkeletonRows({ count = 6 }: { count?: number }) {
+  return (
+    <div className="list">
+      {Array.from({ length: count }).map((_, i) => (
+        <div className="list-item" key={i}>
+          <div className="skel skel-thumb-sm" />
+          <div className="grow">
+            <div className="skel skel-line w60" />
+            <div className="skel skel-line w40" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SkeletonStoreRows({ count = 6 }: { count?: number }) {
+  return (
+    <div className="store-results">
+      {Array.from({ length: count }).map((_, i) => (
+        <div className="store-row" key={i}>
+          <div className="skel store-cover" />
+          <div className="grow">
+            <div className="skel skel-line w60" />
+            <div className="skel skel-line w40" />
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -781,7 +868,7 @@ function QueueView({ party, onOpen }: { party: PartyState | null; onOpen: (s: So
     setMsg(`Wrote ${r.count} songs to "Party Queue.upl". In USDX, select the Party Queue playlist — it will reload automatically.`);
   }, '');
 
-  if (!party) return <div className="empty">Loading…</div>;
+  if (!party) return <SkeletonRows count={4} />;
 
   const nowSong = party.nowPlaying ? party.queue.find(q => q.songId === party.nowPlaying)?.song ?? null : null;
 
@@ -901,7 +988,7 @@ function PlaylistsView({ songs, party, onOpen }: {
     return m;
   }, [songs]);
 
-  if (!playlists) return <div className="empty">Loading…</div>;
+  if (!playlists) return <SkeletonRows count={5} />;
 
   return (
     <>
@@ -977,7 +1064,9 @@ function PlaylistsView({ songs, party, onOpen }: {
 
 // ---------- Artists & Albums browsing ----------
 
-function ArtistsView({ songs, onOpenArtist }: { songs: Song[]; onOpenArtist: (name: string) => void }) {
+function ArtistsView({ songs, loading, onOpenArtist }: {
+  songs: Song[]; loading?: boolean; onOpenArtist: (name: string) => void;
+}) {
   const [query, setQuery] = useState('');
   const artists = useMemo(() => {
     const m = new Map<string, { name: string; count: number; coverId: string | null }>();
@@ -1001,12 +1090,14 @@ function ArtistsView({ songs, onOpenArtist }: { songs: Song[]; onOpenArtist: (na
           <span className="count-label">{filtered.length} artists</span>
         </div>
       </div>
-      <div className="grid">
-        {filtered.map(a => (
-          <ArtistCard key={a.name} artist={a} onOpen={() => onOpenArtist(a.name)} />
-        ))}
-      </div>
-      {filtered.length === 0 && <div className="empty">No artists match.</div>}
+      {loading && artists.length === 0 ? <SkeletonGrid count={16} /> : (
+        <div className="grid">
+          {filtered.map(a => (
+            <ArtistCard key={a.name} artist={a} onOpen={() => onOpenArtist(a.name)} />
+          ))}
+        </div>
+      )}
+      {!loading && filtered.length === 0 && <div className="empty">No artists match.</div>}
     </>
   );
 }
@@ -1054,7 +1145,9 @@ function ArtistCard({ artist, onOpen }: { artist: ArtistInfo; onOpen: () => void
   );
 }
 
-function AlbumsView({ songs, onOpen }: { songs: Song[]; onOpen: (s: Song) => void }) {
+function AlbumsView({ songs, loading, onOpen }: {
+  songs: Song[]; loading?: boolean; onOpen: (s: Song) => void;
+}) {
   const [query, setQuery] = useState('');
   const [openAlbum, setOpenAlbum] = useState<string | null>(null);
   const albums = useMemo(() => {
@@ -1083,10 +1176,11 @@ function AlbumsView({ songs, onOpen }: { songs: Song[]; onOpen: (s: Song) => voi
           <span className="count-label">{filtered.length} albums</span>
         </div>
       </div>
-      <div className="grid">
-        {filtered.map(a => (
-          <div className="song-card" key={`${a.name}|${a.artist}`}
-            onClick={() => setOpenAlbum(openAlbum === `${a.name}|${a.artist}` ? null : `${a.name}|${a.artist}`)}>
+      {loading && albums.length === 0 ? <SkeletonGrid count={16} /> : (
+        <div className="grid">
+          {filtered.map(a => (
+            <div className="song-card" key={`${a.name}|${a.artist}`}
+              onClick={() => setOpenAlbum(openAlbum === `${a.name}|${a.artist}` ? null : `${a.name}|${a.artist}`)}>
             <div className="thumb">
               {a.coverId
                 ? <img src={mediaUrl(a.coverId, 'cover')} alt="" loading="lazy" />
@@ -1097,9 +1191,10 @@ function AlbumsView({ songs, onOpen }: { songs: Song[]; onOpen: (s: Song) => voi
               <div className="artist">{a.artist} · {a.count} song{a.count === 1 ? '' : 's'}</div>
             </div>
           </div>
-        ))}
-      </div>
-      {filtered.length === 0 && <div className="empty">No albums match.</div>}
+          ))}
+        </div>
+      )}
+      {!loading && filtered.length === 0 && <div className="empty">No albums match.</div>}
 
       {openAlbum && (() => {
         const a = albums.find(x => `${x.name}|${x.artist}` === openAlbum);
@@ -1190,7 +1285,7 @@ function ArtistModal({ name, party, onClose, onOpen }: {
           <div className="section-title">
             Discography {profile ? `(${profile.count} in library)` : ''}
           </div>
-          {!profile && !error && <div className="empty">Loading…</div>}
+          {!profile && !error && <SkeletonRows count={5} />}
           {profile && profile.songs.length === 0 && (
             <div className="empty">No songs by {name} in your library yet — find them in the Store tab.</div>
           )}
@@ -1307,7 +1402,11 @@ function StoreView() {
         {error && <div className="notice error">{error}</div>}
       </div>
 
-      {!result && featured && featured.length > 0 && (
+      {searching && !result ? (
+        <SkeletonStoreRows />
+      ) : !result && featured === null && status?.loggedIn ? (
+        <SkeletonStoreRows />
+      ) : !result && featured && featured.length > 0 && (
         <>
           <div className="section-title">New on usdb</div>
           <div className="store-results">
