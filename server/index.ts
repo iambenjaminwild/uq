@@ -11,6 +11,7 @@ import {
   listPlaylists, parsePlaylist, playlistFileName, writePlaylist,
 } from './playlists.js';
 import { UsdbClient, Store } from './usdb.js';
+import QRCode from 'qrcode';
 import type { StoreSong } from './usdb.js';
 import { getChart } from './charts.js';
 import { updateUltTags } from './ult.js';
@@ -55,6 +56,8 @@ function loadStoreConfig(file: Record<string, unknown>): StoreConfig {
 const fileConfig = loadFileConfig();
 const config = loadConfig(fileConfig);
 const storeConfig = loadStoreConfig(fileConfig);
+// Public URL phones use to reach UQ — encoded into the QR code USDX shows.
+const publicUrl = (process.env.UQ_PUBLIC_URL ?? (fileConfig.publicUrl as string) ?? '').replace(/\/+$/, '');
 
 // UI-saved settings (e.g. usdb login) persist next to the songs dir so they
 // survive container rebuilds — songsDir's parent is a mounted volume on NAS.
@@ -765,6 +768,71 @@ app.post('/api/usdx/autoqueue', (req, res) => {
   res.json({ ok: true, enabled: autoQueue });
 });
 
+// ---------- USDX player roster sync ----------
+// The patched USDX polls usdx-players.txt in the songs root; each line maps a
+// UQ player onto a USDX player slot as "slot|name|avatarfile|colorindex" so the
+// USDX name screen shows the UltraQueue roster. USDX's 16 colours (UThemes
+// GetPlayerColor) as [r,g,b]; UQ hex colours are mapped to the nearest.
+const USDX_PLAYERS_FILE = path.join(config.songsDir, 'usdx-players.txt');
+const USDX_QR_FILE = path.join(config.songsDir, 'usdx-qr.png');
+let qrWritePending = false;
+
+async function writeUsdxQr() {
+  if (!publicUrl || qrWritePending) return;
+  qrWritePending = true;
+  try {
+    const png = await QRCode.toBuffer(publicUrl, { width: 264, margin: 1 });
+    const tmp = USDX_QR_FILE + '.tmp';
+    fs.writeFileSync(tmp, png);
+    fs.renameSync(tmp, USDX_QR_FILE);
+  } catch { /* QR is best-effort */ } finally { qrWritePending = false; }
+}
+const USDX_PALETTE: [number, number, number][] = [
+  [5, 153, 204], [230, 0, 0], [0, 190, 0], [255, 255, 0], [255, 127, 0], [255, 110, 180],
+  [175, 0, 210], [218, 165, 32], [150, 150, 150], [0, 0, 220], [0, 110, 210], [0, 215, 215],
+  [210, 70, 0], [210, 0, 210], [110, 210, 0], [160, 210, 0],
+];
+
+function usdxColorIndex(hex: string | undefined): number {
+  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return 0;
+  const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
+  let best = 0, bestD = Infinity;
+  USDX_PALETTE.forEach(([pr, pg, pb], i) => {
+    const d = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2;
+    if (d < bestD) { bestD = d; best = i; }
+  });
+  return best + 1;
+}
+
+function syncUsdxPlayers() {
+  void writeUsdxQr();
+  try {
+    const list = players.list().slice(0, 12);
+    for (const f of fs.readdirSync(config.songsDir)) {
+      if (/^usdx-pavatar\d+\.(jpe?g|png|webp)$/i.test(f)) fs.rmSync(path.join(config.songsDir, f), { force: true });
+    }
+    if (!list.length) {
+      fs.rmSync(USDX_PLAYERS_FILE, { force: true });
+      return;
+    }
+    const lines = list.map((p, i) => {
+      const slot = i + 1;
+      const name = (p.usdxName || p.name).replace(/[|\r\n]/g, ' ').slice(0, 60);
+      let avatarFile = '';
+      const av = players.avatarPath(p.id);
+      const ext = av ? path.extname(av).toLowerCase() : '';
+      if (av && USDX_AVATAR_EXTS.has(ext)) {
+        avatarFile = `usdx-pavatar${slot}${ext}`;
+        fs.copyFileSync(av, path.join(config.songsDir, avatarFile));
+      }
+      return `${slot}|${name}|${avatarFile}|${usdxColorIndex(p.color)}`;
+    });
+    const tmp = USDX_PLAYERS_FILE + '.tmp';
+    fs.writeFileSync(tmp, lines.join('\n') + '\n');
+    fs.renameSync(tmp, USDX_PLAYERS_FILE);
+  } catch { /* songs dir unavailable — skip */ }
+}
+
 /** Receives USDX score rows synced from the Mac's Ultrastar.db. */
 app.post('/api/usdx/scores', (req, res) => {
   const { events } = req.body ?? {};
@@ -778,7 +846,9 @@ app.post('/api/players', (req, res) => {
   if (!name || typeof name !== 'string' || !name.trim()) {
     return res.status(400).json({ error: 'name required' });
   }
-  res.json({ player: players.create(name.trim(), typeof color === 'string' ? color : undefined) });
+  const created = players.create(name.trim(), typeof color === 'string' ? color : undefined);
+  syncUsdxPlayers();
+  res.json({ player: created });
 });
 
 app.patch('/api/players/:id', (req, res) => {
@@ -789,12 +859,15 @@ app.patch('/api/players/:id', (req, res) => {
     usdxName: usdxName === null || typeof usdxName === 'string' ? usdxName : undefined,
   });
   if (!p) return res.status(404).json({ error: 'not found' });
+  syncUsdxPlayers();
   res.json({ player: p });
 });
 
 app.delete('/api/players/:id', (req, res) => {
   players.removeAvatar(req.params.id);
-  res.json({ ok: players.remove(req.params.id) });
+  const ok = players.remove(req.params.id);
+  syncUsdxPlayers();
+  res.json({ ok });
 });
 
 const AVATAR_MIME: Record<string, string> = {
@@ -820,11 +893,13 @@ app.put('/api/players/:id/avatar', (req, res) => {
   }
   const ext = m[1] === 'jpeg' ? '.jpg' : m[1] === 'svg+xml' ? '.svg' : `.${m[1]}`;
   if (!players.saveAvatar(req.params.id, buf, ext)) return res.status(404).json({ error: 'player not found' });
+  syncUsdxPlayers();
   res.json({ ok: true });
 });
 
 app.delete('/api/players/:id/avatar', (req, res) => {
   players.removeAvatar(req.params.id);
+  syncUsdxPlayers();
   res.json({ ok: true });
 });
 
@@ -849,6 +924,7 @@ app.post('/api/players/:id/avatar/preset', (req, res) => {
   if (!players.installPreset(req.params.id, n)) {
     return res.status(404).json({ error: 'player not found or preset unavailable' });
   }
+  syncUsdxPlayers();
   res.json({ ok: true });
 });
 
@@ -984,6 +1060,7 @@ console.log(`Scanning ${config.songsDir} ...`);
 const t0 = Date.now();
 const result = library.scan();
 console.log(`Loaded ${result.songs} songs in ${result.ms}ms. Playlists dir: ${config.playlistsDir}`);
+syncUsdxPlayers();
 
 server.listen(config.port, config.host, () => {
   console.log(`USDX Companion listening on http://localhost:${config.port}`);

@@ -14,7 +14,15 @@ USDX source checkout, rebuild `game/ultrastardx`, and install it into
   main loop. `action=play` + `artist=`/`title=` selects the matching song and
   opens the sing screen; `action=stop` returns to the song browser. Commands
   carry `ts=` (epoch seconds) and are ignored after 120 s; the file is deleted
-  once read.
+  once read. Play commands may also carry `p1=`/`p2=` player names (saved via
+  `Ini.SaveNames`) and `avatar=` (image dropped next to the command file,
+  installed into USDX's avatar dir and assigned to player slot 1).
+  It also polls `usdx-players.txt` (`slot|name|avatarfile|colorindex` lines)
+  and maps the UltraQueue roster onto USDX's player slots — names, avatars
+  and colours — so the name screen shows UQ players.
+- `UScreenName.pas` (patch) — the player setup screen shows a vertical list of
+  synced UltraQueue players on the right and a QR code (`usdx-qr.png` in the
+  songs root, top-right) that phones can scan to open UltraQueue.
 - `usdx-bridge.patch` — diff against vanilla v2026.12.0 wiring the two units
   in (`UMain.pas`, `UScreenSingController.pas`, `UScreenScore.pas`,
   `UScreenMain.pas`, `ultrastardx.dpr`).

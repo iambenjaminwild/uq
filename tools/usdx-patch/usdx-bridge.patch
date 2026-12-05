@@ -41,6 +41,106 @@ index df7a6ae..c911720 100644
    SoundLib.StartBgMusic;
  
    ScreenSong.Mode := smNormal;
+diff --git a/src/screens/UScreenName.pas b/src/screens/UScreenName.pas
+index 91ac791..68c2133 100644
+--- a/src/screens/UScreenName.pas
++++ b/src/screens/UScreenName.pas
+@@ -39,8 +39,10 @@ interface
+   UFiles,
+   UIni,
+   UMenu,
++  UMenuStatic,
+   UMusic,
+   UNote,
++  URemoteCommands,
+   UScreenScore,
+   UScreenSingController,
+   UScreenHighScores,
+@@ -86,6 +88,12 @@   TScreenName = class(TMenu)
+ 
+       PlayerAvatarButton: array of integer;
+ 
++      // UltraQueue bridge: joined-player list + QR join code (right column)
++      UqRosterText:  array [0..UIni.IMaxPlayerCount-1] of integer;
++      UqRosterHeader: integer;
++      UqQrStatic:     integer;
++      UqQrCaption:    integer;
++
+     public
+       Goto_SingScreen: boolean; //If true then next Screen in SingScreen
+       
+@@ -822,6 +830,15 @@ constructor TScreenName.Create;
+ 
+   isScrolling := false;
+ 
++  // UltraQueue bridge widgets (right column, below the player slots)
++  UqRosterHeader := AddText(572, 284, 0, 0, 0, 0, 15, 0.65, 0.65, 0.75, 0,
++    'ULTRAQUEUE PLAYERS', false, 0, 1, false);
++  for I := 0 to UIni.IMaxPlayerCount - 1 do
++    UqRosterText[I] := AddText(572, 308 + I * 21, 0, 0, 0, 0, 19, 1, 1, 1, 0,
++      '', false, 0, 1, false);
++  UqQrStatic := -1;
++  UqQrCaption := -1;
++
+   GenerateAvatars();
+ 
+   NumVisibleAvatars := Theme.Name.PlayerScrollAvatar.NumAvatars;
+@@ -865,6 +882,7 @@ procedure TScreenName.SetPlayerAvatar(Player: integer);
+ procedure TScreenName.OnShow;
+ var
+   I: integer;
++  Dir, QRPath: IPath;
+ begin
+   inherited;
+ 
+@@ -906,6 +924,47 @@ procedure TScreenName.OnShow;
+ 
+   Interaction := 0;
+ 
++  // UltraQueue roster list (right column)
++  for I := 0 to UIni.IMaxPlayerCount - 1 do
++  begin
++    if I < UqRosterCount then
++      Text[UqRosterText[I]].Text := IntToStr(I + 1) + '. ' + Ini.Name[I]
++    else
++      Text[UqRosterText[I]].Text := '';
++    Text[UqRosterText[I]].Visible := (I < UqRosterCount);
++  end;
++  Text[UqRosterHeader].Visible := (UqRosterCount > 0);
++
++  // UltraQueue QR join code (top-right corner)
++  Dir := RemoteSongsDir;
++  if not Dir.Equals(PATH_NONE()) then
++  begin
++    QRPath := Dir.Append('usdx-qr.png');
++    if FileExists(QRPath.ToNative) then
++    begin
++      if UqQrStatic < 0 then
++      begin
++        UqQrStatic := Length(Statics);
++        SetLength(Statics, UqQrStatic + 1);
++        Statics[UqQrStatic] := TStatic.Create(Renderer.LoadTexture(QRPath));
++        Statics[UqQrStatic].Texture.X := 634;
++        Statics[UqQrStatic].Texture.Y := 12;
++        Statics[UqQrStatic].Texture.W := 132;
++        Statics[UqQrStatic].Texture.H := 132;
++        Statics[UqQrStatic].Texture.Z := 1;
++        Statics[UqQrStatic].Visible := true;
++      end
++      else
++        Statics[UqQrStatic].Visible := true;
++      if UqQrCaption < 0 then
++        UqQrCaption := AddText(634, 150, 0, 0, 0, 0, 14, 0.8, 0.8, 0.9, 1,
++          'Scan to join UltraQueue', false, 0, 1, false);
++      Text[UqQrCaption].Visible := true;
++    end
++    else if UqQrStatic >= 0 then
++      Statics[UqQrStatic].Visible := false;
++  end;
++
+   if not Help.SetHelpID(ID) then
+     Log.LogWarn('No Entry for Help-ID ' + ID, 'ScreenName');
+ end;
 diff --git a/src/screens/UScreenScore.pas b/src/screens/UScreenScore.pas
 index c887dde..153356e 100644
 --- a/src/screens/UScreenScore.pas

@@ -20,7 +20,16 @@ interface
   {$MODE Delphi}
 {$ENDIF}
 
+uses
+  UPath;
+
 procedure PollRemoteCommands;
+
+{ Songs root the bridge files live in (PATH_NONE when unknown). }
+function RemoteSongsDir: IPath;
+
+{ Number of UltraQueue players in the last synced roster (0 = none). }
+var UqRosterCount: integer;
 
 implementation
 
@@ -35,17 +44,19 @@ uses
   UIni,
   ULog,
   UNote,
-  UPath,
   UPathUtils,
   USongs;
 
 const
   COMMAND_FILE_NAME = 'usdx-command.ucmd';
+  PLAYERS_FILE_NAME = 'usdx-players.txt';
   POLL_INTERVAL_MS = 500;
 
 var
   CachedCommandFile: IPath = nil;
+  CachedPlayersFile: IPath = nil;
   LastPollTicks: cardinal = 0;
+  LastPlayersStamp: TDateTime = 0;
 
 function CommandPathFor(const SongDir: IPath): IPath;
 var
@@ -179,16 +190,77 @@ begin
   Result := (Ext = '.jpg') or (Ext = '.jpeg') or (Ext = '.png') or (Ext = '.webp');
 end;
 
+{ Copies Src into the first writable USDX avatar directory as
+  "ultraqueue-p<slot+1>.<ext>". Returns the destination path or PATH_NONE. }
+function InstallAvatarFile(const Src: IPath; const Slot: integer): IPath;
+var
+  I: integer;
+  Ext: UTF8String;
+  Dest: IPath;
+  Copied: boolean;
+begin
+  Result := PATH_NONE();
+  if (AvatarsPaths = nil) or (AvatarsPaths.Count = 0) or Src.Equals(PATH_NONE()) then
+    Exit;
+  if not FileExists(Src.ToNative) then
+  begin
+    Log.LogWarn('RemoteCommands: avatar file not found: ' + Src.ToUTF8, 'URemote');
+    Exit;
+  end;
+
+  Ext := LowerCase(ExtractFileExt(Src.ToUTF8));
+  if (Ext <> '.jpg') and (Ext <> '.jpeg') and (Ext <> '.png') and (Ext <> '.webp') then
+    Exit;
+
+  Copied := false;
+  for I := 0 to AvatarsPaths.Count - 1 do
+  begin
+    Dest := (AvatarsPaths[I] as IPath).Append(UTF8Decode('ultraqueue-p' + IntToStr(Slot + 1) + Ext));
+    try
+      if Src.CopyFile(Dest, false) then
+      begin
+        Result := Dest;
+        Copied := true;
+        Break;
+      end;
+    except
+      on E: Exception do
+        Log.LogWarn('RemoteCommands: avatar copy failed: ' + E.Message, 'URemote');
+    end;
+  end;
+  if not Copied or Result.Equals(PATH_NONE()) or (not FileExists(Result.ToNative)) then
+    Result := PATH_NONE();
+end;
+
+{ Computes the content MD5 USDX uses to identify an avatar file and registers
+  it in the runtime avatar list so the name screen picker can resolve it. }
+function RegisterAvatarHash(const AvatarFile: IPath): string;
+var
+  Len: integer;
+  Hash: string;
+begin
+  Result := '';
+  if AvatarFile.Equals(PATH_NONE()) then
+    Exit;
+  Hash := UpperCase(MD5Print(MD5File(AvatarFile.ToNative)));
+  if not AvatarHashExists(Hash) then
+  begin
+    Len := Length(AvatarsList);
+    SetLength(AvatarsList, Len + 1);
+    SetLength(AvatarsMD5, Len + 1);
+    AvatarsList[Len] := AvatarFile;
+    AvatarsMD5[Len] := Hash;
+  end;
+  Result := Hash;
+end;
+
 { Installs an avatar image dropped next to the command file into USDX's avatar
-  directory, registers its MD5 so the name screen's avatar picker resolves it,
-  and points player 1's avatar slot at it. avatar= (empty) clears the slot. }
+  directory and points player slot 0's avatar at it. avatar= (empty) clears. }
 procedure ApplyAvatar(const CommandFile: IPath; const AvatarParam: UTF8String; HasKey: boolean);
 var
-  I, Len: integer;
-  Name, Ext: UTF8String;
+  Name: UTF8String;
   Src, Dest: IPath;
   Hash: string;
-  Copied: boolean;
 begin
   if not HasKey or (AvatarsPaths = nil) or (AvatarsPaths.Count = 0) then
     Exit;
@@ -210,45 +282,14 @@ begin
   end;
 
   Src := CommandFile.GetParent().Append(UTF8Decode(Name));
-  if Src.Equals(PATH_NONE()) or (not FileExists(Src.ToNative)) then
-  begin
-    Log.LogWarn('RemoteCommands: avatar file not found: ' + Name, 'URemote');
-    Exit;
-  end;
-
-  Ext := LowerCase(ExtractFileExt(Name));
-  Copied := false;
-  Dest := PATH_NONE();
-  for I := 0 to AvatarsPaths.Count - 1 do
-  begin
-    Dest := (AvatarsPaths[I] as IPath).Append(UTF8Decode('ultraqueue-avatar' + Ext));
-    try
-      if Src.CopyFile(Dest, false) then
-      begin
-        Copied := true;
-        Break;
-      end;
-    except
-      on E: Exception do
-        Log.LogWarn('RemoteCommands: avatar copy failed: ' + E.Message, 'URemote');
-    end;
-  end;
-  if (not Copied) or Dest.Equals(PATH_NONE()) or (not FileExists(Dest.ToNative)) then
+  Dest := InstallAvatarFile(Src, 0);
+  if Dest.Equals(PATH_NONE()) then
   begin
     Log.LogWarn('RemoteCommands: could not install avatar ' + Name, 'URemote');
     Exit;
   end;
 
-  Hash := UpperCase(MD5Print(MD5File(Dest.ToNative)));
-  if not AvatarHashExists(Hash) then
-  begin
-    Len := Length(AvatarsList);
-    SetLength(AvatarsList, Len + 1);
-    SetLength(AvatarsMD5, Len + 1);
-    AvatarsList[Len] := Dest;
-    AvatarsMD5[Len] := Hash;
-  end;
-
+  Hash := RegisterAvatarHash(Dest);
   Ini.PlayerAvatar[0] := Hash;
   Ini.SavePlayerAvatars;
   AvatarPlayerTextures[1] := Avatars.AddAvatar(Dest).GetTexture;
@@ -331,6 +372,150 @@ begin
   end;
 end;
 
+{ Reads usdx-players.txt (written by UltraQueue): one "slot|name|avatar|color"
+  line per player. Maps the UltraQueue roster onto USDX's player slots so the
+  name screen shows UQ players with their avatars and colours. }
+procedure ApplyPlayersRoster(const Content: UTF8String; const Dir: IPath);
+var
+  Lines: TStringList;
+  I, P1, P2, P3, Slot, Idx, ColorIdx, Applied: integer;
+  Line, SlotStr, NameW, AvatarW, ColorStr: WideString;
+  AvatarSrc, AvatarDest: IPath;
+  Hash: string;
+begin
+  Lines := TStringList.Create;
+  try
+    Lines.Text := UTF8Decode(Content);
+    Applied := 0;
+    for I := 0 to Lines.Count - 1 do
+    begin
+      Line := Trim(Lines[I]);
+      if (Line = '') or (Line[1] = '#') then
+        Continue;
+      P1 := Pos('|', Line);
+      if P1 = 0 then Continue;
+      P2 := P1 + Pos('|', Copy(Line, P1 + 1, MaxInt));
+      if P2 <= P1 then Continue;
+      P3 := P2 + Pos('|', Copy(Line, P2 + 1, MaxInt));
+      if P3 <= P2 then Continue;
+
+      SlotStr := Trim(Copy(Line, 1, P1 - 1));
+      NameW := Trim(Copy(Line, P1 + 1, P2 - P1 - 1));
+      AvatarW := Trim(Copy(Line, P2 + 1, P3 - P2 - 1));
+      ColorStr := Trim(Copy(Line, P3 + 1, MaxInt));
+
+      Slot := StrToIntDef(UTF8Encode(SlotStr), 0);
+      if (Slot < 1) or (Slot > UIni.IMaxPlayerCount) then Continue;
+      Idx := Slot - 1;
+      Applied := Applied + 1;
+
+      if (Idx < Length(Ini.Name)) and (NameW <> '') then
+        Ini.Name[Idx] := UTF8Encode(NameW);
+
+      ColorIdx := StrToIntDef(UTF8Encode(ColorStr), 0);
+      if (ColorIdx >= 1) and (ColorIdx <= 16) and (Idx < Length(Ini.PlayerColor)) then
+      begin
+        Ini.PlayerColor[Idx] := ColorIdx;
+        Ini.SingColor[Idx] := ColorIdx;
+      end;
+
+      if AvatarW <> '' then
+      begin
+        AvatarSrc := Dir.Append(AvatarW);
+        AvatarDest := InstallAvatarFile(AvatarSrc, Idx);
+        if not AvatarDest.Equals(PATH_NONE()) then
+        begin
+          Hash := RegisterAvatarHash(AvatarDest);
+          Ini.PlayerAvatar[Idx] := Hash;
+          AvatarPlayerTextures[Slot] := Avatars.AddAvatar(AvatarDest).GetTexture;
+        end;
+      end
+      else
+      begin
+        Ini.PlayerAvatar[Idx] := '';
+        if Assigned(NoAvatarTexture[Slot]) then
+          AvatarPlayerTextures[Slot] := NoAvatarTexture[Slot];
+      end;
+    end;
+
+    UqRosterCount := Applied;
+    if Applied > 0 then
+    begin
+      Ini.SaveNames;
+      Ini.SavePlayerColors;
+      Ini.SavePlayerAvatars;
+      Log.LogInfo('RemoteCommands: synced ' + IntToStr(Applied) + ' players from UltraQueue', 'URemote');
+    end;
+  finally
+    Lines.Free;
+  end;
+end;
+
+function PlayersFileStamp(const F: IPath): TDateTime;
+var
+  SR: TSearchRec;
+begin
+  Result := 0;
+  if F.Equals(PATH_NONE()) then
+    Exit;
+  if FindFirst(F.ToNative, faAnyFile, SR) = 0 then
+  begin
+    Result := SR.Time;
+    FindClose(SR);
+  end;
+end;
+
+procedure PollPlayersFile;
+var
+  Stamp: TDateTime;
+  FS: TFileStream;
+  Buf: UTF8String;
+  Dir: IPath;
+begin
+  if CachedPlayersFile = nil then
+  begin
+    if CachedCommandFile = nil then
+      CachedCommandFile := CommandFilePath;
+    if (CachedCommandFile = nil) or CachedCommandFile.Equals(PATH_NONE()) then
+      Exit;
+    CachedPlayersFile := CachedCommandFile.GetParent().Append(PLAYERS_FILE_NAME);
+  end;
+  if CachedPlayersFile.Equals(PATH_NONE()) then
+    Exit;
+
+  Stamp := PlayersFileStamp(CachedPlayersFile);
+  if (Stamp = 0) or (Stamp = LastPlayersStamp) then
+    Exit;
+  LastPlayersStamp := Stamp;
+
+  try
+    FS := TFileStream.Create(CachedPlayersFile.ToNative, fmOpenRead or fmShareDenyNone);
+    try
+      SetLength(Buf, FS.Size);
+      if FS.Size > 0 then
+        FS.Read(PAnsiChar(Buf)^, FS.Size);
+    finally
+      FS.Free;
+    end;
+    Dir := CachedPlayersFile.GetParent();
+    if Length(Buf) > 0 then
+      ApplyPlayersRoster(Buf, Dir);
+  except
+    on E: Exception do
+      Log.LogWarn('RemoteCommands players poll failed: ' + E.Message, 'URemote');
+  end;
+end;
+
+function RemoteSongsDir: IPath;
+begin
+  if CachedCommandFile = nil then
+    CachedCommandFile := CommandFilePath;
+  if (CachedCommandFile <> nil) and (not CachedCommandFile.Equals(PATH_NONE())) then
+    Result := CachedCommandFile.GetParent()
+  else
+    Result := PATH_NONE();
+end;
+
 procedure PollRemoteCommands;
 var
   NowTicks: cardinal;
@@ -366,9 +551,12 @@ begin
     on E: Exception do
       Log.LogWarn('RemoteCommands poll failed: ' + E.Message, 'URemote');
   end;
+
+  PollPlayersFile;
 end;
 
 finalization
   CachedCommandFile := nil;
+  CachedPlayersFile := nil;
 
 end.

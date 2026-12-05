@@ -11,6 +11,8 @@ services:
       # container path shown in the volume mapping.
       USDX_SONGS_DIR: /music/ultrastar/songs
       USDX_PLAYLISTS_DIR: /music/ultrastar/playlists
+      # URL phones use to open UltraQueue — shown as a QR code in USDX.
+      UQ_PUBLIC_URL: http://192.168.50.251:8484
       PORT: "8484"
       HOST: 0.0.0.0
     volumes:
