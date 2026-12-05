@@ -72,46 +72,70 @@ export default function App() {
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [preview, setPreview] = useState<Song | null>(null);
+  const [playerMode, setPlayerMode] = useState<'snippet' | 'full'>('snippet');
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const [previewTime, setPreviewTime] = useState(0);
   const [previewDur, setPreviewDur] = useState(30);
-  const [previewStartSec, setPreviewStartSec] = useState(0);
+  const [mediaTime, setMediaTime] = useState(0);
+  const [mediaDur, setMediaDur] = useState(0);
   const previewRef = useRef<Song | null>(null);
   previewRef.current = preview;
-  const previewStartSecRef = useRef(0);
+  const modeRef = useRef<'snippet' | 'full'>('snippet');
+  const startRef = useRef(0);
   const PREVIEW_MS = 30000;
+
+  const loadTrack = (s: Song, mode: 'snippet' | 'full', autoplay: boolean) => {
+    const a = audioRef.current;
+    if (!a || !s.hasAudio) return;
+    previewRef.current = s;
+    modeRef.current = mode;
+    setPlayerMode(mode);
+    setPreview(s);
+    setPreviewTime(0);
+    setPreviewDur(mode === 'snippet' ? 30 : 0);
+    setMediaTime(0);
+    setMediaDur(0);
+    startRef.current = 0;
+    setPreviewPlaying(autoplay);
+    a.src = mediaUrl(s.id, 'audio');
+    if (autoplay) a.play().catch(() => setPreviewPlaying(false));
+  };
 
   useEffect(() => {
     const a = new Audio();
     a.preload = 'auto';
     audioRef.current = a;
-    // 30s snippet centered on the middle of the track
     a.addEventListener('loadedmetadata', () => {
       const dur = a.duration || 0;
-      const start = dur > PREVIEW_MS / 1000 ? Math.max(0, dur / 2 - PREVIEW_MS / 2000) : 0;
-      setPreviewStartSec(start);
-      previewStartSecRef.current = start;
-      setPreviewDur(Math.max(1, Math.min(30, dur - start)));
-      a.currentTime = start;
+      setMediaDur(dur);
+      if (modeRef.current === 'snippet') {
+        // 30s snippet centered on the middle of the track
+        const start = dur > PREVIEW_MS / 1000 ? Math.max(0, dur / 2 - PREVIEW_MS / 2000) : 0;
+        startRef.current = start;
+        setPreviewDur(Math.max(1, Math.min(30, dur - start)));
+        a.currentTime = start;
+      } else {
+        // full song from #PREVIEWSTART (or 0)
+        const start = Math.min((previewRef.current?.previewStartMs ?? 0) / 1000, Math.max(0, dur - 1));
+        startRef.current = start;
+        setPreviewDur(Math.max(1, dur - start));
+        a.currentTime = start;
+      }
     });
     a.addEventListener('timeupdate', () => {
-      const pos = Math.max(0, a.currentTime - previewStartSecRef.current);
+      setMediaTime(a.currentTime);
+      const pos = Math.max(0, a.currentTime - startRef.current);
       setPreviewTime(pos);
-      if (pos * 1000 >= PREVIEW_MS) a.pause();
+      if (modeRef.current === 'snippet' && pos * 1000 >= PREVIEW_MS) a.pause();
     });
     a.addEventListener('play', () => setPreviewPlaying(true));
     a.addEventListener('pause', () => setPreviewPlaying(false));
     a.addEventListener('ended', () => setPreviewPlaying(false));
     return () => a.pause();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const seekPreview = (posSec: number) => {
-    const a = audioRef.current;
-    if (!a) return;
-    a.currentTime = previewStartSecRef.current + Math.max(0, Math.min(posSec, previewDur));
-    setPreviewTime(Math.max(0, Math.min(posSec, previewDur)));
-  };
-
+  // card/row button: 30s middle-of-track snippet
   const togglePreview = (s: Song) => {
     const a = audioRef.current;
     if (!a || !s.hasAudio) return;
@@ -119,15 +143,32 @@ export default function App() {
       if (a.paused) a.play().catch(() => {}); else a.pause();
       return;
     }
-    previewRef.current = s;
-    setPreview(s);
-    setPreviewTime(0);
-    setPreviewDur(30);
-    previewStartSecRef.current = 0;
-    setPreviewStartSec(0);
-    setPreviewPlaying(true);
-    a.src = mediaUrl(s.id, 'audio');
-    a.play().catch(() => setPreviewPlaying(false));
+    loadTrack(s, 'snippet', true);
+  };
+
+  // song modal: full-length playback
+  const toggleFull = (s: Song) => {
+    const a = audioRef.current;
+    if (!a || !s.hasAudio) return;
+    if (preview?.id === s.id && modeRef.current === 'full') {
+      if (a.paused) a.play().catch(() => {}); else a.pause();
+      return;
+    }
+    loadTrack(s, 'full', true);
+  };
+
+  const togglePlayPause = () => {
+    const a = audioRef.current;
+    if (!a) return;
+    if (a.paused) a.play().catch(() => {}); else a.pause();
+  };
+
+  const seekPlayer = (posSec: number) => {
+    const a = audioRef.current;
+    if (!a) return;
+    a.currentTime = startRef.current + Math.max(0, Math.min(posSec, previewDur));
+    setPreviewTime(Math.max(0, Math.min(posSec, previewDur)));
+    setMediaTime(a.currentTime);
   };
 
   const stopPreview = () => {
@@ -446,7 +487,7 @@ export default function App() {
       {preview && preview.hasAudio && (
         <div className="mini-player">
           <div className="mp-top">
-            <span className="mp-label"><i className="bi bi-earbuds" /> Preview</span>
+            <span className="mp-label"><i className="bi bi-earbuds" /> {playerMode === 'full' ? 'Playing' : 'Preview'}</span>
             <span className="mp-time">{fmtTime(previewTime)} / {fmtTime(previewDur)}</span>
           </div>
           <div className="mp-row">
@@ -458,7 +499,7 @@ export default function App() {
               <div className="mp-artist">{preview.artist}</div>
             </div>
             {previewPlaying && <span className="eq"><i /><i /><i /></span>}
-            <button className="mp-btn" onClick={() => togglePreview(preview)}>
+            <button className="mp-btn" onClick={togglePlayPause}>
               <i className={`bi ${previewPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
             </button>
             <button className="mp-btn" onClick={stopPreview}><i className="bi bi-x-lg" /></button>
@@ -467,10 +508,10 @@ export default function App() {
             className="mp-scrub"
             type="range"
             min={0}
-            max={previewDur}
+            max={previewDur || 0.1}
             step={0.1}
             value={Math.min(previewTime, previewDur)}
-            onChange={e => seekPreview(parseFloat(e.target.value))}
+            onChange={e => seekPlayer(parseFloat(e.target.value))}
           />
         </div>
       )}
@@ -512,9 +553,12 @@ export default function App() {
           onChanged={rescan}
           onOpenArtist={name => { setSelected(null); setArtistView(name); }}
           onSwapSong={setSelected}
-          onPreview={() => togglePreview(selected)}
-          previewActive={preview?.id === selected.id}
-          previewPlaying={previewPlaying}
+          onPlayFull={() => toggleFull(selected)}
+          playerActive={preview?.id === selected.id}
+          playerPlaying={previewPlaying}
+          playerTime={previewTime}
+          playerDur={previewDur}
+          onSeek={seekPlayer}
           onClose={() => setSelected(null)}
         />
       )}
@@ -729,12 +773,12 @@ function SongRow({ song, votes, queued, fav, selectMode, checked, previewActive,
   );
 }
 
-function SongModal({ song, party, fav, previewActive, previewPlaying, onToggleFav, onChanged, onOpenArtist, onSwapSong, onPreview, onClose }: {
+function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, playerDur, onToggleFav, onChanged, onOpenArtist, onSwapSong, onPlayFull, onSeek, onClose }: {
   song: Song; party: PartyState | null; fav: boolean;
-  previewActive: boolean; previewPlaying: boolean;
+  playerActive: boolean; playerPlaying: boolean; playerTime: number; playerDur: number;
   onToggleFav: () => void; onChanged: () => void;
   onOpenArtist: (name: string) => void; onSwapSong: (s: Song) => void;
-  onPreview: () => void; onClose: () => void;
+  onPlayFull: () => void; onSeek: (posSec: number) => void; onClose: () => void;
 }) {
   const [addingTo, setAddingTo] = useState('');
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
@@ -850,13 +894,27 @@ function SongModal({ song, party, fav, previewActive, previewPlaying, onToggleFa
         <div className="body">
           {song.hasAudio && (
             <div className="preview-bar">
-              <button className={`btn ${previewActive && previewPlaying ? 'primary' : ''}`} onClick={onPreview}>
-                {previewActive && previewPlaying
-                  ? <><i className="bi bi-pause-fill" /> Pause preview</>
-                  : <><i className="bi bi-play-fill" /> Play 30s preview</>}
+              <button className={`btn ${playerActive && playerPlaying ? 'primary' : ''}`} onClick={onPlayFull}>
+                {playerActive && playerPlaying
+                  ? <><i className="bi bi-pause-fill" /> Pause</>
+                  : <><i className="bi bi-play-fill" /> Play</>}
               </button>
-              {previewActive && previewPlaying && <span className="eq"><i /><i /><i /></span>}
-              <span className="preview-hint">30s preview from the middle · keeps playing if you close</span>
+              {playerActive && (
+                <>
+                  <span className="eq"><i /><i /><i /></span>
+                  <input
+                    className="mp-scrub modal-scrub"
+                    type="range"
+                    min={0}
+                    max={playerDur || 0.1}
+                    step={0.1}
+                    value={Math.min(playerTime, playerDur)}
+                    onChange={e => onSeek(parseFloat(e.target.value))}
+                  />
+                  <span className="preview-hint">{fmtTime(playerTime)} / {fmtTime(playerDur)}</span>
+                </>
+              )}
+              {!playerActive && <span className="preview-hint">plays the full track · keeps playing if you close</span>}
             </div>
           )}
 
@@ -1387,7 +1445,45 @@ function AlbumsView({ songs, loading, onOpen }: {
 
 // ---------- Artist profile ----------
 
-interface WikiSummary { title?: string; extract?: string; thumbnail?: { source: string } }
+interface WikiSummary { title?: string; extract?: string; thumbnail?: { source: string }; type?: string }
+
+const MUSIC_RE = /singer|band|musician|rapper|songwriter|record producer|\bDJ\b|duo|group|symphony|album|song/i;
+const SKIP_TITLE_RE = /^(list of|category|template|file|portal|draft)/i;
+
+/** Resolve an artist name to the best Wikipedia page, disambiguating music acts. */
+async function fetchWikiSummary(name: string): Promise<WikiSummary | null> {
+  const titles = [name];
+  try {
+    const q = `"${name}" band OR singer OR musician OR group OR rapper OR duo`;
+    const r = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=6&format=json&origin=*`);
+    if (r.ok) {
+      const d = await r.json();
+      for (const h of d?.query?.search ?? []) {
+        if (h.title && !SKIP_TITLE_RE.test(h.title)) titles.push(h.title);
+      }
+    }
+  } catch { /* search is best-effort */ }
+
+  const pages = await Promise.all(titles.slice(0, 8).map(async t => {
+    try {
+      const r = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t)}`);
+      if (!r.ok) return null;
+      const d = (await r.json()) as WikiSummary;
+      return d && d.type !== 'disambiguation' ? d : null;
+    } catch { return null; }
+  }));
+
+  const scored = pages
+    .map((p, i) => {
+      if (!p) return null;
+      // prefer pages that actually describe a music act; plain name wins ties
+      const score = (MUSIC_RE.test(p.extract ?? '') ? 2 : 0) + (i === 0 ? 0.5 : 0);
+      return { p, score };
+    })
+    .filter((x): x is { p: WikiSummary; score: number } => !!x)
+    .sort((a, b) => b.score - a.score);
+  return scored[0]?.p ?? null;
+}
 
 function ArtistModal({ name, party, onClose, onOpen }: {
   name: string; party: PartyState | null;
@@ -1404,10 +1500,7 @@ function ArtistModal({ name, party, onClose, onOpen }: {
     setProfile(null); setWiki(null); setMenuFor(null); setPlMsg('');
     api.artist(name).then(setProfile).catch(e => setError((e as Error).message));
     api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
-    fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name)}`)
-      .then(r => r.ok ? r.json() : null)
-      .then(setWiki)
-      .catch(() => {});
+    fetchWikiSummary(name).then(setWiki).catch(() => {});
   }, [name]);
 
   const voteCount = (id: string) => party?.votes[id]?.count ?? 0;
@@ -1466,7 +1559,14 @@ function ArtistModal({ name, party, onClose, onOpen }: {
           {plMsg && <div className="notice">{plMsg}</div>}
 
           {wiki?.extract && (
-            <p className="artist-about muted">{wiki.extract}</p>
+            <>
+              <p className="artist-about muted">{wiki.extract}</p>
+              {wiki.title && wiki.title !== name && (
+                <a className="wiki-link" href={`https://en.wikipedia.org/wiki/${encodeURIComponent(wiki.title)}`} target="_blank" rel="noreferrer">
+                  Wikipedia: {wiki.title} <i className="bi bi-box-arrow-up-right" />
+                </a>
+              )}
+            </>
           )}
 
           {profile && profile.topTracks.length > 0 && (
