@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { api, mediaUrl, type ArtistProfile, type PartyState, type Playlist, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type UsdxStatus } from './api';
 import { ensureName, setVoterName, voterId, voterName } from './voter';
-import { useParty } from './useParty';
+import { useParty, useUsdxNowPlaying } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import './styles.css';
 
@@ -69,6 +69,7 @@ export default function App() {
     catch { return new Set(); }
   });
   const party = useParty();
+  const usdxNow = useUsdxNowPlaying();
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [preview, setPreview] = useState<Song | null>(null);
@@ -178,11 +179,18 @@ export default function App() {
     setPreviewPlaying(false);
   };
 
-  const nowSong = party?.nowPlaying
+  // real USDX now-playing (patched build) takes priority over the manual marker
+  const usdxSong = usdxNow?.state === 'playing' && usdxNow.songId
+    ? songs.find(s => s.id === usdxNow.songId) ?? null
+    : null;
+  const npDisplay = usdxNow?.state === 'playing'
+    ? { title: usdxNow.title || usdxSong?.title || 'Unknown', artist: usdxNow.artist || usdxSong?.artist || '', song: usdxSong }
+    : null;
+  const nowSong = npDisplay?.song ?? (party?.nowPlaying
     ? songs.find(s => s.id === party.nowPlaying)
       ?? party.queue.find(q => q.songId === party.nowPlaying)?.song
       ?? null
-    : null;
+    : null);
 
   useEffect(() => {
     api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
@@ -517,10 +525,16 @@ export default function App() {
       )}
 
       <div className="fab-row">
-        {nowSong && (
-          <button className="np-pill" onClick={() => setQueueOpen(true)} title="Now playing">
+        {(npDisplay || nowSong) && (
+          <button className="np-pill" title="Now playing"
+            onClick={() => {
+              const s = npDisplay?.song ?? nowSong;
+              if (s) { ensureName(); setSelected(s); } else setQueueOpen(true);
+            }}>
             <span className="eq"><i /><i /><i /></span>
-            <span className="np-text">{nowSong.title} — {nowSong.artist}</span>
+            <span className="np-text">
+              {npDisplay ? `${npDisplay.title} — ${npDisplay.artist}` : `${nowSong!.title} — ${nowSong!.artist}`}
+            </span>
           </button>
         )}
         <button className="queue-fab" onClick={() => setQueueOpen(true)}>

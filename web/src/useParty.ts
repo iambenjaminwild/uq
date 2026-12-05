@@ -26,3 +26,25 @@ export function useParty(): PartyState | null {
 
   return state;
 }
+
+export interface UsdxNow {
+  state: 'playing' | 'idle' | string;
+  artist: string;
+  title: string;
+  songId: string | null;
+  at: number;
+}
+
+/** Live "now playing" state reported by a patched USDX build, via socket. */
+export function useUsdxNowPlaying(): UsdxNow | null {
+  const [np, setNp] = useState<UsdxNow | null>(null);
+
+  useEffect(() => {
+    const s = getSocket();
+    const onNp = (p: UsdxNow) => setNp(p);
+    s.on('usdxNow', onNp);
+    return () => { s.off('usdxNow', onNp); };
+  }, []);
+
+  return np;
+}

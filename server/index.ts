@@ -100,6 +100,38 @@ function broadcastParty() {
 }
 party.onChange(broadcastParty);
 
+// ---------- USDX now-playing bridge ----------
+// A patched USDX build writes usdx-nowplaying.json into the songs root whenever
+// a song starts/ends. We poll it and broadcast changes to clients.
+const NOWPLAYING_FILE = path.join(config.songsDir, 'usdx-nowplaying.json');
+let lastNpRaw: string | null = null;
+let lastNpPayload: { state: string; artist: string; title: string; songId: string | null; at: number } | null = null;
+
+function readNowPlaying() {
+  let raw: string;
+  try { raw = fs.readFileSync(NOWPLAYING_FILE, 'utf8'); } catch { return; }
+  if (raw === lastNpRaw) return;
+  lastNpRaw = raw;
+  const kv = new Map<string, string>();
+  for (const line of raw.split(/\r?\n/)) {
+    const i = line.indexOf('=');
+    if (i > 0) kv.set(line.slice(0, i), line.slice(i + 1));
+  }
+  const artist = kv.get('artist') ?? '';
+  const title = kv.get('title') ?? '';
+  const state = kv.get('state') === 'playing' ? 'playing' : 'idle';
+  let songId: string | null = null;
+  if (state === 'playing') {
+    const key = `${artist} : ${title}`;
+    songId = library.byArtistTitle.get(key)?.id
+      ?? library.songs.find(s => s.artistTitle.toLowerCase() === key.toLowerCase())?.id
+      ?? null;
+  }
+  lastNpPayload = { state, artist, title, songId, at: Date.now() };
+  io.emit('usdxNow', lastNpPayload);
+}
+setInterval(readNowPlaying, 1500).unref();
+
 // ---------- API ----------
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, songs: library.songs.length, scanning: library.scanning });
@@ -561,6 +593,7 @@ const io = new Server(server, { cors: { origin: true } });
 io.on('connection', socket => {
   socket.emit('party', partyPayload());
   socket.emit('store', store.status());
+  if (lastNpPayload) socket.emit('usdxNow', lastNpPayload);
   socket.on('vote', ({ voterId, name, songId }) => {
     const song = songId ? library.song(String(songId)) : null;
     if (voterId && song) party.vote(String(voterId), String(name ?? 'Guest').slice(0, 40), song.id);
