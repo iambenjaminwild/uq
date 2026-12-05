@@ -692,11 +692,11 @@ audio { width: 100%; margin: 10px 0; }
 }
 .lb-row.active { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .lb-rank { font-weight: 700; }
-.lb-name { display: flex; align-items: center; gap: 8px; font-weight: 600; min-width: 0; }
+.lb-name { display: flex; align-items: center; gap: 8px; font-weight: 600; min-width: 0; flex-wrap: wrap; row-gap: 2px; }
 .lb-you {
   font-style: normal; font-size: 10px; font-weight: 700; text-transform: uppercase;
   color: var(--accent); border: 1px solid var(--accent); border-radius: 999px;
-  padding: 1px 6px; margin-left: 4px;
+  padding: 1px 6px; margin-left: 4px; flex-shrink: 0; white-space: nowrap;
 }
 .lb-total { font-weight: 800; color: var(--accent); }
 .lb-actions { display: flex; gap: 6px; align-items: center; }
@@ -706,6 +706,28 @@ audio { width: 100%; margin: 10px 0; }
   .lb-head > span:nth-child(n+5):nth-child(-n+9) { display: none; }
 }
 .players-modal { max-width: 720px; }
+.welcome-modal { max-width: 420px; }
+.welcome-hero {
+  padding: 26px 20px 14px; text-align: center;
+  background: linear-gradient(160deg, rgba(139,92,246,.18), transparent 70%);
+}
+.welcome-hero .logo { font-weight: 800; }
+.welcome-players {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;
+}
+.welcome-player {
+  display: inline-flex; align-items: center; gap: 7px;
+  background: var(--bg3); border: 1px solid var(--border);
+  border-radius: 999px; padding: 7px 14px; font-size: 14px;
+  color: var(--text); cursor: pointer; font-weight: 600;
+}
+.welcome-player:hover { border-color: var(--accent); }
+.welcome-guest {
+  width: 100%; justify-content: center; margin-top: 14px;
+  background: transparent; border: 1px dashed var(--border);
+  color: var(--muted);
+}
+.welcome-guest:hover { color: var(--text); border-color: var(--accent); }
 
 /* ---------- Logo ---------- */
 .logo { letter-spacing: -0.5px; }

@@ -66,6 +66,7 @@ export default function App() {
   const [name, setName] = useState(voterName());
   const [showSettings, setShowSettings] = useState(false);
   const [showPlayers, setShowPlayers] = useState(false);
+  const [showWelcome, setShowWelcome] = useState(false);
   const [favorites, setFavorites] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem('usdx-favorites') ?? '[]')); }
     catch { return new Set(); }
@@ -253,7 +254,11 @@ export default function App() {
   // resolve the stored player profile once on load
   useEffect(() => {
     const pid = storedPlayerId();
-    if (!pid) return;
+    if (!pid) {
+      // first-run welcome: join as a player or browse as guest
+      if (!localStorage.getItem('usdx-guest-ok')) setShowWelcome(true);
+      return;
+    }
     api.players().then(r => {
       const p = r.players.find(x => x.id === pid) ?? null;
       setActivePlayer(p);
@@ -607,6 +612,12 @@ export default function App() {
       {showSettings && (
         <SettingsModal theme={theme} onTheme={changeTheme} onClose={() => setShowSettings(false)} />
       )}
+      {showWelcome && (
+        <WelcomeModal
+          onJoined={p => { setActivePlayer(p); setName(p.name); setShowWelcome(false); }}
+          onGuest={() => { localStorage.setItem('usdx-guest-ok', '1'); setShowWelcome(false); }}
+        />
+      )}
       {showPlayers && (
         <div className="modal-backdrop" onClick={() => setShowPlayers(false)}>
           <div className="modal players-modal" onClick={e => e.stopPropagation()}>
@@ -617,6 +628,83 @@ export default function App() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function WelcomeModal({ onJoined, onGuest }: {
+  onJoined: (p: Player) => void;
+  onGuest: () => void;
+}) {
+  const [players, setPlayers] = useState<Player[] | null>(null);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api.players().then(r => setPlayers(r.players)).catch(() => setPlayers([]));
+  }, []);
+
+  const join = async (p?: Player) => {
+    setBusy(true); setError('');
+    try {
+      let player = p;
+      if (!player) {
+        const n = name.trim();
+        if (!n) { setBusy(false); return; }
+        // reuse an existing player with the same name if there is one
+        const existing = players?.find(x => x.name.toLowerCase() === n.toLowerCase());
+        player = existing ?? (await api.createPlayer(n)).player;
+      }
+      setPlayerId(player.id);
+      setVoterName(player.name);
+      await api.setName(voterId(), player.name).catch(() => {});
+      onJoined(player);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop">
+      <div className="modal welcome-modal" onClick={e => e.stopPropagation()}>
+        <div className="welcome-hero">
+          <div className="logo" style={{ fontSize: 34 }}>U<span>Q</span></div>
+          <p className="muted">UltraQueue — your karaoke companion</p>
+        </div>
+        <div className="body">
+          <h3 style={{ marginTop: 0 }}>Join as a player</h3>
+          <p className="muted small" style={{ marginTop: -4 }}>
+            Track votes, queue adds and USDX scores on the leaderboard.
+          </p>
+          {players === null ? <SkeletonRows count={2} /> : players.length > 0 && (
+            <div className="welcome-players">
+              {players.map(p => (
+                <button key={p.id} className="welcome-player" disabled={busy} onClick={() => join(p)}>
+                  <span className="player-dot" style={{ background: p.color }} />
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="player-create" style={{ marginTop: 10 }}>
+            <input value={name} onChange={e => setName(e.target.value)}
+              placeholder="Or type a new name…" maxLength={40}
+              onKeyDown={e => e.key === 'Enter' && join()} />
+            <button className="btn primary" onClick={() => join()} disabled={busy || !name.trim()}>
+              {busy ? '…' : 'Join'}
+            </button>
+          </div>
+          {error && <div className="notice error">{error}</div>}
+          <button className="btn welcome-guest" onClick={onGuest} disabled={busy}>
+            <i className="bi bi-eye" /> Browse as guest
+          </button>
+          <p className="muted small" style={{ textAlign: 'center', marginBottom: 0 }}>
+            You can switch anytime from the name chip up top.
+          </p>
+        </div>
+      </div>
     </div>
   );
 }
@@ -655,7 +743,12 @@ function PlayersView({ activePlayer, onActiveChange }: {
 
   const activate = (p: Player | null) => {
     setPlayerId(p?.id ?? null);
-    if (p) setVoterName(p.name);
+    if (p) {
+      setVoterName(p.name);
+      localStorage.removeItem('usdx-guest-ok');
+    } else {
+      localStorage.setItem('usdx-guest-ok', '1');
+    }
     onActiveChange(p);
     setMsg(p ? `Now playing as ${p.name} — votes and queue adds count toward their stats.` : 'Back to guest mode.');
   };
