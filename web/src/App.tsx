@@ -75,24 +75,27 @@ export default function App() {
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const [previewTime, setPreviewTime] = useState(0);
   const [previewDur, setPreviewDur] = useState(30);
+  const [previewStartSec, setPreviewStartSec] = useState(0);
   const previewRef = useRef<Song | null>(null);
   previewRef.current = preview;
+  const previewStartSecRef = useRef(0);
   const PREVIEW_MS = 30000;
 
   useEffect(() => {
     const a = new Audio();
     a.preload = 'auto';
     audioRef.current = a;
-    const snippetStart = () => (previewRef.current?.previewStartMs ?? 0) / 1000;
+    // 30s snippet centered on the middle of the track
     a.addEventListener('loadedmetadata', () => {
-      const t = previewRef.current?.previewStartMs;
-      if (t && t > 0) a.currentTime = t / 1000;
-      const start = snippetStart();
-      setPreviewDur(Math.max(1, Math.min(30, (a.duration || 30) - start)));
+      const dur = a.duration || 0;
+      const start = dur > PREVIEW_MS / 1000 ? Math.max(0, dur / 2 - PREVIEW_MS / 2000) : 0;
+      setPreviewStartSec(start);
+      previewStartSecRef.current = start;
+      setPreviewDur(Math.max(1, Math.min(30, dur - start)));
+      a.currentTime = start;
     });
     a.addEventListener('timeupdate', () => {
-      const start = snippetStart();
-      const pos = Math.max(0, a.currentTime - start);
+      const pos = Math.max(0, a.currentTime - previewStartSecRef.current);
       setPreviewTime(pos);
       if (pos * 1000 >= PREVIEW_MS) a.pause();
     });
@@ -105,10 +108,9 @@ export default function App() {
   const seekPreview = (posSec: number) => {
     const a = audioRef.current;
     if (!a) return;
-    a.currentTime = snippetStartSec() + Math.max(0, Math.min(posSec, previewDur));
+    a.currentTime = previewStartSecRef.current + Math.max(0, Math.min(posSec, previewDur));
     setPreviewTime(Math.max(0, Math.min(posSec, previewDur)));
   };
-  const snippetStartSec = () => (previewRef.current?.previewStartMs ?? 0) / 1000;
 
   const togglePreview = (s: Song) => {
     const a = audioRef.current;
@@ -121,6 +123,8 @@ export default function App() {
     setPreview(s);
     setPreviewTime(0);
     setPreviewDur(30);
+    previewStartSecRef.current = 0;
+    setPreviewStartSec(0);
     setPreviewPlaying(true);
     a.src = mediaUrl(s.id, 'audio');
     a.play().catch(() => setPreviewPlaying(false));
@@ -852,7 +856,7 @@ function SongModal({ song, party, fav, previewActive, previewPlaying, onToggleFa
                   : <><i className="bi bi-play-fill" /> Play 30s preview</>}
               </button>
               {previewActive && previewPlaying && <span className="eq"><i /><i /><i /></span>}
-              <span className="preview-hint">preview starts at {Math.floor(((detail ?? song).previewStartMs ?? 0) / 1000)}s · keeps playing if you close</span>
+              <span className="preview-hint">30s preview from the middle · keeps playing if you close</span>
             </div>
           )}
 
