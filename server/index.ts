@@ -64,10 +64,16 @@ const publicUrl = (process.env.UQ_PUBLIC_URL ?? (fileConfig.publicUrl as string)
 const settingsPath = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue.json');
 const llmConfig: { enabled: boolean; baseUrl: string; model: string; key: string } =
   { enabled: false, baseUrl: '', model: '', key: '' };
+const integrations = { musicbrainz: true, autoCover: true };
 try {
   const saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
   if (typeof saved.usdbUser === 'string') storeConfig.user = saved.usdbUser;
   if (typeof saved.usdbPass === 'string') storeConfig.pass = saved.usdbPass;
+  if (saved.integrations && typeof saved.integrations === 'object') {
+    const i = saved.integrations as Record<string, unknown>;
+    if (typeof i.musicbrainz === 'boolean') integrations.musicbrainz = i.musicbrainz;
+    if (typeof i.autoCover === 'boolean') integrations.autoCover = i.autoCover;
+  }
   if (saved.llm && typeof saved.llm === 'object') {
     const l = saved.llm as Record<string, unknown>;
     if (typeof l.enabled === 'boolean') llmConfig.enabled = l.enabled;
@@ -289,6 +295,9 @@ app.delete('/api/library/:id', (req, res) => {
 
 /** Try to fetch cover art for a song (Deezer, then iTunes) and write cover.jpg + #COVER tag. */
 app.post('/api/library/:id/fix-cover', async (req, res) => {
+  if (!integrations.autoCover) {
+    return res.status(403).json({ error: 'automatic cover art is disabled (Settings → Integrations)' });
+  }
   const song = library.song(req.params.id);
   const ultPath = songUltPath(req.params.id);
   if (!song || !ultPath) return res.status(404).json({ error: 'not found' });
@@ -334,6 +343,9 @@ app.post('/api/library/:id/fix-cover', async (req, res) => {
 
 /** Apply metadata + cover art from a MusicBrainz release/release-group link. */
 app.post('/api/library/:id/musicbrainz', async (req, res) => {
+  if (!integrations.musicbrainz) {
+    return res.status(403).json({ error: 'MusicBrainz integration is disabled (Settings → Integrations)' });
+  }
   const song = library.song(req.params.id);
   const ultPath = songUltPath(req.params.id);
   if (!song || !ultPath) return res.status(404).json({ error: 'not found' });
@@ -482,14 +494,16 @@ app.get('/api/settings', (_req, res) => {
       model: llmConfig.model,
       keySet: !!llmConfig.key,
     },
+    integrations: { ...integrations },
     settingsPath,
   });
 });
 
 app.put('/api/settings', (req, res) => {
-  const { usdbUser, usdbPass, llm } = (req.body ?? {}) as {
+  const { usdbUser, usdbPass, llm, integrations: integ } = (req.body ?? {}) as {
     usdbUser?: string; usdbPass?: string;
     llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
+    integrations?: { musicbrainz?: boolean; autoCover?: boolean };
   };
   let saved: Record<string, unknown> = {};
   try { saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { /* fresh */ }
@@ -507,6 +521,11 @@ app.put('/api/settings', (req, res) => {
     if (llm.model !== undefined) llmConfig.model = llm.model.trim();
     if (llm.key !== undefined) llmConfig.key = llm.key;
     saved.llm = { ...llmConfig };
+  }
+  if (integ && typeof integ === 'object') {
+    if (integ.musicbrainz !== undefined) integrations.musicbrainz = !!integ.musicbrainz;
+    if (integ.autoCover !== undefined) integrations.autoCover = !!integ.autoCover;
+    saved.integrations = { ...integrations };
   }
   fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
   fs.writeFileSync(settingsPath, JSON.stringify(saved, null, 2), 'utf8');

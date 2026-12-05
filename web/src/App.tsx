@@ -82,6 +82,7 @@ export default function App() {
   const [selected, setSelected] = useState<Song | null>(null);
   const [name, setName] = useState(voterName());
   const [showSettings, setShowSettings] = useState(false);
+  const [integrations, setIntegrations] = useState({ musicbrainz: true, autoCover: true });
   const [showPlayers, setShowPlayers] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
   const [favorites, setFavorites] = useState<Set<string>>(() => {
@@ -214,6 +215,7 @@ export default function App() {
 
   useEffect(() => {
     api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
+    api.settings().then(s => { if (s.integrations) setIntegrations(s.integrations); }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -640,6 +642,7 @@ export default function App() {
           playerTime={previewTime}
           playerDur={previewDur}
           onSeek={seekPlayer}
+          integrations={integrations}
           onClose={() => setSelected(null)}
         />
       )}
@@ -653,7 +656,8 @@ export default function App() {
       )}
       {showSettings && (
         <SettingsModal theme={theme} onTheme={changeTheme} onClose={() => setShowSettings(false)}
-          hiddenTabs={hiddenTabs} onToggleTab={toggleTab} />
+          hiddenTabs={hiddenTabs} onToggleTab={toggleTab}
+          integrations={integrations} onIntegrations={setIntegrations} />
       )}
       {showWelcome && (
         <WelcomeModal
@@ -1223,9 +1227,11 @@ function PlayersView({ activePlayer, onActiveChange }: {
   );
 }
 
-function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab }: {
+function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integrations, onIntegrations }: {
   theme: string; onTheme: (t: string) => void; onClose: () => void;
   hiddenTabs: Set<string>; onToggleTab: (t: string) => void;
+  integrations: { musicbrainz: boolean; autoCover: boolean };
+  onIntegrations: (v: { musicbrainz: boolean; autoCover: boolean }) => void;
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<UsdxStatus | null>(null);
@@ -1261,6 +1267,12 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab }: {
       api.setAutoQueue(next).then(r => setAutoQueue(r.enabled)).catch(() => setAutoQueue(v));
       return next;
     });
+  };
+
+  const toggleIntegration = (key: 'musicbrainz' | 'autoCover') => {
+    const next = { ...integrations, [key]: !integrations[key] };
+    onIntegrations(next);
+    api.saveSettings({ integrations: next }).catch(() => onIntegrations(integrations));
   };
 
   const saveLlm = async () => {
@@ -1330,22 +1342,37 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab }: {
           </label>
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Integrations</h3>
           <div className="file-checks">
-            <div className="file-check ok">
+            <div className={`file-check ${integrations.musicbrainz ? 'ok' : 'muted'}`}>
               <i className="bi bi-database" />
               <span>
                 <strong>MusicBrainz</strong> — paste a release link (musicbrainz.org/release/…)
                 in a song's Edit panel to pull artist/title/album/year and cover art
-                (coverartarchive.org). The link is saved on the song as <code>#MUSICBRAINZ</code>.{' '}
+                (coverartarchive.org). No API key needed. The link is saved on the song
+                as <code>#MUSICBRAINZ</code>.{' '}
                 <a href="https://musicbrainz.org" target="_blank" rel="noreferrer">musicbrainz.org</a>
               </span>
             </div>
-            <div className="file-check ok">
+            <div className={`file-check ${integrations.autoCover ? 'ok' : 'muted'}`}>
               <i className="bi bi-image" />
               <span>
-                <strong>Automatic cover art</strong> — "Fix cover" on a song tries
-                Deezer first, then iTunes artwork.
+                <strong>Automatic cover art</strong> — "Fetch cover art" on a song tries
+                Deezer first, then iTunes artwork. No API key needed.
               </span>
             </div>
+          </div>
+          <div className="actions" style={{ marginTop: 8 }}>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="MusicBrainz metadata + cover art lookup in the song Edit panel">
+              <input type="checkbox" checked={integrations.musicbrainz}
+                onChange={() => toggleIntegration('musicbrainz')} />
+              MusicBrainz
+            </label>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="Deezer / iTunes cover art fetch on songs missing covers">
+              <input type="checkbox" checked={integrations.autoCover}
+                onChange={() => toggleIntegration('autoCover')} />
+              Automatic cover art
+            </label>
           </div>
           <h4 className="muted" style={{ fontSize: 13, margin: '12px 0 4px' }}>Pages</h4>
           <div className="actions" style={{ marginTop: 0 }}>
@@ -1606,12 +1633,13 @@ function SongRow({ song, votes, queued, fav, selectMode, checked, previewActive,
   );
 }
 
-function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, playerDur, onToggleFav, onChanged, onOpenArtist, onSwapSong, onPlayFull, onSeek, onClose }: {
+function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, playerDur, onToggleFav, onChanged, onOpenArtist, onSwapSong, onPlayFull, onSeek, integrations, onClose }: {
   song: Song; party: PartyState | null; fav: boolean;
   playerActive: boolean; playerPlaying: boolean; playerTime: number; playerDur: number;
   onToggleFav: () => void; onChanged: () => void;
   onOpenArtist: (name: string) => void; onSwapSong: (s: Song) => void;
-  onPlayFull: () => void; onSeek: (posSec: number) => void; onClose: () => void;
+  onPlayFull: () => void; onSeek: (posSec: number) => void;
+  integrations: { musicbrainz: boolean; autoCover: boolean }; onClose: () => void;
 }) {
   const [addingTo, setAddingTo] = useState('');
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
@@ -1835,19 +1863,21 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
 
           {editing && (
             <div className="edit-form">
-              <label className="field">
-                <span>MusicBrainz release link <em>— fills metadata + cover art</em></span>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <input style={{ flex: 1, minWidth: 0 }} value={mbUrl}
-                    onChange={e => setMbUrl(e.target.value)}
-                    placeholder="https://musicbrainz.org/release/…"
-                    onKeyDown={e => e.key === 'Enter' && !mbBusy && mbUrl.trim() && applyMb()} />
-                  <button className="btn small" style={{ flexShrink: 0 }}
-                    onClick={applyMb} disabled={mbBusy || !mbUrl.trim()}>
-                    {mbBusy ? 'Fetching…' : 'Fetch'}
-                  </button>
-                </div>
-              </label>
+              {integrations.musicbrainz && (
+                <label className="field">
+                  <span>MusicBrainz release link <em>— fills metadata + cover art</em></span>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input style={{ flex: 1, minWidth: 0 }} value={mbUrl}
+                      onChange={e => setMbUrl(e.target.value)}
+                      placeholder="https://musicbrainz.org/release/…"
+                      onKeyDown={e => e.key === 'Enter' && !mbBusy && mbUrl.trim() && applyMb()} />
+                    <button className="btn small" style={{ flexShrink: 0 }}
+                      onClick={applyMb} disabled={mbBusy || !mbUrl.trim()}>
+                      {mbBusy ? 'Fetching…' : 'Fetch'}
+                    </button>
+                  </div>
+                </label>
+              )}
               {([['artist', 'Artist'], ['title', 'Title'], ['album', 'Album'], ['genre', 'Genre'],
                  ['year', 'Year'], ['language', 'Language'], ['bpm', 'BPM'], ['tags', 'Tags (comma-separated)']] as const)
                 .map(([key, label]) => (
@@ -1943,9 +1973,11 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
               <div className="file-check bad">
                 <i className="bi bi-exclamation-triangle-fill" />
                 <span>No cover art in the song folder</span>
-                <button className="btn small" onClick={fixCover} disabled={fixingCover || busy}>
-                  {fixingCover ? 'Fetching…' : <><i className="bi bi-image" /> Fetch cover art</>}
-                </button>
+                {integrations.autoCover && (
+                  <button className="btn small" onClick={fixCover} disabled={fixingCover || busy}>
+                    {fixingCover ? 'Fetching…' : <><i className="bi bi-image" /> Fetch cover art</>}
+                  </button>
+                )}
               </div>
             ) : song.coverTagged ? (
               <div className="file-check ok">

@@ -180,6 +180,7 @@ export interface Settings {
   usdbUser: string | null;
   usdbPassSet: boolean;
   llm: { enabled: boolean; baseUrl: string; model: string; keySet: boolean };
+  integrations: { musicbrainz: boolean; autoCover: boolean };
   settingsPath: string;
 }
 
@@ -206,6 +207,7 @@ export const api = {
   saveSettings: (data: {
     usdbUser?: string; usdbPass?: string;
     llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
+    integrations?: { musicbrainz?: boolean; autoCover?: boolean };
   }) =>
     req<{ ok: boolean }>('PUT', '/api/settings', data),
   llmTest: () => req<{ ok: boolean; models: string[]; modelFound: boolean }>('POST', '/api/labs/llm-test'),
