@@ -15,8 +15,10 @@ function fmtTime(sec: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** Touch-drag-down-to-dismiss for bottom sheets/modals. */
-function useSwipeDown(onClose: () => void, threshold = 90) {
+/** Touch-drag-down-to-dismiss for bottom sheets/modals.
+ *  canStart(e) lets callers ignore drags that should scroll instead (e.g.
+ *  a scrollable body that isn't at the top). */
+function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.TouchEvent) => boolean) {
   const startY = useRef<number | null>(null);
   const [dragY, setDragY] = useState(0);
   const dragging = useRef(false);
@@ -28,6 +30,7 @@ function useSwipeDown(onClose: () => void, threshold = 90) {
     } as React.CSSProperties,
     handlers: {
       onTouchStart: (e: React.TouchEvent) => {
+        if (canStart && !canStart(e)) { startY.current = null; dragging.current = false; return; }
         startY.current = e.touches[0].clientY;
         dragging.current = true;
       },
@@ -219,7 +222,14 @@ export default function App() {
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     (localStorage.getItem('usdx-view') as ViewMode) || 'grid');
   const [theme, setTheme] = useState(() => localStorage.getItem('usdx-theme') ?? 'auto');
-  const queueSwipe = useSwipeDown(() => setQueueOpen(false));
+  const queueBodyRef = useRef<HTMLDivElement | null>(null);
+  const queueSwipe = useSwipeDown(() => setQueueOpen(false), 90, e =>
+    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
+    !queueBodyRef.current || queueBodyRef.current.scrollTop <= 0);
+  const playersBodyRef = useRef<HTMLDivElement | null>(null);
+  const playersSwipe = useSwipeDown(() => setShowPlayers(false), 90, e =>
+    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
+    !playersBodyRef.current || playersBodyRef.current.scrollTop <= 0);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -571,12 +581,12 @@ export default function App() {
       {queueOpen && (
         <div className="sheet-backdrop" onClick={() => setQueueOpen(false)}>
           <div className="queue-sheet" style={queueSwipe.sheetStyle}
-            onClick={e => e.stopPropagation()}>
-            <div className="sheet-head sheet-grip-zone" {...queueSwipe.handlers}>
+            onClick={e => e.stopPropagation()} {...queueSwipe.handlers}>
+            <div className="sheet-head sheet-grip-zone">
               <span className="sheet-title"><i className="bi bi-music-note-list" /> Queue</span>
               <button className="icon-btn" onClick={() => setQueueOpen(false)}><i className="bi bi-x-lg" /></button>
             </div>
-            <div className="sheet-body">
+            <div className="sheet-body" ref={queueBodyRef}>
               <QueueView party={party} onOpen={setSelected} />
             </div>
           </div>
@@ -620,7 +630,9 @@ export default function App() {
       )}
       {showPlayers && (
         <div className="modal-backdrop" onClick={() => setShowPlayers(false)}>
-          <div className="modal players-modal" onClick={e => e.stopPropagation()}>
+          <div className="modal players-modal" style={playersSwipe.sheetStyle} ref={playersBodyRef}
+            onClick={e => e.stopPropagation()} {...playersSwipe.handlers}>
+            <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
             <button className="close" onClick={() => setShowPlayers(false)}><i className="bi bi-x-lg" /></button>
             <div className="body">
               <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} />
@@ -1876,7 +1888,7 @@ function QueueView({ party, onOpen }: { party: PartyState | null; onOpen: (s: So
       </div>
 
       {status && (
-        <div className="list-item" style={{ marginBottom: 14 }}>
+        <div className="list-item usdx-link" style={{ marginBottom: 14 }}>
           <div className="grow">
             <div className="t">UltraStar Deluxe link</div>
             <div className="s">
@@ -1886,7 +1898,7 @@ function QueueView({ party, onOpen }: { party: PartyState | null; onOpen: (s: So
                 : ' · Party Queue.upl not created yet'}
             </div>
           </div>
-          <span style={{ display: 'flex', gap: 6 }}>
+          <span className="usdx-link-actions">
             <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
               title="Automatically push queue changes to the Party Queue playlist">
               <input type="checkbox" checked={autoSync} onChange={toggleAutoSync} /> Auto-sync

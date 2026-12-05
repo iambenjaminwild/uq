@@ -864,6 +864,13 @@ audio { width: 100%; margin: 10px 0; }
 .sheet-title { font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 8px; }
 .sheet-title .bi { color: var(--accent); }
 .sheet-body { overflow-y: auto; padding: 14px 16px 24px; }
+.usdx-link { flex-wrap: wrap; }
+.usdx-link-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 700px) {
+  .usdx-link .grow { flex-basis: 100%; }
+  .usdx-link-actions { flex-basis: 100%; margin-top: 10px; }
+  .usdx-link-actions .chip { flex: 1; justify-content: center; padding: 8px 10px; }
+}
 
 /* ---------- Song list rows ---------- */
 .song-row { cursor: pointer; }
