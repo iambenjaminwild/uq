@@ -1762,6 +1762,19 @@ function StoreView() {
     <div className="store-layout">
       <div className="store-main">
       <h1 className="page-title">U<span>Q</span> Store</h1>
+      {!result && status?.loggedIn && (
+        <div className="store-nav">
+          <button className="store-nav-chip" onClick={() => document.getElementById('store-hero')?.scrollIntoView({ behavior: 'smooth' })}>Featured</button>
+          <button className="store-nav-chip" onClick={() => document.getElementById('store-artists-sec')?.scrollIntoView({ behavior: 'smooth' })}>Artists</button>
+          <button className="store-nav-chip" onClick={() => document.getElementById('store-years-sec')?.scrollIntoView({ behavior: 'smooth' })}>By year</button>
+          <button className="store-nav-chip" onClick={() => document.getElementById('store-new-sec')?.scrollIntoView({ behavior: 'smooth' })}>New</button>
+        </div>
+      )}
+      {result && (
+        <button className="btn small store-back" onClick={() => { setResult(null); setPage(0); }}>
+          <i className="bi bi-arrow-left" /> Back to store
+        </button>
+      )}
       <div className="controls">
         <div className="search-row">
           <input placeholder="Artist" value={artist} onChange={e => setArtist(e.target.value)}
@@ -1792,30 +1805,14 @@ function StoreView() {
       ) : !result && (
         <>
           {topRated && topRated.length > 0 && (
-            <>
-              <div className="section-title">Featured on usdb</div>
-              <div className="store-hero">
-                {topRated.map(s => (
-                  <button key={s.id} className="store-hero-card"
-                    onClick={() => searchArtist(s.artist)}>
-                    <img src={api.storeCoverUrl(s.id)} alt="" loading="lazy"
-                      onError={e => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
-                    <span className="hero-artist">{s.artist}</span>
-                    <span className="hero-title">{s.title}</span>
-                    <span className="hero-meta">
-                      {[s.year, s.rating && `★${s.rating}`].filter(Boolean).join(' · ')}
-                    </span>
-                    <span className="hero-dl" onClick={e => { e.stopPropagation(); download(s.id, s); }}>
-                      <i className="bi bi-download" /> Get
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </>
+            <div id="store-hero">
+              <StoreHero songs={topRated} jobFor={jobFor}
+                onArtist={searchArtist} onDownload={download} />
+            </div>
           )}
 
           {storeArtists && storeArtists.length > 0 && (
-            <>
+            <div id="store-artists-sec">
               <div className="section-title">Popular artists</div>
               <div className="store-artists">
                 {storeArtists.map(a => (
@@ -1827,10 +1824,10 @@ function StoreView() {
                   </button>
                 ))}
               </div>
-            </>
+            </div>
           )}
 
-          <div className="store-browse-head">
+          <div className="store-browse-head" id="store-years-sec">
             <div className="section-title" style={{ marginBottom: 0 }}>Browse by year</div>
             <select className="year-select" value={yearPick}
               onChange={e => {
@@ -1878,7 +1875,7 @@ function StoreView() {
           {featured === null && status?.loggedIn ? (
             <SkeletonStoreRows />
           ) : featured && featured.length > 0 && (
-            <>
+            <div id="store-new-sec">
               <div className="section-title">New on usdb</div>
               <div className="store-results">
                 {featured.map(s => (
@@ -1886,7 +1883,7 @@ function StoreView() {
                     onDownload={() => download(s.id, s)} />
                 ))}
               </div>
-            </>
+            </div>
           )}
         </>
       )}
@@ -1942,6 +1939,58 @@ function StoreView() {
             ))}
           </div>
         </aside>
+      )}
+    </div>
+  );
+}
+
+function StoreHero({ songs, jobFor, onArtist, onDownload }: {
+  songs: StoreSong[];
+  jobFor: (id: number) => StoreJob | undefined;
+  onArtist: (name: string) => void;
+  onDownload: (id: number, song?: StoreSong) => void;
+}) {
+  const [idx, setIdx] = useState(0);
+  const count = songs.length;
+  useEffect(() => {
+    if (count < 2) return;
+    const t = setInterval(() => setIdx(i => (i + 1) % count), 6000);
+    return () => clearInterval(t);
+  }, [count]);
+  const s = songs[Math.min(idx, count - 1)];
+  const job = jobFor(s.id);
+  const downloading = job && !['done', 'error', 'cancelled'].includes(job.status);
+  const meta = [s.year, s.genre, s.language, s.rating && `★${s.rating}`].filter(Boolean).join(' · ');
+
+  return (
+    <div className="store-hero-slider">
+      {songs.map((hs, i) => (
+        <div key={hs.id} className={`hero-slide ${i === idx ? 'active' : ''}`}
+          style={{ backgroundImage: `url(${api.storeCoverUrl(hs.id)})` }} />
+      ))}
+      <div className="hero-overlay" />
+      <div className="hero-content">
+        <div className="hero-kicker"><i className="bi bi-stars" /> Featured on usdb</div>
+        <button className="hero-artist-link" onClick={() => onArtist(s.artist)}>{s.artist}</button>
+        <div className="hero-title-lg">{s.title}</div>
+        <div className="hero-meta-lg">{meta}</div>
+        <button className="hero-dl-btn"
+          disabled={!!downloading || job?.status === 'done'}
+          onClick={() => onDownload(s.id, s)}>
+          {job?.status === 'done' ? <><i className="bi bi-check-lg" /> Downloaded</> : downloading ? job!.status : <><i className="bi bi-download" /> Download</>}
+        </button>
+      </div>
+      {count > 1 && (
+        <>
+          <button className="hero-arrow prev" onClick={() => setIdx(i => (i - 1 + count) % count)} aria-label="Previous"><i className="bi bi-chevron-left" /></button>
+          <button className="hero-arrow next" onClick={() => setIdx(i => (i + 1) % count)} aria-label="Next"><i className="bi bi-chevron-right" /></button>
+          <div className="hero-dots">
+            {songs.map((_, i) => (
+              <button key={i} className={`hero-dot ${i === idx ? 'active' : ''}`}
+                onClick={() => setIdx(i)} aria-label={`Slide ${i + 1}`} />
+            ))}
+          </div>
+        </>
       )}
     </div>
   );
