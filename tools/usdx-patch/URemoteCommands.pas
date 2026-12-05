@@ -532,6 +532,9 @@ begin
   if not Assigned(CachedCommandFile) or CachedCommandFile.Equals(PATH_NONE()) then
     Exit;
 
+  // roster sync must run even when no command file exists (the usual case)
+  PollPlayersFile;
+
   if not FileExists(CachedCommandFile.ToNative) then
     Exit;
 
@@ -551,8 +554,6 @@ begin
     on E: Exception do
       Log.LogWarn('RemoteCommands poll failed: ' + E.Message, 'URemote');
   end;
-
-  PollPlayersFile;
 end;
 
 finalization
