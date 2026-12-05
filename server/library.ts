@@ -64,10 +64,13 @@ export class Library {
       const g = groups.get(key);
       if (g) g.push(s); else groups.set(key, [s]);
     }
+    for (const s of this.songs) {
+      // badge any duet-tagged song even when no other version exists
+      s.duet = isDuet(s.title) || s.tags.some(t => t.toLowerCase() === 'duet');
+    }
     for (const g of groups.values()) {
       if (g.length < 2) continue;
       for (const s of g) {
-        s.duet = isDuet(s.title) || s.tags.some(t => t.toLowerCase() === 'duet');
         s.variantIds = g.filter(o => o !== s).map(o => o.id);
       }
     }
