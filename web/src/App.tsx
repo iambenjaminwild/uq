@@ -1192,6 +1192,8 @@ function SettingsModal({ theme, onTheme, onClose }: {
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<UsdxStatus | null>(null);
+  const [autoSync, setAutoSync] = useState(() => localStorage.getItem('usdx-autosync') === '1');
+  const [autoQueue, setAutoQueue] = useState<boolean | null>(null);
   const [user, setUser] = useState('');
   const [pass, setPass] = useState('');
   const [msg, setMsg] = useState('');
@@ -1204,7 +1206,23 @@ function SettingsModal({ theme, onTheme, onClose }: {
       setUser(s.usdbUser ?? '');
     }).catch(() => setMsg('Failed to load settings'));
     api.status().then(setStatus).catch(() => {});
+    api.getAutoQueue().then(r => setAutoQueue(r.enabled)).catch(() => setAutoQueue(false));
   }, []);
+
+  const toggleAutoQueue = () => {
+    setAutoQueue(v => {
+      const next = !(v ?? false);
+      api.setAutoQueue(next).then(r => setAutoQueue(r.enabled)).catch(() => setAutoQueue(v));
+      return next;
+    });
+  };
+
+  const toggleAutoSync = () => {
+    setAutoSync(v => {
+      localStorage.setItem('usdx-autosync', v ? '0' : '1');
+      return !v;
+    });
+  };
 
   const save = async () => {
     setBusy(true); setMsg('');
@@ -1284,6 +1302,31 @@ function SettingsModal({ theme, onTheme, onClose }: {
               )}
             </div>
           ) : <div className="muted small">Loading…</div>}
+
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Queue link</h3>
+          <p className="muted" style={{ fontSize: 13 }}>
+            {status
+              ? `${status.songCount} songs · ${status.playlistCount} playlists in library`
+                + (status.partyQueue
+                  ? ` · Party Queue.upl: ${status.partyQueue.entries} songs`
+                    + (status.lastPushAt ? ` · last push ${new Date(status.lastPushAt).toLocaleTimeString()}` : '')
+                  : ' · Party Queue.upl not created yet')
+              : 'Loading…'}
+          </p>
+          <div className="actions" style={{ marginTop: 4 }}>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="Automatically push queue changes to the Party Queue playlist">
+              <input type="checkbox" checked={autoSync} onChange={toggleAutoSync} /> Auto-sync queue
+            </label>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="Automatically start the top queued song in USDX when the previous one ends">
+              <input type="checkbox" checked={autoQueue ?? false} onChange={toggleAutoQueue} /> Auto-play in USDX
+            </label>
+            <button className="btn small" title="Stop playback and return USDX to the song browser"
+              onClick={() => { api.usdxCommand('stop').then(() => setMsg('Stop sent to USDX.')).catch(e => setMsg((e as Error).message)); }}>
+              <i className="bi bi-stop-circle" /> Stop USDX
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -1567,15 +1610,19 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
               onClick={() => song.artist && onOpenArtist(song.artist)}>
               {song.artist} ›
             </div>
-            {!hideVideos && song.youtubeId && <YouTubePreview videoId={song.youtubeId} />}
-            {!hideVideos && !song.youtubeId && song.hasVideo && song.video && (
-              <div className="video-preview hero-video">
-                <video controls preload="metadata" src={mediaUrl(song.id, 'video')} />
-              </div>
-            )}
           </div>
         </div>
         <div className="body">
+          {!hideVideos && song.youtubeId && (
+            <div className="video-section"><YouTubePreview videoId={song.youtubeId} /></div>
+          )}
+          {!hideVideos && !song.youtubeId && song.hasVideo && song.video && (
+            <div className="video-section">
+              <div className="video-preview">
+                <video controls preload="metadata" src={mediaUrl(song.id, 'video')} />
+              </div>
+            </div>
+          )}
           {song.hasAudio && (
             <div className="preview-bar">
               <button className={`btn ${playerActive && playerPlaying ? 'primary' : ''}`} onClick={onPlayFull}>
@@ -1604,7 +1651,7 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
 
           <LyricsBox song={song} />
 
-          <div className="actions">
+          <div className="actions actions-main">
             <button className={`btn ${myVote ? 'primary' : ''}`} onClick={vote}>
               {myVote ? <><i className="bi bi-check-lg" /> Voted</> : <><i className="bi bi-hand-thumbs-up" /> Vote</>}{votes ? ` (${votes.count})` : ''}
             </button>
@@ -1614,17 +1661,27 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
             <button className={`btn ${fav ? 'primary' : ''}`} onClick={onToggleFav}>
               {fav ? <><i className="bi bi-star-fill" /> Saved</> : <><i className="bi bi-star" /> Save</>}
             </button>
-            <button className="btn" onClick={markPlaying}>
+          </div>
+
+          <div className="actions actions-secondary">
+            <button className="btn small" onClick={markPlaying}>
               {isNowPlaying ? <><i className="bi bi-stop-circle" /> Stop</> : <><i className="bi bi-play-circle" /> Now playing</>}
             </button>
-            <button className="btn" title="Start this song in UltraStar Deluxe"
+            <button className="btn small" title="Start this song in UltraStar Deluxe"
               onClick={() => act(() => api.usdxCommand('play', song.id), 'Sent to USDX — it will start within a second.')}>
               <i className="bi bi-display" /> USDX
             </button>
-            <button className="btn" onClick={editing ? () => setEditing(false) : startEdit} disabled={busy}>
+            <select className="chip" value={addingTo} onChange={e => {
+              const f = e.target.value;
+              if (f) addToPlaylist(f);
+            }}>
+              <option value="">Add to playlist…</option>
+              {playlists.map(p => <option key={p.file} value={p.file}>{p.name}</option>)}
+            </select>
+            <button className="btn small" onClick={editing ? () => setEditing(false) : startEdit} disabled={busy}>
               {editing ? 'Cancel' : <><i className="bi bi-pencil" /> Edit</>}
             </button>
-            <button className="btn danger" onClick={removeSong} disabled={busy}><i className="bi bi-trash" /> Delete</button>
+            <button className="btn small danger" onClick={removeSong} disabled={busy}><i className="bi bi-trash" /> Delete</button>
           </div>
 
           {editing && (
@@ -1646,16 +1703,6 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
               <p className="muted small">Edits write to the .ult file headers — note data is untouched.</p>
             </div>
           )}
-
-          <div className="actions">
-            <select className="chip" value={addingTo} onChange={e => {
-              const f = e.target.value;
-              if (f) addToPlaylist(f);
-            }}>
-              <option value="">Add to playlist…</option>
-              {playlists.map(p => <option key={p.file} value={p.file}>{p.name}</option>)}
-            </select>
-          </div>
 
           {variants.length > 1 && (
             <div className="variant-picker">
@@ -1823,44 +1870,23 @@ function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCancel }: {
 
 function QueueView({ party, onOpen }: { party: PartyState | null; onOpen: (s: Song) => void }) {
   const [msg, setMsg] = useState('');
-  const [status, setStatus] = useState<UsdxStatus | null>(null);
-  const [autoSync, setAutoSync] = useState(() => localStorage.getItem('usdx-autosync') === '1');
-  const [autoQueue, setAutoQueue] = useState<boolean | null>(null);
   const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPushSig = useRef('');
 
+  // Auto-sync (toggled in Settings): debounce a push when the queue changes
   useEffect(() => {
-    api.status().then(setStatus).catch(() => {});
-    api.getAutoQueue().then(r => setAutoQueue(r.enabled)).catch(() => setAutoQueue(false));
-  }, []);
-
-  const toggleAutoQueue = () => {
-    setAutoQueue(v => {
-      const next = !(v ?? false);
-      api.setAutoQueue(next).then(r => setAutoQueue(r.enabled)).catch(() => setAutoQueue(v));
-      return next;
-    });
-  };
-
-  // Auto-sync: debounce a push whenever the queue contents change
-  useEffect(() => {
-    if (!party || !autoSync || party.queue.length === 0) return;
+    if (!party || party.queue.length === 0) return;
     const sig = party.queue.map(q => q.songId).join('|');
     if (sig === lastPushSig.current) return;
     if (pushTimer.current) clearTimeout(pushTimer.current);
     pushTimer.current = setTimeout(() => {
-      api.pushQueue().then(() => api.status().then(setStatus)).catch(() => {});
+      if (localStorage.getItem('usdx-autosync') !== '1') return;
+      api.pushQueue().catch(() => {});
       lastPushSig.current = sig;
     }, 2500);
     return () => { if (pushTimer.current) clearTimeout(pushTimer.current); };
-  }, [party, autoSync]);
+  }, [party]);
 
-  const toggleAutoSync = () => {
-    setAutoSync(v => {
-      localStorage.setItem('usdx-autosync', v ? '0' : '1');
-      return !v;
-    });
-  };
   const myId = voterId();
   const myName = voterName() || 'Guest';
 
@@ -1886,34 +1912,6 @@ function QueueView({ party, onOpen }: { party: PartyState | null; onOpen: (s: So
         UltraStar Deluxe about 12 seconds after the previous one ends (so you can see the score first).
         Tap <i className="bi bi-display" /> on any row to start that song in USDX immediately.
       </div>
-
-      {status && (
-        <div className="list-item usdx-link" style={{ marginBottom: 14 }}>
-          <div className="grow">
-            <div className="t">UltraStar Deluxe link</div>
-            <div className="s">
-              {status.songCount} songs · {status.playlistCount} playlists in library
-              {status.partyQueue
-                ? ` · Party Queue.upl: ${status.partyQueue.entries} songs${status.lastPushAt ? ` · last push ${new Date(status.lastPushAt).toLocaleTimeString()}` : ''}`
-                : ' · Party Queue.upl not created yet'}
-            </div>
-          </div>
-          <span className="usdx-link-actions">
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="Automatically push queue changes to the Party Queue playlist">
-              <input type="checkbox" checked={autoSync} onChange={toggleAutoSync} /> Auto-sync
-            </label>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="Automatically start the top queued song in USDX when the previous one ends">
-              <input type="checkbox" checked={autoQueue ?? false} onChange={toggleAutoQueue} /> Auto-play in USDX
-            </label>
-            <button className="btn small" title="Stop playback and return to the song browser"
-              onClick={() => act(() => api.usdxCommand('stop'), 'Stop sent to USDX.')}>
-              <i className="bi bi-stop-circle" />
-            </button>
-          </span>
-        </div>
-      )}
 
       {msg && <div className="notice">{msg}</div>}
 
