@@ -11,6 +11,7 @@ import {
   listPlaylists, parsePlaylist, playlistFileName, writePlaylist,
 } from './playlists.js';
 import { UsdbClient, Store } from './usdb.js';
+import type { StoreSong } from './usdb.js';
 import { updateUltTags } from './ult.js';
 import type { PlaylistEntry } from './types.js';
 
@@ -327,13 +328,60 @@ app.get('/api/store/cover/:id', async (req, res) => {
   res.set('content-type', 'image/jpeg').send(buf);
 });
 
-app.get('/api/store/featured', async (_req, res) => {
+app.get('/api/store/featured', async (req, res) => {
   try {
     if (!(await store.ensureLogin())) {
       return res.status(401).json({ error: 'usdb login required' });
     }
-    const { songs } = await usdb.listSongs({ order: 'lastchange', start: 0, limit: 24 });
+    const order = ['rating', 'views', 'lastchange', 'id'].includes(String(req.query.order))
+      ? String(req.query.order) : 'lastchange';
+    const limit = Math.min(48, Math.max(1, Number(req.query.limit) || 24));
+    const { songs } = await usdb.listSongs({ order, start: 0, limit });
     res.json({ songs });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+// Browse songs released in a given year (usdb 'year' filter, ordered by rating)
+app.get('/api/store/browse', async (req, res) => {
+  const year = String(req.query.year ?? '');
+  const start = Math.max(0, Number(req.query.start) || 0);
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    if (!/^\d{4}$/.test(year)) return res.status(400).json({ error: 'year must be YYYY' });
+    const result = await usdb.listSongs({
+      order: 'rating', start: start * 50, limit: 50,
+      filters: { year },
+    });
+    res.json({ ...result, year, page: start, pageSize: 50 });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+// Artists behind the most-viewed usdb songs
+app.get('/api/store/artists', async (_req, res) => {
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    const { songs } = await usdb.listSongs({ order: 'views', start: 0, limit: 100 });
+    const counts = new Map<string, { count: number; sampleId: number }>();
+    for (const s of songs) {
+      const key = s.artist.trim();
+      if (!key) continue;
+      const cur = counts.get(key) ?? { count: 0, sampleId: s.id };
+      cur.count++;
+      counts.set(key, cur);
+    }
+    const artists = [...counts.entries()]
+      .map(([artist, v]) => ({ artist, ...v }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 24);
+    res.json({ artists });
   } catch (e) {
     res.status(502).json({ error: (e as Error).message });
   }
@@ -354,7 +402,8 @@ app.post('/api/store/download/:id', async (req, res) => {
     if (!(await store.ensureLogin())) {
       return res.status(401).json({ error: 'usdb login required' });
     }
-    const job = store.enqueue(id);
+    const { song } = (req.body ?? {}) as { song?: StoreSong };
+    const job = store.enqueue(id, song && typeof song === 'object' ? song : undefined);
     res.json({ job });
   } catch (e) {
     res.status(502).json({ error: (e as Error).message });

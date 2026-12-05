@@ -138,8 +138,13 @@ export const api = {
   storeSearch: (artist: string, title: string, page = 0) =>
     req<StoreSearchResult>('GET',
       `/api/store/search?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}&start=${page}`),
-  storeDownload: (id: number) => req<{ job: StoreJob }>('POST', `/api/store/download/${id}`),
-  storeFeatured: () => req<{ songs: StoreSong[] }>('GET', '/api/store/featured'),
+  storeDownload: (id: number, song?: StoreSong) =>
+    req<{ job: StoreJob }>('POST', `/api/store/download/${id}`, song ? { song } : {}),
+  storeFeatured: (order: 'lastchange' | 'rating' | 'views' = 'lastchange', limit = 24) =>
+    req<{ songs: StoreSong[] }>('GET', `/api/store/featured?order=${order}&limit=${limit}`),
+  storeBrowse: (year: number, page = 0) =>
+    req<StoreSearchResult>('GET', `/api/store/browse?year=${year}&start=${page}`),
+  storeArtists: () => req<{ artists: { artist: string; count: number; sampleId: number }[] }>('GET', '/api/store/artists'),
   storeCancel: (id: number) => req<{ ok: boolean }>('POST', `/api/store/cancel/${id}`),
   storeClearJobs: () => req<{ ok: boolean; jobs: StoreJob[] }>('DELETE', '/api/store/jobs'),
   storeCoverUrl: (id: number) => `/api/store/cover/${id}`,

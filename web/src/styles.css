@@ -411,8 +411,69 @@ audio { width: 100%; margin: 10px 0; }
 .preview-hint { color: var(--muted); font-size: 12px; }
 
 /* ---------- Icon-only tabs ---------- */
-.tab.icon-only { padding: 10px 12px; font-size: 17px; }
+.tab.icon-only { padding: 10px 12px; font-size: 17px; display: inline-flex; align-items: center; gap: 6px; }
 .tab .bi { display: block; line-height: 1; }
+.tab-label { display: none; font-size: 15px; }
+@media (min-width: 768px) {
+  .tab-label { display: inline; }
+  .tab.icon-only { font-size: 15px; padding: 8px 14px; }
+}
+
+/* queue pill row: right-aligned on desktop */
+@media (min-width: 768px) {
+  .fab-row { left: auto; right: 20px; transform: none; }
+}
+
+/* ---------- Store hero / browse ---------- */
+.store-hero {
+  display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px;
+  scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch;
+}
+.store-hero::-webkit-scrollbar { height: 6px; }
+.store-hero-card {
+  flex: 0 0 150px; scroll-snap-align: start; text-align: left;
+  background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 0; overflow: hidden; cursor: pointer; color: var(--text);
+  display: flex; flex-direction: column;
+}
+.store-hero-card:hover { border-color: var(--accent); }
+.store-hero-card img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: var(--bg3); }
+.hero-artist { font-size: 11px; color: var(--muted); padding: 8px 10px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero-title { font-size: 13px; font-weight: 600; padding: 2px 10px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero-meta { font-size: 11px; color: var(--muted); padding: 2px 10px 0; }
+.hero-dl {
+  margin: 8px 10px 10px; align-self: flex-start;
+  background: var(--accent); color: #fff; border-radius: 999px;
+  padding: 5px 12px; font-size: 12px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.store-artists {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px;
+}
+.store-artist {
+  background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 10px 8px; cursor: pointer; color: var(--text); text-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+}
+.store-artist:hover { border-color: var(--accent); }
+.store-artist img {
+  width: 56px; height: 56px; border-radius: 50%; object-fit: cover;
+  background: var(--bg3);
+}
+.artist-name { font-size: 13px; font-weight: 600; }
+.artist-count { font-size: 11px; color: var(--muted); }
+.store-browse-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.year-select {
+  background: var(--bg2); border: 1px solid var(--border); color: var(--text);
+  border-radius: 8px; padding: 8px 10px; font-size: 14px;
+}
+.year-section { margin-top: 14px; }
+.year-section .section-title { display: flex; align-items: center; gap: 8px; }
+.year-section .section-title .icon-btn { font-size: 14px; }
+@media (max-width: 640px) {
+  .store-hero-card { flex-basis: 128px; }
+  .store-browse-head { flex-direction: column; align-items: stretch; }
+}
 
 /* ---------- Artists / albums grid fallbacks ---------- */
 .thumb-fallback {

@@ -16,4 +16,4 @@ services:
     volumes:
       # Edit the left side to wherever your songs folder lives on the NAS.
       # Songs and playlists must be writable for playlist editing to work.
-      - /volume1/music/ultrastar:/music/ultrastar
+      - /volume1/docker/ultrastar:/music/ultrastar

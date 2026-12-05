@@ -350,11 +350,11 @@ export default function App() {
           <button className={`tab ${tab === 'albums' ? 'active' : ''}`} onClick={() => setTab('albums')}>Albums</button>
           <button className={`tab icon-only ${tab === 'playlists' ? 'active' : ''}`}
             title="Playlists" onClick={() => setTab('playlists')}>
-            <i className="bi bi-music-note-list" />
+            <i className="bi bi-music-note-list" /><span className="tab-label">Playlists</span>
           </button>
           <button className={`tab icon-only ${tab === 'store' ? 'active' : ''}`}
             title="Store" onClick={() => setTab('store')}>
-            <i className="bi bi-shop" />
+            <i className="bi bi-shop" /><span className="tab-label">Store</span>
           </button>
         </nav>
       </header>
@@ -1679,6 +1679,10 @@ function StoreView() {
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<StoreSearchResult | null>(null);
   const [featured, setFeatured] = useState<StoreSong[] | null>(null);
+  const [topRated, setTopRated] = useState<StoreSong[] | null>(null);
+  const [storeArtists, setStoreArtists] = useState<{ artist: string; count: number; sampleId: number }[] | null>(null);
+  const [yearSections, setYearSections] = useState<Record<number, StoreSearchResult | 'loading' | 'error'>>({});
+  const [yearPick, setYearPick] = useState('');
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1693,12 +1697,25 @@ function StoreView() {
     return () => { s.off('store', onStore); };
   }, []);
 
-  // Featured: newest uploads on usdb, shown when logged in and no search yet
+  // Featured feeds: newest uploads + top rated + popular artists, shown when
+  // logged in and no search is active
   useEffect(() => {
     if (status?.loggedIn && !result) {
       api.storeFeatured().then(r => setFeatured(r.songs)).catch(() => setFeatured([]));
+      api.storeFeatured('rating', 12).then(r => setTopRated(r.songs)).catch(() => setTopRated([]));
+      api.storeArtists().then(r => setStoreArtists(r.artists)).catch(() => setStoreArtists([]));
     }
   }, [status?.loggedIn, result]);
+
+  const loadYear = async (year: number, p = 0) => {
+    setYearSections(prev => ({ ...prev, [year]: 'loading' }));
+    try {
+      const r = await api.storeBrowse(year, p);
+      setYearSections(prev => ({ ...prev, [year]: r }));
+    } catch {
+      setYearSections(prev => ({ ...prev, [year]: 'error' }));
+    }
+  };
 
   const search = async (p = page) => {
     setSearching(true); setError('');
@@ -1710,6 +1727,13 @@ function StoreView() {
     } finally { setSearching(false); }
   };
 
+  const searchArtist = (name: string) => {
+    setArtist(name); setTitle(''); setResult(null); setPage(0); setError('');
+    api.storeSearch(name, '', 0)
+      .then(r => { setResult(r); setPage(0); })
+      .catch(e => setError((e as Error).message));
+  };
+
   const connect = async () => {
     setBusy(true); setError('');
     try { await api.storeLogin(); await refreshStatus(); }
@@ -1717,8 +1741,8 @@ function StoreView() {
     finally { setBusy(false); }
   };
 
-  const download = async (id: number) => {
-    try { await api.storeDownload(id); await refreshStatus(); }
+  const download = async (id: number, song?: StoreSong) => {
+    try { await api.storeDownload(id, song); await refreshStatus(); }
     catch (e) { setError((e as Error).message); }
   };
 
@@ -1765,17 +1789,105 @@ function StoreView() {
 
       {searching && !result ? (
         <SkeletonStoreRows />
-      ) : !result && featured === null && status?.loggedIn ? (
-        <SkeletonStoreRows />
-      ) : !result && featured && featured.length > 0 && (
+      ) : !result && (
         <>
-          <div className="section-title">New on usdb</div>
-          <div className="store-results">
-            {featured.map(s => (
-              <StoreSongRow key={s.id} song={s} job={jobFor(s.id)}
-                onDownload={() => download(s.id)} />
-            ))}
+          {topRated && topRated.length > 0 && (
+            <>
+              <div className="section-title">Featured on usdb</div>
+              <div className="store-hero">
+                {topRated.map(s => (
+                  <button key={s.id} className="store-hero-card"
+                    onClick={() => searchArtist(s.artist)}>
+                    <img src={api.storeCoverUrl(s.id)} alt="" loading="lazy"
+                      onError={e => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
+                    <span className="hero-artist">{s.artist}</span>
+                    <span className="hero-title">{s.title}</span>
+                    <span className="hero-meta">
+                      {[s.year, s.rating && `★${s.rating}`].filter(Boolean).join(' · ')}
+                    </span>
+                    <span className="hero-dl" onClick={e => { e.stopPropagation(); download(s.id, s); }}>
+                      <i className="bi bi-download" /> Get
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {storeArtists && storeArtists.length > 0 && (
+            <>
+              <div className="section-title">Popular artists</div>
+              <div className="store-artists">
+                {storeArtists.map(a => (
+                  <button key={a.artist} className="store-artist" onClick={() => searchArtist(a.artist)}>
+                    <img src={api.storeCoverUrl(a.sampleId)} alt="" loading="lazy"
+                      onError={e => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
+                    <span className="artist-name">{a.artist}</span>
+                    <span className="artist-count">{a.count} track{a.count === 1 ? '' : 's'}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          <div className="store-browse-head">
+            <div className="section-title" style={{ marginBottom: 0 }}>Browse by year</div>
+            <select className="year-select" value={yearPick}
+              onChange={e => {
+                const y = Number(e.target.value);
+                setYearPick(e.target.value);
+                if (y && !yearSections[y]) void loadYear(y);
+              }}>
+              <option value="">Pick a year…</option>
+              {Array.from({ length: new Date().getFullYear() - 1949 }, (_, i) => new Date().getFullYear() - i)
+                .map(y => <option key={y} value={y}>{y}</option>)}
+            </select>
           </div>
+          {Object.entries(yearSections).map(([ys, sec]) => {
+            const y = Number(ys);
+            return (
+              <div className="year-section" key={ys}>
+                <div className="section-title">
+                  {y}
+                  <button className="icon-btn" title="Remove" onClick={() =>
+                    setYearSections(prev => { const n = { ...prev }; delete n[y]; return n; })}>
+                    <i className="bi bi-x-lg" />
+                  </button>
+                </div>
+                {sec === 'loading' ? <SkeletonStoreRows /> : sec === 'error' ? (
+                  <div className="empty">Could not load {y}.</div>
+                ) : sec.songs.length === 0 ? <div className="empty">No songs for {y}.</div> : (
+                  <>
+                    <div className="store-results">
+                      {sec.songs.map(s => (
+                        <StoreSongRow key={s.id} song={s} job={jobFor(s.id)}
+                          onDownload={() => download(s.id, s)} />
+                      ))}
+                    </div>
+                    {sec.songs.length >= sec.pageSize && (
+                      <button className="btn small" onClick={() => loadYear(y, sec.page + 1)}>
+                        More from {y} →
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })}
+
+          {featured === null && status?.loggedIn ? (
+            <SkeletonStoreRows />
+          ) : featured && featured.length > 0 && (
+            <>
+              <div className="section-title">New on usdb</div>
+              <div className="store-results">
+                {featured.map(s => (
+                  <StoreSongRow key={s.id} song={s} job={jobFor(s.id)}
+                    onDownload={() => download(s.id, s)} />
+                ))}
+              </div>
+            </>
+          )}
         </>
       )}
 
@@ -1790,7 +1902,7 @@ function StoreView() {
           </div>
           {result.songs.map(s => (
             <StoreSongRow key={s.id} song={s} job={jobFor(s.id)}
-              onDownload={() => download(s.id)} />
+              onDownload={() => download(s.id, s)} />
           ))}
           {result.songs.length === 0 && <div className="empty">No songs found.</div>}
         </div>
