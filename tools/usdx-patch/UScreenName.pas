@@ -98,7 +98,8 @@ type
       UqSlidersHidden: boolean;
       UqBuiltAvatars: integer;
       UqManualMode:   boolean;
-      UqManualBtn:    integer;
+      UqManualPanel:  integer;
+      UqManualText:   integer;
 
     public
       Goto_SingScreen: boolean; //If true then next Screen in SingScreen
@@ -254,9 +255,9 @@ begin
         end;
       end;
 
-      // UltraQueue clean/manual mode toggle button
-      if (UqRosterCount > 0) and (UqManualBtn >= 0) and Button[UqManualBtn].Visible and
-         InRegion(X, Y, Button[UqManualBtn].GetMouseOverArea) then
+      // UltraQueue clean/manual mode toggle (static+text, no interaction)
+      if (UqRosterCount > 0) and Statics[UqManualPanel].Visible and
+         InRegion(X, Y, Statics[UqManualPanel].GetMouseOverArea) then
       begin
         UqManualMode := not UqManualMode;
         ApplyUqMode;
@@ -666,6 +667,7 @@ begin
   SelectsS[PlayerColor].Visible := not UqSlidersHidden;
   SelectsS[PlayerSelectLevel].Visible := not UqSlidersHidden;
   Button[PlayerAvatar].Visible := not Clean;
+  Button[PlayerName].Visible := not Clean;
 
   Text[UqRosterHeader].Visible := Clean;
   for I := 0 to UIni.IMaxPlayerCount - 1 do
@@ -677,14 +679,12 @@ begin
   if UqQrCaption >= 0 then Text[UqQrCaption].Visible := Clean;
   if UqQrCaption2 >= 0 then Text[UqQrCaption2].Visible := Clean;
 
-  if UqManualBtn >= 0 then
-  begin
-    Button[UqManualBtn].Visible := (UqRosterCount > 0);
-    if UqManualMode then
-      Button[UqManualBtn].Text[0].Text := 'Use UltraQueue'
-    else
-      Button[UqManualBtn].Text[0].Text := 'Set up manually';
-  end;
+  Statics[UqManualPanel].Visible := (UqRosterCount > 0);
+  Text[UqManualText].Visible := (UqRosterCount > 0);
+  if UqManualMode then
+    Text[UqManualText].Text := 'Use UltraQueue'
+  else
+    Text[UqManualText].Text := 'Set up manually';
 end;
 
 procedure TScreenName.ChangeSelectPlayerPosition(Player: integer);
@@ -897,6 +897,7 @@ end;
 constructor TScreenName.Create;
 var
   I: integer;
+  Panel: TThemeStaticColorRectangle;
 begin
   inherited Create;
 
@@ -944,16 +945,19 @@ begin
 
   GenerateAvatars();
 
-  // UltraQueue manual/clean-mode toggle (bottom-left, click or press M)
+  // UltraQueue manual/clean-mode toggle (bottom-left, click or press M).
+  // A static+text pair rather than a button so clicking it can't trigger
+  // the interaction that advances to the song screen.
   UqManualMode := false;
-  UqManualBtn := AddButton(Theme.Name.PlayerButtonName);
-  Button[UqManualBtn].X := 24;
-  Button[UqManualBtn].Y := 470;
-  Button[UqManualBtn].W := 180;
-  Button[UqManualBtn].H := 34;
-  Button[UqManualBtn].Text[0].Text := 'Set up manually';
-  Button[UqManualBtn].Selectable := false;
-  Button[UqManualBtn].Visible := false;
+  begin
+    Panel.X := 24; Panel.Y := 470; Panel.W := 180; Panel.H := 34; Panel.Z := 1;
+    Panel.ColR := 0.35; Panel.ColG := 0.15; Panel.ColB := 0.55; Panel.Color := '';
+    UqManualPanel := AddStaticColorRectangle(Panel);
+    Statics[UqManualPanel].Visible := false;
+  end;
+  UqManualText := AddText(114, 478, 0, 0, 0, 0, 15, 1, 1, 1, 1,
+    'Set up manually', false, 0, 1, false);
+  Text[UqManualText].Visible := false;
 
   NumVisibleAvatars := Theme.Name.PlayerScrollAvatar.NumAvatars;
   DistanceVisibleAvatars := Theme.Name.PlayerScrollAvatar.DistanceAvatars;
