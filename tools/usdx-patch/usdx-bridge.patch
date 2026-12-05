@@ -42,7 +42,7 @@ index df7a6ae..c911720 100644
  
    ScreenSong.Mode := smNormal;
 diff --git a/src/screens/UScreenName.pas b/src/screens/UScreenName.pas
-index 91ac791..2572af5 100644
+index 91ac791..7f4d33e 100644
 --- a/src/screens/UScreenName.pas
 +++ b/src/screens/UScreenName.pas
 @@ -39,8 +39,10 @@ interface
@@ -86,22 +86,41 @@ index 91ac791..2572af5 100644
    end;
  
  var
-@@ -237,6 +254,14 @@ function TScreenName.ParseMouse(MouseButton: integer; BtnDown: boolean; X, Y: in
+@@ -142,9 +159,25 @@ function TScreenName.ParseMouse(MouseButton: integer; BtnDown: boolean; X, Y: in
+ var
+   I: integer;
+   Btn: integer;
++  RX, RY: integer;
+ begin
+   Result := true;
+ 
++  // UltraQueue mode toggle must consume the click before the inherited
++  // handler can turn it into a RETURN press that advances the screen
++  RX := Round((X / (ScreenW / Screens)) * RenderW);
++  if (RX > RenderW) then
++    RX := RX - RenderW;
++  RY := Round((Y / ScreenH) * RenderH);
++  if (BtnDown) and (MouseButton = SDL_BUTTON_LEFT) and (UqRosterCount > 0) and
++     Statics[UqManualPanel].Visible and
++     InRegion(RX, RY, Statics[UqManualPanel].GetMouseOverArea) then
++  begin
++    UqManualMode := not UqManualMode;
++    ApplyUqMode;
++    Exit;
++  end;
++
+   inherited ParseMouse(MouseButton, BtnDown, X, Y);
+   SetTextInput(Button[PlayerName].Selected);
+ 
+@@ -237,6 +270,7 @@ function TScreenName.ParseMouse(MouseButton: integer; BtnDown: boolean; X, Y: in
            AvatarTarget := PlayerAvatars[PlayerIndex];
          end;
        end;
 +
-+      // UltraQueue clean/manual mode toggle (static+text, no interaction)
-+      if (UqRosterCount > 0) and Statics[UqManualPanel].Visible and
-+         InRegion(X, Y, Statics[UqManualPanel].GetMouseOverArea) then
-+      begin
-+        UqManualMode := not UqManualMode;
-+        ApplyUqMode;
-+      end;
      end;
    end;
  end;
-@@ -315,6 +340,22 @@ function TScreenName.ParseInput(PressedKey: cardinal; CharCode: UCS4Char; Presse
+@@ -315,6 +349,22 @@ function TScreenName.ParseInput(PressedKey: cardinal; CharCode: UCS4Char; Presse
      // check special keys
      case PressedKey of
  
@@ -124,7 +143,7 @@ index 91ac791..2572af5 100644
        // Templates for Names Mod
        SDLK_F1: HandleNameTemplate(0);
        SDLK_F2: HandleNameTemplate(1);
-@@ -576,6 +617,74 @@ procedure TScreenName.GenerateAvatars();
+@@ -576,6 +626,74 @@ procedure TScreenName.GenerateAvatars();
      Avatar.Free;
    end;
  
@@ -199,7 +218,7 @@ index 91ac791..2572af5 100644
  end;
  
  procedure TScreenName.ChangeSelectPlayerPosition(Player: integer);
-@@ -788,6 +897,7 @@ procedure TScreenName.PlayerColorButton(K: integer);
+@@ -788,6 +906,7 @@ procedure TScreenName.PlayerColorButton(K: integer);
  constructor TScreenName.Create;
  var
    I: integer;
@@ -207,7 +226,7 @@ index 91ac791..2572af5 100644
  begin
    inherited Create;
  
-@@ -822,8 +932,33 @@ constructor TScreenName.Create;
+@@ -822,8 +941,33 @@ constructor TScreenName.Create;
  
    isScrolling := false;
  
@@ -229,19 +248,19 @@ index 91ac791..2572af5 100644
 +  // the interaction that advances to the song screen.
 +  UqManualMode := false;
 +  begin
-+    Panel.X := 24; Panel.Y := 470; Panel.W := 180; Panel.H := 34; Panel.Z := 1;
++    Panel.X := 580; Panel.Y := 252; Panel.W := 196; Panel.H := 30; Panel.Z := 1;
 +    Panel.ColR := 0.35; Panel.ColG := 0.15; Panel.ColB := 0.55; Panel.Color := '';
 +    UqManualPanel := AddStaticColorRectangle(Panel);
 +    Statics[UqManualPanel].Visible := false;
 +  end;
-+  UqManualText := AddText(114, 478, 0, 0, 0, 0, 15, 1, 1, 1, 1,
++  UqManualText := AddText(678, 258, 0, 0, 0, 0, 15, 1, 1, 1, 1,
 +    'Set up manually', false, 0, 1, false);
 +  Text[UqManualText].Visible := false;
 +
    NumVisibleAvatars := Theme.Name.PlayerScrollAvatar.NumAvatars;
    DistanceVisibleAvatars := Theme.Name.PlayerScrollAvatar.DistanceAvatars;
  
-@@ -865,12 +1000,16 @@ procedure TScreenName.SetPlayerAvatar(Player: integer);
+@@ -865,12 +1009,16 @@ procedure TScreenName.SetPlayerAvatar(Player: integer);
  procedure TScreenName.OnShow;
  var
    I: integer;
@@ -258,7 +277,7 @@ index 91ac791..2572af5 100644
    for I := 0 to UIni.IMaxPlayerCount-1 do
    begin
      PlayerNames[I] := Ini.Name[I];
-@@ -878,7 +1017,7 @@ procedure TScreenName.OnShow;
+@@ -878,7 +1026,7 @@ procedure TScreenName.OnShow;
      PlayerAvatars[I] := GetArrayIndex(AvatarsMD5, Ini.PlayerAvatar[I]);
      // if it is -1 then the current saved md5 does not exist anymore (file has changed or was deleted entirely)
      // setting it to 0 just resets it to the colorized default avatar
@@ -267,7 +286,7 @@ index 91ac791..2572af5 100644
      begin
        PlayerAvatars[I] := 0;
      end;
-@@ -906,6 +1045,53 @@ procedure TScreenName.OnShow;
+@@ -906,6 +1054,53 @@ procedure TScreenName.OnShow;
  
    Interaction := 0;
  
@@ -321,7 +340,7 @@ index 91ac791..2572af5 100644
    if not Help.SetHelpID(ID) then
      Log.LogWarn('No Entry for Help-ID ' + ID, 'ScreenName');
  end;
-@@ -921,6 +1107,15 @@ procedure TScreenName.SetAvatarScroll;
+@@ -921,6 +1116,15 @@ procedure TScreenName.SetAvatarScroll;
    Factor:   real;
  begin
  

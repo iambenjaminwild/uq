@@ -159,8 +159,24 @@ function TScreenName.ParseMouse(MouseButton: integer; BtnDown: boolean; X, Y: in
 var
   I: integer;
   Btn: integer;
+  RX, RY: integer;
 begin
   Result := true;
+
+  // UltraQueue mode toggle must consume the click before the inherited
+  // handler can turn it into a RETURN press that advances the screen
+  RX := Round((X / (ScreenW / Screens)) * RenderW);
+  if (RX > RenderW) then
+    RX := RX - RenderW;
+  RY := Round((Y / ScreenH) * RenderH);
+  if (BtnDown) and (MouseButton = SDL_BUTTON_LEFT) and (UqRosterCount > 0) and
+     Statics[UqManualPanel].Visible and
+     InRegion(RX, RY, Statics[UqManualPanel].GetMouseOverArea) then
+  begin
+    UqManualMode := not UqManualMode;
+    ApplyUqMode;
+    Exit;
+  end;
 
   inherited ParseMouse(MouseButton, BtnDown, X, Y);
   SetTextInput(Button[PlayerName].Selected);
@@ -255,13 +271,6 @@ begin
         end;
       end;
 
-      // UltraQueue clean/manual mode toggle (static+text, no interaction)
-      if (UqRosterCount > 0) and Statics[UqManualPanel].Visible and
-         InRegion(X, Y, Statics[UqManualPanel].GetMouseOverArea) then
-      begin
-        UqManualMode := not UqManualMode;
-        ApplyUqMode;
-      end;
     end;
   end;
 end;
@@ -950,12 +959,12 @@ begin
   // the interaction that advances to the song screen.
   UqManualMode := false;
   begin
-    Panel.X := 24; Panel.Y := 470; Panel.W := 180; Panel.H := 34; Panel.Z := 1;
+    Panel.X := 580; Panel.Y := 252; Panel.W := 196; Panel.H := 30; Panel.Z := 1;
     Panel.ColR := 0.35; Panel.ColG := 0.15; Panel.ColB := 0.55; Panel.Color := '';
     UqManualPanel := AddStaticColorRectangle(Panel);
     Statics[UqManualPanel].Visible := false;
   end;
-  UqManualText := AddText(114, 478, 0, 0, 0, 0, 15, 1, 1, 1, 1,
+  UqManualText := AddText(678, 258, 0, 0, 0, 0, 15, 1, 1, 1, 1,
     'Set up manually', false, 0, 1, false);
   Text[UqManualText].Visible := false;
 
