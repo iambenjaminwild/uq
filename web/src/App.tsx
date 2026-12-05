@@ -20,31 +20,51 @@ function fmtTime(sec: number) {
  *  a scrollable body that isn't at the top). */
 function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.TouchEvent) => boolean) {
   const startY = useRef<number | null>(null);
+  const last = useRef({ y: 0, t: 0 });
   const [dragY, setDragY] = useState(0);
-  const dragging = useRef(false);
+  const [dragging, setDragging] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const dismiss = () => {
+    // slide the sheet fully off-screen before unmounting — no hard cut
+    setDragY(window.innerHeight + 60);
+    timer.current = window.setTimeout(() => onCloseRef.current(), 210);
+  };
+
   return {
     dragY,
     sheetStyle: {
       transform: dragY ? `translateY(${dragY}px)` : undefined,
-      transition: dragging.current ? 'none' : 'transform .18s ease-out',
+      transition: dragging ? 'none' : 'transform .21s cubic-bezier(.2,.85,.3,1)',
+      willChange: 'transform',
+    } as React.CSSProperties,
+    backdropStyle: {
+      opacity: dragY ? Math.max(0.25, 1 - dragY / 480) : undefined,
+      transition: dragging ? 'none' : 'opacity .2s ease-out',
     } as React.CSSProperties,
     handlers: {
       onTouchStart: (e: React.TouchEvent) => {
-        if (canStart && !canStart(e)) { startY.current = null; dragging.current = false; return; }
+        if (canStart && !canStart(e)) { startY.current = null; setDragging(false); return; }
         startY.current = e.touches[0].clientY;
-        dragging.current = true;
+        last.current = { y: startY.current, t: e.timeStamp };
+        setDragging(true);
       },
       onTouchMove: (e: React.TouchEvent) => {
         if (startY.current == null) return;
+        last.current = { y: e.touches[0].clientY, t: e.timeStamp };
         setDragY(Math.max(0, e.touches[0].clientY - startY.current));
       },
-      onTouchEnd: () => {
-        dragging.current = false;
-        if (dragY > threshold) onClose();
-        else setDragY(0);
+      onTouchEnd: (e: React.TouchEvent) => {
+        setDragging(false);
+        const v = (e.changedTouches[0].clientY - last.current.y)
+          / Math.max(1, e.timeStamp - last.current.t);
+        if (dragY > threshold || v > 0.4) dismiss(); else setDragY(0);
         startY.current = null;
       },
-      onTouchCancel: () => { dragging.current = false; setDragY(0); startY.current = null; },
+      onTouchCancel: () => { setDragging(false); setDragY(0); startY.current = null; },
     },
   };
 }
@@ -219,6 +239,22 @@ export default function App() {
       ?? party.queue.find(q => q.songId === party.nowPlaying)?.song
       ?? null
     : null);
+
+  const npPill = (npDisplay || nowSong) ? (
+    <button className="np-pill" title="Now playing"
+      onClick={() => {
+        const s = npDisplay?.song ?? nowSong;
+        if (s) { ensureName(); setSelected(s); } else setQueueOpen(true);
+      }}>
+      <span className="eq"><i /><i /><i /></span>
+      <span className="np-text">
+        <span className="np-label">Now playing</span>
+        <span className="np-title">
+          {npDisplay ? `${npDisplay.title} — ${npDisplay.artist}` : `${nowSong!.title} — ${nowSong!.artist}`}
+        </span>
+      </span>
+    </button>
+  ) : null;
 
   // songs already sung tonight (last ~16h), including variant copies
   const sungIds = useMemo(() => {
@@ -440,6 +476,14 @@ export default function App() {
 
   const voteCount = (id: string) => party?.votes[id]?.count ?? 0;
   const isQueued = (id: string) => !!party?.queue.some(q => q.songId === id);
+
+  // Standalone jumbotron window (?jumbo=1) — no app chrome, just the board
+  if (new URLSearchParams(location.search).has('jumbo')) {
+    return (
+      <JumboView party={party} usdxNow={usdxNow} songs={songs}
+        reactionsEnabled={labs.reactions} onClose={() => window.close()} />
+    );
+  }
 
   return (
     <div className="app">
@@ -671,33 +715,21 @@ export default function App() {
       )}
 
       <div className="fab-row">
-        {labs.remote && (
-          <div className="remote-cluster">
-            <button title="Pause / resume USDX" onClick={() => api.usdxCommand('pause').catch(() => {})}>
-              <i className="bi bi-pause-fill" /></button>
-            <button title="Skip to score" onClick={() => api.usdxCommand('skip').catch(() => {})}>
-              <i className="bi bi-skip-forward-fill" /></button>
-            <button title="Restart song" onClick={() => api.usdxCommand('restart').catch(() => {})}>
-              <i className="bi bi-arrow-counterclockwise" /></button>
-            <button title="Stop USDX" onClick={() => api.usdxCommand('stop').catch(() => {})}>
-              <i className="bi bi-stop-fill" /></button>
+        {labs.remote ? (
+          <div className="remote-wrap">
+            {npPill}
+            <div className="remote-cluster">
+              <button title="Pause / resume USDX" onClick={() => api.usdxCommand('pause').catch(() => {})}>
+                <i className="bi bi-pause-fill" /></button>
+              <button title="Skip to score" onClick={() => api.usdxCommand('skip').catch(() => {})}>
+                <i className="bi bi-skip-forward-fill" /></button>
+              <button title="Restart song" onClick={() => api.usdxCommand('restart').catch(() => {})}>
+                <i className="bi bi-arrow-counterclockwise" /></button>
+              <button title="Stop USDX" onClick={() => api.usdxCommand('stop').catch(() => {})}>
+                <i className="bi bi-stop-fill" /></button>
+            </div>
           </div>
-        )}
-        {(npDisplay || nowSong) && (
-          <button className="np-pill" title="Now playing"
-            onClick={() => {
-              const s = npDisplay?.song ?? nowSong;
-              if (s) { ensureName(); setSelected(s); } else setQueueOpen(true);
-            }}>
-            <span className="eq"><i /><i /><i /></span>
-            <span className="np-text">
-              <span className="np-label">Now playing</span>
-              <span className="np-title">
-                {npDisplay ? `${npDisplay.title} — ${npDisplay.artist}` : `${nowSong!.title} — ${nowSong!.artist}`}
-              </span>
-            </span>
-          </button>
-        )}
+        ) : npPill}
         <button className="queue-fab" onClick={() => setQueueOpen(true)}>
           <i className="bi bi-music-note-list" />
           Queue{party && party.queue.length > 0 ? ` · ${party.queue.length}` : ''}
@@ -705,7 +737,7 @@ export default function App() {
       </div>
 
       {queueOpen && (
-        <div className="sheet-backdrop" onClick={() => setQueueOpen(false)}>
+        <div className="sheet-backdrop" style={queueSwipe.backdropStyle} onClick={() => setQueueOpen(false)}>
           <div className="queue-sheet" style={queueSwipe.sheetStyle}
             onClick={e => e.stopPropagation()} {...queueSwipe.handlers}>
             <div className="sheet-head sheet-grip-zone">
@@ -765,7 +797,7 @@ export default function App() {
         />
       )}
       {showPlayers && (
-        <div className="modal-backdrop" onClick={() => setShowPlayers(false)}>
+        <div className="modal-backdrop" style={playersSwipe.backdropStyle} onClick={() => setShowPlayers(false)}>
           <div className="modal players-modal" style={playersSwipe.sheetStyle} ref={playersBodyRef}
             onClick={e => e.stopPropagation()} {...playersSwipe.handlers}>
             <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
@@ -1076,6 +1108,11 @@ function PlayersView({ activePlayer, onActiveChange }: {
     return out;
   };
 
+  const toggleHost = async (p: Player) => {
+    try { await api.setPlayerHost(p.id, !p.host); refresh(); }
+    catch (e) { setMsg((e as Error).message); }
+  };
+
   const approve = async (p: Player) => {
     try { await api.approvePlayer(p.id); refresh(); }
     catch (e) { setMsg((e as Error).message); }
@@ -1332,6 +1369,7 @@ function PlayersView({ activePlayer, onActiveChange }: {
                       {badgesFor(p).map(b => (
                         <span key={b.l} className="lb-badge" title={b.l}>{b.i}</span>
                       ))}
+                      {p.host && <em className="lb-you host-tag"><i className="bi bi-crown-fill" /> host</em>}
                       {p.synthetic && <em className="lb-you">usdx</em>}
                       {activePlayer?.id === p.id && <em className="lb-you">you</em>}
                     </span>
@@ -1357,6 +1395,11 @@ function PlayersView({ activePlayer, onActiveChange }: {
                       <button className="icon-btn" title={p.hasAvatar ? 'Change avatar' : 'Add avatar'}
                         onClick={() => { setAvatarFor(p); setEditing(null); }}>
                         <i className="bi bi-camera" />
+                      </button>
+                      <button className={`icon-btn ${p.host ? 'host-btn-on' : ''}`}
+                        title={p.host ? 'Unset as host device' : 'Set as host device'}
+                        onClick={() => toggleHost(p)}>
+                        <i className={`bi ${p.host ? 'bi-crown-fill' : 'bi-crown'}`} />
                       </button>
                       <button className={`btn small ${activePlayer?.id === p.id ? '' : 'primary'}`}
                         onClick={() => activate(activePlayer?.id === p.id ? null : p)}>
@@ -1562,7 +1605,7 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
       <div className="modal" style={swipe.sheetStyle} ref={modalRef}
         onClick={e => e.stopPropagation()} {...swipe.handlers}>
         <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
@@ -1783,10 +1826,10 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               </span>
             </div>
           </div>
-          <label className="chip" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
-            <input type="checkbox" checked={llmOn} onChange={e => setLlmOn(e.target.checked)} />
-            Enable AI assistant
-          </label>
+          <div className="toggle-list" style={{ marginTop: 8 }}>
+            <Toggle on={llmOn} onChange={() => setLlmOn(!llmOn)}
+              label="Enable AI assistant" />
+          </div>
           {llmOn && (
             <>
               <label className="field">
@@ -1817,50 +1860,34 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
           )}
 
           <h4 className="muted" style={{ fontSize: 13, margin: '18px 0 4px' }}>Features</h4>
-          <div className="actions" style={{ marginTop: 4 }}>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="Describe a mood and let the AI pick songs — needs the AI assistant connected">
-              <input type="checkbox" checked={labs.suggester} onChange={() => toggleLab('suggester')} />
-              Song suggester
-            </label>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="Scan the library for metadata issues and let the AI propose fixes — needs the AI assistant connected">
-              <input type="checkbox" checked={labs.cleanup} onChange={() => toggleLab('cleanup')} />
-              Cleanup tool
-            </label>
+          <div className="toggle-list" style={{ marginTop: 4 }}>
+            <Toggle on={labs.suggester} onChange={() => toggleLab('suggester')}
+              label="Song suggester" desc="Describe a mood — the AI picks songs. Needs the AI assistant connected." />
+            <Toggle on={labs.cleanup} onChange={() => toggleLab('cleanup')}
+              label="Cleanup tool" desc="AI scan for metadata issues with proposed fixes. Needs the AI assistant." />
+            <Toggle on={labs.remote} onChange={() => toggleLab('remote')}
+              label="USDX remote" desc="Pause, skip, restart and stop buttons beside the queue pill." />
+            <Toggle on={labs.jumbotron} onChange={() => toggleLab('jumbotron')}
+              label="Jumbotron" desc="Big-screen info page: QR to join, now playing, next 3 up." />
+            <Toggle on={labs.reactions} disabled={!labs.jumbotron} onChange={() => toggleLab('reactions')}
+              label="Live reactions" desc="Emoji taps float onto the jumbotron. Needs Jumbotron on." />
+            <Toggle on={labs.recap} onChange={() => toggleLab('recap')}
+              label="Session recap" desc="End-of-night stats card: top singer, best score, party MVP." />
           </div>
           {labs.suggester && <LabsSuggest />}
           {labs.cleanup && <LabsCleanup />}
-          <div className="actions" style={{ marginTop: 12 }}>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="Pause / skip / restart buttons next to the queue pill — controls USDX from any device">
-              <input type="checkbox" checked={labs.remote} onChange={() => toggleLab('remote')} />
-              USDX remote
-            </label>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="A big-screen info page: QR to join, now playing, next 3 up — for the host's TV">
-              <input type="checkbox" checked={labs.jumbotron} onChange={() => toggleLab('jumbotron')} />
-              Jumbotron
-            </label>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="Emoji taps while someone sings, floated onto the jumbotron — needs Jumbotron on">
-              <input type="checkbox" checked={labs.reactions} disabled={!labs.jumbotron}
-                onChange={() => toggleLab('reactions')} />
-              Live reactions
-            </label>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="End-of-night stats card: top singer, best score, genre breakdown, party MVP">
-              <input type="checkbox" checked={labs.recap} onChange={() => toggleLab('recap')} />
-              Session recap
-            </label>
-          </div>
           {(labs.jumbotron || labs.recap) && (
             <div className="actions" style={{ marginTop: 8 }}>
-              {labs.jumbotron && (
+              {labs.jumbotron && (<>
                 <button className="btn small primary" onClick={onOpenJumbo}>
                   <i className="bi bi-tv" /> Open jumbotron
                 </button>
-              )}
+                <button className="btn small" onClick={() => window.open(
+                  `${location.origin}${location.pathname}?jumbo=1`,
+                  'uq-jumbotron', 'popup=yes,width=1400,height=860')}>
+                  <i className="bi bi-box-arrow-up-right" /> Pop out window
+                </button>
+              </>)}
               {labs.recap && (
                 <button className="btn small" onClick={() => setShowRecap(true)}>
                   <i className="bi bi-stars" /> View tonight's recap
@@ -1879,6 +1906,21 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
       </div>
       {showRecap && <RecapModal onClose={() => setShowRecap(false)} />}
     </div>
+  );
+}
+
+function Toggle({ on, onChange, disabled, label, desc }: {
+  on: boolean; onChange: () => void; disabled?: boolean; label: string; desc?: string;
+}) {
+  return (
+    <button type="button" role="switch" aria-checked={on} disabled={disabled}
+      className={`toggle-row ${on ? 'on' : ''}`} onClick={onChange}>
+      <span className="toggle-text">
+        <strong>{label}</strong>
+        {desc && <em>{desc}</em>}
+      </span>
+      <span className="switch"><span className="knob" /></span>
+    </button>
   );
 }
 
@@ -2210,9 +2252,33 @@ function JumboView({ party, usdxNow, songs, reactionsEnabled, onClose }: {
   const cover = npSong?.hasCover ? mediaUrl(npSong.id, 'cover') : null;
   const next3 = party?.queue.slice(0, 3) ?? [];
 
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [fs, setFs] = useState(false);
+  useEffect(() => {
+    const cb = () => setFs(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', cb);
+    return () => document.removeEventListener('fullscreenchange', cb);
+  }, []);
+  const toggleFs = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else (rootRef.current ?? document.documentElement).requestFullscreen().catch(() => {});
+  };
+  const standalone = new URLSearchParams(location.search).has('jumbo');
+  const popOut = () => window.open(
+    `${location.origin}${location.pathname}?jumbo=1`,
+    'uq-jumbotron', 'popup=yes,width=1400,height=860');
+
   return (
-    <div className="jumbo">
-      <button className="jumbo-close icon-btn" onClick={onClose} title="Close"><i className="bi bi-x-lg" /></button>
+    <div className="jumbo" ref={rootRef}>
+      <div className="jumbo-actions">
+        {!standalone && (
+          <button className="icon-btn" title="Open in a separate window" onClick={popOut}>
+            <i className="bi bi-box-arrow-up-right" /></button>
+        )}
+        <button className="icon-btn" title={fs ? 'Exit fullscreen' : 'Fullscreen'} onClick={toggleFs}>
+          <i className={`bi ${fs ? 'bi-fullscreen-exit' : 'bi-arrows-fullscreen'}`} /></button>
+        <button className="jumbo-close icon-btn" onClick={onClose} title="Close"><i className="bi bi-x-lg" /></button>
+      </div>
       {reactionsEnabled && reactions.map(r => (
         <span key={r.id} className="jumbo-reaction" style={{ left: `${r.x}%` }}>{r.emoji}</span>
       ))}
@@ -2631,7 +2697,7 @@ function SongModal({ song, allSongs, party, fav, playerActive, playerPlaying, pl
   ].filter(([, v]) => v) as [string, string][];
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
       <div className="modal" ref={modalRef} style={swipe.sheetStyle}
         onClick={e => e.stopPropagation()} {...swipe.handlers}
         onScroll={e => setHeroCompact((e.target as HTMLElement).scrollTop > 60)}>

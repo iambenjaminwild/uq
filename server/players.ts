@@ -20,6 +20,8 @@ export interface Player {
   usdxName?: string;
   /** waiting for host approval before joining the roster */
   pending?: boolean;
+  /** marked as the host device — only one player can hold this */
+  host?: boolean;
 }
 
 const COLORS = ['#8b5cf6', '#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#ec4899', '#14b8a6', '#f97316'];
@@ -159,6 +161,15 @@ export class Players {
       ...(pending ? { pending: true } : {}),
     };
     this.players.set(p.id, p);
+    this.save();
+    return p;
+  }
+
+  setHost(id: string, on: boolean): Player | null {
+    const p = this.players.get(id);
+    if (!p) return null;
+    if (on) for (const q of this.players.values()) delete q.host;
+    if (on) p.host = true; else delete p.host;
     this.save();
     return p;
   }

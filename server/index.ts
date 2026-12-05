@@ -1232,6 +1232,13 @@ app.post('/api/players/:id/approve', requirePin, (req, res) => {
   res.json({ player: p });
 });
 
+app.post('/api/players/:id/host', requirePin, (req, res) => {
+  const p = players.setHost(req.params.id, req.body?.on !== false);
+  if (!p) return res.status(404).json({ error: 'not found' });
+  syncUsdxPlayers();
+  res.json({ player: p });
+});
+
 app.patch('/api/players/:id', (req, res) => {
   const { name, color, usdxName } = req.body ?? {};
   const p = players.update(req.params.id, {

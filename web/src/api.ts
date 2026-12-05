@@ -173,6 +173,7 @@ export interface Player {
   hasAvatar?: boolean;
   usdxName?: string;
   pending?: boolean;
+  host?: boolean;
 }
 
 export interface LeaderboardEntry extends Player {
@@ -324,6 +325,8 @@ export const api = {
   deletePlayer: (id: string) => req<{ ok: boolean }>('DELETE', `/api/players/${encodeURIComponent(id)}`),
   approvePlayer: (id: string) =>
     req<{ player: Player }>('POST', `/api/players/${encodeURIComponent(id)}/approve`),
+  setPlayerHost: (id: string, on: boolean) =>
+    req<{ player: Player }>('POST', `/api/players/${encodeURIComponent(id)}/host`, { on }),
   playerAvatarUrl: (id: string) => `/api/players/${encodeURIComponent(id)}/avatar`,
   getAvatarPresets: () =>
     req<{ presets: { index: number; available: boolean }[] }>('GET', '/api/players/avatar-presets'),
