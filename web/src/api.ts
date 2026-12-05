@@ -211,6 +211,9 @@ export const api = {
     req<{ ok: boolean; song: Song }>('PUT', `/api/library/${encodeURIComponent(id)}`, fields),
   deleteSong: (id: string) => req<{ ok: boolean }>('DELETE', `/api/library/${encodeURIComponent(id)}`),
   fixCover: (id: string) => req<{ ok: boolean; source: string }>('POST', `/api/library/${encodeURIComponent(id)}/fix-cover`),
+  applyMusicbrainz: (id: string, url: string) =>
+    req<{ ok: boolean; applied: { artist?: string; title?: string; album?: string; year?: string }; cover: boolean }>(
+      'POST', `/api/library/${encodeURIComponent(id)}/musicbrainz`, { url }),
   artist: (name: string) => req<ArtistProfile>('GET', `/api/artists/${encodeURIComponent(name)}`),
   playlists: () => req<{ playlists: Playlist[] }>('GET', '/api/playlists'),
   createPlaylist: (name: string, fixedOrder = false) =>

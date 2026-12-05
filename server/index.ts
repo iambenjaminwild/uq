@@ -323,6 +323,85 @@ app.post('/api/library/:id/fix-cover', async (req, res) => {
   res.json({ ok: true, source });
 });
 
+/** Apply metadata + cover art from a MusicBrainz release/release-group link. */
+app.post('/api/library/:id/musicbrainz', async (req, res) => {
+  const song = library.song(req.params.id);
+  const ultPath = songUltPath(req.params.id);
+  if (!song || !ultPath) return res.status(404).json({ error: 'not found' });
+  const url = String(req.body?.url ?? '').trim();
+  const m = /musicbrainz\.org\/(release|release-group)\/([0-9a-f-]{36})/i.exec(url)
+    ?? /^\s*(release|release-group)[\/:]([0-9a-f-]{36})\s*$/i.exec(url)
+    ?? /^\s*()([0-9a-f-]{36})\s*$/i.exec(url);
+  if (!m) return res.status(400).json({ error: 'not a MusicBrainz link — paste a musicbrainz.org/release/… URL' });
+  const isGroup = m[1] === 'release-group';
+  const mbid = m[2];
+
+  const MB = 'https://musicbrainz.org/ws/2';
+  const ua = { 'user-agent': 'UltraQueue/0.1 (karaoke companion)' };
+  const j = async (u: string) => {
+    const r = await fetch(u, { headers: ua });
+    if (!r.ok) throw new Error(`HTTP ${r.status} from ${new URL(u).hostname}`);
+    return r.json();
+  };
+  try {
+    let releaseId = mbid;
+    if (isGroup) {
+      const g = await j(`${MB}/release-group/${mbid}?fmt=json&inc=releases`) as { releases?: { id: string }[] };
+      releaseId = g.releases?.[0]?.id ?? '';
+      if (!releaseId) throw new Error('release group has no releases');
+    }
+    type MbCredit = { name?: string; artist?: { name?: string }; joinphrase?: string };
+    type MbTrack = { title?: string; 'artist-credit'?: MbCredit[] };
+    const rel = await j(`${MB}/release/${releaseId}?fmt=json&inc=artists+recordings`) as {
+      title?: string; date?: string; 'artist-credit'?: MbCredit[];
+      media?: { tracks?: MbTrack[] }[];
+    };
+    const tracks = (rel.media ?? []).flatMap(md => md.tracks ?? []);
+    const want = song.title.trim().toLowerCase();
+    const track = tracks.find(t => (t.title ?? '').trim().toLowerCase() === want)
+      ?? tracks.find(t => { const x = (t.title ?? '').trim().toLowerCase(); return x && (x.includes(want) || want.includes(x)); })
+      ?? tracks[0];
+    const credit = (cs?: MbCredit[]) =>
+      (cs ?? []).map(c => (c.name ?? c.artist?.name ?? '') + (c.joinphrase ?? '')).join('').trim() || undefined;
+    const artist = credit(track?.['artist-credit']) ?? credit(rel['artist-credit']);
+    const title = track?.title?.trim();
+    const album = rel.title?.trim();
+    const year = rel.date?.slice(0, 4) ?? '';
+
+    let cover = false;
+    try {
+      const ca = await j(`https://coverartarchive.org/release/${releaseId}`) as
+        { images?: { front?: boolean; image?: string }[] };
+      const img = ca.images?.find(i => i.front)?.image ?? ca.images?.[0]?.image;
+      if (img) {
+        const r = await fetch(img, { headers: ua });
+        if (r.ok) {
+          const buf = Buffer.from(await r.arrayBuffer());
+          if (buf.length > 2000) {
+            fs.writeFileSync(path.join(path.dirname(ultPath), 'cover.jpg'), buf);
+            cover = true;
+          }
+        }
+      }
+    } catch { /* cover art optional */ }
+
+    const updates: Record<string, string> = { MUSICBRAINZ: url };
+    if (artist) updates.ARTIST = artist;
+    if (title) updates.TITLE = title;
+    if (album) updates.ALBUM = album;
+    if (year) updates.YEAR = year;
+    if (cover) updates.COVER = 'cover.jpg';
+    if (!updateUltTags(ultPath, updates)) {
+      return res.status(500).json({ error: 'failed to update chart tags' });
+    }
+    library.scan();
+    broadcastParty();
+    res.json({ ok: true, applied: { artist, title, album, year }, cover });
+  } catch (e) {
+    res.status(502).json({ error: `MusicBrainz lookup failed: ${(e as Error).message}` });
+  }
+});
+
 /** Artist profile: local discography + top tracks by party votes. */
 app.get('/api/artists/:name', (req, res) => {
   const name = decodeURIComponent(req.params.name).toLowerCase();

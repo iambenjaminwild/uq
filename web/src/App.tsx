@@ -1274,6 +1274,26 @@ function SettingsModal({ theme, onTheme, onClose }: {
               onChange={e => localStorage.setItem('usdx-hide-videos', e.target.checked ? '1' : '0')} />
             <span>Hide music video previews in song view</span>
           </label>
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Integrations</h3>
+          <div className="file-checks">
+            <div className="file-check ok">
+              <i className="bi bi-database" />
+              <span>
+                <strong>MusicBrainz</strong> — paste a release link (musicbrainz.org/release/…)
+                in a song's Edit panel to pull artist/title/album/year and cover art
+                (coverartarchive.org). The link is saved on the song as <code>#MUSICBRAINZ</code>.{' '}
+                <a href="https://musicbrainz.org" target="_blank" rel="noreferrer">musicbrainz.org</a>
+              </span>
+            </div>
+            <div className="file-check ok">
+              <i className="bi bi-image" />
+              <span>
+                <strong>Automatic cover art</strong> — "Fix cover" on a song tries
+                Deezer first, then iTunes artwork.
+              </span>
+            </div>
+          </div>
+
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>usdb store (usdb.animux.de)</h3>
           <p className="muted" style={{ fontSize: 13 }}>Login for the Store tab. Create a free account on usdb.animux.de if you don't have one.</p>
           <label className="field">
@@ -1488,6 +1508,9 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
   const [msg, setMsg] = useState('');
   const [editing, setEditing] = useState(false);
   const [editFields, setEditFields] = useState<Record<string, string>>({});
+  const [mbUrl, setMbUrl] = useState('');
+  const [mbBusy, setMbBusy] = useState(false);
+  const [heroCompact, setHeroCompact] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [variants, setVariants] = useState<Song[]>([]);
@@ -1572,6 +1595,16 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
     finally { setBusy(false); }
   };
 
+  const applyMb = () => act(async () => {
+    setMbBusy(true);
+    try {
+      const r = await api.applyMusicbrainz(song.id, mbUrl.trim());
+      const bits = [r.applied.artist, r.applied.title, r.applied.album, r.applied.year].filter(Boolean).join(' · ');
+      setMsg(`MusicBrainz applied${bits ? ` — ${bits}` : ''}${r.cover ? ' · cover art updated' : ' (no cover art found)'}.`);
+      onChanged();
+    } finally { setMbBusy(false); }
+  });
+
   const removeSong = () => setConfirmDelete(true);
 
   const fixCover = () => act(async () => {
@@ -1614,9 +1647,10 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={e => e.stopPropagation()}>
+      <div className="modal" onClick={e => e.stopPropagation()}
+        onScroll={e => setHeroCompact((e.target as HTMLElement).scrollTop > 60)}>
         <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
-        <div className="hero" style={bg || cover ? { backgroundImage: `url(${bg ?? cover})` } : undefined}>
+        <div className={`hero${heroCompact ? ' compact' : ''}`} style={bg || cover ? { backgroundImage: `url(${bg ?? cover})` } : undefined}>
           <div>
             <h2>{song.title}</h2>
             <div className="artist-big" style={{ cursor: 'pointer' }}
@@ -1690,6 +1724,19 @@ function SongModal({ song, party, fav, playerActive, playerPlaying, playerTime, 
 
           {editing && (
             <div className="edit-form">
+              <label className="field">
+                <span>MusicBrainz release link <em>— fills metadata + cover art</em></span>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input style={{ flex: 1, minWidth: 0 }} value={mbUrl}
+                    onChange={e => setMbUrl(e.target.value)}
+                    placeholder="https://musicbrainz.org/release/…"
+                    onKeyDown={e => e.key === 'Enter' && !mbBusy && mbUrl.trim() && applyMb()} />
+                  <button className="btn small" style={{ flexShrink: 0 }}
+                    onClick={applyMb} disabled={mbBusy || !mbUrl.trim()}>
+                    {mbBusy ? 'Fetching…' : 'Fetch'}
+                  </button>
+                </div>
+              </label>
               {([['artist', 'Artist'], ['title', 'Title'], ['album', 'Album'], ['genre', 'Genre'],
                  ['year', 'Year'], ['language', 'Language'], ['bpm', 'BPM'], ['tags', 'Tags (comma-separated)']] as const)
                 .map(([key, label]) => (
@@ -2503,9 +2550,15 @@ function StoreView() {
       setPillStuck(el.getBoundingClientRect().top <= topbarH + 8);
     };
     check();
+    const scroller = pillRef.current?.closest('.main') ?? null;
+    scroller?.addEventListener('scroll', check, { passive: true });
     window.addEventListener('scroll', check, { passive: true });
     window.addEventListener('resize', check);
-    return () => { window.removeEventListener('scroll', check); window.removeEventListener('resize', check); };
+    return () => {
+      scroller?.removeEventListener('scroll', check);
+      window.removeEventListener('scroll', check);
+      window.removeEventListener('resize', check);
+    };
   }, []);
 
   const refreshStatus = () => api.storeStatus().then(setStatus).catch(() => {});
