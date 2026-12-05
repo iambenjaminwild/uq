@@ -160,11 +160,16 @@ setInterval(readNowPlaying, 1500).unref();
 const COMMAND_FILE = path.join(config.songsDir, 'usdx-command.ucmd');
 const COMMAND_TTL_MS = 120_000;
 
-function sendUsdxCommand(action: 'play' | 'stop', artist = '', title = '', p1 = '', p2 = '') {
+// avatar: basename of an image dropped next to the command file (null = don't
+// touch USDX's avatar, '' = clear it). USDX installs it into its avatar dir.
+const USDX_AVATAR_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+
+function sendUsdxCommand(action: 'play' | 'stop', artist = '', title = '', p1 = '', p2 = '', avatar: string | null = null) {
   const clean = (s: string) => s.replace(/[\r\n=]/g, ' ').trim().slice(0, 200);
   fs.writeFileSync(COMMAND_FILE,
     `action=${action}\nartist=${clean(artist)}\ntitle=${clean(title)}\n` +
     (p1 ? `p1=${clean(p1)}\n` : '') + (p2 ? `p2=${clean(p2)}\n` : '') +
+    (avatar !== null ? `avatar=${clean(avatar)}\n` : '') +
     `ts=${Math.floor(Date.now() / 1000)}\n`);
 }
 
@@ -726,12 +731,30 @@ app.post('/api/usdx/command', (req, res) => {
   if (!a.trim() && !t.trim()) return res.status(400).json({ error: 'artist or title required' });
   // resolve the UQ player to the name USDX should record scores under
   let playerName = typeof p1 === 'string' ? p1 : typeof player === 'string' ? player : '';
+  let avatar: string | null = null;
   if (playerId) {
     const p = players.get(String(playerId));
-    if (p) playerName = p.usdxName || p.name;
+    if (p) {
+      playerName = p.usdxName || p.name;
+      // ship the player's avatar to USDX alongside the command
+      const av = players.avatarPath(p.id);
+      const ext = av ? path.extname(av).toLowerCase() : '';
+      if (av && USDX_AVATAR_EXTS.has(ext)) {
+        const dest = path.join(config.songsDir, `usdx-avatar${ext}`);
+        try {
+          fs.copyFileSync(av, dest);
+          avatar = path.basename(dest);
+        } catch { /* avatar is best-effort */ }
+      } else {
+        avatar = ''; // player has no usable avatar — clear USDX's slot
+        for (const f of fs.readdirSync(config.songsDir)) {
+          if (/^usdx-avatar\.(jpe?g|png|webp)$/i.test(f)) fs.rmSync(path.join(config.songsDir, f), { force: true });
+        }
+      }
+    }
   }
   sendUsdxCommand('play', a, t, playerName,
-    typeof p2 === 'string' ? p2 : '');
+    typeof p2 === 'string' ? p2 : '', avatar);
   res.json({ ok: true });
 });
 

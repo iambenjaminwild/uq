@@ -705,7 +705,8 @@ audio { width: 100%; margin: 10px 0; }
   .lb-row > span:nth-child(n+5):nth-child(-n+9),
   .lb-head > span:nth-child(n+5):nth-child(-n+9) { display: none; }
 }
-.players-modal { max-width: 720px; }
+.players-modal { max-width: 1080px; }
+.players-modal .players-view { max-width: none; }
 .welcome-modal { max-width: 420px; }
 .welcome-hero {
   padding: 26px 20px 14px; text-align: center;

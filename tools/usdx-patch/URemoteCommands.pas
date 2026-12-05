@@ -26,8 +26,10 @@ implementation
 
 uses
   Classes,
+  md5,
   SDL2,
   SysUtils,
+  UAvatars,
   UDisplay,
   UGraphic,
   UIni,
@@ -126,10 +128,138 @@ begin
   end;
 end;
 
-procedure ExecuteCommand(const Content: UTF8String);
+function AvatarHashExists(const Hash: string): boolean;
+var
+  I: integer;
+begin
+  Result := false;
+  for I := Low(AvatarsMD5) to High(AvatarsMD5) do
+    if AvatarsMD5[I] = Hash then
+    begin
+      Result := true;
+      Exit;
+    end;
+end;
+
+function SanitizeAvatarFileName(const Raw: UTF8String): UTF8String;
+var
+  I, Start, Len: integer;
+  B: Byte;
+  Ok: boolean;
+begin
+  Result := '';
+  Len := Length(Raw);
+  I := Len;
+  while (I > 0) and (Raw[I] <> '/') and (Raw[I] <> '\') do Dec(I);
+  Start := I + 1;
+  Ok := (Start <= Len);
+  for I := Start to Len do
+  begin
+    B := Byte(Raw[I]);
+    if not (((B >= 65) and (B <= 90)) or ((B >= 97) and (B <= 122)) or
+            ((B >= 48) and (B <= 57)) or (B = 46) or (B = 95) or (B = 45)) then
+    begin
+      Ok := false;
+      Break;
+    end;
+  end;
+  if Ok then
+  begin
+    Result := Copy(Raw, Start, Len - Start + 1);
+    if (Pos('.', Result) = 0) or (Length(Result) > 200) then
+      Result := '';
+  end;
+end;
+
+function AvatarExtSupported(const FileName: UTF8String): boolean;
+var
+  Ext: UTF8String;
+begin
+  Ext := LowerCase(ExtractFileExt(FileName));
+  Result := (Ext = '.jpg') or (Ext = '.jpeg') or (Ext = '.png') or (Ext = '.webp');
+end;
+
+{ Installs an avatar image dropped next to the command file into USDX's avatar
+  directory, registers its MD5 so the name screen's avatar picker resolves it,
+  and points player 1's avatar slot at it. avatar= (empty) clears the slot. }
+procedure ApplyAvatar(const CommandFile: IPath; const AvatarParam: UTF8String; HasKey: boolean);
+var
+  I, Len: integer;
+  Name, Ext: UTF8String;
+  Src, Dest: IPath;
+  Hash: string;
+  Copied: boolean;
+begin
+  if not HasKey or (AvatarsPaths = nil) or (AvatarsPaths.Count = 0) then
+    Exit;
+
+  if AvatarParam = '' then
+  begin
+    Ini.PlayerAvatar[0] := '';
+    Ini.SavePlayerAvatars;
+    if Assigned(NoAvatarTexture[1]) then
+      AvatarPlayerTextures[1] := NoAvatarTexture[1];
+    Exit;
+  end;
+
+  Name := SanitizeAvatarFileName(AvatarParam);
+  if (Name = '') or (not AvatarExtSupported(Name)) then
+  begin
+    Log.LogWarn('RemoteCommands: unusable avatar name "' + AvatarParam + '"', 'URemote');
+    Exit;
+  end;
+
+  Src := CommandFile.GetParent().Append(UTF8Decode(Name));
+  if Src.Equals(PATH_NONE()) or (not FileExists(Src.ToNative)) then
+  begin
+    Log.LogWarn('RemoteCommands: avatar file not found: ' + Name, 'URemote');
+    Exit;
+  end;
+
+  Ext := LowerCase(ExtractFileExt(Name));
+  Copied := false;
+  Dest := PATH_NONE();
+  for I := 0 to AvatarsPaths.Count - 1 do
+  begin
+    Dest := (AvatarsPaths[I] as IPath).Append(UTF8Decode('ultraqueue-avatar' + Ext));
+    try
+      if Src.CopyFile(Dest, false) then
+      begin
+        Copied := true;
+        Break;
+      end;
+    except
+      on E: Exception do
+        Log.LogWarn('RemoteCommands: avatar copy failed: ' + E.Message, 'URemote');
+    end;
+  end;
+  if (not Copied) or Dest.Equals(PATH_NONE()) or (not FileExists(Dest.ToNative)) then
+  begin
+    Log.LogWarn('RemoteCommands: could not install avatar ' + Name, 'URemote');
+    Exit;
+  end;
+
+  Hash := UpperCase(MD5Print(MD5File(Dest.ToNative)));
+  if not AvatarHashExists(Hash) then
+  begin
+    Len := Length(AvatarsList);
+    SetLength(AvatarsList, Len + 1);
+    SetLength(AvatarsMD5, Len + 1);
+    AvatarsList[Len] := Dest;
+    AvatarsMD5[Len] := Hash;
+  end;
+
+  Ini.PlayerAvatar[0] := Hash;
+  Ini.SavePlayerAvatars;
+  AvatarPlayerTextures[1] := Avatars.AddAvatar(Dest).GetTexture;
+  Log.LogInfo('RemoteCommands: avatar set for player 1 (' + Name + ')', 'URemote');
+end;
+
+procedure ExecuteCommand(const Content: UTF8String; const CommandFile: IPath);
 var
   Lines: TStringList;
-  Action, Artist, Title, TsStr, P1Name, P2Name: UTF8String;
+  Action, Artist, Title, TsStr, P1Name, P2Name, AvatarParam: UTF8String;
+  HasAvatar: boolean;
   SongIndex, I: integer;
   Ts, NowEpoch: Int64;
 begin
@@ -142,6 +272,8 @@ begin
     TsStr := UTF8Encode(Lines.Values['ts']);
     P1Name := UTF8Encode(Lines.Values['p1']);
     P2Name := UTF8Encode(Lines.Values['p2']);
+    HasAvatar := Lines.IndexOfName('avatar') >= 0;
+    AvatarParam := UTF8Encode(Lines.Values['avatar']);
   finally
     Lines.Free;
   end;
@@ -180,7 +312,10 @@ begin
         Player[1].Name := P2Name;
         if Length(Ini.Name) >= 2 then Ini.Name[1] := P2Name;
       end;
+      Ini.SaveNames;
     end;
+
+    ApplyAvatar(CommandFile, AvatarParam, HasAvatar);
 
     CatSongs.Selected := SongIndex;
     if Assigned(Display) and Assigned(Display.CurrentScreen) then
@@ -226,7 +361,7 @@ begin
     end;
     SysUtils.DeleteFile(CachedCommandFile.ToNative);
     if Length(Buf) > 0 then
-      ExecuteCommand(Buf);
+      ExecuteCommand(Buf, CachedCommandFile);
   except
     on E: Exception do
       Log.LogWarn('RemoteCommands poll failed: ' + E.Message, 'URemote');
