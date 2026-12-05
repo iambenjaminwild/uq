@@ -30,6 +30,18 @@ export function setVoterName(name: string) {
   localStorage.setItem(KEY_NAME, name);
 }
 
+const KEY_PLAYER = 'usdx-player-id';
+
+/** Active player profile id (server-side player), or null for a guest. */
+export function playerId(): string | null {
+  return localStorage.getItem(KEY_PLAYER);
+}
+
+export function setPlayerId(id: string | null) {
+  if (id) localStorage.setItem(KEY_PLAYER, id);
+  else localStorage.removeItem(KEY_PLAYER);
+}
+
 /** Ensure the guest has a display name; prompt once if empty. */
 export async function ensureName(): Promise<string> {
   let name = voterName();

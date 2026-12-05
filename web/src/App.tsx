@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { api, mediaUrl, type ArtistProfile, type PartyState, type Playlist, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type UsdxStatus } from './api';
-import { ensureName, setVoterName, voterId, voterName } from './voter';
+import { api, mediaUrl, type ArtistProfile, type PartyState, type Player, type Playlist, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type UsdxStatus, type LeaderboardEntry } from './api';
+import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
 import { useParty, useUsdxNowPlaying } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import './styles.css';
 
-type Tab = 'songs' | 'artists' | 'albums' | 'playlists' | 'store';
+type Tab = 'songs' | 'artists' | 'albums' | 'playlists' | 'store' | 'players';
 type SortMode = 'title' | 'artist' | 'year' | 'bpm' | 'votes' | 'newest';
 type ViewMode = 'grid' | 'list';
 
@@ -48,6 +48,7 @@ function useSwipeDown(onClose: () => void, threshold = 90) {
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('songs');
+  const [activePlayer, setActivePlayer] = useState<Player | null>(null);
   const [songs, setSongs] = useState<Song[]>([]);
   const [scanning, setScanning] = useState(true);
   const [query, setQuery] = useState('');
@@ -248,6 +249,17 @@ export default function App() {
     });
   };
 
+  // resolve the stored player profile once on load
+  useEffect(() => {
+    const pid = storedPlayerId();
+    if (!pid) return;
+    api.players().then(r => {
+      const p = r.players.find(x => x.id === pid) ?? null;
+      setActivePlayer(p);
+      if (p) setName(p.name);
+    }).catch(() => {});
+  }, []);
+
   const changeName = async () => {
     const n = (window.prompt('Your name:', name) ?? '').trim();
     if (n) {
@@ -340,8 +352,12 @@ export default function App() {
         <div className="topbar-main">
           <h1 className="logo">U<span>Q</span></h1>
           <div className="topbar-right">
+            <button className="player-chip" onClick={() => setTab('players')} title="Players & leaderboard">
+              {activePlayer
+                ? <><span className="player-dot" style={{ background: activePlayer.color }} />{activePlayer.name}</>
+                : <><i className="bi bi-person" /> {name || 'Guest'}</>}
+            </button>
             <button className="icon-btn" title="Settings" onClick={() => setShowSettings(true)}><i className="bi bi-gear" /></button>
-            <button className="name-chip" onClick={changeName} title="Change display name">{name || 'Guest'}</button>
           </div>
         </div>
         <nav className="tabs">
@@ -355,6 +371,10 @@ export default function App() {
           <button className={`tab icon-only ${tab === 'store' ? 'active' : ''}`}
             title="Store" onClick={() => setTab('store')}>
             <i className="bi bi-shop" /><span className="tab-label">Store</span>
+          </button>
+          <button className={`tab icon-only ${tab === 'players' ? 'active' : ''}`}
+            title="Players" onClick={() => setTab('players')}>
+            <i className="bi bi-trophy" /><span className="tab-label">Players</span>
           </button>
         </nav>
       </header>
@@ -490,6 +510,9 @@ export default function App() {
         {tab === 'albums' && <AlbumsView songs={songs} loading={scanning} onOpen={setSelected} />}
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} onOpen={setSelected} />}
         {tab === 'store' && <StoreView />}
+        {tab === 'players' && (
+          <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} />
+        )}
       </main>
 
       {preview && preview.hasAudio && (
@@ -589,6 +612,126 @@ export default function App() {
       )}
       {showSettings && (
         <SettingsModal theme={theme} onTheme={changeTheme} onClose={() => setShowSettings(false)} />
+      )}
+    </div>
+  );
+}
+
+function PlayersView({ activePlayer, onActiveChange }: {
+  activePlayer: Player | null;
+  onActiveChange: (p: Player | null) => void;
+}) {
+  const [board, setBoard] = useState<LeaderboardEntry[] | null>(null);
+  const [newName, setNewName] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirmDel, setConfirmDel] = useState<Player | null>(null);
+
+  const refresh = () => api.leaderboard()
+    .then(r => setBoard(r.players))
+    .catch(() => setBoard([]));
+
+  useEffect(() => {
+    refresh();
+    const t = setInterval(refresh, 10000);
+    return () => clearInterval(t);
+  }, []);
+
+  const create = async () => {
+    const n = newName.trim();
+    if (!n) return;
+    setBusy(true);
+    try {
+      const r = await api.createPlayer(n);
+      setNewName(''); setMsg(`Player "${r.player.name}" created.`);
+      refresh();
+    } catch (e) { setMsg((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const activate = (p: Player | null) => {
+    setPlayerId(p?.id ?? null);
+    if (p) setVoterName(p.name);
+    onActiveChange(p);
+    setMsg(p ? `Now playing as ${p.name} — votes and queue adds count toward their stats.` : 'Back to guest mode.');
+  };
+
+  const remove = async (p: Player) => {
+    setBusy(true);
+    try {
+      await api.deletePlayer(p.id);
+      if (activePlayer?.id === p.id) activate(null);
+      setConfirmDel(null);
+      refresh();
+    } catch (e) { setMsg((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const medal = (rank: number) => rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`;
+
+  return (
+    <div className="players-view">
+      <h1 className="page-title">Players</h1>
+
+      <div className="player-create">
+        <input value={newName} onChange={e => setNewName(e.target.value)}
+          placeholder="New player name…" maxLength={40}
+          onKeyDown={e => e.key === 'Enter' && create()} />
+        <button className="btn primary" onClick={create} disabled={busy || !newName.trim()}>
+          <i className="bi bi-person-plus" /> Add player
+        </button>
+      </div>
+      {msg && <div className="notice">{msg}</div>}
+
+      {!board ? <SkeletonRows /> : board.length === 0 ? (
+        <div className="empty">No players yet — add one above, then tap "Play as" to start tracking their stats.</div>
+      ) : (
+        <>
+          <div className="section-title">Leaderboard</div>
+          <div className="lb-table">
+            <div className="lb-row lb-head">
+              <span>#</span><span>Player</span><span>Votes</span><span>Queued</span>
+              <span>Playlists</span><span>Now playing</span><span>Total</span><span />
+            </div>
+            {board.map(p => (
+              <div className={`lb-row ${activePlayer?.id === p.id ? 'active' : ''}`} key={p.id}>
+                <span className="lb-rank">{medal(p.rank)}</span>
+                <span className="lb-name">
+                  <span className="player-dot" style={{ background: p.color }} />
+                  {p.name}
+                  {activePlayer?.id === p.id && <em className="lb-you">you</em>}
+                </span>
+                <span>{p.stats.votes}</span>
+                <span>{p.stats.queued}</span>
+                <span>{p.stats.playlistAdds}</span>
+                <span>{p.stats.nowPlaying}</span>
+                <span className="lb-total">{p.total}</span>
+                <span className="lb-actions">
+                  <button className={`btn small ${activePlayer?.id === p.id ? '' : 'primary'}`}
+                    onClick={() => activate(activePlayer?.id === p.id ? null : p)}>
+                    {activePlayer?.id === p.id ? 'Stop' : 'Play as'}
+                  </button>
+                  <button className="icon-btn" title="Delete player" onClick={() => setConfirmDel(p)}>
+                    <i className="bi bi-trash" />
+                  </button>
+                </span>
+              </div>
+            ))}
+          </div>
+          <p className="muted small" style={{ marginTop: 10 }}>
+            Stats count votes, queue adds, playlist additions and now-playing marks made while "playing as" that player. Data is stored on the NAS and shared by everyone.
+          </p>
+        </>
+      )}
+
+      {confirmDel && (
+        <ConfirmDialog
+          title="Delete player?"
+          message={`Remove "${confirmDel.name}" and their stats? Their past votes/queue entries keep the old name.`}
+          confirmLabel={busy ? 'Deleting…' : 'Delete'}
+          onConfirm={() => remove(confirmDel)}
+          onCancel={() => setConfirmDel(null)}
+        />
       )}
     </div>
   );

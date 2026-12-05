@@ -14,6 +14,7 @@ import { UsdbClient, Store } from './usdb.js';
 import type { StoreSong } from './usdb.js';
 import { getChart } from './charts.js';
 import { updateUltTags } from './ult.js';
+import { Players } from './players.js';
 import type { PlaylistEntry } from './types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -73,6 +74,7 @@ if (!config.playlistsDir) {
 
 const library = new Library(config);
 const party = new Party();
+const players = new Players(config.songsDir);
 const usdb = new UsdbClient(storeConfig);
 const store = new Store(usdb, config.songsDir);
 const app = express();
@@ -530,7 +532,7 @@ app.delete('/api/playlists/:file', (req, res) => {
 });
 
 app.post('/api/playlists/:file/songs', (req, res) => {
-  const { artist, title } = req.body ?? {};
+  const { artist, title, playerId } = req.body ?? {};
   const file = req.params.file;
   const filePath = path.join(config.playlistsDir, file);
   if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'playlist not found' });
@@ -541,6 +543,7 @@ app.post('/api/playlists/:file/songs', (req, res) => {
   }
   pl.entries.push({ artist, title });
   writePlaylist(config.playlistsDir, file, pl.name, pl.fixedOrder, pl.entries);
+  players.bump(typeof playerId === 'string' ? playerId : undefined, 'playlistAdds');
   res.json({ ok: true });
 });
 
@@ -612,11 +615,40 @@ app.post('/api/party/name', (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- players & stats ----------
+
+app.get('/api/players', (_req, res) => res.json({ players: players.list() }));
+
+app.get('/api/leaderboard', (_req, res) => res.json({ players: players.leaderboard() }));
+
+app.post('/api/players', (req, res) => {
+  const { name, color } = req.body ?? {};
+  if (!name || typeof name !== 'string' || !name.trim()) {
+    return res.status(400).json({ error: 'name required' });
+  }
+  res.json({ player: players.create(name.trim(), typeof color === 'string' ? color : undefined) });
+});
+
+app.patch('/api/players/:id', (req, res) => {
+  const { name, color } = req.body ?? {};
+  const p = players.update(req.params.id, {
+    name: typeof name === 'string' ? name : undefined,
+    color: typeof color === 'string' ? color : undefined,
+  });
+  if (!p) return res.status(404).json({ error: 'not found' });
+  res.json({ player: p });
+});
+
+app.delete('/api/players/:id', (req, res) => {
+  res.json({ ok: players.remove(req.params.id) });
+});
+
 app.post('/api/party/vote', (req, res) => {
-  const { voterId, name, songId } = req.body ?? {};
+  const { voterId, name, songId, playerId } = req.body ?? {};
   const song = songId ? library.song(String(songId)) : null;
   if (!voterId || !song) return res.status(400).json({ error: 'voterId and valid songId required' });
   party.vote(String(voterId), String(name ?? 'Guest').slice(0, 40), song.id);
+  players.bump(typeof playerId === 'string' ? playerId : undefined, 'votes');
   res.json({ ok: true });
 });
 
@@ -640,10 +672,11 @@ app.post('/api/party/queue/bulk', (req, res) => {
 });
 
 app.post('/api/party/queue', (req, res) => {
-  const { voterId, name, songId } = req.body ?? {};
+  const { voterId, name, songId, playerId } = req.body ?? {};
   const song = songId ? library.song(String(songId)) : null;
   if (!song) return res.status(400).json({ error: 'valid songId required' });
   party.queueAdd(song, name ? String(name).slice(0, 40) : String(voterId ?? 'someone'));
+  players.bump(typeof playerId === 'string' ? playerId : undefined, 'queued');
   res.json({ ok: true });
 });
 
@@ -665,8 +698,9 @@ app.post('/api/party/queue/clear', (_req, res) => {
 });
 
 app.post('/api/party/nowplaying', (req, res) => {
-  const { songId } = req.body ?? {};
+  const { songId, playerId } = req.body ?? {};
   party.setNowPlaying(songId ? String(songId) : null);
+  if (songId) players.bump(typeof playerId === 'string' ? playerId : undefined, 'nowPlaying');
   res.json({ ok: true });
 });
 

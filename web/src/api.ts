@@ -1,3 +1,5 @@
+import { playerId } from './voter';
+
 export interface Song {
   id: string;
   path: string;
@@ -154,6 +156,19 @@ export interface StoreChart {
   entries: StoreChartEntry[];
 }
 
+export interface Player {
+  id: string;
+  name: string;
+  color: string;
+  createdAt: number;
+  stats: { votes: number; queued: number; playlistAdds: number; nowPlaying: number };
+}
+
+export interface LeaderboardEntry extends Player {
+  total: number;
+  rank: number;
+}
+
 export interface Settings {
   usdbUser: string | null;
   usdbPassSet: boolean;
@@ -197,7 +212,7 @@ export const api = {
     req('PUT', `/api/playlists/${encodeURIComponent(file)}`, data),
   deletePlaylist: (file: string) => req('DELETE', `/api/playlists/${encodeURIComponent(file)}`),
   addToPlaylist: (file: string, artist: string, title: string) =>
-    req('POST', `/api/playlists/${encodeURIComponent(file)}/songs`, { artist, title }),
+    req('POST', `/api/playlists/${encodeURIComponent(file)}/songs`, { artist, title, playerId: playerId() }),
   addToPlaylistBulk: (file: string, songs: { artist: string; title: string }[]) =>
     req<{ ok: boolean; added: number; skipped: number }>(
       'POST', `/api/playlists/${encodeURIComponent(file)}/songs/bulk`, { songs }),
@@ -208,19 +223,23 @@ export const api = {
   party: () => req<PartyState>('GET', '/api/party'),
   setName: (voterId: string, name: string) => req('POST', '/api/party/name', { voterId, name }),
   vote: (voterId: string, name: string, songId: string) =>
-    req('POST', '/api/party/vote', { voterId, name, songId }),
+    req('POST', '/api/party/vote', { voterId, name, songId, playerId: playerId() }),
   unvote: (voterId: string, songId: string) =>
     req('DELETE', `/api/party/vote/${encodeURIComponent(songId)}?voterId=${encodeURIComponent(voterId)}`),
   queueAdd: (voterId: string, name: string, songId: string) =>
-    req('POST', '/api/party/queue', { voterId, name, songId }),
+    req('POST', '/api/party/queue', { voterId, name, songId, playerId: playerId() }),
   queueAddBulk: (songIds: string[]) =>
     req<{ ok: boolean; added: number }>('POST', '/api/party/queue/bulk', { songIds }),
   queueRemove: (songId: string) => req('DELETE', `/api/party/queue/${encodeURIComponent(songId)}`),
   queueMove: (songId: string, index: number) =>
     req('POST', `/api/party/queue/${encodeURIComponent(songId)}/move`, { index }),
   queueClear: () => req('POST', '/api/party/queue/clear'),
-  nowPlaying: (songId: string | null) => req('POST', '/api/party/nowplaying', { songId }),
+  nowPlaying: (songId: string | null) => req('POST', '/api/party/nowplaying', { songId, playerId: playerId() }),
   pushQueue: () => req<{ ok: boolean; count: number }>('POST', '/api/party/push'),
+  players: () => req<{ players: Player[] }>('GET', '/api/players'),
+  leaderboard: () => req<{ players: LeaderboardEntry[] }>('GET', '/api/leaderboard'),
+  createPlayer: (name: string) => req<{ player: Player }>('POST', '/api/players', { name }),
+  deletePlayer: (id: string) => req<{ ok: boolean }>('DELETE', `/api/players/${encodeURIComponent(id)}`),
 };
 
 export function mediaUrl(songId: string, kind: 'audio' | 'cover' | 'background'): string {
