@@ -42,7 +42,7 @@ index df7a6ae..c911720 100644
  
    ScreenSong.Mode := smNormal;
 diff --git a/src/screens/UScreenName.pas b/src/screens/UScreenName.pas
-index 91ac791..bead229 100644
+index 91ac791..baf9317 100644
 --- a/src/screens/UScreenName.pas
 +++ b/src/screens/UScreenName.pas
 @@ -39,8 +39,10 @@ interface
@@ -123,7 +123,7 @@ index 91ac791..bead229 100644
        // Templates for Names Mod
        SDLK_F1: HandleNameTemplate(0);
        SDLK_F2: HandleNameTemplate(1);
-@@ -576,6 +616,74 @@ procedure TScreenName.GenerateAvatars();
+@@ -576,6 +616,75 @@ procedure TScreenName.GenerateAvatars();
      Avatar.Free;
    end;
  
@@ -176,6 +176,7 @@ index 91ac791..bead229 100644
 +  UqSlidersHidden := Clean;
 +  SelectsS[PlayerColor].Visible := not UqSlidersHidden;
 +  SelectsS[PlayerSelectLevel].Visible := not UqSlidersHidden;
++  Button[PlayerAvatar].Visible := not Clean;
 +
 +  Text[UqRosterHeader].Visible := Clean;
 +  for I := 0 to UIni.IMaxPlayerCount - 1 do
@@ -198,7 +199,7 @@ index 91ac791..bead229 100644
  end;
  
  procedure TScreenName.ChangeSelectPlayerPosition(Player: integer);
-@@ -822,8 +930,30 @@ constructor TScreenName.Create;
+@@ -822,8 +931,30 @@ constructor TScreenName.Create;
  
    isScrolling := false;
  
@@ -219,7 +220,7 @@ index 91ac791..bead229 100644
 +  UqManualMode := false;
 +  UqManualBtn := AddButton(Theme.Name.PlayerButtonName);
 +  Button[UqManualBtn].X := 24;
-+  Button[UqManualBtn].Y := 504;
++  Button[UqManualBtn].Y := 470;
 +  Button[UqManualBtn].W := 180;
 +  Button[UqManualBtn].H := 34;
 +  Button[UqManualBtn].Text[0].Text := 'Set up manually';
@@ -229,7 +230,7 @@ index 91ac791..bead229 100644
    NumVisibleAvatars := Theme.Name.PlayerScrollAvatar.NumAvatars;
    DistanceVisibleAvatars := Theme.Name.PlayerScrollAvatar.DistanceAvatars;
  
-@@ -865,12 +995,16 @@ procedure TScreenName.SetPlayerAvatar(Player: integer);
+@@ -865,12 +996,16 @@ procedure TScreenName.SetPlayerAvatar(Player: integer);
  procedure TScreenName.OnShow;
  var
    I: integer;
@@ -246,7 +247,7 @@ index 91ac791..bead229 100644
    for I := 0 to UIni.IMaxPlayerCount-1 do
    begin
      PlayerNames[I] := Ini.Name[I];
-@@ -878,7 +1012,7 @@ procedure TScreenName.OnShow;
+@@ -878,7 +1013,7 @@ procedure TScreenName.OnShow;
      PlayerAvatars[I] := GetArrayIndex(AvatarsMD5, Ini.PlayerAvatar[I]);
      // if it is -1 then the current saved md5 does not exist anymore (file has changed or was deleted entirely)
      // setting it to 0 just resets it to the colorized default avatar
@@ -255,7 +256,7 @@ index 91ac791..bead229 100644
      begin
        PlayerAvatars[I] := 0;
      end;
-@@ -906,6 +1040,53 @@ procedure TScreenName.OnShow;
+@@ -906,6 +1041,53 @@ procedure TScreenName.OnShow;
  
    Interaction := 0;
  
@@ -296,10 +297,10 @@ index 91ac791..bead229 100644
 +        Statics[UqQrStatic].Texture.Z := 1;
 +      end;
 +      if UqQrCaption < 0 then
-+        UqQrCaption := AddText(678, 462, 96, 18, 0, 0, 13, 0.85, 0.85, 0.95, 1,
++        UqQrCaption := AddText(728, 462, 96, 18, 0, 0, 13, 0.85, 0.85, 0.95, 1,
 +          'Scan to join', false, 0, 1, false);
 +      if UqQrCaption2 < 0 then
-+        UqQrCaption2 := AddText(678, 480, 96, 18, 0, 0, 13, 0.85, 0.85, 0.95, 1,
++        UqQrCaption2 := AddText(728, 480, 96, 18, 0, 0, 13, 0.85, 0.85, 0.95, 1,
 +          'UltraQueue', false, 0, 1, false);
 +    end;
 +  end;
@@ -309,7 +310,7 @@ index 91ac791..bead229 100644
    if not Help.SetHelpID(ID) then
      Log.LogWarn('No Entry for Help-ID ' + ID, 'ScreenName');
  end;
-@@ -921,6 +1102,15 @@ procedure TScreenName.SetAvatarScroll;
+@@ -921,6 +1103,15 @@ procedure TScreenName.SetAvatarScroll;
    Factor:   real;
  begin
  

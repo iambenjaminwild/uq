@@ -665,6 +665,7 @@ begin
   UqSlidersHidden := Clean;
   SelectsS[PlayerColor].Visible := not UqSlidersHidden;
   SelectsS[PlayerSelectLevel].Visible := not UqSlidersHidden;
+  Button[PlayerAvatar].Visible := not Clean;
 
   Text[UqRosterHeader].Visible := Clean;
   for I := 0 to UIni.IMaxPlayerCount - 1 do
@@ -947,7 +948,7 @@ begin
   UqManualMode := false;
   UqManualBtn := AddButton(Theme.Name.PlayerButtonName);
   Button[UqManualBtn].X := 24;
-  Button[UqManualBtn].Y := 504;
+  Button[UqManualBtn].Y := 470;
   Button[UqManualBtn].W := 180;
   Button[UqManualBtn].H := 34;
   Button[UqManualBtn].Text[0].Text := 'Set up manually';
@@ -1077,10 +1078,10 @@ begin
         Statics[UqQrStatic].Texture.Z := 1;
       end;
       if UqQrCaption < 0 then
-        UqQrCaption := AddText(678, 462, 96, 18, 0, 0, 13, 0.85, 0.85, 0.95, 1,
+        UqQrCaption := AddText(728, 462, 96, 18, 0, 0, 13, 0.85, 0.85, 0.95, 1,
           'Scan to join', false, 0, 1, false);
       if UqQrCaption2 < 0 then
-        UqQrCaption2 := AddText(678, 480, 96, 18, 0, 0, 13, 0.85, 0.85, 0.95, 1,
+        UqQrCaption2 := AddText(728, 480, 96, 18, 0, 0, 13, 0.85, 0.85, 0.95, 1,
           'UltraQueue', false, 0, 1, false);
     end;
   end;
