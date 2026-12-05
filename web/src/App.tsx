@@ -716,22 +716,32 @@ export default function App() {
         {labs.remote ? (
           <div className="remote-wrap">
             {npPill}
-            <div className="remote-cluster">
-              <button title="Pause / resume USDX" onClick={() => api.usdxCommand('pause').catch(() => {})}>
-                <i className="bi bi-pause-fill" /></button>
-              <button title="Skip to score" onClick={() => api.usdxCommand('skip').catch(() => {})}>
-                <i className="bi bi-skip-forward-fill" /></button>
-              <button title="Restart song" onClick={() => api.usdxCommand('restart').catch(() => {})}>
-                <i className="bi bi-arrow-counterclockwise" /></button>
-              <button title="Stop USDX" onClick={() => api.usdxCommand('stop').catch(() => {})}>
-                <i className="bi bi-stop-fill" /></button>
+            <div className="remote-row">
+              <div className="remote-cluster">
+                <button title="Pause / resume USDX" onClick={() => api.usdxCommand('pause').catch(() => {})}>
+                  <i className="bi bi-pause-fill" /></button>
+                <button title="Skip to score" onClick={() => api.usdxCommand('skip').catch(() => {})}>
+                  <i className="bi bi-skip-forward-fill" /></button>
+                <button title="Restart song" onClick={() => api.usdxCommand('restart').catch(() => {})}>
+                  <i className="bi bi-arrow-counterclockwise" /></button>
+                <button title="Stop USDX" onClick={() => api.usdxCommand('stop').catch(() => {})}>
+                  <i className="bi bi-stop-fill" /></button>
+              </div>
+              <button className="queue-fab" onClick={() => setQueueOpen(true)}>
+                <i className="bi bi-music-note-list" />
+                Queue{party && party.queue.length > 0 ? ` · ${party.queue.length}` : ''}
+              </button>
             </div>
           </div>
-        ) : npPill}
-        <button className="queue-fab" onClick={() => setQueueOpen(true)}>
-          <i className="bi bi-music-note-list" />
-          Queue{party && party.queue.length > 0 ? ` · ${party.queue.length}` : ''}
-        </button>
+        ) : (
+          <>
+            {npPill}
+            <button className="queue-fab" onClick={() => setQueueOpen(true)}>
+              <i className="bi bi-music-note-list" />
+              Queue{party && party.queue.length > 0 ? ` · ${party.queue.length}` : ''}
+            </button>
+          </>
+        )}
       </div>
 
       {queueOpen && (
