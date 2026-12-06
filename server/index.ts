@@ -2,6 +2,7 @@ import express from 'express';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { Server } from 'socket.io';
 import { fileURLToPath } from 'node:url';
 import { Library, type Config } from './library.js';
@@ -486,6 +487,101 @@ app.put('/api/library/:id', (req, res) => {
 });
 
 /** Manually link/unlink two songs as versions of the same song. */
+// ---------- music video fetch ----------
+// Most USDB charts only carry a video *reference* (#VIDEO:v=<ytid>,co=…):
+// this queue downloads the actual file into the song folder and rewrites
+// #VIDEO to point at it so USDX plays it behind the lyrics.
+interface VideoJob {
+  songId: string; artist: string; title: string; ytid: string;
+  status: 'queued' | 'downloading' | 'done' | 'failed';
+  error?: string;
+}
+const videoJobs = new Map<string, VideoJob>();
+let videoWorker: Promise<void> | null = null;
+
+const fetchableVideos = () => library.songs.filter(s => !s.hasVideo && !!s.youtubeId);
+
+app.get('/api/library-videos', (_req, res) => {
+  const noVideo = library.songs.filter(s => !s.hasVideo);
+  const fetchable = fetchableVideos();
+  res.json({
+    total: library.songs.length,
+    withVideo: library.songs.length - noVideo.length,
+    fetchable: fetchable.map(s => ({ id: s.id, artist: s.artist, title: s.title, ytid: s.youtubeId })),
+    noRef: noVideo.length - fetchable.length,
+    jobs: [...videoJobs.values()],
+  });
+});
+
+app.post('/api/library-videos/fetch', requirePin, (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? (req.body.ids as unknown[]).map(String) : null;
+  const targets = fetchableVideos().filter(s => !ids || ids.includes(s.id));
+  for (const s of targets) {
+    videoJobs.set(s.id, {
+      songId: s.id, artist: s.artist, title: s.title,
+      ytid: s.youtubeId!, status: 'queued',
+    });
+  }
+  void runVideoWorker();
+  res.json({ ok: true, queued: targets.length });
+});
+
+function ytdlpVideo(ytid: string, outBase: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const child = spawn('yt-dlp', [
+      // prefer a 720p avc+m4a pair merged to mp4; fall back to pre-merged
+      '-f', 'bv*[height<=720][vcodec^=avc]+ba/b[height<=720]/best',
+      '--merge-output-format', 'mp4',
+      '--no-playlist', '--newline', '--no-progress',
+      '-o', `${outBase}.%(ext)s`,
+      `https://www.youtube.com/watch?v=${ytid}`,
+    ]);
+    child.stderr.resume();
+    child.stdout.resume();
+    child.on('close', (code) => {
+      if (code !== 0) return resolve(null);
+      for (const ext of ['mp4', 'mkv', 'webm', 'avi', 'mov']) {
+        const p = `${outBase}.${ext}`;
+        if (fs.existsSync(p)) return resolve(p);
+      }
+      resolve(null);
+    });
+    child.on('error', () => resolve(null));
+  });
+}
+
+async function runVideoWorker() {
+  if (videoWorker) return videoWorker;
+  videoWorker = (async () => {
+    let changed = false;
+    for (const job of videoJobs.values()) {
+      if (job.status !== 'queued') continue;
+      job.status = 'downloading';
+      const ult = songUltPath(job.songId);
+      const dir = ult ? path.dirname(ult) : null;
+      try {
+        if (!ult || !dir) { job.status = 'failed'; job.error = 'song not found'; continue; }
+        let videoFile = 'video.mp4';
+        if (!fs.existsSync(path.join(dir, videoFile))) {
+          const got = await ytdlpVideo(job.ytid, path.join(dir, 'video'));
+          if (!got) { job.status = 'failed'; job.error = 'download failed'; continue; }
+          videoFile = path.basename(got);
+        }
+        if (!updateUltTags(ult, { VIDEO: videoFile })) {
+          job.status = 'failed'; job.error = 'could not retag txt'; continue;
+        }
+        job.status = 'done';
+        changed = true;
+      } catch (e) {
+        job.status = 'failed';
+        job.error = (e as Error).message;
+      }
+    }
+    if (changed) { library.scan(); broadcastParty(); }
+  })().finally(() => { videoWorker = null; });
+  return videoWorker;
+}
+
 app.put('/api/library/:id/variants', (req, res) => {
   const a = library.song(req.params.id);
   const other = typeof req.body?.songId === 'string' ? library.song(req.body.songId) : undefined;

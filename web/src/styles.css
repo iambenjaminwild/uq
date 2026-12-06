@@ -1584,6 +1584,17 @@ html { background: var(--bg); }
   html { scroll-behavior: auto; }
 }
 
+/* a11y settings page toggles — same effect via <html> classes */
+html.a11y-motion *, html.a11y-motion *::before, html.a11y-motion *::after {
+  animation-duration: .01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: .01ms !important;
+}
+html.a11y-motion .jumbo-reaction { display: none; }
+html.a11y-motion { scroll-behavior: auto; }
+html.a11y-text body { zoom: 1.1; }
+html.a11y-contrast { --muted: #b6bccf; --border: #3d4457; }
+
 /* ---------- karaoke roulette ---------- */
 .roulette-modal .body { text-align: center; }
 .roulette-stage { display: flex; flex-direction: column; align-items: center; gap: 8px;

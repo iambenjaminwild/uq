@@ -135,6 +135,20 @@ export interface StoreSong {
   sampleUrl: string;
 }
 
+export interface VideoJob {
+  songId: string; artist: string; title: string; ytid: string;
+  status: 'queued' | 'downloading' | 'done' | 'failed';
+  error?: string;
+}
+
+export interface VideoStatus {
+  total: number;
+  withVideo: number;
+  fetchable: { id: string; artist: string; title: string; ytid: string }[];
+  noRef: number;
+  jobs: VideoJob[];
+}
+
 export interface StoreJob {
   id: number;
   status: 'queued' | 'fetching' | 'downloading' | 'done' | 'error' | 'cancelled';
@@ -309,6 +323,9 @@ export const api = {
     req<{ ok: boolean; pending?: boolean; song: RoulettePick }>(
       'POST', '/api/labs/roulette/queue', { name, songId, partner }),
   library: () => req<{ songs: Song[]; scanning: boolean; scannedAt: number }>('GET', '/api/library'),
+  libraryVideos: () => req<VideoStatus>('GET', '/api/library-videos'),
+  fetchVideos: (ids?: string[]) =>
+    req<{ ok: boolean; queued: number }>('POST', '/api/library-videos/fetch', { ids }),
   song: (id: string) => req<Song>('GET', `/api/library/${encodeURIComponent(id)}`),
   rescan: () => req<{ songs: number; ms: number }>('POST', '/api/rescan'),
   updateSong: (id: string, fields: Record<string, string>) =>

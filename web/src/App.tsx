@@ -1,7 +1,7 @@
 import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
-import { api, mediaUrl, type ArtistProfile, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry } from './api';
+import { api, mediaUrl, type ArtistProfile, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type VideoStatus, type VideoJob } from './api';
 import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
 import { getSocket, useParty, useUsdxNowPlaying, type UsdxNow } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
@@ -157,9 +157,27 @@ export default function App() {
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
   const [turnMsg, setTurnMsg] = useState('');
   const [online, setOnline] = useState(true);
-  const [pullY, setPullY] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  // apply saved accessibility classes once on boot
+  useEffect(() => {
+    for (const k of ['motion', 'text', 'contrast']) {
+      document.documentElement.classList.toggle(`a11y-${k}`, localStorage.getItem(`uq-a11y-${k}`) === '1');
+    }
+  }, []);
   const pullStart = useRef<number | null>(null);
+  // pull distance lives in a ref + DOM writes — React state would re-render
+  // the whole song grid on every touchmove frame and stutter the pull
+  const pullVal = useRef(0);
+  const pullEl = useRef<HTMLDivElement | null>(null);
+  const applyPull = (v: number) => {
+    pullVal.current = v;
+    const el = pullEl.current;
+    if (!el) return;
+    el.style.transition = 'none';
+    el.style.height = `${v}px`;
+    const icon = el.firstElementChild as HTMLElement | null;
+    if (icon) icon.style.transform = `rotate(${Math.min(180, v * 3)}deg)`;
+  };
   const [showPlayers, setShowPlayers] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
   const [favorites, setFavorites] = useState<Set<string>>(() => {
@@ -727,21 +745,28 @@ export default function App() {
           if (pullStart.current == null) return;
           const el = e.currentTarget as HTMLElement;
           const dy = e.touches[0].clientY - pullStart.current;
-          if (dy > 0 && el.scrollTop <= 0) setPullY(Math.min(90, dy * 0.45));
-          else if (pullY) setPullY(0);
+          if (dy > 0 && el.scrollTop <= 0) applyPull(Math.min(90, dy * 0.45));
+          else if (pullVal.current) applyPull(0);
         }}
         onTouchEnd={() => {
-          if (pullY > 55) {
+          const v = pullVal.current;
+          pullStart.current = null; pullVal.current = 0;
+          const el = pullEl.current;
+          if (v > 55) {
+            if (el) el.style.transition = ''; // let CSS animate 55→40
             setRefreshing(true);
             refreshLibrary().finally(() => setRefreshing(false));
+          } else if (el) {
+            el.style.transition = '';
+            el.style.height = '0px';
+            const icon = el.firstElementChild as HTMLElement | null;
+            if (icon) icon.style.transform = '';
           }
-          setPullY(0); pullStart.current = null;
         }}
-        onTouchCancel={() => { setPullY(0); pullStart.current = null; }}>
-        <div className={`pull-ind${refreshing ? ' refreshing' : ''}`}
-          style={{ height: refreshing ? 40 : pullY, transition: pullY > 0 ? 'none' : undefined }}>
-          <i className={`bi ${refreshing ? 'bi-arrow-repeat spinning' : 'bi-arrow-down-circle'}`}
-            style={refreshing ? undefined : { transform: `rotate(${Math.min(180, pullY * 3)}deg)` }} />
+        onTouchCancel={() => { pullStart.current = null; if (pullVal.current) applyPull(0); }}>
+        <div className={`pull-ind${refreshing ? ' refreshing' : ''}`} ref={pullEl}
+          style={refreshing ? { height: 40 } : undefined}>
+          <i className={`bi ${refreshing ? 'bi-arrow-repeat spinning' : 'bi-arrow-down-circle'}`} />
         </div>
         {scanning && songs.length === 0 && (
           <div className="app-boot">
@@ -1955,7 +1980,7 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
   const [isHost, setIsHost] = useState(() => !!localStorage.getItem('uq-host-pin'));
   const [showRecap, setShowRecap] = useState(false);
   const volTimer = useRef<number | undefined>(undefined);
-  const [page, setPage] = useState<'main' | 'integrations' | 'labs' | 'library' | 'jumbo'>('main');
+  const [page, setPage] = useState<'main' | 'integrations' | 'labs' | 'library' | 'jumbo' | 'a11y'>('main');
   const [jcfg, setJcfg] = useState<JumboCfg>(jumboCfg);
   const setJumbo = (patch: Partial<JumboCfg>) => {
     const next = { ...jcfg, ...patch };
@@ -2171,6 +2196,14 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               <span className="grow">
                 <strong>Library &amp; backup</strong>
                 <span className="muted">Trash, song-file backups, data export</span>
+              </span>
+              <i className="bi bi-chevron-right muted" />
+            </button>
+            <button className="settings-menu-row" onClick={() => setPage('a11y')}>
+              <i className="bi bi-universal-access" />
+              <span className="grow">
+                <strong>Accessibility</strong>
+                <span className="muted">Motion, text size, contrast</span>
               </span>
               <i className="bi bi-chevron-right muted" />
             </button>
@@ -2520,6 +2553,10 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               The browser asks for camera permission the first time — the feed never leaves this device.
             </p>
           </>)}
+          {page === 'a11y' && (<>
+            <h2 style={{ marginTop: 8 }}>Accessibility</h2>
+            <SettingsA11y />
+          </>)}
           {page === 'library' && (<>
             <h2 style={{ marginTop: 8 }}>Library &amp; backup</h2>
             <SettingsLibrary onChanged={onLibraryChanged} />
@@ -2548,16 +2585,26 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
   const [parts, setParts] = useState<{ key: string; size: number }[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set(['settings', 'players', 'history', 'avatars']));
   const [auto, setAuto] = useState<boolean | null>(null);
+  const [videos, setVideos] = useState<VideoStatus | null>(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const load = () => api.trash().then(r => setTrash(r.items)).catch(() => setTrash([]));
+  const loadVideos = () => api.libraryVideos().then(setVideos).catch(() => setVideos(null));
   useEffect(() => {
     load();
+    loadVideos();
     api.backupParts().then(r => setParts(r.parts)).catch(() => setParts([]));
     api.settings().then(s => setAuto(s.backup?.auto ?? false)).catch(() => setAuto(false));
   }, []);
+
+  // poll job progress while the video queue is active
+  useEffect(() => {
+    if (!videos?.jobs.some(j => j.status === 'queued' || j.status === 'downloading')) return;
+    const t = setInterval(loadVideos, 3000);
+    return () => clearInterval(t);
+  }, [videos]);
 
   const toggleAuto = () => {
     const next = !auto;
@@ -2600,8 +2647,44 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
     finally { setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
   };
 
+  const fetching = videos?.jobs.some(j => j.status === 'queued' || j.status === 'downloading') ?? false;
+  const jobIcon = (s: VideoJob['status']) =>
+    s === 'done' ? 'bi-check-circle-fill' : s === 'failed' ? 'bi-x-circle-fill'
+    : s === 'downloading' ? 'bi-arrow-down-circle-fill' : 'bi-clock';
+
   return (
     <>
+      {videos && (videos.fetchable.length > 0 || videos.noRef > 0 || videos.jobs.length > 0) && (
+        <>
+          <h3 className="muted" style={{ fontSize: 14, margin: '0 0 4px' }}>Music videos</h3>
+          <p className="muted" style={{ fontSize: 13 }}>
+            {videos.withVideo} of {videos.total} songs have a video file.
+            {videos.fetchable.length > 0 && ` ${videos.fetchable.length} have a video reference that can be fetched.`}
+            {videos.noRef > 0 && ` ${videos.noRef} have no video reference.`}
+          </p>
+          {videos.fetchable.length > 0 && (
+            <div className="actions" style={{ marginBottom: 10 }}>
+              <button className="btn small primary" disabled={fetching}
+                onClick={() => api.fetchVideos().then(loadVideos).catch(e => setMsg(`Error: ${(e as Error).message}`))}>
+                <i className="bi bi-download" /> {fetching ? 'Fetching…' : `Fetch ${videos.fetchable.length} missing videos`}
+              </button>
+            </div>
+          )}
+          {videos.jobs.length > 0 && (
+            <div className="list" style={{ marginBottom: 14 }}>
+              {videos.jobs.slice(-8).reverse().map(j => (
+                <div className="list-item" key={j.songId}>
+                  <div className="grow">
+                    <div className="t">{j.title}</div>
+                    <div className="s">{j.artist}{j.error ? ` — ${j.error}` : ''}</div>
+                  </div>
+                  <i className={`bi ${jobIcon(j.status)}`} style={{ opacity: j.status === 'queued' ? 0.4 : 1 }} />
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
       <p className="muted" style={{ fontSize: 13 }}>
         Deleted songs move here — they purge automatically after 30 days.
       </p>
@@ -2656,6 +2739,37 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
         </button>
         <input ref={fileRef} type="file" accept="application/json,.json" style={{ display: 'none' }}
           onChange={e => e.target.files?.[0] && restore(e.target.files[0])} />
+      </div>
+    </>
+  );
+}
+
+/** Accessibility prefs — device-local (localStorage), applied as classes on
+    <html>. Boot-time application lives in App. */
+function SettingsA11y() {
+  const [a11y, setA11y] = useState(() => ({
+    motion: localStorage.getItem('uq-a11y-motion') === '1',
+    text: localStorage.getItem('uq-a11y-text') === '1',
+    contrast: localStorage.getItem('uq-a11y-contrast') === '1',
+  }));
+  const set = (k: keyof typeof a11y) => {
+    const v = !a11y[k];
+    setA11y(s => ({ ...s, [k]: v }));
+    localStorage.setItem(`uq-a11y-${k}`, v ? '1' : '0');
+    document.documentElement.classList.toggle(`a11y-${k}`, v);
+  };
+  return (
+    <>
+      <p className="muted" style={{ fontSize: 13 }}>
+        These apply instantly and are saved on this device only.
+      </p>
+      <div className="settings-section">
+        <Toggle on={a11y.motion} onChange={() => set('motion')}
+          label="Reduce motion" desc="Turns off animations, sheet slides and pop effects — same as the system reduced-motion setting." />
+        <Toggle on={a11y.text} onChange={() => set('text')}
+          label="Larger text" desc="Scales the whole interface up ~10%." />
+        <Toggle on={a11y.contrast} onChange={() => set('contrast')}
+          label="Higher contrast" desc="Brighter secondary text and stronger borders." />
       </div>
     </>
   );
