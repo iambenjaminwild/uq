@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { io } from 'socket.io-client';
 import { api, mediaUrl, type ArtistProfile, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type UsdxStatus, type LeaderboardEntry } from './api';
 import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
@@ -75,6 +75,36 @@ function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.
   };
 }
 
+/** Catches render errors so one bad component can't whitescreen the party. */
+export class ErrorBoundary extends Component<
+  { children: ReactNode }, { error: Error | null }
+> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  componentDidCatch(err: Error, info: ErrorInfo) {
+    console.error('UltraQueue render error:', err, info.componentStack);
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="err-boundary">
+        <div className="boot-logo">U<span>Q</span></div>
+        <h2>Something broke</h2>
+        <p className="muted">
+          The app hit an unexpected error — your queue and party state are safe on the server.
+        </p>
+        <code className="err-detail">{String(this.state.error.message || this.state.error)}</code>
+        <div className="actions" style={{ justifyContent: 'center' }}>
+          <button className="btn" onClick={() => this.setState({ error: null })}>Try again</button>
+          <button className="btn primary" onClick={() => location.reload()}>
+            <i className="bi bi-arrow-clockwise" /> Reload UltraQueue
+          </button>
+        </div>
+      </div>
+    );
+  }
+}
+
 export default function App() {
   const [tab, setTab] = useState<Tab>('songs');
   const [hiddenTabs, setHiddenTabs] = useState<Set<string>>(() => {
@@ -119,6 +149,10 @@ export default function App() {
   const [showNowPlaying, setShowNowPlaying] = useState(false);
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
   const [turnMsg, setTurnMsg] = useState('');
+  const [online, setOnline] = useState(true);
+  const [pullY, setPullY] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const pullStart = useRef<number | null>(null);
   const [showPlayers, setShowPlayers] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
   const [favorites, setFavorites] = useState<Set<string>>(() => {
@@ -278,7 +312,7 @@ export default function App() {
   useEffect(() => {
     if (!party) return;
     const me = activePlayer?.name || name || voterName() || 'Guest';
-    const pos = party.queue.findIndex(q => q.addedBy === me);
+    const pos = party.queue.findIndex(q => q.addedBy === me || q.duetPartner === me);
     const key = pos < 0 ? 'none' : String(pos);
     if (key === lastTurnPos.current) return;
     lastTurnPos.current = key;
@@ -288,6 +322,21 @@ export default function App() {
     const t = setTimeout(() => setTurnMsg(''), 8000);
     return () => clearTimeout(t);
   }, [party]);
+
+  // connectivity: socket drop or OS offline → show reconnecting bar
+  useEffect(() => {
+    const s = getSocket();
+    const update = () => setOnline(s.connected && navigator.onLine);
+    s.on('connect', update); s.on('disconnect', update);
+    window.addEventListener('offline', update);
+    window.addEventListener('online', update);
+    update();
+    return () => {
+      s.off('connect', update); s.off('disconnect', update);
+      window.removeEventListener('offline', update);
+      window.removeEventListener('online', update);
+    };
+  }, []);
 
   useEffect(() => {
     api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
@@ -557,8 +606,36 @@ export default function App() {
         </div>
       )}
 
+      {!online && (
+        <div className="offline-bar">
+          <span className="spinner" /> Reconnecting…
+        </div>
+      )}
       <main className="main" ref={mainRef}
-        onScroll={e => setMainScrolled((e.target as HTMLElement).scrollTop > 600)}>
+        onScroll={e => setMainScrolled((e.target as HTMLElement).scrollTop > 600)}
+        onTouchStart={e => {
+          if ((e.currentTarget as HTMLElement).scrollTop <= 0) pullStart.current = e.touches[0].clientY;
+        }}
+        onTouchMove={e => {
+          if (pullStart.current == null) return;
+          const el = e.currentTarget as HTMLElement;
+          const dy = e.touches[0].clientY - pullStart.current;
+          if (dy > 0 && el.scrollTop <= 0) setPullY(Math.min(90, dy * 0.45));
+          else if (pullY) setPullY(0);
+        }}
+        onTouchEnd={() => {
+          if (pullY > 55) {
+            setRefreshing(true);
+            refreshLibrary().finally(() => setRefreshing(false));
+          }
+          setPullY(0); pullStart.current = null;
+        }}
+        onTouchCancel={() => { setPullY(0); pullStart.current = null; }}>
+        <div className={`pull-ind${refreshing ? ' refreshing' : ''}`}
+          style={{ height: refreshing ? 40 : pullY, transition: pullY > 0 ? 'none' : undefined }}>
+          <i className={`bi ${refreshing ? 'bi-arrow-repeat spinning' : 'bi-arrow-down-circle'}`}
+            style={refreshing ? undefined : { transform: `rotate(${Math.min(180, pullY * 3)}deg)` }} />
+        </div>
         {scanning && songs.length === 0 && (
           <div className="app-boot">
             <div className="boot-logo">U<span>Q</span></div>
@@ -691,7 +768,7 @@ export default function App() {
                 ))}
               </div>
             )}
-            {!scanning && filtered.length === 0 && <div className="empty">No songs match.</div>}
+            {!scanning && filtered.length === 0 && <div className="empty"><i className="bi bi-search" />No songs match — try a different search or filter.</div>}
           </>
         )}
 
@@ -895,7 +972,7 @@ function PendingModal({ onClose }: { onClose: () => void }) {
         <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
         <div className="body">
           <h2 style={{ marginTop: 8 }}><i className="bi bi-person-plus" /> Waiting to join</h2>
-          {msg && <div className="notice">{msg}</div>}
+          {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
           {!list ? <SkeletonRows count={2} /> : list.length === 0 ? (
             <div className="empty">Nobody waiting — everyone's in.</div>
           ) : (
@@ -1200,10 +1277,12 @@ function PlayersView({ activePlayer, onActiveChange }: {
     const cur = new Map<string, number>();
     const best = new Map<string, number>();
     for (const e of evts) {
-      const k = e.singer.toLowerCase();
-      cur.set(k, (cur.get(k) ?? 0) + 1);
-      best.set(k, Math.max(best.get(k) ?? 0, cur.get(k)!));
-      for (const kk of cur.keys()) if (kk !== k) cur.set(kk, 0);
+      const keys = [e.singer, e.partner].filter((s): s is string => !!s).map(s => s.toLowerCase());
+      for (const k of keys) {
+        cur.set(k, (cur.get(k) ?? 0) + 1);
+        best.set(k, Math.max(best.get(k) ?? 0, cur.get(k)!));
+      }
+      for (const kk of cur.keys()) if (!keys.includes(kk)) cur.set(kk, 0);
     }
     return best;
   }, [histEntries]);
@@ -1395,7 +1474,7 @@ function PlayersView({ activePlayer, onActiveChange }: {
           )}
         </>
       )}
-      {msg && <div className="notice">{msg}</div>}
+      {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
 
       {editing && (
         <div className="player-edit">
@@ -1461,7 +1540,7 @@ function PlayersView({ activePlayer, onActiveChange }: {
       )}
 
       {!board ? <SkeletonRows /> : board.length === 0 ? (
-        <div className="empty">No players yet — add one above, then tap "Play as" to start tracking their stats.</div>
+        <div className="empty"><i className="bi bi-people" />No players yet — add one above, then tap "Play as" to start tracking their stats.</div>
       ) : (
         <>
           <div className="section-title">Leaderboard</div>
@@ -1816,7 +1895,7 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
             <input type="password" value={pass} onChange={e => setPass(e.target.value)}
               autoComplete="current-password" placeholder={settings?.usdbPassSet ? '••••••••' : ''} />
           </label>
-          {msg && <div className="notice">{msg}</div>}
+          {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
           <div className="actions">
             <button className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
           </div>
@@ -2066,7 +2145,7 @@ function LabsSuggest() {
           {busy ? 'Thinking…' : 'Suggest'}
         </button>
       </div>
-      {msg && <div className="notice">{msg}</div>}
+      {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
       {picks && picks.length > 0 && (
         <div className="list" style={{ marginTop: 8 }}>
           {picks.map(p => (
@@ -2194,7 +2273,7 @@ function LabsCleanup({ onChanged }: { onChanged?: () => void }) {
           </button>
         )}
       </div>
-      {msg && <div className="notice">{msg}</div>}
+      {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
       {issues && issues.length > 0 && (
         <>
           <p className="muted small" style={{ margin: '6px 0' }}>{issues.length} of {scanned} songs flagged.</p>
@@ -2264,7 +2343,7 @@ function RecapModal({ onClose }: { onClose: () => void }) {
         <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
         <div className="body">
           <h2 style={{ marginTop: 8 }}><i className="bi bi-stars" /> Tonight's recap</h2>
-          {err && <div className="notice">{err}</div>}
+          {err && <div className="notice err">{err}</div>}
           {!recap && !err && <div className="muted">Crunching the numbers…</div>}
           {recap && (
             <>
@@ -2345,8 +2424,8 @@ function RecapModal({ onClose }: { onClose: () => void }) {
 function HistoryView({ entries, onOpen }: { entries: HistoryEntry[]; onOpen: (s: Song) => void }) {
   const [singer, setSinger] = useState('');
   const since = Date.now() - 16 * 3600 * 1000;
-  const singers = [...new Set(entries.map(e => e.singer).filter(Boolean))].sort();
-  const shown = entries.filter(e => !singer || e.singer === singer);
+  const singers = [...new Set(entries.flatMap(e => [e.singer, e.partner]).filter((s): s is string => !!s))].sort();
+  const shown = entries.filter(e => !singer || e.singer === singer || e.partner === singer);
   const tonight = shown.filter(e => e.at >= since);
   const earlier = shown.filter(e => e.at < since);
 
@@ -2362,7 +2441,7 @@ function HistoryView({ entries, onOpen }: { entries: HistoryEntry[]; onOpen: (s:
       <span className="hist-time">{new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
       <div className="grow">
         <div className="t">{e.title || 'Unknown'}</div>
-        <div className="s">{e.artist || '—'} · {e.singer}{e.source === 'usdx' ? ' · USDX' : ''}</div>
+        <div className="s">{e.artist || '—'} · {e.singer}{e.partner ? ` & ${e.partner}` : ''}{e.source === 'usdx' ? ' · USDX' : ''}</div>
       </div>
       {e.score !== undefined && <span className="hist-score">{e.score}</span>}
     </div>
@@ -2384,7 +2463,7 @@ function HistoryView({ entries, onOpen }: { entries: HistoryEntry[]; onOpen: (s:
           ))}
         </div>
       )}
-      {entries.length === 0 && <div className="empty">Nothing sung yet — history fills in as people sing.</div>}
+      {entries.length === 0 && <div className="empty"><i className="bi bi-clock-history" />Nothing sung yet — history fills in as people sing.</div>}
       {tonight.length > 0 && (
         <>
           <div className="section-title">Tonight ({tonight.length})</div>
@@ -2480,7 +2559,7 @@ function JumboView({ party, usdxNow, songs, reactionsEnabled, onClose }: {
               {next3.length ? (
                 <>
                   <div className="jumbo-title">{next3[0].song?.title}</div>
-                  <div className="jumbo-artist">{next3[0].song?.artist} — {next3[0].addedBy}, you're on</div>
+                  <div className="jumbo-artist">{next3[0].song?.artist} — {next3[0].addedBy}{next3[0].duetPartner ? ` & ${next3[0].duetPartner}` : ''}, you're on</div>
                 </>
               ) : (
                 <div className="jumbo-title jumbo-idle">Queue is empty — add a song!</div>
@@ -2501,7 +2580,7 @@ function JumboView({ party, usdxNow, songs, reactionsEnabled, onClose }: {
                   <span className="jumbo-queue-name">
                     {q.song.title} <em>{q.song.artist}</em>
                   </span>
-                  <span className="jumbo-queue-by">{q.addedBy}</span>
+                  <span className="jumbo-queue-by">{q.addedBy}{q.duetPartner ? ` & ${q.duetPartner}` : ''}</span>
                 </div>
               ))}
             </div>
@@ -2555,9 +2634,13 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, o
     lyricsRef.current?.children[active]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [active]);
 
-  const singer = history.find(e => e.songId && e.songId === songId)?.singer
-    ?? party?.queue.find(q => q.songId === songId)?.addedBy
-    ?? null;
+  const histEntry = history.find(e => e.songId && e.songId === songId);
+  const queueEntry = party?.queue.find(q => q.songId === songId);
+  const singer = histEntry
+    ? `${histEntry.singer}${histEntry.partner ? ` & ${histEntry.partner}` : ''}`
+    : queueEntry
+      ? `${queueEntry.addedBy}${queueEntry.duetPartner ? ` & ${queueEntry.duetPartner}` : ''}`
+      : null;
 
   const cover = song?.hasCover ? mediaUrl(song.id, 'cover') : null;
   const title = np?.title || song?.title || fallbackSong?.title || 'Unknown';
@@ -2811,6 +2894,9 @@ function SongModal({ song, allSongs, party, fav, playerActive, playerPlaying, pl
   const [linkQuery, setLinkQuery] = useState('');
   const [linkBusy, setLinkBusy] = useState(false);
   const [fixingCover, setFixingCover] = useState(false);
+  const [duetPick, setDuetPick] = useState(false);
+  const [duetPlayers, setDuetPlayers] = useState<Player[] | null>(null);
+  useEffect(() => setDuetPick(false), [song.id]);
   const modalRef = useRef<HTMLDivElement | null>(null);
   const swipe = useSwipeDown(onClose, 90, e =>
     (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
@@ -2891,7 +2977,25 @@ function SongModal({ song, allSongs, party, fav, playerActive, playerPlaying, pl
     else await api.vote(myId, await ensureName(), song.id);
   });
 
-  const addToQueue = () => act(() => api.queueAdd(myId, myName, song.id), 'Added to queue');
+  const addToQueue = () => {
+    // duets ask who sings part 2 before queueing — the picker drives the add
+    if (song.duet) {
+      if (!duetPick) {
+        setDuetPick(true);
+        api.players()
+          .then(r => setDuetPlayers(r.players.filter(p => !p.pending && p.name !== myName)))
+          .catch(() => setDuetPlayers([]));
+      }
+      return;
+    }
+    act(() => api.queueAdd(myId, myName, song.id), 'Added to queue');
+  };
+
+  const queueDuet = (partner?: string) => {
+    setDuetPick(false);
+    act(() => api.queueAdd(myId, myName, song.id, partner),
+      partner ? `Added — duet with ${partner}` : 'Added to queue');
+  };
 
   const addToPlaylist = (file: string) => act(async () => {
     await api.addToPlaylist(file, song.artist, song.title);
@@ -3033,6 +3137,23 @@ function SongModal({ song, allSongs, party, fav, playerActive, playerPlaying, pl
             </button>
           </div>
 
+          {duetPick && (
+            <div className="duet-pick">
+              <div className="s" style={{ marginBottom: 6 }}>
+                <i className="bi bi-people-fill" /> Duet — who sings the other part?
+              </div>
+              <div className="chip-row">
+                {duetPlayers === null && <span className="muted small">Loading players…</span>}
+                {duetPlayers?.length === 0 && <span className="muted small">No other players yet</span>}
+                {duetPlayers?.map(p => (
+                  <button key={p.id} className="chip" onClick={() => queueDuet(p.name)}>{p.name}</button>
+                ))}
+                <button className="chip" onClick={() => queueDuet()}>Just me</button>
+                <button className="chip" onClick={() => setDuetPick(false)}>Cancel</button>
+              </div>
+            </div>
+          )}
+
           <div className="actions actions-secondary">
             <button className="btn small" onClick={markPlaying}>
               {isNowPlaying ? <><i className="bi bi-stop-circle" /> Stop</> : <><i className="bi bi-play-circle" /> Now playing</>}
@@ -3156,7 +3277,7 @@ function SongModal({ song, allSongs, party, fav, playerActive, playerPlaying, pl
               ))}
             </div>
           )}
-          {msg && <div className="notice">{msg}</div>}
+          {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
           {votes && votes.votes.length > 0 && (
             <div className="notice">
               Voted by: {votes.votes.map(v => v.name).join(', ')}
@@ -3378,6 +3499,14 @@ function QueueView({ party, onOpen, reactions }: { party: PartyState | null; onO
 
   const nowSong = party.nowPlaying ? party.queue.find(q => q.songId === party.nowPlaying)?.song ?? null : null;
 
+  // cumulative wait per row: sum of durations of the songs ahead (~3.5m fallback)
+  let etaAcc = 0;
+  const etas = party.queue.map(q => {
+    const e = etaAcc;
+    etaAcc += q.song?.lengthMs ?? 210_000;
+    return e;
+  });
+
   return (
     <>
       <div className="notice">
@@ -3387,7 +3516,7 @@ function QueueView({ party, onOpen, reactions }: { party: PartyState | null; onO
         Tap <i className="bi bi-display" /> on any row to start that song in USDX immediately.
       </div>
 
-      {msg && <div className="notice">{msg}</div>}
+      {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
 
       {party.nowPlaying && (
         <div className="section-title">Now playing</div>
@@ -3411,9 +3540,9 @@ function QueueView({ party, onOpen, reactions }: { party: PartyState | null; onO
       )}
 
       <div className="section-title">Up next ({party.queue.length})</div>
-      {party.queue.length === 0 && <div className="empty">Queue is empty — vote for or queue songs from the Songs tab.</div>}
+      {party.queue.length === 0 && <div className="empty"><i className="bi bi-music-note-list" />Queue is empty — vote for or queue songs from the Songs tab.</div>}
       {(() => {
-        const mine = party.queue.findIndex(q => q.addedBy === myName);
+        const mine = party.queue.findIndex(q => q.addedBy === myName || q.duetPartner === myName);
         return mine >= 0 && party.queue.length > 1 ? (
           <div className="muted small" style={{ margin: '0 0 8px' }}>
             <i className="bi bi-mic" /> Your next song is up {mine === 0 ? 'next' : `in ${mine + 1} songs`}.
@@ -3449,10 +3578,11 @@ function QueueView({ party, onOpen, reactions }: { party: PartyState | null; onO
             <span className="q-pos">
               <span className="q-num">{i + 1}</span>
               <span className={`q-label${i === 0 ? ' next' : ''}`}>{i === 0 ? 'next' : `in ${i + 1}`}</span>
+              {etas[i] > 0 && <span className="q-eta">~{Math.max(1, Math.round(etas[i] / 60000))}m</span>}
             </span>
             <div className="grow" style={{ cursor: 'pointer' }} onClick={() => onOpen(q.song!)}>
-              <div className="t">{q.song.title}</div>
-              <div className="s">{q.song.artist} · added by {q.addedBy}{q.votes > 0 ? ` · ${q.votes} votes` : ''}</div>
+              <div className="t">{q.song.title}{q.song.duet && <i className="bi bi-people-fill duet-ic" title="Duet" />}</div>
+              <div className="s">{q.song.artist} · added by {q.addedBy}{q.duetPartner ? ` & ${q.duetPartner}` : ''}{q.votes > 0 ? ` · ${q.votes} votes` : ''}</div>
             </div>
             <button className="icon-btn q-move" title="Move up" onClick={() => act(() => api.queueMove(q.songId, i - 1))} disabled={i === 0}><i className="bi bi-chevron-up" /></button>
             <button className="icon-btn q-move" title="Move down" onClick={() => act(() => api.queueMove(q.songId, i + 1))} disabled={i === party.queue.length - 1}><i className="bi bi-chevron-down" /></button>
@@ -3530,7 +3660,7 @@ function PlaylistsView({ songs, party, onOpen }: {
         Playlists are real <code>.upl</code> files in your USDX playlists folder — changes are
         picked up by USDX (the active playlist reloads automatically; new files need a restart).
       </div>
-      {msg && <div className="notice">{msg}</div>}
+      {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
 
       <div className="search-row" style={{ marginBottom: 14 }}>
         <input placeholder="New playlist name…" value={newName} onChange={e => setNewName(e.target.value)}
@@ -3538,7 +3668,7 @@ function PlaylistsView({ songs, party, onOpen }: {
         <button className="btn primary" onClick={create}>Create</button>
       </div>
 
-      {playlists.length === 0 && <div className="empty">No playlists found.</div>}
+      {playlists.length === 0 && <div className="empty"><i className="bi bi-music-note-list" />No playlists found.</div>}
       <div className="list">
         {playlists.map(p => (
           <div key={p.file}>

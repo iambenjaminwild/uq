@@ -57,6 +57,7 @@ export interface Playlist {
 export interface QueueItem {
   songId: string;
   addedBy: string;
+  duetPartner?: string;
   addedAt: number;
   votes: number;
   song: Song | null;
@@ -205,6 +206,7 @@ export interface HistoryEntry {
   title: string;
   artist: string;
   singer: string;
+  partner?: string;
   at: number;
   score?: number;
   source: 'uq' | 'usdx';
@@ -318,8 +320,8 @@ export const api = {
     req('POST', '/api/party/vote', { voterId, name, songId, playerId: playerId() }),
   unvote: (voterId: string, songId: string) =>
     req('DELETE', `/api/party/vote/${encodeURIComponent(songId)}?voterId=${encodeURIComponent(voterId)}`),
-  queueAdd: (voterId: string, name: string, songId: string) =>
-    req('POST', '/api/party/queue', { voterId, name, songId, playerId: playerId() }),
+  queueAdd: (voterId: string, name: string, songId: string, partner?: string) =>
+    req('POST', '/api/party/queue', { voterId, name, songId, playerId: playerId(), partner }),
   queueAddBulk: (songIds: string[]) =>
     req<{ ok: boolean; added: number }>('POST', '/api/party/queue/bulk', { songIds }),
   queueRemove: (songId: string) => req('DELETE', `/api/party/queue/${encodeURIComponent(songId)}`),

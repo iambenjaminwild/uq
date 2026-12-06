@@ -8,6 +8,8 @@ export interface Vote {
 export interface QueueItem {
   songId: string;
   addedBy: string;
+  /** second singer for duet entries */
+  duetPartner?: string;
   addedAt: number;
   votes: number;
 }
@@ -95,7 +97,7 @@ export class Party {
   }
 
   /** Add to queue (or bump to top if already queued). Returns false if unknown song. */
-  queueAdd(song: Song, addedBy: string): boolean {
+  queueAdd(song: Song, addedBy: string, duetPartner?: string): boolean {
     if (this.state.queue.some(q => q.songId === song.id)) {
       this.queueMove(song.id, 0);
       return true;
@@ -103,6 +105,7 @@ export class Party {
     this.state.queue.unshift({
       songId: song.id,
       addedBy,
+      ...(duetPartner ? { duetPartner } : {}),
       addedAt: Date.now(),
       votes: this.voteCount(song.id),
     });

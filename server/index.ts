@@ -268,7 +268,7 @@ function maybeAutoAdvance(prevState: string | undefined, state: string) {
     const singer = players.list().find(p => p.name === head.addedBy);
     sendUsdxCommand('play', head.song.artist, head.song.title,
       singer ? (singer.usdxName || singer.name) : head.addedBy);
-    recordSung(head.song, head.song.artist, head.song.title, head.addedBy);
+    recordSung(head.song, head.song.artist, head.song.title, head.addedBy, Date.now(), undefined, head.duetPartner);
     party.queueRemove(head.songId);
   }, AUTO_ADVANCE_DELAY_MS);
   autoAdvanceTimer.unref();
@@ -1478,10 +1478,11 @@ app.post('/api/party/queue/bulk', (req, res) => {
 });
 
 app.post('/api/party/queue', (req, res) => {
-  const { voterId, name, songId, playerId } = req.body ?? {};
+  const { voterId, name, songId, playerId, partner } = req.body ?? {};
   const song = songId ? library.song(String(songId)) : null;
   if (!song) return res.status(400).json({ error: 'valid songId required' });
-  party.queueAdd(song, name ? String(name).slice(0, 40) : String(voterId ?? 'someone'));
+  const duetPartner = typeof partner === 'string' && partner.trim() ? partner.trim().slice(0, 40) : undefined;
+  party.queueAdd(song, name ? String(name).slice(0, 40) : String(voterId ?? 'someone'), duetPartner);
   players.bump(typeof playerId === 'string' ? playerId : undefined, 'queued');
   res.json({ ok: true });
 });
@@ -1510,7 +1511,8 @@ app.post('/api/party/nowplaying', (req, res) => {
     players.bump(typeof playerId === 'string' ? playerId : undefined, 'nowPlaying');
     const s = library.song(String(songId));
     const p = typeof playerId === 'string' ? players.get(playerId) : undefined;
-    recordSung(s ?? null, s?.artist ?? '', s?.title ?? '', p?.name ?? '');
+    const partner = party.state.queue.find(q => q.songId === String(songId))?.duetPartner;
+    recordSung(s ?? null, s?.artist ?? '', s?.title ?? '', p?.name ?? '', Date.now(), undefined, partner);
   }
   res.json({ ok: true });
 });
@@ -1539,6 +1541,7 @@ interface HistoryEntry {
   title: string;
   artist: string;
   singer: string;
+  partner?: string;
   at: number;
   score?: number;
   source: 'uq' | 'usdx';
@@ -1552,7 +1555,7 @@ try {
 function saveHistory() {
   try { fs.writeFileSync(HISTORY_FILE, JSON.stringify(uqHistory.slice(-500))); } catch { /* ignore */ }
 }
-function recordSung(song: Song | null, artist: string, title: string, singer: string, at = Date.now(), score?: number) {
+function recordSung(song: Song | null, artist: string, title: string, singer: string, at = Date.now(), score?: number, partner?: string) {
   const last = uqHistory[uqHistory.length - 1];
   if (last && (song ? last.songId === song.id : last.title === title && last.artist === artist)
       && at - last.at < 90_000) return; // same song just logged (e.g. restart)
@@ -1561,6 +1564,7 @@ function recordSung(song: Song | null, artist: string, title: string, singer: st
     title: (song?.title ?? title).slice(0, 200),
     artist: (song?.artist ?? artist).slice(0, 200),
     singer: (singer || 'someone').slice(0, 60),
+    ...(partner ? { partner: partner.slice(0, 60) } : {}),
     at,
     ...(score !== undefined ? { score } : {}),
     source: 'uq',
