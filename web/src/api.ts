@@ -280,7 +280,7 @@ export interface Labs {
   enabled: boolean;
   suggester: boolean; cleanup: boolean; remote: boolean;
   jumbotron: boolean; reactions: boolean; recap: boolean; roulette: boolean;
-  mic: boolean; photos: boolean; lyrics: boolean;
+  mic: boolean; photos: boolean;
 }
 
 export interface HistoryEntry {

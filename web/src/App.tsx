@@ -149,7 +149,7 @@ export default function App() {
   const [showPending, setShowPending] = useState(false);
   const [labs, setLabs] = useState<Labs>({
     enabled: false, suggester: false, cleanup: false, remote: false,
-    jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false, lyrics: false,
+    jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false,
   });
   const [profileFor, setProfileFor] = useState<string | null>(null);
   const [showJumbo, setShowJumbo] = useState(() => location.hash === '#jumbo');
@@ -1107,7 +1107,7 @@ export default function App() {
       {showNowPlaying && (usdxNow?.state === 'playing' || usdxNow?.state === 'result' || nowSong) && (
         <NowPlayingModal
           np={usdxNow && (usdxNow.state === 'playing' || usdxNow.state === 'result') ? usdxNow : null}
-          singAlong={labs.enabled && labs.lyrics}
+          singAlong
           fallbackSong={nowSong}
           party={party} history={historyEntries}
           reactionsEnabled={labs.enabled && labs.jumbotron && labs.reactions}
@@ -2552,8 +2552,7 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               label="Phone as mic" desc="Streams the phone mic to USDX via the bridge script — needs HTTPS or localhost." />
             <Toggle on={labs.photos} disabled={!labs.enabled || !labs.jumbotron} onChange={() => toggleLab('photos')}
               label="Photo memories" desc="Crowd-cam snapshots through the night land on the recap card. Needs Jumbotron + crowd cam on." />
-            <Toggle on={labs.lyrics} disabled={!labs.enabled} onChange={() => toggleLab('lyrics')}
-              label="Phone sing-along" desc="Timed karaoke lyrics on the now-playing card, synced to USDX's playhead." />
+
           </div>
           {labs.enabled && labs.mic && (
             <div className="actions" style={{ marginTop: 8 }}>
@@ -4015,7 +4014,7 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
     const t = setInterval(() => {
       const a = posAnchor.current;
       setElapsed(a.pos >= 0 ? a.pos * 1000 + (Date.now() - a.at) : Math.max(0, Date.now() - np.at));
-    }, 500);
+    }, 250);
     return () => clearInterval(t);
   }, [np, np?.paused]);
 
@@ -4032,8 +4031,10 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
   let active = -1;
   if (timed && timed.length) {
     lyrics = timed.map(l => l.text);
+    // small lookahead: flip to the line just before its first syllable
+    // lands so it reads as current rather than catching up
     for (let i = 0; i < timed.length; i++) {
-      if (timed[i].t <= posS) active = i; else break;
+      if (timed[i].t <= posS + 0.35) active = i; else break;
     }
   } else {
     lyrics = song?.lyrics ?? [];

@@ -205,18 +205,22 @@ export function timedLyrics(ultPath: string): { t: number; text: string }[] {
     cur = []; curT = -1;
   };
   for (const raw of rest.split('\n')) {
-    const line = raw.trim();
-    if (!line) continue;
+    // lstrip only — a trailing space on the syllable marks a word end
+    const line = raw.replace(/^\s+/, '');
+    if (!line.trim()) continue;
     if (line === 'E' || line.startsWith('E ')) break;
     if (line[0] === '-' || /^P\d/.test(line)) { flush(); continue; }
     // note line: [type char] <start> <dur> <pitch> [extra nums] <text…>
-    const m = /^[^0-9]*?(\d+)\s+(\d+)\s+(-?\d+)(?:\s+(.*))?$/.exec(line);
+    // single space after pitch = continuation syllable; double space =
+    // new word — the second space is part of the syllable, keep it
+    const m = /^[^0-9]*?(\d+)\s+(\d+)\s+(-?\d+)( .*)?$/.exec(line);
     if (!m) continue;
     const start = +m[1];
     if (curT < 0) curT = gap + start * spb;
-    let text = m[4] ?? '';
+    // drop the single separator space; a second space (word boundary) survives
+    let text = (m[4] ?? '').slice(1);
     // some charts carry two extra numeric columns before the syllable
-    const lead = /^(-?\d+)\s+(-?\d+)\s+(.*)$/.exec(text);
+    const lead = /^(-?\d+) (-?\d+) (.*)$/.exec(text);
     if (lead) text = lead[3];
     cur.push(text);
   }
