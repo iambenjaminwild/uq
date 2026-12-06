@@ -182,6 +182,48 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
  */
 /** Central backup dir for original .txt files — set once at startup. */
 let txtBackupDir: string | null = null;
+/** Timed lyric lines for the sing-along view: phrase start seconds + joined text. */
+export function timedLyrics(ultPath: string): { t: number; text: string }[] {
+  let buf: Buffer;
+  try {
+    buf = fs.readFileSync(ultPath);
+  } catch {
+    return [];
+  }
+  const { tags, rest } = parseHeader(decodeUlt(buf));
+  const bpm = Number.parseFloat(tags['BPM'] ?? '');
+  if (!Number.isFinite(bpm) || bpm <= 0) return [];
+  const gap = (Number.parseFloat(tags['GAP'] ?? '') || 0) / 1000;
+  const spb = 60 / (bpm * 4);
+
+  const lines: { t: number; text: string }[] = [];
+  let cur: string[] = [];
+  let curT = -1;
+  const flush = () => {
+    const text = cur.join('').replace(/\s+/g, ' ').trim();
+    if (text && curT >= 0) lines.push({ t: Math.round(curT * 100) / 100, text });
+    cur = []; curT = -1;
+  };
+  for (const raw of rest.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line === 'E' || line.startsWith('E ')) break;
+    if (line[0] === '-' || /^P\d/.test(line)) { flush(); continue; }
+    // note line: [type char] <start> <dur> <pitch> [extra nums] <text…>
+    const m = /^[^0-9]*?(\d+)\s+(\d+)\s+(-?\d+)(?:\s+(.*))?$/.exec(line);
+    if (!m) continue;
+    const start = +m[1];
+    if (curT < 0) curT = gap + start * spb;
+    let text = m[4] ?? '';
+    // some charts carry two extra numeric columns before the syllable
+    const lead = /^(-?\d+)\s+(-?\d+)\s+(.*)$/.exec(text);
+    if (lead) text = lead[3];
+    cur.push(text);
+  }
+  flush();
+  return lines;
+}
+
 export function setTxtBackupDir(dir: string) { txtBackupDir = dir; }
 
 /** One-time copy of the pristine .txt before UltraQueue ever rewrites it. */

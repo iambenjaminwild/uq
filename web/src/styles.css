@@ -1811,3 +1811,26 @@ html.a11y-contrast { --muted: #b6bccf; --border: #3d4457; }
 .cover-ph { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; font-weight: 700; font-size: 22px; letter-spacing: 0.06em; color: rgba(255,255,255,0.55); text-shadow: 0 1px 2px rgba(0,0,0,0.4); }
 .cover-ph.sm { font-size: 13px; }
 .artist-about-skel { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 14px; }
+
+/* ── accent picker ──────────────────────────────────────────── */
+.accent-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.accent-swatch { width: 34px; height: 34px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); background: var(--bg2); transition: transform .15s, border-color .15s; }
+.accent-swatch:hover { transform: scale(1.1); }
+.accent-swatch.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--accent); }
+.accent-swatch.reset { border-color: var(--border); }
+
+/* ── AMOLED black ───────────────────────────────────────────── */
+.a11y-amoled[data-theme="dark"], :root.a11y-amoled { --bg: #000; --bg2: #0c0c0c; }
+
+/* ── more by artist strip ───────────────────────────────────── */
+.moreby { margin: 14px 0 4px; }
+.moreby-title { margin-bottom: 6px; }
+.moreby-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.moreby-card { flex: 0 0 74px; border: 0; background: none; padding: 0; cursor: pointer; text-align: left; }
+.moreby-thumb { display: block; width: 74px; height: 74px; border-radius: 10px; background-size: cover; background-position: center; border: 1px solid var(--border); overflow: hidden; }
+.moreby-card:hover .moreby-thumb { border-color: var(--accent); }
+.moreby-name { display: block; font-size: 11px; margin-top: 4px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── jumbotron join slide ───────────────────────────────────── */
+.jumbo-join { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.jumbo-join-qr { width: min(34vh, 300px); height: min(34vh, 300px); border-radius: 16px; border: 6px solid #fff; background: #fff; }

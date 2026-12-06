@@ -15,7 +15,7 @@ import { UsdbClient, Store } from './usdb.js';
 import QRCode from 'qrcode';
 import type { StoreSong } from './usdb.js';
 import { getChart } from './charts.js';
-import { updateUltTags, setTxtBackupDir } from './ult.js';
+import { updateUltTags, setTxtBackupDir, timedLyrics } from './ult.js';
 import { Players, AVATAR_PRESET_URLS } from './players.js';
 import { UsdxScores, type UsdxScoreEvent } from './usdxscores.js';
 import * as webpushNs from 'web-push';
@@ -73,7 +73,7 @@ setTxtBackupDir(path.join(UQ_DATA_DIR, '.ultraqueue-txt-backups'));
 const llmConfig: { enabled: boolean; baseUrl: string; model: string; key: string } =
   { enabled: false, baseUrl: '', model: '', key: '' };
 const integrations = { musicbrainz: true, autoCover: true };
-const labs = { enabled: false, suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false };
+const labs = { enabled: false, suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false, lyrics: false };
 const host = { approval: false, songApproval: false, pin: '' };
 /** Max queued songs per singer (0 = unlimited) — set in Settings → Host controls. */
 let queueMaxPerSinger = 0;
@@ -471,6 +471,25 @@ function songUltPath(id: string): string | null {
 }
 
 const EDITABLE_TAGS = ['ARTIST', 'TITLE', 'ALBUM', 'GENRE', 'YEAR', 'LANGUAGE', 'BPM', 'COMMENT', 'TAGS', 'VIDEO', 'COVER', 'AUDIO', 'MP3', 'BACKGROUND'] as const;
+
+/** Timed lyric lines for the phone sing-along view (labs). Cached per file mtime. */
+const lyricsCache = new Map<string, { mtime: number; lines: { t: number; text: string }[] }>();
+app.get('/api/lyrics/:id', (req, res) => {
+  if (!labOn('lyrics')) return res.status(403).json({ error: 'Sing along is off (Settings → Labs)' });
+  const ultPath = songUltPath(req.params.id);
+  if (!ultPath) return res.status(404).json({ error: 'not found' });
+  const id = String(req.params.id);
+  let mtime = 0;
+  try { mtime = fs.statSync(ultPath).mtimeMs; } catch { /* stays 0 */ }
+  const hit = lyricsCache.get(id);
+  if (!hit || hit.mtime !== mtime) {
+    lyricsCache.set(id, { mtime, lines: timedLyrics(ultPath) });
+    if (lyricsCache.size > 200) lyricsCache.delete(lyricsCache.keys().next().value!);
+  }
+  const lines = lyricsCache.get(id)!.lines;
+  if (!lines.length) return res.status(404).json({ error: 'no timed lyrics' });
+  res.json({ lines });
+});
 
 app.put('/api/library/:id', (req, res) => {
   const ultPath = songUltPath(req.params.id);
@@ -1870,6 +1889,19 @@ app.post('/api/usdx/command', requirePin, (req, res) => {
     if (!Number.isFinite(v) || v < 0 || v > 100)
       return res.status(400).json({ error: 'level must be 0-100' });
     sendUsdxCommand('volume', '', '', '', '', null, { level: String(v) });
+    return res.json({ ok: true });
+  }
+  if (action === 'deck') {
+    const a = typeof artist === 'string' ? artist : '';
+    const t = typeof title === 'string' ? title : '';
+    if (songId) {
+      const s = library.song(String(songId));
+      if (!s) return res.status(404).json({ error: 'song not found' });
+      sendUsdxCommand('deck', s.artist, s.title);
+      return res.json({ ok: true });
+    }
+    if (!a || !t) return res.status(400).json({ error: 'artist + title (or songId) required' });
+    sendUsdxCommand('deck', a, t);
     return res.json({ ok: true });
   }
   if (action === 'restart') {

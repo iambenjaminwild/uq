@@ -149,7 +149,7 @@ export default function App() {
   const [showPending, setShowPending] = useState(false);
   const [labs, setLabs] = useState<Labs>({
     enabled: false, suggester: false, cleanup: false, remote: false,
-    jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false,
+    jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false, lyrics: false,
   });
   const [profileFor, setProfileFor] = useState<string | null>(null);
   const [showJumbo, setShowJumbo] = useState(() => location.hash === '#jumbo');
@@ -159,11 +159,15 @@ export default function App() {
   const [turnMsg, setTurnMsg] = useState('');
   const [online, setOnline] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  // apply saved accessibility classes once on boot
+  // apply saved accessibility classes + accent once on boot
   useEffect(() => {
-    for (const k of ['motion', 'text', 'contrast']) {
+    for (const k of ['motion', 'text', 'contrast', 'amoled']) {
       document.documentElement.classList.toggle(`a11y-${k}`, localStorage.getItem(`uq-a11y-${k}`) === '1');
     }
+    try {
+      const pair = JSON.parse(localStorage.getItem('uq-accent') ?? 'null') as [string, string] | null;
+      if (pair) applyAccent(pair);
+    } catch { /* malformed */ }
   }, []);
   const pullStart = useRef<number | null>(null);
   // pull distance lives in a ref + DOM writes — React state would re-render
@@ -917,7 +921,7 @@ export default function App() {
         {tab === 'artists' && <ArtistsView songs={songs} loading={scanning} onOpenArtist={setArtistView} />}
         {tab === 'albums' && <AlbumsView songs={songs} loading={scanning} onOpen={setSelected} />}
         {tab === 'history' && (
-          <HistoryView entries={historyEntries}
+          <HistoryView entries={historyEntries} songs={songs}
             onOpen={s => { ensureName(); setSelected(s); }} />
         )}
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected} />}
@@ -1065,7 +1069,7 @@ export default function App() {
         />
       )}
       {showSettings && (
-        <SettingsModal theme={theme} onTheme={changeTheme} onClose={() => setShowSettings(false)}
+        <SettingsModal theme={theme} onTheme={changeTheme} onClose={() => setShowSettings(false)} songs={songs}
           hiddenTabs={hiddenTabs} onToggleTab={toggleTab}
           integrations={integrations} onIntegrations={setIntegrations}
           labs={labs} onLabs={setLabs} onLibraryChanged={refreshLibrary}
@@ -1103,6 +1107,7 @@ export default function App() {
       {showNowPlaying && (usdxNow?.state === 'playing' || usdxNow?.state === 'result' || nowSong) && (
         <NowPlayingModal
           np={usdxNow && (usdxNow.state === 'playing' || usdxNow.state === 'result') ? usdxNow : null}
+          singAlong={labs.enabled && labs.lyrics}
           fallbackSong={nowSong}
           party={party} history={historyEntries}
           reactionsEnabled={labs.enabled && labs.jumbotron && labs.reactions}
@@ -1973,8 +1978,9 @@ function RouletteModal({ name, onQueued, onClose }: {
   );
 }
 
-function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integrations, onIntegrations, labs, onLabs, onOpenJumbo, onLibraryChanged }: {
+function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integrations, onIntegrations, labs, onLabs, onOpenJumbo, onLibraryChanged, songs }: {
   theme: string; onTheme: (t: string) => void; onClose: () => void;
+  songs?: Song[];
   hiddenTabs: Set<string>; onToggleTab: (t: string) => void;
   integrations: { musicbrainz: boolean; autoCover: boolean };
   onIntegrations: (v: { musicbrainz: boolean; autoCover: boolean }) => void;
@@ -2186,6 +2192,7 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               </button>
             ))}
           </div>
+          <AccentPicker />
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Playback</h3>
           <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <input type="checkbox" style={{ width: 'auto' }}
@@ -2399,6 +2406,9 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
             </button>
           </div>
 
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Browse from the couch</h3>
+          <DeckSearch songs={songs ?? []} onMsg={setMsg} />
+
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>On-screen behaviour</h3>
           <div className="toggle-list">
             <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -2542,6 +2552,8 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               label="Phone as mic" desc="Streams the phone mic to USDX via the bridge script — needs HTTPS or localhost." />
             <Toggle on={labs.photos} disabled={!labs.enabled || !labs.jumbotron} onChange={() => toggleLab('photos')}
               label="Photo memories" desc="Crowd-cam snapshots through the night land on the recap card. Needs Jumbotron + crowd cam on." />
+            <Toggle on={labs.lyrics} disabled={!labs.enabled} onChange={() => toggleLab('lyrics')}
+              label="Phone sing-along" desc="Timed karaoke lyrics on the now-playing card, synced to USDX's playhead." />
           </div>
           {labs.enabled && labs.mic && (
             <div className="actions" style={{ marginTop: 8 }}>
@@ -2871,11 +2883,86 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
 
 /** Accessibility prefs — device-local (localStorage), applied as classes on
     <html>. Boot-time application lives in App. */
+const ACCENTS: [string, string][] = [
+  ['#8b5cf6', '#ec4899'], ['#3b82f6', '#06b6d4'], ['#22c55e', '#84cc16'],
+  ['#f59e0b', '#ef4444'], ['#ef4444', '#ec4899'], ['#06b6d4', '#8b5cf6'],
+  ['#f97316', '#facc15'], ['#e2e8f0', '#94a3b8'],
+];
+
+function applyAccent(pair: [string, string] | null) {
+  const r = document.documentElement.style;
+  if (pair) { r.setProperty('--accent', pair[0]); r.setProperty('--accent2', pair[1]); }
+  else { r.removeProperty('--accent'); r.removeProperty('--accent2'); }
+}
+
+function AccentPicker() {
+  const [cur, setCur] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('uq-accent') ?? 'null') as [string, string] | null; }
+    catch { return null; }
+  });
+  const pick = (pair: [string, string] | null) => {
+    setCur(pair);
+    applyAccent(pair);
+    if (pair) localStorage.setItem('uq-accent', JSON.stringify(pair));
+    else localStorage.removeItem('uq-accent');
+  };
+  return (
+    <div className="accent-row">
+      {ACCENTS.map(pair => (
+        <button key={pair[0]} className={`accent-swatch${cur?.[0] === pair[0] ? ' on' : ''}`}
+          style={{ background: `linear-gradient(135deg, ${pair[0]}, ${pair[1]})` }}
+          title={`Accent ${pair[0]}`} onClick={() => pick(pair)} />
+      ))}
+      <button className={`accent-swatch reset${!cur ? ' on' : ''}`} title="Default accent"
+        onClick={() => pick(null)}><i className="bi bi-arrow-counterclockwise" /></button>
+    </div>
+  );
+}
+
+/** Search the library and highlight a song in USDX's browser via the deck command. */
+function DeckSearch({ songs, onMsg }: { songs: Song[]; onMsg: (m: string) => void }) {
+  const [q, setQ] = useState('');
+  const [sent, setSent] = useState<string | null>(null);
+  const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = terms.length
+    ? songs.filter(s => {
+        const hay = `${s.artist} ${s.title} ${cleanName(s.artist)} ${cleanName(s.title)}`.toLowerCase();
+        return terms.every(t => hay.includes(t));
+      }).slice(0, 6)
+    : [];
+  const deck = (s: Song) => {
+    api.usdxCommand('deck', s.id)
+      .then(() => { setSent(s.id); setTimeout(() => setSent(null), 2500); onMsg(`"${s.title}" highlighted on the TV browser.`); })
+      .catch(e => onMsg((e as Error).message));
+  };
+  return (
+    <div className="settings-section" style={{ gap: 8 }}>
+      <div className="search-row">
+        <input placeholder="Type a song or artist — send it to the TV browser…"
+          value={q} onChange={e => setQ(e.target.value)} />
+      </div>
+      {hits.map(s => (
+        <div className="list-item" key={s.id}>
+          <div className="grow">
+            <div className="t">{s.title}</div>
+            <div className="s">{s.artist}</div>
+          </div>
+          <button className="btn small primary" onClick={() => deck(s)}>
+            <i className={`bi ${sent === s.id ? 'bi-check-lg' : 'bi-display'}`} /> {sent === s.id ? 'Sent' : 'Send to TV'}
+          </button>
+        </div>
+      ))}
+      {terms.length > 0 && hits.length === 0 && <div className="muted small">No matches.</div>}
+    </div>
+  );
+}
+
 function SettingsA11y() {
   const [a11y, setA11y] = useState(() => ({
     motion: localStorage.getItem('uq-a11y-motion') === '1',
     text: localStorage.getItem('uq-a11y-text') === '1',
     contrast: localStorage.getItem('uq-a11y-contrast') === '1',
+    amoled: localStorage.getItem('uq-a11y-amoled') === '1',
   }));
   const set = (k: keyof typeof a11y) => {
     const v = !a11y[k];
@@ -2895,6 +2982,8 @@ function SettingsA11y() {
           label="Larger text" desc="Scales the whole interface up ~10%." />
         <Toggle on={a11y.contrast} onChange={() => set('contrast')}
           label="Higher contrast" desc="Brighter secondary text and stronger borders." />
+        <Toggle on={a11y.amoled} onChange={() => set('amoled')}
+          label="AMOLED black" desc="Pure-black backgrounds — saves battery and looks sharp on OLED screens." />
       </div>
     </>
   );
@@ -3529,8 +3618,9 @@ function ProfileModal({ name, onClose }: { name: string; onClose: () => void }) 
 
 // ---------- History ----------
 
-function HistoryView({ entries, onOpen }: { entries: HistoryEntry[]; onOpen: (s: Song) => void }) {
+function HistoryView({ entries, songs, onOpen }: { entries: HistoryEntry[]; songs: Song[]; onOpen: (s: Song) => void }) {
   const [singer, setSinger] = useState('');
+  const [queued, setQueued] = useState<string | null>(null);
   const since = Date.now() - 16 * 3600 * 1000;
   const singers = [...new Set(entries.flatMap(e => [e.singer, e.partner]).filter((s): s is string => !!s))].sort();
   const shown = entries.filter(e => !singer || e.singer === singer || e.partner === singer);
@@ -3540,6 +3630,19 @@ function HistoryView({ entries, onOpen }: { entries: HistoryEntry[]; onOpen: (s:
   const open = async (e: HistoryEntry) => {
     if (!e.songId) return;
     try { onOpen(await api.song(e.songId)); } catch { /* song gone */ }
+  };
+
+  const findSong = (e: HistoryEntry): Song | undefined =>
+    (e.songId ? songs.find(s => s.id === e.songId) : undefined) ??
+    songs.find(s => cleanName(s.artist).toLowerCase() === cleanName(e.artist).toLowerCase()
+      && cleanName(s.title).toLowerCase() === cleanName(e.title).toLowerCase());
+
+  const singAgain = (e: HistoryEntry) => {
+    const s = findSong(e);
+    if (!s) return;
+    api.queueAdd(voterId(), voterName() || 'Guest', s.id)
+      .then(() => { setQueued(e.songId ?? s.id); setTimeout(() => setQueued(null), 2500); })
+      .catch(() => {});
   };
 
   const row = (e: HistoryEntry, i: number) => (
@@ -3552,6 +3655,12 @@ function HistoryView({ entries, onOpen }: { entries: HistoryEntry[]; onOpen: (s:
         <div className="s">{e.artist || '—'} · {e.singer}{e.partner ? ` & ${e.partner}` : ''}{e.source === 'usdx' ? ' · USDX' : ''}</div>
       </div>
       {e.score !== undefined && <span className="hist-score">{e.score}</span>}
+      {findSong(e) && (
+        <button className="icon-btn" title="Sing again — add to the queue"
+          onClick={ev => { ev.stopPropagation(); singAgain(e); }}>
+          <i className={`bi ${queued === (e.songId ?? findSong(e)!.id) ? 'bi-check-lg' : 'bi-arrow-repeat'}`} />
+        </button>
+      )}
     </div>
   );
 
@@ -3663,6 +3772,21 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
     return () => clearInterval(t);
   }, [np, res, cfg.attract]);
   const slide = idleSlides[slideIdx % idleSlides.length];
+
+  // screen-aware: follow where USDX is sitting — player setup gets a big
+  // join card; an idle song browser (>60s) pins the pick-a-song CTA
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(t);
+  }, []);
+  const usdxScreen = usdxNow?.state === 'idle' ? (usdxNow.screen ?? '') : '';
+  const browserSince = useRef(0);
+  if (usdxScreen === 'browser') { if (!browserSince.current) browserSince.current = now; }
+  else browserSince.current = 0;
+  const effectiveSlide = usdxScreen === 'name' ? 'join'
+    : (usdxScreen === 'browser' && now - browserSince.current > 60_000) ? 'cta'
+    : slide;
 
   // crowd cam: the jumbotron device's camera fills the idle screen
   const wantCam = !np && !res && cfg.cam === true;
@@ -3780,8 +3904,16 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
               <div className="jumbo-cam-label"><i className="bi bi-camera-video" /> crowd cam</div>
             </div>
           ) : (
-            <div className="jumbo-slide" key={slide}>
-              {slide === 'upnext' && (
+            <div className="jumbo-slide" key={effectiveSlide}>
+              {effectiveSlide === 'join' && (
+                <div className="jumbo-join">
+                  <div className="jumbo-eyebrow">JOIN THE PARTY</div>
+                  <img className="jumbo-join-qr" src="/api/qr.png" alt="Scan to join" />
+                  <div className="jumbo-title">Scan to pick your name</div>
+                  <div className="jumbo-artist">then queue a song from your phone</div>
+                </div>
+              )}
+              {effectiveSlide === 'upnext' && (
                 <>
                   <div className="jumbo-eyebrow">UP NEXT</div>
                   {next3.length ? (
@@ -3794,14 +3926,14 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
                   )}
                 </>
               )}
-              {slide === 'cta' && (
+              {effectiveSlide === 'cta' && (
                 <>
                   <div className="jumbo-eyebrow">GRAB YOUR PHONE</div>
                   <div className="jumbo-title">Queue a song!</div>
                   <div className="jumbo-artist">Scan the QR code to join UltraQueue</div>
                 </>
               )}
-              {slide === 'lb' && (
+              {effectiveSlide === 'lb' && (
                 <>
                   <div className="jumbo-eyebrow">TONIGHT'S TOP SINGERS</div>
                   <div className="jumbo-lb">
@@ -3848,14 +3980,15 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
 
 const REACTIONS = ['👏', '❤️', '🔥', '😂', '🎉', '😮', '🎤', '⭐'];
 
-function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, onOpenSong, onClose }: {
+function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, singAlong, onOpenSong, onClose }: {
   np: UsdxNow | null; fallbackSong: Song | null;
   party: PartyState | null; history: HistoryEntry[];
-  reactionsEnabled: boolean;
+  reactionsEnabled: boolean; singAlong?: boolean;
   onOpenSong: (s: Song) => void; onClose: () => void;
 }) {
   const songId = np?.songId ?? fallbackSong?.id ?? null;
   const [song, setSong] = useState<Song | null>(null);
+  const [timed, setTimed] = useState<{ t: number; text: string }[] | null>(null);
   const [elapsed, setElapsed] = useState(() => Math.max(0, Date.now() - (np?.at ?? 0)));
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const lyricsRef = useRef<HTMLDivElement | null>(null);
@@ -3865,10 +3998,13 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, o
     !bodyRef.current || bodyRef.current.scrollTop <= 0);
 
   useEffect(() => {
-    setSong(null);
+    setSong(null); setTimed(null);
     posAnchor.current = { pos: np?.pos ?? -1, at: Date.now() };
     if (songId) api.song(songId).then(setSong).catch(() => {});
-  }, [songId, np?.at]);
+    if (songId && singAlong) {
+      api.lyrics(songId).then(d => setTimed(d.lines)).catch(() => setTimed(null));
+    }
+  }, [songId, np?.at, singAlong]);
 
   // when the patched USDX reports playhead position, re-anchor on each update
   if (np?.pos != null && np.pos !== posAnchor.current.pos)
@@ -3888,12 +4024,24 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, o
     if (np?.paused) posAnchor.current = { ...posAnchor.current, at: Date.now() };
   }, [np?.paused]);
 
-  const lyrics = song?.lyrics ?? [];
-  const dur = song ? Math.max(0, (song.endMs ?? song.lengthMs ?? 0) - (song.startMs ?? 0)) : 0;
+  // timed lines (sing-along lab) follow the real playhead; the untimed
+  // fallback spreads syllables proportionally and drifts
   const posMs = posAnchor.current.pos >= 0 ? elapsed : elapsed - (song?.startMs ?? 0);
-  const active = dur > 0 && lyrics.length > 0
-    ? Math.min(lyrics.length - 1, Math.floor((Math.max(0, posMs) / dur) * lyrics.length))
-    : -1;
+  const posS = posMs / 1000;
+  let lyrics: string[];
+  let active = -1;
+  if (timed && timed.length) {
+    lyrics = timed.map(l => l.text);
+    for (let i = 0; i < timed.length; i++) {
+      if (timed[i].t <= posS) active = i; else break;
+    }
+  } else {
+    lyrics = song?.lyrics ?? [];
+    const dur = song ? Math.max(0, (song.endMs ?? song.lengthMs ?? 0) - (song.startMs ?? 0)) : 0;
+    active = dur > 0 && lyrics.length > 0
+      ? Math.min(lyrics.length - 1, Math.floor((Math.max(0, posMs) / dur) * lyrics.length))
+      : -1;
+  }
   useEffect(() => {
     if (active < 0) return;
     lyricsRef.current?.children[active]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -4604,6 +4752,30 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
               ))}
             </div>
           )}
+          {(() => {
+            const moreBy = allSongs.filter(s => s.id !== song.id &&
+              cleanName(s.artist).toLowerCase() === cleanName(song.artist).toLowerCase()).slice(0, 12);
+            return moreBy.length > 0 && (
+              <div className="moreby">
+                <div className="moreby-title muted small">More by {cleanName(song.artist)}</div>
+                <div className="moreby-strip">
+                  {moreBy.map(s => {
+                    const c = s.hasCover ? mediaUrl(s.id, 'cover') : null;
+                    const p = coverPh(s.title);
+                    return (
+                      <button key={s.id} className="moreby-card" onClick={() => onSwapSong(s)} title={`${s.title} — ${s.album || s.year || ''}`}>
+                        <span className="moreby-thumb" style={c ? { backgroundImage: `url(${c})` } : p.style}>
+                          {!c && <span className="cover-ph sm">{p.initials}</span>}
+                        </span>
+                        <span className="moreby-name">{s.title}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+
           {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
           {votes && votes.votes.length > 0 && (
             <div className="notice">
@@ -5346,13 +5518,14 @@ function ArtistCard({ artist, onOpen }: { artist: ArtistInfo; onOpen: () => void
   }, [visible, artist.name]);
 
   const localCover = artist.coverId ? mediaUrl(artist.coverId, 'cover') : null;
-  // artist photo (Wikipedia) preferred; local song cover as fallback
+  // artist photo preferred; local song cover, then gradient placeholder
   const img = wikiImg ?? localCover;
+  const ph = coverPh(artist.name);
 
   return (
     <div className="song-card" ref={ref} onClick={onOpen}>
-      <div className="thumb" style={img ? { backgroundImage: `url(${img})` } : undefined}>
-        {!img && <i className="bi bi-person-badge" />}
+      <div className="thumb" style={img ? { backgroundImage: `url(${img})` } : ph.style}>
+        {!img && <span className="cover-ph">{ph.initials}</span>}
       </div>
       <div className="meta">
         <div className="title">{artist.name}</div>
@@ -5506,6 +5679,10 @@ function ArtistModal({ name, party, onClose, onOpen }: {
   const [error, setError] = useState('');
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [plMsg, setPlMsg] = useState('');
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const swipe = useSwipeDown(onClose, 90, e =>
+    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
+    !bodyRef.current || bodyRef.current.scrollTop <= 0);
 
   useEffect(() => {
     setProfile(null); setWiki(null); setWikiDone(false); setArtImg(null); setMenuFor(null); setPlMsg('');
@@ -5545,14 +5722,17 @@ function ArtistModal({ name, party, onClose, onOpen }: {
   const albumCount = albumGroups.filter(g => g.name !== 'Singles & loose tracks').length;
   const totalVotes = profile?.songs.reduce((n, s) => n + voteCount(s.id), 0) ?? 0;
 
+  const ph = coverPh(name);
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal artist-modal" onClick={e => e.stopPropagation()}>
+    <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
+      <div className="modal artist-modal" style={swipe.sheetStyle} ref={bodyRef}
+        onClick={e => e.stopPropagation()} {...swipe.handlers}>
+        <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
         <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
 
-        <div className="artist-hero" style={img ? { backgroundImage: `url(${img})` } : undefined}>
+        <div className="artist-hero" style={img ? { backgroundImage: `url(${img})` } : ph.style}>
           <div className="artist-hero-img">
-            {img ? <img src={img} alt={name} /> : <i className="bi bi-person-badge" />}
+            {img ? <img src={img} alt={name} /> : <span className="cover-ph">{ph.initials}</span>}
           </div>
           <div className="artist-hero-text">
             <h2>{name}</h2>

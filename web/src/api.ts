@@ -280,7 +280,7 @@ export interface Labs {
   enabled: boolean;
   suggester: boolean; cleanup: boolean; remote: boolean;
   jumbotron: boolean; reactions: boolean; recap: boolean; roulette: boolean;
-  mic: boolean; photos: boolean;
+  mic: boolean; photos: boolean; lyrics: boolean;
 }
 
 export interface HistoryEntry {
@@ -439,8 +439,9 @@ export const api = {
     req('POST', `/api/party/queue/${encodeURIComponent(songId)}/move`, { index }),
   queueClear: () => req('POST', '/api/party/queue/clear'),
   nowPlaying: (songId: string | null) => req('POST', '/api/party/nowplaying', { songId, playerId: playerId() }),
-  usdxCommand: (action: 'play' | 'stop' | 'pause' | 'skip' | 'continue' | 'restart', songId?: string) =>
+  usdxCommand: (action: 'play' | 'stop' | 'pause' | 'skip' | 'continue' | 'restart' | 'deck', songId?: string) =>
     req<{ ok: boolean }>('POST', '/api/usdx/command', { action, songId, playerId: playerId() }),
+  lyrics: (songId: string) => req<{ lines: { t: number; text: string }[] }>('GET', `/api/lyrics/${encodeURIComponent(songId)}`),
   usdxVolume: (level: number) =>
     req<{ ok: boolean }>('POST', '/api/usdx/command', { action: 'volume', level }),
   getAutoQueue: () => req<{ enabled: boolean }>('GET', '/api/usdx/autoqueue'),
