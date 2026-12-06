@@ -3314,16 +3314,16 @@ function LeaderboardView({ onProfile }: { onProfile: (name: string) => void }) {
           {boards && (boards.songs.length > 0 || boards.best.length > 0 || boards.avg.length > 0 || boards.badges.length > 0) ? (
             <div className="boards-grid" style={{ marginTop: 10 }}>
               {([
-                ['songs', 'bi-mic', 'Most songs'],
-                ['best', 'bi-star', 'Best score'],
-                ['avg', 'bi-graph-up', 'Best average'],
-                ['badges', 'bi-award', 'Most badges'],
+                ['songs', 'bi-mic-fill', 'Most songs'],
+                ['best', 'bi-star-fill', 'Best score'],
+                ['avg', 'bi-graph-up-arrow', 'Best average'],
+                ['badges', 'bi-award-fill', 'Most badges'],
               ] as const).map(([k, ic, label]) => boards[k].length > 0 && (
                 <div className="board-col" key={k}>
                   <div className="board-head"><i className={`bi ${ic}`} /> {label}</div>
-                  {boards[k].map((r, i) => (
-                    <div className="board-row" key={r.name}>
-                      <span className="board-rank">{i + 1}</span>
+                  {boards[k].slice(0, 6).map((r, i) => (
+                    <div className={`board-row${i === 0 ? ' top' : ''}`} key={r.name}>
+                      <span className="board-rank">{i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span>
                       <span className="pname grow" onClick={() => onProfile(r.name)}>{r.name}</span>
                       <span className="board-val">{r.value.toLocaleString()}</span>
                     </div>
@@ -3377,18 +3377,78 @@ function LeaderboardView({ onProfile }: { onProfile: (name: string) => void }) {
 
 // ---------- Player profile ----------
 
+const GENRE_COLORS = ['#8b5cf6', '#3b82f6', '#22c55e', '#f59e0b', '#ec4899', '#14b8a6', '#94a3b8'];
+
+/** Small conic-gradient donut for the genre breakdown. */
+function GenrePie({ genres }: { genres: { genre: string; count: number }[] }) {
+  const top = genres.slice(0, 6);
+  const otherCount = genres.slice(6).reduce((a, g) => a + g.count, 0);
+  const slices = otherCount ? [...top, { genre: 'Other', count: otherCount }] : top;
+  const total = slices.reduce((a, g) => a + g.count, 0) || 1;
+  let acc = 0;
+  const stops = slices.map((g, i) => {
+    const from = (acc / total) * 360;
+    acc += g.count;
+    const to = (acc / total) * 360;
+    return `${GENRE_COLORS[i % GENRE_COLORS.length]} ${from}deg ${to}deg`;
+  });
+  return (
+    <div className="pie-wrap">
+      <div className="pie" style={{ background: `conic-gradient(${stops.join(',')})` }}>
+        <div className="pie-hole"><strong>{total}</strong><span>songs</span></div>
+      </div>
+      <div className="pie-legend">
+        {slices.map((g, i) => (
+          <div className="pie-leg" key={g.genre}>
+            <i style={{ background: GENRE_COLORS[i % GENRE_COLORS.length] }} />
+            <span className="pie-leg-n">{g.genre}</span>
+            <span className="pie-leg-c">{g.count} · {Math.round((g.count / total) * 100)}%</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** SVG sparkline of scores over time (oldest → newest). */
+function ScoreCurve({ scores }: { scores: number[] }) {
+  if (scores.length < 2) return null;
+  const max = Math.max(...scores), min = Math.min(...scores);
+  const span = Math.max(1, max - min);
+  const W = 100, H = 30;
+  const pts = scores.map((s, i) => [
+    (i / (scores.length - 1)) * W,
+    H - 3 - ((s - min) / span) * (H - 6),
+  ] as const);
+  const line = pts.map(([x, y]) => `${x},${y}`).join(' ');
+  return (
+    <svg className="score-curve" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-label="Score history">
+      <polyline className="score-curve-fill" points={`0,${H} ${line} ${W},${H}`} />
+      <polyline className="score-curve-line" points={line} />
+      {pts.map(([x, y], i) => i === pts.length - 1
+        ? <circle key={i} className="score-curve-last" cx={x} cy={y} r={2} /> : null)}
+    </svg>
+  );
+}
+
 function ProfileModal({ name, onClose }: { name: string; onClose: () => void }) {
   const [p, setP] = useState<PlayerProfile | null>(null);
   const [err, setErr] = useState('');
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const swipe = useSwipeDown(onClose, 90, e =>
+    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
+    !modalRef.current || modalRef.current.scrollTop <= 0);
   useEffect(() => {
     api.playerProfile(name).then(setP).catch(e => setErr((e as Error).message));
   }, [name]);
 
-  const genreMax = p?.genres[0]?.count ?? 1;
+  const scoreSeries = p ? [...p.recent].reverse().map(e => e.score).filter((s): s is number => typeof s === 'number') : [];
 
   return (
-    <div className="modal-backdrop" style={{ zIndex: 75 }} onClick={onClose}>
-      <div className="modal profile-card" onClick={e => e.stopPropagation()}>
+    <div className="modal-backdrop" style={{ ...swipe.backdropStyle, zIndex: 75 }} onClick={onClose}>
+      <div className="modal profile-card" style={swipe.sheetStyle} ref={modalRef}
+        onClick={e => e.stopPropagation()} {...swipe.handlers}>
+        <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
         <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
         <div className="body">
           {err && <div className="notice err">{err}</div>}
@@ -3404,18 +3464,23 @@ function ProfileModal({ name, onClose }: { name: string; onClose: () => void }) 
                 <div className="pstat"><strong>{p.earnedCount}/{p.achievements.length}</strong><span>badges</span></div>
               </div>
 
+              {scoreSeries.length >= 2 && (
+                <>
+                  <div className="section-title" style={{ marginTop: 14 }}>Score curve</div>
+                  <div className="score-curve-wrap">
+                    <ScoreCurve scores={scoreSeries} />
+                    <div className="score-curve-labels">
+                      <span>{scoreSeries[0].toLocaleString()}</span>
+                      <span>{scoreSeries[scoreSeries.length - 1].toLocaleString()}</span>
+                    </div>
+                  </div>
+                </>
+              )}
+
               {p.genres.length > 0 && (
                 <>
                   <div className="section-title" style={{ marginTop: 14 }}>Genres</div>
-                  <div className="genre-bars">
-                    {p.genres.slice(0, 6).map(g => (
-                      <div className="genre-bar" key={g.genre}>
-                        <span className="genre-name">{g.genre}</span>
-                        <span className="genre-track"><span className="genre-fill" style={{ width: `${(g.count / genreMax) * 100}%` }} /></span>
-                        <span className="genre-n">{g.count}</span>
-                      </div>
-                    ))}
-                  </div>
+                  <GenrePie genres={p.genres} />
                 </>
               )}
 
@@ -3440,9 +3505,9 @@ function ProfileModal({ name, onClose }: { name: string; onClose: () => void }) 
 
               {p.recent.length > 0 && (
                 <>
-                  <div className="section-title" style={{ marginTop: 14 }}>Recent</div>
+                  <div className="section-title" style={{ marginTop: 14 }}>History</div>
                   <div className="profile-recent">
-                    {p.recent.slice(0, 10).map((e, i) => (
+                    {p.recent.map((e, i) => (
                       <div className="recap-row" key={i}>
                         <span className="grow">
                           <strong>{e.title}</strong>
