@@ -36,6 +36,15 @@ function RemoteSongsDir: IPath;
 { Number of UltraQueue players in the last synced roster (0 = none). }
 var UqRosterCount: integer;
 
+{ Join info from usdx-join.txt (written by UltraQueue): the URL the QR code
+  points at and the rotating room code guests type to join. Empty when the
+  file is absent. }
+var UqJoinUrl, UqJoinCode: UTF8String;
+
+{ True when UltraQueue requires the room code for new players — the name
+  screen keeps the join card up even in manual mode then. }
+var UqJoinGate: boolean;
+
 implementation
 
 uses
@@ -59,13 +68,16 @@ uses
 const
   COMMAND_FILE_NAME = 'usdx-command.ucmd';
   PLAYERS_FILE_NAME = 'usdx-players.txt';
+  JOIN_FILE_NAME = 'usdx-join.txt';
   POLL_INTERVAL_MS = 500;
 
 var
   CachedCommandFile: IPath = nil;
   CachedPlayersFile: IPath = nil;
+  CachedJoinFile: IPath = nil;
   LastPollTicks: cardinal = 0;
   LastPlayersStamp: TDateTime = 0;
+  LastJoinStamp: TDateTime = 0;
   LastScreenName: UTF8String = '';
 
 function CommandPathFor(const SongDir: IPath): IPath;
@@ -612,6 +624,55 @@ begin
   end;
 end;
 
+{ Reads usdx-join.txt ("url=…"/"code=…" lines, written by UltraQueue) into
+  the UqJoinUrl/UqJoinCode globals the name screen renders. }
+procedure PollJoinFile;
+var
+  Stamp: TDateTime;
+  FS: TFileStream;
+  Buf: UTF8String;
+  Lines: TStringList;
+begin
+  if CachedJoinFile = nil then
+  begin
+    if CachedCommandFile = nil then
+      CachedCommandFile := CommandFilePath;
+    if (CachedCommandFile = nil) or CachedCommandFile.Equals(PATH_NONE()) then
+      Exit;
+    CachedJoinFile := CachedCommandFile.GetParent().Append(JOIN_FILE_NAME);
+  end;
+  if CachedJoinFile.Equals(PATH_NONE()) then
+    Exit;
+
+  Stamp := PlayersFileStamp(CachedJoinFile);
+  if (Stamp = 0) or (Stamp = LastJoinStamp) then
+    Exit;
+  LastJoinStamp := Stamp;
+
+  try
+    FS := TFileStream.Create(CachedJoinFile.ToNative, fmOpenRead or fmShareDenyNone);
+    try
+      SetLength(Buf, FS.Size);
+      if FS.Size > 0 then
+        FS.Read(PAnsiChar(Buf)^, FS.Size);
+    finally
+      FS.Free;
+    end;
+    Lines := TStringList.Create;
+    try
+      Lines.Text := UTF8Decode(Buf);
+      UqJoinUrl := UTF8Encode(Trim(Lines.Values['url']));
+      UqJoinCode := UTF8Encode(Trim(Lines.Values['code']));
+      UqJoinGate := UTF8Encode(Trim(Lines.Values['gate'])) = '1';
+    finally
+      Lines.Free;
+    end;
+  except
+    on E: Exception do
+      Log.LogWarn('RemoteCommands join poll failed: ' + E.Message, 'URemote');
+  end;
+end;
+
 function RemoteSongsDir: IPath;
 begin
   if CachedCommandFile = nil then
@@ -639,8 +700,9 @@ begin
   if not Assigned(CachedCommandFile) or CachedCommandFile.Equals(PATH_NONE()) then
     Exit;
 
-  // roster sync must run even when no command file exists (the usual case)
+  // roster + join-info sync must run even when no command file exists
   PollPlayersFile;
+  PollJoinFile;
 
   // live playhead position + running score for UltraQueue (sing screen only)
   if Assigned(Display) and Assigned(Display.CurrentScreen) and
@@ -695,5 +757,6 @@ end;
 finalization
   CachedCommandFile := nil;
   CachedPlayersFile := nil;
+  CachedJoinFile := nil;
 
 end.

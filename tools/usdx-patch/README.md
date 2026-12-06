@@ -35,10 +35,16 @@ USDX source checkout, rebuild `game/ultrastardx`, and install it into
     without starting it ("on deck"), only while the song browser is showing.
   It also polls `usdx-players.txt` (`slot|name|avatarfile|colorindex` lines)
   and maps the UltraQueue roster onto USDX's player slots — names, avatars
-  and colours — so the name screen shows UQ players.
+  and colours — so the name screen shows UQ players. `usdx-join.txt`
+  (`url=`/`code=`/`gate=` lines, written by the server) carries the join URL
+  and the rotating room code; `gate=1` means UltraQueue requires the code
+  for new players.
 - `UScreenName.pas` (patch) — the player setup screen shows a vertical list of
-  synced UltraQueue players on the right and a QR code (`usdx-qr.png` in the
-  songs root, top-right) that phones can scan to open UltraQueue.
+  synced UltraQueue players on the right and a Jackbox-style join card
+  (bottom-right): QR (`usdx-qr.png` in the songs root), the join URL, and the
+  rotating room code when gating is on. The card stays up in manual mode too
+  while `gate=1` so the code is always reachable, and the code text refreshes
+  in place as it rotates.
 - `usdx-bridge.patch` — diff against vanilla v2026.12.0 wiring the two units
   in (`UMain.pas`, `UScreenSingController.pas`, `UScreenScore.pas`,
   `UScreenMain.pas`, `ultrastardx.dpr`).

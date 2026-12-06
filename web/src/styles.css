@@ -1682,3 +1682,17 @@ html { background: var(--bg); }
 .nps-result-rating { flex: 1; font-size: 12px; font-weight: 800; color: var(--accent);
   text-transform: uppercase; letter-spacing: .5px; }
 .nps-result-score { font-size: 18px; font-weight: 800; color: #fbbf24; }
+
+/* ---- phone-as-mic page (#mic, labs) ---- */
+.mic-page { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; z-index: 60; }
+.mic-page h2 { margin: 0; }
+.mic-btn { width: 120px; height: 120px; border-radius: 50%; border: 2px solid var(--border); background: var(--surface2); color: var(--text); font-size: 44px; cursor: pointer; transition: all .2s; display: flex; align-items: center; justify-content: center; }
+.mic-btn.live { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 40px color-mix(in srgb, var(--accent) 45%, transparent); }
+.mic-btn:active { transform: scale(.95); }
+.mic-meter { width: min(320px, 70vw); height: 8px; border-radius: 4px; background: var(--surface2); overflow: hidden; }
+.mic-meter > div { height: 100%; background: var(--accent); border-radius: 4px; transition: width .08s linear; }
+.mic-status { margin: 0; font-weight: 600; }
+.mic-page .notice { max-width: 320px; }
+
+/* ---- room code input (welcome modal) ---- */
+.room-code-input { text-transform: uppercase; letter-spacing: .35em; font-weight: 800; font-size: 18px; text-align: center; }

@@ -207,7 +207,7 @@ export interface Settings {
   labs: Labs;
   queue: { fairness: boolean; maxPerSinger: number };
   backup?: { auto: boolean };
-  usdx?: { autoContinue: number; deck: boolean };
+  usdx?: { autoContinue: number; deck: boolean; joinCode?: boolean };
   host: { approval: boolean; songApproval: boolean; pinSet: boolean };
   settingsPath: string;
 }
@@ -216,6 +216,7 @@ export interface Labs {
   enabled: boolean;
   suggester: boolean; cleanup: boolean; remote: boolean;
   jumbotron: boolean; reactions: boolean; recap: boolean; roulette: boolean;
+  mic: boolean;
 }
 
 export interface HistoryEntry {
@@ -288,7 +289,7 @@ export const api = {
     labs?: Partial<Labs>;
     queue?: { fairness?: boolean; maxPerSinger?: number };
     backup?: { auto?: boolean };
-    usdx?: { autoContinue?: number; deck?: boolean };
+    usdx?: { autoContinue?: number; deck?: boolean; joinCode?: boolean };
     host?: { approval?: boolean; songApproval?: boolean; pin?: string };
   }) =>
     req<{ ok: boolean }>('PUT', '/api/settings', data),
@@ -380,7 +381,8 @@ export const api = {
   pushQueue: () => req<{ ok: boolean; count: number }>('POST', '/api/party/push'),
   players: () => req<{ players: Player[] }>('GET', '/api/players'),
   leaderboard: () => req<{ players: LeaderboardEntry[] }>('GET', '/api/leaderboard'),
-  createPlayer: (name: string) => req<{ player: Player }>('POST', '/api/players', { name }),
+  createPlayer: (name: string, code?: string) =>
+    req<{ player: Player }>('POST', '/api/players', { name, code }),
   updatePlayer: (id: string, fields: { name?: string; color?: string; usdxName?: string | null }) =>
     req<{ player: Player }>('PATCH', `/api/players/${encodeURIComponent(id)}`, fields),
   deletePlayer: (id: string) => req<{ ok: boolean }>('DELETE', `/api/players/${encodeURIComponent(id)}`),

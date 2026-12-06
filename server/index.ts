@@ -69,7 +69,7 @@ setTxtBackupDir(path.join(UQ_DATA_DIR, '.ultraqueue-txt-backups'));
 const llmConfig: { enabled: boolean; baseUrl: string; model: string; key: string } =
   { enabled: false, baseUrl: '', model: '', key: '' };
 const integrations = { musicbrainz: true, autoCover: true };
-const labs = { enabled: false, suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false };
+const labs = { enabled: false, suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false, mic: false };
 const host = { approval: false, songApproval: false, pin: '' };
 /** Max queued songs per singer (0 = unlimited) — set in Settings → Host controls. */
 let queueMaxPerSinger = 0;
@@ -77,6 +77,7 @@ let autoBackup = false;
 // score-screen auto-continue (sec, 0 = off) and browser deck highlight
 let usdxAutoContinue = 30;
 let usdxDeck = true;
+let joinCodeRequired = false;
 let lastDeckKey: string | null = null;
 let savedVariantLinks: [string, string][] = [];
 let savedQueueFairness = false;
@@ -122,6 +123,7 @@ try {
     if (typeof u.autoContinue === 'number')
       usdxAutoContinue = Math.max(0, Math.min(300, Math.round(u.autoContinue)));
     if (typeof u.deck === 'boolean') usdxDeck = u.deck;
+    if (typeof u.joinCode === 'boolean') joinCodeRequired = u.joinCode;
   }
   if (saved.host && typeof saved.host === 'object') {
     const h = saved.host as Record<string, unknown>;
@@ -1011,7 +1013,7 @@ app.get('/api/settings', (_req, res) => {
     labs: { ...labs },
     queue: { fairness: party.fairness, maxPerSinger: queueMaxPerSinger },
     backup: { auto: autoBackup },
-    usdx: { autoContinue: usdxAutoContinue, deck: usdxDeck },
+    usdx: { autoContinue: usdxAutoContinue, deck: usdxDeck, joinCode: joinCodeRequired },
     host: { approval: host.approval, songApproval: host.songApproval, pinSet: !!host.pin },
     settingsPath,
   });
@@ -1026,7 +1028,7 @@ app.put('/api/settings', requirePin, (req, res) => {
     queue?: { fairness?: boolean; maxPerSinger?: number };
     host?: { approval?: boolean; songApproval?: boolean; pin?: string };
     backup?: { auto?: boolean };
-    usdx?: { autoContinue?: number; deck?: boolean };
+    usdx?: { autoContinue?: number; deck?: boolean; joinCode?: boolean };
   };
   let saved: Record<string, unknown> = {};
   try { saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { /* fresh */ }
@@ -1071,7 +1073,8 @@ app.put('/api/settings', requirePin, (req, res) => {
     if (usdxCfg.autoContinue !== undefined)
       usdxAutoContinue = Math.max(0, Math.min(300, Math.round(Number(usdxCfg.autoContinue) || 0)));
     if (usdxCfg.deck !== undefined) usdxDeck = !!usdxCfg.deck;
-    saved.usdx = { autoContinue: usdxAutoContinue, deck: usdxDeck };
+    if (usdxCfg.joinCode !== undefined) { joinCodeRequired = !!usdxCfg.joinCode; writeJoinFile(); }
+    saved.usdx = { autoContinue: usdxAutoContinue, deck: usdxDeck, joinCode: joinCodeRequired };
   }
   if (hostCfg && typeof hostCfg === 'object') {
     if (hostCfg.approval !== undefined) host.approval = !!hostCfg.approval;
@@ -1634,7 +1637,7 @@ app.post('/api/party/name', (req, res) => {
 
 // ---------- players & stats ----------
 
-app.get('/api/players', (_req, res) => res.json({ players: players.list() }));
+app.get('/api/players', (_req, res) => res.json({ players: players.list(), codeRequired: joinCodeRequired }));
 
 app.get('/api/leaderboard', (_req, res) => {
   const board = players.leaderboard();
@@ -1732,7 +1735,28 @@ app.post('/api/usdx/autoqueue', (req, res) => {
 // GetPlayerColor) as [r,g,b]; UQ hex colours are mapped to the nearest.
 const USDX_PLAYERS_FILE = path.join(config.songsDir, 'usdx-players.txt');
 const USDX_QR_FILE = path.join(config.songsDir, 'usdx-qr.png');
+const USDX_JOIN_FILE = path.join(config.songsDir, 'usdx-join.txt');
 let qrWritePending = false;
+
+// ---------- Jackbox-style room code ----------
+// A short code shown on the USDX name screen next to the QR. When the
+// "room code" setting is on, POST /api/players requires it — proof the
+// singer is actually in the room. Rotates every 30 min.
+const JOIN_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no ambiguous chars
+let joinCode = '';
+function rotateJoinCode() {
+  joinCode = Array.from({ length: 4 },
+    () => JOIN_CODE_ALPHABET[Math.floor(Math.random() * JOIN_CODE_ALPHABET.length)]).join('');
+  writeJoinFile();
+}
+function writeJoinFile() {
+  try {
+    fs.writeFileSync(USDX_JOIN_FILE,
+      `url=${publicUrl}\ncode=${joinCode}\ngate=${joinCodeRequired ? 1 : 0}\n`);
+  } catch { /* songs dir unavailable — skip */ }
+}
+rotateJoinCode();
+setInterval(rotateJoinCode, 30 * 60 * 1000).unref();
 
 async function writeUsdxQr() {
   if (!publicUrl || qrWritePending) return;
@@ -1806,9 +1830,14 @@ app.post('/api/usdx/scores', (req, res) => {
 });
 
 app.post('/api/players', (req, res) => {
-  const { name, color } = req.body ?? {};
+  const { name, color, code } = req.body ?? {};
   if (!name || typeof name !== 'string' || !name.trim()) {
     return res.status(400).json({ error: 'name required' });
+  }
+  if (joinCodeRequired) {
+    const given = typeof code === 'string' ? code.trim().toUpperCase() : '';
+    if (given !== joinCode)
+      return res.status(403).json({ error: 'Wrong room code — check the TV', codeRequired: true });
   }
   const created = players.create(name.trim(), typeof color === 'string' ? color : undefined, host.approval);
   syncUsdxPlayers();
@@ -2232,6 +2261,33 @@ app.get(/^\/(?!api|media|socket\.io).*/, (_req, res) => {
   }
 });
 
+// ---------- phone-as-mic (labs) ----------
+// Phones stream raw PCM (s16le mono, 48 kHz) as binary socket.io chunks on
+// the 'mic' event. GET /api/mic/stream replays everything as a chunked octet
+// stream so a local bridge (tools/usdx-mic-bridge.sh) can pipe it into a
+// virtual input device that USDX records.
+const micStreamClients = new Set<http.ServerResponse>();
+let micLastChunkAt = 0;
+
+app.get('/api/mic/stream', (req, res) => {
+  if (!labOn('mic')) return res.status(403).json({ error: 'Phone mic is off (Settings → Labs)' });
+  res.writeHead(200, {
+    'Content-Type': 'audio/L16;rate=48000;channels=1',
+    'Cache-Control': 'no-cache',
+    'X-Accel-Buffering': 'no',
+  });
+  res.flushHeaders();
+  micStreamClients.add(res);
+  req.on('close', () => micStreamClients.delete(res));
+});
+
+// keep-alive silence so the bridge sees a live stream while nobody's singing
+setInterval(() => {
+  if (!micStreamClients.size || Date.now() - micLastChunkAt < 400) return;
+  const silence = Buffer.alloc(960); // 10 ms of s16le mono @48kHz
+  for (const r of micStreamClients) r.write(silence);
+}, 400).unref();
+
 // ---------- socket.io ----------
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: true } });
@@ -2253,6 +2309,26 @@ io.on('connection', socket => {
     lastReact = now;
     recordReaction(e);
     io.emit('reaction', { emoji: e, at: now });
+  });
+
+  // phone-as-mic: binary s16le 48kHz mono chunks relayed to /api/mic/stream
+  // consumers. ~96 KB/s per phone is expected — drop senders past 200 KB/s.
+  let micBytesWindow = 0;
+  let micWindowStart = Date.now();
+  socket.on('mic', (data: unknown) => {
+    if (!labOn('mic') || !micStreamClients.size) return;
+    const buf = Buffer.isBuffer(data) ? data
+      : data instanceof ArrayBuffer ? Buffer.from(data)
+      : data instanceof Uint8Array ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+      : null;
+    if (!buf || !buf.length) return;
+    const now = Date.now();
+    if (now - micWindowStart > 1000) { micWindowStart = now; micBytesWindow = 0; }
+    micBytesWindow += buf.length;
+    if (micBytesWindow > 200 * 1024) return;
+    micLastChunkAt = now;
+    const even = buf.length - (buf.length % 2);
+    for (const r of micStreamClients) r.write(buf.subarray(0, even));
   });
 });
 

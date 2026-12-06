@@ -42,7 +42,7 @@ index df7a6ae..c911720 100644
  
    ScreenSong.Mode := smNormal;
 diff --git a/src/screens/UScreenName.pas b/src/screens/UScreenName.pas
-index 91ac791..7f4d33e 100644
+index 91ac791..c1bb139 100644
 --- a/src/screens/UScreenName.pas
 +++ b/src/screens/UScreenName.pas
 @@ -39,8 +39,10 @@ interface
@@ -56,7 +56,7 @@ index 91ac791..7f4d33e 100644
    UScreenScore,
    UScreenSingController,
    UScreenHighScores,
-@@ -86,6 +88,19 @@   TScreenName = class(TMenu)
+@@ -86,6 +88,21 @@   TScreenName = class(TMenu)
  
        PlayerAvatarButton: array of integer;
  
@@ -67,6 +67,8 @@ index 91ac791..7f4d33e 100644
 +      UqQrStatic:     integer;
 +      UqQrCaption:    integer;
 +      UqQrCaption2:   integer;
++      UqCodeLabel:    integer;
++      UqCodeText:     integer;
 +      UqSlidersHidden: boolean;
 +      UqBuiltAvatars: integer;
 +      UqManualMode:   boolean;
@@ -76,7 +78,7 @@ index 91ac791..7f4d33e 100644
      public
        Goto_SingScreen: boolean; //If true then next Screen in SingScreen
        
-@@ -110,7 +125,9 @@   TScreenName = class(TMenu)
+@@ -110,7 +127,9 @@   TScreenName = class(TMenu)
        procedure ChangeSelectPlayerPosition(Player: integer);
  
        procedure GenerateAvatars();
@@ -86,7 +88,7 @@ index 91ac791..7f4d33e 100644
    end;
  
  var
-@@ -142,9 +159,25 @@ function TScreenName.ParseMouse(MouseButton: integer; BtnDown: boolean; X, Y: in
+@@ -142,9 +161,25 @@ function TScreenName.ParseMouse(MouseButton: integer; BtnDown: boolean; X, Y: in
  var
    I: integer;
    Btn: integer;
@@ -112,7 +114,7 @@ index 91ac791..7f4d33e 100644
    inherited ParseMouse(MouseButton, BtnDown, X, Y);
    SetTextInput(Button[PlayerName].Selected);
  
-@@ -237,6 +270,7 @@ function TScreenName.ParseMouse(MouseButton: integer; BtnDown: boolean; X, Y: in
+@@ -237,6 +272,7 @@ function TScreenName.ParseMouse(MouseButton: integer; BtnDown: boolean; X, Y: in
            AvatarTarget := PlayerAvatars[PlayerIndex];
          end;
        end;
@@ -120,7 +122,7 @@ index 91ac791..7f4d33e 100644
      end;
    end;
  end;
-@@ -315,6 +349,22 @@ function TScreenName.ParseInput(PressedKey: cardinal; CharCode: UCS4Char; Presse
+@@ -315,6 +351,22 @@ function TScreenName.ParseInput(PressedKey: cardinal; CharCode: UCS4Char; Presse
      // check special keys
      case PressedKey of
  
@@ -143,7 +145,7 @@ index 91ac791..7f4d33e 100644
        // Templates for Names Mod
        SDLK_F1: HandleNameTemplate(0);
        SDLK_F2: HandleNameTemplate(1);
-@@ -576,6 +626,74 @@ procedure TScreenName.GenerateAvatars();
+@@ -576,6 +628,79 @@ procedure TScreenName.GenerateAvatars();
      Avatar.Free;
    end;
  
@@ -189,7 +191,7 @@ index 91ac791..7f4d33e 100644
 +procedure TScreenName.ApplyUqMode();
 +var
 +  I: integer;
-+  Clean: boolean;
++  Clean, JoinCard: boolean;
 +begin
 +  Clean := (UqRosterCount > 0) and (not UqManualMode);
 +
@@ -204,10 +206,15 @@ index 91ac791..7f4d33e 100644
 +    Text[UqRosterText[I]].Visible := Clean and
 +      (((I < UqRosterCount) and (I < 6)) or ((I = 6) and (UqRosterCount > 6)));
 +
-+  if UqQrPanel >= 0 then Statics[UqQrPanel].Visible := Clean;
-+  if UqQrStatic >= 0 then Statics[UqQrStatic].Visible := Clean;
-+  if UqQrCaption >= 0 then Text[UqQrCaption].Visible := Clean;
-+  if UqQrCaption2 >= 0 then Text[UqQrCaption2].Visible := Clean;
++  // the join card stays up in clean mode, or always while room-code gating
++  // is on (nobody can join without seeing it — Jackbox style)
++  JoinCard := Clean or URemoteCommands.UqJoinGate;
++  if UqQrPanel >= 0 then Statics[UqQrPanel].Visible := JoinCard;
++  if UqQrStatic >= 0 then Statics[UqQrStatic].Visible := JoinCard;
++  if UqQrCaption >= 0 then Text[UqQrCaption].Visible := JoinCard;
++  if UqQrCaption2 >= 0 then Text[UqQrCaption2].Visible := JoinCard;
++  if UqCodeLabel >= 0 then Text[UqCodeLabel].Visible := JoinCard and URemoteCommands.UqJoinGate;
++  if UqCodeText >= 0 then Text[UqCodeText].Visible := JoinCard and URemoteCommands.UqJoinGate;
 +
 +  Statics[UqManualPanel].Visible := (UqRosterCount > 0);
 +  Text[UqManualText].Visible := (UqRosterCount > 0);
@@ -218,7 +225,7 @@ index 91ac791..7f4d33e 100644
  end;
  
  procedure TScreenName.ChangeSelectPlayerPosition(Player: integer);
-@@ -788,6 +906,7 @@ procedure TScreenName.PlayerColorButton(K: integer);
+@@ -788,6 +913,7 @@ procedure TScreenName.PlayerColorButton(K: integer);
  constructor TScreenName.Create;
  var
    I: integer;
@@ -226,7 +233,7 @@ index 91ac791..7f4d33e 100644
  begin
    inherited Create;
  
-@@ -822,8 +941,33 @@ constructor TScreenName.Create;
+@@ -822,8 +948,35 @@ constructor TScreenName.Create;
  
    isScrolling := false;
  
@@ -240,6 +247,8 @@ index 91ac791..7f4d33e 100644
 +  UqQrStatic := -1;
 +  UqQrCaption := -1;
 +  UqQrCaption2 := -1;
++  UqCodeLabel := -1;
++  UqCodeText := -1;
 +
    GenerateAvatars();
  
@@ -260,12 +269,13 @@ index 91ac791..7f4d33e 100644
    NumVisibleAvatars := Theme.Name.PlayerScrollAvatar.NumAvatars;
    DistanceVisibleAvatars := Theme.Name.PlayerScrollAvatar.DistanceAvatars;
  
-@@ -865,12 +1009,16 @@ procedure TScreenName.SetPlayerAvatar(Player: integer);
+@@ -865,12 +1018,17 @@ procedure TScreenName.SetPlayerAvatar(Player: integer);
  procedure TScreenName.OnShow;
  var
    I: integer;
 +  Dir, QRPath: IPath;
 +  Panel: TThemeStaticColorRectangle;
++  JoinUrl: UTF8String;
  begin
    inherited;
  
@@ -277,7 +287,7 @@ index 91ac791..7f4d33e 100644
    for I := 0 to UIni.IMaxPlayerCount-1 do
    begin
      PlayerNames[I] := Ini.Name[I];
-@@ -878,7 +1026,7 @@ procedure TScreenName.OnShow;
+@@ -878,7 +1036,7 @@ procedure TScreenName.OnShow;
      PlayerAvatars[I] := GetArrayIndex(AvatarsMD5, Ini.PlayerAvatar[I]);
      // if it is -1 then the current saved md5 does not exist anymore (file has changed or was deleted entirely)
      // setting it to 0 just resets it to the colorized default avatar
@@ -286,7 +296,7 @@ index 91ac791..7f4d33e 100644
      begin
        PlayerAvatars[I] := 0;
      end;
-@@ -906,6 +1054,53 @@ procedure TScreenName.OnShow;
+@@ -906,6 +1064,70 @@ procedure TScreenName.OnShow;
  
    Interaction := 0;
  
@@ -309,9 +319,10 @@ index 91ac791..7f4d33e 100644
 +    QRPath := Dir.Append('usdx-qr.png');
 +    if FileExists(QRPath.ToNative) then
 +    begin
++      // join card: SCAN TO JOIN header, QR left, room code right, URL footer
 +      if UqQrPanel < 0 then
 +      begin
-+        Panel.X := 580; Panel.Y := 432; Panel.W := 200; Panel.H := 96; Panel.Z := 0.9;
++        Panel.X := 570; Panel.Y := 436; Panel.W := 216; Panel.H := 160; Panel.Z := 0.9;
 +        Panel.ColR := 0.05; Panel.ColG := 0.05; Panel.ColB := 0.08; Panel.Color := '';
 +        UqQrPanel := AddStaticColorRectangle(Panel);
 +      end;
@@ -320,18 +331,34 @@ index 91ac791..7f4d33e 100644
 +        UqQrStatic := Length(Statics);
 +        SetLength(Statics, UqQrStatic + 1);
 +        Statics[UqQrStatic] := TStatic.Create(Renderer.LoadTexture(QRPath));
-+        Statics[UqQrStatic].Texture.X := 590;
-+        Statics[UqQrStatic].Texture.Y := 440;
-+        Statics[UqQrStatic].Texture.W := 80;
-+        Statics[UqQrStatic].Texture.H := 80;
++        Statics[UqQrStatic].Texture.X := 582;
++        Statics[UqQrStatic].Texture.Y := 464;
++        Statics[UqQrStatic].Texture.W := 96;
++        Statics[UqQrStatic].Texture.H := 96;
 +        Statics[UqQrStatic].Texture.Z := 1;
 +      end;
 +      if UqQrCaption < 0 then
-+        UqQrCaption := AddText(728, 462, 96, 18, 0, 0, 13, 0.85, 0.85, 0.95, 1,
-+          'Scan to join', false, 0, 1, false);
++        UqQrCaption := AddText(572, 444, 212, 16, 0, 0, 12, 0.85, 0.85, 0.95, 1,
++          'SCAN TO JOIN', false, 0, 1, false);
 +      if UqQrCaption2 < 0 then
-+        UqQrCaption2 := AddText(728, 480, 96, 18, 0, 0, 13, 0.85, 0.85, 0.95, 1,
-+          'UltraQueue', false, 0, 1, false);
++        UqQrCaption2 := AddText(572, 566, 212, 14, 0, 0, 10, 0.6, 0.6, 0.7, 1,
++          '', false, 0, 1, false);
++      if UqCodeLabel < 0 then
++        UqCodeLabel := AddText(686, 468, 96, 14, 0, 0, 10, 0.65, 0.65, 0.75, 1,
++          'ROOM CODE', false, 0, 1, false);
++      if UqCodeText < 0 then
++        UqCodeText := AddText(686, 484, 96, 38, 0, 0, 32, 0.78, 0.55, 1, 1,
++          '', false, 0, 1, false);
++      // live content from usdx-join.txt (kept current by the main-loop poll)
++      if UqCodeText >= 0 then
++        Text[UqCodeText].Text := UTF8Decode(UqJoinCode);
++      if UqQrCaption2 >= 0 then
++      begin
++        JoinUrl := UqJoinUrl;
++        if Pos('://', JoinUrl) > 0 then
++          JoinUrl := Copy(JoinUrl, Pos('://', JoinUrl) + 3, MaxInt);
++        Text[UqQrCaption2].Text := UTF8Decode(JoinUrl);
++      end;
 +    end;
 +  end;
 +
@@ -340,7 +367,7 @@ index 91ac791..7f4d33e 100644
    if not Help.SetHelpID(ID) then
      Log.LogWarn('No Entry for Help-ID ' + ID, 'ScreenName');
  end;
-@@ -921,6 +1116,15 @@ procedure TScreenName.SetAvatarScroll;
+@@ -921,6 +1143,15 @@ procedure TScreenName.SetAvatarScroll;
    Factor:   real;
  begin
  
@@ -356,6 +383,19 @@ index 91ac791..7f4d33e 100644
    VS := Length(AvatarsList);
  
    case NumVisibleAvatars of
+@@ -1071,6 +1302,12 @@ function TScreenName.Draw: boolean;
+     OnShow;
+   end;
+ 
++  // the UltraQueue room code rotates server-side — refresh in place if it
++  // changed while this screen was open
++  if (UqCodeText >= 0) and Text[UqCodeText].Visible and
++     (Text[UqCodeText].Text <> UTF8Decode(UqJoinCode)) then
++    Text[UqCodeText].Text := UTF8Decode(UqJoinCode);
++
+   if isScrolling then
+   begin
+     dx := AvatarTarget - AvatarCurrent;
 diff --git a/src/screens/UScreenScore.pas b/src/screens/UScreenScore.pas
 index c887dde..153356e 100644
 --- a/src/screens/UScreenScore.pas
@@ -364,7 +404,7 @@ index c887dde..153356e 100644
    ULog,
    UMenuStatic,
    UNote,
-+  URemoteCommands,
++  UNowPlaying,
    UPathUtils,
    UScreenPopup,
    UScreenSong,
@@ -372,7 +412,7 @@ index c887dde..153356e 100644
    FinishScreenDraw := false;
    PreviewEnd := 0;
  
-+  URemoteCommands.ReportScoreResult;
++  UNowPlaying.ReportNowPlayingIdle;
 +
    {**
     * Turn backgroundmusic on

@@ -149,9 +149,10 @@ export default function App() {
   const [showPending, setShowPending] = useState(false);
   const [labs, setLabs] = useState<Labs>({
     enabled: false, suggester: false, cleanup: false, remote: false,
-    jumbotron: false, reactions: false, recap: false, roulette: false,
+    jumbotron: false, reactions: false, recap: false, roulette: false, mic: false,
   });
   const [showJumbo, setShowJumbo] = useState(() => location.hash === '#jumbo');
+  const [showMic] = useState(() => location.hash === '#mic');
   const [showNowPlaying, setShowNowPlaying] = useState(false);
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
   const [turnMsg, setTurnMsg] = useState('');
@@ -1039,6 +1040,7 @@ export default function App() {
           reactionsEnabled={labs.enabled && labs.reactions}
           onClose={() => setShowJumbo(false)} />
       )}
+      {showMic && <MicPage />}
       {showWelcome && (
         <WelcomeModal
           onJoined={p => { setActivePlayer(p); setName(p.name); setShowWelcome(false); }}
@@ -1311,12 +1313,18 @@ function WelcomeModal({ onJoined, onGuest }: {
   onGuest: () => void;
 }) {
   const [players, setPlayers] = useState<Player[] | null>(null);
+  const [codeRequired, setCodeRequired] = useState(false);
   const [name, setName] = useState('');
+  const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    api.players().then(r => setPlayers(r.players)).catch(() => setPlayers([]));
+    api.players().then(r => {
+      setPlayers(r.players);
+      setCodeRequired(!!(r as { codeRequired?: boolean }).codeRequired);
+      setCode(sessionStorage.getItem('uq-room-code') ?? '');
+    }).catch(() => setPlayers([]));
   }, []);
 
   const join = async (p?: Player) => {
@@ -1328,7 +1336,8 @@ function WelcomeModal({ onJoined, onGuest }: {
         if (!n) { setBusy(false); return; }
         // reuse an existing player with the same name if there is one
         const existing = players?.find(x => x.name.toLowerCase() === n.toLowerCase());
-        player = existing ?? (await api.createPlayer(n)).player;
+        player = existing ?? (await api.createPlayer(n, code.trim().toUpperCase())).player;
+        if (code.trim()) sessionStorage.setItem('uq-room-code', code.trim().toUpperCase());
       }
       setPlayerId(player.id);
       setVoterName(player.name);
@@ -1362,7 +1371,15 @@ function WelcomeModal({ onJoined, onGuest }: {
               ))}
             </div>
           )}
-          <div className="player-create" style={{ marginTop: 10 }}>
+          {codeRequired && (
+            <div className="player-create" style={{ marginTop: 10 }}>
+              <input value={code} onChange={e => setCode(e.target.value.toUpperCase())}
+                placeholder="Room code (on the TV)" maxLength={4} autoCapitalize="characters"
+                className="room-code-input"
+                onKeyDown={e => e.key === 'Enter' && join()} />
+            </div>
+          )}
+          <div className="player-create" style={{ marginTop: codeRequired ? 6 : 10 }}>
             <input value={name} onChange={e => setName(e.target.value)}
               placeholder="Or type a new name…" maxLength={40}
               onKeyDown={e => e.key === 'Enter' && join()} />
@@ -1488,7 +1505,7 @@ function PlayersView({ activePlayer, onActiveChange, roulette }: {
     if (!n) return;
     setBusy(true);
     try {
-      const r = await api.createPlayer(n);
+      const r = await api.createPlayer(n, sessionStorage.getItem('uq-room-code') ?? undefined);
       setNewName('');
       setMsg(r.player.pending
         ? `"${r.player.name}" is waiting for host approval.`
@@ -2004,8 +2021,8 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
     api.saveSettings({ queue: { maxPerSinger: n } }).catch(() => {});
   };
 
-  const setUsdx = (patch: { autoContinue?: number; deck?: boolean }) => {
-    setSettings(s => s ? { ...s, usdx: { autoContinue: 30, deck: true, ...s.usdx, ...patch } } : s);
+  const setUsdx = (patch: { autoContinue?: number; deck?: boolean; joinCode?: boolean }) => {
+    setSettings(s => s ? { ...s, usdx: { autoContinue: 30, deck: true, joinCode: false, ...s.usdx, ...patch } } : s);
     api.saveSettings({ usdx: patch }).catch(() => {});
   };
 
@@ -2295,6 +2312,12 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
                 onChange={() => setUsdx({ deck: !(settings?.usdx?.deck ?? true) })}
                 disabled={!!settings?.host.pinSet && !isHost} /> On-deck highlight
             </label>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="Show a rotating 4-letter room code on the USDX name screen — new players must enter it to join (Jackbox-style)">
+              <input type="checkbox" checked={settings?.usdx?.joinCode ?? false}
+                onChange={() => setUsdx({ joinCode: !(settings?.usdx?.joinCode ?? false) })}
+                disabled={!!settings?.host.pinSet && !isHost} /> Room code
+            </label>
             <button className="btn small" title="Stop playback and return USDX to the song browser"
               onClick={() => { api.usdxCommand('stop').then(() => setMsg('Stop sent to USDX.')).catch(e => setMsg((e as Error).message)); }}>
               <i className="bi bi-stop-circle" /> Stop USDX
@@ -2415,7 +2438,19 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               label="Session recap" desc="End-of-night stats card: top singer, best score, party MVP." />
             <Toggle on={labs.roulette} disabled={!labs.enabled} onChange={() => toggleLab('roulette')}
               label="Karaoke roulette" desc="Dice button on each player — queues a random pick weighted to their genres." />
+            <Toggle on={labs.mic} disabled={!labs.enabled} onChange={() => toggleLab('mic')}
+              label="Phone as mic" desc="Streams the phone mic to USDX via the bridge script — needs HTTPS or localhost." />
           </div>
+          {labs.enabled && labs.mic && (
+            <div className="actions" style={{ marginTop: 8 }}>
+              <button className="btn small" onClick={() => window.open(`${location.origin}${location.pathname}#mic`, '_blank')}>
+                <i className="bi bi-mic" /> Open mic page
+              </button>
+              <span className="muted small" style={{ alignSelf: 'center' }}>
+                Guests open <code>#mic</code> — needs HTTPS/localhost for mic access.
+              </span>
+            </div>
+          )}
           {labs.enabled && labs.suggester && <LabsSuggest />}
           {labs.enabled && labs.cleanup && <LabsCleanup onChanged={onLibraryChanged} />}
           {labs.enabled && (labs.jumbotron || labs.recap) && (
@@ -5457,6 +5492,97 @@ function StoreSongRow({ song, job, onDownload }: {
         onClick={onDownload}>
         {job?.status === 'done' ? 'Downloaded' : downloading ? job!.status : 'Download'}
       </button>
+    </div>
+  );
+}
+
+/** Phone-as-mic page (labs): streams PCM to the server over socket.io, which
+    replays it on /api/mic/stream for a virtual-input bridge. Needs a secure
+    context (HTTPS/localhost) — plain HTTP LAN URLs can't open the mic. */
+function MicPage() {
+  const [live, setLive] = useState(false);
+  const [level, setLevel] = useState(0);
+  const [err, setErr] = useState('');
+  const audio = useRef<{ ctx: AudioContext; proc: ScriptProcessorNode; stream: MediaStream } | null>(null);
+  const secure = window.isSecureContext;
+
+  const stop = () => {
+    const a = audio.current; audio.current = null;
+    if (a) {
+      a.proc.disconnect();
+      a.stream.getTracks().forEach(t => t.stop());
+      void a.ctx.close();
+    }
+    setLive(false); setLevel(0);
+  };
+
+  const start = async () => {
+    setErr('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
+      });
+      const ctx = new AudioContext({ sampleRate: 48000 });
+      const src = ctx.createMediaStreamSource(stream);
+      const proc = ctx.createScriptProcessor(4096, 1, 1);
+      const inRate = ctx.sampleRate; // browsers may ignore the requested rate
+      proc.onaudioprocess = e => {
+        const input = e.inputBuffer.getChannelData(0);
+        // resample to 48 kHz s16le mono if the context ran at a different rate
+        const outLen = Math.round(input.length * 48000 / inRate);
+        const out = new Int16Array(outLen);
+        let sum = 0;
+        const step = inRate / 48000;
+        for (let i = 0; i < outLen; i++) {
+          const s = input[Math.min(input.length - 1, Math.floor(i * step))];
+          out[i] = Math.max(-1, Math.min(1, s)) * 32767;
+          sum += s * s;
+        }
+        setLevel(Math.min(1, Math.sqrt(sum / outLen) * 6));
+        getSocket().emit('mic', out.buffer);
+      };
+      src.connect(proc);
+      proc.connect(ctx.destination); // required for the processor to run
+      audio.current = { ctx, proc, stream };
+      setLive(true);
+    } catch (e) {
+      setErr((e as Error).message || 'Microphone unavailable');
+    }
+  };
+
+  useEffect(() => () => stop(), []);
+
+  return (
+    <div className="mic-page">
+      <div className="logo" style={{ fontSize: 30 }}>U<span>Q</span></div>
+      <h2>Phone mic</h2>
+      {!secure ? (
+        <>
+          <p className="mic-status">Microphone access needs a secure connection.</p>
+          <p className="muted small">
+            Browsers only allow getUserMedia over HTTPS or localhost — open this
+            page via an HTTPS URL (reverse proxy / Tailscale) or on the host
+            machine itself.
+          </p>
+        </>
+      ) : (
+        <>
+          <button className={`mic-btn ${live ? 'live' : ''}`}
+            onClick={() => live ? stop() : void start()}>
+            <i className={`bi ${live ? 'bi-mic-fill' : 'bi-mic'}`} />
+          </button>
+          <div className="mic-meter"><div style={{ width: `${Math.round(level * 100)}%` }} /></div>
+          <p className="mic-status">
+            {live ? 'Live — sing into the phone' : 'Tap to start'}
+          </p>
+          {err && <div className="notice error">{err}</div>}
+          <p className="muted small">
+            Audio streams to the room server — the Mac bridge script pipes it
+            into USDX as a microphone input.
+          </p>
+        </>
+      )}
+      <a className="muted small" href="#" onClick={e => { e.preventDefault(); stop(); location.hash = ''; }}>← back to UltraQueue</a>
     </div>
   );
 }
