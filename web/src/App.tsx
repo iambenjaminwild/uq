@@ -1,7 +1,7 @@
 import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
-import { api, mediaUrl, type ArtistProfile, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type VideoStatus, type VideoJob } from './api';
+import { api, mediaUrl, type ArtistProfile, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob } from './api';
 import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
 import { getSocket, useParty, useUsdxNowPlaying, type UsdxNow } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
@@ -149,8 +149,9 @@ export default function App() {
   const [showPending, setShowPending] = useState(false);
   const [labs, setLabs] = useState<Labs>({
     enabled: false, suggester: false, cleanup: false, remote: false,
-    jumbotron: false, reactions: false, recap: false, roulette: false, mic: false,
+    jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false,
   });
+  const [profileFor, setProfileFor] = useState<string | null>(null);
   const [showJumbo, setShowJumbo] = useState(() => location.hash === '#jumbo');
   const [showMic] = useState(() => location.hash === '#mic');
   const [showNowPlaying, setShowNowPlaying] = useState(false);
@@ -449,6 +450,13 @@ export default function App() {
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(''), 2600);
   };
+  // server-originated toasts (battle results, autopilot picks, swaps)
+  useEffect(() => {
+    const s = getSocket();
+    const cb = (r: { text?: string }) => { if (r.text) showToast(r.text); };
+    s.on('toast', cb);
+    return () => { s.off('toast', cb); };
+  }, []);
   const [mainScrolled, setMainScrolled] = useState(false);
 
   // iOS standalone: the .main scrollport can be inert on cold launch until the
@@ -670,7 +678,8 @@ export default function App() {
     }
     return (
       <JumboView party={party} usdxNow={usdxNow} songs={songs} history={historyEntries}
-        reactionsEnabled={labs.enabled && labs.reactions} onClose={() => window.close()} />
+        reactionsEnabled={labs.enabled && labs.reactions} photos={labs.enabled && labs.photos}
+        onClose={() => window.close()} />
     );
   }
 
@@ -1018,7 +1027,8 @@ export default function App() {
               <button className="icon-btn" onClick={() => setQueueOpen(false)}><i className="bi bi-x-lg" /></button>
             </div>
             <div className="sheet-body" ref={queueBodyRef}>
-              <QueueView party={party} onOpen={setSelected} reactions={labs.enabled && labs.jumbotron && labs.reactions} />
+              <QueueView party={party} onOpen={setSelected} reactions={labs.enabled && labs.jumbotron && labs.reactions}
+                songs={songs} isHost={!!localStorage.getItem('uq-host-pin')} onProfile={setProfileFor} />
             </div>
           </div>
         </div>
@@ -1062,7 +1072,7 @@ export default function App() {
       )}
       {showJumbo && (
         <JumboView party={party} usdxNow={usdxNow} songs={songs} history={historyEntries}
-          reactionsEnabled={labs.enabled && labs.reactions}
+          reactionsEnabled={labs.enabled && labs.reactions} photos={labs.enabled && labs.photos}
           onClose={() => setShowJumbo(false)} />
       )}
       {showMic && <MicPage />}
@@ -1079,7 +1089,7 @@ export default function App() {
             <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
             <button className="close" onClick={() => setShowPlayers(false)}><i className="bi bi-x-lg" /></button>
             <div className="body">
-              <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} roulette={labs.enabled && labs.roulette} />
+              <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} roulette={labs.enabled && labs.roulette} onProfile={setProfileFor} />
             </div>
           </div>
         </div>
@@ -1087,6 +1097,7 @@ export default function App() {
       {showPending && (
         <PendingModal party={party} onClose={() => setShowPending(false)} />
       )}
+      {profileFor && <ProfileModal name={profileFor} onClose={() => setProfileFor(null)} />}
       {showNowPlaying && (usdxNow?.state === 'playing' || usdxNow?.state === 'result' || nowSong) && (
         <NowPlayingModal
           np={usdxNow && (usdxNow.state === 'playing' || usdxNow.state === 'result') ? usdxNow : null}
@@ -1425,12 +1436,15 @@ function WelcomeModal({ onJoined, onGuest }: {
   );
 }
 
-function PlayersView({ activePlayer, onActiveChange, roulette }: {
+function PlayersView({ activePlayer, onActiveChange, roulette, onProfile }: {
   activePlayer: Player | null;
   onActiveChange: (p: Player | null) => void;
   roulette?: boolean;
+  onProfile?: (name: string) => void;
 }) {
   const [board, setBoard] = useState<LeaderboardEntry[] | null>(null);
+  const [boards, setBoards] = useState<LeaderboardData['boards'] | null>(null);
+  const [achList, setAchList] = useState<Achievement[]>([]);
   const [newName, setNewName] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1464,7 +1478,11 @@ function PlayersView({ activePlayer, onActiveChange, roulette }: {
   const [allPlayers, setAllPlayers] = useState<Player[]>([]);
   const isHost = !!localStorage.getItem('uq-host-pin');
   const refresh = () => {
-    api.leaderboard().then(r => setBoard(r.players)).catch(() => setBoard([]));
+    api.leaderboard().then(r => {
+      setBoard(r.players);
+      setBoards(r.boards ?? null);
+      setAchList(r.achievements ?? []);
+    }).catch(() => setBoard([]));
     api.players().then(r => setAllPlayers(r.players)).catch(() => {});
   };
   const pending = allPlayers.filter(p => p.pending);
@@ -1765,7 +1783,7 @@ function PlayersView({ activePlayer, onActiveChange, roulette }: {
                   <PlayerAvatar p={p} size={24} />
                   <span className="lb-namecol">
                     <span className="lb-nameline">
-                      {p.name}
+                      <span className="pname" onClick={() => onProfile?.(p.name)}>{p.name}</span>
                       {badgesFor(p).map(b => (
                         <span key={b.l} className="lb-badge" title={b.l}>{b.i}</span>
                       ))}
@@ -1823,6 +1841,47 @@ function PlayersView({ activePlayer, onActiveChange, roulette }: {
           <p className="muted small" style={{ marginTop: 10 }}>
             Stats count votes, queue adds, playlist additions and now-playing marks made while "playing as" that player. Data is stored on the NAS and shared by everyone.
           </p>
+
+          {boards && (boards.songs.length > 0 || boards.best.length > 0) && (
+            <>
+              <div className="section-title" style={{ marginTop: 16 }}>Charts</div>
+              <div className="boards-grid">
+                {([
+                  ['songs', 'bi-mic', 'Most songs', ''],
+                  ['best', 'bi-star', 'Best score', ''],
+                  ['avg', 'bi-graph-up', 'Best average', ''],
+                  ['badges', 'bi-award', 'Most badges', ''],
+                ] as const).map(([k, ic, label]) => boards[k].length > 0 && (
+                  <div className="board-col" key={k}>
+                    <div className="board-head"><i className={`bi ${ic}`} /> {label}</div>
+                    {boards[k].slice(0, 5).map((r, i) => (
+                      <div className="board-row" key={r.name}>
+                        <span className="board-rank">{i + 1}</span>
+                        <span className="pname grow" onClick={() => onProfile?.(r.name)}>{r.name}</span>
+                        <span className="board-val">{r.value.toLocaleString()}</span>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {achList.length > 0 && (
+            <>
+              <div className="section-title" style={{ marginTop: 16 }}>Achievements</div>
+              <p className="muted small" style={{ margin: '0 0 8px' }}>Earn these by singing — tap a name above to see who has what.</p>
+              <div className="ach-grid">
+                {achList.map(a => (
+                  <div key={a.id} className="ach" title={a.desc}>
+                    <span className="ach-ic">{a.icon}</span>
+                    <span className="ach-l">{a.label}</span>
+                    <span className="ach-d">{a.desc}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
         </>
       )}
 
@@ -2173,6 +2232,9 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               onChange={e => localStorage.setItem('usdx-hide-videos', e.target.checked ? '1' : '0')} />
             <span>Hide music video previews in song view</span>
           </label>
+
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Notifications</h3>
+          <PushToggle />
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Features</h3>
           <div className="settings-menu">
             <button className="settings-menu-row" onClick={() => setPage('integrations')}>
@@ -2325,6 +2387,16 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
                 onChange={e => setQueueCap(Math.max(0, Math.min(20, Number(e.target.value) || 0)))}
                 disabled={!!settings?.host.pinSet && !isHost} style={{ width: 46 }} />
             </label>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="When the queue empties, auto-queue a roulette-weighted pick for whoever's sung least tonight">
+              <input type="checkbox" checked={settings?.queue.autopilot ?? false}
+                onChange={e => {
+                  const v = e.target.checked;
+                  setSettings(s => s ? { ...s, queue: { ...s.queue, autopilot: v } } : s);
+                  api.saveSettings({ queue: { autopilot: v } }).catch(() => {});
+                }}
+                disabled={!!settings?.host.pinSet && !isHost} /> Autopilot
+            </label>
             <label className="chip" style={{ cursor: 'default', display: 'flex', alignItems: 'center', gap: 6 }}
               title="USDX master volume — applies immediately (needs the remote lab on)">
               Volume
@@ -2473,6 +2545,8 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               label="Karaoke roulette" desc="Dice button on each player — queues a random pick weighted to their genres." />
             <Toggle on={labs.mic} disabled={!labs.enabled} onChange={() => toggleLab('mic')}
               label="Phone as mic" desc="Streams the phone mic to USDX via the bridge script — needs HTTPS or localhost." />
+            <Toggle on={labs.photos} disabled={!labs.enabled || !labs.jumbotron} onChange={() => toggleLab('photos')}
+              label="Photo memories" desc="Crowd-cam snapshots through the night land on the recap card. Needs Jumbotron + crowd cam on." />
           </div>
           {labs.enabled && labs.mic && (
             <div className="actions" style={{ marginTop: 8 }}>
@@ -2579,6 +2653,62 @@ const BACKUP_LABELS: Record<string, string> = {
   trashMeta: 'Trash list',
   avatars: 'Player avatar images',
 };
+
+/** Per-device web-push toggle — "you're up next" alerts on the lock screen. */
+function PushToggle() {
+  const [on, setOn] = useState(() => localStorage.getItem('uq-push') === '1');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+
+  const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+  const urlB64 = (s: string) => {
+    const pad = '='.repeat((4 - (s.length % 4)) % 4);
+    const b64 = (s + pad).replace(/-/g, '+').replace(/_/g, '/');
+    return Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  };
+
+  const enable = async () => {
+    setBusy(true); setNote('');
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { setNote('Notifications blocked — enable them for this site in browser settings.'); return; }
+      const reg = await navigator.serviceWorker.ready;
+      const { key } = await api.pushKey();
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64(key) });
+      await api.pushSubscribe(sub.toJSON() as PushSubscriptionJSON, voterName() || 'Guest');
+      localStorage.setItem('uq-push', '1');
+      setOn(true);
+      setNote('On — you\'ll get a lock-screen alert when your song is up.');
+    } catch (e) { setNote(`Couldn't enable: ${(e as Error).message}`); }
+    finally { setBusy(false); }
+  };
+
+  const disable = async () => {
+    setBusy(true); setNote('');
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) { await api.pushUnsubscribe(sub.endpoint).catch(() => {}); await sub.unsubscribe().catch(() => {}); }
+      localStorage.removeItem('uq-push');
+      setOn(false);
+    } finally { setBusy(false); }
+  };
+
+  if (!supported) return <p className="muted small">Push notifications aren't supported in this browser. On iOS, add UltraQueue to your Home Screen first.</p>;
+
+  return (
+    <>
+      <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <input type="checkbox" style={{ width: 'auto' }} checked={on} disabled={busy}
+          onChange={e => e.target.checked ? enable() : disable()} />
+        <span>Alert me when my song is up — even when the app is closed</span>
+      </label>
+      {note && <p className="muted small">{note}</p>}
+      {on && <p className="muted small">Alerts go to the name you're playing as ({voterName() || 'Guest'}).</p>}
+    </>
+  );
+}
 
 function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
   const [trash, setTrash] = useState<TrashItem[] | null>(null);
@@ -3044,11 +3174,13 @@ function downloadRecapPng(recap: SessionRecap) {
 
 function RecapModal({ onClose }: { onClose: () => void }) {
   const [recap, setRecap] = useState<SessionRecap | null>(null);
+  const [memories, setMemories] = useState<string[]>([]);
   const [err, setErr] = useState('');
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     api.sessionRecap().then(setRecap).catch(e => setErr((e as Error).message));
+    api.memories().then(r => setMemories(r.items)).catch(() => {});
   }, []);
 
   const share = () => {
@@ -3136,6 +3268,17 @@ function RecapModal({ onClose }: { onClose: () => void }) {
                   ))}
                 </>
               )}
+              {memories.length > 0 && (
+                <>
+                  <div className="section-title" style={{ marginTop: 14 }}>Photo memories</div>
+                  <div className="memories-grid">
+                    {memories.map(m => (
+                      <div key={m} className="memory" style={{ backgroundImage: `url(${m})` }}
+                        onClick={() => window.open(m, '_blank')} />
+                    ))}
+                  </div>
+                </>
+              )}
               {recap.songs === 0 && <div className="empty">No USDX scores recorded in the last {recap.windowHours}h yet.</div>}
               <div className="actions">
                 <button className="btn primary" onClick={share}>
@@ -3145,6 +3288,93 @@ function RecapModal({ onClose }: { onClose: () => void }) {
                   <i className="bi bi-image" /> Save as image
                 </button>
               </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Player profile ----------
+
+function ProfileModal({ name, onClose }: { name: string; onClose: () => void }) {
+  const [p, setP] = useState<PlayerProfile | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    api.playerProfile(name).then(setP).catch(e => setErr((e as Error).message));
+  }, [name]);
+
+  const genreMax = p?.genres[0]?.count ?? 1;
+
+  return (
+    <div className="modal-backdrop" style={{ zIndex: 75 }} onClick={onClose}>
+      <div className="modal profile-card" onClick={e => e.stopPropagation()}>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
+        <div className="body">
+          {err && <div className="notice err">{err}</div>}
+          {!p && !err && <div className="muted">Loading profile…</div>}
+          {p && (
+            <>
+              <h2 style={{ marginTop: 8 }}><i className="bi bi-person-circle" /> {p.name}</h2>
+              <div className="profile-stats">
+                <div className="pstat"><strong>{p.songs}</strong><span>songs</span></div>
+                <div className="pstat"><strong>{p.best || '—'}</strong><span>best</span></div>
+                <div className="pstat"><strong>{p.avg || '—'}</strong><span>avg</span></div>
+                <div className="pstat"><strong>{p.bestStreak || '—'}</strong><span>streak</span></div>
+                <div className="pstat"><strong>{p.earnedCount}/{p.achievements.length}</strong><span>badges</span></div>
+              </div>
+
+              {p.genres.length > 0 && (
+                <>
+                  <div className="section-title" style={{ marginTop: 14 }}>Genres</div>
+                  <div className="genre-bars">
+                    {p.genres.slice(0, 6).map(g => (
+                      <div className="genre-bar" key={g.genre}>
+                        <span className="genre-name">{g.genre}</span>
+                        <span className="genre-track"><span className="genre-fill" style={{ width: `${(g.count / genreMax) * 100}%` }} /></span>
+                        <span className="genre-n">{g.count}</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {p.partners.length > 0 && (
+                <>
+                  <div className="section-title" style={{ marginTop: 14 }}>Duet partners</div>
+                  <div className="recap-chips">
+                    {p.partners.slice(0, 6).map(x => <span key={x.partner} className="chip">{x.partner} ×{x.count}</span>)}
+                  </div>
+                </>
+              )}
+
+              <div className="section-title" style={{ marginTop: 14 }}>Achievements</div>
+              <div className="ach-grid">
+                {p.achievements.map(a => (
+                  <div key={a.id} className={`ach${a.earned ? ' earned' : ''}`} title={a.desc}>
+                    <span className="ach-ic">{a.icon}</span>
+                    <span className="ach-l">{a.label}</span>
+                  </div>
+                ))}
+              </div>
+
+              {p.recent.length > 0 && (
+                <>
+                  <div className="section-title" style={{ marginTop: 14 }}>Recent</div>
+                  <div className="profile-recent">
+                    {p.recent.slice(0, 10).map((e, i) => (
+                      <div className="recap-row" key={i}>
+                        <span className="grow">
+                          <strong>{e.title}</strong>
+                          <span className="muted"> · {e.artist}{e.duet ? ` · w/ ${e.duet}` : ''}</span>
+                        </span>
+                        {e.score != null && <strong className="gold">{e.score.toLocaleString()}</strong>}
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>
@@ -3233,10 +3463,10 @@ function ScoreBar({ label, value }: { label: string; value: number }) {
   );
 }
 
-function JumboView({ party, usdxNow, songs, history, reactionsEnabled, onClose }: {
+function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, onClose }: {
   party: PartyState | null; usdxNow: UsdxNow | null; songs: Song[];
   history: HistoryEntry[];
-  reactionsEnabled: boolean; onClose: () => void;
+  reactionsEnabled: boolean; photos?: boolean; onClose: () => void;
 }) {
   const [reactions, setReactions] = useState<{ id: number; emoji: string; x: number }[]>([]);
   const [badge, setBadge] = useState<{ name: string; icon: string; label: string } | null>(null);
@@ -3304,6 +3534,25 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, onClose }
       .catch(() => setCamOn(false));
     return () => { cancelled = true; setCamOn(false); stream?.getTracks().forEach(t => t.stop()); };
   }, [wantCam, cfg.camFacing]);
+
+  // photo memories: while the crowd cam is live, quietly bank a downscaled
+  // frame every ~90s for the night recap (needs the host PIN on this device)
+  useEffect(() => {
+    if (!camOn || !photos) return;
+    const snap = () => {
+      const v = videoRef.current;
+      if (!v || !v.videoWidth) return;
+      const c = document.createElement('canvas');
+      const scale = Math.min(1, 640 / v.videoWidth);
+      c.width = Math.round(v.videoWidth * scale);
+      c.height = Math.round(v.videoHeight * scale);
+      c.getContext('2d')?.drawImage(v, 0, 0, c.width, c.height);
+      api.postMemory(c.toDataURL('image/jpeg', 0.6)).catch(() => {});
+    };
+    const first = setTimeout(snap, 15000);
+    const t = setInterval(snap, 90000);
+    return () => { clearTimeout(first); clearInterval(t); };
+  }, [camOn, photos]);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [fs, setFs] = useState(false);
@@ -3756,6 +4005,11 @@ function SongRow({ song, votes, queued, sung, fav, selectMode, checked, previewA
         {queued && <span className="badge queued">queued</span>}
         {sung && <span className="badge sung" title="Played before"><i className="bi bi-mic-fill" /></span>}
         {fav && <span className="badge fav"><i className="bi bi-star-fill" /></span>}
+        {song.best && (
+          <span className="badge best" title={`Best ever: ${song.best.score.toLocaleString()} — ${song.best.player}`}>
+            <i className="bi bi-trophy-fill" /> {song.best.score.toLocaleString()}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -3978,6 +4232,7 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
     ['Composer', song.composer], ['Creator', song.creator],
     ['Length', song.lengthMs ? `${Math.floor(song.lengthMs / 60000)}:${String(Math.floor(song.lengthMs / 1000) % 60).padStart(2, '0')}` : ''],
     ['Tags', song.tags.join(', ')], ['File', song.file],
+    ['Best ever', song.best ? `${song.best.score.toLocaleString()} — ${song.best.player}` : ''],
   ].filter(([, v]) => v) as [string, string][];
 
   return (
@@ -4357,12 +4612,19 @@ function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCancel }: {
   );
 }
 
-function QueueView({ party, onOpen, reactions }: { party: PartyState | null; onOpen: (s: Song) => void; reactions?: boolean }) {
+function QueueView({ party, onOpen, reactions, songs, isHost, onProfile }: {
+  party: PartyState | null; onOpen: (s: Song) => void; reactions?: boolean;
+  songs?: Song[]; isHost?: boolean; onProfile?: (name: string) => void;
+}) {
   const [msg, setMsg] = useState('');
   const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPushSig = useRef('');
   const [drag, setDrag] = useState<{ id: string; dy: number; over: number } | null>(null);
   const dragMeta = useRef<{ startY: number; startIndex: number; rowH: number; len: number; id: string } | null>(null);
+  const [swapFrom, setSwapFrom] = useState<string | null>(null);
+  const [battlePick, setBattlePick] = useState(false);
+  const [battleSel, setBattleSel] = useState<string[]>([]);
+  const [battleQ, setBattleQ] = useState('');
 
   const onHandleMove = (e: React.PointerEvent, id: string) => {
     const m = dragMeta.current;
@@ -4432,6 +4694,58 @@ function QueueView({ party, onOpen, reactions }: { party: PartyState | null; onO
 
       {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
 
+      {/* crowd-vote battle: everyone taps a contender, winner auto-queues */}
+      {party.battle && (
+        <div className="battle-card">
+          <div className="battle-head">
+            <span><i className="bi bi-trophy" /> Vote battle — tap your pick</span>
+            <BattleClock endsAt={party.battle.endsAt} />
+          </div>
+          <div className="battle-options">
+            {party.battle.options.map(o => o.song && (
+              <button key={o.song.id}
+                className={`battle-opt${o.votes.some(v => v.voterId === myId) ? ' mine' : ''}`}
+                onClick={() => act(() => api.battleVote(myId, myName, o.song!.id))}>
+                <span className="battle-opt-t">{o.song.title}</span>
+                <span className="battle-opt-s">{o.song.artist}</span>
+                <span className="battle-opt-v">
+                  <i className="bi bi-hand-thumbs-up" /> {o.votes.length}
+                </span>
+              </button>
+            ))}
+          </div>
+          {isHost && (
+            <button className="btn small" onClick={() => act(() => api.battleCancel())}>Cancel battle</button>
+          )}
+        </div>
+      )}
+
+      {/* swap proposals: incoming asks me to trade, outgoing can be cancelled */}
+      {(party.swapRequests ?? []).map(r => {
+        const mine = r.fromName === myName;
+        const forMe = party.queue.some(q => q.songId === r.toSongId && (q.addedBy === myName || q.duetPartner === myName));
+        if (!mine && !forMe) return null;
+        return (
+          <div className="swap-card" key={r.id}>
+            <div className="swap-txt">
+              {mine
+                ? <>You asked <strong>{party.queue.find(q => q.songId === r.toSongId)?.addedBy ?? 'them'}</strong> to swap <em>{r.fromSong?.title}</em> ↔ <em>{r.toSong?.title}</em></>
+                : <><strong>{r.fromName}</strong> wants to swap <em>{r.fromSong?.title}</em> ↔ <em>{r.toSong?.title}</em></>}
+            </div>
+            <div className="swap-btns">
+              {mine ? (
+                <button className="btn small" onClick={() => act(() => api.swapCancel(r.id, myName))}>Cancel</button>
+              ) : (
+                <>
+                  <button className="btn small primary" onClick={() => act(() => api.swapAnswer(r.id, myName, true))}>Swap</button>
+                  <button className="btn small" onClick={() => act(() => api.swapAnswer(r.id, myName, false))}>No thanks</button>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })}
+
       {party.nowPlaying && (
         <div className="section-title">Now playing</div>
       )}
@@ -4494,10 +4808,43 @@ function QueueView({ party, onOpen, reactions }: { party: PartyState | null; onO
               <span className={`q-label${i === 0 ? ' next' : ''}`}>{i === 0 ? 'next' : `in ${i + 1}`}</span>
               {etas[i] > 0 && <span className="q-eta">~{Math.max(1, Math.round(etas[i] / 60000))}m</span>}
             </span>
-            <div className="grow" style={{ cursor: 'pointer' }} onClick={() => onOpen(q.song!)}>
-              <div className="t">{q.song.title}{q.song.duet && <i className="bi bi-people-fill duet-ic" title="Duet" />}</div>
-              <div className="s">{q.song.artist} · added by {q.addedBy}{q.duetPartner ? ` & ${q.duetPartner}` : ''}{q.votes > 0 ? ` · ${q.votes} votes` : ''}</div>
+            <div className="grow" style={{ cursor: 'pointer' }}
+              onClick={() => {
+                if (swapFrom) {
+                  if (swapFrom !== q.songId) act(() => api.swapRequest(myName, swapFrom, q.songId), 'Swap proposed — waiting for them to accept');
+                  setSwapFrom(null);
+                } else onOpen(q.song!);
+              }}>
+              <div className="t">
+                {q.song.title}{q.song.duet && <i className="bi bi-people-fill duet-ic" title="Duet" />}
+                {q.open && <span className="badge open-slot">OPEN</span>}
+              </div>
+              <div className="s">
+                {q.song.artist} · added by{' '}
+                <span className="pname" onClick={e => { e.stopPropagation(); onProfile?.(q.addedBy); }}>{q.addedBy}</span>
+                {q.duetPartner ? <> & <span className="pname" onClick={e => { e.stopPropagation(); onProfile?.(q.duetPartner!); }}>{q.duetPartner}</span></> : ''}
+                {q.votes > 0 ? ` · ${q.votes} votes` : ''}
+              </div>
             </div>
+            {q.open && q.addedBy !== myName && (
+              <button className="btn small primary" title="Take over this slot"
+                onClick={() => act(() => api.claimSlot(q.songId, myName), 'Slot claimed — it\'s your song now')}>
+                Claim
+              </button>
+            )}
+            {(q.addedBy === myName || q.duetPartner === myName) && (
+              <>
+                <button className={`icon-btn${swapFrom === q.songId ? ' swap-picking' : ''}`}
+                  title={swapFrom === q.songId ? 'Cancel swap pick' : 'Propose a swap — then tap the row to trade with'}
+                  onClick={() => setSwapFrom(swapFrom === q.songId ? null : q.songId)}>
+                  <i className="bi bi-arrow-left-right" />
+                </button>
+                <button className="icon-btn" title={q.open ? 'Take my slot back' : 'Release my slot — someone else can claim it'}
+                  onClick={() => act(() => api.releaseSlot(q.songId, myName, !q.open), q.open ? 'Slot is yours again' : 'Slot released — anyone can claim it')}>
+                  <i className={`bi ${q.open ? 'bi-arrow-counterclockwise' : 'bi-door-open'}`} />
+                </button>
+              </>
+            )}
             <button className="icon-btn q-move" title="Move up" onClick={() => act(() => api.queueMove(q.songId, i - 1))} disabled={i === 0}><i className="bi bi-chevron-up" /></button>
             <button className="icon-btn q-move" title="Move down" onClick={() => act(() => api.queueMove(q.songId, i + 1))} disabled={i === party.queue.length - 1}><i className="bi bi-chevron-down" /></button>
             <button className="btn small" title="Mark as now playing (UQ)" onClick={() => act(() => api.nowPlaying(q.songId))}><i className="bi bi-play-fill" /></button>
@@ -4512,11 +4859,81 @@ function QueueView({ party, onOpen, reactions }: { party: PartyState | null; onO
 
       <div className="actions" style={{ marginTop: 16 }}>
         <button className="btn primary" onClick={push} disabled={party.queue.length === 0}>Push queue to USDX</button>
+        {isHost && !party.battle && (
+          <button className="btn" onClick={() => setBattlePick(true)}>
+            <i className="bi bi-trophy" /> Vote battle
+          </button>
+        )}
         <button className="btn danger" onClick={() => act(() => api.queueClear())} disabled={party.queue.length === 0}>Clear</button>
       </div>
 
+      {/* host: pick 2–3 songs for the crowd to vote on */}
+      {battlePick && (
+        <div className="modal-backdrop" style={{ zIndex: 70 }} onClick={() => setBattlePick(false)}>
+          <div className="modal" onClick={e => e.stopPropagation()}>
+            <button className="close" onClick={() => setBattlePick(false)}><i className="bi bi-x-lg" /></button>
+            <div className="body">
+              <h2><i className="bi bi-trophy" /> Start a vote battle</h2>
+              <p className="muted small">Pick 2–3 songs — everyone votes on their phone, the winner jumps the queue.</p>
+              <div className="search-row">
+                <input placeholder="Search songs…" value={battleQ} onChange={e => setBattleQ(e.target.value)} autoFocus />
+              </div>
+              <div className="battle-picks">
+                {battleSel.map(id => {
+                  const s = songs?.find(x => x.id === id);
+                  return s && (
+                    <span key={id} className="chip battle-chip" onClick={() => setBattleSel(v => v.filter(x => x !== id))}>
+                      {s.artist} – {s.title} <i className="bi bi-x" />
+                    </span>
+                  );
+                })}
+              </div>
+              <div className="list battle-list">
+                {(songs ?? [])
+                  .filter(s => s.hasAudio && !battleSel.includes(s.id))
+                  .filter(s => {
+                    const q = battleQ.trim().toLowerCase();
+                    return !q || s.artistTitle.toLowerCase().includes(q);
+                  })
+                  .slice(0, 30)
+                  .map(s => (
+                    <div className="mini-song" key={s.id}
+                      onClick={() => battleSel.length < 3 && setBattleSel(v => [...v, s.id])}>
+                      <div className="grow">
+                        <div className="t">{s.title}</div>
+                        <div className="s">{s.artist}</div>
+                      </div>
+                      <i className="bi bi-plus-lg" />
+                    </div>
+                  ))}
+              </div>
+              <div className="actions">
+                <button className="btn" onClick={() => setBattlePick(false)}>Cancel</button>
+                <button className="btn primary" disabled={battleSel.length < 2}
+                  onClick={() => act(async () => {
+                    await api.battleStart(battleSel, 45);
+                    setBattlePick(false); setBattleSel([]); setBattleQ('');
+                  }, 'Battle on — phones are voting')}>
+                  <i className="bi bi-trophy" /> Start battle ({battleSel.length}/3)
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
     </>
   );
+}
+
+/** Countdown for the vote-battle window. */
+function BattleClock({ endsAt }: { endsAt: number }) {
+  const [left, setLeft] = useState(Math.max(0, endsAt - Date.now()));
+  useEffect(() => {
+    const t = setInterval(() => setLeft(Math.max(0, endsAt - Date.now())), 500);
+    return () => clearInterval(t);
+  }, [endsAt]);
+  return <span className="battle-clock">{Math.ceil(left / 1000)}s</span>;
 }
 
 function PlaylistsView({ songs, party, history, onOpen }: {

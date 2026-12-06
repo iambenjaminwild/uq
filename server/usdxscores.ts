@@ -83,4 +83,15 @@ export class UsdxScores {
     for (const v of map.values()) v.avg = v.games ? Math.round(v.total / v.games) : 0;
     return map;
   }
+
+  /** Best score per song, keyed "artist::title" lowercased. */
+  statsBySong(): Map<string, { score: number; player: string; date: number }> {
+    const map = new Map<string, { score: number; player: string; date: number }>();
+    for (const s of this.scores) {
+      const k = `${(s.artist ?? '').trim().toLowerCase()}::${(s.title ?? '').trim().toLowerCase()}`;
+      const cur = map.get(k);
+      if (!cur || s.score > cur.score) map.set(k, { score: s.score, player: s.player, date: s.date });
+    }
+    return map;
+  }
 }

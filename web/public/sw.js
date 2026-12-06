@@ -48,3 +48,28 @@ self.addEventListener('fetch', e => {
   }
   // /api/*, /socket.io/*, /media/* — always network, no caching
 });
+
+// ---------- web push: turn alerts on the lock screen ----------
+self.addEventListener('push', e => {
+  let data = { title: 'UltraQueue', body: "You're up!", tag: 'uq-turn' };
+  try { if (e.data) data = { ...data, ...e.data.json() }; } catch { /* keep defaults */ }
+  e.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      tag: data.tag,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      renotify: true,
+    })
+  );
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+      for (const c of list) { if ('focus' in c) return c.focus(); }
+      return clients.openWindow('/');
+    })
+  );
+});

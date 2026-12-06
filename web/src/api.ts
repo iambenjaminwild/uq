@@ -4,6 +4,8 @@ export interface Song {
   id: string;
   path: string;
   file: string;
+  /** best-ever synced USDX score for this song */
+  best?: { score: number; player: string } | null;
   title: string;
   artist: string;
   artistTitle: string;
@@ -61,7 +63,22 @@ export interface QueueItem {
   addedAt: number;
   votes: number;
   song: Song | null;
+  /** singer released the slot — anyone can claim it */
+  open?: boolean;
 }
+
+export interface SwapRequest {
+  id: string;
+  fromName: string;
+  fromSongId: string;
+  toSongId: string;
+  at: number;
+  fromSong: Song | null;
+  toSong: Song | null;
+}
+
+export interface BattleOption { song: Song | null; votes: { voterId: string; name: string }[] }
+export interface BattleState { id: number; endsAt: number; options: BattleOption[] }
 
 export interface VoteInfo { count: number; votes: { voterId: string; name: string }[] }
 
@@ -85,6 +102,8 @@ export interface PartyState {
   voters: Record<string, string>;
   pendingCount?: number;
   pendingRequests?: SongRequest[];
+  swapRequests?: SwapRequest[];
+  battle?: BattleState | null;
 }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -213,13 +232,35 @@ export interface LeaderboardEntry extends Player {
   synthetic?: boolean;
 }
 
+export interface Achievement { id: string; icon: string; label: string; desc: string; earned?: boolean }
+
+export interface PlayerProfile {
+  name: string;
+  songs: number;
+  best: number;
+  avg: number;
+  bestStreak: number;
+  genres: { genre: string; count: number }[];
+  partners: { partner: string; count: number }[];
+  achievements: Achievement[];
+  earnedCount: number;
+  recent: { title: string; artist: string; at: number; duet?: string; score?: number }[];
+}
+
+export interface LeaderboardData {
+  players: LeaderboardEntry[];
+  boards?: Record<'songs' | 'best' | 'avg' | 'badges', { name: string; value: number }[]>;
+  achievements?: Achievement[];
+  profileSummaries?: { name: string; songs: number; best: number; avg: number; earnedCount: number }[];
+}
+
 export interface Settings {
   usdbUser: string | null;
   usdbPassSet: boolean;
   llm: { enabled: boolean; baseUrl: string; model: string; keySet: boolean };
   integrations: { musicbrainz: boolean; autoCover: boolean };
   labs: Labs;
-  queue: { fairness: boolean; maxPerSinger: number };
+  queue: { fairness: boolean; maxPerSinger: number; autopilot?: boolean };
   backup?: { auto: boolean };
   usdx?: { autoContinue: number; deck: boolean; joinCode?: boolean };
   host: { approval: boolean; songApproval: boolean; pinSet: boolean };
@@ -230,7 +271,7 @@ export interface Labs {
   enabled: boolean;
   suggester: boolean; cleanup: boolean; remote: boolean;
   jumbotron: boolean; reactions: boolean; recap: boolean; roulette: boolean;
-  mic: boolean;
+  mic: boolean; photos: boolean;
 }
 
 export interface HistoryEntry {
@@ -301,7 +342,7 @@ export const api = {
     llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
     integrations?: { musicbrainz?: boolean; autoCover?: boolean };
     labs?: Partial<Labs>;
-    queue?: { fairness?: boolean; maxPerSinger?: number };
+    queue?: { fairness?: boolean; maxPerSinger?: number; autopilot?: boolean };
     backup?: { auto?: boolean };
     usdx?: { autoContinue?: number; deck?: boolean; joinCode?: boolean };
     host?: { approval?: boolean; songApproval?: boolean; pin?: string };
@@ -397,7 +438,30 @@ export const api = {
     req<{ ok: boolean; enabled: boolean }>('POST', '/api/usdx/autoqueue', { enabled }),
   pushQueue: () => req<{ ok: boolean; count: number }>('POST', '/api/party/push'),
   players: () => req<{ players: Player[] }>('GET', '/api/players'),
-  leaderboard: () => req<{ players: LeaderboardEntry[] }>('GET', '/api/leaderboard'),
+  leaderboard: () => req<LeaderboardData>('GET', '/api/leaderboard'),
+  playerProfile: (name: string) => req<PlayerProfile>('GET', `/api/players/${encodeURIComponent(name)}/profile`),
+  releaseSlot: (songId: string, name: string, open = true) =>
+    req<{ ok: boolean }>('POST', `/api/party/queue/${encodeURIComponent(songId)}/release`, { name, open }),
+  claimSlot: (songId: string, name: string) =>
+    req<{ ok: boolean }>('POST', `/api/party/queue/${encodeURIComponent(songId)}/claim`, { name }),
+  swapRequest: (name: string, fromSongId: string, toSongId: string) =>
+    req<{ ok: boolean }>('POST', '/api/party/swap', { name, fromSongId, toSongId }),
+  swapAnswer: (id: string, name: string, accept: boolean) =>
+    req<{ ok: boolean }>('POST', `/api/party/swap/${encodeURIComponent(id)}/answer`, { name, accept }),
+  swapCancel: (id: string, name: string) =>
+    req<{ ok: boolean }>('POST', `/api/party/swap/${encodeURIComponent(id)}/cancel`, { name }),
+  battleStart: (songIds: string[], seconds = 45) =>
+    req<{ ok: boolean }>('POST', '/api/party/battle', { songIds, seconds }),
+  battleVote: (voterId: string, name: string, songId: string) =>
+    req<{ ok: boolean }>('POST', '/api/party/battle/vote', { voterId, name, songId }),
+  battleCancel: () => req<{ ok: boolean }>('POST', '/api/party/battle/cancel'),
+  pushKey: () => req<{ key: string }>('GET', '/api/push/key'),
+  pushSubscribe: (subscription: PushSubscriptionJSON, name: string) =>
+    req<{ ok: boolean }>('POST', '/api/push/subscribe', { subscription, name }),
+  pushUnsubscribe: (endpoint: string) =>
+    req<{ ok: boolean }>('POST', '/api/push/unsubscribe', { endpoint }),
+  memories: () => req<{ items: string[] }>('GET', '/api/memories'),
+  postMemory: (image: string) => req<{ ok: boolean }>('POST', '/api/memories', { image }),
   createPlayer: (name: string, code?: string) =>
     req<{ player: Player }>('POST', '/api/players', { name, code }),
   updatePlayer: (id: string, fields: { name?: string; color?: string; usdxName?: string | null }) =>
