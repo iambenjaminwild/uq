@@ -1,0 +1,64 @@
+# HTTP API
+
+Socket.IO carries realtime state (`party`, `usdxNow`, `toast`, `react`,
+`mic`); everything else is plain JSON over HTTP. PIN-gated routes return
+`401`/`403` without a valid `x-host-pin` header.
+
+## Library & media
+
+| Route | Notes |
+|---|---|
+| `GET /api/library` · `GET/PUT/DELETE /api/library/:id` | Songs, detail, tag edit, trash |
+| `GET /api/library/feat-scan` · `POST …/normalize-artist` | Featuring-artist lint |
+| `GET /api/library-videos` · `POST /api/library-videos/fetch` | Video coverage + fetch job |
+| `GET /api/lyrics/:id` | Phrase-timed lyric lines `{t, text}` |
+| `GET /media/{audio,cover,background,video}/:id` | Streams (Range on audio) |
+
+## Artists
+
+| Route | Notes |
+|---|---|
+| `GET /api/artists/:name` | Discography + votes + sing stats (cleaned-name match) |
+| `GET /api/artist-info` · `GET /api/artist-image` | Bio + photo (MusicBrainz/Wiki/Deezer, cached) |
+
+## Party
+
+| Route | Notes |
+|---|---|
+| `GET /api/party` | Full snapshot: queue, votes, players, battle, swaps, open slots |
+| `POST /api/party/queue` · `DELETE …/:songId` | Add/remove |
+| `POST …/queue/:songId/{move,release,claim}` | Reorder, open a slot, take it |
+| `POST /api/party/swap*` | Request / answer / cancel swaps |
+| `POST /api/party/battle{,/vote,/cancel}` | Vote battles |
+| `POST /api/party/{push,nowplaying,name}` | Playlist push, NP override, voter name |
+
+## Players & stats
+
+| Route | Notes |
+|---|---|
+| `GET/POST /api/players` · `DELETE /api/players/:id` | Roster (join code enforced when gated) |
+| `GET /api/players/:name/profile` | Stats, badges, history, genres |
+| `GET /api/history` · `GET /api/leaderboard` | Sings + boards/achievements |
+| avatar endpoints | Presets, uploads |
+
+## USDX & remote
+
+| Route | Notes |
+|---|---|
+| `POST /api/usdx/command` | play/stop/pause/skip/continue/volume/restart/**deck** (PIN + Remote lab) |
+| `GET/POST /api/usdx/autoqueue` · `POST /api/usdx/scores` | Auto-play flag, score ingest |
+
+## Everything else
+
+| Route | Notes |
+|---|---|
+| `GET /api/playlists` + CRUD | `.upl` management |
+| `GET/POST /api/store/*` | Browse, charts, download jobs, login |
+| `POST /api/push/{subscribe,unsubscribe}` · `GET /api/push/key` | Web push (VAPID) |
+| `GET/POST /api/memories*` | Photo-memory bank (lab) |
+| `GET /api/mic/stream` | Phone-mic PCM relay (lab) |
+| `GET /api/settings` · `PUT /api/settings` | Runtime settings |
+| `GET /api/qr.png` · `GET /api/status` · `GET /api/health` | Join QR, bridge status, liveness |
+| `GET/POST /api/trash*` · `GET/POST /api/backup*` | Trash restore, backups |
+| `POST /api/host/verify` | PIN check |
+| `GET /api/labs/{recap,cleanup,suggest,roulette}` | Lab features |

@@ -1,0 +1,45 @@
+# Features & requirements
+
+What works with what. Three tiers: **no USDX needed at all**, **stock USDX**,
+and the **patched build** from `tools/usdx-patch`.
+
+| Feature | Stock USDX | Patched USDX | Other needs |
+|---|:---:|:---:|---|
+| Browse/search/filter library | — | — | — |
+| Audio previews (seek/stream) | — | — | — |
+| Song details, covers, metadata | — | — | — |
+| Vote + queue for guests | — | — | — |
+| `Party Queue.upl` push | ✅ | ✅ | Writable playlists dir |
+| Playlist manager (.upl) | ✅ | ✅ | Writable playlists dir |
+| Players, roster, avatars | — | synced into name screen | Patch for on-screen roster |
+| Profiles, history, streaks | ✅ | ✅ | — |
+| Leaderboards & achievements | ✅ | ✅ | — |
+| Web push "you're up next" | — | — | PWA on iOS |
+| Vote battle | — | — | — |
+| Queue swap / claim / release | — | — | — |
+| Autopilot (auto-queue when empty) | — | — | — |
+| Queue ETA | — | — | — |
+| Store downloads (usdb) | ✅ | ✅ | usdb account, yt-dlp+ffmpeg |
+| Cover art fetch | ✅ | ✅ | Internet |
+| Music video fetch | ✅ | ✅ | yt-dlp+ffmpeg, ~35 MB/song |
+| MusicBrainz fix/metadata | ✅ | ✅ | Internet; Integrations on |
+| Feat. normaliser, library cleanup | ✅ | ✅ | — |
+| Jumbotron party screen | — | screen-aware slides | Patch for `screen=` |
+| Now-playing sync | — | ✅ | Patch |
+| Live scores + results | — | ✅ | Patch |
+| Phone sing-along (timed lyrics) | — | ✅ | Patch (`pos=`) |
+| USDX remote (volume/pause/skip/stop/deck) | — | ✅ | Patch + Remote lab |
+| Remote song search → TV | — | ✅ | Patch + Remote lab |
+| On-deck highlight in browser | — | ✅ | Patch |
+| Roster sync onto player setup | — | ✅ | Patch |
+| Rotating room code + join gate | — | ✅ | Patch |
+| Results auto-continue | — | ✅ | Patch |
+| Photo memories | — | — | Jumbotron + crowd cam + host PIN |
+| Phone as mic | — | — | Mic lab + HTTPS/localhost + bridge script |
+
+## The bridge files
+
+Even unpatched, USDX only talks to UQ through files dropped in the songs
+folder — nothing is injected into the game. The patch adds the *reverse*
+channel: USDX reports its state back (`usdx-nowplaying.json`) and obeys
+command files. Details in [Bridge file reference](usdx-bridge/files.md).

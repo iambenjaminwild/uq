@@ -1,0 +1,62 @@
+site_name: UltraQueue Docs
+site_description: UltraQueue — the phone-friendly party companion for UltraStar Deluxe
+repo_url: https://github.com/YOUR-USER/usdx-companion
+docs_dir: docs
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: deep purple
+      accent: pink
+      toggle:
+        icon: material/brightness-7
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: deep purple
+      accent: pink
+      toggle:
+        icon: material/brightness-4
+        name: Switch to dark mode
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.indexes
+    - search.highlight
+    - content.action.edit
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - attr_list
+  - md_in_html
+
+nav:
+  - Home: index.md
+  - Getting started:
+    - Prerequisites: getting-started/prerequisites.md
+    - Installation: getting-started/installation.md
+    - First party: getting-started/first-party.md
+  - Features & requirements: features.md
+  - Guides:
+    - Songs: guide/songs.md
+    - Artists & albums: guide/artists-and-albums.md
+    - Queue & voting: guide/queue-and-voting.md
+    - Playlists: guide/playlists.md
+    - Players, history & achievements: guide/players-history-achievements.md
+    - Settings: guide/settings.md
+    - Store & charts: guide/store.md
+    - Jumbotron: guide/jumbotron.md
+    - Labs: guide/labs.md
+  - USDX bridge:
+    - Standard vs patched: usdx-bridge/overview.md
+    - Installing the patch: usdx-bridge/install.md
+    - Bridge file reference: usdx-bridge/files.md
+  - Reference:
+    - Configuration: reference/configuration.md
+    - HTTP API: reference/api.md
+    - Troubleshooting: reference/troubleshooting.md
