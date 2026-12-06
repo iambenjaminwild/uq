@@ -11,6 +11,9 @@ type Tab = 'songs' | 'artists' | 'albums' | 'history' | 'playlists' | 'store' | 
 type SortMode = 'title' | 'artist' | 'year' | 'bpm' | 'votes' | 'newest';
 type ViewMode = 'grid' | 'list';
 
+/** USDX rating tiers (same thresholds as TScreenScore) indexed 0-7. */
+const RATING_NAMES = ['Tone Deaf', 'Amateur', 'Wannabe', 'Hopeful', 'Rising Star', 'Lead Singer', 'Superstar', 'ULTRASTAR'];
+
 function fmtTime(sec: number) {
   const s = Math.max(0, Math.floor(sec));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -1057,9 +1060,9 @@ export default function App() {
       {showPending && (
         <PendingModal party={party} onClose={() => setShowPending(false)} />
       )}
-      {showNowPlaying && (usdxNow?.state === 'playing' || nowSong) && (
+      {showNowPlaying && (usdxNow?.state === 'playing' || usdxNow?.state === 'result' || nowSong) && (
         <NowPlayingModal
-          np={usdxNow?.state === 'playing' ? usdxNow : null}
+          np={usdxNow && (usdxNow.state === 'playing' || usdxNow.state === 'result') ? usdxNow : null}
           fallbackSong={nowSong}
           party={party} history={historyEntries}
           reactionsEnabled={labs.enabled && labs.jumbotron && labs.reactions}
@@ -1934,6 +1937,7 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
   const [hostMsg, setHostMsg] = useState('');
   const [isHost, setIsHost] = useState(() => !!localStorage.getItem('uq-host-pin'));
   const [showRecap, setShowRecap] = useState(false);
+  const volTimer = useRef<number | undefined>(undefined);
   const [page, setPage] = useState<'main' | 'integrations' | 'labs' | 'library' | 'jumbo'>('main');
   const [jcfg, setJcfg] = useState<JumboCfg>(jumboCfg);
   const setJumbo = (patch: Partial<JumboCfg>) => {
@@ -1998,6 +2002,11 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
   const setQueueCap = (n: number) => {
     setSettings(s => s ? { ...s, queue: { ...s.queue, maxPerSinger: n } } : s);
     api.saveSettings({ queue: { maxPerSinger: n } }).catch(() => {});
+  };
+
+  const setUsdx = (patch: { autoContinue?: number; deck?: boolean }) => {
+    setSettings(s => s ? { ...s, usdx: { autoContinue: 30, deck: true, ...s.usdx, ...patch } } : s);
+    api.saveSettings({ usdx: patch }).catch(() => {});
   };
 
   const saveHostPin = async () => {
@@ -2265,6 +2274,26 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               <input type="number" min={0} max={20} value={settings?.queue.maxPerSinger ?? 0}
                 onChange={e => setQueueCap(Math.max(0, Math.min(20, Number(e.target.value) || 0)))}
                 disabled={!!settings?.host.pinSet && !isHost} style={{ width: 46 }} />
+            </label>
+            <label className="chip" style={{ cursor: 'default', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="USDX master volume — applies immediately (needs the remote lab on)">
+              Volume
+              <input type="range" min={0} max={100} defaultValue={100} style={{ width: 90 }}
+                disabled={!!settings?.host.pinSet && !isHost}
+                onChange={e => { const v = Number(e.target.value); volTimer.current && clearTimeout(volTimer.current); volTimer.current = window.setTimeout(() => api.usdxVolume(v).catch(() => {}), 150); }} />
+            </label>
+            <label className="chip" style={{ cursor: 'default', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="Seconds to linger on the score screen before returning to the song browser — 0 = never skip">
+              Results for
+              <input type="number" min={0} max={300} value={settings?.usdx?.autoContinue ?? 30}
+                onChange={e => setUsdx({ autoContinue: Math.max(0, Math.min(300, Number(e.target.value) || 0)) })}
+                disabled={!!settings?.host.pinSet && !isHost} style={{ width: 46 }} />s
+            </label>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="Highlight the next queued song in the USDX song browser so the room sees what's coming">
+              <input type="checkbox" checked={settings?.usdx?.deck ?? true}
+                onChange={() => setUsdx({ deck: !(settings?.usdx?.deck ?? true) })}
+                disabled={!!settings?.host.pinSet && !isHost} /> On-deck highlight
             </label>
             <button className="btn small" title="Stop playback and return USDX to the song browser"
               onClick={() => { api.usdxCommand('stop').then(() => setMsg('Stop sent to USDX.')).catch(e => setMsg((e as Error).message)); }}>
@@ -3091,6 +3120,7 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, onClose }
   }, []);
 
   const np = usdxNow?.state === 'playing' ? usdxNow : null;
+  const res = usdxNow?.state === 'result' ? usdxNow : null;
   const npSong = np?.songId ? songs.find(s => s.id === np.songId) ?? null : null;
   const cover = npSong?.hasCover ? mediaUrl(npSong.id, 'cover') : null;
   const next3 = party?.queue.slice(0, 3) ?? [];
@@ -3105,14 +3135,14 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, onClose }
   }, [history]);
   const idleSlides = ['upnext', 'cta', ...(tonightTop.length ? ['lb'] : [])];
   useEffect(() => {
-    if (np || cfg.attract === false) return;
+    if (np || res || cfg.attract === false) return;
     const t = setInterval(() => setSlideIdx(i => i + 1), 8000);
     return () => clearInterval(t);
-  }, [np, cfg.attract]);
+  }, [np, res, cfg.attract]);
   const slide = idleSlides[slideIdx % idleSlides.length];
 
   // crowd cam: the jumbotron device's camera fills the idle screen
-  const wantCam = !np && cfg.cam === true;
+  const wantCam = !np && !res && cfg.cam === true;
   useEffect(() => {
     if (!wantCam) { setCamOn(false); return; }
     let stream: MediaStream | null = null, cancelled = false;
@@ -3170,7 +3200,7 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, onClose }
         <div className="jumbo-np">
           {np ? (
             <>
-              <div className="jumbo-eyebrow">NOW PLAYING</div>
+              <div className="jumbo-eyebrow">NOW PLAYING{np.paused ? ' · PAUSED' : ''}</div>
               {cover && <div className="jumbo-cover" style={{ backgroundImage: `url(${cover})` }} />}
               <div className="jumbo-title">{np.title || npSong?.title || 'Unknown'}</div>
               <div className="jumbo-artist">{np.artist || npSong?.artist || ''}</div>
@@ -3187,6 +3217,21 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, onClose }
                 </div>
               )}
             </>
+          ) : res ? (
+            <div className="jumbo-result">
+              <div className="jumbo-eyebrow">RESULTS</div>
+              <div className="jumbo-title">{res.title}</div>
+              <div className="jumbo-artist">{res.artist}</div>
+              <div className="jumbo-result-players">
+                {(res.result?.players ?? []).map((p, i) => (
+                  <div className="jumbo-result-row" key={i}>
+                    <span className="jumbo-result-name">{p.name}</span>
+                    <span className="jumbo-result-rating">{RATING_NAMES[p.rating] ?? ''}</span>
+                    <span className="jumbo-result-score">{p.score.toLocaleString()}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
           ) : camOn ? (
             <div className="jumbo-camwrap">
               <video className="jumbo-cam" ref={videoRef} autoPlay muted playsInline />
@@ -3288,13 +3333,18 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, o
     posAnchor.current = { pos: np.pos, at: Date.now() };
 
   useEffect(() => {
-    if (!np) return;
+    if (!np || np.paused) return;
     const t = setInterval(() => {
       const a = posAnchor.current;
       setElapsed(a.pos >= 0 ? a.pos * 1000 + (Date.now() - a.at) : Math.max(0, Date.now() - np.at));
     }, 500);
     return () => clearInterval(t);
-  }, [np]);
+  }, [np, np?.paused]);
+
+  // pause freezes the anchor so elapsed doesn't drift while paused
+  useEffect(() => {
+    if (np?.paused) posAnchor.current = { ...posAnchor.current, at: Date.now() };
+  }, [np?.paused]);
 
   const lyrics = song?.lyrics ?? [];
   const dur = song ? Math.max(0, (song.endMs ?? song.lengthMs ?? 0) - (song.startMs ?? 0)) : 0;
@@ -3330,17 +3380,28 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, o
         <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
         <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
         <div className="nps-hero" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
-          <div className="nps-eyebrow"><span className="eq"><i /><i /><i /></span> NOW PLAYING</div>
+          <div className="nps-eyebrow"><span className="eq"><i /><i /><i /></span>
+            {np?.state === 'result' ? ' RESULTS' : np?.paused ? ' PAUSED' : ' NOW PLAYING'}</div>
           <h2>{title}</h2>
           <div className="nps-artist">{artist}</div>
-          {singer && <div className="nps-singer"><i className="bi bi-mic-fill" /> {singer} is singing</div>}
+          {np?.state === 'result' && np.result ? (
+            <div className="nps-result">
+              {np.result.players.map((p, i) => (
+                <div className="nps-result-row" key={i}>
+                  <span className="nps-result-name">{p.name}</span>
+                  <span className="nps-result-rating">{RATING_NAMES[p.rating] ?? ''}</span>
+                  <span className="nps-result-score">{p.score.toLocaleString()}</span>
+                </div>
+              ))}
+            </div>
+          ) : singer && <div className="nps-singer"><i className="bi bi-mic-fill" /> {singer} is singing</div>}
           {np?.score != null && (
             <div className="nps-score">
               <ScoreBar label={duetSingers[0] ?? singer ?? 'P1'} value={np.score} />
               {np.score2 != null && <ScoreBar label={duetSingers[1] ?? 'P2'} value={np.score2} />}
             </div>
           )}
-          {np && <div className="nps-time">{mm}:{String(ss).padStart(2, '0')} elapsed</div>}
+          {np && np.state !== 'result' && <div className="nps-time">{mm}:{String(ss).padStart(2, '0')} elapsed</div>}
         </div>
         <div className="body">
           {reactionsEnabled && (

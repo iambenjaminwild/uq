@@ -27,11 +27,21 @@ export function useParty(): PartyState | null {
   return state;
 }
 
+export interface UsdxResultPlayer {
+  name: string; score: number; golden: number; line: number; rating: number;
+}
+
 export interface UsdxNow {
-  state: 'playing' | 'idle' | string;
+  state: 'playing' | 'idle' | 'result' | string;
   artist: string;
   title: string;
   songId: string | null;
+  /** which USDX screen is up while idle (browser/name/main/other/score) */
+  screen?: string;
+  /** the sing screen is paused */
+  paused?: boolean;
+  /** final results from the score screen, when reported */
+  result?: { players: UsdxResultPlayer[] };
   /** live playback position in seconds, when the patched USDX reports it */
   pos?: number;
   /** running score (0–10000) for players 1 and 2, when reported */

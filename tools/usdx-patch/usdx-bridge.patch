@@ -364,7 +364,7 @@ index c887dde..153356e 100644
    ULog,
    UMenuStatic,
    UNote,
-+  UNowPlaying,
++  URemoteCommands,
    UPathUtils,
    UScreenPopup,
    UScreenSong,
@@ -372,7 +372,7 @@ index c887dde..153356e 100644
    FinishScreenDraw := false;
    PreviewEnd := 0;
  
-+  UNowPlaying.ReportNowPlayingIdle;
++  URemoteCommands.ReportScoreResult;
 +
    {**
     * Turn backgroundmusic on

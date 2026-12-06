@@ -1662,3 +1662,23 @@ html { background: var(--bg); }
 .roulette-partner { font-size: 15px; color: var(--fg); display: flex; align-items: center;
   gap: 6px; justify-content: center; }
 .roulette-partner .bi { color: var(--accent); }
+
+/* ---------- instant results (score screen report) ---------- */
+.jumbo-result { display: flex; flex-direction: column; align-items: center; gap: 6px;
+  animation: toast-in .3s ease both; }
+.jumbo-result-players { display: flex; flex-direction: column; gap: 12px; margin-top: 18px;
+  width: min(560px, 82%); }
+.jumbo-result-row { display: flex; align-items: baseline; gap: 16px;
+  font-variant-numeric: tabular-nums; }
+.jumbo-result-name { font-size: 24px; font-weight: 700; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jumbo-result-rating { flex: 1; font-size: 17px; font-weight: 800; color: var(--accent);
+  text-transform: uppercase; letter-spacing: 1px; }
+.jumbo-result-score { font-size: 30px; font-weight: 800; color: #fbbf24; }
+.nps-result { display: flex; flex-direction: column; gap: 8px; margin-top: 10px;
+  position: relative; z-index: 1; }
+.nps-result-row { display: flex; align-items: baseline; gap: 10px; font-variant-numeric: tabular-nums; }
+.nps-result-name { font-weight: 700; color: #fff; }
+.nps-result-rating { flex: 1; font-size: 12px; font-weight: 800; color: var(--accent);
+  text-transform: uppercase; letter-spacing: .5px; }
+.nps-result-score { font-size: 18px; font-weight: 800; color: #fbbf24; }

@@ -25,6 +25,11 @@ uses
 
 procedure PollRemoteCommands;
 
+{ Writes the score-screen results (names, scores, golden notes, ratings) into
+  the now-playing state file so UltraQueue can show them instantly. Called
+  from TScreenScore.OnShow. }
+procedure ReportScoreResult;
+
 { Songs root the bridge files live in (PATH_NONE when unknown). }
 function RemoteSongsDir: IPath;
 
@@ -47,6 +52,8 @@ uses
   UNowPlaying,
   UNote,
   UPathUtils,
+  UScreenSingController,
+  UScreenSong,
   USongs;
 
 const
@@ -59,6 +66,7 @@ var
   CachedPlayersFile: IPath = nil;
   LastPollTicks: cardinal = 0;
   LastPlayersStamp: TDateTime = 0;
+  LastScreenName: UTF8String = '';
 
 function CommandPathFor(const SongDir: IPath): IPath;
 var
@@ -298,12 +306,46 @@ begin
   Log.LogInfo('RemoteCommands: avatar set for player 1 (' + Name + ')', 'URemote');
 end;
 
+{ Rating tier for a total score — same thresholds as TScreenScore.ShowRating:
+  0 Tone Deaf, 1 Amateur, 2 Wannabe, 3 Hopeful, 4 Rising Star, 5 Lead Singer,
+  6 Superstar, 7 Ultrastar. }
+function ScoreRating(const Score: integer): integer;
+begin
+  if Score >= 9010 then Result := 7
+  else if Score >= 8510 then Result := 6
+  else if Score >= 7510 then Result := 5
+  else if Score >= 6010 then Result := 4
+  else if Score >= 5010 then Result := 3
+  else if Score >= 4010 then Result := 2
+  else if Score >= 2010 then Result := 1
+  else Result := 0;
+end;
+
+procedure ReportScoreResult;
+var
+  P: integer;
+  Lines: UTF8String;
+begin
+  Lines := '';
+  for P := 0 to PlayersPlay - 1 do
+  begin
+    if P >= Length(Player) then Break;
+    Lines := Lines +
+      'p' + IntToStr(P + 1) + 'name=' + Player[P].Name + #10 +
+      'p' + IntToStr(P + 1) + 'score=' + IntToStr(Player[P].ScoreTotalInt) + #10 +
+      'p' + IntToStr(P + 1) + 'golden=' + IntToStr(Player[P].ScoreGoldenInt) + #10 +
+      'p' + IntToStr(P + 1) + 'line=' + IntToStr(Player[P].ScoreLineInt) + #10 +
+      'p' + IntToStr(P + 1) + 'rating=' + IntToStr(ScoreRating(Player[P].ScoreTotalInt)) + #10;
+  end;
+  UNowPlaying.ReportNowPlayingResult(Lines);
+end;
+
 procedure ExecuteCommand(const Content: UTF8String; const CommandFile: IPath);
 var
   Lines: TStringList;
-  Action, Artist, Title, TsStr, P1Name, P2Name, AvatarParam: UTF8String;
+  Action, Artist, Title, TsStr, P1Name, P2Name, AvatarParam, LevelStr: UTF8String;
   HasAvatar: boolean;
-  SongIndex, I: integer;
+  SongIndex, I, Level: integer;
   Ts, NowEpoch: Int64;
 begin
   Lines := TStringList.Create;
@@ -317,6 +359,7 @@ begin
     P2Name := UTF8Encode(Lines.Values['p2']);
     HasAvatar := Lines.IndexOfName('avatar') >= 0;
     AvatarParam := UTF8Encode(Lines.Values['avatar']);
+    LevelStr := UTF8Encode(Lines.Values['level']);
   finally
     Lines.Free;
   end;
@@ -371,6 +414,57 @@ begin
        (Display.CurrentScreen = @ScreenSing) then
       Display.FadeTo(@ScreenSong);
     Log.LogInfo('RemoteCommands: stop requested', 'URemote');
+  end
+  else if SameText(Action, 'pause') then
+  begin
+    // ScreenSing.Pause toggles pause mode (music + video + lyrics timer)
+    if Assigned(Display) and Assigned(Display.CurrentScreen) and
+       (Display.CurrentScreen = @ScreenSing) and Assigned(ScreenSing) then
+    begin
+      ScreenSing.Pause;
+      Log.LogInfo('RemoteCommands: pause toggled', 'URemote');
+    end;
+  end
+  else if SameText(Action, 'skip') then
+  begin
+    // jump straight to the score screen with whatever points were sung
+    if Assigned(Display) and Assigned(Display.CurrentScreen) and
+       (Display.CurrentScreen = @ScreenSing) then
+    begin
+      Display.FadeTo(@ScreenScore);
+      Log.LogInfo('RemoteCommands: skipped to score screen', 'URemote');
+    end;
+  end
+  else if SameText(Action, 'continue') then
+  begin
+    // leave the score screen back to the song browser (auto-skip)
+    if Assigned(Display) and Assigned(Display.CurrentScreen) and
+       (Display.CurrentScreen = @ScreenScore) then
+    begin
+      Display.FadeTo(@ScreenSong);
+      Log.LogInfo('RemoteCommands: continue past score screen', 'URemote');
+    end;
+  end
+  else if SameText(Action, 'volume') then
+  begin
+    Level := StrToIntDef(LevelStr, -1);
+    if (Level >= 0) and (Level <= 100) then
+    begin
+      SetAudioVolumePercent(Level);
+      Log.LogInfo('RemoteCommands: volume set to ' + IntToStr(Level), 'URemote');
+    end;
+  end
+  else if SameText(Action, 'deck') then
+  begin
+    // highlight a song in the browser without starting it ("on deck")
+    SongIndex := FindSongIndex(Artist, Title);
+    if (SongIndex >= 0) and Assigned(Display) and Assigned(Display.CurrentScreen) and
+       (Display.CurrentScreen = @ScreenSong) and Assigned(ScreenSong) then
+    begin
+      CatSongs.Selected := SongIndex;
+      ScreenSong.SelectSong(SongIndex);
+      Log.LogInfo('RemoteCommands: deck highlight "' + Artist + ' - ' + Title + '"', 'URemote');
+    end;
   end;
 end;
 
@@ -532,7 +626,7 @@ procedure PollRemoteCommands;
 var
   NowTicks: cardinal;
   FS: TFileStream;
-  Buf: UTF8String;
+  Buf, CurScreen: UTF8String;
   S1, S2: integer;
 begin
   NowTicks := SDL_GetTicks;
@@ -555,8 +649,27 @@ begin
     S1 := 0; S2 := 0;
     if Length(Player) >= 1 then S1 := Player[0].ScoreTotalInt;
     if (Length(Player) >= 2) and (PlayersPlay >= 2) then S2 := Player[1].ScoreTotalInt;
-    UNowPlaying.ReportNowPlayingPos(LyricsState.GetCurrentTime, S1, S2);
-  end;
+    UNowPlaying.ReportNowPlayingPos(LyricsState.GetCurrentTime, S1, S2,
+      Assigned(ScreenSing) and ScreenSing.Paused);
+    LastScreenName := 'sing';
+  end
+  else if Assigned(Display) and Assigned(Display.CurrentScreen) and
+          (Display.CurrentScreen <> @ScreenScore) then
+  begin
+    // idle heartbeat naming the current screen (browser/name/main/...) — the
+    // score screen is excluded so we never clobber the result file it wrote
+    if Display.CurrentScreen = @ScreenSong then CurScreen := 'browser'
+    else if Display.CurrentScreen = @ScreenName then CurScreen := 'name'
+    else if Display.CurrentScreen = @ScreenMain then CurScreen := 'main'
+    else CurScreen := 'other';
+    if CurScreen <> LastScreenName then
+    begin
+      LastScreenName := CurScreen;
+      UNowPlaying.ReportNowPlayingScreen(CurScreen);
+    end;
+  end
+  else
+    LastScreenName := 'score';
 
   if not FileExists(CachedCommandFile.ToNative) then
     Exit;

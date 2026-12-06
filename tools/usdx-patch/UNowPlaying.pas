@@ -17,7 +17,9 @@ uses
   USong;
 
 procedure ReportNowPlaying(const Song: TSong);
-procedure ReportNowPlayingPos(const Seconds: double; const Score1, Score2: integer);
+procedure ReportNowPlayingPos(const Seconds: double; const Score1, Score2: integer; const Paused: boolean);
+procedure ReportNowPlayingResult(const PlayerLines: UTF8String);
+procedure ReportNowPlayingScreen(const Screen: UTF8String);
 procedure ReportNowPlayingIdle;
 
 implementation
@@ -27,7 +29,8 @@ uses
   SysUtils,
   ULog,
   UPath,
-  UPathUtils;
+  UPathUtils,
+  USongs;
 
 const
   STATE_FILE_NAME = 'usdx-nowplaying.json';
@@ -38,6 +41,7 @@ var
   LastTitle: UTF8String = '';
   Playing: boolean = false;
   LastReportedPos: double = -1;
+  LastPaused: boolean = false;
 
 function NowPlayingPathFor(const SongDir: IPath): IPath;
 var
@@ -101,6 +105,7 @@ begin
   LastTitle := Song.Title;
   Playing := true;
   LastReportedPos := 0;
+  LastPaused := false;
 
   C := 'state=playing'#10 +
        'artist=' + LastArtist + #10 +
@@ -109,11 +114,12 @@ begin
   WriteNowPlayingFile(CachedFile, C);
 end;
 
-{ Rewrites the state file with the current playhead position (seconds) and the
-  running score of players 1/2 (0 = none / fewer than 2 singing). Called from
-  the remote-commands poll while the sing screen is up; artist/title are
-  replayed from the last ReportNowPlaying call so the file stays complete. }
-procedure ReportNowPlayingPos(const Seconds: double; const Score1, Score2: integer);
+{ Rewrites the state file with the current playhead position (seconds), the
+  running score of players 1/2 (0 = none / fewer than 2 singing) and the pause
+  flag. Called from the remote-commands poll while the sing screen is up;
+  artist/title are replayed from the last ReportNowPlaying call so the file
+  stays complete. }
+procedure ReportNowPlayingPos(const Seconds: double; const Score1, Score2: integer; const Paused: boolean);
 var
   C: UTF8String;
   FS: TFormatSettings;
@@ -121,9 +127,10 @@ begin
   if (not Playing) or (not Assigned(CachedFile)) or CachedFile.Equals(PATH_NONE()) then
     Exit;
   // the caller polls at 2 Hz; once a second is plenty for lyric sync
-  if (Seconds >= LastReportedPos) and (Seconds - LastReportedPos < 0.9) then
+  if (Seconds >= LastReportedPos) and (Seconds - LastReportedPos < 0.9) and (Paused = LastPaused) then
     Exit;
   LastReportedPos := Seconds;
+  LastPaused := Paused;
 
   FS := DefaultFormatSettings;
   FS.DecimalSeparator := '.';
@@ -131,10 +138,49 @@ begin
        'artist=' + LastArtist + #10 +
        'title=' + LastTitle + #10 +
        'pos=' + FloatToStrF(Seconds, ffFixed, 15, 1, FS) + #10;
+  if Paused then
+    C := C + 'paused=1'#10;
   if Score1 > 0 then
     C := C + 'score=' + IntToStr(Score1) + #10;
   if Score2 > 0 then
     C := C + 'score2=' + IntToStr(Score2) + #10;
+  WriteNowPlayingFile(CachedFile, C);
+end;
+
+{ Writes the final results when the score screen appears. PlayerLines is a
+  prebuilt block of "p<n>name=/score=/golden=/line=/rating=" lines built by the
+  caller (which can reach the Player records). }
+procedure ReportNowPlayingResult(const PlayerLines: UTF8String);
+var
+  C: UTF8String;
+begin
+  Playing := false;
+  if (not Assigned(CachedFile)) or CachedFile.Equals(PATH_NONE()) then
+    Exit;
+  C := 'state=result'#10 +
+       'screen=score'#10 +
+       'artist=' + LastArtist + #10 +
+       'title=' + LastTitle + #10 +
+       PlayerLines;
+  WriteNowPlayingFile(CachedFile, C);
+end;
+
+{ Idle-state heartbeat naming the screen USDX is currently on, so the server
+  can tell "sitting in the song browser" from "name select" etc. Never called
+  while a song plays or while the score screen holds the result file. }
+procedure ReportNowPlayingScreen(const Screen: UTF8String);
+var
+  C: UTF8String;
+begin
+  if (not Assigned(CachedFile)) or CachedFile.Equals(PATH_NONE()) then
+  begin
+    // no song has played yet — derive the state path from the first song root
+    if (CatSongs = nil) or (Length(CatSongs.Song) = 0) then Exit;
+    CachedFile := NowPlayingPathFor(CatSongs.Song[0].Path);
+    if (not Assigned(CachedFile)) or CachedFile.Equals(PATH_NONE()) then Exit;
+  end;
+  C := 'state=idle'#10 +
+       'screen=' + Screen + #10;
   WriteNowPlayingFile(CachedFile, C);
 end;
 

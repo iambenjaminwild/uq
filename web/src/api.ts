@@ -207,6 +207,7 @@ export interface Settings {
   labs: Labs;
   queue: { fairness: boolean; maxPerSinger: number };
   backup?: { auto: boolean };
+  usdx?: { autoContinue: number; deck: boolean };
   host: { approval: boolean; songApproval: boolean; pinSet: boolean };
   settingsPath: string;
 }
@@ -287,6 +288,7 @@ export const api = {
     labs?: Partial<Labs>;
     queue?: { fairness?: boolean; maxPerSinger?: number };
     backup?: { auto?: boolean };
+    usdx?: { autoContinue?: number; deck?: boolean };
     host?: { approval?: boolean; songApproval?: boolean; pin?: string };
   }) =>
     req<{ ok: boolean }>('PUT', '/api/settings', data),
@@ -368,8 +370,10 @@ export const api = {
     req('POST', `/api/party/queue/${encodeURIComponent(songId)}/move`, { index }),
   queueClear: () => req('POST', '/api/party/queue/clear'),
   nowPlaying: (songId: string | null) => req('POST', '/api/party/nowplaying', { songId, playerId: playerId() }),
-  usdxCommand: (action: 'play' | 'stop' | 'pause' | 'skip' | 'restart', songId?: string) =>
+  usdxCommand: (action: 'play' | 'stop' | 'pause' | 'skip' | 'continue' | 'restart', songId?: string) =>
     req<{ ok: boolean }>('POST', '/api/usdx/command', { action, songId, playerId: playerId() }),
+  usdxVolume: (level: number) =>
+    req<{ ok: boolean }>('POST', '/api/usdx/command', { action: 'volume', level }),
   getAutoQueue: () => req<{ enabled: boolean }>('GET', '/api/usdx/autoqueue'),
   setAutoQueue: (enabled: boolean) =>
     req<{ ok: boolean; enabled: boolean }>('POST', '/api/usdx/autoqueue', { enabled }),

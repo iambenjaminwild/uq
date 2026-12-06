@@ -74,6 +74,10 @@ const host = { approval: false, songApproval: false, pin: '' };
 /** Max queued songs per singer (0 = unlimited) — set in Settings → Host controls. */
 let queueMaxPerSinger = 0;
 let autoBackup = false;
+// score-screen auto-continue (sec, 0 = off) and browser deck highlight
+let usdxAutoContinue = 30;
+let usdxDeck = true;
+let lastDeckKey: string | null = null;
 let savedVariantLinks: [string, string][] = [];
 let savedQueueFairness = false;
 try {
@@ -112,6 +116,12 @@ try {
   if (saved.backup && typeof saved.backup === 'object') {
     const b = saved.backup as Record<string, unknown>;
     if (typeof b.auto === 'boolean') autoBackup = b.auto;
+  }
+  if (saved.usdx && typeof saved.usdx === 'object') {
+    const u = saved.usdx as Record<string, unknown>;
+    if (typeof u.autoContinue === 'number')
+      usdxAutoContinue = Math.max(0, Math.min(300, Math.round(u.autoContinue)));
+    if (typeof u.deck === 'boolean') usdxDeck = u.deck;
   }
   if (saved.host && typeof saved.host === 'object') {
     const h = saved.host as Record<string, unknown>;
@@ -216,7 +226,12 @@ party.onChange(broadcastParty);
 // a song starts/ends. We poll it and broadcast changes to clients.
 const NOWPLAYING_FILE = path.join(config.songsDir, 'usdx-nowplaying.json');
 let lastNpRaw: string | null = null;
-let lastNpPayload: { state: string; artist: string; title: string; songId: string | null; pos?: number; score?: number; score2?: number; at: number } | null = null;
+interface NpResultPlayer { name: string; score: number; golden: number; line: number; rating: number }
+let lastNpPayload: {
+  state: string; artist: string; title: string; songId: string | null;
+  screen?: string; paused?: boolean; result?: { players: NpResultPlayer[] };
+  pos?: number; score?: number; score2?: number; at: number;
+} | null = null;
 
 function readNowPlaying() {
   let raw: string;
@@ -230,15 +245,34 @@ function readNowPlaying() {
   }
   const artist = kv.get('artist') ?? '';
   const title = kv.get('title') ?? '';
-  const state = kv.get('state') === 'playing' ? 'playing' : 'idle';
+  const rawState = kv.get('state');
+  const state = rawState === 'playing' ? 'playing' : rawState === 'result' ? 'result' : 'idle';
+  const screen = kv.get('screen') || undefined;
+  const paused = kv.get('paused') === '1';
   const posNum = Number(kv.get('pos'));
   const pos = Number.isFinite(posNum) ? posNum : undefined;
   const scoreNum = Number(kv.get('score'));
   const score = Number.isFinite(scoreNum) && scoreNum > 0 ? scoreNum : undefined;
   const score2Num = Number(kv.get('score2'));
   const score2 = Number.isFinite(score2Num) && score2Num > 0 ? score2Num : undefined;
+  let result: { players: NpResultPlayer[] } | undefined;
+  if (state === 'result') {
+    const players: NpResultPlayer[] = [];
+    for (let i = 1; i <= 6; i++) {
+      const name = kv.get(`p${i}name`);
+      if (!name) break;
+      players.push({
+        name,
+        score: Number(kv.get(`p${i}score`)) || 0,
+        golden: Number(kv.get(`p${i}golden`)) || 0,
+        line: Number(kv.get(`p${i}line`)) || 0,
+        rating: Number(kv.get(`p${i}rating`)) || 0,
+      });
+    }
+    result = { players };
+  }
   let songId: string | null = null;
-  if (state === 'playing') {
+  if (state !== 'idle' && (artist || title)) {
     const key = `${artist} : ${title}`;
     songId = library.byArtistTitle.get(key)?.id
       ?? library.songs.find(s => s.artistTitle.toLowerCase() === key.toLowerCase())?.id
@@ -251,6 +285,9 @@ function readNowPlaying() {
     && lastNpPayload?.artist === artist && lastNpPayload?.title === title;
   lastNpPayload = {
     state, artist, title, songId,
+    ...(screen !== undefined ? { screen } : {}),
+    ...(paused ? { paused } : {}),
+    ...(result ? { result } : {}),
     ...(pos !== undefined ? { pos } : {}),
     ...(score !== undefined ? { score } : {}),
     ...(score2 !== undefined ? { score2 } : {}),
@@ -258,6 +295,27 @@ function readNowPlaying() {
   };
   io.emit('usdxNow', lastNpPayload);
   maybeAutoAdvance(prevState, state);
+  if (prevState !== 'result' && state === 'result' && result) {
+    applyResultScores(result, songId, artist, title);
+    if (usdxAutoContinue > 0) {
+      const seen = lastNpRaw;
+      setTimeout(() => {
+        // only continue if the score screen is still up — a queued song may
+        // have started in the meantime
+        if (lastNpPayload?.state === 'result' && lastNpRaw === seen)
+          sendUsdxCommand('continue');
+      }, usdxAutoContinue * 1000).unref();
+    }
+  }
+  // "on deck": when USDX sits in the song browser, highlight the queue head
+  if (usdxDeck && state === 'idle' && screen === 'browser') {
+    const head = party.snapshot(library).queue[0];
+    const key = head?.song ? `${head.song.artist} : ${head.song.title}` : null;
+    if (key && key !== lastDeckKey) {
+      lastDeckKey = key;
+      sendUsdxCommand('deck', head!.song!.artist, head!.song!.title);
+    }
+  }
 }
 setInterval(readNowPlaying, 1500).unref();
 
@@ -272,12 +330,15 @@ const COMMAND_TTL_MS = 120_000;
 // touch USDX's avatar, '' = clear it). USDX installs it into its avatar dir.
 const USDX_AVATAR_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 
-function sendUsdxCommand(action: 'play' | 'stop' | 'pause' | 'skip', artist = '', title = '', p1 = '', p2 = '', avatar: string | null = null) {
+function sendUsdxCommand(action: 'play' | 'stop' | 'pause' | 'skip' | 'continue' | 'volume' | 'deck',
+  artist = '', title = '', p1 = '', p2 = '', avatar: string | null = null,
+  extra?: Record<string, string>) {
   const clean = (s: string) => s.replace(/[\r\n=]/g, ' ').trim().slice(0, 200);
   fs.writeFileSync(COMMAND_FILE,
     `action=${action}\nartist=${clean(artist)}\ntitle=${clean(title)}\n` +
     (p1 ? `p1=${clean(p1)}\n` : '') + (p2 ? `p2=${clean(p2)}\n` : '') +
     (avatar !== null ? `avatar=${clean(avatar)}\n` : '') +
+    (extra ? Object.entries(extra).map(([k, v]) => `${k}=${clean(v)}\n`).join('') : '') +
     `ts=${Math.floor(Date.now() / 1000)}\n`);
 }
 
@@ -293,9 +354,40 @@ function saveAutoQueue() {
 const AUTO_ADVANCE_DELAY_MS = 12_000;
 let autoAdvanceTimer: NodeJS.Timeout | null = null;
 
+/** Instant results: when the score screen reports final scores, fold them
+ *  into the history entry recorded when the song started. */
+function applyResultScores(result: { players: NpResultPlayer[] }, songId: string | null, artist: string, title: string) {
+  const since = Date.now() - 10 * 60 * 1000;
+  const uqNameFor = (usdxName: string) =>
+    players.list().find(x => x.usdxName === usdxName)?.name ?? usdxName;
+  for (let i = uqHistory.length - 1; i >= 0; i--) {
+    const e = uqHistory[i];
+    if (e.at < since) break;
+    const match = songId
+      ? e.songId === songId
+      : e.title === title && e.artist === artist;
+    if (!match) continue;
+    let changed = false;
+    for (const p of result.players) {
+      const uq = uqNameFor(p.name);
+      if (e.singer === uq || e.singer === p.name) {
+        if (e.score === undefined) { e.score = p.score; changed = true; }
+      } else if (e.partner === uq || e.partner === p.name) {
+        if (e.score2 === undefined) { e.score2 = p.score; changed = true; }
+      } else if (!e.partner && e.score === undefined) {
+        // entry without a partner/name match — credit the first player
+        e.score = p.score; changed = true;
+      }
+      if (p.score >= 9000) checkBadges(uq, undefined, p.score);
+    }
+    if (changed) saveHistory();
+    break;
+  }
+}
+
 function maybeAutoAdvance(prevState: string | undefined, state: string) {
   if (autoAdvanceTimer) { clearTimeout(autoAdvanceTimer); autoAdvanceTimer = null; }
-  if (prevState !== 'playing' || state !== 'idle' || !autoQueue) return;
+  if (prevState !== 'playing' || (state !== 'idle' && state !== 'result') || !autoQueue) return;
   autoAdvanceTimer = setTimeout(() => {
     autoAdvanceTimer = null;
     const head = party.snapshot(library).queue[0];
@@ -919,13 +1011,14 @@ app.get('/api/settings', (_req, res) => {
     labs: { ...labs },
     queue: { fairness: party.fairness, maxPerSinger: queueMaxPerSinger },
     backup: { auto: autoBackup },
+    usdx: { autoContinue: usdxAutoContinue, deck: usdxDeck },
     host: { approval: host.approval, songApproval: host.songApproval, pinSet: !!host.pin },
     settingsPath,
   });
 });
 
 app.put('/api/settings', requirePin, (req, res) => {
-  const { usdbUser, usdbPass, llm, integrations: integ, labs: labCfg, queue: queueCfg, host: hostCfg, backup: backupCfg } = (req.body ?? {}) as {
+  const { usdbUser, usdbPass, llm, integrations: integ, labs: labCfg, queue: queueCfg, host: hostCfg, backup: backupCfg, usdx: usdxCfg } = (req.body ?? {}) as {
     usdbUser?: string; usdbPass?: string;
     llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
     integrations?: { musicbrainz?: boolean; autoCover?: boolean };
@@ -933,6 +1026,7 @@ app.put('/api/settings', requirePin, (req, res) => {
     queue?: { fairness?: boolean; maxPerSinger?: number };
     host?: { approval?: boolean; songApproval?: boolean; pin?: string };
     backup?: { auto?: boolean };
+    usdx?: { autoContinue?: number; deck?: boolean };
   };
   let saved: Record<string, unknown> = {};
   try { saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { /* fresh */ }
@@ -972,6 +1066,12 @@ app.put('/api/settings', requirePin, (req, res) => {
     if (backupCfg.auto !== undefined) autoBackup = !!backupCfg.auto;
     saved.backup = { auto: autoBackup };
     runAutoBackup(); // write today's dump immediately when toggled on
+  }
+  if (usdxCfg && typeof usdxCfg === 'object') {
+    if (usdxCfg.autoContinue !== undefined)
+      usdxAutoContinue = Math.max(0, Math.min(300, Math.round(Number(usdxCfg.autoContinue) || 0)));
+    if (usdxCfg.deck !== undefined) usdxDeck = !!usdxCfg.deck;
+    saved.usdx = { autoContinue: usdxAutoContinue, deck: usdxDeck };
   }
   if (hostCfg && typeof hostCfg === 'object') {
     if (hostCfg.approval !== undefined) host.approval = !!hostCfg.approval;
@@ -1560,9 +1660,16 @@ app.get('/api/leaderboard', (_req, res) => {
 /** Send a command to the patched USDX binary (play a song / stop). */
 app.post('/api/usdx/command', requirePin, (req, res) => {
   if (!labOn('remote')) return res.status(403).json({ error: 'USDX remote is off (Settings → Labs)' });
-  const { action, artist, title, songId, p1, p2, player, playerId } = req.body ?? {};
-  if (action === 'stop' || action === 'pause' || action === 'skip') {
+  const { action, artist, title, songId, p1, p2, player, playerId, level } = req.body ?? {};
+  if (action === 'stop' || action === 'pause' || action === 'skip' || action === 'continue') {
     sendUsdxCommand(action);
+    return res.json({ ok: true });
+  }
+  if (action === 'volume') {
+    const v = Math.round(Number(level));
+    if (!Number.isFinite(v) || v < 0 || v > 100)
+      return res.status(400).json({ error: 'level must be 0-100' });
+    sendUsdxCommand('volume', '', '', '', '', null, { level: String(v) });
     return res.json({ ok: true });
   }
   if (action === 'restart') {
@@ -1572,7 +1679,7 @@ app.post('/api/usdx/command', requirePin, (req, res) => {
     sendUsdxCommand('play', np.artist, np.title);
     return res.json({ ok: true });
   }
-  if (action !== 'play') return res.status(400).json({ error: 'action must be play, stop, pause, skip or restart' });
+  if (action !== 'play') return res.status(400).json({ error: 'action must be play, stop, pause, skip, continue, volume or restart' });
   let a = typeof artist === 'string' ? artist : '';
   let t = typeof title === 'string' ? title : '';
   if (songId) {
@@ -1928,6 +2035,7 @@ interface HistoryEntry {
   partner?: string;
   at: number;
   score?: number;
+  score2?: number;
   source: 'uq' | 'usdx';
 }
 const HISTORY_FILE = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue-history.json');
