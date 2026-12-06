@@ -7,7 +7,7 @@ import { getSocket, useParty, useUsdxNowPlaying, type UsdxNow } from './useParty
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import './styles.css';
 
-type Tab = 'songs' | 'artists' | 'albums' | 'history' | 'playlists' | 'store' | 'players';
+type Tab = 'songs' | 'artists' | 'albums' | 'history' | 'playlists' | 'store' | 'players' | 'boards';
 type SortMode = 'title' | 'artist' | 'year' | 'bpm' | 'votes' | 'newest';
 type ViewMode = 'grid' | 'list';
 
@@ -152,7 +152,6 @@ export default function App() {
     jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false,
   });
   const [profileFor, setProfileFor] = useState<string | null>(null);
-  const [showBoards, setShowBoards] = useState(false);
   const [showJumbo, setShowJumbo] = useState(() => location.hash === '#jumbo');
   const [showMic] = useState(() => location.hash === '#mic');
   const [showNowPlaying, setShowNowPlaying] = useState(false);
@@ -922,6 +921,7 @@ export default function App() {
             onOpen={s => { ensureName(); setSelected(s); }} />
         )}
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected} />}
+        {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} />}
         {tab === 'store' && <StoreView />}
       </main>
 
@@ -1090,7 +1090,8 @@ export default function App() {
             <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
             <button className="close" onClick={() => setShowPlayers(false)}><i className="bi bi-x-lg" /></button>
             <div className="body">
-              <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} roulette={labs.enabled && labs.roulette} onProfile={setProfileFor} onOpenBoards={() => setShowBoards(true)} />
+              <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} roulette={labs.enabled && labs.roulette} onProfile={setProfileFor}
+                onOpenBoards={() => { setTab('boards'); setShowPlayers(false); }} />
             </div>
           </div>
         </div>
@@ -1099,7 +1100,6 @@ export default function App() {
         <PendingModal party={party} onClose={() => setShowPending(false)} />
       )}
       {profileFor && <ProfileModal name={profileFor} onClose={() => setProfileFor(null)} />}
-      {showBoards && <LeaderboardModal onProfile={setProfileFor} onClose={() => setShowBoards(false)} />}
       {showNowPlaying && (usdxNow?.state === 'playing' || usdxNow?.state === 'result' || nowSong) && (
         <NowPlayingModal
           np={usdxNow && (usdxNow.state === 'playing' || usdxNow.state === 'result') ? usdxNow : null}
@@ -2206,6 +2206,7 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               </span>
               <i className="bi bi-chevron-right muted" />
             </button>
+            {labs.enabled && labs.remote && (
             <button className="settings-menu-row" onClick={() => setPage('usdx')}>
               <i className="bi bi-controller" />
               <span className="grow">
@@ -2214,6 +2215,7 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               </span>
               <i className="bi bi-chevron-right muted" />
             </button>
+            )}
             <button className="settings-menu-row" onClick={() => setPage('labs')}>
               <i className="bi bi-flask" />
               <span className="grow">
@@ -2301,6 +2303,31 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
           </div>
           {settings && <div className="muted small">Stored at {settings.settingsPath}</div>}
 
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>UltraStar Deluxe bridge</h3>
+          {status?.usdx ? (
+            <div className="file-checks">
+              <div className={`file-check ${status.usdx.fileFound ? 'ok' : 'bad'}`}>
+                <i className={`bi ${status.usdx.fileFound ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill'}`} />
+                <span>
+                  {status.usdx.fileFound
+                    ? `Bridge file found — ${status.usdx.state === 'playing' ? 'playing' : 'idle'}`
+                    : 'No bridge file — is the patched USDX build running with the songs share mounted?'}
+                </span>
+              </div>
+              {status.usdx.fileFound && status.usdx.lastWrite && (
+                <div className="file-check muted">
+                  <i className="bi bi-clock-history" />
+                  <span>
+                    Last update {Math.max(0, Math.round((Date.now() - status.usdx.lastWrite) / 1000))}s ago
+                    {status.usdx.state === 'playing' && status.usdx.artist
+                      ? ` — ${status.usdx.artist} - ${status.usdx.title}${status.usdx.matchedSong ? '' : ' (not in library)'}`
+                      : ''}
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : <div className="muted small">Loading…</div>}
+
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Queue link</h3>
           <p className="muted" style={{ fontSize: 13 }}>
             {status
@@ -2344,33 +2371,11 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
           </div>
           </>)}
 
-          {page === 'usdx' && (<>
+          {page === 'usdx' && labs.enabled && labs.remote && (<>
           <h2 style={{ marginTop: 8 }}>USDX remote</h2>
-          <h3 className="muted" style={{ fontSize: 14, margin: '14px 0 4px' }}>UltraStar Deluxe bridge</h3>
-          {status?.usdx ? (
-            <div className="file-checks">
-              <div className={`file-check ${status.usdx.fileFound ? 'ok' : 'bad'}`}>
-                <i className={`bi ${status.usdx.fileFound ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill'}`} />
-                <span>
-                  {status.usdx.fileFound
-                    ? `Bridge file found — ${status.usdx.state === 'playing' ? 'playing' : 'idle'}`
-                    : 'No bridge file — is the patched USDX build running with the songs share mounted?'}
-                </span>
-              </div>
-              {status.usdx.fileFound && status.usdx.lastWrite && (
-                <div className="file-check muted">
-                  <i className="bi bi-clock-history" />
-                  <span>
-                    Last update {Math.max(0, Math.round((Date.now() - status.usdx.lastWrite) / 1000))}s ago
-                    {status.usdx.state === 'playing' && status.usdx.artist
-                      ? ` — ${status.usdx.artist} - ${status.usdx.title}${status.usdx.matchedSong ? '' : ' (not in library)'}`
-                      : ''}
-                  </span>
-                </div>
-              )}
-            </div>
-          ) : <div className="muted small">Loading…</div>}
-
+          <p className="muted" style={{ fontSize: 13 }}>
+            Controls for the patched USDX build — volume, pause, and how the TV behaves between songs.
+          </p>
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Playback control</h3>
           <div className="actions" style={{ marginTop: 4 }}>
             <label className="chip" style={{ cursor: 'default', display: 'flex', alignItems: 'center', gap: 6 }}
@@ -3288,7 +3293,8 @@ function RecapModal({ onClose }: { onClose: () => void }) {
 
 // ---------- Charts & achievements ----------
 
-function LeaderboardModal({ onProfile, onClose }: { onProfile: (name: string) => void; onClose: () => void }) {
+/** Full-page leaderboard — a hidden tab (no nav button) reached from the Players sheet. */
+function LeaderboardView({ onProfile }: { onProfile: (name: string) => void }) {
   const [data, setData] = useState<LeaderboardData | null>(null);
   const [err, setErr] = useState('');
 
@@ -3299,78 +3305,73 @@ function LeaderboardModal({ onProfile, onClose }: { onProfile: (name: string) =>
   const boards = data?.boards;
 
   return (
-    <div className="modal-backdrop" style={{ zIndex: 65 }} onClick={onClose}>
-      <div className="modal" onClick={e => e.stopPropagation()}>
-        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
-        <div className="body">
-          <h2 style={{ marginTop: 8 }}><i className="bi bi-trophy" /> Charts &amp; achievements</h2>
-          {err && <div className="notice err">{err}</div>}
-          {!data && !err && <SkeletonRows count={4} />}
-          {data && (
-            <>
-              {boards && (boards.songs.length > 0 || boards.best.length > 0 || boards.avg.length > 0 || boards.badges.length > 0) ? (
-                <div className="boards-grid" style={{ marginTop: 10 }}>
-                  {([
-                    ['songs', 'bi-mic', 'Most songs'],
-                    ['best', 'bi-star', 'Best score'],
-                    ['avg', 'bi-graph-up', 'Best average'],
-                    ['badges', 'bi-award', 'Most badges'],
-                  ] as const).map(([k, ic, label]) => boards[k].length > 0 && (
-                    <div className="board-col" key={k}>
-                      <div className="board-head"><i className={`bi ${ic}`} /> {label}</div>
-                      {boards[k].map((r, i) => (
-                        <div className="board-row" key={r.name}>
-                          <span className="board-rank">{i + 1}</span>
-                          <span className="pname grow" onClick={() => onProfile(r.name)}>{r.name}</span>
-                          <span className="board-val">{r.value.toLocaleString()}</span>
-                        </div>
-                      ))}
+    <>
+      <h1 className="page-title"><i className="bi bi-trophy" /> Charts &amp; achievements</h1>
+      {err && <div className="notice err">{err}</div>}
+      {!data && !err && <SkeletonRows count={4} />}
+      {data && (
+        <>
+          {boards && (boards.songs.length > 0 || boards.best.length > 0 || boards.avg.length > 0 || boards.badges.length > 0) ? (
+            <div className="boards-grid" style={{ marginTop: 10 }}>
+              {([
+                ['songs', 'bi-mic', 'Most songs'],
+                ['best', 'bi-star', 'Best score'],
+                ['avg', 'bi-graph-up', 'Best average'],
+                ['badges', 'bi-award', 'Most badges'],
+              ] as const).map(([k, ic, label]) => boards[k].length > 0 && (
+                <div className="board-col" key={k}>
+                  <div className="board-head"><i className={`bi ${ic}`} /> {label}</div>
+                  {boards[k].map((r, i) => (
+                    <div className="board-row" key={r.name}>
+                      <span className="board-rank">{i + 1}</span>
+                      <span className="pname grow" onClick={() => onProfile(r.name)}>{r.name}</span>
+                      <span className="board-val">{r.value.toLocaleString()}</span>
                     </div>
                   ))}
                 </div>
-              ) : (
-                <div className="empty"><i className="bi bi-bar-chart" />No scores yet — sing some songs and the charts fill in.</div>
-              )}
+              ))}
+            </div>
+          ) : (
+            <div className="empty"><i className="bi bi-bar-chart" />No scores yet — sing some songs and the charts fill in.</div>
+          )}
 
-              {(data.achievements ?? []).length > 0 && (
-                <>
-                  <div className="section-title" style={{ marginTop: 16 }}>Achievements</div>
-                  <p className="muted small" style={{ margin: '0 0 8px' }}>
-                    Earn these by singing — tap a name in the charts to see who has what.
-                  </p>
-                  <div className="ach-grid">
-                    {data.achievements!.map(a => (
-                      <div key={a.id} className="ach earned" title={a.desc}>
-                        <span className="ach-ic">{a.icon}</span>
-                        <span className="ach-l">{a.label}</span>
-                        <span className="ach-d">{a.desc}</span>
-                      </div>
-                    ))}
+          {(data.achievements ?? []).length > 0 && (
+            <>
+              <div className="section-title" style={{ marginTop: 16 }}>Achievements</div>
+              <p className="muted small" style={{ margin: '0 0 8px' }}>
+                Earn these by singing — tap a name in the charts to see who has what.
+              </p>
+              <div className="ach-grid">
+                {data.achievements!.map(a => (
+                  <div key={a.id} className="ach earned" title={a.desc}>
+                    <span className="ach-ic">{a.icon}</span>
+                    <span className="ach-l">{a.label}</span>
+                    <span className="ach-d">{a.desc}</span>
                   </div>
-                </>
-              )}
-
-              {(data.profileSummaries ?? []).length > 0 && (
-                <>
-                  <div className="section-title" style={{ marginTop: 16 }}>Everyone</div>
-                  <div className="list">
-                    {[...data.profileSummaries!].sort((a, b) => b.songs - a.songs || b.best - a.best).map(s => (
-                      <div className="mini-song" key={s.name} onClick={() => onProfile(s.name)}>
-                        <div className="grow">
-                          <div className="t">{s.name}</div>
-                          <div className="s">{s.songs} songs · best {s.best.toLocaleString()} · avg {s.avg.toLocaleString()} · {s.earnedCount} badges</div>
-                        </div>
-                        <i className="bi bi-chevron-right" />
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
+                ))}
+              </div>
             </>
           )}
-        </div>
-      </div>
-    </div>
+
+          {(data.profileSummaries ?? []).length > 0 && (
+            <>
+              <div className="section-title" style={{ marginTop: 16 }}>Everyone</div>
+              <div className="list">
+                {[...data.profileSummaries!].sort((a, b) => b.songs - a.songs || b.best - a.best).map(s => (
+                  <div className="mini-song" key={s.name} onClick={() => onProfile(s.name)}>
+                    <div className="grow">
+                      <div className="t">{s.name}</div>
+                      <div className="s">{s.songs} songs · best {s.best.toLocaleString()} · avg {s.avg.toLocaleString()} · {s.earnedCount} badges</div>
+                    </div>
+                    <i className="bi bi-chevron-right" />
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </>
   );
 }
 
