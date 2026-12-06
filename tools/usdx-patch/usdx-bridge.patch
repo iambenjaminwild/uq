@@ -42,7 +42,7 @@ index df7a6ae..c911720 100644
  
    ScreenSong.Mode := smNormal;
 diff --git a/src/screens/UScreenName.pas b/src/screens/UScreenName.pas
-index 91ac791..c1bb139 100644
+index 91ac791..8dc9a02 100644
 --- a/src/screens/UScreenName.pas
 +++ b/src/screens/UScreenName.pas
 @@ -39,8 +39,10 @@ interface
@@ -319,11 +319,11 @@ index 91ac791..c1bb139 100644
 +    QRPath := Dir.Append('usdx-qr.png');
 +    if FileExists(QRPath.ToNative) then
 +    begin
-+      // join card: SCAN TO JOIN header, QR left, room code right, URL footer
++      // join card: visible panel, header top, QR left, room code right, URL footer
 +      if UqQrPanel < 0 then
 +      begin
-+        Panel.X := 570; Panel.Y := 436; Panel.W := 216; Panel.H := 160; Panel.Z := 0.9;
-+        Panel.ColR := 0.05; Panel.ColG := 0.05; Panel.ColB := 0.08; Panel.Color := '';
++        Panel.X := 560; Panel.Y := 402; Panel.W := 232; Panel.H := 172; Panel.Z := 0.9;
++        Panel.ColR := 0.09; Panel.ColG := 0.09; Panel.ColB := 0.15; Panel.Color := '';
 +        UqQrPanel := AddStaticColorRectangle(Panel);
 +      end;
 +      if UqQrStatic < 0 then
@@ -331,23 +331,23 @@ index 91ac791..c1bb139 100644
 +        UqQrStatic := Length(Statics);
 +        SetLength(Statics, UqQrStatic + 1);
 +        Statics[UqQrStatic] := TStatic.Create(Renderer.LoadTexture(QRPath));
-+        Statics[UqQrStatic].Texture.X := 582;
-+        Statics[UqQrStatic].Texture.Y := 464;
++        Statics[UqQrStatic].Texture.X := 574;
++        Statics[UqQrStatic].Texture.Y := 434;
 +        Statics[UqQrStatic].Texture.W := 96;
 +        Statics[UqQrStatic].Texture.H := 96;
 +        Statics[UqQrStatic].Texture.Z := 1;
 +      end;
 +      if UqQrCaption < 0 then
-+        UqQrCaption := AddText(572, 444, 212, 16, 0, 0, 12, 0.85, 0.85, 0.95, 1,
++        UqQrCaption := AddText(560, 410, 232, 16, 0, 0, 13, 0.9, 0.9, 0.95, 1,
 +          'SCAN TO JOIN', false, 0, 1, false);
 +      if UqQrCaption2 < 0 then
-+        UqQrCaption2 := AddText(572, 566, 212, 14, 0, 0, 10, 0.6, 0.6, 0.7, 1,
++        UqQrCaption2 := AddText(560, 546, 232, 14, 0, 0, 10, 0.55, 0.55, 0.65, 1,
 +          '', false, 0, 1, false);
 +      if UqCodeLabel < 0 then
-+        UqCodeLabel := AddText(686, 468, 96, 14, 0, 0, 10, 0.65, 0.65, 0.75, 1,
++        UqCodeLabel := AddText(684, 442, 104, 14, 0, 0, 10, 0.65, 0.65, 0.75, 0,
 +          'ROOM CODE', false, 0, 1, false);
 +      if UqCodeText < 0 then
-+        UqCodeText := AddText(686, 484, 96, 38, 0, 0, 32, 0.78, 0.55, 1, 1,
++        UqCodeText := AddText(684, 460, 104, 42, 0, 0, 30, 0.78, 0.55, 1, 0,
 +          '', false, 0, 1, false);
 +      // live content from usdx-join.txt (kept current by the main-loop poll)
 +      if UqCodeText >= 0 then

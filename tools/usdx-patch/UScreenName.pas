@@ -95,6 +95,8 @@ type
       UqQrStatic:     integer;
       UqQrCaption:    integer;
       UqQrCaption2:   integer;
+      UqCodeLabel:    integer;
+      UqCodeText:     integer;
       UqSlidersHidden: boolean;
       UqBuiltAvatars: integer;
       UqManualMode:   boolean;
@@ -668,7 +670,7 @@ end;
 procedure TScreenName.ApplyUqMode();
 var
   I: integer;
-  Clean: boolean;
+  Clean, JoinCard: boolean;
 begin
   Clean := (UqRosterCount > 0) and (not UqManualMode);
 
@@ -683,10 +685,15 @@ begin
     Text[UqRosterText[I]].Visible := Clean and
       (((I < UqRosterCount) and (I < 6)) or ((I = 6) and (UqRosterCount > 6)));
 
-  if UqQrPanel >= 0 then Statics[UqQrPanel].Visible := Clean;
-  if UqQrStatic >= 0 then Statics[UqQrStatic].Visible := Clean;
-  if UqQrCaption >= 0 then Text[UqQrCaption].Visible := Clean;
-  if UqQrCaption2 >= 0 then Text[UqQrCaption2].Visible := Clean;
+  // the join card stays up in clean mode, or always while room-code gating
+  // is on (nobody can join without seeing it — Jackbox style)
+  JoinCard := Clean or URemoteCommands.UqJoinGate;
+  if UqQrPanel >= 0 then Statics[UqQrPanel].Visible := JoinCard;
+  if UqQrStatic >= 0 then Statics[UqQrStatic].Visible := JoinCard;
+  if UqQrCaption >= 0 then Text[UqQrCaption].Visible := JoinCard;
+  if UqQrCaption2 >= 0 then Text[UqQrCaption2].Visible := JoinCard;
+  if UqCodeLabel >= 0 then Text[UqCodeLabel].Visible := JoinCard and URemoteCommands.UqJoinGate;
+  if UqCodeText >= 0 then Text[UqCodeText].Visible := JoinCard and URemoteCommands.UqJoinGate;
 
   Statics[UqManualPanel].Visible := (UqRosterCount > 0);
   Text[UqManualText].Visible := (UqRosterCount > 0);
@@ -951,6 +958,8 @@ begin
   UqQrStatic := -1;
   UqQrCaption := -1;
   UqQrCaption2 := -1;
+  UqCodeLabel := -1;
+  UqCodeText := -1;
 
   GenerateAvatars();
 
@@ -1011,6 +1020,7 @@ var
   I: integer;
   Dir, QRPath: IPath;
   Panel: TThemeStaticColorRectangle;
+  JoinUrl: UTF8String;
 begin
   inherited;
 
@@ -1073,10 +1083,11 @@ begin
     QRPath := Dir.Append('usdx-qr.png');
     if FileExists(QRPath.ToNative) then
     begin
+      // join card: visible panel, header top, QR left, room code right, URL footer
       if UqQrPanel < 0 then
       begin
-        Panel.X := 580; Panel.Y := 432; Panel.W := 200; Panel.H := 96; Panel.Z := 0.9;
-        Panel.ColR := 0.05; Panel.ColG := 0.05; Panel.ColB := 0.08; Panel.Color := '';
+        Panel.X := 560; Panel.Y := 402; Panel.W := 232; Panel.H := 172; Panel.Z := 0.9;
+        Panel.ColR := 0.09; Panel.ColG := 0.09; Panel.ColB := 0.15; Panel.Color := '';
         UqQrPanel := AddStaticColorRectangle(Panel);
       end;
       if UqQrStatic < 0 then
@@ -1084,18 +1095,34 @@ begin
         UqQrStatic := Length(Statics);
         SetLength(Statics, UqQrStatic + 1);
         Statics[UqQrStatic] := TStatic.Create(Renderer.LoadTexture(QRPath));
-        Statics[UqQrStatic].Texture.X := 590;
-        Statics[UqQrStatic].Texture.Y := 440;
-        Statics[UqQrStatic].Texture.W := 80;
-        Statics[UqQrStatic].Texture.H := 80;
+        Statics[UqQrStatic].Texture.X := 574;
+        Statics[UqQrStatic].Texture.Y := 434;
+        Statics[UqQrStatic].Texture.W := 96;
+        Statics[UqQrStatic].Texture.H := 96;
         Statics[UqQrStatic].Texture.Z := 1;
       end;
       if UqQrCaption < 0 then
-        UqQrCaption := AddText(728, 462, 96, 18, 0, 0, 13, 0.85, 0.85, 0.95, 1,
-          'Scan to join', false, 0, 1, false);
+        UqQrCaption := AddText(560, 410, 232, 16, 0, 0, 13, 0.9, 0.9, 0.95, 1,
+          'SCAN TO JOIN', false, 0, 1, false);
       if UqQrCaption2 < 0 then
-        UqQrCaption2 := AddText(728, 480, 96, 18, 0, 0, 13, 0.85, 0.85, 0.95, 1,
-          'UltraQueue', false, 0, 1, false);
+        UqQrCaption2 := AddText(560, 546, 232, 14, 0, 0, 10, 0.55, 0.55, 0.65, 1,
+          '', false, 0, 1, false);
+      if UqCodeLabel < 0 then
+        UqCodeLabel := AddText(684, 442, 104, 14, 0, 0, 10, 0.65, 0.65, 0.75, 0,
+          'ROOM CODE', false, 0, 1, false);
+      if UqCodeText < 0 then
+        UqCodeText := AddText(684, 460, 104, 42, 0, 0, 30, 0.78, 0.55, 1, 0,
+          '', false, 0, 1, false);
+      // live content from usdx-join.txt (kept current by the main-loop poll)
+      if UqCodeText >= 0 then
+        Text[UqCodeText].Text := UTF8Decode(UqJoinCode);
+      if UqQrCaption2 >= 0 then
+      begin
+        JoinUrl := UqJoinUrl;
+        if Pos('://', JoinUrl) > 0 then
+          JoinUrl := Copy(JoinUrl, Pos('://', JoinUrl) + 3, MaxInt);
+        Text[UqQrCaption2].Text := UTF8Decode(JoinUrl);
+      end;
     end;
   end;
 
@@ -1274,6 +1301,12 @@ begin
   begin
     OnShow;
   end;
+
+  // the UltraQueue room code rotates server-side — refresh in place if it
+  // changed while this screen was open
+  if (UqCodeText >= 0) and Text[UqCodeText].Visible and
+     (Text[UqCodeText].Text <> UTF8Decode(UqJoinCode)) then
+    Text[UqCodeText].Text := UTF8Decode(UqJoinCode);
 
   if isScrolling then
   begin

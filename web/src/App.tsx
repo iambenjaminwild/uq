@@ -932,8 +932,8 @@ export default function App() {
             <span className="mp-time">{fmtTime(previewTime)} / {fmtTime(previewDur)}</span>
           </div>
           <div className="mp-row">
-            <div className="mp-thumb" style={preview.hasCover ? { backgroundImage: `url(${mediaUrl(preview.id, 'cover')})` } : undefined}>
-              {!preview.hasCover && <i className="bi bi-music-note-beamed" />}
+            <div className="mp-thumb" style={preview.hasCover ? { backgroundImage: `url(${mediaUrl(preview.id, 'cover')})` } : coverPh(cleanName(preview.artist) || preview.title).style}>
+              {!preview.hasCover && <span className="cover-ph sm">{coverPh(cleanName(preview.artist) || preview.title).initials}</span>}
             </div>
             <div className="mp-info" onClick={() => { ensureName(); setSelected(preview); }}>
               <div className="mp-title">{preview.title}</div>
@@ -1931,8 +1931,8 @@ function RouletteModal({ name, onQueued, onClose }: {
               <div className="roulette-spin"><i className="bi bi-dice-5-fill" /></div>
             ) : song ? (
               <>
-                <div className="roulette-cover" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
-                  {!cover && <i className="bi bi-music-note" />}
+                <div className="roulette-cover" style={cover ? { backgroundImage: `url(${cover})` } : coverPh(cleanName(song.artist) || song.title).style}>
+                  {!cover && <span className="cover-ph">{coverPh(cleanName(song.artist) || song.title).initials}</span>}
                   {song.duet && <span className="roulette-duet"><i className="bi bi-people" /> duet</span>}
                 </div>
                 <div className="roulette-title">{song.title}</div>
@@ -4080,6 +4080,7 @@ function SongCard({ song, votes, queued, sung, fav, selectMode, checked, preview
   onCheck: () => void; onOpen: () => void; onPreview: () => void;
 }) {
   const cover = song.hasCover ? mediaUrl(song.id, 'cover') : undefined;
+  const ph = coverPh(cleanName(song.artist) || song.title);
   return (
     <div className={`song-card ${checked ? 'checked' : ''}`} onClick={selectMode ? onCheck : onOpen}>
       {selectMode && (
@@ -4087,8 +4088,8 @@ function SongCard({ song, votes, queued, sung, fav, selectMode, checked, preview
           {checked ? <i className="bi bi-check-lg" /> : ''}
         </div>
       )}
-      <div className="thumb" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
-        {!cover && <i className="bi bi-music-note-beamed" />}
+      <div className="thumb" style={cover ? { backgroundImage: `url(${cover})` } : ph.style}>
+        {!cover && <span className="cover-ph">{ph.initials}</span>}
         {song.hasAudio && !selectMode && (
           <button className={`play-fab ${previewActive && previewPlaying ? 'playing' : ''}`}
             onClick={e => { e.stopPropagation(); onPreview(); }}>
@@ -4113,6 +4114,18 @@ function SongCard({ song, votes, queued, sung, fav, selectMode, checked, preview
   );
 }
 
+/** Deterministic gradient + initials placeholder for songs without cover art. */
+function coverPh(seed: string): { style: React.CSSProperties; initials: string } {
+  const s = seed.trim() || '?';
+  let h = 0;
+  for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const hue = h % 360;
+  return {
+    style: { background: `linear-gradient(135deg, hsl(${hue} 38% 26%), hsl(${(hue + 45) % 360} 42% 13%))` },
+    initials: s.split(/\s+/).map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase(),
+  };
+}
+
 function SongRow({ song, votes, queued, sung, fav, selectMode, checked, previewActive, previewPlaying, onCheck, onOpen, onPreview }: {
   song: Song; votes: number; queued: boolean; sung?: boolean; fav: boolean;
   selectMode: boolean; checked: boolean;
@@ -4120,6 +4133,7 @@ function SongRow({ song, votes, queued, sung, fav, selectMode, checked, previewA
   onCheck: () => void; onOpen: () => void; onPreview: () => void;
 }) {
   const cover = song.hasCover ? mediaUrl(song.id, 'cover') : undefined;
+  const ph = coverPh(cleanName(song.artist) || song.title);
   return (
     <div className={`list-item song-row ${checked ? 'checked' : ''}`}
       onClick={selectMode ? onCheck : onOpen}>
@@ -4128,8 +4142,8 @@ function SongRow({ song, votes, queued, sung, fav, selectMode, checked, previewA
           {checked ? <i className="bi bi-check-lg" /> : ''}
         </div>
       )}
-      <div className="song-row-thumb" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
-        {!cover && <i className="bi bi-music-note-beamed" />}
+      <div className="song-row-thumb" style={cover ? { backgroundImage: `url(${cover})` } : ph.style}>
+        {!cover && <span className="cover-ph">{ph.initials}</span>}
       </div>
       {song.hasAudio && !selectMode && (
         <button className={`row-play ${previewActive && previewPlaying ? 'playing' : ''}`}
@@ -4386,7 +4400,7 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
         onScroll={e => setHeroCompact((e.target as HTMLElement).scrollTop > 60)}>
         <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
         <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
-        <div className={`hero${heroCompact ? ' compact' : ''}`} style={bg || cover ? { backgroundImage: `url(${bg ?? cover})` } : undefined}>
+        <div className={`hero${heroCompact ? ' compact' : ''}`} style={bg || cover ? { backgroundImage: `url(${bg ?? cover})` } : coverPh(cleanName(song.artist) || song.title).style}>
           <div>
             <h2>{song.title}</h2>
             <div className="artist-big" style={{ cursor: 'pointer' }}
@@ -5385,10 +5399,10 @@ function AlbumsView({ songs, loading, onOpen }: {
           {filtered.map(a => (
             <div className="song-card" key={`${a.name}|${a.artist}`}
               onClick={() => setOpenAlbum(openAlbum === `${a.name}|${a.artist}` ? null : `${a.name}|${a.artist}`)}>
-            <div className="thumb">
+            <div className="thumb" style={a.coverId ? undefined : coverPh(a.name).style}>
               {a.coverId
                 ? <img src={mediaUrl(a.coverId, 'cover')} alt="" loading="lazy" />
-                : <div className="thumb-fallback"><i className="bi bi-vinyl" /></div>}
+                : <span className="cover-ph">{coverPh(a.name).initials || <i className="bi bi-vinyl" />}</span>}
             </div>
             <div className="meta">
               <div className="title">{a.name}</div>
@@ -5486,6 +5500,7 @@ function ArtistModal({ name, party, onClose, onOpen }: {
 }) {
   const [profile, setProfile] = useState<ArtistProfile | null>(null);
   const [wiki, setWiki] = useState<WikiSummary | null>(null);
+  const [wikiDone, setWikiDone] = useState(false);
   const [artImg, setArtImg] = useState<string | null>(null);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [error, setError] = useState('');
@@ -5493,11 +5508,11 @@ function ArtistModal({ name, party, onClose, onOpen }: {
   const [plMsg, setPlMsg] = useState('');
 
   useEffect(() => {
-    setProfile(null); setWiki(null); setArtImg(null); setMenuFor(null); setPlMsg('');
+    setProfile(null); setWiki(null); setWikiDone(false); setArtImg(null); setMenuFor(null); setPlMsg('');
     api.artist(name).then(setProfile).catch(e => setError((e as Error).message));
     api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
     api.artistImage(name).then(d => setArtImg(d.image)).catch(() => {});
-    fetchWikiSummary(name).then(setWiki).catch(() => {});
+    fetchWikiSummary(name).then(setWiki).catch(() => {}).finally(() => setWikiDone(true));
   }, [name]);
 
   const voteCount = (id: string) => party?.votes[id]?.count ?? 0;
@@ -5563,6 +5578,12 @@ function ArtistModal({ name, party, onClose, onOpen }: {
           {error && <div className="notice error">{error}</div>}
           {plMsg && <div className="notice">{plMsg}</div>}
 
+          {!wikiDone && (
+            <div className="artist-about-skel">
+              <div className="skel skel-line" /><div className="skel skel-line" />
+              <div className="skel skel-line" /><div className="skel skel-line w60" />
+            </div>
+          )}
           {wiki?.extract && (
             <>
               <p className="artist-about muted">{wiki.extract}</p>
@@ -5629,9 +5650,9 @@ function ArtistTrackRow({ song, index, playlists, menuOpen, onToggleMenu, onOpen
   return (
     <div className="list-item artist-track">
       {index != null && <span className="track-index">{index}</span>}
-      <div className="track-thumb" style={cover ? { backgroundImage: `url(${cover})` } : undefined}
+      <div className="track-thumb" style={cover ? { backgroundImage: `url(${cover})` } : coverPh(cleanName(song.artist) || song.title).style}
         onClick={onOpen}>
-        {!cover && <i className="bi bi-music-note-beamed" />}
+        {!cover && <span className="cover-ph sm">{coverPh(cleanName(song.artist) || song.title).initials}</span>}
       </div>
       <div className="grow" style={{ cursor: 'pointer' }} onClick={onOpen}>
         <div className="t">
