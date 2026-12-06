@@ -1767,3 +1767,7 @@ html.a11y-contrast { --muted: #b6bccf; --border: #3d4457; }
 .memories-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 6px; }
 .memory { aspect-ratio: 4/3; background-size: cover; background-position: center; border-radius: 8px; cursor: pointer; border: 1px solid var(--line); }
 .memory:hover { border-color: var(--accent); }
+
+/* ---- inline link buttons (section headers) ---- */
+.link-btn { background: none; border: none; color: var(--accent); font-size: 13px; font-weight: 600; cursor: pointer; padding: 0; display: inline-flex; align-items: center; gap: 4px; }
+.link-btn:hover { text-decoration: underline; }

@@ -152,6 +152,7 @@ export default function App() {
     jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false,
   });
   const [profileFor, setProfileFor] = useState<string | null>(null);
+  const [showBoards, setShowBoards] = useState(false);
   const [showJumbo, setShowJumbo] = useState(() => location.hash === '#jumbo');
   const [showMic] = useState(() => location.hash === '#mic');
   const [showNowPlaying, setShowNowPlaying] = useState(false);
@@ -1089,7 +1090,7 @@ export default function App() {
             <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
             <button className="close" onClick={() => setShowPlayers(false)}><i className="bi bi-x-lg" /></button>
             <div className="body">
-              <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} roulette={labs.enabled && labs.roulette} onProfile={setProfileFor} />
+              <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} roulette={labs.enabled && labs.roulette} onProfile={setProfileFor} onOpenBoards={() => setShowBoards(true)} />
             </div>
           </div>
         </div>
@@ -1098,6 +1099,7 @@ export default function App() {
         <PendingModal party={party} onClose={() => setShowPending(false)} />
       )}
       {profileFor && <ProfileModal name={profileFor} onClose={() => setProfileFor(null)} />}
+      {showBoards && <LeaderboardModal onProfile={setProfileFor} onClose={() => setShowBoards(false)} />}
       {showNowPlaying && (usdxNow?.state === 'playing' || usdxNow?.state === 'result' || nowSong) && (
         <NowPlayingModal
           np={usdxNow && (usdxNow.state === 'playing' || usdxNow.state === 'result') ? usdxNow : null}
@@ -1436,15 +1438,14 @@ function WelcomeModal({ onJoined, onGuest }: {
   );
 }
 
-function PlayersView({ activePlayer, onActiveChange, roulette, onProfile }: {
+function PlayersView({ activePlayer, onActiveChange, roulette, onProfile, onOpenBoards }: {
   activePlayer: Player | null;
   onActiveChange: (p: Player | null) => void;
   roulette?: boolean;
   onProfile?: (name: string) => void;
+  onOpenBoards?: () => void;
 }) {
   const [board, setBoard] = useState<LeaderboardEntry[] | null>(null);
-  const [boards, setBoards] = useState<LeaderboardData['boards'] | null>(null);
-  const [achList, setAchList] = useState<Achievement[]>([]);
   const [newName, setNewName] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1478,11 +1479,7 @@ function PlayersView({ activePlayer, onActiveChange, roulette, onProfile }: {
   const [allPlayers, setAllPlayers] = useState<Player[]>([]);
   const isHost = !!localStorage.getItem('uq-host-pin');
   const refresh = () => {
-    api.leaderboard().then(r => {
-      setBoard(r.players);
-      setBoards(r.boards ?? null);
-      setAchList(r.achievements ?? []);
-    }).catch(() => setBoard([]));
+    api.leaderboard().then(r => setBoard(r.players)).catch(() => setBoard([]));
     api.players().then(r => setAllPlayers(r.players)).catch(() => {});
   };
   const pending = allPlayers.filter(p => p.pending);
@@ -1770,7 +1767,12 @@ function PlayersView({ activePlayer, onActiveChange, roulette, onProfile }: {
         <div className="empty"><i className="bi bi-people" />No players yet — add one above, then tap "Play as" to start tracking their stats.</div>
       ) : (
         <>
-          <div className="section-title">Leaderboard</div>
+          <div className="section-title" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            Leaderboard
+            {onOpenBoards && (
+              <button className="link-btn" onClick={onOpenBoards}>Charts &amp; achievements <i className="bi bi-chevron-right" /></button>
+            )}
+          </div>
           <div className="lb-table">
             <div className="lb-row lb-head">
               <span>#</span><span>Player</span><span>Votes</span><span>Queued</span>
@@ -1841,47 +1843,6 @@ function PlayersView({ activePlayer, onActiveChange, roulette, onProfile }: {
           <p className="muted small" style={{ marginTop: 10 }}>
             Stats count votes, queue adds, playlist additions and now-playing marks made while "playing as" that player. Data is stored on the NAS and shared by everyone.
           </p>
-
-          {boards && (boards.songs.length > 0 || boards.best.length > 0) && (
-            <>
-              <div className="section-title" style={{ marginTop: 16 }}>Charts</div>
-              <div className="boards-grid">
-                {([
-                  ['songs', 'bi-mic', 'Most songs', ''],
-                  ['best', 'bi-star', 'Best score', ''],
-                  ['avg', 'bi-graph-up', 'Best average', ''],
-                  ['badges', 'bi-award', 'Most badges', ''],
-                ] as const).map(([k, ic, label]) => boards[k].length > 0 && (
-                  <div className="board-col" key={k}>
-                    <div className="board-head"><i className={`bi ${ic}`} /> {label}</div>
-                    {boards[k].slice(0, 5).map((r, i) => (
-                      <div className="board-row" key={r.name}>
-                        <span className="board-rank">{i + 1}</span>
-                        <span className="pname grow" onClick={() => onProfile?.(r.name)}>{r.name}</span>
-                        <span className="board-val">{r.value.toLocaleString()}</span>
-                      </div>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-
-          {achList.length > 0 && (
-            <>
-              <div className="section-title" style={{ marginTop: 16 }}>Achievements</div>
-              <p className="muted small" style={{ margin: '0 0 8px' }}>Earn these by singing — tap a name above to see who has what.</p>
-              <div className="ach-grid">
-                {achList.map(a => (
-                  <div key={a.id} className="ach" title={a.desc}>
-                    <span className="ach-ic">{a.icon}</span>
-                    <span className="ach-l">{a.label}</span>
-                    <span className="ach-d">{a.desc}</span>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
         </>
       )}
 
@@ -2039,7 +2000,7 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
   const [isHost, setIsHost] = useState(() => !!localStorage.getItem('uq-host-pin'));
   const [showRecap, setShowRecap] = useState(false);
   const volTimer = useRef<number | undefined>(undefined);
-  const [page, setPage] = useState<'main' | 'integrations' | 'labs' | 'library' | 'jumbo' | 'a11y'>('main');
+  const [page, setPage] = useState<'main' | 'integrations' | 'labs' | 'library' | 'jumbo' | 'a11y' | 'usdx'>('main');
   const [jcfg, setJcfg] = useState<JumboCfg>(jumboCfg);
   const setJumbo = (patch: Partial<JumboCfg>) => {
     const next = { ...jcfg, ...patch };
@@ -2245,6 +2206,14 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               </span>
               <i className="bi bi-chevron-right muted" />
             </button>
+            <button className="settings-menu-row" onClick={() => setPage('usdx')}>
+              <i className="bi bi-controller" />
+              <span className="grow">
+                <strong>USDX remote</strong>
+                <span className="muted">Volume, pause, on-deck highlight, room code</span>
+              </span>
+              <i className="bi bi-chevron-right muted" />
+            </button>
             <button className="settings-menu-row" onClick={() => setPage('labs')}>
               <i className="bi bi-flask" />
               <span className="grow">
@@ -2332,31 +2301,6 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
           </div>
           {settings && <div className="muted small">Stored at {settings.settingsPath}</div>}
 
-          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>UltraStar Deluxe bridge</h3>
-          {status?.usdx ? (
-            <div className="file-checks">
-              <div className={`file-check ${status.usdx.fileFound ? 'ok' : 'bad'}`}>
-                <i className={`bi ${status.usdx.fileFound ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill'}`} />
-                <span>
-                  {status.usdx.fileFound
-                    ? `Bridge file found — ${status.usdx.state === 'playing' ? 'playing' : 'idle'}`
-                    : 'No bridge file — is the patched USDX build running with the songs share mounted?'}
-                </span>
-              </div>
-              {status.usdx.fileFound && status.usdx.lastWrite && (
-                <div className="file-check muted">
-                  <i className="bi bi-clock-history" />
-                  <span>
-                    Last update {Math.max(0, Math.round((Date.now() - status.usdx.lastWrite) / 1000))}s ago
-                    {status.usdx.state === 'playing' && status.usdx.artist
-                      ? ` — ${status.usdx.artist} - ${status.usdx.title}${status.usdx.matchedSong ? '' : ' (not in library)'}`
-                      : ''}
-                  </span>
-                </div>
-              )}
-            </div>
-          ) : <div className="muted small">Loading…</div>}
-
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Queue link</h3>
           <p className="muted" style={{ fontSize: 13 }}>
             {status
@@ -2397,36 +2341,82 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
                 }}
                 disabled={!!settings?.host.pinSet && !isHost} /> Autopilot
             </label>
+          </div>
+          </>)}
+
+          {page === 'usdx' && (<>
+          <h2 style={{ marginTop: 8 }}>USDX remote</h2>
+          <h3 className="muted" style={{ fontSize: 14, margin: '14px 0 4px' }}>UltraStar Deluxe bridge</h3>
+          {status?.usdx ? (
+            <div className="file-checks">
+              <div className={`file-check ${status.usdx.fileFound ? 'ok' : 'bad'}`}>
+                <i className={`bi ${status.usdx.fileFound ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill'}`} />
+                <span>
+                  {status.usdx.fileFound
+                    ? `Bridge file found — ${status.usdx.state === 'playing' ? 'playing' : 'idle'}`
+                    : 'No bridge file — is the patched USDX build running with the songs share mounted?'}
+                </span>
+              </div>
+              {status.usdx.fileFound && status.usdx.lastWrite && (
+                <div className="file-check muted">
+                  <i className="bi bi-clock-history" />
+                  <span>
+                    Last update {Math.max(0, Math.round((Date.now() - status.usdx.lastWrite) / 1000))}s ago
+                    {status.usdx.state === 'playing' && status.usdx.artist
+                      ? ` — ${status.usdx.artist} - ${status.usdx.title}${status.usdx.matchedSong ? '' : ' (not in library)'}`
+                      : ''}
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : <div className="muted small">Loading…</div>}
+
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Playback control</h3>
+          <div className="actions" style={{ marginTop: 4 }}>
             <label className="chip" style={{ cursor: 'default', display: 'flex', alignItems: 'center', gap: 6 }}
               title="USDX master volume — applies immediately (needs the remote lab on)">
               Volume
-              <input type="range" min={0} max={100} defaultValue={100} style={{ width: 90 }}
+              <input type="range" min={0} max={100} defaultValue={100} style={{ width: 110 }}
                 disabled={!!settings?.host.pinSet && !isHost}
                 onChange={e => { const v = Number(e.target.value); volTimer.current && clearTimeout(volTimer.current); volTimer.current = window.setTimeout(() => api.usdxVolume(v).catch(() => {}), 150); }} />
             </label>
-            <label className="chip" style={{ cursor: 'default', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="Seconds to linger on the score screen before returning to the song browser — 0 = never skip">
-              Results for
-              <input type="number" min={0} max={300} value={settings?.usdx?.autoContinue ?? 30}
-                onChange={e => setUsdx({ autoContinue: Math.max(0, Math.min(300, Number(e.target.value) || 0)) })}
-                disabled={!!settings?.host.pinSet && !isHost} style={{ width: 46 }} />s
-            </label>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="Highlight the next queued song in the USDX song browser so the room sees what's coming">
-              <input type="checkbox" checked={settings?.usdx?.deck ?? true}
-                onChange={() => setUsdx({ deck: !(settings?.usdx?.deck ?? true) })}
-                disabled={!!settings?.host.pinSet && !isHost} /> On-deck highlight
-            </label>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="Show a rotating 4-letter room code on the USDX name screen — new players must enter it to join (Jackbox-style)">
-              <input type="checkbox" checked={settings?.usdx?.joinCode ?? false}
-                onChange={() => setUsdx({ joinCode: !(settings?.usdx?.joinCode ?? false) })}
-                disabled={!!settings?.host.pinSet && !isHost} /> Room code
-            </label>
+            <button className="btn small" title="Toggle pause on the sing screen"
+              onClick={() => { api.usdxCommand('pause').then(() => setMsg('Pause toggled.')).catch(e => setMsg((e as Error).message)); }}>
+              <i className="bi bi-pause-circle" /> Pause
+            </button>
+            <button className="btn small" title="Jump straight to the score screen"
+              onClick={() => { api.usdxCommand('skip').then(() => setMsg('Skipped to results.')).catch(e => setMsg((e as Error).message)); }}>
+              <i className="bi bi-skip-forward-circle" /> Skip to scores
+            </button>
             <button className="btn small" title="Stop playback and return USDX to the song browser"
               onClick={() => { api.usdxCommand('stop').then(() => setMsg('Stop sent to USDX.')).catch(e => setMsg((e as Error).message)); }}>
               <i className="bi bi-stop-circle" /> Stop USDX
             </button>
+          </div>
+
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>On-screen behaviour</h3>
+          <div className="toggle-list">
+            <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <input type="checkbox" style={{ width: 'auto' }}
+                checked={settings?.usdx?.deck ?? true}
+                onChange={() => setUsdx({ deck: !(settings?.usdx?.deck ?? true) })}
+                disabled={!!settings?.host.pinSet && !isHost} />
+              <span>On-deck highlight — the next queued song is highlighted on the TV's song browser</span>
+            </label>
+            <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <input type="checkbox" style={{ width: 'auto' }}
+                checked={settings?.usdx?.joinCode ?? false}
+                onChange={() => setUsdx({ joinCode: !(settings?.usdx?.joinCode ?? false) })}
+                disabled={!!settings?.host.pinSet && !isHost} />
+              <span>Room code — rotating 4-letter code on the name screen; new players must enter it to join</span>
+            </label>
+            <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <span style={{ minWidth: 110 }}>Results linger</span>
+              <input type="number" min={0} max={300} value={settings?.usdx?.autoContinue ?? 30}
+                onChange={e => setUsdx({ autoContinue: Math.max(0, Math.min(300, Number(e.target.value) || 0)) })}
+                disabled={!!settings?.host.pinSet && !isHost} style={{ width: 70 }} />
+              <span className="muted small">seconds on the score screen before returning to the browser — 0 = never</span>
+            </label>
           </div>
           </>)}
 
@@ -3288,6 +3278,94 @@ function RecapModal({ onClose }: { onClose: () => void }) {
                   <i className="bi bi-image" /> Save as image
                 </button>
               </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Charts & achievements ----------
+
+function LeaderboardModal({ onProfile, onClose }: { onProfile: (name: string) => void; onClose: () => void }) {
+  const [data, setData] = useState<LeaderboardData | null>(null);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    api.leaderboard().then(setData).catch(e => setErr((e as Error).message));
+  }, []);
+
+  const boards = data?.boards;
+
+  return (
+    <div className="modal-backdrop" style={{ zIndex: 65 }} onClick={onClose}>
+      <div className="modal" onClick={e => e.stopPropagation()}>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
+        <div className="body">
+          <h2 style={{ marginTop: 8 }}><i className="bi bi-trophy" /> Charts &amp; achievements</h2>
+          {err && <div className="notice err">{err}</div>}
+          {!data && !err && <SkeletonRows count={4} />}
+          {data && (
+            <>
+              {boards && (boards.songs.length > 0 || boards.best.length > 0 || boards.avg.length > 0 || boards.badges.length > 0) ? (
+                <div className="boards-grid" style={{ marginTop: 10 }}>
+                  {([
+                    ['songs', 'bi-mic', 'Most songs'],
+                    ['best', 'bi-star', 'Best score'],
+                    ['avg', 'bi-graph-up', 'Best average'],
+                    ['badges', 'bi-award', 'Most badges'],
+                  ] as const).map(([k, ic, label]) => boards[k].length > 0 && (
+                    <div className="board-col" key={k}>
+                      <div className="board-head"><i className={`bi ${ic}`} /> {label}</div>
+                      {boards[k].map((r, i) => (
+                        <div className="board-row" key={r.name}>
+                          <span className="board-rank">{i + 1}</span>
+                          <span className="pname grow" onClick={() => onProfile(r.name)}>{r.name}</span>
+                          <span className="board-val">{r.value.toLocaleString()}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="empty"><i className="bi bi-bar-chart" />No scores yet — sing some songs and the charts fill in.</div>
+              )}
+
+              {(data.achievements ?? []).length > 0 && (
+                <>
+                  <div className="section-title" style={{ marginTop: 16 }}>Achievements</div>
+                  <p className="muted small" style={{ margin: '0 0 8px' }}>
+                    Earn these by singing — tap a name in the charts to see who has what.
+                  </p>
+                  <div className="ach-grid">
+                    {data.achievements!.map(a => (
+                      <div key={a.id} className="ach earned" title={a.desc}>
+                        <span className="ach-ic">{a.icon}</span>
+                        <span className="ach-l">{a.label}</span>
+                        <span className="ach-d">{a.desc}</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {(data.profileSummaries ?? []).length > 0 && (
+                <>
+                  <div className="section-title" style={{ marginTop: 16 }}>Everyone</div>
+                  <div className="list">
+                    {[...data.profileSummaries!].sort((a, b) => b.songs - a.songs || b.best - a.best).map(s => (
+                      <div className="mini-song" key={s.name} onClick={() => onProfile(s.name)}>
+                        <div className="grow">
+                          <div className="t">{s.name}</div>
+                          <div className="s">{s.songs} songs · best {s.best.toLocaleString()} · avg {s.avg.toLocaleString()} · {s.earnedCount} badges</div>
+                        </div>
+                        <i className="bi bi-chevron-right" />
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>
