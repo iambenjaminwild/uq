@@ -69,7 +69,7 @@ setTxtBackupDir(path.join(UQ_DATA_DIR, '.ultraqueue-txt-backups'));
 const llmConfig: { enabled: boolean; baseUrl: string; model: string; key: string } =
   { enabled: false, baseUrl: '', model: '', key: '' };
 const integrations = { musicbrainz: true, autoCover: true };
-const labs = { suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false };
+const labs = { enabled: false, suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false };
 const host = { approval: false, songApproval: false, pin: '' };
 let savedVariantLinks: [string, string][] = [];
 let savedQueueFairness = false;
@@ -93,6 +93,11 @@ try {
     const l = saved.labs as Record<string, unknown>;
     for (const k of Object.keys(labs) as (keyof typeof labs)[]) {
       if (typeof l[k] === 'boolean') labs[k] = l[k];
+    }
+    // pre-master-switch installs: any lab already on means labs was enabled
+    if (l.enabled === undefined) {
+      labs.enabled = (Object.keys(labs) as (keyof typeof labs)[])
+        .some(k => k !== 'enabled' && labs[k]);
     }
   }
   if (saved.queue && typeof saved.queue === 'object') {
@@ -955,7 +960,8 @@ app.post('/api/labs/llm-test', async (_req, res) => {
   }
 });
 
-const labOn = (name: keyof typeof labs) => llmConfig.enabled && labs[name];
+const labOn = (name: keyof typeof labs) => labs.enabled && labs[name];
+const llmLabOn = (name: keyof typeof labs) => labOn(name) && llmConfig.enabled;
 
 async function llmChat(messages: { role: string; content: string }[], maxTokens = 1200): Promise<string> {
   const r = await fetch(`${llmConfig.baseUrl}/chat/completions`, {
@@ -986,7 +992,7 @@ function llmJson<T>(content: string): T | null {
 
 /** Natural-language song picker: describe a mood/request, get library picks. */
 app.post('/api/labs/suggest', async (req, res) => {
-  if (!labOn('suggester')) {
+  if (!llmLabOn('suggester')) {
     return res.status(403).json({ error: 'Song suggester is off or the LLM is not connected (Settings → Labs)' });
   }
   const prompt = String(req.body?.prompt ?? '').slice(0, 500).trim();
@@ -1022,7 +1028,7 @@ app.post('/api/labs/suggest', async (req, res) => {
 
 /** Metadata issues scan: missing fields, missing cover, duplicate copies. */
 app.get('/api/labs/cleanup', (_req, res) => {
-  if (!labOn('cleanup')) {
+  if (!llmLabOn('cleanup')) {
     return res.status(403).json({ error: 'Cleanup tool is off or the LLM is not connected (Settings → Labs)' });
   }
   const issues = library.songs.map(s => {
@@ -1042,7 +1048,7 @@ app.get('/api/labs/cleanup', (_req, res) => {
 
 /** Karaoke roulette — weighted-random queue pick for a player. */
 app.post('/api/labs/roulette', (req, res) => {
-  if (!labs.roulette) return res.status(403).json({ error: 'Karaoke roulette is off (Settings → Labs)' });
+  if (!labOn('roulette')) return res.status(403).json({ error: 'Karaoke roulette is off (Settings → Labs)' });
   const name = String(req.body?.name ?? 'Guest').slice(0, 40) || 'Guest';
   const partner = typeof req.body?.partner === 'string' ? req.body.partner.slice(0, 40) : undefined;
   const queued = new Set(party.state.queue.map(q => q.songId));
@@ -1071,7 +1077,7 @@ app.post('/api/labs/roulette', (req, res) => {
 
 /** Ask the LLM to propose corrected metadata for a batch of songs. */
 app.post('/api/labs/cleanup/suggest', async (req, res) => {
-  if (!labOn('cleanup')) {
+  if (!llmLabOn('cleanup')) {
     return res.status(403).json({ error: 'Cleanup tool is off or the LLM is not connected (Settings → Labs)' });
   }
   const ids: string[] = Array.isArray(req.body?.songIds) ? req.body.songIds.slice(0, 12).map(String) : [];
@@ -1416,6 +1422,7 @@ app.get('/api/leaderboard', (_req, res) => {
 
 /** Send a command to the patched USDX binary (play a song / stop). */
 app.post('/api/usdx/command', requirePin, (req, res) => {
+  if (!labOn('remote')) return res.status(403).json({ error: 'USDX remote is off (Settings → Labs)' });
   const { action, artist, title, songId, p1, p2, player, playerId } = req.body ?? {};
   if (action === 'stop' || action === 'pause' || action === 'skip') {
     sendUsdxCommand(action);
@@ -1834,7 +1841,7 @@ function recordReaction(emoji: string) {
 }
 
 app.post('/api/reactions', (req, res) => {
-  if (!labs.jumbotron || !labs.reactions) {
+  if (!labOn('jumbotron') || !labOn('reactions')) {
     return res.status(403).json({ error: 'reactions are off (enable Jumbotron + Reactions in Settings → Labs)' });
   }
   const emoji = String(req.body?.emoji ?? '');
@@ -1846,7 +1853,7 @@ app.post('/api/reactions', (req, res) => {
 
 /** Session recap: tonight's singing stats (last ~16h of USDX score events). */
 app.get('/api/labs/recap', (_req, res) => {
-  if (!labs.recap) {
+  if (!labOn('recap')) {
     return res.status(403).json({ error: 'Session recap is off (Settings → Labs)' });
   }
   const since = Date.now() - 16 * 3600 * 1000;
@@ -1951,7 +1958,7 @@ io.on('connection', socket => {
   // live reactions: relay emoji taps to every client (the jumbotron animates them)
   let lastReact = 0;
   socket.on('react', ({ emoji }) => {
-    if (!labs.jumbotron || !labs.reactions) return;
+    if (!labOn('jumbotron') || !labOn('reactions')) return;
     const e = String(emoji ?? '').slice(0, 8);
     const now = Date.now();
     if (!REACTION_EMOJIS.has(e) || now - lastReact < 150) return; // whitelist + light rate limit

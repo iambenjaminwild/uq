@@ -142,7 +142,7 @@ export default function App() {
   const [hostCfg, setHostCfg] = useState<{ approval: boolean; songApproval: boolean; pinSet: boolean }>({ approval: false, songApproval: false, pinSet: false });
   const [showPending, setShowPending] = useState(false);
   const [labs, setLabs] = useState<Labs>({
-    suggester: false, cleanup: false, remote: false,
+    enabled: false, suggester: false, cleanup: false, remote: false,
     jumbotron: false, reactions: false, recap: false, roulette: false,
   });
   const [showJumbo, setShowJumbo] = useState(() => location.hash === '#jumbo');
@@ -344,6 +344,7 @@ export default function App() {
       if (s.integrations) setIntegrations(s.integrations);
       if (s.labs) setLabs(l => ({ ...l, ...s.labs }));
       if (s.host) setHostCfg(s.host);
+      setSettingsLoaded(true);
     }).catch(() => {});
     const loadHistory = () => api.history()
       .then(r => setHistoryEntries(r.entries)).catch(() => {});
@@ -397,6 +398,16 @@ export default function App() {
     (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
     !playersBodyRef.current || playersBodyRef.current.scrollTop <= 0);
   const mainRef = useRef<HTMLElement | null>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const kbIdx = useRef(-1);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [toast, setToast] = useState('');
+  const toastTimer = useRef<number | undefined>(undefined);
+  const showToast = (m: string) => {
+    setToast(m);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(''), 2600);
+  };
   const [mainScrolled, setMainScrolled] = useState(false);
 
   // iOS standalone: the .main scrollport can be inert on cold launch until the
@@ -511,6 +522,70 @@ export default function App() {
     return [...list].sort(cmp);
   }, [songs, query, lang, genre, decade, tag, favOnly, sort, favorites, party]);
 
+  // Desktop keyboard shortcuts: / focuses search, arrows walk the song list,
+  // Enter opens, Q queues the focused song. Skips while typing or a sheet is up.
+  useEffect(() => {
+    kbIdx.current = -1;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable) return;
+      if (document.querySelector('.modal-backdrop, .queue-sheet')) return;
+      if (e.key === '/') { e.preventDefault(); setTab('songs'); setTimeout(() => searchRef.current?.focus(), 30); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (tab !== 'songs') return;
+      const items = [...document.querySelectorAll<HTMLElement>('.main .song-card, .main .song-row')];
+      if (!items.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const cols = Math.max(1, Math.round(items.length / new Set(items.map(i => i.offsetTop)).size));
+        const step = (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? (e.key === 'ArrowDown' ? cols : 1) : -(e.key === 'ArrowUp' ? cols : 1);
+        kbIdx.current = Math.max(0, Math.min(items.length - 1, kbIdx.current + step));
+        items.forEach((el, i) => el.classList.toggle('kb-focus', i === kbIdx.current));
+        items[kbIdx.current]?.scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'Enter' && kbIdx.current >= 0 && items[kbIdx.current]) {
+        e.preventDefault();
+        items[kbIdx.current].click();
+      } else if ((e.key === 'q' || e.key === 'Q') && kbIdx.current >= 0) {
+        const s = filtered[kbIdx.current];
+        if (!s) return;
+        api.queueAdd(voterId(), voterName() || 'Guest', s.id)
+          .then(r => showToast(r.pending
+            ? `Requested "${s.title}" — awaiting host approval`
+            : `Queued "${s.title}" — ${s.artist}`))
+          .catch(() => showToast('Queue failed'));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [tab, filtered]);
+
+  // Swipe left/right on the main pane switches tabs (mobile).
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+    const order: Tab[] = ['songs', 'artists', 'albums', 'history', 'playlists', 'store'];
+    let sx = 0, sy = 0;
+    const start = (e: TouchEvent) => {
+      if ((e.target as HTMLElement).closest('.queue-sheet, .modal, .modal-backdrop, .chip-row, .filter-row, .lb-table, .np-stage')) return;
+      const t = e.touches[0]; sx = t.clientX; sy = t.clientY;
+    };
+    const end = (e: TouchEvent) => {
+      if (!sx) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - sx, dy = t.clientY - sy;
+      sx = 0; sy = 0;
+      if (Math.abs(dx) < 90 || Math.abs(dx) < Math.abs(dy) * 2.2) return;
+      const visible = order.filter(o => !hiddenTabs.has(o));
+      const i = visible.indexOf(tab);
+      if (i < 0) return;
+      const next = visible[i + (dx < 0 ? 1 : -1)];
+      if (next) setTab(next);
+    };
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('touchend', end, { passive: true });
+    return () => { el.removeEventListener('touchstart', start); el.removeEventListener('touchend', end); };
+  }, [tab, hiddenTabs]);
+
   const toggleCheck = (id: string) => {
     setChecked(prev => {
       const next = new Set(prev);
@@ -543,9 +618,18 @@ export default function App() {
 
   // Standalone jumbotron window (?jumbo=1) — no app chrome, just the board
   if (new URLSearchParams(location.search).has('jumbo')) {
+    if (settingsLoaded && !(labs.enabled && labs.jumbotron)) {
+      return (
+        <div className="jumbo">
+          <div className="jumbo-title jumbo-idle" style={{ margin: 'auto', padding: 24 }}>
+            Jumbotron is off — enable it in Settings → Labs.
+          </div>
+        </div>
+      );
+    }
     return (
       <JumboView party={party} usdxNow={usdxNow} songs={songs} history={historyEntries}
-        reactionsEnabled={labs.reactions} onClose={() => window.close()} />
+        reactionsEnabled={labs.enabled && labs.reactions} onClose={() => window.close()} />
     );
   }
 
@@ -649,6 +733,7 @@ export default function App() {
             <div className="controls">
               <div className="search-row">
                 <input
+                  ref={searchRef}
                   autoFocus
                   placeholder="Search title, artist, album, tag…"
                   value={query}
@@ -821,8 +906,10 @@ export default function App() {
         </button>
       )}
 
+      {toast && <div className="toast">{toast}</div>}
+
       <div className="fab-row">
-        {labs.remote ? (
+        {labs.enabled && labs.remote ? (
           <div className="remote-wrap">
             {npPill}
             <div className="remote-row">
@@ -862,7 +949,7 @@ export default function App() {
               <button className="icon-btn" onClick={() => setQueueOpen(false)}><i className="bi bi-x-lg" /></button>
             </div>
             <div className="sheet-body" ref={queueBodyRef}>
-              <QueueView party={party} onOpen={setSelected} reactions={labs.jumbotron && labs.reactions} />
+              <QueueView party={party} onOpen={setSelected} reactions={labs.enabled && labs.jumbotron && labs.reactions} />
             </div>
           </div>
         </div>
@@ -922,7 +1009,7 @@ export default function App() {
             <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
             <button className="close" onClick={() => setShowPlayers(false)}><i className="bi bi-x-lg" /></button>
             <div className="body">
-              <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} roulette={labs.roulette} />
+              <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} roulette={labs.enabled && labs.roulette} />
             </div>
           </div>
         </div>
@@ -935,7 +1022,7 @@ export default function App() {
           np={usdxNow?.state === 'playing' ? usdxNow : null}
           fallbackSong={nowSong}
           party={party} history={historyEntries}
-          reactionsEnabled={labs.jumbotron && labs.reactions}
+          reactionsEnabled={labs.enabled && labs.jumbotron && labs.reactions}
           onOpenSong={s => { setShowNowPlaying(false); setSelected(s); }}
           onClose={() => setShowNowPlaying(false)} />
       )}
@@ -2122,24 +2209,26 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
 
           <h4 className="muted" style={{ fontSize: 13, margin: '18px 0 4px' }}>Features</h4>
           <div className="toggle-list" style={{ marginTop: 4 }}>
-            <Toggle on={labs.suggester} onChange={() => toggleLab('suggester')}
+            <Toggle on={labs.enabled} onChange={() => toggleLab('enabled')}
+              label="Experimental features" desc="Master switch — turn on to enable the features below. Labs features may be rough around the edges." />
+            <Toggle on={labs.suggester} disabled={!labs.enabled} onChange={() => toggleLab('suggester')}
               label="Song suggester" desc="Describe a mood — the AI picks songs. Needs the AI assistant connected." />
-            <Toggle on={labs.cleanup} onChange={() => toggleLab('cleanup')}
+            <Toggle on={labs.cleanup} disabled={!labs.enabled} onChange={() => toggleLab('cleanup')}
               label="Cleanup tool" desc="AI scan for metadata issues with proposed fixes. Needs the AI assistant." />
-            <Toggle on={labs.remote} onChange={() => toggleLab('remote')}
+            <Toggle on={labs.remote} disabled={!labs.enabled} onChange={() => toggleLab('remote')}
               label="USDX remote" desc="Pause, skip, restart and stop buttons beside the queue pill." />
-            <Toggle on={labs.jumbotron} onChange={() => toggleLab('jumbotron')}
+            <Toggle on={labs.jumbotron} disabled={!labs.enabled} onChange={() => toggleLab('jumbotron')}
               label="Jumbotron" desc="Big-screen info page: QR to join, now playing, next 3 up." />
-            <Toggle on={labs.reactions} disabled={!labs.jumbotron} onChange={() => toggleLab('reactions')}
+            <Toggle on={labs.reactions} disabled={!labs.enabled || !labs.jumbotron} onChange={() => toggleLab('reactions')}
               label="Live reactions" desc="Emoji taps float onto the jumbotron. Needs Jumbotron on." />
-            <Toggle on={labs.recap} onChange={() => toggleLab('recap')}
+            <Toggle on={labs.recap} disabled={!labs.enabled} onChange={() => toggleLab('recap')}
               label="Session recap" desc="End-of-night stats card: top singer, best score, party MVP." />
-            <Toggle on={labs.roulette} onChange={() => toggleLab('roulette')}
+            <Toggle on={labs.roulette} disabled={!labs.enabled} onChange={() => toggleLab('roulette')}
               label="Karaoke roulette" desc="Dice button on each player — queues a random pick weighted to their genres." />
           </div>
-          {labs.suggester && <LabsSuggest />}
-          {labs.cleanup && <LabsCleanup onChanged={onLibraryChanged} />}
-          {(labs.jumbotron || labs.recap) && (
+          {labs.enabled && labs.suggester && <LabsSuggest />}
+          {labs.enabled && labs.cleanup && <LabsCleanup onChanged={onLibraryChanged} />}
+          {labs.enabled && (labs.jumbotron || labs.recap) && (
             <div className="actions" style={{ marginTop: 8 }}>
               {labs.jumbotron && (<>
                 <button className="btn small primary" onClick={onOpenJumbo}>
@@ -2158,10 +2247,15 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               )}
             </div>
           )}
-          {labs.jumbotron && (
+          {labs.enabled && labs.jumbotron && (
             <p className="muted" style={{ fontSize: 13 }}>
               Tip: open the jumbotron on the host's display — it updates live as the
               queue and now-playing change{labs.reactions ? ', and shows emoji reactions' : ''}.
+            </p>
+          )}
+          {!labs.enabled && (
+            <p className="muted" style={{ fontSize: 13 }}>
+              Labs is off — flip "Experimental features" above to unlock these switches.
             </p>
           )}
           </>)}

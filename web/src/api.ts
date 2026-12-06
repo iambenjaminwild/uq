@@ -211,6 +211,7 @@ export interface Settings {
 }
 
 export interface Labs {
+  enabled: boolean;
   suggester: boolean; cleanup: boolean; remote: boolean;
   jumbotron: boolean; reactions: boolean; recap: boolean; roulette: boolean;
 }
