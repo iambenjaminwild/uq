@@ -34,6 +34,9 @@ export interface UsdxNow {
   songId: string | null;
   /** live playback position in seconds, when the patched USDX reports it */
   pos?: number;
+  /** running score (0–10000) for players 1 and 2, when reported */
+  score?: number;
+  score2?: number;
   at: number;
 }
 

@@ -204,8 +204,9 @@ export interface Settings {
   usdbPassSet: boolean;
   llm: { enabled: boolean; baseUrl: string; model: string; keySet: boolean };
   integrations: { musicbrainz: boolean; autoCover: boolean };
-  labs: { suggester: boolean; cleanup: boolean; remote: boolean; jumbotron: boolean; reactions: boolean; recap: boolean };
-  queue: { fairness: boolean };
+  labs: Labs;
+  queue: { fairness: boolean; maxPerSinger: number };
+  backup?: { auto: boolean };
   host: { approval: boolean; songApproval: boolean; pinSet: boolean };
   settingsPath: string;
 }
@@ -284,7 +285,8 @@ export const api = {
     llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
     integrations?: { musicbrainz?: boolean; autoCover?: boolean };
     labs?: Partial<Labs>;
-    queue?: { fairness?: boolean };
+    queue?: { fairness?: boolean; maxPerSinger?: number };
+    backup?: { auto?: boolean };
     host?: { approval?: boolean; songApproval?: boolean; pin?: string };
   }) =>
     req<{ ok: boolean }>('PUT', '/api/settings', data),
@@ -298,8 +300,8 @@ export const api = {
     req<{ fixes: CleanupFix[] }>('POST', '/api/labs/cleanup/suggest', { songIds }),
   history: () => req<{ entries: HistoryEntry[] }>('GET', '/api/history'),
   sessionRecap: () => req<SessionRecap>('GET', '/api/labs/recap'),
-  roulette: (name: string, exclude?: string[]) =>
-    req<{ song: RoulettePick }>('POST', '/api/labs/roulette', { name, exclude }),
+  roulette: (name: string, exclude?: string[], duet?: boolean) =>
+    req<{ song: RoulettePick; partner: string | null }>('POST', '/api/labs/roulette', { name, exclude, duet }),
   rouletteQueue: (name: string, songId: string, partner?: string) =>
     req<{ ok: boolean; pending?: boolean; song: RoulettePick }>(
       'POST', '/api/labs/roulette/queue', { name, songId, partner }),

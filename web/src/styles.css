@@ -1600,3 +1600,64 @@ html { background: var(--bg); }
 .roulette-title { font-size: 21px; font-weight: 800; line-height: 1.2; }
 .roulette-artist { color: var(--muted); font-size: 15px; }
 .roulette-chips { display: flex; gap: 6px; justify-content: center; margin-top: 2px; }
+
+/* ---------- live score bar ---------- */
+.scorebar { display: flex; align-items: center; gap: 8px; }
+.scorebar-label { font-size: 12px; font-weight: 700; color: var(--muted); min-width: 0;
+  max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scorebar-track { flex: 1; height: 8px; border-radius: 6px; background: var(--bg3); overflow: hidden; }
+.scorebar-fill { height: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--accent), var(--accent2));
+  transition: width .6s ease; }
+.scorebar-val { font-size: 13px; font-weight: 800; min-width: 42px; text-align: right;
+  font-variant-numeric: tabular-nums; }
+.jumbo-scores { display: flex; flex-direction: column; gap: 10px; width: min(520px, 80%); margin-top: 12px; }
+.jumbo-scores .scorebar-label { font-size: 15px; max-width: 160px; }
+.jumbo-scores .scorebar-track { height: 12px; }
+.jumbo-scores .scorebar-val { font-size: 18px; }
+
+/* ---------- jumbotron badge moments ---------- */
+.jumbo-badge {
+  position: absolute; top: 14%; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 14px; z-index: 30;
+  background: color-mix(in srgb, var(--bg2) 88%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  border-radius: 20px; padding: 16px 28px; backdrop-filter: blur(8px);
+  box-shadow: 0 12px 40px #0009, 0 0 30px color-mix(in srgb, var(--accent) 30%, transparent);
+  animation: jumbo-badge-in .5s cubic-bezier(.2, 1.4, .4, 1) both;
+}
+@keyframes jumbo-badge-in {
+  from { opacity: 0; transform: translateX(-50%) scale(.6) translateY(20px); }
+  to { opacity: 1; transform: translateX(-50%) scale(1) translateY(0); }
+}
+.jumbo-badge-ic { font-size: 44px; }
+.jumbo-badge strong { font-size: 22px; display: block; }
+.jumbo-badge em { font-size: 15px; color: var(--accent); font-style: normal; font-weight: 700; display: block; }
+.jumbo-badge > div { display: flex; flex-direction: column; }
+
+/* ---------- crowd cam ---------- */
+.jumbo-camwrap { position: relative; width: 100%; height: 100%; display: flex;
+  align-items: center; justify-content: center; overflow: hidden; border-radius: 20px; }
+.jumbo-cam { width: 100%; height: 100%; object-fit: cover; border-radius: 20px; }
+.jumbo-cam-label { position: absolute; bottom: 14px; left: 14px;
+  background: #000a; color: #fff; font-size: 13px; font-weight: 700;
+  padding: 6px 12px; border-radius: 10px; display: flex; align-items: center; gap: 6px; }
+
+/* ---------- install banner ---------- */
+.install-banner {
+  position: fixed; bottom: calc(66px + env(safe-area-inset-bottom, 0px)); left: 12px; right: 12px;
+  display: flex; align-items: center; gap: 10px; z-index: 80;
+  background: color-mix(in srgb, var(--bg2) 96%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 14px; padding: 10px 12px; backdrop-filter: blur(10px);
+  box-shadow: 0 8px 30px #0006; animation: toast-in .3s ease both;
+}
+.install-banner > i { font-size: 24px; color: var(--accent); }
+.install-banner .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.install-banner .muted { font-size: 12px; }
+.install-banner .icon-btn { flex-shrink: 0; }
+@media (min-width: 760px) { .install-banner { left: auto; right: 16px; width: 380px; bottom: 16px; } }
+
+/* ---------- roulette partner ---------- */
+.roulette-partner { font-size: 15px; color: var(--fg); display: flex; align-items: center;
+  gap: 6px; justify-content: center; }
+.roulette-partner .bi { color: var(--accent); }

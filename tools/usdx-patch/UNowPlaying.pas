@@ -17,7 +17,7 @@ uses
   USong;
 
 procedure ReportNowPlaying(const Song: TSong);
-procedure ReportNowPlayingPos(const Seconds: double);
+procedure ReportNowPlayingPos(const Seconds: double; const Score1, Score2: integer);
 procedure ReportNowPlayingIdle;
 
 implementation
@@ -109,10 +109,11 @@ begin
   WriteNowPlayingFile(CachedFile, C);
 end;
 
-{ Rewrites the state file with the current playhead position (seconds). Called
-  from the remote-commands poll while the sing screen is up; artist/title are
+{ Rewrites the state file with the current playhead position (seconds) and the
+  running score of players 1/2 (0 = none / fewer than 2 singing). Called from
+  the remote-commands poll while the sing screen is up; artist/title are
   replayed from the last ReportNowPlaying call so the file stays complete. }
-procedure ReportNowPlayingPos(const Seconds: double);
+procedure ReportNowPlayingPos(const Seconds: double; const Score1, Score2: integer);
 var
   C: UTF8String;
   FS: TFormatSettings;
@@ -130,6 +131,10 @@ begin
        'artist=' + LastArtist + #10 +
        'title=' + LastTitle + #10 +
        'pos=' + FloatToStrF(Seconds, ffFixed, 15, 1, FS) + #10;
+  if Score1 > 0 then
+    C := C + 'score=' + IntToStr(Score1) + #10;
+  if Score2 > 0 then
+    C := C + 'score2=' + IntToStr(Score2) + #10;
   WriteNowPlayingFile(CachedFile, C);
 end;
 

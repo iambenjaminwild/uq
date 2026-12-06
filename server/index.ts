@@ -71,6 +71,9 @@ const llmConfig: { enabled: boolean; baseUrl: string; model: string; key: string
 const integrations = { musicbrainz: true, autoCover: true };
 const labs = { enabled: false, suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false };
 const host = { approval: false, songApproval: false, pin: '' };
+/** Max queued songs per singer (0 = unlimited) — set in Settings → Host controls. */
+let queueMaxPerSinger = 0;
+let autoBackup = false;
 let savedVariantLinks: [string, string][] = [];
 let savedQueueFairness = false;
 try {
@@ -103,6 +106,12 @@ try {
   if (saved.queue && typeof saved.queue === 'object') {
     const q = saved.queue as Record<string, unknown>;
     if (typeof q.fairness === 'boolean') savedQueueFairness = q.fairness;
+    if (typeof q.maxPerSinger === 'number')
+      queueMaxPerSinger = Math.max(0, Math.min(20, Math.round(q.maxPerSinger)));
+  }
+  if (saved.backup && typeof saved.backup === 'object') {
+    const b = saved.backup as Record<string, unknown>;
+    if (typeof b.auto === 'boolean') autoBackup = b.auto;
   }
   if (saved.host && typeof saved.host === 'object') {
     const h = saved.host as Record<string, unknown>;
@@ -207,7 +216,7 @@ party.onChange(broadcastParty);
 // a song starts/ends. We poll it and broadcast changes to clients.
 const NOWPLAYING_FILE = path.join(config.songsDir, 'usdx-nowplaying.json');
 let lastNpRaw: string | null = null;
-let lastNpPayload: { state: string; artist: string; title: string; songId: string | null; pos?: number; at: number } | null = null;
+let lastNpPayload: { state: string; artist: string; title: string; songId: string | null; pos?: number; score?: number; score2?: number; at: number } | null = null;
 
 function readNowPlaying() {
   let raw: string;
@@ -224,6 +233,10 @@ function readNowPlaying() {
   const state = kv.get('state') === 'playing' ? 'playing' : 'idle';
   const posNum = Number(kv.get('pos'));
   const pos = Number.isFinite(posNum) ? posNum : undefined;
+  const scoreNum = Number(kv.get('score'));
+  const score = Number.isFinite(scoreNum) && scoreNum > 0 ? scoreNum : undefined;
+  const score2Num = Number(kv.get('score2'));
+  const score2 = Number.isFinite(score2Num) && score2Num > 0 ? score2Num : undefined;
   let songId: string | null = null;
   if (state === 'playing') {
     const key = `${artist} : ${title}`;
@@ -239,6 +252,8 @@ function readNowPlaying() {
   lastNpPayload = {
     state, artist, title, songId,
     ...(pos !== undefined ? { pos } : {}),
+    ...(score !== undefined ? { score } : {}),
+    ...(score2 !== undefined ? { score2 } : {}),
     at: sameSong ? lastNpPayload!.at : Date.now(),
   };
   io.emit('usdxNow', lastNpPayload);
@@ -524,8 +539,7 @@ app.get('/api/backup/parts', (_req, res) => {
   res.json({ parts });
 });
 
-app.post('/api/backup/export', (req, res) => {
-  const want = new Set<string>((req.body?.parts ?? []) as string[]);
+function buildBackupBundle(want: Set<string>) {
   const parts: Record<string, unknown> = {};
   for (const [key, file] of Object.entries(BACKUP_PARTS)) {
     if (!want.has(key)) continue;
@@ -542,8 +556,34 @@ app.post('/api/backup/export', (req, res) => {
     } catch { /* none */ }
     parts.avatars = avatars;
   }
-  res.json({ app: 'ultraqueue', format: 1, exportedAt: Date.now(), parts });
+  return { app: 'ultraqueue', format: 1, exportedAt: Date.now(), parts };
+}
+
+app.post('/api/backup/export', (req, res) => {
+  const want = new Set<string>((req.body?.parts ?? []) as string[]);
+  res.json(buildBackupBundle(want));
 });
+
+// ---------- scheduled auto-backup ----------
+const AUTO_BACKUP_DIR = path.join(UQ_DATA_DIR, '.ultraqueue-backups');
+/** Daily full backup into .ultraqueue-backups/, keeps the last 30. */
+function runAutoBackup() {
+  if (!autoBackup) return;
+  try {
+    fs.mkdirSync(AUTO_BACKUP_DIR, { recursive: true });
+    const file = path.join(AUTO_BACKUP_DIR, `ultraqueue-${new Date().toISOString().slice(0, 10)}.json`);
+    if (fs.existsSync(file)) return; // today's dump already exists
+    const bundle = buildBackupBundle(new Set([...Object.keys(BACKUP_PARTS), 'avatars']));
+    fs.writeFileSync(file, JSON.stringify(bundle));
+    const files = fs.readdirSync(AUTO_BACKUP_DIR)
+      .filter(f => f.startsWith('ultraqueue-') && f.endsWith('.json')).sort();
+    for (const f of files.slice(0, Math.max(0, files.length - 30)))
+      fs.rmSync(path.join(AUTO_BACKUP_DIR, f), { force: true });
+    console.log(`Auto-backup written: ${path.basename(file)}`);
+  } catch (e) { console.warn('auto-backup failed:', (e as Error).message); }
+}
+runAutoBackup();
+setInterval(runAutoBackup, 3600 * 1000).unref();
 
 app.post('/api/backup/restore', requirePin, (req, res) => {
   if (req.body?.app !== 'ultraqueue') return res.status(400).json({ error: 'not an UltraQueue backup' });
@@ -877,20 +917,22 @@ app.get('/api/settings', (_req, res) => {
     },
     integrations: { ...integrations },
     labs: { ...labs },
-    queue: { fairness: party.fairness },
+    queue: { fairness: party.fairness, maxPerSinger: queueMaxPerSinger },
+    backup: { auto: autoBackup },
     host: { approval: host.approval, songApproval: host.songApproval, pinSet: !!host.pin },
     settingsPath,
   });
 });
 
 app.put('/api/settings', requirePin, (req, res) => {
-  const { usdbUser, usdbPass, llm, integrations: integ, labs: labCfg, queue: queueCfg, host: hostCfg } = (req.body ?? {}) as {
+  const { usdbUser, usdbPass, llm, integrations: integ, labs: labCfg, queue: queueCfg, host: hostCfg, backup: backupCfg } = (req.body ?? {}) as {
     usdbUser?: string; usdbPass?: string;
     llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
     integrations?: { musicbrainz?: boolean; autoCover?: boolean };
     labs?: Partial<typeof labs>;
-    queue?: { fairness?: boolean };
+    queue?: { fairness?: boolean; maxPerSinger?: number };
     host?: { approval?: boolean; songApproval?: boolean; pin?: string };
+    backup?: { auto?: boolean };
   };
   let saved: Record<string, unknown> = {};
   try { saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { /* fresh */ }
@@ -922,7 +964,14 @@ app.put('/api/settings', requirePin, (req, res) => {
   }
   if (queueCfg && typeof queueCfg === 'object') {
     if (queueCfg.fairness !== undefined) party.setFairness(!!queueCfg.fairness);
-    saved.queue = { fairness: party.fairness };
+    if (queueCfg.maxPerSinger !== undefined)
+      queueMaxPerSinger = Math.max(0, Math.min(20, Math.round(Number(queueCfg.maxPerSinger) || 0)));
+    saved.queue = { fairness: party.fairness, maxPerSinger: queueMaxPerSinger };
+  }
+  if (backupCfg && typeof backupCfg === 'object') {
+    if (backupCfg.auto !== undefined) autoBackup = !!backupCfg.auto;
+    saved.backup = { auto: autoBackup };
+    runAutoBackup(); // write today's dump immediately when toggled on
   }
   if (hostCfg && typeof hostCfg === 'object') {
     if (hostCfg.approval !== undefined) host.approval = !!hostCfg.approval;
@@ -1047,7 +1096,7 @@ app.get('/api/labs/cleanup', (_req, res) => {
 });
 
 /** Karaoke roulette — weighted-random pick for a player (no queue side effect). */
-const roulettePick = (name: string, exclude: Set<string>) => {
+const roulettePick = (name: string, exclude: Set<string>, duetOnly = false) => {
   // queued/sung exclusions also cover linked variant copies
   const blocked = new Set(exclude);
   for (const q of party.state.queue) {
@@ -1062,7 +1111,8 @@ const roulettePick = (name: string, exclude: Set<string>) => {
       for (const v of s?.variantIds ?? []) blocked.add(v);
     }
   }
-  const candidates = library.songs.filter(s => s.hasAudio && !blocked.has(s.id));
+  const candidates = library.songs.filter(s => s.hasAudio && !blocked.has(s.id)
+    && (!duetOnly || s.duet));
   if (!candidates.length) return null;
 
   // taste profile from the player's sing history: genres, artists, languages
@@ -1111,10 +1161,33 @@ const pickSummary = (s: (typeof library.songs)[number]) => ({
 app.post('/api/labs/roulette', (req, res) => {
   if (!labOn('roulette')) return res.status(403).json({ error: 'Karaoke roulette is off (Settings → Labs)' });
   const name = String(req.body?.name ?? 'Guest').slice(0, 40) || 'Guest';
+  const duet = req.body?.duet === true;
   const exclude = new Set<string>(Array.isArray(req.body?.exclude) ? req.body.exclude.map(String) : []);
-  const pick = roulettePick(name, exclude);
-  if (!pick) return res.status(404).json({ error: 'No eligible songs left — everything is queued, excluded, or was sung tonight' });
-  res.json({ song: pickSummary(pick) });
+  const pick = roulettePick(name, exclude, duet);
+  if (!pick) return res.status(404).json({ error: duet ? 'No eligible duets left' : 'No eligible songs left — everything is queued, excluded, or was sung tonight' });
+  let partner: string | null = null;
+  if (duet) {
+    // suggest a partner: genre match with the pick + duet history with the spinner
+    const pg = pick.genre?.toLowerCase() ?? '';
+    const weights = players.list().filter(p => !p.pending && p.name !== name).map(p => {
+      let w = 1;
+      for (const e of uqHistory) {
+        const credits = e.singer === p.name || e.partner === p.name;
+        if (!credits) continue;
+        const s = library.songs.find(x => x.id === e.songId);
+        if (s?.genre?.toLowerCase() === pg && pg) w += 2;
+        if (s?.duet) w += 0.5;
+        if ((e.singer === name && e.partner === p.name) || (e.singer === p.name && e.partner === name)) w += 3;
+      }
+      return { name: p.name, w };
+    });
+    if (weights.length) {
+      let roll = Math.random() * weights.reduce((a, b) => a + b.w, 0);
+      partner = weights[weights.length - 1].name;
+      for (const c of weights) { roll -= c.w; if (roll <= 0) { partner = c.name; break; } }
+    }
+  }
+  res.json({ song: pickSummary(pick), partner });
 });
 
 /** Commit a roulette pick to the queue (respects song-request approval mode). */
@@ -1124,6 +1197,13 @@ app.post('/api/labs/roulette/queue', (req, res) => {
   const partner = typeof req.body?.partner === 'string' ? req.body.partner.slice(0, 40) : undefined;
   const song = library.song(String(req.body?.songId ?? ''));
   if (!song) return res.status(404).json({ error: 'pick expired — spin again' });
+  if (queueMaxPerSinger > 0) {
+    const queuedBy = party.state.queue.filter(q => q.addedBy === name || q.duetPartner === name).length
+      + party.state.pendingRequests.filter(r => r.addedBy === name || r.duetPartner === name).length;
+    if (queuedBy >= queueMaxPerSinger) {
+      return res.status(429).json({ error: `${name} already has ${queueMaxPerSinger} queued` });
+    }
+  }
   if (host.songApproval) {
     party.requestAdd(song, name, partner);
     return res.json({ ok: true, pending: true, song: pickSummary(song) });
@@ -1608,6 +1688,13 @@ app.post('/api/usdx/scores', (req, res) => {
   const { events } = req.body ?? {};
   if (!Array.isArray(events)) return res.status(400).json({ error: 'events array required' });
   const added = usdxScores.add(events.slice(0, 500) as UsdxScoreEvent[]);
+  // score badges for the newly-synced events
+  if (added) {
+    for (const e of usdxScores.all().slice(-added)) {
+      if (e.score >= 9000 && Date.now() - e.date < 16 * 3600 * 1000)
+        emitBadge(e.player, '⭐', `scored ${e.score}`);
+    }
+  }
   res.json({ ok: true, added });
 });
 
@@ -1751,6 +1838,15 @@ app.post('/api/party/queue', (req, res) => {
   if (!song) return res.status(400).json({ error: 'valid songId required' });
   const duetPartner = typeof partner === 'string' && partner.trim() ? partner.trim().slice(0, 40) : undefined;
   const by = name ? String(name).slice(0, 40) : String(voterId ?? 'someone');
+  // per-singer queue cap — counts queue entries and pending requests alike
+  if (queueMaxPerSinger > 0 && !pinOk(req)) {
+    const queuedBy = (n: string) =>
+      party.state.queue.filter(q => q.addedBy === n || q.duetPartner === n).length +
+      party.state.pendingRequests.filter(r => r.addedBy === n || r.duetPartner === n).length;
+    if (queuedBy(by) >= queueMaxPerSinger) {
+      return res.status(429).json({ error: `${by} already has ${queueMaxPerSinger} song${queueMaxPerSinger === 1 ? '' : 's'} queued — wait for one to play first` });
+    }
+  }
   // song-request mode: non-host adds wait for host approval
   if (host.songApproval && !pinOk(req)) {
     party.requestAdd(song, by, duetPartner);
@@ -1858,6 +1954,33 @@ function recordSung(song: Song | null, artist: string, title: string, singer: st
     source: 'uq',
   });
   saveHistory();
+  checkBadges(singer || 'someone', partner, score);
+}
+
+// ---------- badge moments (jumbotron celebrations) ----------
+const badgesSeen = new Set<string>();
+function emitBadge(name: string, icon: string, label: string) {
+  const k = `${name}|${label}`;
+  if (badgesSeen.has(k)) return;
+  badgesSeen.add(k);
+  io.emit('badge', { name, icon, label, at: Date.now() });
+}
+function checkBadges(singer: string, partner: string | undefined, score?: number) {
+  const since = Date.now() - 16 * 3600 * 1000;
+  const evts = uqHistory.filter(e => e.at >= since);
+  for (const name of [singer, partner].filter((x): x is string => !!x)) {
+    let streak = 0;
+    for (let i = evts.length - 1; i >= 0; i--) {
+      const e = evts[i];
+      if (e.singer === name || e.partner === name) streak++; else break;
+    }
+    if (streak === 3) emitBadge(name, '🔥', 'on a streak — 3 songs in a row');
+    if (streak === 5) emitBadge(name, '🚀', 'unstoppable — 5 in a row');
+    const count = evts.filter(e => e.singer === name || e.partner === name).length;
+    if (count === 5) emitBadge(name, '🎤', '5 songs tonight');
+    if (count === 10) emitBadge(name, '🔟', '10 songs tonight');
+  }
+  if ((score ?? 0) >= 9000) emitBadge(singer, '⭐', `scored ${Math.round(score!)}`);
 }
 
 app.get('/api/history', (_req, res) => {

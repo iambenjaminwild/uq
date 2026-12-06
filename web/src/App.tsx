@@ -402,6 +402,22 @@ export default function App() {
   const kbIdx = useRef(-1);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [toast, setToast] = useState('');
+  const [installEvt, setInstallEvt] = useState<Event & { prompt?: () => Promise<void> } | null>(null);
+  const [installDismissed, setInstallDismissed] = useState(() =>
+    localStorage.getItem('uq-install-dismissed') === '1');
+  useEffect(() => {
+    const onPrompt = (e: Event) => { e.preventDefault(); setInstallEvt(e); };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
+  }, []);
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+    || (navigator as { standalone?: boolean }).standalone === true;
+  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const showInstall = !installDismissed && !isStandalone && (!!installEvt || isIos);
+  const dismissInstall = () => {
+    localStorage.setItem('uq-install-dismissed', '1');
+    setInstallDismissed(true);
+  };
   const toastTimer = useRef<number | undefined>(undefined);
   const showToast = (m: string) => {
     setToast(m);
@@ -908,6 +924,27 @@ export default function App() {
 
       {toast && <div className="toast">{toast}</div>}
 
+      {showInstall && (
+        <div className="install-banner">
+          <i className="bi bi-phone" />
+          <div className="grow">
+            <strong>Install UltraQueue</strong>
+            <span className="muted">
+              {installEvt
+                ? 'Add it to your home screen for one-tap access.'
+                : 'Tap Share → "Add to Home Screen" for one-tap access.'}
+            </span>
+          </div>
+          {installEvt && (
+            <button className="btn small primary" onClick={async () => {
+              try { await (installEvt as { prompt?: () => Promise<void> }).prompt?.(); } catch { /* cancelled */ }
+              setInstallEvt(null);
+            }}>Install</button>
+          )}
+          <button className="icon-btn" onClick={dismissInstall} title="Dismiss"><i className="bi bi-x-lg" /></button>
+        </div>
+      )}
+
       <div className="fab-row">
         {labs.enabled && labs.remote ? (
           <div className="remote-wrap">
@@ -993,7 +1030,7 @@ export default function App() {
       )}
       {showJumbo && (
         <JumboView party={party} usdxNow={usdxNow} songs={songs} history={historyEntries}
-          reactionsEnabled={labs.reactions}
+          reactionsEnabled={labs.enabled && labs.reactions}
           onClose={() => setShowJumbo(false)} />
       )}
       {showWelcome && (
@@ -1770,6 +1807,8 @@ function RouletteModal({ name, onQueued, onClose }: {
   name: string; onQueued: (msg: string) => void; onClose: () => void;
 }) {
   const [song, setSong] = useState<RoulettePick | null>(null);
+  const [partner, setPartner] = useState<string | null>(null);
+  const [duetMode, setDuetMode] = useState(false);
   const [spinning, setSpinning] = useState(true);
   const [excluded, setExcluded] = useState<string[]>([]);
   const [spins, setSpins] = useState(0);
@@ -1777,23 +1816,32 @@ function RouletteModal({ name, onQueued, onClose }: {
   const [queueing, setQueueing] = useState(false);
   const swipe = useSwipeDown(onClose);
 
-  const spin = (ex: string[]) => {
+  const spin = (ex: string[], duet = duetMode) => {
     setSpinning(true); setErr('');
-    api.roulette(name, ex)
-      .then(r => { setSong(r.song); setExcluded(x => [...x, r.song.id]); setSpins(s => s + 1); })
-      .catch(e => { setErr((e as Error).message); setSong(null); })
+    api.roulette(name, ex, duet)
+      .then(r => { setSong(r.song); setPartner(r.partner); setExcluded(x => [...x, r.song.id]); setSpins(s => s + 1); })
+      .catch(e => { setErr((e as Error).message); setSong(null); setPartner(null); })
       .finally(() => setSpinning(false));
   };
   useEffect(() => { spin([]); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggleDuet = () => {
+    const next = !duetMode;
+    setDuetMode(next);
+    setExcluded([]);
+    setSpins(0);
+    spin([], next);
+  };
 
   const queueIt = async () => {
     if (!song) return;
     setQueueing(true);
     try {
-      const r = await api.rouletteQueue(name, song.id);
+      const r = await api.rouletteQueue(name, song.id, duetMode ? partner ?? undefined : undefined);
+      const withPartner = duetMode && partner ? ` (with ${partner})` : '';
       onQueued(r.pending
-        ? `🎲 "${song.title}" — ${song.artist} requested for ${name}, awaiting host approval.`
-        : `🎲 Queued "${song.title}" — ${song.artist} for ${name}!`);
+        ? `🎲 "${song.title}" — ${song.artist} requested for ${name}${withPartner}, awaiting host approval.`
+        : `🎲 Queued "${song.title}" — ${song.artist} for ${name}${withPartner}!`);
       onClose();
     } catch (e) { setErr((e as Error).message); setQueueing(false); }
   };
@@ -1822,6 +1870,13 @@ function RouletteModal({ name, onQueued, onClose }: {
                   {song.genre && <span className="chip">{song.genre}</span>}
                   {song.year && <span className="chip">{song.year}</span>}
                 </div>
+                {duetMode && (
+                  <div className="roulette-partner">
+                    {partner
+                      ? <><i className="bi bi-people" /> suggested partner: <strong>{partner}</strong></>
+                      : <span className="muted">no other players joined — sing both parts!</span>}
+                  </div>
+                )}
               </>
             ) : (
               <div className="empty"><i className="bi bi-dice-5" />{err || 'Nothing left to spin.'}</div>
@@ -1829,6 +1884,10 @@ function RouletteModal({ name, onQueued, onClose }: {
           </div>
           {err && song && <div className="notice err">{err}</div>}
           <div className="actions" style={{ justifyContent: 'center' }}>
+            <button className={`btn ${duetMode ? 'primary' : ''}`} onClick={toggleDuet} disabled={spinning || queueing}
+              title="Spin duet songs with a suggested partner">
+              <i className="bi bi-people" /> Duet
+            </button>
             <button className="btn" onClick={() => spin(excluded)} disabled={spinning || queueing || !!err && !song}>
               <i className="bi bi-arrow-clockwise" /> {spins === 0 ? 'Spin' : 'Reroll'}{spins > 0 ? ` (${spins})` : ''}
             </button>
@@ -1868,7 +1927,13 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
   const [hostMsg, setHostMsg] = useState('');
   const [isHost, setIsHost] = useState(() => !!localStorage.getItem('uq-host-pin'));
   const [showRecap, setShowRecap] = useState(false);
-  const [page, setPage] = useState<'main' | 'integrations' | 'labs' | 'library'>('main');
+  const [page, setPage] = useState<'main' | 'integrations' | 'labs' | 'library' | 'jumbo'>('main');
+  const [jcfg, setJcfg] = useState<JumboCfg>(jumboCfg);
+  const setJumbo = (patch: Partial<JumboCfg>) => {
+    const next = { ...jcfg, ...patch };
+    setJcfg(next);
+    localStorage.setItem('uq-jumbo-cfg', JSON.stringify(next));
+  };
   const modalRef = useRef<HTMLDivElement | null>(null);
   const swipe = useSwipeDown(onClose, 90, e =>
     (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
@@ -1918,9 +1983,14 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
   const toggleFairness = () => {
     if (!settings) return;
     const next = !settings.queue.fairness;
-    setSettings(s => s ? { ...s, queue: { fairness: next } } : s);
+    setSettings(s => s ? { ...s, queue: { ...s.queue, fairness: next } } : s);
     api.saveSettings({ queue: { fairness: next } })
-      .catch(() => setSettings(s => s ? { ...s, queue: { fairness: !next } } : s));
+      .catch(() => setSettings(s => s ? { ...s, queue: { ...s.queue, fairness: !next } } : s));
+  };
+
+  const setQueueCap = (n: number) => {
+    setSettings(s => s ? { ...s, queue: { ...s.queue, maxPerSinger: n } } : s);
+    api.saveSettings({ queue: { maxPerSinger: n } }).catch(() => {});
   };
 
   const saveHostPin = async () => {
@@ -2182,6 +2252,13 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               title="Round-robin: everyone's first song plays before anyone's second, so nobody can stack the queue">
               <input type="checkbox" checked={settings?.queue.fairness ?? false} onChange={toggleFairness} /> Fair queue
             </label>
+            <label className="chip" style={{ cursor: 'default', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="Max queued songs one singer can have at once — 0 = unlimited">
+              Max per singer
+              <input type="number" min={0} max={20} value={settings?.queue.maxPerSinger ?? 0}
+                onChange={e => setQueueCap(Math.max(0, Math.min(20, Number(e.target.value) || 0)))}
+                disabled={!!settings?.host.pinSet && !isHost} style={{ width: 46 }} />
+            </label>
             <button className="btn small" title="Stop playback and return USDX to the song browser"
               onClick={() => { api.usdxCommand('stop').then(() => setMsg('Stop sent to USDX.')).catch(e => setMsg((e as Error).message)); }}>
               <i className="bi bi-stop-circle" /> Stop USDX
@@ -2335,6 +2412,42 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               Labs is off — flip "Experimental features" above to unlock these switches.
             </p>
           )}
+          {labs.enabled && labs.jumbotron && (
+            <button className="settings-menu-row" onClick={() => setPage('jumbo')} style={{ marginTop: 10 }}>
+              <i className="bi bi-tv" />
+              <span className="grow">
+                <strong>Jumbotron display</strong>
+                <span className="muted">Attract loop, crowd cam — settings for this device</span>
+              </span>
+              <i className="bi bi-chevron-right" />
+            </button>
+          )}
+          </>)}
+          {page === 'jumbo' && (<>
+            <h2 style={{ marginTop: 8 }}>Jumbotron display</h2>
+            <p className="muted" style={{ fontSize: 13 }}>
+              These apply to <strong>this device's</strong> jumbotron window — set them on the laptop/iPad driving the TV.
+            </p>
+            <div className="toggle-list">
+              <Toggle on={jcfg.attract !== false} onChange={() => setJumbo({ attract: jcfg.attract === false })}
+                label="Attract loop" desc="Between songs, rotate up-next, the join QR and tonight's top singers." />
+              <Toggle on={jcfg.cam === true} onChange={() => setJumbo({ cam: jcfg.cam !== true })}
+                label="Crowd cam" desc="Between songs, show this device's camera on the big screen." />
+              {jcfg.cam && (
+                <div className="chip-row" style={{ marginTop: 8 }}>
+                  <span className="muted" style={{ fontSize: 13 }}>Camera:</span>
+                  {(['user', 'environment'] as const).map(f => (
+                    <button key={f} className={`chip ${jcfg.camFacing ?? 'user' === f ? 'active' : ''}`}
+                      onClick={() => setJumbo({ camFacing: f })}>
+                      {f === 'user' ? 'Front' : 'Rear'}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <p className="muted" style={{ fontSize: 13, marginTop: 12 }}>
+              The browser asks for camera permission the first time — the feed never leaves this device.
+            </p>
           </>)}
           {page === 'library' && (<>
             <h2 style={{ marginTop: 8 }}>Library &amp; backup</h2>
@@ -2363,6 +2476,7 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
   const [trash, setTrash] = useState<TrashItem[] | null>(null);
   const [parts, setParts] = useState<{ key: string; size: number }[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set(['settings', 'players', 'history', 'avatars']));
+  const [auto, setAuto] = useState<boolean | null>(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -2371,7 +2485,14 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
   useEffect(() => {
     load();
     api.backupParts().then(r => setParts(r.parts)).catch(() => setParts([]));
+    api.settings().then(s => setAuto(s.backup?.auto ?? false)).catch(() => setAuto(false));
   }, []);
+
+  const toggleAuto = () => {
+    const next = !auto;
+    setAuto(next);
+    api.saveSettings({ backup: { auto: next } }).catch(() => setAuto(!next));
+  };
 
   const act = async (fn: () => Promise<unknown>) => {
     try { await fn(); } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
@@ -2435,6 +2556,10 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
       )}
 
       <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>UltraQueue data backup</h3>
+      {auto !== null && (
+        <Toggle on={auto} onChange={toggleAuto}
+          label="Daily auto-backup" desc="Writes a full backup into .ultraqueue-backups/ on the NAS every day, keeps the last 30." />
+      )}
       <p className="muted" style={{ fontSize: 13 }}>
         Pick what to include, then export a .json you can restore later (e.g. after a reinstall).
         Song files and tag backups stay on the NAS drive itself.
@@ -2906,17 +3031,38 @@ function HistoryView({ entries, onOpen }: { entries: HistoryEntry[]; onOpen: (s:
 
 // ---------- Jumbotron ----------
 
+interface JumboCfg { attract?: boolean; cam?: boolean; camFacing?: 'user' | 'environment' }
+const jumboCfg = (): JumboCfg => {
+  try { return { attract: true, ...JSON.parse(localStorage.getItem('uq-jumbo-cfg') ?? '{}') }; }
+  catch { return { attract: true }; }
+};
+
+function ScoreBar({ label, value }: { label: string; value: number }) {
+  const pct = Math.max(0, Math.min(100, value / 100));
+  return (
+    <div className="scorebar">
+      <span className="scorebar-label">{label}</span>
+      <div className="scorebar-track"><div className="scorebar-fill" style={{ width: `${pct}%` }} /></div>
+      <span className="scorebar-val">{value}</span>
+    </div>
+  );
+}
+
 function JumboView({ party, usdxNow, songs, history, reactionsEnabled, onClose }: {
   party: PartyState | null; usdxNow: UsdxNow | null; songs: Song[];
   history: HistoryEntry[];
   reactionsEnabled: boolean; onClose: () => void;
 }) {
   const [reactions, setReactions] = useState<{ id: number; emoji: string; x: number }[]>([]);
+  const [badge, setBadge] = useState<{ name: string; icon: string; label: string } | null>(null);
+  const [cfg, setCfg] = useState<JumboCfg>(jumboCfg);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [camOn, setCamOn] = useState(false);
   const [clock, setClock] = useState(Date.now());
   const [slideIdx, setSlideIdx] = useState(0);
 
   useEffect(() => {
-    const t = setInterval(() => setClock(Date.now()), 1000);
+    const t = setInterval(() => { setClock(Date.now()); setCfg(jumboCfg()); }, 1000);
     return () => clearInterval(t);
   }, []);
 
@@ -2929,7 +3075,12 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, onClose }
       setTimeout(() => setReactions(rs => rs.filter(x => x.id !== id)), 4000);
     };
     s.on('reaction', cb);
-    return () => { s.off('reaction', cb); };
+    const onBadge = (b: { name: string; icon: string; label: string }) => {
+      setBadge(b);
+      setTimeout(() => setBadge(cur => cur === b ? null : cur), 6000);
+    };
+    s.on('badge', onBadge);
+    return () => { s.off('reaction', cb); s.off('badge', onBadge); };
   }, []);
 
   const np = usdxNow?.state === 'playing' ? usdxNow : null;
@@ -2947,11 +3098,26 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, onClose }
   }, [history]);
   const idleSlides = ['upnext', 'cta', ...(tonightTop.length ? ['lb'] : [])];
   useEffect(() => {
-    if (np) return;
+    if (np || cfg.attract === false) return;
     const t = setInterval(() => setSlideIdx(i => i + 1), 8000);
     return () => clearInterval(t);
-  }, [np]);
+  }, [np, cfg.attract]);
   const slide = idleSlides[slideIdx % idleSlides.length];
+
+  // crowd cam: the jumbotron device's camera fills the idle screen
+  const wantCam = !np && cfg.cam === true;
+  useEffect(() => {
+    if (!wantCam) { setCamOn(false); return; }
+    let stream: MediaStream | null = null, cancelled = false;
+    navigator.mediaDevices?.getUserMedia({ video: { facingMode: cfg.camFacing ?? 'user' }, audio: false })
+      .then(s => {
+        if (cancelled) { s.getTracks().forEach(t => t.stop()); return; }
+        stream = s;
+        if (videoRef.current) { videoRef.current.srcObject = s; setCamOn(true); }
+      })
+      .catch(() => setCamOn(false));
+    return () => { cancelled = true; setCamOn(false); stream?.getTracks().forEach(t => t.stop()); };
+  }, [wantCam, cfg.camFacing]);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [fs, setFs] = useState(false);
@@ -2983,6 +3149,13 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, onClose }
       {reactionsEnabled && reactions.map(r => (
         <span key={r.id} className="jumbo-reaction" style={{ left: `${r.x}%` }}>{r.emoji}</span>
       ))}
+      {badge && (
+        <div className="jumbo-badge" key={badge.name + badge.label}>
+          <span className="jumbo-badge-ic">{badge.icon}</span>
+          <strong>{badge.name}</strong>
+          <em>{badge.label}</em>
+        </div>
+      )}
 
       <div className="jumbo-brand">U<span>Q</span> <em>UltraQueue</em></div>
 
@@ -2994,7 +3167,24 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, onClose }
               {cover && <div className="jumbo-cover" style={{ backgroundImage: `url(${cover})` }} />}
               <div className="jumbo-title">{np.title || npSong?.title || 'Unknown'}</div>
               <div className="jumbo-artist">{np.artist || npSong?.artist || ''}</div>
+              {np.score != null && (
+                <div className="jumbo-scores">
+                  <ScoreBar
+                    label={[...history].reverse().find(e => e.songId === np.songId)?.singer ?? 'P1'}
+                    value={np.score} />
+                  {np.score2 != null && (
+                    <ScoreBar
+                      label={[...history].reverse().find(e => e.songId === np.songId)?.partner ?? 'P2'}
+                      value={np.score2} />
+                  )}
+                </div>
+              )}
             </>
+          ) : camOn ? (
+            <div className="jumbo-camwrap">
+              <video className="jumbo-cam" ref={videoRef} autoPlay muted playsInline />
+              <div className="jumbo-cam-label"><i className="bi bi-camera-video" /> crowd cam</div>
+            </div>
           ) : (
             <div className="jumbo-slide" key={slide}>
               {slide === 'upnext' && (
@@ -3117,6 +3307,8 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, o
     : queueEntry
       ? `${queueEntry.addedBy}${queueEntry.duetPartner ? ` & ${queueEntry.duetPartner}` : ''}`
       : null;
+  const duetSingers = (histEntry?.partner || queueEntry?.duetPartner) && singer
+    ? singer.split(' & ') : [singer];
 
   const cover = song?.hasCover ? mediaUrl(song.id, 'cover') : null;
   const title = np?.title || song?.title || fallbackSong?.title || 'Unknown';
@@ -3135,6 +3327,12 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, o
           <h2>{title}</h2>
           <div className="nps-artist">{artist}</div>
           {singer && <div className="nps-singer"><i className="bi bi-mic-fill" /> {singer} is singing</div>}
+          {np?.score != null && (
+            <div className="nps-score">
+              <ScoreBar label={duetSingers[0] ?? singer ?? 'P1'} value={np.score} />
+              {np.score2 != null && <ScoreBar label={duetSingers[1] ?? 'P2'} value={np.score2} />}
+            </div>
+          )}
           {np && <div className="nps-time">{mm}:{String(ss).padStart(2, '0')} elapsed</div>}
         </div>
         <div className="body">

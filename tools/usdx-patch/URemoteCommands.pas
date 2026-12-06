@@ -533,6 +533,7 @@ var
   NowTicks: cardinal;
   FS: TFileStream;
   Buf: UTF8String;
+  S1, S2: integer;
 begin
   NowTicks := SDL_GetTicks;
   if (NowTicks - LastPollTicks) < POLL_INTERVAL_MS then
@@ -547,10 +548,15 @@ begin
   // roster sync must run even when no command file exists (the usual case)
   PollPlayersFile;
 
-  // live playhead position for UltraQueue's follow-along lyrics (sing screen only)
+  // live playhead position + running score for UltraQueue (sing screen only)
   if Assigned(Display) and Assigned(Display.CurrentScreen) and
      (Display.CurrentScreen = @ScreenSing) then
-    UNowPlaying.ReportNowPlayingPos(LyricsState.GetCurrentTime);
+  begin
+    S1 := 0; S2 := 0;
+    if Length(Player) >= 1 then S1 := Player[0].ScoreTotalInt;
+    if (Length(Player) >= 2) and (PlayersPlay >= 2) then S2 := Player[1].ScoreTotalInt;
+    UNowPlaying.ReportNowPlayingPos(LyricsState.GetCurrentTime, S1, S2);
+  end;
 
   if not FileExists(CachedCommandFile.ToNative) then
     Exit;
