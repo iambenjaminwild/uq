@@ -233,6 +233,11 @@ export interface CleanupIssue { songId: string; artist: string; title: string; p
 
 export interface CleanupFix { id: string; fields: Record<string, string> }
 
+export interface RoulettePick {
+  id: string; title: string; artist: string; genre: string;
+  year: string; duet: boolean; hasCover: boolean;
+}
+
 export interface FeatProposal {
   songId: string; title: string; artist: string; base: string; feat: string;
 }
@@ -293,9 +298,11 @@ export const api = {
     req<{ fixes: CleanupFix[] }>('POST', '/api/labs/cleanup/suggest', { songIds }),
   history: () => req<{ entries: HistoryEntry[] }>('GET', '/api/history'),
   sessionRecap: () => req<SessionRecap>('GET', '/api/labs/recap'),
-  roulette: (name: string, partner?: string) =>
-    req<{ ok: boolean; pending?: boolean; song: { id: string; title: string; artist: string; genre: string } }>(
-      'POST', '/api/labs/roulette', { name, partner }),
+  roulette: (name: string, exclude?: string[]) =>
+    req<{ song: RoulettePick }>('POST', '/api/labs/roulette', { name, exclude }),
+  rouletteQueue: (name: string, songId: string, partner?: string) =>
+    req<{ ok: boolean; pending?: boolean; song: RoulettePick }>(
+      'POST', '/api/labs/roulette/queue', { name, songId, partner }),
   library: () => req<{ songs: Song[]; scanning: boolean; scannedAt: number }>('GET', '/api/library'),
   song: (id: string) => req<Song>('GET', `/api/library/${encodeURIComponent(id)}`),
   rescan: () => req<{ songs: number; ms: number }>('POST', '/api/rescan'),

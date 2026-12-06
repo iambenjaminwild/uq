@@ -1046,33 +1046,90 @@ app.get('/api/labs/cleanup', (_req, res) => {
   res.json({ issues, scanned: library.songs.length });
 });
 
-/** Karaoke roulette — weighted-random queue pick for a player. */
-app.post('/api/labs/roulette', (req, res) => {
-  if (!labOn('roulette')) return res.status(403).json({ error: 'Karaoke roulette is off (Settings → Labs)' });
-  const name = String(req.body?.name ?? 'Guest').slice(0, 40) || 'Guest';
-  const partner = typeof req.body?.partner === 'string' ? req.body.partner.slice(0, 40) : undefined;
-  const queued = new Set(party.state.queue.map(q => q.songId));
-  const tonight = new Set(
-    uqHistory.filter(e => e.songId && Date.now() - e.at < 16 * 3600 * 1000).map(e => e.songId!));
-  const candidates = library.songs.filter(s => s.hasAudio && !queued.has(s.id) && !tonight.has(s.id));
-  if (!candidates.length) return res.status(404).json({ error: 'No eligible songs left — everything is queued or was sung tonight' });
-  // weight toward genres the player has sung before
+/** Karaoke roulette — weighted-random pick for a player (no queue side effect). */
+const roulettePick = (name: string, exclude: Set<string>) => {
+  // queued/sung exclusions also cover linked variant copies
+  const blocked = new Set(exclude);
+  for (const q of party.state.queue) {
+    blocked.add(q.songId);
+    const s = library.songs.find(x => x.id === q.songId);
+    for (const v of s?.variantIds ?? []) blocked.add(v);
+  }
+  for (const e of uqHistory) {
+    if (e.songId && Date.now() - e.at < 16 * 3600 * 1000) {
+      blocked.add(e.songId);
+      const s = library.songs.find(x => x.id === e.songId);
+      for (const v of s?.variantIds ?? []) blocked.add(v);
+    }
+  }
+  const candidates = library.songs.filter(s => s.hasAudio && !blocked.has(s.id));
+  if (!candidates.length) return null;
+
+  // taste profile from the player's sing history: genres, artists, languages
   const genreCount = new Map<string, number>();
+  const artistCount = new Map<string, number>();
+  const langCount = new Map<string, number>();
+  const sungByPlayer = new Set<string>();
   for (const e of uqHistory) {
     if (e.singer !== name && e.partner !== name) continue;
-    const g = library.songs.find(s => s.id === e.songId)?.genre?.toLowerCase();
+    const s = library.songs.find(x => x.id === e.songId);
+    if (!s) continue;
+    sungByPlayer.add(s.id);
+    for (const v of s.variantIds ?? []) sungByPlayer.add(v);
+    const g = s.genre?.toLowerCase();
     if (g) genreCount.set(g, (genreCount.get(g) ?? 0) + 1);
+    const a = s.artist?.toLowerCase();
+    if (a) artistCount.set(a, (artistCount.get(a) ?? 0) + 1);
+    const ls = s.languages?.length ? s.languages : (s.language ? [s.language] : []);
+    for (const l of ls) {
+      const k = l.toLowerCase();
+      if (k) langCount.set(k, (langCount.get(k) ?? 0) + 1);
+    }
   }
-  const weights = candidates.map(s => 1 + 3 * (genreCount.get(s.genre?.toLowerCase() ?? '') ?? 0));
+
+  const weights = candidates.map(s => {
+    let w = 1;
+    w += 2.5 * (genreCount.get(s.genre?.toLowerCase() ?? '') ?? 0);
+    w += 2 * (artistCount.get(s.artist?.toLowerCase() ?? '') ?? 0);
+    const ls = s.languages?.length ? s.languages : (s.language ? [s.language] : []);
+    for (const l of ls) w += 1.25 * (langCount.get(l.toLowerCase()) ?? 0);
+    w += 1.5 * (party.voteCount?.(s.id) ?? 0);
+    if (sungByPlayer.has(s.id)) w *= 0.35; // discovery bias — they've sung it before
+    return w;
+  });
   let roll = Math.random() * weights.reduce((a, b) => a + b, 0);
   let pick = candidates[candidates.length - 1];
   for (let i = 0; i < candidates.length; i++) { roll -= weights[i]; if (roll <= 0) { pick = candidates[i]; break; } }
+  return pick;
+};
+
+const pickSummary = (s: (typeof library.songs)[number]) => ({
+  id: s.id, title: s.title, artist: s.artist, genre: s.genre,
+  year: s.year, duet: s.duet, hasCover: s.hasCover,
+});
+
+app.post('/api/labs/roulette', (req, res) => {
+  if (!labOn('roulette')) return res.status(403).json({ error: 'Karaoke roulette is off (Settings → Labs)' });
+  const name = String(req.body?.name ?? 'Guest').slice(0, 40) || 'Guest';
+  const exclude = new Set<string>(Array.isArray(req.body?.exclude) ? req.body.exclude.map(String) : []);
+  const pick = roulettePick(name, exclude);
+  if (!pick) return res.status(404).json({ error: 'No eligible songs left — everything is queued, excluded, or was sung tonight' });
+  res.json({ song: pickSummary(pick) });
+});
+
+/** Commit a roulette pick to the queue (respects song-request approval mode). */
+app.post('/api/labs/roulette/queue', (req, res) => {
+  if (!labOn('roulette')) return res.status(403).json({ error: 'Karaoke roulette is off (Settings → Labs)' });
+  const name = String(req.body?.name ?? 'Guest').slice(0, 40) || 'Guest';
+  const partner = typeof req.body?.partner === 'string' ? req.body.partner.slice(0, 40) : undefined;
+  const song = library.song(String(req.body?.songId ?? ''));
+  if (!song) return res.status(404).json({ error: 'pick expired — spin again' });
   if (host.songApproval) {
-    party.requestAdd(pick, name, partner);
-    return res.json({ ok: true, pending: true, song: { id: pick.id, title: pick.title, artist: pick.artist, genre: pick.genre } });
+    party.requestAdd(song, name, partner);
+    return res.json({ ok: true, pending: true, song: pickSummary(song) });
   }
-  party.queueAdd(pick, name, partner);
-  res.json({ ok: true, song: { id: pick.id, title: pick.title, artist: pick.artist, genre: pick.genre } });
+  party.queueAdd(song, name, partner);
+  res.json({ ok: true, song: pickSummary(song) });
 });
 
 /** Ask the LLM to propose corrected metadata for a batch of songs. */

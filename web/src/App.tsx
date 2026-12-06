@@ -1,6 +1,6 @@
 import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { io } from 'socket.io-client';
-import { api, mediaUrl, type ArtistProfile, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type UsdxStatus, type LeaderboardEntry } from './api';
+import { api, mediaUrl, type ArtistProfile, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry } from './api';
 import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
 import { getSocket, useParty, useUsdxNowPlaying, type UsdxNow } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
@@ -1420,16 +1420,7 @@ function PlayersView({ activePlayer, onActiveChange, roulette }: {
     catch (e) { setMsg((e as Error).message); }
   };
 
-  const spin = async (p: LeaderboardEntry) => {
-    setBusy(true);
-    try {
-      const r = await api.roulette(p.name);
-      setMsg(r.pending
-        ? `🎲 "${r.song.title}" — ${r.song.artist} requested for ${p.name}, awaiting host approval.`
-        : `🎲 Queued "${r.song.title}" — ${r.song.artist} for ${p.name}!`);
-    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
-    finally { setBusy(false); }
-  };
+  const [rouletteFor, setRouletteFor] = useState<string | null>(null);
 
   const approve = async (p: Player) => {
     try { await api.approvePlayer(p.id); refresh(); }
@@ -1540,6 +1531,12 @@ function PlayersView({ activePlayer, onActiveChange, roulette }: {
                 onClick={() => { setAvatarFor(activePlayer); setEditing(null); }}>
                 <i className="bi bi-camera" />
               </button>
+              {roulette && (
+                <button className="icon-btn" title="Karaoke roulette — spin a song for me"
+                  onClick={() => setRouletteFor(activePlayer.name)}>
+                  <i className="bi bi-dice-5" />
+                </button>
+              )}
               <button className="btn small" onClick={() => activate(null)}>Stop</button>
             </div>
           </div>
@@ -1720,8 +1717,8 @@ function PlayersView({ activePlayer, onActiveChange, roulette }: {
                         <i className={`bi ${p.host ? 'bi-crown-fill' : 'bi-crown'}`} />
                       </button>
                       {roulette && (
-                        <button className="icon-btn" title="Karaoke roulette — queue a random pick for them"
-                          onClick={() => spin(p)} disabled={busy}>
+                        <button className="icon-btn" title="Karaoke roulette — spin a pick for them"
+                          onClick={() => setRouletteFor(p.name)} disabled={busy}>
                           <i className="bi bi-dice-5" />
                         </button>
                       )}
@@ -1761,6 +1758,86 @@ function PlayersView({ activePlayer, onActiveChange, roulette }: {
           onCancel={() => setConfirmDel(null)}
         />
       )}
+      {rouletteFor && (
+        <RouletteModal name={rouletteFor} onQueued={setMsg} onClose={() => setRouletteFor(null)} />
+      )}
+    </div>
+  );
+}
+
+/** Roulette reveal — spins a weighted pick, lets the player reroll or queue it. */
+function RouletteModal({ name, onQueued, onClose }: {
+  name: string; onQueued: (msg: string) => void; onClose: () => void;
+}) {
+  const [song, setSong] = useState<RoulettePick | null>(null);
+  const [spinning, setSpinning] = useState(true);
+  const [excluded, setExcluded] = useState<string[]>([]);
+  const [spins, setSpins] = useState(0);
+  const [err, setErr] = useState('');
+  const [queueing, setQueueing] = useState(false);
+  const swipe = useSwipeDown(onClose);
+
+  const spin = (ex: string[]) => {
+    setSpinning(true); setErr('');
+    api.roulette(name, ex)
+      .then(r => { setSong(r.song); setExcluded(x => [...x, r.song.id]); setSpins(s => s + 1); })
+      .catch(e => { setErr((e as Error).message); setSong(null); })
+      .finally(() => setSpinning(false));
+  };
+  useEffect(() => { spin([]); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const queueIt = async () => {
+    if (!song) return;
+    setQueueing(true);
+    try {
+      const r = await api.rouletteQueue(name, song.id);
+      onQueued(r.pending
+        ? `🎲 "${song.title}" — ${song.artist} requested for ${name}, awaiting host approval.`
+        : `🎲 Queued "${song.title}" — ${song.artist} for ${name}!`);
+      onClose();
+    } catch (e) { setErr((e as Error).message); setQueueing(false); }
+  };
+
+  const cover = song?.hasCover ? mediaUrl(song.id, 'cover') : null;
+  return (
+    <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
+      <div className="modal roulette-modal" style={swipe.sheetStyle}
+        onClick={e => e.stopPropagation()} {...swipe.handlers}>
+        <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
+        <div className="body">
+          <h2 style={{ marginTop: 8 }}><i className="bi bi-dice-5" /> Roulette — {name}</h2>
+          <div className={`roulette-stage ${spinning ? 'spinning' : ''}`}>
+            {spinning ? (
+              <div className="roulette-spin"><i className="bi bi-dice-5-fill" /></div>
+            ) : song ? (
+              <>
+                <div className="roulette-cover" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
+                  {!cover && <i className="bi bi-music-note" />}
+                  {song.duet && <span className="roulette-duet"><i className="bi bi-people" /> duet</span>}
+                </div>
+                <div className="roulette-title">{song.title}</div>
+                <div className="roulette-artist">{song.artist}</div>
+                <div className="roulette-chips">
+                  {song.genre && <span className="chip">{song.genre}</span>}
+                  {song.year && <span className="chip">{song.year}</span>}
+                </div>
+              </>
+            ) : (
+              <div className="empty"><i className="bi bi-dice-5" />{err || 'Nothing left to spin.'}</div>
+            )}
+          </div>
+          {err && song && <div className="notice err">{err}</div>}
+          <div className="actions" style={{ justifyContent: 'center' }}>
+            <button className="btn" onClick={() => spin(excluded)} disabled={spinning || queueing || !!err && !song}>
+              <i className="bi bi-arrow-clockwise" /> {spins === 0 ? 'Spin' : 'Reroll'}{spins > 0 ? ` (${spins})` : ''}
+            </button>
+            <button className="btn primary" onClick={queueIt} disabled={!song || spinning || queueing}>
+              <i className="bi bi-check-lg" /> {queueing ? 'Queueing…' : 'Queue it'}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

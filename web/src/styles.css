@@ -1582,3 +1582,21 @@ html { background: var(--bg); }
   .jumbo-reaction { display: none; }
   html { scroll-behavior: auto; }
 }
+
+/* ---------- karaoke roulette ---------- */
+.roulette-modal .body { text-align: center; }
+.roulette-stage { display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 14px 0 18px; min-height: 240px; justify-content: center; }
+.roulette-stage.spinning { animation: roulette-jiggle .5s ease infinite; }
+@keyframes roulette-jiggle { 0%,100% { transform: rotate(0); } 25% { transform: rotate(1.2deg); } 75% { transform: rotate(-1.2deg); } }
+.roulette-spin { font-size: 72px; color: var(--accent); animation: roulette-tumble .6s ease infinite; }
+@keyframes roulette-tumble { from { transform: rotate(0) scale(1); } 50% { transform: rotate(180deg) scale(1.15); } to { transform: rotate(360deg) scale(1); } }
+.roulette-cover { width: 150px; height: 150px; border-radius: 16px; background: var(--bg3) center/cover;
+  display: flex; align-items: center; justify-content: center; position: relative;
+  box-shadow: 0 10px 30px #0007; animation: toast-in .3s ease both; }
+.roulette-cover > i { font-size: 44px; opacity: .4; }
+.roulette-duet { position: absolute; bottom: 6px; right: 6px; background: var(--accent);
+  color: #fff; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 8px; }
+.roulette-title { font-size: 21px; font-weight: 800; line-height: 1.2; }
+.roulette-artist { color: var(--muted); font-size: 15px; }
+.roulette-chips { display: flex; gap: 6px; justify-content: center; margin-top: 2px; }
