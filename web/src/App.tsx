@@ -1,7 +1,7 @@
 import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
-import { api, mediaUrl, type ArtistProfile, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob } from './api';
+import { api, cleanName, mediaUrl, type ArtistProfile, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob } from './api';
 import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
 import { getSocket, useParty, useUsdxNowPlaying, type UsdxNow } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
@@ -553,19 +553,19 @@ export default function App() {
       }
       if (tag && !s.tags.some(t => t.toLowerCase() === tag.toLowerCase())) return false;
       if (terms.length) {
-        const hay = `${s.title} ${s.artist} ${s.album} ${s.genre} ${s.tags.join(' ')}`.toLowerCase();
+        const hay = `${s.title} ${s.artist} ${cleanName(s.title)} ${cleanName(s.artist)} ${s.album} ${s.genre} ${s.tags.join(' ')}`.toLowerCase();
         if (!terms.every(t => hay.includes(t))) return false;
       }
       return true;
     });
     const cmp = (a: Song, b: Song): number => {
       switch (sort) {
-        case 'artist': return a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title);
+        case 'artist': return cleanName(a.artist).localeCompare(cleanName(b.artist)) || cleanName(a.title).localeCompare(cleanName(b.title));
         case 'year': return (parseInt(b.year, 10) || 0) - (parseInt(a.year, 10) || 0);
         case 'bpm': return (b.bpm ?? -1) - (a.bpm ?? -1);
         case 'newest': return b.modified - a.modified;
         case 'votes': return (party?.votes[b.id]?.count ?? 0) - (party?.votes[a.id]?.count ?? 0);
-        default: return a.title.localeCompare(b.title) || a.artist.localeCompare(b.artist);
+        default: return cleanName(a.title).localeCompare(cleanName(b.title)) || cleanName(a.artist).localeCompare(cleanName(b.artist));
       }
     };
     return [...list].sort(cmp);
@@ -5275,7 +5275,7 @@ function ArtistsView({ songs, loading, onOpenArtist }: {
   const artists = useMemo(() => {
     const m = new Map<string, { name: string; count: number; coverId: string | null }>();
     for (const s of songs) {
-      const key = s.artist || 'Unknown Artist';
+      const key = cleanName(s.artist) || 'Unknown Artist';
       const e = m.get(key.toLowerCase()) ?? { name: key, count: 0, coverId: null };
       e.count++;
       if (!e.coverId && s.hasCover) e.coverId = s.id;
@@ -5326,8 +5326,8 @@ function ArtistCard({ artist, onOpen }: { artist: ArtistInfo; onOpen: () => void
 
   useEffect(() => {
     if (!visible) return;
-    fetchWikiSummary(artist.name)
-      .then(d => d?.thumbnail?.source && setWikiImg(d.thumbnail.source))
+    api.artistImage(artist.name)
+      .then(d => setWikiImg(d.image))
       .catch(() => {});
   }, [visible, artist.name]);
 
@@ -5357,8 +5357,9 @@ function AlbumsView({ songs, loading, onOpen }: {
     const m = new Map<string, { name: string; artist: string; count: number; coverId: string | null; songs: Song[] }>();
     for (const s of songs) {
       const name = s.album || 'Unknown Album';
-      const key = `${name}|${s.artist}`.toLowerCase();
-      const e = m.get(key) ?? { name, artist: s.artist, count: 0, coverId: null, songs: [] };
+      const artist = cleanName(s.artist);
+      const key = `${name}|${artist}`.toLowerCase();
+      const e = m.get(key) ?? { name, artist, count: 0, coverId: null, songs: [] };
       e.count++;
       e.songs.push(s);
       if (!e.coverId && s.hasCover) e.coverId = s.id;
@@ -5485,20 +5486,22 @@ function ArtistModal({ name, party, onClose, onOpen }: {
 }) {
   const [profile, setProfile] = useState<ArtistProfile | null>(null);
   const [wiki, setWiki] = useState<WikiSummary | null>(null);
+  const [artImg, setArtImg] = useState<string | null>(null);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [error, setError] = useState('');
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [plMsg, setPlMsg] = useState('');
 
   useEffect(() => {
-    setProfile(null); setWiki(null); setMenuFor(null); setPlMsg('');
+    setProfile(null); setWiki(null); setArtImg(null); setMenuFor(null); setPlMsg('');
     api.artist(name).then(setProfile).catch(e => setError((e as Error).message));
     api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
+    api.artistImage(name).then(d => setArtImg(d.image)).catch(() => {});
     fetchWikiSummary(name).then(setWiki).catch(() => {});
   }, [name]);
 
   const voteCount = (id: string) => party?.votes[id]?.count ?? 0;
-  const img = wiki?.thumbnail?.source ?? null;
+  const img = artImg ?? wiki?.thumbnail?.source ?? null;
 
   const addToQueue = (s: Song & { votes: number }) =>
     api.queueAdd(voterId(), voterName() || 'Guest', s.id).catch(() => {});
@@ -5543,8 +5546,16 @@ function ArtistModal({ name, party, onClose, onOpen }: {
                 <span><strong>{profile.count}</strong> songs</span>
                 {albumCount > 0 && <span><strong>{albumCount}</strong> album{albumCount === 1 ? '' : 's'}</span>}
                 {totalVotes > 0 && <span><strong>{totalVotes}</strong> votes</span>}
+                {(profile.sung ?? 0) > 0 && <span><strong>{profile.sung}</strong> sung</span>}
+                {(profile.best ?? 0) > 0 && <span>🏆 <strong>{profile.best!.toLocaleString()}</strong></span>}
               </div>
             )}
+            {(profile?.genres?.length || profile?.singers?.length) ? (
+              <div className="artist-chips">
+                {profile.genres?.map(g => <span key={g} className="achip genre">{g}</span>)}
+                {profile.singers?.map(s => <span key={s} className="achip">🎤 {s}</span>)}
+              </div>
+            ) : null}
           </div>
         </div>
 

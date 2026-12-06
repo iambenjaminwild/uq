@@ -965,12 +965,15 @@ async function mbFetch(u: string) {
 
 /** Artist info via MusicBrainz → the artist's own Wikipedia/Wikidata link. */
 interface ArtistInfo { title: string; extract: string; thumbnail?: string; artist: string }
+
+/** Strip lint/decorator prefixes (★, *, !) so sorting/search/grouping treat "★N Sync" as "N Sync". */
+const cleanName = (s: string) => s.replace(/^[★☆*!_\s.\-–—]+/, '').trim() || s.trim();
 const artistInfoCache = new Map<string, ArtistInfo | null>();
 app.get('/api/artist-info', async (req, res) => {
   if (!integrations.musicbrainz) {
     return res.status(403).json({ error: 'MusicBrainz integration is disabled (Settings → Integrations)' });
   }
-  const name = String(req.query.name ?? '').trim().slice(0, 100);
+  const name = cleanName(String(req.query.name ?? '').trim().slice(0, 100));
   if (!name) return res.status(400).json({ error: 'name required' });
   const key = name.toLowerCase();
   if (artistInfoCache.has(key)) {
@@ -1048,22 +1051,90 @@ app.post('/api/library/:id/normalize-artist', requirePin, (req, res) => {
   res.json({ ok: true });
 });
 
-/** Artist profile: local discography + top tracks by party votes. */
+/** Artist profile: local discography + top tracks by party votes + sing history stats. */
 app.get('/api/artists/:name', (req, res) => {
-  const name = decodeURIComponent(req.params.name).toLowerCase();
-  const songs = library.songs.filter(s => s.artist.toLowerCase() === name);
+  const name = cleanName(decodeURIComponent(req.params.name)).toLowerCase();
+  const songs = library.songs.filter(s => cleanName(s.artist).toLowerCase() === name);
   const votes = party.state.votes;
   const voteCount = (id: string) => votes[id]?.length ?? 0;
   const withVotes = songs.map(s => ({
     ...publicSong(s)!,
     votes: voteCount(s.id),
-  })).sort((a, b) => b.votes - a.votes || (a.title ?? '').localeCompare(b.title ?? ''));
+  })).sort((a, b) => b.votes - a.votes || cleanName(a.title ?? '').localeCompare(cleanName(b.title ?? '')));
+
+  const sung = combinedHistory().filter(e => cleanName(e.artist).toLowerCase() === name);
+  const best = sung.reduce((n, e) => Math.max(n, e.score ?? 0), 0);
+  const singers = [...new Set(sung.map(e => e.singer))].slice(0, 8);
+  const genres = [...new Set(songs.map(s => s.genre).filter(Boolean))].slice(0, 6);
+
   res.json({
-    artist: songs[0]?.artist ?? decodeURIComponent(req.params.name),
+    artist: songs[0] ? cleanName(songs[0].artist) : cleanName(decodeURIComponent(req.params.name)),
     count: songs.length,
     songs: withVotes,
     topTracks: withVotes.filter(s => s.votes > 0).slice(0, 5),
+    sung: sung.length,
+    best,
+    singers,
+    genres,
   });
+});
+
+/** Artist image lookup — Deezer first (square, high quality), Wikipedia as fallback. Cached. */
+const artistImageCache = new Map<string, string | null>();
+app.get('/api/artist-image', async (req, res) => {
+  const name = cleanName(String(req.query.name ?? '').trim().slice(0, 100));
+  if (!name) return res.status(400).json({ error: 'name required' });
+  const key = name.toLowerCase();
+  if (artistImageCache.has(key)) {
+    const c = artistImageCache.get(key);
+    return c ? res.json({ image: c }) : res.status(404).json({ error: 'no image' });
+  }
+  const remember = (v: string | null) => {
+    artistImageCache.set(key, v);
+    if (artistImageCache.size > 500) artistImageCache.delete(artistImageCache.keys().next().value!);
+  };
+  try {
+    // 1) wiki thumbnail already resolved by the artist-info path
+    const info = artistInfoCache.get(key);
+    if (info?.thumbnail) { remember(info.thumbnail); return res.json({ image: info.thumbnail }); }
+    // 2) Deezer artist search — free, no key, square artist photos
+    try {
+      const dr = await fetch(`https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=3`);
+      if (dr.ok) {
+        const d = await dr.json() as { data?: { name?: string; picture_xl?: string; picture_medium?: string }[] };
+        const hit = (d.data ?? []).find(a => (a.name ?? '').toLowerCase() === key) ?? d.data?.[0];
+        const img = hit?.picture_xl ?? hit?.picture_medium;
+        if (img) { remember(img); return res.json({ image: img }); }
+      }
+    } catch { /* fall through */ }
+    // 3) MusicBrainz → Wikipedia thumbnail (reuse the info pipeline when integration is on)
+    if (integrations.musicbrainz) {
+      try {
+        const found = await mbFetch(`${MB}/artist/?query=${encodeURIComponent(`artist:"${name}"`)}&fmt=json&limit=3`) as {
+          artists?: { id: string; name: string }[];
+        };
+        const pick = (found.artists ?? []).find(a => a.name.toLowerCase() === key) ?? found.artists?.[0];
+        if (pick) {
+          const full = await mbFetch(`${MB}/artist/${pick.id}?fmt=json&inc=url-rels`) as {
+            relations?: { type?: string; url?: { resource?: string } }[];
+          };
+          const wikiRel = (full.relations ?? []).find(r => r.type === 'wikipedia')?.url?.resource ?? '';
+          if (/wikipedia\.org\/wiki\//.test(wikiRel)) {
+            const page = decodeURIComponent(wikiRel.split('/wiki/')[1]);
+            const wr = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(page)}`);
+            if (wr.ok) {
+              const s = await wr.json() as { thumbnail?: { source: string } };
+              if (s.thumbnail?.source) { remember(s.thumbnail.source); return res.json({ image: s.thumbnail.source }); }
+            }
+          }
+        }
+      } catch { /* fall through */ }
+    }
+    remember(null);
+    res.status(404).json({ error: 'no image' });
+  } catch (e) {
+    res.status(502).json({ error: `image lookup failed: ${(e as Error).message}` });
+  }
 });
 
 let lastPushAt: number | null = null;

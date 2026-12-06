@@ -181,6 +181,15 @@ export interface ArtistProfile {
   count: number;
   songs: (Song & { votes: number })[];
   topTracks: (Song & { votes: number })[];
+  sung?: number;
+  best?: number;
+  singers?: string[];
+  genres?: string[];
+}
+
+/** Strip lint/decorator prefixes (★, *, !) used as markers — display name stays raw elsewhere. */
+export function cleanName(s: string): string {
+  return s.replace(/^[★☆*!_\s.\-–—]+/, '').trim() || s.trim();
 }
 
 export interface StoreStatus {
@@ -381,6 +390,7 @@ export const api = {
   unlinkVariant: (id: string, otherId: string) =>
     req<{ ok: boolean; variantIds: string[] }>('DELETE', `/api/library/${encodeURIComponent(id)}/variants`, { songId: otherId }),
   artist: (name: string) => req<ArtistProfile>('GET', `/api/artists/${encodeURIComponent(name)}`),
+  artistImage: (name: string) => req<{ image: string }>('GET', `/api/artist-image?name=${encodeURIComponent(name)}`),
   artistInfo: (name: string) =>
     req<{ title: string; extract: string; thumbnail?: string; artist: string }>(
       'GET', `/api/artist-info?name=${encodeURIComponent(name)}`),
