@@ -14,6 +14,14 @@ export interface QueueItem {
   votes: number;
 }
 
+export interface SongRequest {
+  id: string;
+  songId: string;
+  addedBy: string;
+  duetPartner?: string;
+  at: number;
+}
+
 export interface PartyState {
   /** songIds in play order */
   queue: QueueItem[];
@@ -23,10 +31,12 @@ export interface PartyState {
   nowPlaying: string | null;
   /** voterId -> display name */
   voters: Record<string, string>;
+  /** guest song requests awaiting host approval (song-request mode) */
+  pendingRequests: SongRequest[];
 }
 
 export class Party {
-  state: PartyState = { queue: [], votes: {}, nowPlaying: null, voters: {} };
+  state: PartyState = { queue: [], votes: {}, nowPlaying: null, voters: {}, pendingRequests: [] };
   /** round-robin ordering: everyone's first song before anyone's second */
   fairness = false;
   listeners = new Set<() => void>();
@@ -114,6 +124,28 @@ export class Party {
     return true;
   }
 
+  /** Guest song-request awaiting host approval. */
+  requestAdd(song: Song, addedBy: string, duetPartner?: string): SongRequest {
+    const r: SongRequest = {
+      id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      songId: song.id, addedBy,
+      ...(duetPartner ? { duetPartner } : {}),
+      at: Date.now(),
+    };
+    this.state.pendingRequests.push(r);
+    this.emit();
+    return r;
+  }
+
+  /** Pop a pending request (returns it or null). Caller queues it. */
+  takeRequest(id: string): SongRequest | null {
+    const i = this.state.pendingRequests.findIndex(r => r.id === id);
+    if (i === -1) return null;
+    const [r] = this.state.pendingRequests.splice(i, 1);
+    this.emit();
+    return r;
+  }
+
   queueRemove(songId: string) {
     const i = this.state.queue.findIndex(q => q.songId === songId);
     if (i !== -1) {
@@ -167,6 +199,9 @@ export class Party {
       ),
       nowPlaying: this.state.nowPlaying,
       voters: this.state.voters,
+      pendingRequests: this.state.pendingRequests
+        .map(r => ({ ...r, song: library.song(r.songId) ?? null }))
+        .filter(r => r.song !== null),
     };
   }
 }

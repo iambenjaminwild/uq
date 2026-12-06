@@ -43,6 +43,8 @@ uses
   UGraphic,
   UIni,
   ULog,
+  UMusic,
+  UNowPlaying,
   UNote,
   UPathUtils,
   USongs;
@@ -544,6 +546,11 @@ begin
 
   // roster sync must run even when no command file exists (the usual case)
   PollPlayersFile;
+
+  // live playhead position for UltraQueue's follow-along lyrics (sing screen only)
+  if Assigned(Display) and Assigned(Display.CurrentScreen) and
+     (Display.CurrentScreen = @ScreenSing) then
+    UNowPlaying.ReportNowPlayingPos(LyricsState.GetCurrentTime);
 
   if not FileExists(CachedCommandFile.ToNative) then
     Exit;

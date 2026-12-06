@@ -14,7 +14,7 @@ import { UsdbClient, Store } from './usdb.js';
 import QRCode from 'qrcode';
 import type { StoreSong } from './usdb.js';
 import { getChart } from './charts.js';
-import { updateUltTags } from './ult.js';
+import { updateUltTags, setTxtBackupDir } from './ult.js';
 import { Players, AVATAR_PRESET_URLS } from './players.js';
 import { UsdxScores, type UsdxScoreEvent } from './usdxscores.js';
 import type { PlaylistEntry, Song } from './types.js';
@@ -62,11 +62,15 @@ const publicUrl = (process.env.UQ_PUBLIC_URL ?? (fileConfig.publicUrl as string)
 // UI-saved settings (e.g. usdb login) persist next to the songs dir so they
 // survive container rebuilds — songsDir's parent is a mounted volume on NAS.
 const settingsPath = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue.json');
+// Data dir next to the songs root — all UltraQueue state files live here,
+// OUTSIDE songsDir so neither our scanner nor USDX's sees them.
+const UQ_DATA_DIR = path.dirname(path.resolve(config.songsDir));
+setTxtBackupDir(path.join(UQ_DATA_DIR, '.ultraqueue-txt-backups'));
 const llmConfig: { enabled: boolean; baseUrl: string; model: string; key: string } =
   { enabled: false, baseUrl: '', model: '', key: '' };
 const integrations = { musicbrainz: true, autoCover: true };
-const labs = { suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false };
-const host = { approval: false, pin: '' };
+const labs = { suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false };
+const host = { approval: false, songApproval: false, pin: '' };
 let savedVariantLinks: [string, string][] = [];
 let savedQueueFairness = false;
 try {
@@ -98,6 +102,7 @@ try {
   if (saved.host && typeof saved.host === 'object') {
     const h = saved.host as Record<string, unknown>;
     if (typeof h.approval === 'boolean') host.approval = h.approval;
+    if (typeof h.songApproval === 'boolean') host.songApproval = h.songApproval;
     if (typeof h.pin === 'string') host.pin = h.pin;
   }
   if (Array.isArray(saved.variantLinks)) {
@@ -124,7 +129,7 @@ const usdxScores = new UsdxScores(config.songsDir);
 const usdb = new UsdbClient(storeConfig);
 const store = new Store(usdb, config.songsDir);
 const app = express();
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '25mb' })); // backups can carry avatars + history
 
 // ---------- host controls ----------
 // Host/guest split: when a PIN is set, destructive actions need it in the
@@ -183,7 +188,7 @@ function publicPlaylist(p: ReturnType<Library['rescanPlaylists']>[number]) {
 function partyPayload() {
   return {
     ...party.snapshot(library),
-    pendingCount: players.list().filter(p => p.pending).length,
+    pendingCount: players.list().filter(p => p.pending).length + party.state.pendingRequests.length,
   };
 }
 
@@ -197,7 +202,7 @@ party.onChange(broadcastParty);
 // a song starts/ends. We poll it and broadcast changes to clients.
 const NOWPLAYING_FILE = path.join(config.songsDir, 'usdx-nowplaying.json');
 let lastNpRaw: string | null = null;
-let lastNpPayload: { state: string; artist: string; title: string; songId: string | null; at: number } | null = null;
+let lastNpPayload: { state: string; artist: string; title: string; songId: string | null; pos?: number; at: number } | null = null;
 
 function readNowPlaying() {
   let raw: string;
@@ -212,6 +217,8 @@ function readNowPlaying() {
   const artist = kv.get('artist') ?? '';
   const title = kv.get('title') ?? '';
   const state = kv.get('state') === 'playing' ? 'playing' : 'idle';
+  const posNum = Number(kv.get('pos'));
+  const pos = Number.isFinite(posNum) ? posNum : undefined;
   let songId: string | null = null;
   if (state === 'playing') {
     const key = `${artist} : ${title}`;
@@ -220,7 +227,15 @@ function readNowPlaying() {
       ?? null;
   }
   const prevState = lastNpPayload?.state;
-  lastNpPayload = { state, artist, title, songId, at: Date.now() };
+  // keep `at` stable while the same song plays — it's the fallback clock
+  // for builds without the position field
+  const sameSong = prevState === 'playing' && state === 'playing'
+    && lastNpPayload?.artist === artist && lastNpPayload?.title === title;
+  lastNpPayload = {
+    state, artist, title, songId,
+    ...(pos !== undefined ? { pos } : {}),
+    at: sameSong ? lastNpPayload!.at : Date.now(),
+  };
   io.emit('usdxNow', lastNpPayload);
   maybeAutoAdvance(prevState, state);
 }
@@ -376,6 +391,43 @@ app.delete('/api/library/:id/variants', (req, res) => {
   res.json({ ok: true, variantIds: library.song(a.id)!.variantIds ?? [] });
 });
 
+// ---------- library trash (soft-delete, 30-day retention) ----------
+const TRASH_DIR = path.join(UQ_DATA_DIR, '.ultraqueue-trash');
+const TRASH_META_FILE = path.join(UQ_DATA_DIR, '.ultraqueue-trash.json');
+const TRASH_KEEP_MS = 30 * 24 * 3600 * 1000;
+interface TrashMeta { [folder: string]: { title?: string; artist?: string; deletedAt: number } }
+let trashMeta: TrashMeta = {};
+try {
+  const raw = JSON.parse(fs.readFileSync(TRASH_META_FILE, 'utf8')) as TrashMeta;
+  if (raw && typeof raw === 'object') trashMeta = raw;
+} catch { /* fresh */ }
+function saveTrashMeta() {
+  try { fs.writeFileSync(TRASH_META_FILE, JSON.stringify(trashMeta, null, 1)); } catch { /* ignore */ }
+}
+function trashFolders(): string[] {
+  try {
+    return fs.readdirSync(TRASH_DIR, { withFileTypes: true })
+      .filter(e => e.isDirectory()).map(e => e.name);
+  } catch { return []; }
+}
+/** Permanently delete anything in the trash older than the retention window. */
+function purgeTrash() {
+  const cutoff = Date.now() - TRASH_KEEP_MS;
+  for (const f of trashFolders()) {
+    let deletedAt = trashMeta[f]?.deletedAt ?? 0;
+    if (!deletedAt) {
+      try { deletedAt = fs.statSync(path.join(TRASH_DIR, f)).birthtimeMs; } catch { continue; }
+    }
+    if (deletedAt < cutoff) {
+      fs.rmSync(path.join(TRASH_DIR, f), { recursive: true, force: true });
+      delete trashMeta[f];
+    }
+  }
+  saveTrashMeta();
+}
+purgeTrash();
+setInterval(purgeTrash, 6 * 3600 * 1000).unref();
+
 app.delete('/api/library/:id', requirePin, (req, res) => {
   const song = library.song(req.params.id);
   if (!song) return res.status(404).json({ error: 'not found' });
@@ -384,10 +436,132 @@ app.delete('/api/library/:id', requirePin, (req, res) => {
   if (!songDir.startsWith(root + path.sep) && songDir !== root) {
     return res.status(400).json({ error: 'invalid song path' });
   }
-  fs.rmSync(songDir, { recursive: true, force: true });
+  fs.mkdirSync(TRASH_DIR, { recursive: true });
+  const base = path.basename(songDir);
+  let target = path.join(TRASH_DIR, base);
+  if (fs.existsSync(target)) target = path.join(TRASH_DIR, `${base}-${Date.now()}`);
+  try {
+    trashMeta[path.basename(target)] = { title: song.title, artist: song.artist, deletedAt: Date.now() };
+    fs.renameSync(songDir, target);
+    saveTrashMeta();
+  } catch (e) {
+    delete trashMeta[path.basename(target)];
+    return res.status(500).json({ error: `trash failed: ${(e as Error).message}` });
+  }
   library.scan();
   broadcastParty();
+  res.json({ ok: true, trashed: path.basename(target) });
+});
+
+app.get('/api/trash', (_req, res) => {
+  const items = trashFolders().map(f => {
+    const m = trashMeta[f];
+    const deletedAt = m?.deletedAt ?? (() => { try { return fs.statSync(path.join(TRASH_DIR, f)).birthtimeMs; } catch { return 0; } })();
+    return {
+      folder: f, title: m?.title ?? f, artist: m?.artist ?? '',
+      deletedAt, daysLeft: Math.max(0, Math.ceil((TRASH_KEEP_MS - (Date.now() - deletedAt)) / 86400000)),
+    };
+  }).sort((a, b) => b.deletedAt - a.deletedAt);
+  res.json({ items });
+});
+
+app.post('/api/trash/restore', requirePin, (req, res) => {
+  const folder = String(req.body?.folder ?? '');
+  if (!folder || folder.includes('..') || folder.includes('/') || folder.includes('\\')) {
+    return res.status(400).json({ error: 'invalid folder' });
+  }
+  const src = path.join(TRASH_DIR, folder);
+  const dest = path.join(path.resolve(config.songsDir), folder.replace(/-\d{13}$/, ''));
+  if (!fs.existsSync(src)) return res.status(404).json({ error: 'not in trash' });
+  if (fs.existsSync(dest)) return res.status(409).json({ error: 'a folder with that name already exists in the library' });
+  try { fs.renameSync(src, dest); } catch (e) {
+    return res.status(500).json({ error: `restore failed: ${(e as Error).message}` });
+  }
+  delete trashMeta[folder];
+  saveTrashMeta();
+  library.scan();
   res.json({ ok: true });
+});
+
+app.delete('/api/trash/:folder', requirePin, (req, res) => {
+  const folder = req.params.folder;
+  if (folder.includes('..') || folder.includes('/') || folder.includes('\\')) {
+    return res.status(400).json({ error: 'invalid folder' });
+  }
+  fs.rmSync(path.join(TRASH_DIR, folder), { recursive: true, force: true });
+  delete trashMeta[folder];
+  saveTrashMeta();
+  res.json({ ok: true });
+});
+
+// ---------- UQ data backup / restore ----------
+const BACKUP_PARTS: Record<string, string> = {
+  settings: '.ultraqueue.json',
+  players: '.ultraqueue-players.json',
+  history: '.ultraqueue-history.json',
+  reactions: '.ultraqueue-reactions.json',
+  scores: '.ultraqueue-usdx-scores.json',
+  autoqueue: '.ultraqueue-autoqueue.json',
+  videoSpecs: '.ultraqueue-video-specs.json',
+  trashMeta: '.ultraqueue-trash.json',
+};
+const AVATARS_DIR = path.join(UQ_DATA_DIR, '.ultraqueue-avatars');
+
+app.get('/api/backup/parts', (_req, res) => {
+  const parts = Object.entries(BACKUP_PARTS).map(([key, file]) => {
+    let size = 0;
+    try { size = fs.statSync(path.join(UQ_DATA_DIR, file)).size; } catch { /* absent */ }
+    return { key, size };
+  });
+  let avatarCount = 0;
+  try { avatarCount = fs.readdirSync(AVATARS_DIR).filter(f => !f.startsWith('.')).length; } catch { /* none */ }
+  parts.push({ key: 'avatars', size: avatarCount });
+  res.json({ parts });
+});
+
+app.post('/api/backup/export', (req, res) => {
+  const want = new Set<string>((req.body?.parts ?? []) as string[]);
+  const parts: Record<string, unknown> = {};
+  for (const [key, file] of Object.entries(BACKUP_PARTS)) {
+    if (!want.has(key)) continue;
+    try { parts[key] = JSON.parse(fs.readFileSync(path.join(UQ_DATA_DIR, file), 'utf8')); }
+    catch { parts[key] = null; }
+  }
+  if (want.has('avatars')) {
+    const avatars: Record<string, string> = {};
+    try {
+      for (const f of fs.readdirSync(AVATARS_DIR)) {
+        const p = path.join(AVATARS_DIR, f);
+        if (fs.statSync(p).isFile()) avatars[f] = fs.readFileSync(p).toString('base64');
+      }
+    } catch { /* none */ }
+    parts.avatars = avatars;
+  }
+  res.json({ app: 'ultraqueue', format: 1, exportedAt: Date.now(), parts });
+});
+
+app.post('/api/backup/restore', requirePin, (req, res) => {
+  if (req.body?.app !== 'ultraqueue') return res.status(400).json({ error: 'not an UltraQueue backup' });
+  const parts = (req.body.parts ?? {}) as Record<string, unknown>;
+  const restored: string[] = [];
+  for (const [key, file] of Object.entries(BACKUP_PARTS)) {
+    if (parts[key] === undefined || parts[key] === null) continue;
+    try {
+      fs.writeFileSync(path.join(UQ_DATA_DIR, file), JSON.stringify(parts[key], null, 1));
+      restored.push(key);
+    } catch { /* skip bad part */ }
+  }
+  if (parts.avatars && typeof parts.avatars === 'object') {
+    fs.mkdirSync(AVATARS_DIR, { recursive: true });
+    for (const [name, b64] of Object.entries(parts.avatars as Record<string, string>)) {
+      if (/[/\\]|\.\./.test(name) || typeof b64 !== 'string') continue;
+      try { fs.writeFileSync(path.join(AVATARS_DIR, name), Buffer.from(b64, 'base64')); } catch { /* skip */ }
+    }
+    restored.push('avatars');
+  }
+  // in-memory state loads at boot — exit so the container restarts onto the restored files
+  res.json({ ok: true, restored, restarting: true });
+  setTimeout(() => process.exit(0), 400).unref();
 });
 
 /** Try to fetch cover art for a song (Deezer, then iTunes) and write cover.jpg + #COVER tag. */
@@ -699,7 +873,7 @@ app.get('/api/settings', (_req, res) => {
     integrations: { ...integrations },
     labs: { ...labs },
     queue: { fairness: party.fairness },
-    host: { approval: host.approval, pinSet: !!host.pin },
+    host: { approval: host.approval, songApproval: host.songApproval, pinSet: !!host.pin },
     settingsPath,
   });
 });
@@ -711,7 +885,7 @@ app.put('/api/settings', requirePin, (req, res) => {
     integrations?: { musicbrainz?: boolean; autoCover?: boolean };
     labs?: Partial<typeof labs>;
     queue?: { fairness?: boolean };
-    host?: { approval?: boolean; pin?: string };
+    host?: { approval?: boolean; songApproval?: boolean; pin?: string };
   };
   let saved: Record<string, unknown> = {};
   try { saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { /* fresh */ }
@@ -747,8 +921,9 @@ app.put('/api/settings', requirePin, (req, res) => {
   }
   if (hostCfg && typeof hostCfg === 'object') {
     if (hostCfg.approval !== undefined) host.approval = !!hostCfg.approval;
+    if (hostCfg.songApproval !== undefined) host.songApproval = !!hostCfg.songApproval;
     if (hostCfg.pin !== undefined) host.pin = hostCfg.pin.slice(0, 64);
-    saved.host = { approval: host.approval, pin: host.pin };
+    saved.host = { approval: host.approval, songApproval: host.songApproval, pin: host.pin };
   }
   fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
   fs.writeFileSync(settingsPath, JSON.stringify(saved, null, 2), 'utf8');
@@ -863,6 +1038,35 @@ app.get('/api/labs/cleanup', (_req, res) => {
     return problems.length ? { songId: s.id, artist: s.artist, title: s.title, problems } : null;
   }).filter((x): x is NonNullable<typeof x> => x !== null).slice(0, 300);
   res.json({ issues, scanned: library.songs.length });
+});
+
+/** Karaoke roulette — weighted-random queue pick for a player. */
+app.post('/api/labs/roulette', (req, res) => {
+  if (!labs.roulette) return res.status(403).json({ error: 'Karaoke roulette is off (Settings → Labs)' });
+  const name = String(req.body?.name ?? 'Guest').slice(0, 40) || 'Guest';
+  const partner = typeof req.body?.partner === 'string' ? req.body.partner.slice(0, 40) : undefined;
+  const queued = new Set(party.state.queue.map(q => q.songId));
+  const tonight = new Set(
+    uqHistory.filter(e => e.songId && Date.now() - e.at < 16 * 3600 * 1000).map(e => e.songId!));
+  const candidates = library.songs.filter(s => s.hasAudio && !queued.has(s.id) && !tonight.has(s.id));
+  if (!candidates.length) return res.status(404).json({ error: 'No eligible songs left — everything is queued or was sung tonight' });
+  // weight toward genres the player has sung before
+  const genreCount = new Map<string, number>();
+  for (const e of uqHistory) {
+    if (e.singer !== name && e.partner !== name) continue;
+    const g = library.songs.find(s => s.id === e.songId)?.genre?.toLowerCase();
+    if (g) genreCount.set(g, (genreCount.get(g) ?? 0) + 1);
+  }
+  const weights = candidates.map(s => 1 + 3 * (genreCount.get(s.genre?.toLowerCase() ?? '') ?? 0));
+  let roll = Math.random() * weights.reduce((a, b) => a + b, 0);
+  let pick = candidates[candidates.length - 1];
+  for (let i = 0; i < candidates.length; i++) { roll -= weights[i]; if (roll <= 0) { pick = candidates[i]; break; } }
+  if (host.songApproval) {
+    party.requestAdd(pick, name, partner);
+    return res.json({ ok: true, pending: true, song: { id: pick.id, title: pick.title, artist: pick.artist, genre: pick.genre } });
+  }
+  party.queueAdd(pick, name, partner);
+  res.json({ ok: true, song: { id: pick.id, title: pick.title, artist: pick.artist, genre: pick.genre } });
 });
 
 /** Ask the LLM to propose corrected metadata for a batch of songs. */
@@ -1482,9 +1686,29 @@ app.post('/api/party/queue', (req, res) => {
   const song = songId ? library.song(String(songId)) : null;
   if (!song) return res.status(400).json({ error: 'valid songId required' });
   const duetPartner = typeof partner === 'string' && partner.trim() ? partner.trim().slice(0, 40) : undefined;
-  party.queueAdd(song, name ? String(name).slice(0, 40) : String(voterId ?? 'someone'), duetPartner);
+  const by = name ? String(name).slice(0, 40) : String(voterId ?? 'someone');
+  // song-request mode: non-host adds wait for host approval
+  if (host.songApproval && !pinOk(req)) {
+    party.requestAdd(song, by, duetPartner);
+    return res.json({ ok: true, pending: true });
+  }
+  party.queueAdd(song, by, duetPartner);
   players.bump(typeof playerId === 'string' ? playerId : undefined, 'queued');
   res.json({ ok: true });
+});
+
+/** Host approves a pending song request — lands in the real queue. */
+app.post('/api/party/requests/:id/approve', requirePin, (req, res) => {
+  const r = party.takeRequest(req.params.id);
+  if (!r) return res.status(404).json({ error: 'request gone' });
+  const song = library.song(r.songId);
+  if (song) party.queueAdd(song, r.addedBy, r.duetPartner);
+  res.json({ ok: true });
+});
+
+app.delete('/api/party/requests/:id', requirePin, (req, res) => {
+  const ok = party.takeRequest(req.params.id);
+  res.json({ ok });
 });
 
 app.delete('/api/party/queue/:songId', (req, res) => {

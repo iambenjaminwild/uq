@@ -1,6 +1,6 @@
 import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { io } from 'socket.io-client';
-import { api, mediaUrl, type ArtistProfile, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type UsdxStatus, type LeaderboardEntry } from './api';
+import { api, mediaUrl, type ArtistProfile, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type UsdxStatus, type LeaderboardEntry } from './api';
 import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
 import { getSocket, useParty, useUsdxNowPlaying, type UsdxNow } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
@@ -139,11 +139,11 @@ export default function App() {
   const [name, setName] = useState(voterName());
   const [showSettings, setShowSettings] = useState(false);
   const [integrations, setIntegrations] = useState({ musicbrainz: true, autoCover: true });
-  const [hostCfg, setHostCfg] = useState<{ approval: boolean; pinSet: boolean }>({ approval: false, pinSet: false });
+  const [hostCfg, setHostCfg] = useState<{ approval: boolean; songApproval: boolean; pinSet: boolean }>({ approval: false, songApproval: false, pinSet: false });
   const [showPending, setShowPending] = useState(false);
   const [labs, setLabs] = useState<Labs>({
     suggester: false, cleanup: false, remote: false,
-    jumbotron: false, reactions: false, recap: false,
+    jumbotron: false, reactions: false, recap: false, roulette: false,
   });
   const [showJumbo, setShowJumbo] = useState(() => location.hash === '#jumbo');
   const [showNowPlaying, setShowNowPlaying] = useState(false);
@@ -342,7 +342,7 @@ export default function App() {
     api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
     api.settings().then(s => {
       if (s.integrations) setIntegrations(s.integrations);
-      if (s.labs) setLabs(s.labs);
+      if (s.labs) setLabs(l => ({ ...l, ...s.labs }));
       if (s.host) setHostCfg(s.host);
     }).catch(() => {});
     const loadHistory = () => api.history()
@@ -544,7 +544,7 @@ export default function App() {
   // Standalone jumbotron window (?jumbo=1) — no app chrome, just the board
   if (new URLSearchParams(location.search).has('jumbo')) {
     return (
-      <JumboView party={party} usdxNow={usdxNow} songs={songs}
+      <JumboView party={party} usdxNow={usdxNow} songs={songs} history={historyEntries}
         reactionsEnabled={labs.reactions} onClose={() => window.close()} />
     );
   }
@@ -555,8 +555,8 @@ export default function App() {
         <div className="topbar-main">
           <h1 className="logo">U<span>Q</span></h1>
           <div className="topbar-right">
-            {hostCfg.approval && (party?.pendingCount ?? 0) > 0 && (
-              <button className="icon-btn pending-btn" title={`${party!.pendingCount} player${party!.pendingCount === 1 ? '' : 's'} waiting for approval`}
+            {(hostCfg.approval || hostCfg.songApproval) && (party?.pendingCount ?? 0) > 0 && (
+              <button className="icon-btn pending-btn" title={`${party!.pendingCount} waiting for approval`}
                 onClick={() => setShowPending(true)}>
                 <i className="bi bi-person-plus-fill" />
                 <span className="pending-badge">{party!.pendingCount}</span>
@@ -778,7 +778,7 @@ export default function App() {
           <HistoryView entries={historyEntries}
             onOpen={s => { ensureName(); setSelected(s); }} />
         )}
-        {tab === 'playlists' && <PlaylistsView songs={songs} party={party} onOpen={setSelected} />}
+        {tab === 'playlists' && <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected} />}
         {tab === 'store' && <StoreView />}
       </main>
 
@@ -874,6 +874,7 @@ export default function App() {
           allSongs={songs}
           party={party}
           fav={favorites.has(selected.id)}
+          sung={sungIds.has(selected.id)}
           onToggleFav={() => toggleFav(selected.id)}
           onChanged={refreshLibrary}
           onOpenArtist={name => { setSelected(null); setArtistView(name); }}
@@ -904,7 +905,7 @@ export default function App() {
           onOpenJumbo={() => { setShowSettings(false); setShowJumbo(true); }} />
       )}
       {showJumbo && (
-        <JumboView party={party} usdxNow={usdxNow} songs={songs}
+        <JumboView party={party} usdxNow={usdxNow} songs={songs} history={historyEntries}
           reactionsEnabled={labs.reactions}
           onClose={() => setShowJumbo(false)} />
       )}
@@ -921,13 +922,13 @@ export default function App() {
             <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
             <button className="close" onClick={() => setShowPlayers(false)}><i className="bi bi-x-lg" /></button>
             <div className="body">
-              <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} />
+              <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} roulette={labs.roulette} />
             </div>
           </div>
         </div>
       )}
       {showPending && (
-        <PendingModal onClose={() => setShowPending(false)} />
+        <PendingModal party={party} onClose={() => setShowPending(false)} />
       )}
       {showNowPlaying && (usdxNow?.state === 'playing' || nowSong) && (
         <NowPlayingModal
@@ -942,7 +943,7 @@ export default function App() {
   );
 }
 
-function PendingModal({ onClose }: { onClose: () => void }) {
+function PendingModal({ party, onClose }: { party: PartyState | null; onClose: () => void }) {
   const [list, setList] = useState<Player[] | null>(null);
   const [msg, setMsg] = useState('');
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -963,6 +964,11 @@ function PendingModal({ onClose }: { onClose: () => void }) {
     try { await api.deletePlayer(p.id); } catch (e) { setMsg((e as Error).message); }
     load();
   };
+  const requests = party?.pendingRequests ?? [];
+  const actRequest = async (id: string, approveIt: boolean) => {
+    try { approveIt ? await api.approveRequest(id) : await api.rejectRequest(id); }
+    catch (e) { setMsg((e as Error).message); }
+  };
 
   return (
     <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
@@ -974,7 +980,7 @@ function PendingModal({ onClose }: { onClose: () => void }) {
           <h2 style={{ marginTop: 8 }}><i className="bi bi-person-plus" /> Waiting to join</h2>
           {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
           {!list ? <SkeletonRows count={2} /> : list.length === 0 ? (
-            <div className="empty">Nobody waiting — everyone's in.</div>
+            <div className="empty"><i className="bi bi-person-check" />Nobody waiting — everyone's in.</div>
           ) : (
             <div className="list">
               {list.map(p => (
@@ -990,6 +996,28 @@ function PendingModal({ onClose }: { onClose: () => void }) {
                   </button>
                   <button className="btn small primary" onClick={() => approve(p)}>
                     <i className="bi bi-check-lg" /> Approve
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <h2 style={{ marginTop: 18 }}><i className="bi bi-music-note-beamed" /> Song requests</h2>
+          {requests.length === 0 ? (
+            <div className="empty"><i className="bi bi-music-note-list" />No songs waiting for approval.</div>
+          ) : (
+            <div className="list">
+              {requests.map(r => (
+                <div className="list-item" key={r.id}>
+                  <div className="grow">
+                    <div className="t">{r.song?.title ?? 'Unknown song'}</div>
+                    <div className="s">{r.song?.artist ?? '—'} · wanted by {r.addedBy}{r.duetPartner ? ` & ${r.duetPartner}` : ''}</div>
+                  </div>
+                  <button className="btn small" onClick={() => actRequest(r.id, false)}>
+                    <i className="bi bi-x-lg" /> Reject
+                  </button>
+                  <button className="btn small primary" onClick={() => actRequest(r.id, true)}>
+                    <i className="bi bi-check-lg" /> Queue it
                   </button>
                 </div>
               ))}
@@ -1225,9 +1253,10 @@ function WelcomeModal({ onJoined, onGuest }: {
   );
 }
 
-function PlayersView({ activePlayer, onActiveChange }: {
+function PlayersView({ activePlayer, onActiveChange, roulette }: {
   activePlayer: Player | null;
   onActiveChange: (p: Player | null) => void;
+  roulette?: boolean;
 }) {
   const [board, setBoard] = useState<LeaderboardEntry[] | null>(null);
   const [newName, setNewName] = useState('');
@@ -1302,6 +1331,17 @@ function PlayersView({ activePlayer, onActiveChange }: {
   const toggleHost = async (p: Player) => {
     try { await api.setPlayerHost(p.id, !p.host); refresh(); }
     catch (e) { setMsg((e as Error).message); }
+  };
+
+  const spin = async (p: LeaderboardEntry) => {
+    setBusy(true);
+    try {
+      const r = await api.roulette(p.name);
+      setMsg(r.pending
+        ? `🎲 "${r.song.title}" — ${r.song.artist} requested for ${p.name}, awaiting host approval.`
+        : `🎲 Queued "${r.song.title}" — ${r.song.artist} for ${p.name}!`);
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+    finally { setBusy(false); }
   };
 
   const approve = async (p: Player) => {
@@ -1592,6 +1632,12 @@ function PlayersView({ activePlayer, onActiveChange }: {
                         onClick={() => toggleHost(p)}>
                         <i className={`bi ${p.host ? 'bi-crown-fill' : 'bi-crown'}`} />
                       </button>
+                      {roulette && (
+                        <button className="icon-btn" title="Karaoke roulette — queue a random pick for them"
+                          onClick={() => spin(p)} disabled={busy}>
+                          <i className="bi bi-dice-5" />
+                        </button>
+                      )}
                       <button className={`btn small ${activePlayer?.id === p.id ? '' : 'primary'}`}
                         onClick={() => activate(activePlayer?.id === p.id ? null : p)}>
                         {activePlayer?.id === p.id ? 'Stop' : 'Play as'}
@@ -1658,7 +1704,7 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
   const [hostMsg, setHostMsg] = useState('');
   const [isHost, setIsHost] = useState(() => !!localStorage.getItem('uq-host-pin'));
   const [showRecap, setShowRecap] = useState(false);
-  const [page, setPage] = useState<'main' | 'integrations' | 'labs'>('main');
+  const [page, setPage] = useState<'main' | 'integrations' | 'labs' | 'library'>('main');
   const modalRef = useRef<HTMLDivElement | null>(null);
   const swipe = useSwipeDown(onClose, 90, e =>
     (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
@@ -1740,6 +1786,15 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
     try {
       await api.saveSettings({ host: { approval: !settings.host.approval } });
       setSettings(s => s ? { ...s, host: { ...s.host, approval: !s.host.approval } } : s);
+      setHostMsg('');
+    } catch (e) { setHostMsg((e as Error).message); }
+  };
+
+  const toggleSongApproval = async () => {
+    if (!settings) return;
+    try {
+      await api.saveSettings({ host: { songApproval: !settings.host.songApproval } });
+      setSettings(s => s ? { ...s, host: { ...s.host, songApproval: !s.host.songApproval } } : s);
       setHostMsg('');
     } catch (e) { setHostMsg((e as Error).message); }
   };
@@ -1844,6 +1899,14 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               </span>
               <i className="bi bi-chevron-right muted" />
             </button>
+            <button className="settings-menu-row" onClick={() => setPage('library')}>
+              <i className="bi bi-archive" />
+              <span className="grow">
+                <strong>Library &amp; backup</strong>
+                <span className="muted">Trash, song-file backups, data export</span>
+              </span>
+              <i className="bi bi-chevron-right muted" />
+            </button>
           </div>
 
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Host controls</h3>
@@ -1880,6 +1943,12 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               <input type="checkbox" checked={settings?.host.approval ?? false}
                 onChange={toggleApproval} disabled={!!settings?.host.pinSet && !isHost} />
               Approve new players
+            </label>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="Guest queue adds wait in Song requests — the host approves them into the real queue">
+              <input type="checkbox" checked={settings?.host.songApproval ?? false}
+                onChange={toggleSongApproval} disabled={!!settings?.host.pinSet && !isHost} />
+              Approve song requests
             </label>
           </div>
           {hostMsg && <div className="notice">{hostMsg}</div>}
@@ -2065,6 +2134,8 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               label="Live reactions" desc="Emoji taps float onto the jumbotron. Needs Jumbotron on." />
             <Toggle on={labs.recap} onChange={() => toggleLab('recap')}
               label="Session recap" desc="End-of-night stats card: top singer, best score, party MVP." />
+            <Toggle on={labs.roulette} onChange={() => toggleLab('roulette')}
+              label="Karaoke roulette" desc="Dice button on each player — queues a random pick weighted to their genres." />
           </div>
           {labs.suggester && <LabsSuggest />}
           {labs.cleanup && <LabsCleanup onChanged={onLibraryChanged} />}
@@ -2094,10 +2165,132 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
             </p>
           )}
           </>)}
+          {page === 'library' && (<>
+            <h2 style={{ marginTop: 8 }}>Library &amp; backup</h2>
+            <SettingsLibrary onChanged={onLibraryChanged} />
+          </>)}
         </div>
       </div>
       {showRecap && <RecapModal onClose={() => setShowRecap(false)} />}
     </div>
+  );
+}
+
+const BACKUP_LABELS: Record<string, string> = {
+  settings: 'Settings, queue & song links',
+  players: 'Players, stats & achievements',
+  history: 'Sing history',
+  reactions: 'Reactions log',
+  scores: 'Synced USDX scores',
+  autoqueue: 'Auto-queue flag',
+  videoSpecs: 'Video-spec cache',
+  trashMeta: 'Trash list',
+  avatars: 'Player avatar images',
+};
+
+function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
+  const [trash, setTrash] = useState<TrashItem[] | null>(null);
+  const [parts, setParts] = useState<{ key: string; size: number }[] | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set(['settings', 'players', 'history', 'avatars']));
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const load = () => api.trash().then(r => setTrash(r.items)).catch(() => setTrash([]));
+  useEffect(() => {
+    load();
+    api.backupParts().then(r => setParts(r.parts)).catch(() => setParts([]));
+  }, []);
+
+  const act = async (fn: () => Promise<unknown>) => {
+    try { await fn(); } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+    load(); onChanged?.();
+  };
+
+  const togglePart = (k: string) => setPicked(prev => {
+    const next = new Set(prev);
+    next.has(k) ? next.delete(k) : next.add(k);
+    return next;
+  });
+
+  const download = async () => {
+    setBusy(true); setMsg('');
+    try {
+      const bundle = await api.backupExport([...picked]);
+      const blob = new Blob([JSON.stringify(bundle)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `ultraqueue-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click(); URL.revokeObjectURL(a.href);
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+    finally { setBusy(false); }
+  };
+
+  const restore = async (file: File) => {
+    setBusy(true); setMsg('');
+    try {
+      const bundle = JSON.parse(await file.text());
+      const r = await api.backupRestore(bundle);
+      setMsg(`Restored ${r.restored.join(', ') || 'nothing'} — restarting, the page will reload.`);
+      setTimeout(() => location.reload(), 4000);
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+    finally { setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
+  };
+
+  return (
+    <>
+      <p className="muted" style={{ fontSize: 13 }}>
+        Deleted songs move here — they purge automatically after 30 days.
+      </p>
+      {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
+      {!trash ? <SkeletonRows count={2} /> : trash.length === 0 ? (
+        <div className="empty"><i className="bi bi-trash" />Trash is empty — deleted songs land here for 30 days.</div>
+      ) : (
+        <div className="list">
+          {trash.map(t => (
+            <div className="list-item" key={t.folder}>
+              <div className="grow">
+                <div className="t">{t.title}</div>
+                <div className="s">{t.artist || '—'} · purges in {t.daysLeft}d</div>
+              </div>
+              <button className="btn small" title="Delete forever"
+                onClick={() => act(() => api.deleteTrash(t.folder))}><i className="bi bi-x-lg" /></button>
+              <button className="btn small primary" onClick={() => act(() => api.restoreTrash(t.folder))}>
+                <i className="bi bi-arrow-counterclockwise" /> Restore
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>UltraQueue data backup</h3>
+      <p className="muted" style={{ fontSize: 13 }}>
+        Pick what to include, then export a .json you can restore later (e.g. after a reinstall).
+        Song files and tag backups stay on the NAS drive itself.
+      </p>
+      {parts && (
+        <div className="file-checks">
+          {parts.filter(p => BACKUP_LABELS[p.key]).map(p => (
+            <label className="file-check" key={p.key} style={{ cursor: 'pointer' }}>
+              <input type="checkbox" checked={picked.has(p.key)} onChange={() => togglePart(p.key)} />
+              <i className="bi bi-file-json" />
+              <span className="grow">{BACKUP_LABELS[p.key]}</span>
+              <span className="muted small">{p.key === 'avatars' ? `${p.size} files` : p.size ? `${Math.round(p.size / 1024)} KB` : '—'}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      <div className="actions" style={{ marginTop: 8 }}>
+        <button className="btn small primary" onClick={download} disabled={busy || picked.size === 0}>
+          <i className="bi bi-download" /> Export backup
+        </button>
+        <button className="btn small" onClick={() => fileRef.current?.click()} disabled={busy}>
+          <i className="bi bi-upload" /> Restore from file
+        </button>
+        <input ref={fileRef} type="file" accept="application/json,.json" style={{ display: 'none' }}
+          onChange={e => e.target.files?.[0] && restore(e.target.files[0])} />
+      </div>
+    </>
   );
 }
 
@@ -2311,6 +2504,63 @@ function LabsCleanup({ onChanged }: { onChanged?: () => void }) {
 
 // ---------- Labs: session recap ----------
 
+function downloadRecapPng(recap: SessionRecap) {
+  const W = 1080, H = 1350;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const x = c.getContext('2d')!;
+  const BG = '#0d0f14', CARD = '#1c2029', TXT = '#e8eaf0', MUT = '#9aa0b0', ACC = '#8b5cf6', ACC2 = '#ec4899';
+  const row = (y: number, label: string, value: string, sub = '') => {
+    x.fillStyle = CARD;
+    x.beginPath(); x.roundRect(64, y, W - 128, 108, 20); x.fill();
+    x.fillStyle = MUT; x.font = '500 30px system-ui';
+    x.fillText(label, 100, y + 46);
+    x.fillStyle = TXT; x.font = '700 36px system-ui';
+    x.fillText(value, 100, y + 88);
+    if (sub) {
+      x.fillStyle = MUT; x.font = '400 28px system-ui';
+      x.textAlign = 'right'; x.fillText(sub, W - 100, y + 66); x.textAlign = 'left';
+    }
+  };
+  x.fillStyle = BG; x.fillRect(0, 0, W, H);
+  const g = x.createLinearGradient(0, 0, W, 0);
+  g.addColorStop(0, ACC); g.addColorStop(1, ACC2);
+  x.fillStyle = g; x.fillRect(0, 0, W, 14);
+  x.fillStyle = TXT; x.font = '800 58px system-ui';
+  x.fillText('UQ  UltraQueue', 64, 110);
+  x.fillStyle = MUT; x.font = '400 32px system-ui';
+  x.fillText(`Tonight's recap — ${new Date().toLocaleDateString()}`, 64, 162);
+  x.fillStyle = ACC; x.font = '800 210px system-ui';
+  x.fillText(String(recap.songs), 64, 410);
+  x.fillStyle = TXT; x.font = '600 42px system-ui';
+  const hrs = recap.firstAt && recap.lastAt ? Math.round((recap.lastAt - recap.firstAt) / 3600000) : 0;
+  x.fillText(`songs sung${hrs > 0 ? ` · ~${hrs}h` : ''} · ${recap.singers.length} singers`, 64, 470);
+  let y = 540;
+  if (recap.mvp) { row(y, '🏆 PARTY MVP', recap.mvp.name, `${recap.mvp.songs} songs · avg ${recap.mvp.avg}`); y += 128; }
+  if (recap.bestScore) { row(y, '⭐ BEST SCORE', `${recap.bestScore.player} — ${recap.bestScore.score}`, recap.bestScore.title.slice(0, 34)); y += 128; }
+  if (recap.reactions.hyped) { row(y, `${recap.reactions.topEmoji ?? '❤️'} CROWD FAVOURITE`, recap.reactions.hyped.title.slice(0, 30), `${recap.reactions.hyped.count} reactions`); y += 128; }
+  if (recap.singers.length > 1) {
+    x.fillStyle = MUT; x.font = '600 28px system-ui';
+    x.fillText('SINGERS', 64, y + 40); y += 66;
+    x.font = '500 34px system-ui';
+    for (const s of recap.singers.slice(0, 4)) {
+      x.fillStyle = TXT; x.fillText(s.name, 100, y + 38);
+      x.fillStyle = MUT; x.textAlign = 'right';
+      x.fillText(`${s.songs} songs · avg ${s.avg}`, W - 100, y + 38);
+      x.textAlign = 'left'; y += 54;
+    }
+  }
+  x.fillStyle = MUT; x.font = '400 26px system-ui';
+  x.fillText('ultraqueue · generated on the host NAS', 64, H - 48);
+  c.toBlob(b => {
+    if (!b) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b);
+    a.download = `ultraqueue-recap-${new Date().toISOString().slice(0, 10)}.png`;
+    a.click(); URL.revokeObjectURL(a.href);
+  }, 'image/png');
+}
+
 function RecapModal({ onClose }: { onClose: () => void }) {
   const [recap, setRecap] = useState<SessionRecap | null>(null);
   const [err, setErr] = useState('');
@@ -2410,6 +2660,9 @@ function RecapModal({ onClose }: { onClose: () => void }) {
                 <button className="btn primary" onClick={share}>
                   <i className="bi bi-share" /> {copied ? 'Copied!' : 'Copy summary'}
                 </button>
+                <button className="btn" onClick={() => downloadRecapPng(recap)}>
+                  <i className="bi bi-image" /> Save as image
+                </button>
               </div>
             </>
           )}
@@ -2482,12 +2735,14 @@ function HistoryView({ entries, onOpen }: { entries: HistoryEntry[]; onOpen: (s:
 
 // ---------- Jumbotron ----------
 
-function JumboView({ party, usdxNow, songs, reactionsEnabled, onClose }: {
+function JumboView({ party, usdxNow, songs, history, reactionsEnabled, onClose }: {
   party: PartyState | null; usdxNow: UsdxNow | null; songs: Song[];
+  history: HistoryEntry[];
   reactionsEnabled: boolean; onClose: () => void;
 }) {
   const [reactions, setReactions] = useState<{ id: number; emoji: string; x: number }[]>([]);
   const [clock, setClock] = useState(Date.now());
+  const [slideIdx, setSlideIdx] = useState(0);
 
   useEffect(() => {
     const t = setInterval(() => setClock(Date.now()), 1000);
@@ -2510,6 +2765,22 @@ function JumboView({ party, usdxNow, songs, reactionsEnabled, onClose }: {
   const npSong = np?.songId ? songs.find(s => s.id === np.songId) ?? null : null;
   const cover = npSong?.hasCover ? mediaUrl(npSong.id, 'cover') : null;
   const next3 = party?.queue.slice(0, 3) ?? [];
+
+  const tonightTop = useMemo(() => {
+    const since = Date.now() - 16 * 3600 * 1000;
+    const c = new Map<string, number>();
+    for (const e of history) if (e.at >= since)
+      for (const n of [e.singer, e.partner].filter((x): x is string => !!x))
+        c.set(n, (c.get(n) ?? 0) + 1);
+    return [...c.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+  }, [history]);
+  const idleSlides = ['upnext', 'cta', ...(tonightTop.length ? ['lb'] : [])];
+  useEffect(() => {
+    if (np) return;
+    const t = setInterval(() => setSlideIdx(i => i + 1), 8000);
+    return () => clearInterval(t);
+  }, [np]);
+  const slide = idleSlides[slideIdx % idleSlides.length];
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [fs, setFs] = useState(false);
@@ -2554,17 +2825,42 @@ function JumboView({ party, usdxNow, songs, reactionsEnabled, onClose }: {
               <div className="jumbo-artist">{np.artist || npSong?.artist || ''}</div>
             </>
           ) : (
-            <>
-              <div className="jumbo-eyebrow">UP NEXT</div>
-              {next3.length ? (
+            <div className="jumbo-slide" key={slide}>
+              {slide === 'upnext' && (
                 <>
-                  <div className="jumbo-title">{next3[0].song?.title}</div>
-                  <div className="jumbo-artist">{next3[0].song?.artist} — {next3[0].addedBy}{next3[0].duetPartner ? ` & ${next3[0].duetPartner}` : ''}, you're on</div>
+                  <div className="jumbo-eyebrow">UP NEXT</div>
+                  {next3.length ? (
+                    <>
+                      <div className="jumbo-title">{next3[0].song?.title}</div>
+                      <div className="jumbo-artist">{next3[0].song?.artist} — {next3[0].addedBy}{next3[0].duetPartner ? ` & ${next3[0].duetPartner}` : ''}, you're on</div>
+                    </>
+                  ) : (
+                    <div className="jumbo-title jumbo-idle">Queue is empty — add a song!</div>
+                  )}
                 </>
-              ) : (
-                <div className="jumbo-title jumbo-idle">Queue is empty — add a song!</div>
               )}
-            </>
+              {slide === 'cta' && (
+                <>
+                  <div className="jumbo-eyebrow">GRAB YOUR PHONE</div>
+                  <div className="jumbo-title">Queue a song!</div>
+                  <div className="jumbo-artist">Scan the QR code to join UltraQueue</div>
+                </>
+              )}
+              {slide === 'lb' && (
+                <>
+                  <div className="jumbo-eyebrow">TONIGHT'S TOP SINGERS</div>
+                  <div className="jumbo-lb">
+                    {tonightTop.map(([name, n], i) => (
+                      <div className="jumbo-lb-row" key={name}>
+                        <span className="jumbo-lb-pos">{i + 1}</span>
+                        <span className="jumbo-lb-name">{name}</span>
+                        <span className="jumbo-lb-n">{n} {n === 1 ? 'song' : 'songs'}</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
           )}
         </div>
 
@@ -2608,26 +2904,35 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, o
   const [elapsed, setElapsed] = useState(() => Math.max(0, Date.now() - (np?.at ?? 0)));
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const lyricsRef = useRef<HTMLDivElement | null>(null);
+  const posAnchor = useRef({ pos: -1, at: 0 });
   const swipe = useSwipeDown(onClose, 90, e =>
     (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
     !bodyRef.current || bodyRef.current.scrollTop <= 0);
 
   useEffect(() => {
     setSong(null);
+    posAnchor.current = { pos: np?.pos ?? -1, at: Date.now() };
     if (songId) api.song(songId).then(setSong).catch(() => {});
   }, [songId, np?.at]);
 
+  // when the patched USDX reports playhead position, re-anchor on each update
+  if (np?.pos != null && np.pos !== posAnchor.current.pos)
+    posAnchor.current = { pos: np.pos, at: Date.now() };
+
   useEffect(() => {
     if (!np) return;
-    const t = setInterval(() => setElapsed(Math.max(0, Date.now() - np.at)), 1000);
+    const t = setInterval(() => {
+      const a = posAnchor.current;
+      setElapsed(a.pos >= 0 ? a.pos * 1000 + (Date.now() - a.at) : Math.max(0, Date.now() - np.at));
+    }, 500);
     return () => clearInterval(t);
   }, [np]);
 
   const lyrics = song?.lyrics ?? [];
   const dur = song ? Math.max(0, (song.endMs ?? song.lengthMs ?? 0) - (song.startMs ?? 0)) : 0;
-  // approximated position — USDX reports start time, not playhead position
+  const posMs = posAnchor.current.pos >= 0 ? elapsed : elapsed - (song?.startMs ?? 0);
   const active = dur > 0 && lyrics.length > 0
-    ? Math.min(lyrics.length - 1, Math.floor((elapsed / dur) * lyrics.length))
+    ? Math.min(lyrics.length - 1, Math.floor((Math.max(0, posMs) / dur) * lyrics.length))
     : -1;
   useEffect(() => {
     if (active < 0) return;
@@ -2870,8 +3175,8 @@ function SongRow({ song, votes, queued, sung, fav, selectMode, checked, previewA
   );
 }
 
-function SongModal({ song, allSongs, party, fav, playerActive, playerPlaying, playerTime, playerDur, onToggleFav, onChanged, onOpenArtist, onSwapSong, onPlayFull, onSeek, integrations, onClose }: {
-  song: Song; allSongs: Song[]; party: PartyState | null; fav: boolean;
+function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlaying, playerTime, playerDur, onToggleFav, onChanged, onOpenArtist, onSwapSong, onPlayFull, onSeek, integrations, onClose }: {
+  song: Song; allSongs: Song[]; party: PartyState | null; fav: boolean; sung?: boolean;
   playerActive: boolean; playerPlaying: boolean; playerTime: number; playerDur: number;
   onToggleFav: () => void; onChanged: () => void;
   onOpenArtist: (name: string) => void; onSwapSong: (s: Song) => void;
@@ -2896,7 +3201,8 @@ function SongModal({ song, allSongs, party, fav, playerActive, playerPlaying, pl
   const [fixingCover, setFixingCover] = useState(false);
   const [duetPick, setDuetPick] = useState(false);
   const [duetPlayers, setDuetPlayers] = useState<Player[] | null>(null);
-  useEffect(() => setDuetPick(false), [song.id]);
+  const [sungWarn, setSungWarn] = useState(false);
+  useEffect(() => { setDuetPick(false); setSungWarn(false); }, [song.id]);
   const modalRef = useRef<HTMLDivElement | null>(null);
   const swipe = useSwipeDown(onClose, 90, e =>
     (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
@@ -2977,24 +3283,35 @@ function SongModal({ song, allSongs, party, fav, playerActive, playerPlaying, pl
     else await api.vote(myId, await ensureName(), song.id);
   });
 
+  const openDuetPick = () => {
+    setDuetPick(true);
+    api.players()
+      .then(r => setDuetPlayers(r.players.filter(p => !p.pending && p.name !== myName)))
+      .catch(() => setDuetPlayers([]));
+  };
+
+  const queueIt = (partner?: string) => act(async () => {
+    const r = await api.queueAdd(myId, myName, song.id, partner);
+    setMsg(r.pending ? 'Sent for host approval — it lands in the queue when approved.'
+      : partner ? `Added — duet with ${partner}` : 'Added to queue');
+  });
+
   const addToQueue = () => {
+    // already sung tonight? warn once before re-queueing
+    if (sung && !sungWarn) { setSungWarn(true); return; }
     // duets ask who sings part 2 before queueing — the picker drives the add
-    if (song.duet) {
-      if (!duetPick) {
-        setDuetPick(true);
-        api.players()
-          .then(r => setDuetPlayers(r.players.filter(p => !p.pending && p.name !== myName)))
-          .catch(() => setDuetPlayers([]));
-      }
-      return;
-    }
-    act(() => api.queueAdd(myId, myName, song.id), 'Added to queue');
+    if (song.duet) { if (!duetPick) openDuetPick(); return; }
+    queueIt();
+  };
+
+  const queueAnyway = () => {
+    setSungWarn(false);
+    if (song.duet) openDuetPick(); else queueIt();
   };
 
   const queueDuet = (partner?: string) => {
     setDuetPick(false);
-    act(() => api.queueAdd(myId, myName, song.id, partner),
-      partner ? `Added — duet with ${partner}` : 'Added to queue');
+    queueIt(partner);
   };
 
   const addToPlaylist = (file: string) => act(async () => {
@@ -3137,6 +3454,17 @@ function SongModal({ song, allSongs, party, fav, playerActive, playerPlaying, pl
             </button>
           </div>
 
+          {sungWarn && (
+            <div className="duet-pick">
+              <div className="s" style={{ marginBottom: 6 }}>
+                <i className="bi bi-mic-fill" /> This was sung earlier tonight — queue it again?
+              </div>
+              <div className="chip-row">
+                <button className="chip active" onClick={queueAnyway}>Queue anyway</button>
+                <button className="chip" onClick={() => setSungWarn(false)}>Never mind</button>
+              </div>
+            </div>
+          )}
           {duetPick && (
             <div className="duet-pick">
               <div className="s" style={{ marginBottom: 6 }}>
@@ -3412,7 +3740,7 @@ function SongModal({ song, allSongs, party, fav, playerActive, playerPlaying, pl
       {confirmDelete && (
         <ConfirmDialog
           title="Delete song?"
-          message={`This permanently deletes "${song.artist} - ${song.title}" and its whole folder (chart, audio, cover) from the songs directory.`}
+          message={`Moves "${song.artist} - ${song.title}" and its whole folder to the library trash — restorable from Settings → Library for 30 days.`}
           confirmLabel={busy ? 'Deleting…' : 'Delete'}
           onConfirm={doDelete}
           onCancel={() => setConfirmDelete(false)}
@@ -3605,14 +3933,45 @@ function QueueView({ party, onOpen, reactions }: { party: PartyState | null; onO
   );
 }
 
-function PlaylistsView({ songs, party, onOpen }: {
-  songs: Song[]; party: PartyState | null; onOpen: (s: Song) => void;
+function PlaylistsView({ songs, party, history, onOpen }: {
+  songs: Song[]; party: PartyState | null; history: HistoryEntry[]; onOpen: (s: Song) => void;
 }) {
   const [playlists, setPlaylists] = useState<Playlist[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [openSmart, setOpenSmart] = useState('');
   const [newName, setNewName] = useState('');
   const [msg, setMsg] = useState('');
   const [confirmPl, setConfirmPl] = useState<Playlist | null>(null);
+
+  const smart = useMemo<{ key: string; icon: string; name: string; songs: Song[] }[]>(() => {
+    const out: { key: string; icon: string; name: string; songs: Song[] }[] = [];
+    const since = Date.now() - 16 * 3600 * 1000;
+    const counts = new Map<string, number>();
+    for (const e of history) if (e.at >= since && e.songId) counts.set(e.songId, (counts.get(e.songId) ?? 0) + 1);
+    const tonight = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12)
+      .map(([id]) => songs.find(s => s.id === id)).filter((s): s is Song => !!s);
+    if (tonight.length) out.push({ key: 'tonight', icon: 'bi-moon-stars', name: 'Sung tonight', songs: tonight });
+    const voted = Object.entries(party?.votes ?? {})
+      .sort((a, b) => b[1].count - a[1].count).slice(0, 12)
+      .map(([id]) => songs.find(s => s.id === id)).filter((s): s is Song => !!s);
+    if (voted.length) out.push({ key: 'voted', icon: 'bi-hand-thumbs-up', name: 'Top voted', songs: voted });
+    const duets = songs.filter(s => s.duet);
+    if (duets.length) out.push({ key: 'duets', icon: 'bi-people', name: 'Duets', songs: duets });
+    const sungIds = new Set(history.filter(e => e.songId).map(e => e.songId!));
+    const decades = new Map<string, Song[]>();
+    for (const s of songs) {
+      const y = parseInt(s.year, 10);
+      if (y >= 1950 && y < 2100) {
+        const d = `${Math.floor(y / 10) * 10}s`;
+        const a = decades.get(d) ?? []; a.push(s); decades.set(d, a);
+      }
+    }
+    for (const d of [...decades.keys()].sort())
+      out.push({ key: `d-${d}`, icon: 'bi-vinyl', name: `${d}`, songs: decades.get(d)! });
+    const fresh = songs.filter(s => !sungIds.has(s.id));
+    if (fresh.length) out.push({ key: 'never', icon: 'bi-sparkles', name: 'Never sung yet', songs: fresh });
+    return out;
+  }, [songs, history, party]);
 
   const load = () => api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
   useEffect(() => { load(); }, []);
@@ -3667,6 +4026,40 @@ function PlaylistsView({ songs, party, onOpen }: {
           onKeyDown={e => e.key === 'Enter' && create()} />
         <button className="btn primary" onClick={create}>Create</button>
       </div>
+
+      {smart.length > 0 && (
+        <>
+          <div className="section-title">Smart playlists</div>
+          <div className="list" style={{ marginBottom: 18 }}>
+            {smart.map(sp => (
+              <div key={sp.key}>
+                <div className="list-item playlist-head" onClick={() => setOpenSmart(openSmart === sp.key ? '' : sp.key)}>
+                  <i className={`bi ${sp.icon}`} style={{ color: 'var(--accent)' }} />
+                  <div className="grow">
+                    <div className="t">{sp.name}</div>
+                    <div className="s">{sp.songs.length} songs · auto</div>
+                  </div>
+                  <span style={{ color: 'var(--muted)' }}>{openSmart === sp.key ? <i className="bi bi-chevron-down" /> : <i className="bi bi-chevron-right" />}</span>
+                </div>
+                {openSmart === sp.key && (
+                  <div className="playlist-body">
+                    {sp.songs.slice(0, 40).map(s => (
+                      <div className="mini-song" key={s.id}>
+                        <div className="grow" style={{ cursor: 'pointer' }} onClick={() => onOpen(s)}>
+                          <div className="t">{s.title}</div>
+                          <div className="s">{s.artist}{s.year ? ` · ${s.year}` : ''}</div>
+                        </div>
+                      </div>
+                    ))}
+                    {sp.songs.length > 40 && <div className="empty" style={{ padding: '8px 0' }}>…and {sp.songs.length - 40} more</div>}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="section-title">Your playlists</div>
+        </>
+      )}
 
       {playlists.length === 0 && <div className="empty"><i className="bi bi-music-note-list" />No playlists found.</div>}
       <div className="list">

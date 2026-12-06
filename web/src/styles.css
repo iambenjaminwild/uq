@@ -1381,6 +1381,13 @@ html { background: var(--bg); }
 .jumbo-title { font-size: clamp(34px, 5vw, 68px); font-weight: 800; line-height: 1.05; }
 .jumbo-artist { font-size: clamp(20px, 2.6vw, 36px); color: var(--muted); margin-top: 10px; }
 .jumbo-idle { color: var(--muted); font-size: clamp(26px, 3.4vw, 44px); }
+.jumbo-slide { animation: jumbo-slide-in .6s ease both; }
+@keyframes jumbo-slide-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.jumbo-lb { display: flex; flex-direction: column; gap: 14px; margin-top: 10px; min-width: 60%; }
+.jumbo-lb-row { display: flex; align-items: baseline; gap: 18px; font-size: clamp(22px, 2.8vw, 38px); }
+.jumbo-lb-pos { color: var(--accent); font-weight: 800; min-width: 36px; }
+.jumbo-lb-name { font-weight: 700; }
+.jumbo-lb-n { color: var(--muted); font-size: 0.7em; margin-left: auto; }
 .jumbo-side { display: flex; flex-direction: column; align-items: center; gap: 18px; flex-shrink: 0; }
 .jumbo-qr { width: min(16vw, 220px); border-radius: 12px; background: #fff; padding: 10px; }
 .jumbo-qr-label { text-align: center; font-size: 15px; color: var(--muted); line-height: 1.4; }

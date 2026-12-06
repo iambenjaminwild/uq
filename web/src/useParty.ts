@@ -32,6 +32,8 @@ export interface UsdxNow {
   artist: string;
   title: string;
   songId: string | null;
+  /** live playback position in seconds, when the patched USDX reports it */
+  pos?: number;
   at: number;
 }
 

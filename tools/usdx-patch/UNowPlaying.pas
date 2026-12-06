@@ -17,6 +17,7 @@ uses
   USong;
 
 procedure ReportNowPlaying(const Song: TSong);
+procedure ReportNowPlayingPos(const Seconds: double);
 procedure ReportNowPlayingIdle;
 
 implementation
@@ -33,6 +34,10 @@ const
 
 var
   CachedFile: IPath = nil;
+  LastArtist: UTF8String = '';
+  LastTitle: UTF8String = '';
+  Playing: boolean = false;
+  LastReportedPos: double = -1;
 
 function NowPlayingPathFor(const SongDir: IPath): IPath;
 var
@@ -92,9 +97,39 @@ begin
   if not Assigned(CachedFile) or CachedFile.Equals(PATH_NONE()) then
     Exit;
 
+  LastArtist := Song.Artist;
+  LastTitle := Song.Title;
+  Playing := true;
+  LastReportedPos := 0;
+
   C := 'state=playing'#10 +
-       'artist=' + Song.Artist + #10 +
-       'title=' + Song.Title + #10;
+       'artist=' + LastArtist + #10 +
+       'title=' + LastTitle + #10 +
+       'pos=0'#10;
+  WriteNowPlayingFile(CachedFile, C);
+end;
+
+{ Rewrites the state file with the current playhead position (seconds). Called
+  from the remote-commands poll while the sing screen is up; artist/title are
+  replayed from the last ReportNowPlaying call so the file stays complete. }
+procedure ReportNowPlayingPos(const Seconds: double);
+var
+  C: UTF8String;
+  FS: TFormatSettings;
+begin
+  if (not Playing) or (not Assigned(CachedFile)) or CachedFile.Equals(PATH_NONE()) then
+    Exit;
+  // the caller polls at 2 Hz; once a second is plenty for lyric sync
+  if (Seconds >= LastReportedPos) and (Seconds - LastReportedPos < 0.9) then
+    Exit;
+  LastReportedPos := Seconds;
+
+  FS := DefaultFormatSettings;
+  FS.DecimalSeparator := '.';
+  C := 'state=playing'#10 +
+       'artist=' + LastArtist + #10 +
+       'title=' + LastTitle + #10 +
+       'pos=' + FloatToStrF(Seconds, ffFixed, 15, 1, FS) + #10;
   WriteNowPlayingFile(CachedFile, C);
 end;
 
@@ -102,6 +137,7 @@ procedure ReportNowPlayingIdle;
 const
   C: UTF8String = 'state=idle'#10;
 begin
+  Playing := false;
   if Assigned(CachedFile) and not CachedFile.Equals(PATH_NONE()) then
     WriteNowPlayingFile(CachedFile, C);
 end;

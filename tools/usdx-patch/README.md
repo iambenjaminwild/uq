@@ -9,7 +9,9 @@ USDX source checkout, rebuild `game/ultrastardx`, and install it into
 
 - `UNowPlaying.pas` (new) — writes `usdx-nowplaying.json` (key=value:
   `state`/`artist`/`title`) into the songs root when a song starts and marks
-  it idle on the score/main screens. UQ polls this for the now-playing pill.
+  it idle on the score/main screens. While the sing screen is up the
+  remote-commands poll also updates `pos=` (playhead seconds, ~1 Hz via
+  `LyricsState.GetCurrentTime`) so UQ's follow-along lyrics stay in sync.
 - `URemoteCommands.pas` (new) — polls `usdx-command.ucmd` every 500 ms in the
   main loop. `action=play` + `artist=`/`title=` selects the matching song and
   opens the sing screen; `action=stop` returns to the song browser. Commands

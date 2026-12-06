@@ -65,12 +65,26 @@ export interface QueueItem {
 
 export interface VoteInfo { count: number; votes: { voterId: string; name: string }[] }
 
+export interface SongRequest {
+  id: string;
+  songId: string;
+  addedBy: string;
+  duetPartner?: string;
+  at: number;
+  song: Song | null;
+}
+
+export interface TrashItem {
+  folder: string; title: string; artist: string; deletedAt: number; daysLeft: number;
+}
+
 export interface PartyState {
   queue: QueueItem[];
   votes: Record<string, VoteInfo>;
   nowPlaying: string | null;
   voters: Record<string, string>;
   pendingCount?: number;
+  pendingRequests?: SongRequest[];
 }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -192,13 +206,13 @@ export interface Settings {
   integrations: { musicbrainz: boolean; autoCover: boolean };
   labs: { suggester: boolean; cleanup: boolean; remote: boolean; jumbotron: boolean; reactions: boolean; recap: boolean };
   queue: { fairness: boolean };
-  host: { approval: boolean; pinSet: boolean };
+  host: { approval: boolean; songApproval: boolean; pinSet: boolean };
   settingsPath: string;
 }
 
 export interface Labs {
   suggester: boolean; cleanup: boolean; remote: boolean;
-  jumbotron: boolean; reactions: boolean; recap: boolean;
+  jumbotron: boolean; reactions: boolean; recap: boolean; roulette: boolean;
 }
 
 export interface HistoryEntry {
@@ -265,7 +279,7 @@ export const api = {
     integrations?: { musicbrainz?: boolean; autoCover?: boolean };
     labs?: Partial<Labs>;
     queue?: { fairness?: boolean };
-    host?: { approval?: boolean; pin?: string };
+    host?: { approval?: boolean; songApproval?: boolean; pin?: string };
   }) =>
     req<{ ok: boolean }>('PUT', '/api/settings', data),
   verifyHost: (pin: string) =>
@@ -278,6 +292,9 @@ export const api = {
     req<{ fixes: CleanupFix[] }>('POST', '/api/labs/cleanup/suggest', { songIds }),
   history: () => req<{ entries: HistoryEntry[] }>('GET', '/api/history'),
   sessionRecap: () => req<SessionRecap>('GET', '/api/labs/recap'),
+  roulette: (name: string, partner?: string) =>
+    req<{ ok: boolean; pending?: boolean; song: { id: string; title: string; artist: string; genre: string } }>(
+      'POST', '/api/labs/roulette', { name, partner }),
   library: () => req<{ songs: Song[]; scanning: boolean; scannedAt: number }>('GET', '/api/library'),
   song: (id: string) => req<Song>('GET', `/api/library/${encodeURIComponent(id)}`),
   rescan: () => req<{ songs: number; ms: number }>('POST', '/api/rescan'),
@@ -321,7 +338,19 @@ export const api = {
   unvote: (voterId: string, songId: string) =>
     req('DELETE', `/api/party/vote/${encodeURIComponent(songId)}?voterId=${encodeURIComponent(voterId)}`),
   queueAdd: (voterId: string, name: string, songId: string, partner?: string) =>
-    req('POST', '/api/party/queue', { voterId, name, songId, playerId: playerId(), partner }),
+    req<{ ok: boolean; pending?: boolean }>(
+      'POST', '/api/party/queue', { voterId, name, songId, playerId: playerId(), partner }),
+  approveRequest: (id: string) => req('POST', `/api/party/requests/${encodeURIComponent(id)}/approve`),
+  rejectRequest: (id: string) => req('DELETE', `/api/party/requests/${encodeURIComponent(id)}`),
+  trash: () => req<{ items: TrashItem[] }>('GET', '/api/trash'),
+  restoreTrash: (folder: string) => req('POST', '/api/trash/restore', { folder }),
+  deleteTrash: (folder: string) => req('DELETE', `/api/trash/${encodeURIComponent(folder)}`),
+  backupParts: () => req<{ parts: { key: string; size: number }[] }>('GET', '/api/backup/parts'),
+  backupExport: (parts: string[]) =>
+    req<{ app: string; format: number; exportedAt: number; parts: Record<string, unknown> }>(
+      'POST', '/api/backup/export', { parts }),
+  backupRestore: (bundle: unknown) =>
+    req<{ ok: boolean; restored: string[]; restarting: boolean }>('POST', '/api/backup/restore', bundle),
   queueAddBulk: (songIds: string[]) =>
     req<{ ok: boolean; added: number }>('POST', '/api/party/queue/bulk', { songIds }),
   queueRemove: (songId: string) => req('DELETE', `/api/party/queue/${encodeURIComponent(songId)}`),

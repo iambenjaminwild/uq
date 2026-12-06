@@ -180,9 +180,26 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
  * line structure. Tags not present are appended at the end of the header
  * block (before the first ":" note line). Writes UTF-8.
  */
+/** Central backup dir for original .txt files — set once at startup. */
+let txtBackupDir: string | null = null;
+export function setTxtBackupDir(dir: string) { txtBackupDir = dir; }
+
+/** One-time copy of the pristine .txt before UltraQueue ever rewrites it. */
+function backupOriginal(ultPath: string) {
+  if (!txtBackupDir) return;
+  try {
+    const dest = path.join(txtBackupDir, ultPath.replace(/[/\\:]/g, '__'));
+    if (!fs.existsSync(dest)) {
+      fs.mkdirSync(txtBackupDir, { recursive: true });
+      fs.copyFileSync(ultPath, dest);
+    }
+  } catch { /* backup is best-effort — never block the write */ }
+}
+
 export function updateUltTags(ultPath: string, updates: Record<string, string>): boolean {
   let buf: Buffer;
   try { buf = fs.readFileSync(ultPath); } catch { return false; }
+  backupOriginal(ultPath);
   const hadBom = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
   const text = decodeUlt(buf);
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
