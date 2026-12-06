@@ -1,4 +1,5 @@
 import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
 import { api, mediaUrl, type ArtistProfile, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry } from './api';
 import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
@@ -45,7 +46,9 @@ function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.
     sheetStyle: {
       transform: dragY ? `translateY(${dragY}px)` : undefined,
       transition: dragging ? 'none' : 'transform .21s cubic-bezier(.2,.85,.3,1)',
-      willChange: 'transform',
+      // only hint during the drag — a standing will-change:transform makes this
+      // element a containing block and traps position:fixed children inside it
+      willChange: dragging ? 'transform' : undefined,
     } as React.CSSProperties,
     backdropStyle: {
       opacity: dragY ? Math.max(0.25, 1 - dragY / 480) : undefined,
@@ -1847,7 +1850,10 @@ function RouletteModal({ name, onQueued, onClose }: {
   };
 
   const cover = song?.hasCover ? mediaUrl(song.id, 'cover') : null;
-  return (
+  // portal: this modal opens inside the players sheet, whose swipe style sets
+  // will-change:transform — an ancestor transform traps position:fixed, so
+  // without the portal the backdrop is clipped inside the sheet
+  return createPortal(
     <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
       <div className="modal roulette-modal" style={swipe.sheetStyle}
         onClick={e => e.stopPropagation()} {...swipe.handlers}>
@@ -1897,7 +1903,8 @@ function RouletteModal({ name, onQueued, onClose }: {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

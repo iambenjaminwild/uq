@@ -118,10 +118,11 @@ select.chip { appearance: none; }
 }
 @media (min-width: 640px) { .modal-backdrop { align-items: center; } }
 .modal {
-  background: var(--bg2); width: 100%; max-width: 560px;
+  background: var(--bg2); width: 100%; max-width: 560px; position: relative;
   max-height: 92vh; overflow-y: auto; overscroll-behavior: contain;
   border-radius: var(--radius) var(--radius) 0 0; border: 1px solid var(--border);
 }
+@supports (max-height: 92dvh) { .modal { max-height: 92dvh; } }
 @media (min-width: 640px) { .modal { border-radius: var(--radius); } }
 .modal .hero {
   min-height: 200px; background: var(--bg3) center/cover;
