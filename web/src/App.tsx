@@ -31,7 +31,13 @@ function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.
   const dismiss = () => {
     // slide the sheet fully off-screen before unmounting — no hard cut
     setDragY(window.innerHeight + 60);
-    timer.current = window.setTimeout(() => onCloseRef.current(), 210);
+    timer.current = window.setTimeout(() => {
+      onCloseRef.current();
+      // reset so the next open starts on-screen — the state lives in the
+      // hook and would otherwise keep the slide-off offset forever
+      setDragY(0);
+      setDragging(false);
+    }, 210);
   };
 
   return {
@@ -3448,8 +3454,8 @@ function QueueView({ party, onOpen, reactions }: { party: PartyState | null; onO
               <div className="t">{q.song.title}</div>
               <div className="s">{q.song.artist} · added by {q.addedBy}{q.votes > 0 ? ` · ${q.votes} votes` : ''}</div>
             </div>
-            <button className="icon-btn" title="Move up" onClick={() => act(() => api.queueMove(q.songId, i - 1))} disabled={i === 0}><i className="bi bi-chevron-up" /></button>
-            <button className="icon-btn" title="Move down" onClick={() => act(() => api.queueMove(q.songId, i + 1))} disabled={i === party.queue.length - 1}><i className="bi bi-chevron-down" /></button>
+            <button className="icon-btn q-move" title="Move up" onClick={() => act(() => api.queueMove(q.songId, i - 1))} disabled={i === 0}><i className="bi bi-chevron-up" /></button>
+            <button className="icon-btn q-move" title="Move down" onClick={() => act(() => api.queueMove(q.songId, i + 1))} disabled={i === party.queue.length - 1}><i className="bi bi-chevron-down" /></button>
             <button className="btn small" title="Mark as now playing (UQ)" onClick={() => act(() => api.nowPlaying(q.songId))}><i className="bi bi-play-fill" /></button>
             <button className="icon-btn" title="Play this song in USDX now"
               onClick={() => act(() => api.usdxCommand('play', q.songId), `Sent "${q.song?.title}" to USDX.`)}>

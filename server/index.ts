@@ -526,12 +526,18 @@ const MB_UA = { 'user-agent': 'UltraQueue/0.1 (karaoke companion)' };
 let mbLastCall = 0;
 /** MusicBrainz allows ~1 req/sec — throttle all calls through here. */
 async function mbFetch(u: string) {
-  const wait = Math.max(0, 1100 - (Date.now() - mbLastCall));
-  if (wait) await new Promise(r => setTimeout(r, wait));
-  mbLastCall = Date.now();
-  const r = await fetch(u, { headers: MB_UA });
-  if (!r.ok) throw new Error(`HTTP ${r.status} from ${new URL(u).hostname}`);
-  return r.json();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const wait = Math.max(0, 1100 - (Date.now() - mbLastCall));
+    if (wait) await new Promise(r => setTimeout(r, wait));
+    mbLastCall = Date.now();
+    const r = await fetch(u, { headers: MB_UA });
+    if (r.ok) return r.json();
+    if (r.status !== 503 || attempt === 1) {
+      throw new Error(`HTTP ${r.status} from ${new URL(u).hostname}`);
+    }
+    // MusicBrainz load-limits with transient 503s — wait and retry once
+    await new Promise(r2 => setTimeout(r2, 1500));
+  }
 }
 
 /** Artist info via MusicBrainz → the artist's own Wikipedia/Wikidata link. */
