@@ -130,6 +130,8 @@ export interface PartyState {
   };
   /** aggregated favourites across joined players — the party wishlist */
   wishes?: { songId: string; title: string; artist: string; hasCover?: boolean; count: number; names: string[] }[];
+  /** Present when the room-code gate is on — shown on the jumbotron. */
+  joinCode?: string;
 }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {

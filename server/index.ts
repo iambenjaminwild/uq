@@ -297,6 +297,7 @@ function partyPayload() {
     ...party.snapshot(library),
     pendingCount: players.list().filter(p => p.pending).length + party.state.pendingRequests.length,
     wishes: partyWishes(),
+    ...(joinCodeRequired ? { joinCode } : {}),
     ...(labOn('teams') ? { teams: teamTotals() } : {}),
     ...(labOn('predict') && prediction ? {
       predictions: {
@@ -1825,7 +1826,7 @@ app.put('/api/settings', requirePin, (req, res) => {
     if (usdxCfg.autoContinue !== undefined)
       usdxAutoContinue = Math.max(0, Math.min(300, Math.round(Number(usdxCfg.autoContinue) || 0)));
     if (usdxCfg.deck !== undefined) usdxDeck = !!usdxCfg.deck;
-    if (usdxCfg.joinCode !== undefined) { joinCodeRequired = !!usdxCfg.joinCode; writeJoinFile(); }
+    if (usdxCfg.joinCode !== undefined) { joinCodeRequired = !!usdxCfg.joinCode; writeJoinFile(); broadcastParty(); }
     saved.usdx = { autoContinue: usdxAutoContinue, deck: usdxDeck, joinCode: joinCodeRequired };
   }
   if (hostCfg && typeof hostCfg === 'object') {
@@ -2655,7 +2656,9 @@ function writeJoinFile() {
   } catch { /* songs dir unavailable — skip */ }
 }
 rotateJoinCode();
-setInterval(rotateJoinCode, 30 * 60 * 1000).unref();
+// io isn't initialized when the first rotateJoinCode() runs at module load,
+// so only broadcast (for the jumbotron's room-code display) on rotations.
+setInterval(() => { rotateJoinCode(); broadcastParty(); }, 30 * 60 * 1000).unref();
 
 async function writeUsdxQr() {
   if (!publicUrl || qrWritePending) return;

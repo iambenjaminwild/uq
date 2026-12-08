@@ -4734,6 +4734,7 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
                 <div className="jumbo-join">
                   <div className="jumbo-eyebrow">JOIN THE PARTY</div>
                   <img className="jumbo-join-qr" src="/api/qr.png" alt="Scan to join" />
+                  {party?.joinCode && <div className="jumbo-join-code">CODE · {party.joinCode}</div>}
                   <div className="jumbo-title">Scan to pick your name</div>
                   <div className="jumbo-artist">then queue a song from your phone</div>
                 </div>
@@ -4811,6 +4812,7 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
         <div className="jumbo-side">
           <img className="jumbo-qr" src="/api/qr.png" alt="Scan to join" />
           <div className="jumbo-qr-label">Scan to join<br />UltraQueue</div>
+          {party?.joinCode && <div className="jumbo-join-code small">CODE · {party.joinCode}</div>}
           {next3.length > 0 && (
             <div className="jumbo-upnext">
               <div className="jumbo-eyebrow">UP NEXT</div>
