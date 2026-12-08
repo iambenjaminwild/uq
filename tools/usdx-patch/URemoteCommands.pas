@@ -1,0 +1,762 @@
+{*
+ * Remote command bridge for external integrations (e.g. UltraQueue).
+ *
+ * Polls for a usdx-command.ucmd file in the songs root (same place the
+ * now-playing reporter writes). The file is plain key=value lines so no JSON
+ * parser is needed:
+ *
+ *   action=play
+ *   artist=...
+ *   title=...
+ *
+ * On action=play the matching song is selected and the sing screen opened,
+ * exactly as if it had been picked in the song browser. The file is deleted
+ * after it has been read, so each command runs once.
+ *}
+unit URemoteCommands;
+
+interface
+{$IFDEF FPC}
+  {$MODE Delphi}
+{$ENDIF}
+
+uses
+  UPath;
+
+procedure PollRemoteCommands;
+
+{ Writes the score-screen results (names, scores, golden notes, ratings) into
+  the now-playing state file so UltraQueue can show them instantly. Called
+  from TScreenScore.OnShow. }
+procedure ReportScoreResult;
+
+{ Songs root the bridge files live in (PATH_NONE when unknown). }
+function RemoteSongsDir: IPath;
+
+{ Number of UltraQueue players in the last synced roster (0 = none). }
+var UqRosterCount: integer;
+
+{ Join info from usdx-join.txt (written by UltraQueue): the URL the QR code
+  points at and the rotating room code guests type to join. Empty when the
+  file is absent. }
+var UqJoinUrl, UqJoinCode: UTF8String;
+
+{ True when UltraQueue requires the room code for new players — the name
+  screen keeps the join card up even in manual mode then. }
+var UqJoinGate: boolean;
+
+implementation
+
+uses
+  Classes,
+  md5,
+  SDL2,
+  SysUtils,
+  UAvatars,
+  UDisplay,
+  UGraphic,
+  UIni,
+  ULog,
+  UMusic,
+  UNowPlaying,
+  UNote,
+  UPathUtils,
+  UScreenSingController,
+  UScreenSong,
+  USongs;
+
+const
+  COMMAND_FILE_NAME = 'usdx-command.ucmd';
+  PLAYERS_FILE_NAME = 'usdx-players.txt';
+  JOIN_FILE_NAME = 'usdx-join.txt';
+  POLL_INTERVAL_MS = 500;
+
+var
+  CachedCommandFile: IPath = nil;
+  CachedPlayersFile: IPath = nil;
+  CachedJoinFile: IPath = nil;
+  LastPollTicks: cardinal = 0;
+  LastPlayersStamp: TDateTime = 0;
+  LastJoinStamp: TDateTime = 0;
+  LastScreenName: UTF8String = '';
+
+function CommandPathFor(const SongDir: IPath): IPath;
+var
+  I, BestLen: integer;
+  P, Abs: IPath;
+begin
+  Result := PATH_NONE();
+  BestLen := -1;
+  if (SongPaths = nil) or (SongDir = nil) or SongDir.Equals(PATH_NONE()) then
+    Exit;
+
+  Abs := SongDir.GetAbsolutePath();
+  for I := 0 to SongPaths.Count - 1 do
+  begin
+    P := SongPaths[I] as IPath;
+    if Abs.IsChildOf(P, false) and (Length(P.ToNative) > BestLen) then
+    begin
+      BestLen := Length(P.ToNative);
+      Result := P;
+    end;
+  end;
+
+  if not Result.Equals(PATH_NONE()) then
+    Result := Result.Append(COMMAND_FILE_NAME);
+end;
+
+function CommandFilePath: IPath;
+var
+  I: integer;
+begin
+  Result := PATH_NONE();
+  if CatSongs = nil then
+    Exit;
+  for I := 0 to High(CatSongs.Song) do
+  begin
+    Result := CommandPathFor(CatSongs.Song[I].Path);
+    if not Result.Equals(PATH_NONE()) then
+      Exit;
+  end;
+end;
+
+function FoldUtf8(const S: UTF8String): WideString;
+begin
+  Result := LowerCase(Trim(UTF8Decode(S)));
+end;
+
+function FindSongIndex(const Artist, Title: UTF8String): integer;
+var
+  I: integer;
+  WantArtist, WantTitle, HaveArtist, HaveTitle: WideString;
+begin
+  Result := -1;
+  WantArtist := FoldUtf8(Artist);
+  WantTitle := FoldUtf8(Title);
+  if (WantArtist = '') and (WantTitle = '') then
+    Exit;
+
+  for I := 0 to High(CatSongs.Song) do
+  begin
+    HaveArtist := FoldUtf8(CatSongs.Song[I].Artist);
+    HaveTitle := FoldUtf8(CatSongs.Song[I].Title);
+    if ((WantArtist <> '') and (WantTitle <> '')) then
+    begin
+      if (HaveArtist = WantArtist) and (HaveTitle = WantTitle) then
+      begin
+        Result := I;
+        Exit;
+      end;
+    end
+    else if (WantArtist <> '') and (Pos(WantArtist, HaveArtist) > 0) then
+    begin
+      Result := I;
+      Exit;
+    end
+    else if (WantTitle <> '') and (Pos(WantTitle, HaveTitle) > 0) then
+    begin
+      Result := I;
+      Exit;
+    end;
+  end;
+end;
+
+function AvatarHashExists(const Hash: string): boolean;
+var
+  I: integer;
+begin
+  Result := false;
+  for I := Low(AvatarsMD5) to High(AvatarsMD5) do
+    if AvatarsMD5[I] = Hash then
+    begin
+      Result := true;
+      Exit;
+    end;
+end;
+
+function SanitizeAvatarFileName(const Raw: UTF8String): UTF8String;
+var
+  I, Start, Len: integer;
+  B: Byte;
+  Ok: boolean;
+begin
+  Result := '';
+  Len := Length(Raw);
+  I := Len;
+  while (I > 0) and (Raw[I] <> '/') and (Raw[I] <> '\') do Dec(I);
+  Start := I + 1;
+  Ok := (Start <= Len);
+  for I := Start to Len do
+  begin
+    B := Byte(Raw[I]);
+    if not (((B >= 65) and (B <= 90)) or ((B >= 97) and (B <= 122)) or
+            ((B >= 48) and (B <= 57)) or (B = 46) or (B = 95) or (B = 45)) then
+    begin
+      Ok := false;
+      Break;
+    end;
+  end;
+  if Ok then
+  begin
+    Result := Copy(Raw, Start, Len - Start + 1);
+    if (Pos('.', Result) = 0) or (Length(Result) > 200) then
+      Result := '';
+  end;
+end;
+
+function AvatarExtSupported(const FileName: UTF8String): boolean;
+var
+  Ext: UTF8String;
+begin
+  Ext := LowerCase(ExtractFileExt(FileName));
+  Result := (Ext = '.jpg') or (Ext = '.jpeg') or (Ext = '.png') or (Ext = '.webp');
+end;
+
+{ Copies Src into the first writable USDX avatar directory as
+  "ultraqueue-p<slot+1>.<ext>". Returns the destination path or PATH_NONE. }
+function InstallAvatarFile(const Src: IPath; const Slot: integer): IPath;
+var
+  I: integer;
+  Ext: UTF8String;
+  Dest: IPath;
+  Copied: boolean;
+begin
+  Result := PATH_NONE();
+  if (AvatarsPaths = nil) or (AvatarsPaths.Count = 0) or Src.Equals(PATH_NONE()) then
+    Exit;
+  if not FileExists(Src.ToNative) then
+  begin
+    Log.LogWarn('RemoteCommands: avatar file not found: ' + Src.ToUTF8, 'URemote');
+    Exit;
+  end;
+
+  Ext := LowerCase(ExtractFileExt(Src.ToUTF8));
+  if (Ext <> '.jpg') and (Ext <> '.jpeg') and (Ext <> '.png') and (Ext <> '.webp') then
+    Exit;
+
+  Copied := false;
+  for I := 0 to AvatarsPaths.Count - 1 do
+  begin
+    Dest := (AvatarsPaths[I] as IPath).Append(UTF8Decode('ultraqueue-p' + IntToStr(Slot + 1) + Ext));
+    try
+      if Src.CopyFile(Dest, false) then
+      begin
+        Result := Dest;
+        Copied := true;
+        Break;
+      end;
+    except
+      on E: Exception do
+        Log.LogWarn('RemoteCommands: avatar copy failed: ' + E.Message, 'URemote');
+    end;
+  end;
+  if not Copied or Result.Equals(PATH_NONE()) or (not FileExists(Result.ToNative)) then
+    Result := PATH_NONE();
+end;
+
+{ Computes the content MD5 USDX uses to identify an avatar file and registers
+  it in the runtime avatar list so the name screen picker can resolve it. }
+function RegisterAvatarHash(const AvatarFile: IPath): string;
+var
+  Len: integer;
+  Hash: string;
+begin
+  Result := '';
+  if AvatarFile.Equals(PATH_NONE()) then
+    Exit;
+  Hash := UpperCase(MD5Print(MD5File(AvatarFile.ToNative)));
+  if not AvatarHashExists(Hash) then
+  begin
+    Len := Length(AvatarsList);
+    SetLength(AvatarsList, Len + 1);
+    SetLength(AvatarsMD5, Len + 1);
+    AvatarsList[Len] := AvatarFile;
+    AvatarsMD5[Len] := Hash;
+  end;
+  Result := Hash;
+end;
+
+{ Installs an avatar image dropped next to the command file into USDX's avatar
+  directory and points player slot 0's avatar at it. avatar= (empty) clears. }
+procedure ApplyAvatar(const CommandFile: IPath; const AvatarParam: UTF8String; HasKey: boolean);
+var
+  Name: UTF8String;
+  Src, Dest: IPath;
+  Hash: string;
+begin
+  if not HasKey or (AvatarsPaths = nil) or (AvatarsPaths.Count = 0) then
+    Exit;
+
+  if AvatarParam = '' then
+  begin
+    Ini.PlayerAvatar[0] := '';
+    Ini.SavePlayerAvatars;
+    if Assigned(NoAvatarTexture[1]) then
+      AvatarPlayerTextures[1] := NoAvatarTexture[1];
+    Exit;
+  end;
+
+  Name := SanitizeAvatarFileName(AvatarParam);
+  if (Name = '') or (not AvatarExtSupported(Name)) then
+  begin
+    Log.LogWarn('RemoteCommands: unusable avatar name "' + AvatarParam + '"', 'URemote');
+    Exit;
+  end;
+
+  Src := CommandFile.GetParent().Append(UTF8Decode(Name));
+  Dest := InstallAvatarFile(Src, 0);
+  if Dest.Equals(PATH_NONE()) then
+  begin
+    Log.LogWarn('RemoteCommands: could not install avatar ' + Name, 'URemote');
+    Exit;
+  end;
+
+  Hash := RegisterAvatarHash(Dest);
+  Ini.PlayerAvatar[0] := Hash;
+  Ini.SavePlayerAvatars;
+  AvatarPlayerTextures[1] := Avatars.AddAvatar(Dest).GetTexture;
+  Log.LogInfo('RemoteCommands: avatar set for player 1 (' + Name + ')', 'URemote');
+end;
+
+{ Rating tier for a total score — same thresholds as TScreenScore.ShowRating:
+  0 Tone Deaf, 1 Amateur, 2 Wannabe, 3 Hopeful, 4 Rising Star, 5 Lead Singer,
+  6 Superstar, 7 Ultrastar. }
+function ScoreRating(const Score: integer): integer;
+begin
+  if Score >= 9010 then Result := 7
+  else if Score >= 8510 then Result := 6
+  else if Score >= 7510 then Result := 5
+  else if Score >= 6010 then Result := 4
+  else if Score >= 5010 then Result := 3
+  else if Score >= 4010 then Result := 2
+  else if Score >= 2010 then Result := 1
+  else Result := 0;
+end;
+
+procedure ReportScoreResult;
+var
+  P: integer;
+  Lines: UTF8String;
+begin
+  Lines := '';
+  for P := 0 to PlayersPlay - 1 do
+  begin
+    if P >= Length(Player) then Break;
+    Lines := Lines +
+      'p' + IntToStr(P + 1) + 'name=' + Player[P].Name + #10 +
+      'p' + IntToStr(P + 1) + 'score=' + IntToStr(Player[P].ScoreTotalInt) + #10 +
+      'p' + IntToStr(P + 1) + 'golden=' + IntToStr(Player[P].ScoreGoldenInt) + #10 +
+      'p' + IntToStr(P + 1) + 'line=' + IntToStr(Player[P].ScoreLineInt) + #10 +
+      'p' + IntToStr(P + 1) + 'rating=' + IntToStr(ScoreRating(Player[P].ScoreTotalInt)) + #10;
+  end;
+  UNowPlaying.ReportNowPlayingResult(Lines);
+end;
+
+procedure ExecuteCommand(const Content: UTF8String; const CommandFile: IPath);
+var
+  Lines: TStringList;
+  Action, Artist, Title, TsStr, P1Name, P2Name, AvatarParam, LevelStr: UTF8String;
+  HasAvatar: boolean;
+  SongIndex, I, Level: integer;
+  Ts, NowEpoch: Int64;
+begin
+  Lines := TStringList.Create;
+  try
+    Lines.Text := UTF8Decode(Content);
+    Action := UTF8Encode(Lines.Values['action']);
+    Artist := UTF8Encode(Lines.Values['artist']);
+    Title := UTF8Encode(Lines.Values['title']);
+    TsStr := UTF8Encode(Lines.Values['ts']);
+    P1Name := UTF8Encode(Lines.Values['p1']);
+    P2Name := UTF8Encode(Lines.Values['p2']);
+    HasAvatar := Lines.IndexOfName('avatar') >= 0;
+    AvatarParam := UTF8Encode(Lines.Values['avatar']);
+    LevelStr := UTF8Encode(Lines.Values['level']);
+  finally
+    Lines.Free;
+  end;
+
+  // ignore commands older than 2 minutes (e.g. left behind while USDX was closed)
+  Val(TsStr, Ts, I);
+  NowEpoch := Trunc((Now - 25569.0) * 86400.0);
+  if (Ts > 0) and (Abs(NowEpoch - Ts) > 120) then
+  begin
+    Log.LogWarn('RemoteCommands: ignoring stale command (age ' + IntToStr(Abs(NowEpoch - Ts)) + 's)', 'URemote');
+    Exit;
+  end;
+
+  if SameText(Action, 'play') then
+  begin
+    SongIndex := FindSongIndex(Artist, Title);
+    if SongIndex < 0 then
+    begin
+      Log.LogWarn('RemoteCommands: no song found for "' + Artist + ' - ' + Title + '"', 'URemote');
+      Exit;
+    end;
+    // optional player names: p1/p2 set the USDX player slots so scores are
+    // recorded under the UltraQueue player's name (and the name screen's
+    // defaults are updated for subsequent manual sings)
+    if (P1Name <> '') or (P2Name <> '') then
+    begin
+      if Length(Player) < PlayersPlay then
+        SetLength(Player, PlayersPlay);
+      if (P1Name <> '') and (Length(Player) >= 1) then
+      begin
+        Player[0].Name := P1Name;
+        if Length(Ini.Name) >= 1 then Ini.Name[0] := P1Name;
+      end;
+      if (P2Name <> '') and (Length(Player) >= 2) then
+      begin
+        Player[1].Name := P2Name;
+        if Length(Ini.Name) >= 2 then Ini.Name[1] := P2Name;
+      end;
+      Ini.SaveNames;
+    end;
+
+    ApplyAvatar(CommandFile, AvatarParam, HasAvatar);
+
+    CatSongs.Selected := SongIndex;
+    if Assigned(Display) and Assigned(Display.CurrentScreen) then
+      Display.FadeTo(@ScreenSing);
+    Log.LogInfo('RemoteCommands: playing "' + Artist + ' - ' + Title + '"', 'URemote');
+  end
+  else if SameText(Action, 'stop') then
+  begin
+    if Assigned(Display) and Assigned(Display.CurrentScreen) and
+       (Display.CurrentScreen = @ScreenSing) then
+      Display.FadeTo(@ScreenSong);
+    Log.LogInfo('RemoteCommands: stop requested', 'URemote');
+  end
+  else if SameText(Action, 'pause') then
+  begin
+    // ScreenSing.Pause toggles pause mode (music + video + lyrics timer)
+    if Assigned(Display) and Assigned(Display.CurrentScreen) and
+       (Display.CurrentScreen = @ScreenSing) and Assigned(ScreenSing) then
+    begin
+      ScreenSing.Pause;
+      Log.LogInfo('RemoteCommands: pause toggled', 'URemote');
+    end;
+  end
+  else if SameText(Action, 'skip') then
+  begin
+    // jump straight to the score screen with whatever points were sung
+    if Assigned(Display) and Assigned(Display.CurrentScreen) and
+       (Display.CurrentScreen = @ScreenSing) then
+    begin
+      Display.FadeTo(@ScreenScore);
+      Log.LogInfo('RemoteCommands: skipped to score screen', 'URemote');
+    end;
+  end
+  else if SameText(Action, 'continue') then
+  begin
+    // leave the score screen back to the song browser (auto-skip)
+    if Assigned(Display) and Assigned(Display.CurrentScreen) and
+       (Display.CurrentScreen = @ScreenScore) then
+    begin
+      Display.FadeTo(@ScreenSong);
+      Log.LogInfo('RemoteCommands: continue past score screen', 'URemote');
+    end;
+  end
+  else if SameText(Action, 'volume') then
+  begin
+    Level := StrToIntDef(LevelStr, -1);
+    if (Level >= 0) and (Level <= 100) then
+    begin
+      SetAudioVolumePercent(Level);
+      Log.LogInfo('RemoteCommands: volume set to ' + IntToStr(Level), 'URemote');
+    end;
+  end
+  else if SameText(Action, 'deck') then
+  begin
+    // highlight a song in the browser without starting it ("on deck")
+    SongIndex := FindSongIndex(Artist, Title);
+    if (SongIndex >= 0) and Assigned(Display) and Assigned(Display.CurrentScreen) and
+       (Display.CurrentScreen = @ScreenSong) and Assigned(ScreenSong) then
+    begin
+      CatSongs.Selected := SongIndex;
+      ScreenSong.SelectSong(SongIndex);
+      Log.LogInfo('RemoteCommands: deck highlight "' + Artist + ' - ' + Title + '"', 'URemote');
+    end;
+  end;
+end;
+
+{ Reads usdx-players.txt (written by UltraQueue): one "slot|name|avatar|color"
+  line per player. Maps the UltraQueue roster onto USDX's player slots so the
+  name screen shows UQ players with their avatars and colours. }
+procedure ApplyPlayersRoster(const Content: UTF8String; const Dir: IPath);
+var
+  Lines: TStringList;
+  I, P1, P2, P3, Slot, Idx, ColorIdx, Applied: integer;
+  Line, SlotStr, NameW, AvatarW, ColorStr: WideString;
+  AvatarSrc, AvatarDest: IPath;
+  Hash: string;
+begin
+  Lines := TStringList.Create;
+  try
+    Lines.Text := UTF8Decode(Content);
+    Applied := 0;
+    for I := 0 to Lines.Count - 1 do
+    begin
+      Line := Trim(Lines[I]);
+      if (Line = '') or (Line[1] = '#') then
+        Continue;
+      P1 := Pos('|', Line);
+      if P1 = 0 then Continue;
+      P2 := P1 + Pos('|', Copy(Line, P1 + 1, MaxInt));
+      if P2 <= P1 then Continue;
+      P3 := P2 + Pos('|', Copy(Line, P2 + 1, MaxInt));
+      if P3 <= P2 then Continue;
+
+      SlotStr := Trim(Copy(Line, 1, P1 - 1));
+      NameW := Trim(Copy(Line, P1 + 1, P2 - P1 - 1));
+      AvatarW := Trim(Copy(Line, P2 + 1, P3 - P2 - 1));
+      ColorStr := Trim(Copy(Line, P3 + 1, MaxInt));
+
+      Slot := StrToIntDef(UTF8Encode(SlotStr), 0);
+      if (Slot < 1) or (Slot > UIni.IMaxPlayerCount) then Continue;
+      Idx := Slot - 1;
+      Applied := Applied + 1;
+
+      if (Idx < Length(Ini.Name)) and (NameW <> '') then
+        Ini.Name[Idx] := UTF8Encode(NameW);
+
+      ColorIdx := StrToIntDef(UTF8Encode(ColorStr), 0);
+      if (ColorIdx >= 1) and (ColorIdx <= 16) and (Idx < Length(Ini.PlayerColor)) then
+      begin
+        Ini.PlayerColor[Idx] := ColorIdx;
+        Ini.SingColor[Idx] := ColorIdx;
+      end;
+
+      if AvatarW <> '' then
+      begin
+        AvatarSrc := Dir.Append(AvatarW);
+        AvatarDest := InstallAvatarFile(AvatarSrc, Idx);
+        if not AvatarDest.Equals(PATH_NONE()) then
+        begin
+          Hash := RegisterAvatarHash(AvatarDest);
+          Ini.PlayerAvatar[Idx] := Hash;
+          AvatarPlayerTextures[Slot] := Avatars.AddAvatar(AvatarDest).GetTexture;
+        end;
+      end
+      else
+      begin
+        Ini.PlayerAvatar[Idx] := '';
+        if Assigned(NoAvatarTexture[Slot]) then
+          AvatarPlayerTextures[Slot] := NoAvatarTexture[Slot];
+      end;
+    end;
+
+    // clear slots beyond the roster so players who left UltraQueue don't
+    // linger in USDX's slots with stale names/avatars
+    for Idx := Applied to UIni.IMaxPlayerCount - 1 do
+    begin
+      if Idx < Length(Ini.Name) then
+        Ini.Name[Idx] := UTF8Encode('Player' + IntToStr(Idx + 1));
+      if Idx < Length(Ini.PlayerAvatar) then
+        Ini.PlayerAvatar[Idx] := '';
+    end;
+
+    UqRosterCount := Applied;
+    if Applied > 0 then
+    begin
+      Ini.SaveNames;
+      Ini.SavePlayerColors;
+      Ini.SavePlayerAvatars;
+      Log.LogInfo('RemoteCommands: synced ' + IntToStr(Applied) + ' players from UltraQueue', 'URemote');
+    end;
+  finally
+    Lines.Free;
+  end;
+end;
+
+function PlayersFileStamp(const F: IPath): TDateTime;
+var
+  SR: TSearchRec;
+begin
+  Result := 0;
+  if F.Equals(PATH_NONE()) then
+    Exit;
+  if FindFirst(F.ToNative, faAnyFile, SR) = 0 then
+  begin
+    Result := SR.Time;
+    FindClose(SR);
+  end;
+end;
+
+procedure PollPlayersFile;
+var
+  Stamp: TDateTime;
+  FS: TFileStream;
+  Buf: UTF8String;
+  Dir: IPath;
+begin
+  if CachedPlayersFile = nil then
+  begin
+    if CachedCommandFile = nil then
+      CachedCommandFile := CommandFilePath;
+    if (CachedCommandFile = nil) or CachedCommandFile.Equals(PATH_NONE()) then
+      Exit;
+    CachedPlayersFile := CachedCommandFile.GetParent().Append(PLAYERS_FILE_NAME);
+  end;
+  if CachedPlayersFile.Equals(PATH_NONE()) then
+    Exit;
+
+  Stamp := PlayersFileStamp(CachedPlayersFile);
+  if (Stamp = 0) or (Stamp = LastPlayersStamp) then
+    Exit;
+  LastPlayersStamp := Stamp;
+
+  try
+    FS := TFileStream.Create(CachedPlayersFile.ToNative, fmOpenRead or fmShareDenyNone);
+    try
+      SetLength(Buf, FS.Size);
+      if FS.Size > 0 then
+        FS.Read(PAnsiChar(Buf)^, FS.Size);
+    finally
+      FS.Free;
+    end;
+    Dir := CachedPlayersFile.GetParent();
+    if Length(Buf) > 0 then
+      ApplyPlayersRoster(Buf, Dir);
+  except
+    on E: Exception do
+      Log.LogWarn('RemoteCommands players poll failed: ' + E.Message, 'URemote');
+  end;
+end;
+
+{ Reads usdx-join.txt ("url=…"/"code=…" lines, written by UltraQueue) into
+  the UqJoinUrl/UqJoinCode globals the name screen renders. }
+procedure PollJoinFile;
+var
+  Stamp: TDateTime;
+  FS: TFileStream;
+  Buf: UTF8String;
+  Lines: TStringList;
+begin
+  if CachedJoinFile = nil then
+  begin
+    if CachedCommandFile = nil then
+      CachedCommandFile := CommandFilePath;
+    if (CachedCommandFile = nil) or CachedCommandFile.Equals(PATH_NONE()) then
+      Exit;
+    CachedJoinFile := CachedCommandFile.GetParent().Append(JOIN_FILE_NAME);
+  end;
+  if CachedJoinFile.Equals(PATH_NONE()) then
+    Exit;
+
+  Stamp := PlayersFileStamp(CachedJoinFile);
+  if (Stamp = 0) or (Stamp = LastJoinStamp) then
+    Exit;
+  LastJoinStamp := Stamp;
+
+  try
+    FS := TFileStream.Create(CachedJoinFile.ToNative, fmOpenRead or fmShareDenyNone);
+    try
+      SetLength(Buf, FS.Size);
+      if FS.Size > 0 then
+        FS.Read(PAnsiChar(Buf)^, FS.Size);
+    finally
+      FS.Free;
+    end;
+    Lines := TStringList.Create;
+    try
+      Lines.Text := UTF8Decode(Buf);
+      UqJoinUrl := UTF8Encode(Trim(Lines.Values['url']));
+      UqJoinCode := UTF8Encode(Trim(Lines.Values['code']));
+      UqJoinGate := UTF8Encode(Trim(Lines.Values['gate'])) = '1';
+    finally
+      Lines.Free;
+    end;
+  except
+    on E: Exception do
+      Log.LogWarn('RemoteCommands join poll failed: ' + E.Message, 'URemote');
+  end;
+end;
+
+function RemoteSongsDir: IPath;
+begin
+  if CachedCommandFile = nil then
+    CachedCommandFile := CommandFilePath;
+  if (CachedCommandFile <> nil) and (not CachedCommandFile.Equals(PATH_NONE())) then
+    Result := CachedCommandFile.GetParent()
+  else
+    Result := PATH_NONE();
+end;
+
+procedure PollRemoteCommands;
+var
+  NowTicks: cardinal;
+  FS: TFileStream;
+  Buf, CurScreen: UTF8String;
+  S1, S2: integer;
+begin
+  NowTicks := SDL_GetTicks;
+  if (NowTicks - LastPollTicks) < POLL_INTERVAL_MS then
+    Exit;
+  LastPollTicks := NowTicks;
+
+  if not Assigned(CachedCommandFile) then
+    CachedCommandFile := CommandFilePath;
+  if not Assigned(CachedCommandFile) or CachedCommandFile.Equals(PATH_NONE()) then
+    Exit;
+
+  // roster + join-info sync must run even when no command file exists
+  PollPlayersFile;
+  PollJoinFile;
+
+  // live playhead position + running score for UltraQueue (sing screen only)
+  if Assigned(Display) and Assigned(Display.CurrentScreen) and
+     (Display.CurrentScreen = @ScreenSing) then
+  begin
+    S1 := 0; S2 := 0;
+    if Length(Player) >= 1 then S1 := Player[0].ScoreTotalInt;
+    if (Length(Player) >= 2) and (PlayersPlay >= 2) then S2 := Player[1].ScoreTotalInt;
+    UNowPlaying.ReportNowPlayingPos(LyricsState.GetCurrentTime, S1, S2,
+      Assigned(ScreenSing) and ScreenSing.Paused);
+    LastScreenName := 'sing';
+  end
+  else if Assigned(Display) and Assigned(Display.CurrentScreen) and
+          (Display.CurrentScreen <> @ScreenScore) then
+  begin
+    // idle heartbeat naming the current screen (browser/name/main/...) — the
+    // score screen is excluded so we never clobber the result file it wrote
+    if Display.CurrentScreen = @ScreenSong then CurScreen := 'browser'
+    else if Display.CurrentScreen = @ScreenName then CurScreen := 'name'
+    else if Display.CurrentScreen = @ScreenMain then CurScreen := 'main'
+    else CurScreen := 'other';
+    if CurScreen <> LastScreenName then
+    begin
+      LastScreenName := CurScreen;
+      UNowPlaying.ReportNowPlayingScreen(CurScreen);
+    end;
+  end
+  else
+    LastScreenName := 'score';
+
+  if not FileExists(CachedCommandFile.ToNative) then
+    Exit;
+
+  try
+    FS := TFileStream.Create(CachedCommandFile.ToNative, fmOpenRead or fmShareDenyNone);
+    try
+      SetLength(Buf, FS.Size);
+      if FS.Size > 0 then
+        FS.Read(PAnsiChar(Buf)^, FS.Size);
+    finally
+      FS.Free;
+    end;
+    SysUtils.DeleteFile(CachedCommandFile.ToNative);
+    if Length(Buf) > 0 then
+      ExecuteCommand(Buf, CachedCommandFile);
+  except
+    on E: Exception do
+      Log.LogWarn('RemoteCommands poll failed: ' + E.Message, 'URemote');
+  end;
+end;
+
+finalization
+  CachedCommandFile := nil;
+  CachedPlayersFile := nil;
+  CachedJoinFile := nil;
+
+end.

@@ -1,0 +1,499 @@
+import { playerId } from './voter';
+
+export interface Song {
+  id: string;
+  path: string;
+  file: string;
+  /** best-ever synced USDX score for this song */
+  best?: { score: number; player: string } | null;
+  title: string;
+  artist: string;
+  artistTitle: string;
+  language: string;
+  languages: string[];
+  genre: string;
+  year: string;
+  album: string;
+  composer: string;
+  creator: string;
+  author: string;
+  bpm: number | null;
+  lengthMs: number | null;
+  startMs: number | null;
+  endMs: number | null;
+  previewStartMs: number | null;
+  lyrics?: string[];
+  audio: string | null;
+  cover: string | null;
+  background: string | null;
+  video: string | null;
+  videoRef?: string | null;
+  youtubeId?: string | null;
+  explicit?: boolean;
+  videoSpec?: string | null;
+  tags: string[];
+  comment: string | null;
+  hasAudio: boolean;
+  audioTagged?: boolean;
+  coverTagged?: boolean;
+  hasCover: boolean;
+  hasBackground: boolean;
+  hasVideo?: boolean;
+  modified: number;
+  difficulty: number | null;
+  duet?: boolean;
+  variantIds?: string[];
+  manualVariantIds?: string[];
+}
+
+export interface PlaylistEntry { artist: string; title: string }
+
+export interface Playlist {
+  file: string;
+  name: string;
+  fixedOrder: boolean;
+  entries: PlaylistEntry[];
+  songs: (Song | null)[];
+}
+
+export interface QueueItem {
+  songId: string;
+  addedBy: string;
+  duetPartner?: string;
+  addedAt: number;
+  votes: number;
+  song: Song | null;
+  /** singer released the slot — anyone can claim it */
+  open?: boolean;
+}
+
+export interface SwapRequest {
+  id: string;
+  fromName: string;
+  fromSongId: string;
+  toSongId: string;
+  at: number;
+  fromSong: Song | null;
+  toSong: Song | null;
+}
+
+export interface BattleOption { song: Song | null; votes: { voterId: string; name: string }[] }
+export interface BattleState { id: number; endsAt: number; options: BattleOption[] }
+
+export interface VoteInfo { count: number; votes: { voterId: string; name: string }[] }
+
+export interface SongRequest {
+  id: string;
+  songId: string;
+  addedBy: string;
+  duetPartner?: string;
+  at: number;
+  song: Song | null;
+}
+
+export interface TrashItem {
+  folder: string; title: string; artist: string; deletedAt: number; daysLeft: number;
+}
+
+export interface PartyState {
+  queue: QueueItem[];
+  votes: Record<string, VoteInfo>;
+  nowPlaying: string | null;
+  voters: Record<string, string>;
+  pendingCount?: number;
+  pendingRequests?: SongRequest[];
+  swapRequests?: SwapRequest[];
+  battle?: BattleState | null;
+}
+
+async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (body) headers['Content-Type'] = 'application/json';
+  const pin = localStorage.getItem('uq-host-pin');
+  if (pin) headers['x-uq-pin'] = pin;
+  const res = await fetch(url, {
+    method,
+    headers: Object.keys(headers).length ? headers : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error((err as { error?: string }).error ?? res.statusText);
+  }
+  return res.json() as Promise<T>;
+}
+
+export interface UsdxStatus {
+  songsDir: string;
+  playlistsDir: string;
+  songCount: number;
+  playlistCount: number;
+  partyQueue: { exists: boolean; modified: number | null; entries: number } | null;
+  lastPushAt: number | null;
+  usdx: {
+    fileFound: boolean;
+    state: string;
+    artist: string;
+    title: string;
+    lastWrite: number | null;
+    matchedSong: boolean;
+  };
+}
+
+export interface StoreSong {
+  id: number;
+  artist: string;
+  title: string;
+  genre: string;
+  year: string;
+  edition: string;
+  goldenNotes: string;
+  language: string;
+  creator: string;
+  rating: string;
+  sampleUrl: string;
+}
+
+export interface VideoJob {
+  songId: string; artist: string; title: string; ytid: string;
+  status: 'queued' | 'downloading' | 'done' | 'failed';
+  error?: string;
+}
+
+export interface VideoStatus {
+  total: number;
+  withVideo: number;
+  fetchable: { id: string; artist: string; title: string; ytid: string }[];
+  noRef: number;
+  jobs: VideoJob[];
+}
+
+export interface StoreJob {
+  id: number;
+  status: 'queued' | 'fetching' | 'downloading' | 'done' | 'error' | 'cancelled';
+  message: string;
+  progress: number | null;
+  song?: StoreSong;
+}
+
+export interface ArtistProfile {
+  artist: string;
+  count: number;
+  songs: (Song & { votes: number })[];
+  topTracks: (Song & { votes: number })[];
+  sung?: number;
+  best?: number;
+  singers?: string[];
+  genres?: string[];
+}
+
+/** Strip lint/decorator prefixes (★, *, !) used as markers — display name stays raw elsewhere. */
+export function cleanName(s: string): string {
+  return s.replace(/^[★☆*!_\s.\-–—]+/, '').trim() || s.trim();
+}
+
+export interface StoreStatus {
+  configured: boolean;
+  loggedIn: boolean;
+  jobs: StoreJob[];
+}
+
+export interface StoreSearchResult {
+  songs: StoreSong[];
+  total: number | null;
+  page: number;
+  pageSize: number;
+}
+
+export interface StoreChartEntry {
+  position: number;
+  artist: string;
+  title: string;
+  kind: 'song' | 'album';
+  usdbId: number | null;
+  image: string | null;
+}
+
+export interface StoreChart {
+  id: string;
+  label: string;
+  url: string;
+  kind: 'song' | 'album';
+  entries: StoreChartEntry[];
+}
+
+export interface Player {
+  id: string;
+  name: string;
+  color: string;
+  createdAt: number;
+  stats: { votes: number; queued: number; playlistAdds: number; nowPlaying: number };
+  hasAvatar?: boolean;
+  usdxName?: string;
+  pending?: boolean;
+  host?: boolean;
+}
+
+export interface LeaderboardEntry extends Player {
+  total: number;
+  rank: number;
+  usdx?: { games: number; total: number; best: number; avg: number; name?: string };
+  synthetic?: boolean;
+}
+
+export interface Achievement { id: string; icon: string; label: string; desc: string; earned?: boolean }
+
+export interface PlayerProfile {
+  name: string;
+  songs: number;
+  best: number;
+  avg: number;
+  bestStreak: number;
+  genres: { genre: string; count: number }[];
+  partners: { partner: string; count: number }[];
+  achievements: Achievement[];
+  earnedCount: number;
+  recent: { title: string; artist: string; at: number; duet?: string; score?: number }[];
+}
+
+export interface LeaderboardData {
+  players: LeaderboardEntry[];
+  boards?: Record<'songs' | 'best' | 'avg' | 'badges', { name: string; value: number }[]>;
+  achievements?: Achievement[];
+  profileSummaries?: { name: string; songs: number; best: number; avg: number; earnedCount: number }[];
+}
+
+export interface Settings {
+  usdbUser: string | null;
+  usdbPassSet: boolean;
+  llm: { enabled: boolean; baseUrl: string; model: string; keySet: boolean };
+  integrations: { musicbrainz: boolean; autoCover: boolean };
+  labs: Labs;
+  queue: { fairness: boolean; maxPerSinger: number; autopilot?: boolean };
+  backup?: { auto: boolean };
+  usdx?: { autoContinue: number; deck: boolean; joinCode?: boolean };
+  host: { approval: boolean; songApproval: boolean; pinSet: boolean };
+  settingsPath: string;
+}
+
+export interface Labs {
+  enabled: boolean;
+  suggester: boolean; cleanup: boolean; remote: boolean;
+  jumbotron: boolean; reactions: boolean; recap: boolean; roulette: boolean;
+  mic: boolean; photos: boolean;
+}
+
+export interface HistoryEntry {
+  songId: string | null;
+  title: string;
+  artist: string;
+  singer: string;
+  partner?: string;
+  at: number;
+  score?: number;
+  source: 'uq' | 'usdx';
+}
+
+export interface SuggestPick { song: Song; reason: string }
+
+export interface CleanupIssue { songId: string; artist: string; title: string; problems: string[] }
+
+export interface CleanupFix { id: string; fields: Record<string, string> }
+
+export interface RoulettePick {
+  id: string; title: string; artist: string; genre: string;
+  year: string; duet: boolean; hasCover: boolean;
+}
+
+export interface FeatProposal {
+  songId: string; title: string; artist: string; base: string; feat: string;
+}
+
+export interface SessionRecap {
+  windowHours: number;
+  songs: number;
+  singers: { name: string; songs: number; best: number; avg: number; total: number; bestTitle: string; bestArtist: string }[];
+  mostSung: SessionRecap['singers'][number] | null;
+  bestScore: { player: string; score: number; artist: string; title: string } | null;
+  genres: { genre: string; count: number }[];
+  mvp: SessionRecap['singers'][number] | null;
+  firstAt: number | null;
+  lastAt: number | null;
+  reactions: {
+    total: number;
+    topEmoji: string | null;
+    hyped: { title: string; artist: string; count: number } | null;
+  };
+}
+
+export const api = {
+  status: () => req<UsdxStatus>('GET', '/api/status'),
+  storeStatus: () => req<StoreStatus>('GET', '/api/store/status'),
+  storeLogin: () => req<{ ok: boolean }>('POST', '/api/store/login'),
+  storeSearch: (artist: string, title: string, page = 0) =>
+    req<StoreSearchResult>('GET',
+      `/api/store/search?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}&start=${page}`),
+  storeDownload: (id: number, song?: StoreSong) =>
+    req<{ job: StoreJob }>('POST', `/api/store/download/${id}`, song ? { song } : {}),
+  storeFeatured: (order: 'lastchange' | 'rating' | 'views' = 'lastchange', limit = 24) =>
+    req<{ songs: StoreSong[] }>('GET', `/api/store/featured?order=${order}&limit=${limit}`),
+  storeBrowse: (year: number, page = 0) =>
+    req<StoreSearchResult>('GET', `/api/store/browse?year=${year}&start=${page}`),
+  storeArtists: () => req<{ artists: { artist: string; count: number; sampleId: number }[] }>('GET', '/api/store/artists'),
+  storeChart: (type: 'singles' | 'songs' | 'albums' = 'songs') =>
+    req<StoreChart>('GET', `/api/store/chart?type=${type}`),
+  storeCancel: (id: number) => req<{ ok: boolean }>('POST', `/api/store/cancel/${id}`),
+  storeClearJobs: () => req<{ ok: boolean; jobs: StoreJob[] }>('DELETE', '/api/store/jobs'),
+  storeCoverUrl: (id: number) => `/api/store/cover/${id}`,
+  settings: () => req<Settings>('GET', '/api/settings'),
+  saveSettings: (data: {
+    usdbUser?: string; usdbPass?: string;
+    llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
+    integrations?: { musicbrainz?: boolean; autoCover?: boolean };
+    labs?: Partial<Labs>;
+    queue?: { fairness?: boolean; maxPerSinger?: number; autopilot?: boolean };
+    backup?: { auto?: boolean };
+    usdx?: { autoContinue?: number; deck?: boolean; joinCode?: boolean };
+    host?: { approval?: boolean; songApproval?: boolean; pin?: string };
+  }) =>
+    req<{ ok: boolean }>('PUT', '/api/settings', data),
+  verifyHost: (pin: string) =>
+    req<{ ok: boolean; pinSet: boolean }>('POST', '/api/host/verify', { pin }),
+  llmTest: () => req<{ ok: boolean; models: string[]; modelFound: boolean }>('POST', '/api/labs/llm-test'),
+  llmSuggest: (prompt: string) =>
+    req<{ picks: SuggestPick[] }>('POST', '/api/labs/suggest', { prompt }),
+  cleanupIssues: () => req<{ issues: CleanupIssue[]; scanned: number }>('GET', '/api/labs/cleanup'),
+  cleanupSuggest: (songIds: string[]) =>
+    req<{ fixes: CleanupFix[] }>('POST', '/api/labs/cleanup/suggest', { songIds }),
+  history: () => req<{ entries: HistoryEntry[] }>('GET', '/api/history'),
+  sessionRecap: () => req<SessionRecap>('GET', '/api/labs/recap'),
+  roulette: (name: string, exclude?: string[], duet?: boolean) =>
+    req<{ song: RoulettePick; partner: string | null }>('POST', '/api/labs/roulette', { name, exclude, duet }),
+  rouletteQueue: (name: string, songId: string, partner?: string) =>
+    req<{ ok: boolean; pending?: boolean; song: RoulettePick }>(
+      'POST', '/api/labs/roulette/queue', { name, songId, partner }),
+  library: () => req<{ songs: Song[]; scanning: boolean; scannedAt: number }>('GET', '/api/library'),
+  libraryVideos: () => req<VideoStatus>('GET', '/api/library-videos'),
+  fetchVideos: (ids?: string[]) =>
+    req<{ ok: boolean; queued: number }>('POST', '/api/library-videos/fetch', { ids }),
+  song: (id: string) => req<Song>('GET', `/api/library/${encodeURIComponent(id)}`),
+  rescan: () => req<{ songs: number; ms: number }>('POST', '/api/rescan'),
+  updateSong: (id: string, fields: Record<string, string>) =>
+    req<{ ok: boolean; song: Song }>('PUT', `/api/library/${encodeURIComponent(id)}`, fields),
+  deleteSong: (id: string) => req<{ ok: boolean }>('DELETE', `/api/library/${encodeURIComponent(id)}`),
+  fixCover: (id: string) => req<{ ok: boolean; source: string }>('POST', `/api/library/${encodeURIComponent(id)}/fix-cover`),
+  applyMusicbrainz: (id: string, url: string) =>
+    req<{ ok: boolean; applied: { artist?: string; title?: string; album?: string; year?: string }; cover: boolean }>(
+      'POST', `/api/library/${encodeURIComponent(id)}/musicbrainz`, { url }),
+  linkVariant: (id: string, otherId: string) =>
+    req<{ ok: boolean; variantIds: string[] }>('PUT', `/api/library/${encodeURIComponent(id)}/variants`, { songId: otherId }),
+  unlinkVariant: (id: string, otherId: string) =>
+    req<{ ok: boolean; variantIds: string[] }>('DELETE', `/api/library/${encodeURIComponent(id)}/variants`, { songId: otherId }),
+  artist: (name: string) => req<ArtistProfile>('GET', `/api/artists/${encodeURIComponent(name)}`),
+  artistImage: (name: string) => req<{ image: string }>('GET', `/api/artist-image?name=${encodeURIComponent(name)}`),
+  artistInfo: (name: string) =>
+    req<{ title: string; extract: string; thumbnail?: string; artist: string }>(
+      'GET', `/api/artist-info?name=${encodeURIComponent(name)}`),
+  featScan: () => req<{ proposals: FeatProposal[] }>('GET', '/api/library/feat-scan'),
+  normalizeArtist: (id: string) =>
+    req<{ ok: boolean }>('POST', `/api/library/${encodeURIComponent(id)}/normalize-artist`),
+  playlists: () => req<{ playlists: Playlist[] }>('GET', '/api/playlists'),
+  createPlaylist: (name: string, fixedOrder = false) =>
+    req('POST', '/api/playlists', { name, fixedOrder }),
+  updatePlaylist: (file: string, data: { name?: string; fixedOrder?: boolean; entries?: PlaylistEntry[] }) =>
+    req('PUT', `/api/playlists/${encodeURIComponent(file)}`, data),
+  deletePlaylist: (file: string) => req('DELETE', `/api/playlists/${encodeURIComponent(file)}`),
+  addToPlaylist: (file: string, artist: string, title: string) =>
+    req('POST', `/api/playlists/${encodeURIComponent(file)}/songs`, { artist, title, playerId: playerId() }),
+  addToPlaylistBulk: (file: string, songs: { artist: string; title: string }[]) =>
+    req<{ ok: boolean; added: number; skipped: number }>(
+      'POST', `/api/playlists/${encodeURIComponent(file)}/songs/bulk`, { songs }),
+  movePlaylistSongs: (file: string, index: number, dir: -1 | 1) =>
+    req('POST', `/api/playlists/${encodeURIComponent(file)}/songs/move`, { index, dir }),
+  removeFromPlaylist: (file: string, artist: string, title: string) =>
+    req('DELETE', `/api/playlists/${encodeURIComponent(file)}/songs?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`),
+  party: () => req<PartyState>('GET', '/api/party'),
+  setName: (voterId: string, name: string) => req('POST', '/api/party/name', { voterId, name }),
+  vote: (voterId: string, name: string, songId: string) =>
+    req('POST', '/api/party/vote', { voterId, name, songId, playerId: playerId() }),
+  unvote: (voterId: string, songId: string) =>
+    req('DELETE', `/api/party/vote/${encodeURIComponent(songId)}?voterId=${encodeURIComponent(voterId)}`),
+  queueAdd: (voterId: string, name: string, songId: string, partner?: string) =>
+    req<{ ok: boolean; pending?: boolean }>(
+      'POST', '/api/party/queue', { voterId, name, songId, playerId: playerId(), partner }),
+  approveRequest: (id: string) => req('POST', `/api/party/requests/${encodeURIComponent(id)}/approve`),
+  rejectRequest: (id: string) => req('DELETE', `/api/party/requests/${encodeURIComponent(id)}`),
+  trash: () => req<{ items: TrashItem[] }>('GET', '/api/trash'),
+  restoreTrash: (folder: string) => req('POST', '/api/trash/restore', { folder }),
+  deleteTrash: (folder: string) => req('DELETE', `/api/trash/${encodeURIComponent(folder)}`),
+  backupParts: () => req<{ parts: { key: string; size: number }[] }>('GET', '/api/backup/parts'),
+  backupExport: (parts: string[]) =>
+    req<{ app: string; format: number; exportedAt: number; parts: Record<string, unknown> }>(
+      'POST', '/api/backup/export', { parts }),
+  backupRestore: (bundle: unknown) =>
+    req<{ ok: boolean; restored: string[]; restarting: boolean }>('POST', '/api/backup/restore', bundle),
+  queueAddBulk: (songIds: string[]) =>
+    req<{ ok: boolean; added: number }>('POST', '/api/party/queue/bulk', { songIds }),
+  queueRemove: (songId: string) => req('DELETE', `/api/party/queue/${encodeURIComponent(songId)}`),
+  queueMove: (songId: string, index: number) =>
+    req('POST', `/api/party/queue/${encodeURIComponent(songId)}/move`, { index }),
+  queueClear: () => req('POST', '/api/party/queue/clear'),
+  nowPlaying: (songId: string | null) => req('POST', '/api/party/nowplaying', { songId, playerId: playerId() }),
+  usdxCommand: (action: 'play' | 'stop' | 'pause' | 'skip' | 'continue' | 'restart' | 'deck', songId?: string) =>
+    req<{ ok: boolean }>('POST', '/api/usdx/command', { action, songId, playerId: playerId() }),
+  lyrics: (songId: string) => req<{ lines: { t: number; text: string }[] }>('GET', `/api/lyrics/${encodeURIComponent(songId)}`),
+  usdxVolume: (level: number) =>
+    req<{ ok: boolean }>('POST', '/api/usdx/command', { action: 'volume', level }),
+  getAutoQueue: () => req<{ enabled: boolean }>('GET', '/api/usdx/autoqueue'),
+  setAutoQueue: (enabled: boolean) =>
+    req<{ ok: boolean; enabled: boolean }>('POST', '/api/usdx/autoqueue', { enabled }),
+  pushQueue: () => req<{ ok: boolean; count: number }>('POST', '/api/party/push'),
+  players: () => req<{ players: Player[] }>('GET', '/api/players'),
+  leaderboard: () => req<LeaderboardData>('GET', '/api/leaderboard'),
+  playerProfile: (name: string) => req<PlayerProfile>('GET', `/api/players/${encodeURIComponent(name)}/profile`),
+  releaseSlot: (songId: string, name: string, open = true) =>
+    req<{ ok: boolean }>('POST', `/api/party/queue/${encodeURIComponent(songId)}/release`, { name, open }),
+  claimSlot: (songId: string, name: string) =>
+    req<{ ok: boolean }>('POST', `/api/party/queue/${encodeURIComponent(songId)}/claim`, { name }),
+  swapRequest: (name: string, fromSongId: string, toSongId: string) =>
+    req<{ ok: boolean }>('POST', '/api/party/swap', { name, fromSongId, toSongId }),
+  swapAnswer: (id: string, name: string, accept: boolean) =>
+    req<{ ok: boolean }>('POST', `/api/party/swap/${encodeURIComponent(id)}/answer`, { name, accept }),
+  swapCancel: (id: string, name: string) =>
+    req<{ ok: boolean }>('POST', `/api/party/swap/${encodeURIComponent(id)}/cancel`, { name }),
+  battleStart: (songIds: string[], seconds = 45) =>
+    req<{ ok: boolean }>('POST', '/api/party/battle', { songIds, seconds }),
+  battleVote: (voterId: string, name: string, songId: string) =>
+    req<{ ok: boolean }>('POST', '/api/party/battle/vote', { voterId, name, songId }),
+  battleCancel: () => req<{ ok: boolean }>('POST', '/api/party/battle/cancel'),
+  pushKey: () => req<{ key: string }>('GET', '/api/push/key'),
+  pushSubscribe: (subscription: PushSubscriptionJSON, name: string) =>
+    req<{ ok: boolean }>('POST', '/api/push/subscribe', { subscription, name }),
+  pushUnsubscribe: (endpoint: string) =>
+    req<{ ok: boolean }>('POST', '/api/push/unsubscribe', { endpoint }),
+  memories: () => req<{ items: string[] }>('GET', '/api/memories'),
+  postMemory: (image: string) => req<{ ok: boolean }>('POST', '/api/memories', { image }),
+  createPlayer: (name: string, code?: string) =>
+    req<{ player: Player }>('POST', '/api/players', { name, code }),
+  updatePlayer: (id: string, fields: { name?: string; color?: string; usdxName?: string | null }) =>
+    req<{ player: Player }>('PATCH', `/api/players/${encodeURIComponent(id)}`, fields),
+  deletePlayer: (id: string) => req<{ ok: boolean }>('DELETE', `/api/players/${encodeURIComponent(id)}`),
+  approvePlayer: (id: string) =>
+    req<{ player: Player }>('POST', `/api/players/${encodeURIComponent(id)}/approve`),
+  setPlayerHost: (id: string, on: boolean) =>
+    req<{ player: Player }>('POST', `/api/players/${encodeURIComponent(id)}/host`, { on }),
+  playerAvatarUrl: (id: string) => `/api/players/${encodeURIComponent(id)}/avatar`,
+  getAvatarPresets: () =>
+    req<{ presets: { index: number; available: boolean }[] }>('GET', '/api/players/avatar-presets'),
+  presetAvatarUrl: (n: number) => `/api/players/avatar-presets/${n}/image`,
+  applyPresetAvatar: (id: string, preset: number) =>
+    req<{ ok: boolean }>('POST', `/api/players/${encodeURIComponent(id)}/avatar/preset`, { preset }),
+  uploadAvatar: (id: string, dataUrl: string) =>
+    req<{ ok: boolean }>('PUT', `/api/players/${encodeURIComponent(id)}/avatar`, { dataUrl }),
+  deleteAvatar: (id: string) =>
+    req<{ ok: boolean }>('DELETE', `/api/players/${encodeURIComponent(id)}/avatar`),
+};
+
+export function mediaUrl(songId: string, kind: 'audio' | 'cover' | 'background' | 'video'): string {
+  return `/media/${kind}/${encodeURIComponent(songId)}`;
+}

@@ -1,0 +1,6476 @@
+import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { io } from 'socket.io-client';
+import { api, cleanName, mediaUrl, type ArtistProfile, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob } from './api';
+import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
+import { getSocket, useParty, useUsdxNowPlaying, type UsdxNow } from './useParty';
+import 'bootstrap-icons/font/bootstrap-icons.css';
+import './styles.css';
+
+type Tab = 'songs' | 'artists' | 'albums' | 'history' | 'playlists' | 'store' | 'players' | 'boards';
+type SortMode = 'title' | 'artist' | 'year' | 'bpm' | 'votes' | 'newest';
+type ViewMode = 'grid' | 'list';
+
+/** USDX rating tiers (same thresholds as TScreenScore) indexed 0-7. */
+const RATING_NAMES = ['Tone Deaf', 'Amateur', 'Wannabe', 'Hopeful', 'Rising Star', 'Lead Singer', 'Superstar', 'ULTRASTAR'];
+
+function fmtTime(sec: number) {
+  const s = Math.max(0, Math.floor(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Touch-drag-down-to-dismiss for bottom sheets/modals.
+ *  canStart(e) lets callers ignore drags that should scroll instead (e.g.
+ *  a scrollable body that isn't at the top). */
+function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.TouchEvent) => boolean) {
+  const startY = useRef<number | null>(null);
+  const last = useRef({ y: 0, t: 0 });
+  const [dragY, setDragY] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const dismiss = () => {
+    // slide the sheet fully off-screen before unmounting — no hard cut
+    setDragY(window.innerHeight + 60);
+    timer.current = window.setTimeout(() => {
+      onCloseRef.current();
+      // reset so the next open starts on-screen — the state lives in the
+      // hook and would otherwise keep the slide-off offset forever
+      setDragY(0);
+      setDragging(false);
+    }, 210);
+  };
+
+  return {
+    dragY,
+    sheetStyle: {
+      transform: dragY ? `translateY(${dragY}px)` : undefined,
+      transition: dragging ? 'none' : 'transform .21s cubic-bezier(.2,.85,.3,1)',
+      // only hint during the drag — a standing will-change:transform makes this
+      // element a containing block and traps position:fixed children inside it
+      willChange: dragging ? 'transform' : undefined,
+    } as React.CSSProperties,
+    backdropStyle: {
+      opacity: dragY ? Math.max(0.25, 1 - dragY / 480) : undefined,
+      transition: dragging ? 'none' : 'opacity .2s ease-out',
+    } as React.CSSProperties,
+    handlers: {
+      onTouchStart: (e: React.TouchEvent) => {
+        if (canStart && !canStart(e)) { startY.current = null; setDragging(false); return; }
+        startY.current = e.touches[0].clientY;
+        last.current = { y: startY.current, t: e.timeStamp };
+        setDragging(true);
+      },
+      onTouchMove: (e: React.TouchEvent) => {
+        if (startY.current == null) return;
+        last.current = { y: e.touches[0].clientY, t: e.timeStamp };
+        setDragY(Math.max(0, e.touches[0].clientY - startY.current));
+      },
+      onTouchEnd: (e: React.TouchEvent) => {
+        setDragging(false);
+        const v = (e.changedTouches[0].clientY - last.current.y)
+          / Math.max(1, e.timeStamp - last.current.t);
+        if (dragY > threshold || v > 0.4) dismiss(); else setDragY(0);
+        startY.current = null;
+      },
+      onTouchCancel: () => { setDragging(false); setDragY(0); startY.current = null; },
+    },
+  };
+}
+
+/** Catches render errors so one bad component can't whitescreen the party. */
+export class ErrorBoundary extends Component<
+  { children: ReactNode }, { error: Error | null }
+> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  componentDidCatch(err: Error, info: ErrorInfo) {
+    console.error('UltraQueue render error:', err, info.componentStack);
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="err-boundary">
+        <div className="boot-logo">U<span>Q</span></div>
+        <h2>Something broke</h2>
+        <p className="muted">
+          The app hit an unexpected error — your queue and party state are safe on the server.
+        </p>
+        <code className="err-detail">{String(this.state.error.message || this.state.error)}</code>
+        <div className="actions" style={{ justifyContent: 'center' }}>
+          <button className="btn" onClick={() => this.setState({ error: null })}>Try again</button>
+          <button className="btn primary" onClick={() => location.reload()}>
+            <i className="bi bi-arrow-clockwise" /> Reload UltraQueue
+          </button>
+        </div>
+      </div>
+    );
+  }
+}
+
+export default function App() {
+  const [tab, setTab] = useState<Tab>('songs');
+  const [hiddenTabs, setHiddenTabs] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem('uq-hidden-tabs') ?? '[]')); }
+    catch { return new Set(); }
+  });
+  const toggleTab = (t: string) => setHiddenTabs(prev => {
+    const next = new Set(prev);
+    if (next.has(t)) next.delete(t); else next.add(t);
+    localStorage.setItem('uq-hidden-tabs', JSON.stringify([...next]));
+    return next;
+  });
+
+  useEffect(() => {
+    if (hiddenTabs.has(tab)) setTab('songs');
+  }, [hiddenTabs, tab]);
+  const [activePlayer, setActivePlayer] = useState<Player | null>(null);
+  const [songs, setSongs] = useState<Song[]>([]);
+  const [scanning, setScanning] = useState(true);
+  const [query, setQuery] = useState('');
+  const [lang, setLang] = useState('');
+  const [genre, setGenre] = useState('');
+  const [decade, setDecade] = useState('');
+  const [tag, setTag] = useState('');
+  const [favOnly, setFavOnly] = useState(false);
+  const [sort, setSort] = useState<SortMode>('title');
+  const [selectMode, setSelectMode] = useState(false);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [bulkPlaylist, setBulkPlaylist] = useState('');
+  const [bulkMsg, setBulkMsg] = useState('');
+  const [selected, setSelected] = useState<Song | null>(null);
+  const [name, setName] = useState(voterName());
+  const [showSettings, setShowSettings] = useState(false);
+  const [integrations, setIntegrations] = useState({ musicbrainz: true, autoCover: true });
+  const [hostCfg, setHostCfg] = useState<{ approval: boolean; songApproval: boolean; pinSet: boolean }>({ approval: false, songApproval: false, pinSet: false });
+  const [showPending, setShowPending] = useState(false);
+  const [labs, setLabs] = useState<Labs>({
+    enabled: false, suggester: false, cleanup: false, remote: false,
+    jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false,
+  });
+  const [profileFor, setProfileFor] = useState<string | null>(null);
+  const [showJumbo, setShowJumbo] = useState(() => location.hash === '#jumbo');
+  const [showMic] = useState(() => location.hash === '#mic');
+  const [showNowPlaying, setShowNowPlaying] = useState(false);
+  const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
+  const [turnMsg, setTurnMsg] = useState('');
+  const [online, setOnline] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  // apply saved accessibility classes + accent once on boot
+  useEffect(() => {
+    for (const k of ['motion', 'text', 'contrast', 'amoled']) {
+      document.documentElement.classList.toggle(`a11y-${k}`, localStorage.getItem(`uq-a11y-${k}`) === '1');
+    }
+    try {
+      const pair = JSON.parse(localStorage.getItem('uq-accent') ?? 'null') as [string, string] | null;
+      if (pair) applyAccent(pair);
+    } catch { /* malformed */ }
+  }, []);
+  const pullStart = useRef<number | null>(null);
+  // pull distance lives in a ref + DOM writes — React state would re-render
+  // the whole song grid on every touchmove frame and stutter the pull
+  const pullVal = useRef(0);
+  const pullEl = useRef<HTMLDivElement | null>(null);
+  const applyPull = (v: number) => {
+    pullVal.current = v;
+    const el = pullEl.current;
+    if (!el) return;
+    el.style.transition = 'none';
+    el.style.height = `${v}px`;
+    const icon = el.firstElementChild as HTMLElement | null;
+    if (icon) icon.style.transform = `rotate(${Math.min(180, v * 3)}deg)`;
+  };
+  const [showPlayers, setShowPlayers] = useState(false);
+  const [showWelcome, setShowWelcome] = useState(false);
+  const [favorites, setFavorites] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem('usdx-favorites') ?? '[]')); }
+    catch { return new Set(); }
+  });
+  const party = useParty();
+  const usdxNow = useUsdxNowPlaying();
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [preview, setPreview] = useState<Song | null>(null);
+  const [playerMode, setPlayerMode] = useState<'snippet' | 'full'>('snippet');
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [previewTime, setPreviewTime] = useState(0);
+  const [previewDur, setPreviewDur] = useState(30);
+  const [mediaTime, setMediaTime] = useState(0);
+  const [mediaDur, setMediaDur] = useState(0);
+  const previewRef = useRef<Song | null>(null);
+  previewRef.current = preview;
+  const modeRef = useRef<'snippet' | 'full'>('snippet');
+  const startRef = useRef(0);
+  const PREVIEW_MS = 30000;
+
+  const loadTrack = (s: Song, mode: 'snippet' | 'full', autoplay: boolean) => {
+    const a = audioRef.current;
+    if (!a || !s.hasAudio) return;
+    previewRef.current = s;
+    modeRef.current = mode;
+    setPlayerMode(mode);
+    setPreview(s);
+    setPreviewTime(0);
+    setPreviewDur(mode === 'snippet' ? 30 : 0);
+    setMediaTime(0);
+    setMediaDur(0);
+    startRef.current = 0;
+    setPreviewPlaying(autoplay);
+    a.src = mediaUrl(s.id, 'audio');
+    if (autoplay) a.play().catch(() => setPreviewPlaying(false));
+  };
+
+  useEffect(() => {
+    const a = new Audio();
+    a.preload = 'auto';
+    audioRef.current = a;
+    a.addEventListener('loadedmetadata', () => {
+      const dur = a.duration || 0;
+      setMediaDur(dur);
+      if (modeRef.current === 'snippet') {
+        // 30s snippet centered on the middle of the track
+        const start = dur > PREVIEW_MS / 1000 ? Math.max(0, dur / 2 - PREVIEW_MS / 2000) : 0;
+        startRef.current = start;
+        setPreviewDur(Math.max(1, Math.min(30, dur - start)));
+        a.currentTime = start;
+      } else {
+        // full song from #PREVIEWSTART (or 0)
+        const start = Math.min((previewRef.current?.previewStartMs ?? 0) / 1000, Math.max(0, dur - 1));
+        startRef.current = start;
+        setPreviewDur(Math.max(1, dur - start));
+        a.currentTime = start;
+      }
+    });
+    a.addEventListener('timeupdate', () => {
+      setMediaTime(a.currentTime);
+      const pos = Math.max(0, a.currentTime - startRef.current);
+      setPreviewTime(pos);
+      if (modeRef.current === 'snippet' && pos * 1000 >= PREVIEW_MS) a.pause();
+    });
+    a.addEventListener('play', () => setPreviewPlaying(true));
+    a.addEventListener('pause', () => setPreviewPlaying(false));
+    a.addEventListener('ended', () => setPreviewPlaying(false));
+    return () => a.pause();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // card/row button: 30s middle-of-track snippet
+  const togglePreview = (s: Song) => {
+    const a = audioRef.current;
+    if (!a || !s.hasAudio) return;
+    if (preview?.id === s.id) {
+      if (a.paused) a.play().catch(() => {}); else a.pause();
+      return;
+    }
+    loadTrack(s, 'snippet', true);
+  };
+
+  // song modal: full-length playback
+  const toggleFull = (s: Song) => {
+    const a = audioRef.current;
+    if (!a || !s.hasAudio) return;
+    if (preview?.id === s.id && modeRef.current === 'full') {
+      if (a.paused) a.play().catch(() => {}); else a.pause();
+      return;
+    }
+    loadTrack(s, 'full', true);
+  };
+
+  const togglePlayPause = () => {
+    const a = audioRef.current;
+    if (!a) return;
+    if (a.paused) a.play().catch(() => {}); else a.pause();
+  };
+
+  const seekPlayer = (posSec: number) => {
+    const a = audioRef.current;
+    if (!a) return;
+    a.currentTime = startRef.current + Math.max(0, Math.min(posSec, previewDur));
+    setPreviewTime(Math.max(0, Math.min(posSec, previewDur)));
+    setMediaTime(a.currentTime);
+  };
+
+  const stopPreview = () => {
+    const a = audioRef.current;
+    if (a) { a.pause(); a.removeAttribute('src'); a.load(); }
+    setPreview(null);
+    setPreviewPlaying(false);
+  };
+
+  // real USDX now-playing (patched build) takes priority over the manual marker
+  const usdxSong = usdxNow?.state === 'playing' && usdxNow.songId
+    ? songs.find(s => s.id === usdxNow.songId) ?? null
+    : null;
+  const npDisplay = usdxNow?.state === 'playing'
+    ? { title: usdxNow.title || usdxSong?.title || 'Unknown', artist: usdxNow.artist || usdxSong?.artist || '', song: usdxSong }
+    : null;
+  const nowSong = npDisplay?.song ?? (party?.nowPlaying
+    ? songs.find(s => s.id === party.nowPlaying)
+      ?? party.queue.find(q => q.songId === party.nowPlaying)?.song
+      ?? null
+    : null);
+
+  const npPill = (npDisplay || nowSong) ? (
+    <button className="np-pill" title="Now playing"
+      onClick={() => setShowNowPlaying(true)}>
+      <span className="eq"><i /><i /><i /></span>
+      <span className="np-text">
+        <span className="np-label">Now playing</span>
+        <span className="np-title">
+          {npDisplay ? `${npDisplay.title} — ${npDisplay.artist}` : `${nowSong!.title} — ${nowSong!.artist}`}
+        </span>
+      </span>
+    </button>
+  ) : null;
+
+  // songs already sung tonight (last ~16h), including variant copies
+  const sungIds = useMemo(() => {
+    const since = Date.now() - 16 * 3600 * 1000;
+    const set = new Set<string>();
+    for (const e of historyEntries) if (e.at >= since && e.songId) set.add(e.songId);
+    for (const s of songs) {
+      if (set.has(s.id)) for (const v of s.variantIds ?? []) set.add(v);
+    }
+    return set;
+  }, [historyEntries, songs]);
+
+  // Turn notification: banner + vibration when your next queued song is close
+  const lastTurnPos = useRef<string | null>(null);
+  useEffect(() => {
+    if (!party) return;
+    const me = activePlayer?.name || name || voterName() || 'Guest';
+    const pos = party.queue.findIndex(q => q.addedBy === me || q.duetPartner === me);
+    const key = pos < 0 ? 'none' : String(pos);
+    if (key === lastTurnPos.current) return;
+    lastTurnPos.current = key;
+    if (pos < 0 || pos > 2) return;
+    setTurnMsg(pos === 0 ? "You're up next — grab the mic!" : `You're up in ${pos + 1} songs`);
+    navigator.vibrate?.(300);
+    const t = setTimeout(() => setTurnMsg(''), 8000);
+    return () => clearTimeout(t);
+  }, [party]);
+
+  // connectivity: socket drop or OS offline → show reconnecting bar
+  useEffect(() => {
+    const s = getSocket();
+    const update = () => setOnline(s.connected && navigator.onLine);
+    s.on('connect', update); s.on('disconnect', update);
+    window.addEventListener('offline', update);
+    window.addEventListener('online', update);
+    update();
+    return () => {
+      s.off('connect', update); s.off('disconnect', update);
+      window.removeEventListener('offline', update);
+      window.removeEventListener('online', update);
+    };
+  }, []);
+
+  useEffect(() => {
+    api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
+    api.settings().then(s => {
+      if (s.integrations) setIntegrations(s.integrations);
+      if (s.labs) setLabs(l => ({ ...l, ...s.labs }));
+      if (s.host) setHostCfg(s.host);
+      setSettingsLoaded(true);
+    }).catch(() => {});
+    const loadHistory = () => api.history()
+      .then(r => setHistoryEntries(r.entries)).catch(() => {});
+    loadHistory();
+    const histTimer = setInterval(loadHistory, 60000);
+    return () => clearInterval(histTimer);
+  }, []);
+
+  useEffect(() => {
+    const measure = () => {
+      const tb = document.querySelector('.topbar');
+      if (tb) document.documentElement.style.setProperty('--topbar-h', `${Math.round(tb.getBoundingClientRect().height)}px`);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
+
+  useEffect(() => {
+    api.library().then(r => {
+      setSongs(r.songs.filter((s): s is Song => !!s));
+      setScanning(r.scanning);
+    }).catch(() => setScanning(false));
+  }, []);
+
+  const rescan = async () => {
+    setScanning(true);
+    await api.rescan();
+    const r = await api.library();
+    setSongs(r.songs);
+    setScanning(false);
+  };
+
+  // light refresh — mutations (delete/edit/link) already changed server state,
+  // so skip the full disk rescan
+  const refreshLibrary = () => api.library()
+    .then(r => setSongs(r.songs.filter((s): s is Song => !!s)))
+    .catch(() => {});
+
+  const [artistView, setArtistView] = useState<string | null>(null);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>(() =>
+    (localStorage.getItem('usdx-view') as ViewMode) || 'grid');
+  const [theme, setTheme] = useState(() => localStorage.getItem('usdx-theme') ?? 'auto');
+  const queueBodyRef = useRef<HTMLDivElement | null>(null);
+  const queueSwipe = useSwipeDown(() => setQueueOpen(false), 90, e =>
+    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
+    !queueBodyRef.current || queueBodyRef.current.scrollTop <= 0);
+  const playersBodyRef = useRef<HTMLDivElement | null>(null);
+  const playersSwipe = useSwipeDown(() => setShowPlayers(false), 90, e =>
+    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
+    !playersBodyRef.current || playersBodyRef.current.scrollTop <= 0);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const kbIdx = useRef(-1);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [toast, setToast] = useState('');
+  const [installEvt, setInstallEvt] = useState<Event & { prompt?: () => Promise<void> } | null>(null);
+  const [installDismissed, setInstallDismissed] = useState(() =>
+    localStorage.getItem('uq-install-dismissed') === '1');
+  useEffect(() => {
+    const onPrompt = (e: Event) => { e.preventDefault(); setInstallEvt(e); };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
+  }, []);
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+    || (navigator as { standalone?: boolean }).standalone === true;
+  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const showInstall = !installDismissed && !isStandalone && (!!installEvt || isIos);
+  const dismissInstall = () => {
+    localStorage.setItem('uq-install-dismissed', '1');
+    setInstallDismissed(true);
+  };
+  const toastTimer = useRef<number | undefined>(undefined);
+  const showToast = (m: string) => {
+    setToast(m);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(''), 2600);
+  };
+  // server-originated toasts (battle results, autopilot picks, swaps)
+  useEffect(() => {
+    const s = getSocket();
+    const cb = (r: { text?: string }) => { if (r.text) showToast(r.text); };
+    s.on('toast', cb);
+    return () => { s.off('toast', cb); };
+  }, []);
+  const [mainScrolled, setMainScrolled] = useState(false);
+
+  // iOS standalone: the .main scrollport can be inert on cold launch until the
+  // first touch — nudge it once after mount so scrolling works immediately.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const m = document.querySelector<HTMLElement>('.main');
+      if (m) { m.scrollTop = 1; m.scrollTop = 0; }
+      window.dispatchEvent(new Event('resize'));
+    }, 60);
+    return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const apply = () => {
+      root.dataset.theme = theme === 'auto'
+        ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+        : theme;
+    };
+    apply();
+    if (theme === 'auto') {
+      const mq = matchMedia('(prefers-color-scheme: light)');
+      mq.addEventListener('change', apply);
+      return () => mq.removeEventListener('change', apply);
+    }
+  }, [theme]);
+
+  const changeTheme = (t: string) => {
+    setTheme(t);
+    if (t === 'auto') localStorage.removeItem('usdx-theme');
+    else localStorage.setItem('usdx-theme', t);
+  };
+
+  const toggleFav = (id: string) => {
+    setFavorites(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      localStorage.setItem('usdx-favorites', JSON.stringify([...next]));
+      return next;
+    });
+  };
+
+  // resolve the stored player profile once on load
+  useEffect(() => {
+    const pid = storedPlayerId();
+    if (!pid) {
+      // first-run welcome: join as a player or browse as guest
+      if (!localStorage.getItem('usdx-guest-ok')) setShowWelcome(true);
+      return;
+    }
+    api.players().then(r => {
+      const p = r.players.find(x => x.id === pid) ?? null;
+      setActivePlayer(p);
+      if (p) setName(p.name);
+    }).catch(() => {});
+  }, []);
+
+  const changeName = async () => {
+    const n = (window.prompt('Your name:', name) ?? '').trim();
+    if (n) {
+      setName(n);
+      setVoterName(n);
+      await api.setName(voterId(), n);
+    }
+  };
+
+  const facets = useMemo(() => {
+    const langs = new Set<string>(), genres = new Set<string>(), decades = new Set<string>(), tags = new Set<string>();
+    for (const s of songs) {
+      for (const l of s.languages.length ? s.languages : (s.language ? [s.language] : [])) langs.add(l);
+      if (s.genre) genres.add(s.genre);
+      const y = parseInt(s.year, 10);
+      if (y >= 1900 && y <= 2099) decades.add(`${Math.floor(y / 10) * 10}s`);
+      for (const t of s.tags) tags.add(t);
+    }
+    const sortSet = (s: Set<string>) => [...s].sort((a, b) => a.localeCompare(b));
+    return { langs: sortSet(langs), genres: sortSet(genres), decades: sortSet(decades), tags: sortSet(tags) };
+  }, [songs]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const terms = q.split(/\s+/).filter(Boolean);
+    let list = songs.filter(s => {
+      if (favOnly && !favorites.has(s.id)) return false;
+      if (lang) {
+        const ls = s.languages.length ? s.languages : (s.language ? [s.language] : []);
+        if (!ls.some(l => l.toLowerCase() === lang.toLowerCase())) return false;
+      }
+      if (genre && s.genre.toLowerCase() !== genre.toLowerCase()) return false;
+      if (decade) {
+        const y = parseInt(s.year, 10);
+        if (!(y >= parseInt(decade) && y < parseInt(decade) + 10)) return false;
+      }
+      if (tag && !s.tags.some(t => t.toLowerCase() === tag.toLowerCase())) return false;
+      if (terms.length) {
+        const hay = `${s.title} ${s.artist} ${cleanName(s.title)} ${cleanName(s.artist)} ${s.album} ${s.genre} ${s.tags.join(' ')}`.toLowerCase();
+        if (!terms.every(t => hay.includes(t))) return false;
+      }
+      return true;
+    });
+    const cmp = (a: Song, b: Song): number => {
+      switch (sort) {
+        case 'artist': return cleanName(a.artist).localeCompare(cleanName(b.artist)) || cleanName(a.title).localeCompare(cleanName(b.title));
+        case 'year': return (parseInt(b.year, 10) || 0) - (parseInt(a.year, 10) || 0);
+        case 'bpm': return (b.bpm ?? -1) - (a.bpm ?? -1);
+        case 'newest': return b.modified - a.modified;
+        case 'votes': return (party?.votes[b.id]?.count ?? 0) - (party?.votes[a.id]?.count ?? 0);
+        default: return cleanName(a.title).localeCompare(cleanName(b.title)) || cleanName(a.artist).localeCompare(cleanName(b.artist));
+      }
+    };
+    return [...list].sort(cmp);
+  }, [songs, query, lang, genre, decade, tag, favOnly, sort, favorites, party]);
+
+  // Desktop keyboard shortcuts: / focuses search, arrows walk the song list,
+  // Enter opens, Q queues the focused song. Skips while typing or a sheet is up.
+  useEffect(() => {
+    kbIdx.current = -1;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable) return;
+      if (document.querySelector('.modal-backdrop, .queue-sheet')) return;
+      if (e.key === '/') { e.preventDefault(); setTab('songs'); setTimeout(() => searchRef.current?.focus(), 30); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (tab !== 'songs') return;
+      const items = [...document.querySelectorAll<HTMLElement>('.main .song-card, .main .song-row')];
+      if (!items.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const cols = Math.max(1, Math.round(items.length / new Set(items.map(i => i.offsetTop)).size));
+        const step = (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? (e.key === 'ArrowDown' ? cols : 1) : -(e.key === 'ArrowUp' ? cols : 1);
+        kbIdx.current = Math.max(0, Math.min(items.length - 1, kbIdx.current + step));
+        items.forEach((el, i) => el.classList.toggle('kb-focus', i === kbIdx.current));
+        items[kbIdx.current]?.scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'Enter' && kbIdx.current >= 0 && items[kbIdx.current]) {
+        e.preventDefault();
+        items[kbIdx.current].click();
+      } else if ((e.key === 'q' || e.key === 'Q') && kbIdx.current >= 0) {
+        const s = filtered[kbIdx.current];
+        if (!s) return;
+        api.queueAdd(voterId(), voterName() || 'Guest', s.id)
+          .then(r => showToast(r.pending
+            ? `Requested "${s.title}" — awaiting host approval`
+            : `Queued "${s.title}" — ${s.artist}`))
+          .catch(() => showToast('Queue failed'));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [tab, filtered]);
+
+  // Swipe left/right on the main pane switches tabs (mobile).
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+    const order: Tab[] = ['songs', 'artists', 'albums', 'history', 'playlists', 'store'];
+    let sx = 0, sy = 0;
+    const start = (e: TouchEvent) => {
+      if ((e.target as HTMLElement).closest('.queue-sheet, .modal, .modal-backdrop, .chip-row, .filter-row, .lb-table, .np-stage')) return;
+      const t = e.touches[0]; sx = t.clientX; sy = t.clientY;
+    };
+    const end = (e: TouchEvent) => {
+      if (!sx) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - sx, dy = t.clientY - sy;
+      sx = 0; sy = 0;
+      if (Math.abs(dx) < 90 || Math.abs(dx) < Math.abs(dy) * 2.2) return;
+      const visible = order.filter(o => !hiddenTabs.has(o));
+      const i = visible.indexOf(tab);
+      if (i < 0) return;
+      const next = visible[i + (dx < 0 ? 1 : -1)];
+      if (next) setTab(next);
+    };
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('touchend', end, { passive: true });
+    return () => { el.removeEventListener('touchstart', start); el.removeEventListener('touchend', end); };
+  }, [tab, hiddenTabs]);
+
+  const toggleCheck = (id: string) => {
+    setChecked(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+
+  const bulkSongs = useMemo(
+    () => songs.filter(s => checked.has(s.id)),
+    [songs, checked]
+  );
+
+  const bulkAddToPlaylist = async () => {
+    if (!bulkPlaylist || bulkSongs.length === 0) return;
+    const entries = bulkSongs.map(s => ({ artist: s.artist, title: s.title }));
+    const r = await api.addToPlaylistBulk(bulkPlaylist, entries);
+    setBulkMsg(`Added ${r.added} song${r.added === 1 ? '' : 's'} to ${bulkPlaylist.replace(/\.upl$/i, '')}${r.skipped ? ` (${r.skipped} already in it)` : ''}`);
+    setTimeout(() => setBulkMsg(''), 4000);
+  };
+
+  const bulkQueue = async () => {
+    const r = await api.queueAddBulk([...checked]);
+    setBulkMsg(`Queued ${r.added} song${r.added === 1 ? '' : 's'}`);
+    setTimeout(() => setBulkMsg(''), 4000);
+  };
+
+  const voteCount = (id: string) => party?.votes[id]?.count ?? 0;
+  const isQueued = (id: string) => !!party?.queue.some(q => q.songId === id);
+
+  // Standalone jumbotron window (?jumbo=1) — no app chrome, just the board
+  if (new URLSearchParams(location.search).has('jumbo')) {
+    if (settingsLoaded && !(labs.enabled && labs.jumbotron)) {
+      return (
+        <div className="jumbo">
+          <div className="jumbo-title jumbo-idle" style={{ margin: 'auto', padding: 24 }}>
+            Jumbotron is off — enable it in Settings → Labs.
+          </div>
+        </div>
+      );
+    }
+    return (
+      <JumboView party={party} usdxNow={usdxNow} songs={songs} history={historyEntries}
+        reactionsEnabled={labs.enabled && labs.reactions} photos={labs.enabled && labs.photos}
+        onClose={() => window.close()} />
+    );
+  }
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="topbar-main">
+          <h1 className="logo">U<span>Q</span></h1>
+          <div className="topbar-right">
+            {(hostCfg.approval || hostCfg.songApproval) && (party?.pendingCount ?? 0) > 0 && (
+              <button className="icon-btn pending-btn" title={`${party!.pendingCount} waiting for approval`}
+                onClick={() => setShowPending(true)}>
+                <i className="bi bi-person-plus-fill" />
+                <span className="pending-badge">{party!.pendingCount}</span>
+              </button>
+            )}
+            <button className="player-chip" onClick={() => setShowPlayers(true)} title="Players & leaderboard">
+              {activePlayer
+                ? <><PlayerAvatar p={activePlayer} size={18} />{activePlayer.name}</>
+                : <><i className="bi bi-person" /> {name || 'Guest'}</>}
+            </button>
+            <button className="icon-btn" title="Settings" onClick={() => setShowSettings(true)}><i className="bi bi-gear" /></button>
+          </div>
+        </div>
+        <nav className="tabs">
+          <button className={`tab ${tab === 'songs' ? 'active' : ''}`} onClick={() => setTab('songs')}>Songs</button>
+          {!hiddenTabs.has('artists') && (
+            <button className={`tab ${tab === 'artists' ? 'active' : ''}`} onClick={() => setTab('artists')}>Artists</button>
+          )}
+          {!hiddenTabs.has('albums') && (
+            <button className={`tab ${tab === 'albums' ? 'active' : ''}`} onClick={() => setTab('albums')}>Albums</button>
+          )}
+          <span className="tabs-spacer" />
+          {!hiddenTabs.has('history') && (
+            <button className={`tab icon-only ${tab === 'history' ? 'active' : ''}`}
+              title="History" onClick={() => setTab('history')}>
+              <i className="bi bi-clock-history" /><span className="tab-label">History</span>
+            </button>
+          )}
+          {!hiddenTabs.has('playlists') && (
+            <button className={`tab icon-only ${tab === 'playlists' ? 'active' : ''}`}
+              title="Playlists" onClick={() => setTab('playlists')}>
+              <i className="bi bi-music-note-list" /><span className="tab-label">Playlists</span>
+            </button>
+          )}
+          {!hiddenTabs.has('store') && (
+            <button className={`tab icon-only ${tab === 'store' ? 'active' : ''}`}
+              title="Store" onClick={() => setTab('store')}>
+              <i className="bi bi-shop" /><span className="tab-label">Store</span>
+            </button>
+          )}
+        </nav>
+      </header>
+
+      {turnMsg && (
+        <div className="turn-banner" onClick={() => setTurnMsg('')}>
+          <i className="bi bi-mic-fill" /> {turnMsg}
+        </div>
+      )}
+
+      {!online && (
+        <div className="offline-bar">
+          <span className="spinner" /> Reconnecting…
+        </div>
+      )}
+      <main className="main" ref={mainRef}
+        onScroll={e => setMainScrolled((e.target as HTMLElement).scrollTop > 600)}
+        onTouchStart={e => {
+          if ((e.currentTarget as HTMLElement).scrollTop <= 0) pullStart.current = e.touches[0].clientY;
+        }}
+        onTouchMove={e => {
+          if (pullStart.current == null) return;
+          const el = e.currentTarget as HTMLElement;
+          const dy = e.touches[0].clientY - pullStart.current;
+          if (dy > 0 && el.scrollTop <= 0) applyPull(Math.min(90, dy * 0.45));
+          else if (pullVal.current) applyPull(0);
+        }}
+        onTouchEnd={() => {
+          const v = pullVal.current;
+          pullStart.current = null; pullVal.current = 0;
+          const el = pullEl.current;
+          if (v > 55) {
+            if (el) el.style.transition = ''; // let CSS animate 55→40
+            setRefreshing(true);
+            refreshLibrary().finally(() => setRefreshing(false));
+          } else if (el) {
+            el.style.transition = '';
+            el.style.height = '0px';
+            const icon = el.firstElementChild as HTMLElement | null;
+            if (icon) icon.style.transform = '';
+          }
+        }}
+        onTouchCancel={() => { pullStart.current = null; if (pullVal.current) applyPull(0); }}>
+        <div className={`pull-ind${refreshing ? ' refreshing' : ''}`} ref={pullEl}
+          style={refreshing ? { height: 40 } : undefined}>
+          <i className={`bi ${refreshing ? 'bi-arrow-repeat spinning' : 'bi-arrow-down-circle'}`} />
+        </div>
+        {scanning && songs.length === 0 && (
+          <div className="app-boot">
+            <div className="boot-logo">U<span>Q</span></div>
+            <span className="spinner" />
+            <div className="muted small">Loading library…</div>
+          </div>
+        )}
+        <InstallPrompt />
+        {tab === 'songs' && (
+          <>
+            <div className="controls">
+              <div className="search-row">
+                <input
+                  ref={searchRef}
+                  autoFocus
+                  placeholder="Search title, artist, album, tag…"
+                  value={query}
+                  onChange={e => setQuery(e.target.value)}
+                />
+                <button className="btn" onClick={rescan} disabled={scanning} title="Rescan song folder">
+                  {scanning ? 'Scanning…' : <i className="bi bi-arrow-clockwise" />}
+                </button>
+              </div>
+              <div className="filter-row">
+                <select className="chip" value={lang} onChange={e => setLang(e.target.value)}>
+                  <option value="">All languages</option>
+                  {facets.langs.map(l => <option key={l} value={l}>{l}</option>)}
+                </select>
+                <select className="chip" value={genre} onChange={e => setGenre(e.target.value)}>
+                  <option value="">All genres</option>
+                  {facets.genres.map(g => <option key={g} value={g}>{g}</option>)}
+                </select>
+                <select className="chip" value={decade} onChange={e => setDecade(e.target.value)}>
+                  <option value="">All decades</option>
+                  {facets.decades.map(d => <option key={d} value={d}>{d}</option>)}
+                </select>
+                <select className="chip" value={tag} onChange={e => setTag(e.target.value)}>
+                  <option value="">All tags</option>
+                  {facets.tags.map(t => <option key={t} value={t}>{t}</option>)}
+                </select>
+                <button className={`chip ${favOnly ? 'active' : ''}`} onClick={() => setFavOnly(f => !f)}><i className="bi bi-star" /> Favorites</button>
+                <select className="chip" value={sort} onChange={e => setSort(e.target.value as SortMode)}>
+                  <option value="title">Title A–Z</option>
+                  <option value="artist">Artist A–Z</option>
+                  <option value="votes">Most voted</option>
+                  <option value="newest">Recently added</option>
+                  <option value="year">Year</option>
+                  <option value="bpm">BPM</option>
+                </select>
+                <button className={`chip ${selectMode ? 'active' : ''}`}
+                  onClick={() => { setSelectMode(m => !m); setChecked(new Set()); }}>
+                  {selectMode ? 'Done' : 'Select'}
+                </button>
+              </div>
+              <div className="songs-toolbar">
+                <span className="count-label">{filtered.length} songs</span>
+                <button className="chip" title="Grid / list view"
+                  onClick={() => setViewMode(v => {
+                    const next = v === 'grid' ? 'list' : 'grid';
+                    localStorage.setItem('usdx-view', next);
+                    return next;
+                  })}>
+                  <i className={`bi ${viewMode === 'grid' ? 'bi-list-ul' : 'bi-grid-3x3-gap'}`} />
+                </button>
+              </div>
+
+              {selectMode && (
+                <div className="bulk-bar">
+                  <span>{checked.size} selected</span>
+                  <button className="btn small" onClick={() => setChecked(new Set(filtered.map(s => s.id)))}>All</button>
+                  <button className="btn small" onClick={() => setChecked(new Set())}>None</button>
+                  <select className="chip" value={bulkPlaylist} onChange={e => setBulkPlaylist(e.target.value)}>
+                    <option value="">Add to playlist…</option>
+                    {playlists.map(p => <option key={p.file} value={p.file}>{p.name}</option>)}
+                  </select>
+                  <button className="btn small primary" disabled={!bulkPlaylist || checked.size === 0}
+                    onClick={bulkAddToPlaylist}>Add</button>
+                  <button className="btn small" disabled={checked.size === 0} onClick={bulkQueue}><i className="bi bi-plus-lg" /> Queue</button>
+                  <button className="btn small" disabled={checked.size === 0}
+                    onClick={() => {
+                      bulkSongs.forEach(s => toggleFav(s.id));
+                      setBulkMsg(`Updated favorites (${checked.size})`);
+                      setTimeout(() => setBulkMsg(''), 3000);
+                    }}><i className="bi bi-star" /> Fav</button>
+                  {bulkMsg && <span className="bulk-msg">{bulkMsg}</span>}
+                </div>
+              )}
+            </div>
+
+            {scanning && <div className="notice">Scanning your UltraStar library…</div>}
+            {scanning ? (
+              viewMode === 'grid' ? <SkeletonGrid /> : <SkeletonRows />
+            ) : viewMode === 'grid' ? (
+              <div className="grid">
+                {filtered.map(s => (
+                  <SongCard
+                    key={s.id}
+                    song={s}
+                    votes={voteCount(s.id)}
+                    queued={isQueued(s.id)}
+                    sung={sungIds.has(s.id)}
+                    fav={favorites.has(s.id)}
+                    selectMode={selectMode}
+                    checked={checked.has(s.id)}
+                    previewActive={preview?.id === s.id}
+                    previewPlaying={previewPlaying}
+                    onCheck={() => toggleCheck(s.id)}
+                    onOpen={() => { ensureName(); setSelected(s); }}
+                    onPreview={() => togglePreview(s)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="list">
+                {filtered.map(s => (
+                  <SongRow
+                    key={s.id}
+                    song={s}
+                    votes={voteCount(s.id)}
+                    queued={isQueued(s.id)}
+                    sung={sungIds.has(s.id)}
+                    fav={favorites.has(s.id)}
+                    selectMode={selectMode}
+                    checked={checked.has(s.id)}
+                    previewActive={preview?.id === s.id}
+                    previewPlaying={previewPlaying}
+                    onCheck={() => toggleCheck(s.id)}
+                    onOpen={() => { ensureName(); setSelected(s); }}
+                    onPreview={() => togglePreview(s)}
+                  />
+                ))}
+              </div>
+            )}
+            {!scanning && filtered.length === 0 && <div className="empty"><i className="bi bi-search" />No songs match — try a different search or filter.</div>}
+          </>
+        )}
+
+        {tab === 'artists' && <ArtistsView songs={songs} loading={scanning} onOpenArtist={setArtistView} />}
+        {tab === 'albums' && <AlbumsView songs={songs} loading={scanning} onOpen={setSelected} />}
+        {tab === 'history' && (
+          <HistoryView entries={historyEntries} songs={songs}
+            onOpen={s => { ensureName(); setSelected(s); }} />
+        )}
+        {tab === 'playlists' && <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected} />}
+        {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} />}
+        {tab === 'store' && <StoreView />}
+      </main>
+
+      {preview && preview.hasAudio && (
+        <div className="mini-player">
+          <div className="mp-top">
+            <span className="mp-label"><i className="bi bi-earbuds" /> {playerMode === 'full' ? 'Playing' : 'Preview'}</span>
+            <span className="mp-time">{fmtTime(previewTime)} / {fmtTime(previewDur)}</span>
+          </div>
+          <div className="mp-row">
+            <div className="mp-thumb" style={preview.hasCover ? { backgroundImage: `url(${mediaUrl(preview.id, 'cover')})` } : coverPh(cleanName(preview.artist) || preview.title).style}>
+              {!preview.hasCover && <span className="cover-ph sm">{coverPh(cleanName(preview.artist) || preview.title).initials}</span>}
+            </div>
+            <div className="mp-info" onClick={() => { ensureName(); setSelected(preview); }}>
+              <div className="mp-title">{preview.title}</div>
+              <div className="mp-artist">{preview.artist}</div>
+            </div>
+            {previewPlaying && <span className="eq"><i /><i /><i /></span>}
+            <button className="mp-btn" onClick={togglePlayPause}>
+              <i className={`bi ${previewPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
+            </button>
+            <button className="mp-btn" onClick={stopPreview}><i className="bi bi-x-lg" /></button>
+          </div>
+          <input
+            className="mp-scrub"
+            type="range"
+            min={0}
+            max={previewDur || 0.1}
+            step={0.1}
+            value={Math.min(previewTime, previewDur)}
+            onChange={e => seekPlayer(parseFloat(e.target.value))}
+          />
+        </div>
+      )}
+
+      {mainScrolled && (
+        <button className="to-top" title="Back to top"
+          onClick={() => mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}>
+          <i className="bi bi-arrow-up" />
+        </button>
+      )}
+
+      {toast && <div className="toast">{toast}</div>}
+
+      {showInstall && (
+        <div className="install-banner">
+          <i className="bi bi-phone" />
+          <div className="grow">
+            <strong>Install UltraQueue</strong>
+            <span className="muted">
+              {installEvt
+                ? 'Add it to your home screen for one-tap access.'
+                : 'Tap Share → "Add to Home Screen" for one-tap access.'}
+            </span>
+          </div>
+          {installEvt && (
+            <button className="btn small primary" onClick={async () => {
+              try { await (installEvt as { prompt?: () => Promise<void> }).prompt?.(); } catch { /* cancelled */ }
+              setInstallEvt(null);
+            }}>Install</button>
+          )}
+          <button className="icon-btn" onClick={dismissInstall} title="Dismiss"><i className="bi bi-x-lg" /></button>
+        </div>
+      )}
+
+      <div className="fab-row">
+        {labs.enabled && labs.remote ? (
+          <div className="remote-wrap">
+            {npPill}
+            <div className="remote-row">
+              <div className="remote-cluster">
+                <button title="Pause / resume USDX" onClick={() => api.usdxCommand('pause').catch(() => {})}>
+                  <i className="bi bi-pause-fill" /></button>
+                <button title="Skip to score" onClick={() => api.usdxCommand('skip').catch(() => {})}>
+                  <i className="bi bi-skip-forward-fill" /></button>
+                <button title="Restart song" onClick={() => api.usdxCommand('restart').catch(() => {})}>
+                  <i className="bi bi-arrow-counterclockwise" /></button>
+                <button title="Stop USDX" onClick={() => api.usdxCommand('stop').catch(() => {})}>
+                  <i className="bi bi-stop-fill" /></button>
+              </div>
+              <button className="queue-fab" onClick={() => setQueueOpen(true)}>
+                <i className="bi bi-music-note-list" />
+                Queue{party && party.queue.length > 0 ? ` · ${party.queue.length}` : ''}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {npPill}
+            <button className="queue-fab" onClick={() => setQueueOpen(true)}>
+              <i className="bi bi-music-note-list" />
+              Queue{party && party.queue.length > 0 ? ` · ${party.queue.length}` : ''}
+            </button>
+          </>
+        )}
+      </div>
+
+      {queueOpen && (
+        <div className="sheet-backdrop" style={queueSwipe.backdropStyle} onClick={() => setQueueOpen(false)}>
+          <div className="queue-sheet" style={queueSwipe.sheetStyle}
+            onClick={e => e.stopPropagation()} {...queueSwipe.handlers}>
+            <div className="sheet-head sheet-grip-zone">
+              <span className="sheet-title"><i className="bi bi-music-note-list" /> Queue</span>
+              <button className="icon-btn" onClick={() => setQueueOpen(false)}><i className="bi bi-x-lg" /></button>
+            </div>
+            <div className="sheet-body" ref={queueBodyRef}>
+              <QueueView party={party} onOpen={setSelected} reactions={labs.enabled && labs.jumbotron && labs.reactions}
+                songs={songs} isHost={!!localStorage.getItem('uq-host-pin')} onProfile={setProfileFor} />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {selected && (
+        <SongModal
+          song={selected}
+          allSongs={songs}
+          party={party}
+          fav={favorites.has(selected.id)}
+          sung={sungIds.has(selected.id)}
+          onToggleFav={() => toggleFav(selected.id)}
+          onChanged={refreshLibrary}
+          onOpenArtist={name => { setSelected(null); setArtistView(name); }}
+          onSwapSong={setSelected}
+          onPlayFull={() => toggleFull(selected)}
+          playerActive={preview?.id === selected.id}
+          playerPlaying={previewPlaying}
+          playerTime={previewTime}
+          playerDur={previewDur}
+          onSeek={seekPlayer}
+          integrations={integrations}
+          onClose={() => setSelected(null)}
+        />
+      )}
+      {artistView && (
+        <ArtistModal
+          name={artistView}
+          party={party}
+          onClose={() => setArtistView(null)}
+          onOpen={s => { setArtistView(null); setSelected(s); }}
+        />
+      )}
+      {showSettings && (
+        <SettingsModal theme={theme} onTheme={changeTheme} onClose={() => setShowSettings(false)} songs={songs}
+          hiddenTabs={hiddenTabs} onToggleTab={toggleTab}
+          integrations={integrations} onIntegrations={setIntegrations}
+          labs={labs} onLabs={setLabs} onLibraryChanged={refreshLibrary}
+          onOpenJumbo={() => { setShowSettings(false); setShowJumbo(true); }} />
+      )}
+      {showJumbo && (
+        <JumboView party={party} usdxNow={usdxNow} songs={songs} history={historyEntries}
+          reactionsEnabled={labs.enabled && labs.reactions} photos={labs.enabled && labs.photos}
+          onClose={() => setShowJumbo(false)} />
+      )}
+      {showMic && <MicPage />}
+      {showWelcome && (
+        <WelcomeModal
+          onJoined={p => { setActivePlayer(p); setName(p.name); setShowWelcome(false); }}
+          onGuest={() => { localStorage.setItem('usdx-guest-ok', '1'); setShowWelcome(false); }}
+        />
+      )}
+      {showPlayers && (
+        <div className="modal-backdrop" style={playersSwipe.backdropStyle} onClick={() => setShowPlayers(false)}>
+          <div className="modal players-modal" style={playersSwipe.sheetStyle} ref={playersBodyRef}
+            onClick={e => e.stopPropagation()} {...playersSwipe.handlers}>
+            <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
+            <button className="close" onClick={() => setShowPlayers(false)}><i className="bi bi-x-lg" /></button>
+            <div className="body">
+              <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} roulette={labs.enabled && labs.roulette} onProfile={setProfileFor}
+                onOpenBoards={() => { setTab('boards'); setShowPlayers(false); }} />
+            </div>
+          </div>
+        </div>
+      )}
+      {showPending && (
+        <PendingModal party={party} onClose={() => setShowPending(false)} />
+      )}
+      {profileFor && <ProfileModal name={profileFor} onClose={() => setProfileFor(null)} />}
+      {showNowPlaying && (usdxNow?.state === 'playing' || usdxNow?.state === 'result' || nowSong) && (
+        <NowPlayingModal
+          np={usdxNow && (usdxNow.state === 'playing' || usdxNow.state === 'result') ? usdxNow : null}
+          singAlong
+          fallbackSong={nowSong}
+          party={party} history={historyEntries}
+          reactionsEnabled={labs.enabled && labs.jumbotron && labs.reactions}
+          onOpenSong={s => { setShowNowPlaying(false); setSelected(s); }}
+          onClose={() => setShowNowPlaying(false)} />
+      )}
+    </div>
+  );
+}
+
+function PendingModal({ party, onClose }: { party: PartyState | null; onClose: () => void }) {
+  const [list, setList] = useState<Player[] | null>(null);
+  const [msg, setMsg] = useState('');
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const swipe = useSwipeDown(onClose, 90, e =>
+    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
+    !bodyRef.current || bodyRef.current.scrollTop <= 0);
+
+  const load = () => api.players()
+    .then(r => setList(r.players.filter(p => p.pending)))
+    .catch(() => setList([]));
+  useEffect(() => { load(); }, []);
+
+  const approve = async (p: Player) => {
+    try { await api.approvePlayer(p.id); } catch (e) { setMsg((e as Error).message); }
+    load();
+  };
+  const reject = async (p: Player) => {
+    try { await api.deletePlayer(p.id); } catch (e) { setMsg((e as Error).message); }
+    load();
+  };
+  const requests = party?.pendingRequests ?? [];
+  const actRequest = async (id: string, approveIt: boolean) => {
+    try { approveIt ? await api.approveRequest(id) : await api.rejectRequest(id); }
+    catch (e) { setMsg((e as Error).message); }
+  };
+
+  return (
+    <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
+      <div className="modal" style={swipe.sheetStyle} ref={bodyRef}
+        onClick={e => e.stopPropagation()} {...swipe.handlers}>
+        <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
+        <div className="body">
+          <h2 style={{ marginTop: 8 }}><i className="bi bi-person-plus" /> Waiting to join</h2>
+          {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
+          {!list ? <SkeletonRows count={2} /> : list.length === 0 ? (
+            <div className="empty"><i className="bi bi-person-check" />Nobody waiting — everyone's in.</div>
+          ) : (
+            <div className="list">
+              {list.map(p => (
+                <div className="list-item" key={p.id}>
+                  <PlayerAvatar p={p} size={28} />
+                  <div className="grow">
+                    <div className="t">{p.name}</div>
+                    <div className="s">requested {new Date(p.createdAt)
+                      .toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
+                  </div>
+                  <button className="btn small" onClick={() => reject(p)}>
+                    <i className="bi bi-x-lg" /> Reject
+                  </button>
+                  <button className="btn small primary" onClick={() => approve(p)}>
+                    <i className="bi bi-check-lg" /> Approve
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <h2 style={{ marginTop: 18 }}><i className="bi bi-music-note-beamed" /> Song requests</h2>
+          {requests.length === 0 ? (
+            <div className="empty"><i className="bi bi-music-note-list" />No songs waiting for approval.</div>
+          ) : (
+            <div className="list">
+              {requests.map(r => (
+                <div className="list-item" key={r.id}>
+                  <div className="grow">
+                    <div className="t">{r.song?.title ?? 'Unknown song'}</div>
+                    <div className="s">{r.song?.artist ?? '—'} · wanted by {r.addedBy}{r.duetPartner ? ` & ${r.duetPartner}` : ''}</div>
+                  </div>
+                  <button className="btn small" onClick={() => actRequest(r.id, false)}>
+                    <i className="bi bi-x-lg" /> Reject
+                  </button>
+                  <button className="btn small primary" onClick={() => actRequest(r.id, true)}>
+                    <i className="bi bi-check-lg" /> Queue it
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PlayerAvatar({ p, size = 22 }: { p: Player; size?: number }) {
+  const [err, setErr] = useState(false);
+  const initials = p.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
+  if (p.hasAvatar && !err) {
+    return (
+      <img className="player-avatar" alt=""
+        src={api.playerAvatarUrl(p.id)}
+        style={{ width: size, height: size }}
+        onError={() => setErr(true)} />
+    );
+  }
+  return (
+    <span className="player-avatar player-avatar-fallback"
+      style={{ width: size, height: size, background: p.color, fontSize: Math.max(9, size * 0.4) }}>
+      {initials}
+    </span>
+  );
+}
+
+let ytApiPromise: Promise<unknown> | null = null;
+function loadYouTubeApi(): Promise<unknown> {
+  if (!ytApiPromise) {
+    ytApiPromise = new Promise(resolve => {
+      const w = window as unknown as { YT?: { Player: unknown }; onYouTubeIframeAPIReady?: () => void };
+      if (w.YT?.Player) return resolve(w.YT);
+      const prev = w.onYouTubeIframeAPIReady;
+      w.onYouTubeIframeAPIReady = () => { prev?.(); resolve(w.YT); };
+      const s = document.createElement('script');
+      s.src = 'https://www.youtube.com/iframe_api';
+      document.head.appendChild(s);
+    });
+  }
+  return ytApiPromise;
+}
+
+/** YouTube video preview: thumbnail first, loads the real player on tap,
+ *  falls back to a YouTube link if the video refuses embedding. */
+const PLAYER_COLORS = ['#8b5cf6', '#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#ec4899', '#14b8a6', '#f97316'];
+
+/** Downscale an uploaded image to a small square JPEG so uploads stay tiny. */
+function fileToAvatarDataUrl(file: File, maxSize = 256): Promise<string> {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.width * scale));
+      c.height = Math.max(1, Math.round(img.height * scale));
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      res(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => rej(new Error('Could not read that image'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function YouTubePreview({ videoId }: { videoId: string }) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const playerRef = useRef<{ destroy?: () => void } | null>(null);
+  const [mode, setMode] = useState<'thumb' | 'embed' | 'failed'>('thumb');
+
+  useEffect(() => () => { try { playerRef.current?.destroy?.(); } catch { /* ignore */ } }, []);
+
+  const activate = async () => {
+    setMode('embed');
+    const YT = await loadYouTubeApi() as { Player: new (el: HTMLElement, opts: Record<string, unknown>) => { destroy?: () => void } } | undefined;
+    if (!YT?.Player || !hostRef.current) { setMode('thumb'); return; }
+    playerRef.current = new YT.Player(hostRef.current, {
+      videoId,
+      playerVars: { rel: 0, modestbranding: 1, playsinline: 1 },
+      events: { onError: () => setMode('failed') },
+    });
+  };
+
+  const thumb = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+  const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
+
+  if (mode === 'embed') {
+    return <div className="video-preview"><div ref={hostRef} /></div>;
+  }
+  if (mode === 'failed') {
+    return (
+      <a className="yt-thumb yt-fallback" href={watchUrl} target="_blank" rel="noreferrer"
+        style={{ backgroundImage: `url(${thumb})` }}>
+        <span className="yt-play"><i className="bi bi-youtube" /></span>
+        <span className="yt-note">Not embeddable — watch on YouTube</span>
+      </a>
+    );
+  }
+  return (
+    <button type="button" className="yt-thumb" onClick={activate}
+      style={{ backgroundImage: `url(${thumb})` }} aria-label="Play music video">
+      <span className="yt-play"><i className="bi bi-play-fill" /></span>
+    </button>
+  );
+}
+
+/** Fetches and shows full song lyrics (lyrics.ovh), with Genius/Lyrics.com fallbacks. */
+function LyricsBox({ song }: { song: Song }) {
+  const [open, setOpen] = useState(false);
+  const [result, setResult] = useState<'idle' | 'loading' | 'ok' | 'err'>('idle');
+  const [text, setText] = useState('');
+  const q = `${song.artist} ${song.title}`.replace(/\s+/g, ' ').trim();
+  const path = `${encodeURIComponent(song.artist)}/${encodeURIComponent(song.title)}`;
+
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next && result === 'idle') {
+      setResult('loading');
+      fetch(`https://api.lyrics.ovh/v1/${path}`)
+        .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+        .then((d: { lyrics?: string }) => {
+          if (d?.lyrics?.trim()) { setText(d.lyrics); setResult('ok'); }
+          else setResult('err');
+        })
+        .catch(() => setResult('err'));
+    }
+  };
+
+  return (
+    <div className={`lyrics-box ${open ? 'open' : ''}`}>
+      <button className="accordion-head" onClick={toggle}>
+        <i className="bi bi-text-paragraph" />
+        <span className="accordion-label">Lyrics</span>
+        <span className="accordion-hint">{open ? 'tap to collapse' : 'fetched online'}</span>
+        <i className={`bi ${open ? 'bi-chevron-down' : 'bi-chevron-right'} accordion-chev`} />
+      </button>
+      {open && (
+        <div className="lyrics-fetch">
+          {result === 'loading' && <span className="muted small">Searching for lyrics…</span>}
+          {result === 'err' && (
+            <span className="muted small">
+              No lyrics found — try{' '}
+              <a href={`https://genius.com/search?q=${encodeURIComponent(q)}`} target="_blank" rel="noreferrer">Genius</a>
+              {' or '}
+              <a href={`https://search.lyrics.com/?keyword=${encodeURIComponent(q)}`} target="_blank" rel="noreferrer">Lyrics.com</a>
+            </span>
+          )}
+          {result === 'ok' && <pre className="lyrics-text">{text}</pre>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WelcomeModal({ onJoined, onGuest }: {
+  onJoined: (p: Player) => void;
+  onGuest: () => void;
+}) {
+  const [players, setPlayers] = useState<Player[] | null>(null);
+  const [codeRequired, setCodeRequired] = useState(false);
+  const [name, setName] = useState('');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api.players().then(r => {
+      setPlayers(r.players);
+      setCodeRequired(!!(r as { codeRequired?: boolean }).codeRequired);
+      setCode(sessionStorage.getItem('uq-room-code') ?? '');
+    }).catch(() => setPlayers([]));
+  }, []);
+
+  const join = async (p?: Player) => {
+    setBusy(true); setError('');
+    try {
+      let player = p;
+      if (!player) {
+        const n = name.trim();
+        if (!n) { setBusy(false); return; }
+        // reuse an existing player with the same name if there is one
+        const existing = players?.find(x => x.name.toLowerCase() === n.toLowerCase());
+        player = existing ?? (await api.createPlayer(n, code.trim().toUpperCase())).player;
+        if (code.trim()) sessionStorage.setItem('uq-room-code', code.trim().toUpperCase());
+      }
+      setPlayerId(player.id);
+      setVoterName(player.name);
+      await api.setName(voterId(), player.name).catch(() => {});
+      onJoined(player);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop">
+      <div className="modal welcome-modal" onClick={e => e.stopPropagation()}>
+        <div className="welcome-hero">
+          <div className="logo" style={{ fontSize: 34 }}>U<span>Q</span></div>
+          <p className="muted">UltraQueue — your karaoke companion</p>
+        </div>
+        <div className="body">
+          <h3 style={{ marginTop: 0 }}>Join as a player</h3>
+          <p className="muted small" style={{ marginTop: -4 }}>
+            Track votes, queue adds and USDX scores on the leaderboard.
+          </p>
+          {players === null ? <SkeletonRows count={2} /> : players.length > 0 && (
+            <div className="welcome-players">
+              {players.map(p => (
+                <button key={p.id} className="welcome-player" disabled={busy} onClick={() => join(p)}>
+                  <PlayerAvatar p={p} size={20} />
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          )}
+          {codeRequired && (
+            <div className="player-create" style={{ marginTop: 10 }}>
+              <input value={code} onChange={e => setCode(e.target.value.toUpperCase())}
+                placeholder="Room code (on the TV)" maxLength={4} autoCapitalize="characters"
+                className="room-code-input"
+                onKeyDown={e => e.key === 'Enter' && join()} />
+            </div>
+          )}
+          <div className="player-create" style={{ marginTop: codeRequired ? 6 : 10 }}>
+            <input value={name} onChange={e => setName(e.target.value)}
+              placeholder="Or type a new name…" maxLength={40}
+              onKeyDown={e => e.key === 'Enter' && join()} />
+            <button className="btn primary" onClick={() => join()} disabled={busy || !name.trim()}>
+              {busy ? '…' : 'Join'}
+            </button>
+          </div>
+          {error && <div className="notice error">{error}</div>}
+          <button className="btn welcome-guest" onClick={onGuest} disabled={busy}>
+            <i className="bi bi-eye" /> Browse as guest
+          </button>
+          <p className="muted small" style={{ textAlign: 'center', marginBottom: 0 }}>
+            You can switch anytime from the name chip up top.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PlayersView({ activePlayer, onActiveChange, roulette, onProfile, onOpenBoards }: {
+  activePlayer: Player | null;
+  onActiveChange: (p: Player | null) => void;
+  roulette?: boolean;
+  onProfile?: (name: string) => void;
+  onOpenBoards?: () => void;
+}) {
+  const [board, setBoard] = useState<LeaderboardEntry[] | null>(null);
+  const [newName, setNewName] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirmDel, setConfirmDel] = useState<Player | null>(null);
+  const [uploadFor, setUploadFor] = useState<string | null>(null);
+  const [avatarFor, setAvatarFor] = useState<Player | null>(null);
+  const [presets, setPresets] = useState<number[] | null>(null);
+  const [editing, setEditing] = useState<Player | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editColor, setEditColor] = useState('');
+  const [editUsdx, setEditUsdx] = useState('');
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const applyAvatar = async (id: string, dataUrl: string) => {
+    await api.uploadAvatar(id, dataUrl);
+    refresh();
+    if (activePlayer?.id === id) {
+      api.players().then(r => {
+        const p = r.players.find(x => x.id === id);
+        if (p) onActiveChange(p);
+      }).catch(() => {});
+    }
+  };
+
+  const uploadAvatar = async (id: string, file: File) => {
+    const dataUrl = await fileToAvatarDataUrl(file);
+    await applyAvatar(id, dataUrl);
+    setAvatarFor(null);
+  };
+
+  const [allPlayers, setAllPlayers] = useState<Player[]>([]);
+  const isHost = !!localStorage.getItem('uq-host-pin');
+  const refresh = () => {
+    api.leaderboard().then(r => setBoard(r.players)).catch(() => setBoard([]));
+    api.players().then(r => setAllPlayers(r.players)).catch(() => {});
+  };
+  const pending = allPlayers.filter(p => p.pending);
+
+  // achievements: earned badges from USDX stats + tonight's sing streaks
+  const [histEntries, setHistEntries] = useState<HistoryEntry[]>([]);
+  useEffect(() => { api.history().then(r => setHistEntries(r.entries)).catch(() => {}); }, []);
+  const streaks = useMemo(() => {
+    const since = Date.now() - 16 * 3600 * 1000;
+    const evts = [...histEntries].filter(e => e.at >= since && e.singer).sort((a, b) => a.at - b.at);
+    const cur = new Map<string, number>();
+    const best = new Map<string, number>();
+    for (const e of evts) {
+      const keys = [e.singer, e.partner].filter((s): s is string => !!s).map(s => s.toLowerCase());
+      for (const k of keys) {
+        cur.set(k, (cur.get(k) ?? 0) + 1);
+        best.set(k, Math.max(best.get(k) ?? 0, cur.get(k)!));
+      }
+      for (const kk of cur.keys()) if (!keys.includes(kk)) cur.set(kk, 0);
+    }
+    return best;
+  }, [histEntries]);
+
+  const badgesFor = (p: LeaderboardEntry): { i: string; l: string }[] => {
+    const out: { i: string; l: string }[] = [];
+    const games = p.usdx?.games ?? 0;
+    if (games >= 1 || p.stats.nowPlaying >= 1) out.push({ i: '🎤', l: 'First song' });
+    if (games >= 10) out.push({ i: '🔟', l: '10 songs sung' });
+    if ((p.usdx?.best ?? 0) >= 9000) out.push({ i: '⭐', l: 'Score over 9000' });
+    const key = (p.usdxName?.trim() || p.name).toLowerCase();
+    if ((streaks.get(key) ?? 0) >= 3) out.push({ i: '🔥', l: 'On a streak — 3+ in a row tonight' });
+    if (p.stats.playlistAdds >= 5) out.push({ i: '📋', l: 'Playlist curator — 5+ playlist adds' });
+    return out;
+  };
+
+  const toggleHost = async (p: Player) => {
+    try { await api.setPlayerHost(p.id, !p.host); refresh(); }
+    catch (e) { setMsg((e as Error).message); }
+  };
+
+  const [rouletteFor, setRouletteFor] = useState<string | null>(null);
+
+  const approve = async (p: Player) => {
+    try { await api.approvePlayer(p.id); refresh(); }
+    catch (e) { setMsg((e as Error).message); }
+  };
+
+  useEffect(() => {
+    refresh();
+    const t = setInterval(refresh, 10000);
+    return () => clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    if (!avatarFor) { setPresets(null); return; }
+    api.getAvatarPresets()
+      .then(r => setPresets(r.presets.filter(p => p.available).map(p => p.index)))
+      .catch(() => setPresets([]));
+  }, [avatarFor?.id]);
+
+  const create = async () => {
+    const n = newName.trim();
+    if (!n) return;
+    setBusy(true);
+    try {
+      const r = await api.createPlayer(n, sessionStorage.getItem('uq-room-code') ?? undefined);
+      setNewName('');
+      setMsg(r.player.pending
+        ? `"${r.player.name}" is waiting for host approval.`
+        : `Player "${r.player.name}" created.`);
+      refresh();
+    } catch (e) { setMsg((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const activate = (p: Player | null) => {
+    setPlayerId(p?.id ?? null);
+    if (p) {
+      setVoterName(p.name);
+      localStorage.removeItem('usdx-guest-ok');
+    } else {
+      localStorage.setItem('usdx-guest-ok', '1');
+    }
+    onActiveChange(p);
+    setMsg(p ? `Now playing as ${p.name} — votes and queue adds count toward their stats.` : 'Back to guest mode.');
+  };
+
+  const startEdit = (p: Player) => {
+    setEditing(p);
+    setEditName(p.name);
+    setEditColor(p.color);
+    setEditUsdx(p.usdxName ?? '');
+    setAvatarFor(null);
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    setBusy(true);
+    try {
+      const r = await api.updatePlayer(editing.id, {
+        name: editName.trim() || editing.name,
+        color: editColor,
+        usdxName: editUsdx.trim() || null,
+      });
+      if (activePlayer?.id === editing.id) {
+        setPlayerId(editing.id);
+        setVoterName(r.player.name);
+        onActiveChange(r.player);
+      }
+      setEditing(null);
+      refresh();
+    } catch (e) { setMsg((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const remove = async (p: Player) => {
+    setBusy(true);
+    try {
+      await api.deletePlayer(p.id);
+      if (activePlayer?.id === p.id) activate(null);
+      setConfirmDel(null);
+      refresh();
+    } catch (e) { setMsg((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const medal = (rank: number) => rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`;
+
+  return (
+    <div className="players-view">
+      <h1 className="page-title">Players</h1>
+
+      <div className="player-active">
+        {activePlayer ? (
+          <div className="pa-row">
+            <PlayerAvatar p={activePlayer} size={44} />
+            <div className="pa-meta">
+              <div className="pa-name">{activePlayer.name}</div>
+              <div className="pa-sub">
+                Playing as this player
+                {activePlayer.usdxName ? ` · USDX slot: ${activePlayer.usdxName}` : ' · matched to USDX scores by name'}
+              </div>
+            </div>
+            <div className="pa-actions">
+              <button className="icon-btn" title="Edit player" onClick={() => startEdit(activePlayer)}>
+                <i className="bi bi-pencil" />
+              </button>
+              <button className="icon-btn" title="Change avatar"
+                onClick={() => { setAvatarFor(activePlayer); setEditing(null); }}>
+                <i className="bi bi-camera" />
+              </button>
+              {roulette && (
+                <button className="icon-btn" title="Karaoke roulette — spin a song for me"
+                  onClick={() => setRouletteFor(activePlayer.name)}>
+                  <i className="bi bi-dice-5" />
+                </button>
+              )}
+              <button className="btn small" onClick={() => activate(null)}>Stop</button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="pa-row">
+              <span className="pa-guest"><i className="bi bi-person" /></span>
+              <div className="pa-meta">
+                <div className="pa-name">Browsing as guest</div>
+                <div className="pa-sub">Pick a player to track votes, queue adds and USDX scores</div>
+              </div>
+            </div>
+            {board && board.some(p => !p.synthetic) && (
+              <div className="pa-join">
+                {board.filter(p => !p.synthetic).map(p => (
+                  <button key={p.id} className="welcome-player" onClick={() => activate(p)}>
+                    <PlayerAvatar p={p} size={18} /> {p.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="player-create">
+        <input value={newName} onChange={e => setNewName(e.target.value)}
+          placeholder="New player name…" maxLength={40}
+          onKeyDown={e => e.key === 'Enter' && create()} />
+        <button className="btn primary" onClick={create} disabled={busy || !newName.trim()}>
+          <i className="bi bi-person-plus" /> Add player
+        </button>
+      </div>
+
+      {pending.length > 0 && (
+        <>
+          <div className="section-title">Waiting for approval</div>
+          <div className="list">
+            {pending.map(p => (
+              <div className="list-item" key={p.id}>
+                <PlayerAvatar p={p} size={24} />
+                <div className="grow">
+                  <div className="t">{p.name}</div>
+                  <div className="s">waiting for a host to approve</div>
+                </div>
+                {isHost && (
+                  <>
+                    <button className="btn small primary" onClick={() => approve(p)}>Approve</button>
+                    <button className="icon-btn" title="Reject" onClick={() => remove(p)}>
+                      <i className="bi bi-x-lg" />
+                    </button>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+          {!isHost && (
+            <p className="muted small">Enter the host PIN in Settings → Host controls to approve players.</p>
+          )}
+        </>
+      )}
+      {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
+
+      {editing && (
+        <div className="player-edit">
+          <h3>Edit player</h3>
+          <input value={editName} onChange={e => setEditName(e.target.value)} maxLength={40}
+            placeholder="Display name" />
+          <div className="color-row">
+            {PLAYER_COLORS.map(c => (
+              <button key={c} className={`color-swatch ${editColor === c ? 'selected' : ''}`}
+                style={{ background: c }} onClick={() => setEditColor(c)} aria-label={c} />
+            ))}
+          </div>
+          <input value={editUsdx} onChange={e => setEditUsdx(e.target.value)} maxLength={60}
+            placeholder="USDX player name (e.g. Player1) — links singing scores" />
+          <p className="muted small" style={{ margin: '4px 0 8px' }}>
+            Leave blank to match scores by display name. Set this to the player-slot name shown in USDX.
+          </p>
+          <div className="edit-actions">
+            <button className="btn" onClick={() => setEditing(null)}>Cancel</button>
+            <button className="btn primary" onClick={saveEdit} disabled={busy}>Save</button>
+          </div>
+        </div>
+      )}
+
+      {avatarFor && (
+        <div className="player-edit">
+          <h3>Avatar — {avatarFor.name}</h3>
+          {presets === null ? <SkeletonRows count={2} /> : (
+            <div className="avatar-presets">
+              {presets.map(n => (
+                <button key={n} className="avatar-preset" title={`Preset ${n + 1}`}
+                  style={{ backgroundImage: `url(${api.presetAvatarUrl(n)})` }}
+                  onClick={async () => {
+                    try {
+                      await api.applyPresetAvatar(avatarFor.id, n);
+                      refresh();
+                      if (activePlayer?.id === avatarFor.id) {
+                        api.players().then(r => {
+                          const p = r.players.find(x => x.id === avatarFor.id);
+                          if (p) onActiveChange(p);
+                        }).catch(() => {});
+                      }
+                      setAvatarFor(null);
+                    } catch (e) { setMsg((e as Error).message); }
+                  }} />
+              ))}
+            </div>
+          )}
+          <div className="edit-actions">
+            <button className="btn" onClick={() => { setUploadFor(avatarFor.id); fileRef.current?.click(); }}>
+              <i className="bi bi-upload" /> Upload photo
+            </button>
+            {avatarFor.hasAvatar && (
+              <button className="btn" onClick={async () => {
+                await api.deleteAvatar(avatarFor.id); refresh(); setAvatarFor(null);
+              }}>
+                <i className="bi bi-person-x" /> Remove photo
+              </button>
+            )}
+            <button className="btn" onClick={() => setAvatarFor(null)}>Close</button>
+          </div>
+        </div>
+      )}
+
+      {!board ? <SkeletonRows /> : board.length === 0 ? (
+        <div className="empty"><i className="bi bi-people" />No players yet — add one above, then tap "Play as" to start tracking their stats.</div>
+      ) : (
+        <>
+          <div className="section-title" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            Leaderboard
+            {onOpenBoards && (
+              <button className="link-btn" onClick={onOpenBoards}>Charts &amp; achievements <i className="bi bi-chevron-right" /></button>
+            )}
+          </div>
+          <div className="lb-table">
+            <div className="lb-row lb-head">
+              <span>#</span><span>Player</span><span>Votes</span><span>Queued</span>
+              <span>Playlists</span><span>Now playing</span><span>Songs</span><span>Avg</span><span>Best</span><span>Total</span><span />
+            </div>
+            {board.map(p => (
+              <div className={`lb-row ${activePlayer?.id === p.id ? 'active' : ''}`} key={p.id}>
+                <span className="lb-rank">{medal(p.rank)}</span>
+                <span className="lb-name">
+                  <PlayerAvatar p={p} size={24} />
+                  <span className="lb-namecol">
+                    <span className="lb-nameline">
+                      <span className="pname" onClick={() => onProfile?.(p.name)}>{p.name}</span>
+                      {badgesFor(p).map(b => (
+                        <span key={b.l} className="lb-badge" title={b.l}>{b.i}</span>
+                      ))}
+                      {p.host && <em className="lb-you host-tag"><i className="bi bi-crown-fill" /> host</em>}
+                      {p.synthetic && <em className="lb-you">usdx</em>}
+                      {activePlayer?.id === p.id && <em className="lb-you">you</em>}
+                    </span>
+                    <span className="lb-sub">
+                      {p.usdx ? `${p.usdx.games} sung · avg ${p.usdx.avg} · best ${p.usdx.best}` : `${p.stats.votes} votes · ${p.stats.queued} queued`}
+                    </span>
+                  </span>
+                </span>
+                <span>{p.stats.votes}</span>
+                <span>{p.stats.queued}</span>
+                <span>{p.stats.playlistAdds}</span>
+                <span>{p.stats.nowPlaying}</span>
+                <span>{p.usdx ? p.usdx.games : '—'}</span>
+                <span>{p.usdx ? p.usdx.avg : '—'}</span>
+                <span>{p.usdx ? p.usdx.best : '—'}</span>
+                <span className="lb-total">{p.usdx ? p.usdx.total : p.total}</span>
+                <span className="lb-actions">
+                  {!p.synthetic && (
+                    <>
+                      <button className="icon-btn" title="Edit player" onClick={() => startEdit(p)}>
+                        <i className="bi bi-pencil" />
+                      </button>
+                      <button className="icon-btn" title={p.hasAvatar ? 'Change avatar' : 'Add avatar'}
+                        onClick={() => { setAvatarFor(p); setEditing(null); }}>
+                        <i className="bi bi-camera" />
+                      </button>
+                      <button className={`icon-btn ${p.host ? 'host-btn-on' : ''}`}
+                        title={p.host ? 'Unset as host device' : 'Set as host device'}
+                        onClick={() => toggleHost(p)}>
+                        <i className={`bi ${p.host ? 'bi-crown-fill' : 'bi-crown'}`} />
+                      </button>
+                      {roulette && (
+                        <button className="icon-btn" title="Karaoke roulette — spin a pick for them"
+                          onClick={() => setRouletteFor(p.name)} disabled={busy}>
+                          <i className="bi bi-dice-5" />
+                        </button>
+                      )}
+                      <button className={`btn small ${activePlayer?.id === p.id ? '' : 'primary'}`}
+                        onClick={() => activate(activePlayer?.id === p.id ? null : p)}>
+                        {activePlayer?.id === p.id ? 'Stop' : 'Play as'}
+                      </button>
+                      <button className="icon-btn" title="Delete player" onClick={() => setConfirmDel(p)}>
+                        <i className="bi bi-trash" />
+                      </button>
+                    </>
+                  )}
+                </span>
+              </div>
+            ))}
+          </div>
+          <p className="muted small" style={{ marginTop: 10 }}>
+            Stats count votes, queue adds, playlist additions and now-playing marks made while "playing as" that player. Data is stored on the NAS and shared by everyone.
+          </p>
+        </>
+      )}
+
+      <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }}
+        onChange={e => {
+          const f = e.target.files?.[0];
+          if (f && uploadFor) uploadAvatar(uploadFor, f).catch(err => setMsg((err as Error).message));
+          e.target.value = '';
+          setUploadFor(null);
+        }} />
+
+      {confirmDel && (
+        <ConfirmDialog
+          title="Delete player?"
+          message={`Remove "${confirmDel.name}" and their stats? Their past votes/queue entries keep the old name.`}
+          confirmLabel={busy ? 'Deleting…' : 'Delete'}
+          onConfirm={() => remove(confirmDel)}
+          onCancel={() => setConfirmDel(null)}
+        />
+      )}
+      {rouletteFor && (
+        <RouletteModal name={rouletteFor} onQueued={setMsg} onClose={() => setRouletteFor(null)} />
+      )}
+    </div>
+  );
+}
+
+/** Roulette reveal — spins a weighted pick, lets the player reroll or queue it. */
+function RouletteModal({ name, onQueued, onClose }: {
+  name: string; onQueued: (msg: string) => void; onClose: () => void;
+}) {
+  const [song, setSong] = useState<RoulettePick | null>(null);
+  const [partner, setPartner] = useState<string | null>(null);
+  const [duetMode, setDuetMode] = useState(false);
+  const [spinning, setSpinning] = useState(true);
+  const [excluded, setExcluded] = useState<string[]>([]);
+  const [spins, setSpins] = useState(0);
+  const [err, setErr] = useState('');
+  const [queueing, setQueueing] = useState(false);
+  const swipe = useSwipeDown(onClose);
+
+  const spin = (ex: string[], duet = duetMode) => {
+    setSpinning(true); setErr('');
+    api.roulette(name, ex, duet)
+      .then(r => { setSong(r.song); setPartner(r.partner); setExcluded(x => [...x, r.song.id]); setSpins(s => s + 1); })
+      .catch(e => { setErr((e as Error).message); setSong(null); setPartner(null); })
+      .finally(() => setSpinning(false));
+  };
+  useEffect(() => { spin([]); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggleDuet = () => {
+    const next = !duetMode;
+    setDuetMode(next);
+    setExcluded([]);
+    setSpins(0);
+    spin([], next);
+  };
+
+  const queueIt = async () => {
+    if (!song) return;
+    setQueueing(true);
+    try {
+      const r = await api.rouletteQueue(name, song.id, duetMode ? partner ?? undefined : undefined);
+      const withPartner = duetMode && partner ? ` (with ${partner})` : '';
+      onQueued(r.pending
+        ? `🎲 "${song.title}" — ${song.artist} requested for ${name}${withPartner}, awaiting host approval.`
+        : `🎲 Queued "${song.title}" — ${song.artist} for ${name}${withPartner}!`);
+      onClose();
+    } catch (e) { setErr((e as Error).message); setQueueing(false); }
+  };
+
+  const cover = song?.hasCover ? mediaUrl(song.id, 'cover') : null;
+  // portal: this modal opens inside the players sheet, whose swipe style sets
+  // will-change:transform — an ancestor transform traps position:fixed, so
+  // without the portal the backdrop is clipped inside the sheet
+  return createPortal(
+    <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
+      <div className="modal roulette-modal" style={swipe.sheetStyle}
+        onClick={e => e.stopPropagation()} {...swipe.handlers}>
+        <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
+        <div className="body">
+          <h2 style={{ marginTop: 8 }}><i className="bi bi-dice-5" /> Roulette — {name}</h2>
+          <div className={`roulette-stage ${spinning ? 'spinning' : ''}`}>
+            {spinning ? (
+              <div className="roulette-spin"><i className="bi bi-dice-5-fill" /></div>
+            ) : song ? (
+              <>
+                <div className="roulette-cover" style={cover ? { backgroundImage: `url(${cover})` } : coverPh(cleanName(song.artist) || song.title).style}>
+                  {!cover && <span className="cover-ph">{coverPh(cleanName(song.artist) || song.title).initials}</span>}
+                  {song.duet && <span className="roulette-duet"><i className="bi bi-people" /> duet</span>}
+                </div>
+                <div className="roulette-title">{song.title}</div>
+                <div className="roulette-artist">{song.artist}</div>
+                <div className="roulette-chips">
+                  {song.genre && <span className="chip">{song.genre}</span>}
+                  {song.year && <span className="chip">{song.year}</span>}
+                </div>
+                {duetMode && (
+                  <div className="roulette-partner">
+                    {partner
+                      ? <><i className="bi bi-people" /> suggested partner: <strong>{partner}</strong></>
+                      : <span className="muted">no other players joined — sing both parts!</span>}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="empty"><i className="bi bi-dice-5" />{err || 'Nothing left to spin.'}</div>
+            )}
+          </div>
+          {err && song && <div className="notice err">{err}</div>}
+          <div className="actions" style={{ justifyContent: 'center' }}>
+            <button className={`btn ${duetMode ? 'primary' : ''}`} onClick={toggleDuet} disabled={spinning || queueing}
+              title="Spin duet songs with a suggested partner">
+              <i className="bi bi-people" /> Duet
+            </button>
+            <button className="btn" onClick={() => spin(excluded)} disabled={spinning || queueing || !!err && !song}>
+              <i className="bi bi-arrow-clockwise" /> {spins === 0 ? 'Spin' : 'Reroll'}{spins > 0 ? ` (${spins})` : ''}
+            </button>
+            <button className="btn primary" onClick={queueIt} disabled={!song || spinning || queueing}>
+              <i className="bi bi-check-lg" /> {queueing ? 'Queueing…' : 'Queue it'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integrations, onIntegrations, labs, onLabs, onOpenJumbo, onLibraryChanged, songs }: {
+  theme: string; onTheme: (t: string) => void; onClose: () => void;
+  songs?: Song[];
+  hiddenTabs: Set<string>; onToggleTab: (t: string) => void;
+  integrations: { musicbrainz: boolean; autoCover: boolean };
+  onIntegrations: (v: { musicbrainz: boolean; autoCover: boolean }) => void;
+  labs: Labs; onLabs: (v: Labs) => void; onOpenJumbo: () => void;
+  onLibraryChanged?: () => void;
+}) {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [status, setStatus] = useState<UsdxStatus | null>(null);
+  const [autoSync, setAutoSync] = useState(() => localStorage.getItem('usdx-autosync') === '1');
+  const [autoQueue, setAutoQueue] = useState<boolean | null>(null);
+  const [user, setUser] = useState('');
+  const [pass, setPass] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [llmOn, setLlmOn] = useState(false);
+  const [llmUrl, setLlmUrl] = useState('');
+  const [llmModel, setLlmModel] = useState('');
+  const [llmKey, setLlmKey] = useState('');
+  const [llmMsg, setLlmMsg] = useState('');
+  const [llmBusy, setLlmBusy] = useState(false);
+  const [hostPin, setHostPin] = useState('');
+  const [hostMsg, setHostMsg] = useState('');
+  const [isHost, setIsHost] = useState(() => !!localStorage.getItem('uq-host-pin'));
+  const [showRecap, setShowRecap] = useState(false);
+  const volTimer = useRef<number | undefined>(undefined);
+  const [page, setPage] = useState<'main' | 'integrations' | 'labs' | 'library' | 'jumbo' | 'a11y' | 'usdx'>('main');
+  const [jcfg, setJcfg] = useState<JumboCfg>(jumboCfg);
+  const setJumbo = (patch: Partial<JumboCfg>) => {
+    const next = { ...jcfg, ...patch };
+    setJcfg(next);
+    localStorage.setItem('uq-jumbo-cfg', JSON.stringify(next));
+  };
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const swipe = useSwipeDown(onClose, 90, e =>
+    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
+    !modalRef.current || modalRef.current.scrollTop <= 0);
+
+  useEffect(() => { modalRef.current?.scrollTo({ top: 0 }); }, [page]);
+
+  useEffect(() => {
+    api.settings().then(s => {
+      setSettings(s);
+      setUser(s.usdbUser ?? '');
+      setLlmOn(s.llm?.enabled ?? false);
+      setLlmUrl(s.llm?.baseUrl ?? '');
+      setLlmModel(s.llm?.model ?? '');
+    }).catch(() => setMsg('Failed to load settings'));
+    const stored = localStorage.getItem('uq-host-pin');
+    if (stored) {
+      api.verifyHost(stored).then(r => {
+        if (r.ok) setIsHost(true);
+        else { localStorage.removeItem('uq-host-pin'); setIsHost(false); }
+      }).catch(() => {});
+    }
+    api.status().then(setStatus).catch(() => {});
+    api.getAutoQueue().then(r => setAutoQueue(r.enabled)).catch(() => setAutoQueue(false));
+  }, []);
+
+  const toggleAutoQueue = () => {
+    setAutoQueue(v => {
+      const next = !(v ?? false);
+      api.setAutoQueue(next).then(r => setAutoQueue(r.enabled)).catch(() => setAutoQueue(v));
+      return next;
+    });
+  };
+
+  const toggleIntegration = (key: 'musicbrainz' | 'autoCover') => {
+    const next = { ...integrations, [key]: !integrations[key] };
+    onIntegrations(next);
+    api.saveSettings({ integrations: next }).catch(() => onIntegrations(integrations));
+  };
+
+  const toggleLab = (key: keyof Labs) => {
+    const next = { ...labs, [key]: !labs[key] };
+    onLabs(next);
+    api.saveSettings({ labs: next }).catch(() => onLabs(labs));
+  };
+
+  const toggleFairness = () => {
+    if (!settings) return;
+    const next = !settings.queue.fairness;
+    setSettings(s => s ? { ...s, queue: { ...s.queue, fairness: next } } : s);
+    api.saveSettings({ queue: { fairness: next } })
+      .catch(() => setSettings(s => s ? { ...s, queue: { ...s.queue, fairness: !next } } : s));
+  };
+
+  const setQueueCap = (n: number) => {
+    setSettings(s => s ? { ...s, queue: { ...s.queue, maxPerSinger: n } } : s);
+    api.saveSettings({ queue: { maxPerSinger: n } }).catch(() => {});
+  };
+
+  const setUsdx = (patch: { autoContinue?: number; deck?: boolean; joinCode?: boolean }) => {
+    setSettings(s => s ? { ...s, usdx: { autoContinue: 30, deck: true, joinCode: false, ...s.usdx, ...patch } } : s);
+    api.saveSettings({ usdx: patch }).catch(() => {});
+  };
+
+  const saveHostPin = async () => {
+    setHostMsg('');
+    try {
+      const pin = hostPin.trim();
+      if (settings?.host.pinSet) {
+        const r = await api.verifyHost(pin);
+        if (!r.ok) { setHostMsg('Wrong PIN.'); return; }
+        localStorage.setItem('uq-host-pin', pin);
+        setIsHost(true);
+        setHostMsg('This device is now a host.');
+      } else {
+        if (pin.length < 4) { setHostMsg('PIN must be at least 4 characters.'); return; }
+        await api.saveSettings({ host: { pin } });
+        localStorage.setItem('uq-host-pin', pin);
+        setIsHost(true);
+        setSettings(s => s ? { ...s, host: { ...s.host, pinSet: true } } : s);
+        setHostMsg('PIN set — this device is now a host.');
+      }
+      setHostPin('');
+    } catch (e) { setHostMsg((e as Error).message); }
+  };
+
+  const toggleApproval = async () => {
+    if (!settings) return;
+    try {
+      await api.saveSettings({ host: { approval: !settings.host.approval } });
+      setSettings(s => s ? { ...s, host: { ...s.host, approval: !s.host.approval } } : s);
+      setHostMsg('');
+    } catch (e) { setHostMsg((e as Error).message); }
+  };
+
+  const toggleSongApproval = async () => {
+    if (!settings) return;
+    try {
+      await api.saveSettings({ host: { songApproval: !settings.host.songApproval } });
+      setSettings(s => s ? { ...s, host: { ...s.host, songApproval: !s.host.songApproval } } : s);
+      setHostMsg('');
+    } catch (e) { setHostMsg((e as Error).message); }
+  };
+
+  const clearPin = async () => {
+    try {
+      await api.saveSettings({ host: { pin: '' } });
+      localStorage.removeItem('uq-host-pin');
+      setIsHost(false);
+      setSettings(s => s ? { ...s, host: { ...s.host, pinSet: false } } : s);
+      setHostMsg('PIN removed.');
+    } catch (e) { setHostMsg((e as Error).message); }
+  };
+
+  const saveLlm = async () => {
+    setLlmBusy(true); setLlmMsg('');
+    try {
+      await api.saveSettings({
+        llm: { enabled: llmOn, baseUrl: llmUrl.trim(), model: llmModel.trim(), ...(llmKey ? { key: llmKey } : {}) },
+      });
+      setLlmKey('');
+      setLlmMsg('Saved.');
+    } catch (e) { setLlmMsg((e as Error).message); }
+    finally { setLlmBusy(false); }
+  };
+
+  const testLlm = async () => {
+    setLlmBusy(true); setLlmMsg('');
+    try {
+      const r = await api.llmTest();
+      setLlmMsg(`Connected — ${r.models.length || 'endpoint OK'}${r.models.length ? ` model${r.models.length === 1 ? '' : 's'}: ${r.models.slice(0, 3).join(', ')}${r.models.length > 3 ? '…' : ''}` : ''}${r.modelFound ? '' : ' (configured model not listed)'}`);
+    } catch (e) { setLlmMsg(`Error: ${(e as Error).message}`); }
+    finally { setLlmBusy(false); }
+  };
+
+  const toggleAutoSync = () => {
+    setAutoSync(v => {
+      localStorage.setItem('usdx-autosync', v ? '0' : '1');
+      return !v;
+    });
+  };
+
+  const save = async () => {
+    setBusy(true); setMsg('');
+    try {
+      await api.saveSettings({ usdbUser: user.trim(), ...(pass ? { usdbPass: pass } : {}) });
+      setPass('');
+      setMsg('Saved.');
+      // try logging in right away so the Store tab is ready
+      try { await api.storeLogin(); setMsg('Saved — usdb login OK.'); }
+      catch { setMsg('Saved — usdb login failed, check credentials.'); }
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
+      <div className="modal" style={swipe.sheetStyle} ref={modalRef}
+        onClick={e => e.stopPropagation()} {...swipe.handlers}>
+        <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
+        <div className="body">
+          {page !== 'main' && (
+            <button className="settings-back" onClick={() => setPage('main')}>
+              <i className="bi bi-chevron-left" /> Settings
+            </button>
+          )}
+          {page === 'main' && (<>
+          <h2 style={{ marginTop: 8 }}>Settings</h2>
+          <h3 className="muted" style={{ fontSize: 14, margin: '14px 0 4px' }}>Appearance</h3>
+          <div className="actions" style={{ marginTop: 0 }}>
+            {(['dark', 'light', 'auto'] as const).map(t => (
+              <button key={t} className={`chip ${theme === t ? 'active' : ''}`}
+                onClick={() => onTheme(t)}>
+                {t === 'auto' ? 'Auto' : t[0].toUpperCase() + t.slice(1)}
+              </button>
+            ))}
+          </div>
+          <AccentPicker />
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Playback</h3>
+          <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <input type="checkbox" style={{ width: 'auto' }}
+              checked={localStorage.getItem('usdx-hide-videos') === '1'}
+              onChange={e => localStorage.setItem('usdx-hide-videos', e.target.checked ? '1' : '0')} />
+            <span>Hide music video previews in song view</span>
+          </label>
+
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Notifications</h3>
+          <PushToggle />
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Features</h3>
+          <div className="settings-menu">
+            <button className="settings-menu-row" onClick={() => setPage('integrations')}>
+              <i className="bi bi-puzzle" />
+              <span className="grow">
+                <strong>Integrations</strong>
+                <span className="muted">MusicBrainz, cover art, page visibility</span>
+              </span>
+              <i className="bi bi-chevron-right muted" />
+            </button>
+            {labs.enabled && labs.remote && (
+            <button className="settings-menu-row" onClick={() => setPage('usdx')}>
+              <i className="bi bi-controller" />
+              <span className="grow">
+                <strong>USDX remote</strong>
+                <span className="muted">Volume, pause, on-deck highlight, room code</span>
+              </span>
+              <i className="bi bi-chevron-right muted" />
+            </button>
+            )}
+            <button className="settings-menu-row" onClick={() => setPage('labs')}>
+              <i className="bi bi-flask" />
+              <span className="grow">
+                <strong>Labs</strong>
+                <span className="muted">Experimental features — AI assistant</span>
+              </span>
+              <i className="bi bi-chevron-right muted" />
+            </button>
+            <button className="settings-menu-row" onClick={() => setPage('library')}>
+              <i className="bi bi-archive" />
+              <span className="grow">
+                <strong>Library &amp; backup</strong>
+                <span className="muted">Trash, song-file backups, data export</span>
+              </span>
+              <i className="bi bi-chevron-right muted" />
+            </button>
+            <button className="settings-menu-row" onClick={() => setPage('a11y')}>
+              <i className="bi bi-universal-access" />
+              <span className="grow">
+                <strong>Accessibility</strong>
+                <span className="muted">Motion, text size, contrast</span>
+              </span>
+              <i className="bi bi-chevron-right muted" />
+            </button>
+          </div>
+
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Host controls</h3>
+          <p className="muted" style={{ fontSize: 13 }}>
+            {settings?.host.pinSet
+              ? isHost
+                ? 'This device is a host — destructive actions (clear queue, push, player delete, song delete, settings) are unlocked here.'
+                : 'A host PIN is set. Enter it to give this device host powers.'
+              : 'Set a PIN to lock destructive actions (clear queue, push, player delete, song delete, settings) behind the host.'}
+          </p>
+          <div className="actions" style={{ marginTop: 4, alignItems: 'center' }}>
+            {(!settings?.host.pinSet || !isHost) && (
+              <label className="field" style={{ flex: '1 1 160px', marginBottom: 0 }}>
+                <span>{settings?.host.pinSet ? 'Host PIN' : 'Set a host PIN'}</span>
+                <input type="password" inputMode="numeric" autoComplete="off"
+                  value={hostPin} onChange={e => setHostPin(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && saveHostPin()}
+                  placeholder={settings?.host.pinSet ? 'enter PIN' : 'min 4 chars'} />
+              </label>
+            )}
+            {(!settings?.host.pinSet || !isHost) && (
+              <button className="btn small primary" onClick={saveHostPin} disabled={!hostPin.trim()}>
+                {settings?.host.pinSet ? 'Become host' : 'Set PIN'}
+              </button>
+            )}
+            {isHost && <span className="chip active"><i className="bi bi-shield-check" /> Host device</span>}
+            {isHost && settings?.host.pinSet && (
+              <button className="btn small" onClick={clearPin}>Remove PIN</button>
+            )}
+          </div>
+          <div className="actions" style={{ marginTop: 8 }}>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="New players wait for a host to approve them before joining the roster">
+              <input type="checkbox" checked={settings?.host.approval ?? false}
+                onChange={toggleApproval} disabled={!!settings?.host.pinSet && !isHost} />
+              Approve new players
+            </label>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="Guest queue adds wait in Song requests — the host approves them into the real queue">
+              <input type="checkbox" checked={settings?.host.songApproval ?? false}
+                onChange={toggleSongApproval} disabled={!!settings?.host.pinSet && !isHost} />
+              Approve song requests
+            </label>
+          </div>
+          {hostMsg && <div className="notice">{hostMsg}</div>}
+
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>usdb store (usdb.animux.de)</h3>
+          <p className="muted" style={{ fontSize: 13 }}>Login for the Store tab. Create a free account on usdb.animux.de if you don't have one.</p>
+          <label className="field">
+            <span>Username</span>
+            <input value={user} onChange={e => setUser(e.target.value)} autoComplete="username" />
+          </label>
+          <label className="field">
+            <span>Password {settings?.usdbPassSet && <em>(saved — leave blank to keep)</em>}</span>
+            <input type="password" value={pass} onChange={e => setPass(e.target.value)}
+              autoComplete="current-password" placeholder={settings?.usdbPassSet ? '••••••••' : ''} />
+          </label>
+          {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
+          <div className="actions">
+            <button className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+          </div>
+          {settings && <div className="muted small">Stored at {settings.settingsPath}</div>}
+
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>UltraStar Deluxe bridge</h3>
+          {status?.usdx ? (
+            <div className="file-checks">
+              <div className={`file-check ${status.usdx.fileFound ? 'ok' : 'bad'}`}>
+                <i className={`bi ${status.usdx.fileFound ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill'}`} />
+                <span>
+                  {status.usdx.fileFound
+                    ? `Bridge file found — ${status.usdx.state === 'playing' ? 'playing' : 'idle'}`
+                    : 'No bridge file — is the patched USDX build running with the songs share mounted?'}
+                </span>
+              </div>
+              {status.usdx.fileFound && status.usdx.lastWrite && (
+                <div className="file-check muted">
+                  <i className="bi bi-clock-history" />
+                  <span>
+                    Last update {Math.max(0, Math.round((Date.now() - status.usdx.lastWrite) / 1000))}s ago
+                    {status.usdx.state === 'playing' && status.usdx.artist
+                      ? ` — ${status.usdx.artist} - ${status.usdx.title}${status.usdx.matchedSong ? '' : ' (not in library)'}`
+                      : ''}
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : <div className="muted small">Loading…</div>}
+
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Queue link</h3>
+          <p className="muted" style={{ fontSize: 13 }}>
+            {status
+              ? `${status.songCount} songs · ${status.playlistCount} playlists in library`
+                + (status.partyQueue
+                  ? ` · Party Queue.upl: ${status.partyQueue.entries} songs`
+                    + (status.lastPushAt ? ` · last push ${new Date(status.lastPushAt).toLocaleTimeString()}` : '')
+                  : ' · Party Queue.upl not created yet')
+              : 'Loading…'}
+          </p>
+          <div className="actions" style={{ marginTop: 4 }}>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="Automatically push queue changes to the Party Queue playlist">
+              <input type="checkbox" checked={autoSync} onChange={toggleAutoSync} /> Auto-sync queue
+            </label>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="Automatically start the top queued song in USDX when the previous one ends">
+              <input type="checkbox" checked={autoQueue ?? false} onChange={toggleAutoQueue} /> Auto-play in USDX
+            </label>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="Round-robin: everyone's first song plays before anyone's second, so nobody can stack the queue">
+              <input type="checkbox" checked={settings?.queue.fairness ?? false} onChange={toggleFairness} /> Fair queue
+            </label>
+            <label className="chip" style={{ cursor: 'default', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="Max queued songs one singer can have at once — 0 = unlimited">
+              Max per singer
+              <input type="number" min={0} max={20} value={settings?.queue.maxPerSinger ?? 0}
+                onChange={e => setQueueCap(Math.max(0, Math.min(20, Number(e.target.value) || 0)))}
+                disabled={!!settings?.host.pinSet && !isHost} style={{ width: 46 }} />
+            </label>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="When the queue empties, auto-queue a roulette-weighted pick for whoever's sung least tonight">
+              <input type="checkbox" checked={settings?.queue.autopilot ?? false}
+                onChange={e => {
+                  const v = e.target.checked;
+                  setSettings(s => s ? { ...s, queue: { ...s.queue, autopilot: v } } : s);
+                  api.saveSettings({ queue: { autopilot: v } }).catch(() => {});
+                }}
+                disabled={!!settings?.host.pinSet && !isHost} /> Autopilot
+            </label>
+          </div>
+          </>)}
+
+          {page === 'usdx' && labs.enabled && labs.remote && (<>
+          <h2 style={{ marginTop: 8 }}>USDX remote</h2>
+          <p className="muted" style={{ fontSize: 13 }}>
+            Controls for the patched USDX build — volume, pause, and how the TV behaves between songs.
+          </p>
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Playback control</h3>
+          <div className="actions" style={{ marginTop: 4 }}>
+            <label className="chip" style={{ cursor: 'default', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="USDX master volume — applies immediately (needs the remote lab on)">
+              Volume
+              <input type="range" min={0} max={100} defaultValue={100} style={{ width: 110 }}
+                disabled={!!settings?.host.pinSet && !isHost}
+                onChange={e => { const v = Number(e.target.value); volTimer.current && clearTimeout(volTimer.current); volTimer.current = window.setTimeout(() => api.usdxVolume(v).catch(() => {}), 150); }} />
+            </label>
+            <button className="btn small" title="Toggle pause on the sing screen"
+              onClick={() => { api.usdxCommand('pause').then(() => setMsg('Pause toggled.')).catch(e => setMsg((e as Error).message)); }}>
+              <i className="bi bi-pause-circle" /> Pause
+            </button>
+            <button className="btn small" title="Jump straight to the score screen"
+              onClick={() => { api.usdxCommand('skip').then(() => setMsg('Skipped to results.')).catch(e => setMsg((e as Error).message)); }}>
+              <i className="bi bi-skip-forward-circle" /> Skip to scores
+            </button>
+            <button className="btn small" title="Stop playback and return USDX to the song browser"
+              onClick={() => { api.usdxCommand('stop').then(() => setMsg('Stop sent to USDX.')).catch(e => setMsg((e as Error).message)); }}>
+              <i className="bi bi-stop-circle" /> Stop USDX
+            </button>
+          </div>
+
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Browse from the couch</h3>
+          <DeckSearch songs={songs ?? []} onMsg={setMsg} />
+
+          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>On-screen behaviour</h3>
+          <div className="toggle-list">
+            <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <input type="checkbox" style={{ width: 'auto' }}
+                checked={settings?.usdx?.deck ?? true}
+                onChange={() => setUsdx({ deck: !(settings?.usdx?.deck ?? true) })}
+                disabled={!!settings?.host.pinSet && !isHost} />
+              <span>On-deck highlight — the next queued song is highlighted on the TV's song browser</span>
+            </label>
+            <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <input type="checkbox" style={{ width: 'auto' }}
+                checked={settings?.usdx?.joinCode ?? false}
+                onChange={() => setUsdx({ joinCode: !(settings?.usdx?.joinCode ?? false) })}
+                disabled={!!settings?.host.pinSet && !isHost} />
+              <span>Room code — rotating 4-letter code on the name screen; new players must enter it to join</span>
+            </label>
+            <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <span style={{ minWidth: 110 }}>Results linger</span>
+              <input type="number" min={0} max={300} value={settings?.usdx?.autoContinue ?? 30}
+                onChange={e => setUsdx({ autoContinue: Math.max(0, Math.min(300, Number(e.target.value) || 0)) })}
+                disabled={!!settings?.host.pinSet && !isHost} style={{ width: 70 }} />
+              <span className="muted small">seconds on the score screen before returning to the browser — 0 = never</span>
+            </label>
+          </div>
+          </>)}
+
+          {page === 'integrations' && (<>
+          <h2 style={{ marginTop: 8 }}>Integrations</h2>
+          <div className="file-checks">
+            <div className={`file-check ${integrations.musicbrainz ? 'ok' : 'muted'}`}>
+              <i className="bi bi-database" />
+              <span>
+                <strong>MusicBrainz</strong> — paste a release link (musicbrainz.org/release/…)
+                in a song's Edit panel to pull artist/title/album/year and cover art
+                (coverartarchive.org). No API key needed. The link is saved on the song
+                as <code>#MUSICBRAINZ</code>.{' '}
+                <a href="https://musicbrainz.org" target="_blank" rel="noreferrer">musicbrainz.org</a>
+              </span>
+            </div>
+            <div className={`file-check ${integrations.autoCover ? 'ok' : 'muted'}`}>
+              <i className="bi bi-image" />
+              <span>
+                <strong>Automatic cover art</strong> — "Fetch cover art" on a song tries
+                Deezer first, then iTunes artwork. No API key needed.
+              </span>
+            </div>
+          </div>
+          <div className="actions" style={{ marginTop: 8 }}>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="MusicBrainz metadata + cover art lookup in the song Edit panel">
+              <input type="checkbox" checked={integrations.musicbrainz}
+                onChange={() => toggleIntegration('musicbrainz')} />
+              MusicBrainz
+            </label>
+            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+              title="Deezer / iTunes cover art fetch on songs missing covers">
+              <input type="checkbox" checked={integrations.autoCover}
+                onChange={() => toggleIntegration('autoCover')} />
+              Automatic cover art
+            </label>
+          </div>
+          <h4 className="muted" style={{ fontSize: 13, margin: '16px 0 4px' }}>Pages</h4>
+          <p className="muted" style={{ fontSize: 13 }}>Show or hide tabs in the main menu.</p>
+          <div className="actions" style={{ marginTop: 0 }}>
+            {([['artists', 'Artists'], ['albums', 'Albums'], ['history', 'History'], ['playlists', 'Playlists'], ['store', 'Store']] as const)
+              .map(([key, label]) => (
+                <label key={key} className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+                  title={`${hiddenTabs.has(key) ? 'Show' : 'Hide'} the ${label} tab`}>
+                  <input type="checkbox" checked={!hiddenTabs.has(key)} onChange={() => onToggleTab(key)} />
+                  {label}
+                </label>
+              ))}
+          </div>
+          </>)}
+
+          {page === 'labs' && (<>
+          <h2 style={{ marginTop: 8 }}>Labs</h2>
+          <p className="muted" style={{ fontSize: 13 }}>Experimental features — may change or break.</p>
+          <div className="file-checks">
+            <div className={`file-check ${llmOn ? 'ok' : 'muted'}`}>
+              <i className="bi bi-robot" />
+              <span>
+                <strong>AI assistant</strong> — connect an OpenAI-compatible endpoint
+                (Ollama, LM Studio, OpenAI…) for upcoming smart features like
+                auto-tagging and metadata cleanup.
+              </span>
+            </div>
+          </div>
+          <div className="toggle-list" style={{ marginTop: 8 }}>
+            <Toggle on={llmOn} onChange={() => setLlmOn(!llmOn)}
+              label="Enable AI assistant" />
+          </div>
+          {llmOn && (
+            <>
+              <label className="field">
+                <span>Base URL</span>
+                <input value={llmUrl} onChange={e => setLlmUrl(e.target.value)}
+                  placeholder="http://192.168.50.251:11434/v1" />
+              </label>
+              <label className="field">
+                <span>Model</span>
+                <input value={llmModel} onChange={e => setLlmModel(e.target.value)}
+                  placeholder="llama3.1, qwen2.5, gpt-4o-mini…" />
+              </label>
+              <label className="field">
+                <span>API key {settings?.llm.keySet && <em>(saved — leave blank to keep)</em>}</span>
+                <input type="password" value={llmKey} onChange={e => setLlmKey(e.target.value)}
+                  autoComplete="off" placeholder={settings?.llm.keySet ? '••••••••' : 'optional for local endpoints'} />
+              </label>
+              <div className="actions" style={{ marginTop: 4 }}>
+                <button className="btn small primary" onClick={saveLlm} disabled={llmBusy}>
+                  {llmBusy ? 'Working…' : 'Save'}
+                </button>
+                <button className="btn small" onClick={testLlm} disabled={llmBusy || !llmUrl.trim()}>
+                  <i className="bi bi-plug" /> Test connection
+                </button>
+              </div>
+              {llmMsg && <div className="notice">{llmMsg}</div>}
+            </>
+          )}
+
+          <h4 className="muted" style={{ fontSize: 13, margin: '18px 0 4px' }}>Features</h4>
+          <div className="toggle-list" style={{ marginTop: 4 }}>
+            <Toggle on={labs.enabled} onChange={() => toggleLab('enabled')}
+              label="Experimental features" desc="Master switch — turn on to enable the features below. Labs features may be rough around the edges." />
+            <Toggle on={labs.suggester} disabled={!labs.enabled} onChange={() => toggleLab('suggester')}
+              label="Song suggester" desc="Describe a mood — the AI picks songs. Needs the AI assistant connected." />
+            <Toggle on={labs.cleanup} disabled={!labs.enabled} onChange={() => toggleLab('cleanup')}
+              label="Cleanup tool" desc="AI scan for metadata issues with proposed fixes. Needs the AI assistant." />
+            <Toggle on={labs.remote} disabled={!labs.enabled} onChange={() => toggleLab('remote')}
+              label="USDX remote" desc="Pause, skip, restart and stop buttons beside the queue pill." />
+            <Toggle on={labs.jumbotron} disabled={!labs.enabled} onChange={() => toggleLab('jumbotron')}
+              label="Jumbotron" desc="Big-screen info page: QR to join, now playing, next 3 up." />
+            <Toggle on={labs.reactions} disabled={!labs.enabled || !labs.jumbotron} onChange={() => toggleLab('reactions')}
+              label="Live reactions" desc="Emoji taps float onto the jumbotron. Needs Jumbotron on." />
+            <Toggle on={labs.recap} disabled={!labs.enabled} onChange={() => toggleLab('recap')}
+              label="Session recap" desc="End-of-night stats card: top singer, best score, party MVP." />
+            <Toggle on={labs.roulette} disabled={!labs.enabled} onChange={() => toggleLab('roulette')}
+              label="Karaoke roulette" desc="Dice button on each player — queues a random pick weighted to their genres." />
+            <Toggle on={labs.mic} disabled={!labs.enabled} onChange={() => toggleLab('mic')}
+              label="Phone as mic" desc="Streams the phone mic to USDX via the bridge script — needs HTTPS or localhost." />
+            <Toggle on={labs.photos} disabled={!labs.enabled || !labs.jumbotron} onChange={() => toggleLab('photos')}
+              label="Photo memories" desc="Crowd-cam snapshots through the night land on the recap card. Needs Jumbotron + crowd cam on." />
+
+          </div>
+          {labs.enabled && labs.mic && (
+            <div className="actions" style={{ marginTop: 8 }}>
+              <button className="btn small" onClick={() => window.open(`${location.origin}${location.pathname}#mic`, '_blank')}>
+                <i className="bi bi-mic" /> Open mic page
+              </button>
+              <span className="muted small" style={{ alignSelf: 'center' }}>
+                Guests open <code>#mic</code> — needs HTTPS/localhost for mic access.
+              </span>
+            </div>
+          )}
+          {labs.enabled && labs.suggester && <LabsSuggest />}
+          {labs.enabled && labs.cleanup && <LabsCleanup onChanged={onLibraryChanged} />}
+          {labs.enabled && (labs.jumbotron || labs.recap) && (
+            <div className="actions" style={{ marginTop: 8 }}>
+              {labs.jumbotron && (<>
+                <button className="btn small primary" onClick={onOpenJumbo}>
+                  <i className="bi bi-tv" /> Open jumbotron
+                </button>
+                <button className="btn small" onClick={() => window.open(
+                  `${location.origin}${location.pathname}?jumbo=1`,
+                  'uq-jumbotron', 'popup=yes,width=1400,height=860')}>
+                  <i className="bi bi-box-arrow-up-right" /> Pop out window
+                </button>
+              </>)}
+              {labs.recap && (
+                <button className="btn small" onClick={() => setShowRecap(true)}>
+                  <i className="bi bi-stars" /> View tonight's recap
+                </button>
+              )}
+            </div>
+          )}
+          {labs.enabled && labs.jumbotron && (
+            <p className="muted" style={{ fontSize: 13 }}>
+              Tip: open the jumbotron on the host's display — it updates live as the
+              queue and now-playing change{labs.reactions ? ', and shows emoji reactions' : ''}.
+            </p>
+          )}
+          {!labs.enabled && (
+            <p className="muted" style={{ fontSize: 13 }}>
+              Labs is off — flip "Experimental features" above to unlock these switches.
+            </p>
+          )}
+          {labs.enabled && labs.jumbotron && (
+            <button className="settings-menu-row" onClick={() => setPage('jumbo')} style={{ marginTop: 10 }}>
+              <i className="bi bi-tv" />
+              <span className="grow">
+                <strong>Jumbotron display</strong>
+                <span className="muted">Attract loop, crowd cam — settings for this device</span>
+              </span>
+              <i className="bi bi-chevron-right" />
+            </button>
+          )}
+          </>)}
+          {page === 'jumbo' && (<>
+            <h2 style={{ marginTop: 8 }}>Jumbotron display</h2>
+            <p className="muted" style={{ fontSize: 13 }}>
+              These apply to <strong>this device's</strong> jumbotron window — set them on the laptop/iPad driving the TV.
+            </p>
+            <div className="toggle-list">
+              <Toggle on={jcfg.attract !== false} onChange={() => setJumbo({ attract: jcfg.attract === false })}
+                label="Attract loop" desc="Between songs, rotate up-next, the join QR and tonight's top singers." />
+              <Toggle on={jcfg.cam === true} onChange={() => setJumbo({ cam: jcfg.cam !== true })}
+                label="Crowd cam" desc="Between songs, show this device's camera on the big screen." />
+              {jcfg.cam && (
+                <div className="chip-row" style={{ marginTop: 8 }}>
+                  <span className="muted" style={{ fontSize: 13 }}>Camera:</span>
+                  {(['user', 'environment'] as const).map(f => (
+                    <button key={f} className={`chip ${jcfg.camFacing ?? 'user' === f ? 'active' : ''}`}
+                      onClick={() => setJumbo({ camFacing: f })}>
+                      {f === 'user' ? 'Front' : 'Rear'}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <p className="muted" style={{ fontSize: 13, marginTop: 12 }}>
+              The browser asks for camera permission the first time — the feed never leaves this device.
+            </p>
+          </>)}
+          {page === 'a11y' && (<>
+            <h2 style={{ marginTop: 8 }}>Accessibility</h2>
+            <SettingsA11y />
+          </>)}
+          {page === 'library' && (<>
+            <h2 style={{ marginTop: 8 }}>Library &amp; backup</h2>
+            <SettingsLibrary onChanged={onLibraryChanged} />
+          </>)}
+        </div>
+      </div>
+      {showRecap && <RecapModal onClose={() => setShowRecap(false)} />}
+    </div>
+  );
+}
+
+const BACKUP_LABELS: Record<string, string> = {
+  settings: 'Settings, queue & song links',
+  players: 'Players, stats & achievements',
+  history: 'Sing history',
+  reactions: 'Reactions log',
+  scores: 'Synced USDX scores',
+  autoqueue: 'Auto-queue flag',
+  videoSpecs: 'Video-spec cache',
+  trashMeta: 'Trash list',
+  avatars: 'Player avatar images',
+};
+
+/** Per-device web-push toggle — "you're up next" alerts on the lock screen. */
+function PushToggle() {
+  const [on, setOn] = useState(() => localStorage.getItem('uq-push') === '1');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+
+  const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+  const urlB64 = (s: string) => {
+    const pad = '='.repeat((4 - (s.length % 4)) % 4);
+    const b64 = (s + pad).replace(/-/g, '+').replace(/_/g, '/');
+    return Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  };
+
+  const enable = async () => {
+    setBusy(true); setNote('');
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { setNote('Notifications blocked — enable them for this site in browser settings.'); return; }
+      const reg = await navigator.serviceWorker.ready;
+      const { key } = await api.pushKey();
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64(key) });
+      await api.pushSubscribe(sub.toJSON() as PushSubscriptionJSON, voterName() || 'Guest');
+      localStorage.setItem('uq-push', '1');
+      setOn(true);
+      setNote('On — you\'ll get a lock-screen alert when your song is up.');
+    } catch (e) { setNote(`Couldn't enable: ${(e as Error).message}`); }
+    finally { setBusy(false); }
+  };
+
+  const disable = async () => {
+    setBusy(true); setNote('');
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) { await api.pushUnsubscribe(sub.endpoint).catch(() => {}); await sub.unsubscribe().catch(() => {}); }
+      localStorage.removeItem('uq-push');
+      setOn(false);
+    } finally { setBusy(false); }
+  };
+
+  if (!supported) return <p className="muted small">Push notifications aren't supported in this browser. On iOS, add UltraQueue to your Home Screen first.</p>;
+
+  return (
+    <>
+      <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <input type="checkbox" style={{ width: 'auto' }} checked={on} disabled={busy}
+          onChange={e => e.target.checked ? enable() : disable()} />
+        <span>Alert me when my song is up — even when the app is closed</span>
+      </label>
+      {note && <p className="muted small">{note}</p>}
+      {on && <p className="muted small">Alerts go to the name you're playing as ({voterName() || 'Guest'}).</p>}
+    </>
+  );
+}
+
+function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
+  const [trash, setTrash] = useState<TrashItem[] | null>(null);
+  const [parts, setParts] = useState<{ key: string; size: number }[] | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set(['settings', 'players', 'history', 'avatars']));
+  const [auto, setAuto] = useState<boolean | null>(null);
+  const [videos, setVideos] = useState<VideoStatus | null>(null);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const load = () => api.trash().then(r => setTrash(r.items)).catch(() => setTrash([]));
+  const loadVideos = () => api.libraryVideos().then(setVideos).catch(() => setVideos(null));
+  useEffect(() => {
+    load();
+    loadVideos();
+    api.backupParts().then(r => setParts(r.parts)).catch(() => setParts([]));
+    api.settings().then(s => setAuto(s.backup?.auto ?? false)).catch(() => setAuto(false));
+  }, []);
+
+  // poll job progress while the video queue is active
+  useEffect(() => {
+    if (!videos?.jobs.some(j => j.status === 'queued' || j.status === 'downloading')) return;
+    const t = setInterval(loadVideos, 3000);
+    return () => clearInterval(t);
+  }, [videos]);
+
+  const toggleAuto = () => {
+    const next = !auto;
+    setAuto(next);
+    api.saveSettings({ backup: { auto: next } }).catch(() => setAuto(!next));
+  };
+
+  const act = async (fn: () => Promise<unknown>) => {
+    try { await fn(); } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+    load(); onChanged?.();
+  };
+
+  const togglePart = (k: string) => setPicked(prev => {
+    const next = new Set(prev);
+    next.has(k) ? next.delete(k) : next.add(k);
+    return next;
+  });
+
+  const download = async () => {
+    setBusy(true); setMsg('');
+    try {
+      const bundle = await api.backupExport([...picked]);
+      const blob = new Blob([JSON.stringify(bundle)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `ultraqueue-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click(); URL.revokeObjectURL(a.href);
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+    finally { setBusy(false); }
+  };
+
+  const restore = async (file: File) => {
+    setBusy(true); setMsg('');
+    try {
+      const bundle = JSON.parse(await file.text());
+      const r = await api.backupRestore(bundle);
+      setMsg(`Restored ${r.restored.join(', ') || 'nothing'} — restarting, the page will reload.`);
+      setTimeout(() => location.reload(), 4000);
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+    finally { setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
+  };
+
+  const fetching = videos?.jobs.some(j => j.status === 'queued' || j.status === 'downloading') ?? false;
+  const jobIcon = (s: VideoJob['status']) =>
+    s === 'done' ? 'bi-check-circle-fill' : s === 'failed' ? 'bi-x-circle-fill'
+    : s === 'downloading' ? 'bi-arrow-down-circle-fill' : 'bi-clock';
+
+  return (
+    <>
+      {videos && (videos.fetchable.length > 0 || videos.noRef > 0 || videos.jobs.length > 0) && (
+        <>
+          <h3 className="muted" style={{ fontSize: 14, margin: '0 0 4px' }}>Music videos</h3>
+          <p className="muted" style={{ fontSize: 13 }}>
+            {videos.withVideo} of {videos.total} songs have a video file.
+            {videos.fetchable.length > 0 && ` ${videos.fetchable.length} have a video reference that can be fetched.`}
+            {videos.noRef > 0 && ` ${videos.noRef} have no video reference.`}
+          </p>
+          {videos.fetchable.length > 0 && (
+            <div className="actions" style={{ marginBottom: 10 }}>
+              <button className="btn small primary" disabled={fetching}
+                onClick={() => api.fetchVideos().then(loadVideos).catch(e => setMsg(`Error: ${(e as Error).message}`))}>
+                <i className="bi bi-download" /> {fetching ? 'Fetching…' : `Fetch ${videos.fetchable.length} missing videos`}
+              </button>
+            </div>
+          )}
+          {videos.jobs.length > 0 && (
+            <div className="list" style={{ marginBottom: 14 }}>
+              {videos.jobs.slice(-8).reverse().map(j => (
+                <div className="list-item" key={j.songId}>
+                  <div className="grow">
+                    <div className="t">{j.title}</div>
+                    <div className="s">{j.artist}{j.error ? ` — ${j.error}` : ''}</div>
+                  </div>
+                  <i className={`bi ${jobIcon(j.status)}`} style={{ opacity: j.status === 'queued' ? 0.4 : 1 }} />
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      <p className="muted" style={{ fontSize: 13 }}>
+        Deleted songs move here — they purge automatically after 30 days.
+      </p>
+      {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
+      {!trash ? <SkeletonRows count={2} /> : trash.length === 0 ? (
+        <div className="empty"><i className="bi bi-trash" />Trash is empty — deleted songs land here for 30 days.</div>
+      ) : (
+        <div className="list">
+          {trash.map(t => (
+            <div className="list-item" key={t.folder}>
+              <div className="grow">
+                <div className="t">{t.title}</div>
+                <div className="s">{t.artist || '—'} · purges in {t.daysLeft}d</div>
+              </div>
+              <button className="btn small" title="Delete forever"
+                onClick={() => act(() => api.deleteTrash(t.folder))}><i className="bi bi-x-lg" /></button>
+              <button className="btn small primary" onClick={() => act(() => api.restoreTrash(t.folder))}>
+                <i className="bi bi-arrow-counterclockwise" /> Restore
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>UltraQueue data backup</h3>
+      {auto !== null && (
+        <Toggle on={auto} onChange={toggleAuto}
+          label="Daily auto-backup" desc="Writes a full backup into .ultraqueue-backups/ on the NAS every day, keeps the last 30." />
+      )}
+      <p className="muted" style={{ fontSize: 13 }}>
+        Pick what to include, then export a .json you can restore later (e.g. after a reinstall).
+        Song files and tag backups stay on the NAS drive itself.
+      </p>
+      {parts && (
+        <div className="file-checks">
+          {parts.filter(p => BACKUP_LABELS[p.key]).map(p => (
+            <label className="file-check" key={p.key} style={{ cursor: 'pointer' }}>
+              <input type="checkbox" checked={picked.has(p.key)} onChange={() => togglePart(p.key)} />
+              <i className="bi bi-file-json" />
+              <span className="grow">{BACKUP_LABELS[p.key]}</span>
+              <span className="muted small">{p.key === 'avatars' ? `${p.size} files` : p.size ? `${Math.round(p.size / 1024)} KB` : '—'}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      <div className="actions" style={{ marginTop: 8 }}>
+        <button className="btn small primary" onClick={download} disabled={busy || picked.size === 0}>
+          <i className="bi bi-download" /> Export backup
+        </button>
+        <button className="btn small" onClick={() => fileRef.current?.click()} disabled={busy}>
+          <i className="bi bi-upload" /> Restore from file
+        </button>
+        <input ref={fileRef} type="file" accept="application/json,.json" style={{ display: 'none' }}
+          onChange={e => e.target.files?.[0] && restore(e.target.files[0])} />
+      </div>
+    </>
+  );
+}
+
+/** Accessibility prefs — device-local (localStorage), applied as classes on
+    <html>. Boot-time application lives in App. */
+const ACCENTS: [string, string][] = [
+  ['#8b5cf6', '#ec4899'], ['#3b82f6', '#06b6d4'], ['#22c55e', '#84cc16'],
+  ['#f59e0b', '#ef4444'], ['#ef4444', '#ec4899'], ['#06b6d4', '#8b5cf6'],
+  ['#f97316', '#facc15'], ['#e2e8f0', '#94a3b8'],
+];
+
+function applyAccent(pair: [string, string] | null) {
+  const r = document.documentElement.style;
+  if (pair) { r.setProperty('--accent', pair[0]); r.setProperty('--accent2', pair[1]); }
+  else { r.removeProperty('--accent'); r.removeProperty('--accent2'); }
+}
+
+function AccentPicker() {
+  const [cur, setCur] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('uq-accent') ?? 'null') as [string, string] | null; }
+    catch { return null; }
+  });
+  const pick = (pair: [string, string] | null) => {
+    setCur(pair);
+    applyAccent(pair);
+    if (pair) localStorage.setItem('uq-accent', JSON.stringify(pair));
+    else localStorage.removeItem('uq-accent');
+  };
+  return (
+    <div className="accent-row">
+      {ACCENTS.map(pair => (
+        <button key={pair[0]} className={`accent-swatch${cur?.[0] === pair[0] ? ' on' : ''}`}
+          style={{ background: `linear-gradient(135deg, ${pair[0]}, ${pair[1]})` }}
+          title={`Accent ${pair[0]}`} onClick={() => pick(pair)} />
+      ))}
+      <button className={`accent-swatch reset${!cur ? ' on' : ''}`} title="Default accent"
+        onClick={() => pick(null)}><i className="bi bi-arrow-counterclockwise" /></button>
+    </div>
+  );
+}
+
+/** Search the library and highlight a song in USDX's browser via the deck command. */
+function DeckSearch({ songs, onMsg }: { songs: Song[]; onMsg: (m: string) => void }) {
+  const [q, setQ] = useState('');
+  const [sent, setSent] = useState<string | null>(null);
+  const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = terms.length
+    ? songs.filter(s => {
+        const hay = `${s.artist} ${s.title} ${cleanName(s.artist)} ${cleanName(s.title)}`.toLowerCase();
+        return terms.every(t => hay.includes(t));
+      }).slice(0, 6)
+    : [];
+  const deck = (s: Song) => {
+    api.usdxCommand('deck', s.id)
+      .then(() => { setSent(s.id); setTimeout(() => setSent(null), 2500); onMsg(`"${s.title}" highlighted on the TV browser.`); })
+      .catch(e => onMsg((e as Error).message));
+  };
+  return (
+    <div className="settings-section" style={{ gap: 8 }}>
+      <div className="search-row">
+        <input placeholder="Type a song or artist — send it to the TV browser…"
+          value={q} onChange={e => setQ(e.target.value)} />
+      </div>
+      {hits.map(s => (
+        <div className="list-item" key={s.id}>
+          <div className="grow">
+            <div className="t">{s.title}</div>
+            <div className="s">{s.artist}</div>
+          </div>
+          <button className="btn small primary" onClick={() => deck(s)}>
+            <i className={`bi ${sent === s.id ? 'bi-check-lg' : 'bi-display'}`} /> {sent === s.id ? 'Sent' : 'Send to TV'}
+          </button>
+        </div>
+      ))}
+      {terms.length > 0 && hits.length === 0 && <div className="muted small">No matches.</div>}
+    </div>
+  );
+}
+
+function SettingsA11y() {
+  const [a11y, setA11y] = useState(() => ({
+    motion: localStorage.getItem('uq-a11y-motion') === '1',
+    text: localStorage.getItem('uq-a11y-text') === '1',
+    contrast: localStorage.getItem('uq-a11y-contrast') === '1',
+    amoled: localStorage.getItem('uq-a11y-amoled') === '1',
+  }));
+  const set = (k: keyof typeof a11y) => {
+    const v = !a11y[k];
+    setA11y(s => ({ ...s, [k]: v }));
+    localStorage.setItem(`uq-a11y-${k}`, v ? '1' : '0');
+    document.documentElement.classList.toggle(`a11y-${k}`, v);
+  };
+  return (
+    <>
+      <p className="muted" style={{ fontSize: 13 }}>
+        These apply instantly and are saved on this device only.
+      </p>
+      <div className="settings-section">
+        <Toggle on={a11y.motion} onChange={() => set('motion')}
+          label="Reduce motion" desc="Turns off animations, sheet slides and pop effects — same as the system reduced-motion setting." />
+        <Toggle on={a11y.text} onChange={() => set('text')}
+          label="Larger text" desc="Scales the whole interface up ~10%." />
+        <Toggle on={a11y.contrast} onChange={() => set('contrast')}
+          label="Higher contrast" desc="Brighter secondary text and stronger borders." />
+        <Toggle on={a11y.amoled} onChange={() => set('amoled')}
+          label="AMOLED black" desc="Pure-black backgrounds — saves battery and looks sharp on OLED screens." />
+      </div>
+    </>
+  );
+}
+
+function Toggle({ on, onChange, disabled, label, desc }: {
+  on: boolean; onChange: () => void; disabled?: boolean; label: string; desc?: string;
+}) {
+  return (
+    <button type="button" role="switch" aria-checked={on} disabled={disabled}
+      className={`toggle-row ${on ? 'on' : ''}`} onClick={onChange}>
+      <span className="toggle-text">
+        <strong>{label}</strong>
+        {desc && <em>{desc}</em>}
+      </span>
+      <span className="switch"><span className="knob" /></span>
+    </button>
+  );
+}
+
+// ---------- Labs: AI song suggester ----------
+
+function LabsSuggest() {
+  const [prompt, setPrompt] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [picks, setPicks] = useState<{ song: Song; reason: string }[] | null>(null);
+
+  const suggest = async () => {
+    setBusy(true); setMsg(''); setPicks(null);
+    try {
+      const r = await api.llmSuggest(prompt.trim());
+      setPicks(r.picks);
+      if (!r.picks.length) setMsg('The AI found nothing — try a different request.');
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="labs-tool">
+      <div className="labs-tool-head"><i className="bi bi-stars" /> Song suggester</div>
+      <div className="search-row">
+        <input value={prompt} onChange={e => setPrompt(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && prompt.trim() && !busy && suggest()}
+          placeholder="e.g. upbeat 80s duets, easy songs for beginners…" />
+        <button className="btn small primary" onClick={suggest} disabled={busy || !prompt.trim()}>
+          {busy ? 'Thinking…' : 'Suggest'}
+        </button>
+      </div>
+      {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
+      {picks && picks.length > 0 && (
+        <div className="list" style={{ marginTop: 8 }}>
+          {picks.map(p => (
+            <div className="list-item" key={p.song.id}>
+              <div className="grow">
+                <div className="t">{p.song.title}</div>
+                <div className="s">{p.song.artist}{p.reason ? ` · ${p.reason}` : ''}</div>
+              </div>
+              <button className="btn small" title="Queue it"
+                onClick={() => api.queueAdd(voterId(), voterName() || 'Guest', p.song.id).catch(() => {})}>
+                <i className="bi bi-plus-lg" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- Labs: metadata cleanup ----------
+
+function LabsCleanup({ onChanged }: { onChanged?: () => void }) {
+  const [issues, setIssues] = useState<CleanupIssue[] | null>(null);
+  const [scanned, setScanned] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [aiBusy, setAiBusy] = useState<Set<string>>(new Set());
+  const [msg, setMsg] = useState('');
+  const [fixes, setFixes] = useState<Record<string, Record<string, string>>>({});
+  const [applied, setApplied] = useState<Set<string>>(new Set());
+  const [featProps, setFeatProps] = useState<FeatProposal[] | null>(null);
+  const [featBusy, setFeatBusy] = useState(false);
+  const [featDone, setFeatDone] = useState<Set<string>>(new Set());
+
+  const featScan = async () => {
+    setFeatBusy(true); setMsg(''); setFeatDone(new Set());
+    try {
+      const r = await api.featScan();
+      setFeatProps(r.proposals);
+      if (!r.proposals.length) setMsg('No "X feat. Y" artists to fold — or their base artist isn\'t in the library.');
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+    finally { setFeatBusy(false); }
+  };
+
+  const featMerge = async (p: FeatProposal) => {
+    try {
+      await api.normalizeArtist(p.songId);
+      setFeatDone(d => new Set(d).add(p.songId));
+      onChanged?.();
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+  };
+
+  const scan = async () => {
+    setBusy(true); setMsg(''); setFixes({}); setApplied(new Set());
+    try {
+      const r = await api.cleanupIssues();
+      setIssues(r.issues);
+      setScanned(r.scanned);
+      if (!r.issues.length) setMsg(`Clean — no issues in ${r.scanned} songs.`);
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+    finally { setBusy(false); }
+  };
+
+  const aiFix = async (songIds: string[]) => {
+    setAiBusy(new Set(songIds));
+    try {
+      const r = await api.cleanupSuggest(songIds);
+      setFixes(f => ({ ...f, ...Object.fromEntries(r.fixes.map(x => [x.id, x.fields])) }));
+      if (!r.fixes.length) setMsg('The AI proposed no changes for that batch.');
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+    finally { setAiBusy(new Set()); }
+  };
+
+  const apply = async (issue: CleanupIssue) => {
+    const fields = fixes[issue.songId];
+    if (!fields) return;
+    try {
+      await api.updateSong(issue.songId, fields);
+      setApplied(a => new Set(a).add(issue.songId));
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+  };
+
+  return (
+    <div className="labs-tool">
+      <div className="labs-tool-head"><i className="bi bi-person-plus" /> Featuring artists</div>
+      <p className="muted small" style={{ margin: '0 0 8px' }}>
+        Songs tagged "X feat. Y" can be folded under X when X exists on its own — the feature stays in the title.
+      </p>
+      <div className="actions" style={{ marginTop: 0 }}>
+        <button className="btn small" onClick={featScan} disabled={featBusy}>
+          {featBusy ? 'Scanning…' : 'Scan for features'}
+        </button>
+        {featProps && featProps.length > 0 && (
+          <button className="btn small" onClick={async () => {
+            for (const p of featProps.filter(x => !featDone.has(x.songId))) await featMerge(p);
+          }}>
+            <i className="bi bi-check-all" /> Merge all
+          </button>
+        )}
+      </div>
+      {featProps && featProps.length > 0 && (
+        <div className="list" style={{ marginBottom: 4 }}>
+          {featProps.map(p => (
+            <div className="list-item" key={p.songId}>
+              <div className="grow">
+                <div className="t">{p.title}</div>
+                <div className="s">{p.artist} <i className="bi bi-arrow-right" /> {p.base}</div>
+              </div>
+              {featDone.has(p.songId)
+                ? <span className="s" style={{ color: 'var(--good)' }}><i className="bi bi-check-circle" /> Merged</span>
+                : <button className="btn small" onClick={() => featMerge(p)}>Merge</button>}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="labs-tool-head" style={{ marginTop: 14 }}><i className="bi bi-magic" /> Metadata cleanup</div>
+      <div className="actions" style={{ marginTop: 0 }}>
+        <button className="btn small" onClick={scan} disabled={busy}>
+          {busy ? 'Scanning…' : 'Scan library'}
+        </button>
+        {issues && issues.length > 0 && (
+          <button className="btn small" disabled={aiBusy.size > 0}
+            onClick={() => aiFix(issues.filter(i => !applied.has(i.songId)).slice(0, 12).map(i => i.songId))}>
+            <i className="bi bi-stars" /> AI fixes for first {Math.min(12, issues.filter(i => !applied.has(i.songId)).length)}
+          </button>
+        )}
+      </div>
+      {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
+      {issues && issues.length > 0 && (
+        <>
+          <p className="muted small" style={{ margin: '6px 0' }}>{issues.length} of {scanned} songs flagged.</p>
+          <div className="list">
+            {issues.slice(0, 50).map(i => (
+              <div className="list-item" key={i.songId} style={{ flexWrap: 'wrap' }}>
+                <div className="grow">
+                  <div className="t">{i.title || <em>(no title)</em>}</div>
+                  <div className="s">{i.artist || <em>(no artist)</em>} · {i.problems.join(' · ')}</div>
+                  {fixes[i.songId] && !applied.has(i.songId) && (
+                    <div className="s" style={{ color: 'var(--accent)' }}>
+                      AI: {Object.entries(fixes[i.songId]).map(([k, v]) => `${k} → ${v}`).join(', ')}
+                    </div>
+                  )}
+                  {applied.has(i.songId) && <div className="s" style={{ color: 'var(--good)' }}>Applied</div>}
+                </div>
+                {!fixes[i.songId] && !applied.has(i.songId) && (
+                  <button className="btn small" disabled={aiBusy.has(i.songId)}
+                    onClick={() => aiFix([i.songId])}>
+                    {aiBusy.has(i.songId) ? '…' : 'AI fix'}
+                  </button>
+                )}
+                {fixes[i.songId] && !applied.has(i.songId) && (
+                  <button className="btn small primary" onClick={() => apply(i)}>Apply</button>
+                )}
+              </div>
+            ))}
+          </div>
+          {issues.length > 50 && <p className="muted small">…and {issues.length - 50} more.</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ---------- Labs: session recap ----------
+
+function downloadRecapPng(recap: SessionRecap) {
+  const W = 1080, H = 1350;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const x = c.getContext('2d')!;
+  const BG = '#0d0f14', CARD = '#1c2029', TXT = '#e8eaf0', MUT = '#9aa0b0', ACC = '#8b5cf6', ACC2 = '#ec4899';
+  const row = (y: number, label: string, value: string, sub = '') => {
+    x.fillStyle = CARD;
+    x.beginPath(); x.roundRect(64, y, W - 128, 108, 20); x.fill();
+    x.fillStyle = MUT; x.font = '500 30px system-ui';
+    x.fillText(label, 100, y + 46);
+    x.fillStyle = TXT; x.font = '700 36px system-ui';
+    x.fillText(value, 100, y + 88);
+    if (sub) {
+      x.fillStyle = MUT; x.font = '400 28px system-ui';
+      x.textAlign = 'right'; x.fillText(sub, W - 100, y + 66); x.textAlign = 'left';
+    }
+  };
+  x.fillStyle = BG; x.fillRect(0, 0, W, H);
+  const g = x.createLinearGradient(0, 0, W, 0);
+  g.addColorStop(0, ACC); g.addColorStop(1, ACC2);
+  x.fillStyle = g; x.fillRect(0, 0, W, 14);
+  x.fillStyle = TXT; x.font = '800 58px system-ui';
+  x.fillText('UQ  UltraQueue', 64, 110);
+  x.fillStyle = MUT; x.font = '400 32px system-ui';
+  x.fillText(`Tonight's recap — ${new Date().toLocaleDateString()}`, 64, 162);
+  x.fillStyle = ACC; x.font = '800 210px system-ui';
+  x.fillText(String(recap.songs), 64, 410);
+  x.fillStyle = TXT; x.font = '600 42px system-ui';
+  const hrs = recap.firstAt && recap.lastAt ? Math.round((recap.lastAt - recap.firstAt) / 3600000) : 0;
+  x.fillText(`songs sung${hrs > 0 ? ` · ~${hrs}h` : ''} · ${recap.singers.length} singers`, 64, 470);
+  let y = 540;
+  if (recap.mvp) { row(y, '🏆 PARTY MVP', recap.mvp.name, `${recap.mvp.songs} songs · avg ${recap.mvp.avg}`); y += 128; }
+  if (recap.bestScore) { row(y, '⭐ BEST SCORE', `${recap.bestScore.player} — ${recap.bestScore.score}`, recap.bestScore.title.slice(0, 34)); y += 128; }
+  if (recap.reactions.hyped) { row(y, `${recap.reactions.topEmoji ?? '❤️'} CROWD FAVOURITE`, recap.reactions.hyped.title.slice(0, 30), `${recap.reactions.hyped.count} reactions`); y += 128; }
+  if (recap.singers.length > 1) {
+    x.fillStyle = MUT; x.font = '600 28px system-ui';
+    x.fillText('SINGERS', 64, y + 40); y += 66;
+    x.font = '500 34px system-ui';
+    for (const s of recap.singers.slice(0, 4)) {
+      x.fillStyle = TXT; x.fillText(s.name, 100, y + 38);
+      x.fillStyle = MUT; x.textAlign = 'right';
+      x.fillText(`${s.songs} songs · avg ${s.avg}`, W - 100, y + 38);
+      x.textAlign = 'left'; y += 54;
+    }
+  }
+  x.fillStyle = MUT; x.font = '400 26px system-ui';
+  x.fillText('ultraqueue · generated on the host NAS', 64, H - 48);
+  c.toBlob(b => {
+    if (!b) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b);
+    a.download = `ultraqueue-recap-${new Date().toISOString().slice(0, 10)}.png`;
+    a.click(); URL.revokeObjectURL(a.href);
+  }, 'image/png');
+}
+
+function RecapModal({ onClose }: { onClose: () => void }) {
+  const [recap, setRecap] = useState<SessionRecap | null>(null);
+  const [memories, setMemories] = useState<string[]>([]);
+  const [err, setErr] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    api.sessionRecap().then(setRecap).catch(e => setErr((e as Error).message));
+    api.memories().then(r => setMemories(r.items)).catch(() => {});
+  }, []);
+
+  const share = () => {
+    if (!recap) return;
+    const lines = [
+      `UltraQueue recap — ${recap.songs} songs sung`,
+      recap.mvp ? `MVP: ${recap.mvp.name} (${recap.mvp.songs} songs, avg ${recap.mvp.avg})` : '',
+      recap.bestScore ? `Best score: ${recap.bestScore.player} — ${recap.bestScore.score} on "${recap.bestScore.title}"` : '',
+      recap.mostSung ? `Most songs: ${recap.mostSung.name} (${recap.mostSung.songs})` : '',
+      recap.reactions.hyped ? `Crowd favourite: "${recap.reactions.hyped.title}" (${recap.reactions.hyped.count} reactions)` : '',
+      recap.reactions.total ? `${recap.reactions.total} reactions sent ${recap.reactions.topEmoji ?? ''}` : '',
+      recap.genres.length ? `Genres: ${recap.genres.slice(0, 3).map(g => `${g.genre} ×${g.count}`).join(', ')}` : '',
+    ].filter(Boolean).join('\n');
+    navigator.clipboard?.writeText(lines).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }).catch(() => {});
+  };
+
+  return (
+    <div className="modal-backdrop" style={{ zIndex: 80 }} onClick={onClose}>
+      <div className="modal recap-card" onClick={e => e.stopPropagation()}>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
+        <div className="body">
+          <h2 style={{ marginTop: 8 }}><i className="bi bi-stars" /> Tonight's recap</h2>
+          {err && <div className="notice err">{err}</div>}
+          {!recap && !err && <div className="muted">Crunching the numbers…</div>}
+          {recap && (
+            <>
+              <div className="recap-hero">
+                <div className="recap-big">{recap.songs}</div>
+                <div className="muted">songs sung{recap.firstAt && recap.lastAt && recap.lastAt > recap.firstAt
+                  ? ` over ${Math.max(1, Math.round((recap.lastAt - recap.firstAt) / 3600000))}h` : ''}</div>
+              </div>
+              {recap.mvp && (
+                <div className="recap-row highlight">
+                  <span>🏆 Party MVP</span>
+                  <strong>{recap.mvp.name}</strong>
+                  <span className="muted">{recap.mvp.songs} songs · avg {recap.mvp.avg}</span>
+                </div>
+              )}
+              {recap.bestScore && (
+                <div className="recap-row">
+                  <span>⭐ Best score</span>
+                  <strong>{recap.bestScore.player} — {recap.bestScore.score}</strong>
+                  <span className="muted">{recap.bestScore.title} · {recap.bestScore.artist}</span>
+                </div>
+              )}
+              {recap.mostSung && (
+                <div className="recap-row">
+                  <span>🎤 Most songs</span>
+                  <strong>{recap.mostSung.name}</strong>
+                  <span className="muted">{recap.mostSung.songs} sung</span>
+                </div>
+              )}
+              {recap.reactions.hyped && (
+                <div className="recap-row">
+                  <span>{recap.reactions.topEmoji ?? '❤️'} Crowd favourite</span>
+                  <strong>{recap.reactions.hyped.title}</strong>
+                  <span className="muted">{recap.reactions.hyped.artist} · {recap.reactions.hyped.count} reactions</span>
+                </div>
+              )}
+              {recap.reactions.total > 0 && !recap.reactions.hyped && (
+                <div className="recap-row">
+                  <span>Reactions</span>
+                  <strong>{recap.reactions.total} sent tonight {recap.reactions.topEmoji ?? ''}</strong>
+                </div>
+              )}
+              {recap.genres.length > 0 && (
+                <div className="recap-row">
+                  <span>Genres</span>
+                  <span className="recap-chips">
+                    {recap.genres.map(g => <span key={g.genre} className="chip">{g.genre} ×{g.count}</span>)}
+                  </span>
+                </div>
+              )}
+              {recap.singers.length > 1 && (
+                <>
+                  <div className="section-title" style={{ marginTop: 14 }}>Singers</div>
+                  {recap.singers.map(s => (
+                    <div className="recap-row" key={s.name}>
+                      <strong>{s.name}</strong>
+                      <span className="muted">{s.songs} songs · avg {s.avg} · best {s.best}</span>
+                    </div>
+                  ))}
+                </>
+              )}
+              {memories.length > 0 && (
+                <>
+                  <div className="section-title" style={{ marginTop: 14 }}>Photo memories</div>
+                  <div className="memories-grid">
+                    {memories.map(m => (
+                      <div key={m} className="memory" style={{ backgroundImage: `url(${m})` }}
+                        onClick={() => window.open(m, '_blank')} />
+                    ))}
+                  </div>
+                </>
+              )}
+              {recap.songs === 0 && <div className="empty">No USDX scores recorded in the last {recap.windowHours}h yet.</div>}
+              <div className="actions">
+                <button className="btn primary" onClick={share}>
+                  <i className="bi bi-share" /> {copied ? 'Copied!' : 'Copy summary'}
+                </button>
+                <button className="btn" onClick={() => downloadRecapPng(recap)}>
+                  <i className="bi bi-image" /> Save as image
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Charts & achievements ----------
+
+/** Full-page leaderboard — a hidden tab (no nav button) reached from the Players sheet. */
+function LeaderboardView({ onProfile }: { onProfile: (name: string) => void }) {
+  const [data, setData] = useState<LeaderboardData | null>(null);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    api.leaderboard().then(setData).catch(e => setErr((e as Error).message));
+  }, []);
+
+  const boards = data?.boards;
+
+  return (
+    <>
+      <h1 className="page-title"><i className="bi bi-trophy" /> Charts &amp; achievements</h1>
+      {err && <div className="notice err">{err}</div>}
+      {!data && !err && <SkeletonRows count={4} />}
+      {data && (
+        <>
+          {boards && (boards.songs.length > 0 || boards.best.length > 0 || boards.avg.length > 0 || boards.badges.length > 0) ? (
+            <div className="boards-grid" style={{ marginTop: 10 }}>
+              {([
+                ['songs', 'bi-mic-fill', 'Most songs'],
+                ['best', 'bi-star-fill', 'Best score'],
+                ['avg', 'bi-graph-up-arrow', 'Best average'],
+                ['badges', 'bi-award-fill', 'Most badges'],
+              ] as const).map(([k, ic, label]) => boards[k].length > 0 && (
+                <div className="board-col" key={k}>
+                  <div className="board-head"><i className={`bi ${ic}`} /> {label}</div>
+                  {boards[k].slice(0, 6).map((r, i) => (
+                    <div className={`board-row${i === 0 ? ' top' : ''}`} key={r.name}>
+                      <span className="board-rank">{i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span>
+                      <span className="pname grow" onClick={() => onProfile(r.name)}>{r.name}</span>
+                      <span className="board-val">{r.value.toLocaleString()}</span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="empty"><i className="bi bi-bar-chart" />No scores yet — sing some songs and the charts fill in.</div>
+          )}
+
+          {(data.achievements ?? []).length > 0 && (
+            <>
+              <div className="section-title" style={{ marginTop: 16 }}>Achievements</div>
+              <p className="muted small" style={{ margin: '0 0 8px' }}>
+                Earn these by singing — tap a name in the charts to see who has what.
+              </p>
+              <div className="ach-grid">
+                {data.achievements!.map(a => (
+                  <div key={a.id} className="ach earned" title={a.desc}>
+                    <span className="ach-ic">{a.icon}</span>
+                    <span className="ach-l">{a.label}</span>
+                    <span className="ach-d">{a.desc}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {(data.profileSummaries ?? []).length > 0 && (
+            <>
+              <div className="section-title" style={{ marginTop: 16 }}>Everyone</div>
+              <div className="list">
+                {[...data.profileSummaries!].sort((a, b) => b.songs - a.songs || b.best - a.best).map(s => (
+                  <div className="mini-song" key={s.name} onClick={() => onProfile(s.name)}>
+                    <div className="grow">
+                      <div className="t">{s.name}</div>
+                      <div className="s">{s.songs} songs · best {s.best.toLocaleString()} · avg {s.avg.toLocaleString()} · {s.earnedCount} badges</div>
+                    </div>
+                    <i className="bi bi-chevron-right" />
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+// ---------- Player profile ----------
+
+const GENRE_COLORS = ['#8b5cf6', '#3b82f6', '#22c55e', '#f59e0b', '#ec4899', '#14b8a6', '#94a3b8'];
+
+/** Small conic-gradient donut for the genre breakdown. */
+function GenrePie({ genres }: { genres: { genre: string; count: number }[] }) {
+  const top = genres.slice(0, 6);
+  const otherCount = genres.slice(6).reduce((a, g) => a + g.count, 0);
+  const slices = otherCount ? [...top, { genre: 'Other', count: otherCount }] : top;
+  const total = slices.reduce((a, g) => a + g.count, 0) || 1;
+  let acc = 0;
+  const stops = slices.map((g, i) => {
+    const from = (acc / total) * 360;
+    acc += g.count;
+    const to = (acc / total) * 360;
+    return `${GENRE_COLORS[i % GENRE_COLORS.length]} ${from}deg ${to}deg`;
+  });
+  return (
+    <div className="pie-wrap">
+      <div className="pie" style={{ background: `conic-gradient(${stops.join(',')})` }}>
+        <div className="pie-hole"><strong>{total}</strong><span>songs</span></div>
+      </div>
+      <div className="pie-legend">
+        {slices.map((g, i) => (
+          <div className="pie-leg" key={g.genre}>
+            <i style={{ background: GENRE_COLORS[i % GENRE_COLORS.length] }} />
+            <span className="pie-leg-n">{g.genre}</span>
+            <span className="pie-leg-c">{g.count} · {Math.round((g.count / total) * 100)}%</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** SVG sparkline of scores over time (oldest → newest). */
+function ScoreCurve({ scores }: { scores: number[] }) {
+  if (scores.length < 2) return null;
+  const max = Math.max(...scores), min = Math.min(...scores);
+  const span = Math.max(1, max - min);
+  const W = 100, H = 30;
+  const pts = scores.map((s, i) => [
+    (i / (scores.length - 1)) * W,
+    H - 3 - ((s - min) / span) * (H - 6),
+  ] as const);
+  const line = pts.map(([x, y]) => `${x},${y}`).join(' ');
+  return (
+    <svg className="score-curve" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-label="Score history">
+      <polyline className="score-curve-fill" points={`0,${H} ${line} ${W},${H}`} />
+      <polyline className="score-curve-line" points={line} />
+      {pts.map(([x, y], i) => i === pts.length - 1
+        ? <circle key={i} className="score-curve-last" cx={x} cy={y} r={2} /> : null)}
+    </svg>
+  );
+}
+
+function ProfileModal({ name, onClose }: { name: string; onClose: () => void }) {
+  const [p, setP] = useState<PlayerProfile | null>(null);
+  const [err, setErr] = useState('');
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const swipe = useSwipeDown(onClose, 90, e =>
+    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
+    !modalRef.current || modalRef.current.scrollTop <= 0);
+  useEffect(() => {
+    api.playerProfile(name).then(setP).catch(e => setErr((e as Error).message));
+  }, [name]);
+
+  const scoreSeries = p ? [...p.recent].reverse().map(e => e.score).filter((s): s is number => typeof s === 'number') : [];
+
+  return (
+    <div className="modal-backdrop" style={{ ...swipe.backdropStyle, zIndex: 75 }} onClick={onClose}>
+      <div className="modal profile-card" style={swipe.sheetStyle} ref={modalRef}
+        onClick={e => e.stopPropagation()} {...swipe.handlers}>
+        <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
+        <div className="body">
+          {err && <div className="notice err">{err}</div>}
+          {!p && !err && <div className="muted">Loading profile…</div>}
+          {p && (
+            <>
+              <h2 style={{ marginTop: 8 }}><i className="bi bi-person-circle" /> {p.name}</h2>
+              <div className="profile-stats">
+                <div className="pstat"><strong>{p.songs}</strong><span>songs</span></div>
+                <div className="pstat"><strong>{p.best || '—'}</strong><span>best</span></div>
+                <div className="pstat"><strong>{p.avg || '—'}</strong><span>avg</span></div>
+                <div className="pstat"><strong>{p.bestStreak || '—'}</strong><span>streak</span></div>
+                <div className="pstat"><strong>{p.earnedCount}/{p.achievements.length}</strong><span>badges</span></div>
+              </div>
+
+              {scoreSeries.length >= 2 && (
+                <>
+                  <div className="section-title" style={{ marginTop: 14 }}>Score curve</div>
+                  <div className="score-curve-wrap">
+                    <ScoreCurve scores={scoreSeries} />
+                    <div className="score-curve-labels">
+                      <span>{scoreSeries[0].toLocaleString()}</span>
+                      <span>{scoreSeries[scoreSeries.length - 1].toLocaleString()}</span>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {p.genres.length > 0 && (
+                <>
+                  <div className="section-title" style={{ marginTop: 14 }}>Genres</div>
+                  <GenrePie genres={p.genres} />
+                </>
+              )}
+
+              {p.partners.length > 0 && (
+                <>
+                  <div className="section-title" style={{ marginTop: 14 }}>Duet partners</div>
+                  <div className="recap-chips">
+                    {p.partners.slice(0, 6).map(x => <span key={x.partner} className="chip">{x.partner} ×{x.count}</span>)}
+                  </div>
+                </>
+              )}
+
+              <div className="section-title" style={{ marginTop: 14 }}>Achievements</div>
+              <div className="ach-grid">
+                {p.achievements.map(a => (
+                  <div key={a.id} className={`ach${a.earned ? ' earned' : ''}`} title={a.desc}>
+                    <span className="ach-ic">{a.icon}</span>
+                    <span className="ach-l">{a.label}</span>
+                  </div>
+                ))}
+              </div>
+
+              {p.recent.length > 0 && (
+                <>
+                  <div className="section-title" style={{ marginTop: 14 }}>History</div>
+                  <div className="profile-recent">
+                    {p.recent.map((e, i) => (
+                      <div className="recap-row" key={i}>
+                        <span className="grow">
+                          <strong>{e.title}</strong>
+                          <span className="muted"> · {e.artist}{e.duet ? ` · w/ ${e.duet}` : ''}</span>
+                        </span>
+                        {e.score != null && <strong className="gold">{e.score.toLocaleString()}</strong>}
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- History ----------
+
+function HistoryView({ entries, songs, onOpen }: { entries: HistoryEntry[]; songs: Song[]; onOpen: (s: Song) => void }) {
+  const [singer, setSinger] = useState('');
+  const [queued, setQueued] = useState<string | null>(null);
+  const since = Date.now() - 16 * 3600 * 1000;
+  const singers = [...new Set(entries.flatMap(e => [e.singer, e.partner]).filter((s): s is string => !!s))].sort();
+  const shown = entries.filter(e => !singer || e.singer === singer || e.partner === singer);
+  const tonight = shown.filter(e => e.at >= since);
+  const earlier = shown.filter(e => e.at < since);
+
+  const open = async (e: HistoryEntry) => {
+    if (!e.songId) return;
+    try { onOpen(await api.song(e.songId)); } catch { /* song gone */ }
+  };
+
+  const findSong = (e: HistoryEntry): Song | undefined =>
+    (e.songId ? songs.find(s => s.id === e.songId) : undefined) ??
+    songs.find(s => cleanName(s.artist).toLowerCase() === cleanName(e.artist).toLowerCase()
+      && cleanName(s.title).toLowerCase() === cleanName(e.title).toLowerCase());
+
+  const singAgain = (e: HistoryEntry) => {
+    const s = findSong(e);
+    if (!s) return;
+    api.queueAdd(voterId(), voterName() || 'Guest', s.id)
+      .then(() => { setQueued(e.songId ?? s.id); setTimeout(() => setQueued(null), 2500); })
+      .catch(() => {});
+  };
+
+  const row = (e: HistoryEntry, i: number) => (
+    <div className={`list-item${e.songId ? '' : ' plain'}`} key={`${e.at}-${i}`}
+      style={e.songId ? { cursor: 'pointer' } : undefined}
+      onClick={() => e.songId && open(e)}>
+      <span className="hist-time">{new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+      <div className="grow">
+        <div className="t">{e.title || 'Unknown'}</div>
+        <div className="s">{e.artist || '—'} · {e.singer}{e.partner ? ` & ${e.partner}` : ''}{e.source === 'usdx' ? ' · USDX' : ''}</div>
+      </div>
+      {e.score !== undefined && <span className="hist-score">{e.score}</span>}
+      {findSong(e) && (
+        <button className="icon-btn" title="Sing again — add to the queue"
+          onClick={ev => { ev.stopPropagation(); singAgain(e); }}>
+          <i className={`bi ${queued === (e.songId ?? findSong(e)!.id) ? 'bi-check-lg' : 'bi-arrow-repeat'}`} />
+        </button>
+      )}
+    </div>
+  );
+
+  return (
+    <>
+      <h1 className="page-title">History</h1>
+      <p className="muted" style={{ marginTop: -6 }}>
+        Songs sung via UltraQueue and scored in USDX. Songs already sung tonight carry
+        a <i className="bi bi-mic-fill" /> mic badge in the library.
+      </p>
+      {singers.length > 1 && (
+        <div className="filter-row" style={{ marginBottom: 10 }}>
+          <button className={`chip ${!singer ? 'active' : ''}`} onClick={() => setSinger('')}>Everyone</button>
+          {singers.map(s => (
+            <button key={s} className={`chip ${singer === s ? 'active' : ''}`}
+              onClick={() => setSinger(s)}>{s}</button>
+          ))}
+        </div>
+      )}
+      {entries.length === 0 && <div className="empty"><i className="bi bi-clock-history" />Nothing sung yet — history fills in as people sing.</div>}
+      {tonight.length > 0 && (
+        <>
+          <div className="section-title">Tonight ({tonight.length})</div>
+          <div className="list">{tonight.map(row)}</div>
+        </>
+      )}
+      {earlier.length > 0 && (
+        <>
+          <div className="section-title">Earlier</div>
+          <div className="list">{earlier.map(row)}</div>
+        </>
+      )}
+    </>
+  );
+}
+
+// ---------- Jumbotron ----------
+
+interface JumboCfg { attract?: boolean; cam?: boolean; camFacing?: 'user' | 'environment' }
+const jumboCfg = (): JumboCfg => {
+  try { return { attract: true, ...JSON.parse(localStorage.getItem('uq-jumbo-cfg') ?? '{}') }; }
+  catch { return { attract: true }; }
+};
+
+function ScoreBar({ label, value }: { label: string; value: number }) {
+  const pct = Math.max(0, Math.min(100, value / 100));
+  return (
+    <div className="scorebar">
+      <span className="scorebar-label">{label}</span>
+      <div className="scorebar-track"><div className="scorebar-fill" style={{ width: `${pct}%` }} /></div>
+      <span className="scorebar-val">{value}</span>
+    </div>
+  );
+}
+
+function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, onClose }: {
+  party: PartyState | null; usdxNow: UsdxNow | null; songs: Song[];
+  history: HistoryEntry[];
+  reactionsEnabled: boolean; photos?: boolean; onClose: () => void;
+}) {
+  const [reactions, setReactions] = useState<{ id: number; emoji: string; x: number }[]>([]);
+  const [badge, setBadge] = useState<{ name: string; icon: string; label: string } | null>(null);
+  const [cfg, setCfg] = useState<JumboCfg>(jumboCfg);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [camOn, setCamOn] = useState(false);
+  const [clock, setClock] = useState(Date.now());
+  const [slideIdx, setSlideIdx] = useState(0);
+
+  useEffect(() => {
+    const t = setInterval(() => { setClock(Date.now()); setCfg(jumboCfg()); }, 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    const s = getSocket();
+    const cb = (r: { emoji?: string }) => {
+      if (!r.emoji) return;
+      const id = Date.now() + Math.random();
+      setReactions(rs => [...rs.slice(-40), { id, emoji: r.emoji!, x: 8 + Math.random() * 84 }]);
+      setTimeout(() => setReactions(rs => rs.filter(x => x.id !== id)), 4000);
+    };
+    s.on('reaction', cb);
+    const onBadge = (b: { name: string; icon: string; label: string }) => {
+      setBadge(b);
+      setTimeout(() => setBadge(cur => cur === b ? null : cur), 6000);
+    };
+    s.on('badge', onBadge);
+    return () => { s.off('reaction', cb); s.off('badge', onBadge); };
+  }, []);
+
+  const np = usdxNow?.state === 'playing' ? usdxNow : null;
+  const res = usdxNow?.state === 'result' ? usdxNow : null;
+  const npSong = np?.songId ? songs.find(s => s.id === np.songId) ?? null : null;
+  const cover = npSong?.hasCover ? mediaUrl(npSong.id, 'cover') : null;
+  const next3 = party?.queue.slice(0, 3) ?? [];
+
+  const tonightTop = useMemo(() => {
+    const since = Date.now() - 16 * 3600 * 1000;
+    const c = new Map<string, number>();
+    for (const e of history) if (e.at >= since)
+      for (const n of [e.singer, e.partner].filter((x): x is string => !!x))
+        c.set(n, (c.get(n) ?? 0) + 1);
+    return [...c.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+  }, [history]);
+  const idleSlides = ['upnext', 'cta', ...(tonightTop.length ? ['lb'] : [])];
+  useEffect(() => {
+    if (np || res || cfg.attract === false) return;
+    const t = setInterval(() => setSlideIdx(i => i + 1), 8000);
+    return () => clearInterval(t);
+  }, [np, res, cfg.attract]);
+  const slide = idleSlides[slideIdx % idleSlides.length];
+
+  // screen-aware: follow where USDX is sitting — player setup gets a big
+  // join card; an idle song browser (>60s) pins the pick-a-song CTA
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(t);
+  }, []);
+  const usdxScreen = usdxNow?.state === 'idle' ? (usdxNow.screen ?? '') : '';
+  const browserSince = useRef(0);
+  if (usdxScreen === 'browser') { if (!browserSince.current) browserSince.current = now; }
+  else browserSince.current = 0;
+  const effectiveSlide = usdxScreen === 'name' ? 'join'
+    : (usdxScreen === 'browser' && now - browserSince.current > 60_000) ? 'cta'
+    : slide;
+
+  // crowd cam: the jumbotron device's camera fills the idle screen
+  const wantCam = !np && !res && cfg.cam === true;
+  useEffect(() => {
+    if (!wantCam) { setCamOn(false); return; }
+    let stream: MediaStream | null = null, cancelled = false;
+    navigator.mediaDevices?.getUserMedia({ video: { facingMode: cfg.camFacing ?? 'user' }, audio: false })
+      .then(s => {
+        if (cancelled) { s.getTracks().forEach(t => t.stop()); return; }
+        stream = s;
+        if (videoRef.current) { videoRef.current.srcObject = s; setCamOn(true); }
+      })
+      .catch(() => setCamOn(false));
+    return () => { cancelled = true; setCamOn(false); stream?.getTracks().forEach(t => t.stop()); };
+  }, [wantCam, cfg.camFacing]);
+
+  // photo memories: while the crowd cam is live, quietly bank a downscaled
+  // frame every ~90s for the night recap (needs the host PIN on this device)
+  useEffect(() => {
+    if (!camOn || !photos) return;
+    const snap = () => {
+      const v = videoRef.current;
+      if (!v || !v.videoWidth) return;
+      const c = document.createElement('canvas');
+      const scale = Math.min(1, 640 / v.videoWidth);
+      c.width = Math.round(v.videoWidth * scale);
+      c.height = Math.round(v.videoHeight * scale);
+      c.getContext('2d')?.drawImage(v, 0, 0, c.width, c.height);
+      api.postMemory(c.toDataURL('image/jpeg', 0.6)).catch(() => {});
+    };
+    const first = setTimeout(snap, 15000);
+    const t = setInterval(snap, 90000);
+    return () => { clearTimeout(first); clearInterval(t); };
+  }, [camOn, photos]);
+
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [fs, setFs] = useState(false);
+  useEffect(() => {
+    const cb = () => setFs(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', cb);
+    return () => document.removeEventListener('fullscreenchange', cb);
+  }, []);
+  const toggleFs = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else (rootRef.current ?? document.documentElement).requestFullscreen().catch(() => {});
+  };
+  const standalone = new URLSearchParams(location.search).has('jumbo');
+  const popOut = () => window.open(
+    `${location.origin}${location.pathname}?jumbo=1`,
+    'uq-jumbotron', 'popup=yes,width=1400,height=860');
+
+  return (
+    <div className="jumbo" ref={rootRef}>
+      <div className="jumbo-actions">
+        {!standalone && (
+          <button className="icon-btn" title="Open in a separate window" onClick={popOut}>
+            <i className="bi bi-box-arrow-up-right" /></button>
+        )}
+        <button className="icon-btn" title={fs ? 'Exit fullscreen' : 'Fullscreen'} onClick={toggleFs}>
+          <i className={`bi ${fs ? 'bi-fullscreen-exit' : 'bi-arrows-fullscreen'}`} /></button>
+        <button className="jumbo-close icon-btn" onClick={onClose} title="Close"><i className="bi bi-x-lg" /></button>
+      </div>
+      {reactionsEnabled && reactions.map(r => (
+        <span key={r.id} className="jumbo-reaction" style={{ left: `${r.x}%` }}>{r.emoji}</span>
+      ))}
+      {badge && (
+        <div className="jumbo-badge" key={badge.name + badge.label}>
+          <span className="jumbo-badge-ic">{badge.icon}</span>
+          <strong>{badge.name}</strong>
+          <em>{badge.label}</em>
+        </div>
+      )}
+
+      <div className="jumbo-brand">U<span>Q</span> <em>UltraQueue</em></div>
+
+      <div className="jumbo-main">
+        <div className="jumbo-np">
+          {np ? (
+            <>
+              <div className="jumbo-eyebrow">NOW PLAYING{np.paused ? ' · PAUSED' : ''}</div>
+              {cover && <div className="jumbo-cover" style={{ backgroundImage: `url(${cover})` }} />}
+              <div className="jumbo-title">{np.title || npSong?.title || 'Unknown'}</div>
+              <div className="jumbo-artist">{np.artist || npSong?.artist || ''}</div>
+              {np.score != null && (
+                <div className="jumbo-scores">
+                  <ScoreBar
+                    label={[...history].reverse().find(e => e.songId === np.songId)?.singer ?? 'P1'}
+                    value={np.score} />
+                  {np.score2 != null && (
+                    <ScoreBar
+                      label={[...history].reverse().find(e => e.songId === np.songId)?.partner ?? 'P2'}
+                      value={np.score2} />
+                  )}
+                </div>
+              )}
+            </>
+          ) : res ? (
+            <div className="jumbo-result">
+              <div className="jumbo-eyebrow">RESULTS</div>
+              <div className="jumbo-title">{res.title}</div>
+              <div className="jumbo-artist">{res.artist}</div>
+              <div className="jumbo-result-players">
+                {(res.result?.players ?? []).map((p, i) => (
+                  <div className="jumbo-result-row" key={i}>
+                    <span className="jumbo-result-name">{p.name}</span>
+                    <span className="jumbo-result-rating">{RATING_NAMES[p.rating] ?? ''}</span>
+                    <span className="jumbo-result-score">{p.score.toLocaleString()}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : camOn ? (
+            <div className="jumbo-camwrap">
+              <video className="jumbo-cam" ref={videoRef} autoPlay muted playsInline />
+              <div className="jumbo-cam-label"><i className="bi bi-camera-video" /> crowd cam</div>
+            </div>
+          ) : (
+            <div className="jumbo-slide" key={effectiveSlide}>
+              {effectiveSlide === 'join' && (
+                <div className="jumbo-join">
+                  <div className="jumbo-eyebrow">JOIN THE PARTY</div>
+                  <img className="jumbo-join-qr" src="/api/qr.png" alt="Scan to join" />
+                  <div className="jumbo-title">Scan to pick your name</div>
+                  <div className="jumbo-artist">then queue a song from your phone</div>
+                </div>
+              )}
+              {effectiveSlide === 'upnext' && (
+                <>
+                  <div className="jumbo-eyebrow">UP NEXT</div>
+                  {next3.length ? (
+                    <>
+                      <div className="jumbo-title">{next3[0].song?.title}</div>
+                      <div className="jumbo-artist">{next3[0].song?.artist} — {next3[0].addedBy}{next3[0].duetPartner ? ` & ${next3[0].duetPartner}` : ''}, you're on</div>
+                    </>
+                  ) : (
+                    <div className="jumbo-title jumbo-idle">Queue is empty — add a song!</div>
+                  )}
+                </>
+              )}
+              {effectiveSlide === 'cta' && (
+                <>
+                  <div className="jumbo-eyebrow">GRAB YOUR PHONE</div>
+                  <div className="jumbo-title">Queue a song!</div>
+                  <div className="jumbo-artist">Scan the QR code to join UltraQueue</div>
+                </>
+              )}
+              {effectiveSlide === 'lb' && (
+                <>
+                  <div className="jumbo-eyebrow">TONIGHT'S TOP SINGERS</div>
+                  <div className="jumbo-lb">
+                    {tonightTop.map(([name, n], i) => (
+                      <div className="jumbo-lb-row" key={name}>
+                        <span className="jumbo-lb-pos">{i + 1}</span>
+                        <span className="jumbo-lb-name">{name}</span>
+                        <span className="jumbo-lb-n">{n} {n === 1 ? 'song' : 'songs'}</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="jumbo-side">
+          <img className="jumbo-qr" src="/api/qr.png" alt="Scan to join" />
+          <div className="jumbo-qr-label">Scan to join<br />UltraQueue</div>
+          {next3.length > 0 && (
+            <div className="jumbo-upnext">
+              <div className="jumbo-eyebrow">UP NEXT</div>
+              {next3.map((q, i) => q.song && (
+                <div className="jumbo-queue-row" key={q.songId}>
+                  <span className="jumbo-queue-pos">{i + 1}</span>
+                  <span className="jumbo-queue-name">
+                    {q.song.title} <em>{q.song.artist}</em>
+                  </span>
+                  <span className="jumbo-queue-by">{q.addedBy}{q.duetPartner ? ` & ${q.duetPartner}` : ''}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="jumbo-clock">{new Date(clock).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
+    </div>
+  );
+}
+
+// ---------- Now playing stage ----------
+
+const REACTIONS = ['👏', '❤️', '🔥', '😂', '🎉', '😮', '🎤', '⭐'];
+
+function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, singAlong, onOpenSong, onClose }: {
+  np: UsdxNow | null; fallbackSong: Song | null;
+  party: PartyState | null; history: HistoryEntry[];
+  reactionsEnabled: boolean; singAlong?: boolean;
+  onOpenSong: (s: Song) => void; onClose: () => void;
+}) {
+  const songId = np?.songId ?? fallbackSong?.id ?? null;
+  const [song, setSong] = useState<Song | null>(null);
+  const [timed, setTimed] = useState<{ t: number; text: string }[] | null>(null);
+  const [elapsed, setElapsed] = useState(() => Math.max(0, Date.now() - (np?.at ?? 0)));
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const lyricsRef = useRef<HTMLDivElement | null>(null);
+  const posAnchor = useRef({ pos: -1, at: 0 });
+  const swipe = useSwipeDown(onClose, 90, e =>
+    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
+    !bodyRef.current || bodyRef.current.scrollTop <= 0);
+
+  useEffect(() => {
+    setSong(null); setTimed(null);
+    posAnchor.current = { pos: np?.pos ?? -1, at: Date.now() };
+    if (songId) api.song(songId).then(setSong).catch(() => {});
+    if (songId && singAlong) {
+      api.lyrics(songId).then(d => setTimed(d.lines)).catch(() => setTimed(null));
+    }
+  }, [songId, np?.at, singAlong]);
+
+  // when the patched USDX reports playhead position, re-anchor on each update
+  if (np?.pos != null && np.pos !== posAnchor.current.pos)
+    posAnchor.current = { pos: np.pos, at: Date.now() };
+
+  useEffect(() => {
+    if (!np || np.paused) return;
+    const t = setInterval(() => {
+      const a = posAnchor.current;
+      setElapsed(a.pos >= 0 ? a.pos * 1000 + (Date.now() - a.at) : Math.max(0, Date.now() - np.at));
+    }, 250);
+    return () => clearInterval(t);
+  }, [np, np?.paused]);
+
+  // pause freezes the anchor so elapsed doesn't drift while paused
+  useEffect(() => {
+    if (np?.paused) posAnchor.current = { ...posAnchor.current, at: Date.now() };
+  }, [np?.paused]);
+
+  // timed lines (sing-along lab) follow the real playhead; the untimed
+  // fallback spreads syllables proportionally and drifts
+  const posMs = posAnchor.current.pos >= 0 ? elapsed : elapsed - (song?.startMs ?? 0);
+  const posS = posMs / 1000;
+  let lyrics: string[];
+  let active = -1;
+  if (timed && timed.length) {
+    lyrics = timed.map(l => l.text);
+    // small lookahead: flip to the line just before its first syllable
+    // lands so it reads as current rather than catching up
+    for (let i = 0; i < timed.length; i++) {
+      if (timed[i].t <= posS + 0.35) active = i; else break;
+    }
+  } else {
+    lyrics = song?.lyrics ?? [];
+    const dur = song ? Math.max(0, (song.endMs ?? song.lengthMs ?? 0) - (song.startMs ?? 0)) : 0;
+    active = dur > 0 && lyrics.length > 0
+      ? Math.min(lyrics.length - 1, Math.floor((Math.max(0, posMs) / dur) * lyrics.length))
+      : -1;
+  }
+  useEffect(() => {
+    if (active < 0) return;
+    lyricsRef.current?.children[active]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [active]);
+
+  const histEntry = history.find(e => e.songId && e.songId === songId);
+  const queueEntry = party?.queue.find(q => q.songId === songId);
+  const singer = histEntry
+    ? `${histEntry.singer}${histEntry.partner ? ` & ${histEntry.partner}` : ''}`
+    : queueEntry
+      ? `${queueEntry.addedBy}${queueEntry.duetPartner ? ` & ${queueEntry.duetPartner}` : ''}`
+      : null;
+  const duetSingers = (histEntry?.partner || queueEntry?.duetPartner) && singer
+    ? singer.split(' & ') : [singer];
+
+  const cover = song?.hasCover ? mediaUrl(song.id, 'cover') : null;
+  const title = np?.title || song?.title || fallbackSong?.title || 'Unknown';
+  const artist = np?.artist || song?.artist || fallbackSong?.artist || '';
+  const mm = Math.floor(elapsed / 60000);
+  const ss = Math.floor((elapsed % 60000) / 1000);
+
+  return (
+    <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
+      <div className="modal np-stage" style={swipe.sheetStyle} ref={bodyRef}
+        onClick={e => e.stopPropagation()} {...swipe.handlers}>
+        <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
+        <div className="nps-hero" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
+          <div className="nps-eyebrow"><span className="eq"><i /><i /><i /></span>
+            {np?.state === 'result' ? ' RESULTS' : np?.paused ? ' PAUSED' : ' NOW PLAYING'}</div>
+          <h2>{title}</h2>
+          <div className="nps-artist">{artist}</div>
+          {np?.state === 'result' && np.result ? (
+            <div className="nps-result">
+              {np.result.players.map((p, i) => (
+                <div className="nps-result-row" key={i}>
+                  <span className="nps-result-name">{p.name}</span>
+                  <span className="nps-result-rating">{RATING_NAMES[p.rating] ?? ''}</span>
+                  <span className="nps-result-score">{p.score.toLocaleString()}</span>
+                </div>
+              ))}
+            </div>
+          ) : singer && <div className="nps-singer"><i className="bi bi-mic-fill" /> {singer} is singing</div>}
+          {np?.score != null && (
+            <div className="nps-score">
+              <ScoreBar label={duetSingers[0] ?? singer ?? 'P1'} value={np.score} />
+              {np.score2 != null && <ScoreBar label={duetSingers[1] ?? 'P2'} value={np.score2} />}
+            </div>
+          )}
+          {np && np.state !== 'result' && <div className="nps-time">{mm}:{String(ss).padStart(2, '0')} elapsed</div>}
+        </div>
+        <div className="body">
+          {reactionsEnabled && (
+            <div className="reaction-row nps-reactions">
+              {REACTIONS.map(e => (
+                <button key={e} className="reaction-btn" title="Send to the jumbotron"
+                  onClick={() => getSocket().emit('react', { emoji: e })}>{e}</button>
+              ))}
+            </div>
+          )}
+          {lyrics.length > 0 ? (
+            <div className="nps-lyrics" ref={lyricsRef}>
+              {lyrics.map((l, i) => (
+                <div key={i} className={`nps-line ${i === active ? 'active' : i < active ? 'past' : ''}`}>{l}</div>
+              ))}
+            </div>
+          ) : (
+            <p className="muted" style={{ textAlign: 'center', padding: '18px 0' }}>
+              No lyrics in this song file — grab the mic and wing it.
+            </p>
+          )}
+          {song && (
+            <div className="actions" style={{ justifyContent: 'center', marginTop: 10 }}>
+              <button className="btn small" onClick={() => onOpenSong(song)}>
+                <i className="bi bi-info-circle" /> Song details
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Install prompt ----------
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+}
+
+function InstallPrompt() {
+  const [evt, setEvt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [ios, setIos] = useState(false);
+  const [dismissed, setDismissed] = useState(() =>
+    localStorage.getItem('uq-install-dismissed') === '1');
+
+  useEffect(() => {
+    const standalone = matchMedia('(display-mode: standalone)').matches
+      || (navigator as { standalone?: boolean }).standalone === true;
+    if (standalone) return;
+    const ua = navigator.userAgent;
+    if (/iphone|ipad|ipod/i.test(ua) && !/crios|fxios|edgios|chrome/i.test(ua)) setIos(true);
+    const onPrompt = (e: Event) => { e.preventDefault(); setEvt(e as BeforeInstallPromptEvent); };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
+  }, []);
+
+  if (dismissed || (!evt && !ios)) return null;
+  const dismiss = () => { localStorage.setItem('uq-install-dismissed', '1'); setDismissed(true); };
+
+  return (
+    <div className="install-banner">
+      <i className="bi bi-phone" />
+      <span className="grow">
+        <strong>Install UltraQueue</strong>
+        <span className="muted small">
+          {ios ? ' — Share → "Add to Home Screen" for the full-screen app'
+            : ' — add it to your home screen for the full-screen app'}
+        </span>
+      </span>
+      {evt && (
+        <button className="btn small primary"
+          onClick={async () => { await evt.prompt(); dismiss(); }}>Install</button>
+      )}
+      <button className="icon-btn" onClick={dismiss} title="Dismiss"><i className="bi bi-x-lg" /></button>
+    </div>
+  );
+}
+
+// ---------- Skeleton loaders ----------
+
+function SkeletonGrid({ count = 12 }: { count?: number }) {
+  return (
+    <div className="grid">
+      {Array.from({ length: count }).map((_, i) => (
+        <div className="skel-card" key={i}>
+          <div className="skel skel-thumb" />
+          <div className="skel-body">
+            <div className="skel skel-line w60" />
+            <div className="skel skel-line w40" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SkeletonRows({ count = 6 }: { count?: number }) {
+  return (
+    <div className="list">
+      {Array.from({ length: count }).map((_, i) => (
+        <div className="list-item" key={i}>
+          <div className="skel skel-thumb-sm" />
+          <div className="grow">
+            <div className="skel skel-line w60" />
+            <div className="skel skel-line w40" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SkeletonStoreRows({ count = 6 }: { count?: number }) {
+  return (
+    <div className="store-results">
+      {Array.from({ length: count }).map((_, i) => (
+        <div className="store-row" key={i}>
+          <div className="skel store-cover" />
+          <div className="grow">
+            <div className="skel skel-line w60" />
+            <div className="skel skel-line w40" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SongCard({ song, votes, queued, sung, fav, selectMode, checked, previewActive, previewPlaying, onCheck, onOpen, onPreview }: {
+  song: Song; votes: number; queued: boolean; sung?: boolean; fav: boolean;
+  selectMode: boolean; checked: boolean;
+  previewActive: boolean; previewPlaying: boolean;
+  onCheck: () => void; onOpen: () => void; onPreview: () => void;
+}) {
+  const cover = song.hasCover ? mediaUrl(song.id, 'cover') : undefined;
+  const ph = coverPh(cleanName(song.artist) || song.title);
+  return (
+    <div className={`song-card ${checked ? 'checked' : ''}`} onClick={selectMode ? onCheck : onOpen}>
+      {selectMode && (
+        <div className={`checkbox ${checked ? 'on' : ''}`} onClick={e => { e.stopPropagation(); onCheck(); }}>
+          {checked ? <i className="bi bi-check-lg" /> : ''}
+        </div>
+      )}
+      <div className="thumb" style={cover ? { backgroundImage: `url(${cover})` } : ph.style}>
+        {!cover && <span className="cover-ph">{ph.initials}</span>}
+        {song.hasAudio && !selectMode && (
+          <button className={`play-fab ${previewActive && previewPlaying ? 'playing' : ''}`}
+            onClick={e => { e.stopPropagation(); onPreview(); }}>
+            <i className={`bi ${previewActive && previewPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
+          </button>
+        )}
+      </div>
+      <div className="meta">
+        <div className="title">{song.title}</div>
+        <div className="artist">{song.artist || song.file}</div>
+        <div className="badges">
+          {song.language && <span className="badge lang">{song.language}</span>}
+          {song.duet && <span className="badge duet"><i className="bi bi-people-fill" /> DUET</span>}
+          {song.explicit && <span className="badge explicit">EXPLICIT</span>}
+          {votes > 0 && <span className="badge vote"><i className="bi bi-hand-thumbs-up" /> {votes}</span>}
+          {queued && <span className="badge queued">queued</span>}
+          {sung && <span className="badge sung" title="Played before"><i className="bi bi-mic-fill" /></span>}
+          {fav && <span className="badge fav"><i className="bi bi-star-fill" /></span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Deterministic gradient + initials placeholder for songs without cover art. */
+function coverPh(seed: string): { style: React.CSSProperties; initials: string } {
+  const s = seed.trim() || '?';
+  let h = 0;
+  for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const hue = h % 360;
+  return {
+    style: { background: `linear-gradient(135deg, hsl(${hue} 38% 26%), hsl(${(hue + 45) % 360} 42% 13%))` },
+    initials: s.split(/\s+/).map(w => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase(),
+  };
+}
+
+function SongRow({ song, votes, queued, sung, fav, selectMode, checked, previewActive, previewPlaying, onCheck, onOpen, onPreview }: {
+  song: Song; votes: number; queued: boolean; sung?: boolean; fav: boolean;
+  selectMode: boolean; checked: boolean;
+  previewActive: boolean; previewPlaying: boolean;
+  onCheck: () => void; onOpen: () => void; onPreview: () => void;
+}) {
+  const cover = song.hasCover ? mediaUrl(song.id, 'cover') : undefined;
+  const ph = coverPh(cleanName(song.artist) || song.title);
+  return (
+    <div className={`list-item song-row ${checked ? 'checked' : ''}`}
+      onClick={selectMode ? onCheck : onOpen}>
+      {selectMode && (
+        <div className={`checkbox ${checked ? 'on' : ''}`} onClick={e => { e.stopPropagation(); onCheck(); }}>
+          {checked ? <i className="bi bi-check-lg" /> : ''}
+        </div>
+      )}
+      <div className="song-row-thumb" style={cover ? { backgroundImage: `url(${cover})` } : ph.style}>
+        {!cover && <span className="cover-ph">{ph.initials}</span>}
+      </div>
+      {song.hasAudio && !selectMode && (
+        <button className={`row-play ${previewActive && previewPlaying ? 'playing' : ''}`}
+          onClick={e => { e.stopPropagation(); onPreview(); }}>
+          <i className={`bi ${previewActive && previewPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
+        </button>
+      )}
+      <div className="grow">
+        <div className="t">{song.title}</div>
+        <div className="s">{song.artist}{song.album ? ` · ${song.album}` : ''}</div>
+      </div>
+      <div className="song-row-badges">
+        {song.language && <span className="badge lang">{song.language}</span>}
+        {song.duet && <span className="badge duet"><i className="bi bi-people-fill" /> DUET</span>}
+        {song.explicit && <span className="badge explicit">EXPLICIT</span>}
+        {votes > 0 && <span className="badge vote"><i className="bi bi-hand-thumbs-up" /> {votes}</span>}
+        {queued && <span className="badge queued">queued</span>}
+        {sung && <span className="badge sung" title="Played before"><i className="bi bi-mic-fill" /></span>}
+        {fav && <span className="badge fav"><i className="bi bi-star-fill" /></span>}
+        {song.best && (
+          <span className="badge best" title={`Best ever: ${song.best.score.toLocaleString()} — ${song.best.player}`}>
+            <i className="bi bi-trophy-fill" /> {song.best.score.toLocaleString()}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlaying, playerTime, playerDur, onToggleFav, onChanged, onOpenArtist, onSwapSong, onPlayFull, onSeek, integrations, onClose }: {
+  song: Song; allSongs: Song[]; party: PartyState | null; fav: boolean; sung?: boolean;
+  playerActive: boolean; playerPlaying: boolean; playerTime: number; playerDur: number;
+  onToggleFav: () => void; onChanged: () => void;
+  onOpenArtist: (name: string) => void; onSwapSong: (s: Song) => void;
+  onPlayFull: () => void; onSeek: (posSec: number) => void;
+  integrations: { musicbrainz: boolean; autoCover: boolean }; onClose: () => void;
+}) {
+  const [addingTo, setAddingTo] = useState('');
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [detail, setDetail] = useState<Song | null>(null);
+  const [msg, setMsg] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [editFields, setEditFields] = useState<Record<string, string>>({});
+  const [mbUrl, setMbUrl] = useState('');
+  const [mbBusy, setMbBusy] = useState(false);
+  const [heroCompact, setHeroCompact] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [variants, setVariants] = useState<Song[]>([]);
+  const [manualIds, setManualIds] = useState<string[]>([]);
+  const [linkQuery, setLinkQuery] = useState('');
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [fixingCover, setFixingCover] = useState(false);
+  const [duetPick, setDuetPick] = useState(false);
+  const [duetPlayers, setDuetPlayers] = useState<Player[] | null>(null);
+  const [sungWarn, setSungWarn] = useState(false);
+  useEffect(() => { setDuetPick(false); setSungWarn(false); }, [song.id]);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const swipe = useSwipeDown(onClose, 90, e =>
+    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
+    !modalRef.current || modalRef.current.scrollTop <= 0);
+  const [hideVideos, setHideVideos] = useState(() => {
+    if (localStorage.getItem('usdx-hide-videos') === '1') return true;
+    try { return (JSON.parse(localStorage.getItem('usdx-hidden-video-ids') ?? '[]') as string[]).includes(song.id); }
+    catch { return false; }
+  });
+
+  const hideThisVideo = () => {
+    try {
+      const ids = JSON.parse(localStorage.getItem('usdx-hidden-video-ids') ?? '[]') as string[];
+      if (!ids.includes(song.id)) ids.push(song.id);
+      localStorage.setItem('usdx-hidden-video-ids', JSON.stringify(ids));
+    } catch { /* ignore */ }
+    setHideVideos(true);
+  };
+  const myId = voterId();
+  const myName = voterName() || 'Guest';
+  const votes = party?.votes[song.id];
+  const myVote = votes?.votes.some(v => v.voterId === myId) ?? false;
+  const inQueue = party?.queue.some(q => q.songId === song.id) ?? false;
+  const isNowPlaying = party?.nowPlaying === song.id;
+
+  useEffect(() => {
+    setDetail(null);
+    setVariants([]);
+    api.song(song.id).then(setDetail).catch(() => {});
+    api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
+    // load other versions (e.g. [DUET] vs original) for the variant picker
+    const ids = song.variantIds ?? [];
+    if (ids.length) {
+      Promise.all(ids.map(id => api.song(id).catch(() => null)))
+        .then(list => setVariants([song, ...list.filter((s): s is Song => !!s)]));
+    }
+    setManualIds(song.manualVariantIds ?? []);
+  }, [song.id]);
+
+  const refreshVariants = async () => {
+    const d = await api.song(song.id).catch(() => null);
+    if (!d) return;
+    setManualIds(d.manualVariantIds ?? []);
+    const ids = d.variantIds ?? [];
+    const list = await Promise.all(ids.map(id => api.song(id).catch(() => null)));
+    setVariants([song, ...list.filter((s): s is Song => !!s)]);
+  };
+
+  const linkVariant = (otherId: string) => act(async () => {
+    setLinkBusy(true);
+    try {
+      await api.linkVariant(song.id, otherId);
+      setLinkQuery('');
+      await refreshVariants();
+      onChanged();
+      setMsg('Linked as the same song.');
+    } finally { setLinkBusy(false); }
+  });
+
+  const unlinkVariant = (otherId: string) => act(async () => {
+    await api.unlinkVariant(song.id, otherId);
+    await refreshVariants();
+    onChanged();
+    setMsg('Unlinked.');
+  });
+
+  const act = async (fn: () => Promise<unknown>, okMsg = '') => {
+    try {
+      await fn();
+      if (okMsg) setMsg(okMsg);
+    } catch (e) {
+      setMsg(`Error: ${(e as Error).message}`);
+    }
+  };
+
+  const vote = () => act(async () => {
+    if (myVote) await api.unvote(myId, song.id);
+    else await api.vote(myId, await ensureName(), song.id);
+  });
+
+  const openDuetPick = () => {
+    setDuetPick(true);
+    api.players()
+      .then(r => setDuetPlayers(r.players.filter(p => !p.pending && p.name !== myName)))
+      .catch(() => setDuetPlayers([]));
+  };
+
+  const queueIt = (partner?: string) => act(async () => {
+    const r = await api.queueAdd(myId, myName, song.id, partner);
+    setMsg(r.pending ? 'Sent for host approval — it lands in the queue when approved.'
+      : partner ? `Added — duet with ${partner}` : 'Added to queue');
+  });
+
+  const addToQueue = () => {
+    // already sung tonight? warn once before re-queueing
+    if (sung && !sungWarn) { setSungWarn(true); return; }
+    // duets ask who sings part 2 before queueing — the picker drives the add
+    if (song.duet) { if (!duetPick) openDuetPick(); return; }
+    queueIt();
+  };
+
+  const queueAnyway = () => {
+    setSungWarn(false);
+    if (song.duet) openDuetPick(); else queueIt();
+  };
+
+  const queueDuet = (partner?: string) => {
+    setDuetPick(false);
+    queueIt(partner);
+  };
+
+  const addToPlaylist = (file: string) => act(async () => {
+    await api.addToPlaylist(file, song.artist, song.title);
+    setMsg(`Added to ${file.replace(/\.upl$/i, '')}`);
+    setAddingTo('');
+  });
+
+  const markPlaying = () => act(async () => {
+    await api.nowPlaying(isNowPlaying ? null : song.id);
+  });
+
+  const startEdit = () => {
+    setEditFields({
+      artist: song.artist, title: song.title, album: song.album,
+      genre: song.genre, year: song.year, language: song.language,
+      bpm: song.bpm?.toString() ?? '', tags: song.tags.join(', '),
+    });
+    setEditing(true);
+  };
+
+  const saveEdit = async () => {
+    setBusy(true);
+    try {
+      await api.updateSong(song.id, editFields);
+      setEditing(false);
+      setMsg('Saved — library updated.');
+      onChanged();
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+    finally { setBusy(false); }
+  };
+
+  const applyMb = () => act(async () => {
+    setMbBusy(true);
+    try {
+      const r = await api.applyMusicbrainz(song.id, mbUrl.trim());
+      const bits = [r.applied.artist, r.applied.title, r.applied.album, r.applied.year].filter(Boolean).join(' · ');
+      setMsg(`MusicBrainz applied${bits ? ` — ${bits}` : ''}${r.cover ? ' · cover art updated' : ' (no cover art found)'}.`);
+      onChanged();
+    } finally { setMbBusy(false); }
+  });
+
+  const removeSong = () => setConfirmDelete(true);
+
+  const fixCover = () => act(async () => {
+    setFixingCover(true);
+    try {
+      const r = await api.fixCover(song.id);
+      setMsg(`Cover art fetched (${r.source}) — library updated.`);
+      onChanged();
+    } finally { setFixingCover(false); }
+  });
+
+  const setVideoEnabled = (enabled: boolean) => act(async () => {
+    await api.updateSong(song.id, { VIDEO: enabled ? (song.videoSpec ?? song.videoRef ?? song.video ?? '') : '' });
+    setMsg(enabled
+      ? 'Music video re-enabled.'
+      : 'Music video disabled — USDX will not play it on the next run. The spec is kept so you can re-enable it.');
+    onChanged();
+  });
+
+  const doDelete = async () => {
+    setBusy(true);
+    try {
+      await api.deleteSong(song.id);
+      onChanged();
+      onClose();
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); setBusy(false); setConfirmDelete(false); }
+  };
+
+  const bg = song.hasBackground ? mediaUrl(song.id, 'background') : undefined;
+  const cover = song.hasCover ? mediaUrl(song.id, 'cover') : undefined;
+
+  const meta: [string, string][] = [
+    ['Artist', song.artist], ['Album', song.album], ['Genre', song.genre],
+    ['Language', song.languages.join(', ') || song.language],
+    ['Year', song.year], ['BPM', song.bpm?.toFixed(0) ?? ''],
+    ['Composer', song.composer], ['Creator', song.creator],
+    ['Length', song.lengthMs ? `${Math.floor(song.lengthMs / 60000)}:${String(Math.floor(song.lengthMs / 1000) % 60).padStart(2, '0')}` : ''],
+    ['Tags', song.tags.join(', ')], ['File', song.file],
+    ['Best ever', song.best ? `${song.best.score.toLocaleString()} — ${song.best.player}` : ''],
+  ].filter(([, v]) => v) as [string, string][];
+
+  return (
+    <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
+      <div className="modal" ref={modalRef} style={swipe.sheetStyle}
+        onClick={e => e.stopPropagation()} {...swipe.handlers}
+        onScroll={e => setHeroCompact((e.target as HTMLElement).scrollTop > 60)}>
+        <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
+        <div className={`hero${heroCompact ? ' compact' : ''}`} style={bg || cover ? { backgroundImage: `url(${bg ?? cover})` } : coverPh(cleanName(song.artist) || song.title).style}>
+          <div>
+            <h2>{song.title}</h2>
+            <div className="artist-big" style={{ cursor: 'pointer' }}
+              onClick={() => song.artist && onOpenArtist(song.artist)}>
+              {song.artist} ›
+            </div>
+          </div>
+        </div>
+        <div className="body song-body">
+          {song.hasAudio && (
+            <div className={`preview-bar ${playerActive ? 'active' : ''}`}>
+              <button className="pp-btn" onClick={onPlayFull} aria-label="Play or pause the track">
+                <i className={`bi ${playerActive && playerPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
+              </button>
+              {playerActive && playerPlaying && <span className="eq"><i /><i /><i /></span>}
+              <div className="pp-track">
+                <input
+                  className="mp-scrub"
+                  type="range"
+                  min={0}
+                  max={playerDur || 0.1}
+                  step={0.1}
+                  value={playerActive ? Math.min(playerTime, playerDur) : 0}
+                  onChange={e => onSeek(parseFloat(e.target.value))}
+                  disabled={!playerActive}
+                />
+                <div className="pp-meta">
+                  <span className="pp-time">{playerActive ? fmtTime(playerTime) : '0:00'}</span>
+                  <span className="pp-hint">
+                    {playerActive ? fmtTime(playerDur) : 'full track · keeps playing if you close'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <LyricsBox song={song} />
+
+          <div className="actions actions-main">
+            <button className={`btn ${myVote ? 'primary' : ''}`} onClick={vote}>
+              {myVote ? <><i className="bi bi-check-lg" /> Voted</> : <><i className="bi bi-hand-thumbs-up" /> Vote</>}{votes ? ` (${votes.count})` : ''}
+            </button>
+            <button className={`btn ${inQueue ? 'primary' : ''}`} onClick={addToQueue} disabled={inQueue}>
+              {inQueue
+                ? `In queue · #${(party?.queue.findIndex(q => q.songId === song.id) ?? -1) + 1}`
+                : <><i className="bi bi-plus-lg" /> Queue</>}
+            </button>
+            <button className={`btn ${fav ? 'primary' : ''}`} onClick={onToggleFav}>
+              {fav ? <><i className="bi bi-star-fill" /> Saved</> : <><i className="bi bi-star" /> Save</>}
+            </button>
+          </div>
+
+          {sungWarn && (
+            <div className="duet-pick">
+              <div className="s" style={{ marginBottom: 6 }}>
+                <i className="bi bi-mic-fill" /> This was sung earlier tonight — queue it again?
+              </div>
+              <div className="chip-row">
+                <button className="chip active" onClick={queueAnyway}>Queue anyway</button>
+                <button className="chip" onClick={() => setSungWarn(false)}>Never mind</button>
+              </div>
+            </div>
+          )}
+          {duetPick && (
+            <div className="duet-pick">
+              <div className="s" style={{ marginBottom: 6 }}>
+                <i className="bi bi-people-fill" /> Duet — who sings the other part?
+              </div>
+              <div className="chip-row">
+                {duetPlayers === null && <span className="muted small">Loading players…</span>}
+                {duetPlayers?.length === 0 && <span className="muted small">No other players yet</span>}
+                {duetPlayers?.map(p => (
+                  <button key={p.id} className="chip" onClick={() => queueDuet(p.name)}>{p.name}</button>
+                ))}
+                <button className="chip" onClick={() => queueDuet()}>Just me</button>
+                <button className="chip" onClick={() => setDuetPick(false)}>Cancel</button>
+              </div>
+            </div>
+          )}
+
+          <div className="actions actions-secondary">
+            <button className="btn small" onClick={markPlaying}>
+              {isNowPlaying ? <><i className="bi bi-stop-circle" /> Stop</> : <><i className="bi bi-play-circle" /> Now playing</>}
+            </button>
+            <button className="btn small" title="Start this song in UltraStar Deluxe"
+              onClick={() => act(() => api.usdxCommand('play', song.id), 'Sent to USDX — it will start within a second.')}>
+              <i className="bi bi-display" /> USDX
+            </button>
+            <select className="chip" value={addingTo} onChange={e => {
+              const f = e.target.value;
+              if (f) addToPlaylist(f);
+            }}>
+              <option value="">Add to playlist…</option>
+              {playlists.map(p => <option key={p.file} value={p.file}>{p.name}</option>)}
+            </select>
+            <button className="btn small" onClick={editing ? () => setEditing(false) : startEdit} disabled={busy}>
+              {editing ? 'Cancel' : <><i className="bi bi-pencil" /> Edit</>}
+            </button>
+            <button className="btn small danger" onClick={removeSong} disabled={busy}><i className="bi bi-trash" /> Delete</button>
+          </div>
+
+          {editing && (
+            <div className="edit-form">
+              {integrations.musicbrainz && (
+                <label className="field">
+                  <span>MusicBrainz release link <em>— fills metadata + cover art</em></span>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input style={{ flex: 1, minWidth: 0 }} value={mbUrl}
+                      onChange={e => setMbUrl(e.target.value)}
+                      placeholder="https://musicbrainz.org/release/…"
+                      onKeyDown={e => e.key === 'Enter' && !mbBusy && mbUrl.trim() && applyMb()} />
+                    <button className="btn small" style={{ flexShrink: 0 }}
+                      onClick={applyMb} disabled={mbBusy || !mbUrl.trim()}>
+                      {mbBusy ? 'Fetching…' : 'Fetch'}
+                    </button>
+                  </div>
+                </label>
+              )}
+              {([['artist', 'Artist'], ['title', 'Title'], ['album', 'Album'], ['genre', 'Genre'],
+                 ['year', 'Year'], ['language', 'Language'], ['bpm', 'BPM'], ['tags', 'Tags (comma-separated)']] as const)
+                .map(([key, label]) => (
+                  <label className="field" key={key}>
+                    <span>{label}</span>
+                    <input value={editFields[key] ?? ''}
+                      onChange={e => setEditFields(f => ({ ...f, [key]: e.target.value }))} />
+                  </label>
+                ))}
+              <div className="actions">
+                <button className="btn primary" onClick={saveEdit} disabled={busy}>
+                  {busy ? 'Saving…' : 'Save changes'}
+                </button>
+              </div>
+              <p className="muted small">Edits write to the .ult file headers — note data is untouched.</p>
+
+              <div className="section-title" style={{ marginTop: 16 }}>Same song</div>
+              <p className="muted small">
+                Copies of this song that UltraQueue groups as one track (duet, live,
+                remix or duplicate files). Link two copies by hand when the names
+                differ too much to match automatically.
+              </p>
+              {variants.length > 1 && (
+                <div className="variant-list">
+                  {variants.filter(v => v.id !== song.id).map(v => (
+                    <div key={v.id} className="variant-row">
+                      <span className="grow">
+                        <strong>{v.title}</strong>
+                        <span className="muted small"> — {v.artist}</span>
+                      </span>
+                      {manualIds.includes(v.id) && (
+                        <button className="btn small" disabled={linkBusy}
+                          onClick={() => unlinkVariant(v.id)}>Unlink</button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              <label className="field" style={{ marginTop: 8 }}>
+                <span>Link another copy</span>
+                <input value={linkQuery} onChange={e => setLinkQuery(e.target.value)}
+                  placeholder="Search library — e.g. Barbie Girl" />
+              </label>
+              {linkQuery.trim().length > 1 && (
+                <div className="variant-list">
+                  {allSongs
+                    .filter(s => s.id !== song.id && !variants.some(v => v.id === s.id))
+                    .filter(s => `${s.artist} ${s.title}`.toLowerCase().includes(linkQuery.trim().toLowerCase()))
+                    .slice(0, 6)
+                    .map(s => (
+                      <div key={s.id} className="variant-row">
+                        <span className="grow">
+                          <strong>{s.title}</strong>
+                          <span className="muted small"> — {s.artist}</span>
+                        </span>
+                        <button className="btn small primary" disabled={linkBusy}
+                          onClick={() => linkVariant(s.id)}>Link</button>
+                      </div>
+                    ))}
+                  {allSongs.filter(s => s.id !== song.id && !variants.some(v => v.id === s.id))
+                    .filter(s => `${s.artist} ${s.title}`.toLowerCase().includes(linkQuery.trim().toLowerCase())).length === 0 && (
+                    <div className="muted small">No matching songs.</div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {variants.length > 1 && (
+            <div className="variant-picker">
+              <span className="muted small"><i className="bi bi-people" /> Versions:</span>
+              {variants.map(v => (
+                <button key={v.id}
+                  className={`chip ${v.id === song.id ? 'active' : ''}`}
+                  title={v.id === song.id ? undefined : `${v.artist} - ${v.title}`}
+                  onClick={() => v.id !== song.id && onSwapSong(v)}>
+                  {v.duet ? <><i className="bi bi-people-fill" /> Duet</>
+                    : v.title !== song.title || v.artist !== song.artist
+                      ? `${v.artist} - ${v.title}`.slice(0, 40)
+                      : v.id === song.id ? 'This copy' : 'Other copy'}
+                  {manualIds.includes(v.id) && <i className="bi bi-link-45deg" style={{ marginLeft: 4 }} />}
+                </button>
+              ))}
+            </div>
+          )}
+          {(() => {
+            const moreBy = allSongs.filter(s => s.id !== song.id &&
+              cleanName(s.artist).toLowerCase() === cleanName(song.artist).toLowerCase()).slice(0, 12);
+            return moreBy.length > 0 && (
+              <div className="moreby">
+                <div className="moreby-title muted small">More by {cleanName(song.artist)}</div>
+                <div className="moreby-strip">
+                  {moreBy.map(s => {
+                    const c = s.hasCover ? mediaUrl(s.id, 'cover') : null;
+                    const p = coverPh(s.title);
+                    return (
+                      <button key={s.id} className="moreby-card" onClick={() => onSwapSong(s)} title={`${s.title} — ${s.album || s.year || ''}`}>
+                        <span className="moreby-thumb" style={c ? { backgroundImage: `url(${c})` } : p.style}>
+                          {!c && <span className="cover-ph sm">{p.initials}</span>}
+                        </span>
+                        <span className="moreby-name">{s.title}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+
+          {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
+          {votes && votes.votes.length > 0 && (
+            <div className="notice">
+              Voted by: {votes.votes.map(v => v.name).join(', ')}
+            </div>
+          )}
+
+          {!editing && (
+            <div className="detail-grid">
+              {!hideVideos && song.youtubeId && (
+                <div className="video-section"><YouTubePreview videoId={song.youtubeId} /></div>
+              )}
+              {!hideVideos && !song.youtubeId && song.hasVideo && song.video && (
+                <div className="video-section">
+                  <div className="video-preview">
+                    <video controls preload="metadata" src={mediaUrl(song.id, 'video')} />
+                  </div>
+                </div>
+              )}
+              <dl className="meta-grid">
+                {meta.map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd>{v}</dd></div>)}
+              </dl>
+            </div>
+          )}
+
+          {(() => {
+            const lyrics = (detail?.lyrics ?? song.lyrics ?? []).filter(l => l.trim());
+            if (lyrics.length === 0) return null;
+            return (
+              <>
+                <div className="section-title">Lyrics ({lyrics.length} lines)</div>
+                <div className="lyrics">
+                  {lyrics.slice(0, 500).map((l, i) => <div key={i} className="lyric-line">{l}</div>)}
+                  {lyrics.length > 500 && <div className="lyric-line" style={{ color: 'var(--muted)' }}>… {lyrics.length - 500} more lines</div>}
+                </div>
+              </>
+            );
+          })()}
+
+          <div className="section-title">Song files</div>
+          <div className="file-checks">
+            {!song.hasAudio ? (
+              <div className="file-check bad">
+                <i className="bi bi-exclamation-triangle-fill" />
+                <span>No audio file found in the song folder</span>
+              </div>
+            ) : song.audioTagged ? (
+              <div className="file-check ok">
+                <i className="bi bi-check-circle-fill" />
+                <span>Audio — {song.audio} <span className="muted small">(#AUDIO tagged)</span></span>
+              </div>
+            ) : (
+              <div className="file-check warn">
+                <i className="bi bi-exclamation-circle-fill" />
+                <span>{song.audio} found but no audio tag in chart</span>
+                <button className="btn small" disabled={busy}
+                  onClick={() => act(async () => { await api.updateSong(song.id, { AUDIO: song.audio ?? '' }); setMsg('Audio tag linked.'); onChanged(); })}>
+                  Link tag
+                </button>
+              </div>
+            )}
+            {!song.hasCover ? (
+              <div className="file-check bad">
+                <i className="bi bi-exclamation-triangle-fill" />
+                <span>No cover art in the song folder</span>
+                {integrations.autoCover && (
+                  <button className="btn small" onClick={fixCover} disabled={fixingCover || busy}>
+                    {fixingCover ? 'Fetching…' : <><i className="bi bi-image" /> Fetch cover art</>}
+                  </button>
+                )}
+              </div>
+            ) : song.coverTagged ? (
+              <div className="file-check ok">
+                <i className="bi bi-check-circle-fill" />
+                <span>Cover art — {song.cover ?? song.background} <span className="muted small">(#COVER tagged)</span></span>
+              </div>
+            ) : (
+              <div className="file-check warn">
+                <i className="bi bi-exclamation-circle-fill" />
+                <span>{song.cover ?? song.background} found but no #COVER tag</span>
+                <button className="btn small" disabled={busy}
+                  onClick={() => act(async () => { await api.updateSong(song.id, { COVER: song.cover ?? song.background ?? '' }); setMsg('Cover tag linked.'); onChanged(); })}>
+                  Link tag
+                </button>
+              </div>
+            )}
+            {song.hasVideo ? (
+              <div className="file-check ok">
+                <i className="bi bi-check-circle-fill" />
+                <span>Music video — {song.video} <span className="muted small">(plays in USDX)</span></span>
+                <button className="btn small" onClick={() => setVideoEnabled(false)} disabled={busy}>
+                  Disable video
+                </button>
+              </div>
+            ) : song.youtubeId ? (
+              <div className="file-check ok">
+                <i className="bi bi-youtube" />
+                <span>YouTube music video — streams in USDX during play</span>
+                <button className="btn small" onClick={hideThisVideo}>
+                  Hide preview
+                </button>
+                <button className="btn small" onClick={() => setVideoEnabled(false)} disabled={busy}>
+                  Disable video
+                </button>
+              </div>
+            ) : song.videoSpec ? (
+              <div className="file-check warn">
+                <i className="bi bi-slash-circle" />
+                <span>Music video disabled{song.videoSpec.startsWith('v=') ? ' (was YouTube)' : ''} — USDX will not play it</span>
+                <button className="btn small" onClick={() => setVideoEnabled(true)} disabled={busy}>
+                  Enable video
+                </button>
+              </div>
+            ) : song.videoRef ? (
+              <div className="file-check bad">
+                <i className="bi bi-exclamation-triangle-fill" />
+                <span>Music video missing — #VIDEO points to {song.videoRef}</span>
+                <button className="btn small" onClick={() => setVideoEnabled(false)} disabled={busy}>
+                  Remove tag
+                </button>
+              </div>
+            ) : (
+              <div className="file-check muted">
+                <i className="bi bi-dash-circle" />
+                <span>No music video</span>
+              </div>
+            )}
+          </div>
+
+          {!song.hasAudio && <div className="notice"><i className="bi bi-exclamation-triangle" /> No audio file found for this song.</div>}
+        </div>
+      </div>
+      {confirmDelete && (
+        <ConfirmDialog
+          title="Delete song?"
+          message={`Moves "${song.artist} - ${song.title}" and its whole folder to the library trash — restorable from Settings → Library for 30 days.`}
+          confirmLabel={busy ? 'Deleting…' : 'Delete'}
+          onConfirm={doDelete}
+          onCancel={() => setConfirmDelete(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCancel }: {
+  title: string; message: string; confirmLabel: string;
+  onConfirm: () => void; onCancel: () => void;
+}) {
+  return (
+    <div className="modal-backdrop" style={{ zIndex: 70 }} onClick={onCancel}>
+      <div className="modal confirm-modal" onClick={e => e.stopPropagation()}>
+        <div className="body" style={{ textAlign: 'center', paddingTop: 24 }}>
+          <div style={{ fontSize: 34, color: 'var(--bad)', marginBottom: 8 }}><i className="bi bi-trash" /></div>
+          <h2 style={{ margin: '0 0 8px' }}>{title}</h2>
+          <p className="muted" style={{ fontSize: 14 }}>{message}</p>
+          <div className="actions" style={{ justifyContent: 'center' }}>
+            <button className="btn" onClick={onCancel}>Cancel</button>
+            <button className="btn danger solid" onClick={onConfirm}>{confirmLabel}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function QueueView({ party, onOpen, reactions, songs, isHost, onProfile }: {
+  party: PartyState | null; onOpen: (s: Song) => void; reactions?: boolean;
+  songs?: Song[]; isHost?: boolean; onProfile?: (name: string) => void;
+}) {
+  const [msg, setMsg] = useState('');
+  const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPushSig = useRef('');
+  const [drag, setDrag] = useState<{ id: string; dy: number; over: number } | null>(null);
+  const dragMeta = useRef<{ startY: number; startIndex: number; rowH: number; len: number; id: string } | null>(null);
+  const [swapFrom, setSwapFrom] = useState<string | null>(null);
+  const [battlePick, setBattlePick] = useState(false);
+  const [battleSel, setBattleSel] = useState<string[]>([]);
+  const [battleQ, setBattleQ] = useState('');
+
+  const onHandleMove = (e: React.PointerEvent, id: string) => {
+    const m = dragMeta.current;
+    if (!m || m.id !== id) return;
+    const dy = e.clientY - m.startY;
+    const over = Math.max(0, Math.min(m.len - 1, m.startIndex + Math.round(dy / m.rowH)));
+    setDrag(d => (d && d.dy === dy && d.over === over ? d : { id, dy, over }));
+  };
+
+  const onHandleEnd = (songId: string) => {
+    const m = dragMeta.current;
+    const over = drag?.over;
+    if (m && over !== undefined && over !== m.startIndex) {
+      act(() => api.queueMove(songId, over));
+    }
+    dragMeta.current = null;
+    setDrag(null);
+  };
+
+  // Auto-sync (toggled in Settings): debounce a push when the queue changes
+  useEffect(() => {
+    if (!party || party.queue.length === 0) return;
+    const sig = party.queue.map(q => q.songId).join('|');
+    if (sig === lastPushSig.current) return;
+    if (pushTimer.current) clearTimeout(pushTimer.current);
+    pushTimer.current = setTimeout(() => {
+      if (localStorage.getItem('usdx-autosync') !== '1') return;
+      api.pushQueue().catch(() => {});
+      lastPushSig.current = sig;
+    }, 2500);
+    return () => { if (pushTimer.current) clearTimeout(pushTimer.current); };
+  }, [party]);
+
+  const myId = voterId();
+  const myName = voterName() || 'Guest';
+
+  const act = async (fn: () => Promise<unknown>, okMsg = '') => {
+    try { await fn(); if (okMsg) setMsg(okMsg); }
+    catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+  };
+
+  const push = () => act(async () => {
+    const r = await api.pushQueue();
+    setMsg(`Wrote ${r.count} songs to "Party Queue.upl". In USDX, select the Party Queue playlist — it will reload automatically.`);
+  }, '');
+
+  if (!party) return <SkeletonRows count={4} />;
+
+  const nowSong = party.nowPlaying ? party.queue.find(q => q.songId === party.nowPlaying)?.song ?? null : null;
+
+  // cumulative wait per row: sum of durations of the songs ahead (~3.5m fallback)
+  let etaAcc = 0;
+  const etas = party.queue.map(q => {
+    const e = etaAcc;
+    etaAcc += q.song?.lengthMs ?? 210_000;
+    return e;
+  });
+
+  return (
+    <>
+      <div className="notice">
+        <strong>How the queue works:</strong> songs are ordered by votes — the more votes a song has,
+        the sooner it plays. With <em>Auto-play in USDX</em> on, the top song starts automatically in
+        UltraStar Deluxe about 12 seconds after the previous one ends (so you can see the score first).
+        Tap <i className="bi bi-display" /> on any row to start that song in USDX immediately.
+      </div>
+
+      {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
+
+      {/* crowd-vote battle: everyone taps a contender, winner auto-queues */}
+      {party.battle && (
+        <div className="battle-card">
+          <div className="battle-head">
+            <span><i className="bi bi-trophy" /> Vote battle — tap your pick</span>
+            <BattleClock endsAt={party.battle.endsAt} />
+          </div>
+          <div className="battle-options">
+            {party.battle.options.map(o => o.song && (
+              <button key={o.song.id}
+                className={`battle-opt${o.votes.some(v => v.voterId === myId) ? ' mine' : ''}`}
+                onClick={() => act(() => api.battleVote(myId, myName, o.song!.id))}>
+                <span className="battle-opt-t">{o.song.title}</span>
+                <span className="battle-opt-s">{o.song.artist}</span>
+                <span className="battle-opt-v">
+                  <i className="bi bi-hand-thumbs-up" /> {o.votes.length}
+                </span>
+              </button>
+            ))}
+          </div>
+          {isHost && (
+            <button className="btn small" onClick={() => act(() => api.battleCancel())}>Cancel battle</button>
+          )}
+        </div>
+      )}
+
+      {/* swap proposals: incoming asks me to trade, outgoing can be cancelled */}
+      {(party.swapRequests ?? []).map(r => {
+        const mine = r.fromName === myName;
+        const forMe = party.queue.some(q => q.songId === r.toSongId && (q.addedBy === myName || q.duetPartner === myName));
+        if (!mine && !forMe) return null;
+        return (
+          <div className="swap-card" key={r.id}>
+            <div className="swap-txt">
+              {mine
+                ? <>You asked <strong>{party.queue.find(q => q.songId === r.toSongId)?.addedBy ?? 'them'}</strong> to swap <em>{r.fromSong?.title}</em> ↔ <em>{r.toSong?.title}</em></>
+                : <><strong>{r.fromName}</strong> wants to swap <em>{r.fromSong?.title}</em> ↔ <em>{r.toSong?.title}</em></>}
+            </div>
+            <div className="swap-btns">
+              {mine ? (
+                <button className="btn small" onClick={() => act(() => api.swapCancel(r.id, myName))}>Cancel</button>
+              ) : (
+                <>
+                  <button className="btn small primary" onClick={() => act(() => api.swapAnswer(r.id, myName, true))}>Swap</button>
+                  <button className="btn small" onClick={() => act(() => api.swapAnswer(r.id, myName, false))}>No thanks</button>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })}
+
+      {party.nowPlaying && (
+        <div className="section-title">Now playing</div>
+      )}
+      {nowSong && (
+        <div className="list-item" style={{ borderColor: 'var(--good)' }}>
+          <div className="grow">
+            <div className="t">{nowSong.title}</div>
+            <div className="s">{nowSong.artist}</div>
+          </div>
+          <button className="btn small danger" onClick={() => act(() => api.nowPlaying(null))}>Clear</button>
+        </div>
+      )}
+      {reactions && nowSong && (
+        <div className="reaction-row">
+          {REACTIONS.map(e => (
+            <button key={e} className="reaction-btn" title="Send to the jumbotron"
+              onClick={() => getSocket().emit('react', { emoji: e })}>{e}</button>
+          ))}
+        </div>
+      )}
+
+      <div className="section-title">Up next ({party.queue.length})</div>
+      {party.queue.length === 0 && <div className="empty"><i className="bi bi-music-note-list" />Queue is empty — vote for or queue songs from the Songs tab.</div>}
+      {(() => {
+        const mine = party.queue.findIndex(q => q.addedBy === myName || q.duetPartner === myName);
+        return mine >= 0 && party.queue.length > 1 ? (
+          <div className="muted small" style={{ margin: '0 0 8px' }}>
+            <i className="bi bi-mic" /> Your next song is up {mine === 0 ? 'next' : `in ${mine + 1} songs`}.
+          </div>
+        ) : null;
+      })()}
+      <div className="list">
+        {party.queue.map((q, i) => q.song && (
+          <div
+            className={`list-item${drag?.id === q.songId ? ' dragging' : ''}${drag && drag.over === i && drag.id !== q.songId ? ' drop-target' : ''}`}
+            key={q.songId}
+            style={drag?.id === q.songId ? { transform: `translateY(${drag.dy}px)` } : undefined}
+          >
+            <span
+              className="drag-handle" title="Drag to reorder"
+              onTouchStart={e => e.stopPropagation()}
+              onPointerDown={e => {
+                const row = (e.currentTarget as HTMLElement).closest('.list-item') as HTMLElement | null;
+                dragMeta.current = {
+                  startY: e.clientY, startIndex: i,
+                  rowH: row?.offsetHeight || 56,
+                  len: party.queue.length, id: q.songId,
+                };
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setDrag({ id: q.songId, dy: 0, over: i });
+              }}
+              onPointerMove={e => onHandleMove(e, q.songId)}
+              onPointerUp={() => onHandleEnd(q.songId)}
+              onPointerCancel={() => onHandleEnd(q.songId)}
+            >
+              <i className="bi bi-grip-vertical" />
+            </span>
+            <span className="q-pos">
+              <span className="q-num">{i + 1}</span>
+              <span className={`q-label${i === 0 ? ' next' : ''}`}>{i === 0 ? 'next' : `in ${i + 1}`}</span>
+              {etas[i] > 0 && <span className="q-eta">~{Math.max(1, Math.round(etas[i] / 60000))}m</span>}
+            </span>
+            <div className="grow" style={{ cursor: 'pointer' }}
+              onClick={() => {
+                if (swapFrom) {
+                  if (swapFrom !== q.songId) act(() => api.swapRequest(myName, swapFrom, q.songId), 'Swap proposed — waiting for them to accept');
+                  setSwapFrom(null);
+                } else onOpen(q.song!);
+              }}>
+              <div className="t">
+                {q.song.title}{q.song.duet && <i className="bi bi-people-fill duet-ic" title="Duet" />}
+                {q.open && <span className="badge open-slot">OPEN</span>}
+              </div>
+              <div className="s">
+                {q.song.artist} · added by{' '}
+                <span className="pname" onClick={e => { e.stopPropagation(); onProfile?.(q.addedBy); }}>{q.addedBy}</span>
+                {q.duetPartner ? <> & <span className="pname" onClick={e => { e.stopPropagation(); onProfile?.(q.duetPartner!); }}>{q.duetPartner}</span></> : ''}
+                {q.votes > 0 ? ` · ${q.votes} votes` : ''}
+              </div>
+            </div>
+            {q.open && q.addedBy !== myName && (
+              <button className="btn small primary" title="Take over this slot"
+                onClick={() => act(() => api.claimSlot(q.songId, myName), 'Slot claimed — it\'s your song now')}>
+                Claim
+              </button>
+            )}
+            {(q.addedBy === myName || q.duetPartner === myName) && (
+              <>
+                <button className={`icon-btn${swapFrom === q.songId ? ' swap-picking' : ''}`}
+                  title={swapFrom === q.songId ? 'Cancel swap pick' : 'Propose a swap — then tap the row to trade with'}
+                  onClick={() => setSwapFrom(swapFrom === q.songId ? null : q.songId)}>
+                  <i className="bi bi-arrow-left-right" />
+                </button>
+                <button className="icon-btn" title={q.open ? 'Take my slot back' : 'Release my slot — someone else can claim it'}
+                  onClick={() => act(() => api.releaseSlot(q.songId, myName, !q.open), q.open ? 'Slot is yours again' : 'Slot released — anyone can claim it')}>
+                  <i className={`bi ${q.open ? 'bi-arrow-counterclockwise' : 'bi-door-open'}`} />
+                </button>
+              </>
+            )}
+            <button className="icon-btn q-move" title="Move up" onClick={() => act(() => api.queueMove(q.songId, i - 1))} disabled={i === 0}><i className="bi bi-chevron-up" /></button>
+            <button className="icon-btn q-move" title="Move down" onClick={() => act(() => api.queueMove(q.songId, i + 1))} disabled={i === party.queue.length - 1}><i className="bi bi-chevron-down" /></button>
+            <button className="btn small" title="Mark as now playing (UQ)" onClick={() => act(() => api.nowPlaying(q.songId))}><i className="bi bi-play-fill" /></button>
+            <button className="icon-btn" title="Play this song in USDX now"
+              onClick={() => act(() => api.usdxCommand('play', q.songId), `Sent "${q.song?.title}" to USDX.`)}>
+              <i className="bi bi-display" />
+            </button>
+            <button className="icon-btn" title="Remove" onClick={() => act(() => api.queueRemove(q.songId))}><i className="bi bi-x-lg" /></button>
+          </div>
+        ))}
+      </div>
+
+      <div className="actions" style={{ marginTop: 16 }}>
+        <button className="btn primary" onClick={push} disabled={party.queue.length === 0}>Push queue to USDX</button>
+        {isHost && !party.battle && (
+          <button className="btn" onClick={() => setBattlePick(true)}>
+            <i className="bi bi-trophy" /> Vote battle
+          </button>
+        )}
+        <button className="btn danger" onClick={() => act(() => api.queueClear())} disabled={party.queue.length === 0}>Clear</button>
+      </div>
+
+      {/* host: pick 2–3 songs for the crowd to vote on */}
+      {battlePick && (
+        <div className="modal-backdrop" style={{ zIndex: 70 }} onClick={() => setBattlePick(false)}>
+          <div className="modal" onClick={e => e.stopPropagation()}>
+            <button className="close" onClick={() => setBattlePick(false)}><i className="bi bi-x-lg" /></button>
+            <div className="body">
+              <h2><i className="bi bi-trophy" /> Start a vote battle</h2>
+              <p className="muted small">Pick 2–3 songs — everyone votes on their phone, the winner jumps the queue.</p>
+              <div className="search-row">
+                <input placeholder="Search songs…" value={battleQ} onChange={e => setBattleQ(e.target.value)} autoFocus />
+              </div>
+              <div className="battle-picks">
+                {battleSel.map(id => {
+                  const s = songs?.find(x => x.id === id);
+                  return s && (
+                    <span key={id} className="chip battle-chip" onClick={() => setBattleSel(v => v.filter(x => x !== id))}>
+                      {s.artist} – {s.title} <i className="bi bi-x" />
+                    </span>
+                  );
+                })}
+              </div>
+              <div className="list battle-list">
+                {(songs ?? [])
+                  .filter(s => s.hasAudio && !battleSel.includes(s.id))
+                  .filter(s => {
+                    const q = battleQ.trim().toLowerCase();
+                    return !q || s.artistTitle.toLowerCase().includes(q);
+                  })
+                  .slice(0, 30)
+                  .map(s => (
+                    <div className="mini-song" key={s.id}
+                      onClick={() => battleSel.length < 3 && setBattleSel(v => [...v, s.id])}>
+                      <div className="grow">
+                        <div className="t">{s.title}</div>
+                        <div className="s">{s.artist}</div>
+                      </div>
+                      <i className="bi bi-plus-lg" />
+                    </div>
+                  ))}
+              </div>
+              <div className="actions">
+                <button className="btn" onClick={() => setBattlePick(false)}>Cancel</button>
+                <button className="btn primary" disabled={battleSel.length < 2}
+                  onClick={() => act(async () => {
+                    await api.battleStart(battleSel, 45);
+                    setBattlePick(false); setBattleSel([]); setBattleQ('');
+                  }, 'Battle on — phones are voting')}>
+                  <i className="bi bi-trophy" /> Start battle ({battleSel.length}/3)
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+    </>
+  );
+}
+
+/** Countdown for the vote-battle window. */
+function BattleClock({ endsAt }: { endsAt: number }) {
+  const [left, setLeft] = useState(Math.max(0, endsAt - Date.now()));
+  useEffect(() => {
+    const t = setInterval(() => setLeft(Math.max(0, endsAt - Date.now())), 500);
+    return () => clearInterval(t);
+  }, [endsAt]);
+  return <span className="battle-clock">{Math.ceil(left / 1000)}s</span>;
+}
+
+function PlaylistsView({ songs, party, history, onOpen }: {
+  songs: Song[]; party: PartyState | null; history: HistoryEntry[]; onOpen: (s: Song) => void;
+}) {
+  const [playlists, setPlaylists] = useState<Playlist[] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [openSmart, setOpenSmart] = useState('');
+  const [newName, setNewName] = useState('');
+  const [msg, setMsg] = useState('');
+  const [confirmPl, setConfirmPl] = useState<Playlist | null>(null);
+
+  const smart = useMemo<{ key: string; icon: string; name: string; songs: Song[] }[]>(() => {
+    const out: { key: string; icon: string; name: string; songs: Song[] }[] = [];
+    const since = Date.now() - 16 * 3600 * 1000;
+    const counts = new Map<string, number>();
+    for (const e of history) if (e.at >= since && e.songId) counts.set(e.songId, (counts.get(e.songId) ?? 0) + 1);
+    const tonight = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12)
+      .map(([id]) => songs.find(s => s.id === id)).filter((s): s is Song => !!s);
+    if (tonight.length) out.push({ key: 'tonight', icon: 'bi-moon-stars', name: 'Sung tonight', songs: tonight });
+    const voted = Object.entries(party?.votes ?? {})
+      .sort((a, b) => b[1].count - a[1].count).slice(0, 12)
+      .map(([id]) => songs.find(s => s.id === id)).filter((s): s is Song => !!s);
+    if (voted.length) out.push({ key: 'voted', icon: 'bi-hand-thumbs-up', name: 'Top voted', songs: voted });
+    const duets = songs.filter(s => s.duet);
+    if (duets.length) out.push({ key: 'duets', icon: 'bi-people', name: 'Duets', songs: duets });
+    const sungIds = new Set(history.filter(e => e.songId).map(e => e.songId!));
+    const decades = new Map<string, Song[]>();
+    for (const s of songs) {
+      const y = parseInt(s.year, 10);
+      if (y >= 1950 && y < 2100) {
+        const d = `${Math.floor(y / 10) * 10}s`;
+        const a = decades.get(d) ?? []; a.push(s); decades.set(d, a);
+      }
+    }
+    for (const d of [...decades.keys()].sort())
+      out.push({ key: `d-${d}`, icon: 'bi-vinyl', name: `${d}`, songs: decades.get(d)! });
+    const fresh = songs.filter(s => !sungIds.has(s.id));
+    if (fresh.length) out.push({ key: 'never', icon: 'bi-sparkles', name: 'Never sung yet', songs: fresh });
+    return out;
+  }, [songs, history, party]);
+
+  const load = () => api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
+  useEffect(() => { load(); }, []);
+
+  const act = async (fn: () => Promise<unknown>, okMsg = '') => {
+    try { await fn(); if (okMsg) setMsg(okMsg); await load(); }
+    catch (e) { setMsg(`Error: ${(e as Error).message}`); }
+  };
+
+  const create = () => {
+    const n = newName.trim();
+    if (!n) return;
+    act(() => api.createPlaylist(n), `Created "${n}"`);
+    setNewName('');
+  };
+
+  const toggleFixed = (p: Playlist) =>
+    act(() => api.updatePlaylist(p.file, { fixedOrder: !p.fixedOrder }), 'Saved');
+
+  const removeSong = (p: Playlist, artist: string, title: string) =>
+    act(() => api.removeFromPlaylist(p.file, artist, title));
+
+  const renamePlaylist = (p: Playlist) => {
+    const n = window.prompt('Playlist name:', p.name)?.trim();
+    if (n && n !== p.name) act(() => api.updatePlaylist(p.file, { name: n }), 'Renamed');
+  };
+
+  const moveSong = (p: Playlist, index: number, dir: -1 | 1) =>
+    act(() => api.movePlaylistSongs(p.file, index, dir));
+
+  const removePlaylist = (p: Playlist) => setConfirmPl(p);
+
+  // map artistTitle -> song for quick lookup
+  const byArtistTitle = useMemo(() => {
+    const m = new Map<string, Song>();
+    for (const s of songs) if (!m.has(s.artistTitle)) m.set(s.artistTitle, s);
+    return m;
+  }, [songs]);
+
+  if (!playlists) return <SkeletonRows count={5} />;
+
+  return (
+    <>
+      <div className="notice">
+        Playlists are real <code>.upl</code> files in your USDX playlists folder — changes are
+        picked up by USDX (the active playlist reloads automatically; new files need a restart).
+      </div>
+      {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
+
+      <div className="search-row" style={{ marginBottom: 14 }}>
+        <input placeholder="New playlist name…" value={newName} onChange={e => setNewName(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && create()} />
+        <button className="btn primary" onClick={create}>Create</button>
+      </div>
+
+      {smart.length > 0 && (
+        <>
+          <div className="section-title">Smart playlists</div>
+          <div className="list" style={{ marginBottom: 18 }}>
+            {smart.map(sp => (
+              <div key={sp.key}>
+                <div className="list-item playlist-head" onClick={() => setOpenSmart(openSmart === sp.key ? '' : sp.key)}>
+                  <i className={`bi ${sp.icon}`} style={{ color: 'var(--accent)' }} />
+                  <div className="grow">
+                    <div className="t">{sp.name}</div>
+                    <div className="s">{sp.songs.length} songs · auto</div>
+                  </div>
+                  <span style={{ color: 'var(--muted)' }}>{openSmart === sp.key ? <i className="bi bi-chevron-down" /> : <i className="bi bi-chevron-right" />}</span>
+                </div>
+                {openSmart === sp.key && (
+                  <div className="playlist-body">
+                    {sp.songs.slice(0, 40).map(s => (
+                      <div className="mini-song" key={s.id}>
+                        <div className="grow" style={{ cursor: 'pointer' }} onClick={() => onOpen(s)}>
+                          <div className="t">{s.title}</div>
+                          <div className="s">{s.artist}{s.year ? ` · ${s.year}` : ''}</div>
+                        </div>
+                      </div>
+                    ))}
+                    {sp.songs.length > 40 && <div className="empty" style={{ padding: '8px 0' }}>…and {sp.songs.length - 40} more</div>}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="section-title">Your playlists</div>
+        </>
+      )}
+
+      {playlists.length === 0 && <div className="empty"><i className="bi bi-music-note-list" />No playlists found.</div>}
+      <div className="list">
+        {playlists.map(p => (
+          <div key={p.file}>
+            <div className="list-item playlist-head" onClick={() => setOpen(open === p.file ? null : p.file)}>
+              <div className="grow">
+                <div className="t">{p.name}</div>
+                <div className="s">
+                  {p.entries.length} songs{p.fixedOrder ? ' · fixed order' : ''}
+                  {p.entries.length !== p.songs.filter(Boolean).length ? ' · some missing' : ''}
+                </div>
+              </div>
+              <button className={`chip ${p.fixedOrder ? 'active' : ''}`} onClick={e => { e.stopPropagation(); toggleFixed(p); }}
+                title="Fixed order: USDX plays songs in playlist order">
+                {p.fixedOrder ? 'Ordered' : 'Shuffle'}
+              </button>
+              <button className="icon-btn" title="Rename" onClick={e => { e.stopPropagation(); renamePlaylist(p); }}><i className="bi bi-pencil" /></button>
+              <button className="icon-btn" title="Delete playlist" onClick={e => { e.stopPropagation(); removePlaylist(p); }}><i className="bi bi-trash" /></button>
+              <span style={{ color: 'var(--muted)' }}>{open === p.file ? <i className="bi bi-chevron-down" /> : <i className="bi bi-chevron-right" />}</span>
+            </div>
+            {open === p.file && (
+              <div className="playlist-body">
+                {p.entries.length === 0 && <div className="empty" style={{ padding: '8px 0' }}>Empty playlist</div>}
+                {p.entries.map((e, i) => {
+                  const key = `${e.artist} : ${e.title}`;
+                  const song = byArtistTitle.get(key) ?? p.songs[i];
+                  return (
+                    <div className="mini-song" key={i}>
+                      <span style={{ color: 'var(--muted)', minWidth: 20, textAlign: 'center', fontSize: 12 }}>{i + 1}</span>
+                      <div className="grow" style={song ? { cursor: 'pointer' } : undefined}
+                        onClick={() => song && onOpen(song)}>
+                        <div className="t">{e.title || '(untitled)'}</div>
+                        <div className="s">{e.artist}{!song && <span className="missing"> · not in library</span>}</div>
+                      </div>
+                      <button className="icon-btn" title="Move up" onClick={() => moveSong(p, i, -1)} disabled={i === 0}><i className="bi bi-chevron-up" /></button>
+                      <button className="icon-btn" title="Move down" onClick={() => moveSong(p, i, 1)} disabled={i === p.entries.length - 1}><i className="bi bi-chevron-down" /></button>
+                      <button className="icon-btn" title="Remove" onClick={() => removeSong(p, e.artist, e.title)}><i className="bi bi-x-lg" /></button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+      {confirmPl && (
+        <ConfirmDialog
+          title="Delete playlist?"
+          message={`This deletes "${confirmPl.name}" (.upl file) from your playlists folder.`}
+          confirmLabel="Delete"
+          onConfirm={() => { const p = confirmPl; setConfirmPl(null); act(() => api.deletePlaylist(p.file), 'Deleted'); }}
+          onCancel={() => setConfirmPl(null)}
+        />
+      )}
+    </>
+  );
+}
+
+// ---------- Artists & Albums browsing ----------
+
+function ArtistsView({ songs, loading, onOpenArtist }: {
+  songs: Song[]; loading?: boolean; onOpenArtist: (name: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const artists = useMemo(() => {
+    const m = new Map<string, { name: string; count: number; coverId: string | null }>();
+    for (const s of songs) {
+      const key = cleanName(s.artist) || 'Unknown Artist';
+      const e = m.get(key.toLowerCase()) ?? { name: key, count: 0, coverId: null };
+      e.count++;
+      if (!e.coverId && s.hasCover) e.coverId = s.id;
+      m.set(key.toLowerCase(), e);
+    }
+    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [songs]);
+
+  const filtered = artists.filter(a => a.name.toLowerCase().includes(query.toLowerCase()));
+
+  return (
+    <>
+      <div className="controls">
+        <div className="search-row">
+          <input placeholder="Search artists…" value={query} onChange={e => setQuery(e.target.value)} />
+          <span className="count-label">{filtered.length} artists</span>
+        </div>
+      </div>
+      {loading && artists.length === 0 ? <SkeletonGrid count={16} /> : (
+        <div className="grid">
+          {filtered.map(a => (
+            <ArtistCard key={a.name} artist={a} onOpen={() => onOpenArtist(a.name)} />
+          ))}
+        </div>
+      )}
+      {!loading && filtered.length === 0 && <div className="empty">No artists match.</div>}
+    </>
+  );
+}
+
+interface ArtistInfo { name: string; count: number; coverId: string | null }
+
+function ArtistCard({ artist, onOpen }: { artist: ArtistInfo; onOpen: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const [wikiImg, setWikiImg] = useState<string | null>(null);
+
+  // only fetch the Wikipedia image once the card scrolls into view
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) { setVisible(true); io.disconnect(); }
+    }, { rootMargin: '300px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+    api.artistImage(artist.name)
+      .then(d => setWikiImg(d.image))
+      .catch(() => {});
+  }, [visible, artist.name]);
+
+  const localCover = artist.coverId ? mediaUrl(artist.coverId, 'cover') : null;
+  // artist photo preferred; local song cover, then gradient placeholder
+  const img = wikiImg ?? localCover;
+  const ph = coverPh(artist.name);
+
+  return (
+    <div className="song-card" ref={ref} onClick={onOpen}>
+      <div className="thumb" style={img ? { backgroundImage: `url(${img})` } : ph.style}>
+        {!img && <span className="cover-ph">{ph.initials}</span>}
+      </div>
+      <div className="meta">
+        <div className="title">{artist.name}</div>
+        <div className="artist">{artist.count} song{artist.count === 1 ? '' : 's'}</div>
+      </div>
+    </div>
+  );
+}
+
+function AlbumsView({ songs, loading, onOpen }: {
+  songs: Song[]; loading?: boolean; onOpen: (s: Song) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [openAlbum, setOpenAlbum] = useState<string | null>(null);
+  const albums = useMemo(() => {
+    const m = new Map<string, { name: string; artist: string; count: number; coverId: string | null; songs: Song[] }>();
+    for (const s of songs) {
+      const name = s.album || 'Unknown Album';
+      const artist = cleanName(s.artist);
+      const key = `${name}|${artist}`.toLowerCase();
+      const e = m.get(key) ?? { name, artist, count: 0, coverId: null, songs: [] };
+      e.count++;
+      e.songs.push(s);
+      if (!e.coverId && s.hasCover) e.coverId = s.id;
+      m.set(key, e);
+    }
+    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [songs]);
+
+  const filtered = albums.filter(a =>
+    a.name.toLowerCase().includes(query.toLowerCase()) ||
+    a.artist.toLowerCase().includes(query.toLowerCase()));
+
+  return (
+    <>
+      <div className="controls">
+        <div className="search-row">
+          <input placeholder="Search albums or artists…" value={query} onChange={e => setQuery(e.target.value)} />
+          <span className="count-label">{filtered.length} albums</span>
+        </div>
+      </div>
+      {loading && albums.length === 0 ? <SkeletonGrid count={16} /> : (
+        <div className="grid">
+          {filtered.map(a => (
+            <div className="song-card" key={`${a.name}|${a.artist}`}
+              onClick={() => setOpenAlbum(openAlbum === `${a.name}|${a.artist}` ? null : `${a.name}|${a.artist}`)}>
+            <div className="thumb" style={a.coverId ? undefined : coverPh(a.name).style}>
+              {a.coverId
+                ? <img src={mediaUrl(a.coverId, 'cover')} alt="" loading="lazy" />
+                : <span className="cover-ph">{coverPh(a.name).initials || <i className="bi bi-vinyl" />}</span>}
+            </div>
+            <div className="meta">
+              <div className="title">{a.name}</div>
+              <div className="artist">{a.artist} · {a.count} song{a.count === 1 ? '' : 's'}</div>
+            </div>
+          </div>
+          ))}
+        </div>
+      )}
+      {!loading && filtered.length === 0 && <div className="empty">No albums match.</div>}
+
+      {openAlbum && (() => {
+        const a = albums.find(x => `${x.name}|${x.artist}` === openAlbum);
+        if (!a) return null;
+        return (
+          <div className="modal-backdrop" onClick={() => setOpenAlbum(null)}>
+            <div className="modal" onClick={e => e.stopPropagation()}>
+              <button className="close" onClick={() => setOpenAlbum(null)}><i className="bi bi-x-lg" /></button>
+              <div className="body">
+                <h2 style={{ marginTop: 8 }}>{a.name}</h2>
+                <div className="muted" style={{ marginBottom: 10 }}>{a.artist} · {a.count} songs</div>
+                <div className="list">
+                  {a.songs.map(s => (
+                    <div className="list-item" key={s.id} style={{ cursor: 'pointer' }} onClick={() => { setOpenAlbum(null); onOpen(s); }}>
+                      <div className="grow">
+                        <div className="t">{s.title}</div>
+                        <div className="s">{[s.year, s.language, s.genre].filter(Boolean).join(' · ')}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+    </>
+  );
+}
+
+// ---------- Artist profile ----------
+
+interface WikiSummary { title?: string; extract?: string; thumbnail?: { source: string }; type?: string }
+
+const MUSIC_RE = /singer|band|musician|rapper|songwriter|record producer|\bDJ\b|duo|group|symphony|album|song/i;
+const SKIP_TITLE_RE = /^(list of|category|template|file|portal|draft)/i;
+
+/** Resolve an artist name to the best Wikipedia page, disambiguating music acts. */
+async function fetchWikiSummary(name: string): Promise<WikiSummary | null> {
+  // MusicBrainz-backed lookup first: the artist's own Wikipedia/Wikidata link,
+  // which beats guessing at search results for ambiguous names
+  try {
+    const d = await api.artistInfo(name);
+    if (d?.extract) {
+      return { title: d.title, extract: d.extract, thumbnail: d.thumbnail ? { source: d.thumbnail } : undefined };
+    }
+  } catch { /* integration off or no match — fall back to wiki search */ }
+
+  const titles = [name];
+  try {
+    const q = `"${name}" band OR singer OR musician OR group OR rapper OR duo`;
+    const r = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=6&format=json&origin=*`);
+    if (r.ok) {
+      const d = await r.json();
+      for (const h of d?.query?.search ?? []) {
+        if (h.title && !SKIP_TITLE_RE.test(h.title)) titles.push(h.title);
+      }
+    }
+  } catch { /* search is best-effort */ }
+
+  const pages = await Promise.all(titles.slice(0, 8).map(async t => {
+    try {
+      const r = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t)}`);
+      if (!r.ok) return null;
+      const d = (await r.json()) as WikiSummary;
+      return d && d.type !== 'disambiguation' ? d : null;
+    } catch { return null; }
+  }));
+
+  const scored = pages
+    .map((p, i) => {
+      if (!p) return null;
+      // prefer pages that actually describe a music act; plain name wins ties
+      const score = (MUSIC_RE.test(p.extract ?? '') ? 2 : 0) + (i === 0 ? 0.5 : 0);
+      return { p, score };
+    })
+    .filter((x): x is { p: WikiSummary; score: number } => !!x)
+    .sort((a, b) => b.score - a.score);
+  return scored[0]?.p ?? null;
+}
+
+function ArtistModal({ name, party, onClose, onOpen }: {
+  name: string; party: PartyState | null;
+  onClose: () => void; onOpen: (s: Song) => void;
+}) {
+  const [profile, setProfile] = useState<ArtistProfile | null>(null);
+  const [wiki, setWiki] = useState<WikiSummary | null>(null);
+  const [wikiDone, setWikiDone] = useState(false);
+  const [artImg, setArtImg] = useState<string | null>(null);
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [error, setError] = useState('');
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [plMsg, setPlMsg] = useState('');
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const swipe = useSwipeDown(onClose, 90, e =>
+    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
+    !bodyRef.current || bodyRef.current.scrollTop <= 0);
+
+  useEffect(() => {
+    setProfile(null); setWiki(null); setWikiDone(false); setArtImg(null); setMenuFor(null); setPlMsg('');
+    api.artist(name).then(setProfile).catch(e => setError((e as Error).message));
+    api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
+    api.artistImage(name).then(d => setArtImg(d.image)).catch(() => {});
+    fetchWikiSummary(name).then(setWiki).catch(() => {}).finally(() => setWikiDone(true));
+  }, [name]);
+
+  const voteCount = (id: string) => party?.votes[id]?.count ?? 0;
+  const img = artImg ?? wiki?.thumbnail?.source ?? null;
+
+  const addToQueue = (s: Song & { votes: number }) =>
+    api.queueAdd(voterId(), voterName() || 'Guest', s.id).catch(() => {});
+
+  const addToPlaylist = (s: Song & { votes: number }, file: string) => {
+    api.addToPlaylist(file, s.artist, s.title)
+      .then(() => { setPlMsg(`Added "${s.title}" to ${file.replace(/\.upl$/i, '')}`); setTimeout(() => setPlMsg(''), 3000); })
+      .catch(e => setPlMsg(`Error: ${(e as Error).message}`));
+    setMenuFor(null);
+  };
+
+  // group discography by album where album tags exist
+  const albumGroups = useMemo(() => {
+    if (!profile) return [] as { name: string; songs: (Song & { votes: number })[] }[];
+    const m = new Map<string, (Song & { votes: number })[]>();
+    for (const s of profile.songs) {
+      const key = s.album || '';
+      const g = m.get(key);
+      if (g) g.push(s); else m.set(key, [s]);
+    }
+    return [...m.entries()]
+      .sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)))
+      .map(([album, songs]) => ({ name: album || 'Singles & loose tracks', songs }));
+  }, [profile]);
+
+  const albumCount = albumGroups.filter(g => g.name !== 'Singles & loose tracks').length;
+  const totalVotes = profile?.songs.reduce((n, s) => n + voteCount(s.id), 0) ?? 0;
+
+  const ph = coverPh(name);
+  return (
+    <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
+      <div className="modal artist-modal" style={swipe.sheetStyle} ref={bodyRef}
+        onClick={e => e.stopPropagation()} {...swipe.handlers}>
+        <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
+
+        <div className="artist-hero" style={img ? { backgroundImage: `url(${img})` } : ph.style}>
+          <div className="artist-hero-img">
+            {img ? <img src={img} alt={name} /> : <span className="cover-ph">{ph.initials}</span>}
+          </div>
+          <div className="artist-hero-text">
+            <h2>{name}</h2>
+            {profile && (
+              <div className="artist-stats">
+                <span><strong>{profile.count}</strong> songs</span>
+                {albumCount > 0 && <span><strong>{albumCount}</strong> album{albumCount === 1 ? '' : 's'}</span>}
+                {totalVotes > 0 && <span><strong>{totalVotes}</strong> votes</span>}
+                {(profile.sung ?? 0) > 0 && <span><strong>{profile.sung}</strong> sung</span>}
+                {(profile.best ?? 0) > 0 && <span>🏆 <strong>{profile.best!.toLocaleString()}</strong></span>}
+              </div>
+            )}
+            {(profile?.genres?.length || profile?.singers?.length) ? (
+              <div className="artist-chips">
+                {profile.genres?.map(g => <span key={g} className="achip genre">{g}</span>)}
+                {profile.singers?.map(s => <span key={s} className="achip">🎤 {s}</span>)}
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="body">
+          {error && <div className="notice error">{error}</div>}
+          {plMsg && <div className="notice">{plMsg}</div>}
+
+          {!wikiDone && (
+            <div className="artist-about-skel">
+              <div className="skel skel-line" /><div className="skel skel-line" />
+              <div className="skel skel-line" /><div className="skel skel-line w60" />
+            </div>
+          )}
+          {wiki?.extract && (
+            <>
+              <p className="artist-about muted">{wiki.extract}</p>
+              {wiki.title && wiki.title !== name && (
+                <a className="wiki-link" href={`https://en.wikipedia.org/wiki/${encodeURIComponent(wiki.title)}`} target="_blank" rel="noreferrer">
+                  Wikipedia: {wiki.title} <i className="bi bi-box-arrow-up-right" />
+                </a>
+              )}
+            </>
+          )}
+
+          {profile && profile.topTracks.length > 0 && (
+            <>
+              <div className="section-title"><i className="bi bi-trophy" /> Top tracks</div>
+              <div className="list">
+                {profile.topTracks.map((s, i) => (
+                  <ArtistTrackRow key={s.id} song={s} index={i + 1}
+                    playlists={playlists} menuOpen={menuFor === s.id}
+                    onToggleMenu={() => setMenuFor(menuFor === s.id ? null : s.id)}
+                    onOpen={() => onOpen(s)}
+                    onQueue={() => addToQueue(s)}
+                    onPlaylist={f => addToPlaylist(s, f)} />
+                ))}
+              </div>
+            </>
+          )}
+
+          <div className="section-title">Discography{profile ? ` · ${profile.count} songs` : ''}</div>
+          {!profile && !error && <SkeletonRows count={5} />}
+          {profile && profile.songs.length === 0 && (
+            <div className="empty">No songs by {name} in your library yet — find them in the Store tab.</div>
+          )}
+          {albumGroups.map(g => (
+            <div key={g.name} className="album-group">
+              <div className="album-group-name">
+                <i className="bi bi-vinyl" /> {g.name}
+                <span className="muted small"> · {g.songs.length}</span>
+              </div>
+              <div className="list">
+                {g.songs.map(s => (
+                  <ArtistTrackRow key={s.id} song={s}
+                    playlists={playlists} menuOpen={menuFor === s.id}
+                    onToggleMenu={() => setMenuFor(menuFor === s.id ? null : s.id)}
+                    onOpen={() => onOpen(s)}
+                    onQueue={() => addToQueue(s)}
+                    onPlaylist={f => addToPlaylist(s, f)} />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ArtistTrackRow({ song, index, playlists, menuOpen, onToggleMenu, onOpen, onQueue, onPlaylist }: {
+  song: Song & { votes: number }; index?: number;
+  playlists: Playlist[]; menuOpen: boolean;
+  onToggleMenu: () => void; onOpen: () => void;
+  onQueue: () => void; onPlaylist: (file: string) => void;
+}) {
+  const cover = song.hasCover ? mediaUrl(song.id, 'cover') : undefined;
+  return (
+    <div className="list-item artist-track">
+      {index != null && <span className="track-index">{index}</span>}
+      <div className="track-thumb" style={cover ? { backgroundImage: `url(${cover})` } : coverPh(cleanName(song.artist) || song.title).style}
+        onClick={onOpen}>
+        {!cover && <span className="cover-ph sm">{coverPh(cleanName(song.artist) || song.title).initials}</span>}
+      </div>
+      <div className="grow" style={{ cursor: 'pointer' }} onClick={onOpen}>
+        <div className="t">
+          {song.title}
+          {song.duet && <span className="badge duet" style={{ marginLeft: 6 }}><i className="bi bi-people-fill" /> DUET</span>}
+          {song.explicit && <span className="badge explicit" style={{ marginLeft: 6 }}>EXPLICIT</span>}
+        </div>
+        <div className="s">
+          {[song.year, song.language, song.genre, song.votes > 0 ? `${song.votes} votes` : '']
+            .filter(Boolean).join(' · ')}
+        </div>
+      </div>
+      <button className="icon-btn" title="Add to queue" onClick={onQueue}><i className="bi bi-plus-lg" /></button>
+      <div className="track-menu-wrap">
+        <button className="icon-btn" title="Add to playlist" onClick={onToggleMenu}>
+          <i className="bi bi-music-note-list" />
+        </button>
+        {menuOpen && (
+          <div className="track-menu">
+            {playlists.length === 0 && <div className="track-menu-empty">No playlists yet</div>}
+            {playlists.map(p => (
+              <button key={p.file} onClick={() => onPlaylist(p.file)}>{p.name}</button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------- Store (usdb.animux.de catalog) ----------
+
+function StoreView() {
+  const [status, setStatus] = useState<StoreStatus | null>(null);
+  const [artist, setArtist] = useState('');
+  const [title, setTitle] = useState('');
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(0);
+  const [result, setResult] = useState<StoreSearchResult | null>(null);
+  const [featured, setFeatured] = useState<StoreSong[] | null>(null);
+  const [topRated, setTopRated] = useState<StoreSong[] | null>(null);
+  const [popularSongs, setPopularSongs] = useState<StoreSong[] | null>(null);
+  const [chartPage, setChartPage] = useState<{ type: 'singles' | 'songs' | 'albums'; data: StoreChart | null; loading: boolean; error: string } | null>(null);
+  const [storeArtists, setStoreArtists] = useState<{ artist: string; count: number; sampleId: number }[] | null>(null);
+  const [yearSections, setYearSections] = useState<Record<number, StoreSearchResult | 'loading' | 'error'>>({});
+  const [yearPick, setYearPick] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [pillStuck, setPillStuck] = useState(false);
+  const pillRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const scroller = pillRef.current?.closest('.main') ?? null;
+    const check = () => {
+      if (scroller) setPillStuck(scroller.scrollTop > 4);
+    };
+    check();
+    scroller?.addEventListener('scroll', check, { passive: true });
+    window.addEventListener('scroll', check, { passive: true });
+    window.addEventListener('resize', check);
+    return () => {
+      scroller?.removeEventListener('scroll', check);
+      window.removeEventListener('scroll', check);
+      window.removeEventListener('resize', check);
+    };
+  }, []);
+
+  const refreshStatus = () => api.storeStatus().then(setStatus).catch(() => {});
+
+  useEffect(() => {
+    refreshStatus();
+    const s = io();
+    const onStore = (st: StoreStatus) => setStatus(st);
+    s.on('store', onStore);
+    return () => { s.off('store', onStore); };
+  }, []);
+
+  // Featured feeds: newest uploads + top rated + popular artists, shown when
+  // logged in and no search is active
+  useEffect(() => {
+    if (status?.loggedIn && !result) {
+      api.storeFeatured().then(r => setFeatured(r.songs)).catch(() => setFeatured([]));
+      api.storeFeatured('rating', 5).then(r => setTopRated(r.songs)).catch(() => setTopRated([]));
+      api.storeFeatured('views', 6).then(r => setPopularSongs(r.songs)).catch(() => setPopularSongs([]));
+      api.storeArtists().then(r => setStoreArtists(r.artists)).catch(() => setStoreArtists([]));
+    }
+  }, [status?.loggedIn, result]);
+
+  const loadYear = async (year: number, p = 0) => {
+    setYearSections(prev => ({ ...prev, [year]: 'loading' }));
+    try {
+      const r = await api.storeBrowse(year, p);
+      setYearSections(prev => ({ ...prev, [year]: r }));
+    } catch {
+      setYearSections(prev => ({ ...prev, [year]: 'error' }));
+    }
+  };
+
+  const search = async (p = page, a = artist, t = title) => {
+    setSearching(true); setError('');
+    try {
+      const r = await api.storeSearch(a.trim(), t.trim(), p);
+      setResult(r); setPage(p);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally { setSearching(false); }
+  };
+
+  const pillSearch = () => {
+    const m = q.trim();
+    const sep = m.indexOf(' - ');
+    const a = sep >= 0 ? m.slice(0, sep).trim() : '';
+    const t = sep >= 0 ? m.slice(sep + 3).trim() : m;
+    setArtist(a); setTitle(t);
+    setChartPage(null);
+    search(0, a, t);
+  };
+
+  const searchArtist = (name: string) => {
+    setArtist(name); setTitle(''); setResult(null); setPage(0); setError('');
+    api.storeSearch(name, '', 0)
+      .then(r => { setResult(r); setPage(0); })
+      .catch(e => setError((e as Error).message));
+  };
+
+  const connect = async () => {
+    setBusy(true); setError('');
+    try { await api.storeLogin(); await refreshStatus(); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const download = async (id: number, song?: StoreSong) => {
+    try { await api.storeDownload(id, song); await refreshStatus(); }
+    catch (e) { setError((e as Error).message); }
+  };
+
+  const jobFor = (id: number) => status?.jobs.find(j => j.id === id);
+  const jobs = [...(status?.jobs ?? [])].sort((a, b) => {
+    const rank = (s: string) => ({ downloading: 0, fetching: 1, queued: 2, done: 3, error: 4, cancelled: 5 }[s] ?? 6);
+    return rank(a.status) - rank(b.status);
+  });
+  const activeJobs = jobs.filter(j => !['done', 'error', 'cancelled'].includes(j.status));
+  const finishedJobs = jobs.filter(j => ['done', 'error', 'cancelled'].includes(j.status)).slice(0, 8);
+  const hasJobs = activeJobs.length > 0 || finishedJobs.length > 0;
+
+  const cancelJob = (id: number) => api.storeCancel(id).then(refreshStatus).catch(() => {});
+  const clearJobs = () => api.storeClearJobs().then(refreshStatus).catch(() => {});
+
+  const openChart = (type: 'singles' | 'songs' | 'albums') => {
+    setChartPage({ type, data: null, loading: true, error: '' });
+    api.storeChart(type)
+      .then(data => setChartPage(p => p && p.type === type ? { ...p, data, loading: false } : p))
+      .catch(e => setChartPage(p => p && p.type === type ? { ...p, loading: false, error: (e as Error).message } : p));
+  };
+
+  const jobsAside = hasJobs && (
+    <aside className="store-side">
+      <div className="store-side-head">
+        <span><i className="bi bi-download" /> Downloads</span>
+        {finishedJobs.length > 0 && (
+          <button className="btn small" onClick={clearJobs}>Clear</button>
+        )}
+      </div>
+      <div className="store-jobs">
+        {activeJobs.map(j => (
+          <div className="store-job" key={j.id}>
+            {j.status === 'downloading' ? <span className="spinner" /> : <span className="muted"><i className="bi bi-hourglass-split" /></span>}
+            <div className="grow">
+              <div className="t" style={{ fontSize: 13 }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
+              <div className="s muted small">{j.message}</div>
+              {j.progress != null && (
+                <div className="progress"><div className="progress-fill" style={{ width: `${j.progress}%` }} /></div>
+              )}
+            </div>
+            <button className="icon-btn" title="Cancel" onClick={() => cancelJob(j.id)}><i className="bi bi-x-lg" /></button>
+          </div>
+        ))}
+        {finishedJobs.map(j => (
+          <div className="store-job done" key={j.id}>
+            <span>{j.status === 'done' ? <i className="bi bi-check-lg" /> : j.status === 'cancelled' ? <i className="bi bi-slash-circle" /> : <i className="bi bi-x-lg" />}</span>
+            <div className="grow">
+              <div className="t" style={{ fontSize: 13 }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
+              <div className="s muted small">{j.message}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </aside>
+  );
+
+  const pill = (
+    <div className={`store-pill${pillStuck ? ' stuck' : ''}`} ref={pillRef}>
+      <span className="store-brand">U<span>Q</span> Store</span>
+      {!result && !chartPage && status?.loggedIn && (
+        <div className="store-pill-nav">
+          <button className="store-nav-chip" onClick={() => document.getElementById('store-hero')?.scrollIntoView({ behavior: 'smooth' })}>Featured</button>
+          <button className="store-nav-chip" onClick={() => document.getElementById('store-charts-sec')?.scrollIntoView({ behavior: 'smooth' })}>Charts</button>
+          <button className="store-nav-chip" onClick={() => document.getElementById('store-artists-sec')?.scrollIntoView({ behavior: 'smooth' })}>Artists</button>
+          <button className="store-nav-chip" onClick={() => document.getElementById('store-years-sec')?.scrollIntoView({ behavior: 'smooth' })}>By year</button>
+          <button className="store-nav-chip" onClick={() => document.getElementById('store-new-sec')?.scrollIntoView({ behavior: 'smooth' })}>New</button>
+        </div>
+      )}
+      {(result || chartPage) && (
+        <button className="btn small store-back" onClick={() => { setResult(null); setChartPage(null); setPage(0); }}>
+          <i className="bi bi-arrow-left" /> Store
+        </button>
+      )}
+      <div className="store-pill-search">
+        <i className="bi bi-search" />
+        <input placeholder="Search usdb — title or 'artist - title'" value={q} onChange={e => setQ(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && pillSearch()} />
+        <button className="btn small primary" onClick={pillSearch} disabled={searching || !status?.loggedIn}>
+          {searching ? '…' : 'Search'}
+        </button>
+      </div>
+    </div>
+  );
+
+  if (chartPage) {
+    const ch = chartPage;
+    return (
+      <div className="store-layout">
+        <div className="store-main">
+          {pill}
+          <h1 className="page-title">{ch.data?.label ?? 'UK chart'}</h1>
+          {ch.loading && <SkeletonStoreRows />}
+          {ch.error && (
+            <div className="notice">
+              <i className="bi bi-exclamation-triangle" /> {ch.error}
+              <button className="btn small" style={{ marginLeft: 8 }} onClick={() => openChart(ch.type)}>Retry</button>
+            </div>
+          )}
+          {ch.data && (
+            <>
+              <div className="section-title">
+                {ch.data.label}
+                <a className="chart-link" href={ch.data.url} target="_blank" rel="noreferrer">
+                  Official Charts <i className="bi bi-box-arrow-up-right" />
+                </a>
+              </div>
+              <div className="store-results chart-list">
+                {ch.data.entries.map(e => (
+                  <ChartRow key={e.position} entry={e}
+                    onDownload={() => e.usdbId != null && download(e.usdbId, {
+                      id: e.usdbId, artist: e.artist, title: e.title,
+                      genre: '', year: '', edition: '', goldenNotes: '',
+                      language: '', creator: '', rating: '', sampleUrl: '',
+                    })}
+                    onSearchArtist={() => { setChartPage(null); searchArtist(e.artist); }} />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+        {jobsAside}
+      </div>
+    );
+  }
+
+  return (
+    <div className="store-layout">
+      <div className="store-main">
+      {pill}
+      <div className="controls">
+        <div className="filter-row">
+          {!status ? <span className="count-label">Loading…</span> : !status.configured ? (
+            <span className="count-label">Store not configured — add <code>usdbUser</code>/<code>usdbPass</code> to config.json on the server.</span>
+          ) : !status.loggedIn ? (
+            <>
+              <span className="count-label">usdb credentials found but not logged in.</span>
+              <button className="btn small primary" onClick={connect} disabled={busy}>{busy ? 'Connecting…' : 'Connect to usdb'}</button>
+            </>
+          ) : (
+            <span className="count-label">Connected to usdb · downloads go straight into your songs folder</span>
+          )}
+        </div>
+        {error && <div className="notice error">{error}</div>}
+      </div>
+
+      {searching && !result ? (
+        <SkeletonStoreRows />
+      ) : !result && (
+        <>
+          {(() => {
+            const featuredIds = new Set((topRated ?? []).map(s => s.id));
+            const popularPicks = (popularSongs ?? []).filter(s => !featuredIds.has(s.id)).slice(0, 2);
+            const slides: (StoreSong | 'welcome')[] = [
+              'welcome',
+              ...(topRated ?? []).slice(0, 3),
+              ...popularPicks,
+            ];
+            return slides.length > 1 ? (
+              <div id="store-hero">
+                <StoreHero slides={slides} jobFor={jobFor}
+                  onArtist={searchArtist} onDownload={download} />
+              </div>
+            ) : null;
+          })()}
+
+          <div id="store-charts-sec">
+            <div className="section-title">UK charts</div>
+            <div className="chart-cards">
+              <button className="chart-card" onClick={() => openChart('singles')}>
+                <i className="bi bi-trophy-fill" />
+                <span className="chart-card-title">UK Top 10 Singles</span>
+                <span className="chart-card-sub">This week's biggest songs</span>
+              </button>
+              <button className="chart-card" onClick={() => openChart('songs')}>
+                <i className="bi bi-music-note-beamed" />
+                <span className="chart-card-title">UK Top 40 Songs</span>
+                <span className="chart-card-sub">Full chart with usdb downloads</span>
+              </button>
+              <button className="chart-card" onClick={() => openChart('albums')}>
+                <i className="bi bi-collection-fill" />
+                <span className="chart-card-title">UK Top Albums</span>
+                <span className="chart-card-sub">This week's album chart</span>
+              </button>
+            </div>
+          </div>
+
+          {storeArtists && storeArtists.length > 0 && (
+            <div id="store-artists-sec">
+              <div className="section-title">Popular artists</div>
+              <div className="store-artists">
+                {storeArtists.map(a => (
+                  <button key={a.artist} className="store-artist" onClick={() => searchArtist(a.artist)}>
+                    <img src={api.storeCoverUrl(a.sampleId)} alt="" loading="lazy"
+                      onError={e => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
+                    <span className="artist-name">{a.artist}</span>
+                    <span className="artist-count">{a.count} track{a.count === 1 ? '' : 's'}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="store-browse-head" id="store-years-sec">
+            <div className="section-title" style={{ marginBottom: 0 }}>Browse by year</div>
+            <select className="year-select" value={yearPick}
+              onChange={e => {
+                const y = Number(e.target.value);
+                setYearPick(e.target.value);
+                if (y && !yearSections[y]) void loadYear(y);
+              }}>
+              <option value="">Pick a year…</option>
+              {Array.from({ length: new Date().getFullYear() - 1949 }, (_, i) => new Date().getFullYear() - i)
+                .map(y => <option key={y} value={y}>{y}</option>)}
+            </select>
+          </div>
+          {Object.entries(yearSections).map(([ys, sec]) => {
+            const y = Number(ys);
+            return (
+              <div className="year-section" key={ys}>
+                <div className="section-title">
+                  {y}
+                  <button className="icon-btn" title="Remove" onClick={() =>
+                    setYearSections(prev => { const n = { ...prev }; delete n[y]; return n; })}>
+                    <i className="bi bi-x-lg" />
+                  </button>
+                </div>
+                {sec === 'loading' ? <SkeletonStoreRows /> : sec === 'error' ? (
+                  <div className="empty">Could not load {y}.</div>
+                ) : sec.songs.length === 0 ? <div className="empty">No songs for {y}.</div> : (
+                  <>
+                    <div className="store-results">
+                      {sec.songs.map(s => (
+                        <StoreSongRow key={s.id} song={s} job={jobFor(s.id)}
+                          onDownload={() => download(s.id, s)} />
+                      ))}
+                    </div>
+                    {sec.songs.length >= sec.pageSize && (
+                      <button className="btn small" onClick={() => loadYear(y, sec.page + 1)}>
+                        More from {y} →
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })}
+
+          {featured === null && status?.loggedIn ? (
+            <SkeletonStoreRows />
+          ) : featured && featured.length > 0 && (
+            <div id="store-new-sec">
+              <div className="section-title">New on usdb</div>
+              <div className="store-results">
+                {featured.map(s => (
+                  <StoreSongRow key={s.id} song={s} job={jobFor(s.id)}
+                    onDownload={() => download(s.id, s)} />
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {result && (
+        <div className="store-results">
+          <div className="filter-row">
+            <span className="count-label">
+              {result.total != null ? `${result.total} results` : 'results'} — page {result.page + 1}
+            </span>
+            <button className="btn small" disabled={result.page === 0 || searching} onClick={() => search(result.page - 1)}>← Prev</button>
+            <button className="btn small" disabled={searching || (result.songs.length < result.pageSize)} onClick={() => search(result.page + 1)}>Next →</button>
+          </div>
+          {result.songs.map(s => (
+            <StoreSongRow key={s.id} song={s} job={jobFor(s.id)}
+              onDownload={() => download(s.id, s)} />
+          ))}
+          {result.songs.length === 0 && <div className="empty">No songs found.</div>}
+        </div>
+      )}
+      </div>
+
+      {jobsAside}
+    </div>
+  );
+}
+
+function ChartRow({ entry, onDownload, onSearchArtist }: {
+  entry: StoreChartEntry;
+  onDownload: () => void;
+  onSearchArtist: () => void;
+}) {
+  return (
+    <div className="store-row uk-row">
+      <span className="uk-pos">{entry.position}</span>
+      {entry.image
+        ? <img className="store-cover" src={entry.image} alt="" loading="lazy" />
+        : <span className="store-cover chart-cover-ph"><i className="bi bi-music-note-beamed" /></span>}
+      <div className="grow">
+        <div className="t">{entry.artist} — {entry.title}</div>
+        <div className="s muted small">{entry.kind === 'album' ? 'Album' : 'Single'}</div>
+      </div>
+      {entry.usdbId != null ? (
+        <button className="btn small primary" onClick={onDownload}>
+          <i className="bi bi-download" /> usdb
+        </button>
+      ) : entry.kind === 'song' ? (
+        <span className="muted small">not on usdb</span>
+      ) : (
+        <button className="btn small" onClick={onSearchArtist}>
+          <i className="bi bi-search" /> Artist
+        </button>
+      )}
+    </div>
+  );
+}
+
+function StoreHero({ slides, jobFor, onArtist, onDownload }: {
+  slides: (StoreSong | 'welcome')[];
+  jobFor: (id: number) => StoreJob | undefined;
+  onArtist: (name: string) => void;
+  onDownload: (id: number, song?: StoreSong) => void;
+}) {
+  const [idx, setIdx] = useState(0);
+  const count = slides.length;
+  useEffect(() => {
+    if (count < 2) return;
+    const t = setInterval(() => setIdx(i => (i + 1) % count), 6000);
+    return () => clearInterval(t);
+  }, [count]);
+  const slide = slides[Math.min(idx, count - 1)];
+
+  return (
+    <div className="store-hero-slider">
+      {slides.map((sl, i) => sl === 'welcome' ? (
+        <div key="welcome" className={`hero-slide hero-welcome ${i === idx ? 'active' : ''}`}>
+          <div className="welcome-inner">
+            <div className="hero-kicker"><i className="bi bi-stars" /> UltraQueue Store</div>
+            <div className="hero-title-lg welcome-title">Welcome to the UQ Store</div>
+            <div className="hero-meta-lg welcome-sub">
+              Browse the usdb catalogue — top rated, newest uploads, UK chart and
+              popular artists. Download straight into your karaoke library.
+            </div>
+            <div className="welcome-chips">
+              <span className="welcome-chip"><i className="bi bi-stars" /> Top rated</span>
+              <span className="welcome-chip"><i className="bi bi-clock-history" /> New uploads</span>
+              <span className="welcome-chip"><i className="bi bi-trophy" /> UK chart</span>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div key={sl.id} className={`hero-slide ${i === idx ? 'active' : ''}`}
+          style={{ backgroundImage: `url(${api.storeCoverUrl(sl.id)})` }} />
+      ))}
+      {slide !== 'welcome' && <div className="hero-overlay" />}
+      {slide !== 'welcome' && (() => {
+        const s = slide as StoreSong;
+        const job = jobFor(s.id);
+        const downloading = job && !['done', 'error', 'cancelled'].includes(job.status);
+        const meta = [s.year, s.genre, s.language, s.rating && `★${s.rating}`].filter(Boolean).join(' · ');
+        return (
+          <div className="hero-content">
+            <div className="hero-kicker"><i className="bi bi-stars" /> Featured on usdb</div>
+            <button className="hero-artist-link" onClick={() => onArtist(s.artist)}>{s.artist}</button>
+            <div className="hero-title-lg">{s.title}</div>
+            <div className="hero-meta-lg">{meta}</div>
+            <button className="hero-dl-btn"
+              disabled={!!downloading || job?.status === 'done'}
+              onClick={() => onDownload(s.id, s)}>
+              {job?.status === 'done' ? <><i className="bi bi-check-lg" /> Downloaded</> : downloading ? job!.status : <><i className="bi bi-download" /> Download</>}
+            </button>
+          </div>
+        );
+      })()}
+      {count > 1 && (
+        <>
+          <button className="hero-arrow prev" onClick={() => setIdx(i => (i - 1 + count) % count)} aria-label="Previous"><i className="bi bi-chevron-left" /></button>
+          <button className="hero-arrow next" onClick={() => setIdx(i => (i + 1) % count)} aria-label="Next"><i className="bi bi-chevron-right" /></button>
+          <div className="hero-dots">
+            {slides.map((sl, i) => (
+              <button key={sl === 'welcome' ? 'w' : sl.id} className={`hero-dot ${i === idx ? 'active' : ''}`}
+                onClick={() => setIdx(i)} aria-label={`Slide ${i + 1}`} />
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function StoreSongRow({ song, job, onDownload }: {
+  song: StoreSong; job?: StoreJob; onDownload: () => void;
+}) {
+  const downloading = job && !['done', 'error', 'cancelled'].includes(job.status);
+  return (
+    <div className="store-row">
+      <img className="store-cover" src={api.storeCoverUrl(song.id)} alt="" loading="lazy"
+        onError={e => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
+      <div className="grow">
+        <div className="t">{song.artist} — {song.title}</div>
+        <div className="s">
+          {[song.genre, song.year, song.language, song.edition, song.goldenNotes && 'golden notes', song.rating && `★${song.rating}`]
+            .filter(Boolean).join(' · ')}
+        </div>
+        {job && <div className="s">{job.message}{job.progress != null ? ` ${job.progress}%` : ''}</div>}
+      </div>
+      <button className="btn small primary"
+        disabled={!!downloading || job?.status === 'done'}
+        onClick={onDownload}>
+        {job?.status === 'done' ? 'Downloaded' : downloading ? job!.status : 'Download'}
+      </button>
+    </div>
+  );
+}
+
+/** Phone-as-mic page (labs): streams PCM to the server over socket.io, which
+    replays it on /api/mic/stream for a virtual-input bridge. Needs a secure
+    context (HTTPS/localhost) — plain HTTP LAN URLs can't open the mic. */
+function MicPage() {
+  const [live, setLive] = useState(false);
+  const [level, setLevel] = useState(0);
+  const [err, setErr] = useState('');
+  const audio = useRef<{ ctx: AudioContext; proc: ScriptProcessorNode; stream: MediaStream } | null>(null);
+  const secure = window.isSecureContext;
+
+  const stop = () => {
+    const a = audio.current; audio.current = null;
+    if (a) {
+      a.proc.disconnect();
+      a.stream.getTracks().forEach(t => t.stop());
+      void a.ctx.close();
+    }
+    setLive(false); setLevel(0);
+  };
+
+  const start = async () => {
+    setErr('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
+      });
+      const ctx = new AudioContext({ sampleRate: 48000 });
+      const src = ctx.createMediaStreamSource(stream);
+      const proc = ctx.createScriptProcessor(4096, 1, 1);
+      const inRate = ctx.sampleRate; // browsers may ignore the requested rate
+      proc.onaudioprocess = e => {
+        const input = e.inputBuffer.getChannelData(0);
+        // resample to 48 kHz s16le mono if the context ran at a different rate
+        const outLen = Math.round(input.length * 48000 / inRate);
+        const out = new Int16Array(outLen);
+        let sum = 0;
+        const step = inRate / 48000;
+        for (let i = 0; i < outLen; i++) {
+          const s = input[Math.min(input.length - 1, Math.floor(i * step))];
+          out[i] = Math.max(-1, Math.min(1, s)) * 32767;
+          sum += s * s;
+        }
+        setLevel(Math.min(1, Math.sqrt(sum / outLen) * 6));
+        getSocket().emit('mic', out.buffer);
+      };
+      src.connect(proc);
+      proc.connect(ctx.destination); // required for the processor to run
+      audio.current = { ctx, proc, stream };
+      setLive(true);
+    } catch (e) {
+      setErr((e as Error).message || 'Microphone unavailable');
+    }
+  };
+
+  useEffect(() => () => stop(), []);
+
+  return (
+    <div className="mic-page">
+      <div className="logo" style={{ fontSize: 30 }}>U<span>Q</span></div>
+      <h2>Phone mic</h2>
+      {!secure ? (
+        <>
+          <p className="mic-status">Microphone access needs a secure connection.</p>
+          <p className="muted small">
+            Browsers only allow getUserMedia over HTTPS or localhost — open this
+            page via an HTTPS URL (reverse proxy / Tailscale) or on the host
+            machine itself.
+          </p>
+        </>
+      ) : (
+        <>
+          <button className={`mic-btn ${live ? 'live' : ''}`}
+            onClick={() => live ? stop() : void start()}>
+            <i className={`bi ${live ? 'bi-mic-fill' : 'bi-mic'}`} />
+          </button>
+          <div className="mic-meter"><div style={{ width: `${Math.round(level * 100)}%` }} /></div>
+          <p className="mic-status">
+            {live ? 'Live — sing into the phone' : 'Tap to start'}
+          </p>
+          {err && <div className="notice error">{err}</div>}
+          <p className="muted small">
+            Audio streams to the room server — the Mac bridge script pipes it
+            into USDX as a microphone input.
+          </p>
+        </>
+      )}
+      <a className="muted small" href="#" onClick={e => { e.preventDefault(); stop(); location.hash = ''; }}>← back to UltraQueue</a>
+    </div>
+  );
+}

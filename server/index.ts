@@ -1,0 +1,2895 @@
+import express from 'express';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { Server } from 'socket.io';
+import { fileURLToPath } from 'node:url';
+import { Library, type Config } from './library.js';
+import { Party } from './party.js';
+import { resolveMedia, streamFile } from './media.js';
+import {
+  listPlaylists, parsePlaylist, playlistFileName, writePlaylist,
+} from './playlists.js';
+import { UsdbClient, Store } from './usdb.js';
+import QRCode from 'qrcode';
+import type { StoreSong } from './usdb.js';
+import { getChart } from './charts.js';
+import { updateUltTags, setTxtBackupDir, timedLyrics } from './ult.js';
+import { Players, AVATAR_PRESET_URLS } from './players.js';
+import { UsdxScores, type UsdxScoreEvent } from './usdxscores.js';
+import * as webpushNs from 'web-push';
+// CJS interop: named-export detection differs between tsx and Node ESM
+const webpush = ((webpushNs as { default?: typeof webpushNs }).default ?? webpushNs) as typeof webpushNs;
+import type { PlaylistEntry, Song } from './types.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+
+function loadFileConfig(): Record<string, unknown> {
+  const cfgPath = path.join(ROOT, 'config.json');
+  if (fs.existsSync(cfgPath)) {
+    return JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  }
+  return {};
+}
+
+function loadConfig(file: Record<string, unknown>): Config {
+  return {
+    songsDir: process.env.USDX_SONGS_DIR ?? (file.songsDir as string) ?? '',
+    playlistsDir: process.env.USDX_PLAYLISTS_DIR ?? (file.playlistsDir as string) ?? '',
+    port: Number(process.env.PORT ?? file.port ?? 8484),
+    host: process.env.HOST ?? (file.host as string) ?? '0.0.0.0',
+  };
+}
+
+interface StoreConfig {
+  baseUrl: string;
+  user?: string;
+  pass?: string;
+}
+
+function loadStoreConfig(file: Record<string, unknown>): StoreConfig {
+  return {
+    baseUrl: process.env.USDX_USDB_URL ?? (file.usdbUrl as string) ?? 'https://usdb.animux.de',
+    user: process.env.USDX_USDB_USER ?? (file.usdbUser as string),
+    pass: process.env.USDX_USDB_PASS ?? (file.usdbPass as string),
+  };
+}
+
+const fileConfig = loadFileConfig();
+const config = loadConfig(fileConfig);
+const storeConfig = loadStoreConfig(fileConfig);
+// Public URL phones use to reach UQ — encoded into the QR code USDX shows.
+const publicUrl = (process.env.UQ_PUBLIC_URL ?? (fileConfig.publicUrl as string) ?? '').replace(/\/+$/, '');
+
+// UI-saved settings (e.g. usdb login) persist next to the songs dir so they
+// survive container rebuilds — songsDir's parent is a mounted volume on NAS.
+const settingsPath = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue.json');
+// Data dir next to the songs root — all UltraQueue state files live here,
+// OUTSIDE songsDir so neither our scanner nor USDX's sees them.
+const UQ_DATA_DIR = path.dirname(path.resolve(config.songsDir));
+setTxtBackupDir(path.join(UQ_DATA_DIR, '.ultraqueue-txt-backups'));
+const llmConfig: { enabled: boolean; baseUrl: string; model: string; key: string } =
+  { enabled: false, baseUrl: '', model: '', key: '' };
+const integrations = { musicbrainz: true, autoCover: true };
+const labs = { enabled: false, suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false };
+const host = { approval: false, songApproval: false, pin: '' };
+/** Max queued songs per singer (0 = unlimited) — set in Settings → Host controls. */
+let queueMaxPerSinger = 0;
+let autoBackup = false;
+// score-screen auto-continue (sec, 0 = off) and browser deck highlight
+let usdxAutoContinue = 30;
+let usdxDeck = true;
+let joinCodeRequired = false;
+let queueAutopilot = false;
+let autopilotCooldownUntil = 0;
+let lastDeckKey: string | null = null;
+let savedVariantLinks: [string, string][] = [];
+let savedQueueFairness = false;
+try {
+  const saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+  if (typeof saved.usdbUser === 'string') storeConfig.user = saved.usdbUser;
+  if (typeof saved.usdbPass === 'string') storeConfig.pass = saved.usdbPass;
+  if (saved.integrations && typeof saved.integrations === 'object') {
+    const i = saved.integrations as Record<string, unknown>;
+    if (typeof i.musicbrainz === 'boolean') integrations.musicbrainz = i.musicbrainz;
+    if (typeof i.autoCover === 'boolean') integrations.autoCover = i.autoCover;
+  }
+  if (saved.llm && typeof saved.llm === 'object') {
+    const l = saved.llm as Record<string, unknown>;
+    if (typeof l.enabled === 'boolean') llmConfig.enabled = l.enabled;
+    if (typeof l.baseUrl === 'string') llmConfig.baseUrl = l.baseUrl;
+    if (typeof l.model === 'string') llmConfig.model = l.model;
+    if (typeof l.key === 'string') llmConfig.key = l.key;
+  }
+  if (saved.labs && typeof saved.labs === 'object') {
+    const l = saved.labs as Record<string, unknown>;
+    for (const k of Object.keys(labs) as (keyof typeof labs)[]) {
+      if (typeof l[k] === 'boolean') labs[k] = l[k];
+    }
+    // pre-master-switch installs: any lab already on means labs was enabled
+    if (l.enabled === undefined) {
+      labs.enabled = (Object.keys(labs) as (keyof typeof labs)[])
+        .some(k => k !== 'enabled' && labs[k]);
+    }
+  }
+  if (saved.queue && typeof saved.queue === 'object') {
+    const q = saved.queue as Record<string, unknown>;
+    if (typeof q.fairness === 'boolean') savedQueueFairness = q.fairness;
+    if (typeof q.maxPerSinger === 'number')
+      queueMaxPerSinger = Math.max(0, Math.min(20, Math.round(q.maxPerSinger)));
+    if (typeof q.autopilot === 'boolean') queueAutopilot = q.autopilot;
+  }
+  if (saved.backup && typeof saved.backup === 'object') {
+    const b = saved.backup as Record<string, unknown>;
+    if (typeof b.auto === 'boolean') autoBackup = b.auto;
+  }
+  if (saved.usdx && typeof saved.usdx === 'object') {
+    const u = saved.usdx as Record<string, unknown>;
+    if (typeof u.autoContinue === 'number')
+      usdxAutoContinue = Math.max(0, Math.min(300, Math.round(u.autoContinue)));
+    if (typeof u.deck === 'boolean') usdxDeck = u.deck;
+    if (typeof u.joinCode === 'boolean') joinCodeRequired = u.joinCode;
+  }
+  if (saved.host && typeof saved.host === 'object') {
+    const h = saved.host as Record<string, unknown>;
+    if (typeof h.approval === 'boolean') host.approval = h.approval;
+    if (typeof h.songApproval === 'boolean') host.songApproval = h.songApproval;
+    if (typeof h.pin === 'string') host.pin = h.pin;
+  }
+  if (Array.isArray(saved.variantLinks)) {
+    savedVariantLinks = (saved.variantLinks as unknown[])
+      .filter((p): p is [string, string] =>
+        Array.isArray(p) && p.length === 2 && typeof p[0] === 'string' && typeof p[1] === 'string');
+  }
+} catch { /* no saved settings yet */ }
+if (!config.songsDir) {
+  console.error('No songsDir configured. Copy config.example.json to config.json and set songsDir/playlistsDir,');
+  console.error('or set USDX_SONGS_DIR / USDX_PLAYLISTS_DIR environment variables.');
+  process.exit(1);
+}
+if (!config.playlistsDir) {
+  config.playlistsDir = path.join(path.dirname(config.songsDir), 'playlists');
+}
+
+const library = new Library(config);
+library.setManualLinks(savedVariantLinks);
+const party = new Party();
+party.fairness = savedQueueFairness;
+const players = new Players(config.songsDir);
+const usdxScores = new UsdxScores(config.songsDir);
+setImmediate(rebuildBestBySong);
+const usdb = new UsdbClient(storeConfig);
+const store = new Store(usdb, config.songsDir);
+const app = express();
+app.use(express.json({ limit: '25mb' })); // backups can carry avatars + history
+
+// ---------- host controls ----------
+// Host/guest split: when a PIN is set, destructive actions need it in the
+// x-uq-pin header. When approval is on, new players wait for a host OK.
+const pinOk = (req: express.Request) => !host.pin || req.get('x-uq-pin') === host.pin;
+function requirePin(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (pinOk(req)) return next();
+  res.status(403).json({ error: 'host-pin', message: 'Host PIN required — enter it in Settings → Host controls.' });
+}
+function saveUqSettings(patch: Record<string, unknown>) {
+  let saved: Record<string, unknown> = {};
+  try { saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { /* fresh */ }
+  Object.assign(saved, patch);
+  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+  fs.writeFileSync(settingsPath, JSON.stringify(saved, null, 2), 'utf8');
+}
+
+/** Verify the host PIN — clients call this before storing it on a device. */
+app.post('/api/host/verify', (req, res) => {
+  const { pin } = req.body ?? {};
+  res.json({ ok: !host.pin || pin === host.pin, pinSet: !!host.pin });
+});
+
+// ---------- helpers ----------
+// #VIDEO specs stashed when a video is disabled, so it can be re-enabled later.
+const VIDEO_SPECS_FILE = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue-video-specs.json');
+const videoSpecs = new Map<string, string>();
+try {
+  const raw = JSON.parse(fs.readFileSync(VIDEO_SPECS_FILE, 'utf8')) as Record<string, string>;
+  for (const [k, v] of Object.entries(raw)) if (typeof v === 'string' && v) videoSpecs.set(k, v);
+} catch { /* none stashed yet */ }
+function saveVideoSpecs() {
+  try { fs.writeFileSync(VIDEO_SPECS_FILE, JSON.stringify(Object.fromEntries(videoSpecs))); }
+  catch { /* read-only share */ }
+}
+
+// per-song best scores — rebuilt when the USDX score sync appends events
+let bestBySong = new Map<string, { score: number; player: string; date: number }>();
+function rebuildBestBySong() { bestBySong = usdxScores.statsBySong(); }
+
+function publicSong(s: ReturnType<Library['song']> | null) {
+  if (!s) return null;
+  const { noteCount, lyrics, ...rest } = s;
+  const manualVariantIds = [...library.manualLinks]
+    .map(l => l.split('|'))
+    .filter(p => p.includes(s.id))
+    .map(p => p.find(x => x !== s.id)!);
+  const best = bestBySong.get(`${s.artist.trim().toLowerCase()}::${s.title.trim().toLowerCase()}`) ?? null;
+  return { ...rest, difficulty: noteCount ? Math.min(5, Math.round(noteCount / 120)) : null,
+    videoSpec: videoSpecs.get(s.id) ?? null, manualVariantIds, best };
+}
+
+/** Playlist payload with embedded songs stripped of lyrics (they're big). */
+function publicPlaylist(p: ReturnType<Library['rescanPlaylists']>[number]) {
+  return {
+    ...p,
+    songs: p.songs.map(s => publicSong(s)),
+  };
+}
+
+function partyPayload() {
+  return {
+    ...party.snapshot(library),
+    pendingCount: players.list().filter(p => p.pending).length + party.state.pendingRequests.length,
+  };
+}
+
+function broadcastParty() {
+  io.emit('party', partyPayload());
+  checkPushAlerts();
+  checkAutopilot();
+}
+party.onChange(broadcastParty);
+
+// ---------- USDX now-playing bridge ----------
+// A patched USDX build writes usdx-nowplaying.json into the songs root whenever
+// a song starts/ends. We poll it and broadcast changes to clients.
+const NOWPLAYING_FILE = path.join(config.songsDir, 'usdx-nowplaying.json');
+let lastNpRaw: string | null = null;
+interface NpResultPlayer { name: string; score: number; golden: number; line: number; rating: number }
+let lastNpPayload: {
+  state: string; artist: string; title: string; songId: string | null;
+  screen?: string; paused?: boolean; result?: { players: NpResultPlayer[] };
+  pos?: number; score?: number; score2?: number; at: number;
+} | null = null;
+
+function readNowPlaying() {
+  let raw: string;
+  try { raw = fs.readFileSync(NOWPLAYING_FILE, 'utf8'); } catch { return; }
+  if (raw === lastNpRaw) return;
+  lastNpRaw = raw;
+  const kv = new Map<string, string>();
+  for (const line of raw.split(/\r?\n/)) {
+    const i = line.indexOf('=');
+    if (i > 0) kv.set(line.slice(0, i), line.slice(i + 1));
+  }
+  const artist = kv.get('artist') ?? '';
+  const title = kv.get('title') ?? '';
+  const rawState = kv.get('state');
+  const state = rawState === 'playing' ? 'playing' : rawState === 'result' ? 'result' : 'idle';
+  const screen = kv.get('screen') || undefined;
+  const paused = kv.get('paused') === '1';
+  const posNum = Number(kv.get('pos'));
+  const pos = Number.isFinite(posNum) ? posNum : undefined;
+  const scoreNum = Number(kv.get('score'));
+  const score = Number.isFinite(scoreNum) && scoreNum > 0 ? scoreNum : undefined;
+  const score2Num = Number(kv.get('score2'));
+  const score2 = Number.isFinite(score2Num) && score2Num > 0 ? score2Num : undefined;
+  let result: { players: NpResultPlayer[] } | undefined;
+  if (state === 'result') {
+    const players: NpResultPlayer[] = [];
+    for (let i = 1; i <= 6; i++) {
+      const name = kv.get(`p${i}name`);
+      if (!name) break;
+      players.push({
+        name,
+        score: Number(kv.get(`p${i}score`)) || 0,
+        golden: Number(kv.get(`p${i}golden`)) || 0,
+        line: Number(kv.get(`p${i}line`)) || 0,
+        rating: Number(kv.get(`p${i}rating`)) || 0,
+      });
+    }
+    result = { players };
+  }
+  let songId: string | null = null;
+  if (state !== 'idle' && (artist || title)) {
+    const key = `${artist} : ${title}`;
+    songId = library.byArtistTitle.get(key)?.id
+      ?? library.songs.find(s => s.artistTitle.toLowerCase() === key.toLowerCase())?.id
+      ?? null;
+  }
+  const prevState = lastNpPayload?.state;
+  // keep `at` stable while the same song plays — it's the fallback clock
+  // for builds without the position field
+  const sameSong = prevState === 'playing' && state === 'playing'
+    && lastNpPayload?.artist === artist && lastNpPayload?.title === title;
+  lastNpPayload = {
+    state, artist, title, songId,
+    ...(screen !== undefined ? { screen } : {}),
+    ...(paused ? { paused } : {}),
+    ...(result ? { result } : {}),
+    ...(pos !== undefined ? { pos } : {}),
+    ...(score !== undefined ? { score } : {}),
+    ...(score2 !== undefined ? { score2 } : {}),
+    at: sameSong ? lastNpPayload!.at : Date.now(),
+  };
+  io.emit('usdxNow', lastNpPayload);
+  maybeAutoAdvance(prevState, state);
+  if (prevState !== 'result' && state === 'result' && result) {
+    applyResultScores(result, songId, artist, title);
+    if (usdxAutoContinue > 0) {
+      const seen = lastNpRaw;
+      setTimeout(() => {
+        // only continue if the score screen is still up — a queued song may
+        // have started in the meantime
+        if (lastNpPayload?.state === 'result' && lastNpRaw === seen)
+          sendUsdxCommand('continue');
+      }, usdxAutoContinue * 1000).unref();
+    }
+  }
+  // "on deck": when USDX sits in the song browser, highlight the queue head
+  if (usdxDeck && state === 'idle' && screen === 'browser') {
+    const head = party.snapshot(library).queue[0];
+    const key = head?.song ? `${head.song.artist} : ${head.song.title}` : null;
+    if (key && key !== lastDeckKey) {
+      lastDeckKey = key;
+      sendUsdxCommand('deck', head!.song!.artist, head!.song!.title);
+    }
+  }
+}
+setInterval(readNowPlaying, 1500).unref();
+
+// ---------- USDX remote commands ----------
+// The patched USDX binary polls usdx-command.ucmd in the songs root and acts on
+// key=value commands (action=play&artist=&title= / action=stop). The ts= epoch
+// lets USDX ignore stale commands left behind while it was closed.
+const COMMAND_FILE = path.join(config.songsDir, 'usdx-command.ucmd');
+const COMMAND_TTL_MS = 120_000;
+
+// avatar: basename of an image dropped next to the command file (null = don't
+// touch USDX's avatar, '' = clear it). USDX installs it into its avatar dir.
+const USDX_AVATAR_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+
+function sendUsdxCommand(action: 'play' | 'stop' | 'pause' | 'skip' | 'continue' | 'volume' | 'deck',
+  artist = '', title = '', p1 = '', p2 = '', avatar: string | null = null,
+  extra?: Record<string, string>) {
+  const clean = (s: string) => s.replace(/[\r\n=]/g, ' ').trim().slice(0, 200);
+  fs.writeFileSync(COMMAND_FILE,
+    `action=${action}\nartist=${clean(artist)}\ntitle=${clean(title)}\n` +
+    (p1 ? `p1=${clean(p1)}\n` : '') + (p2 ? `p2=${clean(p2)}\n` : '') +
+    (avatar !== null ? `avatar=${clean(avatar)}\n` : '') +
+    (extra ? Object.entries(extra).map(([k, v]) => `${k}=${clean(v)}\n`).join('') : '') +
+    `ts=${Math.floor(Date.now() / 1000)}\n`);
+}
+
+// Auto-play the UQ queue in USDX: when the bridge reports a song finished
+// (playing -> idle), wait for the score screen then start the queue head.
+const AUTOQUEUE_FILE = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue-autoqueue.json');
+let autoQueue = true;
+try { autoQueue = JSON.parse(fs.readFileSync(AUTOQUEUE_FILE, 'utf8')).enabled !== false; }
+catch { /* default on */ }
+function saveAutoQueue() {
+  try { fs.writeFileSync(AUTOQUEUE_FILE, JSON.stringify({ enabled: autoQueue })); } catch { /* ignore */ }
+}
+const AUTO_ADVANCE_DELAY_MS = 12_000;
+let autoAdvanceTimer: NodeJS.Timeout | null = null;
+
+/** Instant results: when the score screen reports final scores, fold them
+ *  into the history entry recorded when the song started. */
+function applyResultScores(result: { players: NpResultPlayer[] }, songId: string | null, artist: string, title: string) {
+  const since = Date.now() - 10 * 60 * 1000;
+  const uqNameFor = (usdxName: string) =>
+    players.list().find(x => x.usdxName === usdxName)?.name ?? usdxName;
+  for (let i = uqHistory.length - 1; i >= 0; i--) {
+    const e = uqHistory[i];
+    if (e.at < since) break;
+    const match = songId
+      ? e.songId === songId
+      : e.title === title && e.artist === artist;
+    if (!match) continue;
+    let changed = false;
+    for (const p of result.players) {
+      const uq = uqNameFor(p.name);
+      if (e.singer === uq || e.singer === p.name) {
+        if (e.score === undefined) { e.score = p.score; changed = true; }
+      } else if (e.partner === uq || e.partner === p.name) {
+        if (e.score2 === undefined) { e.score2 = p.score; changed = true; }
+      } else if (!e.partner && e.score === undefined) {
+        // entry without a partner/name match — credit the first player
+        e.score = p.score; changed = true;
+      }
+      if (p.score >= 9000) checkBadges(uq, undefined, p.score);
+    }
+    if (changed) saveHistory();
+    break;
+  }
+}
+
+function maybeAutoAdvance(prevState: string | undefined, state: string) {
+  if (autoAdvanceTimer) { clearTimeout(autoAdvanceTimer); autoAdvanceTimer = null; }
+  if (prevState !== 'playing' || (state !== 'idle' && state !== 'result') || !autoQueue) return;
+  autoAdvanceTimer = setTimeout(() => {
+    autoAdvanceTimer = null;
+    const head = party.snapshot(library).queue[0];
+    if (!head?.song) return;
+    const singer = players.list().find(p => p.name === head.addedBy);
+    sendUsdxCommand('play', head.song.artist, head.song.title,
+      singer ? (singer.usdxName || singer.name) : head.addedBy);
+    recordSung(head.song, head.song.artist, head.song.title, head.addedBy, Date.now(), undefined, head.duetPartner);
+    party.queueRemove(head.songId);
+  }, AUTO_ADVANCE_DELAY_MS);
+  autoAdvanceTimer.unref();
+}
+
+// ---------- API ----------
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, songs: library.songs.length, scanning: library.scanning });
+});
+
+app.get('/api/library', (_req, res) => {
+  res.json({ songs: library.songs.map(publicSong), scanning: library.scanning, scannedAt: library.lastScan });
+});
+
+// ---------- featuring-artist normalization ----------
+const FEAT_RE = /^(.+?)\s+(?:feat\.?|featuring|ft\.?)\s+(.+)$/i;
+
+app.get('/api/library/feat-scan', (_req, res) => {
+  const standalone = new Set<string>();
+  for (const s of library.songs) {
+    if (!FEAT_RE.test(s.artist.trim())) standalone.add(s.artist.trim().toLowerCase());
+  }
+  const proposals: { songId: string; title: string; artist: string; base: string; feat: string }[] = [];
+  for (const s of library.songs) {
+    const m = FEAT_RE.exec(s.artist.trim());
+    if (!m) continue;
+    const base = m[1].trim();
+    const feat = m[2].trim();
+    if (base && feat && standalone.has(base.toLowerCase())) {
+      proposals.push({ songId: s.id, title: s.title, artist: s.artist, base, feat });
+    }
+  }
+  res.json({ proposals });
+});
+
+app.get('/api/library/:id', (req, res) => {
+  const song = library.song(req.params.id);
+  if (!song) return res.status(404).json({ error: 'not found' });
+  const { noteCount, ...rest } = song;
+  res.json({
+    ...rest,
+    difficulty: noteCount ? Math.min(5, Math.round(noteCount / 120)) : null,
+    videoSpec: videoSpecs.get(song.id) ?? null,
+    // lyrics included in detail view only
+  });
+});
+
+/** Resolve a song id to its absolute .ult path, guarding against traversal. */
+function songUltPath(id: string): string | null {
+  const song = library.song(id);
+  if (!song) return null;
+  const abs = path.resolve(config.songsDir, song.id);
+  const root = path.resolve(config.songsDir);
+  if (!abs.startsWith(root + path.sep)) return null;
+  return abs;
+}
+
+const EDITABLE_TAGS = ['ARTIST', 'TITLE', 'ALBUM', 'GENRE', 'YEAR', 'LANGUAGE', 'BPM', 'COMMENT', 'TAGS', 'VIDEO', 'COVER', 'AUDIO', 'MP3', 'BACKGROUND'] as const;
+
+/** Timed lyric lines for the phone sing-along view (labs). Cached per file mtime. */
+const lyricsCache = new Map<string, { mtime: number; lines: { t: number; text: string }[] }>();
+app.get('/api/lyrics/:id', (req, res) => {
+  const ultPath = songUltPath(req.params.id);
+  if (!ultPath) return res.status(404).json({ error: 'not found' });
+  const id = String(req.params.id);
+  let mtime = 0;
+  try { mtime = fs.statSync(ultPath).mtimeMs; } catch { /* stays 0 */ }
+  const hit = lyricsCache.get(id);
+  if (!hit || hit.mtime !== mtime) {
+    lyricsCache.set(id, { mtime, lines: timedLyrics(ultPath) });
+    if (lyricsCache.size > 200) lyricsCache.delete(lyricsCache.keys().next().value!);
+  }
+  const lines = lyricsCache.get(id)!.lines;
+  if (!lines.length) return res.status(404).json({ error: 'no timed lyrics' });
+  res.json({ lines });
+});
+
+app.put('/api/library/:id', (req, res) => {
+  const ultPath = songUltPath(req.params.id);
+  if (!ultPath) return res.status(404).json({ error: 'not found' });
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const updates: Record<string, string> = {};
+  for (const tag of EDITABLE_TAGS) {
+    const v = body[tag.toLowerCase()];
+    if (typeof v === 'string') updates[tag] = v.trim();
+  }
+  if (Object.keys(updates).length === 0) {
+    return res.status(400).json({ error: 'no editable fields provided' });
+  }
+  const before = library.song(req.params.id);
+  if (!updateUltTags(ultPath, updates)) {
+    return res.status(500).json({ error: 'failed to write file' });
+  }
+  if (updates.VIDEO !== undefined) {
+    if (updates.VIDEO === '') {
+      if (before?.videoRef) { videoSpecs.set(req.params.id, before.videoRef); saveVideoSpecs(); }
+    } else {
+      videoSpecs.delete(req.params.id); saveVideoSpecs();
+    }
+  }
+  library.scan();
+  broadcastParty();
+  res.json({ ok: true, song: publicSong(library.song(req.params.id) ?? null) });
+});
+
+/** Manually link/unlink two songs as versions of the same song. */
+// ---------- music video fetch ----------
+// Most USDB charts only carry a video *reference* (#VIDEO:v=<ytid>,co=…):
+// this queue downloads the actual file into the song folder and rewrites
+// #VIDEO to point at it so USDX plays it behind the lyrics.
+interface VideoJob {
+  songId: string; artist: string; title: string; ytid: string;
+  status: 'queued' | 'downloading' | 'done' | 'failed';
+  error?: string;
+}
+const videoJobs = new Map<string, VideoJob>();
+let videoWorker: Promise<void> | null = null;
+
+const fetchableVideos = () => library.songs.filter(s => !s.hasVideo && !!s.youtubeId);
+
+app.get('/api/library-videos', (_req, res) => {
+  const noVideo = library.songs.filter(s => !s.hasVideo);
+  const fetchable = fetchableVideos();
+  res.json({
+    total: library.songs.length,
+    withVideo: library.songs.length - noVideo.length,
+    fetchable: fetchable.map(s => ({ id: s.id, artist: s.artist, title: s.title, ytid: s.youtubeId })),
+    noRef: noVideo.length - fetchable.length,
+    jobs: [...videoJobs.values()],
+  });
+});
+
+app.post('/api/library-videos/fetch', requirePin, (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? (req.body.ids as unknown[]).map(String) : null;
+  const targets = fetchableVideos().filter(s => !ids || ids.includes(s.id));
+  for (const s of targets) {
+    videoJobs.set(s.id, {
+      songId: s.id, artist: s.artist, title: s.title,
+      ytid: s.youtubeId!, status: 'queued',
+    });
+  }
+  void runVideoWorker();
+  res.json({ ok: true, queued: targets.length });
+});
+
+function ytdlpVideo(ytid: string, outBase: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const child = spawn('yt-dlp', [
+      // prefer a 720p avc+m4a pair merged to mp4; fall back to pre-merged
+      '-f', 'bv*[height<=720][vcodec^=avc]+ba/b[height<=720]/best',
+      '--merge-output-format', 'mp4',
+      '--no-playlist', '--newline', '--no-progress',
+      '-o', `${outBase}.%(ext)s`,
+      `https://www.youtube.com/watch?v=${ytid}`,
+    ]);
+    child.stderr.resume();
+    child.stdout.resume();
+    child.on('close', (code) => {
+      if (code !== 0) return resolve(null);
+      for (const ext of ['mp4', 'mkv', 'webm', 'avi', 'mov']) {
+        const p = `${outBase}.${ext}`;
+        if (fs.existsSync(p)) return resolve(p);
+      }
+      resolve(null);
+    });
+    child.on('error', () => resolve(null));
+  });
+}
+
+async function runVideoWorker() {
+  if (videoWorker) return videoWorker;
+  videoWorker = (async () => {
+    let changed = false;
+    for (const job of videoJobs.values()) {
+      if (job.status !== 'queued') continue;
+      job.status = 'downloading';
+      const ult = songUltPath(job.songId);
+      const dir = ult ? path.dirname(ult) : null;
+      try {
+        if (!ult || !dir) { job.status = 'failed'; job.error = 'song not found'; continue; }
+        let videoFile = 'video.mp4';
+        if (!fs.existsSync(path.join(dir, videoFile))) {
+          const got = await ytdlpVideo(job.ytid, path.join(dir, 'video'));
+          if (!got) { job.status = 'failed'; job.error = 'download failed'; continue; }
+          videoFile = path.basename(got);
+        }
+        if (!updateUltTags(ult, { VIDEO: videoFile })) {
+          job.status = 'failed'; job.error = 'could not retag txt'; continue;
+        }
+        job.status = 'done';
+        changed = true;
+      } catch (e) {
+        job.status = 'failed';
+        job.error = (e as Error).message;
+      }
+    }
+    if (changed) { library.scan(); broadcastParty(); }
+  })().finally(() => { videoWorker = null; });
+  return videoWorker;
+}
+
+app.put('/api/library/:id/variants', (req, res) => {
+  const a = library.song(req.params.id);
+  const other = typeof req.body?.songId === 'string' ? library.song(req.body.songId) : undefined;
+  if (!a || !other) return res.status(404).json({ error: 'song not found' });
+  if (a.id === other.id) return res.status(400).json({ error: 'cannot link a song to itself' });
+  library.linkVariantsManual(a.id, other.id);
+  saveUqSettings({ variantLinks: library.manualLinkPairs() });
+  res.json({ ok: true, variantIds: library.song(a.id)!.variantIds ?? [] });
+});
+
+app.delete('/api/library/:id/variants', (req, res) => {
+  const a = library.song(req.params.id);
+  const other = typeof req.body?.songId === 'string' ? library.song(req.body.songId) : undefined;
+  if (!a || !other) return res.status(404).json({ error: 'song not found' });
+  library.unlinkVariantsManual(a.id, other.id);
+  saveUqSettings({ variantLinks: library.manualLinkPairs() });
+  res.json({ ok: true, variantIds: library.song(a.id)!.variantIds ?? [] });
+});
+
+// ---------- library trash (soft-delete, 30-day retention) ----------
+const TRASH_DIR = path.join(UQ_DATA_DIR, '.ultraqueue-trash');
+const TRASH_META_FILE = path.join(UQ_DATA_DIR, '.ultraqueue-trash.json');
+const TRASH_KEEP_MS = 30 * 24 * 3600 * 1000;
+interface TrashMeta { [folder: string]: { title?: string; artist?: string; deletedAt: number } }
+let trashMeta: TrashMeta = {};
+try {
+  const raw = JSON.parse(fs.readFileSync(TRASH_META_FILE, 'utf8')) as TrashMeta;
+  if (raw && typeof raw === 'object') trashMeta = raw;
+} catch { /* fresh */ }
+function saveTrashMeta() {
+  try { fs.writeFileSync(TRASH_META_FILE, JSON.stringify(trashMeta, null, 1)); } catch { /* ignore */ }
+}
+function trashFolders(): string[] {
+  try {
+    return fs.readdirSync(TRASH_DIR, { withFileTypes: true })
+      .filter(e => e.isDirectory()).map(e => e.name);
+  } catch { return []; }
+}
+/** Permanently delete anything in the trash older than the retention window. */
+function purgeTrash() {
+  const cutoff = Date.now() - TRASH_KEEP_MS;
+  for (const f of trashFolders()) {
+    let deletedAt = trashMeta[f]?.deletedAt ?? 0;
+    if (!deletedAt) {
+      try { deletedAt = fs.statSync(path.join(TRASH_DIR, f)).birthtimeMs; } catch { continue; }
+    }
+    if (deletedAt < cutoff) {
+      fs.rmSync(path.join(TRASH_DIR, f), { recursive: true, force: true });
+      delete trashMeta[f];
+    }
+  }
+  saveTrashMeta();
+}
+purgeTrash();
+setInterval(purgeTrash, 6 * 3600 * 1000).unref();
+
+app.delete('/api/library/:id', requirePin, (req, res) => {
+  const song = library.song(req.params.id);
+  if (!song) return res.status(404).json({ error: 'not found' });
+  const songDir = path.resolve(config.songsDir, path.dirname(song.id));
+  const root = path.resolve(config.songsDir);
+  if (!songDir.startsWith(root + path.sep) && songDir !== root) {
+    return res.status(400).json({ error: 'invalid song path' });
+  }
+  fs.mkdirSync(TRASH_DIR, { recursive: true });
+  const base = path.basename(songDir);
+  let target = path.join(TRASH_DIR, base);
+  if (fs.existsSync(target)) target = path.join(TRASH_DIR, `${base}-${Date.now()}`);
+  try {
+    trashMeta[path.basename(target)] = { title: song.title, artist: song.artist, deletedAt: Date.now() };
+    fs.renameSync(songDir, target);
+    saveTrashMeta();
+  } catch (e) {
+    delete trashMeta[path.basename(target)];
+    return res.status(500).json({ error: `trash failed: ${(e as Error).message}` });
+  }
+  library.scan();
+  broadcastParty();
+  res.json({ ok: true, trashed: path.basename(target) });
+});
+
+app.get('/api/trash', (_req, res) => {
+  const items = trashFolders().map(f => {
+    const m = trashMeta[f];
+    const deletedAt = m?.deletedAt ?? (() => { try { return fs.statSync(path.join(TRASH_DIR, f)).birthtimeMs; } catch { return 0; } })();
+    return {
+      folder: f, title: m?.title ?? f, artist: m?.artist ?? '',
+      deletedAt, daysLeft: Math.max(0, Math.ceil((TRASH_KEEP_MS - (Date.now() - deletedAt)) / 86400000)),
+    };
+  }).sort((a, b) => b.deletedAt - a.deletedAt);
+  res.json({ items });
+});
+
+app.post('/api/trash/restore', requirePin, (req, res) => {
+  const folder = String(req.body?.folder ?? '');
+  if (!folder || folder.includes('..') || folder.includes('/') || folder.includes('\\')) {
+    return res.status(400).json({ error: 'invalid folder' });
+  }
+  const src = path.join(TRASH_DIR, folder);
+  const dest = path.join(path.resolve(config.songsDir), folder.replace(/-\d{13}$/, ''));
+  if (!fs.existsSync(src)) return res.status(404).json({ error: 'not in trash' });
+  if (fs.existsSync(dest)) return res.status(409).json({ error: 'a folder with that name already exists in the library' });
+  try { fs.renameSync(src, dest); } catch (e) {
+    return res.status(500).json({ error: `restore failed: ${(e as Error).message}` });
+  }
+  delete trashMeta[folder];
+  saveTrashMeta();
+  library.scan();
+  res.json({ ok: true });
+});
+
+app.delete('/api/trash/:folder', requirePin, (req, res) => {
+  const folder = req.params.folder;
+  if (folder.includes('..') || folder.includes('/') || folder.includes('\\')) {
+    return res.status(400).json({ error: 'invalid folder' });
+  }
+  fs.rmSync(path.join(TRASH_DIR, folder), { recursive: true, force: true });
+  delete trashMeta[folder];
+  saveTrashMeta();
+  res.json({ ok: true });
+});
+
+// ---------- UQ data backup / restore ----------
+const BACKUP_PARTS: Record<string, string> = {
+  settings: '.ultraqueue.json',
+  players: '.ultraqueue-players.json',
+  history: '.ultraqueue-history.json',
+  reactions: '.ultraqueue-reactions.json',
+  scores: '.ultraqueue-usdx-scores.json',
+  autoqueue: '.ultraqueue-autoqueue.json',
+  videoSpecs: '.ultraqueue-video-specs.json',
+  trashMeta: '.ultraqueue-trash.json',
+};
+const AVATARS_DIR = path.join(UQ_DATA_DIR, '.ultraqueue-avatars');
+
+app.get('/api/backup/parts', (_req, res) => {
+  const parts = Object.entries(BACKUP_PARTS).map(([key, file]) => {
+    let size = 0;
+    try { size = fs.statSync(path.join(UQ_DATA_DIR, file)).size; } catch { /* absent */ }
+    return { key, size };
+  });
+  let avatarCount = 0;
+  try { avatarCount = fs.readdirSync(AVATARS_DIR).filter(f => !f.startsWith('.')).length; } catch { /* none */ }
+  parts.push({ key: 'avatars', size: avatarCount });
+  res.json({ parts });
+});
+
+function buildBackupBundle(want: Set<string>) {
+  const parts: Record<string, unknown> = {};
+  for (const [key, file] of Object.entries(BACKUP_PARTS)) {
+    if (!want.has(key)) continue;
+    try { parts[key] = JSON.parse(fs.readFileSync(path.join(UQ_DATA_DIR, file), 'utf8')); }
+    catch { parts[key] = null; }
+  }
+  if (want.has('avatars')) {
+    const avatars: Record<string, string> = {};
+    try {
+      for (const f of fs.readdirSync(AVATARS_DIR)) {
+        const p = path.join(AVATARS_DIR, f);
+        if (fs.statSync(p).isFile()) avatars[f] = fs.readFileSync(p).toString('base64');
+      }
+    } catch { /* none */ }
+    parts.avatars = avatars;
+  }
+  return { app: 'ultraqueue', format: 1, exportedAt: Date.now(), parts };
+}
+
+app.post('/api/backup/export', (req, res) => {
+  const want = new Set<string>((req.body?.parts ?? []) as string[]);
+  res.json(buildBackupBundle(want));
+});
+
+// ---------- scheduled auto-backup ----------
+const AUTO_BACKUP_DIR = path.join(UQ_DATA_DIR, '.ultraqueue-backups');
+/** Daily full backup into .ultraqueue-backups/, keeps the last 30. */
+function runAutoBackup() {
+  if (!autoBackup) return;
+  try {
+    fs.mkdirSync(AUTO_BACKUP_DIR, { recursive: true });
+    const file = path.join(AUTO_BACKUP_DIR, `ultraqueue-${new Date().toISOString().slice(0, 10)}.json`);
+    if (fs.existsSync(file)) return; // today's dump already exists
+    const bundle = buildBackupBundle(new Set([...Object.keys(BACKUP_PARTS), 'avatars']));
+    fs.writeFileSync(file, JSON.stringify(bundle));
+    const files = fs.readdirSync(AUTO_BACKUP_DIR)
+      .filter(f => f.startsWith('ultraqueue-') && f.endsWith('.json')).sort();
+    for (const f of files.slice(0, Math.max(0, files.length - 30)))
+      fs.rmSync(path.join(AUTO_BACKUP_DIR, f), { force: true });
+    console.log(`Auto-backup written: ${path.basename(file)}`);
+  } catch (e) { console.warn('auto-backup failed:', (e as Error).message); }
+}
+runAutoBackup();
+setInterval(runAutoBackup, 3600 * 1000).unref();
+
+app.post('/api/backup/restore', requirePin, (req, res) => {
+  if (req.body?.app !== 'ultraqueue') return res.status(400).json({ error: 'not an UltraQueue backup' });
+  const parts = (req.body.parts ?? {}) as Record<string, unknown>;
+  const restored: string[] = [];
+  for (const [key, file] of Object.entries(BACKUP_PARTS)) {
+    if (parts[key] === undefined || parts[key] === null) continue;
+    try {
+      fs.writeFileSync(path.join(UQ_DATA_DIR, file), JSON.stringify(parts[key], null, 1));
+      restored.push(key);
+    } catch { /* skip bad part */ }
+  }
+  if (parts.avatars && typeof parts.avatars === 'object') {
+    fs.mkdirSync(AVATARS_DIR, { recursive: true });
+    for (const [name, b64] of Object.entries(parts.avatars as Record<string, string>)) {
+      if (/[/\\]|\.\./.test(name) || typeof b64 !== 'string') continue;
+      try { fs.writeFileSync(path.join(AVATARS_DIR, name), Buffer.from(b64, 'base64')); } catch { /* skip */ }
+    }
+    restored.push('avatars');
+  }
+  // in-memory state loads at boot — exit so the container restarts onto the restored files
+  res.json({ ok: true, restored, restarting: true });
+  setTimeout(() => process.exit(0), 400).unref();
+});
+
+/** Try to fetch cover art for a song (Deezer, then iTunes) and write cover.jpg + #COVER tag. */
+app.post('/api/library/:id/fix-cover', async (req, res) => {
+  if (!integrations.autoCover) {
+    return res.status(403).json({ error: 'automatic cover art is disabled (Settings → Integrations)' });
+  }
+  const song = library.song(req.params.id);
+  const ultPath = songUltPath(req.params.id);
+  if (!song || !ultPath) return res.status(404).json({ error: 'not found' });
+  const songDir = path.dirname(ultPath);
+  const query = `${song.artist} ${song.title}`.trim();
+  if (!query) return res.status(400).json({ error: 'no artist/title to search' });
+
+  const fetchBuf = async (url: string) => {
+    const r = await fetch(url, { headers: { 'user-agent': 'UltraQueue/0.1' } });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return Buffer.from(await r.arrayBuffer());
+  };
+
+  let img: Buffer | null = null;
+  let source = '';
+  try {
+    const dz = await fetch(`https://api.deezer.com/search/track?q=${encodeURIComponent(query)}&limit=5`)
+      .then(r => r.json()) as { data?: { album?: { cover_xl?: string; cover_big?: string } }[] };
+    const cover = dz.data?.find(d => d.album?.cover_xl)?.album?.cover_xl
+      ?? dz.data?.find(d => d.album?.cover_big)?.album?.cover_big;
+    if (cover) { img = await fetchBuf(cover); source = 'deezer'; }
+  } catch { /* fall through to iTunes */ }
+  if (!img) {
+    try {
+      const it = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=3`)
+        .then(r => r.json()) as { results?: { artworkUrl100?: string }[] };
+      const art = it.results?.find(r => r.artworkUrl100)?.artworkUrl100
+        ?.replace('100x100bb', '600x600bb');
+      if (art) { img = await fetchBuf(art); source = 'itunes'; }
+    } catch { /* no art found */ }
+  }
+  if (!img) return res.status(404).json({ error: 'no cover art found online' });
+  if (img.length < 2000) return res.status(502).json({ error: 'cover art response too small' });
+
+  fs.writeFileSync(path.join(songDir, 'cover.jpg'), img);
+  if (!updateUltTags(ultPath, { COVER: 'cover.jpg' })) {
+    return res.status(500).json({ error: 'failed to update chart tags' });
+  }
+  library.scan();
+  broadcastParty();
+  res.json({ ok: true, source });
+});
+
+/** Apply metadata + cover art from a MusicBrainz release/release-group link. */
+app.post('/api/library/:id/musicbrainz', async (req, res) => {
+  if (!integrations.musicbrainz) {
+    return res.status(403).json({ error: 'MusicBrainz integration is disabled (Settings → Integrations)' });
+  }
+  const song = library.song(req.params.id);
+  const ultPath = songUltPath(req.params.id);
+  if (!song || !ultPath) return res.status(404).json({ error: 'not found' });
+  const url = String(req.body?.url ?? '').trim();
+  const m = /musicbrainz\.org\/(release|release-group)\/([0-9a-f-]{36})/i.exec(url)
+    ?? /^\s*(release|release-group)[\/:]([0-9a-f-]{36})\s*$/i.exec(url)
+    ?? /^\s*()([0-9a-f-]{36})\s*$/i.exec(url);
+  if (!m) return res.status(400).json({ error: 'not a MusicBrainz link — paste a musicbrainz.org/release/… URL' });
+  const isGroup = m[1] === 'release-group';
+  const mbid = m[2];
+
+  const MB = 'https://musicbrainz.org/ws/2';
+  const ua = { 'user-agent': 'UltraQueue/0.1 (karaoke companion)' };
+  const j = async (u: string) => {
+    const r = await fetch(u, { headers: ua });
+    if (!r.ok) throw new Error(`HTTP ${r.status} from ${new URL(u).hostname}`);
+    return r.json();
+  };
+  try {
+    let releaseId = mbid;
+    if (isGroup) {
+      const g = await j(`${MB}/release-group/${mbid}?fmt=json&inc=releases`) as { releases?: { id: string }[] };
+      releaseId = g.releases?.[0]?.id ?? '';
+      if (!releaseId) throw new Error('release group has no releases');
+    }
+    type MbCredit = { name?: string; artist?: { name?: string }; joinphrase?: string };
+    type MbTrack = { title?: string; 'artist-credit'?: MbCredit[] };
+    const rel = await j(`${MB}/release/${releaseId}?fmt=json&inc=artists+recordings`) as {
+      title?: string; date?: string; 'artist-credit'?: MbCredit[];
+      media?: { tracks?: MbTrack[] }[];
+    };
+    const tracks = (rel.media ?? []).flatMap(md => md.tracks ?? []);
+    const want = song.title.trim().toLowerCase();
+    const track = tracks.find(t => (t.title ?? '').trim().toLowerCase() === want)
+      ?? tracks.find(t => { const x = (t.title ?? '').trim().toLowerCase(); return x && (x.includes(want) || want.includes(x)); })
+      ?? tracks[0];
+    const credit = (cs?: MbCredit[]) =>
+      (cs ?? []).map(c => (c.name ?? c.artist?.name ?? '') + (c.joinphrase ?? '')).join('').trim() || undefined;
+    const artist = credit(track?.['artist-credit']) ?? credit(rel['artist-credit']);
+    const title = track?.title?.trim();
+    const album = rel.title?.trim();
+    const year = rel.date?.slice(0, 4) ?? '';
+
+    let cover = false;
+    try {
+      const ca = await j(`https://coverartarchive.org/release/${releaseId}`) as
+        { images?: { front?: boolean; image?: string }[] };
+      const img = ca.images?.find(i => i.front)?.image ?? ca.images?.[0]?.image;
+      if (img) {
+        const r = await fetch(img, { headers: ua });
+        if (r.ok) {
+          const buf = Buffer.from(await r.arrayBuffer());
+          if (buf.length > 2000) {
+            fs.writeFileSync(path.join(path.dirname(ultPath), 'cover.jpg'), buf);
+            cover = true;
+          }
+        }
+      }
+    } catch { /* cover art optional */ }
+
+    const updates: Record<string, string> = { MUSICBRAINZ: url };
+    if (artist) updates.ARTIST = artist;
+    if (title) updates.TITLE = title;
+    if (album) updates.ALBUM = album;
+    if (year) updates.YEAR = year;
+    if (cover) updates.COVER = 'cover.jpg';
+    if (!updateUltTags(ultPath, updates)) {
+      return res.status(500).json({ error: 'failed to update chart tags' });
+    }
+    library.scan();
+    broadcastParty();
+    res.json({ ok: true, applied: { artist, title, album, year }, cover });
+  } catch (e) {
+    res.status(502).json({ error: `MusicBrainz lookup failed: ${(e as Error).message}` });
+  }
+});
+
+// ---------- MusicBrainz shared bits ----------
+const MB = 'https://musicbrainz.org/ws/2';
+const MB_UA = { 'user-agent': 'UltraQueue/0.1 (karaoke companion)' };
+let mbLastCall = 0;
+/** MusicBrainz allows ~1 req/sec — throttle all calls through here. */
+async function mbFetch(u: string) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const wait = Math.max(0, 1100 - (Date.now() - mbLastCall));
+    if (wait) await new Promise(r => setTimeout(r, wait));
+    mbLastCall = Date.now();
+    const r = await fetch(u, { headers: MB_UA });
+    if (r.ok) return r.json();
+    if (r.status !== 503 || attempt === 1) {
+      throw new Error(`HTTP ${r.status} from ${new URL(u).hostname}`);
+    }
+    // MusicBrainz load-limits with transient 503s — wait and retry once
+    await new Promise(r2 => setTimeout(r2, 1500));
+  }
+}
+
+/** Artist info via MusicBrainz → the artist's own Wikipedia/Wikidata link. */
+interface ArtistInfo { title: string; extract: string; thumbnail?: string; artist: string }
+
+/** Strip lint/decorator prefixes (★, *, !) so sorting/search/grouping treat "★N Sync" as "N Sync". */
+const cleanName = (s: string) => s.replace(/^[★☆*!_\s.\-–—]+/, '').trim() || s.trim();
+const artistInfoCache = new Map<string, ArtistInfo | null>();
+app.get('/api/artist-info', async (req, res) => {
+  if (!integrations.musicbrainz) {
+    return res.status(403).json({ error: 'MusicBrainz integration is disabled (Settings → Integrations)' });
+  }
+  const name = cleanName(String(req.query.name ?? '').trim().slice(0, 100));
+  if (!name) return res.status(400).json({ error: 'name required' });
+  const key = name.toLowerCase();
+  if (artistInfoCache.has(key)) {
+    const c = artistInfoCache.get(key);
+    return c ? res.json(c) : res.status(404).json({ error: 'no match' });
+  }
+  const remember = (v: ArtistInfo | null) => {
+    artistInfoCache.set(key, v);
+    if (artistInfoCache.size > 300) artistInfoCache.delete(artistInfoCache.keys().next().value!);
+  };
+  try {
+    const found = await mbFetch(`${MB}/artist/?query=${encodeURIComponent(`artist:"${name}"`)}&fmt=json&limit=5`) as {
+      artists?: { id: string; name: string; score?: number }[];
+    };
+    const artists = found.artists ?? [];
+    const pick = artists.find(a => a.name.toLowerCase() === key) ?? artists[0];
+    if (!pick) { remember(null); return res.status(404).json({ error: 'no artist match' }); }
+
+    const full = await mbFetch(`${MB}/artist/${pick.id}?fmt=json&inc=url-rels`) as {
+      relations?: { type?: string; url?: { resource?: string } }[];
+    };
+    const rels = full.relations ?? [];
+    const wikiRel = rels.find(r => r.type === 'wikipedia')?.url?.resource ?? '';
+    const wdRel = rels.find(r => r.type === 'wikidata')?.url?.resource ?? '';
+
+    let page = '';
+    if (/wikipedia\.org\/wiki\//.test(wikiRel)) {
+      page = decodeURIComponent(wikiRel.split('/wiki/')[1]);
+    } else if (/wikidata\.org\/wiki\/(Q\d+)/.test(wdRel)) {
+      // resolve the wikidata entity to its enwiki title
+      const qid = wdRel.match(/wikidata\.org\/wiki\/(Q\d+)/)![1];
+      try {
+        const wd = await fetch(
+          `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${qid}&props=sitelinks&sitefilter=enwiki&format=json`);
+        if (wd.ok) {
+          const d = await wd.json();
+          page = d?.entities?.[qid]?.sitelinks?.enwiki?.title ?? '';
+        }
+      } catch { /* optional */ }
+    }
+
+    let out: ArtistInfo | null = null;
+    if (page) {
+      try {
+        const wr = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(page)}`);
+        if (wr.ok) {
+          const s = await wr.json() as { title?: string; extract?: string; thumbnail?: { source: string } };
+          if (s.extract) {
+            out = { title: s.title ?? pick.name, extract: s.extract, thumbnail: s.thumbnail?.source, artist: pick.name };
+          }
+        }
+      } catch { /* fall through */ }
+    }
+    remember(out);
+    if (!out) return res.status(404).json({ error: 'no wikipedia page linked' });
+    res.json(out);
+  } catch (e) {
+    res.status(502).json({ error: `artist lookup failed: ${(e as Error).message}` });
+  }
+});
+
+app.post('/api/library/:id/normalize-artist', requirePin, (req, res) => {
+  const song = library.song(req.params.id);
+  const ultPath = songUltPath(req.params.id);
+  if (!song || !ultPath) return res.status(404).json({ error: 'not found' });
+  const m = FEAT_RE.exec(song.artist.trim());
+  if (!m) return res.status(400).json({ error: 'artist has no featuring part' });
+  const updates: Record<string, string> = { ARTIST: m[1].trim() };
+  if (!/feat\.?|featuring|ft\./i.test(song.title)) {
+    updates.TITLE = `${song.title} (feat. ${m[2].trim()})`;
+  }
+  if (!updateUltTags(ultPath, updates)) return res.status(500).json({ error: 'failed to update tags' });
+  library.scan();
+  broadcastParty();
+  res.json({ ok: true });
+});
+
+/** Artist profile: local discography + top tracks by party votes + sing history stats. */
+app.get('/api/artists/:name', (req, res) => {
+  const name = cleanName(decodeURIComponent(req.params.name)).toLowerCase();
+  const songs = library.songs.filter(s => cleanName(s.artist).toLowerCase() === name);
+  const votes = party.state.votes;
+  const voteCount = (id: string) => votes[id]?.length ?? 0;
+  const withVotes = songs.map(s => ({
+    ...publicSong(s)!,
+    votes: voteCount(s.id),
+  })).sort((a, b) => b.votes - a.votes || cleanName(a.title ?? '').localeCompare(cleanName(b.title ?? '')));
+
+  const sung = combinedHistory().filter(e => cleanName(e.artist).toLowerCase() === name);
+  const best = sung.reduce((n, e) => Math.max(n, e.score ?? 0), 0);
+  const singers = [...new Set(sung.map(e => e.singer))].slice(0, 8);
+  const genres = [...new Set(songs.map(s => s.genre).filter(Boolean))].slice(0, 6);
+
+  res.json({
+    artist: songs[0] ? cleanName(songs[0].artist) : cleanName(decodeURIComponent(req.params.name)),
+    count: songs.length,
+    songs: withVotes,
+    topTracks: withVotes.filter(s => s.votes > 0).slice(0, 5),
+    sung: sung.length,
+    best,
+    singers,
+    genres,
+  });
+});
+
+/** Artist image lookup — Deezer first (square, high quality), Wikipedia as fallback. Cached. */
+const artistImageCache = new Map<string, string | null>();
+app.get('/api/artist-image', async (req, res) => {
+  const name = cleanName(String(req.query.name ?? '').trim().slice(0, 100));
+  if (!name) return res.status(400).json({ error: 'name required' });
+  const key = name.toLowerCase();
+  if (artistImageCache.has(key)) {
+    const c = artistImageCache.get(key);
+    return c ? res.json({ image: c }) : res.status(404).json({ error: 'no image' });
+  }
+  const remember = (v: string | null) => {
+    artistImageCache.set(key, v);
+    if (artistImageCache.size > 500) artistImageCache.delete(artistImageCache.keys().next().value!);
+  };
+  try {
+    // 1) wiki thumbnail already resolved by the artist-info path
+    const info = artistInfoCache.get(key);
+    if (info?.thumbnail) { remember(info.thumbnail); return res.json({ image: info.thumbnail }); }
+    // 2) Deezer artist search — free, no key, square artist photos
+    try {
+      const dr = await fetch(`https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=3`);
+      if (dr.ok) {
+        const d = await dr.json() as { data?: { name?: string; picture_xl?: string; picture_medium?: string }[] };
+        const hit = (d.data ?? []).find(a => (a.name ?? '').toLowerCase() === key) ?? d.data?.[0];
+        const img = hit?.picture_xl ?? hit?.picture_medium;
+        if (img) { remember(img); return res.json({ image: img }); }
+      }
+    } catch { /* fall through */ }
+    // 3) MusicBrainz → Wikipedia thumbnail (reuse the info pipeline when integration is on)
+    if (integrations.musicbrainz) {
+      try {
+        const found = await mbFetch(`${MB}/artist/?query=${encodeURIComponent(`artist:"${name}"`)}&fmt=json&limit=3`) as {
+          artists?: { id: string; name: string }[];
+        };
+        const pick = (found.artists ?? []).find(a => a.name.toLowerCase() === key) ?? found.artists?.[0];
+        if (pick) {
+          const full = await mbFetch(`${MB}/artist/${pick.id}?fmt=json&inc=url-rels`) as {
+            relations?: { type?: string; url?: { resource?: string } }[];
+          };
+          const wikiRel = (full.relations ?? []).find(r => r.type === 'wikipedia')?.url?.resource ?? '';
+          if (/wikipedia\.org\/wiki\//.test(wikiRel)) {
+            const page = decodeURIComponent(wikiRel.split('/wiki/')[1]);
+            const wr = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(page)}`);
+            if (wr.ok) {
+              const s = await wr.json() as { thumbnail?: { source: string } };
+              if (s.thumbnail?.source) { remember(s.thumbnail.source); return res.json({ image: s.thumbnail.source }); }
+            }
+          }
+        }
+      } catch { /* fall through */ }
+    }
+    remember(null);
+    res.status(404).json({ error: 'no image' });
+  } catch (e) {
+    res.status(502).json({ error: `image lookup failed: ${(e as Error).message}` });
+  }
+});
+
+let lastPushAt: number | null = null;
+
+app.get('/api/status', (_req, res) => {
+  const pqPath = path.join(config.playlistsDir, 'Party Queue.upl');
+  let partyQueue: { exists: boolean; modified: number | null; entries: number } | null = null;
+  try {
+    const stat = fs.statSync(pqPath);
+    const pl = parsePlaylist(pqPath, library.byArtistTitle);
+    partyQueue = { exists: true, modified: stat.mtimeMs, entries: pl?.entries.length ?? 0 };
+  } catch { /* doesn't exist yet */ }
+  res.json({
+    songsDir: config.songsDir,
+    playlistsDir: config.playlistsDir,
+    songCount: library.songs.length,
+    playlistCount: library.playlists.length,
+    partyQueue,
+    lastPushAt,
+    usdx: (() => {
+      try {
+        const st = fs.statSync(NOWPLAYING_FILE);
+        return {
+          fileFound: true,
+          state: lastNpPayload?.state ?? 'unknown',
+          artist: lastNpPayload?.artist ?? '',
+          title: lastNpPayload?.title ?? '',
+          lastWrite: st.mtimeMs,
+          matchedSong: !!lastNpPayload?.songId,
+        };
+      } catch {
+        return { fileFound: false, state: 'missing', artist: '', title: '', lastWrite: null, matchedSong: false };
+      }
+    })(),
+  });
+});
+
+app.post('/api/rescan', requirePin, (_req, res) => {
+  const result = library.scan();
+  broadcastParty();
+  res.json(result);
+});
+
+// ---------- settings ----------
+
+app.get('/api/settings', (_req, res) => {
+  res.json({
+    usdbUser: storeConfig.user ?? null,
+    usdbPassSet: !!storeConfig.pass,
+    llm: {
+      enabled: llmConfig.enabled,
+      baseUrl: llmConfig.baseUrl,
+      model: llmConfig.model,
+      keySet: !!llmConfig.key,
+    },
+    integrations: { ...integrations },
+    labs: { ...labs },
+    queue: { fairness: party.fairness, maxPerSinger: queueMaxPerSinger, autopilot: queueAutopilot },
+    backup: { auto: autoBackup },
+    usdx: { autoContinue: usdxAutoContinue, deck: usdxDeck, joinCode: joinCodeRequired },
+    host: { approval: host.approval, songApproval: host.songApproval, pinSet: !!host.pin },
+    settingsPath,
+  });
+});
+
+app.put('/api/settings', requirePin, (req, res) => {
+  const { usdbUser, usdbPass, llm, integrations: integ, labs: labCfg, queue: queueCfg, host: hostCfg, backup: backupCfg, usdx: usdxCfg } = (req.body ?? {}) as {
+    usdbUser?: string; usdbPass?: string;
+    llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
+    integrations?: { musicbrainz?: boolean; autoCover?: boolean };
+    labs?: Partial<typeof labs>;
+    queue?: { fairness?: boolean; maxPerSinger?: number; autopilot?: boolean };
+    host?: { approval?: boolean; songApproval?: boolean; pin?: string };
+    backup?: { auto?: boolean };
+    usdx?: { autoContinue?: number; deck?: boolean; joinCode?: boolean };
+  };
+  let saved: Record<string, unknown> = {};
+  try { saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { /* fresh */ }
+  if (usdbUser !== undefined) {
+    storeConfig.user = usdbUser || undefined;
+    saved.usdbUser = usdbUser;
+  }
+  if (usdbPass !== undefined) {
+    storeConfig.pass = usdbPass || undefined;
+    saved.usdbPass = usdbPass;
+  }
+  if (llm && typeof llm === 'object') {
+    if (llm.enabled !== undefined) llmConfig.enabled = !!llm.enabled;
+    if (llm.baseUrl !== undefined) llmConfig.baseUrl = llm.baseUrl.replace(/\/+$/, '');
+    if (llm.model !== undefined) llmConfig.model = llm.model.trim();
+    if (llm.key !== undefined) llmConfig.key = llm.key;
+    saved.llm = { ...llmConfig };
+  }
+  if (integ && typeof integ === 'object') {
+    if (integ.musicbrainz !== undefined) integrations.musicbrainz = !!integ.musicbrainz;
+    if (integ.autoCover !== undefined) integrations.autoCover = !!integ.autoCover;
+    saved.integrations = { ...integrations };
+  }
+  if (labCfg && typeof labCfg === 'object') {
+    for (const k of Object.keys(labs) as (keyof typeof labs)[]) {
+      if (typeof labCfg[k] === 'boolean') labs[k] = labCfg[k]!;
+    }
+    saved.labs = { ...labs };
+  }
+  if (queueCfg && typeof queueCfg === 'object') {
+    if (queueCfg.fairness !== undefined) party.setFairness(!!queueCfg.fairness);
+    if (queueCfg.maxPerSinger !== undefined)
+      queueMaxPerSinger = Math.max(0, Math.min(20, Math.round(Number(queueCfg.maxPerSinger) || 0)));
+    if (queueCfg.autopilot !== undefined) queueAutopilot = !!queueCfg.autopilot;
+    saved.queue = { fairness: party.fairness, maxPerSinger: queueMaxPerSinger, autopilot: queueAutopilot };
+  }
+  if (backupCfg && typeof backupCfg === 'object') {
+    if (backupCfg.auto !== undefined) autoBackup = !!backupCfg.auto;
+    saved.backup = { auto: autoBackup };
+    runAutoBackup(); // write today's dump immediately when toggled on
+  }
+  if (usdxCfg && typeof usdxCfg === 'object') {
+    if (usdxCfg.autoContinue !== undefined)
+      usdxAutoContinue = Math.max(0, Math.min(300, Math.round(Number(usdxCfg.autoContinue) || 0)));
+    if (usdxCfg.deck !== undefined) usdxDeck = !!usdxCfg.deck;
+    if (usdxCfg.joinCode !== undefined) { joinCodeRequired = !!usdxCfg.joinCode; writeJoinFile(); }
+    saved.usdx = { autoContinue: usdxAutoContinue, deck: usdxDeck, joinCode: joinCodeRequired };
+  }
+  if (hostCfg && typeof hostCfg === 'object') {
+    if (hostCfg.approval !== undefined) host.approval = !!hostCfg.approval;
+    if (hostCfg.songApproval !== undefined) host.songApproval = !!hostCfg.songApproval;
+    if (hostCfg.pin !== undefined) host.pin = hostCfg.pin.slice(0, 64);
+    saved.host = { approval: host.approval, songApproval: host.songApproval, pin: host.pin };
+  }
+  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+  fs.writeFileSync(settingsPath, JSON.stringify(saved, null, 2), 'utf8');
+  usdb.reset(); // force re-login with new creds on next store call
+  res.json({ ok: true });
+});
+
+// ---------- labs: LLM integration ----------
+
+/** Ping the configured OpenAI-compatible endpoint. */
+app.post('/api/labs/llm-test', async (_req, res) => {
+  if (!llmConfig.enabled) return res.status(400).json({ error: 'LLM integration is disabled' });
+  if (!llmConfig.baseUrl) return res.status(400).json({ error: 'no base URL configured' });
+  try {
+    const r = await fetch(`${llmConfig.baseUrl}/models`, {
+      headers: llmConfig.key ? { authorization: `Bearer ${llmConfig.key}` } : {},
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!r.ok) return res.status(502).json({ error: `${llmConfig.baseUrl} answered HTTP ${r.status}` });
+    const d = await r.json() as { data?: { id: string }[] };
+    const models = (d.data ?? []).map(m => m.id);
+    res.json({
+      ok: true,
+      models: models.slice(0, 20),
+      modelFound: !llmConfig.model || models.length === 0 || models.includes(llmConfig.model),
+    });
+  } catch (e) {
+    res.status(502).json({ error: `cannot reach ${llmConfig.baseUrl}: ${(e as Error).message}` });
+  }
+});
+
+const labOn = (name: keyof typeof labs) => labs.enabled && labs[name];
+const llmLabOn = (name: keyof typeof labs) => labOn(name) && llmConfig.enabled;
+
+async function llmChat(messages: { role: string; content: string }[], maxTokens = 1200): Promise<string> {
+  const r = await fetch(`${llmConfig.baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      ...(llmConfig.key ? { authorization: `Bearer ${llmConfig.key}` } : {}),
+    },
+    body: JSON.stringify({
+      model: llmConfig.model,
+      messages,
+      temperature: 0.4,
+      max_tokens: maxTokens,
+    }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!r.ok) throw new Error(`LLM answered HTTP ${r.status}`);
+  const d = await r.json() as { choices?: { message?: { content?: string } }[] };
+  return d.choices?.[0]?.message?.content ?? '';
+}
+
+/** Extract the first JSON object/array from an LLM reply. */
+function llmJson<T>(content: string): T | null {
+  const m = /[\[{][\s\S]*[\]}]/.exec(content);
+  if (!m) return null;
+  try { return JSON.parse(m[0]) as T; } catch { return null; }
+}
+
+/** Natural-language song picker: describe a mood/request, get library picks. */
+app.post('/api/labs/suggest', async (req, res) => {
+  if (!llmLabOn('suggester')) {
+    return res.status(403).json({ error: 'Song suggester is off or the LLM is not connected (Settings → Labs)' });
+  }
+  const prompt = String(req.body?.prompt ?? '').slice(0, 500).trim();
+  if (!prompt) return res.status(400).json({ error: 'prompt required' });
+  const MAX = 600;
+  const all = library.songs;
+  const step = Math.max(1, Math.ceil(all.length / MAX));
+  const catalog = all.filter((_, i) => i % step === 0).slice(0, MAX)
+    .map(s => `${s.id}\t${s.artist} - ${s.title}\t${s.genre || '-'}\t${s.year || '-'}\t${s.language || s.languages.join('/') || '-'}`);
+  try {
+    const content = await llmChat([
+      {
+        role: 'system',
+        content: 'You are a karaoke DJ. Pick up to 10 songs from the catalog that best fit the request. '
+          + 'Reply with ONLY JSON: {"picks":[{"id":"<song id>","reason":"<one short sentence>"}]}. '
+          + 'Use only ids that appear in the catalog.',
+      },
+      {
+        role: 'user',
+        content: `Request: ${prompt}\n\nCatalog (id<TAB>artist - title<TAB>genre<TAB>year<TAB>language):\n${catalog.join('\n')}`,
+      },
+    ], 1500);
+    const parsed = llmJson<{ picks?: { id?: string; reason?: string }[] }>(content);
+    const picks = (parsed?.picks ?? [])
+      .map(p => ({ song: p.id ? publicSong(library.song(String(p.id))) : null, reason: String(p.reason ?? '') }))
+      .filter(p => p.song !== null)
+      .slice(0, 10);
+    res.json({ picks });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+/** Metadata issues scan: missing fields, missing cover, duplicate copies. */
+app.get('/api/labs/cleanup', (_req, res) => {
+  if (!llmLabOn('cleanup')) {
+    return res.status(403).json({ error: 'Cleanup tool is off or the LLM is not connected (Settings → Labs)' });
+  }
+  const issues = library.songs.map(s => {
+    const problems: string[] = [];
+    if (!s.artist.trim()) problems.push('no artist');
+    if (!s.title.trim()) problems.push('no title');
+    if (!s.genre.trim()) problems.push('no genre');
+    if (!s.year.trim()) problems.push('no year');
+    if (!s.hasCover) problems.push('no cover');
+    if (s.variantIds && s.variantIds.length) problems.push(`${s.variantIds.length} other cop${s.variantIds.length === 1 ? 'y' : 'ies'}`);
+    if (s.title && s.title === s.title.toUpperCase() && /[A-Z]/.test(s.title)) problems.push('ALL-CAPS title');
+    if (s.artist && s.artist === s.artist.toUpperCase() && /[A-Z]/.test(s.artist)) problems.push('ALL-CAPS artist');
+    return problems.length ? { songId: s.id, artist: s.artist, title: s.title, problems } : null;
+  }).filter((x): x is NonNullable<typeof x> => x !== null).slice(0, 300);
+  res.json({ issues, scanned: library.songs.length });
+});
+
+/** Karaoke roulette — weighted-random pick for a player (no queue side effect). */
+const roulettePick = (name: string, exclude: Set<string>, duetOnly = false) => {
+  // queued/sung exclusions also cover linked variant copies
+  const blocked = new Set(exclude);
+  for (const q of party.state.queue) {
+    blocked.add(q.songId);
+    const s = library.songs.find(x => x.id === q.songId);
+    for (const v of s?.variantIds ?? []) blocked.add(v);
+  }
+  for (const e of uqHistory) {
+    if (e.songId && Date.now() - e.at < 16 * 3600 * 1000) {
+      blocked.add(e.songId);
+      const s = library.songs.find(x => x.id === e.songId);
+      for (const v of s?.variantIds ?? []) blocked.add(v);
+    }
+  }
+  const candidates = library.songs.filter(s => s.hasAudio && !blocked.has(s.id)
+    && (!duetOnly || s.duet));
+  if (!candidates.length) return null;
+
+  // taste profile from the player's sing history: genres, artists, languages
+  const genreCount = new Map<string, number>();
+  const artistCount = new Map<string, number>();
+  const langCount = new Map<string, number>();
+  const sungByPlayer = new Set<string>();
+  for (const e of uqHistory) {
+    if (e.singer !== name && e.partner !== name) continue;
+    const s = library.songs.find(x => x.id === e.songId);
+    if (!s) continue;
+    sungByPlayer.add(s.id);
+    for (const v of s.variantIds ?? []) sungByPlayer.add(v);
+    const g = s.genre?.toLowerCase();
+    if (g) genreCount.set(g, (genreCount.get(g) ?? 0) + 1);
+    const a = s.artist?.toLowerCase();
+    if (a) artistCount.set(a, (artistCount.get(a) ?? 0) + 1);
+    const ls = s.languages?.length ? s.languages : (s.language ? [s.language] : []);
+    for (const l of ls) {
+      const k = l.toLowerCase();
+      if (k) langCount.set(k, (langCount.get(k) ?? 0) + 1);
+    }
+  }
+
+  const weights = candidates.map(s => {
+    let w = 1;
+    w += 2.5 * (genreCount.get(s.genre?.toLowerCase() ?? '') ?? 0);
+    w += 2 * (artistCount.get(s.artist?.toLowerCase() ?? '') ?? 0);
+    const ls = s.languages?.length ? s.languages : (s.language ? [s.language] : []);
+    for (const l of ls) w += 1.25 * (langCount.get(l.toLowerCase()) ?? 0);
+    w += 1.5 * (party.voteCount?.(s.id) ?? 0);
+    if (sungByPlayer.has(s.id)) w *= 0.35; // discovery bias — they've sung it before
+    return w;
+  });
+  let roll = Math.random() * weights.reduce((a, b) => a + b, 0);
+  let pick = candidates[candidates.length - 1];
+  for (let i = 0; i < candidates.length; i++) { roll -= weights[i]; if (roll <= 0) { pick = candidates[i]; break; } }
+  return pick;
+};
+
+const pickSummary = (s: (typeof library.songs)[number]) => ({
+  id: s.id, title: s.title, artist: s.artist, genre: s.genre,
+  year: s.year, duet: s.duet, hasCover: s.hasCover,
+});
+
+app.post('/api/labs/roulette', (req, res) => {
+  if (!labOn('roulette')) return res.status(403).json({ error: 'Karaoke roulette is off (Settings → Labs)' });
+  const name = String(req.body?.name ?? 'Guest').slice(0, 40) || 'Guest';
+  const duet = req.body?.duet === true;
+  const exclude = new Set<string>(Array.isArray(req.body?.exclude) ? req.body.exclude.map(String) : []);
+  const pick = roulettePick(name, exclude, duet);
+  if (!pick) return res.status(404).json({ error: duet ? 'No eligible duets left' : 'No eligible songs left — everything is queued, excluded, or was sung tonight' });
+  let partner: string | null = null;
+  if (duet) {
+    // suggest a partner: genre match with the pick + duet history with the spinner
+    const pg = pick.genre?.toLowerCase() ?? '';
+    const weights = players.list().filter(p => !p.pending && p.name !== name).map(p => {
+      let w = 1;
+      for (const e of uqHistory) {
+        const credits = e.singer === p.name || e.partner === p.name;
+        if (!credits) continue;
+        const s = library.songs.find(x => x.id === e.songId);
+        if (s?.genre?.toLowerCase() === pg && pg) w += 2;
+        if (s?.duet) w += 0.5;
+        if ((e.singer === name && e.partner === p.name) || (e.singer === p.name && e.partner === name)) w += 3;
+      }
+      return { name: p.name, w };
+    });
+    if (weights.length) {
+      let roll = Math.random() * weights.reduce((a, b) => a + b.w, 0);
+      partner = weights[weights.length - 1].name;
+      for (const c of weights) { roll -= c.w; if (roll <= 0) { partner = c.name; break; } }
+    }
+  }
+  res.json({ song: pickSummary(pick), partner });
+});
+
+/** Commit a roulette pick to the queue (respects song-request approval mode). */
+app.post('/api/labs/roulette/queue', (req, res) => {
+  if (!labOn('roulette')) return res.status(403).json({ error: 'Karaoke roulette is off (Settings → Labs)' });
+  const name = String(req.body?.name ?? 'Guest').slice(0, 40) || 'Guest';
+  const partner = typeof req.body?.partner === 'string' ? req.body.partner.slice(0, 40) : undefined;
+  const song = library.song(String(req.body?.songId ?? ''));
+  if (!song) return res.status(404).json({ error: 'pick expired — spin again' });
+  if (queueMaxPerSinger > 0) {
+    const queuedBy = party.state.queue.filter(q => q.addedBy === name || q.duetPartner === name).length
+      + party.state.pendingRequests.filter(r => r.addedBy === name || r.duetPartner === name).length;
+    if (queuedBy >= queueMaxPerSinger) {
+      return res.status(429).json({ error: `${name} already has ${queueMaxPerSinger} queued` });
+    }
+  }
+  if (host.songApproval) {
+    party.requestAdd(song, name, partner);
+    return res.json({ ok: true, pending: true, song: pickSummary(song) });
+  }
+  party.queueAdd(song, name, partner);
+  res.json({ ok: true, song: pickSummary(song) });
+});
+
+/** Ask the LLM to propose corrected metadata for a batch of songs. */
+app.post('/api/labs/cleanup/suggest', async (req, res) => {
+  if (!llmLabOn('cleanup')) {
+    return res.status(403).json({ error: 'Cleanup tool is off or the LLM is not connected (Settings → Labs)' });
+  }
+  const ids: string[] = Array.isArray(req.body?.songIds) ? req.body.songIds.slice(0, 12).map(String) : [];
+  const songs = ids.map(id => library.song(id)).filter((s): s is NonNullable<typeof s> => !!s);
+  if (!songs.length) return res.status(400).json({ error: 'valid songIds required' });
+  const rows = songs.map(s =>
+    `${s.id}\tartist="${s.artist}"\ttitle="${s.title}"\tgenre="${s.genre}"\tyear="${s.year}"\tlanguage="${s.language}"\tfile="${s.file}"`);
+  try {
+    const content = await llmChat([
+      {
+        role: 'system',
+        content: 'You clean up karaoke library metadata. For each song, propose corrected '
+          + 'artist, title, genre, year and language. Fix casing (no ALL-CAPS), obvious typos, '
+          + 'and fill blanks from the artist/title/file name when confident — otherwise repeat '
+          + 'the existing value. Reply with ONLY JSON: '
+          + '{"fixes":[{"id":"<song id>","artist":"","title":"","genre":"","year":"","language":""}]}.',
+      },
+      { role: 'user', content: rows.join('\n') },
+    ], 2000);
+    const parsed = llmJson<{ fixes?: Record<string, unknown>[] }>(content);
+    const fixes = (parsed?.fixes ?? [])
+      .filter(f => typeof f.id === 'string' && library.song(f.id))
+      .map(f => ({
+        id: String(f.id),
+        fields: Object.fromEntries(
+          ['artist', 'title', 'genre', 'year', 'language']
+            .map(k => [k, typeof f[k] === 'string' ? String(f[k]).trim() : ''])
+            .filter(([, v]) => v),
+        ),
+      }));
+    res.json({ fixes });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+// ---------- usdb store ----------
+
+app.get('/api/store/status', async (_req, res) => {
+  res.json(store.status());
+});
+
+app.post('/api/store/login', async (_req, res) => {
+  try {
+    const ok = await store.ensureLogin();
+    res.json({ ok });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+app.get('/api/store/search', async (req, res) => {
+  const { artist, title, order, start } = req.query as Record<string, string>;
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required — set usdbUser/usdbPass in config.json or USDX_USDB_USER/USDX_USDB_PASS' });
+    }
+    const filters: Record<string, string> = {};
+    if (artist) filters.interpret = artist;
+    if (title) filters.title = title;
+    const page = Math.max(0, Number(start ?? 0) || 0);
+    const result = await usdb.listSongs({ order: order || 'id', start: page * 50, limit: 50, filters });
+    res.json({ ...result, page, pageSize: 50 });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+app.get('/api/store/song/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    const [txt, det] = await Promise.all([
+      usdb.getTxt(id).catch(() => null),
+      usdb.detail(id).catch(() => ({ coverUrl: null, pageUrls: [] as string[] })),
+    ]);
+    res.json({
+      id,
+      txt: txt ? txt.slice(0, 200_000) : null,
+      coverUrl: det.coverUrl,
+      pageUrls: det.pageUrls,
+      job: store.jobs.get(id) ?? null,
+    });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+app.get('/api/store/cover/:id', async (req, res) => {
+  const buf = await usdb.cover(Number(req.params.id));
+  if (!buf) return res.status(404).end();
+  res.set('content-type', 'image/jpeg').send(buf);
+});
+
+app.get('/api/store/featured', async (req, res) => {
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    const order = ['rating', 'views', 'lastchange', 'id'].includes(String(req.query.order))
+      ? String(req.query.order) : 'lastchange';
+    const limit = Math.min(48, Math.max(1, Number(req.query.limit) || 24));
+    const { songs } = await usdb.listSongs({ order, start: 0, limit });
+    res.json({ songs });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+// Browse songs released in a given year (usdb 'year' filter, ordered by rating)
+app.get('/api/store/browse', async (req, res) => {
+  const year = String(req.query.year ?? '');
+  const start = Math.max(0, Number(req.query.start) || 0);
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    if (!/^\d{4}$/.test(year)) return res.status(400).json({ error: 'year must be YYYY' });
+    const result = await usdb.listSongs({
+      order: 'rating', start: start * 50, limit: 50,
+      filters: { year },
+    });
+    res.json({ ...result, year, page: start, pageSize: 50 });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+// Artists behind the most-viewed usdb songs
+app.get('/api/store/artists', async (_req, res) => {
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    const { songs } = await usdb.listSongs({ order: 'views', start: 0, limit: 100 });
+    const counts = new Map<string, { count: number; sampleId: number }>();
+    for (const s of songs) {
+      const key = s.artist.trim();
+      if (!key) continue;
+      const cur = counts.get(key) ?? { count: 0, sampleId: s.id };
+      cur.count++;
+      counts.set(key, cur);
+    }
+    const artists = [...counts.entries()]
+      .map(([artist, v]) => ({ artist, ...v }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 24);
+    res.json({ artists });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+// UK chart (Apple Music GB top 50) with usdb availability per track
+app.get('/api/store/chart', async (req, res) => {
+  const type = ['singles', 'songs', 'albums'].includes(String(req.query.type))
+    ? (req.query.type as 'singles' | 'songs' | 'albums')
+    : 'songs';
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    res.json(await getChart(usdb, type));
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+app.post('/api/store/cancel/:id', (req, res) => {
+  res.json({ ok: store.cancel(Number(req.params.id)) });
+});
+
+app.delete('/api/store/jobs', (_req, res) => {
+  store.clearFinished();
+  res.json({ ok: true, jobs: [...store.jobs.values()] });
+});
+
+app.post('/api/store/download/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    const { song } = (req.body ?? {}) as { song?: StoreSong };
+    const job = store.enqueue(id, song && typeof song === 'object' ? song : undefined);
+    res.json({ job });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+app.get('/api/store/jobs', (_req, res) => {
+  res.json({ jobs: [...store.jobs.values()] });
+});
+
+// ---------- playlists ----------
+app.get('/api/playlists', (_req, res) => {
+  res.json({ playlists: library.rescanPlaylists().map(publicPlaylist) });
+});
+
+app.post('/api/playlists', (req, res) => {
+  const { name, fixedOrder } = req.body ?? {};
+  if (!name || typeof name !== 'string') return res.status(400).json({ error: 'name required' });
+  const file = playlistFileName(name);
+  const filePath = path.join(config.playlistsDir, file);
+  if (fs.existsSync(filePath)) return res.status(409).json({ error: 'playlist exists' });
+  writePlaylist(config.playlistsDir, file, name, !!fixedOrder, []);
+  res.json({ ok: true });
+});
+
+app.put('/api/playlists/:file', (req, res) => {
+  const file = req.params.file;
+  if (!file.toLowerCase().endsWith('.upl')) return res.status(400).json({ error: 'bad file' });
+  const filePath = path.join(config.playlistsDir, file);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'not found' });
+  const existing = parsePlaylist(filePath, library.byArtistTitle);
+  if (!existing) return res.status(500).json({ error: 'parse failed' });
+  const { name, fixedOrder, entries } = req.body ?? {};
+  const nextEntries: PlaylistEntry[] = Array.isArray(entries)
+    ? entries.filter((e: PlaylistEntry) => e && typeof e.artist === 'string' && typeof e.title === 'string')
+    : existing.entries;
+  writePlaylist(config.playlistsDir, file, name ?? existing.name, fixedOrder ?? existing.fixedOrder, nextEntries);
+  res.json({ ok: true });
+});
+
+app.delete('/api/playlists/:file', (req, res) => {
+  const file = req.params.file;
+  if (!file.toLowerCase().endsWith('.upl')) return res.status(400).json({ error: 'bad file' });
+  const filePath = path.join(config.playlistsDir, file);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'not found' });
+  fs.unlinkSync(filePath);
+  res.json({ ok: true });
+});
+
+app.post('/api/playlists/:file/songs', (req, res) => {
+  const { artist, title, playerId } = req.body ?? {};
+  const file = req.params.file;
+  const filePath = path.join(config.playlistsDir, file);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'playlist not found' });
+  const pl = parsePlaylist(filePath, library.byArtistTitle);
+  if (!pl) return res.status(500).json({ error: 'parse failed' });
+  if (pl.entries.some(e => e.artist === artist && e.title === title)) {
+    return res.json({ ok: true, duplicate: true });
+  }
+  pl.entries.push({ artist, title });
+  writePlaylist(config.playlistsDir, file, pl.name, pl.fixedOrder, pl.entries);
+  players.bump(typeof playerId === 'string' ? playerId : undefined, 'playlistAdds');
+  res.json({ ok: true });
+});
+
+/** Bulk add: { songs: [{ artist, title }, ...] } — dedupes against existing entries. */
+app.post('/api/playlists/:file/songs/bulk', (req, res) => {
+  const { songs: toAdd } = req.body ?? {};
+  const file = req.params.file;
+  const filePath = path.join(config.playlistsDir, file);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'playlist not found' });
+  if (!Array.isArray(toAdd)) return res.status(400).json({ error: 'songs array required' });
+  const pl = parsePlaylist(filePath, library.byArtistTitle);
+  if (!pl) return res.status(500).json({ error: 'parse failed' });
+  const existing = new Set(pl.entries.map(e => `${e.artist} : ${e.title}`));
+  let added = 0;
+  for (const e of toAdd) {
+    if (!e || typeof e.artist !== 'string' || typeof e.title !== 'string') continue;
+    const key = `${e.artist} : ${e.title}`;
+    if (!existing.has(key)) {
+      existing.add(key);
+      pl.entries.push({ artist: e.artist, title: e.title });
+      added++;
+    }
+  }
+  writePlaylist(config.playlistsDir, file, pl.name, pl.fixedOrder, pl.entries);
+  res.json({ ok: true, added, skipped: toAdd.length - added });
+});
+
+/** Reorder a playlist's entries: { entries: [{artist,title},...] } or move one up/down. */
+app.post('/api/playlists/:file/songs/move', (req, res) => {
+  const { index, dir, entries } = req.body ?? {};
+  const file = req.params.file;
+  const filePath = path.join(config.playlistsDir, file);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'playlist not found' });
+  const pl = parsePlaylist(filePath, library.byArtistTitle);
+  if (!pl) return res.status(500).json({ error: 'parse failed' });
+  if (Array.isArray(entries)) {
+    pl.entries = entries.filter((e: PlaylistEntry) => e && typeof e.artist === 'string' && typeof e.title === 'string');
+  } else if (typeof index === 'number' && (dir === -1 || dir === 1)) {
+    const j = index + dir;
+    if (j >= 0 && j < pl.entries.length) {
+      [pl.entries[index], pl.entries[j]] = [pl.entries[j], pl.entries[index]];
+    }
+  } else {
+    return res.status(400).json({ error: 'entries or index+dir required' });
+  }
+  writePlaylist(config.playlistsDir, file, pl.name, pl.fixedOrder, pl.entries);
+  res.json({ ok: true });
+});
+
+app.delete('/api/playlists/:file/songs', (req, res) => {
+  const { artist, title } = req.query;
+  const file = req.params.file;
+  const filePath = path.join(config.playlistsDir, file);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'playlist not found' });
+  const pl = parsePlaylist(filePath, library.byArtistTitle);
+  if (!pl) return res.status(500).json({ error: 'parse failed' });
+  pl.entries = pl.entries.filter(e => !(e.artist === artist && e.title === title));
+  writePlaylist(config.playlistsDir, file, pl.name, pl.fixedOrder, pl.entries);
+  res.json({ ok: true });
+});
+
+// ---------- party: votes & queue ----------
+app.get('/api/party', (_req, res) => res.json(partyPayload()));
+
+app.post('/api/party/name', (req, res) => {
+  const { voterId, name } = req.body ?? {};
+  if (!voterId) return res.status(400).json({ error: 'voterId required' });
+  party.setName(String(voterId), String(name ?? '').slice(0, 40));
+  res.json({ ok: true });
+});
+
+// ---------- players & stats ----------
+
+app.get('/api/players', (_req, res) => res.json({ players: players.list(), codeRequired: joinCodeRequired }));
+
+app.get('/api/leaderboard', (_req, res) => {
+  const board = players.leaderboard();
+  const usdx = usdxScores.statsByPlayer();
+  const matched = new Set<string>();
+  for (const p of board) {
+    const key = (p.usdxName?.trim() || p.name).trim().toLowerCase();
+    const agg = usdx.get(key);
+    if (agg) { (p as Record<string, unknown>).usdx = agg; matched.add(key); }
+  }
+  // USDX player names that don't match a UQ player still get a row
+  const extras = [...usdx.entries()]
+    .filter(([k]) => !matched.has(k) && !board.some(p => (p.usdxName?.trim() || p.name).trim().toLowerCase() === k))
+    .map(([k, agg], i) => ({
+      id: `usdx-${k}`, name: agg.name || k, color: '#64748b', createdAt: 0,
+      stats: { votes: 0, queued: 0, playlistAdds: 0, nowPlaying: 0 },
+      usdx: agg, synthetic: true,
+      total: 0, rank: board.length + i + 1,
+    }));
+  // boards + achievements for the full leaderboard page
+  const names = new Set<string>();
+  for (const p of [...board, ...extras]) names.add(p.name);
+  for (const e of combinedHistory()) { names.add(e.singer); if (e.partner) names.add(e.partner); }
+  const allStats = [...names].map(playerStats);
+  const by = (k: 'songs' | 'best' | 'avg' | 'earnedCount') =>
+    allStats.filter(s => s[k] > 0).sort((a, b) => b[k] - a[k]).slice(0, 10)
+      .map(s => ({ name: s.name, value: s[k] }));
+  res.json({
+    players: [...board, ...extras],
+    boards: { songs: by('songs'), best: by('best'), avg: by('avg'), badges: by('earnedCount') },
+    achievements: ACHIEVEMENTS,
+    profileSummaries: allStats.map(s => ({
+      name: s.name, songs: s.songs, best: s.best, avg: s.avg, earnedCount: s.earnedCount,
+    })),
+  });
+});
+
+/** Send a command to the patched USDX binary (play a song / stop). */
+app.post('/api/usdx/command', requirePin, (req, res) => {
+  if (!labOn('remote')) return res.status(403).json({ error: 'USDX remote is off (Settings → Labs)' });
+  const { action, artist, title, songId, p1, p2, player, playerId, level } = req.body ?? {};
+  if (action === 'stop' || action === 'pause' || action === 'skip' || action === 'continue') {
+    sendUsdxCommand(action);
+    return res.json({ ok: true });
+  }
+  if (action === 'volume') {
+    const v = Math.round(Number(level));
+    if (!Number.isFinite(v) || v < 0 || v > 100)
+      return res.status(400).json({ error: 'level must be 0-100' });
+    sendUsdxCommand('volume', '', '', '', '', null, { level: String(v) });
+    return res.json({ ok: true });
+  }
+  if (action === 'deck') {
+    const a = typeof artist === 'string' ? artist : '';
+    const t = typeof title === 'string' ? title : '';
+    if (songId) {
+      const s = library.song(String(songId));
+      if (!s) return res.status(404).json({ error: 'song not found' });
+      sendUsdxCommand('deck', s.artist, s.title);
+      return res.json({ ok: true });
+    }
+    if (!a || !t) return res.status(400).json({ error: 'artist + title (or songId) required' });
+    sendUsdxCommand('deck', a, t);
+    return res.json({ ok: true });
+  }
+  if (action === 'restart') {
+    // replay whatever the bridge last reported playing
+    const np = lastNpPayload;
+    if (!np || !np.artist && !np.title) return res.status(400).json({ error: 'nothing is playing to restart' });
+    sendUsdxCommand('play', np.artist, np.title);
+    return res.json({ ok: true });
+  }
+  if (action !== 'play') return res.status(400).json({ error: 'action must be play, stop, pause, skip, continue, volume or restart' });
+  let a = typeof artist === 'string' ? artist : '';
+  let t = typeof title === 'string' ? title : '';
+  if (songId) {
+    const s = library.song(String(songId));
+    if (!s) return res.status(404).json({ error: 'song not found' });
+    a = s.artist; t = s.title;
+  }
+  if (!a.trim() && !t.trim()) return res.status(400).json({ error: 'artist or title required' });
+  // resolve the UQ player to the name USDX should record scores under
+  let playerName = typeof p1 === 'string' ? p1 : typeof player === 'string' ? player : '';
+  let avatar: string | null = null;
+  if (playerId) {
+    const p = players.get(String(playerId));
+    if (p) {
+      playerName = p.usdxName || p.name;
+      // ship the player's avatar to USDX alongside the command
+      const av = players.avatarPath(p.id);
+      const ext = av ? path.extname(av).toLowerCase() : '';
+      if (av && USDX_AVATAR_EXTS.has(ext)) {
+        const dest = path.join(config.songsDir, `usdx-avatar${ext}`);
+        try {
+          fs.copyFileSync(av, dest);
+          avatar = path.basename(dest);
+        } catch { /* avatar is best-effort */ }
+      } else {
+        avatar = ''; // player has no usable avatar — clear USDX's slot
+        for (const f of fs.readdirSync(config.songsDir)) {
+          if (/^usdx-avatar\.(jpe?g|png|webp)$/i.test(f)) fs.rmSync(path.join(config.songsDir, f), { force: true });
+        }
+      }
+    }
+  }
+  sendUsdxCommand('play', a, t, playerName,
+    typeof p2 === 'string' ? p2 : '', avatar);
+  recordSung(songId ? library.song(String(songId)) ?? null : null, a, t, playerName);
+  res.json({ ok: true });
+});
+
+app.get('/api/usdx/autoqueue', (_req, res) => res.json({ enabled: autoQueue }));
+app.post('/api/usdx/autoqueue', (req, res) => {
+  autoQueue = req.body?.enabled !== false;
+  saveAutoQueue();
+  res.json({ ok: true, enabled: autoQueue });
+});
+
+// ---------- USDX player roster sync ----------
+// The patched USDX polls usdx-players.txt in the songs root; each line maps a
+// UQ player onto a USDX player slot as "slot|name|avatarfile|colorindex" so the
+// USDX name screen shows the UltraQueue roster. USDX's 16 colours (UThemes
+// GetPlayerColor) as [r,g,b]; UQ hex colours are mapped to the nearest.
+const USDX_PLAYERS_FILE = path.join(config.songsDir, 'usdx-players.txt');
+const USDX_QR_FILE = path.join(config.songsDir, 'usdx-qr.png');
+const USDX_JOIN_FILE = path.join(config.songsDir, 'usdx-join.txt');
+let qrWritePending = false;
+
+// ---------- Jackbox-style room code ----------
+// A short code shown on the USDX name screen next to the QR. When the
+// "room code" setting is on, POST /api/players requires it — proof the
+// singer is actually in the room. Rotates every 30 min.
+const JOIN_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no ambiguous chars
+let joinCode = '';
+function rotateJoinCode() {
+  joinCode = Array.from({ length: 4 },
+    () => JOIN_CODE_ALPHABET[Math.floor(Math.random() * JOIN_CODE_ALPHABET.length)]).join('');
+  writeJoinFile();
+}
+function writeJoinFile() {
+  try {
+    fs.writeFileSync(USDX_JOIN_FILE,
+      `url=${publicUrl}\ncode=${joinCode}\ngate=${joinCodeRequired ? 1 : 0}\n`);
+  } catch { /* songs dir unavailable — skip */ }
+}
+rotateJoinCode();
+setInterval(rotateJoinCode, 30 * 60 * 1000).unref();
+
+async function writeUsdxQr() {
+  if (!publicUrl || qrWritePending) return;
+  qrWritePending = true;
+  try {
+    const png = await QRCode.toBuffer(publicUrl, { width: 264, margin: 1 });
+    const tmp = USDX_QR_FILE + '.tmp';
+    fs.writeFileSync(tmp, png);
+    fs.renameSync(tmp, USDX_QR_FILE);
+  } catch { /* QR is best-effort */ } finally { qrWritePending = false; }
+}
+const USDX_PALETTE: [number, number, number][] = [
+  [5, 153, 204], [230, 0, 0], [0, 190, 0], [255, 255, 0], [255, 127, 0], [255, 110, 180],
+  [175, 0, 210], [218, 165, 32], [150, 150, 150], [0, 0, 220], [0, 110, 210], [0, 215, 215],
+  [210, 70, 0], [210, 0, 210], [110, 210, 0], [160, 210, 0],
+];
+
+function usdxColorIndex(hex: string | undefined): number {
+  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return 0;
+  const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
+  let best = 0, bestD = Infinity;
+  USDX_PALETTE.forEach(([pr, pg, pb], i) => {
+    const d = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2;
+    if (d < bestD) { bestD = d; best = i; }
+  });
+  return best + 1;
+}
+
+function syncUsdxPlayers() {
+  void writeUsdxQr();
+  try {
+    const list = players.list().filter(p => !p.pending).slice(0, 12);
+    for (const f of fs.readdirSync(config.songsDir)) {
+      if (/^usdx-pavatar\d+\.(jpe?g|png|webp)$/i.test(f)) fs.rmSync(path.join(config.songsDir, f), { force: true });
+    }
+    if (!list.length) {
+      fs.rmSync(USDX_PLAYERS_FILE, { force: true });
+      return;
+    }
+    const lines = list.map((p, i) => {
+      const slot = i + 1;
+      const name = (p.usdxName || p.name).replace(/[|\r\n]/g, ' ').slice(0, 60);
+      let avatarFile = '';
+      const av = players.avatarPath(p.id);
+      const ext = av ? path.extname(av).toLowerCase() : '';
+      if (av && USDX_AVATAR_EXTS.has(ext)) {
+        avatarFile = `usdx-pavatar${slot}${ext}`;
+        fs.copyFileSync(av, path.join(config.songsDir, avatarFile));
+      }
+      return `${slot}|${name}|${avatarFile}|${usdxColorIndex(p.color)}`;
+    });
+    const tmp = USDX_PLAYERS_FILE + '.tmp';
+    fs.writeFileSync(tmp, lines.join('\n') + '\n');
+    fs.renameSync(tmp, USDX_PLAYERS_FILE);
+  } catch { /* songs dir unavailable — skip */ }
+}
+
+/** Receives USDX score rows synced from the Mac's Ultrastar.db. */
+app.post('/api/usdx/scores', (req, res) => {
+  const { events } = req.body ?? {};
+  if (!Array.isArray(events)) return res.status(400).json({ error: 'events array required' });
+  const added = usdxScores.add(events.slice(0, 500) as UsdxScoreEvent[]);
+  if (added) rebuildBestBySong();
+  // score badges for the newly-synced events
+  if (added) {
+    for (const e of usdxScores.all().slice(-added)) {
+      if (e.score >= 9000 && Date.now() - e.date < 16 * 3600 * 1000)
+        emitBadge(e.player, '⭐', `scored ${e.score}`);
+    }
+  }
+  res.json({ ok: true, added });
+});
+
+app.post('/api/players', (req, res) => {
+  const { name, color, code } = req.body ?? {};
+  if (!name || typeof name !== 'string' || !name.trim()) {
+    return res.status(400).json({ error: 'name required' });
+  }
+  if (joinCodeRequired) {
+    const given = typeof code === 'string' ? code.trim().toUpperCase() : '';
+    if (given !== joinCode)
+      return res.status(403).json({ error: 'Wrong room code — check the TV', codeRequired: true });
+  }
+  const created = players.create(name.trim(), typeof color === 'string' ? color : undefined, host.approval);
+  syncUsdxPlayers();
+  broadcastParty();
+  res.json({ player: created });
+});
+
+/** Host approves a pending player (host-pin required when approval is on). */
+app.post('/api/players/:id/approve', requirePin, (req, res) => {
+  const p = players.approve(req.params.id);
+  if (!p) return res.status(404).json({ error: 'not found' });
+  syncUsdxPlayers();
+  broadcastParty();
+  res.json({ player: p });
+});
+
+app.post('/api/players/:id/host', requirePin, (req, res) => {
+  const p = players.setHost(req.params.id, req.body?.on !== false);
+  if (!p) return res.status(404).json({ error: 'not found' });
+  syncUsdxPlayers();
+  broadcastParty();
+  res.json({ player: p });
+});
+
+app.patch('/api/players/:id', (req, res) => {
+  const { name, color, usdxName } = req.body ?? {};
+  const p = players.update(req.params.id, {
+    name: typeof name === 'string' ? name : undefined,
+    color: typeof color === 'string' ? color : undefined,
+    usdxName: usdxName === null || typeof usdxName === 'string' ? usdxName : undefined,
+  });
+  if (!p) return res.status(404).json({ error: 'not found' });
+  syncUsdxPlayers();
+  res.json({ player: p });
+});
+
+app.delete('/api/players/:id', requirePin, (req, res) => {
+  players.removeAvatar(req.params.id);
+  const ok = players.remove(req.params.id);
+  syncUsdxPlayers();
+  broadcastParty();
+  res.json({ ok });
+});
+
+const AVATAR_MIME: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml',
+};
+
+app.get('/api/players/:id/avatar', (req, res) => {
+  const file = players.avatarPath(req.params.id);
+  if (!file) return res.status(404).json({ error: 'no avatar' });
+  res.setHeader('Content-Type', AVATAR_MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  fs.createReadStream(file).pipe(res);
+});
+
+app.put('/api/players/:id/avatar', (req, res) => {
+  const { dataUrl } = req.body ?? {};
+  const m = typeof dataUrl === 'string' && /^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,/.exec(dataUrl);
+  if (!m) return res.status(400).json({ error: 'expected a base64 image data URL' });
+  const buf = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
+  if (buf.length < 100 || buf.length > 2_000_000) {
+    return res.status(400).json({ error: 'image must be 100B–2MB' });
+  }
+  const ext = m[1] === 'jpeg' ? '.jpg' : m[1] === 'svg+xml' ? '.svg' : `.${m[1]}`;
+  if (!players.saveAvatar(req.params.id, buf, ext)) return res.status(404).json({ error: 'player not found' });
+  syncUsdxPlayers();
+  res.json({ ok: true });
+});
+
+app.delete('/api/players/:id/avatar', (req, res) => {
+  players.removeAvatar(req.params.id);
+  syncUsdxPlayers();
+  res.json({ ok: true });
+});
+
+/** Built-in avatar preset gallery (images are downloaded once, then cached). */
+app.get('/api/players/avatar-presets', async (_req, res) => {
+  await players.ensurePresets();
+  const presets = AVATAR_PRESET_URLS.map((_, i) => ({ index: i, available: players.presetPath(i) !== null }));
+  res.json({ presets });
+});
+
+app.get('/api/players/avatar-presets/:n/image', (req, res) => {
+  const file = players.presetPath(Number(req.params.n));
+  if (!file) return res.status(404).json({ error: 'preset not downloaded yet' });
+  res.setHeader('Content-Type', AVATAR_MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  fs.createReadStream(file).pipe(res);
+});
+
+app.post('/api/players/:id/avatar/preset', (req, res) => {
+  const n = Number(req.body?.preset);
+  if (!Number.isInteger(n)) return res.status(400).json({ error: 'preset index required' });
+  if (!players.installPreset(req.params.id, n)) {
+    return res.status(404).json({ error: 'player not found or preset unavailable' });
+  }
+  syncUsdxPlayers();
+  res.json({ ok: true });
+});
+
+app.post('/api/party/vote', (req, res) => {
+  const { voterId, name, songId, playerId } = req.body ?? {};
+  const song = songId ? library.song(String(songId)) : null;
+  if (!voterId || !song) return res.status(400).json({ error: 'voterId and valid songId required' });
+  party.vote(String(voterId), String(name ?? 'Guest').slice(0, 40), song.id);
+  players.bump(typeof playerId === 'string' ? playerId : undefined, 'votes');
+  res.json({ ok: true });
+});
+
+app.delete('/api/party/vote/:songId', (req, res) => {
+  const { voterId } = req.query;
+  if (!voterId) return res.status(400).json({ error: 'voterId required' });
+  party.unvote(String(voterId), req.params.songId);
+  res.json({ ok: true });
+});
+
+app.post('/api/party/queue/bulk', (req, res) => {
+  const { songIds } = req.body ?? {};
+  if (!Array.isArray(songIds)) return res.status(400).json({ error: 'songIds array required' });
+  let added = 0;
+  // queueAdd unshifts, so iterate in reverse to preserve the requested order
+  for (const id of [...songIds].reverse()) {
+    const song = library.song(String(id));
+    if (song && party.queueAdd(song, 'bulk')) added++;
+  }
+  res.json({ ok: true, added });
+});
+
+app.post('/api/party/queue', (req, res) => {
+  const { voterId, name, songId, playerId, partner } = req.body ?? {};
+  const song = songId ? library.song(String(songId)) : null;
+  if (!song) return res.status(400).json({ error: 'valid songId required' });
+  const duetPartner = typeof partner === 'string' && partner.trim() ? partner.trim().slice(0, 40) : undefined;
+  const by = name ? String(name).slice(0, 40) : String(voterId ?? 'someone');
+  // per-singer queue cap — counts queue entries and pending requests alike
+  if (queueMaxPerSinger > 0 && !pinOk(req)) {
+    const queuedBy = (n: string) =>
+      party.state.queue.filter(q => q.addedBy === n || q.duetPartner === n).length +
+      party.state.pendingRequests.filter(r => r.addedBy === n || r.duetPartner === n).length;
+    if (queuedBy(by) >= queueMaxPerSinger) {
+      return res.status(429).json({ error: `${by} already has ${queueMaxPerSinger} song${queueMaxPerSinger === 1 ? '' : 's'} queued — wait for one to play first` });
+    }
+  }
+  // song-request mode: non-host adds wait for host approval
+  if (host.songApproval && !pinOk(req)) {
+    party.requestAdd(song, by, duetPartner);
+    return res.json({ ok: true, pending: true });
+  }
+  party.queueAdd(song, by, duetPartner);
+  players.bump(typeof playerId === 'string' ? playerId : undefined, 'queued');
+  res.json({ ok: true });
+});
+
+/** Host approves a pending song request — lands in the real queue. */
+app.post('/api/party/requests/:id/approve', requirePin, (req, res) => {
+  const r = party.takeRequest(req.params.id);
+  if (!r) return res.status(404).json({ error: 'request gone' });
+  const song = library.song(r.songId);
+  if (song) party.queueAdd(song, r.addedBy, r.duetPartner);
+  res.json({ ok: true });
+});
+
+app.delete('/api/party/requests/:id', requirePin, (req, res) => {
+  const ok = party.takeRequest(req.params.id);
+  res.json({ ok });
+});
+
+app.delete('/api/party/queue/:songId', (req, res) => {
+  party.queueRemove(req.params.songId);
+  res.json({ ok: true });
+});
+
+app.post('/api/party/queue/:songId/move', (req, res) => {
+  const { dir, index } = req.body ?? {};
+  if (typeof index === 'number') party.queueMove(req.params.songId, index);
+  else if (dir === -1 || dir === 1) party.queueShift(req.params.songId, dir);
+  res.json({ ok: true });
+});
+
+app.post('/api/party/queue/clear', requirePin, (_req, res) => {
+  party.queueClear();
+  res.json({ ok: true });
+});
+
+// ---------- queue swap requests & open-slot claims ----------
+// "swap with me?" proposals need the other singer to accept; a singer who
+// has to leave releases their slot ("open") for anyone to claim.
+
+/** queued entries + pending requests credited to a singer (queue cap + autopilot). */
+const countQueuedFor = (n: string) =>
+  party.state.queue.filter(q => q.addedBy === n || q.duetPartner === n).length +
+  party.state.pendingRequests.filter(r => r.addedBy === n || r.duetPartner === n).length;
+
+app.post('/api/party/queue/:songId/release', (req, res) => {
+  const name = String(req.body?.name ?? '').slice(0, 40);
+  if (!party.queueSetOpen(req.params.songId, name, req.body?.open !== false))
+    return res.status(403).json({ error: 'only the singer on that slot can release it' });
+  res.json({ ok: true });
+});
+
+app.post('/api/party/queue/:songId/claim', (req, res) => {
+  const name = String(req.body?.name ?? 'Guest').slice(0, 40) || 'Guest';
+  if (!party.queueClaim(req.params.songId, name))
+    return res.status(403).json({ error: 'that slot is not open' });
+  res.json({ ok: true });
+});
+
+app.post('/api/party/swap', (req, res) => {
+  const { name, fromSongId, toSongId } = req.body ?? {};
+  const n = String(name ?? '').slice(0, 40);
+  const r = party.swapRequestAdd(n, String(fromSongId), String(toSongId));
+  if (typeof r === 'string') return res.status(400).json({ error: r });
+  io.emit('toast', { text: `🔄 ${n} proposed a queue swap` });
+  res.json({ ok: true, request: r });
+});
+
+app.post('/api/party/swap/:id/answer', (req, res) => {
+  const { name, accept } = req.body ?? {};
+  if (!party.swapAnswer(req.params.id, String(name ?? '').slice(0, 40), !!accept))
+    return res.status(403).json({ error: 'not your proposal (or already answered)' });
+  if (accept) io.emit('toast', { text: `🔄 Swap accepted — queue updated` });
+  res.json({ ok: true });
+});
+
+app.post('/api/party/swap/:id/cancel', (req, res) => {
+  const { name } = req.body ?? {};
+  if (!party.swapCancel(req.params.id, String(name ?? '').slice(0, 40)))
+    return res.status(403).json({ error: 'not your proposal' });
+  res.json({ ok: true });
+});
+
+// ---------- crowd vote battle ----------
+// Host picks 2-3 songs, everyone votes for a window, the winner queues.
+let battleTimer: NodeJS.Timeout | null = null;
+
+function resolveBattle() {
+  battleTimer = null;
+  const b = party.state.battle;
+  if (!b) return;
+  const winner = party.battleEnd();
+  if (!winner) return;
+  const song = library.song(winner);
+  if (!song) return;
+  const credited = party.battleTopVoters(winner, b)[0] ?? 'Vote';
+  if (queueMaxPerSinger && countQueuedFor(credited) >= queueMaxPerSinger) {
+    io.emit('toast', { text: `${song.artist} – ${song.title} won the vote but ${credited} is at the queue cap` });
+    broadcastParty();
+    return;
+  }
+  party.queueAdd(song, credited);
+  io.emit('toast', { text: `⚔️ ${song.artist} – ${song.title} wins the vote` });
+}
+
+app.post('/api/party/battle', requirePin, (req, res) => {
+  const ids = Array.isArray(req.body?.songIds) ? (req.body.songIds as unknown[]).map(String).slice(0, 3) : [];
+  const valid = ids.filter(id => library.song(id));
+  if (valid.length < 2) return res.status(400).json({ error: 'pick 2–3 songs' });
+  if (party.state.battle) party.battleEnd(true);
+  const seconds = Math.max(15, Math.min(300, Number(req.body?.seconds) || 45));
+  const b = party.battleStart(valid, seconds);
+  battleTimer && clearTimeout(battleTimer);
+  battleTimer = setTimeout(resolveBattle, seconds * 1000);
+  battleTimer.unref();
+  broadcastParty();
+  res.json({ ok: true, battle: { id: b.id, endsAt: b.endsAt } });
+});
+
+app.post('/api/party/battle/vote', (req, res) => {
+  const { voterId, name, songId } = req.body ?? {};
+  if (!voterId || !songId) return res.status(400).json({ error: 'voterId and songId required' });
+  if (!party.battleVote(String(voterId), String(name ?? 'Guest').slice(0, 40), String(songId)))
+    return res.status(400).json({ error: 'no battle running (or it ended)' });
+  res.json({ ok: true });
+});
+
+app.post('/api/party/battle/cancel', requirePin, (_req, res) => {
+  battleTimer && clearTimeout(battleTimer); battleTimer = null;
+  party.battleEnd(true);
+  res.json({ ok: true });
+});
+
+// ---------- autopilot ----------
+// Host setting: when the queue empties mid-party, auto-queue a
+// roulette-weighted pick for the joined player who's sung least tonight.
+function checkAutopilot() {
+  if (!queueAutopilot || party.state.queue.length > 0 || party.state.battle) return;
+  if (Date.now() < autopilotCooldownUntil || !uqHistory.length) return;
+  const roster = players.list().filter(p => !p.pending);
+  if (!roster.length) return;
+  const sung = new Map<string, number>();
+  for (const e of uqHistory) {
+    if (Date.now() - e.at > 16 * 3600 * 1000) continue;
+    for (const n of [e.singer, e.partner]) if (n) sung.set(n, (sung.get(n) ?? 0) + 1);
+  }
+  const pick = [...roster].sort((a, b) =>
+    (sung.get(a.usdxName || a.name) ?? 0) - (sung.get(b.usdxName || b.name) ?? 0))[0];
+  const name = pick.usdxName || pick.name;
+  const song = roulettePick(name, new Set());
+  if (!song) return;
+  autopilotCooldownUntil = Date.now() + 60000; // one pick per lull
+  if (queueMaxPerSinger && countQueuedFor(name) >= queueMaxPerSinger) return;
+  party.queueAdd(song, name);
+  io.emit('toast', { text: `🧭 Autopilot queued ${song.artist} – ${song.title} for ${pick.name}` });
+}
+
+// ---------- web push ----------
+// VAPID keys persist next to UQ data; subscriptions persist too so restarts
+// don't silently drop every phone. Turn alerts go out when a subscriber's
+// next song reaches the top-2 of the queue.
+let vapidKeys: { publicKey: string; privateKey: string } | null = null;
+try {
+  const f = path.join(UQ_DATA_DIR, '.ultraqueue-vapid.json');
+  vapidKeys = JSON.parse(fs.readFileSync(f, 'utf8'));
+  if (!vapidKeys?.publicKey) throw new Error('bad');
+} catch {
+  vapidKeys = webpush.generateVAPIDKeys();
+  try { fs.writeFileSync(path.join(UQ_DATA_DIR, '.ultraqueue-vapid.json'), JSON.stringify(vapidKeys)); } catch { /* ro */ }
+}
+webpush.setVapidDetails('mailto:ultraqueue@localhost', vapidKeys.publicKey, vapidKeys.privateKey);
+
+interface PushSub { endpoint: string; keys: { p256dh: string; auth: string }; name: string; }
+const pushSubs = new Map<string, PushSub>();
+const PUSH_SUBS_FILE = path.join(UQ_DATA_DIR, '.ultraqueue-push-subs.json');
+try {
+  const raw = JSON.parse(fs.readFileSync(PUSH_SUBS_FILE, 'utf8')) as PushSub[];
+  for (const s of Array.isArray(raw) ? raw : []) if (s?.endpoint) pushSubs.set(s.endpoint, s);
+} catch { /* none yet */ }
+function savePushSubs() {
+  try { fs.writeFileSync(PUSH_SUBS_FILE, JSON.stringify([...pushSubs.values()])); } catch { /* ro */ }
+}
+
+app.get('/api/push/key', (_req, res) => res.json({ key: vapidKeys!.publicKey }));
+
+app.post('/api/push/subscribe', (req, res) => {
+  const { subscription, name } = req.body ?? {};
+  const ep = subscription?.endpoint;
+  const keys = subscription?.keys;
+  if (!ep || !keys?.p256dh || !keys?.auth) return res.status(400).json({ error: 'subscription required' });
+  pushSubs.set(ep, { endpoint: ep, keys, name: String(name ?? 'Guest').slice(0, 40) });
+  savePushSubs();
+  res.json({ ok: true });
+});
+
+app.post('/api/push/unsubscribe', (req, res) => {
+  const ep = req.body?.endpoint;
+  if (ep && pushSubs.delete(String(ep))) savePushSubs();
+  res.json({ ok: true });
+});
+
+const pushLastAlerted = new Map<string, string>(); // endpoint -> alertKey
+function checkPushAlerts() {
+  if (!pushSubs.size) return;
+  const queue = party.state.queue;
+  for (const sub of pushSubs.values()) {
+    const idx = queue.findIndex(q => q.addedBy === sub.name || q.duetPartner === sub.name);
+    if (idx < 0 || idx > 1) continue;
+    const song = library.song(queue[idx].songId);
+    if (!song) continue;
+    const alertKey = `${queue[idx].songId}@${idx}`;
+    if (pushLastAlerted.get(sub.endpoint) === alertKey) continue;
+    pushLastAlerted.set(sub.endpoint, alertKey);
+    const body = idx === 0 ? `You're up — ${song.artist} – ${song.title}` : `You're up next — ${song.artist} – ${song.title}`;
+    void webpush.sendNotification(
+      { endpoint: sub.endpoint, keys: sub.keys } as webpushNs.PushSubscription,
+      JSON.stringify({ title: 'UltraQueue', body, tag: 'uq-turn' }),
+    ).catch((e: { statusCode?: number }) => {
+      if (e?.statusCode === 404 || e?.statusCode === 410) { pushSubs.delete(sub.endpoint); savePushSubs(); }
+    });
+  }
+}
+
+// ---------- party photo memories (labs) ----------
+// The jumbotron's crowd cam posts a frame every so often; they surface on
+// the night recap. Stored as small jpegs in the data dir, capped at 24.
+const MEMORIES_DIR = path.join(UQ_DATA_DIR, '.ultraqueue-memories');
+const MEMORIES_MAX = 24;
+
+function pruneMemories() {
+  try {
+    const files = fs.readdirSync(MEMORIES_DIR).filter(f => f.endsWith('.jpg')).sort();
+    for (const f of files.slice(0, Math.max(0, files.length - MEMORIES_MAX)))
+      fs.rmSync(path.join(MEMORIES_DIR, f), { force: true });
+  } catch { /* best-effort */ }
+}
+
+app.get('/api/memories', (_req, res) => {
+  if (!labOn('photos')) return res.json({ items: [] });
+  try {
+    const items = fs.readdirSync(MEMORIES_DIR).filter(f => f.endsWith('.jpg')).sort()
+      .map(f => `/api/memories/${f}`);
+    res.json({ items });
+  } catch { res.json({ items: [] }); }
+});
+
+app.get('/api/memories/:file', (req, res) => {
+  if (!labOn('photos')) return res.status(403).json({ error: 'off' });
+  const f = path.basename(String(req.params.file));
+  const p = path.join(MEMORIES_DIR, f);
+  if (!fs.existsSync(p)) return res.status(404).json({ error: 'not found' });
+  res.type('image/jpeg').send(fs.readFileSync(p));
+});
+
+app.post('/api/memories', requirePin, (req, res) => {
+  if (!labOn('photos')) return res.status(403).json({ error: 'Photo memories is off (Settings → Labs)' });
+  const data = String(req.body?.image ?? '');
+  const m = /^data:image\/jpeg;base64,(.+)$/.exec(data);
+  if (!m) return res.status(400).json({ error: 'jpeg data URL required' });
+  const buf = Buffer.from(m[1], 'base64');
+  if (buf.length < 500 || buf.length > 3 * 1024 * 1024) return res.status(400).json({ error: 'bad size' });
+  fs.mkdirSync(MEMORIES_DIR, { recursive: true });
+  fs.writeFileSync(path.join(MEMORIES_DIR, `mem-${Date.now()}.jpg`), buf);
+  pruneMemories();
+  res.json({ ok: true });
+});
+
+app.post('/api/party/nowplaying', (req, res) => {
+  const { songId, playerId } = req.body ?? {};
+  party.setNowPlaying(songId ? String(songId) : null);
+  if (songId) {
+    players.bump(typeof playerId === 'string' ? playerId : undefined, 'nowPlaying');
+    const s = library.song(String(songId));
+    const p = typeof playerId === 'string' ? players.get(playerId) : undefined;
+    const partner = party.state.queue.find(q => q.songId === String(songId))?.duetPartner;
+    recordSung(s ?? null, s?.artist ?? '', s?.title ?? '', p?.name ?? '', Date.now(), undefined, partner);
+  }
+  res.json({ ok: true });
+});
+
+/**
+ * Push the current queue into a USDX playlist ("Party Queue.upl", FixedOrder On).
+ * USDX hot-reloads the playlist if it is currently selected in-game.
+ */
+app.post('/api/party/push', requirePin, (_req, res) => {
+  const file = 'Party Queue.upl';
+  const entries: PlaylistEntry[] = party.state.queue.map(q => {
+    const s = library.song(q.songId);
+    return s ? { artist: s.artist, title: s.title } : null;
+  }).filter((e): e is PlaylistEntry => e !== null);
+  if (entries.length === 0) return res.status(400).json({ error: 'queue is empty' });
+  writePlaylist(config.playlistsDir, file, 'Party Queue', true, entries);
+  lastPushAt = Date.now();
+  res.json({ ok: true, count: entries.length });
+});
+
+// ---------- song history ----------
+// Songs sung via UQ (auto-queue advance, now-playing marks, USDX play commands)
+// merged with real USDX score events for the History tab.
+interface HistoryEntry {
+  songId: string | null;
+  title: string;
+  artist: string;
+  singer: string;
+  partner?: string;
+  at: number;
+  score?: number;
+  score2?: number;
+  source: 'uq' | 'usdx';
+}
+const HISTORY_FILE = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue-history.json');
+let uqHistory: HistoryEntry[] = [];
+try {
+  const raw = JSON.parse(fs.readFileSync(HISTORY_FILE, 'utf8')) as HistoryEntry[];
+  if (Array.isArray(raw)) uqHistory = raw.filter(e => e && typeof e.at === 'number');
+} catch { /* fresh */ }
+function saveHistory() {
+  try { fs.writeFileSync(HISTORY_FILE, JSON.stringify(uqHistory.slice(-500))); } catch { /* ignore */ }
+}
+function recordSung(song: Song | null, artist: string, title: string, singer: string, at = Date.now(), score?: number, partner?: string) {
+  const last = uqHistory[uqHistory.length - 1];
+  if (last && (song ? last.songId === song.id : last.title === title && last.artist === artist)
+      && at - last.at < 90_000) return; // same song just logged (e.g. restart)
+  uqHistory.push({
+    songId: song?.id ?? null,
+    title: (song?.title ?? title).slice(0, 200),
+    artist: (song?.artist ?? artist).slice(0, 200),
+    singer: (singer || 'someone').slice(0, 60),
+    ...(partner ? { partner: partner.slice(0, 60) } : {}),
+    at,
+    ...(score !== undefined ? { score } : {}),
+    source: 'uq',
+  });
+  saveHistory();
+  checkBadges(singer || 'someone', partner, score);
+}
+
+// ---------- badge moments (jumbotron celebrations) ----------
+const badgesSeen = new Set<string>();
+function emitBadge(name: string, icon: string, label: string) {
+  const k = `${name}|${label}`;
+  if (badgesSeen.has(k)) return;
+  badgesSeen.add(k);
+  io.emit('badge', { name, icon, label, at: Date.now() });
+}
+function checkBadges(singer: string, partner: string | undefined, score?: number) {
+  const since = Date.now() - 16 * 3600 * 1000;
+  const evts = uqHistory.filter(e => e.at >= since);
+  for (const name of [singer, partner].filter((x): x is string => !!x)) {
+    let streak = 0;
+    for (let i = evts.length - 1; i >= 0; i--) {
+      const e = evts[i];
+      if (e.singer === name || e.partner === name) streak++; else break;
+    }
+    if (streak === 3) emitBadge(name, '🔥', 'on a streak — 3 songs in a row');
+    if (streak === 5) emitBadge(name, '🚀', 'unstoppable — 5 in a row');
+    const count = evts.filter(e => e.singer === name || e.partner === name).length;
+    if (count === 5) emitBadge(name, '🎤', '5 songs tonight');
+    if (count === 10) emitBadge(name, '🔟', '10 songs tonight');
+  }
+  if ((score ?? 0) >= 9000) emitBadge(singer, '⭐', `scored ${Math.round(score!)}`);
+}
+
+app.get('/api/history', (_req, res) => {
+  const fromScores: HistoryEntry[] = usdxScores.all().map(e => {
+    const song = library.byArtistTitle.get(`${e.artist} : ${e.title}`) ?? null;
+    return { songId: song?.id ?? null, title: e.title, artist: e.artist, singer: e.player, at: e.date, score: e.score, source: 'usdx' };
+  });
+  const entries = [...uqHistory, ...fromScores]
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 400);
+  res.json({ entries });
+});
+
+// ---------- profiles, leaderboard & achievements ----------
+// One combined history (UQ entries + synced USDX scores) drives the profile
+// modal, the leaderboard page, and the achievement engine.
+function combinedHistory(): HistoryEntry[] {
+  const fromScores: HistoryEntry[] = usdxScores.all().map(e => {
+    const song = library.byArtistTitle.get(`${e.artist} : ${e.title}`) ?? null;
+    return { songId: song?.id ?? null, title: e.title, artist: e.artist, singer: e.player, at: e.date, score: e.score, source: 'usdx' };
+  });
+  return [...uqHistory, ...fromScores].sort((a, b) => a.at - b.at);
+}
+
+interface Achievement { id: string; icon: string; label: string; desc: string }
+const ACHIEVEMENTS: Achievement[] = [
+  { id: 'first',      icon: '🎤', label: 'First song',      desc: 'Sing your first song' },
+  { id: 'five',       icon: '🖐', label: 'Warm-up done',    desc: 'Sing 5 songs' },
+  { id: 'ten',        icon: '🔟', label: 'Double figures',  desc: 'Sing 10 songs' },
+  { id: 'quarter',    icon: '🏅', label: 'Quarter century', desc: 'Sing 25 songs' },
+  { id: 'streak3',    icon: '🔥', label: 'On a streak',     desc: 'Sing 3 songs in a row' },
+  { id: 'streak5',    icon: '🚀', label: 'Unstoppable',     desc: 'Sing 5 songs in a row' },
+  { id: 'score9k',    icon: '⭐', label: 'Nine thousand',   desc: 'Score 9,000+ on a song' },
+  { id: 'score95',    icon: '💫', label: 'Near perfect',    desc: 'Score 9,500+ on a song' },
+  { id: 'duet',       icon: '👯', label: 'Better together', desc: 'Sing a duet' },
+  { id: 'genres5',    icon: '🌍', label: 'Genre explorer',  desc: 'Sing across 5 genres' },
+  { id: 'nightowl',   icon: '🦉', label: 'Night owl',       desc: 'Sing after midnight' },
+  { id: 'opener',     icon: '🌅', label: 'Early bird',      desc: 'Sing before 8pm' },
+];
+
+/** All history rows credited to a name (lead or duet partner). */
+const rowsFor = (h: HistoryEntry[], name: string) =>
+  h.filter(e => e.singer === name || e.partner === name);
+
+function playerStats(name: string) {
+  const rows = rowsFor(combinedHistory(), name);
+  const scores = rows.map(e => e.singer === name ? e.score : e.score2).filter((s): s is number => typeof s === 'number');
+  const genres = new Map<string, number>();
+  const partners = new Map<string, number>();
+  for (const e of rows) {
+    const s = e.songId ? library.song(e.songId) : null;
+    if (s?.genre) genres.set(s.genre, (genres.get(s.genre) ?? 0) + 1);
+    const other = e.singer === name ? e.partner : e.singer;
+    if (other && other !== name) partners.set(other, (partners.get(other) ?? 0) + 1);
+  }
+  // longest consecutive streak in chronological order
+  let bestStreak = 0, cur = 0;
+  const all = combinedHistory();
+  for (const e of all) { if (e.singer === name || e.partner === name) { cur++; bestStreak = Math.max(bestStreak, cur); } else cur = 0; }
+  const best = scores.length ? Math.max(...scores) : 0;
+  const earned = new Set<string>();
+  if (rows.length >= 1) earned.add('first');
+  if (rows.length >= 5) earned.add('five');
+  if (rows.length >= 10) earned.add('ten');
+  if (rows.length >= 25) earned.add('quarter');
+  if (bestStreak >= 3) earned.add('streak3');
+  if (bestStreak >= 5) earned.add('streak5');
+  if (best >= 9000) earned.add('score9k');
+  if (best >= 9500) earned.add('score95');
+  if (rows.some(e => e.partner)) earned.add('duet');
+  if (genres.size >= 5) earned.add('genres5');
+  if (rows.some(e => new Date(e.at).getHours() < 5)) earned.add('nightowl');
+  if (rows.some(e => new Date(e.at).getHours() >= 17 && new Date(e.at).getHours() < 20)) earned.add('opener');
+  return {
+    name, songs: rows.length, best, avg: scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0,
+    bestStreak, genres: [...genres.entries()].sort((a, b) => b[1] - a[1]).map(([genre, count]) => ({ genre, count })),
+    partners: [...partners.entries()].sort((a, b) => b[1] - a[1]).map(([partner, count]) => ({ partner, count })),
+    achievements: ACHIEVEMENTS.map(a => ({ ...a, earned: earned.has(a.id) })),
+    earnedCount: earned.size,
+    recent: rows.slice(-25).reverse().map(e => ({
+      title: e.title, artist: e.artist, at: e.at, duet: e.singer !== name ? e.singer : e.partner,
+      score: e.singer === name ? e.score : e.score2,
+    })),
+  };
+}
+
+app.get('/api/players/:name/profile', (req, res) => {
+  const name = decodeURIComponent(req.params.name);
+  res.json(playerStats(name));
+});
+
+
+
+// ---------- live reactions ----------
+const REACTION_EMOJIS = new Set(['👏', '❤️', '🔥', '😂', '🎉', '😮', '🎤', '⭐']);
+
+interface ReactionEntry { emoji: string; songId: string | null; title: string; artist: string; at: number }
+const REACTIONS_FILE = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue-reactions.json');
+let reactionLog: ReactionEntry[] = [];
+try {
+  const raw = JSON.parse(fs.readFileSync(REACTIONS_FILE, 'utf8')) as ReactionEntry[];
+  if (Array.isArray(raw)) reactionLog = raw.filter(e => e && typeof e.at === 'number');
+} catch { /* fresh */ }
+function saveReactions() {
+  try { fs.writeFileSync(REACTIONS_FILE, JSON.stringify(reactionLog.slice(-2000))); } catch { /* ignore */ }
+}
+/** Record a reaction against whatever USDX reports playing right now. */
+function recordReaction(emoji: string) {
+  const np = lastNpPayload?.state === 'playing' ? lastNpPayload : null;
+  reactionLog.push({
+    emoji,
+    songId: np?.songId ?? null,
+    title: np?.title ?? '',
+    artist: np?.artist ?? '',
+    at: Date.now(),
+  });
+  saveReactions();
+}
+
+app.post('/api/reactions', (req, res) => {
+  if (!labOn('jumbotron') || !labOn('reactions')) {
+    return res.status(403).json({ error: 'reactions are off (enable Jumbotron + Reactions in Settings → Labs)' });
+  }
+  const emoji = String(req.body?.emoji ?? '');
+  if (!REACTION_EMOJIS.has(emoji)) return res.status(400).json({ error: 'unknown reaction' });
+  recordReaction(emoji);
+  io.emit('reaction', { emoji, at: Date.now() });
+  res.json({ ok: true });
+});
+
+/** Session recap: tonight's singing stats (last ~16h of USDX score events). */
+app.get('/api/labs/recap', (_req, res) => {
+  if (!labOn('recap')) {
+    return res.status(403).json({ error: 'Session recap is off (Settings → Labs)' });
+  }
+  const since = Date.now() - 16 * 3600 * 1000;
+  const events = usdxScores.all().filter(e => e.date >= since);
+  const bySinger = new Map<string, { name: string; songs: number; best: number; total: number; bestTitle: string; bestArtist: string }>();
+  const genres = new Map<string, number>();
+  let best: { player: string; score: number; artist: string; title: string } | null = null;
+  for (const e of events) {
+    const p = bySinger.get(e.player) ?? { name: e.player, songs: 0, best: 0, total: 0, bestTitle: '', bestArtist: '' };
+    p.songs++; p.total += e.score;
+    if (e.score > p.best) { p.best = e.score; p.bestTitle = e.title; p.bestArtist = e.artist; }
+    bySinger.set(e.player, p);
+    if (!best || e.score > best.score) best = { player: e.player, score: e.score, artist: e.artist, title: e.title };
+    const song = library.byArtistTitle.get(`${e.artist} : ${e.title}`);
+    if (song?.genre) genres.set(song.genre, (genres.get(song.genre) ?? 0) + 1);
+  }
+  const singers = [...bySinger.values()]
+    .map(p => ({ ...p, avg: p.songs ? Math.round(p.total / p.songs) : 0 }))
+    .sort((a, b) => b.songs - a.songs || b.best - a.best);
+  const mvp = singers
+    .filter(s => s.songs >= 2)
+    .sort((a, b) => b.avg - a.avg)[0] ?? singers[0] ?? null;
+  res.json({
+    windowHours: 16,
+    songs: events.length,
+    singers,
+    mostSung: singers[0] ?? null,
+    bestScore: best,
+    genres: [...genres.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)
+      .map(([genre, count]) => ({ genre, count })),
+    mvp,
+    firstAt: events.length ? Math.min(...events.map(e => e.date)) : null,
+    lastAt: events.length ? Math.max(...events.map(e => e.date)) : null,
+    reactions: (() => {
+      const rs = reactionLog.filter(r => r.at >= since);
+      const byEmoji = new Map<string, number>();
+      const bySong = new Map<string, { title: string; artist: string; count: number }>();
+      for (const r of rs) {
+        byEmoji.set(r.emoji, (byEmoji.get(r.emoji) ?? 0) + 1);
+        if (!r.title) continue;
+        const key = r.songId ?? `${r.artist}:${r.title}`;
+        const s = bySong.get(key) ?? { title: r.title, artist: r.artist, count: 0 };
+        s.count++;
+        bySong.set(key, s);
+      }
+      const topEmoji = [...byEmoji.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+      const hyped = [...bySong.values()].sort((a, b) => b.count - a.count)[0] ?? null;
+      return { total: rs.length, topEmoji, hyped };
+    })(),
+  });
+});
+
+/** QR code for the join link, for the jumbotron screen. */
+app.get('/api/qr.png', async (_req, res) => {
+  if (!publicUrl) return res.status(404).json({ error: 'no public URL configured' });
+  try {
+    const png = await QRCode.toBuffer(publicUrl, { width: 320, margin: 1 });
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(png);
+  } catch { res.status(500).json({ error: 'qr failed' }); }
+});
+
+// ---------- media ----------
+function mediaHandler(kind: 'audio' | 'cover' | 'background' | 'video') {
+  return (req: express.Request, res: express.Response) => {
+    const song = library.song(req.params.id);
+    if (!song) return res.status(404).json({ error: 'song not found' });
+    const file = resolveMedia(config.songsDir, song, kind);
+    if (!file) return res.status(404).json({ error: 'file not found' });
+    streamFile(req, res, file);
+  };
+}
+app.get('/media/audio/:id', mediaHandler('audio'));
+app.get('/media/cover/:id', mediaHandler('cover'));
+app.get('/media/background/:id', mediaHandler('background'));
+app.get('/media/video/:id', mediaHandler('video'));
+
+// ---------- static frontend ----------
+const distDir = path.join(ROOT, 'web', 'dist');
+const indexHtml = path.join(distDir, 'index.html');
+app.use(express.static(distDir));
+app.get(/^\/(?!api|media|socket\.io).*/, (_req, res) => {
+  if (fs.existsSync(indexHtml)) {
+    res.sendFile(indexHtml);
+  } else {
+    res.status(503).send('Frontend not built yet — run `npm run build` or use `npm run dev`.');
+  }
+});
+
+// ---------- phone-as-mic (labs) ----------
+// Phones stream raw PCM (s16le mono, 48 kHz) as binary socket.io chunks on
+// the 'mic' event. GET /api/mic/stream replays everything as a chunked octet
+// stream so a local bridge (tools/usdx-mic-bridge.sh) can pipe it into a
+// virtual input device that USDX records.
+const micStreamClients = new Set<http.ServerResponse>();
+let micLastChunkAt = 0;
+
+app.get('/api/mic/stream', (req, res) => {
+  if (!labOn('mic')) return res.status(403).json({ error: 'Phone mic is off (Settings → Labs)' });
+  res.writeHead(200, {
+    'Content-Type': 'audio/L16;rate=48000;channels=1',
+    'Cache-Control': 'no-cache',
+    'X-Accel-Buffering': 'no',
+  });
+  res.flushHeaders();
+  micStreamClients.add(res);
+  req.on('close', () => micStreamClients.delete(res));
+});
+
+// keep-alive silence so the bridge sees a live stream while nobody's singing
+setInterval(() => {
+  if (!micStreamClients.size || Date.now() - micLastChunkAt < 400) return;
+  const silence = Buffer.alloc(960); // 10 ms of s16le mono @48kHz
+  for (const r of micStreamClients) r.write(silence);
+}, 400).unref();
+
+// ---------- socket.io ----------
+const server = http.createServer(app);
+const io = new Server(server, { cors: { origin: true } });
+io.on('connection', socket => {
+  socket.emit('party', partyPayload());
+  socket.emit('store', store.status());
+  if (lastNpPayload) socket.emit('usdxNow', lastNpPayload);
+  socket.on('vote', ({ voterId, name, songId }) => {
+    const song = songId ? library.song(String(songId)) : null;
+    if (voterId && song) party.vote(String(voterId), String(name ?? 'Guest').slice(0, 40), song.id);
+  });
+  // live reactions: relay emoji taps to every client (the jumbotron animates them)
+  let lastReact = 0;
+  socket.on('react', ({ emoji }) => {
+    if (!labOn('jumbotron') || !labOn('reactions')) return;
+    const e = String(emoji ?? '').slice(0, 8);
+    const now = Date.now();
+    if (!REACTION_EMOJIS.has(e) || now - lastReact < 150) return; // whitelist + light rate limit
+    lastReact = now;
+    recordReaction(e);
+    io.emit('reaction', { emoji: e, at: now });
+  });
+
+  // phone-as-mic: binary s16le 48kHz mono chunks relayed to /api/mic/stream
+  // consumers. ~96 KB/s per phone is expected — drop senders past 200 KB/s.
+  let micBytesWindow = 0;
+  let micWindowStart = Date.now();
+  socket.on('mic', (data: unknown) => {
+    if (!labOn('mic') || !micStreamClients.size) return;
+    const buf = Buffer.isBuffer(data) ? data
+      : data instanceof ArrayBuffer ? Buffer.from(data)
+      : data instanceof Uint8Array ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+      : null;
+    if (!buf || !buf.length) return;
+    const now = Date.now();
+    if (now - micWindowStart > 1000) { micWindowStart = now; micBytesWindow = 0; }
+    micBytesWindow += buf.length;
+    if (micBytesWindow > 200 * 1024) return;
+    micLastChunkAt = now;
+    const even = buf.length - (buf.length % 2);
+    for (const r of micStreamClients) r.write(buf.subarray(0, even));
+  });
+});
+
+store.onJob = (job) => {
+  io.emit('store', store.status());
+  if (job.status === 'done') {
+    // new files on disk → refresh the library
+    const r = library.scan();
+    broadcastParty();
+    console.log(`Store: downloaded usdb #${job.id} (${job.message}); library now ${r.songs} songs`);
+  }
+};
+
+// initial scan (async-ish: scanLibrary is sync; run it and report)
+console.log(`Scanning ${config.songsDir} ...`);
+const t0 = Date.now();
+const result = library.scan();
+console.log(`Loaded ${result.songs} songs in ${result.ms}ms. Playlists dir: ${config.playlistsDir}`);
+syncUsdxPlayers();
+
+server.listen(config.port, config.host, () => {
+  console.log(`USDX Companion listening on http://localhost:${config.port}`);
+  console.log(`On your LAN, open http://<this-pc-ip>:${config.port}`);
+});

@@ -1,0 +1,454 @@
+diff --git a/src/base/UMain.pas b/src/base/UMain.pas
+index 4f6d775..470e413 100644
+--- a/src/base/UMain.pas
++++ b/src/base/UMain.pas
+@@ -86,6 +86,7 @@ implementation
+   UPlaylist,
+   UMusic,
+   URecord,
++  URemoteCommands,
+   UBeatTimer,
+   UPlatform,
+   URenderer,
+@@ -329,6 +330,9 @@ procedure MainLoop;
+       // reload the songs if requested (F5)
+       ReloadSongsIfRequested;
+ 
++      // remote commands (UltraQueue bridge)
++      PollRemoteCommands;
++
+       // display
+       Done := not Display.Draw;
+       Renderer.SwapBuffers;
+diff --git a/src/screens/UScreenMain.pas b/src/screens/UScreenMain.pas
+index df7a6ae..c911720 100644
+--- a/src/screens/UScreenMain.pas
++++ b/src/screens/UScreenMain.pas
+@@ -77,6 +77,7 @@ implementation
+   ULanguage,
+   ULog,
+   UNote,
++  UNowPlaying,
+   UParty,
+   URenderer,
+   USkins,
+@@ -310,6 +311,8 @@ procedure TScreenMain.OnShow;
+ begin
+   inherited;
+ 
++  UNowPlaying.ReportNowPlayingIdle;
++
+   SoundLib.StartBgMusic;
+ 
+   ScreenSong.Mode := smNormal;
+diff --git a/src/screens/UScreenName.pas b/src/screens/UScreenName.pas
+index 91ac791..c1bb139 100644
+--- a/src/screens/UScreenName.pas
++++ b/src/screens/UScreenName.pas
+@@ -39,8 +39,10 @@ interface
+   UFiles,
+   UIni,
+   UMenu,
++  UMenuStatic,
+   UMusic,
+   UNote,
++  URemoteCommands,
+   UScreenScore,
+   UScreenSingController,
+   UScreenHighScores,
+@@ -86,6 +88,21 @@   TScreenName = class(TMenu)
+ 
+       PlayerAvatarButton: array of integer;
+ 
++      // UltraQueue bridge: joined-player list + QR join code (bottom-right)
++      UqRosterText:   array [0..UIni.IMaxPlayerCount-1] of integer;
++      UqRosterHeader: integer;
++      UqQrPanel:      integer;
++      UqQrStatic:     integer;
++      UqQrCaption:    integer;
++      UqQrCaption2:   integer;
++      UqCodeLabel:    integer;
++      UqCodeText:     integer;
++      UqSlidersHidden: boolean;
++      UqBuiltAvatars: integer;
++      UqManualMode:   boolean;
++      UqManualPanel:  integer;
++      UqManualText:   integer;
++
+     public
+       Goto_SingScreen: boolean; //If true then next Screen in SingScreen
+       
+@@ -110,7 +127,9 @@   TScreenName = class(TMenu)
+       procedure ChangeSelectPlayerPosition(Player: integer);
+ 
+       procedure GenerateAvatars();
++      procedure SyncNewAvatars();
+       procedure SetPlayerAvatar(Player: integer);
++      procedure ApplyUqMode();
+   end;
+ 
+ var
+@@ -142,9 +161,25 @@ function TScreenName.ParseMouse(MouseButton: integer; BtnDown: boolean; X, Y: in
+ var
+   I: integer;
+   Btn: integer;
++  RX, RY: integer;
+ begin
+   Result := true;
+ 
++  // UltraQueue mode toggle must consume the click before the inherited
++  // handler can turn it into a RETURN press that advances the screen
++  RX := Round((X / (ScreenW / Screens)) * RenderW);
++  if (RX > RenderW) then
++    RX := RX - RenderW;
++  RY := Round((Y / ScreenH) * RenderH);
++  if (BtnDown) and (MouseButton = SDL_BUTTON_LEFT) and (UqRosterCount > 0) and
++     Statics[UqManualPanel].Visible and
++     InRegion(RX, RY, Statics[UqManualPanel].GetMouseOverArea) then
++  begin
++    UqManualMode := not UqManualMode;
++    ApplyUqMode;
++    Exit;
++  end;
++
+   inherited ParseMouse(MouseButton, BtnDown, X, Y);
+   SetTextInput(Button[PlayerName].Selected);
+ 
+@@ -237,6 +272,7 @@ function TScreenName.ParseMouse(MouseButton: integer; BtnDown: boolean; X, Y: in
+           AvatarTarget := PlayerAvatars[PlayerIndex];
+         end;
+       end;
++
+     end;
+   end;
+ end;
+@@ -315,6 +351,22 @@ function TScreenName.ParseInput(PressedKey: cardinal; CharCode: UCS4Char; Presse
+     // check special keys
+     case PressedKey of
+ 
++      // UltraQueue: O toggles the hidden color/level sliders for manual setup
++      SDLK_O:
++        begin
++          UqSlidersHidden := not UqSlidersHidden;
++          SelectsS[PlayerColor].Visible := not UqSlidersHidden;
++          SelectsS[PlayerSelectLevel].Visible := not UqSlidersHidden;
++        end;
++
++      // UltraQueue: M toggles clean UQ mode vs full manual setup
++      SDLK_M:
++        if UqRosterCount > 0 then
++        begin
++          UqManualMode := not UqManualMode;
++          ApplyUqMode;
++        end;
++
+       // Templates for Names Mod
+       SDLK_F1: HandleNameTemplate(0);
+       SDLK_F2: HandleNameTemplate(1);
+@@ -576,6 +628,79 @@ procedure TScreenName.GenerateAvatars();
+     Avatar.Free;
+   end;
+ 
++  UqBuiltAvatars := High(AvatarsList);
++
++end;
++
++{ Creates picker buttons for avatars appended to AvatarsList after this screen
++  was built (e.g. by the UltraQueue roster sync), so the late-registered
++  avatar indices resolve instead of falling back to the no-avatar frame. }
++procedure TScreenName.SyncNewAvatars();
++var
++  I: integer;
++  Avatar: TAvatar;
++begin
++  if UqBuiltAvatars >= High(AvatarsList) then
++    Exit;
++
++  if Length(PlayerAvatarButton) < Length(AvatarsList) + 1 then
++    SetLength(PlayerAvatarButton, Length(AvatarsList) + 1);
++
++  for I := UqBuiltAvatars + 1 to High(AvatarsList) do
++  begin
++    PlayerAvatarButton[I] := AddButton(Theme.Name.PlayerAvatar);
++    Avatar := Avatars.AddAvatar(AvatarsList[I]);
++    if (Avatar <> nil) then
++    begin
++      Button[PlayerAvatarButton[I]].Texture.Free;
++      Button[PlayerAvatarButton[I]].Texture := Avatar.GetTexture();
++      Button[PlayerAvatarButton[I]].Selectable := false;
++      Button[PlayerAvatarButton[I]].Selected := false;
++      Button[PlayerAvatarButton[I]].Visible := false;
++    end;
++    Avatar.Free;
++  end;
++
++  UqBuiltAvatars := High(AvatarsList);
++end;
++
++{ Applies UltraQueue clean vs manual mode: clean hides the avatar carousel
++  (handled per-frame in SetAvatarScroll) plus the colour/level sliders and
++  shows the roster rail; manual is the stock USDX look. }
++procedure TScreenName.ApplyUqMode();
++var
++  I: integer;
++  Clean, JoinCard: boolean;
++begin
++  Clean := (UqRosterCount > 0) and (not UqManualMode);
++
++  UqSlidersHidden := Clean;
++  SelectsS[PlayerColor].Visible := not UqSlidersHidden;
++  SelectsS[PlayerSelectLevel].Visible := not UqSlidersHidden;
++  Button[PlayerAvatar].Visible := not Clean;
++  Button[PlayerName].Visible := not Clean;
++
++  Text[UqRosterHeader].Visible := Clean;
++  for I := 0 to UIni.IMaxPlayerCount - 1 do
++    Text[UqRosterText[I]].Visible := Clean and
++      (((I < UqRosterCount) and (I < 6)) or ((I = 6) and (UqRosterCount > 6)));
++
++  // the join card stays up in clean mode, or always while room-code gating
++  // is on (nobody can join without seeing it — Jackbox style)
++  JoinCard := Clean or URemoteCommands.UqJoinGate;
++  if UqQrPanel >= 0 then Statics[UqQrPanel].Visible := JoinCard;
++  if UqQrStatic >= 0 then Statics[UqQrStatic].Visible := JoinCard;
++  if UqQrCaption >= 0 then Text[UqQrCaption].Visible := JoinCard;
++  if UqQrCaption2 >= 0 then Text[UqQrCaption2].Visible := JoinCard;
++  if UqCodeLabel >= 0 then Text[UqCodeLabel].Visible := JoinCard and URemoteCommands.UqJoinGate;
++  if UqCodeText >= 0 then Text[UqCodeText].Visible := JoinCard and URemoteCommands.UqJoinGate;
++
++  Statics[UqManualPanel].Visible := (UqRosterCount > 0);
++  Text[UqManualText].Visible := (UqRosterCount > 0);
++  if UqManualMode then
++    Text[UqManualText].Text := 'Use UltraQueue'
++  else
++    Text[UqManualText].Text := 'Set up manually';
+ end;
+ 
+ procedure TScreenName.ChangeSelectPlayerPosition(Player: integer);
+@@ -788,6 +913,7 @@ procedure TScreenName.PlayerColorButton(K: integer);
+ constructor TScreenName.Create;
+ var
+   I: integer;
++  Panel: TThemeStaticColorRectangle;
+ begin
+   inherited Create;
+ 
+@@ -822,8 +948,35 @@ constructor TScreenName.Create;
+ 
+   isScrolling := false;
+ 
++  // UltraQueue bridge widgets (right rail: roster list + QR panel)
++  UqRosterHeader := AddText(590, 292, 0, 0, 0, 0, 15, 0.65, 0.65, 0.75, 0,
++    'ULTRAQUEUE PLAYERS', false, 0, 1, false);
++  for I := 0 to UIni.IMaxPlayerCount - 1 do
++    UqRosterText[I] := AddText(594, 314 + I * 17, 0, 0, 0, 0, 16, 1, 1, 1, 0,
++      '', false, 0, 1, false);
++  UqQrPanel := -1;
++  UqQrStatic := -1;
++  UqQrCaption := -1;
++  UqQrCaption2 := -1;
++  UqCodeLabel := -1;
++  UqCodeText := -1;
++
+   GenerateAvatars();
+ 
++  // UltraQueue manual/clean-mode toggle (bottom-left, click or press M).
++  // A static+text pair rather than a button so clicking it can't trigger
++  // the interaction that advances to the song screen.
++  UqManualMode := false;
++  begin
++    Panel.X := 580; Panel.Y := 252; Panel.W := 196; Panel.H := 30; Panel.Z := 1;
++    Panel.ColR := 0.35; Panel.ColG := 0.15; Panel.ColB := 0.55; Panel.Color := '';
++    UqManualPanel := AddStaticColorRectangle(Panel);
++    Statics[UqManualPanel].Visible := false;
++  end;
++  UqManualText := AddText(678, 258, 0, 0, 0, 0, 15, 1, 1, 1, 1,
++    'Set up manually', false, 0, 1, false);
++  Text[UqManualText].Visible := false;
++
+   NumVisibleAvatars := Theme.Name.PlayerScrollAvatar.NumAvatars;
+   DistanceVisibleAvatars := Theme.Name.PlayerScrollAvatar.DistanceAvatars;
+ 
+@@ -865,12 +1018,17 @@ procedure TScreenName.SetPlayerAvatar(Player: integer);
+ procedure TScreenName.OnShow;
+ var
+   I: integer;
++  Dir, QRPath: IPath;
++  Panel: TThemeStaticColorRectangle;
++  JoinUrl: UTF8String;
+ begin
+   inherited;
+ 
+   Ini.ReloadNames;
+   CountIndex := Ini.Players;
+ 
++  SyncNewAvatars;
++
+   for I := 0 to UIni.IMaxPlayerCount-1 do
+   begin
+     PlayerNames[I] := Ini.Name[I];
+@@ -878,7 +1036,7 @@ procedure TScreenName.OnShow;
+     PlayerAvatars[I] := GetArrayIndex(AvatarsMD5, Ini.PlayerAvatar[I]);
+     // if it is -1 then the current saved md5 does not exist anymore (file has changed or was deleted entirely)
+     // setting it to 0 just resets it to the colorized default avatar
+-    if (PlayerAvatars[I] = -1) then
++    if (PlayerAvatars[I] = -1) or (PlayerAvatars[I] > UqBuiltAvatars) then
+     begin
+       PlayerAvatars[I] := 0;
+     end;
+@@ -906,6 +1064,70 @@ procedure TScreenName.OnShow;
+ 
+   Interaction := 0;
+ 
++  // UltraQueue roster list content (right rail, max 6 + overflow line);
++  // visibility is applied by ApplyUqMode below
++  for I := 0 to UIni.IMaxPlayerCount - 1 do
++  begin
++    if I < UqRosterCount then
++      Text[UqRosterText[I]].Text := IntToStr(I + 1) + '. ' + Ini.Name[I]
++    else
++      Text[UqRosterText[I]].Text := '';
++  end;
++  if UqRosterCount > 6 then
++    Text[UqRosterText[6]].Text := '+' + IntToStr(UqRosterCount - 6) + ' more in UltraQueue';
++
++  // UltraQueue QR join code (contained panel, bottom-right corner)
++  Dir := RemoteSongsDir;
++  if not Dir.Equals(PATH_NONE()) then
++  begin
++    QRPath := Dir.Append('usdx-qr.png');
++    if FileExists(QRPath.ToNative) then
++    begin
++      // join card: SCAN TO JOIN header, QR left, room code right, URL footer
++      if UqQrPanel < 0 then
++      begin
++        Panel.X := 570; Panel.Y := 436; Panel.W := 216; Panel.H := 160; Panel.Z := 0.9;
++        Panel.ColR := 0.05; Panel.ColG := 0.05; Panel.ColB := 0.08; Panel.Color := '';
++        UqQrPanel := AddStaticColorRectangle(Panel);
++      end;
++      if UqQrStatic < 0 then
++      begin
++        UqQrStatic := Length(Statics);
++        SetLength(Statics, UqQrStatic + 1);
++        Statics[UqQrStatic] := TStatic.Create(Renderer.LoadTexture(QRPath));
++        Statics[UqQrStatic].Texture.X := 582;
++        Statics[UqQrStatic].Texture.Y := 464;
++        Statics[UqQrStatic].Texture.W := 96;
++        Statics[UqQrStatic].Texture.H := 96;
++        Statics[UqQrStatic].Texture.Z := 1;
++      end;
++      if UqQrCaption < 0 then
++        UqQrCaption := AddText(572, 444, 212, 16, 0, 0, 12, 0.85, 0.85, 0.95, 1,
++          'SCAN TO JOIN', false, 0, 1, false);
++      if UqQrCaption2 < 0 then
++        UqQrCaption2 := AddText(572, 566, 212, 14, 0, 0, 10, 0.6, 0.6, 0.7, 1,
++          '', false, 0, 1, false);
++      if UqCodeLabel < 0 then
++        UqCodeLabel := AddText(686, 468, 96, 14, 0, 0, 10, 0.65, 0.65, 0.75, 1,
++          'ROOM CODE', false, 0, 1, false);
++      if UqCodeText < 0 then
++        UqCodeText := AddText(686, 484, 96, 38, 0, 0, 32, 0.78, 0.55, 1, 1,
++          '', false, 0, 1, false);
++      // live content from usdx-join.txt (kept current by the main-loop poll)
++      if UqCodeText >= 0 then
++        Text[UqCodeText].Text := UTF8Decode(UqJoinCode);
++      if UqQrCaption2 >= 0 then
++      begin
++        JoinUrl := UqJoinUrl;
++        if Pos('://', JoinUrl) > 0 then
++          JoinUrl := Copy(JoinUrl, Pos('://', JoinUrl) + 3, MaxInt);
++        Text[UqQrCaption2].Text := UTF8Decode(JoinUrl);
++      end;
++    end;
++  end;
++
++  ApplyUqMode;
++
+   if not Help.SetHelpID(ID) then
+     Log.LogWarn('No Entry for Help-ID ' + ID, 'ScreenName');
+ end;
+@@ -921,6 +1143,15 @@ procedure TScreenName.SetAvatarScroll;
+   Factor:   real;
+ begin
+ 
++  // UltraQueue clean mode: the avatar carousel is hidden entirely
++  if (UqRosterCount > 0) and (not UqManualMode) then
++  begin
++    for B := 0 to High(AvatarsList) do
++      if B < Length(PlayerAvatarButton) then
++        Button[PlayerAvatarButton[B]].Visible := false;
++    Exit;
++  end;
++
+   VS := Length(AvatarsList);
+ 
+   case NumVisibleAvatars of
+@@ -1071,6 +1302,12 @@ function TScreenName.Draw: boolean;
+     OnShow;
+   end;
+ 
++  // the UltraQueue room code rotates server-side — refresh in place if it
++  // changed while this screen was open
++  if (UqCodeText >= 0) and Text[UqCodeText].Visible and
++     (Text[UqCodeText].Text <> UTF8Decode(UqJoinCode)) then
++    Text[UqCodeText].Text := UTF8Decode(UqJoinCode);
++
+   if isScrolling then
+   begin
+     dx := AvatarTarget - AvatarCurrent;
+diff --git a/src/screens/UScreenScore.pas b/src/screens/UScreenScore.pas
+index c887dde..153356e 100644
+--- a/src/screens/UScreenScore.pas
++++ b/src/screens/UScreenScore.pas
+@@ -226,6 +226,7 @@ implementation
+   ULog,
+   UMenuStatic,
+   UNote,
++  UNowPlaying,
+   UPathUtils,
+   UScreenPopup,
+   UScreenSong,
+@@ -1146,6 +1147,8 @@ procedure TScreenScore.OnShow;
+   FinishScreenDraw := false;
+   PreviewEnd := 0;
+ 
++  UNowPlaying.ReportNowPlayingIdle;
++
+   {**
+    * Turn backgroundmusic on
+    *}
+diff --git a/src/screens/controllers/UScreenSingController.pas b/src/screens/controllers/UScreenSingController.pas
+index 1b7b303..0d96901 100644
+--- a/src/screens/controllers/UScreenSingController.pas
++++ b/src/screens/controllers/UScreenSingController.pas
+@@ -211,6 +211,7 @@ implementation
+   URecord,
+   UParty,
+   UPathUtils,
++  UNowPlaying,
+   USong,
+   UUnicodeUtils,
+   UWebcam,
+@@ -1139,6 +1140,9 @@ procedure TScreenSingController.LoadNextSong();
+     MedleyEnd := GetTimeFromBeat(CurrentSong.Medley.EndBeat) + CurrentSong.Medley.FadeOut_time;
+   end;
+ 
++  // report the song that is about to play to external integrations
++  UNowPlaying.ReportNowPlaying(CurrentSong);
++
+   {*
+    * == Background ==
+    * We have five types of backgrounds:
+diff --git a/src/ultrastardx.dpr b/src/ultrastardx.dpr
+index 3c445a7..a19c3d7 100644
+--- a/src/ultrastardx.dpr
++++ b/src/ultrastardx.dpr
+@@ -214,6 +214,8 @@ uses
+   USingNotes        in 'base\USingNotes.pas',
+   UPathUtils        in 'base\UPathUtils.pas',
+   UNote             in 'base\UNote.pas',
++  UNowPlaying       in 'base\UNowPlaying.pas',
++  URemoteCommands   in 'base\URemoteCommands.pas',
+   UBeatTimer        in 'base\UBeatTimer.pas',
+ 
+   UText             in 'base\UText.pas',
