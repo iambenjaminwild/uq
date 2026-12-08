@@ -6,7 +6,7 @@ The multi-stage Dockerfile builds the frontend inside the image — the host
 needs no Node.js, no build tools, just Docker.
 
 ```bash
-git clone https://github.com/YOUR-USER/usdx-companion.git
+git clone https://github.com/iambenjaminwild/uq.git
 cd usdx-companion
 ```
 
