@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
 import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck } from './api';
 import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
-import { getSocket, useParty, useUsdxNowPlaying, type UsdxNow } from './useParty';
+import { getSocket, useParty, useUsdxNowPlaying, useHost, type UsdxNow } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import './styles.css';
 
@@ -215,6 +215,13 @@ export default function App() {
   });
   const party = useParty();
   const usdxNow = useUsdxNowPlaying();
+  const amHost = useHost();
+  const [needPin, setNeedPin] = useState(false);
+  useEffect(() => {
+    const h = () => setNeedPin(true);
+    window.addEventListener('uq-need-pin', h);
+    return () => window.removeEventListener('uq-need-pin', h);
+  }, []);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [preview, setPreview] = useState<Song | null>(null);
@@ -1092,7 +1099,7 @@ export default function App() {
             </div>
             <div className="sheet-body" ref={queueBodyRef}>
               <QueueView party={party} onOpen={setSelected} reactions={labs.enabled && labs.jumbotron && labs.reactions}
-                songs={songs} isHost={!!localStorage.getItem('uq-host-pin')} onProfile={setProfileFor} />
+                songs={songs} isHost={amHost} onProfile={setProfileFor} />
             </div>
           </div>
         </div>
@@ -1165,6 +1172,9 @@ export default function App() {
         <PendingModal party={party} onClose={() => setShowPending(false)} />
       )}
       {profileFor && <ProfileModal name={profileFor} onClose={() => setProfileFor(null)} />}
+      {needPin && (
+        <PinGateModal onClose={() => setNeedPin(false)} onGranted={() => setNeedPin(false)} />
+      )}
       {lpSong && (
         <SongActionSheet
           song={lpSong}
@@ -1571,7 +1581,7 @@ function PlayersView({ activePlayer, onActiveChange, onProfile, onOpenBoards, la
   };
 
   const [allPlayers, setAllPlayers] = useState<Player[]>([]);
-  const isHost = !!localStorage.getItem('uq-host-pin');
+  const isHost = useHost();
   const refresh = () => {
     api.leaderboard().then(r => setBoard(r.players)).catch(() => setBoard([]));
     api.players().then(r => setAllPlayers(r.players)).catch(() => {});
@@ -2143,7 +2153,7 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
   const [llmBusy, setLlmBusy] = useState(false);
   const [hostPin, setHostPin] = useState('');
   const [hostMsg, setHostMsg] = useState('');
-  const [isHost, setIsHost] = useState(() => !!localStorage.getItem('uq-host-pin'));
+  const isHost = useHost();
   const [showRecap, setShowRecap] = useState(false);
   const volTimer = useRef<number | undefined>(undefined);
   const [page, setPage] = useState<'main' | 'integrations' | 'labs' | 'library' | 'jumbo' | 'a11y' | 'usdx' | 'updates'>('main');
@@ -2181,8 +2191,7 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
     const stored = localStorage.getItem('uq-host-pin');
     if (stored) {
       api.verifyHost(stored).then(r => {
-        if (r.ok) setIsHost(true);
-        else { localStorage.removeItem('uq-host-pin'); setIsHost(false); }
+        if (!r.ok) { localStorage.removeItem('uq-host-pin'); window.dispatchEvent(new CustomEvent('uq-pin-granted')); }
       }).catch(() => {});
     }
     api.status().then(setStatus).catch(() => {});
@@ -2235,15 +2244,21 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
         const r = await api.verifyHost(pin);
         if (!r.ok) { setHostMsg('Wrong PIN.'); return; }
         localStorage.setItem('uq-host-pin', pin);
-        setIsHost(true);
-        setHostMsg('This device is now a host.');
+        // host belongs to the player, not the device — flag the active profile
+        const pid = storedPlayerId();
+        if (pid) await api.setPlayerHost(pid, true).catch(() => {});
+        window.dispatchEvent(new CustomEvent('uq-pin-granted'));
+        setHostMsg(pid ? 'You are now the host — on any device where your player is active.'
+          : 'PIN accepted — host access unlocked on this device.');
       } else {
         if (pin.length < 4) { setHostMsg('PIN must be at least 4 characters.'); return; }
         await api.saveSettings({ host: { pin } });
         localStorage.setItem('uq-host-pin', pin);
-        setIsHost(true);
+        const pid = storedPlayerId();
+        if (pid) await api.setPlayerHost(pid, true).catch(() => {});
+        window.dispatchEvent(new CustomEvent('uq-pin-granted'));
         setSettings(s => s ? { ...s, host: { ...s.host, pinSet: true } } : s);
-        setHostMsg('PIN set — this device is now a host.');
+        setHostMsg('PIN set — you are now the host.');
       }
       setHostPin('');
     } catch (e) { setHostMsg((e as Error).message); }
@@ -2271,7 +2286,9 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
     try {
       await api.saveSettings({ host: { pin: '' } });
       localStorage.removeItem('uq-host-pin');
-      setIsHost(false);
+      const pid = storedPlayerId();
+      if (pid) await api.setPlayerHost(pid, false).catch(() => {});
+      window.dispatchEvent(new CustomEvent('uq-pin-granted'));
       setSettings(s => s ? { ...s, host: { ...s.host, pinSet: false } } : s);
       setHostMsg('PIN removed.');
     } catch (e) { setHostMsg((e as Error).message); }
@@ -2976,6 +2993,13 @@ function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) 
   }, [u?.job?.log]);
 
   const job = u?.job;
+  const [showLog, setShowLog] = useState(false);
+  // step name → rough progress fraction for the minimal install view
+  const STEP_PCT: Record<string, number> = {
+    starting: 4, 'git pull': 25, download: 25, extract: 40,
+    'installing dependencies': 62, 'building web app': 85, restart: 97,
+  };
+  const jobPct = job?.state === 'running' ? (STEP_PCT[job.step] ?? 10) : job?.state === 'needs-restart' ? 100 : 0;
   const canInstall = u && !u.upToDate && u.latest && job?.state !== 'running' && job?.state !== 'needs-restart';
   const install = () => {
     setMsg('');
@@ -3019,13 +3043,47 @@ function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) 
           </button>
         </div>
       )}
-      {job && job.log.length > 0 && (
-        <div ref={logRef} style={{ marginTop: 12, maxHeight: 220, overflow: 'auto', background: 'rgba(0,0,0,.25)', borderRadius: 8, padding: '10px 12px', fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap' }}>
+      {job && (job.state === 'running' || job.state === 'needs-restart' || job.state === 'error') && (
+        <div className="upd-card">
+          {job.state === 'running' && (
+            <>
+              <div className="upd-icon"><i className="bi bi-arrow-repeat" /></div>
+              <div className="grow">
+                <strong>Installing {job.version ?? u.latest?.tag ?? 'update'}…</strong>
+                <span className="muted small">{job.step || 'starting'}</span>
+                <div className="upd-bar"><div className="upd-bar-fill" style={{ width: `${jobPct}%` }} /></div>
+              </div>
+            </>
+          )}
+          {job.state === 'needs-restart' && (
+            <>
+              <div className="upd-icon ok"><i className="bi bi-check-lg" /></div>
+              <div className="grow">
+                <strong>Update installed</strong>
+                <span className="muted small">Restarting UltraQueue — the page returns in a few seconds…</span>
+                <div className="upd-bar"><div className="upd-bar-fill done" style={{ width: '100%' }} /></div>
+              </div>
+            </>
+          )}
+          {job.state === 'error' && (
+            <>
+              <div className="upd-icon bad"><i className="bi bi-exclamation-triangle" /></div>
+              <div className="grow">
+                <strong>Update failed</strong>
+                <span className="muted small">{job.error}</span>
+              </div>
+            </>
+          )}
+          <button className="btn small" onClick={() => setShowLog(v => !v)}>
+            <i className={`bi bi-chevron-${showLog ? 'up' : 'down'}`} /> Advanced
+          </button>
+        </div>
+      )}
+      {showLog && job && job.log.length > 0 && (
+        <div ref={logRef} style={{ marginTop: 8, maxHeight: 220, overflow: 'auto', background: 'rgba(0,0,0,.25)', borderRadius: 8, padding: '10px 12px', fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap' }}>
           {job.log.join('\n')}
         </div>
       )}
-      {job?.state === 'needs-restart' && <div className="notice" style={{ marginTop: 8 }}>Update installed — restarting UltraQueue…</div>}
-      {job?.state === 'error' && <div className="notice" style={{ marginTop: 8 }}>Update failed: {job.error}</div>}
       <p className="muted" style={{ fontSize: 13, marginTop: 14 }}>
         Releases come from <a href={u?.repo ?? 'https://github.com/iambenjaminwild/uq'} target="_blank" rel="noreferrer">github.com</a>.
         Checkouts update with <code>git pull</code>; Docker/source-free installs download the release tarball.
@@ -6241,6 +6299,53 @@ function QueueView({ party, onOpen, reactions, songs, isHost, onProfile }: {
       )}
 
     </>
+  );
+}
+
+/** PIN prompt shown automatically when a host-gated action is attempted
+  * (server answers 403 host-pin). Entering the PIN marks the active *player*
+  * as host — host rights then follow them to any device. */
+function PinGateModal({ onClose, onGranted }: { onClose: () => void; onGranted: () => void }) {
+  const [pin, setPin] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    const p = pin.trim();
+    if (!p) return;
+    setBusy(true); setMsg('');
+    try {
+      const r = await api.verifyHost(p);
+      if (!r.ok) { setMsg('Wrong PIN.'); return; }
+      localStorage.setItem('uq-host-pin', p);
+      const pid = storedPlayerId();
+      if (pid) await api.setPlayerHost(pid, true).catch(() => {});
+      window.dispatchEvent(new CustomEvent('uq-pin-granted'));
+      onGranted();
+    } catch (e) { setMsg((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="modal-backdrop" style={{ zIndex: 80 }} onClick={onClose}>
+      <div className="modal" onClick={e => e.stopPropagation()}>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
+        <div className="body">
+          <h2><i className="bi bi-shield-lock" /> Host access needed</h2>
+          <p className="muted small">That action is host-only. Enter the host PIN to make your player the host — the rights follow you to any device.</p>
+          <div className="search-row">
+            <input type="password" inputMode="numeric" placeholder="Host PIN" value={pin} autoFocus
+              onChange={e => setPin(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') void submit(); }} />
+          </div>
+          {msg && <div className="notice err" style={{ marginTop: 8 }}>{msg}</div>}
+          <div className="actions">
+            <button className="btn" onClick={onClose}>Cancel</button>
+            <button className="btn primary" onClick={() => void submit()} disabled={busy || !pin.trim()}>
+              {busy ? 'Checking…' : 'Unlock'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 

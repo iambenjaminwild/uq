@@ -9,6 +9,27 @@ export function getSocket(): Socket {
   return socket;
 }
 
+/** Whether this client currently has host rights — via stored host PIN or
+  * because the active player profile is flagged host server-side. Re-checks
+  * whenever the active player changes or a PIN prompt resolves. */
+export function useHost(): boolean {
+  const [host, setHost] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const check = () => api.me().then(r => live && setH(r.host)).catch(() => {});
+    const setH = (v: boolean) => { if (live) setHost(v); };
+    check();
+    window.addEventListener('uq-player-changed', check);
+    window.addEventListener('uq-pin-granted', check);
+    return () => {
+      live = false;
+      window.removeEventListener('uq-player-changed', check);
+      window.removeEventListener('uq-pin-granted', check);
+    };
+  }, []);
+  return host;
+}
+
 /** Live party state (votes, queue, now playing) via socket.io with REST fallback. */
 export function useParty(): PartyState | null {
   const [state, setState] = useState<PartyState | null>(null);

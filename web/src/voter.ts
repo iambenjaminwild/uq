@@ -40,6 +40,7 @@ export function playerId(): string | null {
 export function setPlayerId(id: string | null) {
   if (id) localStorage.setItem(KEY_PLAYER, id);
   else localStorage.removeItem(KEY_PLAYER);
+  window.dispatchEvent(new CustomEvent('uq-player-changed'));
 }
 
 /** Ensure the guest has a display name; prompt once if empty. */

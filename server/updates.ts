@@ -35,6 +35,7 @@ export type UpdateJobState = 'idle' | 'running' | 'needs-restart' | 'error';
 export interface UpdateJob {
   state: UpdateJobState;
   step: string;
+  version?: string;
   log: string[];
   error?: string;
   startedAt: number | null;
@@ -121,6 +122,7 @@ export async function installUpdate(): Promise<{ started: boolean; error?: strin
     const check = await checkUpdates(true);
     const rel = check.latest;
     if (!rel) throw new Error('no release info from GitHub');
+    job.version = rel.tag;
 
     if (fs.existsSync(path.join(repoRoot(), '.git'))) {
       await step('git pull', 'git', ['pull', '--ff-only']);
@@ -135,8 +137,10 @@ export async function installUpdate(): Promise<{ started: boolean; error?: strin
       fs.rmSync(tmp, { force: true });
     }
 
-    await step('npm ci', 'npm', ['ci']);
-    await step('npm run build', 'npm', ['run', 'build']);
+    // --include=dev: vite/tsc are devDeps but the build needs them, and
+    // containers run with NODE_ENV=production which would silently skip them
+    await step('installing dependencies', 'npm', ['ci', '--include=dev']);
+    await step('building web app', 'npm', ['run', 'build']);
 
     job.state = 'needs-restart';
     job.step = 'restart';

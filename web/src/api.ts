@@ -122,6 +122,8 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   if (body) headers['Content-Type'] = 'application/json';
   const pin = localStorage.getItem('uq-host-pin');
   if (pin) headers['x-uq-pin'] = pin;
+  const pid = playerId();
+  if (pid) headers['x-uq-player'] = pid;
   const res = await fetch(url, {
     method,
     headers: Object.keys(headers).length ? headers : undefined,
@@ -129,6 +131,9 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
+    // host-gated action: surface the PIN prompt instead of a bare error
+    if (res.status === 403 && (err as { error?: string }).error === 'host-pin')
+      window.dispatchEvent(new CustomEvent('uq-need-pin'));
     throw new Error((err as { error?: string }).error ?? res.statusText);
   }
   return res.json() as Promise<T>;
@@ -421,6 +426,7 @@ export const api = {
     req<{ ok: boolean }>('PUT', '/api/settings', data),
   verifyHost: (pin: string) =>
     req<{ ok: boolean; pinSet: boolean }>('POST', '/api/host/verify', { pin }),
+  me: () => req<{ playerId: string | null; player: Player | null; host: boolean; pinSet: boolean }>('GET', '/api/me'),
   llmTest: () => req<{ ok: boolean; models: string[]; modelFound: boolean }>('POST', '/api/labs/llm-test'),
   llmSuggest: (prompt: string) =>
     req<{ picks: SuggestPick[] }>('POST', '/api/labs/suggest', { prompt }),

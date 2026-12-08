@@ -172,10 +172,14 @@ app.use(express.json({ limit: '25mb' })); // backups can carry avatars + history
 // ---------- host controls ----------
 // Host/guest split: when a PIN is set, destructive actions need it in the
 // x-uq-pin header. When approval is on, new players wait for a host OK.
-const pinOk = (req: express.Request) => !host.pin || req.get('x-uq-pin') === host.pin;
+const pinOk = (req: express.Request) => !host.pin
+  || req.get('x-uq-pin') === host.pin
+  // host is a *player*, not a device: any device where the host player is
+  // active sends x-uq-player and gets host rights without the PIN
+  || (() => { const p = req.get('x-uq-player'); return !!p && players.get(p)?.host === true; })();
 function requirePin(req: express.Request, res: express.Response, next: express.NextFunction) {
   if (pinOk(req)) return next();
-  res.status(403).json({ error: 'host-pin', message: 'Host PIN required — enter it in Settings → Host controls.' });
+  res.status(403).json({ error: 'host-pin', message: 'Host access required — the host player can unlock this.' });
 }
 function saveUqSettings(patch: Record<string, unknown>) {
   let saved: Record<string, unknown> = {};
@@ -189,6 +193,17 @@ function saveUqSettings(patch: Record<string, unknown>) {
 app.post('/api/host/verify', (req, res) => {
   const { pin } = req.body ?? {};
   res.json({ ok: !host.pin || pin === host.pin, pinSet: !!host.pin });
+});
+
+/** Who am I + do I currently have host rights (PIN *or* the host player). */
+app.get('/api/me', (req, res) => {
+  const pid = req.get('x-uq-player') ?? null;
+  res.json({
+    playerId: pid,
+    player: (pid ? players.get(pid) : null) ?? null,
+    host: pinOk(req),
+    pinSet: !!host.pin,
+  });
 });
 
 // ---------- self-update ----------
