@@ -3,4 +3,3 @@ dist/
 web/dist/
 config.json
 *.log
-site/

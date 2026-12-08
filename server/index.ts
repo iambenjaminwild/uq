@@ -11,7 +11,7 @@ import { resolveMedia, streamFile } from './media.js';
 import {
   listPlaylists, parsePlaylist, playlistFileName, writePlaylist,
 } from './playlists.js';
-import { UsdbClient, Store } from './usdb.js';
+import { UsdbClient, Store, ytdlpAudio } from './usdb.js';
 import QRCode from 'qrcode';
 import type { StoreSong } from './usdb.js';
 import { getChart } from './charts.js';
@@ -72,7 +72,7 @@ const UQ_DATA_DIR = path.dirname(path.resolve(config.songsDir));
 setTxtBackupDir(path.join(UQ_DATA_DIR, '.ultraqueue-txt-backups'));
 const llmConfig: { enabled: boolean; baseUrl: string; model: string; key: string } =
   { enabled: false, baseUrl: '', model: '', key: '' };
-const integrations = { musicbrainz: true, autoCover: true };
+const integrations = { musicbrainz: true, autoCover: true, autoAudio: false, autoVideo: false, autoBackground: false };
 const labs = { enabled: false, suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false };
 const host = { approval: false, songApproval: false, pin: '' };
 /** Max queued songs per singer (0 = unlimited) — set in Settings → Host controls. */
@@ -95,6 +95,9 @@ try {
     const i = saved.integrations as Record<string, unknown>;
     if (typeof i.musicbrainz === 'boolean') integrations.musicbrainz = i.musicbrainz;
     if (typeof i.autoCover === 'boolean') integrations.autoCover = i.autoCover;
+    for (const k of ['autoAudio', 'autoVideo', 'autoBackground'] as const) {
+      if (typeof i[k] === 'boolean') integrations[k] = i[k] as boolean;
+    }
   }
   if (saved.llm && typeof saved.llm === 'object') {
     const l = saved.llm as Record<string, unknown>;
@@ -161,7 +164,7 @@ const players = new Players(config.songsDir);
 const usdxScores = new UsdxScores(config.songsDir);
 setImmediate(rebuildBestBySong);
 const usdb = new UsdbClient(storeConfig);
-const store = new Store(usdb, config.songsDir);
+const store = new Store(usdb, config.songsDir, path.join(path.dirname(settingsPath), '.ultraqueue-downloads.json'));
 const app = express();
 app.use(express.json({ limit: '25mb' })); // backups can carry avatars + history
 
@@ -541,6 +544,7 @@ app.get('/api/library-videos', (_req, res) => {
     withVideo: library.songs.length - noVideo.length,
     fetchable: fetchable.map(s => ({ id: s.id, artist: s.artist, title: s.title, ytid: s.youtubeId })),
     noRef: noVideo.length - fetchable.length,
+    disabled: library.songs.filter(s => !s.videoRef && videoSpecs.has(s.id)).length,
     jobs: [...videoJobs.values()],
   });
 });
@@ -593,9 +597,10 @@ async function runVideoWorker() {
       const dir = ult ? path.dirname(ult) : null;
       try {
         if (!ult || !dir) { job.status = 'failed'; job.error = 'song not found'; continue; }
-        let videoFile = 'video.mp4';
+        // per-id file name so switching to a different video never reuses the old file
+        let videoFile = `video-${job.ytid}.mp4`;
         if (!fs.existsSync(path.join(dir, videoFile))) {
-          const got = await ytdlpVideo(job.ytid, path.join(dir, 'video'));
+          const got = await ytdlpVideo(job.ytid, path.join(dir, `video-${job.ytid}`));
           if (!got) { job.status = 'failed'; job.error = 'download failed'; continue; }
           videoFile = path.basename(got);
         }
@@ -613,6 +618,256 @@ async function runVideoWorker() {
   })().finally(() => { videoWorker = null; });
   return videoWorker;
 }
+
+// ---------- song media health: missing audio, backgrounds, video choice ----------
+interface MediaJob {
+  songId: string; artist: string; title: string;
+  status: 'queued' | 'downloading' | 'done' | 'failed';
+  error?: string; source?: string;
+}
+const audioJobs = new Map<string, MediaJob>();
+const bgJobs = new Map<string, MediaJob>();
+let audioWorker: Promise<void> | null = null;
+let bgWorker: Promise<void> | null = null;
+const ytRef = (spec: string, k: 'a' | 'v') => new RegExp(`(?:^|,)${k}=([A-Za-z0-9_-]{6,})`).exec(spec)?.[1] ?? null;
+const songSpec = (s: Song) => s.videoRef || videoSpecs.get(s.id) || '';
+const fileSafe = (x: string) => x.replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim().slice(0, 100);
+const queueJobs = (jobs: Map<string, MediaJob>, songs: Song[]) => {
+  let n = 0;
+  for (const s of songs) {
+    const j = jobs.get(s.id);
+    if (j && (j.status === 'queued' || j.status === 'downloading')) continue;
+    jobs.set(s.id, { songId: s.id, artist: s.artist, title: s.title, status: 'queued' });
+    n++;
+  }
+  return n;
+};
+
+app.get('/api/library-audio', (_req, res) => {
+  res.json({
+    missing: library.songs.filter(s => !s.hasAudio).map(s => ({ id: s.id, artist: s.artist, title: s.title })),
+    jobs: [...audioJobs.values()],
+  });
+});
+
+app.post('/api/library-audio/fetch', requirePin, (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? (req.body.ids as unknown[]).map(String) : null;
+  const queued = queueJobs(audioJobs, library.songs.filter(s => !s.hasAudio && (!ids || ids.includes(s.id))));
+  void runAudioWorker();
+  res.json({ ok: true, queued });
+});
+
+/** Source audio for songs without it: the chart's own YouTube refs first (a=, then v=), then a search. */
+async function runAudioWorker() {
+  if (audioWorker) return audioWorker;
+  audioWorker = (async () => {
+    for (const job of audioJobs.values()) {
+      if (job.status !== 'queued') continue;
+      job.status = 'downloading';
+      io.emit('media-jobs', { kind: 'audio', job });
+      const s = library.song(job.songId);
+      const ult = songUltPath(job.songId);
+      if (!s || !ult) { job.status = 'failed'; job.error = 'song not found'; continue; }
+      if (s.hasAudio) { job.status = 'done'; job.source = 'already present'; continue; }
+      const dir = path.dirname(ult);
+      const txt = fs.readFileSync(ult, 'utf8');
+      const tagged = /^#(?:MP3|AUDIO):(.+)$/m.exec(txt)?.[1]?.trim() ?? '';
+      const name = tagged && !/^https?:/i.test(tagged) ? tagged : `${fileSafe(s.artist)} - ${fileSafe(s.title)}.mp3`;
+      const outBase = path.join(dir, path.basename(name).replace(/\.[^.]+$/, ''));
+      const spec = songSpec(s);
+      const tries: [string, string][] = [];
+      const a = ytRef(spec, 'a'); const v = ytRef(spec, 'v');
+      if (a) tries.push([`https://www.youtube.com/watch?v=${a}`, 'chart audio (YouTube)']);
+      if (v && v !== a) tries.push([`https://www.youtube.com/watch?v=${v}`, 'chart video (YouTube)']);
+      tries.push([`ytsearch1:${primaryArtist(s.artist)} ${s.title} audio`, 'YouTube search']);
+      let got: string | null = null;
+      for (const [url, label] of tries) {
+        got = await ytdlpAudio(url, outBase);
+        if (got) { job.source = label; break; }
+      }
+      if (!got) { job.status = 'failed'; job.error = 'no downloadable audio found'; io.emit('media-jobs', { kind: 'audio', job }); continue; }
+      const file = path.basename(got);
+      const updates: Record<string, string> = { MP3: file };
+      if (/^#AUDIO:/m.test(txt)) updates.AUDIO = file;
+      if (file !== tagged) updateUltTags(ult, updates);
+      job.status = 'done';
+      library.scan(); broadcastParty();
+      io.emit('media-jobs', { kind: 'audio', job });
+      console.log(`Audio: sourced ${s.artist} - ${s.title} from ${job.source}`);
+    }
+  })().finally(() => { audioWorker = null; });
+  return audioWorker;
+}
+
+app.get('/api/library-backgrounds', (_req, res) => {
+  const missing = library.songs.filter(s => !s.hasBackground);
+  res.json({ total: library.songs.length, withBackground: library.songs.length - missing.length, missing: missing.length, jobs: [...bgJobs.values()] });
+});
+
+app.post('/api/library-backgrounds/fetch', requirePin, (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? (req.body.ids as unknown[]).map(String) : null;
+  const queued = queueJobs(bgJobs, library.songs.filter(s => !s.hasBackground && (!ids || ids.includes(s.id))));
+  void runBgWorker();
+  res.json({ ok: true, queued });
+});
+
+async function fetchImage(url: string, minBytes: number): Promise<Buffer | null> {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    return buf.length >= minBytes ? buf : null;
+  } catch { return null; }
+}
+
+/** Backgrounds: the song's music-video frame (HD YouTube thumbnail), else a large Deezer artist photo. */
+async function runBgWorker() {
+  if (bgWorker) return bgWorker;
+  bgWorker = (async () => {
+    let changed = false;
+    for (const job of bgJobs.values()) {
+      if (job.status !== 'queued') continue;
+      job.status = 'downloading';
+      const s = library.song(job.songId);
+      const ult = songUltPath(job.songId);
+      if (!s || !ult) { job.status = 'failed'; job.error = 'song not found'; continue; }
+      let img: Buffer | null = null;
+      const v = ytRef(songSpec(s), 'v');
+      if (v) { img = await fetchImage(`https://i.ytimg.com/vi/${v}/maxresdefault.jpg`, 15000); if (img) job.source = 'music video'; }
+      if (!img) {
+        try {
+          const name = primaryArtist(s.artist);
+          const dr = await fetch(`https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=3`, { signal: AbortSignal.timeout(10000) });
+          const d = await dr.json() as { data?: { name?: string; picture_xl?: string }[] };
+          const hit = (d.data ?? []).find(x => (x.name ?? '').toLowerCase() === name.toLowerCase());
+          if (hit?.picture_xl) { img = await fetchImage(hit.picture_xl, 15000); if (img) job.source = 'artist photo'; }
+        } catch { /* none */ }
+      }
+      if (!img) { job.status = 'failed'; job.error = 'no image found'; continue; }
+      fs.writeFileSync(path.join(path.dirname(ult), 'background.jpg'), img);
+      updateUltTags(ult, { BACKGROUND: 'background.jpg' });
+      job.status = 'done';
+      changed = true;
+    }
+    if (changed) { library.scan(); broadcastParty(); }
+  })().finally(() => { bgWorker = null; });
+  return bgWorker;
+}
+
+/** yt-dlp search without downloading (flat: one request). */
+function ytSearch(q: string, n: number): Promise<{ id: string; title: string; duration: number | null; channel: string }[]> {
+  return new Promise((resolve) => {
+    const child = spawn('yt-dlp', ['--flat-playlist', '--no-warnings', '--print', '%(id)s\t%(title)s\t%(duration)s\t%(channel)s', `ytsearch${n}:${q}`]);
+    let out = '';
+    const t = setTimeout(() => child.kill('SIGKILL'), 45000);
+    child.stdout.on('data', d => { out += d; });
+    child.stderr.resume();
+    child.on('close', () => {
+      clearTimeout(t);
+      resolve(out.split('\n').filter(Boolean).map(l => {
+        const [id, title, dur, channel] = l.split('\t');
+        return { id, title: title ?? '', duration: Number(dur) || null, channel: channel && channel !== 'NA' ? channel : '' };
+      }).filter(r => /^[A-Za-z0-9_-]{6,}$/.test(r.id)));
+    });
+    child.on('error', () => { clearTimeout(t); resolve([]); });
+  });
+}
+
+function audioSeconds(s: Song): Promise<number | null> {
+  const ult = songUltPath(s.id);
+  if (!ult || !s.audio) return Promise.resolve(s.lengthMs ? s.lengthMs / 1000 : null);
+  return new Promise((resolve) => {
+    const child = spawn('ffprobe', ['-v', 'quiet', '-show_entries', 'format=duration', '-of', 'csv=p=0', path.join(path.dirname(ult), s.audio!)]);
+    let out = '';
+    child.stdout.on('data', d => { out += d; });
+    child.on('close', () => resolve(Number(out.trim()) || null));
+    child.on('error', () => resolve(null));
+  });
+}
+
+app.get('/api/library/:id/video-search', async (req, res) => {
+  const s = library.song(req.params.id);
+  if (!s) return res.status(404).json({ error: 'not found' });
+  const artist = primaryArtist(s.artist);
+  const title = s.title.replace(/\s*[\[\(][^\]\)]*[\]\)]\s*/g, ' ').trim();
+  const [results, secs] = await Promise.all([ytSearch(`${artist} ${title} official video`, 8), audioSeconds(s)]);
+  const norm = (x: string) => mbNorm(x);
+  const scored = results.map(r => {
+    let score = 0;
+    const t = norm(r.title);
+    if (t.includes(norm(title))) score += 3;
+    if (t.includes(norm(artist)) || norm(r.channel).includes(norm(artist))) score += 2;
+    if (/vevo/i.test(r.channel) || norm(r.channel) === norm(artist)) score += 2;
+    if (/official\s+(music\s+)?video/i.test(r.title)) score += 2;
+    if (/lyric|karaoke|cover|live|remix|instrumental|reaction|8d|slowed|sped up|nightcore|tutorial/i.test(r.title)) score -= 4;
+    if (secs && r.duration) {
+      const diff = Math.abs(r.duration - secs);
+      score += diff <= 5 ? 3 : diff <= 15 ? 1 : diff > 40 ? -3 : 0;
+    }
+    return { ...r, score, thumb: `https://i.ytimg.com/vi/${r.id}/mqdefault.jpg` };
+  }).sort((a, b) => b.score - a.score);
+  res.json({ results: scored, current: ytRef(songSpec(s), 'v'), audioSeconds: secs });
+});
+
+/** Point a song at a chosen YouTube video (keeps the rest of the #VIDEO spec); optionally download it. */
+app.post('/api/library/:id/video', requirePin, (req, res) => {
+  const s = library.song(req.params.id);
+  const ult = songUltPath(req.params.id);
+  const ytid = String(req.body?.ytid ?? '');
+  if (!s || !ult) return res.status(404).json({ error: 'not found' });
+  if (!/^[A-Za-z0-9_-]{6,}$/.test(ytid)) return res.status(400).json({ error: 'valid ytid required' });
+  const spec = songSpec(s);
+  const parts = spec.includes('=') ? spec.split(',').filter(p => p && !p.startsWith('v=')) : [];
+  const next = [`v=${ytid}`, ...parts].join(',');
+  if (!updateUltTags(ult, { VIDEO: next })) return res.status(500).json({ error: 'failed to write file' });
+  videoSpecs.delete(s.id); saveVideoSpecs();
+  library.scan(); broadcastParty();
+  if (req.body?.download) {
+    videoJobs.set(s.id, { songId: s.id, artist: s.artist, title: s.title, ytid, status: 'queued' });
+    void runVideoWorker();
+  }
+  res.json({ ok: true, song: publicSong(library.song(s.id) ?? null) });
+});
+
+/** Disable/re-enable every music video at once (spec kept so it can be restored). */
+app.post('/api/library-videos/enabled', requirePin, (req, res) => {
+  const enabled = !!req.body?.enabled;
+  let n = 0;
+  for (const s of library.songs) {
+    const ult = songUltPath(s.id);
+    if (!ult) continue;
+    if (!enabled && s.videoRef) {
+      videoSpecs.set(s.id, s.videoRef);
+      if (updateUltTags(ult, { VIDEO: '' })) n++;
+    } else if (enabled && !s.videoRef && videoSpecs.has(s.id)) {
+      if (updateUltTags(ult, { VIDEO: videoSpecs.get(s.id)! })) { videoSpecs.delete(s.id); n++; }
+    }
+  }
+  saveVideoSpecs();
+  library.scan(); broadcastParty();
+  res.json({ ok: true, changed: n });
+});
+
+/** Opt-in automation from Settings → Library: fill missing audio / backgrounds / videos. */
+async function autoMedia() {
+  if (integrations.autoAudio) {
+    if (queueJobs(audioJobs, library.songs.filter(s => !s.hasAudio && audioJobs.get(s.id)?.status !== 'failed'))) void runAudioWorker();
+  }
+  if (integrations.autoBackground) {
+    if (queueJobs(bgJobs, library.songs.filter(s => !s.hasBackground && bgJobs.get(s.id)?.status !== 'failed'))) void runBgWorker();
+  }
+  if (integrations.autoVideo) {
+    let q = 0;
+    for (const s of fetchableVideos()) {
+      if (videoJobs.has(s.id)) continue;
+      videoJobs.set(s.id, { songId: s.id, artist: s.artist, title: s.title, ytid: s.youtubeId!, status: 'queued' });
+      q++;
+    }
+    if (q) void runVideoWorker();
+  }
+}
+setTimeout(() => void autoMedia(), 60_000);
+setInterval(() => void autoMedia(), 10 * 60_000);
 
 app.put('/api/library/:id/variants', (req, res) => {
   const a = library.song(req.params.id);
@@ -879,6 +1134,99 @@ app.post('/api/library/:id/fix-cover', async (req, res) => {
   res.json({ ok: true, source });
 });
 
+// ---------- bulk album fill (MusicBrainz recording search) ----------
+type MbRelease = { title?: string; status?: string; date?: string;
+  'release-group'?: { 'primary-type'?: string; 'secondary-types'?: string[] } };
+type MbRecording = { title?: string; score?: number;
+  'artist-credit'?: { name?: string; joinphrase?: string }[]; releases?: MbRelease[] };
+const mbNorm = (x: string) => x.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/\s*[\[\(][^\]\)]*[\]\)]\s*/g, ' ').replace(/['’`]/g, '').replace(/&/g, ' and ')
+  .replace(/[^a-z0-9]+/g, ' ').trim();
+/** Lower is better: studio album, soundtrack album, EP, single. Compilations/live are skipped. */
+const releaseTier = (r: MbRelease) => {
+  const g = r['release-group'] ?? {};
+  const sec = g['secondary-types'] ?? [];
+  if (r.status && r.status !== 'Official') return 9;
+  if (g['primary-type'] === 'Album' && sec.length === 0) return 0;
+  if (g['primary-type'] === 'Album' && sec.every(x => x === 'Soundtrack')) return 1;
+  if (g['primary-type'] === 'EP' && sec.length === 0) return 2;
+  if (g['primary-type'] === 'Single' && sec.length === 0) return 3;
+  return 9;
+};
+/** Earliest official release of the best tier containing this recording. */
+async function mbAlbumFor(artist: string, title: string) {
+  const straight = (x: string) => x.replace(/[’‘`]/g, "'").replace(/[“”]/g, '"');
+  const t = straight(title.replace(/\s*[\[\(][^\]\)]*[\]\)]\s*/g, ' ').trim() || title);
+  const a = straight(primaryArtist(artist));
+  const q = (x: string) => `"${x.replace(/[\\"]/g, '\\$&')}"`;
+  const nt = mbNorm(t), na = mbNorm(a), naTight = na.replace(/ /g, '');
+  let best = null as { album: string; year: string; tier: number; date: string } | null;
+  const consider = (recs: MbRecording[], tight: boolean) => {
+    for (const rec of recs) {
+      if ((rec.score ?? 0) < 70 || mbNorm(rec.title ?? '') !== nt) continue;
+      let credit = mbNorm((rec['artist-credit'] ?? []).map(c => (c.name ?? '') + (c.joinphrase ?? '')).join(''));
+      let want = na;
+      if (tight) { credit = credit.replace(/ /g, ''); want = naTight; }
+      if (!credit || (!credit.includes(want) && !want.includes(credit))) continue;
+      for (const rel of rec.releases ?? []) {
+        const tier = releaseTier(rel);
+        if (tier > 3 || !rel.title || /\b(remix(es)?|live|karaoke|instrumental|acoustic)\b/i.test(rel.title)) continue;
+        const date = rel.date || '9999';
+        if (!best || tier < best.tier || (tier === best.tier && date < best.date)) {
+          best = { album: rel.title, year: (rel.date ?? '').slice(0, 4), tier, date };
+        }
+      }
+    }
+  };
+  const search = async (query: string) => ((await mbFetch(`${MB}/recording?fmt=json&limit=100&query=${
+    encodeURIComponent(query)}`)) as { recordings?: MbRecording[] }).recordings ?? [];
+  consider(await search(`recording:${q(t)} AND artist:${q(a)}`), false);
+  // spelling differences in the artist ("N Sync" vs "NSYNC"): title-only search, space-insensitive artist match
+  if (!best) consider(await search(`recording:${q(t)}`), true);
+  return best;
+}
+const albumFill = {
+  running: false, dryRun: false, done: 0, total: 0, filled: 0, errors: 0, current: '', finishedAt: 0,
+  results: [] as { id: string; artist: string; title: string; album: string | null; year?: string; kind?: number }[],
+};
+async function runAlbumFill(dryRun: boolean, limit: number) {
+  const todo = library.songs.filter(s => !s.album?.trim()).slice(0, limit > 0 ? limit : undefined);
+  Object.assign(albumFill, { running: true, dryRun, done: 0, total: todo.length, filled: 0, errors: 0, current: '', finishedAt: 0, results: [] });
+  for (const s of todo) {
+    albumFill.current = `${s.artist} — ${s.title}`;
+    try {
+      let hit: Awaited<ReturnType<typeof mbAlbumFor>> = null;
+      for (let attempt = 0; ; attempt++) {
+        try { hit = await mbAlbumFor(s.artist, s.title); break; }
+        catch (e) { if (attempt >= 2) throw e; await new Promise(r => setTimeout(r, 3000 * (attempt + 1))); }
+      }
+      albumFill.results.push({ id: s.id, artist: s.artist, title: s.title, album: hit?.album ?? null, year: hit?.year, kind: hit?.tier });
+      const p = songUltPath(s.id);
+      if (hit && p) {
+        albumFill.filled++;
+        if (!dryRun) updateUltTags(p, { ALBUM: hit.album, ...(!s.year && hit.year ? { YEAR: hit.year } : {}) });
+      }
+    } catch { albumFill.errors++; }
+    albumFill.done++;
+  }
+  if (!dryRun && albumFill.filled) { library.scan(); broadcastParty(); }
+  Object.assign(albumFill, { running: false, current: '', finishedAt: Date.now() });
+}
+app.get('/api/library-albums/fill', (req, res) => {
+  res.json({ ...albumFill, results: req.query.results ? albumFill.results : undefined });
+});
+app.post('/api/library-albums/fill', (req, res) => {
+  if (!integrations.musicbrainz) {
+    return res.status(403).json({ error: 'MusicBrainz integration is disabled (Settings → Integrations)' });
+  }
+  const dryRun = !!req.body?.dryRun;
+  if (!dryRun && !pinOk(req)) {
+    return res.status(403).json({ error: 'host-pin', message: 'Host PIN required — enter it in Settings → Host controls.' });
+  }
+  if (!albumFill.running) void runAlbumFill(dryRun, Number(req.body?.limit) || 0);
+  res.json({ ...albumFill, running: true, results: undefined });
+});
+
 /** Apply metadata + cover art from a MusicBrainz release/release-group link. */
 app.post('/api/library/:id/musicbrainz', async (req, res) => {
   if (!integrations.musicbrainz) {
@@ -986,12 +1334,25 @@ interface ArtistInfo { title: string; extract: string; thumbnail?: string; artis
 
 /** Strip lint/decorator prefixes (★, *, !) so sorting/search/grouping treat "★N Sync" as "N Sync". */
 const cleanName = (s: string) => s.replace(/^[★☆*!_\s.\-–—]+/, '').trim() || s.trim();
+/** Loose artist+title identity used to spot store songs already in the library (mirrors web/src/api.ts). */
+const songMatchKey = (artist: string, title: string) => {
+  const norm = (x: string) => x.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/['’`]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+  return `${norm(primaryArtist(artist))}::${norm(title.replace(/\s*[\[\(][^\]\)]*[\]\)]\s*/g, ' '))}`;
+};
+const ownsSong = (artist: string, title: string) => {
+  const k = songMatchKey(artist, title);
+  return library.songs.some(s => songMatchKey(s.artist, s.title) === k);
+};
+/** Lead artist for profiles: "Calvin Harris feat. Ne-Yo" / "Elvis Presley vs. JXL" → first name. */
+const primaryArtist = (s: string) =>
+  cleanName(s).split(/\s+(?:[Ff]eat\.?|[Ff]eaturing|[Ff]t\.|[Vv]s\.?|x|[Ww]ith)\s+/)[0].trim() || cleanName(s);
 const artistInfoCache = new Map<string, ArtistInfo | null>();
 app.get('/api/artist-info', async (req, res) => {
   if (!integrations.musicbrainz) {
     return res.status(403).json({ error: 'MusicBrainz integration is disabled (Settings → Integrations)' });
   }
-  const name = cleanName(String(req.query.name ?? '').trim().slice(0, 100));
+  const name = primaryArtist(String(req.query.name ?? '').trim().slice(0, 100));
   if (!name) return res.status(400).json({ error: 'name required' });
   const key = name.toLowerCase();
   if (artistInfoCache.has(key)) {
@@ -1071,8 +1432,8 @@ app.post('/api/library/:id/normalize-artist', requirePin, (req, res) => {
 
 /** Artist profile: local discography + top tracks by party votes + sing history stats. */
 app.get('/api/artists/:name', (req, res) => {
-  const name = cleanName(decodeURIComponent(req.params.name)).toLowerCase();
-  const songs = library.songs.filter(s => cleanName(s.artist).toLowerCase() === name);
+  const name = primaryArtist(decodeURIComponent(req.params.name)).toLowerCase();
+  const songs = library.songs.filter(s => primaryArtist(s.artist).toLowerCase() === name);
   const votes = party.state.votes;
   const voteCount = (id: string) => votes[id]?.length ?? 0;
   const withVotes = songs.map(s => ({
@@ -1080,13 +1441,13 @@ app.get('/api/artists/:name', (req, res) => {
     votes: voteCount(s.id),
   })).sort((a, b) => b.votes - a.votes || cleanName(a.title ?? '').localeCompare(cleanName(b.title ?? '')));
 
-  const sung = combinedHistory().filter(e => cleanName(e.artist).toLowerCase() === name);
+  const sung = combinedHistory().filter(e => primaryArtist(e.artist).toLowerCase() === name);
   const best = sung.reduce((n, e) => Math.max(n, e.score ?? 0), 0);
   const singers = [...new Set(sung.map(e => e.singer))].slice(0, 8);
   const genres = [...new Set(songs.map(s => s.genre).filter(Boolean))].slice(0, 6);
 
   res.json({
-    artist: songs[0] ? cleanName(songs[0].artist) : cleanName(decodeURIComponent(req.params.name)),
+    artist: songs[0] ? primaryArtist(songs[0].artist) : primaryArtist(decodeURIComponent(req.params.name)),
     count: songs.length,
     songs: withVotes,
     topTracks: withVotes.filter(s => s.votes > 0).slice(0, 5),
@@ -1100,7 +1461,7 @@ app.get('/api/artists/:name', (req, res) => {
 /** Artist image lookup — Deezer first (square, high quality), Wikipedia as fallback. Cached. */
 const artistImageCache = new Map<string, string | null>();
 app.get('/api/artist-image', async (req, res) => {
-  const name = cleanName(String(req.query.name ?? '').trim().slice(0, 100));
+  const name = primaryArtist(String(req.query.name ?? '').trim().slice(0, 100));
   if (!name) return res.status(400).json({ error: 'name required' });
   const key = name.toLowerCase();
   if (artistImageCache.has(key)) {
@@ -1222,7 +1583,7 @@ app.put('/api/settings', requirePin, (req, res) => {
   const { usdbUser, usdbPass, llm, integrations: integ, labs: labCfg, queue: queueCfg, host: hostCfg, backup: backupCfg, usdx: usdxCfg } = (req.body ?? {}) as {
     usdbUser?: string; usdbPass?: string;
     llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
-    integrations?: { musicbrainz?: boolean; autoCover?: boolean };
+    integrations?: { musicbrainz?: boolean; autoCover?: boolean; autoAudio?: boolean; autoVideo?: boolean; autoBackground?: boolean };
     labs?: Partial<typeof labs>;
     queue?: { fairness?: boolean; maxPerSinger?: number; autopilot?: boolean };
     host?: { approval?: boolean; songApproval?: boolean; pin?: string };
@@ -1249,6 +1610,9 @@ app.put('/api/settings', requirePin, (req, res) => {
   if (integ && typeof integ === 'object') {
     if (integ.musicbrainz !== undefined) integrations.musicbrainz = !!integ.musicbrainz;
     if (integ.autoCover !== undefined) integrations.autoCover = !!integ.autoCover;
+    for (const k of ['autoAudio', 'autoVideo', 'autoBackground'] as const) {
+      if (integ[k] !== undefined) integrations[k] = !!integ[k];
+    }
     saved.integrations = { ...integrations };
   }
   if (labCfg && typeof labCfg === 'object') {
@@ -1569,17 +1933,71 @@ app.post('/api/store/login', async (_req, res) => {
   }
 });
 
+/**
+ * usdb filters are case-insensitive SQL LIKE substrings but exact on accents and
+ * punctuation ("Beyonce" ≠ "Beyoncé", "Guns N' Roses" ≠ "Guns N’ Roses", "NSYNC" ≠ "N Sync").
+ * Escalate through looser LIKE patterns until something matches, then keep only rows whose
+ * accent/punctuation/space-free text actually contains what was typed.
+ */
+async function storeSearchLoose(filters: Record<string, string>, order: string | undefined, page: number) {
+  const run = (f: Record<string, string>) =>
+    usdb.listSongs({ order: order || 'id', start: page * 50, limit: 50, filters: f });
+  const first = await run(filters);
+  const entries = Object.entries(filters).filter(([, v]) => v);
+  if (first.songs.length >= 50 || !entries.length) return first;
+  const tight = (x: string) => mbNorm(x).replace(/ /g, '');
+  const strip = (x: string) => x.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  const patterns = [
+    // punctuation → single-char wildcard, accented letters → wildcard
+    (v: string) => [...v].map(ch => /[a-z0-9 ]/i.test(ch) ? ch : '_').join('').replace(/[aeiou]/gi, '_'),
+    // missing/extra spaces: letters joined by %, vowels wildcarded
+    (v: string) => [...strip(v).replace(/[^a-z0-9]/gi, '')].map(ch => /[aeiou]/i.test(ch) ? '_' : ch).join('%'),
+  ];
+  const fieldOf = (k: string, x: StoreSong) => (k === 'title' ? x.title : x.artist);
+  // a few exact hits ("Celine Dion" in a duet credit) can hide the accented main artist,
+  // so the accent/punctuation-tolerant pass also runs then; the space-tolerant pass only on zero hits
+  const seen = new Set(first.songs.map(x => x.id));
+  const merged = [...first.songs];
+  for (const [n, make] of patterns.entries()) {
+    if (n > 0 && merged.length) break;
+    const loose = Object.fromEntries(entries.map(([k, v]) => [k, make(v)]));
+    if (entries.every(([k, v]) => loose[k] === v || loose[k].replace(/[_%]/g, '').length < 2)) continue;
+    const r = await run(loose);
+    for (const x of r.songs) {
+      if (!seen.has(x.id) && entries.every(([k, v]) => tight(fieldOf(k, x)).includes(tight(v)))) {
+        seen.add(x.id); merged.push(x);
+      }
+    }
+    if (merged.length > first.songs.length) {
+      return { songs: merged, total: merged.length < 50 ? merged.length : Math.max(first.total ?? 0, r.total ?? 0) };
+    }
+  }
+  return first;
+}
+
 app.get('/api/store/search', async (req, res) => {
   const { artist, title, order, start } = req.query as Record<string, string>;
   try {
     if (!(await store.ensureLogin())) {
       return res.status(401).json({ error: 'usdb login required — set usdbUser/usdbPass in config.json or USDX_USDB_USER/USDX_USDB_PASS' });
     }
+    const page = Math.max(0, Number(start ?? 0) || 0);
+    const q = String((req.query as Record<string, string>).q ?? '').trim();
+    if (q) {
+      // free text: match artist or title, artist hits first
+      const [a, t] = await Promise.all([
+        storeSearchLoose({ interpret: q }, order, page),
+        storeSearchLoose({ title: q }, order, page),
+      ]);
+      const seen = new Set<number>();
+      const songs = [...a.songs, ...t.songs].filter(x => !seen.has(x.id) && seen.add(x.id));
+      return res.json({ songs, total: (a.total ?? 0) + (t.total ?? 0), page, pageSize: 50,
+        more: a.songs.length >= 50 || t.songs.length >= 50 });
+    }
     const filters: Record<string, string> = {};
     if (artist) filters.interpret = artist;
     if (title) filters.title = title;
-    const page = Math.max(0, Number(start ?? 0) || 0);
-    const result = await usdb.listSongs({ order: order || 'id', start: page * 50, limit: 50, filters });
+    const result = await storeSearchLoose(filters, order, page);
     res.json({ ...result, page, pageSize: 50 });
   } catch (e) {
     res.status(502).json({ error: (e as Error).message });
@@ -1694,10 +2112,52 @@ app.delete('/api/store/jobs', (_req, res) => {
   res.json({ ok: true, jobs: [...store.jobs.values()] });
 });
 
+/** 30s preview clip for a store song: Deezer first, then iTunes. Cached briefly (Deezer links expire). */
+const previewCache = new Map<string, { url: string | null; at: number }>();
+async function findPreview(artist: string, title: string): Promise<string | null> {
+  const key = songMatchKey(artist, title);
+  const c = previewCache.get(key);
+  if (c && Date.now() - c.at < 10 * 60_000) return c.url;
+  const a = primaryArtist(artist);
+  const t = title.replace(/\s*[\[\(][^\]\)]*[\]\)]\s*/g, ' ').trim() || title;
+  const na = mbNorm(a);
+  const artistOk = (n?: string) => { const x = mbNorm(n ?? ''); return !!x && (x.includes(na) || na.includes(x)); };
+  let url: string | null = null;
+  try {
+    const dz = await fetch(`https://api.deezer.com/search/track?q=${encodeURIComponent(`artist:"${a}" track:"${t}"`)}&limit=5`)
+      .then(r => r.json()) as { data?: { preview?: string; artist?: { name?: string } }[] };
+    url = dz.data?.find(d => d.preview && artistOk(d.artist?.name))?.preview ?? null;
+  } catch { /* fall through to iTunes */ }
+  if (!url) {
+    try {
+      const it = await fetch(`https://itunes.apple.com/search?media=music&entity=song&limit=5&term=${encodeURIComponent(`${a} ${t}`)}`)
+        .then(r => r.json()) as { results?: { previewUrl?: string; artistName?: string }[] };
+      url = it.results?.find(r => r.previewUrl && artistOk(r.artistName))?.previewUrl ?? null;
+    } catch { /* no preview */ }
+  }
+  previewCache.set(key, { url, at: Date.now() });
+  return url;
+}
+app.get('/api/store/preview-audio', async (req, res) => {
+  const artist = String(req.query.artist ?? '').trim();
+  const title = String(req.query.title ?? '').trim();
+  if (!artist || !title) return res.status(400).json({ error: 'artist and title required' });
+  const url = await findPreview(artist, title);
+  if (!url) return res.status(404).json({ error: 'no preview available' });
+  res.redirect(302, url);
+});
+
 app.post('/api/store/download/:id', async (req, res) => {
   const id = Number(req.params.id);
+  const body = (req.body ?? {}) as { song?: StoreSong; force?: boolean };
+  if (body.song && !body.force && ownsSong(body.song.artist ?? '', body.song.title ?? '')) {
+    return res.status(409).json({ error: 'Already in your library' });
+  }
   try {
-    if (!(await store.ensureLogin())) {
+    let loggedIn: boolean;
+    // offline: queue anyway, the job holds until usdb is reachable
+    try { loggedIn = await store.ensureLogin(); } catch { loggedIn = true; }
+    if (!loggedIn) {
       return res.status(401).json({ error: 'usdb login required' });
     }
     const { song } = (req.body ?? {}) as { song?: StoreSong };
@@ -2192,7 +2652,7 @@ app.post('/api/party/queue/bulk', (req, res) => {
   // queueAdd unshifts, so iterate in reverse to preserve the requested order
   for (const id of [...songIds].reverse()) {
     const song = library.song(String(id));
-    if (song && party.queueAdd(song, 'bulk')) added++;
+    if (song?.hasAudio && party.queueAdd(song, 'bulk')) added++;
   }
   res.json({ ok: true, added });
 });
@@ -2201,6 +2661,7 @@ app.post('/api/party/queue', (req, res) => {
   const { voterId, name, songId, playerId, partner } = req.body ?? {};
   const song = songId ? library.song(String(songId)) : null;
   if (!song) return res.status(400).json({ error: 'valid songId required' });
+  if (!song.hasAudio) return res.status(409).json({ error: 'This song has no audio file yet — open it and tap "Find audio".' });
   const duetPartner = typeof partner === 'string' && partner.trim() ? partner.trim().slice(0, 40) : undefined;
   const by = name ? String(name).slice(0, 40) : String(voterId ?? 'someone');
   // per-singer queue cap — counts queue entries and pending requests alike
@@ -2878,6 +3339,7 @@ store.onJob = (job) => {
     // new files on disk → refresh the library
     const r = library.scan();
     broadcastParty();
+    setTimeout(() => void autoMedia(), 3000);
     console.log(`Store: downloaded usdb #${job.id} (${job.message}); library now ${r.songs} songs`);
   }
 };

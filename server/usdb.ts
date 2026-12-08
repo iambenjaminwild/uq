@@ -20,11 +20,12 @@ export interface StoreSong {
   creator: string;
   rating: string;
   sampleUrl: string;
+  audioUrl?: string;
 }
 
 export interface DownloadJob {
   id: number;
-  status: 'queued' | 'fetching' | 'downloading' | 'done' | 'error' | 'cancelled';
+  status: 'queued' | 'fetching' | 'downloading' | 'waiting' | 'done' | 'error' | 'cancelled';
   message: string;
   progress: number | null; // 0-100 while downloading media
   song?: StoreSong;
@@ -34,8 +35,28 @@ const stripTags = (s: string) =>
   s.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<')
    .replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").trim();
 
-const SONG_ROW_RE =
-  /<tr class="list_tr\d"\s+data-songid="(\d+)"\s+data-lastchange="(\d+)"[^>]*?>\s*<td(?:.*?<source src="(.*?)".*?)?><\/td>\s*<td[^>]*?><img src="(.*?)".*?><\/td>\s*<td[^>]*?>(.*?)<\/td>\s*<td[^>]*?><a href=[^>]*>(.*?)<\/td>\s*<td[^>]*?>(.*?)<\/td>\s*<td[^>]*?>(.*?)<\/td>\s*<td[^>]*?>(.*?)<\/td>\s*<td[^>]*?>(.*?)<\/td>\s*<td[^>]*?>(.*?)<\/td>\s*<td[^>]*?>(.*?)<\/td>\s*<td[^>]*?>(.*?)<\/td>/gs;
+/** Parse usdb list rows cell by cell (one row with odd markup must not swallow or drop its neighbours). */
+function parseSongRows(html: string): StoreSong[] {
+  const out: StoreSong[] = [];
+  for (const part of html.split(/<tr class="list_tr\d"/).slice(1)) {
+    const end = part.search(/<\/tr>/i);
+    const row = end >= 0 ? part.slice(0, end) : part;
+    const id = /data-songid="(\d+)"/.exec(row)?.[1];
+    if (!id) continue;
+    // cells: sample, cover, artist, title, genre, year, edition, golden notes, language, creator, rating
+    const cells = [...row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(m => m[1]);
+    if (cells.length < 4) continue;
+    const cell = (k: number) => stripTags(cells[k] ?? '');
+    out.push({
+      id: Number(id),
+      artist: cell(2), title: cell(3), genre: cell(4), year: cell(5), edition: cell(6),
+      goldenNotes: cell(7), language: cell(8), creator: cell(9), rating: cell(10),
+      sampleUrl: /<img src="([^"]*)"/.exec(cells[1] ?? '')?.[1] ?? '',
+      audioUrl: /<source src="([^"]*)"/.exec(cells[0] ?? '')?.[1] ?? '',
+    });
+  }
+  return out;
+}
 
 export class UsdbClient {
   private cookies = new Map<string, string>();
@@ -104,22 +125,7 @@ export class UsdbClient {
     if (/not logged in|Please login/i.test(html) && !this.loggedIn) {
       throw new Error('usdb: not logged in — check credentials');
     }
-    const songs: StoreSong[] = [];
-    for (const m of html.matchAll(SONG_ROW_RE)) {
-      songs.push({
-        id: Number(m[1]),
-        artist: stripTags(m[5] ?? ''),
-        title: stripTags(m[6] ?? ''),
-        genre: stripTags(m[7] ?? ''),
-        year: stripTags(m[8] ?? ''),
-        edition: stripTags(m[9] ?? ''),
-        goldenNotes: stripTags(m[10] ?? ''),
-        language: stripTags(m[11] ?? ''),
-        creator: stripTags(m[12] ?? ''),
-        rating: stripTags(m[13] ?? ''),
-        sampleUrl: m[4] ?? '',
-      });
-    }
+    const songs = parseSongRows(html);
     const totalM = /There are\s+(\d+)\s+results?/i.exec(html) ?? /(\d+)\s+results?/i.exec(html);
     return { songs, total: totalM ? Number(totalM[1]) : null };
   }
@@ -191,7 +197,7 @@ function safeName(s: string): string {
   return s.replace(/[\\/:*?"<>|\u001f-]/g, '').trim() || 'song';
 }
 
-function ytdlpAudio(
+export function ytdlpAudio(
   url: string, outBase: string,
   onProgress?: (pct: number) => void,
   signal?: AbortSignal,
@@ -237,6 +243,20 @@ async function directDownload(url: string, dest: string): Promise<boolean> {
   } catch { return false; }
 }
 
+/** Network-level failure: the job is held and retried once the connection is back. */
+class TransientError extends Error {}
+const NET_ERR_RE = /fetch failed|network|socket|timed? ?out|ECONN|EAI_AGAIN|ENOTFOUND|ENETUNREACH|EHOSTUNREACH|UND_ERR|terminated/i;
+function isTransient(e: unknown): boolean {
+  if (e instanceof TransientError) return true;
+  const err = e as { message?: string; cause?: { code?: string; message?: string } } | undefined;
+  return NET_ERR_RE.test(`${err?.message ?? ''} ${err?.cause?.code ?? ''} ${err?.cause?.message ?? ''}`);
+}
+const FINISHED: DownloadJob['status'][] = ['done', 'error', 'cancelled'];
+const sleep = (ms: number, signal: AbortSignal) => new Promise<void>(r => {
+  const t = setTimeout(r, ms);
+  signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true });
+});
+
 export class Store {
   jobs = new Map<number, DownloadJob>();
   onJob?: (job: DownloadJob) => void;
@@ -244,7 +264,61 @@ export class Store {
   private running = false;
   private aborts = new Map<number, AbortController>();
 
-  constructor(private client: UsdbClient, private songsDir: string) {}
+  /** statePath: where the download queue is saved so it survives restarts. */
+  constructor(private client: UsdbClient, private songsDir: string, private statePath?: string) {
+    this.restore();
+  }
+
+  private restore() {
+    if (!this.statePath || !fs.existsSync(this.statePath)) return;
+    try {
+      const saved = JSON.parse(fs.readFileSync(this.statePath, 'utf8')) as DownloadJob[];
+      for (const j of saved) {
+        if (!j || typeof j.id !== 'number') continue;
+        const unfinished = !FINISHED.includes(j.status);
+        this.jobs.set(j.id, { ...j, progress: null, ...(unfinished ? { status: 'queued', message: 'resuming after restart…' } : {}) });
+        if (unfinished) this.queue.push(j.id);
+      }
+      if (this.queue.length) setTimeout(() => void this.pump(), 5000);
+    } catch { /* unreadable state: start fresh */ }
+  }
+
+  private persist() {
+    if (!this.statePath) return;
+    try {
+      const all = [...this.jobs.values()];
+      const keep = [...all.filter(j => !FINISHED.includes(j.status)), ...all.filter(j => FINISHED.includes(j.status)).slice(-20)];
+      fs.writeFileSync(this.statePath + '.tmp', JSON.stringify(keep));
+      fs.renameSync(this.statePath + '.tmp', this.statePath);
+    } catch { /* best effort */ }
+  }
+
+  private emit(job: DownloadJob) {
+    this.persist();
+    this.onJob?.(job);
+  }
+
+  private async online(): Promise<boolean> {
+    try {
+      await fetch(this.client.cfg.baseUrl, { method: 'HEAD', signal: AbortSignal.timeout(8000) });
+      return true;
+    } catch { return false; }
+  }
+
+  /** Hold a job until usdb is reachable again (backoff 5s → 60s); returns early on cancel. */
+  private async holdUntilOnline(job: DownloadJob, signal: AbortSignal) {
+    this.client.reset();
+    let delay = 5000;
+    while (!signal.aborted) {
+      job.status = 'waiting';
+      job.message = 'connection lost — will resume automatically';
+      job.progress = null;
+      this.emit(job);
+      await sleep(delay, signal);
+      if (signal.aborted || await this.online()) return;
+      delay = Math.min(delay * 2, 60_000);
+    }
+  }
 
   status() {
     return {
@@ -264,6 +338,7 @@ export class Store {
     const job: DownloadJob = { id, status: 'queued', message: 'queued', progress: null, song };
     this.jobs.set(id, job);
     this.queue.push(id);
+    this.persist();
     void this.pump();
     return job;
   }
@@ -275,7 +350,7 @@ export class Store {
       this.queue = this.queue.filter(q => q !== id);
       job.status = 'cancelled';
       job.message = 'cancelled';
-      this.onJob?.(job);
+      this.emit(job);
       return true;
     }
     const ac = this.aborts.get(id);
@@ -285,36 +360,55 @@ export class Store {
 
   clearFinished() {
     for (const [k, v] of this.jobs) {
-      if (['done', 'error', 'cancelled'].includes(v.status)) this.jobs.delete(k);
+      if (FINISHED.includes(v.status)) this.jobs.delete(k);
     }
+    this.persist();
   }
 
   private async pump() {
     if (this.running) return;
     this.running = true;
     while (this.queue.length) {
-      const id = this.queue.shift()!;
-      const job = this.jobs.get(id)!;
-      if (job.status === 'cancelled') continue;
+      const id = this.queue[0];
+      const job = this.jobs.get(id);
+      if (!job || job.status === 'cancelled') { this.queue.shift(); continue; }
       const ac = new AbortController();
       this.aborts.set(id, ac);
+      let held = false;
       try {
         job.status = 'fetching';
         job.message = 'fetching chart…';
         job.progress = null;
+        this.emit(job);
         await this.download(id, job, ac.signal);
         if (ac.signal.aborted) {
           job.status = 'cancelled';
           job.message = 'cancelled';
         }
       } catch (e) {
-        job.status = ac.signal.aborted ? 'cancelled' : 'error';
-        job.message = ac.signal.aborted ? 'cancelled' : (e as Error).message;
+        if (ac.signal.aborted) {
+          job.status = 'cancelled';
+          job.message = 'cancelled';
+        } else if (isTransient(e)) {
+          held = true;
+        } else {
+          job.status = 'error';
+          job.message = (e as Error).message;
+        }
       } finally {
-        this.aborts.delete(id);
         job.progress = null;
       }
-      this.onJob?.(job);
+      if (held) {
+        // keep it at the head of the queue and retry once reconnected
+        await this.holdUntilOnline(job, ac.signal);
+        this.aborts.delete(id);
+        if (!ac.signal.aborted) continue;
+        job.status = 'cancelled';
+        job.message = 'cancelled';
+      }
+      this.aborts.delete(id);
+      this.queue.shift();
+      this.emit(job);
       // prune old done jobs lazily
       if (this.jobs.size > 200) {
         for (const [k, v] of this.jobs) {
@@ -327,7 +421,17 @@ export class Store {
   }
 
   private async download(id: number, job: DownloadJob, signal: AbortSignal) {
-    const txt = await this.client.getTxt(id);
+    if (!this.client.isLoggedIn() && !(await this.client.login())) throw new Error('usdb login failed');
+    let txt: string;
+    try {
+      txt = await this.client.getTxt(id);
+    } catch (e) {
+      if (isTransient(e)) throw e;
+      // usdb session may have expired: log in again and retry once
+      this.client.reset();
+      if (!(await this.client.login())) throw e;
+      txt = await this.client.getTxt(id);
+    }
     const headers = parseTxtHeaders(txt);
     const artist = headers['ARTIST'] || job.song?.artist || 'Unknown';
     const rawTitle = headers['TITLE'] || job.song?.title || `song-${id}`;
@@ -359,6 +463,7 @@ export class Store {
     // --- cover ---
     job.message = 'fetching cover…';
     const coverBuf = await this.client.cover(id);
+    if (!coverBuf && !(await this.online())) throw new TransientError('connection lost');
     const coverName = 'cover.jpg';
     if (coverBuf) fs.writeFileSync(path.join(dir, coverName), coverBuf);
     if (!headers['COVER'] && coverBuf) {
@@ -372,6 +477,12 @@ export class Store {
     for (const k of ['MP3', 'AUDIO', 'VIDEO', 'INSTRUMENTAL', 'VOCALS']) {
       const v = headers[k];
       if (v && /^https?:\/\//i.test(v)) mediaCandidates.push(v);
+    }
+    // usdb #VIDEO specs carry the YouTube source the chart was timed to: a=<audio id>, v=<video id>
+    const spec = headers['VIDEO'] || '';
+    for (const k of ['v', 'a']) {
+      const m = new RegExp(`(?:^|,)${k}=([A-Za-z0-9_-]{6,})`).exec(spec);
+      if (m) mediaCandidates.unshift(`https://www.youtube.com/watch?v=${m[1]}`);
     }
     try {
       const det = await this.client.detail(id);
@@ -399,12 +510,15 @@ export class Store {
       if (signal.aborted) break;
     }
 
+    if (!audioFile && !signal.aborted && !(await this.online())) throw new TransientError('connection lost');
+
     // last resort: YouTube search (same trick ultrastar-cli uses)
     if (!audioFile && !signal.aborted) {
       job.message = 'searching YouTube…';
       const outBase = path.join(dir, path.basename(wantAudioName).replace(/\.[^.]+$/, ''));
       const got = await ytdlpAudio(`ytsearch1:${artist} ${rawTitle}`, outBase, onProgress, signal);
       if (got) audioFile = path.basename(got);
+      if (!audioFile && !signal.aborted && !(await this.online())) throw new TransientError('connection lost');
     }
 
     // ensure #MP3 points at a real local file
