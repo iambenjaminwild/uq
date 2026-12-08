@@ -57,18 +57,62 @@
   .wrap { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
 
   /* nav */
-  nav {
+  .site-nav {
     position: sticky; top: 0; z-index: 50;
     backdrop-filter: blur(14px);
     background: var(--nav-bg);
     border-bottom: 1px solid var(--line);
   }
-  nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 62px; }
+  .site-nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 62px; }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; text-decoration: none; color: var(--text); }
   .brand img { height: 26px; width: auto; display: block; }
   .nav-links { display: flex; gap: 18px; align-items: center; }
   .nav-links a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; transition: color .15s; }
   .nav-links a:hover { color: var(--text); }
+  .nav-links a.btn-primary { color: #fff; }
+  .burger {
+    display: grid; place-items: center; width: 36px; height: 36px;
+    border: 1px solid var(--line); border-radius: 10px; background: transparent;
+    color: var(--muted); font-size: 19px; line-height: 1;
+    transition: color .15s, border-color .15s;
+  }
+  .burger:hover { color: var(--text); border-color: var(--accent); }
+
+  /* side drawer */
+  .scrim {
+    position: fixed; inset: 0; z-index: 90;
+    background: rgba(10,6,18,.55);
+    opacity: 0; pointer-events: none; transition: opacity .25s;
+  }
+  .scrim.open { opacity: 1; pointer-events: auto; }
+  .drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: 100;
+    width: min(320px, 84vw);
+    background: linear-gradient(165deg, #c7226b 0%, #8b5cf6 100%);
+    transform: translateX(105%);
+    transition: transform .32s cubic-bezier(.32,.72,.28,1);
+    padding: 26px 28px 30px;
+    box-shadow: -18px 0 50px rgba(0,0,0,.35);
+    display: flex; flex-direction: column;
+  }
+  .drawer.open { transform: translateX(0); }
+  .drawer .d-head { display: flex; justify-content: flex-end; margin-bottom: 20px; }
+  .drawer .d-close {
+    background: rgba(255,255,255,.15); border: none; color: #fff;
+    width: 36px; height: 36px; border-radius: 10px; font-size: 17px;
+    display: grid; place-items: center; cursor: url("cursor.svg") 4 4, pointer;
+  }
+  .drawer nav.d-links { display: flex; flex-direction: column; }
+  .drawer a {
+    display: flex; align-items: center; gap: 12px;
+    color: #fff; text-decoration: none;
+    font-size: 19px; font-weight: 700; padding: 11px 0;
+    opacity: .93; transition: opacity .15s, padding-left .15s;
+  }
+  .drawer a i { font-size: 16px; opacity: .85; }
+  .drawer a:hover { opacity: 1; padding-left: 6px; }
+  .drawer .d-foot { margin-top: auto; font-size: 12.5px; color: rgba(255,255,255,.75); }
+  .drawer .d-foot a { font-size: 12.5px; font-weight: 600; padding: 2px 0; }
   .theme-btn {
     display: grid; place-items: center; width: 36px; height: 36px;
     border: 1px solid var(--line); border-radius: 10px; background: transparent;
@@ -241,21 +285,40 @@
 </head>
 <body>
 
-<nav>
+<nav class="site-nav">
   <div class="wrap">
-    <a class="brand" href="/uq/"><img src="logo.png" alt="UltraQueue"><span>UltraQueue</span></a>
+    <a class="brand" href="/uq/"><img class="logo-img" src="logo.png" alt="UltraQueue" style="height:30px"></a>
     <div class="nav-links">
       <a href="/uq/docs/">Docs</a>
       <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
       <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode"><i class="bi bi-moon-fill"></i></button>
-      <a class="btn btn-primary" href="#quickstart"><i class="bi bi-rocket-takeoff"></i>Get started</a>
+      <a class="btn btn-primary" href="#quickstart">Get started</a>
+      <button class="burger" id="burger" aria-label="Open menu" title="Menu"><i class="bi bi-list"></i></button>
     </div>
   </div>
 </nav>
 
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="d-head">
+    <button class="d-close" id="drawerClose" aria-label="Close menu"><i class="bi bi-x-lg"></i></button>
+  </div>
+  <nav class="d-links">
+    <a href="#features"><i class="bi bi-grid"></i>Features</a>
+    <a href="#shots"><i class="bi bi-images"></i>Screenshots</a>
+    <a href="#modes"><i class="bi bi-diagram-3"></i>Stock vs patched</a>
+    <a href="#patch"><i class="bi bi-puzzle"></i>Get the patch</a>
+    <a href="#quickstart"><i class="bi bi-rocket-takeoff"></i>Quick start</a>
+    <a href="/uq/docs/"><i class="bi bi-book"></i>Documentation</a>
+    <a href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>GitHub</a>
+    <a href="https://github.com/iambenjaminwild/uq/releases"><i class="bi bi-tag"></i>Releases</a>
+  </nav>
+  <div class="d-foot">UltraQueue <a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.1.0" style="color:#fff;text-decoration:underline">v0.1.0</a> · MIT licensed</div>
+</aside>
+
 <header class="hero">
   <div class="wrap">
-    <img class="logo" src="logo.png" alt="UltraQueue">
+    <img class="logo logo-img" src="logo.png" alt="UltraQueue">
     <h1>Your karaoke party,<br>on <span class="grad">every phone</span>.</h1>
     <p class="sub">
       UltraQueue is a self-hosted companion for UltraStar Deluxe. Guests scan a QR code,
@@ -275,7 +338,7 @@
   </div>
 </header>
 
-<section class="reveal">
+<section class="reveal" id="features">
   <div class="wrap">
     <div class="section-head">
       <span class="eyebrow">The party layer</span>
@@ -317,7 +380,7 @@
   </div>
 </section>
 
-<section class="reveal" style="padding-top:0">
+<section class="reveal" id="shots" style="padding-top:0">
   <div class="wrap">
     <div class="section-head">
       <span class="eyebrow">See it</span>
@@ -335,7 +398,7 @@
   </div>
 </section>
 
-<section class="reveal" style="padding-top:0">
+<section class="reveal" id="modes" style="padding-top:0">
   <div class="wrap">
     <div class="section-head">
       <span class="eyebrow">Works with what you have</span>
@@ -460,8 +523,13 @@
   const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
 
   function apply(theme) {
-    if (theme === 'light') { root.setAttribute('data-theme', 'light'); icon.className = 'bi bi-sun-fill'; }
-    else { root.removeAttribute('data-theme'); icon.className = 'bi bi-moon-fill'; }
+    if (theme === 'light') {
+      root.setAttribute('data-theme', 'light'); icon.className = 'bi bi-sun-fill';
+      document.querySelectorAll('.logo-img').forEach(i => i.src = 'logo-light.png');
+    } else {
+      root.removeAttribute('data-theme'); icon.className = 'bi bi-moon-fill';
+      document.querySelectorAll('.logo-img').forEach(i => i.src = 'logo.png');
+    }
   }
   apply(stored || (prefersDark.matches ? 'dark' : 'light'));
 
@@ -474,6 +542,19 @@
     apply(next);
   });
 })();
+
+const drawer = document.getElementById('drawer');
+const scrim = document.getElementById('scrim');
+function setDrawer(open) {
+  drawer.classList.toggle('open', open);
+  scrim.classList.toggle('open', open);
+  drawer.setAttribute('aria-hidden', String(!open));
+}
+document.getElementById('burger').addEventListener('click', () => setDrawer(true));
+document.getElementById('drawerClose').addEventListener('click', () => setDrawer(false));
+scrim.addEventListener('click', () => setDrawer(false));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
+drawer.querySelectorAll('a').forEach(a => a.addEventListener('click', () => setDrawer(false)));
 
 document.querySelectorAll('.copy').forEach(btn => {
   btn.addEventListener('click', () => {
