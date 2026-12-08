@@ -60,10 +60,10 @@ python3 -m mkdocs build --strict
 1. Branch from `main`, keep commits focused.
 2. Say what changed and why; link the feature or bug it addresses.
 3. For USDX-facing changes, note whether stock USDX, the patched build, or
-   both are affected (see [Standard vs patched](docs/usdx-bridge/overview.md)).
+   both are affected (see [Standard vs patched](../usdx-bridge/overview.md)).
 4. Screenshots/short clips for UI changes are very welcome.
 
 ## Code of conduct
 
-Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md) —
+Participation is governed by the [Code of Conduct](code-of-conduct.md) —
 be kind, assume good faith, and keep karaoke drama off GitHub.
