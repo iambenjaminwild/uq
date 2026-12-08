@@ -44,36 +44,36 @@
 </script>
 <style>
   :root {
-    --bg: #0e0b14;
-    --bg-2: #151021;
-    --card: #191325;
-    --card-2: #211838;
-    --line: #2c2348;
+    --bg: #0c0913;
+    --bg-2: #130f1f;
+    --card: #181126;
+    --card-2: #201637;
+    --line: #2d2249;
     --text: #f4f0fd;
     --muted: #a99ecb;
-    --accent: #c7226b;
-    --accent-2: #8b5cf6;
+    --accent: #e0358f;
+    --accent-2: #5b8cff;
     --good: #34d399;
-    --nav-bg: rgba(14,11,20,.72);
-    --glow: rgba(199,34,107,.14);
-    --glow-2: rgba(139,92,246,.16);
+    --nav-bg: rgba(12,9,19,.72);
+    --glow: rgba(224,53,143,.15);
+    --glow-2: rgba(91,140,255,.17);
     --shadow: 0 18px 50px rgba(0,0,0,.45);
-    --code-bg: #16101f;
+    --code-bg: #150f20;
     color-scheme: dark;
   }
   [data-theme="light"] {
     --bg: #faf8fe;
-    --bg-2: #f2edfa;
+    --bg-2: #f1edfc;
     --card: #ffffff;
-    --card-2: #f4effc;
+    --card-2: #f3eefb;
     --line: #e2d9f2;
     --text: #171021;
     --muted: #5e547d;
     --nav-bg: rgba(250,248,254,.72);
-    --glow: rgba(199,34,107,.08);
-    --glow-2: rgba(139,92,246,.10);
+    --glow: rgba(224,53,143,.08);
+    --glow-2: rgba(91,140,255,.11);
     --shadow: 0 18px 45px rgba(60,30,110,.14);
-    --code-bg: #f4effc;
+    --code-bg: #f3eefb;
     color-scheme: light;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -124,7 +124,7 @@
   .drawer {
     position: fixed; top: 0; right: 0; bottom: 0; z-index: 100;
     width: min(320px, 84vw);
-    background: linear-gradient(165deg, #c7226b 0%, #8b5cf6 100%);
+    background: linear-gradient(165deg, var(--accent) 0%, var(--accent-2) 100%);
     transform: translateX(105%);
     transition: transform .32s cubic-bezier(.32,.72,.28,1);
     padding: 26px 28px 30px;
@@ -222,7 +222,7 @@
     border: 1px solid var(--line); border-radius: 16px; padding: 26px;
     transition: border-color .2s, transform .2s, box-shadow .2s;
   }
-  .card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: var(--shadow); }
+  .card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: var(--shadow), 0 0 0 1px var(--glow-2) inset; }
   .card .icon {
     width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center;
     background: linear-gradient(135deg, var(--glow), var(--glow-2));
@@ -408,7 +408,7 @@
         <p>A party screen for the TV with live scores and reactions — plus timed karaoke lyrics on every phone.</p>
       </div>
       <div class="card">
-        <div class="icon"><i class="bi bi-flask"></i></div>
+        <div class="icon"><i class="bi bi-share"></i></div>
         <h3>Labs</h3>
         <p>Opt-in experiments: AI song suggester, karaoke roulette, photo memories, phone-as-mic, and the USDX remote.</p>
       </div>
