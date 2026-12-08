@@ -36,10 +36,13 @@ function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.
   const sheetEl = useRef<HTMLElement | null>(null);
   const blockNative = useRef((ev: TouchEvent) => {
     if (startY.current == null || !sheetEl.current) return;
-    // Only claim real downward drags — preventing ANY touchmove (even 1px of
-    // finger jitter) cancels click synthesis, which made sheet buttons dead
-    // on real devices. ~8px sits under the tap slop browsers use.
-    if (ev.touches[0].clientY - startY.current > 8 && sheetEl.current.scrollTop <= 0 && ev.cancelable) ev.preventDefault();
+    // Only claim sustained downward drags — preventing touchmove (even a few
+    // px of thumb jitter) cancels click synthesis, which made sheet buttons
+    // dead on real devices. Require 12px of travel AND a downward latest
+    // move so a wobbly-but-upward finger still registers as a tap.
+    const dy = ev.touches[0].clientY - startY.current;
+    const stillDown = ev.touches[0].clientY > last.current.y + 1;
+    if (dy > 12 && stillDown && sheetEl.current.scrollTop <= 0 && ev.cancelable) ev.preventDefault();
   });
   const release = () => {
     sheetEl.current?.removeEventListener('touchmove', blockNative.current);
@@ -1250,7 +1253,12 @@ export default function App() {
               .then(() => showToast(`Added to ${f.replace(/\.upl$/i, '')}`)).catch(() => {});
             setLpSong(null);
           }}
-          onFav={() => { toggleFav(lpSong.id); setLpSong(null); }}
+          onFav={() => {
+            const was = favorites.has(lpSong.id);
+            toggleFav(lpSong.id);
+            showToast(was ? `Removed "${lpSong.title}" from favourites` : `★ Saved "${lpSong.title}" to favourites`);
+            setLpSong(null);
+          }}
           onArtist={() => { setArtistView(lpSong.artist); setLpSong(null); }}
           onDetails={() => { ensureName(); setSelected(lpSong); setLpSong(null); }}
         />
