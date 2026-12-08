@@ -9,7 +9,10 @@ order the queue (highest first) unless the host reorders manually.
 
 The queue sheet shows:
 
-- **Now playing** card when USDX reports one.
+- **Now playing** card when USDX reports one — with the patched build it
+  becomes the **sing-along sheet**: timed lyric lines track the `pos=`
+  playhead (auto-scrolling, slight lookahead so the current line reads
+  early), falling back to evenly-spaced untimed lyrics on stock USDX.
 - **Up next** list — position, `~Nm` ETA per row (sum of song durations
   ahead), votes, who added it, duet partner.
 - Drag the grip to reorder (host PIN). Tap the display icon to start a
