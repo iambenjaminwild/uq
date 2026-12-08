@@ -36,7 +36,10 @@ function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.
   const sheetEl = useRef<HTMLElement | null>(null);
   const blockNative = useRef((ev: TouchEvent) => {
     if (startY.current == null || !sheetEl.current) return;
-    if (ev.touches[0].clientY - startY.current > 0 && sheetEl.current.scrollTop <= 0 && ev.cancelable) ev.preventDefault();
+    // Only claim real downward drags — preventing ANY touchmove (even 1px of
+    // finger jitter) cancels click synthesis, which made sheet buttons dead
+    // on real devices. ~8px sits under the tap slop browsers use.
+    if (ev.touches[0].clientY - startY.current > 8 && sheetEl.current.scrollTop <= 0 && ev.cancelable) ev.preventDefault();
   });
   const release = () => {
     sheetEl.current?.removeEventListener('touchmove', blockNative.current);
