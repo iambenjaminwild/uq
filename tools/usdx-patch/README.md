@@ -2,8 +2,9 @@
 
 These files patch UltraStar Deluxe v2026.12.0 so UltraQueue can see and
 control playback. They are **not** part of the USDX build — apply them to a
-USDX source checkout, rebuild `game/ultrastardx`, and install it into
-`UltraStar Deluxe.app/Contents/MacOS/` (ad-hoc re-sign afterwards).
+USDX source checkout, rebuild `game/ultrastardx` (`ultrastardx.exe` on
+Windows), and install it over your USDX install — see the platform recipes
+below.
 
 ## What it does
 
@@ -61,6 +62,45 @@ cp tools/usdx-patch/UNowPlaying.pas tools/usdx-patch/URemoteCommands.pas src/bas
 cp game/ultrastardx "/Applications/UltraStar Deluxe.app/Contents/MacOS/ultrastardx"
 codesign --force --deep --sign - "/Applications/UltraStar Deluxe.app"
 ```
+
+## Rebuild recipe (Windows, MSYS2)
+
+USDX builds natively on Windows through MSYS2 + Free Pascal. From an
+**MSYS2 UCRT64** shell:
+
+```sh
+# one-time setup -------------------------------------------------------------
+# install MSYS2 (https://www.msys2.org) and the FPC "Win32 cross-to-Win64"
+# installer (https://www.freepascal.org) so you get the Win64 RTL units
+pacman -S base-devel mingw-w64-ucrt-x86_64-toolchain \
+  mingw-w64-ucrt-x86_64-autotools mingw-w64-ucrt-x86_64-cmake \
+  mingw-w64-ucrt-x86_64-meson mingw-w64-ucrt-x86_64-ninja \
+  mingw-w64-ucrt-x86_64-git mingw-w64-ucrt-x86_64-ntldd \
+  mingw-w64-ucrt-x86_64-nasm patch
+# add to ~/.bash_profile, then restart the shell:
+#   export PATH="${PATH}:/c/FPC/3.2.2/bin/i386-win32"
+#   export FPCCFG="/c/FPC/3.2.2/bin/i386-win32/fpc.cfg"
+#   export FPCDIR="/c/FPC/3.2.2"
+
+# patch + build --------------------------------------------------------------
+git clone https://github.com/UltraStar-Deluxe/USDX usdx-src
+cd usdx-src && git checkout v2026.12.0
+git apply /path/to/usdx-companion/tools/usdx-patch/usdx-bridge.patch
+cp tools/usdx-patch/UNowPlaying.pas tools/usdx-patch/URemoteCommands.pas src/base/
+make -C dists/windows install   # builds/bundles the DLLs USDX links against
+./autogen.sh && ./configure && make -j4
+# -> game/ultrastardx.exe
+```
+
+Deploy: copy the contents of `game/` over an installed USDX
+(e.g. `C:\Program Files (x86)\UltraStar Deluxe\`) — or zip `game/` for a
+portable build. No code-signing needed on Windows.
+
+**Networking note:** the bridge talks to UltraQueue through files in the
+*songs root* (`usdx-command.ucmd`, `usdx-nowplaying.json`, …). If UQ runs on a
+NAS and USDX on Windows, mount the NAS share (e.g. via Samba) as the USDX
+songs folder so both sides see the same directory — the UQ docker-compose
+setup already exposes `/volume1/docker/ultrastar` for exactly this.
 
 Note: `usdx-bridge.patch` covers all edits to *existing* files (the `uses`
 clauses, the `ultrastardx.dpr` unit entries and the hook calls). The two new
