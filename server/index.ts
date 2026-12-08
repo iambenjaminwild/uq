@@ -16,7 +16,7 @@ import QRCode from 'qrcode';
 import type { StoreSong } from './usdb.js';
 import { getChart } from './charts.js';
 import { checkUpdates, installUpdate, updateJob, REPO_URL } from './updates.js';
-import { updateUltTags, setTxtBackupDir, timedLyrics } from './ult.js';
+import { updateUltTags, setTxtBackupDir, timedLyrics, type TimedLyrics } from './ult.js';
 import { Players, AVATAR_PRESET_URLS } from './players.js';
 import { UsdxScores, type UsdxScoreEvent } from './usdxscores.js';
 import * as webpushNs from 'web-push';
@@ -74,7 +74,7 @@ setTxtBackupDir(path.join(UQ_DATA_DIR, '.ultraqueue-txt-backups'));
 const llmConfig: { enabled: boolean; baseUrl: string; model: string; key: string } =
   { enabled: false, baseUrl: '', model: '', key: '' };
 const integrations = { musicbrainz: true, autoCover: true, autoAudio: false, autoVideo: false, autoBackground: false };
-const labs = { enabled: false, suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false };
+const labs = { enabled: false, suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false, teams: false, sharecard: false };
 const host = { approval: false, songApproval: false, pin: '' };
 /** Max queued songs per singer (0 = unlimited) — set in Settings → Host controls. */
 let queueMaxPerSinger = 0;
@@ -238,10 +238,27 @@ function publicPlaylist(p: ReturnType<Library['rescanPlaylists']>[number]) {
   };
 }
 
+/** Tonight's pooled team scores — summed from history entries with scores. */
+function teamTotals() {
+  const since = Date.now() - 24 * 60 * 60 * 1000;
+  const teamOf = (name?: string) =>
+    name ? players.list().find(p => p.name === name)?.team : undefined;
+  let red = 0, blue = 0;
+  for (const e of uqHistory) {
+    if (e.at < since) continue;
+    if (e.score && teamOf(e.singer) === 'red') red += e.score;
+    if (e.score && teamOf(e.singer) === 'blue') blue += e.score;
+    if (e.score2 && teamOf(e.partner) === 'red') red += e.score2;
+    if (e.score2 && teamOf(e.partner) === 'blue') blue += e.score2;
+  }
+  return { red, blue };
+}
+
 function partyPayload() {
   return {
     ...party.snapshot(library),
     pendingCount: players.list().filter(p => p.pending).length + party.state.pendingRequests.length,
+    ...(labOn('teams') ? { teams: teamTotals() } : {}),
   };
 }
 
@@ -257,7 +274,16 @@ party.onChange(broadcastParty);
 // a song starts/ends. We poll it and broadcast changes to clients.
 const NOWPLAYING_FILE = path.join(config.songsDir, 'usdx-nowplaying.json');
 let lastNpRaw: string | null = null;
-interface NpResultPlayer { name: string; score: number; golden: number; line: number; rating: number }
+interface NpResultPlayer { name: string; score: number; golden: number; line: number; rating: number; team?: 'red' | 'blue' }
+const UQ_RATING_NAMES = ['Tone Deaf', 'Amateur', 'Wannabe', 'Hopeful', 'Rising Star', 'Lead Singer', 'Superstar', 'ULTRASTAR'];
+/** The UQ team a USDX slot name belongs to (matches usdxName first, then display name). */
+function teamOfUsdxName(usdxName: string): 'red' | 'blue' | undefined {
+  if (!labOn('teams')) return undefined;
+  const list = players.list();
+  return (list.find(x => x.usdxName === usdxName) ?? list.find(x => x.name === usdxName))?.team;
+}
+/** Last finished result — feeds the share-card endpoint after the score screen closes. */
+let lastResult: { at: number; artist: string; title: string; songId: string | null; players: NpResultPlayer[] } | null = null;
 let lastNpPayload: {
   state: string; artist: string; title: string; songId: string | null;
   screen?: string; paused?: boolean; result?: { players: NpResultPlayer[] };
@@ -298,6 +324,7 @@ function readNowPlaying() {
         golden: Number(kv.get(`p${i}golden`)) || 0,
         line: Number(kv.get(`p${i}line`)) || 0,
         rating: Number(kv.get(`p${i}rating`)) || 0,
+        ...(teamOfUsdxName(name) ? { team: teamOfUsdxName(name) } : {}),
       });
     }
     result = { players };
@@ -327,7 +354,9 @@ function readNowPlaying() {
   io.emit('usdxNow', lastNpPayload);
   maybeAutoAdvance(prevState, state);
   if (prevState !== 'result' && state === 'result' && result) {
+    lastResult = { at: Date.now(), artist, title, songId, players: result.players };
     applyResultScores(result, songId, artist, title);
+    sendResultPushes(result, songId);
     if (usdxAutoContinue > 0) {
       const seen = lastNpRaw;
       setTimeout(() => {
@@ -487,7 +516,7 @@ function songUltPath(id: string): string | null {
 const EDITABLE_TAGS = ['ARTIST', 'TITLE', 'ALBUM', 'GENRE', 'YEAR', 'LANGUAGE', 'BPM', 'COMMENT', 'TAGS', 'VIDEO', 'COVER', 'AUDIO', 'MP3', 'BACKGROUND'] as const;
 
 /** Timed lyric lines for the phone sing-along view (labs). Cached per file mtime. */
-const lyricsCache = new Map<string, { mtime: number; lines: { t: number; text: string }[] }>();
+const lyricsCache = new Map<string, { mtime: number; data: TimedLyrics }>();
 app.get('/api/lyrics/:id', (req, res) => {
   const ultPath = songUltPath(req.params.id);
   if (!ultPath) return res.status(404).json({ error: 'not found' });
@@ -496,12 +525,12 @@ app.get('/api/lyrics/:id', (req, res) => {
   try { mtime = fs.statSync(ultPath).mtimeMs; } catch { /* stays 0 */ }
   const hit = lyricsCache.get(id);
   if (!hit || hit.mtime !== mtime) {
-    lyricsCache.set(id, { mtime, lines: timedLyrics(ultPath) });
+    lyricsCache.set(id, { mtime, data: timedLyrics(ultPath) });
     if (lyricsCache.size > 200) lyricsCache.delete(lyricsCache.keys().next().value!);
   }
-  const lines = lyricsCache.get(id)!.lines;
-  if (!lines.length) return res.status(404).json({ error: 'no timed lyrics' });
-  res.json({ lines });
+  const data = lyricsCache.get(id)!.data;
+  if (!data.lines.length) return res.status(404).json({ error: 'no timed lyrics' });
+  res.json({ ...data, duet: data.lines.some(l => l.part) });
 });
 
 app.put('/api/library/:id', (req, res) => {
@@ -2505,7 +2534,12 @@ function syncUsdxPlayers() {
         avatarFile = `usdx-pavatar${slot}${ext}`;
         fs.copyFileSync(av, path.join(config.songsDir, avatarFile));
       }
-      return `${slot}|${name}|${avatarFile}|${usdxColorIndex(p.color)}`;
+      // team mode paints the roster red/blue instead of personal colours —
+      // USDX slot colours double as the team marker on the name screen
+      const colorIdx = labOn('teams') && p.team
+        ? (p.team === 'red' ? 2 : 12)
+        : usdxColorIndex(p.color);
+      return `${slot}|${name}|${avatarFile}|${colorIdx}`;
     });
     const tmp = USDX_PLAYERS_FILE + '.tmp';
     fs.writeFileSync(tmp, lines.join('\n') + '\n');
@@ -2563,11 +2597,12 @@ app.post('/api/players/:id/host', requirePin, (req, res) => {
 });
 
 app.patch('/api/players/:id', (req, res) => {
-  const { name, color, usdxName } = req.body ?? {};
+  const { name, color, usdxName, team } = req.body ?? {};
   const p = players.update(req.params.id, {
     name: typeof name === 'string' ? name : undefined,
     color: typeof color === 'string' ? color : undefined,
     usdxName: usdxName === null || typeof usdxName === 'string' ? usdxName : undefined,
+    team: team === 'red' || team === 'blue' || team === null ? team : undefined,
   });
   if (!p) return res.status(404).json({ error: 'not found' });
   syncUsdxPlayers();
@@ -2911,6 +2946,74 @@ function checkPushAlerts() {
     });
   }
 }
+
+/** Score reveals: ping each singer when the score screen posts their result. */
+function sendResultPushes(result: { players: NpResultPlayer[] }, songId: string | null) {
+  if (!pushSubs.size) return;
+  for (const p of result.players) {
+    const uq = players.list().find(x => x.usdxName === p.name)?.name ?? p.name;
+    const alertKey = `result:${songId ?? uq}:${p.score}`;
+    for (const sub of pushSubs.values()) {
+      if (sub.name !== uq && sub.name !== p.name) continue;
+      if (pushLastAlerted.get(sub.endpoint) === alertKey) continue;
+      pushLastAlerted.set(sub.endpoint, alertKey);
+      const rating = UQ_RATING_NAMES[p.rating] ?? '';
+      const body = `${uq} scored ${p.score.toLocaleString()}${rating ? ` — ${rating}` : ''}`;
+      void webpush.sendNotification(
+        { endpoint: sub.endpoint, keys: sub.keys } as webpushNs.PushSubscription,
+        JSON.stringify({ title: 'UltraQueue', body, tag: 'uq-score' }),
+      ).catch((e: { statusCode?: number }) => {
+        if (e?.statusCode === 404 || e?.statusCode === 410) { pushSubs.delete(sub.endpoint); savePushSubs(); }
+      });
+    }
+  }
+}
+
+// ---------- post-song share card (labs) ----------
+// Server-rendered SVG of the last result; phones rasterise it to PNG for sharing.
+const escXml = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+function shareCardSvg(r: NonNullable<typeof lastResult>): string {
+  const W = 1200, H = 630;
+  const song = r.songId ? library.song(r.songId) : null;
+  let coverEl = '';
+  if (song?.cover) {
+    const cp = path.join(config.songsDir, path.dirname(r.songId!), song.cover);
+    try {
+      const buf = fs.readFileSync(cp);
+      const mime = /\.png$/i.test(song.cover) ? 'image/png' : 'image/jpeg';
+      coverEl = `<image href="data:${mime};base64,${buf.toString('base64')}" x="0" y="0" width="${H}" height="${H}" preserveAspectRatio="xMidYMid slice" clip-path="url(#cclip)"/>`;
+    } catch { /* no cover — fine */ }
+  }
+  const rows = r.players.slice(0, 6).map((p, i) => {
+    const y = 268 + i * 62;
+    const tc = p.team === 'red' ? '#ef4444' : p.team === 'blue' ? '#3b82f6' : '#a99ecb';
+    return `<text x="560" y="${y}" font-size="30" fill="#a99ecb">${i + 1}</text>` +
+      `<text x="610" y="${y}" font-size="34" font-weight="600" fill="${tc}">${escXml(p.name)}</text>` +
+      `<text x="1150" y="${y}" font-size="34" font-weight="700" fill="#f2edfa" text-anchor="end">${p.score.toLocaleString()}</text>` +
+      `<text x="1150" y="${y + 26}" font-size="20" fill="#c9b8f5" text-anchor="end">${escXml(UQ_RATING_NAMES[p.rating] ?? '')}</text>`;
+  }).join('\n');
+  const date = new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="-apple-system,Segoe UI,sans-serif">
+<defs><clipPath id="cclip"><rect width="${H}" height="${H}" rx="0"/></clipPath>
+<linearGradient id="fade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0e0b14" stop-opacity=".35"/><stop offset="1" stop-color="#0e0b14"/></linearGradient>
+<radialGradient id="glow" cx=".8" cy=".1" r=".9"><stop offset="0" stop-color="#c7226b" stop-opacity=".35"/><stop offset=".6" stop-color="#0e0b14" stop-opacity="0"/></radialGradient></defs>
+<rect width="${W}" height="${H}" fill="#0e0b14"/>
+${coverEl}<rect width="${W}" height="${H}" fill="url(#fade)"/><rect width="${W}" height="${H}" fill="url(#glow)"/>
+<text x="520" y="110" font-size="26" letter-spacing="4" fill="#c7226b" font-weight="700">ULTRAQUEUE</text>
+<text x="520" y="172" font-size="52" font-weight="800" fill="#f2edfa">${escXml(r.title || 'Unknown song')}</text>
+<text x="520" y="218" font-size="30" fill="#a99ecb">${escXml(r.artist)}</text>
+${rows}
+<text x="520" y="${H - 40}" font-size="22" fill="#7d6f9e">${date}</text>
+</svg>`;
+}
+
+app.get('/api/sharecard', (_req, res) => {
+  if (!labOn('sharecard')) return res.status(403).json({ error: 'Share card is off (Settings → Labs)' });
+  if (!lastResult) return res.status(404).json({ error: 'no result yet — finish a song first' });
+  res.type('image/svg+xml').send(shareCardSvg(lastResult));
+});
 
 // ---------- party photo memories (labs) ----------
 // The jumbotron's crowd cam posts a frame every so often; they surface on

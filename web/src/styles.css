@@ -1513,6 +1513,42 @@ html { background: var(--bg); }
 }
 .nps-line.active { color: var(--text); font-weight: 700; font-size: 19px; transform: scale(1.03); }
 .nps-line.past { opacity: .55; }
+/* duet parts — P1 violet, P2 pink */
+.nps-line.part1 { color: #b6a6ea; }
+.nps-line.part2 { color: #eaa4cc; }
+.nps-line.part1.active { color: #8b5cf6; }
+.nps-line.part2.active { color: #ec4899; }
+.nps-duet-legend { display: flex; gap: 10px; justify-content: center; margin: 0 0 6px; }
+.duet-chip {
+  font-size: 12px; font-weight: 700; padding: 4px 12px; border-radius: 999px;
+  letter-spacing: .4px;
+}
+.duet-chip.p1 { background: rgba(139, 92, 246, .18); color: #a78bfa; }
+.duet-chip.p2 { background: rgba(236, 72, 153, .15); color: #ec4899; }
+.nps-result-name.team-red { color: #f87171; }
+.nps-result-name.team-blue { color: #60a5fa; }
+
+/* team mode */
+.team-board { display: flex; align-items: stretch; gap: 10px; margin: 4px 0 16px; }
+.team-card {
+  flex: 1; border-radius: 14px; padding: 12px 14px; text-align: center;
+  border: 1px solid;
+}
+.team-card.red { background: rgba(239, 68, 68, .1); border-color: rgba(239, 68, 68, .35); }
+.team-card.blue { background: rgba(59, 130, 246, .1); border-color: rgba(59, 130, 246, .35); }
+.team-card.red .team-label { color: #f87171; }
+.team-card.blue .team-label { color: #60a5fa; }
+.team-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .8px; }
+.team-score { font-size: 24px; font-weight: 800; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.team-vs { align-self: center; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; }
+.team-row { display: flex; gap: 8px; align-items: center; margin: 6px 0 10px; }
+.team-chip {
+  border: 1px solid var(--line, #3a3550); background: transparent; color: var(--text);
+  border-radius: 999px; padding: 5px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.team-chip.red { color: #f87171; }
+.team-chip.blue { color: #60a5fa; }
+.team-chip.selected { border-color: currentColor; background: rgba(255, 255, 255, .06); }
 .remote-row { display: flex; align-items: center; gap: 8px; }
 
 /* ---------- Pending approvals button ---------- */

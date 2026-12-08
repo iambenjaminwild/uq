@@ -44,6 +44,14 @@ The gear opens a page-style settings sheet. Main page groups:
   install (checkouts update via `git pull`, Docker/source-free installs
   download the release tarball; rebuilds and restarts itself).
 
+Under **Labs**:
+
+- **Team mode** — assign players to the red or blue team on the Players
+  page; tonight's pooled scores show there, result rows tint by team, and
+  roster sync paints USDX slot colours to match each side.
+- **Share card** — after a song ends, the result view gets a *Share card*
+  button that renders the scores into a PNG you can save or send.
+
 ## Host PIN
 
 Many actions ask for the host PIN — it's what stops a guest from pausing

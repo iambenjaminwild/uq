@@ -84,6 +84,11 @@ icon (with iOS splash screens generated for every device size). On iOS
 this is also what enables web-push notifications and camera/mic features.
 No app-store build needed.
 
+On Android there's also a native wrapper: **`ultraqueue.apk`** on each
+[GitHub release](https://github.com/iambenjaminwild/uq/releases) is a
+WebView shell — sideload it, enter your server URL once
+(`http://<your-ip>:8484`), and it opens straight into the app.
+
 ## Reverse proxy / HTTPS
 
 UQ works fine on plain LAN HTTP for everything **except** the phone-as-mic

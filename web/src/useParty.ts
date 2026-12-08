@@ -29,6 +29,8 @@ export function useParty(): PartyState | null {
 
 export interface UsdxResultPlayer {
   name: string; score: number; golden: number; line: number; rating: number;
+  /** team-mode side, resolved server-side from the UQ roster (labs) */
+  team?: 'red' | 'blue';
 }
 
 export interface UsdxNow {

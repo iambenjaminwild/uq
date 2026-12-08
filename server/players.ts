@@ -22,6 +22,8 @@ export interface Player {
   pending?: boolean;
   /** marked as the host device — only one player can hold this */
   host?: boolean;
+  /** team-mode assignment (labs) — red or blue side for pooled scores */
+  team?: 'red' | 'blue';
 }
 
 const COLORS = ['#8b5cf6', '#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#ec4899', '#14b8a6', '#f97316'];
@@ -182,7 +184,7 @@ export class Players {
     return p;
   }
 
-  update(id: string, fields: { name?: string; color?: string; usdxName?: string | null }): Player | null {
+  update(id: string, fields: { name?: string; color?: string; usdxName?: string | null; team?: 'red' | 'blue' | null }): Player | null {
     const p = this.players.get(id);
     if (!p) return null;
     if (fields.name) p.name = fields.name.slice(0, 40);
@@ -190,6 +192,9 @@ export class Players {
     if (fields.usdxName !== undefined) {
       const v = (fields.usdxName ?? '').trim().slice(0, 60);
       if (v) p.usdxName = v; else delete p.usdxName;
+    }
+    if (fields.team !== undefined) {
+      if (fields.team) p.team = fields.team; else delete p.team;
     }
     this.save();
     return p;

@@ -168,6 +168,7 @@ export default function App() {
   const [labs, setLabs] = useState<Labs>({
     enabled: false, suggester: false, cleanup: false, remote: false,
     jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false,
+    teams: false, sharecard: false,
   });
   const [profileFor, setProfileFor] = useState<string | null>(null);
   const [rouletteOpen, setRouletteOpen] = useState(false);
@@ -1149,6 +1150,7 @@ export default function App() {
             <button className="close" onClick={() => setShowPlayers(false)}><i className="bi bi-x-lg" /></button>
             <div className="body">
               <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} onProfile={setProfileFor}
+                labs={labs} teams={party?.teams}
                 onOpenBoards={() => { setTab('boards'); setShowPlayers(false); }} />
             </div>
           </div>
@@ -1162,6 +1164,7 @@ export default function App() {
         <NowPlayingModal
           np={usdxNow && (usdxNow.state === 'playing' || usdxNow.state === 'result') ? usdxNow : null}
           singAlong
+          shareCard={labs.enabled && labs.sharecard}
           fallbackSong={nowSong}
           party={party} history={historyEntries}
           reactionsEnabled={labs.enabled && labs.jumbotron && labs.reactions}
@@ -1497,11 +1500,13 @@ function WelcomeModal({ onJoined, onGuest }: {
   );
 }
 
-function PlayersView({ activePlayer, onActiveChange, onProfile, onOpenBoards }: {
+function PlayersView({ activePlayer, onActiveChange, onProfile, onOpenBoards, labs, teams }: {
   activePlayer: Player | null;
   onActiveChange: (p: Player | null) => void;
   onProfile?: (name: string) => void;
   onOpenBoards?: () => void;
+  labs?: Labs;
+  teams?: { red: number; blue: number };
 }) {
   const [board, setBoard] = useState<LeaderboardEntry[] | null>(null);
   const [newName, setNewName] = useState('');
@@ -1515,6 +1520,7 @@ function PlayersView({ activePlayer, onActiveChange, onProfile, onOpenBoards }: 
   const [editName, setEditName] = useState('');
   const [editColor, setEditColor] = useState('');
   const [editUsdx, setEditUsdx] = useState('');
+  const [editTeam, setEditTeam] = useState<'red' | 'blue' | ''>('');
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const applyAvatar = async (id: string, dataUrl: string) => {
@@ -1629,6 +1635,7 @@ function PlayersView({ activePlayer, onActiveChange, onProfile, onOpenBoards }: 
     setEditName(p.name);
     setEditColor(p.color);
     setEditUsdx(p.usdxName ?? '');
+    setEditTeam(p.team ?? '');
     setAvatarFor(null);
   };
 
@@ -1640,6 +1647,7 @@ function PlayersView({ activePlayer, onActiveChange, onProfile, onOpenBoards }: 
         name: editName.trim() || editing.name,
         color: editColor,
         usdxName: editUsdx.trim() || null,
+        team: editTeam || null,
       });
       if (activePlayer?.id === editing.id) {
         setPlayerId(editing.id);
@@ -1668,6 +1676,20 @@ function PlayersView({ activePlayer, onActiveChange, onProfile, onOpenBoards }: 
   return (
     <div className="players-view">
       <h1 className="page-title">Players</h1>
+
+      {labs?.enabled && labs.teams && teams && (
+        <div className="team-board">
+          <div className="team-card red">
+            <div className="team-label"><i className="bi bi-flag-fill" /> Red</div>
+            <div className="team-score">{teams.red.toLocaleString()}</div>
+          </div>
+          <div className="team-vs">tonight</div>
+          <div className="team-card blue">
+            <div className="team-label"><i className="bi bi-flag-fill" /> Blue</div>
+            <div className="team-score">{teams.blue.toLocaleString()}</div>
+          </div>
+        </div>
+      )}
 
       <div className="player-active">
         {activePlayer ? (
@@ -1767,6 +1789,18 @@ function PlayersView({ activePlayer, onActiveChange, onProfile, onOpenBoards }: 
           <p className="muted small" style={{ margin: '4px 0 8px' }}>
             Leave blank to match scores by display name. Set this to the player-slot name shown in USDX.
           </p>
+          {labs?.enabled && labs.teams && (
+            <div className="team-row">
+              <span className="muted small" style={{ alignSelf: 'center' }}>Team:</span>
+              {(['', 'red', 'blue'] as const).map(t => (
+                <button key={t || 'none'}
+                  className={`team-chip ${t || 'none'} ${editTeam === t ? 'selected' : ''}`}
+                  onClick={() => setEditTeam(t)}>
+                  {t ? <><i className="bi bi-flag-fill" /> {t}</> : 'None'}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="edit-actions">
             <button className="btn" onClick={() => setEditing(null)}>Cancel</button>
             <button className="btn primary" onClick={saveEdit} disabled={busy}>Save</button>
@@ -2605,6 +2639,10 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
               label="Phone as mic" desc="Streams the phone mic to USDX via the bridge script — needs HTTPS or localhost." />
             <Toggle on={labs.photos} disabled={!labs.enabled || !labs.jumbotron} onChange={() => toggleLab('photos')}
               label="Photo memories" desc="Crowd-cam snapshots through the night land on the recap card. Needs Jumbotron + crowd cam on." />
+            <Toggle on={labs.teams} disabled={!labs.enabled} onChange={() => toggleLab('teams')}
+              label="Team mode" desc="Red vs Blue — assign players on this page, scores pool per team. USDX roster sync paints slot colours to match." />
+            <Toggle on={labs.sharecard} disabled={!labs.enabled} onChange={() => toggleLab('sharecard')}
+              label="Share card" desc="Score-screen results become a shareable image — tap Share card on the result view to save or send it." />
 
           </div>
           {labs.enabled && labs.mic && (
@@ -4221,15 +4259,16 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
 
 const REACTIONS = ['👏', '❤️', '🔥', '😂', '🎉', '😮', '🎤', '⭐'];
 
-function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, singAlong, onOpenSong, onClose }: {
+function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, singAlong, shareCard, onOpenSong, onClose }: {
   np: UsdxNow | null; fallbackSong: Song | null;
   party: PartyState | null; history: HistoryEntry[];
-  reactionsEnabled: boolean; singAlong?: boolean;
+  reactionsEnabled: boolean; singAlong?: boolean; shareCard?: boolean;
   onOpenSong: (s: Song) => void; onClose: () => void;
 }) {
   const songId = np?.songId ?? fallbackSong?.id ?? null;
   const [song, setSong] = useState<Song | null>(null);
-  const [timed, setTimed] = useState<{ t: number; text: string }[] | null>(null);
+  const [timed, setTimed] = useState<{ t: number; text: string; part?: number }[] | null>(null);
+  const [duetMeta, setDuetMeta] = useState<{ p1Name?: string; p2Name?: string }>({});
   const [elapsed, setElapsed] = useState(() => Math.max(0, Date.now() - (np?.at ?? 0)));
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const lyricsRef = useRef<HTMLDivElement | null>(null);
@@ -4243,7 +4282,10 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
     posAnchor.current = { pos: np?.pos ?? -1, at: Date.now() };
     if (songId) api.song(songId).then(setSong).catch(() => {});
     if (songId && singAlong) {
-      api.lyrics(songId).then(d => setTimed(d.lines)).catch(() => setTimed(null));
+      api.lyrics(songId).then(d => {
+        setTimed(d.lines);
+        setDuetMeta(d.duet ? { p1Name: d.p1Name, p2Name: d.p2Name } : {});
+      }).catch(() => setTimed(null));
     }
   }, [songId, np?.at, singAlong]);
 
@@ -4270,9 +4312,11 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
   const posMs = posAnchor.current.pos >= 0 ? elapsed : elapsed - (song?.startMs ?? 0);
   const posS = posMs / 1000;
   let lyrics: string[];
+  let lyricParts: (number | undefined)[] | null = null;
   let active = -1;
   if (timed && timed.length) {
     lyrics = timed.map(l => l.text);
+    lyricParts = timed.map(l => l.part);
     // small lookahead: flip to the line just before its first syllable
     // lands so it reads as current rather than catching up
     for (let i = 0; i < timed.length; i++) {
@@ -4289,6 +4333,31 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
     if (active < 0) return;
     lyricsRef.current?.children[active]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [active]);
+
+  // fetch the server-rendered share card, rasterise to PNG, share or download
+  const shareResult = async () => {
+    try {
+      const svg = await api.sharecardSvg();
+      const img = new Image();
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = 1200; c.height = 630;
+      c.getContext('2d')!.drawImage(img, 0, 0, 1200, 630);
+      const blob = await new Promise<Blob | null>(r => c.toBlob(r, 'image/png'));
+      if (!blob) return;
+      const file = new File([blob], `ultraqueue-${Date.now()}.png`, { type: 'image/png' });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file] }).catch(() => {});
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = file.name;
+        a.click();
+        URL.revokeObjectURL(a.href);
+      }
+    } catch { /* no result yet / lab off */ }
+  };
 
   const histEntry = history.find(e => e.songId && e.songId === songId);
   const queueEntry = party?.queue.find(q => q.songId === songId);
@@ -4321,7 +4390,7 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
             <div className="nps-result">
               {np.result.players.map((p, i) => (
                 <div className="nps-result-row" key={i}>
-                  <span className="nps-result-name">{p.name}</span>
+                  <span className={`nps-result-name ${p.team ? `team-${p.team}` : ''}`}>{p.name}</span>
                   <span className="nps-result-rating">{RATING_NAMES[p.rating] ?? ''}</span>
                   <span className="nps-result-score">{p.score.toLocaleString()}</span>
                 </div>
@@ -4345,10 +4414,17 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
               ))}
             </div>
           )}
+          {lyricParts?.some(Boolean) && (
+            <div className="nps-duet-legend">
+              <span className="duet-chip p1">P1{duetMeta.p1Name || duetSingers[0] ? ` · ${duetMeta.p1Name || duetSingers[0]}` : ''}</span>
+              <span className="duet-chip p2">P2{duetMeta.p2Name || duetSingers[1] ? ` · ${duetMeta.p2Name || duetSingers[1]}` : ''}</span>
+            </div>
+          )}
           {lyrics.length > 0 ? (
             <div className="nps-lyrics" ref={lyricsRef}>
               {lyrics.map((l, i) => (
-                <div key={i} className={`nps-line ${i === active ? 'active' : i < active ? 'past' : ''}`}>{l}</div>
+                <div key={i}
+                  className={`nps-line ${lyricParts?.[i] ? `part${lyricParts[i]}` : ''} ${i === active ? 'active' : i < active ? 'past' : ''}`}>{l}</div>
               ))}
             </div>
           ) : (
@@ -4356,13 +4432,18 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
               No lyrics in this song file — grab the mic and wing it.
             </p>
           )}
-          {song && (
-            <div className="actions" style={{ justifyContent: 'center', marginTop: 10 }}>
+          <div className="actions" style={{ justifyContent: 'center', marginTop: 10 }}>
+            {song && (
               <button className="btn small" onClick={() => onOpenSong(song)}>
                 <i className="bi bi-info-circle" /> Song details
               </button>
-            </div>
-          )}
+            )}
+            {shareCard && np?.state === 'result' && np.result && (
+              <button className="btn small" onClick={shareResult}>
+                <i className="bi bi-share" /> Share card
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

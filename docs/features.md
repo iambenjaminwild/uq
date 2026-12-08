@@ -30,6 +30,11 @@ and the **patched build** from `tools/usdx-patch`.
 | MusicBrainz fix/metadata | ✅ | ✅ | Internet; Integrations on |
 | Feat. normaliser, library cleanup | ✅ | ✅ | — |
 | Self-update from GitHub releases | ✅ | ✅ | Internet; host PIN to install |
+| Duet-aware sing-along lyrics | ✅ | ✅ | `P1:`/`P2:` markers in the chart |
+| Team mode (red vs blue, pooled scores) | ✅ (labs) | ✅ | Bridge for roster colours |
+| Post-song share card | ✅ (labs) | ✅ | Bridge for live results |
+| Score-reveal push notifications | ✅ | ✅ | Patched USDX score screen |
+| Android app (WebView wrapper) | ✅ | ✅ | APK on each GitHub release |
 | Jumbotron party screen | — | screen-aware slides | Patch for `screen=` |
 | Now-playing sync | — | ✅ | Patch |
 | Live scores + results | — | ✅ | Patch |

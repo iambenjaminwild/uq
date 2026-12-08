@@ -16,7 +16,8 @@ Socket.IO carries realtime state (`party`, `usdxNow`, `toast`, `react`,
 | `GET /api/library-backgrounds` · `POST …/fetch` | Background coverage + fetch job |
 | `GET /api/library-albums/fill` · `POST …/fill` | MusicBrainz album-info backfill |
 | `PUT/DELETE /api/library/:id/variants` | Grouped copies (duet/live variants) |
-| `GET /api/lyrics/:id` | Phrase-timed lyric lines `{t, text}` |
+| `GET /api/lyrics/:id` | Phrase-timed lyric lines `{t, text, part?}` — `part` 1/2 marks duet lines |
+| `GET /api/sharecard` | Server-rendered SVG of the last result (share-card lab) |
 | `GET /media/{audio,cover,background,video}/:id` | Streams (Range on audio) |
 
 ## Artists

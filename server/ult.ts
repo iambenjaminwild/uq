@@ -19,9 +19,10 @@ function parseHeader(text: string): { tags: RawTags; rest: string } {
   let restStart = -1;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].replace(/^﻿/, '');
-    // note data begins at the first ':' line; keep scanning afterwards for
+    // note data begins at the first non-# line (P1:/P2: duet part markers
+    // can precede the first ':' note line); keep scanning afterwards for
     // stray #TAG lines — some charts carry #COVER/#TAGS below the notes
-    if (restStart === -1 && line.startsWith(':')) restStart = i;
+    if (restStart === -1 && !line.startsWith('#') && line.trim() !== '') restStart = i;
     if (!line.startsWith('#')) continue;
     const colon = line.indexOf(':');
     if (colon === -1) continue;
@@ -184,26 +185,36 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
  */
 /** Central backup dir for original .txt files — set once at startup. */
 let txtBackupDir: string | null = null;
-/** Timed lyric lines for the sing-along view: phrase start seconds + joined text. */
-export function timedLyrics(ultPath: string): { t: number; text: string }[] {
+/** Timed lyric lines for the sing-along view: phrase start seconds + joined text.
+ *  Duet charts carry `P1:`/`P2:` part markers between note blocks — each line
+ *  gets `part` so the phone view can colour who sings it. */
+export interface TimedLyrics {
+  lines: { t: number; text: string; part?: number }[];
+  /** #DUETSINGERP1/#DUETSINGERP2 names when the chart declares them */
+  p1Name?: string;
+  p2Name?: string;
+}
+export function timedLyrics(ultPath: string): TimedLyrics {
   let buf: Buffer;
   try {
     buf = fs.readFileSync(ultPath);
   } catch {
-    return [];
+    return { lines: [] };
   }
   const { tags, rest } = parseHeader(decodeUlt(buf));
   const bpm = Number.parseFloat(tags['BPM'] ?? '');
-  if (!Number.isFinite(bpm) || bpm <= 0) return [];
+  if (!Number.isFinite(bpm) || bpm <= 0) return { lines: [] };
   const gap = (Number.parseFloat(tags['GAP'] ?? '') || 0) / 1000;
   const spb = 60 / (bpm * 4);
 
-  const lines: { t: number; text: string }[] = [];
+  const lines: TimedLyrics['lines'] = [];
   let cur: string[] = [];
   let curT = -1;
+  let part = 0;
   const flush = () => {
     const text = cur.join('').replace(/\s+/g, ' ').trim();
-    if (text && curT >= 0) lines.push({ t: Math.round(curT * 100) / 100, text });
+    if (text && curT >= 0)
+      lines.push({ t: Math.round(curT * 100) / 100, text, ...(part > 0 ? { part } : {}) });
     cur = []; curT = -1;
   };
   for (const raw of rest.split('\n')) {
@@ -211,7 +222,10 @@ export function timedLyrics(ultPath: string): { t: number; text: string }[] {
     const line = raw.replace(/^\s+/, '');
     if (!line.trim()) continue;
     if (line === 'E' || line.startsWith('E ')) break;
-    if (line[0] === '-' || /^P\d/.test(line)) { flush(); continue; }
+    // P1:/P2: switch the singing part in duet charts
+    const pm = /^P\s*(\d+)/.exec(line);
+    if (pm) { flush(); part = +pm[1]; continue; }
+    if (line[0] === '-') { flush(); continue; }
     // note line: [type char] <start> <dur> <pitch> [extra nums] <text…>
     // single space after pitch = continuation syllable; double space =
     // new word — the second space is part of the syllable, keep it
@@ -227,7 +241,11 @@ export function timedLyrics(ultPath: string): { t: number; text: string }[] {
     cur.push(text);
   }
   flush();
-  return lines;
+  return {
+    lines,
+    ...(tags['DUETSINGERP1'] ? { p1Name: tags['DUETSINGERP1'] } : {}),
+    ...(tags['DUETSINGERP2'] ? { p2Name: tags['DUETSINGERP2'] } : {}),
+  };
 }
 
 export function setTxtBackupDir(dir: string) { txtBackupDir = dir; }

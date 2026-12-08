@@ -1,0 +1,17 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'uk.co.benjaminwild.ultraqueue'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'uk.co.benjaminwild.ultraqueue'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.2'
+    }
+}
