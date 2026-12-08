@@ -7,16 +7,41 @@
 <meta name="description" content="Self-hosted, mobile-first karaoke party app for UltraStar Deluxe. Browse the library, run the queue from every phone, and keep the night running.">
 <style>
   :root {
-    --bg: #0d0b14;
-    --bg-2: #14101f;
-    --card: #1a1526;
-    --card-2: #211a33;
-    --line: #2d2545;
-    --text: #f2eefb;
-    --muted: #a79ec4;
-    --accent: #8b5cf6;
-    --accent-2: #ec4899;
+    --bg: #0e0b14;
+    --bg-2: #151021;
+    --card: #191325;
+    --card-2: #211838;
+    --line: #2c2348;
+    --text: #f4f0fd;
+    --muted: #a99ecb;
+    --accent: #c7226b;
+    --accent-2: #8b5cf6;
     --good: #34d399;
+    --nav-bg: rgba(14,11,20,.72);
+    --glow: rgba(199,34,107,.14);
+    --glow-2: rgba(139,92,246,.16);
+    --shadow: 0 18px 50px rgba(0,0,0,.45);
+    --code-bg: #16101f;
+    --qr-fg: #0e0b14;
+    --qr-bg: #f4f0fd;
+    color-scheme: dark;
+  }
+  [data-theme="light"] {
+    --bg: #faf8fe;
+    --bg-2: #f2edfa;
+    --card: #ffffff;
+    --card-2: #f4effc;
+    --line: #e2d9f2;
+    --text: #171021;
+    --muted: #5e547d;
+    --nav-bg: rgba(250,248,254,.72);
+    --glow: rgba(199,34,107,.08);
+    --glow-2: rgba(139,92,246,.10);
+    --shadow: 0 18px 45px rgba(60,30,110,.14);
+    --code-bg: #f4effc;
+    --qr-fg: #171021;
+    --qr-bg: #ffffff;
+    color-scheme: light;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html { scroll-behavior: smooth; }
@@ -26,51 +51,67 @@
     color: var(--text);
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
+    transition: background .25s ease, color .25s ease;
   }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
 
   /* nav */
   nav {
     position: sticky; top: 0; z-index: 50;
-    backdrop-filter: blur(12px);
-    background: rgba(13,11,20,.75);
+    backdrop-filter: blur(14px);
+    background: var(--nav-bg);
     border-bottom: 1px solid var(--line);
   }
-  nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 60px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; text-decoration: none; color: var(--text); }
-  .brand img { height: 26px; }
-  .nav-links { display: flex; gap: 22px; align-items: center; }
+  nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 62px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; text-decoration: none; color: var(--text); }
+  .brand img { height: 26px; width: auto; display: block; }
+  .nav-links { display: flex; gap: 20px; align-items: center; }
   .nav-links a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; transition: color .15s; }
   .nav-links a:hover { color: var(--text); }
+  .theme-btn {
+    display: grid; place-items: center; width: 36px; height: 36px;
+    border: 1px solid var(--line); border-radius: 10px; background: transparent;
+    color: var(--muted); cursor: pointer; font-size: 16px;
+    transition: color .15s, border-color .15s;
+  }
+  .theme-btn:hover { color: var(--text); border-color: var(--accent); }
+
   .btn {
     display: inline-block; padding: 10px 20px; border-radius: 10px;
     font-weight: 600; font-size: 14px; text-decoration: none;
-    transition: transform .15s, box-shadow .15s;
+    transition: transform .15s, box-shadow .15s, border-color .15s;
   }
-  .btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; }
-  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(139,92,246,.4); }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    color: #fff; box-shadow: 0 4px 18px var(--glow);
+  }
+  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 8px 26px var(--glow); }
   .btn-ghost { border: 1px solid var(--line); color: var(--text); }
   .btn-ghost:hover { border-color: var(--accent); }
 
   /* hero */
-  .hero { padding: 96px 0 72px; text-align: center; position: relative; overflow: hidden; }
+  .hero { padding: 88px 0 72px; text-align: center; position: relative; overflow: hidden; }
   .hero::before {
     content: ""; position: absolute; inset: 0;
     background:
-      radial-gradient(600px 300px at 20% 0%, rgba(139,92,246,.22), transparent 60%),
-      radial-gradient(600px 300px at 80% 0%, rgba(236,72,153,.18), transparent 60%);
+      radial-gradient(640px 320px at 18% -5%, var(--glow), transparent 62%),
+      radial-gradient(640px 320px at 82% -5%, var(--glow-2), transparent 62%);
     pointer-events: none;
   }
-  .hero img.logo { height: 72px; margin-bottom: 28px; }
-  .hero h1 { font-size: clamp(34px, 5vw, 56px); font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
+  .hero .wrap { position: relative; }
+  .hero img.logo {
+    height: 108px; width: auto; margin-bottom: 30px;
+    filter: drop-shadow(0 10px 30px var(--glow));
+  }
+  .hero h1 { font-size: clamp(34px, 5.2vw, 58px); font-weight: 800; letter-spacing: -0.025em; line-height: 1.08; }
   .hero h1 .grad {
-    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    background: linear-gradient(92deg, var(--accent), var(--accent-2));
     -webkit-background-clip: text; background-clip: text; color: transparent;
   }
-  .hero p.sub { max-width: 620px; margin: 20px auto 36px; font-size: 18px; color: var(--muted); }
+  .hero p.sub { max-width: 640px; margin: 20px auto 34px; font-size: 18px; color: var(--muted); }
   .hero .cta { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
 
-  .badges { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 28px; }
+  .badges { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 30px; }
   .badge {
     font-size: 12.5px; font-weight: 600; color: var(--muted);
     border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px;
@@ -78,40 +119,51 @@
   }
   .badge b { color: var(--text); font-weight: 700; }
 
+  /* reveal */
+  .reveal { opacity: 0; transform: translateY(18px); transition: opacity .5s ease, transform .5s ease; }
+  .reveal.on { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .reveal { opacity: 1; transform: none; transition: none; }
+    html { scroll-behavior: auto; }
+  }
+
   /* sections */
-  section { padding: 72px 0; }
-  .section-head { text-align: center; max-width: 640px; margin: 0 auto 48px; }
-  .section-head h2 { font-size: 32px; font-weight: 800; letter-spacing: -0.01em; }
+  section { padding: 68px 0; }
+  .section-head { text-align: center; max-width: 660px; margin: 0 auto 46px; }
+  .section-head h2 { font-size: clamp(26px, 3.4vw, 34px); font-weight: 800; letter-spacing: -0.015em; }
   .section-head p { color: var(--muted); margin-top: 12px; }
-  .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--accent-2); }
+  .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; color: var(--accent); }
 
   /* feature grid */
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 18px; }
   .card {
     background: linear-gradient(180deg, var(--card), var(--bg-2));
     border: 1px solid var(--line); border-radius: 16px; padding: 26px;
-    transition: border-color .2s, transform .2s;
+    transition: border-color .2s, transform .2s, box-shadow .2s;
   }
-  .card:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: var(--shadow); }
   .card .icon {
-    width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
-    background: rgba(139,92,246,.15); font-size: 20px; margin-bottom: 16px;
+    width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--glow), var(--glow-2));
+    border: 1px solid var(--line); font-size: 20px; margin-bottom: 16px;
   }
   .card h3 { font-size: 17px; margin-bottom: 8px; }
   .card p { font-size: 14px; color: var(--muted); }
   .card p code { background: var(--card-2); padding: 1px 6px; border-radius: 6px; font-size: 12.5px; color: var(--text); }
 
   /* screenshots */
-  .shots { display: flex; gap: 18px; overflow-x: auto; padding-bottom: 12px; scroll-snap-type: x mandatory; }
+  .shots { display: flex; gap: 18px; overflow-x: auto; padding: 6px 4px 16px; scroll-snap-type: x mandatory; }
   .shots figure { flex: 0 0 auto; scroll-snap-align: start; }
   .shots img {
     height: 380px; width: auto; border-radius: 18px;
-    border: 1px solid var(--line); box-shadow: 0 16px 50px rgba(0,0,0,.5);
+    border: 1px solid var(--line); box-shadow: var(--shadow);
+    transition: transform .25s;
   }
+  .shots img:hover { transform: translateY(-4px); }
   .shots figcaption { text-align: center; font-size: 12.5px; color: var(--muted); margin-top: 10px; }
 
   /* bridge split */
-  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: stretch; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
   @media (max-width: 760px) { .split { grid-template-columns: 1fr; } }
   .panel { border: 1px solid var(--line); border-radius: 16px; padding: 30px; background: var(--card); }
   .panel h3 { font-size: 19px; margin-bottom: 14px; display: flex; align-items: center; gap: 10px; }
@@ -124,40 +176,40 @@
 
   /* quickstart */
   .quickstart {
-    background: var(--card); border: 1px solid var(--line); border-radius: 18px;
-    padding: 36px; font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 14px;
-    overflow-x: auto; position: relative;
+    background: var(--code-bg); border: 1px solid var(--line); border-radius: 18px;
+    padding: 34px 36px; font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 14px;
+    overflow-x: auto; position: relative; box-shadow: var(--shadow);
   }
-  .quickstart .prompt { color: var(--accent-2); }
+  .quickstart .prompt { color: var(--accent); }
   .quickstart .cmd { color: var(--text); }
   .quickstart .cmt { color: var(--muted); }
   .quickstart .copy {
     position: absolute; top: 14px; right: 14px;
     background: var(--card-2); border: 1px solid var(--line); color: var(--muted);
     border-radius: 8px; padding: 6px 12px; font-size: 12px; cursor: pointer; font-family: inherit;
+    transition: color .15s, border-color .15s;
   }
-  .quickstart .copy:hover { color: var(--text); }
+  .quickstart .copy:hover { color: var(--text); border-color: var(--accent); }
 
   /* cta band */
   .cta-band {
     text-align: center; padding: 80px 0;
-    background: radial-gradient(700px 320px at 50% 120%, rgba(139,92,246,.25), transparent 70%);
+    background: radial-gradient(720px 340px at 50% 125%, var(--glow-2), transparent 72%);
   }
-  .cta-band h2 { font-size: 34px; font-weight: 800; }
+  .cta-band h2 { font-size: clamp(28px, 3.6vw, 36px); font-weight: 800; }
   .cta-band p { color: var(--muted); margin: 14px 0 30px; }
 
-  footer {
-    border-top: 1px solid var(--line); padding: 36px 0;
-    color: var(--muted); font-size: 13.5px;
-  }
+  footer { border-top: 1px solid var(--line); padding: 36px 0; color: var(--muted); font-size: 13.5px; }
   footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 16px; align-items: center; }
   footer a { color: var(--muted); text-decoration: none; margin-left: 18px; }
   footer a:hover { color: var(--text); }
 
   @media (max-width: 640px) {
     .nav-links a:not(.btn) { display: none; }
-    .hero { padding: 64px 0 48px; }
-    section { padding: 52px 0; }
+    .hero { padding: 56px 0 44px; }
+    .hero img.logo { height: 84px; }
+    section { padding: 48px 0; }
+    .shots img { height: 320px; }
   }
 </style>
 </head>
@@ -165,10 +217,11 @@
 
 <nav>
   <div class="wrap">
-    <a class="brand" href="/"><img src="logo.svg" alt="UltraQueue">UltraQueue</a>
+    <a class="brand" href="/uq/"><img src="logo.png" alt="UltraQueue"><span>UltraQueue</span></a>
     <div class="nav-links">
       <a href="/uq/docs/">Docs</a>
       <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
+      <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode">🌙</button>
       <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq#quick-start-docker">Get started</a>
     </div>
   </div>
@@ -176,7 +229,7 @@
 
 <header class="hero">
   <div class="wrap">
-    <img class="logo" src="logo.svg" alt="UltraQueue">
+    <img class="logo" src="logo.png" alt="UltraQueue">
     <h1>Your karaoke party,<br>on <span class="grad">every phone</span>.</h1>
     <p class="sub">
       UltraQueue is a self-hosted companion for UltraStar Deluxe. Guests scan a QR code,
@@ -196,7 +249,7 @@
   </div>
 </header>
 
-<section>
+<section class="reveal">
   <div class="wrap">
     <div class="section-head">
       <span class="eyebrow">The party layer</span>
@@ -238,7 +291,7 @@
   </div>
 </section>
 
-<section style="padding-top:0">
+<section class="reveal" style="padding-top:0">
   <div class="wrap">
     <div class="section-head">
       <span class="eyebrow">See it</span>
@@ -256,7 +309,7 @@
   </div>
 </section>
 
-<section style="padding-top:0">
+<section class="reveal" style="padding-top:0">
   <div class="wrap">
     <div class="section-head">
       <span class="eyebrow">Works with what you have</span>
@@ -286,11 +339,11 @@
   </div>
 </section>
 
-<section class="cta-band">
+<section class="cta-band reveal">
   <div class="wrap">
     <h2>Up in two minutes</h2>
     <p>One container, one folder mount, one QR code.</p>
-    <div class="quickstart" id="qs">
+    <div class="quickstart" id="qs" style="text-align:left">
       <button class="copy" onclick="copyQs(this)">copy</button>
       <div><span class="prompt">$</span> <span class="cmd">git clone https://github.com/iambenjaminwild/uq.git</span></div>
       <div><span class="prompt">$</span> <span class="cmd">cd uq && docker compose up -d --build</span></div>
@@ -317,6 +370,28 @@
 </footer>
 
 <script>
+(function () {
+  const root = document.documentElement;
+  const btn = document.getElementById('themeBtn');
+  const stored = localStorage.getItem('uq-theme');
+  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
+
+  function apply(theme) {
+    if (theme === 'light') { root.setAttribute('data-theme', 'light'); btn.textContent = '☀️'; }
+    else { root.removeAttribute('data-theme'); btn.textContent = '🌙'; }
+  }
+  apply(stored || (prefersDark.matches ? 'dark' : 'light'));
+
+  prefersDark.addEventListener('change', e => {
+    if (!localStorage.getItem('uq-theme')) apply(e.matches ? 'dark' : 'light');
+  });
+  btn.addEventListener('click', () => {
+    const next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+    localStorage.setItem('uq-theme', next);
+    apply(next);
+  });
+})();
+
 function copyQs(btn) {
   const text = "git clone https://github.com/iambenjaminwild/uq.git\ncd uq && docker compose up -d --build";
   navigator.clipboard.writeText(text).then(() => {
@@ -324,6 +399,11 @@ function copyQs(btn) {
     setTimeout(() => btn.textContent = 'copy', 1500);
   });
 }
+
+const io = new IntersectionObserver(es => {
+  es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('on'); io.unobserve(e.target); } });
+}, { threshold: 0.08 });
+document.querySelectorAll('.reveal').forEach(el => io.observe(el));
 </script>
 </body>
 </html>
