@@ -40,6 +40,9 @@ The gear opens a page-style settings sheet. Main page groups:
 - **Labs** — experimental features (jumbotron extras, mic, photos,
   roulette, recap, remote, suggester, cleanup).
 - **Tabs** — hide nav entries you don't use, per device.
+- **Updates** — current version, latest GitHub release + notes, one-tap
+  install (checkouts update via `git pull`, Docker/source-free installs
+  download the release tarball; rebuilds and restarts itself).
 
 ## Host PIN
 

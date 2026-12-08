@@ -1,7 +1,7 @@
 import { Component, useEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
-import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate } from './api';
+import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck } from './api';
 import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
 import { getSocket, useParty, useUsdxNowPlaying, type UsdxNow } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
@@ -2044,7 +2044,7 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
   const [isHost, setIsHost] = useState(() => !!localStorage.getItem('uq-host-pin'));
   const [showRecap, setShowRecap] = useState(false);
   const volTimer = useRef<number | undefined>(undefined);
-  const [page, setPage] = useState<'main' | 'integrations' | 'labs' | 'library' | 'jumbo' | 'a11y' | 'usdx'>('main');
+  const [page, setPage] = useState<'main' | 'integrations' | 'labs' | 'library' | 'jumbo' | 'a11y' | 'usdx' | 'updates'>('main');
   const [jcfg, setJcfg] = useState<JumboCfg>(jumboCfg);
   const setJumbo = (patch: Partial<JumboCfg>) => {
     const next = { ...jcfg, ...patch };
@@ -2288,6 +2288,14 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
               <span className="grow">
                 <strong>Accessibility</strong>
                 <span className="muted">Motion, text size, contrast</span>
+              </span>
+              <i className="bi bi-chevron-right muted" />
+            </button>
+            <button className="settings-menu-row" onClick={() => setPage('updates')}>
+              <i className="bi bi-arrow-up-circle" />
+              <span className="grow">
+                <strong>Updates</strong>
+                <span className="muted">Version, GitHub releases, one-tap install</span>
               </span>
               <i className="bi bi-chevron-right muted" />
             </button>
@@ -2686,6 +2694,10 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
             <h2 style={{ marginTop: 8 }}>Library &amp; backup</h2>
             <SettingsLibrary onChanged={onLibraryChanged} />
           </>)}
+          {page === 'updates' && (<>
+            <h2 style={{ marginTop: 8 }}>Updates</h2>
+            <UpdatesPanel isHost={isHost} pinSet={!!settings?.host.pinSet} />
+          </>)}
         </div>
       </div>
       {showRecap && <RecapModal onClose={() => setShowRecap(false)} />}
@@ -2757,6 +2769,91 @@ function PushToggle() {
       </label>
       {note && <p className="muted small">{note}</p>}
       {on && <p className="muted small">Alerts go to the name you're playing as ({voterName() || 'Guest'}).</p>}
+    </>
+  );
+}
+
+/** Settings → Updates — current version, latest GitHub release, one-tap install. */
+function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) {
+  const [u, setU] = useState<UpdateCheck | null>(null);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const logRef = useRef<HTMLDivElement | null>(null);
+
+  const load = (force = false) => api.updates(force).then(setU).catch(e => setMsg(`Error: ${(e as Error).message}`));
+  useEffect(() => { void load(); }, []);
+
+  const running = u?.job?.state === 'running';
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => { void api.updates().then(setU).catch(() => {}); }, 1500);
+    return () => clearInterval(t);
+  }, [running]);
+  useEffect(() => {
+    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
+  }, [u?.job?.log]);
+
+  const job = u?.job;
+  const canInstall = u && !u.upToDate && u.latest && job?.state !== 'running' && job?.state !== 'needs-restart';
+  const install = () => {
+    setMsg('');
+    void api.installUpdate()
+      .then(r => { if (r.error && r.error !== 'already-running') setMsg(`Error: ${r.error}`); void load(true); })
+      .catch(e => setMsg(`Error: ${(e as Error).message}`));
+  };
+
+  return (
+    <>
+      <div className={`file-check ${u ? (u.upToDate ? 'ok' : 'muted') : ''}`}>
+        <i className={`bi ${u?.upToDate ? 'bi-check-circle' : 'bi-arrow-up-circle'}`} />
+        <span>
+          <strong>UltraQueue v{u?.current ?? '…'}</strong>
+          {u ? ` — ${u.upToDate ? 'up to date' : `update available: ${u.latest?.tag}`}` : ' checking…'}
+          {u?.error ? <span className="muted small"> · check failed: {u.error}</span> : null}
+        </span>
+        <button className="btn small" disabled={busy} onClick={() => { setBusy(true); void load(true).finally(() => setBusy(false)); }}>
+          <i className="bi bi-arrow-repeat" /> Check
+        </button>
+      </div>
+      {msg && <div className="notice" style={{ marginTop: 8 }}>{msg}</div>}
+      {u?.latest && (
+        <div className="list" style={{ marginTop: 10 }}>
+          <div className="list-item">
+            <div className="grow">
+              <div className="t">{u.latest.name || u.latest.tag} <span className="badge">{u.latest.tag}</span></div>
+              <div className="s">
+                Released {new Date(u.latest.publishedAt).toLocaleDateString()} —{' '}
+                <a href={u.latest.url} target="_blank" rel="noreferrer">view on GitHub</a>
+              </div>
+              {u.latest.notes && (
+                <div className="s" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>
+                  {u.latest.notes.slice(0, 900)}{u.latest.notes.length > 900 ? '…' : ''}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {canInstall && (
+        <div className="actions" style={{ marginTop: 10 }}>
+          <button className="btn small primary" onClick={install}>
+            <i className="bi bi-download" /> Update to {u.latest?.tag}
+          </button>
+        </div>
+      )}
+      {job && job.log.length > 0 && (
+        <div ref={logRef} style={{ marginTop: 12, maxHeight: 220, overflow: 'auto', background: 'rgba(0,0,0,.25)', borderRadius: 8, padding: '10px 12px', fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap' }}>
+          {job.log.join('\n')}
+        </div>
+      )}
+      {job?.state === 'needs-restart' && <div className="notice" style={{ marginTop: 8 }}>Update installed — restarting UltraQueue…</div>}
+      {job?.state === 'error' && <div className="notice" style={{ marginTop: 8 }}>Update failed: {job.error}</div>}
+      <p className="muted" style={{ fontSize: 13, marginTop: 14 }}>
+        Releases come from <a href={u?.repo ?? 'https://github.com/iambenjaminwild/uq'} target="_blank" rel="noreferrer">github.com</a>.
+        Checkouts update with <code>git pull</code>; Docker/source-free installs download the release tarball.
+        After installing, the server rebuilds the web app and restarts itself — the page returns in a few seconds.
+        {pinSet && !isHost ? ' Enter the host PIN below to unlock installing.' : ''}
+      </p>
     </>
   );
 }

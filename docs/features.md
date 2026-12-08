@@ -29,6 +29,7 @@ and the **patched build** from `tools/usdx-patch`.
 | Music video fetch | ✅ | ✅ | yt-dlp+ffmpeg, ~35 MB/song |
 | MusicBrainz fix/metadata | ✅ | ✅ | Internet; Integrations on |
 | Feat. normaliser, library cleanup | ✅ | ✅ | — |
+| Self-update from GitHub releases | ✅ | ✅ | Internet; host PIN to install |
 | Jumbotron party screen | — | screen-aware slides | Patch for `screen=` |
 | Now-playing sync | — | ✅ | Patch |
 | Live scores + results | — | ✅ | Patch |

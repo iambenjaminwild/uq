@@ -15,6 +15,7 @@ import { UsdbClient, Store, ytdlpAudio } from './usdb.js';
 import QRCode from 'qrcode';
 import type { StoreSong } from './usdb.js';
 import { getChart } from './charts.js';
+import { checkUpdates, installUpdate, updateJob, REPO_URL } from './updates.js';
 import { updateUltTags, setTxtBackupDir, timedLyrics } from './ult.js';
 import { Players, AVATAR_PRESET_URLS } from './players.js';
 import { UsdxScores, type UsdxScoreEvent } from './usdxscores.js';
@@ -188,6 +189,16 @@ function saveUqSettings(patch: Record<string, unknown>) {
 app.post('/api/host/verify', (req, res) => {
   const { pin } = req.body ?? {};
   res.json({ ok: !host.pin || pin === host.pin, pinSet: !!host.pin });
+});
+
+// ---------- self-update ----------
+app.get('/api/updates', async (req, res) => {
+  const check = await checkUpdates(req.query.force === '1');
+  res.json({ ...check, repo: REPO_URL, job: updateJob() });
+});
+app.post('/api/updates/install', requirePin, async (_req, res) => {
+  const r = await installUpdate();
+  res.status(r.started || r.error === 'already-running' ? 200 : 500).json(r);
 });
 
 // ---------- helpers ----------

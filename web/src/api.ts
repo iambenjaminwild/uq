@@ -145,6 +145,16 @@ export interface AlbumFillStatus {
   current: string; finishedAt: number; dryRun: boolean;
 }
 
+export interface UpdateCheck {
+  current: string;
+  latest: { tag: string; name: string; publishedAt: string; notes: string; url: string } | null;
+  upToDate: boolean;
+  checkedAt: number;
+  error?: string;
+  repo?: string;
+  job?: { state: 'idle' | 'running' | 'needs-restart' | 'error'; step: string; log: string[]; error?: string };
+}
+
 export interface StoreSong {
   id: number;
   artist: string;
@@ -427,6 +437,8 @@ export const api = {
     req<{ ok: boolean }>('POST', `/api/library/${encodeURIComponent(id)}/video`, { ytid, download }),
   song: (id: string) => req<Song>('GET', `/api/library/${encodeURIComponent(id)}`),
   rescan: () => req<{ songs: number; ms: number }>('POST', '/api/rescan'),
+  updates: (force?: boolean) => req<UpdateCheck>('GET', `/api/updates${force ? '?force=1' : ''}`),
+  installUpdate: () => req<{ started: boolean; error?: string }>('POST', '/api/updates/install'),
   updateSong: (id: string, fields: Record<string, string>) =>
     req<{ ok: boolean; song: Song }>('PUT', `/api/library/${encodeURIComponent(id)}`, fields),
   deleteSong: (id: string) => req<{ ok: boolean }>('DELETE', `/api/library/${encodeURIComponent(id)}`),

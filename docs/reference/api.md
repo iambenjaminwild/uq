@@ -65,6 +65,7 @@ Socket.IO carries realtime state (`party`, `usdxNow`, `toast`, `react`,
 | `GET/POST /api/memories*` | Photo-memory bank (lab) |
 | `GET /api/mic/stream` | Phone-mic PCM relay (lab) |
 | `GET /api/settings` · `PUT /api/settings` | Runtime settings |
+| `GET /api/updates` · `POST /api/updates/install` | Release check vs GitHub, self-update (PIN) |
 | `GET /api/qr.png` · `GET /api/status` · `GET /api/health` | Join QR, bridge status, liveness |
 | `GET/POST /api/trash*` · `GET/POST /api/backup*` | Trash restore, backups |
 | `POST /api/host/verify` | PIN check |
