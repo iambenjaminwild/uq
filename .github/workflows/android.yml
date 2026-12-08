@@ -4,6 +4,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to attach the APK to (optional)'
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -31,9 +36,12 @@ jobs:
           name: ultraqueue-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
 
-      # attach the APK to the release when this run came from a release event
+      # attach the APK to the release — from a release event, or a manual
+      # dispatch given a tag
       - name: Attach APK to release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || inputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" android/app/build/outputs/apk/debug/app-debug.apk#ultraqueue.apk --clobber
+        run: |
+          TAG="${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}"
+          gh release upload "$TAG" android/app/build/outputs/apk/debug/app-debug.apk#ultraqueue.apk --clobber

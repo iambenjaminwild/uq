@@ -2736,6 +2736,7 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
             <h2 style={{ marginTop: 8 }}>Updates</h2>
             <UpdatesPanel isHost={isHost} pinSet={!!settings?.host.pinSet} />
           </>)}
+          <VersionFooter />
         </div>
       </div>
       {showRecap && <RecapModal onClose={() => setShowRecap(false)} />}
@@ -2811,6 +2812,76 @@ function PushToggle() {
   );
 }
 
+/** Minimal markdown inline formatting: **bold**, `code`, [links](url). */
+function mdInline(text: string, keyBase: string): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  const re = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g;
+  let last = 0, i = 0;
+  for (const m of text.matchAll(re)) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    const t = m[0];
+    if (t.startsWith('**')) out.push(<strong key={`${keyBase}b${i}`}>{t.slice(2, -2)}</strong>);
+    else if (t.startsWith('`')) out.push(<code key={`${keyBase}c${i}`}>{t.slice(1, -1)}</code>);
+    else {
+      const lm = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(t)!;
+      out.push(<a key={`${keyBase}l${i}`} href={lm[2]} target="_blank" rel="noreferrer">{lm[1]}</a>);
+    }
+    last = m.index + t.length;
+    i++;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+/** Renders release-note markdown with sectioned Added/Fixed styling. */
+function ReleaseNotes({ md }: { md: string }) {
+  const blocks: { kind: 'head' | 'li' | 'p'; cls?: string; text: string }[] = [];
+  for (const raw of md.split('\n')) {
+    const line = raw.trim();
+    if (!line || line === '---') continue;
+    const h = /^#{1,4}\s+(.*)$/.exec(line);
+    if (h) {
+      const t = h[1];
+      const cls = /new|add|feature/i.test(t) ? 'added' : /fix|bug|patch/i.test(t) ? 'fixed' : 'other';
+      blocks.push({ kind: 'head', cls, text: t });
+      continue;
+    }
+    const li = /^[-*•]\s+(.*)$/.exec(line) ?? /^\d+[.)]\s+(.*)$/.exec(line);
+    if (li) { blocks.push({ kind: 'li', text: li[1] }); continue; }
+    blocks.push({ kind: 'p', text: line });
+  }
+  const icons: Record<string, string> = { added: 'bi-stars', fixed: 'bi-wrench-adjustable', other: 'bi-info-circle' };
+  return (
+    <div className="relnotes">
+      {blocks.map((b, i) => b.kind === 'head' ? (
+        <div key={i} className={`rn-head ${b.cls}`}>
+          <i className={`bi ${icons[b.cls ?? 'other']}`} /> {mdInline(b.text, `h${i}`)}
+        </div>
+      ) : b.kind === 'li' ? (
+        <div key={i} className="rn-li">{mdInline(b.text, `l${i}`)}</div>
+      ) : (
+        <div key={i} className="rn-p">{mdInline(b.text, `p${i}`)}</div>
+      ))}
+    </div>
+  );
+}
+
+/** Footer line — which UltraQueue version is running. */
+function VersionFooter() {
+  const [ver, setVer] = useState<string | null>(null);
+  useEffect(() => {
+    api.updates().then(r => setVer(r.current)).catch(() => {});
+  }, []);
+  if (!ver) return null;
+  return (
+    <div className="settings-version">
+      <i className="bi bi-music-note-beamed" /> UltraQueue <strong>v{ver}</strong>
+      <span className="muted"> · </span>
+      <a href="https://github.com/iambenjaminwild/uq" target="_blank" rel="noreferrer">iambenjaminwild/uq</a>
+    </div>
+  );
+}
+
 /** Settings → Updates — current version, latest GitHub release, one-tap install. */
 function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) {
   const [u, setU] = useState<UpdateCheck | null>(null);
@@ -2863,11 +2934,7 @@ function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) 
                 Released {new Date(u.latest.publishedAt).toLocaleDateString()} —{' '}
                 <a href={u.latest.url} target="_blank" rel="noreferrer">view on GitHub</a>
               </div>
-              {u.latest.notes && (
-                <div className="s" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>
-                  {u.latest.notes.slice(0, 900)}{u.latest.notes.length > 900 ? '…' : ''}
-                </div>
-              )}
+              {u.latest.notes && <ReleaseNotes md={u.latest.notes} />}
             </div>
           </div>
         </div>

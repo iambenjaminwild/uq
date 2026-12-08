@@ -1549,6 +1549,28 @@ html { background: var(--bg); }
 .team-chip.red { color: #f87171; }
 .team-chip.blue { color: #60a5fa; }
 .team-chip.selected { border-color: currentColor; background: rgba(255, 255, 255, .06); }
+
+/* release notes in Settings → Updates */
+.relnotes { margin-top: 8px; font-size: 13px; line-height: 1.5; }
+.rn-head {
+  display: flex; align-items: center; gap: 7px;
+  font-weight: 700; font-size: 13px; margin: 12px 0 4px;
+}
+.rn-head:first-child { margin-top: 4px; }
+.rn-head.added { color: #34d399; }
+.rn-head.fixed { color: #f59e0b; }
+.rn-head.other { color: var(--accent); }
+.rn-li { padding: 2px 0 2px 16px; position: relative; color: var(--muted); }
+.rn-li::before { content: '•'; position: absolute; left: 4px; color: var(--accent); }
+.rn-p { color: var(--muted); padding: 3px 0; }
+.relnotes code { background: rgba(255, 255, 255, .08); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+.relnotes a { color: var(--accent); }
+.settings-version {
+  margin-top: 26px; padding-top: 14px; text-align: center;
+  border-top: 1px solid var(--line, #3a3550);
+  font-size: 12.5px; color: var(--muted);
+}
+.settings-version a { color: var(--muted); }
 .remote-row { display: flex; align-items: center; gap: 8px; }
 
 /* ---------- Pending approvals button ---------- */
