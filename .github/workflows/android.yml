@@ -31,10 +31,13 @@ jobs:
       - name: Build APK
         run: gradle -p android assembleDebug
 
+      - name: Stage APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk ultraqueue.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: ultraqueue-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ultraqueue.apk
 
       # attach the APK to the release — from a release event, or a manual
       # dispatch given a tag
@@ -44,4 +47,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}"
-          gh release upload "$TAG" android/app/build/outputs/apk/debug/app-debug.apk#ultraqueue.apk --clobber
+          gh release upload "$TAG" ultraqueue.apk --clobber
