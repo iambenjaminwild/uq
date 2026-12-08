@@ -4230,24 +4230,66 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
 
   const np = usdxNow?.state === 'playing' ? usdxNow : null;
   const res = usdxNow?.state === 'result' ? usdxNow : null;
+  const npEntry = np?.songId ? [...history].reverse().find(e => e.songId === np.songId) : undefined;
+  const p1Name = npEntry?.singer ?? 'P1';
+  const p2Name = npEntry?.partner ?? 'P2';
+  const isDuet = np?.score2 != null;
 
-  // pitch duel: track who gained more on each completed lyric phrase.
-  // np.line is the active phrase index (bridge patch 1.1+); when it advances
-  // the score delta since the last snapshot decides the phrase winner.
-  const duelRef = useRef<{ line: number; s1: number; s2: number; rounds: number[] }>(
-    { line: -1, s1: 0, s2: 0, rounds: [] });
+  // pitch duel + per-phrase verdicts: track score deltas per completed lyric
+  // phrase. np.line is the active phrase index (bridge patch 1.1+); when it
+  // advances the delta since the last snapshot decides the phrase winner —
+  // and for solo singers feeds self-calibrating arcade verdicts.
+  const phraseRef = useRef({ line: -1, s1: 0, s2: 0, g1p: 0, g2p: 0, gains: [] as number[], rounds: [] as number[] });
+  const [verdict, setVerdict] = useState<{ id: number; text: string; cls: string } | null>(null);
   const duelKey = np ? `${np.artist}|${np.title}` : 'idle';
-  useEffect(() => { duelRef.current = { line: -1, s1: 0, s2: 0, rounds: [] }; }, [duelKey]);
   useEffect(() => {
-    if (!np || np.score2 == null || np.line == null) return;
-    const d = duelRef.current;
+    phraseRef.current = { line: -1, s1: 0, s2: 0, g1p: 0, g2p: 0, gains: [], rounds: [] };
+    setVerdict(null);
+  }, [duelKey]);
+  useEffect(() => {
+    if (!np || np.score == null || np.line == null) return;
+    const d = phraseRef.current;
+    const s1 = np.score, s2 = np.score2 ?? 0;
     if (d.line >= 0 && np.line !== d.line) {
-      const g1 = (np.score ?? 0) - d.s1, g2 = np.score2 - d.s2;
-      d.rounds = [...d.rounds.slice(-15), g1 === g2 ? 0 : g1 > g2 ? 1 : 2];
+      const g1 = s1 - d.s1, g2 = s2 - d.s2;
+      const gold1 = (np.p1gold ?? 0) - d.g1p > 0;
+      const gold2 = (np.p2gold ?? 0) - d.g2p > 0;
+      if (np.score2 != null) {
+        // duet: who took the phrase
+        const w = g1 === g2 ? 0 : g1 > g2 ? 1 : 2;
+        d.rounds = [...d.rounds.slice(-15), w];
+        setVerdict({
+          id: Date.now(), cls: `p${w}`,
+          text: w === 0 ? 'DEAD HEAT!'
+            : (w === 1 ? gold1 : gold2) ? `${w === 1 ? p1Name : p2Name} — GOLDEN LINE!`
+            : `${w === 1 ? p1Name : p2Name} TAKES IT!`,
+        });
+      } else {
+        // solo: arcade verdict relative to the singer's own average phrase
+        if (gold1) setVerdict({ id: Date.now(), cls: 'gold', text: 'GOLDEN!' });
+        else if (d.gains.length >= 2) {
+          const avg = d.gains.reduce((a, b) => a + b, 0) / d.gains.length;
+          const r = avg > 0 ? g1 / avg : 1;
+          const [text, cls] = r >= 1.5 ? ['PERFECT!', 'gold'] as const
+            : r >= 1.15 ? ['GREAT!', 'good'] as const
+            : r >= 0.7 ? ['SOLID', 'ok'] as const
+            : r >= 0.35 ? ['SHAKY…', 'meh'] as const
+            : ['OOPS!', 'bad'] as const;
+          setVerdict({ id: Date.now(), text, cls });
+        }
+      }
+      d.gains.push(g1);
     }
-    d.line = np.line; d.s1 = np.score ?? 0; d.s2 = np.score2;
-  }, [np?.line, np?.score, np?.score2, np?.state]);
-  const duelRounds = duelRef.current.rounds;
+    d.line = np.line; d.s1 = s1; d.s2 = s2;
+    d.g1p = np.p1gold ?? 0; d.g2p = np.p2gold ?? 0;
+  }, [np?.line, np?.score, np?.score2, np?.p1gold, np?.p2gold, np?.state, p1Name, p2Name]);
+  useEffect(() => {
+    if (!verdict) return;
+    const cur = verdict;
+    const t = setTimeout(() => setVerdict(v => v === cur ? null : v), 2800);
+    return () => clearTimeout(t);
+  }, [verdict]);
+  const duelRounds = phraseRef.current.rounds;
   const duelLead = (np?.score ?? 0) - (np?.score2 ?? 0);
   const npSong = np?.songId ? songs.find(s => s.id === np.songId) ?? null : null;
   const cover = npSong?.hasCover ? mediaUrl(npSong.id, 'cover') : null;
@@ -4261,7 +4303,46 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
         c.set(n, (c.get(n) ?? 0) + 1);
     return [...c.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
   }, [history]);
-  const idleSlides = ['upnext', 'cta', ...(tonightTop.length ? ['lb'] : [])];
+
+  // night-long score chart: per-singer score lines across tonight's songs
+  const chartSeries = useMemo(() => {
+    const since = Date.now() - 16 * 3600 * 1000;
+    const m = new Map<string, number[]>();
+    for (const e of history) {
+      if (e.at < since) continue;
+      if (typeof e.score === 'number')
+        (m.get(e.singer) ?? m.set(e.singer, []).get(e.singer)!).push(e.score);
+      if (e.partner && typeof e.score2 === 'number')
+        (m.get(e.partner) ?? m.set(e.partner, []).get(e.partner)!).push(e.score2);
+    }
+    return [...m.entries()]
+      .filter(([, pts]) => pts.length >= 2)
+      .sort((a, b) => b[1].length - a[1].length)
+      .slice(0, 4);
+  }, [history]);
+
+  // TV roulette reel: someone queues a spin on their phone → the TV does a
+  // slot-machine reveal. Held until the screen is free (not mid-song).
+  const [reel, setReel] = useState<{
+    id: number; by: string; partner: string | null; pending: boolean;
+    song: { id: string; title: string; artist: string; hasCover?: boolean };
+  } | null>(null);
+  useEffect(() => {
+    const s = getSocket();
+    const cb = (r: { by: string; partner: string | null; pending: boolean;
+      song: { id: string; title: string; artist: string; hasCover?: boolean } }) =>
+      setReel({ ...r, id: Date.now() });
+    s.on('roulette', cb);
+    return () => { s.off('roulette', cb); };
+  }, []);
+  const showReel = !np && !!reel;
+  const reelPick = useMemo(
+    () => songs.length > 4 ? songs[Math.floor(Math.random() * songs.length)] : null,
+    [slideIdx, songs],
+  );
+
+  const idleSlides = ['upnext', 'cta', ...(tonightTop.length ? ['lb'] : []),
+    ...(chartSeries.length ? ['chart'] : []), ...(reelPick ? ['reel'] : [])];
   useEffect(() => {
     if (np || res || cfg.attract === false) return;
     const t = setInterval(() => setSlideIdx(i => i + 1), 8000);
@@ -4367,12 +4448,12 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
               <div className="jumbo-title">{np.title || npSong?.title || 'Unknown'}</div>
               <div className="jumbo-artist">{np.artist || npSong?.artist || ''}</div>
               {np.score != null && (() => {
-                const entry = [...history].reverse().find(e => e.songId === np.songId);
-                const p1Name = entry?.singer ?? 'P1';
-                const p2Name = entry?.partner ?? 'P2';
-                const duet = np.score2 != null;
+                const duet = isDuet;
                 return (
                   <div className="jumbo-scores">
+                    {verdict && (
+                      <div className={`jumbo-verdict ${verdict.cls}`} key={verdict.id}>{verdict.text}</div>
+                    )}
                     {duet && (
                       <div className="jumbo-duel">
                         <div className="jumbo-duel-head">
@@ -4476,6 +4557,19 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
                   </div>
                 </>
               )}
+              {effectiveSlide === 'chart' && (
+                <>
+                  <div className="jumbo-eyebrow">SCORES TONIGHT</div>
+                  <JumboChart series={chartSeries} />
+                </>
+              )}
+              {effectiveSlide === 'reel' && reelPick && (
+                <>
+                  <div className="jumbo-eyebrow">FEELING LUCKY?</div>
+                  <JumboReel pick={reelPick} songs={songs} inline
+                    caption="Spin the roulette on your phone — it might land here!" />
+                </>
+              )}
             </div>
           )}
         </div>
@@ -4501,6 +4595,113 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
       </div>
 
       <div className="jumbo-clock">{new Date(clock).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
+
+      {showReel && reel && (
+        <div className="jumbo-reel-overlay" key={reel.id}>
+          <JumboReel pick={reel.song} songs={songs}
+            caption={reel.pending
+              ? `${reel.by} rolled this — awaiting host approval`
+              : `${reel.by}${reel.partner ? ` & ${reel.partner}` : ''} rolled this — QUEUED!`}
+            onDone={() => setReel(null)} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+const JUMBO_CHART_COLORS = ['#a78bfa', '#f472b6', '#4ade80', '#facc15'];
+
+/** SVG line chart of tonight's scores — one line per singer. */
+function JumboChart({ series }: { series: [string, number[]][] }) {
+  const W = 680, H = 300, PAD = 34;
+  const maxPts = Math.max(...series.map(([, p]) => p.length));
+  const ymax = Math.max(6000, ...series.flatMap(([, p]) => p)) * 1.06;
+  const ymin = Math.min(...series.flatMap(([, p]) => p)) * 0.94;
+  const x = (i: number) => PAD + (maxPts < 2 ? 0 : (i / (maxPts - 1)) * (W - PAD * 2));
+  const y = (v: number) => H - PAD - ((v - ymin) / Math.max(1, ymax - ymin)) * (H - PAD * 2);
+  return (
+    <div className="jumbo-chart">
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet">
+        {[0.25, 0.5, 0.75].map(f => (
+          <line key={f} x1={PAD} x2={W - PAD} y1={H - PAD - f * (H - PAD * 2)} y2={H - PAD - f * (H - PAD * 2)}
+            className="jumbo-chart-grid" />
+        ))}
+        {series.map(([name, pts], si) => (
+          <g key={name}>
+            <polyline
+              className="jumbo-chart-line" style={{ stroke: JUMBO_CHART_COLORS[si % JUMBO_CHART_COLORS.length] }}
+              points={pts.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')} />
+            {pts.map((v, i) => (
+              <circle key={i} cx={x(i)} cy={y(v)} r={4} className="jumbo-chart-dot"
+                style={{ fill: JUMBO_CHART_COLORS[si % JUMBO_CHART_COLORS.length] }} />
+            ))}
+          </g>
+        ))}
+      </svg>
+      <div className="jumbo-chart-legend">
+        {series.map(([name, pts], si) => (
+          <span key={name} className="jumbo-chart-lg">
+            <i style={{ background: JUMBO_CHART_COLORS[si % JUMBO_CHART_COLORS.length] }} />
+            {name} <em>{pts[pts.length - 1].toLocaleString()}</em>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Slot-machine reel: spins through song titles, eases out, lands on `pick`.
+  * `inline` = attract slide (stays landed); otherwise auto-dismisses via onDone. */
+function JumboReel({ pick, songs, caption, inline, onDone }: {
+  pick: { id: string; title: string; artist: string; hasCover?: boolean };
+  songs: Song[]; caption: string; inline?: boolean; onDone?: () => void;
+}) {
+  const SPIN = 18;
+  const [tick, setTick] = useState(0);
+  const [landed, setLanded] = useState(false);
+  const decoys = useMemo(() => {
+    const pool = songs.filter(s => s.id !== pick.id);
+    const out: { title: string; artist: string }[] = [];
+    for (let i = 0; i < SPIN; i++) {
+      const d = pool[Math.floor(Math.random() * pool.length)];
+      out.push({ title: d?.title ?? pick.title, artist: d?.artist ?? pick.artist });
+    }
+    return out;
+  }, [pick.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let i = 0, t: ReturnType<typeof setTimeout>;
+    const step = () => {
+      i++; setTick(i);
+      if (i >= SPIN) { setLanded(true); return; }
+      t = setTimeout(step, 55 + Math.pow(i / SPIN, 2.2) * 420); // ease-out
+    };
+    t = setTimeout(step, 70);
+    return () => clearTimeout(t);
+  }, [pick.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!landed || inline || !onDone) return;
+    const t = setTimeout(onDone, 7000);
+    return () => clearTimeout(t);
+  }, [landed, inline, onDone]);
+
+  const cur = landed ? null : decoys[tick % decoys.length];
+  const cover = landed && pick.hasCover ? mediaUrl(pick.id, 'cover') : null;
+  return (
+    <div className={`jumbo-reel ${landed ? 'landed' : ''}`}>
+      {!landed ? (
+        <div className="jumbo-reel-spinning" key={tick}>
+          <div className="jumbo-reel-title">{cur?.title ?? ''}</div>
+          <div className="jumbo-reel-artist">{cur?.artist ?? ''}</div>
+        </div>
+      ) : (
+        <div className="jumbo-reel-land">
+          {cover && <div className="jumbo-reel-cover" style={{ backgroundImage: `url("${cover}")` }} />}
+          <div className="jumbo-reel-title">{pick.title}</div>
+          <div className="jumbo-reel-artist">{pick.artist}</div>
+          <div className="jumbo-reel-caption">{caption}</div>
+        </div>
+      )}
+      {!landed && <div className="jumbo-reel-caption muted">spinning…</div>}
     </div>
   );
 }

@@ -43,6 +43,9 @@ and the **patched build** from `tools/usdx-patch`.
 | Game-mode remote (medley/duet-shuffle/party/tournament) | — | ✅ | Patch 1.1 + Remote lab |
 | Audience predictions (bet on results) | ✅ (labs) | ✅ | Bridge for live results |
 | Jumbotron pitch duel (per-phrase duel bars) | — | ✅ | Patch 1.1 (`line=`/`p<n>line`/`p<n>gold`) |
+| Per-phrase verdicts (PERFECT!/OOPS!/takes-it pops) | — | ✅ | Patch 1.1 phrase telemetry |
+| Jumbotron score chart (tonight's trend per singer) | — | — | History scores |
+| TV roulette reel (slot-machine reveal on queue) | ✅ (labs) | — | `roulette` socket event |
 | Party/tournament result reporting | — | ✅ | Patch 1.1 |
 | Remote song search → TV | — | ✅ | Patch + Remote lab |
 | On-deck highlight in browser | — | ✅ | Patch |

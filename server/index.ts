@@ -2012,6 +2012,8 @@ app.post('/api/labs/roulette/queue', (req, res) => {
       return res.status(429).json({ error: `${name} already has ${queueMaxPerSinger} queued` });
     }
   }
+  // jumbotron slot-reel reveal — the TV spins and lands on the pick
+  io.emit('roulette', { by: name, partner: partner ?? null, song: pickSummary(song), pending: !!host.songApproval });
   if (host.songApproval) {
     party.requestAdd(song, name, partner);
     return res.json({ ok: true, pending: true, song: pickSummary(song) });

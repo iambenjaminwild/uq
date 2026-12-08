@@ -1478,6 +1478,61 @@ html { background: var(--bg); }
 .jumbo-lb-pos { color: var(--accent); font-weight: 800; min-width: 36px; }
 .jumbo-lb-name { font-weight: 700; }
 .jumbo-lb-n { color: var(--muted); font-size: 0.7em; margin-left: auto; }
+
+/* per-phrase arcade verdicts (bridge patch 1.1 telemetry) */
+.jumbo-scores { position: relative; }
+.jumbo-verdict {
+  position: absolute; left: 50%; top: -16px; transform: translateX(-50%);
+  font-size: clamp(28px, 4vw, 56px); font-weight: 900; letter-spacing: .04em;
+  text-shadow: 0 4px 24px rgba(0,0,0,.7); white-space: nowrap;
+  animation: verdict-pop .45s cubic-bezier(.2,1.6,.4,1) both, verdict-out .4s ease 2.4s forwards;
+  pointer-events: none; z-index: 5;
+}
+@keyframes verdict-pop { from { opacity: 0; transform: translateX(-50%) scale(.3) rotate(-6deg); } to { opacity: 1; transform: translateX(-50%) scale(1); } }
+@keyframes verdict-out { to { opacity: 0; transform: translateX(-50%) translateY(-18px); } }
+.jumbo-verdict.gold { color: #facc15; }
+.jumbo-verdict.good { color: #4ade80; }
+.jumbo-verdict.ok { color: #a78bfa; }
+.jumbo-verdict.meh { color: #fbbf24; }
+.jumbo-verdict.bad { color: #f87171; }
+.jumbo-verdict.p1 { color: #a78bfa; }
+.jumbo-verdict.p2 { color: #f472b6; }
+.jumbo-verdict.p0 { color: #94a3b8; }
+
+/* night-long score chart */
+.jumbo-chart { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; width: min(80%, 680px); }
+.jumbo-chart svg { width: 100%; height: auto; }
+.jumbo-chart-grid { stroke: rgba(255,255,255,.12); stroke-width: 1; stroke-dasharray: 4 6; }
+.jumbo-chart-line { fill: none; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.jumbo-chart-legend { display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; font-size: clamp(16px, 1.6vw, 24px); }
+.jumbo-chart-lg { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
+.jumbo-chart-lg i { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
+.jumbo-chart-lg em { font-style: normal; color: var(--muted); }
+
+/* TV roulette reel */
+.jumbo-reel-overlay {
+  position: absolute; inset: 0; z-index: 30;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(10,8,20,.88), rgba(10,8,20,.97));
+  animation: jumbo-slide-in .4s ease both;
+}
+.jumbo-reel { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; padding: 0 6vw; }
+.jumbo-reel-spinning { animation: reel-blip .12s steps(1) both; }
+@keyframes reel-blip { from { filter: blur(3px); opacity: .55; transform: translateY(-6px); } to { filter: blur(0); opacity: 1; transform: none; } }
+.jumbo-reel-title { font-size: clamp(34px, 4.6vw, 64px); font-weight: 900; line-height: 1.1; }
+.jumbo-reel-artist { font-size: clamp(20px, 2.4vw, 34px); color: var(--muted); }
+.jumbo-reel-cover {
+  width: clamp(140px, 18vw, 240px); aspect-ratio: 1; border-radius: 18px;
+  background-size: cover; background-position: center;
+  box-shadow: 0 18px 60px rgba(0,0,0,.6), 0 0 0 2px rgba(139,92,246,.5);
+  animation: reel-land .6s cubic-bezier(.2,1.5,.4,1) both;
+}
+.jumbo-reel-land { display: flex; flex-direction: column; align-items: center; gap: 12px; animation: reel-land .55s cubic-bezier(.2,1.5,.4,1) both; }
+@keyframes reel-land { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+.jumbo-reel-caption {
+  margin-top: 8px; font-size: clamp(18px, 2vw, 28px); font-weight: 700;
+  color: #c4b5fd; text-transform: uppercase; letter-spacing: .1em;
+}
 .jumbo-side { display: flex; flex-direction: column; align-items: center; gap: 18px; flex-shrink: 0; }
 .jumbo-qr { width: min(16vw, 220px); border-radius: 12px; background: #fff; padding: 10px; }
 .jumbo-qr-label { text-align: center; font-size: 15px; color: var(--muted); line-height: 1.4; }

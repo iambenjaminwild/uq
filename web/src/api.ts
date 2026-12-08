@@ -170,7 +170,7 @@ export interface UpdateCheck {
   checkedAt: number;
   error?: string;
   repo?: string;
-  job?: { state: 'idle' | 'running' | 'needs-restart' | 'error'; step: string; log: string[]; error?: string };
+  job?: { state: 'idle' | 'running' | 'needs-restart' | 'error'; step: string; log: string[]; error?: string; version?: string };
 }
 
 export interface StoreSong {
@@ -352,6 +352,7 @@ export interface HistoryEntry {
   partner?: string;
   at: number;
   score?: number;
+  score2?: number;
   source: 'uq' | 'usdx';
 }
 
