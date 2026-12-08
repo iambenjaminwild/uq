@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>UltraQueue — the party companion for UltraStar Deluxe</title>
 <meta name="description" content="Self-hosted, mobile-first karaoke party app for UltraStar Deluxe. Browse the library, run the queue from every phone, and keep the night running.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 <style>
   :root {
     --bg: #0e0b14;
@@ -22,8 +23,6 @@
     --glow-2: rgba(139,92,246,.16);
     --shadow: 0 18px 50px rgba(0,0,0,.45);
     --code-bg: #16101f;
-    --qr-fg: #0e0b14;
-    --qr-bg: #f4f0fd;
     color-scheme: dark;
   }
   [data-theme="light"] {
@@ -39,8 +38,6 @@
     --glow-2: rgba(139,92,246,.10);
     --shadow: 0 18px 45px rgba(60,30,110,.14);
     --code-bg: #f4effc;
-    --qr-fg: #171021;
-    --qr-bg: #ffffff;
     color-scheme: light;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -52,6 +49,10 @@
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
     transition: background .25s ease, color .25s ease;
+    cursor: url("cursor.svg") 4 4, auto;
+  }
+  a, button, .btn, .copy, .theme-btn, input, select, textarea, summary, [role="button"] {
+    cursor: url("cursor.svg") 4 4, pointer;
   }
   .wrap { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
 
@@ -65,19 +66,19 @@
   nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 62px; }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; text-decoration: none; color: var(--text); }
   .brand img { height: 26px; width: auto; display: block; }
-  .nav-links { display: flex; gap: 20px; align-items: center; }
+  .nav-links { display: flex; gap: 18px; align-items: center; }
   .nav-links a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; transition: color .15s; }
   .nav-links a:hover { color: var(--text); }
   .theme-btn {
     display: grid; place-items: center; width: 36px; height: 36px;
     border: 1px solid var(--line); border-radius: 10px; background: transparent;
-    color: var(--muted); cursor: pointer; font-size: 16px;
+    color: var(--muted); font-size: 16px;
     transition: color .15s, border-color .15s;
   }
   .theme-btn:hover { color: var(--text); border-color: var(--accent); }
 
   .btn {
-    display: inline-block; padding: 10px 20px; border-radius: 10px;
+    display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; border-radius: 10px;
     font-weight: 600; font-size: 14px; text-decoration: none;
     transition: transform .15s, box-shadow .15s, border-color .15s;
   }
@@ -145,8 +146,9 @@
   .card .icon {
     width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center;
     background: linear-gradient(135deg, var(--glow), var(--glow-2));
-    border: 1px solid var(--line); font-size: 20px; margin-bottom: 16px;
+    border: 1px solid var(--line); font-size: 19px; margin-bottom: 16px; color: var(--accent);
   }
+  [data-theme="light"] .card .icon { color: var(--accent); }
   .card h3 { font-size: 17px; margin-bottom: 8px; }
   .card p { font-size: 14px; color: var(--muted); }
   .card p code { background: var(--card-2); padding: 1px 6px; border-radius: 6px; font-size: 12.5px; color: var(--text); }
@@ -169,40 +171,62 @@
   .panel h3 { font-size: 19px; margin-bottom: 14px; display: flex; align-items: center; gap: 10px; }
   .panel ul { list-style: none; }
   .panel li { padding: 7px 0 7px 26px; position: relative; font-size: 14.5px; color: var(--muted); }
-  .panel li::before { content: "✓"; position: absolute; left: 0; color: var(--good); font-weight: 700; }
+  .panel li::before { font-family: "bootstrap-icons"; content: "\F26E"; position: absolute; left: 0; color: var(--good); font-weight: 700; }
   .panel.stock h3 .dot { background: var(--good); }
   .panel.patch h3 .dot { background: var(--accent-2); }
   .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 
-  /* quickstart */
-  .quickstart {
-    background: var(--code-bg); border: 1px solid var(--line); border-radius: 18px;
-    padding: 34px 36px; font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 14px;
-    overflow-x: auto; position: relative; box-shadow: var(--shadow);
+  /* patch download */
+  .patch-dl { display: grid; grid-template-columns: 1.2fr .8fr; gap: 20px; align-items: stretch; }
+  @media (max-width: 760px) { .patch-dl { grid-template-columns: 1fr; } }
+  .file-list { list-style: none; margin: 8px 0 0; }
+  .file-list li {
+    display: flex; align-items: center; gap: 12px; padding: 10px 14px;
+    border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px;
+    background: var(--card); font-size: 14px;
   }
-  .quickstart .prompt { color: var(--accent); }
-  .quickstart .cmd { color: var(--text); }
-  .quickstart .cmt { color: var(--muted); }
-  .quickstart .copy {
-    position: absolute; top: 14px; right: 14px;
-    background: var(--card-2); border: 1px solid var(--line); color: var(--muted);
-    border-radius: 8px; padding: 6px 12px; font-size: 12px; cursor: pointer; font-family: inherit;
-    transition: color .15s, border-color .15s;
-  }
-  .quickstart .copy:hover { color: var(--text); border-color: var(--accent); }
+  .file-list li i { color: var(--accent); }
+  .file-list li code { font-size: 13px; }
+  .file-list li .desc { color: var(--muted); font-size: 12.5px; margin-left: auto; text-align: right; }
 
-  /* cta band */
-  .cta-band {
-    text-align: center; padding: 80px 0;
-    background: radial-gradient(720px 340px at 50% 125%, var(--glow-2), transparent 72%);
+  /* quickstart steps */
+  .steps { display: grid; gap: 14px; counter-reset: step; }
+  .step {
+    display: grid; grid-template-columns: 44px 1fr; gap: 18px; align-items: start;
+    border: 1px solid var(--line); border-radius: 16px; padding: 22px;
+    background: var(--card);
   }
-  .cta-band h2 { font-size: clamp(28px, 3.6vw, 36px); font-weight: 800; }
-  .cta-band p { color: var(--muted); margin: 14px 0 30px; }
+  .step .num {
+    width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+    font-weight: 800; font-size: 17px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff;
+  }
+  .step h3 { font-size: 15.5px; margin-bottom: 4px; }
+  .step p { font-size: 13.5px; color: var(--muted); margin-bottom: 10px; }
+  .step .sh {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--code-bg); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 14px; font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 13px;
+    overflow-x: auto;
+  }
+  .step .sh code { flex: 1; white-space: nowrap; color: var(--text); }
+  .step .sh .copy {
+    flex: 0 0 auto; border: none; background: transparent; color: var(--muted);
+    font-size: 15px; padding: 2px 6px; border-radius: 6px;
+    transition: color .15s;
+  }
+  .step .sh .copy:hover { color: var(--text); }
 
   footer { border-top: 1px solid var(--line); padding: 36px 0; color: var(--muted); font-size: 13.5px; }
-  footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 16px; align-items: center; }
+  footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; align-items: center; }
   footer a { color: var(--muted); text-decoration: none; margin-left: 18px; }
   footer a:hover { color: var(--text); }
+  footer .ver {
+    display: inline-flex; align-items: center; gap: 6px; margin-right: 10px;
+    border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px;
+    font-size: 12.5px; font-weight: 600; color: var(--muted); background: var(--card);
+  }
+  footer .ver i { color: var(--accent); }
 
   @media (max-width: 640px) {
     .nav-links a:not(.btn) { display: none; }
@@ -210,6 +234,8 @@
     .hero img.logo { height: 84px; }
     section { padding: 48px 0; }
     .shots img { height: 320px; }
+    .step { grid-template-columns: 38px 1fr; padding: 18px; }
+    .step .num { width: 38px; height: 38px; }
   }
 </style>
 </head>
@@ -221,8 +247,8 @@
     <div class="nav-links">
       <a href="/uq/docs/">Docs</a>
       <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
-      <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode">🌙</button>
-      <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq#quick-start-docker">Get started</a>
+      <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode"><i class="bi bi-moon-fill"></i></button>
+      <a class="btn btn-primary" href="#quickstart"><i class="bi bi-rocket-takeoff"></i>Get started</a>
     </div>
   </div>
 </nav>
@@ -237,8 +263,8 @@
       everything on your LAN.
     </p>
     <div class="cta">
-      <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq#quick-start-docker">Docker quick start</a>
-      <a class="btn btn-ghost" href="/uq/docs/getting-started/installation/">Installation guide</a>
+      <a class="btn btn-primary" href="#quickstart"><i class="bi bi-play-circle"></i>Quick start</a>
+      <a class="btn btn-ghost" href="/uq/docs/"><i class="bi bi-book"></i>Docs</a>
     </div>
     <div class="badges">
       <span class="badge"><b>Self-hosted</b> · NAS, PC, Raspberry Pi</span>
@@ -258,32 +284,32 @@
     </div>
     <div class="grid">
       <div class="card">
-        <div class="icon">🎤</div>
+        <div class="icon"><i class="bi bi-music-note-list"></i></div>
         <h3>Queue &amp; voting</h3>
         <p>Guests queue songs and up-vote requests in realtime. Fair rotation, per-singer caps, host approvals, vote battles, autopilot when the queue runs dry.</p>
       </div>
       <div class="card">
-        <div class="icon">🎧</div>
+        <div class="icon"><i class="bi bi-bag"></i></div>
         <h3>Store &amp; previews</h3>
         <p>Search USDB with tolerant matching, hear 10-second previews, and download resiliently — taps made offline are held and sent on reconnect.</p>
       </div>
       <div class="card">
-        <div class="icon">🩺</div>
+        <div class="icon"><i class="bi bi-heart-pulse"></i></div>
         <h3>Media health</h3>
         <p><code>NO AUDIO</code> badges, one-tap Find audio, backgrounds from video frames, and a ranked music-video picker per song.</p>
       </div>
       <div class="card">
-        <div class="icon">🏆</div>
+        <div class="icon"><i class="bi bi-trophy"></i></div>
         <h3>Players &amp; stats</h3>
         <p>Named players with avatars, sing history, profile cards, leaderboards, achievement badges and an end-of-night recap.</p>
       </div>
       <div class="card">
-        <div class="icon">📺</div>
+        <div class="icon"><i class="bi bi-display"></i></div>
         <h3>Jumbotron &amp; sing-along</h3>
         <p>A party screen for the TV with live scores and reactions — plus timed karaoke lyrics on every phone.</p>
       </div>
       <div class="card">
-        <div class="icon">🎲</div>
+        <div class="icon"><i class="bi bi-flask"></i></div>
         <h3>Labs</h3>
         <p>Opt-in experiments: AI song suggester, karaoke roulette, photo memories, phone-as-mic, and the USDX remote.</p>
       </div>
@@ -339,32 +365,88 @@
   </div>
 </section>
 
-<section class="cta-band reveal">
+<section class="reveal" style="padding-top:0" id="patch">
   <div class="wrap">
-    <h2>Up in two minutes</h2>
-    <p>One container, one folder mount, one QR code.</p>
-    <div class="quickstart" id="qs" style="text-align:left">
-      <button class="copy" onclick="copyQs(this)">copy</button>
-      <div><span class="prompt">$</span> <span class="cmd">git clone https://github.com/iambenjaminwild/uq.git</span></div>
-      <div><span class="prompt">$</span> <span class="cmd">cd uq && docker compose up -d --build</span></div>
-      <div style="margin-top:10px"><span class="cmt"># open http://&lt;host&gt;:8484 — guests join via QR</span></div>
+    <div class="section-head">
+      <span class="eyebrow">Just the patch</span>
+      <h2>Already have USDX? Grab only the bridge</h2>
+      <p>The patch is three Pascal units plus one diff — nothing else needed to compile it into your USDX build.</p>
     </div>
-    <div style="margin-top:26px">
-      <a class="btn btn-primary" href="/uq/docs/">Read the docs</a>
+    <div class="patch-dl">
+      <ul class="file-list">
+        <li><i class="bi bi-filetype-diff"></i><code>usdx-bridge.patch</code><span class="desc">the patch itself</span></li>
+        <li><i class="bi bi-file-earmark-code"></i><code>UNowPlaying.pas</code><span class="desc">now-playing + pos/score reporting</span></li>
+        <li><i class="bi bi-file-earmark-code"></i><code>URemoteCommands.pas</code><span class="desc">command-file remote control</span></li>
+        <li><i class="bi bi-file-earmark-code"></i><code>UScreenName.pas</code><span class="desc">name-screen roster sync</span></li>
+        <li><i class="bi bi-file-earmark-text"></i><code>README.md</code><span class="desc">build + apply notes</span></li>
+      </ul>
+      <div class="panel">
+        <h3><i class="bi bi-download"></i>&nbsp;Get the patch</h3>
+        <p style="font-size:14px;color:var(--muted);margin-bottom:18px">
+          Everything lives in <code style="font-size:12.5px">tools/usdx-patch</code> —
+          download the folder, or grab the diff straight.
+        </p>
+        <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/tree/main/tools/usdx-patch"><i class="bi bi-github"></i>Browse the patch</a><br>
+        <a class="btn btn-ghost" style="margin-top:10px" href="https://raw.githubusercontent.com/iambenjaminwild/uq/main/tools/usdx-patch/usdx-bridge.patch"><i class="bi bi-filetype-diff"></i>usdx-bridge.patch</a><br>
+        <a class="btn btn-ghost" style="margin-top:10px" href="/uq/docs/usdx-bridge/install/"><i class="bi bi-wrench"></i>Install guide</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="reveal" id="quickstart" style="padding-top:0">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">Quick start</span>
+      <h2>Up in two minutes</h2>
+      <p>One container, one folder mount, one QR code.</p>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <div class="num">1</div>
+        <div>
+          <h3>Clone the repo</h3>
+          <p>Everything you need — server, web app, patch, docs — is in one repository.</p>
+          <div class="sh"><code>git clone https://github.com/iambenjaminwild/uq.git && cd uq</code><button class="copy" data-copy="git clone https://github.com/iambenjaminwild/uq.git && cd uq" title="Copy"><i class="bi bi-clipboard"></i></button></div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="num">2</div>
+        <div>
+          <h3>Point Docker at your library</h3>
+          <p>Edit <code style="font-size:12px">docker-compose.yml</code> — mount your USDX <code style="font-size:12px">songs</code> and <code style="font-size:12px">playlists</code> folders read-write and set <code style="font-size:12px">UQ_PUBLIC_URL</code> to what phones should open.</p>
+          <div class="sh"><code>docker compose up -d --build</code><button class="copy" data-copy="docker compose up -d --build" title="Copy"><i class="bi bi-clipboard"></i></button></div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="num">3</div>
+        <div>
+          <h3>Invite the room</h3>
+          <p>First scan takes ~20s while the library indexes. Then share the URL — guests can also Add to Home Screen for the full-screen PWA.</p>
+          <div class="sh"><code>http://&lt;your-host&gt;:8484</code><button class="copy" data-copy="http://<your-host>:8484" title="Copy"><i class="bi bi-clipboard"></i></button></div>
+        </div>
+      </div>
+    </div>
+    <div style="text-align:center;margin-top:28px">
+      <a class="btn btn-primary" href="/uq/docs/"><i class="bi bi-book"></i>Read the docs</a>
       &nbsp;
-      <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/releases">Releases</a>
+      <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/releases"><i class="bi bi-tag"></i>Releases</a>
     </div>
   </div>
 </section>
 
 <footer>
   <div class="wrap">
-    <span>UltraQueue — MIT licensed · made for karaoke nights</span>
     <span>
-      <a href="/uq/docs/">Docs</a>
-      <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
-      <a href="https://github.com/iambenjaminwild/uq/blob/main/LICENSE">License</a>
-      <a href="https://github.com/iambenjaminwild/uq/blob/main/CODE_OF_CONDUCT.md">Code of conduct</a>
+      <span class="ver"><i class="bi bi-tag-fill"></i>v0.1.0</span>
+      UltraQueue — MIT licensed · made for karaoke nights
+    </span>
+    <span>
+      <a href="/uq/docs/"><i class="bi bi-book"></i> Docs</a>
+      <a href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i> GitHub</a>
+      <a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.1.0"><i class="bi bi-tag"></i> v0.1.0</a>
+      <a href="https://github.com/iambenjaminwild/uq/blob/main/LICENSE"><i class="bi bi-file-text"></i> License</a>
+      <a href="https://github.com/iambenjaminwild/uq/blob/main/CODE_OF_CONDUCT.md"><i class="bi bi-heart"></i> Conduct</a>
     </span>
   </div>
 </footer>
@@ -373,12 +455,13 @@
 (function () {
   const root = document.documentElement;
   const btn = document.getElementById('themeBtn');
+  const icon = btn.querySelector('i');
   const stored = localStorage.getItem('uq-theme');
   const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
 
   function apply(theme) {
-    if (theme === 'light') { root.setAttribute('data-theme', 'light'); btn.textContent = '☀️'; }
-    else { root.removeAttribute('data-theme'); btn.textContent = '🌙'; }
+    if (theme === 'light') { root.setAttribute('data-theme', 'light'); icon.className = 'bi bi-sun-fill'; }
+    else { root.removeAttribute('data-theme'); icon.className = 'bi bi-moon-fill'; }
   }
   apply(stored || (prefersDark.matches ? 'dark' : 'light'));
 
@@ -392,13 +475,15 @@
   });
 })();
 
-function copyQs(btn) {
-  const text = "git clone https://github.com/iambenjaminwild/uq.git\ncd uq && docker compose up -d --build";
-  navigator.clipboard.writeText(text).then(() => {
-    btn.textContent = 'copied';
-    setTimeout(() => btn.textContent = 'copy', 1500);
+document.querySelectorAll('.copy').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const i = btn.querySelector('i');
+    navigator.clipboard.writeText(btn.dataset.copy).then(() => {
+      i.className = 'bi bi-check2';
+      setTimeout(() => i.className = 'bi bi-clipboard', 1500);
+    });
   });
-}
+});
 
 const io = new IntersectionObserver(es => {
   es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('on'); io.unobserve(e.target); } });
