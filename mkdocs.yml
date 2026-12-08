@@ -63,3 +63,6 @@ nav:
     - Configuration: reference/configuration.md
     - HTTP API: reference/api.md
     - Troubleshooting: reference/troubleshooting.md
+  - Community:
+    - Contributing: community/contributing.md
+    - Code of conduct: community/code-of-conduct.md
