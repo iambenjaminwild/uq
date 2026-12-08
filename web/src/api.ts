@@ -115,6 +115,8 @@ export interface PartyState {
     results: Record<string, 'correct' | 'wrong' | 'void'>;
     totals: Record<string, number>;
   };
+  /** aggregated favourites across joined players — the party wishlist */
+  wishes?: { songId: string; title: string; artist: string; hasCover?: boolean; count: number; names: string[] }[];
 }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -293,6 +295,8 @@ export interface Player {
   host?: boolean;
   /** team-mode side (labs) */
   team?: 'red' | 'blue';
+  /** favourited song ids — the player's wishlist for the party */
+  favorites?: string[];
 }
 
 export interface LeaderboardEntry extends Player {
@@ -522,7 +526,7 @@ export const api = {
     req('POST', `/api/party/queue/${encodeURIComponent(songId)}/move`, { index }),
   queueClear: () => req('POST', '/api/party/queue/clear'),
   nowPlaying: (songId: string | null) => req('POST', '/api/party/nowplaying', { songId, playerId: playerId() }),
-  usdxCommand: (action: 'play' | 'stop' | 'pause' | 'skip' | 'continue' | 'restart' | 'deck', songId?: string) =>
+  usdxCommand: (action: 'play' | 'stop' | 'pause' | 'skip' | 'continue' | 'restart' | 'deck' | 'start' | 'medley' | 'duetshuffle' | 'party' | 'tournament', songId?: string) =>
     req<{ ok: boolean }>('POST', '/api/usdx/command', { action, songId, playerId: playerId() }),
   lyrics: (songId: string) => req<{ lines: { t: number; text: string; part?: number }[]; duet?: boolean; p1Name?: string; p2Name?: string }>('GET', `/api/lyrics/${encodeURIComponent(songId)}`),
   sharecardSvg: () => fetch('/api/sharecard').then(r => { if (!r.ok) throw new Error(String(r.status)); return r.text(); }),
@@ -561,7 +565,7 @@ export const api = {
     req<{ player: Player }>('POST', '/api/players', { name, code }),
   predict: (playerId: string, pick: number) =>
     req<{ ok: boolean; pick: number }>('POST', '/api/predict', { playerId, pick }),
-  updatePlayer: (id: string, fields: { name?: string; color?: string; usdxName?: string | null; team?: 'red' | 'blue' | null }) =>
+  updatePlayer: (id: string, fields: { name?: string; color?: string; usdxName?: string | null; team?: 'red' | 'blue' | null; favorites?: string[] }) =>
     req<{ player: Player }>('PATCH', `/api/players/${encodeURIComponent(id)}`, fields),
   deletePlayer: (id: string) => req<{ ok: boolean }>('DELETE', `/api/players/${encodeURIComponent(id)}`),
   approvePlayer: (id: string) =>

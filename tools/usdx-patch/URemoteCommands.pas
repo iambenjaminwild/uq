@@ -532,6 +532,39 @@ begin
       ScreenSong.SelectSong(SongIndex);
       Log.LogInfo('RemoteCommands: deck highlight "' + Artist + ' - ' + Title + '"', 'URemote');
     end;
+  end
+  else if SameText(Action, 'start') then
+  begin
+    // start the highlighted (or named) song straight from the phone — the
+    // host never touches the keyboard. artist=/title= are optional: without
+    // them whatever is currently selected (e.g. after action=deck) starts.
+    // Respects Ini.OnSongClick so player-name selection still appears when
+    // the build is configured for it.
+    if Assigned(Display) and Assigned(Display.CurrentScreen) and
+       (Display.CurrentScreen = @ScreenSong) and Assigned(ScreenSong) then
+    begin
+      if (Artist <> '') or (Title <> '') then
+      begin
+        SongIndex := FindSongIndex(Artist, Title);
+        if SongIndex >= 0 then
+        begin
+          CatSongs.Selected := SongIndex;
+          ScreenSong.SelectSong(SongIndex);
+        end;
+      end;
+      if ScreenSong.Mode = smNormal then
+      begin
+        case Ini.OnSongClick of
+          1: ScreenSong.SelectPlayers;
+          else ScreenSong.StartSong;
+        end;
+        Log.LogInfo('RemoteCommands: start "' +
+          CatSongs.Song[CatSongs.Selected].Artist + ' - ' +
+          CatSongs.Song[CatSongs.Selected].Title + '"', 'URemote');
+      end
+      else
+        Log.LogWarn('RemoteCommands: start ignored — song screen not in normal mode', 'URemote');
+    end;
   end;
 end;
 
@@ -743,7 +776,9 @@ var
   NowTicks: cardinal;
   FS: TFileStream;
   Buf, CurScreen: UTF8String;
-  S1, S2, Ph, L1, G1, L2, G2: integer;
+  I, N, Ph, Ph2: integer;
+  TScores, TLines, TGolds: array of integer;
+  TNames: array of UTF8String;
 begin
   NowTicks := SDL_GetTicks;
   if (NowTicks - LastPollTicks) < POLL_INTERVAL_MS then
@@ -759,28 +794,31 @@ begin
   PollPlayersFile;
   PollJoinFile;
 
-  // live playhead position + running score for UltraQueue (sing screen only)
+  // live playhead position + per-player running scores for UltraQueue
+  // (sing screen only; up to 6 players feed the multi-way pitch duel)
   if Assigned(Display) and Assigned(Display.CurrentScreen) and
      (Display.CurrentScreen = @ScreenSing) then
   begin
-    S1 := 0; S2 := 0; Ph := -1; L1 := 0; G1 := 0; L2 := 0; G2 := 0;
-    if Length(Player) >= 1 then
+    N := PlayersPlay;
+    if Length(Player) < N then N := Length(Player);
+    if N > 6 then N := 6;
+    SetLength(TScores, N); SetLength(TLines, N);
+    SetLength(TGolds, N); SetLength(TNames, N);
+    for I := 0 to N - 1 do
     begin
-      S1 := Player[0].ScoreTotalInt;
-      L1 := Player[0].ScoreLineInt;
-      G1 := Player[0].ScoreGoldenInt;
+      TScores[I] := Player[I].ScoreTotalInt;
+      TLines[I] := Player[I].ScoreLineInt;
+      TGolds[I] := Player[I].ScoreGoldenInt;
+      TNames[I] := Player[I].Name;
     end;
-    if (Length(Player) >= 2) and (PlayersPlay >= 2) then
-    begin
-      S2 := Player[1].ScoreTotalInt;
-      L2 := Player[1].ScoreLineInt;
-      G2 := Player[1].ScoreGoldenInt;
-    end;
-    // phrase index feeds the live pitch-duel overlay (per-line gains)
+    // phrase index per track feeds the live pitch-duel overlay (per-line gains)
+    Ph := -1; Ph2 := -1;
     if Assigned(CurrentSong) and (Length(CurrentSong.Tracks) > 0) then
       Ph := CurrentSong.Tracks[0].CurrentLine;
-    UNowPlaying.ReportNowPlayingPos(LyricsState.GetCurrentTime, S1, S2,
-      L1, G1, L2, G2, Ph,
+    if Assigned(CurrentSong) and (Length(CurrentSong.Tracks) > 1) then
+      Ph2 := CurrentSong.Tracks[1].CurrentLine;
+    UNowPlaying.ReportNowPlayingPos(LyricsState.GetCurrentTime,
+      TScores, TLines, TGolds, TNames, Ph, Ph2,
       Assigned(ScreenSing) and ScreenSing.Paused);
     LastScreenName := 'sing';
   end

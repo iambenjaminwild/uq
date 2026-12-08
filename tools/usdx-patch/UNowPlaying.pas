@@ -17,7 +17,8 @@ uses
   USong;
 
 procedure ReportNowPlaying(const Song: TSong);
-procedure ReportNowPlayingPos(const Seconds: double; const Score1, Score2, P1Line, P1Gold, P2Line, P2Gold, Phrase: integer; const Paused: boolean);
+procedure ReportNowPlayingPos(const Seconds: double; const Scores, LineScores, GoldScores: array of integer;
+  const Names: array of UTF8String; const Phrase, Phrase2: integer; const Paused: boolean);
 procedure ReportNowPlayingResult(const PlayerLines: UTF8String);
 procedure ReportNowPlayingScreen(const Screen: UTF8String);
 procedure ReportNowPlayingIdle;
@@ -35,7 +36,7 @@ uses
 const
   { Bridge protocol version — bump on any key/format change. Reported in
     every state file so UltraQueue can tell which patch build is running. }
-  PATCH_VERSION = '1.1';
+  PATCH_VERSION = '1.2';
   STATE_FILE_NAME = 'usdx-nowplaying.json';
 
 var
@@ -123,10 +124,12 @@ end;
   flag. Called from the remote-commands poll while the sing screen is up;
   artist/title are replayed from the last ReportNowPlaying call so the file
   stays complete. }
-procedure ReportNowPlayingPos(const Seconds: double; const Score1, Score2, P1Line, P1Gold, P2Line, P2Gold, Phrase: integer; const Paused: boolean);
+procedure ReportNowPlayingPos(const Seconds: double; const Scores, LineScores, GoldScores: array of integer;
+  const Names: array of UTF8String; const Phrase, Phrase2: integer; const Paused: boolean);
 var
   C: UTF8String;
   FS: TFormatSettings;
+  I, N: integer;
 begin
   if (not Playing) or (not Assigned(CachedFile)) or CachedFile.Equals(PATH_NONE()) then
     Exit;
@@ -145,22 +148,32 @@ begin
        'pos=' + FloatToStrF(Seconds, ffFixed, 15, 1, FS) + #10;
   if Paused then
     C := C + 'paused=1'#10;
-  if Score1 > 0 then
-    C := C + 'score=' + IntToStr(Score1) + #10;
-  if Score2 > 0 then
-    C := C + 'score2=' + IntToStr(Score2) + #10;
-  // per-phrase telemetry for the live pitch duel: which lyric line is
-  // active plus each singer's line/golden subtotals so far
+  // per-player live telemetry: p<n>score / p<n>line / p<n>gold / p<n>name
+  // (up to 6 players — feeds UltraQueue's multi-way pitch duel)
+  N := High(Scores);
+  if High(LineScores) < N then N := High(LineScores);
+  if High(GoldScores) < N then N := High(GoldScores);
+  for I := 0 to N do
+  begin
+    if Scores[I] > 0 then
+      C := C + 'p' + IntToStr(I + 1) + 'score=' + IntToStr(Scores[I]) + #10;
+    if LineScores[I] > 0 then
+      C := C + 'p' + IntToStr(I + 1) + 'line=' + IntToStr(LineScores[I]) + #10;
+    if GoldScores[I] > 0 then
+      C := C + 'p' + IntToStr(I + 1) + 'gold=' + IntToStr(GoldScores[I]) + #10;
+    if (I <= High(Names)) and (Names[I] <> '') then
+      C := C + 'p' + IntToStr(I + 1) + 'name=' + Names[I] + #10;
+  end;
+  // legacy fields for older UltraQueue builds
+  if (N >= 0) and (Scores[0] > 0) then
+    C := C + 'score=' + IntToStr(Scores[0]) + #10;
+  if (N >= 1) and (Scores[1] > 0) then
+    C := C + 'score2=' + IntToStr(Scores[1]) + #10;
+  // active lyric phrase index per track — feeds the live pitch duel/verdicts
   if Phrase >= 0 then
     C := C + 'line=' + IntToStr(Phrase) + #10;
-  if P1Line > 0 then
-    C := C + 'p1line=' + IntToStr(P1Line) + #10;
-  if P1Gold > 0 then
-    C := C + 'p1gold=' + IntToStr(P1Gold) + #10;
-  if P2Line > 0 then
-    C := C + 'p2line=' + IntToStr(P2Line) + #10;
-  if P2Gold > 0 then
-    C := C + 'p2gold=' + IntToStr(P2Gold) + #10;
+  if Phrase2 >= 0 then
+    C := C + 'line2=' + IntToStr(Phrase2) + #10;
   WriteNowPlayingFile(CachedFile, C);
 end;
 

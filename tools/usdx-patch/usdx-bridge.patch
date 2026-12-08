@@ -22,10 +22,10 @@ index 4f6d775..470e413 100644
        Renderer.SwapBuffers;
 diff --git a/src/base/UNowPlaying.pas b/src/base/UNowPlaying.pas
 new file mode 100644
-index 0000000..908cada
+index 0000000..83dbf31
 --- /dev/null
 +++ b/src/base/UNowPlaying.pas
-@@ -0,0 +1,216 @@
+@@ -0,0 +1,229 @@
 +{*
 + * Now-playing reporter for external integrations (e.g. UltraQueue).
 + *
@@ -45,7 +45,8 @@ index 0000000..908cada
 +  USong;
 +
 +procedure ReportNowPlaying(const Song: TSong);
-+procedure ReportNowPlayingPos(const Seconds: double; const Score1, Score2, P1Line, P1Gold, P2Line, P2Gold, Phrase: integer; const Paused: boolean);
++procedure ReportNowPlayingPos(const Seconds: double; const Scores, LineScores, GoldScores: array of integer;
++  const Names: array of UTF8String; const Phrase, Phrase2: integer; const Paused: boolean);
 +procedure ReportNowPlayingResult(const PlayerLines: UTF8String);
 +procedure ReportNowPlayingScreen(const Screen: UTF8String);
 +procedure ReportNowPlayingIdle;
@@ -63,7 +64,7 @@ index 0000000..908cada
 +const
 +  { Bridge protocol version — bump on any key/format change. Reported in
 +    every state file so UltraQueue can tell which patch build is running. }
-+  PATCH_VERSION = '1.1';
++  PATCH_VERSION = '1.2';
 +  STATE_FILE_NAME = 'usdx-nowplaying.json';
 +
 +var
@@ -151,10 +152,12 @@ index 0000000..908cada
 +  flag. Called from the remote-commands poll while the sing screen is up;
 +  artist/title are replayed from the last ReportNowPlaying call so the file
 +  stays complete. }
-+procedure ReportNowPlayingPos(const Seconds: double; const Score1, Score2, P1Line, P1Gold, P2Line, P2Gold, Phrase: integer; const Paused: boolean);
++procedure ReportNowPlayingPos(const Seconds: double; const Scores, LineScores, GoldScores: array of integer;
++  const Names: array of UTF8String; const Phrase, Phrase2: integer; const Paused: boolean);
 +var
 +  C: UTF8String;
 +  FS: TFormatSettings;
++  I, N: integer;
 +begin
 +  if (not Playing) or (not Assigned(CachedFile)) or CachedFile.Equals(PATH_NONE()) then
 +    Exit;
@@ -173,22 +176,32 @@ index 0000000..908cada
 +       'pos=' + FloatToStrF(Seconds, ffFixed, 15, 1, FS) + #10;
 +  if Paused then
 +    C := C + 'paused=1'#10;
-+  if Score1 > 0 then
-+    C := C + 'score=' + IntToStr(Score1) + #10;
-+  if Score2 > 0 then
-+    C := C + 'score2=' + IntToStr(Score2) + #10;
-+  // per-phrase telemetry for the live pitch duel: which lyric line is
-+  // active plus each singer's line/golden subtotals so far
++  // per-player live telemetry: p<n>score / p<n>line / p<n>gold / p<n>name
++  // (up to 6 players — feeds UltraQueue's multi-way pitch duel)
++  N := High(Scores);
++  if High(LineScores) < N then N := High(LineScores);
++  if High(GoldScores) < N then N := High(GoldScores);
++  for I := 0 to N do
++  begin
++    if Scores[I] > 0 then
++      C := C + 'p' + IntToStr(I + 1) + 'score=' + IntToStr(Scores[I]) + #10;
++    if LineScores[I] > 0 then
++      C := C + 'p' + IntToStr(I + 1) + 'line=' + IntToStr(LineScores[I]) + #10;
++    if GoldScores[I] > 0 then
++      C := C + 'p' + IntToStr(I + 1) + 'gold=' + IntToStr(GoldScores[I]) + #10;
++    if (I <= High(Names)) and (Names[I] <> '') then
++      C := C + 'p' + IntToStr(I + 1) + 'name=' + Names[I] + #10;
++  end;
++  // legacy fields for older UltraQueue builds
++  if (N >= 0) and (Scores[0] > 0) then
++    C := C + 'score=' + IntToStr(Scores[0]) + #10;
++  if (N >= 1) and (Scores[1] > 0) then
++    C := C + 'score2=' + IntToStr(Scores[1]) + #10;
++  // active lyric phrase index per track — feeds the live pitch duel/verdicts
 +  if Phrase >= 0 then
 +    C := C + 'line=' + IntToStr(Phrase) + #10;
-+  if P1Line > 0 then
-+    C := C + 'p1line=' + IntToStr(P1Line) + #10;
-+  if P1Gold > 0 then
-+    C := C + 'p1gold=' + IntToStr(P1Gold) + #10;
-+  if P2Line > 0 then
-+    C := C + 'p2line=' + IntToStr(P2Line) + #10;
-+  if P2Gold > 0 then
-+    C := C + 'p2gold=' + IntToStr(P2Gold) + #10;
++  if Phrase2 >= 0 then
++    C := C + 'line2=' + IntToStr(Phrase2) + #10;
 +  WriteNowPlayingFile(CachedFile, C);
 +end;
 +
@@ -244,10 +257,10 @@ index 0000000..908cada
 +end.
 diff --git a/src/base/URemoteCommands.pas b/src/base/URemoteCommands.pas
 new file mode 100644
-index 0000000..f460e11
+index 0000000..be1e865
 --- /dev/null
 +++ b/src/base/URemoteCommands.pas
-@@ -0,0 +1,841 @@
+@@ -0,0 +1,879 @@
 +{*
 + * Remote command bridge for external integrations (e.g. UltraQueue).
 + *
@@ -782,6 +795,39 @@ index 0000000..f460e11
 +      ScreenSong.SelectSong(SongIndex);
 +      Log.LogInfo('RemoteCommands: deck highlight "' + Artist + ' - ' + Title + '"', 'URemote');
 +    end;
++  end
++  else if SameText(Action, 'start') then
++  begin
++    // start the highlighted (or named) song straight from the phone — the
++    // host never touches the keyboard. artist=/title= are optional: without
++    // them whatever is currently selected (e.g. after action=deck) starts.
++    // Respects Ini.OnSongClick so player-name selection still appears when
++    // the build is configured for it.
++    if Assigned(Display) and Assigned(Display.CurrentScreen) and
++       (Display.CurrentScreen = @ScreenSong) and Assigned(ScreenSong) then
++    begin
++      if (Artist <> '') or (Title <> '') then
++      begin
++        SongIndex := FindSongIndex(Artist, Title);
++        if SongIndex >= 0 then
++        begin
++          CatSongs.Selected := SongIndex;
++          ScreenSong.SelectSong(SongIndex);
++        end;
++      end;
++      if ScreenSong.Mode = smNormal then
++      begin
++        case Ini.OnSongClick of
++          1: ScreenSong.SelectPlayers;
++          else ScreenSong.StartSong;
++        end;
++        Log.LogInfo('RemoteCommands: start "' +
++          CatSongs.Song[CatSongs.Selected].Artist + ' - ' +
++          CatSongs.Song[CatSongs.Selected].Title + '"', 'URemote');
++      end
++      else
++        Log.LogWarn('RemoteCommands: start ignored — song screen not in normal mode', 'URemote');
++    end;
 +  end;
 +end;
 +
@@ -993,7 +1039,9 @@ index 0000000..f460e11
 +  NowTicks: cardinal;
 +  FS: TFileStream;
 +  Buf, CurScreen: UTF8String;
-+  S1, S2, Ph, L1, G1, L2, G2: integer;
++  I, N, Ph, Ph2: integer;
++  TScores, TLines, TGolds: array of integer;
++  TNames: array of UTF8String;
 +begin
 +  NowTicks := SDL_GetTicks;
 +  if (NowTicks - LastPollTicks) < POLL_INTERVAL_MS then
@@ -1009,28 +1057,31 @@ index 0000000..f460e11
 +  PollPlayersFile;
 +  PollJoinFile;
 +
-+  // live playhead position + running score for UltraQueue (sing screen only)
++  // live playhead position + per-player running scores for UltraQueue
++  // (sing screen only; up to 6 players feed the multi-way pitch duel)
 +  if Assigned(Display) and Assigned(Display.CurrentScreen) and
 +     (Display.CurrentScreen = @ScreenSing) then
 +  begin
-+    S1 := 0; S2 := 0; Ph := -1; L1 := 0; G1 := 0; L2 := 0; G2 := 0;
-+    if Length(Player) >= 1 then
++    N := PlayersPlay;
++    if Length(Player) < N then N := Length(Player);
++    if N > 6 then N := 6;
++    SetLength(TScores, N); SetLength(TLines, N);
++    SetLength(TGolds, N); SetLength(TNames, N);
++    for I := 0 to N - 1 do
 +    begin
-+      S1 := Player[0].ScoreTotalInt;
-+      L1 := Player[0].ScoreLineInt;
-+      G1 := Player[0].ScoreGoldenInt;
++      TScores[I] := Player[I].ScoreTotalInt;
++      TLines[I] := Player[I].ScoreLineInt;
++      TGolds[I] := Player[I].ScoreGoldenInt;
++      TNames[I] := Player[I].Name;
 +    end;
-+    if (Length(Player) >= 2) and (PlayersPlay >= 2) then
-+    begin
-+      S2 := Player[1].ScoreTotalInt;
-+      L2 := Player[1].ScoreLineInt;
-+      G2 := Player[1].ScoreGoldenInt;
-+    end;
-+    // phrase index feeds the live pitch-duel overlay (per-line gains)
++    // phrase index per track feeds the live pitch-duel overlay (per-line gains)
++    Ph := -1; Ph2 := -1;
 +    if Assigned(CurrentSong) and (Length(CurrentSong.Tracks) > 0) then
 +      Ph := CurrentSong.Tracks[0].CurrentLine;
-+    UNowPlaying.ReportNowPlayingPos(LyricsState.GetCurrentTime, S1, S2,
-+      L1, G1, L2, G2, Ph,
++    if Assigned(CurrentSong) and (Length(CurrentSong.Tracks) > 1) then
++      Ph2 := CurrentSong.Tracks[1].CurrentLine;
++    UNowPlaying.ReportNowPlayingPos(LyricsState.GetCurrentTime,
++      TScores, TLines, TGolds, TNames, Ph, Ph2,
 +      Assigned(ScreenSing) and ScreenSing.Paused);
 +    LastScreenName := 'sing';
 +  end

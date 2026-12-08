@@ -269,10 +269,34 @@ function teamTotals() {
   return { red, blue };
 }
 
+/** Party wishlist — favourites aggregated across joined players, most
+ *  wanted first. Favourites are pressure-free "someone should sing this". */
+function partyWishes() {
+  const m = new Map<string, { songId: string; names: string[] }>();
+  for (const p of players.list()) {
+    if (p.pending) continue;
+    for (const id of p.favorites ?? []) {
+      const w = m.get(id) ?? { songId: id, names: [] };
+      if (!w.names.includes(p.name)) w.names.push(p.name);
+      m.set(id, w);
+    }
+  }
+  return [...m.values()]
+    .map(w => ({ ...w, count: w.names.length, song: library.song(w.songId) }))
+    .filter(w => w.song)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 8)
+    .map(w => ({
+      songId: w.songId, count: w.count, names: w.names,
+      title: w.song!.title, artist: w.song!.artist, hasCover: w.song!.hasCover,
+    }));
+}
+
 function partyPayload() {
   return {
     ...party.snapshot(library),
     pendingCount: players.list().filter(p => p.pending).length + party.state.pendingRequests.length,
+    wishes: partyWishes(),
     ...(labOn('teams') ? { teams: teamTotals() } : {}),
     ...(labOn('predict') && prediction ? {
       predictions: {
@@ -351,8 +375,10 @@ let lastNpPayload: {
   state: string; artist: string; title: string; songId: string | null;
   screen?: string; paused?: boolean; result?: { players: NpResultPlayer[] };
   pos?: number; score?: number; score2?: number; at: number;
-  patchver?: string; line?: number;
+  patchver?: string; line?: number; line2?: number;
   p1line?: number; p1gold?: number; p2line?: number; p2gold?: number;
+  /** patch 1.2+: per-player live telemetry (name/score/line/gold), up to 6 */
+  players?: { name: string; score: number; line: number; gold: number }[];
 } | null = null;
 
 function readNowPlaying() {
@@ -381,8 +407,22 @@ function readNowPlaying() {
   const patchver = kv.get('patchver') || undefined;
   const lineNum = Number(kv.get('line'));
   const phrase = Number.isFinite(lineNum) && lineNum >= 0 ? lineNum : undefined;
+  const line2Num = Number(kv.get('line2'));
+  const phrase2 = Number.isFinite(line2Num) && line2Num >= 0 ? line2Num : undefined;
   const p1line = Number(kv.get('p1line')) || undefined;
   const p1gold = Number(kv.get('p1gold')) || undefined;
+  // patch 1.2+: per-player telemetry arrays (name/score/line/gold per singer)
+  const livePlayers: { name: string; score: number; line: number; gold: number }[] = [];
+  for (let i = 1; i <= 6; i++) {
+    const sc = Number(kv.get(`p${i}score`));
+    if (!Number.isFinite(sc) || sc <= 0) continue;
+    livePlayers.push({
+      name: kv.get(`p${i}name`) ?? '',
+      score: sc,
+      line: Number(kv.get(`p${i}line`)) || 0,
+      gold: Number(kv.get(`p${i}gold`)) || 0,
+    });
+  }
   const p2line = Number(kv.get('p2line')) || undefined;
   const p2gold = Number(kv.get('p2gold')) || undefined;
   let result: { players: NpResultPlayer[] } | undefined;
@@ -424,6 +464,8 @@ function readNowPlaying() {
     ...(score2 !== undefined ? { score2 } : {}),
     ...(patchver !== undefined ? { patchver } : {}),
     ...(phrase !== undefined ? { line: phrase } : {}),
+    ...(phrase2 !== undefined ? { line2: phrase2 } : {}),
+    ...(livePlayers.length ? { players: livePlayers } : {}),
     ...(p1line !== undefined ? { p1line } : {}),
     ...(p1gold !== undefined ? { p1gold } : {}),
     ...(p2line !== undefined ? { p2line } : {}),
@@ -490,7 +532,7 @@ const COMMAND_TTL_MS = 120_000;
 const USDX_AVATAR_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 
 function sendUsdxCommand(action: 'play' | 'stop' | 'pause' | 'skip' | 'continue' | 'volume' | 'deck'
-  | 'medley' | 'duetshuffle' | 'party' | 'tournament',
+  | 'medley' | 'duetshuffle' | 'party' | 'tournament' | 'start',
   artist = '', title = '', p1 = '', p2 = '', avatar: string | null = null,
   extra?: Record<string, string>) {
   const clean = (s: string) => s.replace(/[\r\n=]/g, ' ').trim().slice(0, 200);
@@ -2493,6 +2535,19 @@ app.post('/api/usdx/command', requirePin, (req, res) => {
     sendUsdxCommand('volume', '', '', '', '', null, { level: String(v) });
     return res.json({ ok: true });
   }
+  if (action === 'start') {
+    // start the deck-highlighted song — or select+start when a song is named
+    // (patch 1.2+). songId / artist+title are optional.
+    let a = typeof artist === 'string' ? artist : '';
+    let t = typeof title === 'string' ? title : '';
+    if (songId) {
+      const s = library.song(String(songId));
+      if (!s) return res.status(404).json({ error: 'song not found' });
+      a = s.artist; t = s.title;
+    }
+    sendUsdxCommand('start', a, t);
+    return res.json({ ok: true });
+  }
   if (action === 'medley' || action === 'duetshuffle' || action === 'party' || action === 'tournament') {
     // game-mode commands need patch 1.1+; medley accepts count=
     const extra = action === 'medley'
@@ -2521,7 +2576,7 @@ app.post('/api/usdx/command', requirePin, (req, res) => {
     sendUsdxCommand('play', np.artist, np.title);
     return res.json({ ok: true });
   }
-  if (action !== 'play') return res.status(400).json({ error: 'action must be play, stop, pause, skip, continue, volume, restart, deck, medley, duetshuffle, party or tournament' });
+  if (action !== 'play') return res.status(400).json({ error: 'action must be play, stop, pause, skip, continue, volume, restart, deck, start, medley, duetshuffle, party or tournament' });
   let a = typeof artist === 'string' ? artist : '';
   let t = typeof title === 'string' ? title : '';
   if (songId) {
@@ -2723,12 +2778,13 @@ app.post('/api/predict', (req, res) => {
 });
 
 app.patch('/api/players/:id', (req, res) => {
-  const { name, color, usdxName, team } = req.body ?? {};
+  const { name, color, usdxName, team, favorites } = req.body ?? {};
   const p = players.update(req.params.id, {
     name: typeof name === 'string' ? name : undefined,
     color: typeof color === 'string' ? color : undefined,
     usdxName: usdxName === null || typeof usdxName === 'string' ? usdxName : undefined,
     team: team === 'red' || team === 'blue' || team === null ? team : undefined,
+    favorites: Array.isArray(favorites) ? favorites : undefined,
   });
   if (!p) return res.status(404).json({ error: 'not found' });
   syncUsdxPlayers();
@@ -3112,11 +3168,28 @@ function shareCardSvg(r: NonNullable<typeof lastResult>): string {
       coverEl = `<image href="data:${mime};base64,${buf.toString('base64')}" x="0" y="0" width="${H}" height="${H}" preserveAspectRatio="xMidYMid slice" clip-path="url(#cclip)"/>`;
     } catch { /* no cover — fine */ }
   }
+  // player avatars (circle-clipped) beside each result row
+  const avatarUri = (usdxName: string): string | null => {
+    const uq = players.list().find(x => x.usdxName === usdxName)?.name ?? usdxName;
+    const pl = players.list().find(x => x.name === uq);
+    const ap = pl ? players.avatarPath(pl.id) : null;
+    if (!ap) return null;
+    try {
+      const mime = AVATAR_MIME[path.extname(ap).toLowerCase()] ?? 'image/png';
+      return `data:${mime};base64,${fs.readFileSync(ap).toString('base64')}`;
+    } catch { return null; }
+  };
   const rows = r.players.slice(0, 6).map((p, i) => {
     const y = 268 + i * 62;
     const tc = p.team === 'red' ? '#ef4444' : p.team === 'blue' ? '#3b82f6' : '#a99ecb';
-    return `<text x="560" y="${y}" font-size="30" fill="#a99ecb">${i + 1}</text>` +
-      `<text x="610" y="${y}" font-size="34" font-weight="600" fill="${tc}">${escXml(p.name)}</text>` +
+    const av = avatarUri(p.name);
+    const avEl = av
+      ? `<clipPath id="av${i}"><circle cx="636" cy="${y - 12}" r="21"/></clipPath>` +
+        `<image href="${av}" x="615" y="${y - 33}" width="42" height="42" preserveAspectRatio="xMidYMid slice" clip-path="url(#av${i})"/>` +
+        `<circle cx="636" cy="${y - 12}" r="21" fill="none" stroke="#c7226b" stroke-width="2"/>`
+      : '';
+    return `<text x="560" y="${y}" font-size="30" fill="#a99ecb">${i + 1}</text>` + avEl +
+      `<text x="${av ? 672 : 610}" y="${y}" font-size="34" font-weight="600" fill="${tc}">${escXml(p.name)}</text>` +
       `<text x="1150" y="${y}" font-size="34" font-weight="700" fill="#f2edfa" text-anchor="end">${p.score.toLocaleString()}</text>` +
       `<text x="1150" y="${y + 26}" font-size="20" fill="#c9b8f5" text-anchor="end">${escXml(UQ_RATING_NAMES[p.rating] ?? '')}</text>`;
   }).join('\n');

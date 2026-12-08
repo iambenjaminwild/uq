@@ -1378,7 +1378,36 @@ html { background: var(--bg); }
 .duel-pip { width: 14px; height: 6px; border-radius: 3px; }
 .duel-pip.p1 { background: #a78bfa; }
 .duel-pip.p2 { background: #f472b6; }
+.duel-pip.p3 { background: #4ade80; }
+.duel-pip.p4 { background: #facc15; }
+.duel-pip.p5 { background: #38bdf8; }
+.duel-pip.p6 { background: #fb923c; }
 .duel-pip.p0 { background: rgba(255,255,255,.25); }
+.duel-bar.melee { display: flex; gap: 3px; }
+.duel-seg { height: 100%; border-radius: 6px; transition: width .4s ease; min-width: 3px; }
+.duel-seg.p1 { background: #a78bfa; }
+.duel-seg.p2 { background: #f472b6; }
+.duel-seg.p3 { background: #4ade80; }
+.duel-seg.p4 { background: #facc15; }
+.duel-seg.p5 { background: #38bdf8; }
+.duel-seg.p6 { background: #fb923c; }
+.jumbo-verdict.p3 { color: #4ade80; }
+.jumbo-verdict.p4 { color: #facc15; }
+.jumbo-verdict.p5 { color: #38bdf8; }
+.jumbo-verdict.p6 { color: #fb923c; }
+.jumbo-result-verdict { font-size: .62em; letter-spacing: .12em; font-weight: 800; color: #facc15; }
+.jumbo-h2h {
+  display: flex; align-items: center; justify-content: center; gap: 26px; margin-top: 22px;
+  font-size: clamp(18px, 2vw, 28px); font-weight: 700;
+}
+.jumbo-h2h .h2h-side { display: flex; align-items: center; gap: 10px; }
+.jumbo-h2h .h2h-side b { font-size: 1.7em; font-weight: 900; }
+.jumbo-h2h .h2h-side.p1 b { color: #a78bfa; }
+.jumbo-h2h .h2h-side.p2 b { color: #f472b6; }
+.jumbo-h2h .h2h-tag {
+  font-size: .55em; letter-spacing: .18em; text-transform: uppercase;
+  color: var(--muted); font-weight: 800;
+}
 .duel-lead { margin-top: 6px; font-size: 13px; color: #e9d5ff; font-weight: 600; }
 .duel-subs { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 6px; font-size: 12px; }
 
@@ -1546,7 +1575,7 @@ html { background: var(--bg); }
 .jumbo-queue-name em { font-style: normal; color: var(--muted); font-size: 14px; }
 .jumbo-queue-by { color: var(--muted); font-size: 14px; }
 .jumbo-clock {
-  position: absolute; top: 24px; right: 64px;
+  position: absolute; top: 25px; right: 178px;
   font-size: 26px; font-weight: 700; color: var(--muted);
   font-variant-numeric: tabular-nums;
 }

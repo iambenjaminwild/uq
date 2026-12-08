@@ -540,9 +540,34 @@ export default function App() {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id); else next.add(id);
       localStorage.setItem('usdx-favorites', JSON.stringify([...next]));
+      // favourites live on the player record server-side — they double as
+      // that player's "wishlist" for the party
+      if (activePlayer) {
+        api.updatePlayer(activePlayer.id, { favorites: [...next] })
+          .then(r => setActivePlayer(ap => ap?.id === r.player.id ? r.player : ap))
+          .catch(() => {});
+      }
       return next;
     });
   };
+
+  // sync favourites with the active player's server-side list — local
+  // device favourites merge up into the player's wishlist on first connect
+  const favSynced = useRef<string | null>(null);
+  useEffect(() => {
+    if (!activePlayer || favSynced.current === activePlayer.id) return;
+    favSynced.current = activePlayer.id;
+    const local = new Set<string>(favorites);
+    const server = new Set(activePlayer.favorites ?? []);
+    const merged = [...new Set([...server, ...local])];
+    setFavorites(new Set(merged));
+    localStorage.setItem('usdx-favorites', JSON.stringify(merged));
+    if (merged.length !== server.size) {
+      api.updatePlayer(activePlayer.id, { favorites: merged })
+        .then(r => setActivePlayer(ap => ap?.id === r.player.id ? r.player : ap))
+        .catch(() => {});
+    }
+  }, [activePlayer?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // resolve the stored player profile once on load
   useEffect(() => {
@@ -985,7 +1010,8 @@ export default function App() {
           <HistoryView entries={historyEntries} songs={songs}
             onOpen={s => { ensureName(); setSelected(s); }} />
         )}
-        {tab === 'playlists' && <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected} />}
+        {tab === 'playlists' && <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected}
+          favorites={favorites} activePlayer={activePlayer} amHost={amHost} onToast={showToast} />}
         {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} />}
         {tab === 'store' && <StoreView songs={songs} onOpenSettings={() => { setSettingsFocus('usdb'); setShowSettings(true); }} />}
       </main>
@@ -1067,6 +1093,8 @@ export default function App() {
                   <i className="bi bi-skip-forward-fill" /></button>
                 <button title="Restart song" onClick={() => api.usdxCommand('restart').catch(() => {})}>
                   <i className="bi bi-arrow-counterclockwise" /></button>
+                <button title="Start highlighted song (USDX)" onClick={() => api.usdxCommand('start').catch(() => {})}>
+                  <i className="bi bi-play-fill" /></button>
                 <button title="Stop USDX" onClick={() => api.usdxCommand('stop').catch(() => {})}>
                   <i className="bi bi-stop-fill" /></button>
               </div>
@@ -2809,6 +2837,17 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
                   ))}
                 </div>
               )}
+              <Toggle on={jcfg.music === true} onChange={() => setJumbo({ music: jcfg.music !== true })}
+                label="Idle music" desc="Quiet random tracks from your library while no one is singing. Dips when reactions float in." />
+              {jcfg.music && (
+                <div className="chip-row" style={{ marginTop: 8, alignItems: 'center' }}>
+                  <span className="muted" style={{ fontSize: 13 }}>Volume:</span>
+                  <input type="range" min={0} max={100} value={jcfg.musicVol ?? 25}
+                    onChange={e => setJumbo({ musicVol: Number(e.target.value) })}
+                    style={{ flex: 1, accentColor: 'var(--accent)' }} />
+                  <span className="muted" style={{ fontSize: 13, minWidth: 34 }}>{jcfg.musicVol ?? 25}%</span>
+                </div>
+              )}
             </div>
             <p className="muted" style={{ fontSize: 13, marginTop: 12 }}>
               The browser asks for camera permission the first time — the feed never leaves this device.
@@ -4176,7 +4215,7 @@ function HistoryView({ entries, songs, onOpen }: { entries: HistoryEntry[]; song
 
 // ---------- Jumbotron ----------
 
-interface JumboCfg { attract?: boolean; cam?: boolean; camFacing?: 'user' | 'environment' }
+interface JumboCfg { attract?: boolean; cam?: boolean; camFacing?: 'user' | 'environment'; music?: boolean; musicVol?: number }
 const jumboCfg = (): JumboCfg => {
   try { return { attract: true, ...JSON.parse(localStorage.getItem('uq-jumbo-cfg') ?? '{}') }; }
   catch { return { attract: true }; }
@@ -4218,6 +4257,7 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
       const id = Date.now() + Math.random();
       setReactions(rs => [...rs.slice(-40), { id, emoji: r.emoji!, x: 8 + Math.random() * 84 }]);
       setTimeout(() => setReactions(rs => rs.filter(x => x.id !== id)), 4000);
+      duck();
     };
     s.on('reaction', cb);
     const onBadge = (b: { name: string; icon: string; label: string }) => {
@@ -4230,43 +4270,97 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
 
   const np = usdxNow?.state === 'playing' ? usdxNow : null;
   const res = usdxNow?.state === 'result' ? usdxNow : null;
+
+  // ambient library music between songs — quiet random tracks while nothing
+  // is performing; dips briefly when a reaction floats in
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const duckTimer = useRef<number | undefined>(undefined);
+  const musicPool = useMemo(() => songs.filter(s => s.hasAudio), [songs]);
+  const musicOn = cfg.music === true && !np;
+  const musicLevel = () => Math.min(1, Math.max(0, (jumboCfg().musicVol ?? 25) / 100));
+  const nextTrack = () => {
+    const a = audioRef.current;
+    if (!a || !musicPool.length) return;
+    const pick = musicPool[Math.floor(Math.random() * musicPool.length)];
+    a.src = mediaUrl(pick.id, 'audio');
+    a.play().catch(() => {});
+  };
+  useEffect(() => {
+    const a = audioRef.current;
+    if (!a) return;
+    if (!musicOn || !musicPool.length) { a.pause(); return; }
+    if (a.paused) {
+      const pick = musicPool[Math.floor(Math.random() * musicPool.length)];
+      a.src = mediaUrl(pick.id, 'audio');
+      a.play().catch(() => {});
+    }
+    a.volume = musicLevel();
+  }, [musicOn, cfg.musicVol, musicPool.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const duck = () => {
+    const a = audioRef.current;
+    if (!a || a.paused) return;
+    a.volume = musicLevel() * 0.25;
+    window.clearTimeout(duckTimer.current);
+    duckTimer.current = window.setTimeout(() => { a.volume = musicLevel(); }, 2500);
+  };
   const npEntry = np?.songId ? [...history].reverse().find(e => e.songId === np.songId) : undefined;
-  const p1Name = npEntry?.singer ?? 'P1';
-  const p2Name = npEntry?.partner ?? 'P2';
-  const isDuet = np?.score2 != null;
+
+  // live singers — patch 1.2 reports all players by name; older patches only
+  // expose p1/p2 scores so names fall back to the queue/history entry
+  const live = np ? (np.players?.length
+    ? np.players
+    : [
+        { name: npEntry?.singer ?? 'P1', score: np.score ?? 0, line: np.p1line ?? 0, gold: np.p1gold ?? 0 },
+        ...(np.score2 != null ? [{ name: npEntry?.partner ?? 'P2', score: np.score2, line: np.p2line ?? 0, gold: np.p2gold ?? 0 }] : []),
+      ]) : [];
+  const isDuet = live.length >= 2;
+  const p1Name = live[0]?.name || npEntry?.singer || 'P1';
+  const p2Name = live[1]?.name || npEntry?.partner || 'P2';
+
+  // player roster for avatars (usdx names → uq players)
+  const [roster, setRoster] = useState<Player[]>([]);
+  useEffect(() => {
+    const load = () => api.players().then(r => setRoster(r.players)).catch(() => {});
+    load();
+    const t = setInterval(load, 60_000);
+    return () => clearInterval(t);
+  }, []);
+  const uqPlayer = (n: string) => roster.find(p => p.usdxName === n) ?? roster.find(p => p.name === n);
 
   // pitch duel + per-phrase verdicts: track score deltas per completed lyric
-  // phrase. np.line is the active phrase index (bridge patch 1.1+); when it
-  // advances the delta since the last snapshot decides the phrase winner —
-  // and for solo singers feeds self-calibrating arcade verdicts.
-  const phraseRef = useRef({ line: -1, s1: 0, s2: 0, g1p: 0, g2p: 0, gains: [] as number[], rounds: [] as number[] });
+  // phrase. np.line (and line2 for track 2) is the active phrase index
+  // (bridge patch 1.1+); when it advances the delta since the last snapshot
+  // decides the phrase winner — solo singers get self-calibrating verdicts.
+  const phraseRef = useRef({ lkey: '', prev: [] as number[], prevGold: [] as number[], gains: [] as number[], rounds: [] as number[] });
   const [verdict, setVerdict] = useState<{ id: number; text: string; cls: string } | null>(null);
   const duelKey = np ? `${np.artist}|${np.title}` : 'idle';
   useEffect(() => {
-    phraseRef.current = { line: -1, s1: 0, s2: 0, g1p: 0, g2p: 0, gains: [], rounds: [] };
+    phraseRef.current = { lkey: '', prev: [], prevGold: [], gains: [], rounds: [] };
     setVerdict(null);
   }, [duelKey]);
   useEffect(() => {
-    if (!np || np.score == null || np.line == null) return;
+    if (!np || live.length === 0 || (np.line == null && np.line2 == null)) return;
     const d = phraseRef.current;
-    const s1 = np.score, s2 = np.score2 ?? 0;
-    if (d.line >= 0 && np.line !== d.line) {
-      const g1 = s1 - d.s1, g2 = s2 - d.s2;
-      const gold1 = (np.p1gold ?? 0) - d.g1p > 0;
-      const gold2 = (np.p2gold ?? 0) - d.g2p > 0;
-      if (np.score2 != null) {
-        // duet: who took the phrase
-        const w = g1 === g2 ? 0 : g1 > g2 ? 1 : 2;
-        d.rounds = [...d.rounds.slice(-15), w];
+    const lkey = `${np.line ?? -1}|${np.line2 ?? -1}`;
+    const scores = live.map(p => p.score), golds = live.map(p => p.gold);
+    if (d.lkey && lkey !== d.lkey && d.prev.length === scores.length) {
+      const gains = scores.map((s, i) => s - d.prev[i]);
+      if (live.length >= 2) {
+        // duel/melee: who took the phrase
+        let w = 0;
+        for (let i = 1; i < gains.length; i++) if (gains[i] > gains[w]) w = i;
+        const tied = gains.every(g => g === gains[0]);
+        d.rounds = [...d.rounds.slice(-15), tied ? 0 : w + 1];
         setVerdict({
-          id: Date.now(), cls: `p${w}`,
-          text: w === 0 ? 'DEAD HEAT!'
-            : (w === 1 ? gold1 : gold2) ? `${w === 1 ? p1Name : p2Name} — GOLDEN LINE!`
-            : `${w === 1 ? p1Name : p2Name} TAKES IT!`,
+          id: Date.now(), cls: `p${tied ? 0 : w + 1}`,
+          text: tied ? 'DEAD HEAT!'
+            : golds[w] - d.prevGold[w] > 0 ? `${live[w].name || `P${w + 1}`} — GOLDEN LINE!`
+            : `${live[w].name || `P${w + 1}`} TAKES IT!`,
         });
       } else {
         // solo: arcade verdict relative to the singer's own average phrase
-        if (gold1) setVerdict({ id: Date.now(), cls: 'gold', text: 'GOLDEN!' });
+        const g1 = gains[0];
+        if (golds[0] - d.prevGold[0] > 0) setVerdict({ id: Date.now(), cls: 'gold', text: 'GOLDEN!' });
         else if (d.gains.length >= 2) {
           const avg = d.gains.reduce((a, b) => a + b, 0) / d.gains.length;
           const r = avg > 0 ? g1 / avg : 1;
@@ -4277,12 +4371,11 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
             : ['OOPS!', 'bad'] as const;
           setVerdict({ id: Date.now(), text, cls });
         }
+        d.gains.push(g1);
       }
-      d.gains.push(g1);
     }
-    d.line = np.line; d.s1 = s1; d.s2 = s2;
-    d.g1p = np.p1gold ?? 0; d.g2p = np.p2gold ?? 0;
-  }, [np?.line, np?.score, np?.score2, np?.p1gold, np?.p2gold, np?.state, p1Name, p2Name]);
+    d.lkey = lkey; d.prev = scores; d.prevGold = golds;
+  }, [np?.line, np?.line2, np?.score, np?.score2, np?.players, np?.p1gold, np?.p2gold, np?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!verdict) return;
     const cur = verdict;
@@ -4290,7 +4383,7 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
     return () => clearTimeout(t);
   }, [verdict]);
   const duelRounds = phraseRef.current.rounds;
-  const duelLead = (np?.score ?? 0) - (np?.score2 ?? 0);
+  const duelLead = live.length >= 2 ? live[0].score - live[1].score : 0;
   const npSong = np?.songId ? songs.find(s => s.id === np.songId) ?? null : null;
   const cover = npSong?.hasCover ? mediaUrl(npSong.id, 'cover') : null;
   const next3 = party?.queue.slice(0, 3) ?? [];
@@ -4321,6 +4414,26 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
       .slice(0, 4);
   }, [history]);
 
+  // tonight's head-to-head: win/loss tally between the top-2 result singers
+  const h2h = useMemo(() => {
+    const ps = res?.result?.players;
+    if (!ps || ps.length < 2) return null;
+    const aU = uqPlayer(ps[0].name)?.name ?? ps[0].name;
+    const bU = uqPlayer(ps[1].name)?.name ?? ps[1].name;
+    const since = Date.now() - 16 * 3600 * 1000;
+    let aw = 0, bw = 0;
+    for (const e of history) {
+      if (e.at < since || !e.partner || e.score == null || e.score2 == null) continue;
+      const names = [e.singer, e.partner];
+      if (!names.includes(aU) || !names.includes(bU)) continue;
+      const aScore = e.singer === aU ? e.score : e.score2;
+      const bScore = e.singer === bU ? e.score : e.score2;
+      if (aScore > bScore) aw++; else if (bScore > aScore) bw++;
+    }
+    if (!aw && !bw) return null;
+    return { a: aU, b: bU, aw, bw };
+  }, [res, history, roster]);
+
   // TV roulette reel: someone queues a spin on their phone → the TV does a
   // slot-machine reveal. Held until the screen is free (not mid-song).
   const [reel, setReel] = useState<{
@@ -4341,7 +4454,8 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
     [slideIdx, songs],
   );
 
-  const idleSlides = ['upnext', 'cta', ...(tonightTop.length ? ['lb'] : []),
+  const idleSlides = ['upnext', 'cta', ...(party?.wishes?.length ? ['wishes'] : []),
+    ...(tonightTop.length ? ['lb'] : []),
     ...(chartSeries.length ? ['chart'] : []), ...(reelPick ? ['reel'] : [])];
   useEffect(() => {
     if (np || res || cfg.attract === false) return;
@@ -4447,51 +4561,78 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
               {cover && <div className="jumbo-cover" style={{ backgroundImage: `url("${cover}")` }} />}
               <div className="jumbo-title">{np.title || npSong?.title || 'Unknown'}</div>
               <div className="jumbo-artist">{np.artist || npSong?.artist || ''}</div>
-              {np.score != null && (() => {
-                const duet = isDuet;
-                return (
-                  <div className="jumbo-scores">
-                    {verdict && (
-                      <div className={`jumbo-verdict ${verdict.cls}`} key={verdict.id}>{verdict.text}</div>
-                    )}
-                    {duet && (
-                      <div className="jumbo-duel">
-                        <div className="jumbo-duel-head">
-                          <span className="duel-name p1">{p1Name}</span>
-                          <span className="duel-tag">PITCH DUEL</span>
-                          <span className="duel-name p2">{p2Name}</span>
-                        </div>
-                        <div className="duel-bar">
-                          <div className="duel-half p1" style={{ width: `${(np.score / Math.max(1, np.score + (np.score2 ?? 0))) * 50}%` }} />
-                          <div className="duel-mid" />
-                          <div className="duel-half p2" style={{ width: `${((np.score2 ?? 0) / Math.max(1, np.score + (np.score2 ?? 0))) * 50}%`, marginLeft: 'auto' }} />
-                        </div>
-                        {duelRounds.length > 0 && (
-                          <div className="duel-pips">
-                            {duelRounds.map((w, i) => (
-                              <span key={i} className={`duel-pip p${w}`} />
-                            ))}
-                          </div>
-                        )}
-                        <div className="duel-lead">
-                          {duelLead === 0 ? 'neck and neck' :
-                            `${duelLead > 0 ? p1Name : p2Name} +${Math.abs(duelLead).toLocaleString()}`}
-                        </div>
+              {np.score != null && live.length > 0 && (
+                <div className="jumbo-scores">
+                  {verdict && (
+                    <div className={`jumbo-verdict ${verdict.cls}`} key={verdict.id}>{verdict.text}</div>
+                  )}
+                  {live.length === 2 && (
+                    <div className="jumbo-duel">
+                      <div className="jumbo-duel-head">
+                        <span className="duel-name p1">{p1Name}</span>
+                        <span className="duel-tag">PITCH DUEL</span>
+                        <span className="duel-name p2">{p2Name}</span>
                       </div>
-                    )}
-                    <ScoreBar label={p1Name} value={np.score} />
-                    {duet && <ScoreBar label={p2Name} value={np.score2!} />}
-                    {(np.p1gold != null || np.p1line != null) && (
-                      <div className="duel-subs muted">
-                        {np.p1line != null && <span>{p1Name} line {np.p1line.toLocaleString()}</span>}
-                        {np.p1gold != null && <span>golden {np.p1gold.toLocaleString()}</span>}
-                        {duet && np.p2line != null && <span>{p2Name} line {np.p2line.toLocaleString()}</span>}
-                        {duet && np.p2gold != null && <span>golden {np.p2gold.toLocaleString()}</span>}
+                      <div className="duel-bar">
+                        <div className="duel-half p1" style={{ width: `${(live[0].score / Math.max(1, live[0].score + live[1].score)) * 50}%` }} />
+                        <div className="duel-mid" />
+                        <div className="duel-half p2" style={{ width: `${(live[1].score / Math.max(1, live[0].score + live[1].score)) * 50}%`, marginLeft: 'auto' }} />
                       </div>
-                    )}
-                  </div>
-                );
-              })()}
+                      {duelRounds.length > 0 && (
+                        <div className="duel-pips">
+                          {duelRounds.map((w, i) => (
+                            <span key={i} className={`duel-pip p${w}`} />
+                          ))}
+                        </div>
+                      )}
+                      <div className="duel-lead">
+                        {duelLead === 0 ? 'neck and neck' :
+                          `${duelLead > 0 ? p1Name : p2Name} +${Math.abs(duelLead).toLocaleString()}`}
+                      </div>
+                    </div>
+                  )}
+                  {live.length > 2 && (
+                    <div className="jumbo-duel">
+                      <div className="jumbo-duel-head">
+                        <span className="duel-tag">PITCH MELEE ×{live.length}</span>
+                      </div>
+                      <div className="duel-bar melee">
+                        {live.map((p, i) => (
+                          <div key={i} className={`duel-seg p${i + 1}`}
+                            style={{ width: `${(p.score / Math.max(1, live.reduce((a, x) => a + x.score, 0))) * 100}%` }} />
+                        ))}
+                      </div>
+                      {duelRounds.length > 0 && (
+                        <div className="duel-pips">
+                          {duelRounds.map((w, i) => (
+                            <span key={i} className={`duel-pip p${w}`} />
+                          ))}
+                        </div>
+                      )}
+                      <div className="duel-lead">
+                        {(() => {
+                          const lead = Math.max(...live.map(p => p.score));
+                          const w = live.findIndex(p => p.score === lead);
+                          const gap = lead - Math.max(...live.filter((_, i) => i !== w).map(p => p.score), 0);
+                          return `${live[w].name || `P${w + 1}`} +${gap.toLocaleString()}`;
+                        })()}
+                      </div>
+                    </div>
+                  )}
+                  {live.map((p, i) => (
+                    <ScoreBar key={i} label={p.name || `P${i + 1}`} value={p.score} />
+                  ))}
+                  {live.some(p => p.gold > 0 || p.line > 0) && (
+                    <div className="duel-subs muted">
+                      {live.map((p, i) => (
+                        <span key={i}>
+                          {p.name || `P${i + 1}`} {p.line > 0 ? `line ${p.line.toLocaleString()}` : ''}{p.gold > 0 ? ` · golden ${p.gold.toLocaleString()}` : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </>
           ) : res ? (
             <div className="jumbo-result">
@@ -4499,14 +4640,26 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
               <div className="jumbo-title">{res.title}</div>
               <div className="jumbo-artist">{res.artist}</div>
               <div className="jumbo-result-players">
-                {(res.result?.players ?? []).map((p, i) => (
-                  <div className="jumbo-result-row" key={i}>
-                    <span className="jumbo-result-name">{p.name}</span>
-                    <span className="jumbo-result-rating">{RATING_NAMES[p.rating] ?? ''}</span>
-                    <span className="jumbo-result-score">{p.score.toLocaleString()}</span>
-                  </div>
-                ))}
+                {(res.result?.players ?? []).map((p, i) => {
+                  const pl = uqPlayer(p.name);
+                  return (
+                    <div className="jumbo-result-row" key={i}>
+                      {pl && <PlayerAvatar p={pl} size={38} />}
+                      <span className="jumbo-result-name">{pl?.name ?? p.name}</span>
+                      <span className="jumbo-result-verdict">{resultVerdict(p.score)}</span>
+                      <span className="jumbo-result-rating">{RATING_NAMES[p.rating] ?? ''}</span>
+                      <span className="jumbo-result-score">{p.score.toLocaleString()}</span>
+                    </div>
+                  );
+                })}
               </div>
+              {h2h && (
+                <div className="jumbo-h2h">
+                  <span className="h2h-side p1">{h2h.a}<b>{h2h.aw}</b></span>
+                  <span className="h2h-tag">tonight's rivalry</span>
+                  <span className="h2h-side p2"><b>{h2h.bw}</b>{h2h.b}</span>
+                </div>
+              )}
             </div>
           ) : camOn ? (
             <div className="jumbo-camwrap">
@@ -4547,13 +4700,17 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
                 <>
                   <div className="jumbo-eyebrow">TONIGHT'S TOP SINGERS</div>
                   <div className="jumbo-lb">
-                    {tonightTop.map(([name, n], i) => (
-                      <div className="jumbo-lb-row" key={name}>
-                        <span className="jumbo-lb-pos">{i + 1}</span>
-                        <span className="jumbo-lb-name">{name}</span>
-                        <span className="jumbo-lb-n">{n} {n === 1 ? 'song' : 'songs'}</span>
-                      </div>
-                    ))}
+                    {tonightTop.map(([name, n], i) => {
+                      const pl = uqPlayer(name);
+                      return (
+                        <div className="jumbo-lb-row" key={name}>
+                          <span className="jumbo-lb-pos">{i + 1}</span>
+                          {pl && <PlayerAvatar p={pl} size={40} />}
+                          <span className="jumbo-lb-name">{name}</span>
+                          <span className="jumbo-lb-n">{n} {n === 1 ? 'song' : 'songs'}</span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </>
               )}
@@ -4568,6 +4725,21 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
                   <div className="jumbo-eyebrow">FEELING LUCKY?</div>
                   <JumboReel pick={reelPick} songs={songs} inline
                     caption="Spin the roulette on your phone — it might land here!" />
+                </>
+              )}
+              {effectiveSlide === 'wishes' && (party?.wishes?.length ?? 0) > 0 && (
+                <>
+                  <div className="jumbo-eyebrow">TOP WISHES</div>
+                  <div className="jumbo-lb">
+                    {(party?.wishes ?? []).slice(0, 5).map((w, i) => (
+                      <div className="jumbo-lb-row" key={w.songId}>
+                        <span className="jumbo-lb-pos">{i + 1}</span>
+                        <span className="jumbo-lb-name">{w.title} <em className="muted">{w.artist}</em></span>
+                        <span className="jumbo-lb-n"><i className="bi bi-star-fill" /> {w.names.join(', ')}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="jumbo-artist" style={{ marginTop: 14 }}>star a song on your phone to wish it — someone brave can sing it</div>
                 </>
               )}
             </div>
@@ -4595,6 +4767,7 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
       </div>
 
       <div className="jumbo-clock">{new Date(clock).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
+      <audio ref={audioRef} onEnded={nextTrack} style={{ display: 'none' }} />
 
       {showReel && reel && (
         <div className="jumbo-reel-overlay" key={reel.id}>
@@ -4610,6 +4783,16 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
 }
 
 const JUMBO_CHART_COLORS = ['#a78bfa', '#f472b6', '#4ade80', '#facc15'];
+
+/** Personality quip per score tier on the results slide (Kantaria-style). */
+function resultVerdict(score: number): string {
+  if (score >= 9000) return 'LEGEND!';
+  if (score >= 8000) return 'CROWD PLEASER';
+  if (score >= 7000) return 'SOLID GOLD';
+  if (score >= 6000) return 'RISING STAR';
+  if (score >= 5000) return 'WARMING UP';
+  return 'BRAVE ATTEMPT';
+}
 
 /** SVG line chart of tonight's scores — one line per singer. */
 function JumboChart({ series }: { series: [string, number[]][] }) {
@@ -6560,15 +6743,30 @@ function BattleClock({ endsAt }: { endsAt: number }) {
   return <span className="battle-clock">{Math.ceil(left / 1000)}s</span>;
 }
 
-function PlaylistsView({ songs, party, history, onOpen }: {
+function PlaylistsView({ songs, party, history, onOpen, favorites, activePlayer, amHost, onToast }: {
   songs: Song[]; party: PartyState | null; history: HistoryEntry[]; onOpen: (s: Song) => void;
+  favorites?: Set<string>; activePlayer?: Player | null; amHost?: boolean;
+  onToast?: (msg: string) => void;
 }) {
   const [playlists, setPlaylists] = useState<Playlist[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [openSmart, setOpenSmart] = useState('');
+  const [openFavs, setOpenFavs] = useState(false);
   const [newName, setNewName] = useState('');
   const [msg, setMsg] = useState('');
   const [confirmPl, setConfirmPl] = useState<Playlist | null>(null);
+
+  // favourites = the player's wishlist; party wishes = favourites pooled
+  // across joined players (a wish is "someone should sing this")
+  const favSongs = useMemo(() =>
+    [...(favorites ?? [])].map(id => songs.find(s => s.id === id)).filter((s): s is Song => !!s),
+    [favorites, songs]);
+  const wishes = party?.wishes ?? [];
+  const wishQueue = (songId: string, forName: string) => {
+    api.queueAdd(voterId(), forName, songId)
+      .then(() => onToast?.(`Queued for ${forName}!`))
+      .catch(e => setMsg(`Error: ${(e as Error).message}`));
+  };
 
   const smart = useMemo<{ key: string; icon: string; name: string; songs: Song[] }[]>(() => {
     const out: { key: string; icon: string; name: string; songs: Song[] }[] = [];
@@ -6653,6 +6851,69 @@ function PlaylistsView({ songs, party, history, onOpen }: {
           onKeyDown={e => e.key === 'Enter' && create()} />
         <button className="btn primary" onClick={create}>Create</button>
       </div>
+
+      {favSongs.length > 0 && (
+        <>
+          <div className="section-title">Your favourites{activePlayer ? ` — ${activePlayer.name}` : ''}</div>
+          <div className="list" style={{ marginBottom: 18 }}>
+            <div className="list-item playlist-head" onClick={() => setOpenFavs(v => !v)}>
+              <i className="bi bi-star-fill" style={{ color: '#facc15' }} />
+              <div className="grow">
+                <div className="t">Starred songs</div>
+                <div className="s">{favSongs.length} · also your wishlist for the party</div>
+              </div>
+              <span style={{ color: 'var(--muted)' }}>{openFavs ? <i className="bi bi-chevron-down" /> : <i className="bi bi-chevron-right" />}</span>
+            </div>
+            {openFavs && (
+              <div className="playlist-body">
+                {favSongs.slice(0, 40).map(s => (
+                  <div className="mini-song" key={s.id}>
+                    <div className="grow" style={{ cursor: 'pointer' }} onClick={() => onOpen(s)}>
+                      <div className="t">{s.title}</div>
+                      <div className="s">{s.artist}{s.year ? ` · ${s.year}` : ''}</div>
+                    </div>
+                    <button className="btn small" onClick={() => activePlayer && wishQueue(s.id, activePlayer.name)}>
+                      <i className="bi bi-plus-lg" /> Queue
+                    </button>
+                  </div>
+                ))}
+                {favSongs.length > 40 && <div className="empty" style={{ padding: '8px 0' }}>…and {favSongs.length - 40} more</div>}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {wishes.length > 0 && (
+        <>
+          <div className="section-title">Party wishlist</div>
+          <div className="list" style={{ marginBottom: 18 }}>
+            {wishes.map(w => (
+              <div className="mini-song" key={w.songId}>
+                <div className="grow" style={{ cursor: 'pointer' }} onClick={() => {
+                  const s = songs.find(x => x.id === w.songId);
+                  if (s) onOpen(s);
+                }}>
+                  <div className="t">{w.title}</div>
+                  <div className="s">{w.artist} — wished by {w.names.join(', ')}</div>
+                </div>
+                {amHost && w.names.slice(0, 3).map(n => (
+                  <button key={n} className="btn small" title={`Queue for ${n}`}
+                    onClick={() => wishQueue(w.songId, n)}>
+                    <i className="bi bi-plus-lg" /> {n}
+                  </button>
+                ))}
+                {!amHost && activePlayer && w.names.includes(activePlayer.name) && (
+                  <button className="btn small" onClick={() => wishQueue(w.songId, activePlayer.name)}>
+                    <i className="bi bi-mic" /> I'll sing it
+                  </button>
+                )}
+              </div>
+            ))}
+            {!amHost && <div className="empty" style={{ padding: '6px 0' }}>Star songs on the Songs tab to add wishes — the host can queue them.</div>}
+          </div>
+        </>
+      )}
 
       {smart.length > 0 && (
         <>

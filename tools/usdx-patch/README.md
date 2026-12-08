@@ -6,9 +6,16 @@ USDX source checkout, rebuild `game/ultrastardx` (`ultrastardx.exe` on
 Windows), and install it over your USDX install — see the platform recipes
 below.
 
-**Patch protocol version: 1.1** — the bridge reports `patchver=` in every
+**Patch protocol version: 1.2** — the bridge reports `patchver=` in every
 state file, and UltraQueue shows it in Settings → UltraStar Deluxe bridge.
 Older builds report nothing (UQ shows "stock/legacy patch").
+
+**1.2 changes:**
+- `action=start` — start the highlighted (or named) song straight from a
+  phone. With `deck` auto-highlight enabled, `start` fires the queue head.
+- Multi-player live telemetry: `p<n>score=`/`p<n>line=`/`p<n>gold=`/
+  `p<n>name=` for up to 6 singers (was p1/p2 only) → UQ's pitch duel covers
+  3-4+ mic rounds. `line2=` reports track 2's phrase index on duets.
 
 ## What it does
 
@@ -20,7 +27,10 @@ Older builds report nothing (UQ shows "stock/legacy patch").
   `score2=` (running totals via `Player[I].ScoreTotalInt`) and — patch 1.1 —
   `line=` (active lyric-phrase index from `CurrentSong.Tracks[0].CurrentLine`)
   plus `p1line`/`p1gold`/`p2line`/`p2gold` (`ScoreLineInt`/`ScoreGoldenInt`
-  subtotals) so UQ can render a per-phrase "pitch duel" on the jumbotron. When
+  subtotals) so UQ can render a per-phrase "pitch duel" on the jumbotron.
+  Patch 1.2 emits the telemetry per player instead: `p<n>score`/`p<n>line`/
+  `p<n>gold`/`p<n>name` for every singer (up to 6), `line2=` for track 2, and
+  keeps `score=`/`score2=` for older UltraQueue builds. When
   a score screen appears it writes `state=result` + `p<n>name=`/`score=`/
   `golden=`/`line=`/`rating=` (0-7, same thresholds as `TScreenScore`). On
   every other screen an idle heartbeat writes `state=idle` + `screen=`
@@ -49,6 +59,10 @@ Older builds report nothing (UQ shows "stock/legacy patch").
     starts singing it immediately.
   - `action=party` / `action=tournament` — **patch 1.1** — opens USDX's party
     / tournament setup screens so a party game can be started remotely.
+  - `action=start` (+ optional `artist=`/`title=`) — **patch 1.2** — starts
+    the currently selected song (e.g. the queue head highlighted by `deck`),
+    or selects+starts the named song. Respects `Ini.OnSongClick` so the
+    player-name screen still shows when configured.
   It also polls `usdx-players.txt` (`slot|name|avatarfile|colorindex` lines)
   and maps the UltraQueue roster onto USDX's player slots — names, avatars
   and colours — so the name screen shows UQ players. `usdx-join.txt`

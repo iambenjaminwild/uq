@@ -41,6 +41,11 @@ and the **patched build** from `tools/usdx-patch`.
 | Phone sing-along (timed lyrics) | — | ✅ | Patch (`pos=`) |
 | USDX remote (volume/pause/skip/stop/deck) | — | ✅ | Patch + Remote lab |
 | Game-mode remote (medley/duet-shuffle/party/tournament) | — | ✅ | Patch 1.1 + Remote lab |
+| Remote song start (begins the deck song) | — | ✅ | Patch 1.2 (`action=start`) |
+| 4-mic telemetry (quad duel bars) | — | ✅ | Patch 1.2 (`p3`/`p4`) |
+| Wishlist (favorites → TOP WISHES, host assign) | ✅ | ✅ | Synced player favorites |
+| Jumbotron idle music (random library tracks) | — | — | Device-local setting |
+| Result verdicts + head-to-head card | — | — | History scores |
 | Audience predictions (bet on results) | ✅ (labs) | ✅ | Bridge for live results |
 | Jumbotron pitch duel (per-phrase duel bars) | — | ✅ | Patch 1.1 (`line=`/`p<n>line`/`p<n>gold`) |
 | Per-phrase verdicts (PERFECT!/OOPS!/takes-it pops) | — | ✅ | Patch 1.1 phrase telemetry |
