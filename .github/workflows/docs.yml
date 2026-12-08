@@ -9,6 +9,12 @@ permissions:
   pages: write
   id-token: write
 
+# Serialize Pages deployments — concurrent runs race on the artifact upload
+# and deploy-pages fails with "No artifacts named github-pages".
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
