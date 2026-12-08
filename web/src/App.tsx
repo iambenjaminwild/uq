@@ -87,8 +87,12 @@ function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.
       },
       onTouchMove: (e: React.TouchEvent) => {
         if (startY.current == null) return;
+        const dy = e.touches[0].clientY - startY.current;
+        // disarm on clear upward intent — otherwise reversing mid-scroll lets
+        // the sheet hijack the native scroller and the page jumps ("goes funny")
+        if (dy < -8) { startY.current = null; setDragY(0); setDragging(false); release(); return; }
         last.current = { y: e.touches[0].clientY, t: e.timeStamp };
-        setDragY(Math.max(0, e.touches[0].clientY - startY.current));
+        setDragY(Math.max(0, dy));
       },
       onTouchEnd: (e: React.TouchEvent) => {
         setDragging(false);
@@ -191,6 +195,8 @@ export default function App() {
     for (const k of ['motion', 'text', 'contrast', 'amoled']) {
       document.documentElement.classList.toggle(`a11y-${k}`, localStorage.getItem(`uq-a11y-${k}`) === '1');
     }
+    const scale = localStorage.getItem('uq-text-scale');
+    if (scale && scale !== '100') document.documentElement.style.fontSize = `${Number(scale)}%`;
     try {
       const pair = JSON.parse(localStorage.getItem('uq-accent') ?? 'null') as [string, string] | null;
       if (pair) applyAccent(pair);
@@ -3147,6 +3153,7 @@ function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) 
               </div>
             </>
           )}
+          {job.state === 'needs-restart' && <RestartOverlay />}
           {job.state === 'error' && (
             <>
               <div className="upd-icon bad"><i className="bi bi-exclamation-triangle" /></div>
@@ -3523,6 +3530,12 @@ function SettingsA11y() {
     contrast: localStorage.getItem('uq-a11y-contrast') === '1',
     amoled: localStorage.getItem('uq-a11y-amoled') === '1',
   }));
+  const [textScale, setTextScale] = useState(() => localStorage.getItem('uq-text-scale') ?? '100');
+  const applyScale = (v: string) => {
+    setTextScale(v);
+    localStorage.setItem('uq-text-scale', v);
+    document.documentElement.style.fontSize = `${Number(v)}%`;
+  };
   const set = (k: keyof typeof a11y) => {
     const v = !a11y[k];
     setA11y(s => ({ ...s, [k]: v }));
@@ -3539,12 +3552,39 @@ function SettingsA11y() {
           label="Reduce motion" desc="Turns off animations, sheet slides and pop effects — same as the system reduced-motion setting." />
         <Toggle on={a11y.text} onChange={() => set('text')}
           label="Larger text" desc="Scales the whole interface up ~10%." />
+        <div style={{ marginTop: 10 }}>
+          <div className="muted" style={{ fontSize: 13, marginBottom: 6 }}>Text size</div>
+          <div className="chip-row">
+            {[['90','Small'],['100','Default'],['110','Large'],['125','XL'],['140','XXL']].map(([v, l]) => (
+              <button key={v} className={`chip${textScale === v ? ' active' : ''}`} onClick={() => applyScale(v)}>{l}</button>
+            ))}
+          </div>
+        </div>
         <Toggle on={a11y.contrast} onChange={() => set('contrast')}
           label="Higher contrast" desc="Brighter secondary text and stronger borders." />
         <Toggle on={a11y.amoled} onChange={() => set('amoled')}
           label="AMOLED black" desc="Pure-black backgrounds — saves battery and looks sharp on OLED screens." />
       </div>
     </>
+  );
+}
+
+/** Full-screen "restarting" veil after an update install — counts down then
+  reloads so the fresh build loads. Survives the server being unreachable. */
+function RestartOverlay() {
+  const [left, setLeft] = useState(20);
+  useEffect(() => {
+    const iv = setInterval(() => setLeft(v => Math.max(0, v - 1)), 1000);
+    const t = setTimeout(() => location.reload(), 20000);
+    return () => { clearInterval(iv); clearTimeout(t); };
+  }, []);
+  return (
+    <div className="restart-overlay">
+      <div className="upd-icon"><i className="bi bi-arrow-repeat" /></div>
+      <strong>UltraQueue is restarting…</strong>
+      <span className="muted">refreshing in {left}s</span>
+      <button className="chip" onClick={() => location.reload()}>Refresh now</button>
+    </div>
   );
 }
 
@@ -5915,8 +5955,7 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
   const [duetSuggested, setDuetSuggested] = useState<string | null>(null);
   const [sungWarn, setSungWarn] = useState(false);
   const [sigWarn, setSigWarn] = useState(false);
-  const [mystery, setMystery] = useState(false);
-  useEffect(() => { setDuetPick(false); setSungWarn(false); setMystery(false); }, [song.id]);
+  useEffect(() => { setDuetPick(false); setSungWarn(false); }, [song.id]);
   const modalRef = useRef<HTMLDivElement | null>(null);
   const swipe = useSwipeDown(onClose, 90, e =>
     (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
@@ -6018,9 +6057,9 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
   };
 
   const queueIt = (partner?: string) => act(async () => {
-    const r = await api.queueAdd(myId, myName, song.id, partner, mystery);
+    const r = await api.queueAdd(myId, myName, song.id, partner);
     setMsg(r.pending ? 'Sent for host approval — it lands in the queue when approved.'
-      : partner ? `Added — duet with ${partner}` : mystery ? 'Added — mystery until it starts 🎭' : 'Added to queue');
+      : partner ? `Added — duet with ${partner}` : 'Added to queue');
   });
 
   const addToQueue = () => {
@@ -6196,21 +6235,12 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
             </button>
           </div>
           <div className="actions" style={{ justifyContent: 'center' }}>
-            <button className={`chip${mystery ? ' active' : ''}`} onClick={() => setMystery(m => !m)}
-              title="Hide the title until it starts — the room sees '??? — mystery song'">
-              🎭 {mystery ? 'Mystery on' : 'Queue as mystery'}
-            </button>
-            <button className={`chip${isMySig ? ' active' : ''}`}
-              title={isMySig ? 'Your signature — tap to release it' : sigOwner ? `Claimed by ${sigOwner} — you can still steal it` : 'Claim this as your signature song'}
-              onClick={() => {
-                const pid = storedPlayerId();
-                if (!pid) { setMsg('Join a player first to claim signatures'); return; }
-                act(async () => {
-                  await api.updatePlayer(pid, { signature: isMySig ? null : song.id });
-                }, isMySig ? 'Signature released' : `★ "${song.title}" is now your signature`);
-              }}>
-              {isMySig ? '★ Your signature' : sigOwner ? `★ ${sigOwner}'s — steal it` : '★ Claim signature'}
-            </button>
+            {sigOwner && (
+              <span className="chip" style={{ cursor: 'default', borderColor: '#fbbf2455', color: '#fbbf24' }}
+                title={`${sigOwner} holds the top score on this — beat it and it's yours`}>
+                ★ {sigOwner}'s signature
+              </span>
+            )}
           </div>
 
           {sigWarn && sigOwner && !isMySig && (
@@ -6859,13 +6889,13 @@ function QueueView({ party, onOpen, reactions, songs, isHost, onProfile }: {
                 } else onOpen(q.song!);
               }}>
               <div className="t">
-                {q.mystery && !isHost && q.addedBy !== myName
+                {q.mystery && (q.addedBy !== myName || q.addedBy === '🎲 Mystery') && (!isHost || q.addedBy === '🎲 Mystery')
                   ? <>??? — mystery song <span className="badge open-slot" title="Revealed when it starts">🎭</span></>
                   : <>{q.song.title}{q.song.duet && <i className="bi bi-people-fill duet-ic" title="Duet" />}</>}
                 {q.open && <span className="badge open-slot">OPEN</span>}
               </div>
               <div className="s">
-                {q.mystery && !isHost && q.addedBy !== myName ? 'Mystery pick · ' : `${q.song.artist} · `}added by{' '}
+                {q.mystery && (q.addedBy !== myName || q.addedBy === '🎲 Mystery') && (!isHost || q.addedBy === '🎲 Mystery') ? 'Mystery pick · ' : `${q.song.artist} · `}added by{' '}
                 <span className="pname" onClick={e => { e.stopPropagation(); onProfile?.(q.addedBy); }}>{q.addedBy}</span>
                 {q.duetPartner ? <> & <span className="pname" onClick={e => { e.stopPropagation(); onProfile?.(q.duetPartner!); }}>{q.duetPartner}</span></> : ''}
                 {q.votes > 0 ? ` · ${q.votes} votes` : ''}
@@ -6909,6 +6939,10 @@ function QueueView({ party, onOpen, reactions, songs, isHost, onProfile }: {
             <i className="bi bi-trophy" /> Vote battle
           </button>
         )}
+        <button className="btn" title="Queue a random song hidden from everyone until it starts"
+          onClick={() => act(() => api.queueMystery(), '🎲 Mystery song queued — nobody knows what it is')}>
+          <i className="bi bi-question-lg" /> Mystery track
+        </button>
         <button className="btn danger" onClick={() => act(() => api.queueClear())} disabled={party.queue.length === 0}>Clear</button>
       </div>
 
@@ -6919,7 +6953,7 @@ function QueueView({ party, onOpen, reactions, songs, isHost, onProfile }: {
             <button className="close" onClick={() => setBattlePick(false)}><i className="bi bi-x-lg" /></button>
             <div className="body">
               <h2><i className="bi bi-trophy" /> Start a vote battle</h2>
-              <p className="muted small">Pick 2–3 songs — everyone votes on their phone, the winner jumps the queue.</p>
+              <p className="muted small">Pick 2–5 songs — everyone votes on their phone, the winner jumps the queue.</p>
               <div className="search-row">
                 <input placeholder="Search songs…" value={battleQ} onChange={e => setBattleQ(e.target.value)} autoFocus />
               </div>
@@ -6943,7 +6977,7 @@ function QueueView({ party, onOpen, reactions, songs, isHost, onProfile }: {
                   .slice(0, 30)
                   .map(s => (
                     <div className="mini-song" key={s.id}
-                      onClick={() => battleSel.length < 3 && setBattleSel(v => [...v, s.id])}>
+                      onClick={() => battleSel.length < 5 && setBattleSel(v => [...v, s.id])}>
                       <div className="grow">
                         <div className="t">{s.title}</div>
                         <div className="s">{s.artist}</div>
@@ -6956,10 +6990,14 @@ function QueueView({ party, onOpen, reactions, songs, isHost, onProfile }: {
                 <button className="btn" onClick={() => setBattlePick(false)}>Cancel</button>
                 <button className="btn primary" disabled={battleSel.length < 2}
                   onClick={() => act(async () => {
-                    await api.battleStart(battleSel, 45);
+                    if (party?.battle) {
+                      await api.battleAdd(battleSel);
+                    } else {
+                      await api.battleStart(battleSel, 45);
+                    }
                     setBattlePick(false); setBattleSel([]); setBattleQ('');
-                  }, 'Battle on — phones are voting')}>
-                  <i className="bi bi-trophy" /> Start battle ({battleSel.length}/3)
+                  }, party?.battle ? 'Options added — votes still open' : 'Battle on — phones are voting')}>
+                  <i className="bi bi-trophy" /> {party?.battle ? `Add to battle (${battleSel.length}/5)` : `Start battle (${battleSel.length}/5)`}
                 </button>
               </div>
             </div>
@@ -7985,15 +8023,19 @@ function StoreView({ songs, onOpenSettings }: { songs: Song[]; onOpenSettings: (
       .catch(e => setChartPage(p => p && p.type === type ? { ...p, loading: false, error: (e as Error).message } : p));
   };
 
+  const [jobsOpen, setJobsOpen] = useState(true);
   const jobsAside = hasJobs && (
     <aside className="store-side">
       <div className="store-side-head">
-        <span><i className="bi bi-download" /> Downloads</span>
+        <button className="store-side-toggle" onClick={() => setJobsOpen(v => !v)}>
+          <i className={`bi bi-chevron-${jobsOpen ? 'up' : 'down'}`} />
+          <span><i className="bi bi-download" /> Downloads{activeJobs.length > 0 ? ` · ${activeJobs.length} active` : ''}</span>
+        </button>
         {finishedJobs.length > 0 && (
           <button className="btn small" onClick={clearJobs}>Clear</button>
         )}
       </div>
-      <div className="store-jobs">
+      <div className="store-jobs" style={jobsOpen ? undefined : { display: 'none' }}>
         {activeJobs.map(j => (
           <div className="store-job" key={j.id}>
             {j.status === 'downloading' ? <span className="spinner" />

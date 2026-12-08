@@ -297,7 +297,15 @@ function partyPayload() {
     ...party.snapshot(library),
     pendingCount: players.list().filter(p => p.pending).length + party.state.pendingRequests.length,
     wishes: partyWishes(),
-    signatures: Object.fromEntries(players.list().filter(p => p.signature).map(p => [p.signature!, p.name])),
+    // signatures are auto-owned: the player holding the highest score on a
+    // track claims it — no manual picking, records break and badges move on
+    signatures: Object.fromEntries(
+      [...uqHistory.reduce((m, e) => {
+        if (!e.songId) return m;
+        if (e.score !== undefined && (m.get(e.songId)?.score ?? -1) < e.score) m.set(e.songId, { name: e.singer, score: e.score });
+        if (e.partner && e.score2 !== undefined && (m.get(e.songId)?.score ?? -1) < e.score2) m.set(e.songId, { name: e.partner, score: e.score2 });
+        return m;
+      }, new Map<string, { name: string; score: number }>()).entries()].map(([id, v]) => [id, v.name])),
     ...(joinCodeRequired ? { joinCode } : {}),
     trivia: trivia ? {
       id: trivia.id, songId: trivia.songId, options: trivia.options, endsAt: trivia.endsAt,
@@ -2929,6 +2937,18 @@ app.post('/api/party/queue', (req, res) => {
   res.json({ ok: true });
 });
 
+/** Queue a server-picked mystery song — masked for EVERYONE (even the host
+  only sees the real title in the queue). Reveals when it starts. */
+app.post('/api/party/queue/mystery', (req, res) => {
+  const queued = new Set(party.state.queue.map(q => q.songId));
+  const pool = library.songs.filter(s => s.hasAudio && !queued.has(s.id));
+  if (!pool.length) return res.status(400).json({ error: 'no unqueued songs with audio' });
+  const song = pool[Math.floor(Math.random() * pool.length)];
+  party.queueAdd(song, '🎲 Mystery');
+  io.emit('toast', { text: '🎲 A mystery song snuck into the queue' });
+  res.json({ ok: true });
+});
+
 /** Host approves a pending song request — lands in the real queue. */
 app.post('/api/party/requests/:id/approve', requirePin, (req, res) => {
   const r = party.takeRequest(req.params.id);
@@ -3096,9 +3116,9 @@ function resolveBattle() {
 }
 
 app.post('/api/party/battle', requirePin, (req, res) => {
-  const ids = Array.isArray(req.body?.songIds) ? (req.body.songIds as unknown[]).map(String).slice(0, 3) : [];
+  const ids = Array.isArray(req.body?.songIds) ? (req.body.songIds as unknown[]).map(String).slice(0, 5) : [];
   const valid = ids.filter(id => library.song(id));
-  if (valid.length < 2) return res.status(400).json({ error: 'pick 2–3 songs' });
+  if (valid.length < 2) return res.status(400).json({ error: 'pick 2–5 songs' });
   if (party.state.battle) party.battleEnd(true);
   const seconds = Math.max(15, Math.min(300, Number(req.body?.seconds) || 45));
   const b = party.battleStart(valid, seconds);
@@ -3107,6 +3127,14 @@ app.post('/api/party/battle', requirePin, (req, res) => {
   battleTimer.unref();
   broadcastParty();
   res.json({ ok: true, battle: { id: b.id, endsAt: b.endsAt } });
+});
+
+app.post('/api/party/battle/add', requirePin, (req, res) => {
+  const ids = Array.isArray(req.body?.songIds) ? (req.body.songIds as unknown[]).map(String).slice(0, 5) : [];
+  const valid = ids.filter(id => library.song(id));
+  if (!valid.length) return res.status(400).json({ error: 'no valid songs' });
+  if (!party.battleExtend(valid)) return res.status(409).json({ error: 'no battle running' });
+  res.json({ ok: true });
 });
 
 app.post('/api/party/battle/vote', (req, res) => {

@@ -327,6 +327,15 @@ export class Party {
     return b;
   }
 
+  /** Add more options to a running battle (host only) — deduped, cap 5. */
+  battleExtend(songIds: string[]): boolean {
+    const b = this.state.battle;
+    if (!b || Date.now() > b.endsAt) return false;
+    for (const id of songIds) if (!b.songIds.includes(id) && b.songIds.length < 5) b.songIds.push(id);
+    this.emit();
+    return true;
+  }
+
   battleVote(voterId: string, name: string, songId: string): boolean {
     const b = this.state.battle;
     if (!b || !b.songIds.includes(songId) || Date.now() > b.endsAt) return false;

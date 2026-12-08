@@ -36,10 +36,12 @@ Socket.IO carries realtime state (`party`, `usdxNow`, `toast`, `react`,
 | `POST …/queue/:songId/{move,release,claim}` | Reorder, open a slot, take it |
 | `POST /api/party/swap*` · `…/duetreq*` | Swap / duet-invite propose + answer + cancel |
 | `POST /api/party/encore` | Crowd encore ping — fires `encore` socket when enough guests tap |
-| `POST /api/party/battle{,/vote,/cancel}` | Vote battles |
+| `POST /api/party/battle{,/vote,/cancel,/add}` | Vote battles (2–5 options; `/add` extends a live one) |
 | `POST /api/party/queue/bulk` · `…/queue/clear` · `POST …/requests/:id/approve` | Bulk queue, clear, approval mode |
 | `POST /api/reactions` | Floating emoji for the jumbotron |
 | `POST /api/party/{push,nowplaying,name}` | Playlist push, NP override, voter name |
+| `POST /api/trivia/start` · `…/answer` | Jumbotron trivia rounds — `party.trivia` in the snapshot carries the round |
+| `PATCH /api/players/:id` | name/color/usdxName/team/favorites/signature |
 
 ## Players & stats
 

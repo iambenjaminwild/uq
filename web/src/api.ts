@@ -609,6 +609,9 @@ export const api = {
     req<{ presets: { index: number; available: boolean }[] }>('GET', '/api/players/avatar-presets'),
   presetAvatarUrl: (n: number) => `/api/players/avatar-presets/${n}/image`,
   triviaStart: () => req<{ ok: boolean }>('POST', '/api/trivia/start', {}),
+  queueMystery: () => req<{ ok: boolean }>('POST', '/api/party/queue/mystery', {}),
+  battleAdd: (songIds: string[]) =>
+    req<{ ok: boolean }>('POST', '/api/party/battle/add', { songIds }),
   triviaAnswer: (idx: number) =>
     req<{ ok: boolean }>('POST', '/api/trivia/answer', { voterId: voterId(), name: voterName(), idx }),
   applyPresetAvatar: (id: string, preset: number) =>

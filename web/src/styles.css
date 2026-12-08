@@ -2360,3 +2360,9 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .trivia-card-head b { margin-left: auto; color: #fbbf24; }
 .trivia-card-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .trivia-card-opts .chip { text-align: left; justify-content: flex-start; }
+
+.restart-overlay { position: fixed; inset: 0; z-index: 200; background: rgba(8,6,14,.92); backdrop-filter: blur(8px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; font-size: 18px; }
+.restart-overlay .upd-icon { font-size: 40px; animation: spin 1.4s linear infinite; color: var(--accent); }
+@keyframes spin { to { transform: rotate(360deg); } }
+.store-side-toggle { background: none; border: none; color: inherit; font: inherit; font-weight: 700; display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 0; }
+.store-side-toggle .bi-chevron-up, .store-side-toggle .bi-chevron-down { font-size: 12px; }

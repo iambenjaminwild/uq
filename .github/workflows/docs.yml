@@ -29,6 +29,11 @@ jobs:
         run: |
           mkdir -p site
           cp -r landing/. site/
+          # keep the landing page's version strings in sync with the latest
+          # GitHub release — no manual bump needed
+          TAG=$(curl -s https://api.github.com/repos/iambenjaminwild/uq/releases/latest \
+            | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'])")
+          sed -i -E "s/v[0-9]+\.[0-9]+\.[0-9]+/$TAG/g; s|releases/tag/v[0-9]+\.[0-9]+\.[0-9]+|releases/tag/$TAG|g" site/index.html
           mv docs-site site/docs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
