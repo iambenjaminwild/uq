@@ -297,7 +297,14 @@ function partyPayload() {
     ...party.snapshot(library),
     pendingCount: players.list().filter(p => p.pending).length + party.state.pendingRequests.length,
     wishes: partyWishes(),
+    signatures: Object.fromEntries(players.list().filter(p => p.signature).map(p => [p.signature!, p.name])),
     ...(joinCodeRequired ? { joinCode } : {}),
+    trivia: trivia ? {
+      id: trivia.id, songId: trivia.songId, options: trivia.options, endsAt: trivia.endsAt,
+      answerCount: Object.keys(trivia.answers).length,
+      ...(trivia.reveal ? { artist: trivia.artist, title: trivia.title, correct: trivia.correct, reveal: trivia.reveal } : {}),
+    } : null,
+    triviaScores: [...triviaPoints.entries()].map(([name, pts]) => ({ name, pts })).sort((a, b) => b.pts - a.pts).slice(0, 6),
     ...(labOn('teams') ? { teams: teamTotals() } : {}),
     ...(labOn('predict') && prediction ? {
       predictions: {
@@ -414,12 +421,13 @@ function readNowPlaying() {
   const p1gold = Number(kv.get('p1gold')) || undefined;
   // patch 1.2+: per-player telemetry arrays (name/score/line/gold per singer)
   // patch 1.3+: acc = note-hit %, color = USDX mic palette index (1-16)
-  const livePlayers: { name: string; score: number; line: number; gold: number; acc?: number; color?: number }[] = [];
+  const livePlayers: { name: string; score: number; line: number; gold: number; acc?: number; color?: number; notes?: string }[] = [];
   for (let i = 1; i <= 6; i++) {
     const sc = Number(kv.get(`p${i}score`));
     if (!Number.isFinite(sc) || sc <= 0) continue;
     const acc = Number(kv.get(`p${i}acc`));
     const color = Number(kv.get(`p${i}color`));
+    const notes = kv.get(`p${i}notes`);
     livePlayers.push({
       name: kv.get(`p${i}name`) ?? '',
       score: sc,
@@ -427,6 +435,7 @@ function readNowPlaying() {
       gold: Number(kv.get(`p${i}gold`)) || 0,
       ...(Number.isFinite(acc) && acc > 0 ? { acc } : {}),
       ...(Number.isFinite(color) && color >= 1 && color <= 16 ? { color } : {}),
+      ...(notes && /^[01]+$/.test(notes) ? { notes: notes.slice(-400) } : {}),
     });
   }
   const p2line = Number(kv.get('p2line')) || undefined;
@@ -2786,13 +2795,14 @@ app.post('/api/predict', (req, res) => {
 });
 
 app.patch('/api/players/:id', (req, res) => {
-  const { name, color, usdxName, team, favorites } = req.body ?? {};
+  const { name, color, usdxName, team, favorites, signature } = req.body ?? {};
   const p = players.update(req.params.id, {
     name: typeof name === 'string' ? name : undefined,
     color: typeof color === 'string' ? color : undefined,
     usdxName: usdxName === null || typeof usdxName === 'string' ? usdxName : undefined,
     team: team === 'red' || team === 'blue' || team === null ? team : undefined,
     favorites: Array.isArray(favorites) ? favorites : undefined,
+    signature: signature === null || typeof signature === 'string' ? signature : undefined,
   });
   if (!p) return res.status(404).json({ error: 'not found' });
   syncUsdxPlayers();
@@ -3133,9 +3143,77 @@ function checkAutopilot() {
   if (!song) return;
   autopilotCooldownUntil = Date.now() + 60000; // one pick per lull
   if (queueMaxPerSinger && countQueuedFor(name) >= queueMaxPerSinger) return;
-  party.queueAdd(song, name);
-  io.emit('toast', { text: `🧭 Autopilot queued ${song.artist} – ${song.title} for ${pick.name}` });
+  party.queueAdd(song, name, undefined, false, true);
+  io.emit('toast', { text: `🧭 Auto-DJ queued ${song.artist} – ${song.title} for ${pick.name}` });
 }
+
+// ---------- trivia rounds (jackbox-style jumbotron game) ----------
+// The TV shows a zoomed cover + 4 artist options; phones tap an answer before
+// the timer runs out. Rounds are started by the jumbotron when it rotates to
+// the trivia slide (jumboCfg.trivia) — no host action needed.
+interface TriviaRound {
+  id: string;
+  songId: string;
+  artist: string;
+  title: string;
+  options: string[];
+  correct: number;
+  endsAt: number;
+  answers: Record<string, { name: string; idx: number; at: number }>;
+  reveal?: { winners: string[]; fastest: string | null };
+}
+let trivia: TriviaRound | null = null;
+const triviaPoints = new Map<string, number>();
+let triviaTimer: NodeJS.Timeout | null = null;
+
+function revealTrivia() {
+  if (!trivia || trivia.reveal) return;
+  const correctEntries = Object.entries(trivia.answers)
+    .filter(([, a]) => a.idx === trivia!.correct)
+    .sort((a, b) => a[1].at - b[1].at);
+  const fastest = correctEntries[0]?.[1].name ?? null;
+  const winners = [...new Set(correctEntries.map(([, a]) => a.name))];
+  for (const w of winners) triviaPoints.set(w, (triviaPoints.get(w) ?? 0) + (w === fastest ? 3 : 2));
+  trivia.reveal = { winners, fastest };
+  broadcastParty();
+  triviaTimer = setTimeout(() => { trivia = null; broadcastParty(); }, 12000);
+  triviaTimer.unref();
+}
+
+app.post('/api/trivia/start', (_req, res) => {
+  if (trivia && !trivia.reveal) return res.status(409).json({ error: 'round running' });
+  const roster = players.list().filter(p => !p.pending);
+  const candidates = library.songs.filter(s => s.hasCover);
+  const artists = new Set(candidates.map(s => s.artist));
+  if (roster.length < 2 || candidates.length < 8 || artists.size < 4)
+    return res.status(400).json({ error: 'need 2+ players and 8+ covered songs' });
+  const song = candidates[Math.floor(Math.random() * candidates.length)];
+  const pool = [...artists].filter(a => a !== song.artist).sort(() => Math.random() - 0.5).slice(0, 3);
+  const options = [song.artist, ...pool].sort(() => Math.random() - 0.5);
+  trivia = {
+    id: `t${Date.now().toString(36)}`, songId: song.id, artist: song.artist, title: song.title,
+    options, correct: options.indexOf(song.artist), endsAt: Date.now() + 20000, answers: {},
+  };
+  if (triviaTimer) clearTimeout(triviaTimer);
+  triviaTimer = setTimeout(revealTrivia, 20500);
+  triviaTimer.unref();
+  broadcastParty();
+  res.json({ ok: true });
+});
+
+app.post('/api/trivia/answer', (req, res) => {
+  const { voterId, name, idx } = req.body ?? {};
+  if (!trivia || trivia.reveal || Date.now() > trivia.endsAt)
+    return res.status(409).json({ error: 'round closed' });
+  const i = Number(idx);
+  if (typeof voterId !== 'string' || !(i >= 0 && i < trivia.options.length))
+    return res.status(400).json({ error: 'bad answer' });
+  if (!trivia.answers[voterId]) {
+    trivia.answers[voterId] = { name: String(name || 'guest').slice(0, 40), idx: i, at: Date.now() };
+    broadcastParty();
+  }
+  res.json({ ok: true });
+});
 
 // ---------- web push ----------
 // VAPID keys persist next to UQ data; subscriptions persist too so restarts
@@ -3461,7 +3539,28 @@ function recordSung(song: Song | null, artist: string, title: string, singer: st
     source: 'uq',
   });
   saveHistory();
+  writeTonightPlaylist();
   checkBadges(singer || 'someone', partner, score);
+}
+
+/** "Tonight" playlist written into the songs root — the patched USDX copies
+  it into its playlists dir so last night's setlist is replayable in-game
+  (Select Song → Playlists → "UltraQueue - Tonight"). */
+const TONIGHT_UPL_FILE = path.join(config.songsDir, 'usdx-tonight.upl');
+function writeTonightPlaylist() {
+  try {
+    const since = Date.now() - 16 * 3600 * 1000;
+    const seen = new Set<string>();
+    const lines = ['#NAME:UltraQueue - Tonight'];
+    for (const e of uqHistory) {
+      if (e.at < since || !e.artist || !e.title) continue;
+      const k = `${e.artist} : ${e.title}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      lines.push(k);
+    }
+    if (lines.length > 1) fs.writeFileSync(TONIGHT_UPL_FILE, lines.join('\n') + '\n');
+  } catch { /* songs dir unavailable — skip */ }
 }
 
 // ---------- badge moments (jumbotron celebrations) ----------

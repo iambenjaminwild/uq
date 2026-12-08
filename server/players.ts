@@ -26,6 +26,8 @@ export interface Player {
   team?: 'red' | 'blue';
   /** favourited song ids — also the player's "wishlist" for the party */
   favorites?: string[];
+  /** claimed signature song id — jumbotron calls it out, others get warned */
+  signature?: string;
 }
 
 const COLORS = ['#8b5cf6', '#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#ec4899', '#14b8a6', '#f97316'];
@@ -186,7 +188,7 @@ export class Players {
     return p;
   }
 
-  update(id: string, fields: { name?: string; color?: string; usdxName?: string | null; team?: 'red' | 'blue' | null; favorites?: string[] }): Player | null {
+  update(id: string, fields: { name?: string; color?: string; usdxName?: string | null; team?: 'red' | 'blue' | null; favorites?: string[]; signature?: string | null }): Player | null {
     const p = this.players.get(id);
     if (!p) return null;
     if (fields.name) p.name = fields.name.slice(0, 40);
@@ -201,6 +203,10 @@ export class Players {
     if (fields.favorites !== undefined) {
       const f = [...new Set(fields.favorites.map(s => String(s).slice(0, 120)))].slice(0, 500);
       if (f.length) p.favorites = f; else delete p.favorites;
+    }
+    if (fields.signature !== undefined) {
+      const s = (fields.signature ?? '').trim().slice(0, 120);
+      if (s) p.signature = s; else delete p.signature;
     }
     this.save();
     return p;

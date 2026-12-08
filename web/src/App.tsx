@@ -1087,6 +1087,8 @@ export default function App() {
         </div>
       )}
 
+      <TriviaCard party={party} />
+
       {showInstall && (
         <div className="install-banner">
           <i className="bi bi-phone" />
@@ -2883,6 +2885,12 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
                   <span className="muted" style={{ fontSize: 13, minWidth: 34 }}>{jcfg.musicVol ?? 25}%</span>
                 </div>
               )}
+              <Toggle on={jcfg.tts === true} onChange={() => setJumbo({ tts: jcfg.tts !== true })}
+                label="Next-up announcer" desc="Speaks 'now singing…' and 'next up…' between songs — this device's voice." />
+              <Toggle on={jcfg.trivia === true} onChange={() => setJumbo({ trivia: jcfg.trivia !== true })}
+                label="Trivia rounds" desc="'Who sings this?' cover quiz between songs — everyone answers on their phone." />
+              <Toggle on={jcfg.ambient === true} onChange={() => setJumbo({ ambient: jcfg.ambient !== true })}
+                label="Ambient screensaver" desc="After 3 quiet minutes, dim to a slow starfield + clock." />
             </div>
             <p className="muted" style={{ fontSize: 13, marginTop: 12 }}>
               The browser asks for camera permission the first time — the feed never leaves this device.
@@ -3537,6 +3545,43 @@ function SettingsA11y() {
           label="AMOLED black" desc="Pure-black backgrounds — saves battery and looks sharp on OLED screens." />
       </div>
     </>
+  );
+}
+
+/** Jackbox-style trivia card — appears on every phone while a round is open. */
+function TriviaCard({ party }: { party: PartyState | null }) {
+  const [picked, setPicked] = useState<number | null>(null);
+  const [left, setLeft] = useState(0);
+  const t = party?.trivia ?? null;
+  useEffect(() => { setPicked(null); }, [t?.id]);
+  useEffect(() => {
+    if (!t || t.reveal) return;
+    const iv = setInterval(() => setLeft(Math.max(0, Math.ceil((t.endsAt - Date.now()) / 1000))), 500);
+    return () => clearInterval(iv);
+  }, [t?.id, t?.reveal, t?.endsAt]);
+  if (!t) return null;
+  if (t.reveal) {
+    const mine = picked !== null && picked === t.correct;
+    return (
+      <div className={`trivia-card done${mine ? ' right' : ''}`}>
+        <strong>{mine ? 'Correct!' : `It was ${t.options[t.correct ?? 0]}`}</strong>
+        <span className="muted">{t.artist} — {t.title}{t.reveal.fastest ? ` · ${t.reveal.fastest} was fastest` : ''}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="trivia-card">
+      <div className="trivia-card-head"><i className="bi bi-patch-question-fill" /> TRIVIA — who sings this? <b>{left}s</b></div>
+      <div className="trivia-card-opts">
+        {t.options.map((o, i) => (
+          <button key={i} className={`chip${picked === i ? ' active' : ''}`} disabled={picked !== null}
+            onClick={() => { setPicked(i); api.triviaAnswer(i).catch(() => {}); }}>
+            {'ABCD'[i]} · {o}
+          </button>
+        ))}
+      </div>
+      {picked !== null && <span className="muted small">locked in — watch the TV!</span>}
+    </div>
   );
 }
 
@@ -4262,7 +4307,7 @@ function HistoryView({ entries, songs, onOpen }: { entries: HistoryEntry[]; song
 
 // ---------- Jumbotron ----------
 
-interface JumboCfg { attract?: boolean; cam?: boolean; camFacing?: 'user' | 'environment'; music?: boolean; musicVol?: number }
+interface JumboCfg { attract?: boolean; cam?: boolean; camFacing?: 'user' | 'environment'; music?: boolean; musicVol?: number; tts?: boolean; ambient?: boolean; trivia?: boolean }
 
 /** USDX mic-colour palette — Ini.PlayerColor index → hex (patch 1.3 emits it). */
 const USDX_MIC_COLORS: Record<number, string> = {
@@ -4511,13 +4556,35 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
 
   const idleSlides = ['upnext', 'cta', ...(party?.wishes?.length ? ['wishes'] : []),
     ...(tonightTop.length ? ['lb'] : []),
-    ...(chartSeries.length ? ['chart'] : []), ...(reelPick ? ['reel'] : [])];
+    ...(chartSeries.length ? ['chart'] : []), ...(reelPick ? ['reel'] : []),
+    ...(cfg.trivia ? ['trivia'] : [])];
   useEffect(() => {
     if (np || res || cfg.attract === false) return;
     const t = setInterval(() => setSlideIdx(i => i + 1), 8000);
     return () => clearInterval(t);
   }, [np, res, cfg.attract]);
   const slide = idleSlides[slideIdx % idleSlides.length];
+
+  // trivia: the slide asks the server to start a round when none is running
+  useEffect(() => {
+    if (slide === 'trivia' && cfg.trivia && !party?.trivia && !np && !res)
+      api.triviaStart().catch(() => {});
+  }, [slide, cfg.trivia, party?.trivia, np, res]);
+
+  // next-up announcer: speechSynthesis on this TV device only
+  const npKey = np ? `np|${np.artist}|${np.title}` : res ? 'res' : 'idle';
+  useEffect(() => {
+    if (!cfg.tts || !('speechSynthesis' in window)) return;
+    speechSynthesis.cancel();
+    const say = (t: string) => { const u = new SpeechSynthesisUtterance(t); u.rate = 1.05; speechSynthesis.speak(u); };
+    if (np) say(`Now singing — ${np.title || 'a song'} by ${np.artist || 'someone'}`);
+    else if (res && next3.length) say(`Next up — ${next3[0].addedBy}${next3[0].duetPartner ? ` and ${next3[0].duetPartner}` : ''}`);
+  }, [npKey, cfg.tts]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ambient screensaver: 3 quiet minutes → dim starfield + clock
+  const lastActivity = useRef(Date.now());
+  useEffect(() => { lastActivity.current = Date.now(); }, [party, usdxNow, reactions]);
+  const ambient = cfg.ambient === true && !np && !res && !camOn && (clock - lastActivity.current > 180_000);
 
   // screen-aware: follow where USDX is sitting — player setup gets a big
   // join card; an idle song browser (>60s) pins the pick-a-song CTA
@@ -4532,6 +4599,7 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
   else browserSince.current = 0;
   const effectiveSlide = usdxScreen === 'name' ? 'join'
     : (usdxScreen === 'browser' && now - browserSince.current > 60_000) ? 'cta'
+    : (party?.trivia && !party.trivia.reveal) ? 'trivia'
     : slide;
 
   // crowd cam: the jumbotron device's camera fills the idle screen
@@ -4616,6 +4684,9 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
               {cover && <div className="jumbo-cover" style={{ backgroundImage: `url("${cover}")` }} />}
               <div className="jumbo-title">{np.title || npSong?.title || 'Unknown'}</div>
               <div className="jumbo-artist">{np.artist || npSong?.artist || ''}</div>
+              {npSong?.id && party?.signatures?.[npSong.id] && (
+                <div className="jumbo-sig-tag">★ {party.signatures[npSong.id].toUpperCase()}'S SIGNATURE SONG</div>
+              )}
               {np.score != null && live.length > 0 && (
                 <div className="jumbo-scores">
                   {verdict && (
@@ -4693,6 +4764,26 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
                       ))}
                     </div>
                   )}
+                  {live.some(p => (p.acc ?? 0) > 0) && (
+                    <div className="duel-pace">
+                      {live.filter(p => (p.acc ?? 0) > 0).map((p, i) => (
+                        <span key={i}>{micColor(p.color) && <i className="mic-dot" style={{ background: micColor(p.color) }} />}
+                          {p.name || `P${i + 1}`} on pace ~{(Math.round((p.acc! / 100) * 90) * 100).toLocaleString()}</span>
+                      ))}
+                    </div>
+                  )}
+                  {live.some(p => p.notes) && (
+                    <div className="duel-waterfall">
+                      {live.map((p, i) => p.notes ? (
+                        <div className="wf-row" key={i} title={`${p.name || `P${i + 1}`} note-hits`}>
+                          {[...p.notes.slice(-110)].map((c, j) => (
+                            <i key={j} className={c === '1' ? 'wf-hit' : 'wf-miss'}
+                              style={c === '1' && micColor(p.color) ? { background: micColor(p.color) } : {}} />
+                          ))}
+                        </div>
+                      ) : null)}
+                    </div>
+                  )}
                 </div>
               )}
             </>
@@ -4727,6 +4818,12 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
             <div className="jumbo-camwrap">
               <video className="jumbo-cam" ref={videoRef} autoPlay muted playsInline />
               <div className="jumbo-cam-label"><i className="bi bi-camera-video" /> crowd cam</div>
+            </div>
+          ) : ambient ? (
+            <div className="jumbo-ambient">
+              <div className="ambient-orbs"><i /><i /><i /></div>
+              <div className="ambient-clock">{new Date(clock).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
+              <div className="ambient-sub">UltraQueue · pick a song on your phone</div>
             </div>
           ) : (
             <div className="jumbo-slide" key={effectiveSlide}>
@@ -4790,6 +4887,40 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
                     caption="Spin the roulette on your phone — it might land here!" />
                 </>
               )}
+              {effectiveSlide === 'trivia' && party?.trivia && (
+                <div className="jumbo-trivia">
+                  <div className="jumbo-eyebrow">TRIVIA · WHO SINGS THIS?</div>
+                  <div className="jumbo-trivia-cover" style={{ backgroundImage: `url("${mediaUrl(party.trivia.songId, 'cover')}")` }} />
+                  <div className="jumbo-trivia-opts">
+                    {party.trivia.options.map((o, i) => (
+                      <div key={i} className={`trivia-opt${party.trivia!.reveal ? (i === party.trivia!.correct ? ' right' : ' dim') : ''}`}>
+                        <b>{'ABCD'[i]}</b>{o}
+                      </div>
+                    ))}
+                  </div>
+                  {party.trivia.reveal ? (
+                    <div className="jumbo-artist">
+                      {party.trivia.artist} — {party.trivia.title}
+                      {party.trivia.reveal.winners.length
+                        ? ` · ${party.trivia.reveal.fastest ? `${party.trivia.reveal.fastest} fastest!` : 'nice one!'}`
+                        : ' · nobody got it!'}
+                    </div>
+                  ) : (
+                    <div className="jumbo-trivia-timer">
+                      {Math.max(0, Math.ceil((party.trivia.endsAt - clock) / 1000))}s · {party.trivia.answerCount} answered — phones out!
+                    </div>
+                  )}
+                </div>
+              )}
+              {effectiveSlide === 'trivia' && !party?.trivia && (party?.triviaScores?.length ?? 0) > 0 && (
+                <div className="jumbo-trivia">
+                  <div className="jumbo-eyebrow">TRIVIA LADDER</div>
+                  {(party!.triviaScores ?? []).map((t, i) => (
+                    <div className="jumbo-trivia-score" key={t.name}><b>{i + 1}</b>{t.name}<em>{t.pts} pts</em></div>
+                  ))}
+                  <div className="jumbo-artist">next round when the slide comes back</div>
+                </div>
+              )}
               {effectiveSlide === 'wishes' && (party?.wishes?.length ?? 0) > 0 && (
                 <>
                   <div className="jumbo-eyebrow">TOP WISHES</div>
@@ -4822,7 +4953,7 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
                   <span className="jumbo-queue-name">
                     {q.mystery ? <>??? <em>mystery song</em></> : <>{q.song.title} <em>{q.song.artist}</em></>}
                   </span>
-                  <span className="jumbo-queue-by">{q.addedBy}{q.duetPartner ? ` & ${q.duetPartner}` : ''}</span>
+                  <span className="jumbo-queue-by">{q.addedBy}{q.duetPartner ? ` & ${q.duetPartner}` : ''}{q.autoDj && <em className="jumbo-tag-dj">AUTO-DJ</em>}{party?.signatures?.[q.songId] && <em className="jumbo-tag-sig">★ {party.signatures[q.songId]}</em>}</span>
                 </div>
               ))}
             </div>
@@ -5783,6 +5914,7 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
   const [duetPlayers, setDuetPlayers] = useState<Player[] | null>(null);
   const [duetSuggested, setDuetSuggested] = useState<string | null>(null);
   const [sungWarn, setSungWarn] = useState(false);
+  const [sigWarn, setSigWarn] = useState(false);
   const [mystery, setMystery] = useState(false);
   useEffect(() => { setDuetPick(false); setSungWarn(false); setMystery(false); }, [song.id]);
   const modalRef = useRef<HTMLDivElement | null>(null);
@@ -5806,6 +5938,8 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
   };
   const myId = voterId();
   const myName = voterName() || 'Guest';
+  const sigOwner = party?.signatures?.[song.id];
+  const isMySig = sigOwner === myName;
   const votes = party?.votes[song.id];
   const myVote = votes?.votes.some(v => v.voterId === myId) ?? false;
   const inQueue = party?.queue.some(q => q.songId === song.id) ?? false;
@@ -5892,6 +6026,8 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
   const addToQueue = () => {
     // already sung tonight? warn once before re-queueing
     if (sung && !sungWarn) { setSungWarn(true); return; }
+    // someone else's signature song? warn once before stealing their thunder
+    if (sigOwner && !isMySig && !sigWarn) { setSigWarn(true); return; }
     // duets ask who sings part 2 before queueing — the picker drives the add
     if (song.duet) { if (!duetPick) openDuetPick(); return; }
     queueIt();
@@ -6064,8 +6200,30 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
               title="Hide the title until it starts — the room sees '??? — mystery song'">
               🎭 {mystery ? 'Mystery on' : 'Queue as mystery'}
             </button>
+            <button className={`chip${isMySig ? ' active' : ''}`}
+              title={isMySig ? 'Your signature — tap to release it' : sigOwner ? `Claimed by ${sigOwner} — you can still steal it` : 'Claim this as your signature song'}
+              onClick={() => {
+                const pid = storedPlayerId();
+                if (!pid) { setMsg('Join a player first to claim signatures'); return; }
+                act(async () => {
+                  await api.updatePlayer(pid, { signature: isMySig ? null : song.id });
+                }, isMySig ? 'Signature released' : `★ "${song.title}" is now your signature`);
+              }}>
+              {isMySig ? '★ Your signature' : sigOwner ? `★ ${sigOwner}'s — steal it` : '★ Claim signature'}
+            </button>
           </div>
 
+          {sigWarn && sigOwner && !isMySig && (
+            <div className="duet-pick">
+              <div className="s" style={{ marginBottom: 6 }}>
+                <i className="bi bi-star-fill" /> That's {sigOwner}'s signature song — steal their thunder anyway?
+              </div>
+              <div className="chip-row">
+                <button className="chip active" onClick={() => { setSigWarn(false); queueAnyway(); }}>Sing it anyway</button>
+                <button className="chip" onClick={() => setSigWarn(false)}>Never mind</button>
+              </div>
+            </div>
+          )}
           {sungWarn && (
             <div className="duet-pick">
               <div className="s" style={{ marginBottom: 6 }}>

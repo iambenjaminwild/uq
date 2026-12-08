@@ -1,4 +1,4 @@
-import { playerId, voterId } from './voter';
+import { playerId, voterId, voterName } from './voter';
 
 export interface Song {
   id: string;
@@ -67,6 +67,7 @@ export interface QueueItem {
   open?: boolean;
   /** song hidden until it starts — "???" on queue + jumbotron */
   mystery?: boolean;
+  autoDj?: boolean;
 }
 
 export interface SwapRequest {
@@ -132,6 +133,12 @@ export interface PartyState {
   wishes?: { songId: string; title: string; artist: string; hasCover?: boolean; count: number; names: string[] }[];
   /** Present when the room-code gate is on — shown on the jumbotron. */
   joinCode?: string;
+  /** active trivia round (jackbox-style) — null when none */
+  trivia?: { id: string; songId: string; options: string[]; endsAt: number; answerCount: number;
+    artist?: string; title?: string; correct?: number; reveal?: { winners: string[]; fastest: string | null } } | null;
+  triviaScores?: { name: string; pts: number }[];
+  /** songId → owner name for claimed signature songs */
+  signatures?: Record<string, string>;
 }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -312,6 +319,8 @@ export interface Player {
   team?: 'red' | 'blue';
   /** favourited song ids — the player's wishlist for the party */
   favorites?: string[];
+  /** claimed signature song id */
+  signature?: string;
 }
 
 export interface LeaderboardEntry extends Player {
@@ -588,7 +597,7 @@ export const api = {
     req<{ player: Player }>('POST', '/api/players', { name, code }),
   predict: (playerId: string, pick: number) =>
     req<{ ok: boolean; pick: number }>('POST', '/api/predict', { playerId, pick }),
-  updatePlayer: (id: string, fields: { name?: string; color?: string; usdxName?: string | null; team?: 'red' | 'blue' | null; favorites?: string[] }) =>
+  updatePlayer: (id: string, fields: { name?: string; color?: string; usdxName?: string | null; team?: 'red' | 'blue' | null; favorites?: string[]; signature?: string | null }) =>
     req<{ player: Player }>('PATCH', `/api/players/${encodeURIComponent(id)}`, fields),
   deletePlayer: (id: string) => req<{ ok: boolean }>('DELETE', `/api/players/${encodeURIComponent(id)}`),
   approvePlayer: (id: string) =>
@@ -599,6 +608,9 @@ export const api = {
   getAvatarPresets: () =>
     req<{ presets: { index: number; available: boolean }[] }>('GET', '/api/players/avatar-presets'),
   presetAvatarUrl: (n: number) => `/api/players/avatar-presets/${n}/image`,
+  triviaStart: () => req<{ ok: boolean }>('POST', '/api/trivia/start', {}),
+  triviaAnswer: (idx: number) =>
+    req<{ ok: boolean }>('POST', '/api/trivia/answer', { voterId: voterId(), name: voterName(), idx }),
   applyPresetAvatar: (id: string, preset: number) =>
     req<{ ok: boolean }>('POST', `/api/players/${encodeURIComponent(id)}/avatar/preset`, { preset }),
   uploadAvatar: (id: string, dataUrl: string) =>

@@ -70,12 +70,15 @@ const
   COMMAND_FILE_NAME = 'usdx-command.ucmd';
   PLAYERS_FILE_NAME = 'usdx-players.txt';
   JOIN_FILE_NAME = 'usdx-join.txt';
+  TONIGHT_FILE_NAME = 'usdx-tonight.upl';
   POLL_INTERVAL_MS = 500;
 
 var
   CachedCommandFile: IPath = nil;
   CachedPlayersFile: IPath = nil;
   CachedJoinFile: IPath = nil;
+  CachedTonightFile: IPath = nil;
+  LastTonightStamp: TDateTime = 0;
   LastPollTicks: cardinal = 0;
   LastPlayersStamp: TDateTime = 0;
   LastJoinStamp: TDateTime = 0;
@@ -761,6 +764,50 @@ begin
   end;
 end;
 
+procedure PollTonightPlaylist;
+var
+  Stamp: TDateTime;
+  Src, Dst: TFileStream;
+  OutFile: IPath;
+begin
+  // UltraQueue writes usdx-tonight.upl (the session setlist in .upl format)
+  // into the songs root; mirror it into USDX's playlists dir so it shows up
+  // under Select Song -> Playlists as "UltraQueue - Tonight".
+  if CachedTonightFile = nil then
+  begin
+    if CachedCommandFile = nil then
+      CachedCommandFile := CommandFilePath;
+    if (CachedCommandFile = nil) or CachedCommandFile.Equals(PATH_NONE()) then
+      Exit;
+    CachedTonightFile := CachedCommandFile.GetParent().Append(TONIGHT_FILE_NAME);
+  end;
+  if CachedTonightFile.Equals(PATH_NONE()) then
+    Exit;
+
+  Stamp := PlayersFileStamp(CachedTonightFile);
+  if (Stamp = 0) or (Stamp = LastTonightStamp) then
+    Exit;
+
+  try
+    OutFile := PlaylistPath.Append('UltraQueue - Tonight.upl');
+    Src := TFileStream.Create(CachedTonightFile.ToNative, fmOpenRead or fmShareDenyNone);
+    try
+      Dst := TFileStream.Create(OutFile.ToNative, fmCreate);
+      try
+        Dst.CopyFrom(Src, Src.Size);
+      finally
+        Dst.Free;
+      end;
+    finally
+      Src.Free;
+    end;
+    LastTonightStamp := Stamp;
+  except
+    on E: Exception do
+      Log.LogWarn('RemoteCommands tonight-playlist sync failed: ' + E.Message, 'URemote');
+  end;
+end;
+
 function RemoteSongsDir: IPath;
 begin
   if CachedCommandFile = nil then
@@ -845,6 +892,7 @@ begin
   // roster + join-info sync must run even when no command file exists
   PollPlayersFile;
   PollJoinFile;
+  PollTonightPlaylist;
 
   // live playhead position + per-player running scores for UltraQueue
   // (sing screen only; up to 6 players feed the multi-way pitch duel)

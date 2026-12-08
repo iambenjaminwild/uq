@@ -32,12 +32,13 @@ uses
   ULog,
   UPath,
   UPathUtils,
-  USongs;
+  USongs,
+  UUQNoteLog;
 
 const
   { Bridge protocol version — bump on any key/format change. Reported in
     every state file so UltraQueue can tell which patch build is running. }
-  PATCH_VERSION = '1.3';
+  PATCH_VERSION = '1.4';
   STATE_FILE_NAME = 'usdx-nowplaying.json';
 
 var
@@ -111,6 +112,7 @@ begin
   Playing := true;
   LastReportedPos := 0;
   LastPaused := false;
+  UQNoteLogReset;
 
   C := 'state=playing'#10 +
        'patchver=' + PATCH_VERSION + #10 +
@@ -165,6 +167,8 @@ begin
       C := C + 'p' + IntToStr(I + 1) + 'gold=' + IntToStr(GoldScores[I]) + #10;
     if (I <= High(Names)) and (Names[I] <> '') then
       C := C + 'p' + IntToStr(I + 1) + 'name=' + Names[I] + #10;
+    if (I <= High(UqNoteHits)) and (UqNoteHits[I] <> '') then
+      C := C + 'p' + IntToStr(I + 1) + 'notes=' + UqNoteHits[I] + #10;
     // patch 1.3: live note-hit % + mic colour for the duel overlay
     if (I <= High(Accuracies)) and (Accuracies[I] > 0) then
       C := C + 'p' + IntToStr(I + 1) + 'acc=' + IntToStr(Accuracies[I]) + #10;

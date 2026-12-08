@@ -16,6 +16,8 @@ export interface QueueItem {
   open?: boolean;
   /** keep the song hidden until it starts — jumbotron shows "???" */
   mystery?: boolean;
+  /** queued by the auto-DJ when the queue ran dry */
+  autoDj?: boolean;
 }
 
 /** "Swap with me?" proposal between two queued songs — needs the other
@@ -152,7 +154,7 @@ export class Party {
   }
 
   /** Add to queue (or bump to top if already queued). Returns false if unknown song. */
-  queueAdd(song: Song, addedBy: string, duetPartner?: string, mystery?: boolean): boolean {
+  queueAdd(song: Song, addedBy: string, duetPartner?: string, mystery?: boolean, autoDj?: boolean): boolean {
     if (this.state.queue.some(q => q.songId === song.id)) {
       this.queueMove(song.id, 0);
       return true;
@@ -162,6 +164,7 @@ export class Party {
       addedBy,
       ...(duetPartner ? { duetPartner } : {}),
       ...(mystery ? { mystery } : {}),
+      ...(autoDj ? { autoDj } : {}),
       addedAt: Date.now(),
       votes: this.voteCount(song.id),
     });

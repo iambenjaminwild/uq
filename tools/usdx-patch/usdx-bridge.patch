@@ -20,12 +20,35 @@ index 4f6d775..470e413 100644
        // display
        Done := not Display.Draw;
        Renderer.SwapBuffers;
+diff --git a/src/base/UNote.pas b/src/base/UNote.pas
+index 9f8300b..b10bc3e 100644
+--- a/src/base/UNote.pas
++++ b/src/base/UNote.pas
+@@ -176,7 +176,8 @@ implementation
+   UPlaylist,
+   USkins,
+   USongs,
+-  UThemes;
++  UThemes,
++  UUQNoteLog;
+ 
+ procedure TPlayer.SetScore(newScore: real);
+ begin
+@@ -632,6 +633,8 @@ procedure NewNote(CP: integer; Screen: TScreenSingController);
+                 Hit      := NoteHit; // half note patch
+                 NoteType := CurrentNoteType;
+               end;
++              // UltraQueue bridge: append to the per-note hit waterfall
++              UQNoteLogHit(PlayerIndex, NoteHit);
+             end
+             else
+             begin
 diff --git a/src/base/UNowPlaying.pas b/src/base/UNowPlaying.pas
 new file mode 100644
-index 0000000..fc7adb6
+index 0000000..c5aa0e3
 --- /dev/null
 +++ b/src/base/UNowPlaying.pas
-@@ -0,0 +1,236 @@
+@@ -0,0 +1,240 @@
 +{*
 + * Now-playing reporter for external integrations (e.g. UltraQueue).
 + *
@@ -60,12 +83,13 @@ index 0000000..fc7adb6
 +  ULog,
 +  UPath,
 +  UPathUtils,
-+  USongs;
++  USongs,
++  UUQNoteLog;
 +
 +const
 +  { Bridge protocol version — bump on any key/format change. Reported in
 +    every state file so UltraQueue can tell which patch build is running. }
-+  PATCH_VERSION = '1.3';
++  PATCH_VERSION = '1.4';
 +  STATE_FILE_NAME = 'usdx-nowplaying.json';
 +
 +var
@@ -139,6 +163,7 @@ index 0000000..fc7adb6
 +  Playing := true;
 +  LastReportedPos := 0;
 +  LastPaused := false;
++  UQNoteLogReset;
 +
 +  C := 'state=playing'#10 +
 +       'patchver=' + PATCH_VERSION + #10 +
@@ -193,6 +218,8 @@ index 0000000..fc7adb6
 +      C := C + 'p' + IntToStr(I + 1) + 'gold=' + IntToStr(GoldScores[I]) + #10;
 +    if (I <= High(Names)) and (Names[I] <> '') then
 +      C := C + 'p' + IntToStr(I + 1) + 'name=' + Names[I] + #10;
++    if (I <= High(UqNoteHits)) and (UqNoteHits[I] <> '') then
++      C := C + 'p' + IntToStr(I + 1) + 'notes=' + UqNoteHits[I] + #10;
 +    // patch 1.3: live note-hit % + mic colour for the duel overlay
 +    if (I <= High(Accuracies)) and (Accuracies[I] > 0) then
 +      C := C + 'p' + IntToStr(I + 1) + 'acc=' + IntToStr(Accuracies[I]) + #10;
@@ -264,10 +291,10 @@ index 0000000..fc7adb6
 +end.
 diff --git a/src/base/URemoteCommands.pas b/src/base/URemoteCommands.pas
 new file mode 100644
-index 0000000..248aa3e
+index 0000000..497690f
 --- /dev/null
 +++ b/src/base/URemoteCommands.pas
-@@ -0,0 +1,935 @@
+@@ -0,0 +1,983 @@
 +{*
 + * Remote command bridge for external integrations (e.g. UltraQueue).
 + *
@@ -340,12 +367,15 @@ index 0000000..248aa3e
 +  COMMAND_FILE_NAME = 'usdx-command.ucmd';
 +  PLAYERS_FILE_NAME = 'usdx-players.txt';
 +  JOIN_FILE_NAME = 'usdx-join.txt';
++  TONIGHT_FILE_NAME = 'usdx-tonight.upl';
 +  POLL_INTERVAL_MS = 500;
 +
 +var
 +  CachedCommandFile: IPath = nil;
 +  CachedPlayersFile: IPath = nil;
 +  CachedJoinFile: IPath = nil;
++  CachedTonightFile: IPath = nil;
++  LastTonightStamp: TDateTime = 0;
 +  LastPollTicks: cardinal = 0;
 +  LastPlayersStamp: TDateTime = 0;
 +  LastJoinStamp: TDateTime = 0;
@@ -1031,6 +1061,50 @@ index 0000000..248aa3e
 +  end;
 +end;
 +
++procedure PollTonightPlaylist;
++var
++  Stamp: TDateTime;
++  Src, Dst: TFileStream;
++  OutFile: IPath;
++begin
++  // UltraQueue writes usdx-tonight.upl (the session setlist in .upl format)
++  // into the songs root; mirror it into USDX's playlists dir so it shows up
++  // under Select Song -> Playlists as "UltraQueue - Tonight".
++  if CachedTonightFile = nil then
++  begin
++    if CachedCommandFile = nil then
++      CachedCommandFile := CommandFilePath;
++    if (CachedCommandFile = nil) or CachedCommandFile.Equals(PATH_NONE()) then
++      Exit;
++    CachedTonightFile := CachedCommandFile.GetParent().Append(TONIGHT_FILE_NAME);
++  end;
++  if CachedTonightFile.Equals(PATH_NONE()) then
++    Exit;
++
++  Stamp := PlayersFileStamp(CachedTonightFile);
++  if (Stamp = 0) or (Stamp = LastTonightStamp) then
++    Exit;
++
++  try
++    OutFile := PlaylistPath.Append('UltraQueue - Tonight.upl');
++    Src := TFileStream.Create(CachedTonightFile.ToNative, fmOpenRead or fmShareDenyNone);
++    try
++      Dst := TFileStream.Create(OutFile.ToNative, fmCreate);
++      try
++        Dst.CopyFrom(Src, Src.Size);
++      finally
++        Dst.Free;
++      end;
++    finally
++      Src.Free;
++    end;
++    LastTonightStamp := Stamp;
++  except
++    on E: Exception do
++      Log.LogWarn('RemoteCommands tonight-playlist sync failed: ' + E.Message, 'URemote');
++  end;
++end;
++
 +function RemoteSongsDir: IPath;
 +begin
 +  if CachedCommandFile = nil then
@@ -1115,6 +1189,7 @@ index 0000000..248aa3e
 +  // roster + join-info sync must run even when no command file exists
 +  PollPlayersFile;
 +  PollJoinFile;
++  PollTonightPlaylist;
 +
 +  // live playhead position + per-player running scores for UltraQueue
 +  // (sing screen only; up to 6 players feed the multi-way pitch duel)
@@ -1201,6 +1276,50 @@ index 0000000..248aa3e
 +  CachedCommandFile := nil;
 +  CachedPlayersFile := nil;
 +  CachedJoinFile := nil;
++
++end.
+diff --git a/src/base/UUQNoteLog.pas b/src/base/UUQNoteLog.pas
+new file mode 100644
+index 0000000..07371ab
+--- /dev/null
++++ b/src/base/UUQNoteLog.pas
+@@ -0,0 +1,38 @@
++unit UUQNoteLog;
++
++{ UltraQueue bridge: per-note hit log. UNote appends '1'/'0' for every sung
++  note fragment; UNowPlaying emits it as p<n>notes= so UltraQueue can draw
++  the live pitch waterfall on the jumbotron. Leaf unit — no dependencies so
++  UNote can use it without circularity. }
++
++interface
++
++uses
++  SysUtils;
++
++var
++  UqNoteHits: array[0..5] of UTF8String;
++
++procedure UQNoteLogHit(PlayerIndex: integer; Hit: boolean);
++procedure UQNoteLogReset;
++
++implementation
++
++procedure UQNoteLogHit(PlayerIndex: integer; Hit: boolean);
++begin
++  if (PlayerIndex < 0) or (PlayerIndex > High(UqNoteHits)) then Exit;
++  if Length(UqNoteHits[PlayerIndex]) >= 4000 then Exit; // cap ~80min of notes
++  if Hit then
++    UqNoteHits[PlayerIndex] := UqNoteHits[PlayerIndex] + '1'
++  else
++    UqNoteHits[PlayerIndex] := UqNoteHits[PlayerIndex] + '0';
++end;
++
++procedure UQNoteLogReset;
++var
++  I: integer;
++begin
++  for I := 0 to High(UqNoteHits) do UqNoteHits[I] := '';
++end;
 +
 +end.
 diff --git a/src/screens/UScreenMain.pas b/src/screens/UScreenMain.pas
@@ -1648,13 +1767,14 @@ index 1b7b303..0d96901 100644
     * == Background ==
     * We have five types of backgrounds:
 diff --git a/src/ultrastardx.dpr b/src/ultrastardx.dpr
-index 3c445a7..a19c3d7 100644
+index 3c445a7..066eafb 100644
 --- a/src/ultrastardx.dpr
 +++ b/src/ultrastardx.dpr
-@@ -214,6 +214,8 @@ uses
+@@ -214,6 +214,9 @@ uses
    USingNotes        in 'base\USingNotes.pas',
    UPathUtils        in 'base\UPathUtils.pas',
    UNote             in 'base\UNote.pas',
++  UUQNoteLog        in 'base\UUQNoteLog.pas',
 +  UNowPlaying       in 'base\UNowPlaying.pas',
 +  URemoteCommands   in 'base\URemoteCommands.pas',
    UBeatTimer        in 'base\UBeatTimer.pas',

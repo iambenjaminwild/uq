@@ -6,9 +6,16 @@ USDX source checkout, rebuild `game/ultrastardx` (`ultrastardx.exe` on
 Windows), and install it over your USDX install — see the platform recipes
 below.
 
-**Patch protocol version: 1.3** — the bridge reports `patchver=` in every
+**Patch protocol version: 1.4** — the bridge reports `patchver=` in every
 state file, and UltraQueue shows it in Settings → UltraStar Deluxe bridge.
 Older builds report nothing (UQ shows "stock/legacy patch").
+
+**1.4 changes:**
+- Per-note hit log: `p<n>notes=` carries a live `1`/`0` bitmask, one char per
+  sung note fragment — UltraQueue draws it as the jumbotron's pitch waterfall
+- Session playlist sync: `usdx-tonight.upl` in the songs root is mirrored to
+  `playlists/UltraQueue - Tonight.upl` so the night's setlist is replayable
+  in-game (Select Song → Playlists)
 
 **1.3 changes:**
 - Note-hit accuracy: `p<n>acc=` reports a live 0–100 "notes hit" percentage
