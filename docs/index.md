@@ -47,6 +47,17 @@ npm start                            # http://localhost:8484
 Guests open `http://<your-ip>:8484` on the same Wi-Fi. For a NAS or always-on
 setup, use Docker — see [Installation](getting-started/installation.md).
 
+## Screenshots
+
+<p class="shot-row">
+  <img src="screenshots/mobile-songs.jpg" alt="Songs tab on mobile" width="220">
+  <img src="screenshots/mobile-carousel.jpg" alt="Stacked carousel view" width="220">
+  <img src="screenshots/mobile-song.jpg" alt="Song details sheet" width="220">
+</p>
+<p class="shot-row">
+  <img src="screenshots/desktop-songs.jpg" alt="Songs tab on desktop" width="820">
+</p>
+
 ## Repo layout
 
 ```

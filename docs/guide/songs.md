@@ -3,6 +3,11 @@
 The **Songs** tab is the library. Everything searches and updates live —
 add a song on any phone and it appears for everyone via the socket.
 
+<p class="shot-row">
+  <img src="../screenshots/mobile-songs.jpg" alt="Songs tab on mobile" width="220">
+  <img src="../screenshots/desktop-songs.jpg" alt="Songs tab on desktop" width="420">
+</p>
+
 ## Searching & filtering
 
 - The search box matches title, artist, album, genre and tags — and ignores
@@ -13,6 +18,10 @@ add a song on any phone and it appears for everyone via the socket.
 - View modes: **grid**, **list** and a **stacked carousel** — swipe, drag,
   arrow keys or trackpad through large cover cards (optional auto-play of
   song previews, under Settings → Playback).
+
+<p class="shot-row">
+  <img src="../screenshots/mobile-carousel.jpg" alt="Stacked carousel view" width="220">
+</p>
 - Pull-to-refresh on mobile re-scans the library.
 
 ## Song rows & cards
@@ -30,6 +39,10 @@ between the grouped copies (duet, live and other variants).
 ## The song sheet
 
 Tapping a song opens a bottom sheet (swipe down to close on mobile):
+
+<p class="shot-row">
+  <img src="../screenshots/mobile-song.jpg" alt="Song details sheet" width="220">
+</p>
 
 - **Cover/background art**, metadata (album, genre, year, BPM, composer,
   creator, length, tags, file), and best-ever score. Songs without art get

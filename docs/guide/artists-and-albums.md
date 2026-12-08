@@ -21,6 +21,10 @@ Tapping a card opens the artist sheet (swipe-down dismiss):
 
 ## Albums tab
 
+<p class="shot-row">
+  <img src="../screenshots/desktop-albums-carousel.jpg" alt="Albums in carousel view" width="420">
+</p>
+
 Albums group by `#ALBUM` + artist, sorted alphabetically with a cover from
 the first song that has one (placeholder generated from the artist name
 otherwise). Tap to expand the track list inline. With MusicBrainz enabled

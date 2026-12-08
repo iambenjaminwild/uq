@@ -33,6 +33,10 @@ The gear opens a page-style settings sheet. Main page groups:
 - **Library & backup** — rescan, cover fetcher, music-video job, media
   jobs (audio/background/video progress), per-song and bulk video
   show/hide, feat scanner, cleanup/trash, backups.
+
+<p class="shot-row">
+  <img src="../screenshots/desktop-settings-media.jpg" alt="Library and backup settings with media jobs" width="420">
+</p>
 - **Labs** — experimental features (jumbotron extras, mic, photos,
   roulette, recap, remote, suggester, cleanup).
 - **Tabs** — hide nav entries you don't use, per device.
