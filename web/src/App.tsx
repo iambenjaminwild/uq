@@ -501,6 +501,18 @@ export default function App() {
     s.on('toast', cb);
     return () => { s.off('toast', cb); };
   }, []);
+  // encore — enough guests hit encore on the last result; host can requeue
+  const [encoreReq, setEncoreReq] = useState<{ songId: string | null; artist: string; title: string; count: number } | null>(null);
+  useEffect(() => {
+    const s = getSocket();
+    const cb = (r: { songId: string | null; artist: string; title: string; count: number }) => {
+      setEncoreReq(r);
+      showToast(`🔁 ${r.count} people want an encore!`);
+      setTimeout(() => setEncoreReq(null), 30_000);
+    };
+    s.on('encore', cb);
+    return () => { s.off('encore', cb); };
+  }, []);
   const [mainScrolled, setMainScrolled] = useState(false);
 
   // iOS standalone: the .main scrollport can be inert on cold launch until the
@@ -1012,7 +1024,7 @@ export default function App() {
         )}
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected}
           favorites={favorites} activePlayer={activePlayer} amHost={amHost} onToast={showToast} />}
-        {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} />}
+        {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} shareCard={labs.enabled && labs.sharecard} />}
         {tab === 'store' && <StoreView songs={songs} onOpenSettings={() => { setSettingsFocus('usdb'); setShowSettings(true); }} />}
       </main>
 
@@ -1056,6 +1068,21 @@ export default function App() {
       )}
 
       {toast && <div className="toast">{toast}</div>}
+
+      {encoreReq && amHost && (
+        <div className="encore-banner">
+          <i className="bi bi-arrow-repeat" />
+          <div className="grow">
+            <strong>Encore!</strong>
+            <span className="muted">{encoreReq.count} people want “{encoreReq.title}” again</span>
+          </div>
+          <button className="btn small primary"
+            onClick={() => { if (encoreReq.songId) api.queueAdd(voterId(), voterName() || 'Host', encoreReq.songId).catch(() => {}); setEncoreReq(null); }}>
+            Requeue
+          </button>
+          <button className="icon-btn" onClick={() => setEncoreReq(null)}><i className="bi bi-x" /></button>
+        </div>
+      )}
 
       {showInstall && (
         <div className="install-banner">
@@ -3899,7 +3926,7 @@ function RecapModal({ onClose }: { onClose: () => void }) {
 // ---------- Charts & achievements ----------
 
 /** Full-page leaderboard — a hidden tab (no nav button) reached from the Players sheet. */
-function LeaderboardView({ onProfile }: { onProfile: (name: string) => void }) {
+function LeaderboardView({ onProfile, shareCard }: { onProfile: (name: string) => void; shareCard?: boolean }) {
   const [data, setData] = useState<LeaderboardData | null>(null);
   const [err, setErr] = useState('');
 
@@ -3909,9 +3936,21 @@ function LeaderboardView({ onProfile }: { onProfile: (name: string) => void }) {
 
   const boards = data?.boards;
 
+  const shareStandings = async () => {
+    try {
+      const svg = await api.sharecardSvg('standings');
+      await shareSvgAsPng(svg, `ultraqueue-standings-${Date.now()}.png`);
+    } catch { /* lab off / no scored songs tonight */ }
+  };
+
   return (
     <>
       <h1 className="page-title"><i className="bi bi-trophy" /> Charts &amp; achievements</h1>
+      {shareCard && (
+        <button className="btn small" onClick={shareStandings} style={{ marginBottom: 10 }}>
+          <i className="bi bi-share" /> Share tonight's standings
+        </button>
+      )}
       {err && <div className="notice err">{err}</div>}
       {!data && !err && <SkeletonRows count={4} />}
       {data && (
@@ -4216,6 +4255,14 @@ function HistoryView({ entries, songs, onOpen }: { entries: HistoryEntry[]; song
 // ---------- Jumbotron ----------
 
 interface JumboCfg { attract?: boolean; cam?: boolean; camFacing?: 'user' | 'environment'; music?: boolean; musicVol?: number }
+
+/** USDX mic-colour palette — Ini.PlayerColor index → hex (patch 1.3 emits it). */
+const USDX_MIC_COLORS: Record<number, string> = {
+  1: '#0599cc', 2: '#e60000', 3: '#00be00', 4: '#e6e600', 5: '#ff7f00', 6: '#ff6eb4',
+  7: '#af00d2', 8: '#daa520', 9: '#969696', 10: '#3d5bff', 11: '#006ed2', 12: '#00d7d7',
+  13: '#d24600', 14: '#d200d2', 15: '#6ed200', 16: '#a0d200',
+};
+const micColor = (i?: number) => (i ? USDX_MIC_COLORS[i] : undefined);
 const jumboCfg = (): JumboCfg => {
   try { return { attract: true, ...JSON.parse(localStorage.getItem('uq-jumbo-cfg') ?? '{}') }; }
   catch { return { attract: true }; }
@@ -4569,9 +4616,9 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
                   {live.length === 2 && (
                     <div className="jumbo-duel">
                       <div className="jumbo-duel-head">
-                        <span className="duel-name p1">{p1Name}</span>
+                        <span className="duel-name p1">{micColor(live[0].color) && <i className="mic-dot" style={{ background: micColor(live[0].color) }} />}{p1Name}</span>
                         <span className="duel-tag">PITCH DUEL</span>
-                        <span className="duel-name p2">{p2Name}</span>
+                        <span className="duel-name p2">{micColor(live[1].color) && <i className="mic-dot" style={{ background: micColor(live[1].color) }} />}{p2Name}</span>
                       </div>
                       <div className="duel-bar">
                         <div className="duel-half p1" style={{ width: `${(live[0].score / Math.max(1, live[0].score + live[1].score)) * 50}%` }} />
@@ -4599,7 +4646,13 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
                       <div className="duel-bar melee">
                         {live.map((p, i) => (
                           <div key={i} className={`duel-seg p${i + 1}`}
-                            style={{ width: `${(p.score / Math.max(1, live.reduce((a, x) => a + x.score, 0))) * 100}%` }} />
+                            style={{ width: `${(p.score / Math.max(1, live.reduce((a, x) => a + x.score, 0))) * 100}%`,
+                              ...(micColor(p.color) ? { background: micColor(p.color) } : {}) }} />
+                        ))}
+                      </div>
+                      <div className="duel-subs muted">
+                        {live.map((p, i) => (
+                          <span key={i}>{micColor(p.color) && <i className="mic-dot" style={{ background: micColor(p.color) }} />}{p.name || `P${i + 1}`}</span>
                         ))}
                       </div>
                       {duelRounds.length > 0 && (
@@ -4622,11 +4675,12 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
                   {live.map((p, i) => (
                     <ScoreBar key={i} label={p.name || `P${i + 1}`} value={p.score} />
                   ))}
-                  {live.some(p => p.gold > 0 || p.line > 0) && (
+                  {live.some(p => p.gold > 0 || p.line > 0 || (p.acc ?? 0) > 0) && (
                     <div className="duel-subs muted">
                       {live.map((p, i) => (
                         <span key={i}>
-                          {p.name || `P${i + 1}`} {p.line > 0 ? `line ${p.line.toLocaleString()}` : ''}{p.gold > 0 ? ` · golden ${p.gold.toLocaleString()}` : ''}
+                          {micColor(p.color) && <i className="mic-dot" style={{ background: micColor(p.color) }} />}
+                          {p.name || `P${i + 1}`} {p.line > 0 ? `line ${p.line.toLocaleString()}` : ''}{p.gold > 0 ? ` · golden ${p.gold.toLocaleString()}` : ''}{(p.acc ?? 0) > 0 ? ` · ${p.acc}% hit` : ''}
                         </span>
                       ))}
                     </div>
@@ -4681,8 +4735,8 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
                   <div className="jumbo-eyebrow">UP NEXT</div>
                   {next3.length ? (
                     <>
-                      <div className="jumbo-title">{next3[0].song?.title}</div>
-                      <div className="jumbo-artist">{next3[0].song?.artist} — {next3[0].addedBy}{next3[0].duetPartner ? ` & ${next3[0].duetPartner}` : ''}, you're on</div>
+                      <div className="jumbo-title">{next3[0].mystery ? '??? — mystery song 🎭' : next3[0].song?.title}</div>
+                      <div className="jumbo-artist">{next3[0].mystery ? `a surprise for ${next3[0].addedBy}` : next3[0].song?.artist} — {next3[0].addedBy}{next3[0].duetPartner ? ` & ${next3[0].duetPartner}` : ''}, you're on</div>
                     </>
                   ) : (
                     <div className="jumbo-title jumbo-idle">Queue is empty — add a song!</div>
@@ -4756,7 +4810,7 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
                 <div className="jumbo-queue-row" key={q.songId}>
                   <span className="jumbo-queue-pos">{i + 1}</span>
                   <span className="jumbo-queue-name">
-                    {q.song.title} <em>{q.song.artist}</em>
+                    {q.mystery ? <>??? <em>mystery song</em></> : <>{q.song.title} <em>{q.song.artist}</em></>}
                   </span>
                   <span className="jumbo-queue-by">{q.addedBy}{q.duetPartner ? ` & ${q.duetPartner}` : ''}</span>
                 </div>
@@ -4891,6 +4945,28 @@ function JumboReel({ pick, songs, caption, inline, onDone }: {
 
 // ---------- Now playing stage ----------
 
+/** Rasterise a server SVG card to PNG and share/download it. */
+async function shareSvgAsPng(svg: string, filename: string) {
+  const img = new Image();
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await img.decode();
+  const c = document.createElement('canvas');
+  c.width = 1200; c.height = 630;
+  c.getContext('2d')!.drawImage(img, 0, 0, 1200, 630);
+  const blob = await new Promise<Blob | null>(r => c.toBlob(r, 'image/png'));
+  if (!blob) return;
+  const file = new File([blob], filename, { type: 'image/png' });
+  if (navigator.canShare?.({ files: [file] })) {
+    await navigator.share({ files: [file] }).catch(() => {});
+  } else {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = file.name;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+}
+
 const REACTIONS = ['👏', '❤️', '🔥', '😂', '🎉', '😮', '🎤', '⭐'];
 
 function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, singAlong, shareCard, onOpenSong, onClose }: {
@@ -4908,6 +4984,7 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
     if (party?.predictions) api.players().then(r => setPredPlayers(r.players)).catch(() => {});
   }, [!!party?.predictions]);
   const [elapsed, setElapsed] = useState(() => Math.max(0, Date.now() - (np?.at ?? 0)));
+  const [encoreHit, setEncoreHit] = useState(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const lyricsRef = useRef<HTMLDivElement | null>(null);
   const posAnchor = useRef({ pos: -1, at: 0 });
@@ -4976,24 +5053,7 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
   const shareResult = async () => {
     try {
       const svg = await api.sharecardSvg();
-      const img = new Image();
-      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-      await img.decode();
-      const c = document.createElement('canvas');
-      c.width = 1200; c.height = 630;
-      c.getContext('2d')!.drawImage(img, 0, 0, 1200, 630);
-      const blob = await new Promise<Blob | null>(r => c.toBlob(r, 'image/png'));
-      if (!blob) return;
-      const file = new File([blob], `ultraqueue-${Date.now()}.png`, { type: 'image/png' });
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file] }).catch(() => {});
-      } else {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = file.name;
-        a.click();
-        URL.revokeObjectURL(a.href);
-      }
+      await shareSvgAsPng(svg, `ultraqueue-${Date.now()}.png`);
     } catch { /* no result yet / lab off */ }
   };
 
@@ -5118,6 +5178,13 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
             {shareCard && np?.state === 'result' && np.result && (
               <button className="btn small" onClick={shareResult}>
                 <i className="bi bi-share" /> Share card
+              </button>
+            )}
+            {np?.state === 'result' && np.result && (
+              <button className="btn small" disabled={encoreHit}
+                title="Ask the room to sing it again — enough taps pings the host"
+                onClick={() => api.encore().then(r => { if (r.count || r.fired) setEncoreHit(true); }).catch(() => {})}>
+                <i className="bi bi-arrow-repeat" /> Encore{encoreHit ? '!' : ''}
               </button>
             )}
           </div>
@@ -5704,8 +5771,10 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
   };
   const [duetPick, setDuetPick] = useState(false);
   const [duetPlayers, setDuetPlayers] = useState<Player[] | null>(null);
+  const [duetSuggested, setDuetSuggested] = useState<string | null>(null);
   const [sungWarn, setSungWarn] = useState(false);
-  useEffect(() => { setDuetPick(false); setSungWarn(false); }, [song.id]);
+  const [mystery, setMystery] = useState(false);
+  useEffect(() => { setDuetPick(false); setSungWarn(false); setMystery(false); }, [song.id]);
   const modalRef = useRef<HTMLDivElement | null>(null);
   const swipe = useSwipeDown(onClose, 90, e =>
     (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
@@ -5789,15 +5858,25 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
 
   const openDuetPick = () => {
     setDuetPick(true);
-    api.players()
-      .then(r => setDuetPlayers(r.players.filter(p => !p.pending && p.name !== myName)))
+    Promise.all([api.players(), api.history().catch(() => ({ entries: [] as { singer: string; partner?: string }[] }))])
+      .then(([r, h]) => {
+        const list = r.players.filter(p => !p.pending && p.name !== myName);
+        // matchmaker: count shared duets, surface the freshest pairing first
+        const shared = new Map<string, number>();
+        for (const e of (h as { entries?: { singer: string; partner?: string }[] }).entries ?? [])
+          for (const [a, b] of [[e.singer, e.partner], [e.partner, e.singer]] as [string, string | undefined][])
+            if (a === myName && b) shared.set(b, (shared.get(b) ?? 0) + 1);
+        list.sort((x, y) => (shared.get(x.name) ?? 0) - (shared.get(y.name) ?? 0));
+        setDuetSuggested(list[0]?.name ?? null);
+        setDuetPlayers(list);
+      })
       .catch(() => setDuetPlayers([]));
   };
 
   const queueIt = (partner?: string) => act(async () => {
-    const r = await api.queueAdd(myId, myName, song.id, partner);
+    const r = await api.queueAdd(myId, myName, song.id, partner, mystery);
     setMsg(r.pending ? 'Sent for host approval — it lands in the queue when approved.'
-      : partner ? `Added — duet with ${partner}` : 'Added to queue');
+      : partner ? `Added — duet with ${partner}` : mystery ? 'Added — mystery until it starts 🎭' : 'Added to queue');
   });
 
   const addToQueue = () => {
@@ -5970,6 +6049,12 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
               {fav ? <><i className="bi bi-star-fill" /> Saved</> : <><i className="bi bi-star" /> Save</>}
             </button>
           </div>
+          <div className="actions" style={{ justifyContent: 'center' }}>
+            <button className={`chip${mystery ? ' active' : ''}`} onClick={() => setMystery(m => !m)}
+              title="Hide the title until it starts — the room sees '??? — mystery song'">
+              🎭 {mystery ? 'Mystery on' : 'Queue as mystery'}
+            </button>
+          </div>
 
           {sungWarn && (
             <div className="duet-pick">
@@ -5985,13 +6070,17 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
           {duetPick && (
             <div className="duet-pick">
               <div className="s" style={{ marginBottom: 6 }}>
-                <i className="bi bi-people-fill" /> Duet — who sings the other part?
+                <i className="bi bi-people-fill" /> Duet — invite someone, or sing both parts
               </div>
               <div className="chip-row">
                 {duetPlayers === null && <span className="muted small">Loading players…</span>}
                 {duetPlayers?.length === 0 && <span className="muted small">No other players yet</span>}
                 {duetPlayers?.map(p => (
-                  <button key={p.id} className="chip" onClick={() => queueDuet(p.name)}>{p.name}</button>
+                  <button key={p.id} className={`chip${p.name === duetSuggested ? ' active' : ''}`}
+                    title={p.name === duetSuggested ? 'Fresh pairing — you two have duetted least' : 'Send a duet invite — they accept on their phone'}
+                    onClick={() => { setDuetPick(false); act(() => api.duetReq(myName, p.name, song.id), `Invite sent — ${p.name} can accept on their phone`); }}>
+                    {p.name}{p.name === duetSuggested ? ' ✦' : ''}
+                  </button>
                 ))}
                 <button className="chip" onClick={() => queueDuet()}>Just me</button>
                 <button className="chip" onClick={() => setDuetPick(false)}>Cancel</button>
@@ -6506,6 +6595,32 @@ function QueueView({ party, onOpen, reactions, songs, isHost, onProfile }: {
         );
       })}
 
+      {/* duet invites: "sing this with me?" — target accepts before it queues */}
+      {(party.duetRequests ?? []).map(r => {
+        const mine = r.fromName === myName;
+        const forMe = r.toName === myName;
+        if (!mine && !forMe) return null;
+        return (
+          <div className="swap-card" key={r.id}>
+            <div className="swap-txt">
+              {mine
+                ? <>You asked <strong>{r.toName}</strong> to duet <em>{r.song?.title}</em> with you</>
+                : <><strong>{r.fromName}</strong> wants you to duet <em>{r.song?.title}</em> with them</>}
+            </div>
+            <div className="swap-btns">
+              {mine ? (
+                <button className="btn small" onClick={() => act(() => api.duetCancel(r.id, myName))}>Cancel</button>
+              ) : (
+                <>
+                  <button className="btn small primary" onClick={() => act(() => api.duetAnswer(r.id, myName, true), 'Duet queued!')}>Sing it</button>
+                  <button className="btn small" onClick={() => act(() => api.duetAnswer(r.id, myName, false))}>No thanks</button>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })}
+
       {party.nowPlaying && (
         <div className="section-title">Now playing</div>
       )}
@@ -6576,11 +6691,13 @@ function QueueView({ party, onOpen, reactions, songs, isHost, onProfile }: {
                 } else onOpen(q.song!);
               }}>
               <div className="t">
-                {q.song.title}{q.song.duet && <i className="bi bi-people-fill duet-ic" title="Duet" />}
+                {q.mystery && !isHost && q.addedBy !== myName
+                  ? <>??? — mystery song <span className="badge open-slot" title="Revealed when it starts">🎭</span></>
+                  : <>{q.song.title}{q.song.duet && <i className="bi bi-people-fill duet-ic" title="Duet" />}</>}
                 {q.open && <span className="badge open-slot">OPEN</span>}
               </div>
               <div className="s">
-                {q.song.artist} · added by{' '}
+                {q.mystery && !isHost && q.addedBy !== myName ? 'Mystery pick · ' : `${q.song.artist} · `}added by{' '}
                 <span className="pname" onClick={e => { e.stopPropagation(); onProfile?.(q.addedBy); }}>{q.addedBy}</span>
                 {q.duetPartner ? <> & <span className="pname" onClick={e => { e.stopPropagation(); onProfile?.(q.duetPartner!); }}>{q.duetPartner}</span></> : ''}
                 {q.votes > 0 ? ` · ${q.votes} votes` : ''}

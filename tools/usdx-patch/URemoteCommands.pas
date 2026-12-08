@@ -771,13 +771,65 @@ begin
     Result := PATH_NONE();
 end;
 
+{ Weighted beats already played on a track: whole lines behind the playhead
+  plus the elapsed fraction of the line in progress. Multiplied by
+  MaxSongPoints/Track.ScoreValue this is the score a perfect singer would
+  hold right now — the denominator for live note-hit accuracy. }
+function PlayedScoreValue(TrackIdx: integer): real;
+var
+  L, N, Beat: integer;
+  Fr: PLineFragment;
+begin
+  Result := 0;
+  if (CurrentSong = nil) or (TrackIdx < 0) or
+     (TrackIdx > High(CurrentSong.Tracks)) then
+    Exit;
+  Beat := LyricsState.CurrentBeat;
+  for L := 0 to CurrentSong.Tracks[TrackIdx].High do
+    if CurrentSong.Tracks[TrackIdx].Lines[L].EndBeat < Beat then
+      Result := Result + CurrentSong.Tracks[TrackIdx].Lines[L].ScoreValue
+    else if CurrentSong.Tracks[TrackIdx].Lines[L].StartBeat <= Beat then
+      for N := 0 to CurrentSong.Tracks[TrackIdx].Lines[L].HighNote do
+      begin
+        Fr := @CurrentSong.Tracks[TrackIdx].Lines[L].Notes[N];
+        if Fr.StartBeat + Fr.Duration <= Beat then
+          Result := Result + Fr.Duration * ScoreFactor[Fr.NoteType]
+        else if Fr.StartBeat < Beat then
+          Result := Result + (Beat - Fr.StartBeat) * ScoreFactor[Fr.NoteType];
+      end;
+end;
+
+{ Live note-hit percentage for a singer: banked points (normal + golden
+  share the same beat weighting) over what a perfect run would have earned
+  on the beats already sung. Player i sings track i in duets; everyone
+  shares track 0 otherwise. }
+function LiveAccuracy(PlayerIdx: integer): integer;
+var
+  T: integer;
+  Played, MaxPts: real;
+begin
+  Result := 0;
+  if CurrentSong = nil then Exit;
+  T := PlayerIdx;
+  if (T < 0) or (T > High(CurrentSong.Tracks)) then T := 0;
+  if CurrentSong.Tracks[T].ScoreValue <= 0 then Exit;
+  Played := PlayedScoreValue(T);
+  if Played <= 0 then Exit;
+  MaxPts := (MAX_SONG_SCORE - MAX_SONG_LINE_BONUS) /
+            CurrentSong.Tracks[T].ScoreValue * Played;
+  Result := Round(100.0 * (Player[PlayerIdx].Score +
+            Player[PlayerIdx].ScoreGolden) / MaxPts);
+  if Result > 100 then Result := 100;
+  if Result < 0 then Result := 0;
+end;
+
 procedure PollRemoteCommands;
 var
   NowTicks: cardinal;
   FS: TFileStream;
   Buf, CurScreen: UTF8String;
   I, N, Ph, Ph2: integer;
-  TScores, TLines, TGolds: array of integer;
+  TScores, TLines, TGolds, TAccs, TColors: array of integer;
   TNames: array of UTF8String;
 begin
   NowTicks := SDL_GetTicks;
@@ -804,12 +856,16 @@ begin
     if N > 6 then N := 6;
     SetLength(TScores, N); SetLength(TLines, N);
     SetLength(TGolds, N); SetLength(TNames, N);
+    SetLength(TAccs, N); SetLength(TColors, N);
     for I := 0 to N - 1 do
     begin
       TScores[I] := Player[I].ScoreTotalInt;
       TLines[I] := Player[I].ScoreLineInt;
       TGolds[I] := Player[I].ScoreGoldenInt;
       TNames[I] := Player[I].Name;
+      // patch 1.3: note-hit % live meter + USDX mic colour for the duel bar
+      TAccs[I] := LiveAccuracy(I);
+      TColors[I] := Ini.PlayerColor[I];
     end;
     // phrase index per track feeds the live pitch-duel overlay (per-line gains)
     Ph := -1; Ph2 := -1;
@@ -818,7 +874,7 @@ begin
     if Assigned(CurrentSong) and (Length(CurrentSong.Tracks) > 1) then
       Ph2 := CurrentSong.Tracks[1].CurrentLine;
     UNowPlaying.ReportNowPlayingPos(LyricsState.GetCurrentTime,
-      TScores, TLines, TGolds, TNames, Ph, Ph2,
+      TScores, TLines, TGolds, TNames, TAccs, TColors, Ph, Ph2,
       Assigned(ScreenSing) and ScreenSing.Paused);
     LastScreenName := 'sing';
   end

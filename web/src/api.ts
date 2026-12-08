@@ -1,4 +1,4 @@
-import { playerId } from './voter';
+import { playerId, voterId } from './voter';
 
 export interface Song {
   id: string;
@@ -65,6 +65,8 @@ export interface QueueItem {
   song: Song | null;
   /** singer released the slot — anyone can claim it */
   open?: boolean;
+  /** song hidden until it starts — "???" on queue + jumbotron */
+  mystery?: boolean;
 }
 
 export interface SwapRequest {
@@ -91,6 +93,16 @@ export interface SongRequest {
   song: Song | null;
 }
 
+/** "Sing this with me?" — invited singer accepts before it queues. */
+export interface DuetRequest {
+  id: string;
+  songId: string;
+  fromName: string;
+  toName: string;
+  at: number;
+  song: Song | null;
+}
+
 export interface TrashItem {
   folder: string; title: string; artist: string; deletedAt: number; daysLeft: number;
 }
@@ -103,6 +115,7 @@ export interface PartyState {
   pendingCount?: number;
   pendingRequests?: SongRequest[];
   swapRequests?: SwapRequest[];
+  duetRequests?: DuetRequest[];
   battle?: BattleState | null;
   /** pooled team scores over the last 24h (team mode lab) */
   teams?: { red: number; blue: number };
@@ -505,9 +518,9 @@ export const api = {
     req('POST', '/api/party/vote', { voterId, name, songId, playerId: playerId() }),
   unvote: (voterId: string, songId: string) =>
     req('DELETE', `/api/party/vote/${encodeURIComponent(songId)}?voterId=${encodeURIComponent(voterId)}`),
-  queueAdd: (voterId: string, name: string, songId: string, partner?: string) =>
+  queueAdd: (voterId: string, name: string, songId: string, partner?: string, mystery?: boolean) =>
     req<{ ok: boolean; pending?: boolean }>(
-      'POST', '/api/party/queue', { voterId, name, songId, playerId: playerId(), partner }),
+      'POST', '/api/party/queue', { voterId, name, songId, playerId: playerId(), partner, mystery }),
   approveRequest: (id: string) => req('POST', `/api/party/requests/${encodeURIComponent(id)}/approve`),
   rejectRequest: (id: string) => req('DELETE', `/api/party/requests/${encodeURIComponent(id)}`),
   trash: () => req<{ items: TrashItem[] }>('GET', '/api/trash'),
@@ -529,7 +542,7 @@ export const api = {
   usdxCommand: (action: 'play' | 'stop' | 'pause' | 'skip' | 'continue' | 'restart' | 'deck' | 'start' | 'medley' | 'duetshuffle' | 'party' | 'tournament', songId?: string) =>
     req<{ ok: boolean }>('POST', '/api/usdx/command', { action, songId, playerId: playerId() }),
   lyrics: (songId: string) => req<{ lines: { t: number; text: string; part?: number }[]; duet?: boolean; p1Name?: string; p2Name?: string }>('GET', `/api/lyrics/${encodeURIComponent(songId)}`),
-  sharecardSvg: () => fetch('/api/sharecard').then(r => { if (!r.ok) throw new Error(String(r.status)); return r.text(); }),
+  sharecardSvg: (mode?: 'standings') => fetch(`/api/sharecard${mode ? `?mode=${mode}` : ''}`).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.text(); }),
   usdxVolume: (level: number) =>
     req<{ ok: boolean }>('POST', '/api/usdx/command', { action: 'volume', level }),
   getAutoQueue: () => req<{ enabled: boolean }>('GET', '/api/usdx/autoqueue'),
@@ -549,6 +562,14 @@ export const api = {
     req<{ ok: boolean }>('POST', `/api/party/swap/${encodeURIComponent(id)}/answer`, { name, accept }),
   swapCancel: (id: string, name: string) =>
     req<{ ok: boolean }>('POST', `/api/party/swap/${encodeURIComponent(id)}/cancel`, { name }),
+  duetReq: (name: string, partner: string, songId: string) =>
+    req<{ ok: boolean; id?: string }>('POST', '/api/party/duetreq', { name, partner, songId }),
+  duetAnswer: (id: string, name: string, accept: boolean) =>
+    req<{ ok: boolean }>('POST', `/api/party/duetreq/${encodeURIComponent(id)}/answer`, { name, accept }),
+  duetCancel: (id: string, name: string) =>
+    req<{ ok: boolean }>('POST', `/api/party/duetreq/${encodeURIComponent(id)}/cancel`, { name }),
+  encore: () =>
+    req<{ ok: boolean; fired?: boolean; count?: number; needed?: number }>('POST', '/api/party/encore', { voterId: voterId() }),
   battleStart: (songIds: string[], seconds = 45) =>
     req<{ ok: boolean }>('POST', '/api/party/battle', { songIds, seconds }),
   battleVote: (voterId: string, name: string, songId: string) =>

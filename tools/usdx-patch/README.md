@@ -6,9 +6,18 @@ USDX source checkout, rebuild `game/ultrastardx` (`ultrastardx.exe` on
 Windows), and install it over your USDX install — see the platform recipes
 below.
 
-**Patch protocol version: 1.2** — the bridge reports `patchver=` in every
+**Patch protocol version: 1.3** — the bridge reports `patchver=` in every
 state file, and UltraQueue shows it in Settings → UltraStar Deluxe bridge.
 Older builds report nothing (UQ shows "stock/legacy patch").
+
+**1.3 changes:**
+- Note-hit accuracy: `p<n>acc=` reports a live 0–100 "notes hit" percentage
+  per singer — banked points (normal + golden beats) over what a perfect run
+  would have earned on the beats already sung. UQ shows it as a `% hit` chip
+  under the duel bar.
+- Mic colour: `p<n>color=` reports each singer's `Ini.PlayerColor` palette
+  index (1–16) → UQ colours the melee duel segments and tags names with a
+  mic-colour dot, so "who's on which mic" is unambiguous on multi-mic nights.
 
 **1.2 changes:**
 - `action=start` — start the highlighted (or named) song straight from a

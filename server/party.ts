@@ -14,6 +14,8 @@ export interface QueueItem {
   votes: number;
   /** singer stepped away — anyone in the room can claim the slot */
   open?: boolean;
+  /** keep the song hidden until it starts — jumbotron shows "???" */
+  mystery?: boolean;
 }
 
 /** "Swap with me?" proposal between two queued songs — needs the other
@@ -47,6 +49,18 @@ export interface SongRequest {
   at: number;
 }
 
+/** "Sing this with me?" — a guest nominates a duet partner for a song they
+  want to sing. The target accepts before it hits the queue. */
+export interface DuetRequest {
+  id: string;
+  songId: string;
+  /** requester — becomes addedBy on the queued entry */
+  fromName: string;
+  /** invited singer — becomes duetPartner on accept */
+  toName: string;
+  at: number;
+}
+
 export interface PartyState {
   /** songIds in play order */
   queue: QueueItem[];
@@ -62,10 +76,12 @@ export interface PartyState {
   swapRequests: SwapRequest[];
   /** the live vote battle, if one is running */
   battle: Battle | null;
+  /** outstanding duet invitations */
+  duetRequests: DuetRequest[];
 }
 
 export class Party {
-  state: PartyState = { queue: [], votes: {}, nowPlaying: null, voters: {}, pendingRequests: [], swapRequests: [], battle: null };
+  state: PartyState = { queue: [], votes: {}, nowPlaying: null, voters: {}, pendingRequests: [], swapRequests: [], battle: null, duetRequests: [] };
   /** round-robin ordering: everyone's first song before anyone's second */
   fairness = false;
   listeners = new Set<() => void>();
@@ -136,7 +152,7 @@ export class Party {
   }
 
   /** Add to queue (or bump to top if already queued). Returns false if unknown song. */
-  queueAdd(song: Song, addedBy: string, duetPartner?: string): boolean {
+  queueAdd(song: Song, addedBy: string, duetPartner?: string, mystery?: boolean): boolean {
     if (this.state.queue.some(q => q.songId === song.id)) {
       this.queueMove(song.id, 0);
       return true;
@@ -145,6 +161,7 @@ export class Party {
       songId: song.id,
       addedBy,
       ...(duetPartner ? { duetPartner } : {}),
+      ...(mystery ? { mystery } : {}),
       addedAt: Date.now(),
       votes: this.voteCount(song.id),
     });
@@ -262,6 +279,40 @@ export class Party {
     return true;
   }
 
+  /** "Sing this duet with me?" — fromName nominates toName. */
+  duetRequestAdd(fromName: string, toName: string, songId: string): DuetRequest | string {
+    if (fromName === toName) return 'pick someone else';
+    if (this.state.duetRequests.some(r => r.songId === songId && r.fromName === fromName && r.toName === toName))
+      return 'already asked';
+    const r: DuetRequest = {
+      id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      songId, fromName, toName, at: Date.now(),
+    };
+    this.state.duetRequests.push(r);
+    this.emit();
+    return r;
+  }
+
+  /** Invited singer answers. Returns the accepted request (caller queues). */
+  duetAnswer(id: string, name: string, accept: boolean): DuetRequest | null {
+    const i = this.state.duetRequests.findIndex(r => r.id === id);
+    if (i === -1) return null;
+    const r = this.state.duetRequests[i];
+    if (r.toName !== name) return null;
+    this.state.duetRequests.splice(i, 1);
+    this.emit();
+    return accept ? r : null;
+  }
+
+  /** Requester withdraws a duet invite. */
+  duetCancel(id: string, name: string): boolean {
+    const i = this.state.duetRequests.findIndex(r => r.id === id);
+    if (i === -1 || this.state.duetRequests[i].fromName !== name) return false;
+    this.state.duetRequests.splice(i, 1);
+    this.emit();
+    return true;
+  }
+
   /** Start a vote battle. Options are song ids; votes open until endsAt. */
   battleStart(songIds: string[], seconds: number): Battle {
     const b: Battle = {
@@ -366,6 +417,9 @@ export class Party {
             .map(([voterId]) => ({ voterId, name: this.state.battle!.voterNames[voterId] ?? 'Guest' })),
         })).filter(o => o.song !== null),
       } : null,
+      duetRequests: this.state.duetRequests
+        .map(r => ({ ...r, song: library.song(r.songId) ?? null }))
+        .filter(r => r.song !== null),
     };
   }
 }

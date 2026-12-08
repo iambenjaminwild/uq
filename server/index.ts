@@ -412,15 +412,20 @@ function readNowPlaying() {
   const p1line = Number(kv.get('p1line')) || undefined;
   const p1gold = Number(kv.get('p1gold')) || undefined;
   // patch 1.2+: per-player telemetry arrays (name/score/line/gold per singer)
-  const livePlayers: { name: string; score: number; line: number; gold: number }[] = [];
+  // patch 1.3+: acc = note-hit %, color = USDX mic palette index (1-16)
+  const livePlayers: { name: string; score: number; line: number; gold: number; acc?: number; color?: number }[] = [];
   for (let i = 1; i <= 6; i++) {
     const sc = Number(kv.get(`p${i}score`));
     if (!Number.isFinite(sc) || sc <= 0) continue;
+    const acc = Number(kv.get(`p${i}acc`));
+    const color = Number(kv.get(`p${i}color`));
     livePlayers.push({
       name: kv.get(`p${i}name`) ?? '',
       score: sc,
       line: Number(kv.get(`p${i}line`)) || 0,
       gold: Number(kv.get(`p${i}gold`)) || 0,
+      ...(Number.isFinite(acc) && acc > 0 ? { acc } : {}),
+      ...(Number.isFinite(color) && color >= 1 && color <= 16 ? { color } : {}),
     });
   }
   const p2line = Number(kv.get('p2line')) || undefined;
@@ -2886,7 +2891,7 @@ app.post('/api/party/queue/bulk', (req, res) => {
 });
 
 app.post('/api/party/queue', (req, res) => {
-  const { voterId, name, songId, playerId, partner } = req.body ?? {};
+  const { voterId, name, songId, playerId, partner, mystery } = req.body ?? {};
   const song = songId ? library.song(String(songId)) : null;
   if (!song) return res.status(400).json({ error: 'valid songId required' });
   if (!song.hasAudio) return res.status(409).json({ error: 'This song has no audio file yet — open it and tap "Find audio".' });
@@ -2906,7 +2911,7 @@ app.post('/api/party/queue', (req, res) => {
     party.requestAdd(song, by, duetPartner);
     return res.json({ ok: true, pending: true });
   }
-  party.queueAdd(song, by, duetPartner);
+  party.queueAdd(song, by, duetPartner, !!mystery);
   players.bump(typeof playerId === 'string' ? playerId : undefined, 'queued');
   res.json({ ok: true });
 });
@@ -2987,6 +2992,72 @@ app.post('/api/party/swap/:id/cancel', (req, res) => {
   if (!party.swapCancel(req.params.id, String(name ?? '').slice(0, 40)))
     return res.status(403).json({ error: 'not your proposal' });
   res.json({ ok: true });
+});
+
+// ---------- duet invitations ----------
+// "Sing this with me?" — the invited singer accepts before it hits the queue.
+
+app.post('/api/party/duetreq', (req, res) => {
+  const { name, partner, songId } = req.body ?? {};
+  const song = songId ? library.song(String(songId)) : null;
+  if (!song) return res.status(400).json({ error: 'valid songId required' });
+  const from = String(name ?? '').slice(0, 40);
+  const to = String(partner ?? '').slice(0, 40);
+  if (!from || !to) return res.status(400).json({ error: 'name + partner required' });
+  const r = party.duetRequestAdd(from, to, song.id);
+  if (typeof r === 'string') return res.status(409).json({ error: r });
+  io.emit('toast', { text: `🎤 ${from} wants to duet with ${to}` });
+  res.json({ ok: true, id: r.id });
+});
+
+app.post('/api/party/duetreq/:id/answer', (req, res) => {
+  const { name, accept } = req.body ?? {};
+  const r = party.duetAnswer(req.params.id, String(name ?? '').slice(0, 40), !!accept);
+  if (!r && !accept) { res.json({ ok: true }); return; }
+  if (!r) return res.status(403).json({ error: 'not your invite (or already answered)' });
+  const song = library.song(r.songId);
+  if (song) {
+    party.queueAdd(song, r.fromName, r.toName);
+    io.emit('toast', { text: `🎤 ${r.fromName} & ${r.toName} — duet queued!` });
+  }
+  res.json({ ok: true });
+});
+
+app.post('/api/party/duetreq/:id/cancel', (req, res) => {
+  const { name } = req.body ?? {};
+  if (!party.duetCancel(req.params.id, String(name ?? '').slice(0, 40)))
+    return res.status(403).json({ error: 'not your invite' });
+  res.json({ ok: true });
+});
+
+// ---------- encore ----------
+// Guests tap encore right after a result; enough distinct voices inside the
+// window pings the host with a requeue suggestion.
+const ENCORE_WINDOW_MS = 10_000;
+const encorePings = new Map<string, number>(); // voterId -> when
+let encoreFiredFor = ''; // songId+at marker so it only fires once per result
+
+app.post('/api/party/encore', (req, res) => {
+  const { voterId } = req.body ?? {};
+  if (!lastResult || Date.now() - lastResult.at > ENCORE_WINDOW_MS)
+    return res.status(410).json({ error: 'too late — the moment passed' });
+  const vid = String(voterId ?? '');
+  if (!vid) return res.status(400).json({ error: 'voterId required' });
+  encorePings.set(vid, Date.now());
+  for (const [v, at] of encorePings) if (Date.now() - at > ENCORE_WINDOW_MS) encorePings.delete(v);
+  const needed = Math.max(3, Math.ceil(Object.keys(party.state.voters).length * 0.2));
+  const marker = `${lastResult.songId}:${lastResult.at}`;
+  if (encorePings.size >= needed && encoreFiredFor !== marker) {
+    encoreFiredFor = marker;
+    io.emit('encore', {
+      songId: lastResult.songId,
+      artist: lastResult.artist, title: lastResult.title,
+      count: encorePings.size,
+    });
+    res.json({ ok: true, fired: true });
+    return;
+  }
+  res.json({ ok: true, count: encorePings.size, needed });
 });
 
 // ---------- crowd vote battle ----------
@@ -3208,8 +3279,70 @@ ${rows}
 </svg>`;
 }
 
-app.get('/api/sharecard', (_req, res) => {
+/** Tonight's top singers as a shareable standings card — labs. */
+function standingsCardSvg(): string | null {
+  const W = 1200, H = 630;
+  const since = Date.now() - 14 * 3600_000; // "tonight" = last 14 hours
+  const byName = new Map<string, { best: number; n: number; total: number }>();
+  for (const e of uqHistory) {
+    if (e.at < since) continue;
+    const rows: [string, number | undefined][] = [[e.singer, e.score]];
+    if (e.partner && e.score2) rows.push([e.partner, e.score2]);
+    for (const [nm, sc] of rows) {
+      if (!sc) continue;
+      const a = byName.get(nm) ?? { best: 0, n: 0, total: 0 };
+      a.n++; a.total += sc; a.best = Math.max(a.best, sc);
+      byName.set(nm, a);
+    }
+  }
+  const top = [...byName.entries()]
+    .map(([name, a]) => ({ name, ...a, avg: Math.round(a.total / a.n) }))
+    .sort((a, b) => b.avg - a.avg || b.best - a.best)
+    .slice(0, 5);
+  if (!top.length) return null;
+  const medals = ['#ffd76b', '#d7dce5', '#e0a067', '#8f7fbe', '#8f7fbe'];
+  const avatarUri = (name: string): string | null => {
+    const pl = players.list().find(x => x.name === name || x.usdxName === name);
+    const ap = pl ? players.avatarPath(pl.id) : null;
+    if (!ap) return null;
+    try {
+      const mime = AVATAR_MIME[path.extname(ap).toLowerCase()] ?? 'image/png';
+      return `data:${mime};base64,${fs.readFileSync(ap).toString('base64')}`;
+    } catch { return null; }
+  };
+  const rows = top.map((t, i) => {
+    const y = 250 + i * 72;
+    const mc = medals[i];
+    const av = avatarUri(t.name);
+    const avEl = av
+      ? `<clipPath id="sv${i}"><circle cx="210" cy="${y - 14}" r="26"/></clipPath>` +
+        `<image href="${av}" x="184" y="${y - 40}" width="52" height="52" preserveAspectRatio="xMidYMid slice" clip-path="url(#sv${i})"/>` +
+        `<circle cx="210" cy="${y - 14}" r="26" fill="none" stroke="${mc}" stroke-width="2.5"/>`
+      : '';
+    return `<circle cx="110" cy="${y - 14}" r="26" fill="none" stroke="${mc}" stroke-width="3"/>` +
+      `<text x="110" y="${y - 4}" font-size="30" font-weight="800" fill="${mc}" text-anchor="middle">${i + 1}</text>` + avEl +
+      `<text x="${av ? 256 : 196}" y="${y}" font-size="36" font-weight="700" fill="#f2edfa">${escXml(t.name)}</text>` +
+      `<text x="${av ? 256 : 196}" y="${y + 28}" font-size="20" fill="#a99ecb">${t.n} song${t.n === 1 ? '' : 's'} · best ${t.best.toLocaleString()}</text>` +
+      `<text x="1150" y="${y + 4}" font-size="42" font-weight="800" fill="${mc}" text-anchor="end">${t.avg.toLocaleString()}</text>`;
+  }).join('\n');
+  const date = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="-apple-system,Segoe UI,sans-serif">
+<defs><radialGradient id="glow" cx=".85" cy=".1" r=".9"><stop offset="0" stop-color="#c7226b" stop-opacity=".4"/><stop offset=".6" stop-color="#0e0b14" stop-opacity="0"/></radialGradient></defs>
+<rect width="${W}" height="${H}" fill="#0e0b14"/><rect width="${W}" height="${H}" fill="url(#glow)"/>
+<text x="60" y="110" font-size="26" letter-spacing="4" fill="#c7226b" font-weight="700">ULTRAQUEUE</text>
+<text x="60" y="176" font-size="56" font-weight="800" fill="#f2edfa">TONIGHT'S STANDINGS</text>
+${rows}
+<text x="60" y="${H - 40}" font-size="22" fill="#7d6f9e">${date} · average score</text>
+</svg>`;
+}
+
+app.get('/api/sharecard', (req, res) => {
   if (!labOn('sharecard')) return res.status(403).json({ error: 'Share card is off (Settings → Labs)' });
+  if (req.query.mode === 'standings') {
+    const svg = standingsCardSvg();
+    if (!svg) return res.status(404).json({ error: 'no scored songs yet tonight' });
+    return res.type('image/svg+xml').send(svg);
+  }
   if (!lastResult) return res.status(404).json({ error: 'no result yet — finish a song first' });
   res.type('image/svg+xml').send(shareCardSvg(lastResult));
 });

@@ -34,7 +34,8 @@ Socket.IO carries realtime state (`party`, `usdxNow`, `toast`, `react`,
 | `GET /api/party` | Full snapshot: queue, votes, players, battle, swaps, open slots |
 | `POST /api/party/queue` · `DELETE …/:songId` | Add/remove |
 | `POST …/queue/:songId/{move,release,claim}` | Reorder, open a slot, take it |
-| `POST /api/party/swap*` | Request / answer / cancel swaps |
+| `POST /api/party/swap*` · `…/duetreq*` | Swap / duet-invite propose + answer + cancel |
+| `POST /api/party/encore` | Crowd encore ping — fires `encore` socket when enough guests tap |
 | `POST /api/party/battle{,/vote,/cancel}` | Vote battles |
 | `POST /api/party/queue/bulk` · `…/queue/clear` · `POST …/requests/:id/approve` | Bulk queue, clear, approval mode |
 | `POST /api/reactions` | Floating emoji for the jumbotron |

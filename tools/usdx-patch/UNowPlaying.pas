@@ -18,7 +18,8 @@ uses
 
 procedure ReportNowPlaying(const Song: TSong);
 procedure ReportNowPlayingPos(const Seconds: double; const Scores, LineScores, GoldScores: array of integer;
-  const Names: array of UTF8String; const Phrase, Phrase2: integer; const Paused: boolean);
+  const Names: array of UTF8String; const Accuracies, MicColors: array of integer;
+  const Phrase, Phrase2: integer; const Paused: boolean);
 procedure ReportNowPlayingResult(const PlayerLines: UTF8String);
 procedure ReportNowPlayingScreen(const Screen: UTF8String);
 procedure ReportNowPlayingIdle;
@@ -36,7 +37,7 @@ uses
 const
   { Bridge protocol version — bump on any key/format change. Reported in
     every state file so UltraQueue can tell which patch build is running. }
-  PATCH_VERSION = '1.2';
+  PATCH_VERSION = '1.3';
   STATE_FILE_NAME = 'usdx-nowplaying.json';
 
 var
@@ -125,7 +126,8 @@ end;
   artist/title are replayed from the last ReportNowPlaying call so the file
   stays complete. }
 procedure ReportNowPlayingPos(const Seconds: double; const Scores, LineScores, GoldScores: array of integer;
-  const Names: array of UTF8String; const Phrase, Phrase2: integer; const Paused: boolean);
+  const Names: array of UTF8String; const Accuracies, MicColors: array of integer;
+  const Phrase, Phrase2: integer; const Paused: boolean);
 var
   C: UTF8String;
   FS: TFormatSettings;
@@ -163,6 +165,11 @@ begin
       C := C + 'p' + IntToStr(I + 1) + 'gold=' + IntToStr(GoldScores[I]) + #10;
     if (I <= High(Names)) and (Names[I] <> '') then
       C := C + 'p' + IntToStr(I + 1) + 'name=' + Names[I] + #10;
+    // patch 1.3: live note-hit % + mic colour for the duel overlay
+    if (I <= High(Accuracies)) and (Accuracies[I] > 0) then
+      C := C + 'p' + IntToStr(I + 1) + 'acc=' + IntToStr(Accuracies[I]) + #10;
+    if (I <= High(MicColors)) and (MicColors[I] >= 1) then
+      C := C + 'p' + IntToStr(I + 1) + 'color=' + IntToStr(MicColors[I]) + #10;
   end;
   // legacy fields for older UltraQueue builds
   if (N >= 0) and (Scores[0] > 0) then

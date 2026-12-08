@@ -77,8 +77,9 @@ export interface UsdxNow {
   /** track-2 phrase index for duets (patch 1.2+) */
   line2?: number;
   p1line?: number; p1gold?: number; p2line?: number; p2gold?: number;
-  /** per-player live telemetry (patch 1.2+), up to 6 singers */
-  players?: { name: string; score: number; line: number; gold: number }[];
+  /** per-player live telemetry (patch 1.2+), up to 6 singers.
+    * acc = note-hit % + color = USDX mic palette index (patch 1.3+) */
+  players?: { name: string; score: number; line: number; gold: number; acc?: number; color?: number }[];
   at: number;
 }
 

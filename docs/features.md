@@ -43,6 +43,11 @@ and the **patched build** from `tools/usdx-patch`.
 | Game-mode remote (medley/duet-shuffle/party/tournament) | — | ✅ | Patch 1.1 + Remote lab |
 | Remote song start (begins the deck song) | — | ✅ | Patch 1.2 (`action=start`) |
 | 4-mic telemetry (quad duel bars) | — | ✅ | Patch 1.2 (`p3`/`p4`) |
+| Note-hit accuracy + mic-colour telemetry | — | ✅ | Patch 1.3 (`p<n>acc`/`p<n>color`) |
+| Mystery song (title hidden until it starts) | ✅ | ✅ | Queue flag |
+| Duet matchmaker (invite + fresh-pairing suggestion) | ✅ | — | Duet-request flow |
+| Encore (crowd requeue pings the host) | ✅ | — | Result window |
+| Party standings share image | ✅ (labs) | — | `/api/sharecard?mode=standings` |
 | Wishlist (favorites → TOP WISHES, host assign) | ✅ | ✅ | Synced player favorites |
 | Jumbotron idle music (random library tracks) | — | — | Device-local setting |
 | Result verdicts + head-to-head card | — | — | History scores |
