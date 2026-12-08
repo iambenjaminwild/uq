@@ -1336,6 +1336,51 @@ html { background: var(--bg); }
 
 /* ---------- Reactions ---------- */
 .reaction-row { display: flex; gap: 6px; margin: 6px 0 12px; flex-wrap: wrap; }
+
+/* audience predictions */
+.predict-card {
+  margin: 10px 0; padding: 10px 12px; border-radius: 10px;
+  background: linear-gradient(135deg, rgba(139,92,246,.14), rgba(236,72,153,.10));
+  border: 1px solid rgba(139,92,246,.35);
+}
+.predict-head { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; color: #c4b5fd; }
+.predict-opts { display: flex; gap: 8px; flex-wrap: wrap; }
+.predict-verdict { margin-top: 4px; font-weight: 600; }
+.predict-verdict.correct { color: #4ade80; }
+.predict-verdict.wrong { color: #f87171; }
+.predict-verdict.void { color: var(--muted); }
+.predict-standings { margin-top: 6px; display: flex; gap: 12px; flex-wrap: wrap; }
+
+/* jumbotron pitch duel */
+.jumbo-duel {
+  margin: 6px 0 10px; padding: 10px 14px; border-radius: 12px;
+  background: rgba(0,0,0,.35); border: 1px solid rgba(139,92,246,.4);
+}
+.jumbo-duel-head {
+  display: flex; justify-content: space-between; align-items: baseline;
+  gap: 12px; margin-bottom: 6px;
+}
+.jumbo-duel-head .duel-tag {
+  font-size: 11px; letter-spacing: .18em; color: #c4b5fd; font-weight: 700;
+}
+.jumbo-duel-head .duel-name { font-weight: 700; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duel-name.p1 { color: #a78bfa; }
+.duel-name.p2 { color: #f472b6; }
+.duel-bar {
+  display: flex; height: 10px; border-radius: 999px; overflow: hidden;
+  background: rgba(255,255,255,.08); position: relative;
+}
+.duel-half { height: 100%; transition: width .6s ease; }
+.duel-half.p1 { background: linear-gradient(90deg,#7c3aed,#a78bfa); border-radius: 999px 0 0 999px; }
+.duel-half.p2 { background: linear-gradient(90deg,#f472b6,#ec4899); border-radius: 0 999px 999px 0; }
+.duel-mid { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; background: rgba(255,255,255,.5); }
+.duel-pips { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+.duel-pip { width: 14px; height: 6px; border-radius: 3px; }
+.duel-pip.p1 { background: #a78bfa; }
+.duel-pip.p2 { background: #f472b6; }
+.duel-pip.p0 { background: rgba(255,255,255,.25); }
+.duel-lead { margin-top: 6px; font-size: 13px; color: #e9d5ff; font-weight: 600; }
+.duel-subs { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 6px; font-size: 12px; }
 .reaction-btn {
   font-size: 20px; padding: 6px 10px; border-radius: 999px;
   background: var(--bg3); border: 1px solid var(--border); cursor: pointer;
@@ -1571,6 +1616,13 @@ html { background: var(--bg); }
   font-size: 12.5px; color: var(--muted);
 }
 .settings-version a { color: var(--muted); }
+
+/* long-press action sheet */
+.action-sheet .as-title { padding: 4px 4px 12px; border-bottom: 1px solid var(--line, #3a3550); margin-bottom: 6px; }
+.action-sheet .as-title strong { display: block; font-size: 17px; }
+.action-sheet .as-playlists { margin: 0 0 4px 20px; }
+.team-assign { margin-bottom: 14px; }
+.team-assign .section-title { margin: 4px 0 8px; }
 .remote-row { display: flex; align-items: center; gap: 8px; }
 
 /* ---------- Pending approvals button ---------- */

@@ -53,7 +53,8 @@ Socket.IO carries realtime state (`party`, `usdxNow`, `toast`, `react`,
 
 | Route | Notes |
 |---|---|
-| `POST /api/usdx/command` | play/stop/pause/skip/continue/volume/restart/**deck** (PIN + Remote lab) |
+| `POST /api/usdx/command` | play/stop/pause/skip/continue/volume/restart/deck + **patch 1.1**: medley (count=), duetshuffle, party, tournament (PIN + Remote lab) |
+| `POST /api/predict` | Bet on the playing song — `playerId` + option index (Predictions lab) |
 | `GET/POST /api/usdx/autoqueue` · `POST /api/usdx/scores` | Auto-play flag, score ingest |
 
 ## Everything else

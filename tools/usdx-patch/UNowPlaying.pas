@@ -17,7 +17,7 @@ uses
   USong;
 
 procedure ReportNowPlaying(const Song: TSong);
-procedure ReportNowPlayingPos(const Seconds: double; const Score1, Score2: integer; const Paused: boolean);
+procedure ReportNowPlayingPos(const Seconds: double; const Score1, Score2, P1Line, P1Gold, P2Line, P2Gold, Phrase: integer; const Paused: boolean);
 procedure ReportNowPlayingResult(const PlayerLines: UTF8String);
 procedure ReportNowPlayingScreen(const Screen: UTF8String);
 procedure ReportNowPlayingIdle;
@@ -33,6 +33,9 @@ uses
   USongs;
 
 const
+  { Bridge protocol version — bump on any key/format change. Reported in
+    every state file so UltraQueue can tell which patch build is running. }
+  PATCH_VERSION = '1.1';
   STATE_FILE_NAME = 'usdx-nowplaying.json';
 
 var
@@ -108,6 +111,7 @@ begin
   LastPaused := false;
 
   C := 'state=playing'#10 +
+       'patchver=' + PATCH_VERSION + #10 +
        'artist=' + LastArtist + #10 +
        'title=' + LastTitle + #10 +
        'pos=0'#10;
@@ -119,7 +123,7 @@ end;
   flag. Called from the remote-commands poll while the sing screen is up;
   artist/title are replayed from the last ReportNowPlaying call so the file
   stays complete. }
-procedure ReportNowPlayingPos(const Seconds: double; const Score1, Score2: integer; const Paused: boolean);
+procedure ReportNowPlayingPos(const Seconds: double; const Score1, Score2, P1Line, P1Gold, P2Line, P2Gold, Phrase: integer; const Paused: boolean);
 var
   C: UTF8String;
   FS: TFormatSettings;
@@ -135,6 +139,7 @@ begin
   FS := DefaultFormatSettings;
   FS.DecimalSeparator := '.';
   C := 'state=playing'#10 +
+       'patchver=' + PATCH_VERSION + #10 +
        'artist=' + LastArtist + #10 +
        'title=' + LastTitle + #10 +
        'pos=' + FloatToStrF(Seconds, ffFixed, 15, 1, FS) + #10;
@@ -144,6 +149,18 @@ begin
     C := C + 'score=' + IntToStr(Score1) + #10;
   if Score2 > 0 then
     C := C + 'score2=' + IntToStr(Score2) + #10;
+  // per-phrase telemetry for the live pitch duel: which lyric line is
+  // active plus each singer's line/golden subtotals so far
+  if Phrase >= 0 then
+    C := C + 'line=' + IntToStr(Phrase) + #10;
+  if P1Line > 0 then
+    C := C + 'p1line=' + IntToStr(P1Line) + #10;
+  if P1Gold > 0 then
+    C := C + 'p1gold=' + IntToStr(P1Gold) + #10;
+  if P2Line > 0 then
+    C := C + 'p2line=' + IntToStr(P2Line) + #10;
+  if P2Gold > 0 then
+    C := C + 'p2gold=' + IntToStr(P2Gold) + #10;
   WriteNowPlayingFile(CachedFile, C);
 end;
 
@@ -158,6 +175,7 @@ begin
   if (not Assigned(CachedFile)) or CachedFile.Equals(PATH_NONE()) then
     Exit;
   C := 'state=result'#10 +
+       'patchver=' + PATCH_VERSION + #10 +
        'screen=score'#10 +
        'artist=' + LastArtist + #10 +
        'title=' + LastTitle + #10 +
@@ -180,17 +198,16 @@ begin
     if (not Assigned(CachedFile)) or CachedFile.Equals(PATH_NONE()) then Exit;
   end;
   C := 'state=idle'#10 +
+       'patchver=' + PATCH_VERSION + #10 +
        'screen=' + Screen + #10;
   WriteNowPlayingFile(CachedFile, C);
 end;
 
 procedure ReportNowPlayingIdle;
-const
-  C: UTF8String = 'state=idle'#10;
 begin
   Playing := false;
   if Assigned(CachedFile) and not CachedFile.Equals(PATH_NONE()) then
-    WriteNowPlayingFile(CachedFile, C);
+    WriteNowPlayingFile(CachedFile, 'state=idle'#10 + 'patchver=' + PATCH_VERSION + #10);
 end;
 
 finalization

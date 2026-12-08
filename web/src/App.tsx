@@ -159,6 +159,7 @@ export default function App() {
   const [bulkPlaylist, setBulkPlaylist] = useState('');
   const [bulkMsg, setBulkMsg] = useState('');
   const [selected, setSelected] = useState<Song | null>(null);
+  const [lpSong, setLpSong] = useState<Song | null>(null);
   const [name, setName] = useState(voterName());
   const [showSettings, setShowSettings] = useState(false);
   const [settingsFocus, setSettingsFocus] = useState<'usdb' | undefined>();
@@ -168,7 +169,7 @@ export default function App() {
   const [labs, setLabs] = useState<Labs>({
     enabled: false, suggester: false, cleanup: false, remote: false,
     jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false,
-    teams: false, sharecard: false,
+    teams: false, sharecard: false, predict: false,
   });
   const [profileFor, setProfileFor] = useState<string | null>(null);
   const [rouletteOpen, setRouletteOpen] = useState(false);
@@ -907,6 +908,7 @@ export default function App() {
                 title={s => s.title}
                 sub={s => [s.artist, s.year].filter(Boolean).join(' · ')}
                 onOpen={s => { ensureName(); setSelected(s); }}
+                onLongPress={s => setLpSong(s)}
                 onActive={s => {
                   if (localStorage.getItem('uq-stack-autopreview') === '1' && s.hasAudio && preview?.id !== s.id) loadTrack(s, 'snippet', true);
                 }}
@@ -1160,6 +1162,31 @@ export default function App() {
         <PendingModal party={party} onClose={() => setShowPending(false)} />
       )}
       {profileFor && <ProfileModal name={profileFor} onClose={() => setProfileFor(null)} />}
+      {lpSong && (
+        <SongActionSheet
+          song={lpSong}
+          fav={favorites.has(lpSong.id)}
+          playlists={playlists}
+          previewActive={preview?.id === lpSong.id}
+          previewPlaying={previewPlaying}
+          onClose={() => setLpSong(null)}
+          onQueue={() => {
+            ensureName();
+            api.queueAdd(voterId(), voterName() || 'Guest', lpSong.id)
+              .then(() => showToast(`Queued "${lpSong.title}"`)).catch(() => {});
+            setLpSong(null);
+          }}
+          onPreview={() => { togglePreview(lpSong); setLpSong(null); }}
+          onPlaylist={f => {
+            api.addToPlaylist(f, lpSong.artist, lpSong.title)
+              .then(() => showToast(`Added to ${f.replace(/\.upl$/i, '')}`)).catch(() => {});
+            setLpSong(null);
+          }}
+          onFav={() => { toggleFav(lpSong.id); setLpSong(null); }}
+          onArtist={() => { setArtistView(lpSong.artist); setLpSong(null); }}
+          onDetails={() => { ensureName(); setSelected(lpSong); setLpSong(null); }}
+        />
+      )}
       {showNowPlaying && (usdxNow?.state === 'playing' || usdxNow?.state === 'result' || nowSong) && (
         <NowPlayingModal
           np={usdxNow && (usdxNow.state === 'playing' || usdxNow.state === 'result') ? usdxNow : null}
@@ -1548,6 +1575,15 @@ function PlayersView({ activePlayer, onActiveChange, onProfile, onOpenBoards, la
   };
   const pending = allPlayers.filter(p => p.pending);
 
+  /** Team mode: one-tap red/blue/none assignment straight from the list. */
+  const assignTeam = async (p: Player, team: 'red' | 'blue' | null) => {
+    try {
+      const r = await api.updatePlayer(p.id, { team });
+      if (activePlayer?.id === p.id) onActiveChange(r.player);
+      refresh();
+    } catch (e) { setMsg((e as Error).message); }
+  };
+
   // achievements: earned badges from USDX stats + tonight's sing streaks
   const [histEntries, setHistEntries] = useState<HistoryEntry[]>([]);
   useEffect(() => { api.history().then(r => setHistEntries(r.entries)).catch(() => {}); }, []);
@@ -1688,6 +1724,35 @@ function PlayersView({ activePlayer, onActiveChange, onProfile, onOpenBoards, la
             <div className="team-label"><i className="bi bi-flag-fill" /> Blue</div>
             <div className="team-score">{teams.blue.toLocaleString()}</div>
           </div>
+        </div>
+      )}
+
+      {labs?.enabled && labs.teams && (
+        <div className="team-assign">
+          <div className="section-title">Team assignment</div>
+          {allPlayers.filter(p => !p.pending).length === 0 ? (
+            <p className="muted small">No players yet — add some below, then tap a side.</p>
+          ) : (
+            <div className="list">
+              {allPlayers.filter(p => !p.pending).map(p => (
+                <div className="list-item" key={p.id}>
+                  <PlayerAvatar p={p} size={24} />
+                  <div className="grow"><div className="t">{p.name}</div></div>
+                  <div className="team-row" style={{ margin: 0 }}>
+                    {(['red', 'blue'] as const).map(t => (
+                      <button key={t} className={`team-chip ${t} ${p.team === t ? 'selected' : ''}`}
+                        onClick={() => assignTeam(p, p.team === t ? null : t)}>
+                        <i className="bi bi-flag-fill" /> {t}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="muted small" style={{ marginTop: 6 }}>
+            USDX sync paints each player's slot colour to match their team.
+          </p>
         </div>
       )}
 
@@ -2415,6 +2480,9 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
                     {status.usdx.state === 'playing' && status.usdx.artist
                       ? ` — ${status.usdx.artist} - ${status.usdx.title}${status.usdx.matchedSong ? '' : ' (not in library)'}`
                       : ''}
+                    {status.usdx.patchver
+                      ? ` · patch ${status.usdx.patchver}`
+                      : ' · stock/legacy patch (no patchver)'}
                   </span>
                 </div>
               )}
@@ -2643,6 +2711,8 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
               label="Team mode" desc="Red vs Blue — assign players on this page, scores pool per team. USDX roster sync paints slot colours to match." />
             <Toggle on={labs.sharecard} disabled={!labs.enabled} onChange={() => toggleLab('sharecard')}
               label="Share card" desc="Score-screen results become a shareable image — tap Share card on the result view to save or send it." />
+            <Toggle on={labs.predict} disabled={!labs.enabled} onChange={() => toggleLab('predict')}
+              label="Audience predictions" desc="Guests bet on each song as it starts — duets ask who wins, solos over/under 7,000. Correct picks score points." />
 
           </div>
           {labs.enabled && labs.mic && (
@@ -4099,6 +4169,25 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
 
   const np = usdxNow?.state === 'playing' ? usdxNow : null;
   const res = usdxNow?.state === 'result' ? usdxNow : null;
+
+  // pitch duel: track who gained more on each completed lyric phrase.
+  // np.line is the active phrase index (bridge patch 1.1+); when it advances
+  // the score delta since the last snapshot decides the phrase winner.
+  const duelRef = useRef<{ line: number; s1: number; s2: number; rounds: number[] }>(
+    { line: -1, s1: 0, s2: 0, rounds: [] });
+  const duelKey = np ? `${np.artist}|${np.title}` : 'idle';
+  useEffect(() => { duelRef.current = { line: -1, s1: 0, s2: 0, rounds: [] }; }, [duelKey]);
+  useEffect(() => {
+    if (!np || np.score2 == null || np.line == null) return;
+    const d = duelRef.current;
+    if (d.line >= 0 && np.line !== d.line) {
+      const g1 = (np.score ?? 0) - d.s1, g2 = np.score2 - d.s2;
+      d.rounds = [...d.rounds.slice(-15), g1 === g2 ? 0 : g1 > g2 ? 1 : 2];
+    }
+    d.line = np.line; d.s1 = np.score ?? 0; d.s2 = np.score2;
+  }, [np?.line, np?.score, np?.score2, np?.state]);
+  const duelRounds = duelRef.current.rounds;
+  const duelLead = (np?.score ?? 0) - (np?.score2 ?? 0);
   const npSong = np?.songId ? songs.find(s => s.id === np.songId) ?? null : null;
   const cover = npSong?.hasCover ? mediaUrl(npSong.id, 'cover') : null;
   const next3 = party?.queue.slice(0, 3) ?? [];
@@ -4216,18 +4305,51 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
               {cover && <div className="jumbo-cover" style={{ backgroundImage: `url("${cover}")` }} />}
               <div className="jumbo-title">{np.title || npSong?.title || 'Unknown'}</div>
               <div className="jumbo-artist">{np.artist || npSong?.artist || ''}</div>
-              {np.score != null && (
-                <div className="jumbo-scores">
-                  <ScoreBar
-                    label={[...history].reverse().find(e => e.songId === np.songId)?.singer ?? 'P1'}
-                    value={np.score} />
-                  {np.score2 != null && (
-                    <ScoreBar
-                      label={[...history].reverse().find(e => e.songId === np.songId)?.partner ?? 'P2'}
-                      value={np.score2} />
-                  )}
-                </div>
-              )}
+              {np.score != null && (() => {
+                const entry = [...history].reverse().find(e => e.songId === np.songId);
+                const p1Name = entry?.singer ?? 'P1';
+                const p2Name = entry?.partner ?? 'P2';
+                const duet = np.score2 != null;
+                return (
+                  <div className="jumbo-scores">
+                    {duet && (
+                      <div className="jumbo-duel">
+                        <div className="jumbo-duel-head">
+                          <span className="duel-name p1">{p1Name}</span>
+                          <span className="duel-tag">PITCH DUEL</span>
+                          <span className="duel-name p2">{p2Name}</span>
+                        </div>
+                        <div className="duel-bar">
+                          <div className="duel-half p1" style={{ width: `${(np.score / Math.max(1, np.score + (np.score2 ?? 0))) * 50}%` }} />
+                          <div className="duel-mid" />
+                          <div className="duel-half p2" style={{ width: `${((np.score2 ?? 0) / Math.max(1, np.score + (np.score2 ?? 0))) * 50}%`, marginLeft: 'auto' }} />
+                        </div>
+                        {duelRounds.length > 0 && (
+                          <div className="duel-pips">
+                            {duelRounds.map((w, i) => (
+                              <span key={i} className={`duel-pip p${w}`} />
+                            ))}
+                          </div>
+                        )}
+                        <div className="duel-lead">
+                          {duelLead === 0 ? 'neck and neck' :
+                            `${duelLead > 0 ? p1Name : p2Name} +${Math.abs(duelLead).toLocaleString()}`}
+                        </div>
+                      </div>
+                    )}
+                    <ScoreBar label={p1Name} value={np.score} />
+                    {duet && <ScoreBar label={p2Name} value={np.score2!} />}
+                    {(np.p1gold != null || np.p1line != null) && (
+                      <div className="duel-subs muted">
+                        {np.p1line != null && <span>{p1Name} line {np.p1line.toLocaleString()}</span>}
+                        {np.p1gold != null && <span>golden {np.p1gold.toLocaleString()}</span>}
+                        {duet && np.p2line != null && <span>{p2Name} line {np.p2line.toLocaleString()}</span>}
+                        {duet && np.p2gold != null && <span>golden {np.p2gold.toLocaleString()}</span>}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </>
           ) : res ? (
             <div className="jumbo-result">
@@ -4336,6 +4458,10 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
   const [song, setSong] = useState<Song | null>(null);
   const [timed, setTimed] = useState<{ t: number; text: string; part?: number }[] | null>(null);
   const [duetMeta, setDuetMeta] = useState<{ p1Name?: string; p2Name?: string }>({});
+  const [predPlayers, setPredPlayers] = useState<Player[]>([]);
+  useEffect(() => {
+    if (party?.predictions) api.players().then(r => setPredPlayers(r.players)).catch(() => {});
+  }, [!!party?.predictions]);
   const [elapsed, setElapsed] = useState(() => Math.max(0, Date.now() - (np?.at ?? 0)));
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const lyricsRef = useRef<HTMLDivElement | null>(null);
@@ -4473,6 +4599,45 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
           {np && np.state !== 'result' && <div className="nps-time">{mm}:{String(ss).padStart(2, '0')} elapsed</div>}
         </div>
         <div className="body">
+          {party?.predictions && (np?.state === 'playing' || np?.state === 'result') && (() => {
+            const pred = party.predictions;
+            const myPick = pred.picks[voterId()];
+            const myResult = pred.results[voterId()];
+            return (
+              <div className="predict-card">
+                <div className="predict-head">
+                  <i className="bi bi-trophy" />
+                  <strong>{pred.open ? 'Place your bet' : 'Prediction results'}</strong>
+                </div>
+                {pred.open ? (
+                  <div className="predict-opts">
+                    {pred.options.map((o, i) => (
+                      <button key={i}
+                        className={`btn small ${myPick === i ? 'primary' : ''}`}
+                        onClick={() => { ensureName(); api.predict(voterId(), i).catch(() => {}); }}>
+                        {o}{pred.counts[i] ? ` (${pred.counts[i]})` : ''}
+                      </button>
+                    ))}
+                  </div>
+                ) : myResult ? (
+                  <div className={`predict-verdict ${myResult}`}>
+                    {myResult === 'correct' ? '🎉 Your pick won — +1 point'
+                      : myResult === 'void' ? 'Tie — no points this round'
+                      : 'Your pick missed'}
+                  </div>
+                ) : null}
+                {Object.keys(pred.totals).length > 0 && (
+                  <div className="predict-standings muted small">
+                    {Object.entries(pred.totals).sort((a, b) => b[1] - a[1]).slice(0, 3)
+                      .map(([v, pts], i) => {
+                        const name = (predPlayers.find(p => p.id === v)?.name) ?? 'Someone';
+                        return <span key={v}>{i === 0 ? '🥇' : i === 1 ? '🥈' : '🥉'} {name} {pts}</span>;
+                      })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           {reactionsEnabled && (
             <div className="reaction-row nps-reactions">
               {REACTIONS.map(e => (
@@ -4678,19 +4843,80 @@ function ViewSwitch({ value, onChange, modes }: { value: ViewMode; onChange: (v:
   );
 }
 
+/** Bottom action sheet from long-pressing a carousel card. */
+function SongActionSheet({ song, fav, playlists, previewActive, previewPlaying, onQueue, onPreview, onPlaylist, onFav, onArtist, onDetails, onClose }: {
+  song: Song; fav: boolean; playlists: Playlist[];
+  previewActive: boolean; previewPlaying: boolean;
+  onQueue: () => void; onPreview: () => void; onPlaylist: (file: string) => void;
+  onFav: () => void; onArtist: () => void; onDetails: () => void;
+  onClose: () => void;
+}) {
+  const [plOpen, setPlOpen] = useState(false);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const swipe = useSwipeDown(onClose, 90, e =>
+    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
+    !bodyRef.current || bodyRef.current.scrollTop <= 0);
+  const Row = ({ icon, label, onClick, active }: { icon: string; label: string; onClick: () => void; active?: boolean }) => (
+    <button className={`settings-menu-row ${active ? 'active' : ''}`} onClick={onClick}>
+      <i className={`bi ${icon}`} />
+      <span className="grow"><strong>{label}</strong></span>
+    </button>
+  );
+  return (
+    <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
+      <div className="modal action-sheet" style={swipe.sheetStyle} ref={bodyRef}
+        onClick={e => e.stopPropagation()} {...swipe.handlers}>
+        <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
+        <div className="body">
+          <div className="as-title">
+            <strong>{song.title}</strong>
+            <span className="muted small">{song.artist}</span>
+          </div>
+          <Row icon="bi-plus-circle" label="Add to queue" onClick={onQueue} />
+          {song.hasAudio && (
+            <Row icon={previewActive && previewPlaying ? 'bi-pause-circle' : 'bi-play-circle'}
+              label={previewActive && previewPlaying ? 'Stop preview' : 'Preview'}
+              onClick={onPreview} />
+          )}
+          <Row icon="bi-music-note-list" label="Add to playlist…" onClick={() => setPlOpen(v => !v)} />
+          {plOpen && (
+            <div className="as-playlists">
+              {playlists.length === 0 && <div className="muted small" style={{ padding: '6px 8px' }}>No playlists yet</div>}
+              {playlists.map(p => (
+                <button key={p.file} className="settings-menu-row" onClick={() => onPlaylist(p.file)}>
+                  <i className="bi bi-list-music" />
+                  <span className="grow"><strong>{p.name}</strong></span>
+                </button>
+              ))}
+            </div>
+          )}
+          <Row icon={fav ? 'bi-star-fill' : 'bi-star'} label={fav ? 'Remove from favourites' : 'Favourite'}
+            onClick={onFav} active={fav} />
+          <Row icon="bi-person-badge" label="More from this artist" onClick={onArtist} />
+          <Row icon="bi-info-circle" label="Song details" onClick={onDetails} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Stacked cover-flow carousel: swipe/drag, arrow keys or the slider to move; tap the front card to open. */
-function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onActive }: {
+function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onActive, onLongPress }: {
   items: T[]; keyOf: (t: T) => string;
   cover: (t: T) => { url: string | null; seed: string };
   title: (t: T) => string; sub: (t: T) => string;
   onOpen: (t: T) => void; extra?: (t: T) => React.ReactNode;
   /** Fires (debounced) when a card settles at the front. */
   onActive?: (t: T) => void;
+  /** Hold the front card ~500ms → action menu (mobile). */
+  onLongPress?: (t: T) => void;
 }) {
   const [idx, setIdx] = useState(0);
   const [drag, setDrag] = useState(0);
   const start = useRef<{ x: number; y: number; t: number; axis?: 'x' | 'y' } | null>(null);
   const moved = useRef(false);
+  const lpTimer = useRef<number | null>(null);
+  const cancelLp = () => { if (lpTimer.current !== null) { clearTimeout(lpTimer.current); lpTimer.current = null; } };
   const n = items.length;
   const i = Math.min(idx, Math.max(0, n - 1));
   const go = (d: number) => setIdx(v => Math.max(0, Math.min(n - 1, Math.min(v, n - 1) + d)));
@@ -4752,6 +4978,16 @@ function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onAc
           if ((e.target as HTMLElement).closest('.stack-nav')) return;
           start.current = { x: e.clientX, y: e.clientY, t: e.timeStamp };
           moved.current = false;
+          cancelLp();
+          if (onLongPress && (e.target as HTMLElement).closest('.stack-card.front')) {
+            lpTimer.current = window.setTimeout(() => {
+              lpTimer.current = null;
+              moved.current = true;
+              start.current = null;
+              setDrag(0);
+              onLongPress(items[i]);
+            }, 500);
+          }
         }}
         onPointerMove={e => {
           const s = start.current;
@@ -4759,10 +4995,12 @@ function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onAc
           const dx = e.clientX - s.x, dy = e.clientY - s.y;
           if (!s.axis && Math.abs(dx) + Math.abs(dy) > 8) s.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
           if (s.axis === 'x') { moved.current = true; setDrag(dx); }
+          if (Math.abs(dx) + Math.abs(dy) > 8) cancelLp();
         }}
-        onPointerUp={e => end(e.clientX, e.timeStamp)}
-        onPointerCancel={() => { start.current = null; setDrag(0); }}
-        onPointerLeave={e => { if (start.current) end(e.clientX, e.timeStamp); }}>
+        onPointerUp={e => { cancelLp(); end(e.clientX, e.timeStamp); }}
+        onPointerCancel={() => { cancelLp(); start.current = null; setDrag(0); }}
+        onPointerLeave={e => { cancelLp(); if (start.current) end(e.clientX, e.timeStamp); }}
+        onContextMenu={e => { if (onLongPress) e.preventDefault(); }}>
         <div className="stack-track">
         {win.map(k => {
           const it = items[k];

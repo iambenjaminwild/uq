@@ -74,7 +74,7 @@ setTxtBackupDir(path.join(UQ_DATA_DIR, '.ultraqueue-txt-backups'));
 const llmConfig: { enabled: boolean; baseUrl: string; model: string; key: string } =
   { enabled: false, baseUrl: '', model: '', key: '' };
 const integrations = { musicbrainz: true, autoCover: true, autoAudio: false, autoVideo: false, autoBackground: false };
-const labs = { enabled: false, suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false, teams: false, sharecard: false };
+const labs = { enabled: false, suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false, teams: false, sharecard: false, predict: false };
 const host = { approval: false, songApproval: false, pin: '' };
 /** Max queued songs per singer (0 = unlimited) — set in Settings → Host controls. */
 let queueMaxPerSinger = 0;
@@ -259,6 +259,17 @@ function partyPayload() {
     ...party.snapshot(library),
     pendingCount: players.list().filter(p => p.pending).length + party.state.pendingRequests.length,
     ...(labOn('teams') ? { teams: teamTotals() } : {}),
+    ...(labOn('predict') && prediction ? {
+      predictions: {
+        open: prediction.open,
+        options: prediction.options,
+        picks: prediction.picks,
+        counts: prediction.options.map((_, i) =>
+          Object.values(prediction!.picks).filter(p => p === i).length),
+        results: prediction.results,
+        totals: prediction.totals,
+      },
+    } : {}),
   };
 }
 
@@ -282,12 +293,51 @@ function teamOfUsdxName(usdxName: string): 'red' | 'blue' | undefined {
   const list = players.list();
   return (list.find(x => x.usdxName === usdxName) ?? list.find(x => x.name === usdxName))?.team;
 }
+
+// ---------- audience predictions (labs) ----------
+// Guests bet on each song as it starts: duets → who wins (P1 vs P2), solos →
+// over/under 7,000. Correct picks earn a point; standings live in the party
+// payload. Session-scoped — resets on restart.
+interface PredictState {
+  songKey: string;
+  options: string[];
+  open: boolean;
+  picks: Record<string, number>;        // voterId -> option index
+  results: Record<string, 'correct' | 'wrong' | 'void'>;
+  totals: Record<string, number>;       // voterId -> points
+}
+let prediction: PredictState | null = null;
+
+/** Options for the song that just started, from the freshest history entry. */
+function predictionOptions(songId: string | null, artist: string, title: string): string[] {
+  const since = Date.now() - 15 * 60 * 1000;
+  for (let i = uqHistory.length - 1; i >= 0; i--) {
+    const e = uqHistory[i];
+    if (e.at < since) break;
+    const match = songId ? e.songId === songId : (e.title === title && e.artist === artist);
+    if (match) return e.partner ? [e.singer, e.partner] : ['Over 7,000', 'Under 7,000'];
+  }
+  return ['Over 7,000', 'Under 7,000'];
+}
+
+/** index of the winning option, or -1 when the result can't decide (tie). */
+function predictionWinner(result: { players: NpResultPlayer[] }): number {
+  if (prediction && prediction.options.length === 2
+    && prediction.options[0] === 'Over 7,000') {
+    return (result.players[0]?.score ?? 0) >= 7000 ? 0 : 1;
+  }
+  if (result.players.length < 2) return -1;
+  const [a, b] = [result.players[0].score, result.players[1].score];
+  return a === b ? -1 : (a > b ? 0 : 1);
+}
 /** Last finished result — feeds the share-card endpoint after the score screen closes. */
 let lastResult: { at: number; artist: string; title: string; songId: string | null; players: NpResultPlayer[] } | null = null;
 let lastNpPayload: {
   state: string; artist: string; title: string; songId: string | null;
   screen?: string; paused?: boolean; result?: { players: NpResultPlayer[] };
   pos?: number; score?: number; score2?: number; at: number;
+  patchver?: string; line?: number;
+  p1line?: number; p1gold?: number; p2line?: number; p2gold?: number;
 } | null = null;
 
 function readNowPlaying() {
@@ -312,6 +362,14 @@ function readNowPlaying() {
   const score = Number.isFinite(scoreNum) && scoreNum > 0 ? scoreNum : undefined;
   const score2Num = Number(kv.get('score2'));
   const score2 = Number.isFinite(score2Num) && score2Num > 0 ? score2Num : undefined;
+  // patch 1.1+: bridge protocol version + per-phrase telemetry
+  const patchver = kv.get('patchver') || undefined;
+  const lineNum = Number(kv.get('line'));
+  const phrase = Number.isFinite(lineNum) && lineNum >= 0 ? lineNum : undefined;
+  const p1line = Number(kv.get('p1line')) || undefined;
+  const p1gold = Number(kv.get('p1gold')) || undefined;
+  const p2line = Number(kv.get('p2line')) || undefined;
+  const p2gold = Number(kv.get('p2gold')) || undefined;
   let result: { players: NpResultPlayer[] } | undefined;
   if (state === 'result') {
     const players: NpResultPlayer[] = [];
@@ -349,9 +407,35 @@ function readNowPlaying() {
     ...(pos !== undefined ? { pos } : {}),
     ...(score !== undefined ? { score } : {}),
     ...(score2 !== undefined ? { score2 } : {}),
+    ...(patchver !== undefined ? { patchver } : {}),
+    ...(phrase !== undefined ? { line: phrase } : {}),
+    ...(p1line !== undefined ? { p1line } : {}),
+    ...(p1gold !== undefined ? { p1gold } : {}),
+    ...(p2line !== undefined ? { p2line } : {}),
+    ...(p2gold !== undefined ? { p2gold } : {}),
     at: sameSong ? lastNpPayload!.at : Date.now(),
   };
   io.emit('usdxNow', lastNpPayload);
+  if (labOn('predict')) {
+    if (state === 'playing' && prevState !== 'playing') {
+      prediction = {
+        songKey: `${artist}:${title}@${Date.now()}`,
+        options: predictionOptions(songId, artist, title),
+        open: true, picks: {}, results: {},
+        totals: prediction?.totals ?? {},
+      };
+      broadcastParty();
+    } else if (state === 'result' && result && prediction?.open) {
+      prediction.open = false;
+      const w = predictionWinner(result);
+      for (const [voter, pick] of Object.entries(prediction.picks)) {
+        const r = w === -1 ? 'void' : pick === w ? 'correct' : 'wrong';
+        prediction.results[voter] = r;
+        if (r === 'correct') prediction.totals[voter] = (prediction.totals[voter] ?? 0) + 1;
+      }
+      broadcastParty();
+    }
+  }
   maybeAutoAdvance(prevState, state);
   if (prevState !== 'result' && state === 'result' && result) {
     lastResult = { at: Date.now(), artist, title, songId, players: result.players };
@@ -390,7 +474,8 @@ const COMMAND_TTL_MS = 120_000;
 // touch USDX's avatar, '' = clear it). USDX installs it into its avatar dir.
 const USDX_AVATAR_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 
-function sendUsdxCommand(action: 'play' | 'stop' | 'pause' | 'skip' | 'continue' | 'volume' | 'deck',
+function sendUsdxCommand(action: 'play' | 'stop' | 'pause' | 'skip' | 'continue' | 'volume' | 'deck'
+  | 'medley' | 'duetshuffle' | 'party' | 'tournament',
   artist = '', title = '', p1 = '', p2 = '', avatar: string | null = null,
   extra?: Record<string, string>) {
   const clean = (s: string) => s.replace(/[\r\n=]/g, ' ').trim().slice(0, 200);
@@ -1583,6 +1668,7 @@ app.get('/api/status', (_req, res) => {
           title: lastNpPayload?.title ?? '',
           lastWrite: st.mtimeMs,
           matchedSong: !!lastNpPayload?.songId,
+          patchver: lastNpPayload?.patchver ?? null,
         };
       } catch {
         return { fileFound: false, state: 'missing', artist: '', title: '', lastWrite: null, matchedSong: false };
@@ -2390,6 +2476,14 @@ app.post('/api/usdx/command', requirePin, (req, res) => {
     sendUsdxCommand('volume', '', '', '', '', null, { level: String(v) });
     return res.json({ ok: true });
   }
+  if (action === 'medley' || action === 'duetshuffle' || action === 'party' || action === 'tournament') {
+    // game-mode commands need patch 1.1+; medley accepts count=
+    const extra = action === 'medley'
+      ? { count: String(Math.min(20, Math.max(1, Math.round(Number(req.body?.count) || 5)))) }
+      : undefined;
+    sendUsdxCommand(action, '', '', '', '', null, extra);
+    return res.json({ ok: true });
+  }
   if (action === 'deck') {
     const a = typeof artist === 'string' ? artist : '';
     const t = typeof title === 'string' ? title : '';
@@ -2410,7 +2504,7 @@ app.post('/api/usdx/command', requirePin, (req, res) => {
     sendUsdxCommand('play', np.artist, np.title);
     return res.json({ ok: true });
   }
-  if (action !== 'play') return res.status(400).json({ error: 'action must be play, stop, pause, skip, continue, volume or restart' });
+  if (action !== 'play') return res.status(400).json({ error: 'action must be play, stop, pause, skip, continue, volume, restart, deck, medley, duetshuffle, party or tournament' });
   let a = typeof artist === 'string' ? artist : '';
   let t = typeof title === 'string' ? title : '';
   if (songId) {
@@ -2594,6 +2688,21 @@ app.post('/api/players/:id/host', requirePin, (req, res) => {
   syncUsdxPlayers();
   broadcastParty();
   res.json({ player: p });
+});
+
+// Audience predictions (labs): guests bet on the song that's playing —
+// duets ask "who wins", solos "over or under 7,000".
+app.post('/api/predict', (req, res) => {
+  if (!labOn('predict')) return res.status(403).json({ error: 'Predictions are off (Settings → Labs)' });
+  if (!prediction?.open || lastNpPayload?.state !== 'playing')
+    return res.status(409).json({ error: 'predictions are closed' });
+  const { playerId, pick } = req.body ?? {};
+  const idx = Number(pick);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= prediction.options.length)
+    return res.status(400).json({ error: 'pick must be an option index' });
+  prediction.picks[String(playerId ?? 'anon')] = idx;
+  broadcastParty();
+  res.json({ ok: true, pick: idx });
 });
 
 app.patch('/api/players/:id', (req, res) => {

@@ -63,6 +63,7 @@ uses
   UPathUtils,
   UScreenSingController,
   UScreenSong,
+  USong,
   USongs;
 
 const
@@ -355,9 +356,10 @@ end;
 procedure ExecuteCommand(const Content: UTF8String; const CommandFile: IPath);
 var
   Lines: TStringList;
-  Action, Artist, Title, TsStr, P1Name, P2Name, AvatarParam, LevelStr: UTF8String;
+  Action, Artist, Title, TsStr, P1Name, P2Name, AvatarParam, LevelStr, CountStr: UTF8String;
   HasAvatar: boolean;
-  SongIndex, I, Level: integer;
+  SongIndex, I, Level, Count, Pool: integer;
+  DuetIdx: array of integer;
   Ts, NowEpoch: Int64;
 begin
   Lines := TStringList.Create;
@@ -372,6 +374,7 @@ begin
     HasAvatar := Lines.IndexOfName('avatar') >= 0;
     AvatarParam := UTF8Encode(Lines.Values['avatar']);
     LevelStr := UTF8Encode(Lines.Values['level']);
+    CountStr := UTF8Encode(Lines.Values['count']);
   finally
     Lines.Free;
   end;
@@ -465,6 +468,58 @@ begin
       SetAudioVolumePercent(Level);
       Log.LogInfo('RemoteCommands: volume set to ' + IntToStr(Level), 'URemote');
     end;
+  end
+  else if SameText(Action, 'medley') then
+  begin
+    // start a medley round from the song browser: count= picks how many
+    // songs (default 5), built from calculated medley ranges so every song
+    // qualifies even without MEDLEY tags
+    if Assigned(Display) and Assigned(Display.CurrentScreen) and
+       (Display.CurrentScreen = @ScreenSong) and Assigned(ScreenSong) then
+    begin
+      Count := StrToIntDef(CountStr, 5);
+      if Count < 1 then Count := 1;
+      ScreenSong.StartMedley(Count, msCalculated);
+      Log.LogInfo('RemoteCommands: medley started (' + IntToStr(Count) + ' songs)', 'URemote');
+    end;
+  end
+  else if SameText(Action, 'duetshuffle') then
+  begin
+    // pick a random duet and play it immediately — needs at least 2 singers
+    Pool := 0;
+    SetLength(DuetIdx, 0);
+    for I := 0 to High(CatSongs.Song) do
+      if CatSongs.Song[I].isDuet and not CatSongs.Song[I].Main then
+      begin
+        SetLength(DuetIdx, Pool + 1);
+        DuetIdx[Pool] := I;
+        Inc(Pool);
+      end;
+    if Pool > 0 then
+    begin
+      CatSongs.Selected := DuetIdx[Random(Pool)];
+      if Assigned(Display) and Assigned(Display.CurrentScreen) then
+        Display.FadeTo(@ScreenSing);
+      Log.LogInfo('RemoteCommands: duet shuffle -> "' +
+        CatSongs.Song[CatSongs.Selected].Artist + ' - ' +
+        CatSongs.Song[CatSongs.Selected].Title + '"', 'URemote');
+    end
+    else
+      Log.LogWarn('RemoteCommands: no duet songs in library', 'URemote');
+  end
+  else if SameText(Action, 'party') then
+  begin
+    // open the party setup screen (classic mode; tournament needs the
+    // tournament options screen — action=tournament)
+    if Assigned(Display) and Assigned(Display.CurrentScreen) then
+      Display.FadeTo(@ScreenPartyOptions);
+    Log.LogInfo('RemoteCommands: party screen requested', 'URemote');
+  end
+  else if SameText(Action, 'tournament') then
+  begin
+    if Assigned(Display) and Assigned(Display.CurrentScreen) then
+      Display.FadeTo(@ScreenPartyTournamentOptions);
+    Log.LogInfo('RemoteCommands: tournament screen requested', 'URemote');
   end
   else if SameText(Action, 'deck') then
   begin
@@ -688,7 +743,7 @@ var
   NowTicks: cardinal;
   FS: TFileStream;
   Buf, CurScreen: UTF8String;
-  S1, S2: integer;
+  S1, S2, Ph, L1, G1, L2, G2: integer;
 begin
   NowTicks := SDL_GetTicks;
   if (NowTicks - LastPollTicks) < POLL_INTERVAL_MS then
@@ -708,10 +763,24 @@ begin
   if Assigned(Display) and Assigned(Display.CurrentScreen) and
      (Display.CurrentScreen = @ScreenSing) then
   begin
-    S1 := 0; S2 := 0;
-    if Length(Player) >= 1 then S1 := Player[0].ScoreTotalInt;
-    if (Length(Player) >= 2) and (PlayersPlay >= 2) then S2 := Player[1].ScoreTotalInt;
+    S1 := 0; S2 := 0; Ph := -1; L1 := 0; G1 := 0; L2 := 0; G2 := 0;
+    if Length(Player) >= 1 then
+    begin
+      S1 := Player[0].ScoreTotalInt;
+      L1 := Player[0].ScoreLineInt;
+      G1 := Player[0].ScoreGoldenInt;
+    end;
+    if (Length(Player) >= 2) and (PlayersPlay >= 2) then
+    begin
+      S2 := Player[1].ScoreTotalInt;
+      L2 := Player[1].ScoreLineInt;
+      G2 := Player[1].ScoreGoldenInt;
+    end;
+    // phrase index feeds the live pitch-duel overlay (per-line gains)
+    if Assigned(CurrentSong) and (Length(CurrentSong.Tracks) > 0) then
+      Ph := CurrentSong.Tracks[0].CurrentLine;
     UNowPlaying.ReportNowPlayingPos(LyricsState.GetCurrentTime, S1, S2,
+      L1, G1, L2, G2, Ph,
       Assigned(ScreenSing) and ScreenSing.Paused);
     LastScreenName := 'sing';
   end
@@ -723,6 +792,16 @@ begin
     if Display.CurrentScreen = @ScreenSong then CurScreen := 'browser'
     else if Display.CurrentScreen = @ScreenName then CurScreen := 'name'
     else if Display.CurrentScreen = @ScreenMain then CurScreen := 'main'
+    else if Display.CurrentScreen = @ScreenPartyOptions then CurScreen := 'party'
+    else if Display.CurrentScreen = @ScreenPartyPlayer then CurScreen := 'partyplayers'
+    else if Display.CurrentScreen = @ScreenPartyNewRound then CurScreen := 'partyround'
+    else if Display.CurrentScreen = @ScreenPartyScore then CurScreen := 'partyscore'
+    else if Display.CurrentScreen = @ScreenPartyWin then CurScreen := 'partywin'
+    else if Display.CurrentScreen = @ScreenPartyRounds then CurScreen := 'partyrounds'
+    else if Display.CurrentScreen = @ScreenPartyTournamentWin then CurScreen := 'partywin'
+    else if Display.CurrentScreen = @ScreenPartyTournamentOptions then CurScreen := 'party'
+    else if Display.CurrentScreen = @ScreenPartyTournamentPlayer then CurScreen := 'partyplayers'
+    else if Display.CurrentScreen = @ScreenPartyTournamentRounds then CurScreen := 'partyrounds'
     else CurScreen := 'other';
     if CurScreen <> LastScreenName then
     begin

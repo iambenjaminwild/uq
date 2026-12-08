@@ -106,6 +106,15 @@ export interface PartyState {
   battle?: BattleState | null;
   /** pooled team scores over the last 24h (team mode lab) */
   teams?: { red: number; blue: number };
+  /** audience predictions state (predictions lab) */
+  predictions?: {
+    open: boolean;
+    options: string[];
+    picks: Record<string, number>;
+    counts: number[];
+    results: Record<string, 'correct' | 'wrong' | 'void'>;
+    totals: Record<string, number>;
+  };
 }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -139,6 +148,8 @@ export interface UsdxStatus {
     title: string;
     lastWrite: number | null;
     matchedSong: boolean;
+    /** bridge protocol version reported by the patched binary (1.1+) */
+    patchver?: string | null;
   };
 }
 
@@ -325,7 +336,7 @@ export interface Labs {
   enabled: boolean;
   suggester: boolean; cleanup: boolean; remote: boolean;
   jumbotron: boolean; reactions: boolean; recap: boolean; roulette: boolean;
-  mic: boolean; photos: boolean; teams: boolean; sharecard: boolean;
+  mic: boolean; photos: boolean; teams: boolean; sharecard: boolean; predict: boolean;
 }
 
 export interface HistoryEntry {
@@ -541,6 +552,8 @@ export const api = {
   postMemory: (image: string) => req<{ ok: boolean }>('POST', '/api/memories', { image }),
   createPlayer: (name: string, code?: string) =>
     req<{ player: Player }>('POST', '/api/players', { name, code }),
+  predict: (playerId: string, pick: number) =>
+    req<{ ok: boolean; pick: number }>('POST', '/api/predict', { playerId, pick }),
   updatePlayer: (id: string, fields: { name?: string; color?: string; usdxName?: string | null; team?: 'red' | 'blue' | null }) =>
     req<{ player: Player }>('PATCH', `/api/players/${encodeURIComponent(id)}`, fields),
   deletePlayer: (id: string) => req<{ ok: boolean }>('DELETE', `/api/players/${encodeURIComponent(id)}`),

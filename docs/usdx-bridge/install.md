@@ -2,11 +2,20 @@
 
 The patch lives in `tools/usdx-patch/`:
 
-- `UNowPlaying.pas`, `URemoteCommands.pas` — new units, copied into `src/base/`
-- `usdx-bridge.patch` — diff against vanilla v2026.12.0 wiring them in
-  (`UMain.pas`, `UScreenMain.pas`, `UScreenName.pas`, `UScreenScore.pas`,
-  `UScreenSingController.pas`, `ultrastardx.dpr`)
-- `UScreenName.pas` — reference copy of the patched name screen
+- `usdx-bridge.patch` — self-contained diff against vanilla v2026.12.0:
+  creates the two new units (`UNowPlaying.pas`, `URemoteCommands.pas`) and
+  wires them in (`UMain.pas`, `UScreenMain.pas`, `UScreenName.pas`,
+  `UScreenScore.pas`, `UScreenPartyScore.pas`, `UScreenSingController.pas`,
+  `ultrastardx.dpr`)
+- `UNowPlaying.pas`, `URemoteCommands.pas`, `UScreenName.pas` — reference
+  copies of the new/patched units for review (the patch embeds the new units
+  itself, so there is no copy step)
+
+Patch protocol **1.1**: every `usdx-nowplaying.json` write carries `patchver=`
+(Settings → UltraStar Deluxe bridge shows it), `action=medley`/`duetshuffle`/
+`party`/`tournament` commands work, and the sing screen reports per-phrase
+telemetry (`line=`, `p1line`/`p1gold`/`p2line`/`p2gold`) for the jumbotron
+pitch-duel overlay. Party and tournament score screens report results too.
 
 ## Build recipe (macOS, Apple Silicon)
 
@@ -14,7 +23,6 @@ The patch lives in `tools/usdx-patch/`:
 git clone https://github.com/UltraStar-Deluxe/UltraStarDeluxe.git usdx-src
 cd usdx-src && git checkout v2026.12.0
 git apply /path/to/usdx-companion/tools/usdx-patch/usdx-bridge.patch
-cp /path/to/usdx-companion/tools/usdx-patch/{UNowPlaying,URemoteCommands}.pas src/base/
 ./autogen.sh && ./configure && make -C src -j4
 ```
 
@@ -41,7 +49,6 @@ pacman -S base-devel mingw-w64-ucrt-x86_64-toolchain \
 git clone https://github.com/UltraStar-Deluxe/USDX usdx-src
 cd usdx-src && git checkout v2026.12.0
 git apply /path/to/usdx-companion/tools/usdx-patch/usdx-bridge.patch
-cp /path/to/usdx-companion/tools/usdx-patch/{UNowPlaying,URemoteCommands}.pas src/base/
 make -C dists/windows install   # bundles the DLLs USDX links against
 ./autogen.sh && ./configure && make -j4
 # -> game/ultrastardx.exe

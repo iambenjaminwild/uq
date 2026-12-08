@@ -6,18 +6,26 @@ USDX source checkout, rebuild `game/ultrastardx` (`ultrastardx.exe` on
 Windows), and install it over your USDX install — see the platform recipes
 below.
 
+**Patch protocol version: 1.1** — the bridge reports `patchver=` in every
+state file, and UltraQueue shows it in Settings → UltraStar Deluxe bridge.
+Older builds report nothing (UQ shows "stock/legacy patch").
+
 ## What it does
 
-- `UNowPlaying.pas` (new) — writes `usdx-nowplaying.json` (key=value:
-  `state`/`artist`/`title`) into the songs root when a song starts. While the
-  sing screen is up the remote-commands poll also updates `pos=` (playhead
-  seconds, ~1 Hz via `LyricsState.GetCurrentTime`), `paused=`, and
-  `score=`/`score2=` (running totals via `Player[I].ScoreTotalInt`) so UQ's
-  follow-along lyrics and live score bars stay in sync. When the score screen
-  appears it writes `state=result` + `p<n>name=`/`score=`/`golden=`/`line=`/
-  `rating=` (0-7, same thresholds as `TScreenScore`). On every other screen an
-  idle heartbeat writes `state=idle` + `screen=` (`browser`/`name`/`main`/
-  `other`) so the server knows which screen USDX is sitting on.
+- `UNowPlaying.pas` (new) — writes `usdx-nowplaying.json` (key=value) into the
+  songs root. Every write carries `patchver=` so the server knows which patch
+  build produced it. On song start: `state=playing` + `artist`/`title`. While
+  the sing screen is up the remote-commands poll also updates `pos=` (playhead
+  seconds, ~1 Hz via `LyricsState.GetCurrentTime`), `paused=`, `score=`/
+  `score2=` (running totals via `Player[I].ScoreTotalInt`) and — patch 1.1 —
+  `line=` (active lyric-phrase index from `CurrentSong.Tracks[0].CurrentLine`)
+  plus `p1line`/`p1gold`/`p2line`/`p2gold` (`ScoreLineInt`/`ScoreGoldenInt`
+  subtotals) so UQ can render a per-phrase "pitch duel" on the jumbotron. When
+  a score screen appears it writes `state=result` + `p<n>name=`/`score=`/
+  `golden=`/`line=`/`rating=` (0-7, same thresholds as `TScreenScore`). On
+  every other screen an idle heartbeat writes `state=idle` + `screen=`
+  (`browser`/`name`/`main`/`party*`/`other` — patch 1.1 names the party
+  screens too) so the server knows which screen USDX is sitting on.
 - `URemoteCommands.pas` (new) — polls `usdx-command.ucmd` every 500 ms in the
   main loop. Commands are key=value lines, carry `ts=` (epoch seconds) and are
   ignored after 120 s; the file is deleted once read:
@@ -34,6 +42,13 @@ below.
     (`SetAudioVolumePercent`).
   - `action=deck` + `artist=`/`title=` highlights a song in the browser
     without starting it ("on deck"), only while the song browser is showing.
+  - `action=medley` + `count=` (1-20, default 5) — **patch 1.1** — starts a
+    medley round from the song browser via `ScreenSong.StartMedley` with
+    calculated medley ranges (songs don't need `#MEDLEY*` tags).
+  - `action=duetshuffle` — **patch 1.1** — picks a random `isDuet` song and
+    starts singing it immediately.
+  - `action=party` / `action=tournament` — **patch 1.1** — opens USDX's party
+    / tournament setup screens so a party game can be started remotely.
   It also polls `usdx-players.txt` (`slot|name|avatarfile|colorindex` lines)
   and maps the UltraQueue roster onto USDX's player slots — names, avatars
   and colours — so the name screen shows UQ players. `usdx-join.txt`
@@ -46,18 +61,35 @@ below.
   rotating room code when gating is on. The card stays up in manual mode too
   while `gate=1` so the code is always reachable, and the code text refreshes
   in place as it rotates.
-- `usdx-bridge.patch` — diff against vanilla v2026.12.0 wiring the two units
-  in (`UMain.pas`, `UScreenSingController.pas`, `UScreenScore.pas`,
-  `UScreenMain.pas`, `ultrastardx.dpr`).
+- `usdx-bridge.patch` — diff against vanilla v2026.12.0 wiring everything in:
+  the two new units are created by the patch itself, plus hook calls in
+  `UMain.pas` (command poll), `UScreenSingController.pas` (song start),
+  `UScreenScore.pas` + `UScreenPartyScore.pas` (result reporting — classic
+  **and** party/tournament score screens), `UScreenMain.pas` (idle reset) and
+  `ultrastardx.dpr` (unit list).
+
+## Party modes (patch 1.1)
+
+USDX's classic party and tournament modes are covered end-to-end:
+
+- `action=party` / `action=tournament` open the respective setup screens.
+- `TScreenPartyScore.OnShow` reports round results through the same
+  `state=result` block as the regular score screen.
+- The idle heartbeat names party screens (`party`/`partyplayers`/`partyround`/
+  `partyscore`/`partywin`/`partyrounds`) so UQ can follow the flow.
+- UQ's own team mode complements party mode: assign UQ players red/blue on the
+  Players page and the roster sync paints matching USDX slot colours.
+
+Note: this patch targets **vanilla USDX** (`UltraStar-Deluxe/USDX`). Forks
+like *WorldParty* or *Challenge* editions carry different screen code and
+aren't covered — the party commands above are the vanilla equivalents.
 
 ## Rebuild recipe (macOS, Apple Silicon)
 
 ```sh
-git clone https://github.com/UltraStar-Deluxe/UltraStarDeluxe.git usdx-src
+git clone https://github.com/UltraStar-Deluxe/USDX usdx-src
 cd usdx-src && git checkout v2026.12.0
 git apply /path/to/usdx-companion/tools/usdx-patch/usdx-bridge.patch
-# the two new units must also be copied in:
-cp tools/usdx-patch/UNowPlaying.pas tools/usdx-patch/URemoteCommands.pas src/base/
 ./autogen.sh && ./configure && make -C src -j4
 cp game/ultrastardx "/Applications/UltraStar Deluxe.app/Contents/MacOS/ultrastardx"
 codesign --force --deep --sign - "/Applications/UltraStar Deluxe.app"
@@ -86,7 +118,6 @@ pacman -S base-devel mingw-w64-ucrt-x86_64-toolchain \
 git clone https://github.com/UltraStar-Deluxe/USDX usdx-src
 cd usdx-src && git checkout v2026.12.0
 git apply /path/to/usdx-companion/tools/usdx-patch/usdx-bridge.patch
-cp tools/usdx-patch/UNowPlaying.pas tools/usdx-patch/URemoteCommands.pas src/base/
 make -C dists/windows install   # builds/bundles the DLLs USDX links against
 ./autogen.sh && ./configure && make -j4
 # -> game/ultrastardx.exe
@@ -102,6 +133,7 @@ NAS and USDX on Windows, mount the NAS share (e.g. via Samba) as the USDX
 songs folder so both sides see the same directory — the UQ docker-compose
 setup already exposes `/volume1/docker/ultrastar` for exactly this.
 
-Note: `usdx-bridge.patch` covers all edits to *existing* files (the `uses`
-clauses, the `ultrastardx.dpr` unit entries and the hook calls). The two new
-units are untracked files, so copy them in separately as shown above.
+Note: `usdx-bridge.patch` is fully self-contained — the two new units
+(`UNowPlaying.pas`, `URemoteCommands.pas`) are created by the patch itself as
+new files, so there is no separate copy step. The standalone copies in this
+directory exist for review and diffing only.

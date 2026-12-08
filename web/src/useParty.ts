@@ -49,6 +49,11 @@ export interface UsdxNow {
   /** running score (0–10000) for players 1 and 2, when reported */
   score?: number;
   score2?: number;
+  /** bridge patch version (patch 1.1+) */
+  patchver?: string;
+  /** active lyric-phrase index + per-player line/golden subtotals (patch 1.1+) */
+  line?: number;
+  p1line?: number; p1gold?: number; p2line?: number; p2gold?: number;
   at: number;
 }
 

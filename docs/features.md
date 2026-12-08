@@ -40,6 +40,10 @@ and the **patched build** from `tools/usdx-patch`.
 | Live scores + results | — | ✅ | Patch |
 | Phone sing-along (timed lyrics) | — | ✅ | Patch (`pos=`) |
 | USDX remote (volume/pause/skip/stop/deck) | — | ✅ | Patch + Remote lab |
+| Game-mode remote (medley/duet-shuffle/party/tournament) | — | ✅ | Patch 1.1 + Remote lab |
+| Audience predictions (bet on results) | ✅ (labs) | ✅ | Bridge for live results |
+| Jumbotron pitch duel (per-phrase duel bars) | — | ✅ | Patch 1.1 (`line=`/`p<n>line`/`p<n>gold`) |
+| Party/tournament result reporting | — | ✅ | Patch 1.1 |
 | Remote song search → TV | — | ✅ | Patch + Remote lab |
 | On-deck highlight in browser | — | ✅ | Patch |
 | Roster sync onto player setup | — | ✅ | Patch |
