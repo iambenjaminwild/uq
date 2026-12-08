@@ -140,6 +140,11 @@ export interface UsdxStatus {
   };
 }
 
+export interface AlbumFillStatus {
+  running: boolean; done: number; total: number; filled: number; errors: number;
+  current: string; finishedAt: number; dryRun: boolean;
+}
+
 export interface StoreSong {
   id: number;
   artist: string;
@@ -152,6 +157,8 @@ export interface StoreSong {
   creator: string;
   rating: string;
   sampleUrl: string;
+  /** usdb's own ~30s audio sample (usually an iTunes preview), when listed. */
+  audioUrl?: string;
 }
 
 export interface VideoJob {
@@ -165,12 +172,23 @@ export interface VideoStatus {
   withVideo: number;
   fetchable: { id: string; artist: string; title: string; ytid: string }[];
   noRef: number;
+  /** songs whose video was hidden (spec kept) */
+  disabled?: number;
   jobs: VideoJob[];
 }
 
+export interface MediaJob {
+  songId: string; artist: string; title: string;
+  status: 'queued' | 'downloading' | 'done' | 'failed';
+  error?: string; source?: string;
+}
+export interface AudioStatus { missing: { id: string; artist: string; title: string }[]; jobs: MediaJob[] }
+export interface BackgroundStatus { total: number; withBackground: number; missing: number; jobs: MediaJob[] }
+export interface VideoCandidate { id: string; title: string; channel: string; duration: number | null; score: number; thumb: string }
+
 export interface StoreJob {
   id: number;
-  status: 'queued' | 'fetching' | 'downloading' | 'done' | 'error' | 'cancelled';
+  status: 'queued' | 'fetching' | 'downloading' | 'waiting' | 'done' | 'error' | 'cancelled';
   message: string;
   progress: number | null;
   song?: StoreSong;
@@ -190,6 +208,19 @@ export interface ArtistProfile {
 /** Strip lint/decorator prefixes (★, *, !) used as markers — display name stays raw elsewhere. */
 export function cleanName(s: string): string {
   return s.replace(/^[★☆*!_\s.\-–—]+/, '').trim() || s.trim();
+}
+
+/** Lead artist for profiles: "Calvin Harris feat. Ne-Yo" / "Elvis Presley vs. JXL" → first name. */
+/** Loose artist+title identity used to spot store songs already in the library. */
+export function songMatchKey(artist: string, title: string): string {
+  const norm = (x: string) => x.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/['’`]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+  return `${norm(primaryArtist(artist))}::${norm(title.replace(/\s*[\[\(][^\]\)]*[\]\)]\s*/g, ' '))}`;
+}
+
+export function primaryArtist(s: string): string {
+  const c = cleanName(s);
+  return c.split(/\s+(?:[Ff]eat\.?|[Ff]eaturing|[Ff]t\.|[Vv]s\.?|x|[Ww]ith)\s+/)[0].trim() || c;
 }
 
 export interface StoreStatus {
@@ -267,7 +298,7 @@ export interface Settings {
   usdbUser: string | null;
   usdbPassSet: boolean;
   llm: { enabled: boolean; baseUrl: string; model: string; keySet: boolean };
-  integrations: { musicbrainz: boolean; autoCover: boolean };
+  integrations: { musicbrainz: boolean; autoCover: boolean; autoAudio?: boolean; autoVideo?: boolean; autoBackground?: boolean };
   labs: Labs;
   queue: { fairness: boolean; maxPerSinger: number; autopilot?: boolean };
   backup?: { auto: boolean };
@@ -328,11 +359,17 @@ export interface SessionRecap {
 
 export const api = {
   status: () => req<UsdxStatus>('GET', '/api/status'),
+  albumFillStatus: () => req<AlbumFillStatus>('GET', '/api/library-albums/fill'),
+  albumFill: () => req<AlbumFillStatus>('POST', '/api/library-albums/fill', {}),
+  storePreviewUrl: (artist: string, title: string) =>
+    `/api/store/preview-audio?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`,
   storeStatus: () => req<StoreStatus>('GET', '/api/store/status'),
   storeLogin: () => req<{ ok: boolean }>('POST', '/api/store/login'),
   storeSearch: (artist: string, title: string, page = 0) =>
     req<StoreSearchResult>('GET',
       `/api/store/search?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}&start=${page}`),
+  storeSearchAny: (q: string, page = 0) =>
+    req<StoreSearchResult>('GET', `/api/store/search?q=${encodeURIComponent(q)}&start=${page}`),
   storeDownload: (id: number, song?: StoreSong) =>
     req<{ job: StoreJob }>('POST', `/api/store/download/${id}`, song ? { song } : {}),
   storeFeatured: (order: 'lastchange' | 'rating' | 'views' = 'lastchange', limit = 24) =>
@@ -376,6 +413,18 @@ export const api = {
   libraryVideos: () => req<VideoStatus>('GET', '/api/library-videos'),
   fetchVideos: (ids?: string[]) =>
     req<{ ok: boolean; queued: number }>('POST', '/api/library-videos/fetch', { ids }),
+  setAllVideos: (enabled: boolean) =>
+    req<{ ok: boolean; changed: number }>('POST', '/api/library-videos/enabled', { enabled }),
+  libraryAudio: () => req<AudioStatus>('GET', '/api/library-audio'),
+  fetchAudio: (ids?: string[]) =>
+    req<{ ok: boolean; queued: number }>('POST', '/api/library-audio/fetch', { ids }),
+  libraryBackgrounds: () => req<BackgroundStatus>('GET', '/api/library-backgrounds'),
+  fetchBackgrounds: (ids?: string[]) =>
+    req<{ ok: boolean; queued: number }>('POST', '/api/library-backgrounds/fetch', { ids }),
+  videoSearch: (id: string) =>
+    req<{ results: VideoCandidate[]; current: string | null; audioSeconds: number | null }>('GET', `/api/library/${encodeURIComponent(id)}/video-search`),
+  setVideo: (id: string, ytid: string, download: boolean) =>
+    req<{ ok: boolean }>('POST', `/api/library/${encodeURIComponent(id)}/video`, { ytid, download }),
   song: (id: string) => req<Song>('GET', `/api/library/${encodeURIComponent(id)}`),
   rescan: () => req<{ songs: number; ms: number }>('POST', '/api/rescan'),
   updateSong: (id: string, fields: Record<string, string>) =>

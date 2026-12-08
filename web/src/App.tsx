@@ -1,7 +1,7 @@
-import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
+import { Component, useEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
-import { api, cleanName, mediaUrl, type ArtistProfile, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob } from './api';
+import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate } from './api';
 import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
 import { getSocket, useParty, useUsdxNowPlaying, type UsdxNow } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
@@ -9,7 +9,7 @@ import './styles.css';
 
 type Tab = 'songs' | 'artists' | 'albums' | 'history' | 'playlists' | 'store' | 'players' | 'boards';
 type SortMode = 'title' | 'artist' | 'year' | 'bpm' | 'votes' | 'newest';
-type ViewMode = 'grid' | 'list';
+type ViewMode = 'grid' | 'list' | 'stack';
 
 /** USDX rating tiers (same thresholds as TScreenScore) indexed 0-7. */
 const RATING_NAMES = ['Tone Deaf', 'Amateur', 'Wannabe', 'Hopeful', 'Rising Star', 'Lead Singer', 'Superstar', 'ULTRASTAR'];
@@ -30,7 +30,19 @@ function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // iOS Safari: React touch listeners are passive, so the native scroller
+  // (rubber-band / scroll chaining) can steal a downward drag that starts at
+  // the top. A non-passive listener claims the gesture while the sheet drags.
+  const sheetEl = useRef<HTMLElement | null>(null);
+  const blockNative = useRef((ev: TouchEvent) => {
+    if (startY.current == null || !sheetEl.current) return;
+    if (ev.touches[0].clientY - startY.current > 0 && sheetEl.current.scrollTop <= 0 && ev.cancelable) ev.preventDefault();
+  });
+  const release = () => {
+    sheetEl.current?.removeEventListener('touchmove', blockNative.current);
+    sheetEl.current = null;
+  };
+  useEffect(() => () => { clearTimeout(timer.current); release(); }, []);
 
   const dismiss = () => {
     // slide the sheet fully off-screen before unmounting — no hard cut
@@ -52,16 +64,19 @@ function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.
       // only hint during the drag — a standing will-change:transform makes this
       // element a containing block and traps position:fixed children inside it
       willChange: dragging ? 'transform' : undefined,
-    } as React.CSSProperties,
+    } as CSSProperties,
     backdropStyle: {
       opacity: dragY ? Math.max(0.25, 1 - dragY / 480) : undefined,
       transition: dragging ? 'none' : 'opacity .2s ease-out',
-    } as React.CSSProperties,
+    } as CSSProperties,
     handlers: {
       onTouchStart: (e: React.TouchEvent) => {
         if (canStart && !canStart(e)) { startY.current = null; setDragging(false); return; }
         startY.current = e.touches[0].clientY;
         last.current = { y: startY.current, t: e.timeStamp };
+        release();
+        sheetEl.current = e.currentTarget as HTMLElement;
+        sheetEl.current.addEventListener('touchmove', blockNative.current, { passive: false });
         setDragging(true);
       },
       onTouchMove: (e: React.TouchEvent) => {
@@ -71,12 +86,14 @@ function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.
       },
       onTouchEnd: (e: React.TouchEvent) => {
         setDragging(false);
+        if (startY.current == null) return;
         const v = (e.changedTouches[0].clientY - last.current.y)
           / Math.max(1, e.timeStamp - last.current.t);
         if (dragY > threshold || v > 0.4) dismiss(); else setDragY(0);
         startY.current = null;
+        release();
       },
-      onTouchCancel: () => { setDragging(false); setDragY(0); startY.current = null; },
+      onTouchCancel: () => { setDragging(false); setDragY(0); startY.current = null; release(); },
     },
   };
 }
@@ -144,6 +161,7 @@ export default function App() {
   const [selected, setSelected] = useState<Song | null>(null);
   const [name, setName] = useState(voterName());
   const [showSettings, setShowSettings] = useState(false);
+  const [settingsFocus, setSettingsFocus] = useState<'usdb' | undefined>();
   const [integrations, setIntegrations] = useState({ musicbrainz: true, autoCover: true });
   const [hostCfg, setHostCfg] = useState<{ approval: boolean; songApproval: boolean; pinSet: boolean }>({ approval: false, songApproval: false, pinSet: false });
   const [showPending, setShowPending] = useState(false);
@@ -152,6 +170,7 @@ export default function App() {
     jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false,
   });
   const [profileFor, setProfileFor] = useState<string | null>(null);
+  const [rouletteOpen, setRouletteOpen] = useState(false);
   const [showJumbo, setShowJumbo] = useState(() => location.hash === '#jumbo');
   const [showMic] = useState(() => location.hash === '#mic');
   const [showNowPlaying, setShowNowPlaying] = useState(false);
@@ -449,6 +468,15 @@ export default function App() {
     setInstallDismissed(true);
   };
   const toastTimer = useRef<number | undefined>(undefined);
+  const rouletteFab = labs.enabled && labs.roulette && (
+    <button className="queue-fab roulette-fab" title="Karaoke roulette — spin a song for me" aria-label="Roulette"
+      onClick={() => {
+        if (activePlayer) setRouletteOpen(true);
+        else { showToast('Choose who you are first — then spin'); setShowPlayers(true); }
+      }}>
+      <i className="bi bi-dice-5" />
+    </button>
+  );
   const showToast = (m: string) => {
     setToast(m);
     window.clearTimeout(toastTimer.current);
@@ -541,6 +569,11 @@ export default function App() {
     return { langs: sortSet(langs), genres: sortSet(genres), decades: sortSet(decades), tags: sortSet(tags) };
   }, [songs]);
 
+  const hasDuetIds = useMemo(() => {
+    const duetIds = new Set(songs.filter(s => s.duet).map(s => s.id));
+    return new Set(songs.filter(s => !s.duet && s.variantIds?.some(v => duetIds.has(v))).map(s => s.id));
+  }, [songs]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const terms = q.split(/\s+/).filter(Boolean);
@@ -562,6 +595,7 @@ export default function App() {
       }
       return true;
     });
+    list = collapseDuets(list, songs);
     const cmp = (a: Song, b: Song): number => {
       switch (sort) {
         case 'artist': return cleanName(a.artist).localeCompare(cleanName(b.artist)) || cleanName(a.title).localeCompare(cleanName(b.title));
@@ -619,7 +653,7 @@ export default function App() {
     const order: Tab[] = ['songs', 'artists', 'albums', 'history', 'playlists', 'store'];
     let sx = 0, sy = 0;
     const start = (e: TouchEvent) => {
-      if ((e.target as HTMLElement).closest('.queue-sheet, .modal, .modal-backdrop, .chip-row, .filter-row, .lb-table, .np-stage')) return;
+      if ((e.target as HTMLElement).closest('.queue-sheet, .modal, .modal-backdrop, .chip-row, .filter-row, .lb-table, .np-stage, .stack-carousel')) return;
       const t = e.touches[0]; sx = t.clientX; sy = t.clientY;
     };
     const end = (e: TouchEvent) => {
@@ -837,14 +871,7 @@ export default function App() {
               </div>
               <div className="songs-toolbar">
                 <span className="count-label">{filtered.length} songs</span>
-                <button className="chip" title="Grid / list view"
-                  onClick={() => setViewMode(v => {
-                    const next = v === 'grid' ? 'list' : 'grid';
-                    localStorage.setItem('usdx-view', next);
-                    return next;
-                  })}>
-                  <i className={`bi ${viewMode === 'grid' ? 'bi-list-ul' : 'bi-grid-3x3-gap'}`} />
-                </button>
+                <ViewSwitch value={viewMode} onChange={v => { localStorage.setItem('usdx-view', v); setViewMode(v); }} />
               </div>
 
               {selectMode && (
@@ -873,12 +900,32 @@ export default function App() {
             {scanning && <div className="notice">Scanning your UltraStar library…</div>}
             {scanning ? (
               viewMode === 'grid' ? <SkeletonGrid /> : <SkeletonRows />
+            ) : viewMode === 'stack' ? (
+              <StackCarousel items={filtered} keyOf={s => s.id}
+                cover={s => ({ url: s.hasCover ? mediaUrl(s.id, 'cover') : null, seed: cleanName(s.artist) || s.title })}
+                title={s => s.title}
+                sub={s => [s.artist, s.year].filter(Boolean).join(' · ')}
+                onOpen={s => { ensureName(); setSelected(s); }}
+                onActive={s => {
+                  if (localStorage.getItem('uq-stack-autopreview') === '1' && s.hasAudio && preview?.id !== s.id) loadTrack(s, 'snippet', true);
+                }}
+                extra={s => <>
+                  {s.hasAudio && (
+                    <button className="btn small" onClick={() => togglePreview(s)}>
+                      <i className={`bi ${preview?.id === s.id && previewPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} /> Preview
+                    </button>
+                  )}
+                  <button className="btn small primary" onClick={() => { ensureName(); setSelected(s); }}>
+                    <i className="bi bi-info-circle" /> Details
+                  </button>
+                </>} />
             ) : viewMode === 'grid' ? (
               <div className="grid">
                 {filtered.map(s => (
                   <SongCard
                     key={s.id}
                     song={s}
+                    hasDuet={hasDuetIds.has(s.id)}
                     votes={voteCount(s.id)}
                     queued={isQueued(s.id)}
                     sung={sungIds.has(s.id)}
@@ -899,6 +946,7 @@ export default function App() {
                   <SongRow
                     key={s.id}
                     song={s}
+                    hasDuet={hasDuetIds.has(s.id)}
                     votes={voteCount(s.id)}
                     queued={isQueued(s.id)}
                     sung={sungIds.has(s.id)}
@@ -926,7 +974,7 @@ export default function App() {
         )}
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected} />}
         {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} />}
-        {tab === 'store' && <StoreView />}
+        {tab === 'store' && <StoreView songs={songs} onOpenSettings={() => { setSettingsFocus('usdb'); setShowSettings(true); }} />}
       </main>
 
       {preview && preview.hasAudio && (
@@ -936,7 +984,7 @@ export default function App() {
             <span className="mp-time">{fmtTime(previewTime)} / {fmtTime(previewDur)}</span>
           </div>
           <div className="mp-row">
-            <div className="mp-thumb" style={preview.hasCover ? { backgroundImage: `url(${mediaUrl(preview.id, 'cover')})` } : coverPh(cleanName(preview.artist) || preview.title).style}>
+            <div className="mp-thumb" style={preview.hasCover ? { backgroundImage: `url("${mediaUrl(preview.id, 'cover')}")` } : coverPh(cleanName(preview.artist) || preview.title).style}>
               {!preview.hasCover && <span className="cover-ph sm">{coverPh(cleanName(preview.artist) || preview.title).initials}</span>}
             </div>
             <div className="mp-info" onClick={() => { ensureName(); setSelected(preview); }}>
@@ -991,6 +1039,9 @@ export default function App() {
         </div>
       )}
 
+      {rouletteOpen && activePlayer && (
+        <RouletteModal name={activePlayer.name} onQueued={showToast} onClose={() => setRouletteOpen(false)} />
+      )}
       <div className="fab-row">
         {labs.enabled && labs.remote ? (
           <div className="remote-wrap">
@@ -1006,6 +1057,7 @@ export default function App() {
                 <button title="Stop USDX" onClick={() => api.usdxCommand('stop').catch(() => {})}>
                   <i className="bi bi-stop-fill" /></button>
               </div>
+              {rouletteFab}
               <button className="queue-fab" onClick={() => setQueueOpen(true)}>
                 <i className="bi bi-music-note-list" />
                 Queue{party && party.queue.length > 0 ? ` · ${party.queue.length}` : ''}
@@ -1015,6 +1067,7 @@ export default function App() {
         ) : (
           <>
             {npPill}
+            {rouletteFab}
             <button className="queue-fab" onClick={() => setQueueOpen(true)}>
               <i className="bi bi-music-note-list" />
               Queue{party && party.queue.length > 0 ? ` · ${party.queue.length}` : ''}
@@ -1069,7 +1122,8 @@ export default function App() {
         />
       )}
       {showSettings && (
-        <SettingsModal theme={theme} onTheme={changeTheme} onClose={() => setShowSettings(false)} songs={songs}
+        <SettingsModal theme={theme} onTheme={changeTheme} focus={settingsFocus}
+          onClose={() => { setShowSettings(false); setSettingsFocus(undefined); }} songs={songs}
           hiddenTabs={hiddenTabs} onToggleTab={toggleTab}
           integrations={integrations} onIntegrations={setIntegrations}
           labs={labs} onLabs={setLabs} onLibraryChanged={refreshLibrary}
@@ -1094,7 +1148,7 @@ export default function App() {
             <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
             <button className="close" onClick={() => setShowPlayers(false)}><i className="bi bi-x-lg" /></button>
             <div className="body">
-              <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} roulette={labs.enabled && labs.roulette} onProfile={setProfileFor}
+              <PlayersView activePlayer={activePlayer} onActiveChange={setActivePlayer} onProfile={setProfileFor}
                 onOpenBoards={() => { setTab('boards'); setShowPlayers(false); }} />
             </div>
           </div>
@@ -1288,7 +1342,7 @@ function YouTubePreview({ videoId }: { videoId: string }) {
   if (mode === 'failed') {
     return (
       <a className="yt-thumb yt-fallback" href={watchUrl} target="_blank" rel="noreferrer"
-        style={{ backgroundImage: `url(${thumb})` }}>
+        style={{ backgroundImage: `url("${thumb}")` }}>
         <span className="yt-play"><i className="bi bi-youtube" /></span>
         <span className="yt-note">Not embeddable — watch on YouTube</span>
       </a>
@@ -1296,7 +1350,7 @@ function YouTubePreview({ videoId }: { videoId: string }) {
   }
   return (
     <button type="button" className="yt-thumb" onClick={activate}
-      style={{ backgroundImage: `url(${thumb})` }} aria-label="Play music video">
+      style={{ backgroundImage: `url("${thumb}")` }} aria-label="Play music video">
       <span className="yt-play"><i className="bi bi-play-fill" /></span>
     </button>
   );
@@ -1443,10 +1497,9 @@ function WelcomeModal({ onJoined, onGuest }: {
   );
 }
 
-function PlayersView({ activePlayer, onActiveChange, roulette, onProfile, onOpenBoards }: {
+function PlayersView({ activePlayer, onActiveChange, onProfile, onOpenBoards }: {
   activePlayer: Player | null;
   onActiveChange: (p: Player | null) => void;
-  roulette?: boolean;
   onProfile?: (name: string) => void;
   onOpenBoards?: () => void;
 }) {
@@ -1525,7 +1578,6 @@ function PlayersView({ activePlayer, onActiveChange, roulette, onProfile, onOpen
     catch (e) { setMsg((e as Error).message); }
   };
 
-  const [rouletteFor, setRouletteFor] = useState<string | null>(null);
 
   const approve = async (p: Player) => {
     try { await api.approvePlayer(p.id); refresh(); }
@@ -1636,12 +1688,6 @@ function PlayersView({ activePlayer, onActiveChange, roulette, onProfile, onOpen
                 onClick={() => { setAvatarFor(activePlayer); setEditing(null); }}>
                 <i className="bi bi-camera" />
               </button>
-              {roulette && (
-                <button className="icon-btn" title="Karaoke roulette — spin a song for me"
-                  onClick={() => setRouletteFor(activePlayer.name)}>
-                  <i className="bi bi-dice-5" />
-                </button>
-              )}
               <button className="btn small" onClick={() => activate(null)}>Stop</button>
             </div>
           </div>
@@ -1735,7 +1781,7 @@ function PlayersView({ activePlayer, onActiveChange, roulette, onProfile, onOpen
             <div className="avatar-presets">
               {presets.map(n => (
                 <button key={n} className="avatar-preset" title={`Preset ${n + 1}`}
-                  style={{ backgroundImage: `url(${api.presetAvatarUrl(n)})` }}
+                  style={{ backgroundImage: `url("${api.presetAvatarUrl(n)}")` }}
                   onClick={async () => {
                     try {
                       await api.applyPresetAvatar(avatarFor.id, n);
@@ -1826,12 +1872,6 @@ function PlayersView({ activePlayer, onActiveChange, roulette, onProfile, onOpen
                         onClick={() => toggleHost(p)}>
                         <i className={`bi ${p.host ? 'bi-crown-fill' : 'bi-crown'}`} />
                       </button>
-                      {roulette && (
-                        <button className="icon-btn" title="Karaoke roulette — spin a pick for them"
-                          onClick={() => setRouletteFor(p.name)} disabled={busy}>
-                          <i className="bi bi-dice-5" />
-                        </button>
-                      )}
                       <button className={`btn small ${activePlayer?.id === p.id ? '' : 'primary'}`}
                         onClick={() => activate(activePlayer?.id === p.id ? null : p)}>
                         {activePlayer?.id === p.id ? 'Stop' : 'Play as'}
@@ -1867,9 +1907,6 @@ function PlayersView({ activePlayer, onActiveChange, roulette, onProfile, onOpen
           onConfirm={() => remove(confirmDel)}
           onCancel={() => setConfirmDel(null)}
         />
-      )}
-      {rouletteFor && (
-        <RouletteModal name={rouletteFor} onQueued={setMsg} onClose={() => setRouletteFor(null)} />
       )}
     </div>
   );
@@ -1930,13 +1967,13 @@ function RouletteModal({ name, onQueued, onClose }: {
         <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
         <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
         <div className="body">
-          <h2 style={{ marginTop: 8 }}><i className="bi bi-dice-5" /> Roulette — {name}</h2>
+          <h2 style={{ marginTop: 8 }}><i className="bi bi-dice-5" /> Roulette</h2>
           <div className={`roulette-stage ${spinning ? 'spinning' : ''}`}>
             {spinning ? (
               <div className="roulette-spin"><i className="bi bi-dice-5-fill" /></div>
             ) : song ? (
               <>
-                <div className="roulette-cover" style={cover ? { backgroundImage: `url(${cover})` } : coverPh(cleanName(song.artist) || song.title).style}>
+                <div className="roulette-cover" style={cover ? { backgroundImage: `url("${cover}")` } : coverPh(cleanName(song.artist) || song.title).style}>
                   {!cover && <span className="cover-ph">{coverPh(cleanName(song.artist) || song.title).initials}</span>}
                   {song.duet && <span className="roulette-duet"><i className="bi bi-people" /> duet</span>}
                 </div>
@@ -1978,8 +2015,9 @@ function RouletteModal({ name, onQueued, onClose }: {
   );
 }
 
-function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integrations, onIntegrations, labs, onLabs, onOpenJumbo, onLibraryChanged, songs }: {
+function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab, integrations, onIntegrations, labs, onLabs, onOpenJumbo, onLibraryChanged, songs }: {
   theme: string; onTheme: (t: string) => void; onClose: () => void;
+  focus?: 'usdb';
   songs?: Song[];
   hiddenTabs: Set<string>; onToggleTab: (t: string) => void;
   integrations: { musicbrainz: boolean; autoCover: boolean };
@@ -2019,6 +2057,16 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
     !modalRef.current || modalRef.current.scrollTop <= 0);
 
   useEffect(() => { modalRef.current?.scrollTo({ top: 0 }); }, [page]);
+  const usdbUserRef = useRef<HTMLInputElement | null>(null);
+  const settingsLoaded = settings != null;
+  useEffect(() => {
+    if (focus !== 'usdb' || !settingsLoaded) return;
+    const t = window.setTimeout(() => {
+      usdbUserRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      usdbUserRef.current?.focus({ preventScroll: true });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [focus, settingsLoaded]);
 
   useEffect(() => {
     api.settings().then(s => {
@@ -2194,12 +2242,8 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
           </div>
           <AccentPicker />
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Playback</h3>
-          <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <input type="checkbox" style={{ width: 'auto' }}
-              checked={localStorage.getItem('usdx-hide-videos') === '1'}
-              onChange={e => localStorage.setItem('usdx-hide-videos', e.target.checked ? '1' : '0')} />
-            <span>Hide music video previews in song view</span>
-          </label>
+          <LocalToggle k="usdx-hide-videos" label="Hide music video previews in song view" />
+          <LocalToggle k="uq-stack-autopreview" label="Auto-play song previews in carousel view" />
 
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Notifications</h3>
           <PushToggle />
@@ -2293,11 +2337,11 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
           </div>
           {hostMsg && <div className="notice">{hostMsg}</div>}
 
-          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>usdb store (usdb.animux.de)</h3>
+          <h3 className={`muted${focus === 'usdb' ? ' settings-flash' : ''}`} style={{ fontSize: 14, margin: '18px 0 4px' }}>usdb store (usdb.animux.de)</h3>
           <p className="muted" style={{ fontSize: 13 }}>Login for the Store tab. Create a free account on usdb.animux.de if you don't have one.</p>
           <label className="field">
             <span>Username</span>
-            <input value={user} onChange={e => setUser(e.target.value)} autoComplete="username" />
+            <input ref={usdbUserRef} value={user} onChange={e => setUser(e.target.value)} autoComplete="username" />
           </label>
           <label className="field">
             <span>Password {settings?.usdbPassSet && <em>(saved — leave blank to keep)</em>}</span>
@@ -2470,6 +2514,7 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
               Automatic cover art
             </label>
           </div>
+          <AlbumFillPanel enabled={integrations.musicbrainz} />
           <h4 className="muted" style={{ fontSize: 13, margin: '16px 0 4px' }}>Pages</h4>
           <p className="muted" style={{ fontSize: 13 }}>Show or hide tabs in the main menu.</p>
           <div className="actions" style={{ marginTop: 0 }}>
@@ -2547,7 +2592,7 @@ function SettingsModal({ theme, onTheme, onClose, hiddenTabs, onToggleTab, integ
             <Toggle on={labs.recap} disabled={!labs.enabled} onChange={() => toggleLab('recap')}
               label="Session recap" desc="End-of-night stats card: top singer, best score, party MVP." />
             <Toggle on={labs.roulette} disabled={!labs.enabled} onChange={() => toggleLab('roulette')}
-              label="Karaoke roulette" desc="Dice button on each player — queues a random pick weighted to their genres." />
+              label="Karaoke roulette" desc="Dice button next to Queue — spins a random pick weighted to your genres." />
             <Toggle on={labs.mic} disabled={!labs.enabled} onChange={() => toggleLab('mic')}
               label="Phone as mic" desc="Streams the phone mic to USDX via the bridge script — needs HTTPS or localhost." />
             <Toggle on={labs.photos} disabled={!labs.enabled || !labs.jumbotron} onChange={() => toggleLab('photos')}
@@ -2722,18 +2767,47 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
   const [picked, setPicked] = useState<Set<string>>(new Set(['settings', 'players', 'history', 'avatars']));
   const [auto, setAuto] = useState<boolean | null>(null);
   const [videos, setVideos] = useState<VideoStatus | null>(null);
+  const [audioSt, setAudioSt] = useState<AudioStatus | null>(null);
+  const [bgSt, setBgSt] = useState<BackgroundStatus | null>(null);
+  const [integ, setInteg] = useState<Settings['integrations'] | null>(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const load = () => api.trash().then(r => setTrash(r.items)).catch(() => setTrash([]));
   const loadVideos = () => api.libraryVideos().then(setVideos).catch(() => setVideos(null));
+  const loadMedia = () => {
+    api.libraryAudio().then(setAudioSt).catch(() => {});
+    api.libraryBackgrounds().then(setBgSt).catch(() => {});
+  };
   useEffect(() => {
     load();
     loadVideos();
+    loadMedia();
     api.backupParts().then(r => setParts(r.parts)).catch(() => setParts([]));
-    api.settings().then(s => setAuto(s.backup?.auto ?? false)).catch(() => setAuto(false));
+    api.settings().then(s => { setAuto(s.backup?.auto ?? false); setInteg(s.integrations); }).catch(() => setAuto(false));
   }, []);
+
+  const jobActive = (j: MediaJob) => j.status === 'queued' || j.status === 'downloading';
+  const audioRunning = audioSt?.jobs.some(jobActive) ?? false;
+  const bgRunning = bgSt?.jobs.some(jobActive) ?? false;
+  useEffect(() => {
+    if (!audioRunning && !bgRunning) return;
+    const t = setInterval(() => { loadMedia(); onChanged?.(); }, 3000);
+    return () => clearInterval(t);
+  }, [audioRunning, bgRunning]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const fail = (e: unknown) => setMsg(`Error: ${(e as Error).message}`);
+  const toggleInteg = (k: 'autoAudio' | 'autoVideo' | 'autoBackground') => {
+    if (!integ) return;
+    const next = !integ[k];
+    setInteg({ ...integ, [k]: next });
+    api.saveSettings({ integrations: { [k]: next } } as Parameters<typeof api.saveSettings>[0])
+      .catch(e => { setInteg(i => i && { ...i, [k]: !next }); fail(e); });
+  };
+  const setAllVideos = (enabled: boolean) => api.setAllVideos(enabled)
+    .then(r => { setMsg(enabled ? `Re-enabled videos on ${r.changed} songs.` : `Hid videos on ${r.changed} songs — USDX shows the background instead.`); loadVideos(); onChanged?.(); })
+    .catch(fail);
 
   // poll job progress while the video queue is active
   useEffect(() => {
@@ -2788,8 +2862,79 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
     s === 'done' ? 'bi-check-circle-fill' : s === 'failed' ? 'bi-x-circle-fill'
     : s === 'downloading' ? 'bi-arrow-down-circle-fill' : 'bi-clock';
 
+  const jobIconM = (s: MediaJob['status']) =>
+    s === 'done' ? 'bi-check-circle-fill' : s === 'failed' ? 'bi-x-circle-fill'
+    : s === 'downloading' ? 'bi-arrow-down-circle-fill' : 'bi-clock';
+  const mediaJobs = [...(audioSt?.jobs ?? []).map(j => ({ ...j, kind: 'Audio' })), ...(bgSt?.jobs ?? []).map(j => ({ ...j, kind: 'Background' }))]
+    .sort((a, b) => Number(jobActive(b)) - Number(jobActive(a))).slice(0, 6);
+
   return (
     <>
+      <h3 className="muted" style={{ fontSize: 14, margin: '0 0 6px' }}>Song media</h3>
+      <div className="file-checks" style={{ marginBottom: 10 }}>
+        {audioSt && (audioSt.missing.length === 0 ? (
+          <div className="file-check ok"><i className="bi bi-check-circle-fill" /><span>Every song has an audio file</span></div>
+        ) : (
+          <div className="file-check bad">
+            <i className="bi bi-exclamation-triangle-fill" />
+            <span>
+              {audioSt.missing.length} song{audioSt.missing.length === 1 ? '' : 's'} without audio can't be sung:{' '}
+              {audioSt.missing.slice(0, 3).map(s => `${s.artist} – ${s.title}`).join(', ')}{audioSt.missing.length > 3 ? '…' : ''}
+            </span>
+            <button className="btn small primary" disabled={audioRunning}
+              onClick={() => api.fetchAudio().then(loadMedia).catch(fail)}>
+              {audioRunning ? 'Finding…' : <><i className="bi bi-search" /> Find audio</>}
+            </button>
+          </div>
+        ))}
+        {bgSt && (
+          <div className={`file-check ${bgSt.missing ? 'warn' : 'ok'}`}>
+            <i className={`bi ${bgSt.missing ? 'bi-image' : 'bi-check-circle-fill'}`} />
+            <span>{bgSt.withBackground} of {bgSt.total} songs have a background image</span>
+            {bgSt.missing > 0 && (
+              <button className="btn small" disabled={bgRunning}
+                onClick={() => api.fetchBackgrounds().then(loadMedia).catch(fail)}>
+                {bgRunning ? 'Fetching…' : <><i className="bi bi-download" /> Fetch {bgSt.missing}</>}
+              </button>
+            )}
+          </div>
+        )}
+        {videos && (
+          <div className="file-check ok">
+            <i className="bi bi-camera-video" />
+            <span>
+              {(videos.disabled ?? 0) > 0 ? `Videos hidden on ${videos.disabled} songs` : 'Music videos play in USDX'}
+              <span className="muted small"> · pick or hide a video per song from its page</span>
+            </span>
+            {(videos.disabled ?? 0) > 0
+              ? <button className="btn small" onClick={() => setAllVideos(true)}>Show all</button>
+              : <button className="btn small" onClick={() => setAllVideos(false)}><i className="bi bi-camera-video-off" /> Hide all</button>}
+          </div>
+        )}
+      </div>
+      {mediaJobs.length > 0 && (
+        <div className="list" style={{ marginBottom: 10 }}>
+          {mediaJobs.map(j => (
+            <div className="list-item" key={`${j.kind}-${j.songId}`}>
+              <div className="grow">
+                <div className="t">{j.title}</div>
+                <div className="s">{j.kind} · {j.artist}{j.error ? ` — ${j.error}` : j.source ? ` — ${j.source}` : ''}</div>
+              </div>
+              <i className={`bi ${jobIconM(j.status)}`} style={{ opacity: j.status === 'queued' ? 0.4 : 1 }} />
+            </div>
+          ))}
+        </div>
+      )}
+      {integ && (
+        <div style={{ marginBottom: 14 }}>
+          <Toggle on={!!integ.autoAudio} onChange={() => toggleInteg('autoAudio')}
+            label="Find missing audio automatically" desc="Songs without audio get it from the YouTube source the chart was timed to, or a search." />
+          <Toggle on={!!integ.autoBackground} onChange={() => toggleInteg('autoBackground')}
+            label="Fetch backgrounds automatically" desc="Uses an HD frame of the song's music video, or a large artist photo." />
+          <Toggle on={!!integ.autoVideo} onChange={() => toggleInteg('autoVideo')}
+            label="Download music videos automatically" desc="Saves the video each chart was timed to, so USDX plays it offline." />
+        </div>
+      )}
       {videos && (videos.fetchable.length > 0 || videos.noRef > 0 || videos.jobs.length > 0) && (
         <>
           <h3 className="muted" style={{ fontSize: 14, margin: '0 0 4px' }}>Music videos</h3>
@@ -3356,7 +3501,7 @@ function RecapModal({ onClose }: { onClose: () => void }) {
                   <div className="section-title" style={{ marginTop: 14 }}>Photo memories</div>
                   <div className="memories-grid">
                     {memories.map(m => (
-                      <div key={m} className="memory" style={{ backgroundImage: `url(${m})` }}
+                      <div key={m} className="memory" style={{ backgroundImage: `url("${m}")` }}
                         onClick={() => window.open(m, '_blank')} />
                     ))}
                   </div>
@@ -3866,7 +4011,7 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
           {np ? (
             <>
               <div className="jumbo-eyebrow">NOW PLAYING{np.paused ? ' · PAUSED' : ''}</div>
-              {cover && <div className="jumbo-cover" style={{ backgroundImage: `url(${cover})` }} />}
+              {cover && <div className="jumbo-cover" style={{ backgroundImage: `url("${cover}")` }} />}
               <div className="jumbo-title">{np.title || npSong?.title || 'Unknown'}</div>
               <div className="jumbo-artist">{np.artist || npSong?.artist || ''}</div>
               {np.score != null && (
@@ -4070,7 +4215,7 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
         onClick={e => e.stopPropagation()} {...swipe.handlers}>
         <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
         <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
-        <div className="nps-hero" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
+        <div className="nps-hero" style={cover ? { backgroundImage: `url("${cover}")` } : undefined}>
           <div className="nps-eyebrow"><span className="eq"><i /><i /><i /></span>
             {np?.state === 'result' ? ' RESULTS' : np?.paused ? ' PAUSED' : ' NOW PLAYING'}</div>
           <h2>{title}</h2>
@@ -4222,8 +4367,8 @@ function SkeletonStoreRows({ count = 6 }: { count?: number }) {
   );
 }
 
-function SongCard({ song, votes, queued, sung, fav, selectMode, checked, previewActive, previewPlaying, onCheck, onOpen, onPreview }: {
-  song: Song; votes: number; queued: boolean; sung?: boolean; fav: boolean;
+function SongCard({ song, hasDuet, votes, queued, sung, fav, selectMode, checked, previewActive, previewPlaying, onCheck, onOpen, onPreview }: {
+  song: Song; hasDuet?: boolean; votes: number; queued: boolean; sung?: boolean; fav: boolean;
   selectMode: boolean; checked: boolean;
   previewActive: boolean; previewPlaying: boolean;
   onCheck: () => void; onOpen: () => void; onPreview: () => void;
@@ -4237,7 +4382,7 @@ function SongCard({ song, votes, queued, sung, fav, selectMode, checked, preview
           {checked ? <i className="bi bi-check-lg" /> : ''}
         </div>
       )}
-      <div className="thumb" style={cover ? { backgroundImage: `url(${cover})` } : ph.style}>
+      <div className="thumb" style={cover ? { backgroundImage: `url("${cover}")` } : ph.style}>
         {!cover && <span className="cover-ph">{ph.initials}</span>}
         {song.hasAudio && !selectMode && (
           <button className={`play-fab ${previewActive && previewPlaying ? 'playing' : ''}`}
@@ -4252,6 +4397,8 @@ function SongCard({ song, votes, queued, sung, fav, selectMode, checked, preview
         <div className="badges">
           {song.language && <span className="badge lang">{song.language}</span>}
           {song.duet && <span className="badge duet"><i className="bi bi-people-fill" /> DUET</span>}
+          {!song.duet && hasDuet && <span className="badge duet alt" title="A duet version is also available"><i className="bi bi-people" /> + DUET</span>}
+          {!song.hasAudio && <span className="badge noaudio" title="No audio file — open the song to find it"><i className="bi bi-volume-mute" /> NO AUDIO</span>}
           {song.explicit && <span className="badge explicit">EXPLICIT</span>}
           {votes > 0 && <span className="badge vote"><i className="bi bi-hand-thumbs-up" /> {votes}</span>}
           {queued && <span className="badge queued">queued</span>}
@@ -4261,6 +4408,265 @@ function SongCard({ song, votes, queued, sung, fav, selectMode, checked, preview
       </div>
     </div>
   );
+}
+
+/** Drops duet copies whose solo original is also in `list` — the original's card carries the duet badge. */
+function collapseDuets(list: Song[], all: Song[]): Song[] {
+  const byId = new Map(all.map(s => [s.id, s]));
+  const ids = new Set(list.map(s => s.id));
+  return list.filter(s => !(s.duet && s.variantIds?.some(v => ids.has(v) && byId.get(v)?.duet === false)));
+}
+
+function ViewSwitch({ value, onChange, modes }: { value: ViewMode; onChange: (v: ViewMode) => void; modes?: ViewMode[] }) {
+  const opts: [ViewMode, string, string][] = [
+    ['grid', 'bi-grid-3x3-gap', 'Grid'], ['list', 'bi-list-ul', 'List'], ['stack', 'bi-layers', 'Stacked carousel'],
+  ];
+  return (
+    <div className="view-switch" role="group" aria-label="View">
+      {opts.filter(([v]) => !modes || modes.includes(v)).map(([v, icon, label]) => (
+        <button key={v} className={`view-switch-btn${value === v ? ' active' : ''}`} title={label} aria-label={label}
+          aria-pressed={value === v} onClick={() => onChange(v)}>
+          <i className={`bi ${icon}`} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Stacked cover-flow carousel: swipe/drag, arrow keys or the slider to move; tap the front card to open. */
+function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onActive }: {
+  items: T[]; keyOf: (t: T) => string;
+  cover: (t: T) => { url: string | null; seed: string };
+  title: (t: T) => string; sub: (t: T) => string;
+  onOpen: (t: T) => void; extra?: (t: T) => React.ReactNode;
+  /** Fires (debounced) when a card settles at the front. */
+  onActive?: (t: T) => void;
+}) {
+  const [idx, setIdx] = useState(0);
+  const [drag, setDrag] = useState(0);
+  const start = useRef<{ x: number; y: number; t: number; axis?: 'x' | 'y' } | null>(null);
+  const moved = useRef(false);
+  const n = items.length;
+  const i = Math.min(idx, Math.max(0, n - 1));
+  const go = (d: number) => setIdx(v => Math.max(0, Math.min(n - 1, Math.min(v, n - 1) + d)));
+
+  const activeKey = n > 0 ? keyOf(items[i]) : '';
+  const onActiveRef = useRef(onActive);
+  onActiveRef.current = onActive;
+  useEffect(() => {
+    if (!activeKey || !onActiveRef.current) return;
+    const it = items[i];
+    const t = setTimeout(() => onActiveRef.current?.(it), 450);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeKey]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return;
+      if (document.querySelector('.modal-backdrop, .queue-sheet')) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); go(1); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [n]);
+
+  const end = (x: number, t: number) => {
+    const s = start.current;
+    start.current = null;
+    setDrag(0);
+    if (!s || s.axis !== 'x') return;
+    const dx = x - s.x;
+    const v = dx / Math.max(1, t - s.t);
+    const steps = Math.round(-dx / 110) || (Math.abs(v) > 0.35 ? -Math.sign(dx) : 0);
+    go(steps);
+  };
+
+  const wheel = useRef({ acc: 0, t: 0 });
+  const onWheel = (e: React.WheelEvent) => {
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    const w = wheel.current;
+    w.acc += e.deltaX;
+    if (Math.abs(w.acc) > 50 && e.timeStamp - w.t > 220) {
+      go(Math.sign(w.acc));
+      w.acc = 0; w.t = e.timeStamp;
+    }
+  };
+
+  const lo = Math.max(0, i - 5), hi = Math.min(n - 1, i + 5);
+  const win: number[] = [];
+  for (let k = lo; k <= hi; k++) win.push(k);
+
+  return (
+    <div className="stack-carousel">
+      <div className={`stack-stage${drag ? ' dragging' : ''}`} style={{ '--drag': `${drag}px` } as CSSProperties}
+        onWheel={onWheel}
+        onPointerDown={e => {
+          if ((e.target as HTMLElement).closest('.stack-nav')) return;
+          start.current = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+          moved.current = false;
+        }}
+        onPointerMove={e => {
+          const s = start.current;
+          if (!s) return;
+          const dx = e.clientX - s.x, dy = e.clientY - s.y;
+          if (!s.axis && Math.abs(dx) + Math.abs(dy) > 8) s.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+          if (s.axis === 'x') { moved.current = true; setDrag(dx); }
+        }}
+        onPointerUp={e => end(e.clientX, e.timeStamp)}
+        onPointerCancel={() => { start.current = null; setDrag(0); }}
+        onPointerLeave={e => { if (start.current) end(e.clientX, e.timeStamp); }}>
+        <div className="stack-track">
+        {win.map(k => {
+          const it = items[k];
+          const o = k - i;
+          const c = cover(it);
+          const ph = coverPh(c.seed);
+          return (
+            <div key={keyOf(it)} className={`stack-card${o === 0 ? ' front' : ''}`}
+              style={{ '--o': o, '--a': Math.abs(o), zIndex: 20 - Math.abs(o) } as CSSProperties}
+              onClick={() => { if (moved.current) return; if (o === 0) onOpen(it); else setIdx(k); }}>
+              {c.url
+                ? <img src={c.url} alt="" draggable={false} />
+                : <span className="ph-wrap" style={ph.style}><span className="cover-ph">{ph.initials}</span></span>}
+            </div>
+          );
+        })}
+        </div>
+        <button className="stack-nav prev" aria-label="Previous" onClick={() => go(-1)} disabled={i === 0}>
+          <i className="bi bi-chevron-left" />
+        </button>
+        <button className="stack-nav next" aria-label="Next" onClick={() => go(1)} disabled={i >= n - 1}>
+          <i className="bi bi-chevron-right" />
+        </button>
+      </div>
+      {n > 0 && (
+        <div className="stack-info" key={keyOf(items[i])}>
+          <div className="stack-title">{title(items[i])}</div>
+          <div className="stack-sub muted">{sub(items[i])}</div>
+          {extra && <div className="stack-extra">{extra(items[i])}</div>}
+        </div>
+      )}
+      {n > 1 && (
+        <div className="stack-scrub">
+          <span className="muted small">{i + 1} / {n}</span>
+          <input type="range" min={0} max={n - 1} value={i} onChange={e => setIdx(Number(e.target.value))} aria-label="Position" />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Settings → Integrations: bulk MusicBrainz lookup for songs with no #ALBUM. */
+function AlbumFillPanel({ enabled }: { enabled: boolean }) {
+  const [st, setSt] = useState<AlbumFillStatus | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => { api.albumFillStatus().then(setSt).catch(() => {}); }, []);
+  useEffect(() => {
+    if (!st?.running) return;
+    const t = setInterval(() => api.albumFillStatus().then(setSt).catch(() => {}), 2000);
+    return () => clearInterval(t);
+  }, [st?.running]);
+  const start = () => { setErr(''); api.albumFill().then(setSt).catch(e => setErr((e as Error).message)); };
+  return (<>
+    <h4 className="muted" style={{ fontSize: 13, margin: '16px 0 4px' }}>Album info</h4>
+    <p className="muted" style={{ fontSize: 13 }}>
+      Look up each song with no album on MusicBrainz and save its original album as <code>#ALBUM</code>
+      {' '}(and <code>#YEAR</code> if missing). Takes about a second per song.
+    </p>
+    <div className="actions" style={{ marginTop: 0 }}>
+      <button className="btn small primary" disabled={!enabled || !!st?.running} onClick={start}>
+        <i className="bi bi-disc" /> {st?.running ? 'Looking up albums…' : 'Fill missing album info'}
+      </button>
+    </div>
+    {st && st.running && (
+      <p className="muted" style={{ fontSize: 13 }}>
+        {st.done}/{st.total} checked · {st.filled} found{st.current ? ` · ${st.current}` : ''}
+      </p>
+    )}
+    {st && !st.running && st.finishedAt > 0 && !st.dryRun && (
+      <p className="muted" style={{ fontSize: 13 }}>
+        Last run: {st.filled} of {st.total} songs got an album{st.errors ? ` · ${st.errors} lookups failed` : ''}.
+      </p>
+    )}
+    {err && <p className="error" style={{ fontSize: 13 }}>{err}</p>}
+  </>);
+}
+
+type PreviewState = 'loading' | 'playing' | 'none' | null;
+const STORE_PREVIEW_MS = 10_000;
+
+/** One shared 10-second preview player for the store. Plays synchronously in the tap handler (iOS). */
+function useStorePreview() {
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const [cur, setCur] = useState<{ key: string; state: Exclude<PreviewState, null> } | null>(null);
+  const curKey = useRef('');
+  const clear = (key: string) => setCur(c => (c?.key === key ? null : c));
+  useEffect(() => () => { audio.current?.pause(); clearTimeout(timer.current); }, []);
+  const toggle = (artist: string, title: string, audioUrl?: string) => {
+    const key = `${artist}::${title}`;
+    const a = audio.current ?? (audio.current = new Audio());
+    clearTimeout(timer.current);
+    if (curKey.current === key && cur) { a.pause(); curKey.current = ''; setCur(null); return; }
+    curKey.current = key;
+    a.onended = () => clear(key);
+    a.src = audioUrl || api.storePreviewUrl(artist, title);
+    setCur({ key, state: 'loading' });
+    a.play().then(() => {
+      if (curKey.current !== key) return;
+      setCur({ key, state: 'playing' });
+      timer.current = window.setTimeout(() => { a.pause(); curKey.current = ''; clear(key); }, STORE_PREVIEW_MS);
+    }).catch(() => {
+      if (curKey.current !== key) return;
+      setCur({ key, state: 'none' });
+      timer.current = window.setTimeout(() => { curKey.current = ''; clear(key); }, 2000);
+    });
+  };
+  const stateFor = (artist: string, title: string): PreviewState =>
+    cur?.key === `${artist}::${title}` ? cur.state : null;
+  return { toggle, stateFor };
+}
+
+function PreviewCover({ src, seed, state, onClick }: {
+  src?: string | null; seed: string; state?: PreviewState; onClick: () => void;
+}) {
+  const icon = state === 'playing' ? 'bi-stop-fill' : state === 'loading' ? 'bi-arrow-repeat uq-spin'
+    : state === 'none' ? 'bi-volume-mute' : 'bi-play-fill';
+  return (
+    <button className={`store-pv${state ? ` ${state}` : ''}`} onClick={e => { e.stopPropagation(); onClick(); }}
+      aria-label={state === 'playing' ? 'Stop preview' : 'Play 10-second preview'}
+      title={state === 'none' ? 'No preview available' : '10-second preview'}>
+      <FallbackCover className="store-cover" src={src} seed={seed} />
+      <span className="store-pv-icon"><i className={`bi ${icon}`} /></span>
+      {state === 'playing' && <svg className="store-pv-ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" /></svg>}
+    </button>
+  );
+}
+
+/** Device-local on/off preference stored in localStorage as '1' / '0'. */
+function LocalToggle({ k, label }: { k: string; label: string }) {
+  const [on, setOn] = useState(() => localStorage.getItem(k) === '1');
+  return (
+    <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <input type="checkbox" style={{ width: 'auto' }} checked={on}
+        onChange={e => { localStorage.setItem(k, e.target.checked ? '1' : '0'); setOn(e.target.checked); }} />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+/** <img> that swaps to the generated placeholder cover when missing or broken. */
+function FallbackCover({ src, seed, className }: { src?: string | null; seed: string; className?: string }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  if (!src || failed) {
+    const ph = coverPh(seed);
+    return <span className={`${className ?? ''} ph-wrap`} style={ph.style}><span className="cover-ph sm">{ph.initials}</span></span>;
+  }
+  return <img className={className} src={src} alt="" loading="lazy" onError={() => setFailed(true)} />;
 }
 
 /** Deterministic gradient + initials placeholder for songs without cover art. */
@@ -4275,8 +4681,8 @@ function coverPh(seed: string): { style: React.CSSProperties; initials: string }
   };
 }
 
-function SongRow({ song, votes, queued, sung, fav, selectMode, checked, previewActive, previewPlaying, onCheck, onOpen, onPreview }: {
-  song: Song; votes: number; queued: boolean; sung?: boolean; fav: boolean;
+function SongRow({ song, hasDuet, votes, queued, sung, fav, selectMode, checked, previewActive, previewPlaying, onCheck, onOpen, onPreview }: {
+  song: Song; hasDuet?: boolean; votes: number; queued: boolean; sung?: boolean; fav: boolean;
   selectMode: boolean; checked: boolean;
   previewActive: boolean; previewPlaying: boolean;
   onCheck: () => void; onOpen: () => void; onPreview: () => void;
@@ -4291,7 +4697,7 @@ function SongRow({ song, votes, queued, sung, fav, selectMode, checked, previewA
           {checked ? <i className="bi bi-check-lg" /> : ''}
         </div>
       )}
-      <div className="song-row-thumb" style={cover ? { backgroundImage: `url(${cover})` } : ph.style}>
+      <div className="song-row-thumb" style={cover ? { backgroundImage: `url("${cover}")` } : ph.style}>
         {!cover && <span className="cover-ph">{ph.initials}</span>}
       </div>
       {song.hasAudio && !selectMode && (
@@ -4307,7 +4713,9 @@ function SongRow({ song, votes, queued, sung, fav, selectMode, checked, previewA
       <div className="song-row-badges">
         {song.language && <span className="badge lang">{song.language}</span>}
         {song.duet && <span className="badge duet"><i className="bi bi-people-fill" /> DUET</span>}
-        {song.explicit && <span className="badge explicit">EXPLICIT</span>}
+        {!song.duet && hasDuet && <span className="badge duet alt" title="A duet version is also available"><i className="bi bi-people" /> + DUET</span>}
+        {!song.hasAudio && <span className="badge noaudio" title="No audio file — open the song to find it"><i className="bi bi-volume-mute" /> NO AUDIO</span>}
+          {song.explicit && <span className="badge explicit">EXPLICIT</span>}
         {votes > 0 && <span className="badge vote"><i className="bi bi-hand-thumbs-up" /> {votes}</span>}
         {queued && <span className="badge queued">queued</span>}
         {sung && <span className="badge sung" title="Played before"><i className="bi bi-mic-fill" /></span>}
@@ -4346,6 +4754,26 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
   const [linkQuery, setLinkQuery] = useState('');
   const [linkBusy, setLinkBusy] = useState(false);
   const [fixingCover, setFixingCover] = useState(false);
+  const [audioJob, setAudioJob] = useState<MediaJob | null>(null);
+  const [vidPick, setVidPick] = useState<{ loading: boolean; results: VideoCandidate[]; err: string; current: string | null; audioSeconds: number | null } | null>(null);
+  const mmss = (n: number) => `${Math.floor(n / 60)}:${String(Math.round(n % 60)).padStart(2, '0')}`;
+  const audioBusy = !!audioJob && (audioJob.status === 'queued' || audioJob.status === 'downloading');
+  useEffect(() => {
+    if (!audioBusy) return;
+    const t = setInterval(() => api.libraryAudio().then(r => {
+      const j = r.jobs.find(x => x.songId === song.id);
+      if (!j) return;
+      setAudioJob(j);
+      if (j.status === 'done') { setMsg(`Audio found (${j.source ?? 'YouTube'}) — ready to sing.`); onChanged(); }
+    }).catch(() => {}), 3000);
+    return () => clearInterval(t);
+  }, [audioBusy, song.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const searchVideos = () => {
+    setVidPick({ loading: true, results: [], err: '', current: null, audioSeconds: null });
+    api.videoSearch(song.id)
+      .then(r => setVidPick({ loading: false, results: r.results, err: r.results.length ? '' : 'No videos found.', current: r.current, audioSeconds: r.audioSeconds }))
+      .catch(e => setVidPick({ loading: false, results: [], err: (e as Error).message, current: null, audioSeconds: null }));
+  };
   const [duetPick, setDuetPick] = useState(false);
   const [duetPlayers, setDuetPlayers] = useState<Player[] | null>(null);
   const [sungWarn, setSungWarn] = useState(false);
@@ -4354,6 +4782,7 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
   const swipe = useSwipeDown(onClose, 90, e =>
     (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
     !modalRef.current || modalRef.current.scrollTop <= 0);
+  useEffect(() => { modalRef.current?.scrollTo({ top: 0, behavior: 'smooth' }); }, [song.id]);
   const [hideVideos, setHideVideos] = useState(() => {
     if (localStorage.getItem('usdx-hide-videos') === '1') return true;
     try { return (JSON.parse(localStorage.getItem('usdx-hidden-video-ids') ?? '[]') as string[]).includes(song.id); }
@@ -4512,6 +4941,18 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
     } finally { setFixingCover(false); }
   });
 
+  const findAudio = () => act(async () => {
+    await api.fetchAudio([song.id]);
+    setAudioJob({ songId: song.id, artist: song.artist, title: song.title, status: 'queued' });
+  });
+
+  const useVideo = (ytid: string, download: boolean) => act(async () => {
+    await api.setVideo(song.id, ytid, download);
+    setVidPick(null);
+    setMsg(download ? 'Video set — downloading it in the background.' : 'Video set — USDX will stream it.');
+    onChanged();
+  });
+
   const setVideoEnabled = (enabled: boolean) => act(async () => {
     await api.updateSong(song.id, { VIDEO: enabled ? (song.videoSpec ?? song.videoRef ?? song.video ?? '') : '' });
     setMsg(enabled
@@ -4549,8 +4990,8 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
         onScroll={e => setHeroCompact((e.target as HTMLElement).scrollTop > 60)}>
         <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
         <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
-        <div className={`hero${heroCompact ? ' compact' : ''}`} style={bg || cover ? { backgroundImage: `url(${bg ?? cover})` } : coverPh(cleanName(song.artist) || song.title).style}>
-          <div>
+        <div className={`hero${heroCompact ? ' compact' : ''}`} style={bg || cover ? { backgroundImage: `url("${bg ?? cover}")` } : coverPh(cleanName(song.artist) || song.title).style}>
+          <div key={song.id} className="song-swap">
             <h2>{song.title}</h2>
             <div className="artist-big" style={{ cursor: 'pointer' }}
               onClick={() => song.artist && onOpenArtist(song.artist)}>
@@ -4558,7 +4999,7 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
             </div>
           </div>
         </div>
-        <div className="body song-body">
+        <div key={song.id} className="body song-body song-swap">
           {song.hasAudio && (
             <div className={`preview-bar ${playerActive ? 'active' : ''}`}>
               <button className="pp-btn" onClick={onPlayFull} aria-label="Play or pause the track">
@@ -4737,46 +5178,24 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
           )}
 
           {variants.length > 1 && (
-            <div className="variant-picker">
-              <span className="muted small"><i className="bi bi-people" /> Versions:</span>
+            <div className={`variant-picker${variants.some(v => v.duet) ? ' has-duet' : ''}`}>
+              <span className="muted small"><i className="bi bi-people" /> {variants.some(v => v.duet) ? 'Also available as a duet:' : 'Versions:'}</span>
               {variants.map(v => (
                 <button key={v.id}
                   className={`chip ${v.id === song.id ? 'active' : ''}`}
                   title={v.id === song.id ? undefined : `${v.artist} - ${v.title}`}
                   onClick={() => v.id !== song.id && onSwapSong(v)}>
                   {v.duet ? <><i className="bi bi-people-fill" /> Duet</>
-                    : v.title !== song.title || v.artist !== song.artist
-                      ? `${v.artist} - ${v.title}`.slice(0, 40)
-                      : v.id === song.id ? 'This copy' : 'Other copy'}
+                    : variants.some(o => o.duet) && cleanName(v.title).toLowerCase() === cleanName(song.title).toLowerCase()
+                      ? <><i className="bi bi-person-fill" /> Solo</>
+                      : v.title !== song.title || v.artist !== song.artist
+                        ? `${v.artist} - ${v.title}`.slice(0, 40)
+                        : v.id === song.id ? 'This copy' : 'Other copy'}
                   {manualIds.includes(v.id) && <i className="bi bi-link-45deg" style={{ marginLeft: 4 }} />}
                 </button>
               ))}
             </div>
           )}
-          {(() => {
-            const moreBy = allSongs.filter(s => s.id !== song.id &&
-              cleanName(s.artist).toLowerCase() === cleanName(song.artist).toLowerCase()).slice(0, 12);
-            return moreBy.length > 0 && (
-              <div className="moreby">
-                <div className="moreby-title muted small">More by {cleanName(song.artist)}</div>
-                <div className="moreby-strip">
-                  {moreBy.map(s => {
-                    const c = s.hasCover ? mediaUrl(s.id, 'cover') : null;
-                    const p = coverPh(s.title);
-                    return (
-                      <button key={s.id} className="moreby-card" onClick={() => onSwapSong(s)} title={`${s.title} — ${s.album || s.year || ''}`}>
-                        <span className="moreby-thumb" style={c ? { backgroundImage: `url(${c})` } : p.style}>
-                          {!c && <span className="cover-ph sm">{p.initials}</span>}
-                        </span>
-                        <span className="moreby-name">{s.title}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })()}
-
           {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
           {votes && votes.votes.length > 0 && (
             <div className="notice">
@@ -4803,6 +5222,41 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
           )}
 
           {(() => {
+            const moreBy = collapseDuets(allSongs.filter(s =>
+              primaryArtist(s.artist).toLowerCase() === primaryArtist(song.artist).toLowerCase()), allSongs)
+              .filter(s => s.id !== song.id && !song.variantIds?.includes(s.id)).slice(0, 12);
+            return moreBy.length > 0 && (
+              <section className="moreby">
+                <div className="moreby-head">
+                  <h3 className="moreby-title">More by {cleanName(song.artist)}</h3>
+                  {song.artist && (
+                    <button className="moreby-all" onClick={() => onOpenArtist(song.artist)}>
+                      See all <i className="bi bi-chevron-right" />
+                    </button>
+                  )}
+                </div>
+                <div className="moreby-strip">
+                  {moreBy.map((s, i) => {
+                    const c = s.hasCover ? mediaUrl(s.id, 'cover') : null;
+                    const p = coverPh(s.title);
+                    return (
+                      <button key={s.id} className="moreby-card" style={{ '--i': i } as CSSProperties}
+                        onClick={() => onSwapSong(s)} title={`${s.title} — ${s.album || s.year || ''}`}>
+                        <span className="moreby-thumb" style={c ? { backgroundImage: `url("${c}")` } : p.style}>
+                          {!c && <span className="cover-ph sm">{p.initials}</span>}
+                          <span className="moreby-play"><i className="bi bi-arrow-right" /></span>
+                        </span>
+                        <span className="moreby-name">{s.title}</span>
+                        {(s.year || s.album) && <span className="moreby-sub">{s.year || s.album}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })()}
+
+          {(() => {
             const lyrics = (detail?.lyrics ?? song.lyrics ?? []).filter(l => l.trim());
             if (lyrics.length === 0) return null;
             return (
@@ -4821,7 +5275,13 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
             {!song.hasAudio ? (
               <div className="file-check bad">
                 <i className="bi bi-exclamation-triangle-fill" />
-                <span>No audio file found in the song folder</span>
+                <span>
+                  No audio file — this song can't be sung yet
+                  {audioJob && <span className="muted small"> · {audioJob.status === 'failed' ? `couldn't find audio (${audioJob.error})` : audioJob.status === 'done' ? 'found' : 'searching…'}</span>}
+                </span>
+                <button className="btn small primary" onClick={findAudio} disabled={busy || audioBusy}>
+                  {audioBusy ? 'Finding…' : <><i className="bi bi-search" /> {audioJob?.status === 'failed' ? 'Try again' : 'Find audio'}</>}
+                </button>
               </div>
             ) : song.audioTagged ? (
               <div className="file-check ok">
@@ -4867,6 +5327,9 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
               <div className="file-check ok">
                 <i className="bi bi-check-circle-fill" />
                 <span>Music video — {song.video} <span className="muted small">(plays in USDX)</span></span>
+                <button className="btn small" onClick={searchVideos} disabled={busy}>
+                  Change video
+                </button>
                 <button className="btn small" onClick={() => setVideoEnabled(false)} disabled={busy}>
                   Disable video
                 </button>
@@ -4877,6 +5340,9 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
                 <span>YouTube music video — streams in USDX during play</span>
                 <button className="btn small" onClick={hideThisVideo}>
                   Hide preview
+                </button>
+                <button className="btn small" onClick={searchVideos} disabled={busy}>
+                  Change video
                 </button>
                 <button className="btn small" onClick={() => setVideoEnabled(false)} disabled={busy}>
                   Disable video
@@ -4890,7 +5356,7 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
                   Enable video
                 </button>
               </div>
-            ) : song.videoRef ? (
+            ) : song.videoRef && !/(?:^|,)\w+=/.test(song.videoRef) ? (
               <div className="file-check bad">
                 <i className="bi bi-exclamation-triangle-fill" />
                 <span>Music video missing — #VIDEO points to {song.videoRef}</span>
@@ -4902,11 +5368,46 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
               <div className="file-check muted">
                 <i className="bi bi-dash-circle" />
                 <span>No music video</span>
+                <button className="btn small" onClick={searchVideos} disabled={busy}>
+                  <i className="bi bi-search" /> Find video
+                </button>
               </div>
             )}
           </div>
 
-          {!song.hasAudio && <div className="notice"><i className="bi bi-exclamation-triangle" /> No audio file found for this song.</div>}
+          {vidPick && (
+            <div className="vid-pick">
+              <div className="vid-pick-head">
+                <strong>Choose a music video</strong>
+                {vidPick.audioSeconds ? <span className="muted small">song is {mmss(vidPick.audioSeconds)}</span> : null}
+                <button className="icon-btn" onClick={() => setVidPick(null)} title="Close"><i className="bi bi-x-lg" /></button>
+              </div>
+              {vidPick.loading ? <SkeletonRows count={3} /> : vidPick.err ? <div className="muted small">{vidPick.err}</div> : (
+                <div className="vid-pick-list">
+                  {vidPick.results.map((r, i) => (
+                    <div className={`vid-pick-item${r.id === vidPick.current ? ' current' : ''}`} key={r.id}>
+                      <a className="vid-pick-thumb" href={`https://www.youtube.com/watch?v=${r.id}`} target="_blank" rel="noreferrer"
+                        style={{ backgroundImage: `url("${r.thumb}")` }}>
+                        {r.duration ? <span>{mmss(r.duration)}</span> : null}
+                      </a>
+                      <div className="grow">
+                        <div className="t">{r.title}</div>
+                        <div className="s muted small">
+                          {r.channel}
+                          {r.id === vidPick.current ? ' · current' : i === 0 && r.score >= 5 ? ' · best match' : ''}
+                        </div>
+                      </div>
+                      <div className="vid-pick-btns">
+                        <button className="btn small" onClick={() => useVideo(r.id, false)} disabled={busy} title="USDX streams it from YouTube">Stream</button>
+                        <button className="btn small primary" onClick={() => useVideo(r.id, true)} disabled={busy} title="Save the file so it plays offline">Download</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="muted small">The chart was timed to its own video — a different one may be slightly out of sync.</div>
+            </div>
+          )}
         </div>
       </div>
       {confirmDelete && (
@@ -5459,10 +5960,11 @@ function ArtistsView({ songs, loading, onOpenArtist }: {
   songs: Song[]; loading?: boolean; onOpenArtist: (name: string) => void;
 }) {
   const [query, setQuery] = useState('');
+  const [view, setView] = useState<ViewMode>(() => localStorage.getItem('uq-artists-view') === 'list' ? 'list' : 'grid');
   const artists = useMemo(() => {
     const m = new Map<string, { name: string; count: number; coverId: string | null }>();
     for (const s of songs) {
-      const key = cleanName(s.artist) || 'Unknown Artist';
+      const key = primaryArtist(s.artist) || 'Unknown Artist';
       const e = m.get(key.toLowerCase()) ?? { name: key, count: 0, coverId: null };
       e.count++;
       if (!e.coverId && s.hasCover) e.coverId = s.id;
@@ -5478,10 +5980,18 @@ function ArtistsView({ songs, loading, onOpenArtist }: {
       <div className="controls">
         <div className="search-row">
           <input placeholder="Search artists…" value={query} onChange={e => setQuery(e.target.value)} />
+        </div>
+        <div className="songs-toolbar">
           <span className="count-label">{filtered.length} artists</span>
+          <ViewSwitch value={view} modes={['grid', 'list']}
+            onChange={v => { localStorage.setItem('uq-artists-view', v); setView(v); }} />
         </div>
       </div>
-      {loading && artists.length === 0 ? <SkeletonGrid count={16} /> : (
+      {loading && artists.length === 0 ? <SkeletonGrid count={16} /> : view === 'list' ? (
+        <div className="list">
+          {filtered.map(a => <ArtistRow key={a.name} artist={a} onOpen={() => onOpenArtist(a.name)} />)}
+        </div>
+      ) : (
         <div className="grid">
           {filtered.map(a => (
             <ArtistCard key={a.name} artist={a} onOpen={() => onOpenArtist(a.name)} />
@@ -5493,7 +6003,78 @@ function ArtistsView({ songs, loading, onOpenArtist }: {
   );
 }
 
+function AlbumSheet({ album: a, onClose, onOpen }: {
+  album: { name: string; artist: string; count: number; songs: Song[] };
+  onClose: () => void; onOpen: (s: Song) => void;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const swipe = useSwipeDown(onClose, 90, e =>
+    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
+    !ref.current || ref.current.scrollTop <= 0);
+  return (
+    <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
+      <div className="modal" ref={ref} style={swipe.sheetStyle} onClick={e => e.stopPropagation()} {...swipe.handlers}>
+        <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
+        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
+        <div className="body">
+          <h2 style={{ marginTop: 8 }}>{a.name}</h2>
+          <div className="muted" style={{ marginBottom: 10 }}>{a.artist} · {a.count} songs</div>
+          <div className="list">
+            {a.songs.map(s => (
+              <div className="list-item" key={s.id} style={{ cursor: 'pointer' }} onClick={() => onOpen(s)}>
+                <div className="grow">
+                  <div className="t">{s.title}</div>
+                  <div className="s">{[s.year, s.language, s.genre].filter(Boolean).join(' · ')}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface ArtistInfo { name: string; count: number; coverId: string | null }
+
+/** Artist photo, fetched once the element scrolls near the viewport. */
+function useArtistImage(name: string) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const [img, setImg] = useState<string | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) { setVisible(true); io.disconnect(); }
+    }, { rootMargin: '300px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!visible) return;
+    api.artistImage(name).then(d => setImg(d.image)).catch(() => {});
+  }, [visible, name]);
+  return { ref, img };
+}
+
+function ArtistRow({ artist, onOpen }: { artist: ArtistInfo; onOpen: () => void }) {
+  const { ref, img: photo } = useArtistImage(artist.name);
+  const img = photo ?? (artist.coverId ? mediaUrl(artist.coverId, 'cover') : null);
+  const ph = coverPh(artist.name);
+  return (
+    <div className="list-item song-row artist-row" ref={ref} onClick={onOpen}>
+      <div className="song-row-thumb artist-row-thumb" style={img ? { backgroundImage: `url("${img}")` } : ph.style}>
+        {!img && <span className="cover-ph">{ph.initials}</span>}
+      </div>
+      <div className="grow">
+        <div className="t">{artist.name}</div>
+        <div className="s">{artist.count} song{artist.count === 1 ? '' : 's'}</div>
+      </div>
+      <i className="bi bi-chevron-right muted" />
+    </div>
+  );
+}
 
 function ArtistCard({ artist, onOpen }: { artist: ArtistInfo; onOpen: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -5525,7 +6106,7 @@ function ArtistCard({ artist, onOpen }: { artist: ArtistInfo; onOpen: () => void
 
   return (
     <div className="song-card" ref={ref} onClick={onOpen}>
-      <div className="thumb" style={img ? { backgroundImage: `url(${img})` } : ph.style}>
+      <div className="thumb" style={img ? { backgroundImage: `url("${img}")` } : ph.style}>
         {!img && <span className="cover-ph">{ph.initials}</span>}
       </div>
       <div className="meta">
@@ -5541,6 +6122,7 @@ function AlbumsView({ songs, loading, onOpen }: {
 }) {
   const [query, setQuery] = useState('');
   const [openAlbum, setOpenAlbum] = useState<string | null>(null);
+  const [view, setView] = useState<ViewMode>(() => (localStorage.getItem('uq-albums-view') as ViewMode) || 'grid');
   const albums = useMemo(() => {
     const m = new Map<string, { name: string; artist: string; count: number; coverId: string | null; songs: Song[] }>();
     for (const s of songs) {
@@ -5565,10 +6147,45 @@ function AlbumsView({ songs, loading, onOpen }: {
       <div className="controls">
         <div className="search-row">
           <input placeholder="Search albums or artists…" value={query} onChange={e => setQuery(e.target.value)} />
+        </div>
+        <div className="songs-toolbar">
           <span className="count-label">{filtered.length} albums</span>
+          <ViewSwitch value={view} onChange={v => { localStorage.setItem('uq-albums-view', v); setView(v); }} />
         </div>
       </div>
-      {loading && albums.length === 0 ? <SkeletonGrid count={16} /> : (
+      {loading && albums.length === 0 ? <SkeletonGrid count={16} /> : view === 'stack' ? (
+        <StackCarousel items={filtered} keyOf={a => `${a.name}|${a.artist}`}
+          cover={a => ({ url: a.coverId ? mediaUrl(a.coverId, 'cover') : null, seed: a.name })}
+          title={a => a.name}
+          sub={a => [a.artist, a.songs.find(x => x.year)?.year, `${a.count} song${a.count === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}
+          onOpen={a => setOpenAlbum(`${a.name}|${a.artist}`)}
+          extra={a => (
+            <button className="btn small primary" onClick={() => setOpenAlbum(`${a.name}|${a.artist}`)}>
+              <i className="bi bi-music-note-list" /> View songs
+            </button>
+          )} />
+      ) : view === 'list' ? (
+        <div className="list">
+          {filtered.map(a => {
+            const key = `${a.name}|${a.artist}`;
+            const ph = coverPh(a.name);
+            const year = a.songs.find(x => x.year)?.year;
+            return (
+              <div className="list-item song-row album-row" key={key} onClick={() => setOpenAlbum(key)}>
+                <div className="song-row-thumb" style={a.coverId ? { backgroundImage: `url("${mediaUrl(a.coverId, 'cover')}")` } : ph.style}>
+                  {!a.coverId && <span className="cover-ph">{ph.initials}</span>}
+                </div>
+                <div className="grow">
+                  <div className="t">{a.name}</div>
+                  <div className="s">{[a.artist, year].filter(Boolean).join(' · ')}</div>
+                </div>
+                <span className="badge">{a.count} song{a.count === 1 ? '' : 's'}</span>
+                <i className="bi bi-chevron-right muted" />
+              </div>
+            );
+          })}
+        </div>
+      ) : (
         <div className="grid">
           {filtered.map(a => (
             <div className="song-card" key={`${a.name}|${a.artist}`}
@@ -5591,27 +6208,7 @@ function AlbumsView({ songs, loading, onOpen }: {
       {openAlbum && (() => {
         const a = albums.find(x => `${x.name}|${x.artist}` === openAlbum);
         if (!a) return null;
-        return (
-          <div className="modal-backdrop" onClick={() => setOpenAlbum(null)}>
-            <div className="modal" onClick={e => e.stopPropagation()}>
-              <button className="close" onClick={() => setOpenAlbum(null)}><i className="bi bi-x-lg" /></button>
-              <div className="body">
-                <h2 style={{ marginTop: 8 }}>{a.name}</h2>
-                <div className="muted" style={{ marginBottom: 10 }}>{a.artist} · {a.count} songs</div>
-                <div className="list">
-                  {a.songs.map(s => (
-                    <div className="list-item" key={s.id} style={{ cursor: 'pointer' }} onClick={() => { setOpenAlbum(null); onOpen(s); }}>
-                      <div className="grow">
-                        <div className="t">{s.title}</div>
-                        <div className="s">{[s.year, s.language, s.genre].filter(Boolean).join(' · ')}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        );
+        return <AlbumSheet album={a} onClose={() => setOpenAlbum(null)} onOpen={x => { setOpenAlbum(null); onOpen(x); }} />;
       })()}
     </>
   );
@@ -5668,10 +6265,11 @@ async function fetchWikiSummary(name: string): Promise<WikiSummary | null> {
   return scored[0]?.p ?? null;
 }
 
-function ArtistModal({ name, party, onClose, onOpen }: {
+function ArtistModal({ name: rawName, party, onClose, onOpen }: {
   name: string; party: PartyState | null;
   onClose: () => void; onOpen: (s: Song) => void;
 }) {
+  const name = primaryArtist(rawName);
   const [profile, setProfile] = useState<ArtistProfile | null>(null);
   const [wiki, setWiki] = useState<WikiSummary | null>(null);
   const [wikiDone, setWikiDone] = useState(false);
@@ -5731,9 +6329,9 @@ function ArtistModal({ name, party, onClose, onOpen }: {
         <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
         <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
 
-        <div className="artist-hero" style={img ? { backgroundImage: `url(${img})` } : ph.style}>
+        <div className="artist-hero" style={img ? { backgroundImage: `url("${img}")` } : ph.style}>
           <div className="artist-hero-img">
-            {img ? <img src={img} alt={name} /> : <span className="cover-ph">{ph.initials}</span>}
+            {img ? <img src={img} alt={name} draggable={false} /> : <span className="cover-ph">{ph.initials}</span>}
           </div>
           <div className="artist-hero-text">
             <h2>{name}</h2>
@@ -5831,7 +6429,7 @@ function ArtistTrackRow({ song, index, playlists, menuOpen, onToggleMenu, onOpen
   return (
     <div className="list-item artist-track">
       {index != null && <span className="track-index">{index}</span>}
-      <div className="track-thumb" style={cover ? { backgroundImage: `url(${cover})` } : coverPh(cleanName(song.artist) || song.title).style}
+      <div className="track-thumb" style={cover ? { backgroundImage: `url("${cover}")` } : coverPh(cleanName(song.artist) || song.title).style}
         onClick={onOpen}>
         {!cover && <span className="cover-ph sm">{coverPh(cleanName(song.artist) || song.title).initials}</span>}
       </div>
@@ -5866,7 +6464,10 @@ function ArtistTrackRow({ song, index, playlists, menuOpen, onToggleMenu, onOpen
 
 // ---------- Store (usdb.animux.de catalog) ----------
 
-function StoreView() {
+function StoreView({ songs, onOpenSettings }: { songs: Song[]; onOpenSettings: () => void }) {
+  const ownedKeys = useMemo(() => new Set(songs.map(s => songMatchKey(s.artist, s.title))), [songs]);
+  const owns = (artist: string, title: string) => ownedKeys.has(songMatchKey(artist, title));
+  const pv = useStorePreview();
   const [status, setStatus] = useState<StoreStatus | null>(null);
   const [artist, setArtist] = useState('');
   const [title, setTitle] = useState('');
@@ -5904,12 +6505,48 @@ function StoreView() {
 
   const refreshStatus = () => api.storeStatus().then(setStatus).catch(() => {});
 
+  // downloads tapped while this device is offline are held here and sent on reconnect
+  const PENDING_KEY = 'uq-store-pending';
+  const [pending, setPending] = useState<{ id: number; song?: StoreSong }[]>(() => {
+    try { return JSON.parse(localStorage.getItem(PENDING_KEY) || '[]'); } catch { return []; }
+  });
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
+  const savePending = (p: { id: number; song?: StoreSong }[]) => {
+    pendingRef.current = p;
+    localStorage.setItem(PENDING_KEY, JSON.stringify(p));
+    setPending(p);
+  };
+  const flushingRef = useRef(false);
+  const flushPending = async () => {
+    const list = pendingRef.current;
+    if (!list.length || flushingRef.current) return;
+    flushingRef.current = true;
+    const left: typeof list = [];
+    for (const p of list) {
+      try { await api.storeDownload(p.id, p.song); }
+      catch (e) { if (e instanceof TypeError) left.push(p); }
+    }
+    flushingRef.current = false;
+    savePending([...left, ...pendingRef.current.filter(p => !list.includes(p))]);
+    refreshStatus();
+  };
+
   useEffect(() => {
     refreshStatus();
     const s = io();
     const onStore = (st: StoreStatus) => setStatus(st);
+    const onBack = () => { refreshStatus(); void flushPending(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') onBack(); };
     s.on('store', onStore);
-    return () => { s.off('store', onStore); };
+    s.on('connect', onBack);
+    window.addEventListener('online', onBack);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      s.off('store', onStore); s.off('connect', onBack);
+      window.removeEventListener('online', onBack);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   // Featured feeds: newest uploads + top rated + popular artists, shown when
@@ -5933,10 +6570,14 @@ function StoreView() {
     }
   };
 
+  // free-text pill search (no "artist - title") matches either field
+  const anyRef = useRef(false);
   const search = async (p = page, a = artist, t = title) => {
     setSearching(true); setError('');
     try {
-      const r = await api.storeSearch(a.trim(), t.trim(), p);
+      const r = !a.trim() && t.trim() && anyRef.current
+        ? await api.storeSearchAny(t.trim(), p)
+        : await api.storeSearch(a.trim(), t.trim(), p);
       setResult(r); setPage(p);
     } catch (e) {
       setError((e as Error).message);
@@ -5948,6 +6589,7 @@ function StoreView() {
     const sep = m.indexOf(' - ');
     const a = sep >= 0 ? m.slice(0, sep).trim() : '';
     const t = sep >= 0 ? m.slice(sep + 3).trim() : m;
+    anyRef.current = sep < 0;
     setArtist(a); setTitle(t);
     setChartPage(null);
     search(0, a, t);
@@ -5961,27 +6603,41 @@ function StoreView() {
   };
 
   const connect = async () => {
+    if (!status?.configured) { onOpenSettings(); return; }
     setBusy(true); setError('');
     try { await api.storeLogin(); await refreshStatus(); }
-    catch (e) { setError((e as Error).message); }
+    catch { setError('usdb login failed — check your username and password.'); onOpenSettings(); }
     finally { setBusy(false); }
   };
 
   const download = async (id: number, song?: StoreSong) => {
     try { await api.storeDownload(id, song); await refreshStatus(); }
-    catch (e) { setError((e as Error).message); }
+    catch (e) {
+      if (e instanceof TypeError) {
+        if (!pendingRef.current.some(p => p.id === id)) savePending([...pendingRef.current, { id, song }]);
+        return;
+      }
+      setError((e as Error).message);
+    }
   };
 
-  const jobFor = (id: number) => status?.jobs.find(j => j.id === id);
-  const jobs = [...(status?.jobs ?? [])].sort((a, b) => {
-    const rank = (s: string) => ({ downloading: 0, fetching: 1, queued: 2, done: 3, error: 4, cancelled: 5 }[s] ?? 6);
+  const heldJobs: StoreJob[] = pending
+    .filter(p => !status?.jobs.some(j => j.id === p.id))
+    .map(p => ({ id: p.id, status: 'waiting', message: 'offline — will start when reconnected', progress: null, song: p.song }));
+  const allJobs = [...(status?.jobs ?? []), ...heldJobs];
+  const jobFor = (id: number) => allJobs.find(j => j.id === id);
+  const jobs = [...allJobs].sort((a, b) => {
+    const rank = (s: string) => ({ downloading: 0, fetching: 1, waiting: 2, queued: 3, done: 4, error: 5, cancelled: 6 }[s] ?? 7);
     return rank(a.status) - rank(b.status);
   });
   const activeJobs = jobs.filter(j => !['done', 'error', 'cancelled'].includes(j.status));
   const finishedJobs = jobs.filter(j => ['done', 'error', 'cancelled'].includes(j.status)).slice(0, 8);
   const hasJobs = activeJobs.length > 0 || finishedJobs.length > 0;
 
-  const cancelJob = (id: number) => api.storeCancel(id).then(refreshStatus).catch(() => {});
+  const cancelJob = (id: number) => {
+    if (pendingRef.current.some(p => p.id === id)) savePending(pendingRef.current.filter(p => p.id !== id));
+    if (status?.jobs.some(j => j.id === id)) api.storeCancel(id).then(refreshStatus).catch(() => {});
+  };
   const clearJobs = () => api.storeClearJobs().then(refreshStatus).catch(() => {});
 
   const openChart = (type: 'singles' | 'songs' | 'albums') => {
@@ -6002,7 +6658,9 @@ function StoreView() {
       <div className="store-jobs">
         {activeJobs.map(j => (
           <div className="store-job" key={j.id}>
-            {j.status === 'downloading' ? <span className="spinner" /> : <span className="muted"><i className="bi bi-hourglass-split" /></span>}
+            {j.status === 'downloading' ? <span className="spinner" />
+              : j.status === 'waiting' ? <span className="muted" title="Waiting for connection"><i className="bi bi-wifi-off" /></span>
+              : <span className="muted"><i className="bi bi-hourglass-split" /></span>}
             <div className="grow">
               <div className="t" style={{ fontSize: 13 }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
               <div className="s muted small">{j.message}</div>
@@ -6054,6 +6712,32 @@ function StoreView() {
     </div>
   );
 
+  if (status && !status.loggedIn) return (
+    <div className="store-layout">
+      <div className="store-main store-locked">
+        <div className="store-locked-ph" aria-hidden>
+          <div className="store-locked-hero" />
+          <SkeletonStoreRows count={5} />
+        </div>
+        <div className="store-locked-overlay">
+          <div className="store-locked-card">
+            <div className="store-locked-icon"><i className="bi bi-shop" /></div>
+            <h2>Connect to USDB</h2>
+            <p className="muted">
+              {status.configured
+                ? 'Log in to usdb.animux.de to browse the catalogue and download songs straight into your library.'
+                : 'Add your usdb.animux.de login in Settings to browse the catalogue and download songs straight into your library.'}
+            </p>
+            <button className="btn primary" onClick={connect} disabled={busy}>
+              {busy ? 'Connecting…' : <><i className="bi bi-plug" /> Connect to USDB</>}
+            </button>
+            {error && <div className="notice error">{error}</div>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
   if (chartPage) {
     const ch = chartPage;
     return (
@@ -6078,7 +6762,8 @@ function StoreView() {
               </div>
               <div className="store-results chart-list">
                 {ch.data.entries.map(e => (
-                  <ChartRow key={e.position} entry={e}
+                  <ChartRow key={e.position} entry={e} owned={owns(e.artist, e.title)}
+                    preview={pv.stateFor(e.artist, e.title)} onPreview={() => pv.toggle(e.artist, e.title)}
                     onDownload={() => e.usdbId != null && download(e.usdbId, {
                       id: e.usdbId, artist: e.artist, title: e.title,
                       genre: '', year: '', edition: '', goldenNotes: '',
@@ -6129,7 +6814,7 @@ function StoreView() {
             ];
             return slides.length > 1 ? (
               <div id="store-hero">
-                <StoreHero slides={slides} jobFor={jobFor}
+                <StoreHero slides={slides} jobFor={jobFor} owns={owns} pv={pv}
                   onArtist={searchArtist} onDownload={download} />
               </div>
             ) : null;
@@ -6162,8 +6847,7 @@ function StoreView() {
               <div className="store-artists">
                 {storeArtists.map(a => (
                   <button key={a.artist} className="store-artist" onClick={() => searchArtist(a.artist)}>
-                    <img src={api.storeCoverUrl(a.sampleId)} alt="" loading="lazy"
-                      onError={e => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
+                    <FallbackCover className="store-artist-img" src={api.storeCoverUrl(a.sampleId)} seed={a.artist} />
                     <span className="artist-name">{a.artist}</span>
                     <span className="artist-count">{a.count} track{a.count === 1 ? '' : 's'}</span>
                   </button>
@@ -6202,7 +6886,8 @@ function StoreView() {
                   <>
                     <div className="store-results">
                       {sec.songs.map(s => (
-                        <StoreSongRow key={s.id} song={s} job={jobFor(s.id)}
+                        <StoreSongRow key={s.id} song={s} job={jobFor(s.id)} owned={owns(s.artist, s.title)}
+                    preview={pv.stateFor(s.artist, s.title)} onPreview={() => pv.toggle(s.artist, s.title, s.audioUrl)}
                           onDownload={() => download(s.id, s)} />
                       ))}
                     </div>
@@ -6224,7 +6909,8 @@ function StoreView() {
               <div className="section-title">New on usdb</div>
               <div className="store-results">
                 {featured.map(s => (
-                  <StoreSongRow key={s.id} song={s} job={jobFor(s.id)}
+                  <StoreSongRow key={s.id} song={s} job={jobFor(s.id)} owned={owns(s.artist, s.title)}
+                    preview={pv.stateFor(s.artist, s.title)} onPreview={() => pv.toggle(s.artist, s.title, s.audioUrl)}
                     onDownload={() => download(s.id, s)} />
                 ))}
               </div>
@@ -6243,7 +6929,8 @@ function StoreView() {
             <button className="btn small" disabled={searching || (result.songs.length < result.pageSize)} onClick={() => search(result.page + 1)}>Next →</button>
           </div>
           {result.songs.map(s => (
-            <StoreSongRow key={s.id} song={s} job={jobFor(s.id)}
+            <StoreSongRow key={s.id} song={s} job={jobFor(s.id)} owned={owns(s.artist, s.title)}
+                    preview={pv.stateFor(s.artist, s.title)} onPreview={() => pv.toggle(s.artist, s.title, s.audioUrl)}
               onDownload={() => download(s.id, s)} />
           ))}
           {result.songs.length === 0 && <div className="empty">No songs found.</div>}
@@ -6256,22 +6943,24 @@ function StoreView() {
   );
 }
 
-function ChartRow({ entry, onDownload, onSearchArtist }: {
-  entry: StoreChartEntry;
+function ChartRow({ entry, owned, preview, onPreview, onDownload, onSearchArtist }: {
+  entry: StoreChartEntry; owned?: boolean; preview?: PreviewState; onPreview?: () => void;
   onDownload: () => void;
   onSearchArtist: () => void;
 }) {
   return (
     <div className="store-row uk-row">
       <span className="uk-pos">{entry.position}</span>
-      {entry.image
-        ? <img className="store-cover" src={entry.image} alt="" loading="lazy" />
-        : <span className="store-cover chart-cover-ph"><i className="bi bi-music-note-beamed" /></span>}
+      {entry.kind === 'song' && onPreview
+        ? <PreviewCover src={entry.image} seed={entry.artist || entry.title} state={preview} onClick={onPreview} />
+        : <FallbackCover className="store-cover" src={entry.image} seed={entry.artist || entry.title} />}
       <div className="grow">
         <div className="t">{entry.artist} — {entry.title}</div>
         <div className="s muted small">{entry.kind === 'album' ? 'Album' : 'Single'}</div>
       </div>
-      {entry.usdbId != null ? (
+      {owned && entry.kind === 'song' ? (
+        <span className="badge owned"><i className="bi bi-check-circle-fill" /> In library</span>
+      ) : entry.usdbId != null ? (
         <button className="btn small primary" onClick={onDownload}>
           <i className="bi bi-download" /> usdb
         </button>
@@ -6286,8 +6975,10 @@ function ChartRow({ entry, onDownload, onSearchArtist }: {
   );
 }
 
-function StoreHero({ slides, jobFor, onArtist, onDownload }: {
+function StoreHero({ slides, jobFor, owns, pv, onArtist, onDownload }: {
   slides: (StoreSong | 'welcome')[];
+  pv: ReturnType<typeof useStorePreview>;
+  owns: (artist: string, title: string) => boolean;
   jobFor: (id: number) => StoreJob | undefined;
   onArtist: (name: string) => void;
   onDownload: (id: number, song?: StoreSong) => void;
@@ -6321,7 +7012,7 @@ function StoreHero({ slides, jobFor, onArtist, onDownload }: {
         </div>
       ) : (
         <div key={sl.id} className={`hero-slide ${i === idx ? 'active' : ''}`}
-          style={{ backgroundImage: `url(${api.storeCoverUrl(sl.id)})` }} />
+          style={{ backgroundImage: `url("${api.storeCoverUrl(sl.id)}")` }} />
       ))}
       {slide !== 'welcome' && <div className="hero-overlay" />}
       {slide !== 'welcome' && (() => {
@@ -6335,11 +7026,23 @@ function StoreHero({ slides, jobFor, onArtist, onDownload }: {
             <button className="hero-artist-link" onClick={() => onArtist(s.artist)}>{s.artist}</button>
             <div className="hero-title-lg">{s.title}</div>
             <div className="hero-meta-lg">{meta}</div>
-            <button className="hero-dl-btn"
-              disabled={!!downloading || job?.status === 'done'}
-              onClick={() => onDownload(s.id, s)}>
-              {job?.status === 'done' ? <><i className="bi bi-check-lg" /> Downloaded</> : downloading ? job!.status : <><i className="bi bi-download" /> Download</>}
+            <div className="hero-btns">
+            <button className="hero-dl-btn ghost" onClick={() => pv.toggle(s.artist, s.title, s.audioUrl)}>
+              {(() => {
+                const st = pv.stateFor(s.artist, s.title);
+                return st === 'playing' ? <><i className="bi bi-stop-fill" /> Stop</>
+                  : st === 'loading' ? <><i className="bi bi-arrow-repeat uq-spin" /> Loading</>
+                  : st === 'none' ? <><i className="bi bi-volume-mute" /> No preview</>
+                  : <><i className="bi bi-play-fill" /> Preview</>;
+              })()}
             </button>
+            <button className="hero-dl-btn"
+              disabled={!!downloading || job?.status === 'done' || (!job && owns(s.artist, s.title))}
+              onClick={() => onDownload(s.id, s)}>
+              {job?.status === 'done' ? <><i className="bi bi-check-lg" /> Downloaded</> : downloading ? job!.status
+                : owns(s.artist, s.title) ? <><i className="bi bi-check-circle-fill" /> In your library</> : <><i className="bi bi-download" /> Download</>}
+            </button>
+            </div>
           </div>
         );
       })()}
@@ -6359,14 +7062,15 @@ function StoreHero({ slides, jobFor, onArtist, onDownload }: {
   );
 }
 
-function StoreSongRow({ song, job, onDownload }: {
-  song: StoreSong; job?: StoreJob; onDownload: () => void;
+function StoreSongRow({ song, job, owned, preview, onPreview, onDownload }: {
+  song: StoreSong; job?: StoreJob; owned?: boolean; preview?: PreviewState; onPreview?: () => void; onDownload: () => void;
 }) {
   const downloading = job && !['done', 'error', 'cancelled'].includes(job.status);
   return (
-    <div className="store-row">
-      <img className="store-cover" src={api.storeCoverUrl(song.id)} alt="" loading="lazy"
-        onError={e => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
+    <div className={`store-row${owned && !job ? ' owned' : ''}`}>
+      {onPreview
+        ? <PreviewCover src={api.storeCoverUrl(song.id)} seed={song.artist || song.title} state={preview} onClick={onPreview} />
+        : <FallbackCover className="store-cover" src={api.storeCoverUrl(song.id)} seed={song.artist || song.title} />}
       <div className="grow">
         <div className="t">{song.artist} — {song.title}</div>
         <div className="s">
@@ -6375,11 +7079,15 @@ function StoreSongRow({ song, job, onDownload }: {
         </div>
         {job && <div className="s">{job.message}{job.progress != null ? ` ${job.progress}%` : ''}</div>}
       </div>
-      <button className="btn small primary"
-        disabled={!!downloading || job?.status === 'done'}
-        onClick={onDownload}>
-        {job?.status === 'done' ? 'Downloaded' : downloading ? job!.status : 'Download'}
-      </button>
+      {owned && !job ? (
+        <span className="badge owned" title="You already have this song"><i className="bi bi-check-circle-fill" /> In library</span>
+      ) : (
+        <button className="btn small primary"
+          disabled={!!downloading || job?.status === 'done'}
+          onClick={onDownload}>
+          {job?.status === 'done' ? 'Downloaded' : downloading ? job!.status : 'Download'}
+        </button>
+      )}
     </div>
   );
 }
