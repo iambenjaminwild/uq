@@ -45,6 +45,17 @@
   log in. Job errors are listed under the job card.
 - yt-dlp+ffmpeg are already in the Docker image; from source you need them
   on `PATH`.
+- Taps made offline are queued on the device and sent on reconnect; server
+  jobs pause on network loss and resume automatically — a stalled job is
+  usually still alive, check Store → jobs before retrying.
+
+## Songs show NO AUDIO / won't queue
+
+- The chart references audio that's missing from `songsDir`. Open the song
+  → **Find audio** downloads the YouTube source the chart was timed to and
+  relinks it (needs internet + yt-dlp/ffmpeg).
+- Enable **Find missing audio automatically** under Settings →
+  Integrations to fix these as they're scanned.
 
 ## Phone as mic won't start
 

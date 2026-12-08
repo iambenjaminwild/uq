@@ -2,10 +2,11 @@
 
 ## Artists tab
 
-One card per artist — grouped after cleaning lint prefixes, so `★N Sync`
-and `N Sync` merge into a single artist. Each card shows an artist photo
-(Deezer → MusicBrainz/Wikipedia → local song cover → gradient placeholder
-with initials) and the song count.
+One card per artist — grouped by **primary artist**, so `Artist feat. X`,
+`Artist vs. X` and `Artist x X` all count towards `Artist`, and lint
+prefixes like `★N Sync` merge into a single artist. Each card shows an
+artist photo (Deezer → MusicBrainz/Wikipedia → local song cover →
+gradient placeholder with initials) and the song count.
 
 ## Artist profile
 
@@ -21,5 +22,7 @@ Tapping a card opens the artist sheet (swipe-down dismiss):
 ## Albums tab
 
 Albums group by `#ALBUM` + artist, sorted alphabetically with a cover from
-the first song that has one (gradient placeholder otherwise). Tap to
-expand the track list inline.
+the first song that has one (placeholder generated from the artist name
+otherwise). Tap to expand the track list inline. With MusicBrainz enabled
+in Integrations, **fill album info** backfills missing album details —
+earliest official studio album, falling back to soundtrack/EP/single.

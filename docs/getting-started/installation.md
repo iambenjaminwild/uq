@@ -77,6 +77,13 @@ On first run UQ generates a **host PIN** (server-side `host.pin` setting —
 set it under Settings → Host). PIN-gated actions: remote USDX commands,
 queue reordering, playlist writes, memory uploads, the video-fetch job.
 
+## Installable app
+
+UQ ships as a PWA — guests can **Add to Home Screen** for a full-screen
+icon (with iOS splash screens generated for every device size). On iOS
+this is also what enables web-push notifications and camera/mic features.
+No app-store build needed.
+
 ## Reverse proxy / HTTPS
 
 UQ works fine on plain LAN HTTP for everything **except** the phone-as-mic

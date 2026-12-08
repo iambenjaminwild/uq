@@ -41,5 +41,6 @@ Typical locations:
 
 ## Guests
 
-Nothing. A browser and the Wi-Fi password. On iOS, adding UQ to the home
-screen gives it a full-screen PWA with push notifications.
+Nothing. A browser and the Wi-Fi password. UQ is an installable PWA —
+"Add to Home Screen" gives guests a full-screen app icon, and on iOS it's
+required for web-push notifications and the phone-as-mic lab.

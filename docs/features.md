@@ -6,8 +6,12 @@ and the **patched build** from `tools/usdx-patch`.
 | Feature | Stock USDX | Patched USDX | Other needs |
 |---|:---:|:---:|---|
 | Browse/search/filter library | — | — | — |
+| Grid / list / stacked-carousel views | — | — | — |
+| Duet grouping & variants | — | — | — |
 | Audio previews (seek/stream) | — | — | — |
 | Song details, covers, metadata | — | — | — |
+| Media health (NO AUDIO, Find audio, backgrounds, video picker) | — | — | yt-dlp+ffmpeg for fetches |
+| Installable PWA (iOS splash screens) | — | — | — |
 | Vote + queue for guests | — | — | — |
 | `Party Queue.upl` push | ✅ | ✅ | Writable playlists dir |
 | Playlist manager (.upl) | ✅ | ✅ | Writable playlists dir |
@@ -20,6 +24,7 @@ and the **patched build** from `tools/usdx-patch`.
 | Autopilot (auto-queue when empty) | — | — | — |
 | Queue ETA | — | — | — |
 | Store downloads (usdb) | ✅ | ✅ | usdb account, yt-dlp+ffmpeg |
+| Store previews, tolerant search, offline/resilient downloads | ✅ | ✅ | usdb account |
 | Cover art fetch | ✅ | ✅ | Internet |
 | Music video fetch | ✅ | ✅ | yt-dlp+ffmpeg, ~35 MB/song |
 | MusicBrainz fix/metadata | ✅ | ✅ | Internet; Integrations on |

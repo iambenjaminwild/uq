@@ -10,28 +10,50 @@ add a song on any phone and it appears for everyone via the socket.
 - Filter chips: **language**, **genre**, **decade**, **tag**, plus a
   **favourites** toggle (★, stored per device).
 - Sort modes: title, artist, year, BPM, votes, recently added.
-- Grid / list view toggle. Pull-to-refresh on mobile re-scans the library.
+- View modes: **grid**, **list** and a **stacked carousel** — swipe, drag,
+  arrow keys or trackpad through large cover cards (optional auto-play of
+  song previews, under Settings → Playback).
+- Pull-to-refresh on mobile re-scans the library.
 
 ## Song rows & cards
 
 Badges on a song tell you a lot at a glance: language, DUET, EXPLICIT,
-vote count, queued, previously-sung mic, your favourite star, and a gold
-**🏆 best-ever score** once USDX's score database has been synced.
+vote count, queued, previously-sung mic, your favourite star, a gold
+**🏆 best-ever score** once USDX's score database has been synced, and a
+red **NO AUDIO** badge when the chart has no audio file (see
+[media health](#media-health) below).
+
+**Duets are grouped** — when a song exists as both a solo and a duet chart,
+the list shows one card with a `+ DUET` badge; the song sheet switches
+between the grouped copies (duet, live and other variants).
 
 ## The song sheet
 
 Tapping a song opens a bottom sheet (swipe down to close on mobile):
 
 - **Cover/background art**, metadata (album, genre, year, BPM, composer,
-  creator, length, tags, file), and best-ever score.
+  creator, length, tags, file), and best-ever score. Songs without art get
+  a placeholder cover generated from the artist name.
 - **Audio preview** — stream from the file, seek anywhere.
-- **More by this artist** — a horizontal strip of their other songs.
-- **Versions** — alternate copies (duet/solo variants) are linked; you can
-  link another copy by hand.
+- **More by this artist** — an animated horizontal strip of their other
+  songs.
+- **Versions** — alternate copies (duet/solo/live variants) are grouped
+  under one card with a switch; you can link another copy by hand.
 - **Queue / vote / favourite** actions, add-to-playlist menu.
-- Edit tools: metadata fix via **MusicBrainz**, fetch cover art, fetch the
-  music video (USDB `v=` references become local mp4s), feat.-artist
-  normaliser, delete to trash.
+- Edit tools: metadata fix via **MusicBrainz**, fetch cover art, **Find
+  audio** for songs missing it, pick or hide the music video, fetch
+  backgrounds, feat.-artist normaliser, delete to trash.
+
+## Media health
+
+Songs flagged **NO AUDIO** can't be queued until fixed — **Find audio**
+downloads the YouTube audio the chart was timed to (falling back to a
+search) and relinks the chart. **Backgrounds** come from an HD frame of
+the song's music video or a large artist photo. Music videos can be picked
+per song from ranked YouTube matches (title, channel, official-video flag,
+length vs your audio), hidden per song or all at once. Automatic fetching
+of audio / backgrounds / videos is opt-in under Settings → Integrations;
+progress shows as media jobs in Settings → Library & backup.
 
 ## Keyboard shortcuts (desktop)
 

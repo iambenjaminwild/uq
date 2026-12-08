@@ -8,6 +8,7 @@ The gear opens a page-style settings sheet. Main page groups:
 - **Accent picker** — colour swatches writing the app's accent vars,
   stored per device; reset restores the default violet.
 - Hide music-video previews in the song view.
+- Auto-play song previews while browsing the stacked carousel.
 
 ## Notifications
 
@@ -17,7 +18,9 @@ The gear opens a page-style settings sheet. Main page groups:
 
 ## Features (sub-pages)
 
-- **Integrations** — MusicBrainz/artist info, cover art, page visibility.
+- **Integrations** — MusicBrainz/artist info, cover art, page visibility,
+  album-info fill, and automatic media fetching (missing audio, backgrounds,
+  music videos — see [media health](songs.md#media-health)).
 - **Queue link** — auto-sync, auto-play, fair queue, max per singer,
   autopilot.
 - **Host controls** — approvals, PIN, welcome flow.
@@ -27,8 +30,9 @@ The gear opens a page-style settings sheet. Main page groups:
   page so you can always see if the heartbeat is arriving.
 - **Accessibility** — reduce motion, larger text, higher contrast,
   AMOLED black.
-- **Library & backup** — rescan, cover fetcher, music-video job, feat
-  scanner, cleanup/trash, backups.
+- **Library & backup** — rescan, cover fetcher, music-video job, media
+  jobs (audio/background/video progress), per-song and bulk video
+  show/hide, feat scanner, cleanup/trash, backups.
 - **Labs** — experimental features (jumbotron extras, mic, photos,
   roulette, recap, remote, suggester, cleanup).
 - **Tabs** — hide nav entries you don't use, per device.

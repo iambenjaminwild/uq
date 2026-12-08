@@ -10,7 +10,12 @@ Socket.IO carries realtime state (`party`, `usdxNow`, `toast`, `react`,
 |---|---|
 | `GET /api/library` · `GET/PUT/DELETE /api/library/:id` | Songs, detail, tag edit, trash |
 | `GET /api/library/feat-scan` · `POST …/normalize-artist` | Featuring-artist lint |
-| `GET /api/library-videos` · `POST /api/library-videos/fetch` | Video coverage + fetch job |
+| `GET /api/library-videos` · `POST /api/library-videos/fetch` · `PUT …/enabled` | Video coverage, fetch job, bulk show/hide |
+| `GET /api/library/:id/video-search` · `POST …/video` | Ranked YouTube matches, pick a video |
+| `GET /api/library-audio` · `POST …/fetch` | Missing-audio report + Find-audio job |
+| `GET /api/library-backgrounds` · `POST …/fetch` | Background coverage + fetch job |
+| `GET /api/library-albums/fill` · `POST …/fill` | MusicBrainz album-info backfill |
+| `PUT/DELETE /api/library/:id/variants` | Grouped copies (duet/live variants) |
 | `GET /api/lyrics/:id` | Phrase-timed lyric lines `{t, text}` |
 | `GET /media/{audio,cover,background,video}/:id` | Streams (Range on audio) |
 
@@ -30,13 +35,15 @@ Socket.IO carries realtime state (`party`, `usdxNow`, `toast`, `react`,
 | `POST …/queue/:songId/{move,release,claim}` | Reorder, open a slot, take it |
 | `POST /api/party/swap*` | Request / answer / cancel swaps |
 | `POST /api/party/battle{,/vote,/cancel}` | Vote battles |
+| `POST /api/party/queue/bulk` · `…/queue/clear` · `POST …/requests/:id/approve` | Bulk queue, clear, approval mode |
+| `POST /api/reactions` | Floating emoji for the jumbotron |
 | `POST /api/party/{push,nowplaying,name}` | Playlist push, NP override, voter name |
 
 ## Players & stats
 
 | Route | Notes |
 |---|---|
-| `GET/POST /api/players` · `DELETE /api/players/:id` | Roster (join code enforced when gated) |
+| `GET/POST /api/players` · `PATCH/DELETE /api/players/:id` | Roster (join code enforced when gated); approve/host actions |
 | `GET /api/players/:name/profile` | Stats, badges, history, genres |
 | `GET /api/history` · `GET /api/leaderboard` | Sings + boards/achievements |
 | avatar endpoints | Presets, uploads |
@@ -53,7 +60,7 @@ Socket.IO carries realtime state (`party`, `usdxNow`, `toast`, `react`,
 | Route | Notes |
 |---|---|
 | `GET /api/playlists` + CRUD | `.upl` management |
-| `GET/POST /api/store/*` | Browse, charts, download jobs, login |
+| `GET/POST /api/store/*` | Browse, artists, featured, charts, tolerant search, 10s `preview-audio`, download jobs, login, cancel |
 | `POST /api/push/{subscribe,unsubscribe}` · `GET /api/push/key` | Web push (VAPID) |
 | `GET/POST /api/memories*` | Photo-memory bank (lab) |
 | `GET /api/mic/stream` | Phone-mic PCM relay (lab) |
@@ -61,4 +68,4 @@ Socket.IO carries realtime state (`party`, `usdxNow`, `toast`, `react`,
 | `GET /api/qr.png` · `GET /api/status` · `GET /api/health` | Join QR, bridge status, liveness |
 | `GET/POST /api/trash*` · `GET/POST /api/backup*` | Trash restore, backups |
 | `POST /api/host/verify` | PIN check |
-| `GET /api/labs/{recap,cleanup,suggest,roulette}` | Lab features |
+| `GET/POST /api/labs/{recap,cleanup,suggest,roulette,llm-test}` + `…/cleanup/suggest`, `…/roulette/queue` | Lab features |
