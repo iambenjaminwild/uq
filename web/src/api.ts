@@ -68,6 +68,10 @@ export interface QueueItem {
   /** song hidden until it starts — "???" on queue + jumbotron */
   mystery?: boolean;
   autoDj?: boolean;
+  /** queued off-theme during a themed round */
+  offTheme?: boolean;
+  /** mystery duet — partner hidden as ??? until the song starts */
+  mysteryPartner?: boolean;
 }
 
 export interface SwapRequest {
@@ -134,11 +138,20 @@ export interface PartyState {
   /** Present when the room-code gate is on — shown on the jumbotron. */
   joinCode?: string;
   /** active trivia round (jackbox-style) — null when none */
-  trivia?: { id: string; songId: string; options: string[]; endsAt: number; answerCount: number;
+  trivia?: { id: string; kind?: 'cover' | 'year' | 'lyric'; songId: string; options: string[]; endsAt: number; answerCount: number;
+    prompt?: string;
     artist?: string; title?: string; correct?: number; reveal?: { winners: string[]; fastest: string | null } } | null;
   triviaScores?: { name: string; pts: number }[];
   /** songId → owner name for claimed signature songs */
   signatures?: Record<string, string>;
+  /** active themed round (host-set, auto-expires) */
+  theme?: { label: string; kind: string; until: number };
+  /** king/queen of the mic — highest single score on record */
+  crown?: { name: string; score: number };
+  /** live crowd rating while a song plays */
+  crowd?: { avg: number; count: number; series: { t: number; v: number }[] };
+  /** per-player accuracy trajectory (patch 1.5) — name → [{t,acc}] */
+  accTraj?: Record<string, { t: number; acc: number }[]>;
 }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -369,7 +382,7 @@ export interface Labs {
   enabled: boolean;
   suggester: boolean; cleanup: boolean; remote: boolean;
   jumbotron: boolean; reactions: boolean; recap: boolean; roulette: boolean;
-  mic: boolean; photos: boolean; teams: boolean; sharecard: boolean; predict: boolean;
+  mic: boolean; photos: boolean; teams: boolean; sharecard: boolean; predict: boolean; autoplay: boolean;
 }
 
 export interface HistoryEntry {
@@ -608,8 +621,14 @@ export const api = {
   getAvatarPresets: () =>
     req<{ presets: { index: number; available: boolean }[] }>('GET', '/api/players/avatar-presets'),
   presetAvatarUrl: (n: number) => `/api/players/avatar-presets/${n}/image`,
-  triviaStart: () => req<{ ok: boolean }>('POST', '/api/trivia/start', {}),
+  triviaStart: (kind?: string) => req<{ ok: boolean }>('POST', '/api/trivia/start', { kind: kind ?? 'cover' }),
   queueMystery: () => req<{ ok: boolean }>('POST', '/api/party/queue/mystery', {}),
+  queueMysteryDuet: (playerId: string, name: string) =>
+    req<{ ok: boolean }>('POST', '/api/party/queue/mystery-duet', { playerId, name }),
+  partyRate: (v: number) => req<{ ok: boolean }>('POST', '/api/party/rate', { voterId: voterId(), name: voterName(), v }),
+  partyTheme: (kind: string, value: string, minutes: number) =>
+    req<{ ok: boolean; label?: string }>('POST', '/api/party/theme', { kind, value, minutes }),
+  partyThemeClear: () => req<{ ok: boolean }>('DELETE', '/api/party/theme'),
   battleAdd: (songIds: string[]) =>
     req<{ ok: boolean }>('POST', '/api/party/battle/add', { songIds }),
   triviaAnswer: (idx: number) =>

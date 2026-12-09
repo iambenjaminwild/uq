@@ -45,10 +45,10 @@ index 9f8300b..b10bc3e 100644
              begin
 diff --git a/src/base/UNowPlaying.pas b/src/base/UNowPlaying.pas
 new file mode 100644
-index 0000000..c5aa0e3
+index 0000000..0848376
 --- /dev/null
 +++ b/src/base/UNowPlaying.pas
-@@ -0,0 +1,240 @@
+@@ -0,0 +1,243 @@
 +{*
 + * Now-playing reporter for external integrations (e.g. UltraQueue).
 + *
@@ -70,7 +70,7 @@ index 0000000..c5aa0e3
 +procedure ReportNowPlaying(const Song: TSong);
 +procedure ReportNowPlayingPos(const Seconds: double; const Scores, LineScores, GoldScores: array of integer;
 +  const Names: array of UTF8String; const Accuracies, MicColors: array of integer;
-+  const Phrase, Phrase2: integer; const Paused: boolean);
++  const MicLevels: array of integer; const Phrase, Phrase2: integer; const Paused: boolean);
 +procedure ReportNowPlayingResult(const PlayerLines: UTF8String);
 +procedure ReportNowPlayingScreen(const Screen: UTF8String);
 +procedure ReportNowPlayingIdle;
@@ -89,7 +89,7 @@ index 0000000..c5aa0e3
 +const
 +  { Bridge protocol version — bump on any key/format change. Reported in
 +    every state file so UltraQueue can tell which patch build is running. }
-+  PATCH_VERSION = '1.4';
++  PATCH_VERSION = '1.5';
 +  STATE_FILE_NAME = 'usdx-nowplaying.json';
 +
 +var
@@ -180,7 +180,7 @@ index 0000000..c5aa0e3
 +  stays complete. }
 +procedure ReportNowPlayingPos(const Seconds: double; const Scores, LineScores, GoldScores: array of integer;
 +  const Names: array of UTF8String; const Accuracies, MicColors: array of integer;
-+  const Phrase, Phrase2: integer; const Paused: boolean);
++  const MicLevels: array of integer; const Phrase, Phrase2: integer; const Paused: boolean);
 +var
 +  C: UTF8String;
 +  FS: TFormatSettings;
@@ -225,6 +225,9 @@ index 0000000..c5aa0e3
 +      C := C + 'p' + IntToStr(I + 1) + 'acc=' + IntToStr(Accuracies[I]) + #10;
 +    if (I <= High(MicColors)) and (MicColors[I] >= 1) then
 +      C := C + 'p' + IntToStr(I + 1) + 'color=' + IntToStr(MicColors[I]) + #10;
++    // patch 1.5: live mic amplitude 0-100 — who's actually singing
++    if (I <= High(MicLevels)) and (MicLevels[I] > 0) then
++      C := C + 'p' + IntToStr(I + 1) + 'mic=' + IntToStr(MicLevels[I]) + #10;
 +  end;
 +  // legacy fields for older UltraQueue builds
 +  if (N >= 0) and (Scores[0] > 0) then
@@ -291,10 +294,10 @@ index 0000000..c5aa0e3
 +end.
 diff --git a/src/base/URemoteCommands.pas b/src/base/URemoteCommands.pas
 new file mode 100644
-index 0000000..497690f
+index 0000000..43d97de
 --- /dev/null
 +++ b/src/base/URemoteCommands.pas
-@@ -0,0 +1,983 @@
+@@ -0,0 +1,988 @@
 +{*
 + * Remote command bridge for external integrations (e.g. UltraQueue).
 + *
@@ -356,6 +359,7 @@ index 0000000..497690f
 +  ULog,
 +  UMusic,
 +  UNowPlaying,
++  URecord,
 +  UNote,
 +  UPathUtils,
 +  UScreenSingController,
@@ -1173,7 +1177,7 @@ index 0000000..497690f
 +  FS: TFileStream;
 +  Buf, CurScreen: UTF8String;
 +  I, N, Ph, Ph2: integer;
-+  TScores, TLines, TGolds, TAccs, TColors: array of integer;
++  TScores, TLines, TGolds, TAccs, TColors, TMics: array of integer;
 +  TNames: array of UTF8String;
 +begin
 +  NowTicks := SDL_GetTicks;
@@ -1201,7 +1205,7 @@ index 0000000..497690f
 +    if N > 6 then N := 6;
 +    SetLength(TScores, N); SetLength(TLines, N);
 +    SetLength(TGolds, N); SetLength(TNames, N);
-+    SetLength(TAccs, N); SetLength(TColors, N);
++    SetLength(TAccs, N); SetLength(TColors, N); SetLength(TMics, N);
 +    for I := 0 to N - 1 do
 +    begin
 +      TScores[I] := Player[I].ScoreTotalInt;
@@ -1211,6 +1215,10 @@ index 0000000..497690f
 +      // patch 1.3: note-hit % live meter + USDX mic colour for the duel bar
 +      TAccs[I] := LiveAccuracy(I);
 +      TColors[I] := Ini.PlayerColor[I];
++      // patch 1.5: live mic amplitude for "who's actually singing"
++      if (I <= High(AudioInputProcessor.Sound)) and
++         Assigned(AudioInputProcessor.Sound[I]) then
++        TMics[I] := Round(AudioInputProcessor.Sound[I].MaxSampleVolume * 100);
 +    end;
 +    // phrase index per track feeds the live pitch-duel overlay (per-line gains)
 +    Ph := -1; Ph2 := -1;
@@ -1219,7 +1227,7 @@ index 0000000..497690f
 +    if Assigned(CurrentSong) and (Length(CurrentSong.Tracks) > 1) then
 +      Ph2 := CurrentSong.Tracks[1].CurrentLine;
 +    UNowPlaying.ReportNowPlayingPos(LyricsState.GetCurrentTime,
-+      TScores, TLines, TGolds, TNames, TAccs, TColors, Ph, Ph2,
++      TScores, TLines, TGolds, TNames, TAccs, TColors, TMics, Ph, Ph2,
 +      Assigned(ScreenSing) and ScreenSing.Paused);
 +    LastScreenName := 'sing';
 +  end

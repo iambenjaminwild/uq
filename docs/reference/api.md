@@ -40,7 +40,11 @@ Socket.IO carries realtime state (`party`, `usdxNow`, `toast`, `react`,
 | `POST /api/party/queue/bulk` · `…/queue/clear` · `POST …/requests/:id/approve` | Bulk queue, clear, approval mode |
 | `POST /api/reactions` | Floating emoji for the jumbotron |
 | `POST /api/party/{push,nowplaying,name}` | Playlist push, NP override, voter name |
-| `POST /api/trivia/start` · `…/answer` | Jumbotron trivia rounds — `party.trivia` in the snapshot carries the round |
+| `POST /api/trivia/start` · `…/answer` | Jumbotron trivia rounds (`kind`: `cover`/`year`/`lyric`) — `party.trivia` carries the round |
+| `POST /api/party/queue/mystery` · `…/mystery-duet` | Server-picked masked queue entries — mystery duet also hides the partner (`???` until start) |
+| `POST /api/party/rate` | Live 1–5 crowd rating while a song plays → `party.crowd` (avg + sparkline series) |
+| `POST/DELETE /api/party/theme` | Themed rounds (decade/genre/playlist/ai) — `party.theme`, off-theme queue flags, +3 ladder bonus |
+| `party.crown` · `party.accTraj` | King/Queen of the mic (best score on record) + per-player accuracy trajectory (patch 1.5) |
 | `PATCH /api/players/:id` | name/color/usdxName/team/favorites/signature |
 
 ## Players & stats

@@ -6,9 +6,14 @@ USDX source checkout, rebuild `game/ultrastardx` (`ultrastardx.exe` on
 Windows), and install it over your USDX install — see the platform recipes
 below.
 
-**Patch protocol version: 1.4** — the bridge reports `patchver=` in every
+**Patch protocol version: 1.5** — the bridge reports `patchver=` in every
 state file, and UltraQueue shows it in Settings → UltraStar Deluxe bridge.
 Older builds report nothing (UQ shows "stock/legacy patch").
+
+**1.5 changes:**
+- Mic amplitude: `p<n>mic=` reports each singer's live mic peak (0–100) from
+  `TCaptureBuffer.MaxSampleVolume` — UQ shows a pulsing "actually singing"
+  dot on the duel bar so phantom singers (shared/idle mics) are obvious
 
 **1.4 changes:**
 - Per-note hit log: `p<n>notes=` carries a live `1`/`0` bitmask, one char per

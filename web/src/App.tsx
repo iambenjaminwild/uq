@@ -179,7 +179,7 @@ export default function App() {
   const [labs, setLabs] = useState<Labs>({
     enabled: false, suggester: false, cleanup: false, remote: false,
     jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false,
-    teams: false, sharecard: false, predict: false,
+    teams: false, sharecard: false, predict: false, autoplay: false,
   });
   const [profileFor, setProfileFor] = useState<string | null>(null);
   const [rouletteOpen, setRouletteOpen] = useState(false);
@@ -1033,7 +1033,7 @@ export default function App() {
         )}
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected}
           favorites={favorites} activePlayer={activePlayer} amHost={amHost} onToast={showToast} />}
-        {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} shareCard={labs.enabled && labs.sharecard} />}
+        {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} shareCard={labs.enabled && labs.sharecard} crown={party?.crown} />}
         {tab === 'store' && <StoreView songs={songs} onOpenSettings={() => { setSettingsFocus('usdb'); setShowSettings(true); }} />}
       </main>
 
@@ -2804,6 +2804,8 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
               label="Share card" desc="Score-screen results become a shareable image — tap Share card on the result view to save or send it." />
             <Toggle on={labs.predict} disabled={!labs.enabled} onChange={() => toggleLab('predict')}
               label="Audience predictions" desc="Guests bet on each song as it starts — duets ask who wins, solos over/under 7,000. Correct picks score points." />
+            <Toggle on={labs.autoplay} disabled={!labs.enabled} onChange={() => toggleLab('autoplay')}
+              label="Hands-off party (autoplay)" desc="The queue runs itself — after each song's score screen, the next queued track starts automatically. Nobody touches the host machine." />
 
           </div>
           {labs.enabled && labs.mic && (
@@ -3611,7 +3613,10 @@ function TriviaCard({ party }: { party: PartyState | null }) {
   }
   return (
     <div className="trivia-card">
-      <div className="trivia-card-head"><i className="bi bi-patch-question-fill" /> TRIVIA — who sings this? <b>{left}s</b></div>
+      <div className="trivia-card-head"><i className="bi bi-patch-question-fill" /> TRIVIA — {t.kind === 'year' ? 'what year?' : t.kind === 'lyric' ? 'finish the lyric' : 'who sings this?'} <b>{left}s</b></div>
+      {(t.prompt || t.kind === 'year') && (
+        <div className="trivia-prompt">{t.kind === 'year' ? `${t.artist} — ${t.title}` : `“${t.prompt}…”`}</div>
+      )}
       <div className="trivia-card-opts">
         {t.options.map((o, i) => (
           <button key={i} className={`chip${picked === i ? ' active' : ''}`} disabled={picked !== null}
@@ -4019,7 +4024,7 @@ function RecapModal({ onClose }: { onClose: () => void }) {
 // ---------- Charts & achievements ----------
 
 /** Full-page leaderboard — a hidden tab (no nav button) reached from the Players sheet. */
-function LeaderboardView({ onProfile, shareCard }: { onProfile: (name: string) => void; shareCard?: boolean }) {
+function LeaderboardView({ onProfile, shareCard, crown }: { onProfile: (name: string) => void; shareCard?: boolean; crown?: { name: string; score: number } | null }) {
   const [data, setData] = useState<LeaderboardData | null>(null);
   const [err, setErr] = useState('');
 
@@ -4061,7 +4066,12 @@ function LeaderboardView({ onProfile, shareCard }: { onProfile: (name: string) =
                   {boards[k].slice(0, 6).map((r, i) => (
                     <div className={`board-row${i === 0 ? ' top' : ''}`} key={r.name}>
                       <span className="board-rank">{i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span>
-                      <span className="pname grow" onClick={() => onProfile(r.name)}>{r.name}</span>
+                      <span className="pname grow" onClick={() => onProfile(r.name)}>
+                        {r.name}
+                        {crown && crown.name === r.name && (
+                          <em className="lb-you crown-tag" title={`King/Queen of the mic — best score on record (${crown.score.toLocaleString()})`}> 👑</em>
+                        )}
+                      </span>
                       <span className="board-val">{r.value.toLocaleString()}</span>
                     </div>
                   ))}
@@ -4097,7 +4107,7 @@ function LeaderboardView({ onProfile, shareCard }: { onProfile: (name: string) =
                 {[...data.profileSummaries!].sort((a, b) => b.songs - a.songs || b.best - a.best).map(s => (
                   <div className="mini-song" key={s.name} onClick={() => onProfile(s.name)}>
                     <div className="grow">
-                      <div className="t">{s.name}</div>
+                      <div className="t">{s.name}{crown && crown.name === s.name ? ' 👑' : ''}</div>
                       <div className="s">{s.songs} songs · best {s.best.toLocaleString()} · avg {s.avg.toLocaleString()} · {s.earnedCount} badges</div>
                     </div>
                     <i className="bi bi-chevron-right" />
@@ -4473,6 +4483,7 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
   // decides the phrase winner — solo singers get self-calibrating verdicts.
   const phraseRef = useRef({ lkey: '', prev: [] as number[], prevGold: [] as number[], gains: [] as number[], rounds: [] as number[] });
   const [verdict, setVerdict] = useState<{ id: number; text: string; cls: string } | null>(null);
+  const triviaKindIdx = useRef(0);
   const duelKey = np ? `${np.artist}|${np.title}` : 'idle';
   useEffect(() => {
     phraseRef.current = { lkey: '', prev: [], prevGold: [], gains: [], rounds: [] };
@@ -4607,8 +4618,12 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
 
   // trivia: the slide asks the server to start a round when none is running
   useEffect(() => {
-    if (slide === 'trivia' && cfg.trivia && !party?.trivia && !np && !res)
-      api.triviaStart().catch(() => {});
+    if (slide === 'trivia' && cfg.trivia && !party?.trivia && !np && !res) {
+      // rotate through the three round types — cover / year / lyric
+      const kinds = ['cover', 'year', 'lyric'];
+      const kind = kinds[triviaKindIdx.current++ % kinds.length];
+      api.triviaStart(kind).catch(() => {});
+    }
   }, [slide, cfg.trivia, party?.trivia, np, res]);
 
   // next-up announcer: speechSynthesis on this TV device only
@@ -4735,9 +4750,9 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
                   {live.length === 2 && (
                     <div className="jumbo-duel">
                       <div className="jumbo-duel-head">
-                        <span className="duel-name p1">{micColor(live[0].color) && <i className="mic-dot" style={{ background: micColor(live[0].color) }} />}{p1Name}</span>
+                        <span className="duel-name p1">{micColor(live[0].color) && <i className="mic-dot" style={{ background: micColor(live[0].color) }} />}{p1Name}{(live[0].mic ?? 0) > 15 && <i className="mic-live" title="mic live" />}</span>
                         <span className="duel-tag">PITCH DUEL</span>
-                        <span className="duel-name p2">{micColor(live[1].color) && <i className="mic-dot" style={{ background: micColor(live[1].color) }} />}{p2Name}</span>
+                        <span className="duel-name p2">{micColor(live[1].color) && <i className="mic-dot" style={{ background: micColor(live[1].color) }} />}{p2Name}{(live[1].mic ?? 0) > 15 && <i className="mic-live" title="mic live" />}</span>
                       </div>
                       <div className="duel-bar">
                         <div className="duel-half p1" style={{ width: `${(live[0].score / Math.max(1, live[0].score + live[1].score)) * 50}%` }} />
@@ -4812,6 +4827,39 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
                       ))}
                     </div>
                   )}
+                  {/* crowd rating sparkline + per-player accuracy curves */}
+                  {(() => {
+                    const series = party?.crowd?.series ?? [];
+                    const traj = party?.accTraj ?? {};
+                    const trajNames = Object.keys(traj).filter(n => traj[n].length > 3);
+                    if (!series.length && !trajNames.length) return null;
+                    const W = 560, H = 90;
+                    const pts = (arr: { t: number; v: number }[], maxT: number, maxV: number) =>
+                      arr.map(p => `${(p.t / Math.max(1, maxT)) * W},${H - (p.v / maxV) * H}`).join(' ');
+                    const maxT = Math.max(30, ...series.map(p => p.t), ...trajNames.flatMap(n => traj[n].map(p => p.t)));
+                    return (
+                      <div className="duel-curves">
+                        {series.length > 2 && (
+                          <div className="curve-block">
+                            <span className="curve-label">crowd {(party?.crowd?.avg ?? 0).toFixed(1)}★ ({party?.crowd?.count ?? 0})</span>
+                            <svg viewBox={`0 0 ${W} ${H}`} className="curve-svg" preserveAspectRatio="none">
+                              <polyline points={pts(series, maxT, 5)} fill="none" stroke="var(--accent, #e0358f)" strokeWidth="3" strokeLinejoin="round" />
+                            </svg>
+                          </div>
+                        )}
+                        {trajNames.map((n, i) => (
+                          <div className="curve-block" key={n}>
+                            <span className="curve-label">{n} accuracy pace</span>
+                            <svg viewBox={`0 0 ${W} ${H}`} className="curve-svg" preserveAspectRatio="none">
+                              <polyline points={pts(traj[n].map(p => ({ t: p.t, v: p.acc })), maxT, 100)} fill="none"
+                                stroke={micColor(live.find(p => p.name === n)?.color) || `hsl(${i * 90 + 200},80%,60%)`}
+                                strokeWidth="2.5" strokeLinejoin="round" />
+                            </svg>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                   {live.some(p => p.notes) && (
                     <div className="duel-waterfall">
                       {live.map((p, i) => p.notes ? (
@@ -4929,8 +4977,17 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
               )}
               {effectiveSlide === 'trivia' && party?.trivia && (
                 <div className="jumbo-trivia">
-                  <div className="jumbo-eyebrow">TRIVIA · WHO SINGS THIS?</div>
-                  <div className="jumbo-trivia-cover" style={{ backgroundImage: `url("${mediaUrl(party.trivia.songId, 'cover')}")` }} />
+                  <div className="jumbo-eyebrow">TRIVIA · {party.trivia.kind === 'year' ? 'GUESS THE YEAR' : party.trivia.kind === 'lyric' ? 'FINISH THE LYRIC' : 'WHO SINGS THIS?'}</div>
+                  {(party.trivia.kind ?? 'cover') === 'cover' && (
+                    <div className="jumbo-trivia-cover" style={{ backgroundImage: `url("${mediaUrl(party.trivia.songId, 'cover')}")` }} />
+                  )}
+                  {(party.trivia.kind === 'year' || party.trivia.kind === 'lyric') && (
+                    <div className="jumbo-trivia-prompt">
+                      {party.trivia.kind === 'year'
+                        ? <>What year did <b>{party.trivia.artist} — {party.trivia.title}</b> come out?</>
+                        : <>“{party.trivia.prompt}…”</>}
+                    </div>
+                  )}
                   <div className="jumbo-trivia-opts">
                     {party.trivia.options.map((o, i) => (
                       <div key={i} className={`trivia-opt${party.trivia!.reveal ? (i === party.trivia!.correct ? ' right' : ' dim') : ''}`}>
@@ -5166,6 +5223,8 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
   }, [!!party?.predictions]);
   const [elapsed, setElapsed] = useState(() => Math.max(0, Date.now() - (np?.at ?? 0)));
   const [encoreHit, setEncoreHit] = useState(false);
+  const [myRating, setMyRating] = useState<number | null>(null);
+  useEffect(() => { setMyRating(null); }, [np?.songId, np?.at]);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const lyricsRef = useRef<HTMLDivElement | null>(null);
   const posAnchor = useRef({ pos: -1, at: 0 });
@@ -5324,6 +5383,22 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
               </div>
             );
           })()}
+          {np?.state === 'playing' && (
+            <div className="crowd-rate">
+              <span className="crowd-rate-label">Rate this performance</span>
+              <div className="crowd-rate-stars">
+                {[1, 2, 3, 4, 5].map(v => (
+                  <button key={v} className={`crowd-star${(myRating ?? 0) >= v ? ' on' : ''}`}
+                    onClick={() => { setMyRating(v); api.partyRate(v).catch(() => {}); }}>
+                    {v <= (myRating ?? 0) ? '★' : '☆'}
+                  </button>
+                ))}
+              </div>
+              {(party?.crowd?.count ?? 0) > 0 && (
+                <span className="crowd-rate-avg">crowd: {(party!.crowd!.avg).toFixed(1)}★ ({party!.crowd!.count})</span>
+              )}
+            </div>
+          )}
           {reactionsEnabled && (
             <div className="reaction-row nps-reactions">
               {REACTIONS.map(e => (
@@ -6659,9 +6734,10 @@ function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCancel }: {
   );
 }
 
-function QueueView({ party, onOpen, reactions, songs, isHost, onProfile }: {
+function QueueView({ party, onOpen, reactions, songs, isHost, onProfile, mysteryDuet }: {
   party: PartyState | null; onOpen: (s: Song) => void; reactions?: boolean;
   songs?: Song[]; isHost?: boolean; onProfile?: (name: string) => void;
+  mysteryDuet?: boolean;
 }) {
   const [msg, setMsg] = useState('');
   const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -6670,6 +6746,8 @@ function QueueView({ party, onOpen, reactions, songs, isHost, onProfile }: {
   const dragMeta = useRef<{ startY: number; startIndex: number; rowH: number; len: number; id: string } | null>(null);
   const [swapFrom, setSwapFrom] = useState<string | null>(null);
   const [battlePick, setBattlePick] = useState(false);
+  const [themePick, setThemePick] = useState(false);
+  const [themeMins, setThemeMins] = useState(30);
   const [battleSel, setBattleSel] = useState<string[]>([]);
   const [battleQ, setBattleQ] = useState('');
 
@@ -6893,6 +6971,7 @@ function QueueView({ party, onOpen, reactions, songs, isHost, onProfile }: {
                   ? <>??? — mystery song <span className="badge open-slot" title="Revealed when it starts">🎭</span></>
                   : <>{q.song.title}{q.song.duet && <i className="bi bi-people-fill duet-ic" title="Duet" />}</>}
                 {q.open && <span className="badge open-slot">OPEN</span>}
+                {q.offTheme && party.theme && <span className="badge off-theme" title="Off-theme during this round">off-theme</span>}
               </div>
               <div className="s">
                 {q.mystery && (q.addedBy !== myName || q.addedBy === '🎲 Mystery') && (!isHost || q.addedBy === '🎲 Mystery') ? 'Mystery pick · ' : `${q.song.artist} · `}added by{' '}
@@ -6932,6 +7011,13 @@ function QueueView({ party, onOpen, reactions, songs, isHost, onProfile }: {
         ))}
       </div>
 
+      {party.theme && Date.now() < party.theme.until && (
+        <div className="theme-banner">
+          <i className="bi bi-tag-fill" /> <b>{party.theme.label}</b> — on-theme songs earn bonus points
+          <em>· {Math.max(1, Math.ceil((party.theme.until - Date.now()) / 60000))}m left</em>
+          {isHost && <button className="chip" onClick={() => act(() => api.partyThemeClear(), 'Theme ended')}>end</button>}
+        </div>
+      )}
       <div className="actions" style={{ marginTop: 16 }}>
         <button className="btn primary" onClick={push} disabled={party.queue.length === 0}>Push queue to USDX</button>
         {isHost && !party.battle && (
@@ -6943,8 +7029,58 @@ function QueueView({ party, onOpen, reactions, songs, isHost, onProfile }: {
           onClick={() => act(() => api.queueMystery(), '🎲 Mystery song queued — nobody knows what it is')}>
           <i className="bi bi-question-lg" /> Mystery track
         </button>
+        {mysteryDuet && (
+          <button className="btn" title="Random duet + random partner, both hidden until it starts"
+            onClick={() => act(() => api.queueMysteryDuet(storedPlayerId() ?? "", myName), '🎭 Mystery duet queued — song AND partner hidden')}>
+            <i className="bi bi-people" /> Mystery duet
+          </button>
+        )}
+        {isHost && (
+          <button className="btn" title="Start a themed round — queue nudges guests to on-theme songs"
+            onClick={() => setThemePick(true)}>
+            <i className="bi bi-tag" /> Theme
+          </button>
+        )}
         <button className="btn danger" onClick={() => act(() => api.queueClear())} disabled={party.queue.length === 0}>Clear</button>
       </div>
+
+      {themePick && (
+        <div className="modal-backdrop" style={{ zIndex: 70 }} onClick={() => setThemePick(false)}>
+          <div className="modal" onClick={e => e.stopPropagation()}>
+            <button className="close" onClick={() => setThemePick(false)}><i className="bi bi-x-lg" /></button>
+            <div className="body">
+              <h2><i className="bi bi-tag" /> Themed round</h2>
+              <p className="muted small">Guests get nudged to on-theme songs — on-theme performances earn bonus points.</p>
+              <div className="search-row" style={{ marginBottom: 12 }}>
+                <label className="muted small" style={{ alignSelf: 'center' }}>Minutes</label>
+                <input type="number" min={5} max={120} value={themeMins} onChange={e => setThemeMins(+e.target.value || 30)} style={{ width: 70 }} />
+              </div>
+              <div className="actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+                {['70', '80', '90', '00', '10'].map(d => (
+                  <button key={d} className="chip" onClick={() => {
+                    act(() => api.partyTheme('decade', d, themeMins), `${d}s round started`);
+                    setThemePick(false);
+                  }}>{d}s</button>
+                ))}
+              </div>
+              <div className="search-row" style={{ marginTop: 12 }}>
+                <input placeholder="…or a genre (e.g. rock)" id="theme-genre" />
+                <button className="btn small" onClick={() => {
+                  const v = (document.getElementById('theme-genre') as HTMLInputElement)?.value.trim();
+                  if (v) { act(() => api.partyTheme('genre', v, themeMins), `${v} round started`); setThemePick(false); }
+                }}>Start</button>
+              </div>
+              <div className="search-row" style={{ marginTop: 8 }}>
+                <input placeholder="…or describe a vibe for the AI" id="theme-ai" />
+                <button className="btn small" onClick={() => {
+                  const v = (document.getElementById('theme-ai') as HTMLInputElement)?.value.trim();
+                  if (v) { act(() => api.partyTheme('ai', v, themeMins), 'AI is picking songs…'); setThemePick(false); }
+                }}>Ask AI</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* host: pick 2–3 songs for the crowd to vote on */}
       {battlePick && (

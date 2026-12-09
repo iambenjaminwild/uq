@@ -17,6 +17,7 @@ import type { StoreSong } from './usdb.js';
 import { getChart } from './charts.js';
 import { checkUpdates, installUpdate, updateJob, REPO_URL } from './updates.js';
 import { updateUltTags, setTxtBackupDir, timedLyrics, type TimedLyrics } from './ult.js';
+
 import { Players, AVATAR_PRESET_URLS } from './players.js';
 import { UsdxScores, type UsdxScoreEvent } from './usdxscores.js';
 import * as webpushNs from 'web-push';
@@ -74,7 +75,7 @@ setTxtBackupDir(path.join(UQ_DATA_DIR, '.ultraqueue-txt-backups'));
 const llmConfig: { enabled: boolean; baseUrl: string; model: string; key: string } =
   { enabled: false, baseUrl: '', model: '', key: '' };
 const integrations = { musicbrainz: true, autoCover: true, autoAudio: false, autoVideo: false, autoBackground: false };
-const labs = { enabled: false, suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false, teams: false, sharecard: false, predict: false };
+const labs = { enabled: false, suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false, teams: false, sharecard: false, predict: false, autoplay: false };
 const host = { approval: false, songApproval: false, pin: '' };
 /** Max queued songs per singer (0 = unlimited) — set in Settings → Host controls. */
 let queueMaxPerSinger = 0;
@@ -308,11 +309,19 @@ function partyPayload() {
       }, new Map<string, { name: string; score: number }>()).entries()].map(([id, v]) => [id, v.name])),
     ...(joinCodeRequired ? { joinCode } : {}),
     trivia: trivia ? {
-      id: trivia.id, songId: trivia.songId, options: trivia.options, endsAt: trivia.endsAt,
+      id: trivia.id, kind: trivia.kind, songId: trivia.songId, options: trivia.options, endsAt: trivia.endsAt,
+      prompt: trivia.prompt,
       answerCount: Object.keys(trivia.answers).length,
       ...(trivia.reveal ? { artist: trivia.artist, title: trivia.title, correct: trivia.correct, reveal: trivia.reveal } : {}),
     } : null,
     triviaScores: [...triviaPoints.entries()].map(([name, pts]) => ({ name, pts })).sort((a, b) => b.pts - a.pts).slice(0, 6),
+    ...(themeActive() && theme ? { theme: { label: theme.label, kind: theme.kind, until: theme.until } } : {}),
+    ...((ensureCrown(), crown) ? { crown: crown! } : {}),
+    crowd: crowdRatings.size
+      ? { avg: Math.round([...crowdRatings.values()].reduce((a, r) => a + r.v, 0) / crowdRatings.size * 100) / 100,
+          count: crowdRatings.size, series: crowdSeries.slice(-90) }
+      : { avg: 0, count: 0, series: crowdSeries.slice(-90) },
+    ...(Object.keys(accTraj).length ? { accTraj } : {}),
     ...(labOn('teams') ? { teams: teamTotals() } : {}),
     ...(labOn('predict') && prediction ? {
       predictions: {
@@ -429,13 +438,14 @@ function readNowPlaying() {
   const p1gold = Number(kv.get('p1gold')) || undefined;
   // patch 1.2+: per-player telemetry arrays (name/score/line/gold per singer)
   // patch 1.3+: acc = note-hit %, color = USDX mic palette index (1-16)
-  const livePlayers: { name: string; score: number; line: number; gold: number; acc?: number; color?: number; notes?: string }[] = [];
+  const livePlayers: { name: string; score: number; line: number; gold: number; acc?: number; color?: number; notes?: string; mic?: number }[] = [];
   for (let i = 1; i <= 6; i++) {
     const sc = Number(kv.get(`p${i}score`));
     if (!Number.isFinite(sc) || sc <= 0) continue;
     const acc = Number(kv.get(`p${i}acc`));
     const color = Number(kv.get(`p${i}color`));
     const notes = kv.get(`p${i}notes`);
+    const mic = Number(kv.get(`p${i}mic`));
     livePlayers.push({
       name: kv.get(`p${i}name`) ?? '',
       score: sc,
@@ -444,6 +454,8 @@ function readNowPlaying() {
       ...(Number.isFinite(acc) && acc > 0 ? { acc } : {}),
       ...(Number.isFinite(color) && color >= 1 && color <= 16 ? { color } : {}),
       ...(notes && /^[01]+$/.test(notes) ? { notes: notes.slice(-400) } : {}),
+      // patch 1.5: live mic amplitude 0-100 — the "actually singing" signal
+      ...(Number.isFinite(mic) && mic > 0 ? { mic: Math.min(100, Math.round(mic)) } : {}),
     });
   }
   const p2line = Number(kv.get('p2line')) || undefined;
@@ -495,6 +507,27 @@ function readNowPlaying() {
     ...(p2gold !== undefined ? { p2gold } : {}),
     at: sameSong ? lastNpPayload!.at : Date.now(),
   };
+  // patch 1.5: accumulate the per-player accuracy trajectory so the
+  // jumbotron can draw the whole pace curve, not just the latest chip
+  if (state === 'playing') {
+    if (prevState !== 'playing') accTraj = {};
+    for (const p of livePlayers) {
+      if (!p.name || p.acc === undefined) continue;
+      (accTraj[p.name] ??= []).push({ t: Number(pos) || 0, acc: p.acc });
+      if (accTraj[p.name].length > 240) accTraj[p.name].shift();
+    }
+  }
+  // crowd rating curve: sample the live average once per np tick
+  if (state === 'playing') {
+    if (prevState !== 'playing') { crowdRatings.clear(); crowdSeries = []; }
+    if (crowdRatings.size) {
+      const avg = [...crowdRatings.values()].reduce((a, r) => a + r.v, 0) / crowdRatings.size;
+      const t = Number(pos) || (Date.now() - (lastNpPayload?.at ?? Date.now())) / 1000;
+      const last = crowdSeries[crowdSeries.length - 1];
+      if (!last || t - last.t >= 2) crowdSeries.push({ t: Math.round(t * 10) / 10, v: Math.round(avg * 100) / 100 });
+      if (crowdSeries.length > 120) crowdSeries.shift();
+    }
+  }
   io.emit('usdxNow', lastNpPayload);
   if (labOn('predict')) {
     if (state === 'playing' && prevState !== 'playing') {
@@ -604,11 +637,17 @@ function applyResultScores(result: { players: NpResultPlayer[] }, songId: string
         e.score = p.score; changed = true;
       }
       if (p.score >= 9000) checkBadges(uq, undefined, p.score);
+      if (p.score > 0) checkCrown(uqNameFor(p.name) || p.name, p.score);
     }
     if (changed) saveHistory();
     break;
   }
 }
+
+// patch 1.5: accuracy trajectory + live crowd rating curve state
+let accTraj: Record<string, { t: number; acc: number }[]> = {};
+const crowdRatings = new Map<string, { name: string; v: number; at: number }>();
+let crowdSeries: { t: number; v: number }[] = [];
 
 function maybeAutoAdvance(prevState: string | undefined, state: string) {
   if (autoAdvanceTimer) { clearTimeout(autoAdvanceTimer); autoAdvanceTimer = null; }
@@ -1818,6 +1857,11 @@ app.put('/api/settings', requirePin, (req, res) => {
     if (integ.autoCover !== undefined) integrations.autoCover = !!integ.autoCover;
     for (const k of ['autoAudio', 'autoVideo', 'autoBackground'] as const) {
       if (integ[k] !== undefined) integrations[k] = !!integ[k];
+  // hands-off party mode: labs.autoplay drives the auto-advance flag
+  if (labCfg && typeof labCfg === 'object' && (labCfg as Record<string, unknown>).autoplay !== undefined) {
+    autoQueue = !!(labCfg as Record<string, unknown>).autoplay;
+    saveAutoQueue();
+  }
     }
     saved.integrations = { ...integrations };
   }
@@ -1897,8 +1941,11 @@ async function llmChat(messages: { role: string; content: string }[], maxTokens 
       messages,
       temperature: 0.4,
       max_tokens: maxTokens,
+      // disable "thinking" where the backend supports it (Ollama) — saves
+      // huge token burn on small CPU boxes; ignored elsewhere
+      think: false,
     }),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(240_000),
   });
   if (!r.ok) throw new Error(`LLM answered HTTP ${r.status}`);
   const d = await r.json() as { choices?: { message?: { content?: string } }[] };
@@ -1921,8 +1968,22 @@ app.post('/api/labs/suggest', async (req, res) => {
   if (!prompt) return res.status(400).json({ error: 'prompt required' });
   const MAX = 600;
   const all = library.songs;
-  const step = Math.max(1, Math.ceil(all.length / MAX));
-  const catalog = all.filter((_, i) => i % step === 0).slice(0, MAX)
+  // cheap keyword pre-filter: keep the prompt small for CPU-bound local
+  // models — a full-catalog prompt can take minutes just to tokenise
+  const words = prompt.toLowerCase().split(/[^a-z0-9']+/).filter(w => w.length > 2);
+  const decade = /(\d{2})s\b|\b(19|20)(\d0)s\b/.exec(prompt.toLowerCase());
+  const decadeYear = decade ? (decade[2] ? parseInt(decade[2] + decade[3]) : 1900 + parseInt(decade[1])) : null;
+  let pool = all;
+  if (decadeYear) {
+    const lo = decadeYear, hi = decadeYear + 9;
+    pool = pool.filter(s => { const y = parseInt(s.year); return y >= lo && y <= hi; });
+  }
+  const genreHits = pool.filter(s => words.some(w => s.genre.toLowerCase().includes(w)
+    || s.artist.toLowerCase().includes(w) || s.title.toLowerCase().includes(w)
+    || s.language.toLowerCase().includes(w) || s.languages.some(l => l.toLowerCase().includes(w))));
+  if (genreHits.length >= 20) pool = genreHits;
+  if (pool.length > MAX) pool = pool.filter((_, i) => i % Math.ceil(pool.length / MAX) === 0);
+  const catalog = pool.slice(0, MAX)
     .map(s => `${s.id}\t${s.artist} - ${s.title}\t${s.genre || '-'}\t${s.year || '-'}\t${s.language || s.languages.join('/') || '-'}`);
   try {
     const content = await llmChat([
@@ -2933,6 +2994,12 @@ app.post('/api/party/queue', (req, res) => {
     return res.json({ ok: true, pending: true });
   }
   party.queueAdd(song, by, duetPartner, !!mystery);
+  // themed round: flag off-theme picks so the UI can warn (and no bonus later)
+  const justQueued = party.state.queue[party.state.queue.length - 1];
+  if (justQueued?.songId === song.id && !themeMatches(song)) {
+    justQueued.offTheme = true;
+    io.emit('toast', { text: `🎭 "${song.title}" is off-theme for ${theme?.label}` });
+  }
   players.bump(typeof playerId === 'string' ? playerId : undefined, 'queued');
   res.json({ ok: true });
 });
@@ -2947,6 +3014,28 @@ app.post('/api/party/queue/mystery', (req, res) => {
   party.queueAdd(song, '🎲 Mystery');
   io.emit('toast', { text: '🎲 A mystery song snuck into the queue' });
   res.json({ ok: true });
+});
+
+/** Mystery duet: server picks a random duet AND a random partner — both
+  hidden until the jumbotron slide announces them. */
+app.post('/api/party/queue/mystery-duet', (req, res) => {
+  const { playerId, name } = req.body ?? {};
+  const queued = new Set(party.state.queue.map(q => q.songId));
+  const pool = library.songs.filter(s => s.hasAudio && s.duet && !queued.has(s.id));
+  if (!pool.length) return res.status(400).json({ error: 'no unqueued duets with audio' });
+  const singer = String(name || '').slice(0, 40);
+  const others = players.list().filter(p => !p.pending && p.name !== singer);
+  if (!others.length) return res.status(400).json({ error: 'need another player joined' });
+  const song = pool[Math.floor(Math.random() * pool.length)];
+  const partner = others[Math.floor(Math.random() * others.length)];
+  const item = party.state.queue[party.state.queue.push({
+    songId: song.id, addedBy: singer || '🎲 Mystery',
+    addedAt: Date.now(), votes: 0, mystery: true, mysteryPartner: true,
+    duetPartner: partner.name,
+  }) - 1];
+  io.emit('toast', { text: `🎭 A mystery duet snuck into the queue — ${singer || 'someone'} sings with…?` });
+  broadcastParty();
+  res.json({ ok: true, offTheme: !themeMatches(song) ? (item.offTheme = true, true) : false });
 });
 
 /** Host approves a pending song request — lands in the real queue. */
@@ -3175,15 +3264,135 @@ function checkAutopilot() {
   io.emit('toast', { text: `🧭 Auto-DJ queued ${song.artist} – ${song.title} for ${pick.name}` });
 }
 
+// ---------- king/queen of the mic ----------
+// The crown goes to whoever holds the highest single score on record. It's
+// recomputed from history — records break and the crown moves automatically.
+let crown: { name: string; score: number } | null = null;
+let crownLoaded = false;
+function ensureCrown() {
+  if (crownLoaded) return;
+  crownLoaded = true;
+  try { crown = (JSON.parse(fs.readFileSync(settingsPath, 'utf8')) as { crown?: { name: string; score: number } }).crown ?? null; } catch { /* fresh */ }
+  if (!crown) {
+    for (const e of uqHistory) {
+      for (const [n, sc] of [[e.singer, e.score], [e.partner, e.score2]] as [string | undefined, number | undefined][])
+        if (n && sc !== undefined && sc > (crown?.score ?? -1)) crown = { name: n, score: sc };
+    }
+  }
+}
+function checkCrown(name: string, score: number) {
+  ensureCrown();
+  if (score > (crown?.score ?? -1)) {
+    const prev = crown?.name;
+    crown = { name, score };
+    saveUqSettings({ crown });
+    if (prev && prev !== name) io.emit('toast', { text: `👑 ${name} takes the crown from ${prev} (${score} pts)!` });
+  }
+}
+
+// ---------- themed rounds ----------
+// A time-boxed theme (decade / genre / playlist / AI-picked): the queue UI
+// nudges guests toward matching songs and on-theme performances earn bonus
+// points on the party ladder.
+interface Theme {
+  label: string;
+  kind: 'decade' | 'genre' | 'playlist' | 'ai';
+  value: string;
+  until: number;
+  songIds?: Set<string>;
+}
+let theme: Theme | null = null;
+const themeActive = () => !!theme && Date.now() < theme.until;
+function themeMatches(song: { id: string; genre: string; year: string } | null): boolean {
+  if (!themeActive() || !theme || !song) return true;
+  if (theme.kind === 'decade') {
+    const lo = parseInt(theme.value), y = parseInt(song.year);
+    return Number.isFinite(y) && y >= lo && y <= lo + 9;
+  }
+  if (theme.kind === 'genre') return song.genre.toLowerCase().includes(theme.value.toLowerCase());
+  return theme.songIds?.has(song.id) ?? true;
+}
+
+app.post('/api/party/theme', requirePin, async (req, res) => {
+  const { kind, value, minutes } = req.body ?? {};
+  const mins = Math.min(120, Math.max(5, Number(minutes) || 30));
+  if (kind === 'decade') {
+    const d = parseInt(String(value).replace(/[^0-9]/g, '').slice(0, 2));
+    if (!Number.isFinite(d)) return res.status(400).json({ error: 'decade like "80" required' });
+    const year = d <= 30 ? 2000 + d : 1900 + d;
+    theme = { label: `${year}s round`, kind, value: String(year), until: Date.now() + mins * 60000 };
+  } else if (kind === 'genre') {
+    const g = String(value ?? '').trim();
+    if (!g) return res.status(400).json({ error: 'genre required' });
+    theme = { label: `${g} round`, kind, value: g, until: Date.now() + mins * 60000 };
+  } else if (kind === 'playlist') {
+    const pl = library.rescanPlaylists().find(p => p.file === String(value) || p.name === String(value));
+    if (!pl) return res.status(404).json({ error: 'playlist not found' });
+    theme = { label: `${pl.name} round`, kind, value: pl.name, until: Date.now() + mins * 60000,
+      songIds: new Set(pl.songs.filter((x): x is NonNullable<typeof x> => x !== null).map(x => x.id)) };
+  } else if (kind === 'ai') {
+    if (!llmConfig.enabled) return res.status(400).json({ error: 'AI not connected' });
+    const brief = String(value ?? '').slice(0, 200).trim();
+    if (!brief) return res.status(400).json({ error: 'theme description required' });
+    theme = { label: `${brief} round`, kind, value: brief, until: Date.now() + mins * 60000, songIds: new Set() };
+    broadcastParty();
+    // resolve async — local LLMs can take minutes; the round runs meanwhile
+    // and matching turns on once picks land
+    (async () => {
+      try {
+        const all = library.songs.filter(x => x.hasAudio).slice(0, 300);
+        const catalog = all.map(x => `${x.id}	${x.artist} - ${x.title}	${x.genre || '-'}	${x.year || '-'}`);
+        const content = await llmChat([
+          { role: 'system', content: 'Pick songs from the catalog that fit the theme. Reply with ONLY JSON: {"ids":["<song id>"]}.' },
+          { role: 'user', content: `Theme: ${brief}\n\nCatalog (id<TAB>artist - title<TAB>genre<TAB>year):\n${catalog.join('\n')}` },
+        ], 800);
+        const parsed = llmJson<{ ids?: string[] }>(content);
+        const ids = new Set((parsed?.ids ?? []).map(String).filter(id => all.some(x => x.id === id)));
+        if (theme?.kind === 'ai' && theme.value === brief) { theme.songIds = ids; broadcastParty(); }
+      } catch { /* theme stays open-match */ }
+    })();
+    return res.json({ ok: true, resolving: true });
+  } else {
+    return res.status(400).json({ error: 'unknown theme kind' });
+  }
+  broadcastParty();
+  res.json({ ok: true, label: theme?.label });
+});
+
+app.delete('/api/party/theme', requirePin, (_req, res) => {
+  theme = null;
+  broadcastParty();
+  res.json({ ok: true });
+});
+
+// ---------- live crowd rating ----------
+// Phones send a 1-5 star rating during the song; the jumbotron draws the
+// crowd's verdict curve under the machine score.
+app.post('/api/party/rate', (req, res) => {
+  const { voterId, name, v } = req.body ?? {};
+  const val = Number(v);
+  if (typeof voterId !== 'string' || !(val >= 1 && val <= 5))
+    return res.status(400).json({ error: 'v must be 1-5' });
+  if (lastNpPayload?.state !== 'playing')
+    return res.status(409).json({ error: 'nothing playing' });
+  crowdRatings.set(voterId, { name: String(name || 'guest').slice(0, 40), v: Math.round(val), at: Date.now() });
+  broadcastParty();
+  res.json({ ok: true });
+});
+
 // ---------- trivia rounds (jackbox-style jumbotron game) ----------
 // The TV shows a zoomed cover + 4 artist options; phones tap an answer before
 // the timer runs out. Rounds are started by the jumbotron when it rotates to
 // the trivia slide (jumboCfg.trivia) — no host action needed.
 interface TriviaRound {
   id: string;
+  /** cover = guess-the-artist, year = guess-the-year, lyric = finish-the-line */
+  kind: 'cover' | 'year' | 'lyric';
   songId: string;
   artist: string;
   title: string;
+  /** lyric rounds show the line being completed; year shows "what year?" */
+  prompt?: string;
   options: string[];
   correct: number;
   endsAt: number;
@@ -3208,20 +3417,66 @@ function revealTrivia() {
   triviaTimer.unref();
 }
 
-app.post('/api/trivia/start', (_req, res) => {
+app.post('/api/trivia/start', (req, res) => {
   if (trivia && !trivia.reveal) return res.status(409).json({ error: 'round running' });
+  const kind = String(req.body?.kind ?? 'cover');
   const roster = players.list().filter(p => !p.pending);
-  const candidates = library.songs.filter(s => s.hasCover);
-  const artists = new Set(candidates.map(s => s.artist));
-  if (roster.length < 2 || candidates.length < 8 || artists.size < 4)
-    return res.status(400).json({ error: 'need 2+ players and 8+ covered songs' });
-  const song = candidates[Math.floor(Math.random() * candidates.length)];
-  const pool = [...artists].filter(a => a !== song.artist).sort(() => Math.random() - 0.5).slice(0, 3);
-  const options = [song.artist, ...pool].sort(() => Math.random() - 0.5);
-  trivia = {
-    id: `t${Date.now().toString(36)}`, songId: song.id, artist: song.artist, title: song.title,
-    options, correct: options.indexOf(song.artist), endsAt: Date.now() + 20000, answers: {},
-  };
+  if (roster.length < 2) return res.status(400).json({ error: 'need 2+ players' });
+
+  if (kind === 'year') {
+    const pool = library.songs.filter(s => /^(19|20)\d{2}$/.test(s.year.trim()));
+    if (pool.length < 8) return res.status(400).json({ error: 'need 8+ songs with year tags' });
+    const song = pool[Math.floor(Math.random() * pool.length)];
+    const y = parseInt(song.year);
+    const options = [...new Set([y, y - 2, y + 2, y - 5, y + 5, y - 9, y + 9]
+      .filter(v => v >= 1950 && v <= new Date().getFullYear()))].sort(() => Math.random() - 0.5).slice(0, 4);
+    if (!options.includes(y)) options[Math.floor(Math.random() * 4)] = y;
+    options.sort((a, b) => a - b).length && options.sort(() => Math.random() - 0.5);
+    trivia = {
+      id: `t${Date.now().toString(36)}`, kind: 'year', songId: song.id,
+      artist: song.artist, title: song.title, prompt: 'What year did this come out?',
+      options: options.map(String), correct: options.indexOf(y), endsAt: Date.now() + 20000, answers: {},
+    };
+  } else if (kind === 'lyric') {
+    // pick a song, take a mid-song phrase as the prompt and its next phrase as
+    // the answer; distractors are next-phrases from other songs
+    const cands: { songId: string; line: string; next: string }[] = [];
+    const nexts: string[] = [];
+    const shuffled = library.songs.filter(x => x.hasAudio).sort(() => Math.random() - 0.5).slice(0, 40);
+    for (const x of shuffled) {
+      const ult = songUltPath(x.id);
+      if (!ult) continue;
+      const { lines } = timedLyrics(ult);
+      if (lines.length < 6) continue;
+      const i = 2 + Math.floor(Math.random() * (lines.length - 4));
+      cands.push({ songId: x.id, line: lines[i].text, next: lines[i + 1].text });
+      if (lines[i + 1].text !== lines[Math.min(i + 1, lines.length - 1)].text) nexts.push(lines[i + 1].text);
+      if (cands.length > 24) break;
+    }
+    if (cands.length < 4) return res.status(400).json({ error: 'need more songs with parseable lyrics' });
+    const pick = cands[Math.floor(Math.random() * cands.length)];
+    const distractors = nexts.filter(t => t !== pick.next).sort(() => Math.random() - 0.5).slice(0, 3);
+    if (distractors.length < 3) return res.status(400).json({ error: 'not enough distinct lyric lines' });
+    const options = [pick.next, ...distractors].sort(() => Math.random() - 0.5);
+    const song = library.song(pick.songId)!;
+    trivia = {
+      id: `t${Date.now().toString(36)}`, kind: 'lyric', songId: pick.songId,
+      artist: song.artist, title: song.title, prompt: pick.line,
+      options, correct: options.indexOf(pick.next), endsAt: Date.now() + 20000, answers: {},
+    };
+  } else {
+    const candidates = library.songs.filter(s => s.hasCover);
+    const artists = new Set(candidates.map(s => s.artist));
+    if (candidates.length < 8 || artists.size < 4)
+      return res.status(400).json({ error: 'need 8+ covered songs' });
+    const song = candidates[Math.floor(Math.random() * candidates.length)];
+    const pool = [...artists].filter(a => a !== song.artist).sort(() => Math.random() - 0.5).slice(0, 3);
+    const options = [song.artist, ...pool].sort(() => Math.random() - 0.5);
+    trivia = {
+      id: `t${Date.now().toString(36)}`, kind: 'cover', songId: song.id, artist: song.artist, title: song.title,
+      options, correct: options.indexOf(song.artist), endsAt: Date.now() + 20000, answers: {},
+    };
+  }
   if (triviaTimer) clearTimeout(triviaTimer);
   triviaTimer = setTimeout(revealTrivia, 20500);
   triviaTimer.unref();
@@ -3569,6 +3824,13 @@ function recordSung(song: Song | null, artist: string, title: string, singer: st
   saveHistory();
   writeTonightPlaylist();
   checkBadges(singer || 'someone', partner, score);
+  // themed round bonus — singing on-theme scores ladder points
+  if (themeActive() && song && themeMatches(song) && singer) {
+    triviaPoints.set(singer, (triviaPoints.get(singer) ?? 0) + 3);
+    if (partner) triviaPoints.set(partner, (triviaPoints.get(partner) ?? 0) + 3);
+    io.emit('toast', { text: `🎯 On-theme — ${singer}${partner ? ` & ${partner}` : ''} +3 pts` });
+    broadcastParty();
+  }
 }
 
 /** "Tonight" playlist written into the songs root — the patched USDX copies

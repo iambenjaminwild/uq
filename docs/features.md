@@ -47,6 +47,13 @@ and the **patched build** from `tools/usdx-patch`.
 | Mystery song (title hidden until it starts) | ✅ | ✅ | Queue flag |
 | Duet matchmaker (invite + fresh-pairing suggestion) | ✅ | — | Duet-request flow |
 | Encore (crowd requeue pings the host) | ✅ | — | Result window |
+| Mystery track + mystery duet | ✅ | — | Song AND/OR partner hidden until start |
+| Themed rounds (decade/genre/playlist/AI) | ✅ | AI optional | Host-set, bonus ladder pts |
+| Live crowd rating curve | ✅ | — | Stars on phones → jumbotron sparkline |
+| King/Queen of the mic crown | ✅ | — | Leaderboard 👑, auto-transfers on record |
+| Hands-off autoplay | ✅ | Labs | Auto-starts next queued song after results |
+| Trivia: cover / year / finish-the-lyric | ✅ | Labs + jumbotron | Rotating round kinds |
+| Mic-live indicator | ✅ | Patch 1.5 | Pulsing dot = mic actually hot |
 | Party standings share image | ✅ (labs) | — | `/api/sharecard?mode=standings` |
 | Wishlist (favorites → TOP WISHES, host assign) | ✅ | ✅ | Synced player favorites |
 | Jumbotron idle music (random library tracks) | — | — | Device-local setting |

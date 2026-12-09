@@ -18,6 +18,10 @@ export interface QueueItem {
   mystery?: boolean;
   /** queued by the auto-DJ when the queue ran dry */
   autoDj?: boolean;
+  /** queued off-theme while a themed round runs — flagged so the UI can warn */
+  offTheme?: boolean;
+  /** mystery duet: partner hidden as ??? until the song starts */
+  mysteryPartner?: boolean;
 }
 
 /** "Swap with me?" proposal between two queued songs — needs the other
@@ -402,7 +406,12 @@ export class Party {
   snapshot(library: { song(id: string): Song | undefined }) {
     return {
       queue: this.state.queue
-        .map(q => ({ ...q, song: library.song(q.songId) ?? null }))
+        .map(q => ({
+          ...q,
+          song: library.song(q.songId) ?? null,
+          // mystery duet: partner stays ??? until the song actually starts
+          ...(q.mysteryPartner && q.songId !== this.state.nowPlaying ? { duetPartner: '???' } : {}),
+        }))
         .filter(q => q.song !== null),
       votes: Object.fromEntries(
         Object.entries(this.state.votes).map(([id, votes]) => [id, { count: votes.length, votes }])

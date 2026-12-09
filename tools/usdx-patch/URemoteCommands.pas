@@ -59,6 +59,7 @@ uses
   ULog,
   UMusic,
   UNowPlaying,
+  URecord,
   UNote,
   UPathUtils,
   UScreenSingController,
@@ -876,7 +877,7 @@ var
   FS: TFileStream;
   Buf, CurScreen: UTF8String;
   I, N, Ph, Ph2: integer;
-  TScores, TLines, TGolds, TAccs, TColors: array of integer;
+  TScores, TLines, TGolds, TAccs, TColors, TMics: array of integer;
   TNames: array of UTF8String;
 begin
   NowTicks := SDL_GetTicks;
@@ -904,7 +905,7 @@ begin
     if N > 6 then N := 6;
     SetLength(TScores, N); SetLength(TLines, N);
     SetLength(TGolds, N); SetLength(TNames, N);
-    SetLength(TAccs, N); SetLength(TColors, N);
+    SetLength(TAccs, N); SetLength(TColors, N); SetLength(TMics, N);
     for I := 0 to N - 1 do
     begin
       TScores[I] := Player[I].ScoreTotalInt;
@@ -914,6 +915,10 @@ begin
       // patch 1.3: note-hit % live meter + USDX mic colour for the duel bar
       TAccs[I] := LiveAccuracy(I);
       TColors[I] := Ini.PlayerColor[I];
+      // patch 1.5: live mic amplitude for "who's actually singing"
+      if (I <= High(AudioInputProcessor.Sound)) and
+         Assigned(AudioInputProcessor.Sound[I]) then
+        TMics[I] := Round(AudioInputProcessor.Sound[I].MaxSampleVolume * 100);
     end;
     // phrase index per track feeds the live pitch-duel overlay (per-line gains)
     Ph := -1; Ph2 := -1;
@@ -922,7 +927,7 @@ begin
     if Assigned(CurrentSong) and (Length(CurrentSong.Tracks) > 1) then
       Ph2 := CurrentSong.Tracks[1].CurrentLine;
     UNowPlaying.ReportNowPlayingPos(LyricsState.GetCurrentTime,
-      TScores, TLines, TGolds, TNames, TAccs, TColors, Ph, Ph2,
+      TScores, TLines, TGolds, TNames, TAccs, TColors, TMics, Ph, Ph2,
       Assigned(ScreenSing) and ScreenSing.Paused);
     LastScreenName := 'sing';
   end
