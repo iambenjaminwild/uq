@@ -69,7 +69,8 @@ Socket.IO carries realtime state (`party`, `usdxNow`, `toast`, `react`,
 | Route | Notes |
 |---|---|
 | `GET /api/playlists` + CRUD | `.upl` management |
-| `GET/POST /api/store/*` | Browse, artists, featured, charts, tolerant search, 10s `preview-audio`, download jobs, login, cancel |
+| `GET/POST /api/store/*` | Browse, artists, featured, charts, tolerant search (`?edition/language/genre/year/creator` filters), 10s `preview-audio`, download jobs, login, cancel |
+| `GET/POST /api/import/{tools,probe,mb,usdb-txt,download,create}` | YouTube→song importer wizard (PIN) |
 | `POST /api/push/{subscribe,unsubscribe}` · `GET /api/push/key` | Web push (VAPID) |
 | `GET/POST /api/memories*` | Photo-memory bank (lab) |
 | `GET /api/mic/stream` | Phone-mic PCM relay (lab) |

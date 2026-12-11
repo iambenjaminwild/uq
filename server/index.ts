@@ -12,6 +12,7 @@ import {
   listPlaylists, parsePlaylist, playlistFileName, writePlaylist,
 } from './playlists.js';
 import { UsdbClient, Store, ytdlpAudio } from './usdb.js';
+import * as importer from './importer.js';
 import QRCode from 'qrcode';
 import type { StoreSong } from './usdb.js';
 import { getChart } from './charts.js';
@@ -2222,14 +2223,18 @@ async function storeSearchLoose(filters: Record<string, string>, order: string |
     // missing/extra spaces: letters joined by %, vowels wildcarded
     (v: string) => [...strip(v).replace(/[^a-z0-9]/gi, '')].map(ch => /[aeiou]/i.test(ch) ? '_' : ch).join('%'),
   ];
-  const fieldOf = (k: string, x: StoreSong) => (k === 'title' ? x.title : x.artist);
+  const fieldOf = (k: string, x: StoreSong) =>
+    k === 'title' ? x.title : k === 'edition' ? x.edition : k === 'language' ? x.language
+    : k === 'genre' ? x.genre : k === 'year' ? x.year : k === 'creator' ? x.creator : x.artist;
   // a few exact hits ("Celine Dion" in a duet credit) can hide the accented main artist,
   // so the accent/punctuation-tolerant pass also runs then; the space-tolerant pass only on zero hits
   const seen = new Set(first.songs.map(x => x.id));
   const merged = [...first.songs];
   for (const [n, make] of patterns.entries()) {
     if (n > 0 && merged.length) break;
-    const loose = Object.fromEntries(entries.map(([k, v]) => [k, make(v)]));
+    // only free-text name fields get fuzzed — edition/language/year/creator stay verbatim
+    const loose = Object.fromEntries(entries.map(([k, v]) =>
+      [k, k === 'interpret' || k === 'title' ? make(v) : v]));
     if (entries.every(([k, v]) => loose[k] === v || loose[k].replace(/[_%]/g, '').length < 2)) continue;
     const r = await run(loose);
     for (const x of r.songs) {
@@ -2266,6 +2271,11 @@ app.get('/api/store/search', async (req, res) => {
     const filters: Record<string, string> = {};
     if (artist) filters.interpret = artist;
     if (title) filters.title = title;
+    // structured filters — USDB list fields (edition ~ country/region)
+    for (const k of ['edition', 'language', 'genre', 'year', 'creator'] as const) {
+      const v = String(req.query[k] ?? '').trim();
+      if (v) filters[k] = v;
+    }
     const result = await storeSearchLoose(filters, order, page);
     res.json({ ...result, page, pageSize: 50 });
   } catch (e) {
@@ -2289,6 +2299,100 @@ app.get('/api/store/song/:id', async (req, res) => {
     });
   } catch (e) {
     res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+// ---------- YouTube → song importer ----------
+// The wizard: probe → metadata (MusicBrainz assist) → audio download →
+// chart (usdb txt / manual lines / blank) → optional duet → folder + rescan.
+
+app.get('/api/import/tools', async (_req, res) => {
+  const tools = await importer.importTools();
+  res.json({ ...tools, usdbLoggedIn: usdb.isLoggedIn() });
+});
+
+app.post('/api/import/probe', requirePin, async (req, res) => {
+  const url = String(req.body?.url ?? '').trim();
+  if (!/^(https?:\/\/)?([\w-]+\.)?(youtube\.com|youtu\.be)\//.test(url))
+    return res.status(400).json({ error: 'a YouTube URL is required' });
+  const p = await importer.probe(url);
+  if (!p) return res.status(502).json({ error: 'could not read that video — check the URL' });
+  res.json(p);
+});
+
+app.get('/api/import/mb', requirePin, async (req, res) => {
+  if (!integrations.musicbrainz) return res.status(403).json({ error: 'MusicBrainz integration is off' });
+  try {
+    const picks = await importer.mbSearch(String(req.query.artist ?? ''), String(req.query.title ?? ''));
+    res.json({ picks });
+  } catch (e) { res.status(502).json({ error: (e as Error).message }); }
+});
+
+app.post('/api/import/usdb-txt', requirePin, async (req, res) => {
+  const { artist, title } = req.body ?? {};
+  if (!artist || !title) return res.status(400).json({ error: 'artist+title required' });
+  if (!usdb.isLoggedIn() && !(await store.ensureLogin()))
+    return res.status(400).json({ error: 'usdb not connected' });
+  const hit = await importer.usdbChart(usdb, String(artist), String(title));
+  res.json(hit ? { found: true, id: hit.id, txt: hit.txt } : { found: false });
+});
+
+/** stage the audio; the video is optional and slower */
+app.post('/api/import/download', requirePin, async (req, res) => {
+  const { url, videoId, video } = req.body ?? {};
+  const id = String(videoId || `imp${Date.now().toString(36)}`).replace(/[^a-zA-Z0-9_-]/g, '');
+  const dir = importer.stagingDir(config.songsDir);
+  const audio = await importer.downloadAudio(String(url), path.join(dir, `${id}-audio`));
+  if (!audio) return res.status(502).json({ error: 'audio download failed' });
+  let videoFile: string | null = null;
+  if (video) videoFile = await importer.downloadVideo(String(url), path.join(dir, `${id}-video`));
+  res.json({ ok: true, audio, video: videoFile });
+});
+
+app.post('/api/import/create', requirePin, async (req, res) => {
+  const b = req.body ?? {};
+  const artist = String(b.artist ?? '').trim();
+  const title = String(b.title ?? '').trim();
+  const audio = String(b.audio ?? '');
+  if (!artist || !title || !audio.startsWith(importer.stagingDir(config.songsDir)))
+    return res.status(400).json({ error: 'artist, title and a staged audio file are required' });
+  const mp3 = 'song.mp3';
+  const cover = b.cover ? 'cover.jpg' : undefined;
+  const video = b.video ? 'video.mp4' : undefined;
+  let txt: string;
+  if (b.chartTxt) {
+    txt = importer.repointUsdbTxt(String(b.chartTxt), mp3, cover, video);
+  } else {
+    const lines = Array.isArray(b.lyrics) ? b.lyrics.map(String) : String(b.lyrics ?? '').split('\n');
+    txt = importer.chartFromLines({
+      artist, title, bpm: Number(b.bpm) || 120, gapMs: Number(b.gap) || 1500,
+      mp3, cover, video,
+      year: String(b.year ?? ''), genre: String(b.genre ?? ''),
+      language: String(b.language ?? ''), edition: String(b.edition ?? ''),
+      lines, durationS: Number(b.duration) || 200,
+      duet: b.duet ? { p1: String(b.duetP1 || 'P1'), p2: String(b.duetP2 || 'P2') } : undefined,
+    });
+  }
+  // cover: prefer an explicit URL fetch, else the staged yt thumbnail
+  let coverTmp: string | null = null;
+  if (b.coverUrl) {
+    try {
+      const r = await fetch(String(b.coverUrl), { signal: AbortSignal.timeout(15_000) });
+      if (r.ok) {
+        coverTmp = path.join(importer.stagingDir(config.songsDir), `cov-${Date.now().toString(36)}.jpg`);
+        fs.writeFileSync(coverTmp, Buffer.from(await r.arrayBuffer()));
+      }
+    } catch { /* cover optional */ }
+  } else if (b.coverTmp) coverTmp = String(b.coverTmp);
+  try {
+    const out = importer.writeSong({
+      songsDir: config.songsDir, artist, title, audioTmp: audio,
+      coverTmp, videoTmp: b.video ? String(b.video) : null, txt,
+    });
+    library.scan();
+    res.json({ ok: true, id: out.id });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
   }
 });
 

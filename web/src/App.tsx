@@ -1,7 +1,7 @@
 import { Component, useEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
-import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck } from './api';
+import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters, type ImportProbe, type MbPick } from './api';
 import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
 import { getSocket, useParty, useUsdxNowPlaying, useHost, type UsdxNow } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
@@ -961,6 +961,7 @@ export default function App() {
             ) : viewMode === 'stack' ? (
               <StackCarousel items={filtered} keyOf={s => s.id}
                 cover={s => ({ url: s.hasCover ? mediaUrl(s.id, 'cover') : null, seed: cleanName(s.artist) || s.title })}
+                video={s => localStorage.getItem('uq-stack-video') === '1' && s.hasVideo ? mediaUrl(s.id, 'video') : null}
                 title={s => s.title}
                 sub={s => [s.artist, s.year].filter(Boolean).join(' · ')}
                 onOpen={s => { ensureName(); setSelected(s); }}
@@ -2434,6 +2435,7 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Playback</h3>
           <LocalToggle k="usdx-hide-videos" label="Hide music video previews in song view" />
           <LocalToggle k="uq-stack-autopreview" label="Auto-play song previews in carousel view" />
+          <LocalToggle k="uq-stack-video" label="Music video badge on carousel cards" />
 
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Notifications</h3>
           <PushToggle />
@@ -5669,7 +5671,7 @@ function SongActionSheet({ song, fav, playlists, previewActive, previewPlaying, 
 }
 
 /** Stacked cover-flow carousel: swipe/drag, arrow keys or the slider to move; tap the front card to open. */
-function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onActive, onLongPress }: {
+function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onActive, onLongPress, video }: {
   items: T[]; keyOf: (t: T) => string;
   cover: (t: T) => { url: string | null; seed: string };
   title: (t: T) => string; sub: (t: T) => string;
@@ -5678,7 +5680,10 @@ function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onAc
   onActive?: (t: T) => void;
   /** Hold the front card ~500ms → action menu (mobile). */
   onLongPress?: (t: T) => void;
+  /** Music-video URL — front card gets a play badge that swaps the cover for the video. */
+  video?: (t: T) => string | null;
 }) {
+  const [playing, setPlaying] = useState<string | null>(null);
   const [idx, setIdx] = useState(0);
   const [drag, setDrag] = useState(0);
   const start = useRef<{ x: number; y: number; t: number; axis?: 'x' | 'y' } | null>(null);
@@ -5775,13 +5780,23 @@ function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onAc
           const o = k - i;
           const c = cover(it);
           const ph = coverPh(c.seed);
+          const vUrl = o === 0 && video ? video(it) : null;
           return (
             <div key={keyOf(it)} className={`stack-card${o === 0 ? ' front' : ''}`}
               style={{ '--o': o, '--a': Math.abs(o), zIndex: 20 - Math.abs(o) } as CSSProperties}
-              onClick={() => { if (moved.current) return; if (o === 0) onOpen(it); else setIdx(k); }}>
-              {c.url
+              onClick={() => { if (moved.current) return; if (o === 0) onOpen(it); else { setPlaying(null); setIdx(k); } }}>
+              {vUrl && playing === keyOf(it) ? (
+                <video className="stack-video" src={vUrl} controls autoPlay
+                  onClick={e => e.stopPropagation()} onEnded={() => setPlaying(null)} />
+              ) : c.url
                 ? <img src={c.url} alt="" draggable={false} />
                 : <span className="ph-wrap" style={ph.style}><span className="cover-ph">{ph.initials}</span></span>}
+              {vUrl && playing !== keyOf(it) && (
+                <button className="stack-video-btn" title="Play music video"
+                  onClick={e => { e.stopPropagation(); setPlaying(keyOf(it)); }}>
+                  <i className="bi bi-play-fill" />
+                </button>
+              )}
             </div>
           );
         })}
@@ -7984,6 +7999,9 @@ function StoreView({ songs, onOpenSettings }: { songs: Song[]; onOpenSettings: (
   const [artist, setArtist] = useState('');
   const [title, setTitle] = useState('');
   const [q, setQ] = useState('');
+  const [filters, setFilters] = useState<StoreFilters>({});
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<StoreSearchResult | null>(null);
   const [featured, setFeatured] = useState<StoreSong[] | null>(null);
@@ -8087,9 +8105,9 @@ function StoreView({ songs, onOpenSettings }: { songs: Song[]; onOpenSettings: (
   const search = async (p = page, a = artist, t = title) => {
     setSearching(true); setError('');
     try {
-      const r = !a.trim() && t.trim() && anyRef.current
+      const r = !a.trim() && t.trim() && anyRef.current && !hasFilters(filters)
         ? await api.storeSearchAny(t.trim(), p)
-        : await api.storeSearch(a.trim(), t.trim(), p);
+        : await api.storeSearch(a.trim(), t.trim(), p, filters);
       setResult(r); setPage(p);
     } catch (e) {
       setError((e as Error).message);
@@ -8221,10 +8239,29 @@ function StoreView({ songs, onOpenSettings }: { songs: Song[]; onOpenSettings: (
         <i className="bi bi-search" />
         <input placeholder="Search usdb — title or 'artist - title'" value={q} onChange={e => setQ(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && pillSearch()} />
+        <button className={`btn small${filtersOpen || hasFilters(filters) ? ' primary' : ''}`}
+          title="Search filters (country, language, genre, year, creator)"
+          onClick={() => setFiltersOpen(v => !v)}>
+          <i className="bi bi-funnel" />
+        </button>
         <button className="btn small primary" onClick={pillSearch} disabled={searching || !status?.loggedIn}>
           {searching ? '…' : 'Search'}
         </button>
       </div>
+      {filtersOpen && (
+        <div className="store-filters">
+          {([['edition', 'Country / edition'], ['language', 'Language'], ['genre', 'Genre'],
+             ['year', 'Year'], ['creator', 'Creator']] as [keyof StoreFilters, string][]).map(([k, ph]) => (
+            <input key={k} className="store-filter" placeholder={ph}
+              value={filters[k] ?? ''}
+              onChange={e => setFilters(f => ({ ...f, [k]: e.target.value }))}
+              onKeyDown={e => e.key === 'Enter' && pillSearch()} />
+          ))}
+          {hasFilters(filters) && (
+            <button className="btn small" onClick={() => setFilters({})}>Clear</button>
+          )}
+        </div>
+      )}
     </div>
   );
 
@@ -8452,12 +8489,29 @@ function StoreView({ songs, onOpenSettings }: { songs: Song[]; onOpenSettings: (
           {result.songs.length === 0 && <div className="empty">No songs found.</div>}
         </div>
       )}
+
+      <div className="import-card">
+        <div className="grow">
+          <div className="t"><i className="bi bi-youtube" /> Import from YouTube</div>
+          <div className="s muted small">
+            Turn a YouTube video into a karaoke song — metadata, cover art and a chart,
+            checked step by step. Needs yt-dlp on the server.
+          </div>
+        </div>
+        <button className="btn primary" onClick={() => setImportOpen(true)}>
+          <i className="bi bi-magic" /> Import wizard
+        </button>
+      </div>
+      {importOpen && <ImportWizard onClose={() => setImportOpen(false)} />}
+
       </div>
 
       {jobsAside}
     </div>
   );
 }
+
+const hasFilters = (f: StoreFilters) => Object.values(f).some(v => v && v.trim());
 
 function ChartRow({ entry, owned, preview, onPreview, onDownload, onSearchArtist }: {
   entry: StoreChartEntry; owned?: boolean; preview?: PreviewState; onPreview?: () => void;
@@ -8696,5 +8750,308 @@ function MicPage() {
       )}
       <a className="muted small" href="#" onClick={e => { e.preventDefault(); stop(); location.hash = ''; }}>← back to UltraQueue</a>
     </div>
+  );
+}
+
+/* ============================ YouTube importer wizard ============================ */
+
+function ImportWizard({ onClose }: { onClose: () => void }) {
+  type Step = 'url' | 'meta' | 'media' | 'chart' | 'review' | 'done';
+  const [step, setStep] = useState<Step>('url');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [tools, setTools] = useState<{ ytdlp: boolean; ultrastar: string | null; usdbLoggedIn: boolean } | null>(null);
+
+  const [url, setUrl] = useState('');
+  const [probe, setProbe] = useState<ImportProbe | null>(null);
+  const [meta, setMeta] = useState({ artist: '', title: '', year: '', genre: '', language: '', edition: '' });
+  const [coverUrl, setCoverUrl] = useState('');
+  const [mbPicks, setMbPicks] = useState<MbPick[] | null>(null);
+  const [usdbTxt, setUsdbTxt] = useState<{ id: number; txt: string } | null | false>(null);
+  const [wantVideo, setWantVideo] = useState(false);
+  const [audio, setAudio] = useState('');
+  const [videoFile, setVideoFile] = useState<string | null>(null);
+  const [chartMode, setChartMode] = useState<'usdb' | 'lines' | 'paste' | 'blank'>('lines');
+  const [lyrics, setLyrics] = useState('');
+  const [chartTxt, setChartTxt] = useState('');
+  const [bpm, setBpm] = useState('120');
+  const [gap, setGap] = useState('1500');
+  const [duet, setDuet] = useState(false);
+  const [duetP1, setDuetP1] = useState('P1');
+  const [duetP2, setDuetP2] = useState('P2');
+  const [createdId, setCreatedId] = useState('');
+
+  // a name like "feat.", "duet" or "&" in the title hints this wants two singers
+  const duetHint = /\bfeat\.?|\bduet\b|\bvs\.?\b|\bwith\b| & /.test(
+    `${meta.artist} ${meta.title}`.toLowerCase());
+
+  useEffect(() => { api.importTools().then(setTools).catch(() => setTools({ ytdlp: false, ultrastar: null, usdbLoggedIn: false })); }, []);
+
+  const doProbe = async () => {
+    setErr(''); setBusy(true);
+    try {
+      const p = await api.importProbe(url.trim());
+      setProbe(p);
+      setMeta(m => ({ ...m, artist: p.artist, title: p.songTitle }));
+      setCoverUrl(p.thumbnail);
+      setStep('meta');
+      // opportunistic usdb chart check — an existing chart beats anything we generate
+      api.importUsdbTxt(p.artist, p.songTitle)
+        .then(r => setUsdbTxt(r.found && r.txt ? { id: r.id!, txt: r.txt } : false))
+        .catch(() => setUsdbTxt(false));
+    } catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const doMb = async () => {
+    setErr(''); setBusy(true); setMbPicks(null);
+    try {
+      const r = await api.importMb(meta.artist, meta.title);
+      setMbPicks(r.picks);
+      if (!r.picks.length) setErr('No MusicBrainz matches — fill the fields manually.');
+    } catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const doDownload = async () => {
+    setErr(''); setBusy(true);
+    try {
+      const r = await api.importDownload(url.trim(), probe?.videoId ?? '', wantVideo);
+      setAudio(r.audio); setVideoFile(r.video);
+      setStep('chart');
+      if (usdbTxt) setChartMode('usdb');
+    } catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const doCreate = async () => {
+    setErr(''); setBusy(true);
+    try {
+      const body: Record<string, unknown> = {
+        artist: meta.artist.trim(), title: meta.title.trim(),
+        year: meta.year.trim(), genre: meta.genre.trim(),
+        language: meta.language.trim(), edition: meta.edition.trim(),
+        audio, video: videoFile, coverUrl,
+        duration: probe?.duration ?? 0,
+        duet, duetP1, duetP2,
+      };
+      if (chartMode === 'usdb' && usdbTxt) body.chartTxt = usdbTxt.txt;
+      else if (chartMode === 'paste' && chartTxt.trim()) body.chartTxt = chartTxt.trim();
+      else if (chartMode === 'lines') {
+        body.lyrics = lyrics;
+        body.bpm = Number(bpm) || 120;
+        body.gap = Number(gap) || 1500;
+      }
+      const r = await api.importCreate(body);
+      setCreatedId(r.id); setStep('done');
+    } catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const metaOk = meta.artist.trim() && meta.title.trim();
+  const steps: Step[] = ['url', 'meta', 'media', 'chart', 'review'];
+
+  return createPortal(
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal import-wizard" onClick={e => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3><i className="bi bi-magic" /> Import from YouTube</h3>
+          <button className="icon-btn" onClick={onClose}><i className="bi bi-x-lg" /></button>
+        </div>
+        <div className="wizard-steps">
+          {steps.map((st, i) => (
+            <span key={st} className={`wizard-dot${steps.indexOf(step) >= i ? ' done' : ''}${st === step ? ' now' : ''}`}>
+              {i + 1}
+            </span>
+          ))}
+        </div>
+
+        {tools && !tools.ytdlp && (
+          <div className="notice error">yt-dlp is not installed on the UQ server — the importer can't download audio.</div>
+        )}
+        {err && <div className="notice error">{err}</div>}
+
+        {step === 'url' && (
+          <div className="wizard-body">
+            <p className="muted">Paste a YouTube link — an official audio or lyric video works best.</p>
+            <input className="field" placeholder="https://www.youtube.com/watch?v=…" value={url}
+              autoFocus onChange={e => setUrl(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && doProbe()} />
+            <div className="actions">
+              <button className="btn primary" disabled={busy || !url.trim() || tools?.ytdlp === false}
+                onClick={doProbe}>{busy ? 'Reading…' : 'Next'}</button>
+            </div>
+          </div>
+        )}
+
+        {step === 'meta' && probe && (
+          <div className="wizard-body">
+            <div className="import-probe">
+              <img src={probe.thumbnail} alt="" className="import-thumb" />
+              <div className="grow">
+                <div className="t">{probe.title}</div>
+                <div className="s muted small">{probe.uploader} · {Math.floor(probe.duration / 60)}:{String(Math.round(probe.duration % 60)).padStart(2, '0')}</div>
+              </div>
+            </div>
+            <div className="wizard-grid">
+              <label className="field"><span>Artist *</span>
+                <input value={meta.artist} onChange={e => setMeta(m => ({ ...m, artist: e.target.value }))} /></label>
+              <label className="field"><span>Title *</span>
+                <input value={meta.title} onChange={e => setMeta(m => ({ ...m, title: e.target.value }))} /></label>
+              <label className="field"><span>Year</span>
+                <input value={meta.year} onChange={e => setMeta(m => ({ ...m, year: e.target.value }))} /></label>
+              <label className="field"><span>Genre</span>
+                <input value={meta.genre} onChange={e => setMeta(m => ({ ...m, genre: e.target.value }))} /></label>
+              <label className="field"><span>Language</span>
+                <input value={meta.language} onChange={e => setMeta(m => ({ ...m, language: e.target.value }))} /></label>
+              <label className="field"><span>Edition (country)</span>
+                <input value={meta.edition} onChange={e => setMeta(m => ({ ...m, edition: e.target.value }))} /></label>
+            </div>
+            <div className="actions">
+              <button className="btn small" disabled={busy || !metaOk} onClick={doMb}>
+                <i className="bi bi-search" /> Find on MusicBrainz
+              </button>
+              <span className="grow" />
+              <button className="btn" onClick={() => setStep('url')}>Back</button>
+              <button className="btn primary" disabled={!metaOk} onClick={() => setStep('media')}>Next</button>
+            </div>
+            {duetHint && (
+              <div className="notice"><i className="bi bi-people" /> Sounds like a duet — you can split it for two singers in the chart step.</div>
+            )}
+            {usdbTxt === null && <p className="muted small">Checking usdb for an existing chart…</p>}
+            {usdbTxt && <div className="notice"><i className="bi bi-check-circle" /> An existing chart was found on usdb (#{usdbTxt.id}) — you can use it in the chart step.</div>}
+            {mbPicks && mbPicks.length > 0 && (
+              <div className="import-mb">
+                {mbPicks.map((p, i) => (
+                  <button key={i} className="import-mb-pick" onClick={() => {
+                    setMeta(m => ({ ...m, artist: p.artist, title: p.title, year: p.year || m.year }));
+                    if (p.coverUrl) setCoverUrl(p.coverUrl);
+                    setMbPicks(null);
+                  }}>
+                    {p.coverUrl
+                      ? <img src={p.coverUrl} alt="" onError={e => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
+                      : <span className="import-mb-nocov"><i className="bi bi-disc" /></span>}
+                    <span className="grow">
+                      <span className="t">{p.artist} — {p.title}</span>
+                      <span className="s muted small">{[p.album, p.year].filter(Boolean).join(' · ')}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {step === 'media' && (
+          <div className="wizard-body">
+            <p className="muted">Download the audio now — it becomes the song's <code>#MP3</code>.</p>
+            <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <input type="checkbox" style={{ width: 'auto' }} checked={wantVideo}
+                onChange={e => setWantVideo(e.target.checked)} />
+              <span>Also download the music video (slower — becomes #VIDEO)</span>
+            </label>
+            <div className="actions">
+              <button className="btn" onClick={() => setStep('meta')}>Back</button>
+              <button className="btn primary" disabled={busy} onClick={doDownload}>
+                {busy ? 'Downloading… (can take a minute)' : <><i className="bi bi-download" /> Download</>}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {step === 'chart' && (
+          <div className="wizard-body">
+            <p className="muted">Where do the notes come from?</p>
+            <div className="wizard-grid">
+              {usdbTxt && (
+                <button className={`chip ${chartMode === 'usdb' ? 'active' : ''}`} onClick={() => setChartMode('usdb')}>
+                  <i className="bi bi-stars" /> usdb chart #{usdbTxt.id}
+                </button>
+              )}
+              <button className={`chip ${chartMode === 'lines' ? 'active' : ''}`} onClick={() => setChartMode('lines')}>
+                <i className="bi bi-list-ol" /> Paste lyric lines
+              </button>
+              <button className={`chip ${chartMode === 'paste' ? 'active' : ''}`} onClick={() => setChartMode('paste')}>
+                <i className="bi bi-clipboard" /> Paste a .ult chart
+              </button>
+              <button className={`chip ${chartMode === 'blank' ? 'active' : ''}`} onClick={() => setChartMode('blank')}>
+                <i className="bi bi-file-earmark" /> Blank template
+              </button>
+            </div>
+            {chartMode === 'lines' && (<>
+              <textarea className="field" rows={7} placeholder={'One lyric line per row…\n\nIs this the real life\nIs this just fantasy'}
+                value={lyrics} onChange={e => setLyrics(e.target.value)} />
+              <div className="wizard-grid">
+                <label className="field"><span>BPM (real)</span>
+                  <input type="number" value={bpm} onChange={e => setBpm(e.target.value)} /></label>
+                <label className="field"><span>Gap before vocals (ms)</span>
+                  <input type="number" value={gap} onChange={e => setGap(e.target.value)} /></label>
+              </div>
+              <p className="muted small">Lines are spread evenly across the song — rough timing to polish in an editor later.</p>
+            </>)}
+            {chartMode === 'paste' && (
+              <textarea className="field mono" rows={8} placeholder="#ARTIST:…&#10;#TITLE:…&#10;: 0 2 12 …"
+                value={chartTxt} onChange={e => setChartTxt(e.target.value)} />
+            )}
+            {chartMode === 'blank' && <p className="muted small">Creates a header-only .txt — chart it fully in an editor.</p>}
+            <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <input type="checkbox" style={{ width: 'auto' }} checked={duet}
+                onChange={e => setDuet(e.target.checked)} />
+              <span>Make it a duet (two singers)</span>
+            </label>
+            {duet && (
+              <div className="wizard-grid">
+                <label className="field"><span>Singer 1</span>
+                  <input value={duetP1} onChange={e => setDuetP1(e.target.value)} /></label>
+                <label className="field"><span>Singer 2</span>
+                  <input value={duetP2} onChange={e => setDuetP2(e.target.value)} /></label>
+              </div>
+            )}
+            {duet && chartMode === 'lines' && (
+              <p className="muted small">Lines alternate between the two singers — re-arrange in an editor for real parts.</p>
+            )}
+            <div className="actions">
+              <button className="btn" onClick={() => setStep('media')}>Back</button>
+              <button className="btn primary" onClick={() => setStep('review')}
+                disabled={chartMode === 'paste' && !chartTxt.trim()}>Next</button>
+            </div>
+          </div>
+        )}
+
+        {step === 'review' && (
+          <div className="wizard-body">
+            <div className="import-probe">
+              {coverUrl && <img src={coverUrl} alt="" className="import-thumb" />}
+              <div className="grow">
+                <div className="t">{meta.artist} — {meta.title}</div>
+                <div className="s muted small">
+                  {[meta.year, meta.genre, meta.language, meta.edition].filter(Boolean).join(' · ') || 'no extra tags'}
+                  {duet ? ` · duet (${duetP1} / ${duetP2})` : ''}
+                  {videoFile ? ' · video' : ''}
+                  {' · chart: ' + (chartMode === 'usdb' ? `usdb #${(usdbTxt as { id: number }).id}` : chartMode)}
+                </div>
+              </div>
+            </div>
+            <div className="actions">
+              <button className="btn" onClick={() => setStep('chart')}>Back</button>
+              <button className="btn primary" disabled={busy} onClick={doCreate}>
+                {busy ? 'Creating…' : <><i className="bi bi-check-lg" /> Create song</>}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {step === 'done' && (
+          <div className="wizard-body">
+            <div className="notice"><i className="bi bi-check-circle-fill" /> <strong>{meta.artist} — {meta.title}</strong> is in your library.</div>
+            {chartMode === 'lines' && <p className="muted small">Heads-up: the chart timings are estimates — fine-tune in an editor for best scoring.</p>}
+            <div className="actions">
+              <button className="btn primary" onClick={onClose}>Done</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body,
   );
 }

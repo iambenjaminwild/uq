@@ -226,6 +226,21 @@ export interface StoreSong {
   audioUrl?: string;
 }
 
+/** Structured store filters — USDB list fields (edition ≈ country/region). */
+export interface StoreFilters { edition?: string; language?: string; genre?: string; year?: string; creator?: string }
+
+export interface ImportProbe {
+  videoId: string; title: string; uploader: string;
+  duration: number; thumbnail: string;
+  artist: string; songTitle: string;
+}
+
+export interface ImportTools { ytdlp: boolean; ultrastar: string | null; usdbLoggedIn: boolean }
+
+export interface MbPick {
+  title: string; artist: string; year: string; album: string; coverUrl: string | null;
+}
+
 export interface VideoJob {
   songId: string; artist: string; title: string; ytid: string;
   status: 'queued' | 'downloading' | 'done' | 'failed';
@@ -436,10 +451,26 @@ export const api = {
   storePreviewUrl: (artist: string, title: string) =>
     `/api/store/preview-audio?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`,
   storeStatus: () => req<StoreStatus>('GET', '/api/store/status'),
+
+  // ---------- YouTube importer wizard ----------
+  importTools: () => req<ImportTools>('GET', '/api/import/tools'),
+  importProbe: (url: string) => req<ImportProbe>('POST', '/api/import/probe', { url }),
+  importMb: (artist: string, title: string) =>
+    req<{ picks: MbPick[] }>('GET',
+      `/api/import/mb?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`),
+  importUsdbTxt: (artist: string, title: string) =>
+    req<{ found: boolean; id?: number; txt?: string }>('POST', '/api/import/usdb-txt', { artist, title }),
+  importDownload: (url: string, videoId: string, video = false) =>
+    req<{ ok: boolean; audio: string; video: string | null }>('POST',
+      '/api/import/download', { url, videoId, video }),
+  importCreate: (body: Record<string, unknown>) =>
+    req<{ ok: boolean; id: string }>('POST', '/api/import/create', body),
   storeLogin: () => req<{ ok: boolean }>('POST', '/api/store/login'),
-  storeSearch: (artist: string, title: string, page = 0) =>
+  storeSearch: (artist: string, title: string, page = 0, filters: StoreFilters = {}) =>
     req<StoreSearchResult>('GET',
-      `/api/store/search?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}&start=${page}`),
+      `/api/store/search?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}&start=${page}`
+      + Object.entries(filters).filter(([, v]) => v)
+        .map(([k, v]) => `&${k}=${encodeURIComponent(v as string)}`).join('')),
   storeSearchAny: (q: string, page = 0) =>
     req<StoreSearchResult>('GET', `/api/store/search?q=${encodeURIComponent(q)}&start=${page}`),
   storeDownload: (id: number, song?: StoreSong) =>
