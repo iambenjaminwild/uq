@@ -2224,6 +2224,10 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
   labs: Labs; onLabs: (v: Labs) => void; onOpenJumbo: () => void;
   onLibraryChanged?: () => void;
 }) {
+  type SettingsPage = 'general' | 'party' | 'integrations' | 'usdx' | 'labs' | 'library' | 'a11y' | 'updates';
+  type LabId = 'ai' | 'jumbotron' | 'reactions' | 'photos' | 'remote' | 'mic' | 'suggester' | 'cleanup' | 'recap' | 'roulette' | 'teams' | 'sharecard' | 'predict' | 'autoplay';
+  type LabCat = 'all' | 'display' | 'party' | 'controls' | 'ai';
+
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<UsdxStatus | null>(null);
   const [autoSync, setAutoSync] = useState(() => localStorage.getItem('usdx-autosync') === '1');
@@ -2243,27 +2247,41 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
   const isHost = useHost();
   const [showRecap, setShowRecap] = useState(false);
   const volTimer = useRef<number | undefined>(undefined);
-  const [page, setPage] = useState<'main' | 'integrations' | 'labs' | 'library' | 'jumbo' | 'a11y' | 'usdx' | 'updates'>('main');
+
+  const [page, setPage] = useState<SettingsPage>(() => (focus === 'usdb' ? 'integrations' : 'general'));
+  const [mobileMenu, setMobileMenu] = useState(() => focus !== 'usdb');
+  const [labCat, setLabCat] = useState<LabCat>('all');
+  const [selectedLab, setSelectedLab] = useState<LabId>('jumbotron');
+  const [mobileExpandedLab, setMobileExpandedLab] = useState<LabId | null>(null);
   const [jcfg, setJcfg] = useState<JumboCfg>(jumboCfg);
   const setJumbo = (patch: Partial<JumboCfg>) => {
     const next = { ...jcfg, ...patch };
     setJcfg(next);
     localStorage.setItem('uq-jumbo-cfg', JSON.stringify(next));
   };
+
   const modalRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const swipe = useSwipeDown(onClose, 90, e =>
     (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
-    !modalRef.current || modalRef.current.scrollTop <= 0);
+    ((!contentRef.current || contentRef.current.scrollTop <= 0) &&
+      (!modalRef.current || modalRef.current.scrollTop <= 0)));
 
-  useEffect(() => { modalRef.current?.scrollTo({ top: 0 }); }, [page]);
+  useEffect(() => {
+    contentRef.current?.scrollTo({ top: 0 });
+    modalRef.current?.scrollTo({ top: 0 });
+  }, [page, mobileMenu]);
+
   const usdbUserRef = useRef<HTMLInputElement | null>(null);
   const settingsLoaded = settings != null;
   useEffect(() => {
     if (focus !== 'usdb' || !settingsLoaded) return;
+    setPage('integrations');
+    setMobileMenu(false);
     const t = window.setTimeout(() => {
       usdbUserRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
       usdbUserRef.current?.focus({ preventScroll: true });
-    }, 250);
+    }, 220);
     return () => clearTimeout(t);
   }, [focus, settingsLoaded]);
 
@@ -2331,7 +2349,6 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
         const r = await api.verifyHost(pin);
         if (!r.ok) { setHostMsg('Wrong PIN.'); return; }
         localStorage.setItem('uq-host-pin', pin);
-        // host belongs to the player, not the device — flag the active profile
         const pid = storedPlayerId();
         if (pid) await api.setPlayerHost(pid, true).catch(() => {});
         window.dispatchEvent(new CustomEvent('uq-pin-granted'));
@@ -2415,7 +2432,6 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
       await api.saveSettings({ usdbUser: user.trim(), ...(pass ? { usdbPass: pass } : {}) });
       setPass('');
       setMsg('Saved.');
-      // try logging in right away so the Store tab is ready
       try { await api.storeLogin(); setMsg('Saved — usdb login OK.'); }
       catch { setMsg('Saved — usdb login failed, check credentials.'); }
     } catch (e) {
@@ -2423,517 +2439,897 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
     } finally { setBusy(false); }
   };
 
+  const openPage = (p: SettingsPage) => {
+    setPage(p);
+    setMobileMenu(false);
+  };
+
+  const activeLabCount = (['suggester', 'cleanup', 'remote', 'jumbotron', 'reactions', 'recap', 'roulette', 'mic', 'photos', 'teams', 'sharecard', 'predict', 'autoplay'] as (keyof Labs)[])
+    .filter(k => labs[k]).length + (llmOn ? 1 : 0);
+
+  const navItems: { id: SettingsPage; icon: string; label: string; sub: string; badge?: string; hidden?: boolean }[] = [
+    { id: 'general', icon: 'bi-sliders', label: 'General', sub: 'Theme, accent, playback & alerts' },
+    { id: 'party', icon: 'bi-shield-check', label: 'Host & Queue', sub: 'Host PIN, approvals, queue & USDX bridge', badge: isHost ? 'Host' : undefined },
+    { id: 'integrations', icon: 'bi-puzzle', label: 'Store & Integrations', sub: 'USDB login, MusicBrainz, covers & tabs', badge: settings?.usdbUser ? 'USDB' : undefined },
+    { id: 'usdx', icon: 'bi-controller', label: 'USDX Remote', sub: 'Volume, pause, deck & room code', hidden: !(labs.enabled && labs.remote) },
+    { id: 'labs', icon: 'bi-flask', label: 'Labs', sub: 'Jumbotron, AI assistant, games & tools', badge: labs.enabled ? `${activeLabCount} on` : 'Off' },
+    { id: 'library', icon: 'bi-archive', label: 'Library & Backup', sub: 'Trash, backups, media health & export' },
+    { id: 'a11y', icon: 'bi-universal-access', label: 'Accessibility', sub: 'Motion, text size, contrast & AMOLED' },
+    { id: 'updates', icon: 'bi-arrow-up-circle', label: 'Updates', sub: 'Version, releases & one-tap install' },
+  ];
+
+  interface LabDef {
+    id: LabId;
+    cat: Exclude<LabCat, 'all'>;
+    icon: string;
+    label: string;
+    short: string;
+    desc: string;
+    on: boolean;
+    disabled: boolean;
+    hasSettings: boolean;
+    depNote?: string;
+    toggle: () => void;
+  }
+
+  const labItems: LabDef[] = [
+    {
+      id: 'jumbotron', cat: 'display', icon: 'bi-tv', label: 'Jumbotron',
+      short: 'Big-screen TV display, QR join & live scores',
+      desc: 'Full-screen TV view with join QR, now playing, next up, crowd cam, trivia, idle music and ambient mode.',
+      on: labs.jumbotron, disabled: !labs.enabled, hasSettings: true,
+      toggle: () => toggleLab('jumbotron'),
+    },
+    {
+      id: 'reactions', cat: 'display', icon: 'bi-emoji-smile', label: 'Live reactions',
+      short: 'Floating guest emoji taps on the Jumbotron',
+      desc: 'Guests tap emoji reactions on their phones and watch them float across the Jumbotron screen.',
+      on: labs.reactions, disabled: !labs.enabled || !labs.jumbotron, hasSettings: false,
+      depNote: !labs.jumbotron ? 'Requires Jumbotron' : undefined,
+      toggle: () => toggleLab('reactions'),
+    },
+    {
+      id: 'photos', cat: 'display', icon: 'bi-camera', label: 'Photo memories',
+      short: 'Crowd-cam snapshots saved to night recap',
+      desc: 'Captures periodic downscaled snapshots from the Jumbotron crowd cam and collects them in the recap.',
+      on: labs.photos, disabled: !labs.enabled || !labs.jumbotron, hasSettings: false,
+      depNote: !labs.jumbotron ? 'Requires Jumbotron + Crowd cam' : undefined,
+      toggle: () => toggleLab('photos'),
+    },
+    {
+      id: 'roulette', cat: 'party', icon: 'bi-dice-5', label: 'Karaoke roulette',
+      short: 'Genre-weighted random song spinner',
+      desc: 'Adds a dice button beside Queue that spins a random pick weighted toward tonight\'s genres.',
+      on: labs.roulette, disabled: !labs.enabled, hasSettings: false,
+      toggle: () => toggleLab('roulette'),
+    },
+    {
+      id: 'teams', cat: 'party', icon: 'bi-people-fill', label: 'Team mode',
+      short: 'Red vs Blue pooled team scores',
+      desc: 'Assign players to Red or Blue on the Players page; scores pool per team and USDX mic slots match team colours.',
+      on: labs.teams, disabled: !labs.enabled, hasSettings: false,
+      toggle: () => toggleLab('teams'),
+    },
+    {
+      id: 'predict', cat: 'party', icon: 'bi-lightning-charge', label: 'Audience predictions',
+      short: 'Guests bet on each song as it starts',
+      desc: 'Duets ask who wins; solos ask over/under 7,000 points. Correct picks earn prediction points.',
+      on: labs.predict, disabled: !labs.enabled, hasSettings: false,
+      toggle: () => toggleLab('predict'),
+    },
+    {
+      id: 'recap', cat: 'party', icon: 'bi-stars', label: 'Session recap',
+      short: 'End-of-night stats, MVP & highlights',
+      desc: 'Generates a shareable end-of-night card with top singer, highest score, party MVP and photo memories.',
+      on: labs.recap, disabled: !labs.enabled, hasSettings: true,
+      toggle: () => toggleLab('recap'),
+    },
+    {
+      id: 'sharecard', cat: 'party', icon: 'bi-share', label: 'Share card',
+      short: 'Saveable image from score results',
+      desc: 'Adds a Share card button on song result views so singers can save or send their score card.',
+      on: labs.sharecard, disabled: !labs.enabled, hasSettings: false,
+      toggle: () => toggleLab('sharecard'),
+    },
+    {
+      id: 'autoplay', cat: 'party', icon: 'bi-play-circle', label: 'Hands-off party',
+      short: 'Queue runs itself without touching the PC',
+      desc: 'After each song\'s score screen finishes, the next queued track starts automatically in USDX.',
+      on: labs.autoplay, disabled: !labs.enabled, hasSettings: false,
+      toggle: () => toggleLab('autoplay'),
+    },
+    {
+      id: 'remote', cat: 'controls', icon: 'bi-controller', label: 'USDX remote',
+      short: 'Volume, pause, skip, deck & room code',
+      desc: 'Controls the patched USDX build directly from phones — master volume, playback controls, couch browsing and room code.',
+      on: labs.remote, disabled: !labs.enabled, hasSettings: true,
+      toggle: () => toggleLab('remote'),
+    },
+    {
+      id: 'mic', cat: 'controls', icon: 'bi-mic', label: 'Phone as mic',
+      short: 'Stream phone microphone to USDX bridge',
+      desc: 'Lets guests open the #mic page and stream audio to the host machine via the mic bridge script.',
+      on: labs.mic, disabled: !labs.enabled, hasSettings: true,
+      toggle: () => toggleLab('mic'),
+    },
+    {
+      id: 'ai', cat: 'ai', icon: 'bi-robot', label: 'AI assistant',
+      short: 'Connect Ollama, LM Studio or OpenAI',
+      desc: 'Connect an OpenAI-compatible LLM endpoint to power Song suggester and AI metadata cleanup.',
+      on: llmOn, disabled: false, hasSettings: true,
+      toggle: () => {
+        const next = !llmOn;
+        setLlmOn(next);
+        if (!next) {
+          api.saveSettings({ llm: { enabled: false } }).catch(() => {});
+        }
+      },
+    },
+    {
+      id: 'suggester', cat: 'ai', icon: 'bi-magic', label: 'Song suggester',
+      short: 'Describe a mood — AI picks library songs',
+      desc: 'Type a vibe, decade or theme and let the connected AI pick playable songs from your library.',
+      on: labs.suggester, disabled: !labs.enabled, hasSettings: true,
+      depNote: !llmOn ? 'Needs AI assistant' : undefined,
+      toggle: () => toggleLab('suggester'),
+    },
+    {
+      id: 'cleanup', cat: 'ai', icon: 'bi-wrench-adjustable', label: 'Cleanup tool',
+      short: 'AI scan for metadata & featuring issues',
+      desc: 'Scans your library for messy tags, featuring artists and metadata fixes you can review and apply.',
+      on: labs.cleanup, disabled: !labs.enabled, hasSettings: true,
+      depNote: !llmOn ? 'Needs AI assistant' : undefined,
+      toggle: () => toggleLab('cleanup'),
+    },
+  ];
+
+  const labCategories: { id: LabCat; label: string }[] = [
+    { id: 'all', label: 'All' },
+    { id: 'display', label: 'TV & Display' },
+    { id: 'party', label: 'Party & Games' },
+    { id: 'controls', label: 'Controls' },
+    { id: 'ai', label: 'AI & Tools' },
+  ];
+
+  const filteredLabs = labCat === 'all' ? labItems : labItems.filter(l => l.cat === labCat);
+  const currentLab = labItems.find(l => l.id === selectedLab) ?? labItems[0];
+
+  const renderUsdxRemoteControls = () => (
+    <div className="lab-detail-stack">
+      <div>
+        <h4 className="settings-subhead">Playback control</h4>
+        <div className="actions" style={{ margin: '6px 0 0' }}>
+          <label className="chip" style={{ cursor: 'default', display: 'flex', alignItems: 'center', gap: 6 }}
+            title="USDX master volume — applies immediately">
+            Volume
+            <input type="range" min={0} max={100} defaultValue={100} style={{ width: 110 }}
+              disabled={!!settings?.host.pinSet && !isHost}
+              onChange={e => { const v = Number(e.target.value); volTimer.current && clearTimeout(volTimer.current); volTimer.current = window.setTimeout(() => api.usdxVolume(v).catch(() => {}), 150); }} />
+          </label>
+          <button type="button" className="btn small" title="Toggle pause on the sing screen"
+            onClick={() => { api.usdxCommand('pause').then(() => setMsg('Pause toggled.')).catch(e => setMsg((e as Error).message)); }}>
+            <i className="bi bi-pause-circle" /> Pause
+          </button>
+          <button type="button" className="btn small" title="Jump straight to the score screen"
+            onClick={() => { api.usdxCommand('skip').then(() => setMsg('Skipped to results.')).catch(e => setMsg((e as Error).message)); }}>
+            <i className="bi bi-skip-forward-circle" /> Skip to scores
+          </button>
+          <button type="button" className="btn small" title="Stop playback and return USDX to the song browser"
+            onClick={() => { api.usdxCommand('stop').then(() => setMsg('Stop sent to USDX.')).catch(e => setMsg((e as Error).message)); }}>
+            <i className="bi bi-stop-circle" /> Stop USDX
+          </button>
+        </div>
+        {msg && <div className="notice" style={{ marginTop: 8, marginBottom: 0 }}>{msg}</div>}
+      </div>
+
+      <div>
+        <h4 className="settings-subhead">Browse from the couch</h4>
+        <DeckSearch songs={songs ?? []} onMsg={setMsg} />
+      </div>
+
+      <div>
+        <h4 className="settings-subhead">On-screen behaviour</h4>
+        <div className="toggle-list">
+          <Toggle
+            on={settings?.usdx?.deck ?? true}
+            disabled={!!settings?.host.pinSet && !isHost}
+            onChange={() => setUsdx({ deck: !(settings?.usdx?.deck ?? true) })}
+            label="On-deck highlight"
+            desc="Highlight the next queued song on the TV's song browser."
+          />
+          <Toggle
+            on={settings?.usdx?.joinCode ?? false}
+            disabled={!!settings?.host.pinSet && !isHost}
+            onChange={() => setUsdx({ joinCode: !(settings?.usdx?.joinCode ?? false) })}
+            label="Room code"
+            desc="Rotating 4-letter code on the name screen required for new players."
+          />
+          <div className="settings-inline-row">
+            <div className="grow">
+              <strong>Results linger</strong>
+              <span className="muted small">Seconds on score screen before returning (0 = never)</span>
+            </div>
+            <input type="number" min={0} max={300} className="settings-num-input"
+              value={settings?.usdx?.autoContinue ?? 30}
+              onChange={e => setUsdx({ autoContinue: Math.max(0, Math.min(300, Number(e.target.value) || 0)) })}
+              disabled={!!settings?.host.pinSet && !isHost} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderLabSettingsContent = (lab: LabDef) => {
+    if (lab.id === 'jumbotron') {
+      return (
+        <div className="lab-detail-stack">
+          <div className="actions" style={{ margin: 0 }}>
+            <button type="button" className="btn small primary" disabled={!labs.enabled || !labs.jumbotron} onClick={onOpenJumbo}>
+              <i className="bi bi-tv" /> Open jumbotron
+            </button>
+            <button type="button" className="btn small" disabled={!labs.enabled || !labs.jumbotron} onClick={() => window.open(
+              `${location.origin}${location.pathname}?jumbo=1`,
+              'uq-jumbotron', 'popup=yes,width=1400,height=860')}>
+              <i className="bi bi-box-arrow-up-right" /> Pop out window
+            </button>
+          </div>
+          <p className="muted small" style={{ margin: 0 }}>
+            Display settings below apply to <strong>this device&apos;s</strong> jumbotron window.
+          </p>
+          <div className="toggle-list">
+            <Toggle on={jcfg.attract !== false} onChange={() => setJumbo({ attract: jcfg.attract === false })}
+              label="Attract loop" desc="Rotate up-next, join QR and tonight's top singers between songs." />
+            <Toggle on={jcfg.cam === true} onChange={() => setJumbo({ cam: jcfg.cam !== true })}
+              label="Crowd cam" desc="Show this device's camera on the big screen between songs." />
+            {jcfg.cam && (
+              <div className="settings-subpanel">
+                <span className="muted small">Camera:</span>
+                {(['user', 'environment'] as const).map(f => (
+                  <button key={f} type="button" className={`chip small ${(jcfg.camFacing ?? 'user') === f ? 'active' : ''}`}
+                    onClick={() => setJumbo({ camFacing: f })}>
+                    {f === 'user' ? 'Front' : 'Rear'}
+                  </button>
+                ))}
+              </div>
+            )}
+            <Toggle on={jcfg.music === true} onChange={() => setJumbo({ music: jcfg.music !== true })}
+              label="Idle music" desc="Play quiet random library tracks while no one is singing." />
+            {jcfg.music && (
+              <div className="settings-subpanel">
+                <span className="muted small">Volume:</span>
+                <input type="range" min={0} max={100} value={jcfg.musicVol ?? 25}
+                  onChange={e => setJumbo({ musicVol: Number(e.target.value) })}
+                  style={{ flex: 1, accentColor: 'var(--accent)' }} />
+                <span className="muted small" style={{ minWidth: 34, textAlign: 'right' }}>{jcfg.musicVol ?? 25}%</span>
+              </div>
+            )}
+            <Toggle on={jcfg.tts === true} onChange={() => setJumbo({ tts: jcfg.tts !== true })}
+              label="Next-up announcer" desc="Speaks 'now singing…' and 'next up…' using this device's voice." />
+            <Toggle on={jcfg.trivia === true} onChange={() => setJumbo({ trivia: jcfg.trivia !== true })}
+              label="Trivia rounds" desc="Run 'Who sings this?' / lyric / year quizzes between songs." />
+            <Toggle on={jcfg.ambient === true} onChange={() => setJumbo({ ambient: jcfg.ambient !== true })}
+              label="Ambient screensaver" desc="After 3 quiet minutes, dim to a slow starfield and clock." />
+          </div>
+        </div>
+      );
+    }
+
+    if (lab.id === 'ai') {
+      return (
+        <div className="lab-detail-stack">
+          <p className="muted small" style={{ margin: 0 }}>
+            Connect an OpenAI-compatible API (Ollama, LM Studio, OpenAI, OpenRouter…) to power AI song suggestions and metadata cleanup.
+          </p>
+          <label className="field" style={{ margin: 0 }}>
+            <span>Base URL</span>
+            <input value={llmUrl} onChange={e => setLlmUrl(e.target.value)}
+              placeholder="http://192.168.50.251:11434/v1" />
+          </label>
+          <label className="field" style={{ margin: 0 }}>
+            <span>Model</span>
+            <input value={llmModel} onChange={e => setLlmModel(e.target.value)}
+              placeholder="llama3.1, qwen2.5, gpt-4o-mini…" />
+          </label>
+          <label className="field" style={{ margin: 0 }}>
+            <span>API key {settings?.llm.keySet && <em>(saved — leave blank to keep)</em>}</span>
+            <input type="password" value={llmKey} onChange={e => setLlmKey(e.target.value)}
+              autoComplete="off" placeholder={settings?.llm.keySet ? '••••••••' : 'optional for local endpoints'} />
+          </label>
+          <div className="actions" style={{ margin: 0 }}>
+            <button type="button" className="btn small primary" onClick={saveLlm} disabled={llmBusy}>
+              {llmBusy ? 'Working…' : 'Save'}
+            </button>
+            <button type="button" className="btn small" onClick={testLlm} disabled={llmBusy || !llmUrl.trim()}>
+              <i className="bi bi-plug" /> Test connection
+            </button>
+          </div>
+          {llmMsg && <div className="notice" style={{ margin: 0 }}>{llmMsg}</div>}
+        </div>
+      );
+    }
+
+    if (lab.id === 'remote') {
+      return labs.enabled && labs.remote ? renderUsdxRemoteControls() : (
+        <p className="muted small" style={{ margin: 0 }}>
+          Enable <strong>Experimental features</strong> and <strong>USDX remote</strong> to adjust TV volume, pause/skip, deck highlight, and room codes here.
+        </p>
+      );
+    }
+
+    if (lab.id === 'mic') {
+      return (
+        <div className="lab-detail-stack">
+          <p className="muted small" style={{ margin: 0 }}>
+            Guests open <code>#mic</code> on their phone to stream audio into USDX via the host mic bridge script. Browsers require HTTPS or localhost for mic access.
+          </p>
+          <div className="actions" style={{ margin: 0 }}>
+            <button type="button" className="btn small primary" disabled={!labs.enabled || !labs.mic}
+              onClick={() => window.open(`${location.origin}${location.pathname}#mic`, '_blank')}>
+              <i className="bi bi-mic" /> Open mic page
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (lab.id === 'recap') {
+      return (
+        <div className="lab-detail-stack">
+          <p className="muted small" style={{ margin: 0 }}>
+            Summarises tonight&apos;s top singers, best scores, party MVP and photo memories in one shareable modal.
+          </p>
+          <div className="actions" style={{ margin: 0 }}>
+            <button type="button" className="btn small primary" disabled={!labs.enabled || !labs.recap}
+              onClick={() => setShowRecap(true)}>
+              <i className="bi bi-stars" /> View tonight&apos;s recap
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (lab.id === 'suggester') {
+      return labs.enabled && labs.suggester ? (
+        <div className="lab-detail-stack">
+          {!llmOn && (
+            <div className="notice" style={{ margin: 0 }}>
+              Connect the <strong>AI assistant</strong> first to get suggestions.{' '}
+              <button type="button" className="btn small" style={{ marginLeft: 8 }} onClick={() => { setSelectedLab('ai'); setMobileExpandedLab('ai'); }}>
+                Configure AI
+              </button>
+            </div>
+          )}
+          <LabsSuggest />
+        </div>
+      ) : (
+        <p className="muted small" style={{ margin: 0 }}>
+          Turn on <strong>Song suggester</strong> to describe a mood or theme and pick matching tracks from your library.
+        </p>
+      );
+    }
+
+    if (lab.id === 'cleanup') {
+      return labs.enabled && labs.cleanup ? (
+        <div className="lab-detail-stack">
+          {!llmOn && (
+            <div className="notice" style={{ margin: 0 }}>
+              Connect the <strong>AI assistant</strong> first for AI metadata scans.{' '}
+              <button type="button" className="btn small" style={{ marginLeft: 8 }} onClick={() => { setSelectedLab('ai'); setMobileExpandedLab('ai'); }}>
+                Configure AI
+              </button>
+            </div>
+          )}
+          <LabsCleanup onChanged={onLibraryChanged} />
+        </div>
+      ) : (
+        <p className="muted small" style={{ margin: 0 }}>
+          Turn on <strong>Cleanup tool</strong> to scan your library for featuring-artist splits and tag fixes.
+        </p>
+      );
+    }
+
+    return (
+      <div className="lab-detail-stack">
+        <p className="muted small" style={{ margin: 0 }}>{lab.desc}</p>
+        {lab.id === 'photos' && (
+          <div className="actions" style={{ margin: 0 }}>
+            <button type="button" className="btn small" onClick={() => { setSelectedLab('jumbotron'); setMobileExpandedLab('jumbotron'); }}>
+              <i className="bi bi-tv" /> Configure Crowd cam in Jumbotron
+            </button>
+          </div>
+        )}
+        {lab.id === 'reactions' && !labs.jumbotron && (
+          <div className="actions" style={{ margin: 0 }}>
+            <button type="button" className="btn small" onClick={() => { setSelectedLab('jumbotron'); setMobileExpandedLab('jumbotron'); }}>
+              <i className="bi bi-tv" /> Open Jumbotron settings
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const activeNav = navItems.find(n => n.id === page) ?? navItems[0];
+
   return (
     <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
-      <div className="modal" style={swipe.sheetStyle} ref={modalRef}
-        onClick={e => e.stopPropagation()} {...swipe.handlers}>
+      <div
+        className={`modal settings-modal${page === 'labs' ? ' labs-wide' : ''}`}
+        style={swipe.sheetStyle}
+        ref={modalRef}
+        onClick={e => e.stopPropagation()}
+        {...swipe.handlers}
+      >
         <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
-        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
-        <div className="body">
-          {page !== 'main' && (
-            <button className="settings-back" onClick={() => setPage('main')}>
-              <i className="bi bi-chevron-left" /> Settings
-            </button>
-          )}
-          {page === 'main' && (<>
-          <h2 style={{ marginTop: 8 }}>Settings</h2>
-          <h3 className="muted" style={{ fontSize: 14, margin: '14px 0 4px' }}>Appearance</h3>
-          <div className="actions" style={{ marginTop: 0 }}>
-            {(['dark', 'light', 'auto'] as const).map(t => (
-              <button key={t} className={`chip ${theme === t ? 'active' : ''}`}
-                onClick={() => onTheme(t)}>
-                {t === 'auto' ? 'Auto' : t[0].toUpperCase() + t.slice(1)}
-              </button>
-            ))}
-          </div>
-          <AccentPicker />
-          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Playback</h3>
-          <LocalToggle k="usdx-hide-videos" label="Hide music video previews in song view" />
-          <LocalToggle k="uq-stack-autopreview" label="Auto-play song previews in carousel view" />
-          <LocalToggle k="uq-stack-video" label="Auto-play music videos over carousel covers" />
-
-          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Notifications</h3>
-          <PushToggle />
-          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Features</h3>
-          <div className="settings-menu">
-            <button className="settings-menu-row" onClick={() => setPage('integrations')}>
-              <i className="bi bi-puzzle" />
-              <span className="grow">
-                <strong>Integrations</strong>
-                <span className="muted">MusicBrainz, cover art, page visibility</span>
-              </span>
-              <i className="bi bi-chevron-right muted" />
-            </button>
-            {labs.enabled && labs.remote && (
-            <button className="settings-menu-row" onClick={() => setPage('usdx')}>
-              <i className="bi bi-controller" />
-              <span className="grow">
-                <strong>USDX remote</strong>
-                <span className="muted">Volume, pause, on-deck highlight, room code</span>
-              </span>
-              <i className="bi bi-chevron-right muted" />
-            </button>
-            )}
-            <button className="settings-menu-row" onClick={() => setPage('labs')}>
-              <i className="bi bi-flask" />
-              <span className="grow">
-                <strong>Labs</strong>
-                <span className="muted">Experimental features — AI assistant</span>
-              </span>
-              <i className="bi bi-chevron-right muted" />
-            </button>
-            <button className="settings-menu-row" onClick={() => setPage('library')}>
-              <i className="bi bi-archive" />
-              <span className="grow">
-                <strong>Library &amp; backup</strong>
-                <span className="muted">Trash, song-file backups, data export</span>
-              </span>
-              <i className="bi bi-chevron-right muted" />
-            </button>
-            <button className="settings-menu-row" onClick={() => setPage('a11y')}>
-              <i className="bi bi-universal-access" />
-              <span className="grow">
-                <strong>Accessibility</strong>
-                <span className="muted">Motion, text size, contrast</span>
-              </span>
-              <i className="bi bi-chevron-right muted" />
-            </button>
-            <button className="settings-menu-row" onClick={() => setPage('updates')}>
-              <i className="bi bi-arrow-up-circle" />
-              <span className="grow">
-                <strong>Updates</strong>
-                <span className="muted">Version, GitHub releases, one-tap install</span>
-              </span>
-              <i className="bi bi-chevron-right muted" />
-            </button>
-          </div>
-
-          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Host controls</h3>
-          <p className="muted" style={{ fontSize: 13 }}>
-            {settings?.host.pinSet
-              ? isHost
-                ? 'This device is a host — destructive actions (clear queue, push, player delete, song delete, settings) are unlocked here.'
-                : 'A host PIN is set. Enter it to give this device host powers.'
-              : 'Set a PIN to lock destructive actions (clear queue, push, player delete, song delete, settings) behind the host.'}
-          </p>
-          <div className="actions" style={{ marginTop: 4, alignItems: 'center' }}>
-            {(!settings?.host.pinSet || !isHost) && (
-              <label className="field" style={{ flex: '1 1 160px', marginBottom: 0 }}>
-                <span>{settings?.host.pinSet ? 'Host PIN' : 'Set a host PIN'}</span>
-                <input type="password" inputMode="numeric" autoComplete="off"
-                  value={hostPin} onChange={e => setHostPin(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && saveHostPin()}
-                  placeholder={settings?.host.pinSet ? 'enter PIN' : 'min 4 chars'} />
-              </label>
-            )}
-            {(!settings?.host.pinSet || !isHost) && (
-              <button className="btn small primary" onClick={saveHostPin} disabled={!hostPin.trim()}>
-                {settings?.host.pinSet ? 'Become host' : 'Set PIN'}
+        <div className="modal-head settings-modal-head">
+          <div className="settings-head-left">
+            {!mobileMenu && (
+              <button type="button" className="settings-back settings-mobile-only" onClick={() => setMobileMenu(true)}>
+                <i className="bi bi-chevron-left" /> Settings
               </button>
             )}
-            {isHost && <span className="chip active"><i className="bi bi-shield-check" /> Host device</span>}
-            {isHost && settings?.host.pinSet && (
-              <button className="btn small" onClick={clearPin}>Remove PIN</button>
-            )}
+            <h3 className={mobileMenu ? '' : 'settings-desktop-only'}>
+              <i className="bi bi-gear-fill" /> Settings
+              <span className="settings-head-crumb settings-desktop-only">· {activeNav.label}</span>
+            </h3>
           </div>
-          <div className="actions" style={{ marginTop: 8 }}>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="New players wait for a host to approve them before joining the roster">
-              <input type="checkbox" checked={settings?.host.approval ?? false}
-                onChange={toggleApproval} disabled={!!settings?.host.pinSet && !isHost} />
-              Approve new players
-            </label>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="Guest queue adds wait in Song requests — the host approves them into the real queue">
-              <input type="checkbox" checked={settings?.host.songApproval ?? false}
-                onChange={toggleSongApproval} disabled={!!settings?.host.pinSet && !isHost} />
-              Approve song requests
-            </label>
-          </div>
-          {hostMsg && <div className="notice">{hostMsg}</div>}
+          <button type="button" className="icon-btn" aria-label="Close settings" onClick={onClose}>
+            <i className="bi bi-x-lg" />
+          </button>
+        </div>
 
-          <h3 className={`muted${focus === 'usdb' ? ' settings-flash' : ''}`} style={{ fontSize: 14, margin: '18px 0 4px' }}>usdb store (usdb.animux.de)</h3>
-          <p className="muted" style={{ fontSize: 13 }}>Login for the Store tab. Create a free account on usdb.animux.de if you don't have one.</p>
-          <label className="field">
-            <span>Username</span>
-            <input ref={usdbUserRef} value={user} onChange={e => setUser(e.target.value)} autoComplete="username" />
-          </label>
-          <label className="field">
-            <span>Password {settings?.usdbPassSet && <em>(saved — leave blank to keep)</em>}</span>
-            <input type="password" value={pass} onChange={e => setPass(e.target.value)}
-              autoComplete="current-password" placeholder={settings?.usdbPassSet ? '••••••••' : ''} />
-          </label>
-          {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
-          <div className="actions">
-            <button className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-          </div>
-          {settings && <div className="muted small">Stored at {settings.settingsPath}</div>}
-
-          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>UltraStar Deluxe bridge</h3>
-          {status?.usdx ? (
-            <div className="file-checks">
-              <div className={`file-check ${status.usdx.fileFound ? 'ok' : 'bad'}`}>
-                <i className={`bi ${status.usdx.fileFound ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill'}`} />
-                <span>
-                  {status.usdx.fileFound
-                    ? `Bridge file found — ${status.usdx.state === 'playing' ? 'playing' : 'idle'}`
-                    : 'No bridge file — is the patched USDX build running with the songs share mounted?'}
-                </span>
-              </div>
-              {status.usdx.fileFound && status.usdx.lastWrite && (
-                <div className="file-check muted">
-                  <i className="bi bi-clock-history" />
-                  <span>
-                    Last update {Math.max(0, Math.round((Date.now() - status.usdx.lastWrite) / 1000))}s ago
-                    {status.usdx.state === 'playing' && status.usdx.artist
-                      ? ` — ${status.usdx.artist} - ${status.usdx.title}${status.usdx.matchedSong ? '' : ' (not in library)'}`
-                      : ''}
-                    {status.usdx.patchver
-                      ? ` · patch ${status.usdx.patchver}`
-                      : ' · stock/legacy patch (no patchver)'}
+        <div className={`settings-shell${mobileMenu ? ' mobile-menu-open' : ''}`}>
+          {/* Desktop sidebar / Mobile root menu */}
+          <nav className="settings-sidebar" aria-label="Settings sections">
+            <div className="settings-nav-list">
+              {navItems.filter(n => !n.hidden).map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`settings-nav-item${page === item.id ? ' active' : ''}`}
+                  onClick={() => openPage(item.id)}
+                >
+                  <i className={`bi ${item.icon}`} />
+                  <span className="grow">
+                    <strong>{item.label}</strong>
+                    <span className="muted settings-nav-sub">{item.sub}</span>
                   </span>
-                </div>
-              )}
-            </div>
-          ) : <div className="muted small">Loading…</div>}
-
-          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Queue link</h3>
-          <p className="muted" style={{ fontSize: 13 }}>
-            {status
-              ? `${status.songCount} songs · ${status.playlistCount} playlists in library`
-                + (status.partyQueue
-                  ? ` · Party Queue.upl: ${status.partyQueue.entries} songs`
-                    + (status.lastPushAt ? ` · last push ${new Date(status.lastPushAt).toLocaleTimeString()}` : '')
-                  : ' · Party Queue.upl not created yet')
-              : 'Loading…'}
-          </p>
-          <div className="actions" style={{ marginTop: 4 }}>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="Automatically push queue changes to the Party Queue playlist">
-              <input type="checkbox" checked={autoSync} onChange={toggleAutoSync} /> Auto-sync queue
-            </label>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="Automatically start the top queued song in USDX when the previous one ends">
-              <input type="checkbox" checked={autoQueue ?? false} onChange={toggleAutoQueue} /> Auto-play in USDX
-            </label>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="Round-robin: everyone's first song plays before anyone's second, so nobody can stack the queue">
-              <input type="checkbox" checked={settings?.queue.fairness ?? false} onChange={toggleFairness} /> Fair queue
-            </label>
-            <label className="chip" style={{ cursor: 'default', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="Max queued songs one singer can have at once — 0 = unlimited">
-              Max per singer
-              <input type="number" min={0} max={20} value={settings?.queue.maxPerSinger ?? 0}
-                onChange={e => setQueueCap(Math.max(0, Math.min(20, Number(e.target.value) || 0)))}
-                disabled={!!settings?.host.pinSet && !isHost} style={{ width: 46 }} />
-            </label>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="When the queue empties, auto-queue a roulette-weighted pick for whoever's sung least tonight">
-              <input type="checkbox" checked={settings?.queue.autopilot ?? false}
-                onChange={e => {
-                  const v = e.target.checked;
-                  setSettings(s => s ? { ...s, queue: { ...s.queue, autopilot: v } } : s);
-                  api.saveSettings({ queue: { autopilot: v } }).catch(() => {});
-                }}
-                disabled={!!settings?.host.pinSet && !isHost} /> Autopilot
-            </label>
-          </div>
-          </>)}
-
-          {page === 'usdx' && labs.enabled && labs.remote && (<>
-          <h2 style={{ marginTop: 8 }}>USDX remote</h2>
-          <p className="muted" style={{ fontSize: 13 }}>
-            Controls for the patched USDX build — volume, pause, and how the TV behaves between songs.
-          </p>
-          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Playback control</h3>
-          <div className="actions" style={{ marginTop: 4 }}>
-            <label className="chip" style={{ cursor: 'default', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="USDX master volume — applies immediately (needs the remote lab on)">
-              Volume
-              <input type="range" min={0} max={100} defaultValue={100} style={{ width: 110 }}
-                disabled={!!settings?.host.pinSet && !isHost}
-                onChange={e => { const v = Number(e.target.value); volTimer.current && clearTimeout(volTimer.current); volTimer.current = window.setTimeout(() => api.usdxVolume(v).catch(() => {}), 150); }} />
-            </label>
-            <button className="btn small" title="Toggle pause on the sing screen"
-              onClick={() => { api.usdxCommand('pause').then(() => setMsg('Pause toggled.')).catch(e => setMsg((e as Error).message)); }}>
-              <i className="bi bi-pause-circle" /> Pause
-            </button>
-            <button className="btn small" title="Jump straight to the score screen"
-              onClick={() => { api.usdxCommand('skip').then(() => setMsg('Skipped to results.')).catch(e => setMsg((e as Error).message)); }}>
-              <i className="bi bi-skip-forward-circle" /> Skip to scores
-            </button>
-            <button className="btn small" title="Stop playback and return USDX to the song browser"
-              onClick={() => { api.usdxCommand('stop').then(() => setMsg('Stop sent to USDX.')).catch(e => setMsg((e as Error).message)); }}>
-              <i className="bi bi-stop-circle" /> Stop USDX
-            </button>
-          </div>
-
-          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Browse from the couch</h3>
-          <DeckSearch songs={songs ?? []} onMsg={setMsg} />
-
-          <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>On-screen behaviour</h3>
-          <div className="toggle-list">
-            <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <input type="checkbox" style={{ width: 'auto' }}
-                checked={settings?.usdx?.deck ?? true}
-                onChange={() => setUsdx({ deck: !(settings?.usdx?.deck ?? true) })}
-                disabled={!!settings?.host.pinSet && !isHost} />
-              <span>On-deck highlight — the next queued song is highlighted on the TV's song browser</span>
-            </label>
-            <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <input type="checkbox" style={{ width: 'auto' }}
-                checked={settings?.usdx?.joinCode ?? false}
-                onChange={() => setUsdx({ joinCode: !(settings?.usdx?.joinCode ?? false) })}
-                disabled={!!settings?.host.pinSet && !isHost} />
-              <span>Room code — rotating 4-letter code on the name screen; new players must enter it to join</span>
-            </label>
-            <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <span style={{ minWidth: 110 }}>Results linger</span>
-              <input type="number" min={0} max={300} value={settings?.usdx?.autoContinue ?? 30}
-                onChange={e => setUsdx({ autoContinue: Math.max(0, Math.min(300, Number(e.target.value) || 0)) })}
-                disabled={!!settings?.host.pinSet && !isHost} style={{ width: 70 }} />
-              <span className="muted small">seconds on the score screen before returning to the browser — 0 = never</span>
-            </label>
-          </div>
-          </>)}
-
-          {page === 'integrations' && (<>
-          <h2 style={{ marginTop: 8 }}>Integrations</h2>
-          <div className="file-checks">
-            <div className={`file-check ${integrations.musicbrainz ? 'ok' : 'muted'}`}>
-              <i className="bi bi-database" />
-              <span>
-                <strong>MusicBrainz</strong> — paste a release link (musicbrainz.org/release/…)
-                in a song's Edit panel to pull artist/title/album/year and cover art
-                (coverartarchive.org). No API key needed. The link is saved on the song
-                as <code>#MUSICBRAINZ</code>.{' '}
-                <a href="https://musicbrainz.org" target="_blank" rel="noreferrer">musicbrainz.org</a>
-              </span>
-            </div>
-            <div className={`file-check ${integrations.autoCover ? 'ok' : 'muted'}`}>
-              <i className="bi bi-image" />
-              <span>
-                <strong>Automatic cover art</strong> — "Fetch cover art" on a song tries
-                Deezer first, then iTunes artwork. No API key needed.
-              </span>
-            </div>
-          </div>
-          <div className="actions" style={{ marginTop: 8 }}>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="MusicBrainz metadata + cover art lookup in the song Edit panel">
-              <input type="checkbox" checked={integrations.musicbrainz}
-                onChange={() => toggleIntegration('musicbrainz')} />
-              MusicBrainz
-            </label>
-            <label className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-              title="Deezer / iTunes cover art fetch on songs missing covers">
-              <input type="checkbox" checked={integrations.autoCover}
-                onChange={() => toggleIntegration('autoCover')} />
-              Automatic cover art
-            </label>
-          </div>
-          <AlbumFillPanel enabled={integrations.musicbrainz} />
-          <h4 className="muted" style={{ fontSize: 13, margin: '16px 0 4px' }}>Pages</h4>
-          <p className="muted" style={{ fontSize: 13 }}>Show or hide tabs in the main menu.</p>
-          <div className="actions" style={{ marginTop: 0 }}>
-            {([['artists', 'Artists'], ['albums', 'Albums'], ['history', 'History'], ['playlists', 'Playlists'], ['store', 'Store']] as const)
-              .map(([key, label]) => (
-                <label key={key} className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
-                  title={`${hiddenTabs.has(key) ? 'Show' : 'Hide'} the ${label} tab`}>
-                  <input type="checkbox" checked={!hiddenTabs.has(key)} onChange={() => onToggleTab(key)} />
-                  {label}
-                </label>
+                  {item.badge && <span className="badge settings-nav-badge">{item.badge}</span>}
+                  <i className="bi bi-chevron-right muted settings-mobile-only" />
+                </button>
               ))}
-          </div>
-          </>)}
-
-          {page === 'labs' && (<>
-          <h2 style={{ marginTop: 8 }}>Labs</h2>
-          <p className="muted" style={{ fontSize: 13 }}>Experimental features — may change or break.</p>
-          <div className="file-checks">
-            <div className={`file-check ${llmOn ? 'ok' : 'muted'}`}>
-              <i className="bi bi-robot" />
-              <span>
-                <strong>AI assistant</strong> — connect an OpenAI-compatible endpoint
-                (Ollama, LM Studio, OpenAI…) for upcoming smart features like
-                auto-tagging and metadata cleanup.
-              </span>
             </div>
-          </div>
-          <div className="toggle-list" style={{ marginTop: 8 }}>
-            <Toggle on={llmOn} onChange={() => setLlmOn(!llmOn)}
-              label="Enable AI assistant" />
-          </div>
-          {llmOn && (
-            <>
-              <label className="field">
-                <span>Base URL</span>
-                <input value={llmUrl} onChange={e => setLlmUrl(e.target.value)}
-                  placeholder="http://192.168.50.251:11434/v1" />
-              </label>
-              <label className="field">
-                <span>Model</span>
-                <input value={llmModel} onChange={e => setLlmModel(e.target.value)}
-                  placeholder="llama3.1, qwen2.5, gpt-4o-mini…" />
-              </label>
-              <label className="field">
-                <span>API key {settings?.llm.keySet && <em>(saved — leave blank to keep)</em>}</span>
-                <input type="password" value={llmKey} onChange={e => setLlmKey(e.target.value)}
-                  autoComplete="off" placeholder={settings?.llm.keySet ? '••••••••' : 'optional for local endpoints'} />
-              </label>
-              <div className="actions" style={{ marginTop: 4 }}>
-                <button className="btn small primary" onClick={saveLlm} disabled={llmBusy}>
-                  {llmBusy ? 'Working…' : 'Save'}
-                </button>
-                <button className="btn small" onClick={testLlm} disabled={llmBusy || !llmUrl.trim()}>
-                  <i className="bi bi-plug" /> Test connection
-                </button>
+            <div className="settings-sidebar-foot">
+              <VersionFooter />
+            </div>
+          </nav>
+
+          {/* Active section pane */}
+          <div className="settings-content" ref={contentRef}>
+            {page === 'general' && (
+              <div className="settings-section">
+                <div className="settings-page-head">
+                  <h2>General</h2>
+                  <p className="muted small">Personalise how UltraQueue looks and plays on this device.</p>
+                </div>
+
+                <div className="settings-card">
+                  <h3 className="settings-card-title"><i className="bi bi-palette" /> Appearance</h3>
+                  <div className="actions" style={{ margin: '0 0 10px' }}>
+                    {(['dark', 'light', 'auto'] as const).map(t => (
+                      <button key={t} type="button" className={`chip ${theme === t ? 'active' : ''}`}
+                        onClick={() => onTheme(t)}>
+                        {t === 'auto' ? 'Auto' : t[0].toUpperCase() + t.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                  <AccentPicker />
+                </div>
+
+                <div className="settings-card">
+                  <h3 className="settings-card-title"><i className="bi bi-play-btn" /> Playback</h3>
+                  <div className="settings-check-stack">
+                    <LocalToggle k="usdx-hide-videos" label="Hide music video previews in song view" />
+                    <LocalToggle k="uq-stack-autopreview" label="Auto-play song previews in carousel view" />
+                    <LocalToggle k="uq-stack-video" label="Auto-play music videos over carousel covers" />
+                  </div>
+                </div>
+
+                <div className="settings-card">
+                  <h3 className="settings-card-title"><i className="bi bi-bell" /> Notifications</h3>
+                  <PushToggle />
+                </div>
               </div>
-              {llmMsg && <div className="notice">{llmMsg}</div>}
-            </>
-          )}
+            )}
 
-          <h4 className="muted" style={{ fontSize: 13, margin: '18px 0 4px' }}>Features</h4>
-          <div className="toggle-list" style={{ marginTop: 4 }}>
-            <Toggle on={labs.enabled} onChange={() => toggleLab('enabled')}
-              label="Experimental features" desc="Master switch — turn on to enable the features below. Labs features may be rough around the edges." />
-            <Toggle on={labs.suggester} disabled={!labs.enabled} onChange={() => toggleLab('suggester')}
-              label="Song suggester" desc="Describe a mood — the AI picks songs. Needs the AI assistant connected." />
-            <Toggle on={labs.cleanup} disabled={!labs.enabled} onChange={() => toggleLab('cleanup')}
-              label="Cleanup tool" desc="AI scan for metadata issues with proposed fixes. Needs the AI assistant." />
-            <Toggle on={labs.remote} disabled={!labs.enabled} onChange={() => toggleLab('remote')}
-              label="USDX remote" desc="Pause, skip, restart and stop buttons beside the queue pill." />
-            <Toggle on={labs.jumbotron} disabled={!labs.enabled} onChange={() => toggleLab('jumbotron')}
-              label="Jumbotron" desc="Big-screen info page: QR to join, now playing, next 3 up." />
-            <Toggle on={labs.reactions} disabled={!labs.enabled || !labs.jumbotron} onChange={() => toggleLab('reactions')}
-              label="Live reactions" desc="Emoji taps float onto the jumbotron. Needs Jumbotron on." />
-            <Toggle on={labs.recap} disabled={!labs.enabled} onChange={() => toggleLab('recap')}
-              label="Session recap" desc="End-of-night stats card: top singer, best score, party MVP." />
-            <Toggle on={labs.roulette} disabled={!labs.enabled} onChange={() => toggleLab('roulette')}
-              label="Karaoke roulette" desc="Dice button next to Queue — spins a random pick weighted to your genres." />
-            <Toggle on={labs.mic} disabled={!labs.enabled} onChange={() => toggleLab('mic')}
-              label="Phone as mic" desc="Streams the phone mic to USDX via the bridge script — needs HTTPS or localhost." />
-            <Toggle on={labs.photos} disabled={!labs.enabled || !labs.jumbotron} onChange={() => toggleLab('photos')}
-              label="Photo memories" desc="Crowd-cam snapshots through the night land on the recap card. Needs Jumbotron + crowd cam on." />
-            <Toggle on={labs.teams} disabled={!labs.enabled} onChange={() => toggleLab('teams')}
-              label="Team mode" desc="Red vs Blue — assign players on this page, scores pool per team. USDX roster sync paints slot colours to match." />
-            <Toggle on={labs.sharecard} disabled={!labs.enabled} onChange={() => toggleLab('sharecard')}
-              label="Share card" desc="Score-screen results become a shareable image — tap Share card on the result view to save or send it." />
-            <Toggle on={labs.predict} disabled={!labs.enabled} onChange={() => toggleLab('predict')}
-              label="Audience predictions" desc="Guests bet on each song as it starts — duets ask who wins, solos over/under 7,000. Correct picks score points." />
-            <Toggle on={labs.autoplay} disabled={!labs.enabled} onChange={() => toggleLab('autoplay')}
-              label="Hands-off party (autoplay)" desc="The queue runs itself — after each song's score screen, the next queued track starts automatically. Nobody touches the host machine." />
+            {page === 'party' && (
+              <div className="settings-section">
+                <div className="settings-page-head">
+                  <h2>Host &amp; Queue</h2>
+                  <p className="muted small">Manage host PIN protection, queue fairness and the UltraStar Deluxe bridge.</p>
+                </div>
 
-          </div>
-          {labs.enabled && labs.mic && (
-            <div className="actions" style={{ marginTop: 8 }}>
-              <button className="btn small" onClick={() => window.open(`${location.origin}${location.pathname}#mic`, '_blank')}>
-                <i className="bi bi-mic" /> Open mic page
-              </button>
-              <span className="muted small" style={{ alignSelf: 'center' }}>
-                Guests open <code>#mic</code> — needs HTTPS/localhost for mic access.
-              </span>
-            </div>
-          )}
-          {labs.enabled && labs.suggester && <LabsSuggest />}
-          {labs.enabled && labs.cleanup && <LabsCleanup onChanged={onLibraryChanged} />}
-          {labs.enabled && (labs.jumbotron || labs.recap) && (
-            <div className="actions" style={{ marginTop: 8 }}>
-              {labs.jumbotron && (<>
-                <button className="btn small primary" onClick={onOpenJumbo}>
-                  <i className="bi bi-tv" /> Open jumbotron
-                </button>
-                <button className="btn small" onClick={() => window.open(
-                  `${location.origin}${location.pathname}?jumbo=1`,
-                  'uq-jumbotron', 'popup=yes,width=1400,height=860')}>
-                  <i className="bi bi-box-arrow-up-right" /> Pop out window
-                </button>
-              </>)}
-              {labs.recap && (
-                <button className="btn small" onClick={() => setShowRecap(true)}>
-                  <i className="bi bi-stars" /> View tonight's recap
-                </button>
-              )}
-            </div>
-          )}
-          {labs.enabled && labs.jumbotron && (
-            <p className="muted" style={{ fontSize: 13 }}>
-              Tip: open the jumbotron on the host's display — it updates live as the
-              queue and now-playing change{labs.reactions ? ', and shows emoji reactions' : ''}.
-            </p>
-          )}
-          {!labs.enabled && (
-            <p className="muted" style={{ fontSize: 13 }}>
-              Labs is off — flip "Experimental features" above to unlock these switches.
-            </p>
-          )}
-          {labs.enabled && labs.jumbotron && (
-            <button className="settings-menu-row" onClick={() => setPage('jumbo')} style={{ marginTop: 10 }}>
-              <i className="bi bi-tv" />
-              <span className="grow">
-                <strong>Jumbotron display</strong>
-                <span className="muted">Attract loop, crowd cam — settings for this device</span>
-              </span>
-              <i className="bi bi-chevron-right" />
-            </button>
-          )}
-          </>)}
-          {page === 'jumbo' && (<>
-            <h2 style={{ marginTop: 8 }}>Jumbotron display</h2>
-            <p className="muted" style={{ fontSize: 13 }}>
-              These apply to <strong>this device's</strong> jumbotron window — set them on the laptop/iPad driving the TV.
-            </p>
-            <div className="toggle-list">
-              <Toggle on={jcfg.attract !== false} onChange={() => setJumbo({ attract: jcfg.attract === false })}
-                label="Attract loop" desc="Between songs, rotate up-next, the join QR and tonight's top singers." />
-              <Toggle on={jcfg.cam === true} onChange={() => setJumbo({ cam: jcfg.cam !== true })}
-                label="Crowd cam" desc="Between songs, show this device's camera on the big screen." />
-              {jcfg.cam && (
-                <div className="chip-row" style={{ marginTop: 8 }}>
-                  <span className="muted" style={{ fontSize: 13 }}>Camera:</span>
-                  {(['user', 'environment'] as const).map(f => (
-                    <button key={f} className={`chip ${jcfg.camFacing ?? 'user' === f ? 'active' : ''}`}
-                      onClick={() => setJumbo({ camFacing: f })}>
-                      {f === 'user' ? 'Front' : 'Rear'}
+                <div className="settings-card">
+                  <h3 className="settings-card-title"><i className="bi bi-shield-lock" /> Host controls</h3>
+                  <p className="muted small" style={{ margin: '0 0 10px' }}>
+                    {settings?.host.pinSet
+                      ? isHost
+                        ? 'This device is a host — queue clearing, pushes, player/song deletion and server settings are unlocked.'
+                        : 'A host PIN is set. Enter it below to unlock host powers.'
+                      : 'Set a PIN to protect queue clearing, song deletion and host-only settings.'}
+                  </p>
+                  <div className="actions" style={{ margin: 0, alignItems: 'flex-end' }}>
+                    {(!settings?.host.pinSet || !isHost) && (
+                      <label className="field" style={{ flex: '1 1 160px', margin: 0 }}>
+                        <span>{settings?.host.pinSet ? 'Host PIN' : 'Set a host PIN'}</span>
+                        <input type="password" inputMode="numeric" autoComplete="off"
+                          value={hostPin} onChange={e => setHostPin(e.target.value)}
+                          onKeyDown={e => e.key === 'Enter' && saveHostPin()}
+                          placeholder={settings?.host.pinSet ? 'Enter PIN' : 'Min 4 characters'} />
+                      </label>
+                    )}
+                    {(!settings?.host.pinSet || !isHost) && (
+                      <button type="button" className="btn primary" onClick={saveHostPin} disabled={!hostPin.trim()}>
+                        {settings?.host.pinSet ? 'Become host' : 'Set PIN'}
+                      </button>
+                    )}
+                    {isHost && <span className="chip active"><i className="bi bi-shield-check" /> Host device</span>}
+                    {isHost && settings?.host.pinSet && (
+                      <button type="button" className="btn small" onClick={clearPin}>Remove PIN</button>
+                    )}
+                  </div>
+                  <div className="toggle-list" style={{ marginTop: 12 }}>
+                    <Toggle
+                      on={settings?.host.approval ?? false}
+                      disabled={!!settings?.host.pinSet && !isHost}
+                      onChange={toggleApproval}
+                      label="Approve new players"
+                      desc="New guests wait for host approval before joining the roster."
+                    />
+                    <Toggle
+                      on={settings?.host.songApproval ?? false}
+                      disabled={!!settings?.host.pinSet && !isHost}
+                      onChange={toggleSongApproval}
+                      label="Approve song requests"
+                      desc="Guest queue additions land in Song requests until approved."
+                    />
+                  </div>
+                  {hostMsg && <div className="notice" style={{ marginTop: 10, marginBottom: 0 }}>{hostMsg}</div>}
+                </div>
+
+                <div className="settings-card">
+                  <h3 className="settings-card-title"><i className="bi bi-music-note-list" /> Queue link</h3>
+                  <p className="muted small" style={{ margin: '0 0 10px' }}>
+                    {status
+                      ? `${status.songCount} songs · ${status.playlistCount} playlists`
+                        + (status.partyQueue
+                          ? ` · Party Queue.upl: ${status.partyQueue.entries} songs`
+                            + (status.lastPushAt ? ` · last push ${new Date(status.lastPushAt).toLocaleTimeString()}` : '')
+                          : ' · Party Queue.upl not created yet')
+                      : 'Loading…'}
+                  </p>
+                  <div className="toggle-list">
+                    <Toggle on={autoSync} onChange={toggleAutoSync}
+                      label="Auto-sync queue" desc="Automatically push queue changes to the Party Queue playlist." />
+                    <Toggle on={autoQueue ?? false} onChange={toggleAutoQueue}
+                      label="Auto-play in USDX" desc="Automatically start the top queued song when the previous one ends." />
+                    <Toggle on={settings?.queue.fairness ?? false} onChange={toggleFairness}
+                      label="Fair queue" desc="Round-robin order so everyone's first song plays before anyone's second." />
+                    <Toggle
+                      on={settings?.queue.autopilot ?? false}
+                      disabled={!!settings?.host.pinSet && !isHost}
+                      onChange={() => {
+                        const v = !(settings?.queue.autopilot ?? false);
+                        setSettings(s => s ? { ...s, queue: { ...s.queue, autopilot: v } } : s);
+                        api.saveSettings({ queue: { autopilot: v } }).catch(() => {});
+                      }}
+                      label="Autopilot"
+                      desc="Auto-queue a roulette-weighted pick when the queue runs empty."
+                    />
+                    <div className="settings-inline-row">
+                      <div className="grow">
+                        <strong>Max per singer</strong>
+                        <span className="muted small">Max simultaneous queued songs per singer (0 = unlimited)</span>
+                      </div>
+                      <input type="number" min={0} max={20} className="settings-num-input"
+                        value={settings?.queue.maxPerSinger ?? 0}
+                        onChange={e => setQueueCap(Math.max(0, Math.min(20, Number(e.target.value) || 0)))}
+                        disabled={!!settings?.host.pinSet && !isHost} />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="settings-card">
+                  <h3 className="settings-card-title"><i className="bi bi-hdd-network" /> UltraStar Deluxe bridge</h3>
+                  {status?.usdx ? (
+                    <div className="file-checks" style={{ margin: 0 }}>
+                      <div className={`file-check ${status.usdx.fileFound ? 'ok' : 'bad'}`}>
+                        <i className={`bi ${status.usdx.fileFound ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill'}`} />
+                        <span>
+                          {status.usdx.fileFound
+                            ? `Bridge file found — ${status.usdx.state === 'playing' ? 'playing' : 'idle'}`
+                            : 'No bridge file — is the patched USDX build running with the songs share mounted?'}
+                        </span>
+                      </div>
+                      {status.usdx.fileFound && status.usdx.lastWrite && (
+                        <div className="file-check muted">
+                          <i className="bi bi-clock-history" />
+                          <span>
+                            Last update {Math.max(0, Math.round((Date.now() - status.usdx.lastWrite) / 1000))}s ago
+                            {status.usdx.state === 'playing' && status.usdx.artist
+                              ? ` — ${status.usdx.artist} - ${status.usdx.title}${status.usdx.matchedSong ? '' : ' (not in library)'}`
+                              : ''}
+                            {status.usdx.patchver
+                              ? ` · patch ${status.usdx.patchver}`
+                              : ' · stock/legacy patch (no patchver)'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  ) : <div className="muted small">Loading…</div>}
+                </div>
+              </div>
+            )}
+
+            {page === 'integrations' && (
+              <div className="settings-section">
+                <div className="settings-page-head">
+                  <h2>Store &amp; Integrations</h2>
+                  <p className="muted small">USDB credentials, metadata sources and visible navigation tabs.</p>
+                </div>
+
+                <div className={`settings-card${focus === 'usdb' ? ' settings-flash' : ''}`}>
+                  <h3 className="settings-card-title"><i className="bi bi-shop" /> USDB Store (usdb.animux.de)</h3>
+                  <p className="muted small" style={{ margin: '0 0 10px' }}>
+                    Login for the Store tab. Create a free account on usdb.animux.de if you don&apos;t have one.
+                  </p>
+                  <div className="wizard-grid">
+                    <label className="field" style={{ margin: 0 }}>
+                      <span>Username</span>
+                      <input ref={usdbUserRef} value={user} onChange={e => setUser(e.target.value)} autoComplete="username" />
+                    </label>
+                    <label className="field" style={{ margin: 0 }}>
+                      <span>Password {settings?.usdbPassSet && <em>(saved)</em>}</span>
+                      <input type="password" value={pass} onChange={e => setPass(e.target.value)}
+                        autoComplete="current-password" placeholder={settings?.usdbPassSet ? '••••••••' : ''} />
+                    </label>
+                  </div>
+                  {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`} style={{ marginTop: 10, marginBottom: 0 }}>{msg}</div>}
+                  <div className="actions" style={{ margin: '12px 0 0', alignItems: 'center' }}>
+                    <button type="button" className="btn small primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save & connect'}</button>
+                    {settings && <span className="muted small">Stored at <code>{settings.settingsPath}</code></span>}
+                  </div>
+                </div>
+
+                <div className="settings-card">
+                  <h3 className="settings-card-title"><i className="bi bi-database" /> Metadata &amp; Artwork</h3>
+                  <div className="toggle-list">
+                    <Toggle on={integrations.musicbrainz} onChange={() => toggleIntegration('musicbrainz')}
+                      label="MusicBrainz"
+                      desc="Look up release info, albums and coverartarchive.org art (no API key needed)." />
+                    <Toggle on={integrations.autoCover} onChange={() => toggleIntegration('autoCover')}
+                      label="Automatic cover art"
+                      desc="Fetch missing covers automatically from Deezer and iTunes." />
+                  </div>
+                  <AlbumFillPanel enabled={integrations.musicbrainz} />
+                </div>
+
+                <div className="settings-card">
+                  <h3 className="settings-card-title"><i className="bi bi-layout-three-columns" /> Main Menu Tabs</h3>
+                  <p className="muted small" style={{ margin: '0 0 8px' }}>Choose which tabs appear in the top bar.</p>
+                  <div className="actions" style={{ margin: 0 }}>
+                    {([['artists', 'Artists'], ['albums', 'Albums'], ['history', 'History'], ['playlists', 'Playlists'], ['store', 'Store']] as const)
+                      .map(([key, label]) => (
+                        <label key={key} className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+                          title={`${hiddenTabs.has(key) ? 'Show' : 'Hide'} the ${label} tab`}>
+                          <input type="checkbox" checked={!hiddenTabs.has(key)} onChange={() => onToggleTab(key)} />
+                          {label}
+                        </label>
+                      ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {page === 'usdx' && labs.enabled && labs.remote && (
+              <div className="settings-section">
+                <div className="settings-page-head">
+                  <h2>USDX Remote</h2>
+                  <p className="muted small">Controls for the patched USDX build — volume, playback and TV behaviour.</p>
+                </div>
+                <div className="settings-card">
+                  {renderUsdxRemoteControls()}
+                </div>
+              </div>
+            )}
+
+            {page === 'labs' && (
+              <div className="settings-section labs-section">
+                <div className="labs-master-card">
+                  <div className="labs-master-top">
+                    <div className="grow">
+                      <h2 style={{ margin: 0 }}>Labs</h2>
+                      <p className="muted small" style={{ margin: '2px 0 0' }}>
+                        Experimental tools &amp; party modes — select any tool to view its settings.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={labs.enabled}
+                      className={`labs-master-switch${labs.enabled ? ' on' : ''}`}
+                      onClick={() => toggleLab('enabled')}
+                    >
+                      <span>{labs.enabled ? 'Labs On' : 'Labs Off'}</span>
+                      <span className="toggle-pill" aria-hidden />
                     </button>
-                  ))}
+                  </div>
+                  <div className="labs-cat-row">
+                    {labCategories.map(c => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        className={`chip small${labCat === c.id ? ' active' : ''}`}
+                        onClick={() => setLabCat(c.id)}
+                      >
+                        {c.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              )}
-              <Toggle on={jcfg.music === true} onChange={() => setJumbo({ music: jcfg.music !== true })}
-                label="Idle music" desc="Quiet random tracks from your library while no one is singing. Dips when reactions float in." />
-              {jcfg.music && (
-                <div className="chip-row" style={{ marginTop: 8, alignItems: 'center' }}>
-                  <span className="muted" style={{ fontSize: 13 }}>Volume:</span>
-                  <input type="range" min={0} max={100} value={jcfg.musicVol ?? 25}
-                    onChange={e => setJumbo({ musicVol: Number(e.target.value) })}
-                    style={{ flex: 1, accentColor: 'var(--accent)' }} />
-                  <span className="muted" style={{ fontSize: 13, minWidth: 34 }}>{jcfg.musicVol ?? 25}%</span>
+
+                {!labs.enabled && (
+                  <div className="notice" style={{ margin: 0 }}>
+                    <i className="bi bi-flask" /> Labs is off — flip <strong>Labs On</strong> above to activate experimental features. (You can still configure AI assistant below.)
+                  </div>
+                )}
+
+                <div className="labs-workspace">
+                  {/* Left column: categorized tool list */}
+                  <div className="labs-list-col">
+                    {filteredLabs.map(lab => {
+                      const isSel = selectedLab === lab.id;
+                      const isMobileOpen = mobileExpandedLab === lab.id;
+                      return (
+                        <div key={lab.id} className={`lab-card${isSel ? ' selected' : ''}${lab.on ? ' enabled' : ''}${lab.disabled ? ' is-disabled' : ''}`}>
+                          <div
+                            className="lab-card-row"
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => {
+                              setSelectedLab(lab.id);
+                              setMobileExpandedLab(cur => (cur === lab.id ? null : lab.id));
+                            }}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setSelectedLab(lab.id);
+                                setMobileExpandedLab(cur => (cur === lab.id ? null : lab.id));
+                              }
+                            }}
+                          >
+                            <span className={`lab-card-ic${lab.on ? ' on' : ''}`}>
+                              <i className={`bi ${lab.icon}`} />
+                            </span>
+                            <div className="grow">
+                              <div className="lab-card-title">
+                                <strong>{lab.label}</strong>
+                                {lab.hasSettings && (
+                                  <span className="lab-gear-tag" title="Has settings">
+                                    <i className="bi bi-sliders" />
+                                  </span>
+                                )}
+                              </div>
+                              <div className="lab-card-sub muted small">
+                                {lab.depNote ? <span className="lab-dep">{lab.depNote} · </span> : null}
+                                {lab.short}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={lab.on}
+                              aria-label={`Toggle ${lab.label}`}
+                              disabled={lab.disabled}
+                              className={`lab-switch${lab.on ? ' on' : ''}`}
+                              onClick={e => {
+                                e.stopPropagation();
+                                const turningOn = !lab.on;
+                                lab.toggle();
+                                if (turningOn && lab.hasSettings) {
+                                  setSelectedLab(lab.id);
+                                  setMobileExpandedLab(lab.id);
+                                }
+                              }}
+                            >
+                              <span className="toggle-pill" aria-hidden />
+                            </button>
+                            {lab.hasSettings && (
+                              <i className={`bi bi-chevron-${isMobileOpen ? 'up' : 'down'} muted lab-mobile-chev`} />
+                            )}
+                          </div>
+
+                          {/* Mobile-only inline settings drawer directly underneath this tool */}
+                          {isMobileOpen && (
+                            <div className="lab-inline-detail">
+                              {renderLabSettingsContent(lab)}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Desktop-only side column showing settings for the selected lab tool */}
+                  <aside className="labs-detail-col" aria-label={`${currentLab.label} settings`}>
+                    <div className="labs-detail-card">
+                      <div className="labs-detail-head">
+                        <span className={`lab-card-ic lg${currentLab.on ? ' on' : ''}`}>
+                          <i className={`bi ${currentLab.icon}`} />
+                        </span>
+                        <div className="grow">
+                          <h3>{currentLab.label}</h3>
+                          <span className="muted small">
+                            {currentLab.on ? 'Enabled' : 'Off'}{currentLab.depNote ? ` · ${currentLab.depNote}` : ''}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={currentLab.on}
+                          aria-label={`Toggle ${currentLab.label}`}
+                          disabled={currentLab.disabled}
+                          className={`lab-switch${currentLab.on ? ' on' : ''}`}
+                          onClick={currentLab.toggle}
+                        >
+                          <span className="toggle-pill" aria-hidden />
+                        </button>
+                      </div>
+                      <div className="labs-detail-body">
+                        {renderLabSettingsContent(currentLab)}
+                      </div>
+                    </div>
+                  </aside>
                 </div>
-              )}
-              <Toggle on={jcfg.tts === true} onChange={() => setJumbo({ tts: jcfg.tts !== true })}
-                label="Next-up announcer" desc="Speaks 'now singing…' and 'next up…' between songs — this device's voice." />
-              <Toggle on={jcfg.trivia === true} onChange={() => setJumbo({ trivia: jcfg.trivia !== true })}
-                label="Trivia rounds" desc="'Who sings this?' cover quiz between songs — everyone answers on their phone." />
-              <Toggle on={jcfg.ambient === true} onChange={() => setJumbo({ ambient: jcfg.ambient !== true })}
-                label="Ambient screensaver" desc="After 3 quiet minutes, dim to a slow starfield + clock." />
-            </div>
-            <p className="muted" style={{ fontSize: 13, marginTop: 12 }}>
-              The browser asks for camera permission the first time — the feed never leaves this device.
-            </p>
-          </>)}
-          {page === 'a11y' && (<>
-            <h2 style={{ marginTop: 8 }}>Accessibility</h2>
-            <SettingsA11y />
-          </>)}
-          {page === 'library' && (<>
-            <h2 style={{ marginTop: 8 }}>Library &amp; backup</h2>
-            <SettingsLibrary onChanged={onLibraryChanged} />
-          </>)}
-          {page === 'updates' && (<>
-            <h2 style={{ marginTop: 8 }}>Updates</h2>
-            <UpdatesPanel isHost={isHost} pinSet={!!settings?.host.pinSet} />
-          </>)}
-          <VersionFooter />
+              </div>
+            )}
+
+            {page === 'a11y' && (
+              <div className="settings-section">
+                <div className="settings-page-head">
+                  <h2>Accessibility</h2>
+                  <p className="muted small">Motion, text sizing, contrast and AMOLED mode for this device.</p>
+                </div>
+                <div className="settings-card">
+                  <SettingsA11y />
+                </div>
+              </div>
+            )}
+
+            {page === 'library' && (
+              <div className="settings-section">
+                <div className="settings-page-head">
+                  <h2>Library &amp; Backup</h2>
+                  <p className="muted small">Media health, trash, song-file backups and data export.</p>
+                </div>
+                <div className="settings-card">
+                  <SettingsLibrary onChanged={onLibraryChanged} />
+                </div>
+              </div>
+            )}
+
+            {page === 'updates' && (
+              <div className="settings-section">
+                <div className="settings-page-head">
+                  <h2>Updates</h2>
+                  <p className="muted small">Check for new GitHub releases and install updates.</p>
+                </div>
+                <div className="settings-card">
+                  <UpdatesPanel isHost={isHost} pinSet={!!settings?.host.pinSet} />
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
       {showRecap && <RecapModal onClose={() => setShowRecap(false)} />}
