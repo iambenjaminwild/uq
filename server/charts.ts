@@ -158,3 +158,73 @@ export async function getChart(client: UsdbClient, type: 'singles' | 'songs' | '
     entries,
   };
 }
+
+export interface StoreCountry {
+  code: string;
+  name: string;
+  flag: string;
+  /** USDB #LANGUAGE value for non-English markets */
+  language?: string;
+  /** USDB #EDITION substring (e.g. UK, USA, Deutsch, France) */
+  edition?: string;
+}
+
+export const STORE_COUNTRIES: StoreCountry[] = [
+  { code: 'gb', name: 'United Kingdom', flag: '🇬🇧', edition: 'UK' },
+  { code: 'us', name: 'United States', flag: '🇺🇸', edition: 'USA' },
+  { code: 'de', name: 'Germany', flag: '🇩🇪', language: 'German', edition: 'Deutsch' },
+  { code: 'fr', name: 'France', flag: '🇫🇷', language: 'French', edition: 'France' },
+  { code: 'es', name: 'Spain', flag: '🇪🇸', language: 'Spanish', edition: 'España' },
+  { code: 'it', name: 'Italy', flag: '🇮🇹', language: 'Italian', edition: 'Italia' },
+  { code: 'jp', name: 'Japan', flag: '🇯🇵', language: 'Japanese', edition: 'Japan' },
+  { code: 'kr', name: 'South Korea', flag: '🇰🇷', language: 'Korean', edition: 'Korea' },
+  { code: 'pl', name: 'Poland', flag: '🇵🇱', language: 'Polish', edition: 'Polska' },
+  { code: 'br', name: 'Brazil', flag: '🇧🇷', language: 'Portuguese', edition: 'Brasil' },
+  { code: 'nl', name: 'Netherlands', flag: '🇳🇱', language: 'Dutch', edition: 'Nederland' },
+  { code: 'se', name: 'Sweden', flag: '🇸🇪', language: 'Swedish', edition: 'Sverige' },
+  { code: 'au', name: 'Australia', flag: '🇦🇺', edition: 'Australia' },
+  { code: 'ca', name: 'Canada', flag: '🇨🇦', edition: 'Canada' },
+  { code: 'ie', name: 'Ireland', flag: '🇮🇪', edition: 'Ireland' },
+  { code: 'mx', name: 'Mexico', flag: '🇲🇽', language: 'Spanish', edition: 'Mexico' },
+  { code: 'pt', name: 'Portugal', flag: '🇵🇹', language: 'Portuguese', edition: 'Portugal' },
+  { code: 'fi', name: 'Finland', flag: '🇫🇮', language: 'Finnish', edition: 'Suomi' },
+  { code: 'no', name: 'Norway', flag: '🇳🇴', language: 'Norwegian', edition: 'Norge' },
+  { code: 'ru', name: 'Russia', flag: '🇷🇺', language: 'Russian', edition: 'Russia' },
+];
+
+const countryChartCache = new Map<string, { at: number; result: ChartResult }>();
+
+/** Live Top 25 chart for a country via Apple/iTunes RSS, matched against usdb. */
+export async function getCountryChart(client: UsdbClient, code: string): Promise<ChartResult> {
+  const c = STORE_COUNTRIES.find(x => x.code === code.toLowerCase());
+  if (!c) throw new Error(`Unknown country code: ${code}`);
+  const hit = countryChartCache.get(c.code);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.result;
+
+  const feedUrl = `https://itunes.apple.com/${c.code}/rss/topsongs/limit=25/json`;
+  const res = await fetch(feedUrl, { headers: { 'user-agent': 'UltraQueue/0.1' } });
+  if (!res.ok) throw new Error(`${c.name} chart feed HTTP ${res.status}`);
+  const raw = parseFeed(await res.json());
+
+  const matched = new Array<ChartEntry | undefined>(raw.length);
+  let next = 0;
+  const workers = Array.from({ length: 5 }, async () => {
+    while (next < raw.length) {
+      const i = next++;
+      const e = raw[i];
+      const usdbId = await matchUsdb(client, e.artist, e.title);
+      matched[i] = { ...e, usdbId };
+    }
+  });
+  await Promise.all(workers);
+  const entries = matched.filter((e): e is ChartEntry => !!e);
+  const result: ChartResult = {
+    id: `country-${c.code}`,
+    label: `${c.flag} ${c.name} Top 25`,
+    url: `https://music.apple.com/${c.code}/browse/top-charts`,
+    kind: 'song',
+    entries,
+  };
+  if (entries.length > 0) countryChartCache.set(c.code, { at: Date.now(), result });
+  return result;
+}

@@ -12,6 +12,10 @@ The Store tab browses and downloads songs without leaving the app.
 - The funnel button in the search pill opens **structured filters** —
   Country/edition, Language, Genre, Year and Creator narrow any search
   (or run alone, e.g. `edition = German`).
+- Browse **by country** (20 curated karaoke markets with quick-tap country
+  chips and a dropdown — switch any country between its **USDB catalog**
+  and live **Top 25 chart** matched against USDB) as well as **by year**,
+  featured picks, artists, and UK charts.
 - Every result gets a **10-second preview** (one shared player — tap play,
   tap again to stop) plus ratings and your library status: songs you
   already have are marked *In library* and can't be downloaded twice.
@@ -30,31 +34,34 @@ Store downloads survive a flaky party-night connection:
 
 ## Charts
 
-Store-side charts (e.g. monthly top downloads) — browse what's hot and
-one-tap download it.
+Store-side charts (UK charts and per-country Top 25 charts) — browse what's
+hot and one-tap download it.
 
 ## Import from YouTube
 
-The card at the bottom of the Store opens a step-by-step wizard that turns
-a YouTube video into a playable song:
+The card at the bottom of the Store (and on the Store sign-in screen) opens
+a step-by-step wizard that turns a YouTube video into a playable song:
 
-1. **Paste the link** — yt-dlp on the server reads the video's title,
-   uploader and duration and guesses artist/title from "Artist - Title"
-   names.
-2. **Metadata** — edit every field, or hit *Find on MusicBrainz* to pick
-   the real release (fills year, album and a proper cover).
-3. **Download** — the audio becomes the song's `#MP3`; optionally keep the
-   music video as `#VIDEO`.
-4. **Chart** — if the same song exists on usdb its ready-made chart is
-   offered automatically. Otherwise paste lyric lines (auto-timed rough
-   chart), paste a full `.ult` chart, or start from a blank template.
-   Mark it a duet and lines alternate between two named singers.
-5. **Create** — the folder is written into `songsDir` and the library
-   re-scans immediately.
+1. **Paste the link** — `yt-dlp` on the server reads the video's title,
+   uploader, track tags, duration and caption availability.
+2. **Details (auto-metadata)** — automatically queries iTunes and
+   MusicBrainz to populate Artist, Title, Album, Year, Genre, Language,
+   Country/Edition and high-res cover art, with one-tap switching between
+   alternative matches.
+3. **Media** — downloads the audio (`#MP3`) and optionally the music video
+   (`#VIDEO`).
+4. **Lyrics & Pitch** — automatically loads a matching USDB chart if found,
+   or fetches synced lyrics (LRCLIB → YouTube captions → lyrics.ovh) and
+   scans BPM, gap and per-syllable vocal pitch via `ffmpeg`. The built-in
+   interactive editor plays the downloaded audio line-by-line, flags timing
+   overlaps, caption artifacts and uncertain/jumping pitches, offers
+   one-click **Auto-fix**, and lets you edit lyrics, nudge timing/pitch per
+   line or syllable, assign duet parts, or edit raw `.ult` text.
+5. **Create** — writes the song folder (including `#COVER` and `#ALBUM`)
+   into `songsDir` and re-scans the library immediately.
 
-The wizard needs `yt-dlp` on the server (bundled in the Docker image).
-Charts generated from lyric lines are deliberately rough — treat them as
-a starting point to polish in an editor.
+The wizard needs `yt-dlp` (and `ffmpeg` for audio pitch/BPM analysis) on the
+server — both are bundled in the Docker image.
 
 ## After download
 

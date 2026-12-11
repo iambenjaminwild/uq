@@ -4,13 +4,74 @@ import { spawn } from 'node:child_process';
 import { ytdlpAudio, type UsdbClient } from './usdb.js';
 
 /**
- * YouTube → song importer. The wizard drives these steps:
- *   probe → pick metadata (MusicBrainz assist) → download audio
- *   → chart (usdb txt / manual lines auto-timed / blank template)
- *   → optional duet split → write folder + rescan.
+ * YouTube → song importer.
+ * Pipeline:
+ *   probe (yt-dlp rich metadata) → auto metadata (iTunes + MusicBrainz)
+ *   → download audio (+optional video) → auto-chart (USDB / LRCLIB synced lyrics /
+ *     YouTube captions / lyrics.ovh + ffmpeg BPM & YIN vocal pitch detection)
+ *   → interactive lyrics & pitch review/edit → write folder + rescan.
  */
 
 const SAFE = (s: string) => s.replace(/[\\/:*?"<>|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+const LANG_MAP: Record<string, string> = {
+  en: 'English', de: 'German', fr: 'French', es: 'Spanish', it: 'Italian',
+  ja: 'Japanese', ko: 'Korean', pl: 'Polish', pt: 'Portuguese', nl: 'Dutch',
+  sv: 'Swedish', ru: 'Russian', fi: 'Finnish', no: 'Norwegian', da: 'Danish',
+  tr: 'Turkish', zh: 'Chinese', el: 'Greek', cs: 'Czech', hu: 'Hungarian',
+};
+
+const COUNTRY_MAP: Record<string, { edition: string; language?: string }> = {
+  GB: { edition: 'UK', language: 'English' },
+  UK: { edition: 'UK', language: 'English' },
+  US: { edition: 'USA', language: 'English' },
+  USA: { edition: 'USA', language: 'English' },
+  DE: { edition: 'Germany', language: 'German' },
+  DEU: { edition: 'Germany', language: 'German' },
+  FR: { edition: 'France', language: 'French' },
+  FRA: { edition: 'France', language: 'French' },
+  ES: { edition: 'Spain', language: 'Spanish' },
+  ESP: { edition: 'Spain', language: 'Spanish' },
+  IT: { edition: 'Italy', language: 'Italian' },
+  ITA: { edition: 'Italy', language: 'Italian' },
+  JP: { edition: 'Japan', language: 'Japanese' },
+  JPN: { edition: 'Japan', language: 'Japanese' },
+  KR: { edition: 'South Korea', language: 'Korean' },
+  KOR: { edition: 'South Korea', language: 'Korean' },
+  PL: { edition: 'Poland', language: 'Polish' },
+  BR: { edition: 'Brazil', language: 'Portuguese' },
+  NL: { edition: 'Netherlands', language: 'Dutch' },
+  SE: { edition: 'Sweden', language: 'Swedish' },
+  AU: { edition: 'Australia', language: 'English' },
+  AUS: { edition: 'Australia', language: 'English' },
+  CA: { edition: 'Canada', language: 'English' },
+  CAN: { edition: 'Canada', language: 'English' },
+  IE: { edition: 'Ireland', language: 'English' },
+  MX: { edition: 'Mexico', language: 'Spanish' },
+  PT: { edition: 'Portugal', language: 'Portuguese' },
+  FI: { edition: 'Finland', language: 'Finnish' },
+  NO: { edition: 'Norway', language: 'Norwegian' },
+  RU: { edition: 'Russia', language: 'Russian' },
+  XW: { edition: '' },
+};
+
+const NOISE_RE = /\s*[\(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video|visualizer|visualiser|mv|hd|4k)|lyrics?(?:\s*video)?|audio(?:\s*only)?|hd|4k|hq|remastered(?:\s*\d{4})?|full\s*(?:song|audio)|explicit|clean|music\s*video|video\s*clip)\s*[\)\]]/gi;
+
+function cleanTitle(raw: string): string {
+  return raw
+    .replace(NOISE_RE, '')
+    .replace(/\s*\|\s*.*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanUploader(uploader: string): string {
+  return uploader
+    .replace(/\s*-\s*Topic$/i, '')
+    .replace(/VEVO$/i, '')
+    .replace(/\s*Official$/i, '')
+    .trim();
+}
 
 export interface ImportProbe {
   videoId: string;
@@ -18,9 +79,12 @@ export interface ImportProbe {
   uploader: string;
   duration: number; // seconds
   thumbnail: string;
-  /** best-guess artist/title parsed from "Artist - Title" video titles */
   artist: string;
   songTitle: string;
+  album: string;
+  year: string;
+  language: string;
+  hasSubtitles: boolean;
 }
 
 export function probe(url: string): Promise<ImportProbe | null> {
@@ -35,47 +99,79 @@ export function probe(url: string): Promise<ImportProbe | null> {
       try {
         const j = JSON.parse(out);
         const raw = String(j.title ?? '');
-        const m = /^(.+?)\s+-\s+(.+?)(?:\s*[\[\(].*)?$/.exec(raw);
+        const uploader = String(j.uploader ?? j.channel ?? '');
+        const cleaned = cleanTitle(raw);
+
+        // Prefer structured YouTube Music / track metadata if yt-dlp returned it
+        let artist = String(j.artist ?? j.creator ?? '').split(',')[0].trim();
+        let songTitle = String(j.track ?? '').trim();
+
+        if (!artist || !songTitle) {
+          const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(cleaned);
+          if (m) {
+            if (!artist) artist = m[1].trim();
+            if (!songTitle) songTitle = cleanTitle(m[2].trim());
+          } else {
+            if (!songTitle) songTitle = cleaned || raw;
+            if (!artist && /-\s*Topic$|VEVO$/i.test(uploader)) {
+              artist = cleanUploader(uploader);
+            }
+          }
+        }
+
+        const yearRaw = String(j.release_year ?? j.release_date ?? j.upload_date ?? '');
+        const yearM = /^(\d{4})/.exec(yearRaw);
+        const langCode = String(j.language ?? '').split(/[-_]/)[0].toLowerCase();
+        const subs = (j.subtitles && Object.keys(j.subtitles).length > 0)
+          || (j.automatic_captions && Object.keys(j.automatic_captions).length > 0);
+
         resolve({
           videoId: String(j.id ?? ''),
           title: raw,
-          uploader: String(j.uploader ?? j.channel ?? ''),
+          uploader,
           duration: Number(j.duration ?? 0),
           thumbnail: String(j.thumbnail ?? `https://i.ytimg.com/vi/${j.id}/hqdefault.jpg`),
-          artist: m ? m[1].trim() : '',
-          songTitle: m ? m[2].trim() : raw,
+          artist,
+          songTitle,
+          album: String(j.album ?? '').trim(),
+          year: yearM ? yearM[1] : '',
+          language: LANG_MAP[langCode] ?? '',
+          hasSubtitles: !!subs,
         });
       } catch { resolve(null); }
     });
+    child.on('error', () => resolve(null));
     setTimeout(() => { child.kill('SIGKILL'); resolve(null); }, 60_000).unref();
   });
 }
 
 /** tool detection for the wizard's "what can run here" step */
-export function importTools(): Promise<{ ytdlp: boolean; ultrastar: string | null }> {
+export function importTools(): Promise<{ ytdlp: boolean; ffmpeg: boolean; ultrastar: string | null }> {
   const has = (cmd: string) => new Promise<boolean>(r => {
     const c = spawn('sh', ['-c', `command -v ${cmd} >/dev/null 2>&1`]);
     c.on('close', x => r(x === 0));
   });
   return Promise.all([
     has('yt-dlp'),
-    // UltraSinger (pip) auto-charts vocals → .ult; also accept usdb_syncer/ultrastar
+    has('ffmpeg'),
     Promise.all(['UltraSinger', 'ultrastar'].map(has)),
-  ]).then(([yt, [us, ul]]) => ({
+  ]).then(([yt, ff, [us, ul]]) => ({
     ytdlp: yt,
+    ffmpeg: ff,
     ultrastar: us ? 'UltraSinger' : ul ? 'ultrastar' : null,
   }));
 }
 
-/** MusicBrainz recording search → candidate releases with cover art. */
+// ---------- Dual-source Metadata (iTunes + MusicBrainz) ----------
+
 const MB = 'https://musicbrainz.org/ws/2';
-const MB_UA = { 'user-agent': 'UltraQueue/0.1 (karaoke companion)' };
+const MB_UA = { 'user-agent': 'UltraQueue/0.2 (karaoke companion)' };
 let mbLastCall = 0;
 async function mb(u: string) {
   const wait = Math.max(0, 1100 - (Date.now() - mbLastCall));
   if (wait) await new Promise(r => setTimeout(r, wait));
   mbLastCall = Date.now();
-  const r = await fetch(u, { headers: MB_UA });
+  const r = await fetch(u, { headers: MB_UA, signal: AbortSignal.timeout(12_000) });
   if (!r.ok) throw new Error(`MusicBrainz HTTP ${r.status}`);
   return r.json();
 }
@@ -85,26 +181,181 @@ export interface MbPick {
   artist: string;
   year: string;
   album: string;
+  genre: string;
+  language: string;
+  edition: string;
   coverUrl: string | null;
+  source: 'itunes' | 'musicbrainz';
+  durationS?: number;
 }
 
-export async function mbSearch(artist: string, title: string): Promise<MbPick[]> {
-  const q = encodeURIComponent(`recording:"${title.replace(/"/g, '')}"${artist ? ` AND artist:"${artist.replace(/"/g, '')}"` : ''}`);
-  const d = await mb(`${MB}/recording?query=${q}&fmt=json&limit=8`) as {
-    recordings?: { title?: string; 'artist-credit'?: { name?: string }[]; 'first-release-date'?: string; releases?: { title?: string; 'release-group'?: { id?: string } }[] }[];
+const normStr = (s: string) =>
+  s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+   .replace(/[^a-z0-9]+/g, ' ').trim();
+
+function detectLanguageFromText(text: string): string {
+  if (/[\u3040-\u30ff]/.test(text)) return 'Japanese';
+  if (/[\uac00-\ud7af]/.test(text)) return 'Korean';
+  if (/[\u4e00-\u9fff]/.test(text)) return 'Chinese';
+  if (/[\u0400-\u04ff]/.test(text)) return 'Russian';
+  if (/[\u0370-\u03ff]/.test(text)) return 'Greek';
+  return '';
+}
+
+async function itunesSearch(artist: string, title: string): Promise<MbPick[]> {
+  const term = [artist, title].filter(Boolean).join(' ').trim();
+  if (!term) return [];
+  try {
+    const r = await fetch(
+      `https://itunes.apple.com/search?media=music&entity=song&limit=8&term=${encodeURIComponent(term)}`,
+      { headers: { 'user-agent': 'UltraQueue/0.2' }, signal: AbortSignal.timeout(10_000) },
+    );
+    if (!r.ok) return [];
+    const d = await r.json() as {
+      results?: {
+        trackName?: string; artistName?: string; collectionName?: string;
+        releaseDate?: string; primaryGenreName?: string; artworkUrl100?: string;
+        country?: string; trackTimeMillis?: number;
+      }[];
+    };
+    const out: MbPick[] = [];
+    for (const x of d.results ?? []) {
+      if (!x.trackName || !x.artistName) continue;
+      const art = x.artworkUrl100 ? x.artworkUrl100.replace(/100x100bb/i, '600x600bb') : null;
+      const cc = COUNTRY_MAP[(x.country ?? '').toUpperCase()];
+      const scriptLang = detectLanguageFromText(`${x.artistName} ${x.trackName}`);
+      const genreLang = /k-pop/i.test(x.primaryGenreName ?? '') ? 'Korean'
+        : /j-pop|anime/i.test(x.primaryGenreName ?? '') ? 'Japanese'
+        : /latin|reggaeton/i.test(x.primaryGenreName ?? '') ? 'Spanish'
+        : /french/i.test(x.primaryGenreName ?? '') ? 'French'
+        : /german|schlager/i.test(x.primaryGenreName ?? '') ? 'German' : '';
+      out.push({
+        title: x.trackName.trim(),
+        artist: x.artistName.trim(),
+        album: (x.collectionName ?? '').trim(),
+        year: (x.releaseDate ?? '').slice(0, 4),
+        genre: (x.primaryGenreName ?? '').trim(),
+        language: scriptLang || genreLang || cc?.language || 'English',
+        edition: cc?.edition ?? '',
+        coverUrl: art,
+        source: 'itunes',
+        durationS: x.trackTimeMillis ? Math.round(x.trackTimeMillis / 1000) : undefined,
+      });
+    }
+    return out;
+  } catch { return []; }
+}
+
+async function musicbrainzSearch(artist: string, title: string): Promise<MbPick[]> {
+  const cleanA = artist.replace(/"/g, '').trim();
+  const cleanT = title.replace(/"/g, '').trim();
+  if (!cleanT && !cleanA) return [];
+  const queries = [
+    cleanA && cleanT ? `recording:"${cleanT}" AND artist:"${cleanA}"` : '',
+    [cleanA, cleanT].filter(Boolean).join(' '),
+  ].filter(Boolean);
+
+  type MbRec = {
+    title?: string;
+    length?: number;
+    'artist-credit'?: { name?: string; artist?: { area?: { name?: string }; country?: string } }[];
+    'first-release-date'?: string;
+    tags?: { count?: number; name?: string }[];
+    releases?: { title?: string; country?: string; date?: string; 'release-group'?: { id?: string; 'primary-type'?: string } }[];
   };
+
+  let recs: MbRec[] = [];
+  for (const q of queries) {
+    try {
+      const d = await mb(`${MB}/recording?query=${encodeURIComponent(q)}&fmt=json&limit=8`) as { recordings?: MbRec[] };
+      if (d.recordings?.length) { recs = d.recordings; break; }
+    } catch { break; }
+  }
+
   const out: MbPick[] = [];
-  for (const r of d.recordings ?? []) {
-    const rel = r.releases?.[0];
+  for (const r of recs) {
+    // Prefer an Album or Single release with a country code
+    const rel = r.releases?.find(x => x['release-group']?.['primary-type'] === 'Album' && x.country)
+      ?? r.releases?.find(x => x.country && x.country !== 'XW')
+      ?? r.releases?.[0];
     const rgid = rel?.['release-group']?.id;
     const a = (r['artist-credit'] ?? []).map(x => x.name ?? '').join('').trim();
+    const topTag = [...(r.tags ?? [])].sort((x, y) => (y.count ?? 0) - (x.count ?? 0))[0]?.name ?? '';
+    const genre = topTag ? topTag.replace(/\b\w/g, c => c.toUpperCase()) : '';
+    const cc = COUNTRY_MAP[(rel?.country ?? '').toUpperCase()];
+    const scriptLang = detectLanguageFromText(`${a} ${r.title ?? ''}`);
     out.push({
       title: r.title ?? title,
       artist: a || artist,
-      year: (r['first-release-date'] ?? '').slice(0, 4),
+      year: (r['first-release-date'] ?? rel?.date ?? '').slice(0, 4),
       album: rel?.title ?? '',
+      genre,
+      language: scriptLang || cc?.language || '',
+      edition: cc?.edition ?? '',
       coverUrl: rgid ? `https://coverartarchive.org/release-group/${rgid}/front-500` : null,
+      source: 'musicbrainz',
+      durationS: r.length ? Math.round(r.length / 1000) : undefined,
     });
+  }
+  return out;
+}
+
+/** Combined iTunes + MusicBrainz metadata lookup, ranked by relevance. */
+export async function mbSearch(
+  artist: string,
+  title: string,
+  opts: { allowMb?: boolean; durationS?: number } = {},
+): Promise<MbPick[]> {
+  const allowMb = opts.allowMb !== false;
+  const [it, mbList] = await Promise.all([
+    itunesSearch(artist, title),
+    allowMb ? musicbrainzSearch(artist, title).catch(() => [] as MbPick[]) : Promise.resolve([] as MbPick[]),
+  ]);
+
+  const wantA = normStr(artist);
+  const wantT = normStr(title);
+
+  // Merge and enrich: if an iTunes result matches a MusicBrainz release, borrow missing fields (e.g. country/edition)
+  const combined = [...it, ...mbList];
+  const score = (p: MbPick) => {
+    let s = 0;
+    const pa = normStr(p.artist), pt = normStr(p.title);
+    if (wantT && pt === wantT) s += 40;
+    else if (wantT && (pt.includes(wantT) || wantT.includes(pt))) s += 20;
+    if (wantA && pa === wantA) s += 40;
+    else if (wantA && (pa.includes(wantA) || wantA.includes(pa))) s += 20;
+    if (opts.durationS && p.durationS) {
+      const diff = Math.abs(opts.durationS - p.durationS);
+      if (diff <= 5) s += 15;
+      else if (diff <= 15) s += 8;
+    }
+    if (p.coverUrl) s += 8;
+    if (p.genre) s += 4;
+    if (p.year) s += 4;
+    if (p.source === 'itunes') s += 6; // iTunes covers are fast & reliable
+    return s;
+  };
+
+  combined.sort((a, b) => score(b) - score(a));
+
+  // Deduplicate by normalized artist + title + album
+  const seen = new Set<string>();
+  const out: MbPick[] = [];
+  for (const p of combined) {
+    const k = `${normStr(p.artist)}::${normStr(p.title)}::${normStr(p.album)}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    // Borrow missing fields from a matching alternate source
+    const alt = combined.find(x => x !== p && normStr(x.artist) === normStr(p.artist) && normStr(x.title) === normStr(p.title));
+    if (alt) {
+      if (!p.genre && alt.genre) p.genre = alt.genre;
+      if (!p.edition && alt.edition) p.edition = alt.edition;
+      if (!p.language && alt.language) p.language = alt.language;
+      if (!p.year && alt.year) p.year = alt.year;
+      if (!p.coverUrl && alt.coverUrl) p.coverUrl = alt.coverUrl;
+    }
+    out.push(p);
+    if (out.length >= 8) break;
   }
   return out;
 }
@@ -122,93 +373,814 @@ export async function usdbChart(usdb: UsdbClient, artist: string, title: string)
   } catch { return null; }
 }
 
+// ---------- Automatic Synced Lyrics (LRCLIB + YouTube captions + lyrics.ovh) ----------
+
+export interface TimedLine {
+  startS: number | null;
+  endS: number | null;
+  text: string;
+}
+
+export interface AutoLyricsResult {
+  source: 'lrclib-synced' | 'youtube-captions' | 'lrclib-plain' | 'lyrics-ovh' | 'none';
+  synced: boolean;
+  lines: TimedLine[];
+  rawText: string;
+}
+
+const CAPTION_NOISE_RE = /^\s*(?:\[.*?\]|\(.*?(?:music|applause|laughter|cheering|instrumental|singing|inaudible|sfx|crowd).*?\)|[♪♫♬\s]+)\s*$/i;
+
+function cleanLyricLine(s: string): string {
+  return s
+    .replace(/<[^>]+>/g, '')
+    .replace(/\[(?:music|applause|laughter|instrumental|chorus|verse\s*\d*|bridge|intro|outro|pre-chorus)[^\]]*\]/gi, '')
+    .replace(/[♪♫♬]+/g, '')
+    .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function parseLrc(lrc: string, durationS = 200): TimedLine[] {
+  const raw: { startS: number; text: string }[] = [];
+  for (const line of lrc.split(/\r?\n/)) {
+    const stamps = [...line.matchAll(/\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g)];
+    if (!stamps.length) continue;
+    const text = cleanLyricLine(line.replace(/\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/g, ''));
+    if (!text || CAPTION_NOISE_RE.test(text)) continue;
+    for (const m of stamps) {
+      const min = Number(m[1]);
+      const sec = Number(m[2]);
+      const frac = m[3] ? Number(m[3].padEnd(3, '0')) / 1000 : 0;
+      raw.push({ startS: min * 60 + sec + frac, text });
+    }
+  }
+  raw.sort((a, b) => a.startS - b.startS);
+  return raw.map((item, idx) => {
+    const nextStart = raw[idx + 1]?.startS ?? Math.max(durationS - 1, item.startS + 4);
+    // Cap a single line's duration so instrumental breaks don't stretch the last word
+    const estDur = Math.min(7.5, Math.max(1.2, item.text.split(/\s+/).length * 0.55));
+    const endS = Math.max(item.startS + 0.6, Math.min(nextStart - 0.12, item.startS + estDur));
+    return { startS: item.startS, endS, text: item.text };
+  });
+}
+
+function parseVttTime(s: string): number {
+  const parts = s.trim().split(':');
+  if (parts.length === 3) return Number(parts[0]) * 3600 + Number(parts[1]) * 60 + Number(parts[2]);
+  if (parts.length === 2) return Number(parts[0]) * 60 + Number(parts[1]);
+  return 0;
+}
+
+function parseVtt(vtt: string): TimedLine[] {
+  const blocks = vtt.replace(/\r/g, '').split(/\n{2,}/);
+  const raw: { startS: number; endS: number; text: string }[] = [];
+  for (const b of blocks) {
+    const lines = b.split('\n').filter(Boolean);
+    const ti = lines.findIndex(l => l.includes('-->'));
+    if (ti === -1) continue;
+    const m = /([\d:.]+)\s*-->\s*([\d:.]+)/.exec(lines[ti]);
+    if (!m) continue;
+    const startS = parseVttTime(m[1]);
+    const endS = parseVttTime(m[2]);
+    if (endS <= startS) continue;
+    const body = lines.slice(ti + 1).map(cleanLyricLine).filter(x => x && !CAPTION_NOISE_RE.test(x));
+    if (!body.length) continue;
+    // YouTube auto-captions repeat the previous line as the first line of the next cue
+    const text = body[body.length - 1];
+    if (!text) continue;
+    const prev = raw[raw.length - 1];
+    if (prev && prev.text.toLowerCase() === text.toLowerCase()) {
+      prev.endS = Math.max(prev.endS, endS);
+      continue;
+    }
+    if (prev && text.toLowerCase().startsWith(prev.text.toLowerCase()) && startS - prev.startS < 2.5) {
+      prev.text = text;
+      prev.endS = Math.max(prev.endS, endS);
+      continue;
+    }
+    raw.push({ startS, endS: Math.min(endS, startS + 7.5), text });
+  }
+  return raw;
+}
+
+async function fetchYoutubeCaptions(url: string, tmpDir: string): Promise<TimedLine[]> {
+  if (!url) return [];
+  const prefix = path.join(tmpDir, `subs-${Date.now().toString(36)}`);
+  return new Promise((resolve) => {
+    const child = spawn('yt-dlp', [
+      '--write-sub', '--write-auto-sub', '--sub-format', 'vtt',
+      '--skip-download', '--no-playlist', '--no-warnings',
+      '-o', `${prefix}.%(ext)s`, url,
+    ]);
+    child.on('close', () => {
+      try {
+        const base = path.basename(prefix);
+        const files = fs.readdirSync(tmpDir)
+          .filter(f => f.startsWith(base) && f.endsWith('.vtt'))
+          // Prefer English / non-translated track if multiple exist
+          .sort((a, b) => (a.includes('.en.') ? -1 : 0) - (b.includes('.en.') ? -1 : 0));
+        if (!files.length) return resolve([]);
+        const content = fs.readFileSync(path.join(tmpDir, files[0]), 'utf8');
+        for (const f of files) {
+          try { fs.unlinkSync(path.join(tmpDir, f)); } catch { /* ignore */ }
+        }
+        resolve(parseVtt(content));
+      } catch { resolve([]); }
+    });
+    child.on('error', () => resolve([]));
+    setTimeout(() => { child.kill('SIGKILL'); resolve([]); }, 25_000).unref();
+  });
+}
+
+async function fetchLrclib(artist: string, title: string, album = '', durationS = 0): Promise<{ synced?: string; plain?: string } | null> {
+  const headers = { 'user-agent': 'UltraQueue/0.2 (https://github.com/iambenjaminwild/uq)' };
+  try {
+    const params = new URLSearchParams({ artist_name: artist, track_name: title });
+    if (album) params.set('album_name', album);
+    if (durationS > 10) params.set('duration', String(Math.round(durationS)));
+    const r = await fetch(`https://lrclib.net/api/get?${params}`, { headers, signal: AbortSignal.timeout(10_000) });
+    if (r.ok) {
+      const d = await r.json() as { syncedLyrics?: string; plainLyrics?: string };
+      if (d.syncedLyrics || d.plainLyrics) return { synced: d.syncedLyrics ?? undefined, plain: d.plainLyrics ?? undefined };
+    }
+  } catch { /* fall through to search */ }
+
+  try {
+    const q = new URLSearchParams({ q: `${artist} ${title}`.trim() });
+    const r = await fetch(`https://lrclib.net/api/search?${q}`, { headers, signal: AbortSignal.timeout(10_000) });
+    if (!r.ok) return null;
+    const list = await r.json() as {
+      artistName?: string; trackName?: string; duration?: number;
+      syncedLyrics?: string; plainLyrics?: string;
+    }[];
+    if (!Array.isArray(list) || !list.length) return null;
+    const wantA = normStr(artist), wantT = normStr(title);
+    const ranked = [...list].sort((a, b) => {
+      const sc = (x: typeof a) => {
+        let s = 0;
+        if (x.syncedLyrics) s += 30;
+        if (normStr(x.artistName ?? '').includes(wantA) || wantA.includes(normStr(x.artistName ?? ''))) s += 20;
+        if (normStr(x.trackName ?? '').includes(wantT) || wantT.includes(normStr(x.trackName ?? ''))) s += 20;
+        if (durationS && x.duration) s -= Math.min(20, Math.abs(durationS - x.duration) * 0.5);
+        return s;
+      };
+      return sc(b) - sc(a);
+    });
+    const best = ranked[0];
+    if (best && (best.syncedLyrics || best.plainLyrics)) {
+      return { synced: best.syncedLyrics ?? undefined, plain: best.plainLyrics ?? undefined };
+    }
+  } catch { /* ignore */ }
+  return null;
+}
+
+async function fetchLyricsOvh(artist: string, title: string): Promise<string | null> {
+  if (!artist || !title) return null;
+  try {
+    const r = await fetch(
+      `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`,
+      { signal: AbortSignal.timeout(8_000) },
+    );
+    if (!r.ok) return null;
+    const d = await r.json() as { lyrics?: string };
+    return d.lyrics?.trim() || null;
+  } catch { return null; }
+}
+
+export async function fetchAutoLyrics(opts: {
+  artist: string; title: string; album?: string; durationS?: number; url?: string; tmpDir: string;
+}): Promise<AutoLyricsResult> {
+  const { artist, title, album = '', durationS = 200, url = '', tmpDir } = opts;
+
+  // 1. LRCLIB synced lyrics (most accurate line-level timestamps)
+  const lrc = artist && title ? await fetchLrclib(artist, title, album, durationS) : null;
+  if (lrc?.synced) {
+    const lines = parseLrc(lrc.synced, durationS);
+    if (lines.length >= 3) {
+      return {
+        source: 'lrclib-synced',
+        synced: true,
+        lines,
+        rawText: lines.map(l => l.text).join('\n'),
+      };
+    }
+  }
+
+  // 2. YouTube captions / subtitles (also carries real timestamps!)
+  if (url) {
+    const ytLines = await fetchYoutubeCaptions(url, tmpDir);
+    if (ytLines.length >= 3) {
+      return {
+        source: 'youtube-captions',
+        synced: true,
+        lines: ytLines,
+        rawText: ytLines.map(l => l.text).join('\n'),
+      };
+    }
+  }
+
+  // 3. Plain lyrics from LRCLIB
+  if (lrc?.plain) {
+    const lines = lrc.plain.split(/\r?\n/).map(cleanLyricLine).filter(l => l && !CAPTION_NOISE_RE.test(l));
+    if (lines.length >= 2) {
+      return {
+        source: 'lrclib-plain',
+        synced: false,
+        lines: lines.map(text => ({ startS: null, endS: null, text })),
+        rawText: lines.join('\n'),
+      };
+    }
+  }
+
+  // 4. lyrics.ovh fallback
+  const ovh = await fetchLyricsOvh(artist, title);
+  if (ovh) {
+    const lines = ovh.split(/\r?\n/).map(cleanLyricLine).filter(l => l && !CAPTION_NOISE_RE.test(l));
+    if (lines.length >= 2) {
+      return {
+        source: 'lyrics-ovh',
+        synced: false,
+        lines: lines.map(text => ({ startS: null, endS: null, text })),
+        rawText: lines.join('\n'),
+      };
+    }
+  }
+
+  return { source: 'none', synced: false, lines: [], rawText: '' };
+}
+
+// ---------- Structured Chart Model + Syllable Splitter + Audio DSP ----------
+
+export interface ChartNote {
+  start: number;      // beat units
+  duration: number;   // beat units
+  pitch: number;      // USDX semitones (0 = C3, 12 = C4)
+  type: ':' | '*' | 'F';
+  text: string;
+  /** Pitch estimator confidence (0..1); omitted for manual/USDB charts */
+  confidence?: number;
+}
+
+export interface ChartPhrase {
+  id: string;
+  part: 1 | 2;
+  notes: ChartNote[];
+}
+
+export interface GeneratedChart {
+  source: 'usdb' | 'lrclib-synced' | 'youtube-captions' | 'lrclib-plain' | 'lyrics-ovh' | 'manual' | 'paste' | 'blank';
+  synced: boolean;
+  pitchAnalyzed: boolean;
+  bpm: number;      // real BPM (USDX #BPM is bpm * 4)
+  gapMs: number;
+  phrases: ChartPhrase[];
+  rawLyrics: string;
+}
+
+/** Split a single word into singable syllables (vowel-cluster heuristic). */
+function splitWordSyllables(word: string): string[] {
+  const clean = word.trim();
+  if (clean.length <= 3) return [clean];
+  // Split after vowel groups followed by consonant+vowel (e.g. fan-ta-sy, re-al-i-ty)
+  const parts: string[] = [];
+  const re = /[^aeiouyäöüáéíóúàèìòùâêîôû]*[aeiouyäöüáéíóúàèìòùâêîôû]+(?:[^aeiouyäöüáéíóúàèìòùâêîôû](?![aeiouyäöüáéíóúàèìòùâêîôû]))*/gi;
+  let m: RegExpExecArray | null;
+  let lastIdx = 0;
+  while ((m = re.exec(clean)) !== null) {
+    if (m.index > lastIdx) {
+      if (parts.length) parts[parts.length - 1] += clean.slice(lastIdx, m.index);
+      else parts.push(clean.slice(lastIdx, m.index));
+    }
+    parts.push(m[0]);
+    lastIdx = m.index + m[0].length;
+  }
+  if (lastIdx < clean.length) {
+    if (parts.length) parts[parts.length - 1] += clean.slice(lastIdx);
+    else parts.push(clean.slice(lastIdx));
+  }
+  // Merge tiny trailing silent-e syllable (e.g. "ma-ke" → "make")
+  if (parts.length > 1 && /^[a-z]?e[sd]?$/i.test(parts[parts.length - 1])) {
+    const tail = parts.pop()!;
+    parts[parts.length - 1] += tail;
+  }
+  return parts.length ? parts : [clean];
+}
+
+function lineToSyllables(line: string): string[] {
+  const words = line.trim().split(/\s+/).filter(Boolean);
+  const out: string[] = [];
+  words.forEach((w, wi) => {
+    const syls = splitWordSyllables(w);
+    syls.forEach((s, si) => {
+      // UltraStar Deluxe uses a trailing space on the last syllable of each word (except optionally last word, though trailing space is fine)
+      const isWordEnd = si === syls.length - 1 && wi < words.length - 1;
+      out.push(isWordEnd ? `${s} ` : s);
+    });
+  });
+  return out;
+}
+
+/** Decode staged audio to 16 kHz mono float32 PCM via ffmpeg for BPM & YIN pitch analysis. */
+async function decodeAudioPcm(audioPath: string, sampleRate = 16000): Promise<Float32Array | null> {
+  if (!audioPath || !fs.existsSync(audioPath)) return null;
+  return new Promise((resolve) => {
+    const child = spawn('ffmpeg', [
+      '-v', 'error', '-i', audioPath,
+      '-ac', '1', '-ar', String(sampleRate), '-f', 'f32le', 'pipe:1',
+    ]);
+    const chunks: Buffer[] = [];
+    let total = 0;
+    const MAX_BYTES = sampleRate * 4 * 600; // cap at 10 min
+    child.stdout.on('data', (d: Buffer) => {
+      if (total < MAX_BYTES) {
+        chunks.push(d);
+        total += d.length;
+      }
+    });
+    child.on('close', code => {
+      if (code !== 0 || total < sampleRate * 4) return resolve(null);
+      const buf = Buffer.concat(chunks, total);
+      const aligned = buf.byteLength - (buf.byteLength % 4);
+      resolve(new Float32Array(buf.buffer, buf.byteOffset, aligned / 4));
+    });
+    child.on('error', () => resolve(null));
+    setTimeout(() => { child.kill('SIGKILL'); resolve(null); }, 45_000).unref();
+  });
+}
+
+/** Estimate real BPM (70..175) and first audio onset (ms) from mono PCM. */
+function analyzeTempoAndGap(pcm: Float32Array, sr: number): { bpm: number; gapMs: number; durationS: number } {
+  const durationS = pcm.length / sr;
+  const hop = Math.round(sr * 0.01); // 10ms frames (100 fps)
+  const nFrames = Math.floor(pcm.length / hop);
+  if (nFrames < 200) return { bpm: 120, gapMs: 1500, durationS };
+
+  const rms = new Float32Array(nFrames);
+  let maxRms = 1e-6;
+  for (let f = 0; f < nFrames; f++) {
+    let sum = 0;
+    const off = f * hop;
+    for (let j = 0; j < hop; j++) {
+      const v = pcm[off + j];
+      sum += v * v;
+    }
+    const r = Math.sqrt(sum / hop);
+    rms[f] = r;
+    if (r > maxRms) maxRms = r;
+  }
+
+  // First sustained sound onset (gap estimate)
+  let gapMs = 1500;
+  const thresh = maxRms * 0.08;
+  for (let f = 0; f < nFrames - 5; f++) {
+    if (rms[f] > thresh && rms[f + 2] > thresh) {
+      gapMs = Math.round(f * 10);
+      break;
+    }
+  }
+
+  // Onset flux autocorrelation over middle 90s for BPM
+  const startF = Math.min(nFrames - 1, Math.floor(nFrames * 0.1));
+  const lenF = Math.min(nFrames - startF, 9000); // up to 90s
+  const flux = new Float32Array(lenF);
+  let mean = 0;
+  for (let i = 1; i < lenF; i++) {
+    const d = rms[startF + i] - rms[startF + i - 1];
+    flux[i] = d > 0 ? d : 0;
+    mean += flux[i];
+  }
+  mean /= Math.max(1, lenF);
+  for (let i = 0; i < lenF; i++) flux[i] = Math.max(0, flux[i] - mean * 0.5);
+
+  // Lag in 10ms frames: 70 BPM -> 85.7 frames, 175 BPM -> 34.3 frames
+  let bestLag = 50; // 120 BPM
+  let bestScore = -1;
+  for (let lag = 34; lag <= 86; lag++) {
+    let acc = 0;
+    const lim = lenF - lag;
+    for (let i = 0; i < lim; i += 2) acc += flux[i] * flux[i + lag];
+    // Slight preference for typical vocal pop tempo band (90-145 BPM)
+    const bpmCand = 6000 / lag;
+    const weight = bpmCand >= 88 && bpmCand <= 148 ? 1.08 : 1.0;
+    const sc = (acc / Math.max(1, lim)) * weight;
+    if (sc > bestScore) { bestScore = sc; bestLag = lag; }
+  }
+  const bpm = Math.round(6000 / bestLag);
+  return { bpm: Math.max(70, Math.min(175, bpm)), gapMs, durationS };
+}
+
 /**
- * Build a rough-but-playable .ult chart from pasted lyric lines.
- * Each line becomes a phrase; words are spread evenly over an equal block of
- * beats at a fixed mid pitch. Honest label in the UI: "rough timing".
+ * YIN fundamental frequency estimator on a short PCM segment.
+ * Returns USDX semitone pitch (0 = C3 / MIDI 48, 12 = C4 / MIDI 60) + confidence (0..1).
+ */
+function yinPitchWindow(pcm: Float32Array, startSample: number, lenSamples: number, sr: number): { pitch: number; confidence: number } | null {
+  const win = Math.min(2048, lenSamples);
+  if (win < 512 || startSample < 0 || startSample + win > pcm.length) return null;
+
+  // Check RMS energy — skip near-silence
+  let energy = 0;
+  for (let i = 0; i < win; i++) {
+    const v = pcm[startSample + i];
+    energy += v * v;
+  }
+  if (Math.sqrt(energy / win) < 0.008) return null;
+
+  const half = win >> 1;
+  // Vocal F0 range: 85 Hz .. 880 Hz
+  const minTau = Math.max(16, Math.floor(sr / 880));
+  const maxTau = Math.min(half - 1, Math.ceil(sr / 85));
+  const diff = new Float32Array(maxTau + 1);
+
+  for (let tau = minTau; tau <= maxTau; tau++) {
+    let sum = 0;
+    for (let i = 0; i < half; i++) {
+      const d = pcm[startSample + i] - pcm[startSample + i + tau];
+      sum += d * d;
+    }
+    diff[tau] = sum;
+  }
+
+  // Cumulative mean normalized difference function (CMNDF)
+  const cmndf = new Float32Array(maxTau + 1);
+  let running = 0;
+  for (let tau = 1; tau <= maxTau; tau++) {
+    running += diff[tau];
+    cmndf[tau] = running > 0 ? (diff[tau] * tau) / running : 1;
+  }
+
+  let bestTau = -1;
+  let bestVal = 1;
+  const threshold = 0.22;
+  for (let tau = minTau; tau <= maxTau; tau++) {
+    if (cmndf[tau] < threshold) {
+      while (tau + 1 <= maxTau && cmndf[tau + 1] < cmndf[tau]) tau++;
+      bestTau = tau;
+      bestVal = cmndf[tau];
+      break;
+    }
+    if (cmndf[tau] < bestVal) {
+      bestVal = cmndf[tau];
+      bestTau = tau;
+    }
+  }
+  if (bestTau <= 0) return null;
+
+  // Parabolic interpolation around bestTau
+  let refined = bestTau;
+  if (bestTau > minTau && bestTau < maxTau) {
+    const a = cmndf[bestTau - 1], b = cmndf[bestTau], c = cmndf[bestTau + 1];
+    const denom = 2 * b - a - c;
+    if (Math.abs(denom) > 1e-6) refined = bestTau + (a - c) / (2 * denom);
+  }
+  const freq = sr / refined;
+  const midi = 69 + 12 * Math.log2(freq / 440);
+  // Map MIDI 48 (C3) -> 0, MIDI 60 (C4) -> 12, clamped to comfortable vocal range 0..28
+  let pitch = Math.round(midi - 48);
+  while (pitch < 0) pitch += 12;
+  while (pitch > 28) pitch -= 12;
+  const confidence = Math.max(0, Math.min(1, 1 - bestVal));
+  return { pitch, confidence };
+}
+
+/** Estimate pitch for a note span by sampling 3 frames and taking median pitch. */
+function estimateNotePitch(pcm: Float32Array, sr: number, startS: number, endS: number): { pitch: number; confidence: number } | null {
+  const dur = Math.max(0.06, endS - startS);
+  const probes = [startS + dur * 0.25, startS + dur * 0.5, startS + dur * 0.72];
+  const hits: { pitch: number; confidence: number }[] = [];
+  for (const t of probes) {
+    const s = Math.floor(t * sr);
+    const res = yinPitchWindow(pcm, s, 2048, sr);
+    if (res && res.confidence > 0.25) hits.push(res);
+  }
+  if (!hits.length) return null;
+  hits.sort((a, b) => a.pitch - b.pitch);
+  const mid = hits[Math.floor(hits.length / 2)];
+  const avgConf = hits.reduce((a, b) => a + b.confidence, 0) / hits.length;
+  return { pitch: mid.pitch, confidence: Math.round(avgConf * 100) / 100 };
+}
+
+/**
+ * Build structured ChartPhrases from timed or untimed lines, optionally analyzing
+ * staged audio PCM for real BPM, gap, and per-syllable vocal pitch.
+ */
+export async function buildStructuredChart(opts: {
+  lines: TimedLine[];
+  source: GeneratedChart['source'];
+  synced: boolean;
+  bpm?: number;
+  gapMs?: number;
+  durationS?: number;
+  audioPath?: string | null;
+  duet?: boolean;
+}): Promise<GeneratedChart> {
+  const SR = 16000;
+  const pcm = opts.audioPath ? await decodeAudioPcm(opts.audioPath, SR) : null;
+  const analyzed = pcm ? analyzeTempoAndGap(pcm, SR) : null;
+
+  const durationS = analyzed?.durationS || opts.durationS || 200;
+  const realBpm = Math.max(60, Math.min(220, Math.round(opts.bpm || analyzed?.bpm || 120)));
+  const ultBpm = realBpm * 4;
+  const spb = 60 / (ultBpm * 4); // seconds per USDX beat unit
+
+  const validLines = opts.lines
+    .map(l => ({ ...l, text: cleanLyricLine(l.text) }))
+    .filter(l => l.text.length > 0);
+
+  const firstSyncedS = validLines.find(l => l.startS != null)?.startS ?? null;
+  const gapMs = opts.gapMs != null && Number.isFinite(opts.gapMs)
+    ? Math.max(0, Math.round(opts.gapMs))
+    : firstSyncedS != null
+      ? Math.max(0, Math.round(firstSyncedS * 1000))
+      : Math.max(0, analyzed?.gapMs ?? 1500);
+
+  const phrases: ChartPhrase[] = [];
+
+  if (validLines.length > 0) {
+    // If unsynced, distribute lines smoothly across the usable song window
+    const usableStartS = gapMs / 1000;
+    const usableEndS = Math.max(usableStartS + 15, durationS - 4);
+    const stepS = (usableEndS - usableStartS) / Math.max(1, validLines.length);
+
+    let lastGoodPitch = 12; // C4 default
+
+    validLines.forEach((line, li) => {
+      const startS = line.startS != null ? Math.max(gapMs / 1000, line.startS) : usableStartS + li * stepS;
+      const nextLineStartS = validLines[li + 1]?.startS;
+      const defaultEndS = nextLineStartS != null
+        ? Math.min(nextLineStartS - 0.12, startS + 6.5)
+        : startS + Math.min(6.0, stepS * 0.88);
+      const endS = line.endS != null ? Math.max(startS + 0.5, line.endS) : Math.max(startS + 0.6, defaultEndS);
+
+      const syls = lineToSyllables(line.text);
+      const totalChars = Math.max(1, syls.reduce((a, s) => a + Math.max(1, s.trim().length), 0));
+      let curS = startS;
+      const spanS = Math.max(0.4, endS - startS);
+      const notes: ChartNote[] = [];
+
+      let prevEndBeat = -1;
+      for (const syl of syls) {
+        const frac = Math.max(1, syl.trim().length) / totalChars;
+        const sylDurS = Math.max(0.08, spanS * frac);
+        const startBeat = Math.max(
+          prevEndBeat >= 0 ? prevEndBeat : 0,
+          Math.round((curS - gapMs / 1000) / spb),
+        );
+        const durBeats = Math.max(1, Math.round(sylDurS / spb));
+
+        let pitch = lastGoodPitch;
+        let confidence: number | undefined;
+        if (pcm) {
+          const est = estimateNotePitch(pcm, SR, curS, curS + sylDurS);
+          if (est) {
+            // Pull octave jumps closer to singing contour so melodies stay natural
+            let p = est.pitch;
+            while (p - lastGoodPitch > 7) p -= 12;
+            while (lastGoodPitch - p > 7) p += 12;
+            while (p < 0) p += 12;
+            while (p > 28) p -= 12;
+            pitch = p;
+            confidence = est.confidence;
+            if (est.confidence >= 0.55) lastGoodPitch = p;
+          } else {
+            confidence = 0.2;
+          }
+        } else {
+          // Without ffmpeg audio decoding, keep pitch at C4 with low confidence so UI invites review
+          confidence = 0.15;
+        }
+
+        notes.push({ start: startBeat, duration: durBeats, pitch, type: ':', text: syl, confidence });
+        prevEndBeat = startBeat + durBeats;
+        curS += sylDurS;
+      }
+
+      if (notes.length) {
+        phrases.push({
+          id: `p-${li}`,
+          part: opts.duet && li % 2 === 1 ? 2 : 1,
+          notes,
+        });
+      }
+    });
+  }
+
+  return {
+    source: opts.source,
+    synced: opts.synced,
+    pitchAnalyzed: !!pcm,
+    bpm: realBpm,
+    gapMs,
+    phrases,
+    rawLyrics: validLines.map(l => l.text).join('\n'),
+  };
+}
+
+/** Parse an existing UltraStar .txt / .ult chart into editable structured phrases. */
+export function parseUltToStructured(txt: string): {
+  headers: Record<string, string>;
+  bpm: number;
+  gapMs: number;
+  duet: boolean;
+  duetP1: string;
+  duetP2: string;
+  phrases: ChartPhrase[];
+} {
+  const headers: Record<string, string> = {};
+  const phrases: ChartPhrase[] = [];
+  let curPart: 1 | 2 = 1;
+  let curNotes: ChartNote[] = [];
+  let duet = false;
+
+  const flush = () => {
+    if (curNotes.length) {
+      phrases.push({ id: `p-${phrases.length}`, part: curPart, notes: curNotes });
+      curNotes = [];
+    }
+  };
+
+  for (const rawLine of txt.split(/\r?\n/)) {
+    const line = rawLine.replace(/^\uFEFF/, '');
+    if (line.startsWith('#')) {
+      const c = line.indexOf(':');
+      if (c > 0) headers[line.slice(1, c).trim().toUpperCase()] = line.slice(c + 1).trim();
+      continue;
+    }
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (/^P1:?$/i.test(trimmed)) { flush(); curPart = 1; duet = true; continue; }
+    if (/^P2:?$/i.test(trimmed)) { flush(); curPart = 2; duet = true; continue; }
+    if (trimmed.startsWith('-')) { flush(); continue; }
+    if (trimmed === 'E') { flush(); break; }
+    const m = /^([:*FRG])\s+(-?\d+)\s+(\d+)\s+(-?\d+)\s(.*)$/.exec(line);
+    if (m) {
+      const type = (m[1] === '*' ? '*' : m[1] === 'F' ? 'F' : ':') as ':' | '*' | 'F';
+      curNotes.push({
+        type,
+        start: Number(m[2]),
+        duration: Math.max(1, Number(m[3])),
+        pitch: Number(m[4]),
+        text: m[5],
+      });
+    }
+  }
+  flush();
+
+  const rawBpm = parseFloat((headers['BPM'] || '480').replace(',', '.'));
+  const realBpm = Number.isFinite(rawBpm) ? (rawBpm > 240 ? rawBpm / 4 : rawBpm) : 120;
+  const gapMs = parseFloat((headers['GAP'] || '0').replace(',', '.')) || 0;
+
+  return {
+    headers,
+    bpm: Math.round(realBpm * 100) / 100,
+    gapMs: Math.round(gapMs),
+    duet: duet || !!(headers['DUETSINGERP1'] || headers['DUETSINGERP2']),
+    duetP1: headers['DUETSINGERP1'] || 'P1',
+    duetP2: headers['DUETSINGERP2'] || 'P2',
+    phrases,
+  };
+}
+
+/** Serialize structured phrases + metadata into valid UltraStar Deluxe .txt format. */
+export function serializeStructuredToUlt(opts: {
+  artist: string; title: string; album?: string;
+  bpm: number; gapMs: number;
+  mp3: string; cover?: string; video?: string;
+  year?: string; genre?: string; language?: string; edition?: string;
+  duet?: { p1: string; p2: string };
+  creator?: string;
+  comment?: string;
+  phrases: ChartPhrase[];
+}): string {
+  const realBpm = Math.max(50, Math.min(300, opts.bpm || 120));
+  const ultBpm = Math.round(realBpm * 4 * 100) / 100;
+  const header = [
+    `#ARTIST:${opts.artist}`,
+    `#TITLE:${opts.title}`,
+    opts.album ? `#ALBUM:${opts.album}` : null,
+    `#MP3:${opts.mp3}`,
+    opts.cover ? `#COVER:${opts.cover}` : null,
+    opts.video ? `#VIDEO:${opts.video}` : null,
+    `#BPM:${ultBpm}`,
+    `#GAP:${Math.round(Math.max(0, opts.gapMs || 0))}`,
+    opts.year ? `#YEAR:${opts.year}` : null,
+    opts.genre ? `#GENRE:${opts.genre}` : null,
+    opts.language ? `#LANGUAGE:${opts.language}` : null,
+    opts.edition ? `#EDITION:${opts.edition}` : null,
+    opts.duet ? `#DUETSINGERP1:${opts.duet.p1}` : null,
+    opts.duet ? `#DUETSINGERP2:${opts.duet.p2}` : null,
+    `#CREATOR:${opts.creator || 'UltraQueue Importer'}`,
+    opts.comment ? `#COMMENT:${opts.comment}` : null,
+  ].filter(Boolean).join('\n');
+
+  const body: string[] = [];
+  const emitPart = (partPhrases: ChartPhrase[]) => {
+    partPhrases.forEach((ph, idx) => {
+      const sorted = [...ph.notes].sort((a, b) => a.start - b.start);
+      for (const n of sorted) {
+        body.push(`${n.type} ${Math.round(n.start)} ${Math.max(1, Math.round(n.duration))} ${Math.round(n.pitch)} ${n.text}`);
+      }
+      if (idx < partPhrases.length - 1 && sorted.length) {
+        const last = sorted[sorted.length - 1];
+        const nextFirst = partPhrases[idx + 1].notes[0];
+        const breakBeat = nextFirst
+          ? Math.max(last.start + last.duration, Math.floor((last.start + last.duration + nextFirst.start) / 2))
+          : last.start + last.duration + 1;
+        body.push(`- ${breakBeat}`);
+      }
+    });
+  };
+
+  if (opts.duet) {
+    const p1 = opts.phrases.filter(p => p.part !== 2);
+    const p2 = opts.phrases.filter(p => p.part === 2);
+    if (p1.length) { body.push('P1'); emitPart(p1); }
+    if (p2.length) { body.push('P2'); emitPart(p2); }
+  } else {
+    emitPart(opts.phrases);
+  }
+  body.push('E');
+  return header + '\n' + body.join('\n') + '\n';
+}
+
+/**
+ * Legacy helper kept for backwards compatibility — builds a playable .ult chart
+ * from plain lyric lines.
  */
 export function chartFromLines(opts: {
-  artist: string; title: string; bpm: number; gapMs: number;
+  artist: string; title: string; album?: string; bpm: number; gapMs: number;
   mp3: string; cover?: string; video?: string;
   year?: string; genre?: string; language?: string; edition?: string;
   lines: string[]; durationS: number;
   duet?: { p1: string; p2: string };
   creator?: string;
 }): string {
-  const { artist, title, mp3, cover, video, year, genre, language, edition, duet, creator } = opts;
   const realBpm = Math.max(60, Math.min(300, opts.bpm || 120));
-  const bpm = Math.round(realBpm * 4 * 100) / 100; // .ult BPM is quarter-beats
+  const ultBpm = Math.round(realBpm * 4 * 100) / 100;
   const gapMs = Math.max(0, opts.gapMs || 0);
   const lines = opts.lines.map(l => l.trim()).filter(Boolean);
-  const spb = 60 / (bpm * 4); // seconds per beat-unit
-  const PITCH = 36;
-
-  const header = [
-    `#ARTIST:${artist}`,
-    `#TITLE:${title}`,
-    `#MP3:${mp3}`,
-    cover ? `#COVER:${cover}` : null,
-    video ? `#VIDEO:${video}` : null,
-    `#BPM:${bpm}`,
-    `#GAP:${Math.round(gapMs)}`,
-    year ? `#YEAR:${year}` : null,
-    genre ? `#GENRE:${genre}` : null,
-    language ? `#LANGUAGE:${language}` : null,
-    edition ? `#EDITION:${edition}` : null,
-    duet ? `#DUETSINGERP1:${duet.p1}` : null,
-    duet ? `#DUETSINGERP2:${duet.p2}` : null,
-    `#CREATOR:${creator || 'UltraQueue Importer'}`,
-    '#COMMENT:Rough auto-timed chart — fix timings in an editor',
-  ].filter(Boolean).join('\n');
-
-  // spread lines across the song after the gap, leaving a tail margin
+  const spb = 60 / (ultBpm * 4);
   const usable = Math.max(10, opts.durationS - gapMs / 1000 - 4);
   const totalBeats = Math.floor(usable / spb);
   const introBeats = 4;
   const block = Math.max(4, Math.floor((totalBeats - introBeats) / Math.max(1, lines.length)));
 
-  const phrase = (line: string, startBeat: number): { txt: string; end: number } => {
-    const words = line.split(/\s+/).filter(Boolean);
-    const per = Math.max(2, Math.floor(block / Math.max(1, words.length)));
-    let beat = startBeat;
-    const rows: string[] = [];
-    words.forEach((w, wi) => {
-      // double space after pitch marks a word end in .ult format
-      rows.push(`: ${beat} ${per} ${PITCH} ${wi === words.length - 1 ? w + ' ' : w}`);
+  const phrases: ChartPhrase[] = lines.map((line, li) => {
+    const syls = lineToSyllables(line);
+    const per = Math.max(2, Math.floor(block / Math.max(1, syls.length)));
+    let beat = introBeats + li * block;
+    const notes: ChartNote[] = syls.map(text => {
+      const n: ChartNote = { start: beat, duration: per, pitch: 12, type: ':', text };
       beat += per;
+      return n;
     });
-    return { txt: rows.join('\n'), end: beat };
-  };
-
-  // each part's lines sit at their original position on the shared timeline —
-  // P2's phrases overlap P1's gaps, not stacked after them
-  const halves: [number, string][][] = duet
-    ? [lines.map((l, i) => [i, l] as [number, string]).filter(([i]) => i % 2 === 0),
-       lines.map((l, i) => [i, l] as [number, string]).filter(([i]) => i % 2 === 1)]
-    : [lines.map((l, i) => [i, l] as [number, string])];
-  const parts: string[] = [];
-  halves.forEach((partLines, pi) => {
-    if (duet) parts.push(`P${pi + 1}:`);
-    for (const [li, line] of partLines) {
-      const p = phrase(line, introBeats + li * block);
-      parts.push(p.txt, '-');
-    }
+    return { id: `p-${li}`, part: opts.duet && li % 2 === 1 ? 2 : 1, notes };
   });
-  parts.push('E');
-  return header + '\n' + parts.join('\n') + '\n';
+
+  return serializeStructuredToUlt({
+    artist: opts.artist, title: opts.title, album: opts.album,
+    bpm: realBpm, gapMs, mp3: opts.mp3, cover: opts.cover, video: opts.video,
+    year: opts.year, genre: opts.genre, language: opts.language, edition: opts.edition,
+    duet: opts.duet, creator: opts.creator,
+    comment: 'Generated by UltraQueue Importer',
+    phrases,
+  });
 }
 
-/** usdb txt already has proper notes — keep it but repoint media tags. */
-export function repointUsdbTxt(txt: string, mp3: string, cover?: string, video?: string): string {
-  const lines = txt.split('\n').map(l => {
+/** Repoint media tags (and optionally update metadata tags) on an existing .ult/.txt chart. */
+export function repointUsdbTxt(
+  txt: string,
+  mp3: string,
+  cover?: string,
+  video?: string,
+  meta?: { artist?: string; title?: string; album?: string; year?: string; genre?: string; language?: string; edition?: string },
+): string {
+  const lines = txt.split(/\r?\n/).map(l => {
     if (/^#MP3:/i.test(l)) return `#MP3:${mp3}`;
     if (/^#AUDIO:/i.test(l)) return `#AUDIO:${mp3}`;
     if (/^#COVER:/i.test(l)) return cover ? `#COVER:${cover}` : l;
     if (/^#VIDEO:/i.test(l)) return video ? `#VIDEO:${video}` : l;
+    if (meta?.artist && /^#ARTIST:/i.test(l)) return `#ARTIST:${meta.artist}`;
+    if (meta?.title && /^#TITLE:/i.test(l)) return `#TITLE:${meta.title}`;
+    if (meta?.album && /^#ALBUM:/i.test(l)) return `#ALBUM:${meta.album}`;
+    if (meta?.year && /^#YEAR:/i.test(l)) return `#YEAR:${meta.year}`;
+    if (meta?.genre && /^#GENRE:/i.test(l)) return `#GENRE:${meta.genre}`;
+    if (meta?.language && /^#LANGUAGE:/i.test(l)) return `#LANGUAGE:${meta.language}`;
+    if (meta?.edition && /^#EDITION:/i.test(l)) return `#EDITION:${meta.edition}`;
     return l;
   });
-  if (cover && !lines.some(l => /^#COVER:/i.test(l))) lines.splice(1, 0, `#COVER:${cover}`);
-  if (video && !lines.some(l => /^#VIDEO:/i.test(l))) lines.splice(1, 0, `#VIDEO:${video}`);
+  const ensure = (tag: string, val?: string) => {
+    if (val && !lines.some(l => new RegExp(`^#${tag}:`, 'i').test(l))) {
+      lines.splice(1, 0, `#${tag}:${val}`);
+    }
+  };
+  ensure('MP3', mp3);
+  ensure('COVER', cover);
+  ensure('VIDEO', video);
+  ensure('ALBUM', meta?.album);
+  ensure('YEAR', meta?.year);
+  ensure('GENRE', meta?.genre);
+  ensure('LANGUAGE', meta?.language);
+  ensure('EDITION', meta?.edition);
   return lines.join('\n');
 }
 
@@ -252,6 +1224,7 @@ export function downloadVideo(url: string, outBase: string): Promise<string | nu
       const f = fs.readdirSync(path.dirname(outBase)).find(x => x.startsWith(path.basename(outBase)) && x.endsWith('.mp4'));
       resolve(f ? path.join(path.dirname(outBase), f) : null);
     });
+    child.on('error', () => resolve(null));
     setTimeout(() => { child.kill('SIGKILL'); resolve(null); }, 300_000).unref();
   });
 }

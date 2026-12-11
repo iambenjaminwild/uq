@@ -229,16 +229,55 @@ export interface StoreSong {
 /** Structured store filters — USDB list fields (edition ≈ country/region). */
 export interface StoreFilters { edition?: string; language?: string; genre?: string; year?: string; creator?: string }
 
+export interface StoreCountry {
+  code: string;
+  name: string;
+  flag: string;
+  language?: string;
+  edition?: string;
+}
+
 export interface ImportProbe {
   videoId: string; title: string; uploader: string;
   duration: number; thumbnail: string;
   artist: string; songTitle: string;
+  album?: string; year?: string; language?: string; hasSubtitles?: boolean;
 }
 
-export interface ImportTools { ytdlp: boolean; ultrastar: string | null; usdbLoggedIn: boolean }
+export interface ImportTools { ytdlp: boolean; ffmpeg?: boolean; ultrastar: string | null; usdbLoggedIn: boolean }
 
 export interface MbPick {
-  title: string; artist: string; year: string; album: string; coverUrl: string | null;
+  title: string; artist: string; year: string; album: string;
+  genre?: string; language?: string; edition?: string;
+  coverUrl: string | null; source?: 'itunes' | 'musicbrainz'; durationS?: number;
+}
+
+export interface ChartNote {
+  start: number;
+  duration: number;
+  pitch: number;
+  type: ':' | '*' | 'F';
+  text: string;
+  confidence?: number;
+}
+
+export interface ChartPhrase {
+  id: string;
+  part: 1 | 2;
+  notes: ChartNote[];
+}
+
+export interface GeneratedChart {
+  source: 'usdb' | 'lrclib-synced' | 'youtube-captions' | 'lrclib-plain' | 'lyrics-ovh' | 'manual' | 'paste' | 'blank';
+  synced: boolean;
+  pitchAnalyzed: boolean;
+  bpm: number;
+  gapMs: number;
+  duet?: boolean;
+  duetP1?: string;
+  duetP2?: string;
+  phrases: ChartPhrase[];
+  rawLyrics: string;
 }
 
 export interface VideoJob {
@@ -455,14 +494,23 @@ export const api = {
   // ---------- YouTube importer wizard ----------
   importTools: () => req<ImportTools>('GET', '/api/import/tools'),
   importProbe: (url: string) => req<ImportProbe>('POST', '/api/import/probe', { url }),
-  importMb: (artist: string, title: string) =>
+  importMb: (artist: string, title: string, duration?: number) =>
     req<{ picks: MbPick[] }>('GET',
-      `/api/import/mb?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`),
+      `/api/import/meta?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}${duration ? `&duration=${Math.round(duration)}` : ''}`),
   importUsdbTxt: (artist: string, title: string) =>
     req<{ found: boolean; id?: number; txt?: string }>('POST', '/api/import/usdb-txt', { artist, title }),
   importDownload: (url: string, videoId: string, video = false) =>
-    req<{ ok: boolean; audio: string; video: string | null }>('POST',
+    req<{ ok: boolean; audio: string; audioFile: string; video: string | null }>('POST',
       '/api/import/download', { url, videoId, video }),
+  importAudioUrl: (audioFile: string) => `/api/import/audio/${encodeURIComponent(audioFile)}`,
+  importAutoChart: (body: {
+    artist: string; title: string; album?: string; durationS?: number;
+    url?: string; audio?: string; usdbTxt?: string; duet?: boolean;
+  }) => req<GeneratedChart>('POST', '/api/import/auto-chart', body),
+  importParseLyrics: (body: {
+    text: string; bpm?: number; gapMs?: number; durationS?: number;
+    audio?: string; duet?: boolean;
+  }) => req<GeneratedChart>('POST', '/api/import/parse-lyrics', body),
   importCreate: (body: Record<string, unknown>) =>
     req<{ ok: boolean; id: string }>('POST', '/api/import/create', body),
   storeLogin: () => req<{ ok: boolean }>('POST', '/api/store/login'),
@@ -479,6 +527,12 @@ export const api = {
     req<{ songs: StoreSong[] }>('GET', `/api/store/featured?order=${order}&limit=${limit}`),
   storeBrowse: (year: number, page = 0) =>
     req<StoreSearchResult>('GET', `/api/store/browse?year=${year}&start=${page}`),
+  storeCountries: () => req<{ countries: StoreCountry[] }>('GET', '/api/store/countries'),
+  storeBrowseCountry: (country: string, page = 0) =>
+    req<StoreSearchResult & { country: StoreCountry; filterUsed: string }>('GET',
+      `/api/store/browse-country?country=${encodeURIComponent(country)}&start=${page}`),
+  storeCountryChart: (country: string) =>
+    req<StoreChart>('GET', `/api/store/browse-country?country=${encodeURIComponent(country)}&mode=chart`),
   storeArtists: () => req<{ artists: { artist: string; count: number; sampleId: number }[] }>('GET', '/api/store/artists'),
   storeChart: (type: 'singles' | 'songs' | 'albums' = 'songs') =>
     req<StoreChart>('GET', `/api/store/chart?type=${type}`),

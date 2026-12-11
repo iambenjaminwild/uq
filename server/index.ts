@@ -15,7 +15,7 @@ import { UsdbClient, Store, ytdlpAudio } from './usdb.js';
 import * as importer from './importer.js';
 import QRCode from 'qrcode';
 import type { StoreSong } from './usdb.js';
-import { getChart } from './charts.js';
+import { getChart, getCountryChart, STORE_COUNTRIES } from './charts.js';
 import { checkUpdates, installUpdate, updateJob, REPO_URL } from './updates.js';
 import { updateUltTags, setTxtBackupDir, timedLyrics, type TimedLyrics } from './ult.js';
 
@@ -2303,8 +2303,9 @@ app.get('/api/store/song/:id', async (req, res) => {
 });
 
 // ---------- YouTube → song importer ----------
-// The wizard: probe → metadata (MusicBrainz assist) → audio download →
-// chart (usdb txt / manual lines / blank) → optional duet → folder + rescan.
+// The wizard: probe → auto metadata (iTunes + MusicBrainz) → audio download →
+// auto-chart (usdb / LRCLIB synced / YouTube captions / lyrics.ovh + ffmpeg BPM & pitch)
+// → interactive lyrics & pitch review/edit → write folder + rescan.
 
 app.get('/api/import/tools', async (_req, res) => {
   const tools = await importer.importTools();
@@ -2320,13 +2321,20 @@ app.post('/api/import/probe', requirePin, async (req, res) => {
   res.json(p);
 });
 
-app.get('/api/import/mb', requirePin, async (req, res) => {
-  if (!integrations.musicbrainz) return res.status(403).json({ error: 'MusicBrainz integration is off' });
+const handleImportMeta: express.RequestHandler = async (req, res) => {
   try {
-    const picks = await importer.mbSearch(String(req.query.artist ?? ''), String(req.query.title ?? ''));
+    const artist = String(req.query.artist ?? '');
+    const title = String(req.query.title ?? '');
+    const durationS = Number(req.query.duration ?? 0) || undefined;
+    const picks = await importer.mbSearch(artist, title, {
+      allowMb: integrations.musicbrainz,
+      durationS,
+    });
     res.json({ picks });
   } catch (e) { res.status(502).json({ error: (e as Error).message }); }
-});
+};
+app.get('/api/import/mb', requirePin, handleImportMeta);
+app.get('/api/import/meta', requirePin, handleImportMeta);
 
 app.post('/api/import/usdb-txt', requirePin, async (req, res) => {
   const { artist, title } = req.body ?? {};
@@ -2346,44 +2354,173 @@ app.post('/api/import/download', requirePin, async (req, res) => {
   if (!audio) return res.status(502).json({ error: 'audio download failed' });
   let videoFile: string | null = null;
   if (video) videoFile = await importer.downloadVideo(String(url), path.join(dir, `${id}-video`));
-  res.json({ ok: true, audio, video: videoFile });
+  res.json({ ok: true, audio, audioFile: path.basename(audio), video: videoFile });
+});
+
+/** Stream staged audio to the wizard's inline lyrics/pitch editor. */
+app.get('/api/import/audio/:file', (req, res) => {
+  const safe = path.basename(String(req.params.file ?? ''));
+  if (!safe || safe !== req.params.file) return res.status(400).end();
+  const dir = importer.stagingDir(config.songsDir);
+  const full = path.join(dir, safe);
+  if (!full.startsWith(dir + path.sep) || !fs.existsSync(full)) return res.status(404).end();
+  streamFile(req, res, full);
+});
+
+/** Auto-generate timed lyrics + BPM + YIN vocal pitch chart (or parse an existing .ult). */
+app.post('/api/import/auto-chart', requirePin, async (req, res) => {
+  const b = req.body ?? {};
+  const artist = String(b.artist ?? '').trim();
+  const title = String(b.title ?? '').trim();
+  const album = String(b.album ?? '').trim();
+  const durationS = Number(b.durationS ?? b.duration ?? 200) || 200;
+  const url = String(b.url ?? '').trim();
+  const duet = !!b.duet;
+  const stage = importer.stagingDir(config.songsDir);
+  const audioPath = typeof b.audio === 'string' && b.audio.startsWith(stage) && fs.existsSync(b.audio)
+    ? b.audio : null;
+
+  try {
+    if (typeof b.usdbTxt === 'string' && b.usdbTxt.trim()) {
+      const parsed = importer.parseUltToStructured(b.usdbTxt);
+      return res.json({
+        source: 'usdb',
+        synced: true,
+        pitchAnalyzed: true,
+        bpm: parsed.bpm,
+        gapMs: parsed.gapMs,
+        duet: parsed.duet,
+        duetP1: parsed.duetP1,
+        duetP2: parsed.duetP2,
+        phrases: parsed.phrases,
+        rawLyrics: parsed.phrases.map(p => p.notes.map(n => n.text).join('').trim()).join('\n'),
+      });
+    }
+
+    const auto = await importer.fetchAutoLyrics({ artist, title, album, durationS, url, tmpDir: stage });
+    const chart = await importer.buildStructuredChart({
+      lines: auto.lines,
+      source: auto.source === 'none' ? 'blank' : auto.source,
+      synced: auto.synced,
+      durationS,
+      audioPath,
+      duet,
+    });
+    res.json(chart);
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+/** Re-generate structured phrases + vocal pitch estimates from user-pasted lyrics or LRC text. */
+app.post('/api/import/parse-lyrics', requirePin, async (req, res) => {
+  const b = req.body ?? {};
+  const text = String(b.text ?? '');
+  const durationS = Number(b.durationS ?? b.duration ?? 200) || 200;
+  const bpm = b.bpm ? Number(b.bpm) : undefined;
+  const gapMs = b.gapMs !== undefined && b.gapMs !== '' ? Number(b.gapMs) : undefined;
+  const duet = !!b.duet;
+  const stage = importer.stagingDir(config.songsDir);
+  const audioPath = typeof b.audio === 'string' && b.audio.startsWith(stage) && fs.existsSync(b.audio)
+    ? b.audio : null;
+
+  try {
+    // Detect if user pasted synced LRC timestamps or raw .ult text
+    if (/^\s*#TITLE:/im.test(text) || /^[:*F]\s+-?\d+\s+\d+\s+-?\d+/m.test(text)) {
+      const parsed = importer.parseUltToStructured(text);
+      return res.json({
+        source: 'paste',
+        synced: true,
+        pitchAnalyzed: true,
+        bpm: parsed.bpm,
+        gapMs: parsed.gapMs,
+        duet: parsed.duet,
+        duetP1: parsed.duetP1,
+        duetP2: parsed.duetP2,
+        phrases: parsed.phrases,
+        rawLyrics: parsed.phrases.map(p => p.notes.map(n => n.text).join('').trim()).join('\n'),
+      });
+    }
+    const hasLrc = /\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/.test(text);
+    const lines: importer.TimedLine[] = hasLrc
+      ? importer.parseLrc(text, durationS)
+      : text.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(t => ({ startS: null, endS: null, text: t }));
+    const chart = await importer.buildStructuredChart({
+      lines,
+      source: 'manual',
+      synced: hasLrc,
+      bpm,
+      gapMs,
+      durationS,
+      audioPath,
+      duet,
+    });
+    res.json(chart);
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
 });
 
 app.post('/api/import/create', requirePin, async (req, res) => {
   const b = req.body ?? {};
   const artist = String(b.artist ?? '').trim();
   const title = String(b.title ?? '').trim();
+  const album = String(b.album ?? '').trim();
   const audio = String(b.audio ?? '');
   if (!artist || !title || !audio.startsWith(importer.stagingDir(config.songsDir)))
     return res.status(400).json({ error: 'artist, title and a staged audio file are required' });
-  const mp3 = 'song.mp3';
-  const cover = b.cover ? 'cover.jpg' : undefined;
-  const video = b.video ? 'video.mp4' : undefined;
-  let txt: string;
-  if (b.chartTxt) {
-    txt = importer.repointUsdbTxt(String(b.chartTxt), mp3, cover, video);
-  } else {
-    const lines = Array.isArray(b.lyrics) ? b.lyrics.map(String) : String(b.lyrics ?? '').split('\n');
-    txt = importer.chartFromLines({
-      artist, title, bpm: Number(b.bpm) || 120, gapMs: Number(b.gap) || 1500,
-      mp3, cover, video,
-      year: String(b.year ?? ''), genre: String(b.genre ?? ''),
-      language: String(b.language ?? ''), edition: String(b.edition ?? ''),
-      lines, durationS: Number(b.duration) || 200,
-      duet: b.duet ? { p1: String(b.duetP1 || 'P1'), p2: String(b.duetP2 || 'P2') } : undefined,
-    });
-  }
-  // cover: prefer an explicit URL fetch, else the staged yt thumbnail
+
+  // Download cover first so we only write #COVER:cover.jpg if it actually exists
   let coverTmp: string | null = null;
   if (b.coverUrl) {
     try {
       const r = await fetch(String(b.coverUrl), { signal: AbortSignal.timeout(15_000) });
       if (r.ok) {
-        coverTmp = path.join(importer.stagingDir(config.songsDir), `cov-${Date.now().toString(36)}.jpg`);
-        fs.writeFileSync(coverTmp, Buffer.from(await r.arrayBuffer()));
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (buf.length > 500) {
+          coverTmp = path.join(importer.stagingDir(config.songsDir), `cov-${Date.now().toString(36)}.jpg`);
+          fs.writeFileSync(coverTmp, buf);
+        }
       }
     } catch { /* cover optional */ }
-  } else if (b.coverTmp) coverTmp = String(b.coverTmp);
+  } else if (b.coverTmp && fs.existsSync(String(b.coverTmp))) {
+    coverTmp = String(b.coverTmp);
+  }
+
+  const mp3 = 'song.mp3';
+  const cover = coverTmp ? 'cover.jpg' : undefined;
+  const video = b.video ? 'video.mp4' : undefined;
+  const metaTags = {
+    artist, title, album,
+    year: String(b.year ?? '').trim(),
+    genre: String(b.genre ?? '').trim(),
+    language: String(b.language ?? '').trim(),
+    edition: String(b.edition ?? '').trim(),
+  };
+
+  let txt: string;
+  if (Array.isArray(b.phrases) && b.phrases.length > 0) {
+    txt = importer.serializeStructuredToUlt({
+      ...metaTags,
+      bpm: Number(b.bpm) || 120,
+      gapMs: Number(b.gap) || 0,
+      mp3, cover, video,
+      duet: b.duet ? { p1: String(b.duetP1 || 'P1'), p2: String(b.duetP2 || 'P2') } : undefined,
+      phrases: b.phrases as importer.ChartPhrase[],
+    });
+  } else if (b.chartTxt) {
+    txt = importer.repointUsdbTxt(String(b.chartTxt), mp3, cover, video, metaTags);
+  } else {
+    const lines = Array.isArray(b.lyrics) ? b.lyrics.map(String) : String(b.lyrics ?? '').split('\n');
+    txt = importer.chartFromLines({
+      ...metaTags,
+      bpm: Number(b.bpm) || 120, gapMs: Number(b.gap) || 1500,
+      mp3, cover, video,
+      lines, durationS: Number(b.duration) || 200,
+      duet: b.duet ? { p1: String(b.duetP1 || 'P1'), p2: String(b.duetP2 || 'P2') } : undefined,
+    });
+  }
+
   try {
     const out = importer.writeSong({
       songsDir: config.songsDir, artist, title, audioTmp: audio,
@@ -2431,6 +2568,43 @@ app.get('/api/store/browse', async (req, res) => {
       filters: { year },
     });
     res.json({ ...result, year, page: start, pageSize: 50 });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+
+// Supported countries for Store "Browse by country"
+app.get('/api/store/countries', (_req, res) => {
+  res.json({ countries: STORE_COUNTRIES });
+});
+
+// Browse USDB catalog or live Top 25 chart for a country
+app.get('/api/store/browse-country', async (req, res) => {
+  const code = String(req.query.country ?? '').trim().toLowerCase();
+  const mode = String(req.query.mode ?? 'usdb').trim().toLowerCase();
+  const start = Math.max(0, Number(req.query.start) || 0);
+  const country = STORE_COUNTRIES.find(c => c.code === code);
+  if (!country) return res.status(400).json({ error: 'unknown country code' });
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    if (mode === 'chart') {
+      return res.json(await getCountryChart(usdb, country.code));
+    }
+    // Non-English markets have rich language-tagged catalogs; English markets use regional editions
+    let filters: Record<string, string> = country.language
+      ? { language: country.language }
+      : country.edition ? { edition: country.edition } : { edition: country.name };
+    let filterUsed = country.language ? `language: ${country.language}` : `edition: ${filters.edition}`;
+    let result = await usdb.listSongs({ order: 'rating', start: start * 50, limit: 50, filters });
+    // Fallback: if edition query returned nothing on page 0, try full country name as edition
+    if (start === 0 && result.songs.length === 0 && !country.language && country.edition !== country.name) {
+      filters = { edition: country.name };
+      filterUsed = `edition: ${country.name}`;
+      result = await usdb.listSongs({ order: 'rating', start: 0, limit: 50, filters });
+    }
+    res.json({ ...result, country, filterUsed, page: start, pageSize: 50 });
   } catch (e) {
     res.status(502).json({ error: (e as Error).message });
   }

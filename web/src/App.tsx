@@ -1,7 +1,8 @@
 import { Component, useEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
-import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters, type ImportProbe, type MbPick } from './api';
+import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters } from './api';
+import { ImportWizard } from './ImportWizard';
 import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
 import { getSocket, useParty, useUsdxNowPlaying, useHost, type UsdxNow } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
@@ -218,6 +219,7 @@ export default function App() {
   };
   const [showPlayers, setShowPlayers] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
+  const [stackVideo, setStackVideo] = useLocalPref('uq-stack-video');
   const [favorites, setFavorites] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem('usdx-favorites') ?? '[]')); }
     catch { return new Set(); }
@@ -929,7 +931,19 @@ export default function App() {
               </div>
               <div className="songs-toolbar">
                 <span className="count-label">{filtered.length} songs</span>
-                <ViewSwitch value={viewMode} onChange={v => { localStorage.setItem('usdx-view', v); setViewMode(v); }} />
+                <div className="songs-toolbar-actions">
+                  {viewMode === 'stack' && (
+                    <button
+                      type="button"
+                      className={`chip${stackVideo ? ' active' : ''}`}
+                      title={stackVideo ? 'Carousel music videos on — tap to turn off' : 'Auto-play music videos over carousel covers'}
+                      onClick={() => setStackVideo(!stackVideo)}
+                    >
+                      <i className={`bi ${stackVideo ? 'bi-camera-video-fill' : 'bi-camera-video'}`} /> Video
+                    </button>
+                  )}
+                  <ViewSwitch value={viewMode} onChange={v => { localStorage.setItem('usdx-view', v); setViewMode(v); }} />
+                </div>
               </div>
 
               {selectMode && (
@@ -961,7 +975,8 @@ export default function App() {
             ) : viewMode === 'stack' ? (
               <StackCarousel items={filtered} keyOf={s => s.id}
                 cover={s => ({ url: s.hasCover ? mediaUrl(s.id, 'cover') : null, seed: cleanName(s.artist) || s.title })}
-                video={s => localStorage.getItem('uq-stack-video') === '1' && s.hasVideo ? mediaUrl(s.id, 'video') : null}
+                video={stackVideo ? (s => s.hasVideo ? mediaUrl(s.id, 'video') : null) : undefined}
+                onUnmuteVideo={stopPreview}
                 title={s => s.title}
                 sub={s => [s.artist, s.year].filter(Boolean).join(' · ')}
                 onOpen={s => { ensureName(); setSelected(s); }}
@@ -2435,7 +2450,7 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Playback</h3>
           <LocalToggle k="usdx-hide-videos" label="Hide music video previews in song view" />
           <LocalToggle k="uq-stack-autopreview" label="Auto-play song previews in carousel view" />
-          <LocalToggle k="uq-stack-video" label="Music video badge on carousel cards" />
+          <LocalToggle k="uq-stack-video" label="Auto-play music videos over carousel covers" />
 
           <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>Notifications</h3>
           <PushToggle />
@@ -5671,7 +5686,7 @@ function SongActionSheet({ song, fav, playlists, previewActive, previewPlaying, 
 }
 
 /** Stacked cover-flow carousel: swipe/drag, arrow keys or the slider to move; tap the front card to open. */
-function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onActive, onLongPress, video }: {
+function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onActive, onLongPress, video, onUnmuteVideo }: {
   items: T[]; keyOf: (t: T) => string;
   cover: (t: T) => { url: string | null; seed: string };
   title: (t: T) => string; sub: (t: T) => string;
@@ -5680,12 +5695,18 @@ function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onAc
   onActive?: (t: T) => void;
   /** Hold the front card ~500ms → action menu (mobile). */
   onLongPress?: (t: T) => void;
-  /** Music-video URL — front card gets a play badge that swaps the cover for the video. */
+  /** Optional music-video URL — auto-plays muted on top of the front card cover once loaded. */
   video?: (t: T) => string | null;
+  /** Called if the user unmutes the carousel video (so audio preview can pause). */
+  onUnmuteVideo?: () => void;
 }) {
-  const [playing, setPlaying] = useState<string | null>(null);
   const [idx, setIdx] = useState(0);
   const [drag, setDrag] = useState(0);
+  const [settledKey, setSettledKey] = useState('');
+  const [videoReady, setVideoReady] = useState(false);
+  const [videoErr, setVideoErr] = useState(false);
+  const [videoMuted, setVideoMuted] = useState(true);
+  const videoElRef = useRef<HTMLVideoElement | null>(null);
   const start = useRef<{ x: number; y: number; t: number; axis?: 'x' | 'y' } | null>(null);
   const moved = useRef(false);
   const lpTimer = useRef<number | null>(null);
@@ -5695,15 +5716,28 @@ function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onAc
   const go = (d: number) => setIdx(v => Math.max(0, Math.min(n - 1, Math.min(v, n - 1) + d)));
 
   const activeKey = n > 0 ? keyOf(items[i]) : '';
+  const activeVideoUrl = n > 0 && video ? video(items[i]) : null;
   const onActiveRef = useRef(onActive);
   onActiveRef.current = onActive;
   useEffect(() => {
-    if (!activeKey || !onActiveRef.current) return;
+    setVideoReady(false);
+    setVideoErr(false);
+    setSettledKey('');
+    if (!activeKey) return;
     const it = items[i];
-    const t = setTimeout(() => onActiveRef.current?.(it), 450);
-    return () => clearTimeout(t);
+    const settleT = setTimeout(() => setSettledKey(activeKey), 320);
+    const activeT = onActiveRef.current ? setTimeout(() => onActiveRef.current?.(it), 450) : null;
+    return () => { clearTimeout(settleT); if (activeT) clearTimeout(activeT); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeKey]);
+  }, [activeKey, activeVideoUrl]);
+
+  // Keep DOM muted property in sync (React's muted attr isn't always reflected in Safari/iOS)
+  useEffect(() => {
+    const el = videoElRef.current;
+    if (!el) return;
+    el.muted = videoMuted;
+    if (el.paused) el.play().catch(() => {});
+  }, [videoMuted, settledKey, activeVideoUrl]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -5748,7 +5782,7 @@ function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onAc
       <div className={`stack-stage${drag ? ' dragging' : ''}`} style={{ '--drag': `${drag}px` } as CSSProperties}
         onWheel={onWheel}
         onPointerDown={e => {
-          if ((e.target as HTMLElement).closest('.stack-nav')) return;
+          if ((e.target as HTMLElement).closest('.stack-nav, .stack-video-mute')) return;
           start.current = { x: e.clientX, y: e.clientY, t: e.timeStamp };
           moved.current = false;
           cancelLp();
@@ -5777,24 +5811,53 @@ function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onAc
         <div className="stack-track">
         {win.map(k => {
           const it = items[k];
+          const key = keyOf(it);
           const o = k - i;
           const c = cover(it);
           const ph = coverPh(c.seed);
-          const vUrl = o === 0 && video ? video(it) : null;
+          const showVideo = o === 0 && !!activeVideoUrl && settledKey === key && !videoErr;
           return (
-            <div key={keyOf(it)} className={`stack-card${o === 0 ? ' front' : ''}`}
+            <div key={key} className={`stack-card${o === 0 ? ' front' : ''}`}
               style={{ '--o': o, '--a': Math.abs(o), zIndex: 20 - Math.abs(o) } as CSSProperties}
-              onClick={() => { if (moved.current) return; if (o === 0) onOpen(it); else { setPlaying(null); setIdx(k); } }}>
-              {vUrl && playing === keyOf(it) ? (
-                <video className="stack-video" src={vUrl} controls autoPlay
-                  onClick={e => e.stopPropagation()} onEnded={() => setPlaying(null)} />
-              ) : c.url
+              onClick={() => { if (moved.current) return; if (o === 0) onOpen(it); else setIdx(k); }}>
+              {c.url
                 ? <img src={c.url} alt="" draggable={false} />
                 : <span className="ph-wrap" style={ph.style}><span className="cover-ph">{ph.initials}</span></span>}
-              {vUrl && playing !== keyOf(it) && (
-                <button className="stack-video-btn" title="Play music video"
-                  onClick={e => { e.stopPropagation(); setPlaying(keyOf(it)); }}>
-                  <i className="bi bi-play-fill" />
+              {showVideo && (
+                <video
+                  ref={el => {
+                    videoElRef.current = el;
+                    if (el) {
+                      el.muted = videoMuted;
+                      el.play().catch(() => {});
+                    }
+                  }}
+                  className={`stack-video${videoReady ? ' ready' : ''}`}
+                  src={activeVideoUrl}
+                  autoPlay
+                  muted={videoMuted}
+                  loop
+                  playsInline
+                  preload="auto"
+                  onLoadedData={() => setVideoReady(true)}
+                  onPlaying={() => setVideoReady(true)}
+                  onError={() => setVideoErr(true)}
+                />
+              )}
+              {showVideo && videoReady && (
+                <button
+                  type="button"
+                  className="stack-video-mute"
+                  title={videoMuted ? 'Unmute music video' : 'Mute music video'}
+                  aria-label={videoMuted ? 'Unmute music video' : 'Mute music video'}
+                  onClick={e => {
+                    e.stopPropagation();
+                    const nextMuted = !videoMuted;
+                    setVideoMuted(nextMuted);
+                    if (!nextMuted) onUnmuteVideo?.();
+                  }}
+                >
+                  <i className={`bi ${videoMuted ? 'bi-volume-mute-fill' : 'bi-volume-up-fill'}`} />
                 </button>
               )}
             </div>
@@ -5913,12 +5976,32 @@ function PreviewCover({ src, seed, state, onClick }: {
 }
 
 /** Device-local on/off preference stored in localStorage as '1' / '0'. */
-function LocalToggle({ k, label }: { k: string; label: string }) {
+function useLocalPref(k: string): [boolean, (v: boolean) => void] {
   const [on, setOn] = useState(() => localStorage.getItem(k) === '1');
+  useEffect(() => {
+    const sync = (e: Event) => {
+      if (e instanceof StorageEvent && e.key && e.key !== k) return;
+      if (e instanceof CustomEvent && e.detail && e.detail !== k) return;
+      setOn(localStorage.getItem(k) === '1');
+    };
+    window.addEventListener('storage', sync);
+    window.addEventListener('uq-pref', sync);
+    return () => { window.removeEventListener('storage', sync); window.removeEventListener('uq-pref', sync); };
+  }, [k]);
+  const set = (v: boolean) => {
+    localStorage.setItem(k, v ? '1' : '0');
+    setOn(v);
+    window.dispatchEvent(new CustomEvent('uq-pref', { detail: k }));
+  };
+  return [on, set];
+}
+
+function LocalToggle({ k, label }: { k: string; label: string }) {
+  const [on, setOn] = useLocalPref(k);
   return (
     <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
       <input type="checkbox" style={{ width: 'auto' }} checked={on}
-        onChange={e => { localStorage.setItem(k, e.target.checked ? '1' : '0'); setOn(e.target.checked); }} />
+        onChange={e => setOn(e.target.checked)} />
       <span>{label}</span>
     </label>
   );
@@ -8009,6 +8092,14 @@ function StoreView({ songs, onOpenSettings }: { songs: Song[]; onOpenSettings: (
   const [popularSongs, setPopularSongs] = useState<StoreSong[] | null>(null);
   const [chartPage, setChartPage] = useState<{ type: 'singles' | 'songs' | 'albums'; data: StoreChart | null; loading: boolean; error: string } | null>(null);
   const [storeArtists, setStoreArtists] = useState<{ artist: string; count: number; sampleId: number }[] | null>(null);
+  const [countries, setCountries] = useState<StoreCountry[]>([]);
+  const [countryPick, setCountryPick] = useState('');
+  const [countrySections, setCountrySections] = useState<Record<string, {
+    country: StoreCountry;
+    mode: 'usdb' | 'chart';
+    usdb?: (StoreSearchResult & { filterUsed?: string }) | 'loading' | 'error';
+    chart?: StoreChart | 'loading' | 'error';
+  }>>({});
   const [yearSections, setYearSections] = useState<Record<number, StoreSearchResult | 'loading' | 'error'>>({});
   const [yearPick, setYearPick] = useState('');
   const [searching, setSearching] = useState(false);
@@ -8016,6 +8107,10 @@ function StoreView({ songs, onOpenSettings }: { songs: Song[]; onOpenSettings: (
   const [busy, setBusy] = useState(false);
   const [pillStuck, setPillStuck] = useState(false);
   const pillRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    api.storeCountries().then(r => setCountries(r.countries)).catch(() => {});
+  }, []);
 
   useEffect(() => {
     const scroller = pillRef.current?.closest('.main') ?? null;
@@ -8089,6 +8184,60 @@ function StoreView({ songs, onOpenSettings }: { songs: Song[]; onOpenSettings: (
       api.storeArtists().then(r => setStoreArtists(r.artists)).catch(() => setStoreArtists([]));
     }
   }, [status?.loggedIn, result]);
+
+  const loadCountryUsdb = async (c: StoreCountry, p = 0) => {
+    setCountrySections(prev => ({
+      ...prev,
+      [c.code]: { country: c, mode: 'usdb', chart: prev[c.code]?.chart, usdb: 'loading' },
+    }));
+    try {
+      const r = await api.storeBrowseCountry(c.code, p);
+      setCountrySections(prev => prev[c.code]
+        ? { ...prev, [c.code]: { ...prev[c.code], usdb: r } }
+        : prev);
+    } catch {
+      setCountrySections(prev => prev[c.code]
+        ? { ...prev, [c.code]: { ...prev[c.code], usdb: 'error' } }
+        : prev);
+    }
+  };
+
+  const loadCountryChart = async (c: StoreCountry) => {
+    setCountrySections(prev => ({
+      ...prev,
+      [c.code]: { country: c, mode: 'chart', usdb: prev[c.code]?.usdb, chart: 'loading' },
+    }));
+    try {
+      const r = await api.storeCountryChart(c.code);
+      setCountrySections(prev => prev[c.code]
+        ? { ...prev, [c.code]: { ...prev[c.code], chart: r } }
+        : prev);
+    } catch {
+      setCountrySections(prev => prev[c.code]
+        ? { ...prev, [c.code]: { ...prev[c.code], chart: 'error' } }
+        : prev);
+    }
+  };
+
+  const pickCountry = (code: string) => {
+    const c = countries.find(x => x.code === code);
+    if (!c) return;
+    if (countrySections[c.code]) {
+      setCountrySections(prev => { const n = { ...prev }; delete n[c.code]; return n; });
+      return;
+    }
+    // Non-English markets default to their rich USDB catalog; English markets default to live Top 25 chart
+    if (c.language) void loadCountryUsdb(c, 0);
+    else void loadCountryChart(c);
+  };
+
+  const setCountryMode = (c: StoreCountry, mode: 'usdb' | 'chart') => {
+    const cur = countrySections[c.code];
+    if (!cur) return;
+    setCountrySections(prev => ({ ...prev, [c.code]: { ...prev[c.code], mode } }));
+    if (mode === 'usdb' && !cur.usdb) void loadCountryUsdb(c, 0);
+    if (mode === 'chart' && !cur.chart) void loadCountryChart(c);
+  };
 
   const loadYear = async (year: number, p = 0) => {
     setYearSections(prev => ({ ...prev, [year]: 'loading' }));
@@ -8226,6 +8375,7 @@ function StoreView({ songs, onOpenSettings }: { songs: Song[]; onOpenSettings: (
           <button className="store-nav-chip" onClick={() => document.getElementById('store-hero')?.scrollIntoView({ behavior: 'smooth' })}>Featured</button>
           <button className="store-nav-chip" onClick={() => document.getElementById('store-charts-sec')?.scrollIntoView({ behavior: 'smooth' })}>Charts</button>
           <button className="store-nav-chip" onClick={() => document.getElementById('store-artists-sec')?.scrollIntoView({ behavior: 'smooth' })}>Artists</button>
+          <button className="store-nav-chip" onClick={() => document.getElementById('store-countries-sec')?.scrollIntoView({ behavior: 'smooth' })}>By country</button>
           <button className="store-nav-chip" onClick={() => document.getElementById('store-years-sec')?.scrollIntoView({ behavior: 'smooth' })}>By year</button>
           <button className="store-nav-chip" onClick={() => document.getElementById('store-new-sec')?.scrollIntoView({ behavior: 'smooth' })}>New</button>
         </div>
@@ -8281,13 +8431,19 @@ function StoreView({ songs, onOpenSettings }: { songs: Song[]; onOpenSettings: (
                 ? 'Log in to usdb.animux.de to browse the catalogue and download songs straight into your library.'
                 : 'Add your usdb.animux.de login in Settings to browse the catalogue and download songs straight into your library.'}
             </p>
-            <button className="btn primary" onClick={connect} disabled={busy}>
-              {busy ? 'Connecting…' : <><i className="bi bi-plug" /> Connect to USDB</>}
-            </button>
+            <div className="actions" style={{ justifyContent: 'center', marginBottom: 0 }}>
+              <button className="btn primary" onClick={connect} disabled={busy}>
+                {busy ? 'Connecting…' : <><i className="bi bi-plug" /> Connect to USDB</>}
+              </button>
+              <button className="btn" onClick={() => setImportOpen(true)}>
+                <i className="bi bi-youtube" style={{ color: '#f33' }} /> Import from YouTube
+              </button>
+            </div>
             {error && <div className="notice error">{error}</div>}
           </div>
         </div>
       </div>
+      {importOpen && <ImportWizard onClose={() => setImportOpen(false)} />}
     </div>
   );
 
@@ -8408,6 +8564,114 @@ function StoreView({ songs, onOpenSettings }: { songs: Song[]; onOpenSettings: (
               </div>
             </div>
           )}
+
+          <div className="store-browse-head" id="store-countries-sec">
+            <div className="section-title" style={{ marginBottom: 0 }}>Browse by country</div>
+            <select className="year-select" value={countryPick}
+              onChange={e => {
+                const code = e.target.value;
+                setCountryPick('');
+                if (code && !countrySections[code]) pickCountry(code);
+              }}>
+              <option value="">Pick a country…</option>
+              {countries.map(c => (
+                <option key={c.code} value={c.code}>{c.flag} {c.name}</option>
+              ))}
+            </select>
+          </div>
+          {countries.length > 0 && (
+            <div className="country-chips">
+              {countries.slice(0, 12).map(c => (
+                <button
+                  key={c.code}
+                  type="button"
+                  className={`chip country-chip${countrySections[c.code] ? ' active' : ''}`}
+                  onClick={() => pickCountry(c.code)}
+                >
+                  <span className="country-flag">{c.flag}</span> {c.name}
+                </button>
+              ))}
+            </div>
+          )}
+          {Object.values(countrySections).map(sec => {
+            const c = sec.country;
+            return (
+              <div className="year-section country-section" key={c.code}>
+                <div className="section-title country-section-head">
+                  <span>{c.flag} {c.name}</span>
+                  <div className="country-mode-tabs">
+                    <button
+                      type="button"
+                      className={`chip small${sec.mode === 'usdb' ? ' active' : ''}`}
+                      onClick={() => setCountryMode(c, 'usdb')}
+                    >
+                      USDB catalog
+                    </button>
+                    <button
+                      type="button"
+                      className={`chip small${sec.mode === 'chart' ? ' active' : ''}`}
+                      onClick={() => setCountryMode(c, 'chart')}
+                    >
+                      Top 25 chart
+                    </button>
+                  </div>
+                  <button className="icon-btn" title="Remove" onClick={() =>
+                    setCountrySections(prev => { const n = { ...prev }; delete n[c.code]; return n; })}>
+                    <i className="bi bi-x-lg" />
+                  </button>
+                </div>
+                {sec.mode === 'usdb' ? (
+                  sec.usdb === 'loading' || !sec.usdb ? <SkeletonStoreRows /> : sec.usdb === 'error' ? (
+                    <div className="empty">Could not load {c.name} songs from usdb.</div>
+                  ) : sec.usdb.songs.length === 0 ? (
+                    <div className="empty">
+                      No usdb songs matched {sec.usdb.filterUsed || c.name}.{' '}
+                      <button className="btn small" style={{ marginLeft: 8 }} onClick={() => setCountryMode(c, 'chart')}>
+                        View {c.name} Top 25 chart
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="store-results">
+                        {sec.usdb.songs.map(s => (
+                          <StoreSongRow key={s.id} song={s} job={jobFor(s.id)} owned={owns(s.artist, s.title)}
+                            preview={pv.stateFor(s.artist, s.title)} onPreview={() => pv.toggle(s.artist, s.title, s.audioUrl)}
+                            onDownload={() => download(s.id, s)} />
+                        ))}
+                      </div>
+                      {sec.usdb.songs.length >= sec.usdb.pageSize && (
+                        <button className="btn small" style={{ marginTop: 8 }} onClick={() => loadCountryUsdb(c, (sec.usdb as StoreSearchResult).page + 1)}>
+                          More from {c.name} →
+                        </button>
+                      )}
+                    </>
+                  )
+                ) : (
+                  sec.chart === 'loading' || !sec.chart ? <SkeletonStoreRows /> : sec.chart === 'error' ? (
+                    <div className="empty">
+                      Could not load {c.name} Top 25 chart.{' '}
+                      <button className="btn small" style={{ marginLeft: 8 }} onClick={() => loadCountryChart(c)}>Retry</button>
+                    </div>
+                  ) : sec.chart.entries.length === 0 ? (
+                    <div className="empty">No chart entries found for {c.name}.</div>
+                  ) : (
+                    <div className="store-results chart-list">
+                      {sec.chart.entries.map(e => (
+                        <ChartRow key={e.position} entry={e} owned={owns(e.artist, e.title)}
+                          preview={pv.stateFor(e.artist, e.title)} onPreview={() => pv.toggle(e.artist, e.title)}
+                          onDownload={() => e.usdbId != null && download(e.usdbId, {
+                            id: e.usdbId, artist: e.artist, title: e.title,
+                            genre: '', year: '', edition: c.edition ?? '', goldenNotes: '',
+                            language: c.language ?? '', creator: '', rating: '', sampleUrl: '',
+                          })}
+                          onSearchArtist={() => searchArtist(e.artist)} />
+                      ))}
+                    </div>
+                  )
+                )}
+              </div>
+            );
+          })}
 
           <div className="store-browse-head" id="store-years-sec">
             <div className="section-title" style={{ marginBottom: 0 }}>Browse by year</div>
@@ -8750,308 +9014,5 @@ function MicPage() {
       )}
       <a className="muted small" href="#" onClick={e => { e.preventDefault(); stop(); location.hash = ''; }}>← back to UltraQueue</a>
     </div>
-  );
-}
-
-/* ============================ YouTube importer wizard ============================ */
-
-function ImportWizard({ onClose }: { onClose: () => void }) {
-  type Step = 'url' | 'meta' | 'media' | 'chart' | 'review' | 'done';
-  const [step, setStep] = useState<Step>('url');
-  const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [tools, setTools] = useState<{ ytdlp: boolean; ultrastar: string | null; usdbLoggedIn: boolean } | null>(null);
-
-  const [url, setUrl] = useState('');
-  const [probe, setProbe] = useState<ImportProbe | null>(null);
-  const [meta, setMeta] = useState({ artist: '', title: '', year: '', genre: '', language: '', edition: '' });
-  const [coverUrl, setCoverUrl] = useState('');
-  const [mbPicks, setMbPicks] = useState<MbPick[] | null>(null);
-  const [usdbTxt, setUsdbTxt] = useState<{ id: number; txt: string } | null | false>(null);
-  const [wantVideo, setWantVideo] = useState(false);
-  const [audio, setAudio] = useState('');
-  const [videoFile, setVideoFile] = useState<string | null>(null);
-  const [chartMode, setChartMode] = useState<'usdb' | 'lines' | 'paste' | 'blank'>('lines');
-  const [lyrics, setLyrics] = useState('');
-  const [chartTxt, setChartTxt] = useState('');
-  const [bpm, setBpm] = useState('120');
-  const [gap, setGap] = useState('1500');
-  const [duet, setDuet] = useState(false);
-  const [duetP1, setDuetP1] = useState('P1');
-  const [duetP2, setDuetP2] = useState('P2');
-  const [createdId, setCreatedId] = useState('');
-
-  // a name like "feat.", "duet" or "&" in the title hints this wants two singers
-  const duetHint = /\bfeat\.?|\bduet\b|\bvs\.?\b|\bwith\b| & /.test(
-    `${meta.artist} ${meta.title}`.toLowerCase());
-
-  useEffect(() => { api.importTools().then(setTools).catch(() => setTools({ ytdlp: false, ultrastar: null, usdbLoggedIn: false })); }, []);
-
-  const doProbe = async () => {
-    setErr(''); setBusy(true);
-    try {
-      const p = await api.importProbe(url.trim());
-      setProbe(p);
-      setMeta(m => ({ ...m, artist: p.artist, title: p.songTitle }));
-      setCoverUrl(p.thumbnail);
-      setStep('meta');
-      // opportunistic usdb chart check — an existing chart beats anything we generate
-      api.importUsdbTxt(p.artist, p.songTitle)
-        .then(r => setUsdbTxt(r.found && r.txt ? { id: r.id!, txt: r.txt } : false))
-        .catch(() => setUsdbTxt(false));
-    } catch (e) { setErr((e as Error).message); }
-    finally { setBusy(false); }
-  };
-
-  const doMb = async () => {
-    setErr(''); setBusy(true); setMbPicks(null);
-    try {
-      const r = await api.importMb(meta.artist, meta.title);
-      setMbPicks(r.picks);
-      if (!r.picks.length) setErr('No MusicBrainz matches — fill the fields manually.');
-    } catch (e) { setErr((e as Error).message); }
-    finally { setBusy(false); }
-  };
-
-  const doDownload = async () => {
-    setErr(''); setBusy(true);
-    try {
-      const r = await api.importDownload(url.trim(), probe?.videoId ?? '', wantVideo);
-      setAudio(r.audio); setVideoFile(r.video);
-      setStep('chart');
-      if (usdbTxt) setChartMode('usdb');
-    } catch (e) { setErr((e as Error).message); }
-    finally { setBusy(false); }
-  };
-
-  const doCreate = async () => {
-    setErr(''); setBusy(true);
-    try {
-      const body: Record<string, unknown> = {
-        artist: meta.artist.trim(), title: meta.title.trim(),
-        year: meta.year.trim(), genre: meta.genre.trim(),
-        language: meta.language.trim(), edition: meta.edition.trim(),
-        audio, video: videoFile, coverUrl,
-        duration: probe?.duration ?? 0,
-        duet, duetP1, duetP2,
-      };
-      if (chartMode === 'usdb' && usdbTxt) body.chartTxt = usdbTxt.txt;
-      else if (chartMode === 'paste' && chartTxt.trim()) body.chartTxt = chartTxt.trim();
-      else if (chartMode === 'lines') {
-        body.lyrics = lyrics;
-        body.bpm = Number(bpm) || 120;
-        body.gap = Number(gap) || 1500;
-      }
-      const r = await api.importCreate(body);
-      setCreatedId(r.id); setStep('done');
-    } catch (e) { setErr((e as Error).message); }
-    finally { setBusy(false); }
-  };
-
-  const metaOk = meta.artist.trim() && meta.title.trim();
-  const steps: Step[] = ['url', 'meta', 'media', 'chart', 'review'];
-
-  return createPortal(
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal import-wizard" onClick={e => e.stopPropagation()}>
-        <div className="modal-head">
-          <h3><i className="bi bi-magic" /> Import from YouTube</h3>
-          <button className="icon-btn" onClick={onClose}><i className="bi bi-x-lg" /></button>
-        </div>
-        <div className="wizard-steps">
-          {steps.map((st, i) => (
-            <span key={st} className={`wizard-dot${steps.indexOf(step) >= i ? ' done' : ''}${st === step ? ' now' : ''}`}>
-              {i + 1}
-            </span>
-          ))}
-        </div>
-
-        {tools && !tools.ytdlp && (
-          <div className="notice error">yt-dlp is not installed on the UQ server — the importer can't download audio.</div>
-        )}
-        {err && <div className="notice error">{err}</div>}
-
-        {step === 'url' && (
-          <div className="wizard-body">
-            <p className="muted">Paste a YouTube link — an official audio or lyric video works best.</p>
-            <input className="field" placeholder="https://www.youtube.com/watch?v=…" value={url}
-              autoFocus onChange={e => setUrl(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && doProbe()} />
-            <div className="actions">
-              <button className="btn primary" disabled={busy || !url.trim() || tools?.ytdlp === false}
-                onClick={doProbe}>{busy ? 'Reading…' : 'Next'}</button>
-            </div>
-          </div>
-        )}
-
-        {step === 'meta' && probe && (
-          <div className="wizard-body">
-            <div className="import-probe">
-              <img src={probe.thumbnail} alt="" className="import-thumb" />
-              <div className="grow">
-                <div className="t">{probe.title}</div>
-                <div className="s muted small">{probe.uploader} · {Math.floor(probe.duration / 60)}:{String(Math.round(probe.duration % 60)).padStart(2, '0')}</div>
-              </div>
-            </div>
-            <div className="wizard-grid">
-              <label className="field"><span>Artist *</span>
-                <input value={meta.artist} onChange={e => setMeta(m => ({ ...m, artist: e.target.value }))} /></label>
-              <label className="field"><span>Title *</span>
-                <input value={meta.title} onChange={e => setMeta(m => ({ ...m, title: e.target.value }))} /></label>
-              <label className="field"><span>Year</span>
-                <input value={meta.year} onChange={e => setMeta(m => ({ ...m, year: e.target.value }))} /></label>
-              <label className="field"><span>Genre</span>
-                <input value={meta.genre} onChange={e => setMeta(m => ({ ...m, genre: e.target.value }))} /></label>
-              <label className="field"><span>Language</span>
-                <input value={meta.language} onChange={e => setMeta(m => ({ ...m, language: e.target.value }))} /></label>
-              <label className="field"><span>Edition (country)</span>
-                <input value={meta.edition} onChange={e => setMeta(m => ({ ...m, edition: e.target.value }))} /></label>
-            </div>
-            <div className="actions">
-              <button className="btn small" disabled={busy || !metaOk} onClick={doMb}>
-                <i className="bi bi-search" /> Find on MusicBrainz
-              </button>
-              <span className="grow" />
-              <button className="btn" onClick={() => setStep('url')}>Back</button>
-              <button className="btn primary" disabled={!metaOk} onClick={() => setStep('media')}>Next</button>
-            </div>
-            {duetHint && (
-              <div className="notice"><i className="bi bi-people" /> Sounds like a duet — you can split it for two singers in the chart step.</div>
-            )}
-            {usdbTxt === null && <p className="muted small">Checking usdb for an existing chart…</p>}
-            {usdbTxt && <div className="notice"><i className="bi bi-check-circle" /> An existing chart was found on usdb (#{usdbTxt.id}) — you can use it in the chart step.</div>}
-            {mbPicks && mbPicks.length > 0 && (
-              <div className="import-mb">
-                {mbPicks.map((p, i) => (
-                  <button key={i} className="import-mb-pick" onClick={() => {
-                    setMeta(m => ({ ...m, artist: p.artist, title: p.title, year: p.year || m.year }));
-                    if (p.coverUrl) setCoverUrl(p.coverUrl);
-                    setMbPicks(null);
-                  }}>
-                    {p.coverUrl
-                      ? <img src={p.coverUrl} alt="" onError={e => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
-                      : <span className="import-mb-nocov"><i className="bi bi-disc" /></span>}
-                    <span className="grow">
-                      <span className="t">{p.artist} — {p.title}</span>
-                      <span className="s muted small">{[p.album, p.year].filter(Boolean).join(' · ')}</span>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {step === 'media' && (
-          <div className="wizard-body">
-            <p className="muted">Download the audio now — it becomes the song's <code>#MP3</code>.</p>
-            <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <input type="checkbox" style={{ width: 'auto' }} checked={wantVideo}
-                onChange={e => setWantVideo(e.target.checked)} />
-              <span>Also download the music video (slower — becomes #VIDEO)</span>
-            </label>
-            <div className="actions">
-              <button className="btn" onClick={() => setStep('meta')}>Back</button>
-              <button className="btn primary" disabled={busy} onClick={doDownload}>
-                {busy ? 'Downloading… (can take a minute)' : <><i className="bi bi-download" /> Download</>}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {step === 'chart' && (
-          <div className="wizard-body">
-            <p className="muted">Where do the notes come from?</p>
-            <div className="wizard-grid">
-              {usdbTxt && (
-                <button className={`chip ${chartMode === 'usdb' ? 'active' : ''}`} onClick={() => setChartMode('usdb')}>
-                  <i className="bi bi-stars" /> usdb chart #{usdbTxt.id}
-                </button>
-              )}
-              <button className={`chip ${chartMode === 'lines' ? 'active' : ''}`} onClick={() => setChartMode('lines')}>
-                <i className="bi bi-list-ol" /> Paste lyric lines
-              </button>
-              <button className={`chip ${chartMode === 'paste' ? 'active' : ''}`} onClick={() => setChartMode('paste')}>
-                <i className="bi bi-clipboard" /> Paste a .ult chart
-              </button>
-              <button className={`chip ${chartMode === 'blank' ? 'active' : ''}`} onClick={() => setChartMode('blank')}>
-                <i className="bi bi-file-earmark" /> Blank template
-              </button>
-            </div>
-            {chartMode === 'lines' && (<>
-              <textarea className="field" rows={7} placeholder={'One lyric line per row…\n\nIs this the real life\nIs this just fantasy'}
-                value={lyrics} onChange={e => setLyrics(e.target.value)} />
-              <div className="wizard-grid">
-                <label className="field"><span>BPM (real)</span>
-                  <input type="number" value={bpm} onChange={e => setBpm(e.target.value)} /></label>
-                <label className="field"><span>Gap before vocals (ms)</span>
-                  <input type="number" value={gap} onChange={e => setGap(e.target.value)} /></label>
-              </div>
-              <p className="muted small">Lines are spread evenly across the song — rough timing to polish in an editor later.</p>
-            </>)}
-            {chartMode === 'paste' && (
-              <textarea className="field mono" rows={8} placeholder="#ARTIST:…&#10;#TITLE:…&#10;: 0 2 12 …"
-                value={chartTxt} onChange={e => setChartTxt(e.target.value)} />
-            )}
-            {chartMode === 'blank' && <p className="muted small">Creates a header-only .txt — chart it fully in an editor.</p>}
-            <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <input type="checkbox" style={{ width: 'auto' }} checked={duet}
-                onChange={e => setDuet(e.target.checked)} />
-              <span>Make it a duet (two singers)</span>
-            </label>
-            {duet && (
-              <div className="wizard-grid">
-                <label className="field"><span>Singer 1</span>
-                  <input value={duetP1} onChange={e => setDuetP1(e.target.value)} /></label>
-                <label className="field"><span>Singer 2</span>
-                  <input value={duetP2} onChange={e => setDuetP2(e.target.value)} /></label>
-              </div>
-            )}
-            {duet && chartMode === 'lines' && (
-              <p className="muted small">Lines alternate between the two singers — re-arrange in an editor for real parts.</p>
-            )}
-            <div className="actions">
-              <button className="btn" onClick={() => setStep('media')}>Back</button>
-              <button className="btn primary" onClick={() => setStep('review')}
-                disabled={chartMode === 'paste' && !chartTxt.trim()}>Next</button>
-            </div>
-          </div>
-        )}
-
-        {step === 'review' && (
-          <div className="wizard-body">
-            <div className="import-probe">
-              {coverUrl && <img src={coverUrl} alt="" className="import-thumb" />}
-              <div className="grow">
-                <div className="t">{meta.artist} — {meta.title}</div>
-                <div className="s muted small">
-                  {[meta.year, meta.genre, meta.language, meta.edition].filter(Boolean).join(' · ') || 'no extra tags'}
-                  {duet ? ` · duet (${duetP1} / ${duetP2})` : ''}
-                  {videoFile ? ' · video' : ''}
-                  {' · chart: ' + (chartMode === 'usdb' ? `usdb #${(usdbTxt as { id: number }).id}` : chartMode)}
-                </div>
-              </div>
-            </div>
-            <div className="actions">
-              <button className="btn" onClick={() => setStep('chart')}>Back</button>
-              <button className="btn primary" disabled={busy} onClick={doCreate}>
-                {busy ? 'Creating…' : <><i className="bi bi-check-lg" /> Create song</>}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {step === 'done' && (
-          <div className="wizard-body">
-            <div className="notice"><i className="bi bi-check-circle-fill" /> <strong>{meta.artist} — {meta.title}</strong> is in your library.</div>
-            {chartMode === 'lines' && <p className="muted small">Heads-up: the chart timings are estimates — fine-tune in an editor for best scoring.</p>}
-            <div className="actions">
-              <button className="btn primary" onClick={onClose}>Done</button>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>,
-    document.body,
   );
 }
