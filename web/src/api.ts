@@ -291,7 +291,7 @@ export interface EditableSongChart {
   rawTxt: string;
 }
 
-export type StagePhase = 'lobby' | 'select' | 'countdown' | 'singing' | 'results';
+export type StagePhase = 'lobby' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results';
 export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames';
 export type StageDifficulty = 'easy' | 'medium' | 'hard';
 export type StageMicMode = 'phone' | 'tv-1' | 'tv-2' | 'none';
@@ -337,6 +337,9 @@ export interface StageResults {
   mode: StageMode;
   finishedAt: number;
   entries: StageResultEntry[];
+  tournamentMatchId?: string | null;
+  tournamentWinnerName?: string | null;
+  tournamentChampionName?: string | null;
 }
 
 export interface StageCarouselState {
@@ -345,6 +348,55 @@ export interface StageCarouselState {
   filter: 'all' | 'duets' | 'imported' | 'favorites';
   controlledBy: string | null;
   updatedAt: number;
+}
+
+export interface StageBattleOption {
+  songId: string;
+  title: string;
+  artist: string;
+  hasCover?: boolean;
+}
+
+export interface StageBattleVote {
+  id: string;
+  options: StageBattleOption[];
+  votes: Record<string, string>;
+  voterNames: Record<string, string>;
+  endsAt: number;
+  winnerSongId: string | null;
+  tieBreak?: boolean;
+  forMatchId?: string | null;
+  singers?: StageActiveSinger[];
+}
+
+export interface StageTournamentSlot {
+  playerId: string;
+  name: string;
+  color: string;
+  micMode: StageMicMode;
+}
+
+export interface StageTournamentMatch {
+  id: string;
+  round: number;
+  slot: number;
+  p1: StageTournamentSlot | null;
+  p2: StageTournamentSlot | null;
+  songId?: string | null;
+  songTitle?: string | null;
+  score1?: number | null;
+  score2?: number | null;
+  winnerId: string | null;
+  status: 'pending' | 'ready' | 'playing' | 'done' | 'bye';
+}
+
+export interface StageTournament {
+  id: string;
+  name: string;
+  rounds: StageTournamentMatch[][];
+  activeMatchId: string | null;
+  champion: StageTournamentSlot | null;
+  createdAt: number;
 }
 
 export interface StageState {
@@ -362,6 +414,8 @@ export interface StageState {
   paused: boolean;
   results: StageResults | null;
   roundNumber: number;
+  battleVote: StageBattleVote | null;
+  tournament: StageTournament | null;
 }
 
 export interface GeneratedChart {
@@ -870,6 +924,24 @@ export const api = {
   stagePause: (paused: boolean) => req<StageState>('POST', '/api/stage/pause', { paused }),
   stageFinish: (body: { songId: string; title: string; artist: string; entries: StageResultEntry[] }) =>
     req<StageState>('POST', '/api/stage/finish', body),
+  stageBattleStart: (body: {
+    songIds?: string[];
+    count?: number;
+    seconds?: number;
+    filter?: string;
+    forMatchId?: string | null;
+    singers?: { playerId: string; name?: string; color?: string; part?: 1 | 2; micMode?: StageMicMode }[];
+  } = {}) => req<StageState>('POST', '/api/stage/battle/start', body),
+  stageBattleVote: (voterId: string, name: string, songId: string) =>
+    req<StageState>('POST', '/api/stage/battle/vote', { voterId, name, songId }),
+  stageBattleResolve: () => req<StageState>('POST', '/api/stage/battle/resolve', {}),
+  stageTournamentCreate: (body: { playerIds?: string[]; shuffle?: boolean; name?: string } = {}) =>
+    req<StageState>('POST', '/api/stage/tournament/create', body),
+  stageTournamentSelectMatch: (matchId: string) =>
+    req<StageState>('POST', '/api/stage/tournament/select-match', { matchId }),
+  stageTournamentStartMatch: (body: { matchId?: string; songId?: string; countdownMs?: number } = {}) =>
+    req<StageState>('POST', '/api/stage/tournament/start-match', body),
+  stageTournamentClear: () => req<StageState>('POST', '/api/stage/tournament/clear', {}),
   stageQrUrl: (code: string) => `/api/stage/qr.png?code=${encodeURIComponent(code)}`,
 };
 

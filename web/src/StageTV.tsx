@@ -24,9 +24,17 @@ const MODE_CARDS: { id: StageMode; icon: string; name: string; desc: string; soo
   { id: 'karaoke', icon: 'bi-mic-fill', name: 'Normal Karaoke', desc: 'Solo or group singing with live pitch scoring & reactions' },
   { id: 'duets', icon: 'bi-people-fill', name: 'Duets Only', desc: 'Split P1 / P2 / Both vocal tracks for two singers' },
   { id: 'duel', icon: 'bi-lightning-charge-fill', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes on any song — phrase verdicts & crown' },
-  { id: 'battle', icon: 'bi-trophy-fill', name: 'Song Battles', desc: 'Audience votes between songs on their phones (Phase 3)', soon: true },
+  { id: 'battle', icon: 'bi-trophy-fill', name: 'Song Battles', desc: 'Audience Song Vote showdowns & elimination Tournament Brackets' },
   { id: 'minigames', icon: 'bi-controller', name: 'Party Mini-Games', desc: 'Pass-the-Mic, Blind Bars & Trivia twists (Phase 4)', soon: true },
 ];
+
+function roundLabel(roundIdx: number, totalRounds: number): string {
+  const fromEnd = totalRounds - 1 - roundIdx;
+  if (fromEnd === 0) return '🏆 Grand Final';
+  if (fromEnd === 1) return 'Semifinals';
+  if (fromEnd === 2) return 'Quarterfinals';
+  return `Round ${roundIdx + 1}`;
+}
 
 const EMPTY_PITCH: PitchReading = { midi: null, freq: null, clarity: 0, rms: 0, t: 0 };
 
@@ -59,9 +67,10 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     return () => { sock.off('stage:state', onState); };
   }, []);
 
-  // Countdown tick timer
+  // Countdown & Battle Vote tick timer
   useEffect(() => {
-    if (stage?.phase !== 'countdown') return;
+    if (stage?.phase !== 'countdown' && stage?.phase !== 'battle-vote') return;
+    setNowMs(Date.now());
     const t = window.setInterval(() => setNowMs(Date.now()), 100);
     return () => window.clearInterval(t);
   }, [stage?.phase]);
@@ -155,6 +164,25 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     setCarouselVidErr(false);
   }, [frontSong?.id]);
 
+  const activeTournamentMatch = useMemo(() => {
+    const trn = stage?.tournament;
+    if (!trn?.activeMatchId) return null;
+    for (const r of trn.rounds) {
+      for (const m of r) {
+        if (m.id === trn.activeMatchId) return m;
+      }
+    }
+    return null;
+  }, [stage?.tournament]);
+
+  const launchSelectedSong = (songId: string) => {
+    if (activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2) {
+      void api.stageTournamentStartMatch({ matchId: activeTournamentMatch.id, songId });
+    } else {
+      void api.stageStart({ songId });
+    }
+  };
+
   // Keyboard fallback on the TV (ArrowLeft / ArrowRight / Enter in Song Select)
   useEffect(() => {
     if (stage?.phase !== 'select' || !playableSongs.length) return;
@@ -166,12 +194,12 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
         const prev = playableSongs[(carouselIdx - 1 + playableSongs.length) % playableSongs.length];
         if (prev) getSocket().emit('stage:carousel', { songId: prev.id, controlledBy: 'TV' });
       } else if (e.key === 'Enter' && frontSong) {
-        void api.stageStart({ songId: frontSong.id });
+        launchSelectedSong(frontSong.id);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [stage?.phase, playableSongs, carouselIdx, frontSong]);
+  }, [stage?.phase, playableSongs, carouselIdx, frontSong, activeTournamentMatch]);
 
   const playingSong = useMemo(
     () => (stage?.playingSongId ? songs.find(s => s.id === stage.playingSongId) ?? null : null),
@@ -214,7 +242,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
             entries,
           });
         }}
-        onExit={() => void api.stagePhase('select')}
+        onExit={() => void api.stagePhase(stage.tournament ? 'bracket' : 'select')}
       />
     );
   }
@@ -254,6 +282,11 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
             <i className={`bi ${micActive ? 'bi-mic-fill' : 'bi-mic'}`} />
             {micActive ? 'TV Mics On' : 'TV Mics'}
           </button>
+          {stage.tournament && stage.phase !== 'bracket' && (
+            <button type="button" className="stage-hdr-btn active" onClick={() => void api.stagePhase('bracket')}>
+              <i className="bi bi-trophy-fill" /> Bracket
+            </button>
+          )}
           {stage.phase !== 'lobby' && (
             <button type="button" className="stage-hdr-btn" onClick={() => void api.stagePhase('lobby')}>
               <i className="bi bi-house" /> Lobby
@@ -375,18 +408,39 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
             </div>
 
             <div className="stage-lobby-foot">
-              <button
-                type="button"
-                className="stage-big-btn"
-                disabled={playableSongs.length === 0}
-                onClick={() => {
-                  const firstId = stage.carousel.songId ?? playableSongs[0]?.id ?? null;
-                  if (firstId) void api.stageCarousel({ songId: firstId });
-                  void api.stagePhase('select');
-                }}
-              >
-                <i className="bi bi-collection-play-fill" /> Enter Song Select
-              </button>
+              {stage.mode === 'battle' ? (
+                <>
+                  <button
+                    type="button"
+                    className="stage-big-btn"
+                    disabled={playableSongs.length < 2}
+                    onClick={() => void api.stageBattleStart({ count: 2, seconds: 15 })}
+                  >
+                    <i className="bi bi-dice-5-fill" /> Song Vote Showdown
+                  </button>
+                  <button
+                    type="button"
+                    className="stage-big-btn gold"
+                    disabled={playableSongs.length === 0}
+                    onClick={() => void api.stageTournamentCreate({ shuffle: true })}
+                  >
+                    <i className="bi bi-trophy-fill" /> Start Tournament Bracket
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="stage-big-btn"
+                  disabled={playableSongs.length === 0}
+                  onClick={() => {
+                    const firstId = stage.carousel.songId ?? playableSongs[0]?.id ?? null;
+                    if (firstId) void api.stageCarousel({ songId: firstId });
+                    void api.stagePhase('select');
+                  }}
+                >
+                  <i className="bi bi-collection-play-fill" /> Enter Song Select
+                </button>
+              )}
               <span className="muted small">
                 {playableSongs.length} playable songs ready · VIP can also launch from their phone
               </span>
@@ -405,6 +459,11 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                 {MODE_CARDS.find(m => m.id === stage.mode)?.name ?? 'Normal Karaoke'}
               </span>
               <span className="stage-chip">{stage.difficulty.toUpperCase()}</span>
+              {activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2 && (
+                <span className="stage-chip active" style={{ background: 'linear-gradient(135deg,#f59e0b,#ec4899)', color: '#fff', border: 'none' }}>
+                  🏆 Match: {activeTournamentMatch.p1.name} vs {activeTournamentMatch.p2.name}
+                </span>
+              )}
               {stage.carousel.filter !== 'all' && (
                 <span className="stage-chip active">Filter: {stage.carousel.filter}</span>
               )}
@@ -446,7 +505,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                         zIndex: 20 - Math.abs(offset),
                       } as React.CSSProperties}
                       onClick={() => {
-                        if (isFront) void api.stageStart({ songId: s.id });
+                        if (isFront) launchSelectedSong(s.id);
                         else getSocket().emit('stage:carousel', { songId: s.id, controlledBy: 'TV' });
                       }}
                     >
@@ -501,10 +560,20 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                     <button
                       type="button"
                       className="stage-big-btn"
-                      onClick={() => void api.stageStart({ songId: frontSong.id })}
+                      onClick={() => launchSelectedSong(frontSong.id)}
                     >
-                      <i className="bi bi-mic-fill" /> Sing This Song!
+                      <i className="bi bi-mic-fill" />{' '}
+                      {activeTournamentMatch ? 'Start Tournament Duel!' : 'Sing This Song!'}
                     </button>
+                    {stage.mode === 'battle' && !activeTournamentMatch && playableSongs.length >= 2 && (
+                      <button
+                        type="button"
+                        className="stage-hdr-btn lg"
+                        onClick={() => void api.stageBattleStart({ count: 2, seconds: 15 })}
+                      >
+                        <i className="bi bi-dice-5-fill" /> Crowd Vote
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="stage-ctrl-btn"
@@ -526,7 +595,273 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
         </main>
       )}
 
-      {/* PHASE 3: 3-2-1 COUNTDOWN */}
+      {/* PHASE 3A: JACKBOX AUDIENCE SONG VOTE SHOWDOWN */}
+      {stage.phase === 'battle-vote' && stage.battleVote && (() => {
+        const bv = stage.battleVote;
+        const secsLeft = Math.max(0, Math.ceil((bv.endsAt - nowMs) / 1000));
+        const totalVotes = Object.keys(bv.votes).length;
+        const counts = new Map<string, { count: number; voters: string[] }>();
+        for (const o of bv.options) counts.set(o.songId, { count: 0, voters: [] });
+        for (const [vid, sid] of Object.entries(bv.votes)) {
+          const entry = counts.get(sid);
+          if (entry) {
+            entry.count++;
+            entry.voters.push(bv.voterNames[vid] || 'Player');
+          }
+        }
+        return (
+          <main className="stage-battle-wrap">
+            <div className="stage-battle-head">
+              <div>
+                <div className="stage-eyebrow">VOTE ON YOUR PHONE · ROOM {stage.code}</div>
+                <h1 className="stage-battle-title">
+                  {bv.winnerSongId ? '🏆 THE CROWD HAS SPOKEN!' : '🔥 SONG BATTLE VOTE'}
+                </h1>
+                {bv.singers && bv.singers.length === 2 && (
+                  <div className="stage-battle-duelists">
+                    <span className="stage-singer-chip" style={{ '--pcol': bv.singers[0].color } as React.CSSProperties}>
+                      {bv.singers[0].name}
+                    </span>
+                    <strong>VS</strong>
+                    <span className="stage-singer-chip" style={{ '--pcol': bv.singers[1].color } as React.CSSProperties}>
+                      {bv.singers[1].name}
+                    </span>
+                  </div>
+                )}
+              </div>
+              <div className="stage-battle-clock-box">
+                {bv.winnerSongId ? (
+                  <span className="stage-battle-locked">
+                    {bv.tieBreak ? '🪙 TIE-BREAKER!' : 'STARTING SONG…'}
+                  </span>
+                ) : (
+                  <>
+                    <div className={`stage-battle-clock${secsLeft <= 5 ? ' urgent' : ''}`}>{secsLeft}s</div>
+                    <span className="muted small">
+                      {totalVotes} {stage.players.length > 0 ? `/ ${stage.players.length} ` : ''}voted
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className={`stage-battle-cards count-${bv.options.length}`}>
+              {bv.options.map((opt, idx) => {
+                const stat = counts.get(opt.songId) ?? { count: 0, voters: [] };
+                const pct = totalVotes > 0 ? Math.round((stat.count / totalVotes) * 100) : 0;
+                const isWinner = bv.winnerSongId === opt.songId;
+                const isLoser = !!bv.winnerSongId && !isWinner;
+                return (
+                  <div
+                    key={opt.songId}
+                    className={`stage-battle-card${isWinner ? ' winner' : ''}${isLoser ? ' loser' : ''}`}
+                    style={{ '--bcol': idx === 0 ? '#ec4899' : idx === 1 ? '#38bdf8' : '#a855f7' } as React.CSSProperties}
+                  >
+                    {idx > 0 && <div className="stage-battle-vs">VS</div>}
+                    {isWinner && <div className="stage-battle-win-badge">🏆 WINNER</div>}
+                    <div className="stage-battle-cover">
+                      {opt.hasCover ? (
+                        <img src={mediaUrl(opt.songId, 'cover')} alt="" />
+                      ) : (
+                        <div className="stage-c-ph"><span>{cleanName(opt.artist || opt.title).slice(0, 2).toUpperCase()}</span></div>
+                      )}
+                    </div>
+                    <div className="stage-battle-meta">
+                      <h2>{opt.title}</h2>
+                      <div className="muted">{opt.artist}</div>
+                    </div>
+                    <div className="stage-battle-bar-wrap">
+                      <div className="stage-battle-bar">
+                        <div className="stage-battle-bar-fill" style={{ width: `${pct}%` }} />
+                      </div>
+                      <div className="stage-battle-pct">
+                        <strong>{pct}%</strong>
+                        <span>{stat.count} {stat.count === 1 ? 'vote' : 'votes'}</span>
+                      </div>
+                    </div>
+                    {stat.voters.length > 0 && (
+                      <div className="stage-battle-voters">
+                        {stat.voters.slice(0, 6).map((vn, vi) => (
+                          <span key={vi} className="stage-voter-pill">{vn}</span>
+                        ))}
+                        {stat.voters.length > 6 && <span className="stage-voter-pill">+{stat.voters.length - 6}</span>}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {!bv.winnerSongId && (
+              <div className="stage-battle-foot">
+                <button type="button" className="stage-big-btn" onClick={() => void api.stageBattleResolve()}>
+                  <i className="bi bi-check2-circle" /> Lock Votes Now
+                </button>
+                <button
+                  type="button"
+                  className="stage-hdr-btn lg"
+                  onClick={() => void api.stageBattleStart({ count: bv.options.length, seconds: 15, forMatchId: bv.forMatchId })}
+                >
+                  <i className="bi bi-shuffle" /> Re-roll Songs
+                </button>
+                <button
+                  type="button"
+                  className="stage-hdr-btn lg"
+                  onClick={() => void api.stagePhase(stage.tournament ? 'bracket' : 'lobby')}
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+          </main>
+        );
+      })()}
+
+      {/* PHASE 3B: TOURNAMENT ELIMINATION BRACKET */}
+      {stage.phase === 'bracket' && stage.tournament && (() => {
+        const trn = stage.tournament;
+        const activeM = activeTournamentMatch;
+        return (
+          <main className="stage-bracket-wrap">
+            <div className="stage-bracket-head">
+              <div>
+                <div className="stage-eyebrow">ELIMINATION TOURNAMENT · {stage.difficulty.toUpperCase()}</div>
+                <h1 className="stage-bracket-title">🏆 {trn.name}</h1>
+              </div>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="stage-hdr-btn"
+                  onClick={() => void api.stageTournamentCreate({ shuffle: true })}
+                >
+                  <i className="bi bi-shuffle" /> Reshuffle Bracket
+                </button>
+                <button
+                  type="button"
+                  className="stage-hdr-btn"
+                  onClick={() => void api.stageTournamentClear()}
+                >
+                  <i className="bi bi-x-circle" /> End Tournament
+                </button>
+              </div>
+            </div>
+
+            {trn.champion && (
+              <div className="stage-champion-banner" style={{ '--pcol': trn.champion.color } as React.CSSProperties}>
+                <div className="stage-champion-trophy">👑</div>
+                <div>
+                  <div className="stage-eyebrow">TOURNAMENT CHAMPION</div>
+                  <h2>{trn.champion.name}</h2>
+                  <p>Undisputed Karaoke Champion of Room {stage.code}!</p>
+                </div>
+                <button
+                  type="button"
+                  className="stage-big-btn gold"
+                  onClick={() => void api.stageTournamentCreate({ shuffle: true })}
+                >
+                  <i className="bi bi-arrow-repeat" /> Play New Bracket
+                </button>
+              </div>
+            )}
+
+            <div className="stage-bracket-grid">
+              {trn.rounds.map((round, rIdx) => (
+                <div key={rIdx} className="stage-bracket-col">
+                  <div className="stage-bracket-round-lbl">{roundLabel(rIdx, trn.rounds.length)}</div>
+                  <div className="stage-bracket-matches">
+                    {round.map(m => {
+                      const isActive = trn.activeMatchId === m.id;
+                      const clickable = m.status === 'ready' && !isActive;
+                      return (
+                        <div
+                          key={m.id}
+                          className={`stage-match-card ${m.status}${isActive ? ' active' : ''}${clickable ? ' clickable' : ''}`}
+                          onClick={() => { if (clickable) void api.stageTournamentSelectMatch(m.id); }}
+                        >
+                          <div className="stage-match-top">
+                            <span>{m.status === 'bye' ? 'AUTO-ADVANCE' : isActive ? '⚡ UP NEXT' : m.status === 'done' ? 'FINAL' : m.status === 'playing' ? '🎤 LIVE' : 'PENDING'}</span>
+                            {m.songTitle && <span className="stage-match-song" title={m.songTitle}>🎵 {m.songTitle}</span>}
+                          </div>
+                          {([
+                            [m.p1, m.score1],
+                            [m.p2, m.score2],
+                          ] as const).map(([slot, sc], si) => {
+                            const won = !!slot && m.winnerId === slot.playerId;
+                            const lost = !!slot && !!m.winnerId && !won;
+                            return (
+                              <div
+                                key={si}
+                                className={`stage-match-slot${won ? ' won' : ''}${lost ? ' lost' : ''}`}
+                                style={{ '--pcol': slot?.color ?? '#475569' } as React.CSSProperties}
+                              >
+                                <span className="stage-slot-dot" />
+                                <span className="stage-slot-name">
+                                  {slot ? slot.name : m.status === 'bye' ? 'BYE' : 'TBD'}
+                                  {won && ' 👑'}
+                                </span>
+                                {sc != null && <strong className="stage-slot-score">{sc.toLocaleString()}</strong>}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {!trn.champion && activeM && activeM.p1 && activeM.p2 && (
+              <div className="stage-bracket-action-bar">
+                <div className="stage-bracket-upnext">
+                  <span className="stage-eyebrow">NEXT MATCH</span>
+                  <div className="stage-battle-duelists">
+                    <span className="stage-singer-chip" style={{ '--pcol': activeM.p1.color } as React.CSSProperties}>
+                      {activeM.p1.name}
+                    </span>
+                    <strong>VS</strong>
+                    <span className="stage-singer-chip" style={{ '--pcol': activeM.p2.color } as React.CSSProperties}>
+                      {activeM.p2.name}
+                    </span>
+                  </div>
+                </div>
+                <div className="stage-bracket-launch-btns">
+                  <button
+                    type="button"
+                    className="stage-big-btn"
+                    disabled={playableSongs.length < 2}
+                    onClick={() => void api.stageBattleStart({ count: 2, seconds: 15, forMatchId: activeM.id })}
+                  >
+                    <i className="bi bi-dice-5-fill" /> Crowd Votes Song
+                  </button>
+                  <button
+                    type="button"
+                    className="stage-hdr-btn lg"
+                    disabled={playableSongs.length === 0}
+                    onClick={() => {
+                      const firstId = stage.carousel.songId ?? playableSongs[0]?.id ?? null;
+                      if (firstId) void api.stageCarousel({ songId: firstId });
+                      void api.stagePhase('select');
+                    }}
+                  >
+                    <i className="bi bi-collection-play-fill" /> Pick on Carousel
+                  </button>
+                  <button
+                    type="button"
+                    className="stage-hdr-btn lg"
+                    disabled={playableSongs.length === 0}
+                    onClick={() => void api.stageTournamentStartMatch({ matchId: activeM.id })}
+                  >
+                    <i className="bi bi-lightning-charge-fill" /> Random Song
+                  </button>
+                </div>
+              </div>
+            )}
+          </main>
+        );
+      })()}
+
+      {/* PHASE 3C: 3-2-1 COUNTDOWN */}
       {stage.phase === 'countdown' && playingSong && (
         <main className="stage-countdown-wrap">
           {playingSong.hasCover && (
@@ -556,6 +891,16 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
           <div className="stage-eyebrow">PERFORMANCE COMPLETE</div>
           <h1 className="stage-results-title">{stage.results.title}</h1>
           <div className="stage-results-artist">{stage.results.artist}</div>
+
+          {stage.results.tournamentChampionName ? (
+            <div className="stage-results-trn-pill champion">
+              👑 {stage.results.tournamentChampionName} IS THE TOURNAMENT CHAMPION!
+            </div>
+          ) : stage.results.tournamentWinnerName ? (
+            <div className="stage-results-trn-pill">
+              🏆 {stage.results.tournamentWinnerName} advances in the Tournament Bracket!
+            </div>
+          ) : null}
 
           <div className="stage-results-grid">
             {[...stage.results.entries]
@@ -593,14 +938,43 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
           </div>
 
           <div className="stage-results-actions">
-            <button
-              type="button"
-              className="stage-big-btn"
-              onClick={() => void api.stagePhase('select')}
-            >
-              <i className="bi bi-collection-play-fill" /> Pick Next Song
-            </button>
-            {stage.results.songId && (
+            {stage.tournament ? (
+              <button
+                type="button"
+                className="stage-big-btn gold"
+                onClick={() => void api.stagePhase('bracket')}
+              >
+                <i className="bi bi-trophy-fill" />{' '}
+                {stage.tournament.champion ? 'See Champion Podium' : 'Back to Bracket →'}
+              </button>
+            ) : stage.mode === 'battle' ? (
+              <>
+                <button
+                  type="button"
+                  className="stage-big-btn"
+                  disabled={playableSongs.length < 2}
+                  onClick={() => void api.stageBattleStart({ count: 2, seconds: 15 })}
+                >
+                  <i className="bi bi-dice-5-fill" /> Next Song Vote Battle
+                </button>
+                <button
+                  type="button"
+                  className="stage-hdr-btn lg"
+                  onClick={() => void api.stagePhase('select')}
+                >
+                  <i className="bi bi-collection-play-fill" /> Song Select
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="stage-big-btn"
+                onClick={() => void api.stagePhase('select')}
+              >
+                <i className="bi bi-collection-play-fill" /> Pick Next Song
+              </button>
+            )}
+            {stage.results.songId && !stage.tournament && (
               <button
                 type="button"
                 className="stage-hdr-btn lg"

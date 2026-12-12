@@ -4605,7 +4605,7 @@ app.post('/api/stage/mode', (req, res) => {
 });
 
 app.post('/api/stage/phase', (req, res) => {
-  const phase = ['lobby', 'select', 'countdown', 'singing', 'results'].includes(req.body?.phase)
+  const phase = ['lobby', 'select', 'battle-vote', 'bracket', 'countdown', 'singing', 'results'].includes(req.body?.phase)
     ? req.body.phase : 'lobby';
   res.json(stageRoom.setPhase(phase));
 });
@@ -4618,6 +4618,106 @@ app.post('/api/stage/carousel', (req, res) => {
     ...(['all', 'duets', 'imported', 'favorites'].includes(b.filter) ? { filter: b.filter } : {}),
     ...(b.controlledBy !== undefined ? { controlledBy: b.controlledBy ? String(b.controlledBy).slice(0, 30) : null } : {}),
   }));
+});
+
+/** Pick N distinct random playable songs from the library for Song Battle showdowns. */
+function pickStageRandomSongs(count = 2, filter?: string) {
+  let pool = library.songs.filter(s => s.hasAudio);
+  if (filter === 'duets') {
+    const d = pool.filter(s => s.duet);
+    if (d.length >= count) pool = d;
+  }
+  const copy = [...pool];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy.slice(0, count);
+}
+
+app.post('/api/stage/battle/start', (req, res) => {
+  const b = req.body ?? {};
+  const count = Math.max(2, Math.min(3, Number(b.count) || 2));
+  const reqIds: string[] = Array.isArray(b.songIds) ? b.songIds.map(String) : [];
+  let chosen = reqIds
+    .map(id => library.song(id))
+    .filter((s): s is Song => !!s && s.hasAudio);
+  // Deduplicate and top up with random playable songs if needed
+  const seen = new Set(chosen.map(s => s.id));
+  if (chosen.length < count) {
+    for (const s of pickStageRandomSongs(count + 4, typeof b.filter === 'string' ? b.filter : undefined)) {
+      if (!seen.has(s.id)) {
+        seen.add(s.id);
+        chosen.push(s);
+        if (chosen.length >= count) break;
+      }
+    }
+  }
+  if (chosen.length < 2) {
+    return res.status(400).json({ error: 'Need at least 2 playable songs in your library for a Song Battle.' });
+  }
+  const options = chosen.slice(0, 3).map(s => ({
+    songId: s.id,
+    title: s.title,
+    artist: s.artist,
+    hasCover: s.hasCover,
+  }));
+  const seconds = Math.max(5, Math.min(60, Number(b.seconds) || 15));
+  const singers = Array.isArray(b.singers) ? b.singers : undefined;
+  const forMatchId = typeof b.forMatchId === 'string' ? b.forMatchId : null;
+  res.json(stageRoom.startBattleVote({ options, seconds, singers, forMatchId }));
+});
+
+app.post('/api/stage/battle/vote', (req, res) => {
+  const b = req.body ?? {};
+  const voterId = String(b.voterId ?? '').trim();
+  const voterName = String(b.name ?? 'Player').trim();
+  const songId = String(b.songId ?? '').trim();
+  if (!songId) return res.status(400).json({ error: 'songId required' });
+  res.json(stageRoom.castBattleVote(voterId, voterName, songId));
+});
+
+app.post('/api/stage/battle/resolve', (_req, res) => {
+  res.json(stageRoom.resolveBattleVote(2200));
+});
+
+app.post('/api/stage/tournament/create', (req, res) => {
+  const b = req.body ?? {};
+  const playerIds = Array.isArray(b.playerIds) ? b.playerIds.map(String) : undefined;
+  const shuffle = b.shuffle !== false;
+  const name = typeof b.name === 'string' ? b.name : undefined;
+  res.json(stageRoom.createTournament({ playerIds, shuffle, name }));
+});
+
+app.post('/api/stage/tournament/select-match', (req, res) => {
+  const matchId = String(req.body?.matchId ?? '');
+  res.json(stageRoom.selectTournamentMatch(matchId));
+});
+
+app.post('/api/stage/tournament/start-match', (req, res) => {
+  const b = req.body ?? {};
+  let songId = String(b.songId ?? '').trim();
+  let song = songId ? library.song(songId) : null;
+  if (!song) {
+    const rand = pickStageRandomSongs(1)[0];
+    if (!rand) return res.status(400).json({ error: 'No playable songs in library.' });
+    song = rand;
+    songId = rand.id;
+  }
+  try {
+    res.json(stageRoom.startTournamentMatch({
+      matchId: typeof b.matchId === 'string' ? b.matchId : undefined,
+      songId,
+      songTitle: song.title,
+      countdownMs: Number(b.countdownMs) || 3200,
+    }));
+  } catch (e) {
+    res.status(400).json({ error: (e as Error).message });
+  }
+});
+
+app.post('/api/stage/tournament/clear', (_req, res) => {
+  res.json(stageRoom.clearTournament());
 });
 
 app.post('/api/stage/start', (req, res) => {
