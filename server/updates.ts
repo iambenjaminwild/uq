@@ -64,23 +64,121 @@ function isNewer(latest: string, current: string) {
   return false;
 }
 
+function archiveTarballUrl(tag: string): string {
+  return `https://github.com/${REPO}/archive/refs/tags/${encodeURIComponent(tag)}.tar.gz`;
+}
+
+function decodeXmlEntities(s: string): string {
+  return s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+function stripHtmlToNotes(html: string): string {
+  return html
+    .replace(/<\/(p|div|h[1-6]|li|tr)>/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '- ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** Rate-limit-free fallback using GitHub's public Atom feed & /releases/latest redirect. */
+async function fetchReleaseFallback(current: string): Promise<ReleaseInfo> {
+  const ua = { 'User-Agent': `ultraqueue/${current}` };
+
+  // 1. Public Atom feed (includes tag, title, date, and release notes; no API rate limit)
+  try {
+    const atomRes = await fetch(`https://github.com/${REPO}/releases.atom`, {
+      headers: { ...ua, Accept: 'application/atom+xml, application/xml, text/xml' },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (atomRes.ok) {
+      const xml = await atomRes.text();
+      const entry = /<entry>([\s\S]*?)<\/entry>/i.exec(xml)?.[1];
+      if (entry) {
+        const href = /<link[^>]+href="([^"]+)"/i.exec(entry)?.[1] ?? '';
+        const tagFromHref = /\/releases\/tag\/([^/?#"]+)/i.exec(href)?.[1];
+        const titleRaw = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(entry)?.[1] ?? '';
+        const updatedRaw = /<updated>([\s\S]*?)<\/updated>/i.exec(entry)?.[1] ?? '';
+        const contentRaw = /<content[^>]*>([\s\S]*?)<\/content>/i.exec(entry)?.[1] ?? '';
+        const tag = decodeURIComponent(tagFromHref || '').trim();
+        if (tag) {
+          return {
+            tag,
+            name: decodeXmlEntities(titleRaw).trim() || tag,
+            publishedAt: updatedRaw.trim() || new Date().toISOString(),
+            notes: stripHtmlToNotes(decodeXmlEntities(contentRaw)),
+            url: href || `https://github.com/${REPO}/releases/tag/${encodeURIComponent(tag)}`,
+            tarball: archiveTarballUrl(tag),
+          };
+        }
+      }
+    }
+  } catch { /* fall through to redirect check */ }
+
+  // 2. Direct /releases/latest redirect (also no API rate limit)
+  const redir = await fetch(`https://github.com/${REPO}/releases/latest`, {
+    headers: ua,
+    redirect: 'follow',
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (!redir.ok) throw new Error(`GitHub releases HTTP ${redir.status}`);
+  const m = /\/releases\/tag\/([^/?#]+)/i.exec(redir.url);
+  if (!m) throw new Error('Could not determine latest release tag from GitHub');
+  const tag = decodeURIComponent(m[1]).trim();
+  return {
+    tag,
+    name: tag,
+    publishedAt: new Date().toISOString(),
+    notes: '',
+    url: `https://github.com/${REPO}/releases/tag/${encodeURIComponent(tag)}`,
+    tarball: archiveTarballUrl(tag),
+  };
+}
+
 export async function checkUpdates(force = false): Promise<UpdateCheck> {
   if (!force && cached && Date.now() - cached.at < CHECK_TTL_MS) return cached.data;
   const current = currentVersion();
   try {
-    const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
-      headers: { 'User-Agent': `ultraqueue/${current}`, Accept: 'application/vnd.github+json' },
-    });
-    if (!res.ok) throw new Error(`GitHub API ${res.status}`);
-    const r = (await res.json()) as Record<string, string>;
-    const latest: ReleaseInfo = {
-      tag: r.tag_name,
-      name: r.name,
-      publishedAt: r.published_at,
-      notes: r.body ?? '',
-      url: r.html_url,
-      tarball: r.tarball_url,
+    const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '';
+    const headers: Record<string, string> = {
+      'User-Agent': `ultraqueue/${current}`,
+      Accept: 'application/vnd.github+json',
     };
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    let latest: ReleaseInfo | null = null;
+    try {
+      const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+        headers,
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.ok) {
+        const r = (await res.json()) as Record<string, string>;
+        const tag = r.tag_name;
+        if (tag) {
+          latest = {
+            tag,
+            name: r.name || tag,
+            publishedAt: r.published_at || new Date().toISOString(),
+            notes: r.body ?? '',
+            url: r.html_url || `https://github.com/${REPO}/releases/tag/${encodeURIComponent(tag)}`,
+            // Always use direct github.com archive URL so tarball downloads never hit API rate limits
+            tarball: archiveTarballUrl(tag),
+          };
+        }
+      }
+    } catch { /* fall back below */ }
+
+    if (!latest) {
+      latest = await fetchReleaseFallback(current);
+    }
+
     const data: UpdateCheck = { current, latest, upToDate: !isNewer(latest.tag, current), checkedAt: Date.now() };
     cached = { at: Date.now(), data };
     return data;
