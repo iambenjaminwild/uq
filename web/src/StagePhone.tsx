@@ -2,15 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   mediaUrl,
+  type PartyState,
   type Song,
-  type StageDifficulty,
   type StageMicMode,
   type StageMode,
   type StageState,
 } from './api';
 import { getSocket } from './useParty';
-import { playerId as storedPlayerId, voterName } from './voter';
+import { playerId as storedPlayerId, voterId, voterName } from './voter';
 import {
+  isIOSDevice,
   midiToNoteName,
   startMicCapture,
   type MicCaptureHandle,
@@ -18,74 +19,140 @@ import {
 } from './stagePitch';
 
 const COLORS = ['#ec4899', '#38bdf8', '#a855f7', '#22c55e', '#f59e0b', '#ef4444', '#14b8a6', '#f97316'];
+const AVATARS = ['🎤', '🎸', '🎧', '🌟', '🔥', '👑', '🦊', '🐱', '🦄', '😎', '🤖', '🎵'];
 const REACTIONS = ['🔥', '👏', '❤️', '🎤', '⭐', '🤯'];
 const EMPTY_PITCH: PitchReading = { midi: null, freq: null, clarity: 0, rms: 0, t: 0 };
+
+const MODE_OPTIONS: { id: StageMode; icon: string; name: string; desc: string }[] = [
+  { id: 'karaoke', icon: 'bi-mic-fill', name: 'One at a Time (Solos)', desc: 'Classic solo spotlight' },
+  { id: 'duets', icon: 'bi-people-fill', name: 'Duets Only', desc: 'Split P1 / P2 / Both tracks' },
+  { id: 'duel', icon: 'bi-lightning-charge-fill', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes' },
+  { id: 'battle', icon: 'bi-trophy-fill', name: 'Song Battles', desc: 'Crowd vote & brackets' },
+];
 
 function codeFromHash(): string {
   const m = /[?&]code=([A-Za-z0-9]{4})/i.exec(location.hash);
   return m ? m[1].toUpperCase() : '';
 }
 
+function resizeAvatarFile(file: File, cb: (dataUrl: string) => void) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const size = 192;
+      const c = document.createElement('canvas');
+      c.width = size;
+      c.height = size;
+      const ctx = c.getContext('2d');
+      if (!ctx) return;
+      const side = Math.min(img.width, img.height);
+      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+      cb(c.toDataURL('image/jpeg', 0.8));
+    };
+    img.src = String(reader.result);
+  };
+  reader.readAsDataURL(file);
+}
+
 export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => void }) {
+  const ios = useMemo(() => isIOSDevice(), []);
   const [stage, setStage] = useState<StageState | null>(null);
+  const [party, setParty] = useState<PartyState | null>(null);
   const [code, setCode] = useState(() => codeFromHash());
   const [name, setName] = useState(() => localStorage.getItem('uq-stage-name') || voterName() || '');
   const [color, setColor] = useState(() => localStorage.getItem('uq-stage-color') || COLORS[0]);
+  const [avatar, setAvatar] = useState(() => localStorage.getItem('uq-stage-avatar') || AVATARS[0]);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(() => localStorage.getItem('uq-stage-avatar-url'));
   const [micMode, setMicMode] = useState<StageMicMode>(() => (localStorage.getItem('uq-stage-micmode') as StageMicMode) || 'phone');
   const [myId, setMyId] = useState<string>(() => localStorage.getItem('uq-stage-pid') || storedPlayerId() || '');
   const [joined, setJoined] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // Song select remote controls
+  // Song select remote + UQ Queue integration
+  const [browseTab, setBrowseTab] = useState<'browse' | 'queue'>('browse');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'duets' | 'imported'>('all');
   const [singer1Id, setSinger1Id] = useState('');
   const [singer2Id, setSinger2Id] = useState('');
+  const [queuedNotice, setQueuedNotice] = useState('');
 
-  // Live phone mic streaming & live TV telemetry
+  // Phone mic streaming & tweaks (iOS-boosted gain, sensitivity/gate, latency)
   const [micStreaming, setMicStreaming] = useState(false);
   const [micMuted, setMicMuted] = useState(false);
   const [micTestOn, setMicTestOn] = useState(false);
+  const [tvMicTesting, setTvMicTesting] = useState(false);
+  const [micGain, setMicGain] = useState(() => Number(localStorage.getItem('uq-phone-gain') ?? (ios ? 2.2 : 1.2)) || (ios ? 2.2 : 1.2));
+  const [micGate, setMicGate] = useState(() => Number(localStorage.getItem('uq-phone-gate') ?? (ios ? 0.008 : 0.011)) || 0.01);
+  const [micLatency, setMicLatency] = useState(() => Number(localStorage.getItem('uq-phone-lat') ?? 0) || 0);
+  const [showMicTweaks, setShowMicTweaks] = useState(false);
   const [micErr, setMicErr] = useState('');
   const [pitch, setPitch] = useState<PitchReading>(EMPTY_PITCH);
   const [liveTel, setLiveTel] = useState<{
     lyric: string;
+    targetMidi?: number | null;
     scores: { playerId: string; name: string; total: number; accuracy: number; streak: number; hitting: boolean }[];
   } | null>(null);
 
   const micHandleRef = useRef<MicCaptureHandle | null>(null);
   const micMutedRef = useRef(false);
   micMutedRef.current = micMuted;
+  const micLatencyRef = useRef(micLatency);
+  micLatencyRef.current = micLatency;
+  const fileRef = useRef<HTMLInputElement | null>(null);
 
-  // Connect to live stage state & telemetry
+  // Screen Wake Lock while connected so phone mic stays alive
+  useEffect(() => {
+    if (!joined) return;
+    let sentinel: { release?: () => Promise<void> } | null = null;
+    const lock = async () => {
+      try {
+        const wl = (navigator as unknown as { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock;
+        if (wl) sentinel = await wl.request('screen');
+      } catch { /* ignore */ }
+    };
+    void lock();
+    const onVis = () => { if (document.visibilityState === 'visible') void lock(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      void sentinel?.release?.().catch(() => {});
+    };
+  }, [joined]);
+
+  // Connect to live stage state, UQ party queue, & telemetry
   useEffect(() => {
     api.stageState().then(st => {
       setStage(st);
       if (!code && st.code && codeFromHash()) setCode(st.code);
-      if (myId && st.players.some(p => p.id === myId)) {
-        setJoined(true);
-      }
+      if (myId && st.players.some(p => p.id === myId)) setJoined(true);
     }).catch(() => {});
+    api.party().then(setParty).catch(() => {});
 
     const sock = getSocket();
     const onState = (st: StageState) => {
       setStage(st);
       if (myId && st.players.some(p => p.id === myId)) setJoined(true);
     };
+    const onParty = (p: PartyState) => setParty(p);
     const onLive = (payload: {
       lyric?: string;
+      targetMidi?: number | null;
       scores?: { playerId: string; name: string; total: number; accuracy: number; streak: number; hitting: boolean }[];
     }) => {
       setLiveTel({
         lyric: payload.lyric ?? '',
+        targetMidi: typeof payload.targetMidi === 'number' ? payload.targetMidi : null,
         scores: Array.isArray(payload.scores) ? payload.scores : [],
       });
     };
     sock.on('stage:state', onState);
+    sock.on('party', onParty);
     sock.on('stage:live', onLive);
     return () => {
       sock.off('stage:state', onState);
+      sock.off('party', onParty);
       sock.off('stage:live', onLive);
     };
   }, [myId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -102,7 +169,6 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     stage.activeSingers.some(s => s.playerId === me.id && s.micMode === 'phone')
   );
 
-  // Keep default singer assignments initialized
   useEffect(() => {
     if (!stage?.players.length) return;
     if (!singer1Id || !stage.players.some(p => p.id === singer1Id)) {
@@ -114,6 +180,17 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       setSinger2Id(other?.id ?? '');
     }
   }, [stage?.players, stage?.mode, me?.id, singer1Id, singer2Id]);
+
+  // Apply live mic gain / gate adjustments immediately
+  useEffect(() => {
+    micHandleRef.current?.setGain(micGain);
+    localStorage.setItem('uq-phone-gain', String(micGain));
+  }, [micGain]);
+
+  useEffect(() => {
+    micHandleRef.current?.setNoiseGate(micGate);
+    localStorage.setItem('uq-phone-gate', String(micGate));
+  }, [micGate]);
 
   const stopPhoneMic = () => {
     micHandleRef.current?.stop();
@@ -130,6 +207,8 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       let lastEmit = 0;
       const handle = await startMicCapture({
         stereoSplit: false,
+        gain: micGain,
+        noiseGate: micGate,
         onReading: r => {
           setPitch(r);
           if (!streamToTv || !myId) return;
@@ -141,6 +220,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               midi: micMutedRef.current ? null : r.midi,
               clarity: micMutedRef.current ? 0 : r.clarity,
               rms: micMutedRef.current ? 0 : r.rms,
+              latencyMs: micLatencyRef.current,
             });
           }
         },
@@ -153,7 +233,6 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     }
   };
 
-  // Auto-activate phone mic streaming when this phone is singing on TV!
   useEffect(() => {
     if (amSingingWithPhone && !micStreaming) {
       void startPhoneMic(true);
@@ -164,6 +243,17 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
 
   useEffect(() => () => stopPhoneMic(), []);
 
+  const handlePhotoUpload = (file: File | undefined, syncNow = false) => {
+    if (!file) return;
+    resizeAvatarFile(file, dataUrl => {
+      setAvatarUrl(dataUrl);
+      try { localStorage.setItem('uq-stage-avatar-url', dataUrl); } catch { /* quota */ }
+      if (syncNow && me) {
+        void api.stagePlayer(me.id, { avatarUrl: dataUrl });
+      }
+    });
+  };
+
   const doJoin = async () => {
     setErr('');
     setBusy(true);
@@ -173,12 +263,15 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
         playerId: myId || undefined,
         name: name.trim(),
         color,
+        avatar,
+        avatarUrl,
         micMode,
       });
       setMyId(r.player.id);
       localStorage.setItem('uq-stage-pid', r.player.id);
       localStorage.setItem('uq-stage-name', r.player.name);
       localStorage.setItem('uq-stage-color', r.player.color);
+      localStorage.setItem('uq-stage-avatar', r.player.avatar || avatar);
       localStorage.setItem('uq-stage-micmode', r.player.micMode);
       setStage(r.state);
       setJoined(true);
@@ -215,9 +308,17 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     });
   };
 
+  const addToUqQueue = async (song: Song) => {
+    try {
+      await api.queueAdd(voterId(), me?.name || name || voterName() || 'Guest', song.id);
+      setQueuedNotice(`Added “${song.title}” to Queue!`);
+      window.setTimeout(() => setQueuedNotice(''), 2200);
+    } catch { /* ignore */ }
+  };
+
   const [voteNowMs, setVoteNowMs] = useState(Date.now());
   useEffect(() => {
-    if (stage?.phase !== 'battle-vote') return;
+    if (stage?.phase !== 'battle-vote' && stage?.phase !== 'mode-select') return;
     setVoteNowMs(Date.now());
     const t = window.setInterval(() => setVoteNowMs(Date.now()), 200);
     return () => window.clearInterval(t);
@@ -234,21 +335,33 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     return null;
   }, [stage?.tournament]);
 
-  const launchSelectedSong = () => {
-    if (!focusedSong || !stage) return;
+  const launchSelectedSong = (songOverride?: Song) => {
+    const target = songOverride ?? focusedSong;
+    if (!target || !stage) return;
     if (activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2) {
-      void api.stageTournamentStartMatch({ matchId: activeTournamentMatch.id, songId: focusedSong.id });
+      void api.stageTournamentStartMatch({ matchId: activeTournamentMatch.id, songId: target.id });
       return;
     }
-    const wantTwo = stage.mode === 'duets' || stage.mode === 'duel' || stage.mode === 'battle' || (focusedSong.duet && !!singer2Id);
+    const wantTwo = stage.mode === 'duets' || stage.mode === 'duel' || stage.mode === 'battle' || (target.duet && !!singer2Id);
     const p1 = stage.players.find(p => p.id === singer1Id) ?? me ?? stage.players[0];
     const p2 = wantTwo ? stage.players.find(p => p.id === singer2Id && p.id !== p1?.id) : null;
     const singers = [
-      ...(p1 ? [{ playerId: p1.id, name: p1.name, color: p1.color, part: 1 as const, micMode: p1.micMode }] : []),
-      ...(p2 ? [{ playerId: p2.id, name: p2.name, color: p2.color, part: 2 as const, micMode: p2.micMode }] : []),
+      ...(p1 ? [{ playerId: p1.id, name: p1.name, color: p1.color, avatar: p1.avatar, avatarUrl: p1.avatarUrl, part: 1 as const, micMode: p1.micMode }] : []),
+      ...(p2 ? [{ playerId: p2.id, name: p2.name, color: p2.color, avatar: p2.avatar, avatarUrl: p2.avatarUrl, part: 2 as const, micMode: p2.micMode }] : []),
     ];
-    void api.stageStart({ songId: focusedSong.id, singers, difficulty: stage.difficulty });
+    void api.stageStart({ songId: target.id, singers, difficulty: stage.difficulty });
   };
+
+  // Pitch tuning delta (semitones) vs current target note for live phone guide
+  const pitchDelta = useMemo(() => {
+    if (pitch.midi == null || liveTel?.targetMidi == null) return null;
+    let diff = (pitch.midi - liveTel.targetMidi) % 12;
+    if (diff > 6) diff -= 12;
+    if (diff < -6) diff += 12;
+    return diff;
+  }, [pitch.midi, liveTel?.targetMidi]);
+
+  const queueItems = party?.queue ?? [];
 
   return (
     <div className="stage-phone-root">
@@ -265,7 +378,16 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
         </div>
       </header>
 
-      {/* NOT JOINED YET — JACKBOX ROOM CODE ENTRY */}
+      {/* Hidden file input for photo upload */}
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        style={{ display: 'none' }}
+        onChange={e => handlePhotoUpload(e.target.files?.[0], joined)}
+      />
+
+      {/* NOT JOINED YET — JACKBOX ROOM CODE + UNIFIED AVATAR PICKER */}
       {!joined || !me ? (
         <main className="stage-phone-body stage-phone-join">
           <div className="stage-eyebrow" style={{ textAlign: 'center' }}>ENTER THE ROOM CODE ON THE TV</div>
@@ -288,6 +410,41 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               onChange={e => setName(e.target.value)}
             />
           </label>
+
+          {/* Uniform Profile Photo Upload + Avatar Emoji Picker */}
+          <div className="field">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>Your avatar</span>
+              <button type="button" className="btn small" onClick={() => fileRef.current?.click()}>
+                <i className="bi bi-camera-fill" /> {avatarUrl ? 'Change photo' : 'Upload photo'}
+              </button>
+            </div>
+            <div className="stage-avatar-strip">
+              {avatarUrl && (
+                <button
+                  type="button"
+                  className="stage-av-btn photo active"
+                  title="Tap to remove photo"
+                  onClick={() => {
+                    setAvatarUrl(null);
+                    localStorage.removeItem('uq-stage-avatar-url');
+                  }}
+                >
+                  <img src={avatarUrl} alt="Your photo" />
+                </button>
+              )}
+              {AVATARS.map(a => (
+                <button
+                  key={a}
+                  type="button"
+                  className={`stage-av-btn${!avatarUrl && avatar === a ? ' active' : ''}`}
+                  onClick={() => { setAvatar(a); setAvatarUrl(null); }}
+                >
+                  {a}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <div className="field">
             <span>Pick your colour</span>
@@ -339,14 +496,16 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             {busy ? <><span className="spinner" /> Joining…</> : <><i className="bi bi-door-open-fill" /> JOIN STAGE</>}
           </button>
         </main>
-      ) : stage?.phase === 'lobby' ? (
-        /* LOBBY CONTROLLER */
+      ) : stage?.phase === 'menu' || stage?.phase === 'lobby' ? (
+        /* LOBBY CONTROLLER (PLAYER CUSTOMISATION + MIC SETUP) */
         <main className="stage-phone-body">
           <div className="stage-phone-me-card" style={{ '--pcol': me.color } as React.CSSProperties}>
-            <div className="stage-avatar">{me.name.slice(0, 2).toUpperCase()}</div>
+            <div className="stage-avatar" onClick={() => fileRef.current?.click()} style={{ cursor: 'pointer' }}>
+              {me.avatarUrl ? <img src={me.avatarUrl} alt={me.name} /> : <span>{me.avatar || me.name.slice(0, 2).toUpperCase()}</span>}
+            </div>
             <div className="grow">
               <strong>{me.name} {isVip && <span className="stage-vip-pill">👑 VIP</span>}</strong>
-              <span className="muted small">Connected to room {stage.code}</span>
+              <span className="muted small">Room {stage.code} · Tap avatar to change photo</span>
             </div>
             <button
               type="button"
@@ -395,10 +554,10 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             </div>
 
             {me.micMode === 'phone' && (
-              <div style={{ marginTop: 10 }}>
+              <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {!micTestOn ? (
                   <button type="button" className="btn small" onClick={() => void startPhoneMic(false)}>
-                    <i className="bi bi-soundwave" /> Test my phone mic
+                    <i className="bi bi-soundwave" /> Test my phone mic {ios ? '(iOS Boost On)' : ''}
                   </button>
                 ) : (
                   <div className="stage-mic-meter-row">
@@ -408,86 +567,141 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                     <button type="button" className="btn small" onClick={stopPhoneMic}>Stop</button>
                   </div>
                 )}
-                {micErr && <div className="notice error" style={{ marginTop: 8 }}>{micErr}</div>}
+                <button type="button" className="btn small" onClick={() => setShowMicTweaks(v => !v)}>
+                  <i className="bi bi-sliders" /> {showMicTweaks ? 'Hide Mic Tweaks' : 'Phone Mic Tweaks'}
+                </button>
+                {showMicTweaks && (
+                  <div className="stage-mic-tweaks">
+                    <label className="field">
+                      <span>Mic Boost ({micGain.toFixed(1)}×){ios ? ' · iOS boosted' : ''}</span>
+                      <input type="range" min={0.5} max={3.5} step={0.1} value={micGain} onChange={e => setMicGain(Number(e.target.value))} />
+                    </label>
+                    <label className="field">
+                      <span>Noise Gate ({Math.round(micGate * 1000)}) — lower = more sensitive</span>
+                      <input type="range" min={0.004} max={0.04} step={0.002} value={micGate} onChange={e => setMicGate(Number(e.target.value))} />
+                    </label>
+                    <label className="field">
+                      <span>Sync Offset ({micLatency} ms)</span>
+                      <input
+                        type="range" min={-150} max={250} step={10} value={micLatency}
+                        onChange={e => { const v = Number(e.target.value); setMicLatency(v); localStorage.setItem('uq-phone-lat', String(v)); }}
+                      />
+                    </label>
+                  </div>
+                )}
+                {micErr && <div className="notice error">{micErr}</div>}
+              </div>
+            )}
+
+            {(me.micMode === 'tv-1' || me.micMode === 'tv-2') && (
+              <div style={{ marginTop: 10 }}>
+                <button
+                  type="button"
+                  className={`btn small${tvMicTesting ? ' primary' : ''}`}
+                  onClick={() => {
+                    const next = !tvMicTesting;
+                    setTvMicTesting(next);
+                    getSocket().emit('stage:test-mic', {
+                      slot: me.micMode === 'tv-2' ? 2 : 1,
+                      enabled: next,
+                      from: me.name,
+                    });
+                  }}
+                >
+                  <i className="bi bi-volume-up-fill" />{' '}
+                  {tvMicTesting ? 'Stop TV USB Mic Test' : `Test TV USB Mic ${me.micMode === 'tv-2' ? '2' : '1'} Feedback`}
+                </button>
               </div>
             )}
           </div>
 
           {isVip ? (
-            <div className="settings-card">
-              <h4 className="settings-card-title">👑 VIP Controls</h4>
-              <div className="stage-phone-mode-list">
-                {([
-                  ['karaoke', 'bi-mic-fill', 'Normal Karaoke'],
-                  ['duets', 'bi-people-fill', 'Duets Only'],
-                  ['duel', 'bi-lightning-charge-fill', '1v1 Pitch Duel'],
-                  ['battle', 'bi-trophy-fill', 'Song Battles'],
-                ] as [StageMode, string, string][]).map(([m, ic, lbl]) => (
-                  <button
-                    key={m}
-                    type="button"
-                    className={`chip${stage.mode === m ? ' active' : ''}`}
-                    onClick={() => void api.stageMode(m, stage.difficulty)}
-                  >
-                    <i className={`bi ${ic}`} /> {lbl}
-                  </button>
-                ))}
-              </div>
-              <div className="stage-phone-mode-list" style={{ marginTop: 8 }}>
-                {(['easy', 'medium', 'hard'] as StageDifficulty[]).map(d => (
-                  <button
-                    key={d}
-                    type="button"
-                    className={`chip${stage.difficulty === d ? ' active' : ''}`}
-                    onClick={() => void api.stageMode(stage.mode, d)}
-                  >
-                    {d[0].toUpperCase() + d.slice(1)}
-                  </button>
-                ))}
-              </div>
-              {stage.mode === 'battle' ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 14 }}>
-                  <button
-                    type="button"
-                    className="stage-big-btn"
-                    style={{ width: '100%', justifyContent: 'center' }}
-                    disabled={playableSongs.length < 2}
-                    onClick={() => void api.stageBattleStart({ count: 2, seconds: 15 })}
-                  >
-                    <i className="bi bi-dice-5-fill" /> Song Vote Showdown
-                  </button>
-                  <button
-                    type="button"
-                    className="stage-big-btn gold"
-                    style={{ width: '100%', justifyContent: 'center' }}
-                    disabled={playableSongs.length === 0}
-                    onClick={() => void api.stageTournamentCreate({ shuffle: true })}
-                  >
-                    <i className="bi bi-trophy-fill" /> Start Tournament Bracket
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className="stage-big-btn"
-                  style={{ width: '100%', justifyContent: 'center', marginTop: 14 }}
-                  onClick={() => {
-                    const firstId = playableSongs[0]?.id ?? null;
-                    if (firstId) mirrorToTv({ songId: firstId, filter: stage.mode === 'duets' ? 'duets' : 'all', query: '' });
-                    void api.stagePhase('select');
-                  }}
-                >
-                  <i className="bi bi-collection-play-fill" /> Pick Songs on TV →
-                </button>
-              )}
-            </div>
+            <button
+              type="button"
+              className="stage-big-btn"
+              style={{ width: '100%', justifyContent: 'center' }}
+              onClick={() => void api.stagePhase(stage.settings.showIntroTutorial ? 'intro' : 'mode-select')}
+            >
+              <i className="bi bi-play-circle-fill" /> Everybody&apos;s In — Choose Mode →
+            </button>
           ) : (
             <div className="notice" style={{ textAlign: 'center' }}>
-              Waiting for the <strong>👑 VIP</strong> to pick a game mode and start…
+              Waiting for the <strong>👑 VIP</strong> to start the show…
             </div>
           )}
         </main>
-      ) : stage?.phase === 'battle-vote' && stage.battleVote ? (() => {
+      ) : stage?.phase === 'intro' ? (
+        /* INTRO TUTORIAL WATCH SCREEN */
+        <main className="stage-phone-body" style={{ textAlign: 'center', justifyContent: 'center' }}>
+          <div className="settings-card">
+            <div style={{ fontSize: 48 }}>🎙️</div>
+            <h3>Eyes on the TV!</h3>
+            <p className="muted small">Tony Treble is welcoming everyone to UQ Stage…</p>
+            {isVip && (
+              <button
+                type="button"
+                className="stage-big-btn"
+                style={{ width: '100%', justifyContent: 'center', marginTop: 10 }}
+                onClick={() => void api.stagePhase('mode-select')}
+              >
+                Skip Intro →
+              </button>
+            )}
+          </div>
+        </main>
+      ) : stage?.phase === 'mode-select' ? (() => {
+        /* GAME MODE SELECT OR LIVE MODE VOTING ON PHONE */
+        const mv = stage.modeVote;
+        const secs = mv ? Math.max(0, Math.ceil((mv.endsAt - voteNowMs) / 1000)) : 0;
+        const myVote = mv?.votes[me.id] ?? null;
+        return (
+          <main className="stage-phone-body">
+            <div className="stage-phone-battle-head">
+              <div>
+                <div className="stage-eyebrow">{mv ? 'VOTE FOR GAME MODE' : 'CHOOSE GAME MODE'}</div>
+                <strong style={{ fontSize: 18 }}>
+                  {mv ? (mv.winnerMode ? '🏆 Mode Selected!' : 'Tap your favourite mode!') : (isVip ? 'Pick a mode to play' : 'Eyes on the TV…')}
+                </strong>
+              </div>
+              {mv && <div className={`stage-phone-vote-clock${secs <= 5 ? ' urgent' : ''}`}>{mv.winnerMode ? 'GO!' : `${secs}s`}</div>}
+            </div>
+
+            <div className="stage-phone-vote-cards">
+              {MODE_OPTIONS.map(m => {
+                const picked = mv ? myVote === m.id : stage.mode === m.id;
+                const canTap = !!mv || isVip;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={!canTap || !!mv?.winnerMode}
+                    className={`stage-phone-vote-card${picked ? ' picked' : ''}`}
+                    onClick={() => {
+                      if (mv) {
+                        void api.stageModeVoteCast(me.id, me.name, m.id);
+                      } else if (isVip) {
+                        void api.stageMode(m.id, stage.difficulty);
+                        const firstId = playableSongs[0]?.id ?? null;
+                        if (firstId) mirrorToTv({ songId: firstId, filter: m.id === 'duets' ? 'duets' : 'all', query: '' });
+                        void api.stagePhase('select');
+                      }
+                    }}
+                  >
+                    <div className="stage-phone-vote-top">
+                      <span className="stage-phone-vote-thumb ph"><i className={`bi ${m.icon}`} /></span>
+                      <div className="grow" style={{ textAlign: 'left' }}>
+                        <strong>{m.name}</strong>
+                        <span className="muted small">{m.desc}</span>
+                      </div>
+                      {picked && <span className="stage-vote-picked-tag">✓</span>}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </main>
+        );
+      })() : stage?.phase === 'battle-vote' && stage.battleVote ? (() => {
         /* PHONE AUDIENCE SONG BATTLE VOTING */
         const bv = stage.battleVote;
         const secsLeft = Math.max(0, Math.ceil((bv.endsAt - voteNowMs) / 1000));
@@ -578,7 +792,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                   <button
                     type="button"
                     className="btn small"
-                    onClick={() => void api.stagePhase(stage.tournament ? 'bracket' : 'lobby')}
+                    onClick={() => void api.stagePhase(stage.tournament ? 'bracket' : 'mode-select')}
                   >
                     Cancel
                   </button>
@@ -616,9 +830,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
 
             {!trn.champion && activeM && activeM.p1 && activeM.p2 && canLaunch && (
               <div className="settings-card">
-                <h4 className="settings-card-title">
-                  {isVip ? '👑 Launch Next Match' : '🎤 Start Your Match'}
-                </h4>
+                <h4 className="settings-card-title">{isVip ? '👑 Launch Next Match' : '🎤 Start Your Match'}</h4>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <button
                     type="button"
@@ -686,106 +898,147 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                 })}
               </div>
             </div>
-
-            {isVip && (
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn small"
-                  style={{ flex: 1, justifyContent: 'center' }}
-                  onClick={() => void api.stageTournamentCreate({ shuffle: true })}
-                >
-                  <i className="bi bi-shuffle" /> New Bracket
-                </button>
-                <button
-                  type="button"
-                  className="btn small"
-                  style={{ flex: 1, justifyContent: 'center' }}
-                  onClick={() => void api.stageTournamentClear()}
-                >
-                  Back to Lobby
-                </button>
-              </div>
-            )}
           </main>
         );
       })() : stage?.phase === 'select' ? (
-        /* PHONE SONG SELECT REMOTE (MIRRORS LIVE TO TV CAROUSEL) */
+        /* PHONE SONG SELECT + INTEGRATED UQ QUEUE */
         <main className="stage-phone-select">
           {activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2 && (
             <div className="stage-phone-match-pill hot" style={{ marginBottom: 8 }}>
               🏆 Pick song for <strong>{activeTournamentMatch.p1.name}</strong> vs <strong>{activeTournamentMatch.p2.name}</strong>
             </div>
           )}
-          <div className="stage-phone-search">
-            <input
-              type="search"
-              placeholder="Search songs to glide TV carousel…"
-              value={query}
-              onChange={e => {
-                const next = e.target.value;
-                setQuery(next);
-                mirrorToTv({ query: next });
-              }}
-            />
-            <div className="stage-phone-mode-list">
-              {([
-                ['all', 'All'],
-                ['duets', 'Duets'],
-                ['imported', 'Imported'],
-              ] as const).map(([f, lbl]) => (
-                <button
-                  key={f}
-                  type="button"
-                  className={`chip${filter === f ? ' active' : ''}`}
-                  onClick={() => {
-                    setFilter(f);
-                    mirrorToTv({ filter: f });
-                  }}
-                >
-                  {lbl}
-                </button>
-              ))}
-              {isVip && !activeTournamentMatch && playableSongs.length >= 2 && (
-                <button
-                  type="button"
-                  className="chip"
-                  onClick={() => void api.stageBattleStart({ count: 2, seconds: 15 })}
-                >
-                  <i className="bi bi-dice-5-fill" /> Crowd Vote
-                </button>
-              )}
+
+          {/* Unified Browse / Queue switcher */}
+          <div className="stage-phone-subtabs">
+            <button
+              type="button"
+              className={`stage-subtab${browseTab === 'browse' ? ' active' : ''}`}
+              onClick={() => setBrowseTab('browse')}
+            >
+              <i className="bi bi-search" /> Browse Songs
+            </button>
+            <button
+              type="button"
+              className={`stage-subtab${browseTab === 'queue' ? ' active' : ''}`}
+              onClick={() => setBrowseTab('queue')}
+            >
+              <i className="bi bi-music-note-list" /> UQ Queue ({queueItems.length})
+            </button>
+          </div>
+
+          {queuedNotice && <div className="notice" style={{ marginBottom: 8, textAlign: 'center' }}>{queuedNotice}</div>}
+
+          {browseTab === 'queue' ? (
+            <div className="stage-phone-song-list">
+              {queueItems.length === 0 ? (
+                <div className="notice" style={{ textAlign: 'center', marginTop: 12 }}>
+                  Queue is empty — tap <strong>+ Queue</strong> on any song while browsing!
+                </div>
+              ) : queueItems.map((q, idx) => {
+                const song = q.song ?? songs.find(s => s.id === q.songId) ?? null;
+                return (
+                  <div key={`${q.songId}-${q.addedAt}-${idx}`} className="stage-phone-song-row">
+                    <span className="stage-queue-num">{idx + 1}</span>
+                    <span className="grow">
+                      <strong>{q.mystery ? '??? Mystery Song' : (song?.title ?? 'Song')}</strong>
+                      <span className="muted small">
+                        {q.mystery ? 'Hidden until play' : (song?.artist ?? '')} · Added by {q.addedBy}
+                      </span>
+                    </span>
+                    {song && (
+                      <button
+                        type="button"
+                        className="btn small primary"
+                        onClick={() => launchSelectedSong(song)}
+                      >
+                        <i className="bi bi-mic-fill" /> Sing
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
-          </div>
-
-          <div className="stage-phone-song-list">
-            {playableSongs.slice(0, 120).map(s => {
-              const active = focusedSong?.id === s.id;
-              const cov = s.hasCover ? mediaUrl(s.id, 'cover') : null;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  className={`stage-phone-song-row${active ? ' active' : ''}`}
-                  onClick={() => mirrorToTv({ songId: s.id })}
-                >
-                  {cov ? (
-                    <img src={cov} alt="" className="stage-phone-song-thumb" />
-                  ) : (
-                    <span className="stage-phone-song-thumb ph"><i className="bi bi-music-note" /></span>
+          ) : (
+            <>
+              <div className="stage-phone-search">
+                <input
+                  type="search"
+                  placeholder="Search UQ library (glides TV carousel)…"
+                  value={query}
+                  onChange={e => {
+                    const next = e.target.value;
+                    setQuery(next);
+                    mirrorToTv({ query: next });
+                  }}
+                />
+                <div className="stage-phone-mode-list">
+                  {([
+                    ['all', 'All'],
+                    ['duets', 'Duets'],
+                    ['imported', 'Imported'],
+                  ] as const).map(([f, lbl]) => (
+                    <button
+                      key={f}
+                      type="button"
+                      className={`chip${filter === f ? ' active' : ''}`}
+                      onClick={() => {
+                        setFilter(f);
+                        mirrorToTv({ filter: f });
+                      }}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                  {isVip && !activeTournamentMatch && playableSongs.length >= 2 && (
+                    <button
+                      type="button"
+                      className="chip"
+                      onClick={() => void api.stageBattleStart({ count: 2, seconds: 15 })}
+                    >
+                      <i className="bi bi-dice-5-fill" /> Crowd Vote
+                    </button>
                   )}
-                  <span className="grow">
-                    <strong>{s.title}</strong>
-                    <span className="muted small">{s.artist}{s.year ? ` · ${s.year}` : ''}</span>
-                  </span>
-                  {s.duet && <span className="badge duet">DUET</span>}
-                  {active && <span className="stage-on-tv-tag">ON TV</span>}
-                </button>
-              );
-            })}
-          </div>
+                </div>
+              </div>
 
-          {focusedSong && (
+              <div className="stage-phone-song-list">
+                {playableSongs.slice(0, 120).map(s => {
+                  const active = focusedSong?.id === s.id;
+                  const cov = s.hasCover ? mediaUrl(s.id, 'cover') : null;
+                  return (
+                    <div
+                      key={s.id}
+                      className={`stage-phone-song-row${active ? ' active' : ''}`}
+                      onClick={() => mirrorToTv({ songId: s.id })}
+                    >
+                      {cov ? (
+                        <img src={cov} alt="" className="stage-phone-song-thumb" />
+                      ) : (
+                        <span className="stage-phone-song-thumb ph"><i className="bi bi-music-note" /></span>
+                      )}
+                      <span className="grow">
+                        <strong>{s.title}</strong>
+                        <span className="muted small">{s.artist}{s.year ? ` · ${s.year}` : ''}</span>
+                      </span>
+                      {s.duet && <span className="badge duet">DUET</span>}
+                      {active && <span className="stage-on-tv-tag">ON TV</span>}
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title="Add to UQ Queue"
+                        onClick={e => { e.stopPropagation(); void addToUqQueue(s); }}
+                      >
+                        <i className="bi bi-plus-circle" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {focusedSong && browseTab === 'browse' && (
             <div className="stage-phone-launch-bar">
               {!activeTournamentMatch && (
                 <div className="stage-phone-launch-singers">
@@ -812,7 +1065,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                 type="button"
                 className="stage-big-btn"
                 style={{ width: '100%', justifyContent: 'center' }}
-                onClick={launchSelectedSong}
+                onClick={() => launchSelectedSong()}
               >
                 <i className="bi bi-mic-fill" />{' '}
                 {activeTournamentMatch ? `Duel on “${focusedSong.title}”!` : `Sing “${focusedSong.title}” on TV!`}
@@ -825,12 +1078,24 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
         <main className="stage-phone-body">
           {amSingingWithPhone && (
             <div className="stage-phone-mic-hero" style={{ '--pcol': me.color } as React.CSSProperties}>
-              <div className="stage-eyebrow">LIVE WIRELESS MIC</div>
+              <div className="stage-eyebrow">LIVE WIRELESS MIC {ios ? '· iOS BOOST' : ''}</div>
               <div className="stage-phone-tuner-note">{micMuted ? 'MUTED' : midiToNoteName(pitch.midi)}</div>
               <div className="stage-mic-bar lg">
                 <div style={{ width: `${micMuted ? 0 : Math.min(100, Math.round(pitch.rms * 420))}%` }} />
               </div>
-              <div className="actions" style={{ justifyContent: 'center', margin: '10px 0 0' }}>
+
+              {/* Live Flat / On-Pitch / Sharp accuracy guide */}
+              {!micMuted && pitchDelta !== null && (
+                <div className="stage-pitch-guide">
+                  <span>♭ Flat</span>
+                  <strong className={Math.abs(pitchDelta) <= 1 ? 'on-pitch' : ''}>
+                    {Math.abs(pitchDelta) <= 1 ? '✓ ON PITCH!' : pitchDelta < 0 ? '↑ Sing Higher' : '↓ Sing Lower'}
+                  </strong>
+                  <span>♯ Sharp</span>
+                </div>
+              )}
+
+              <div className="actions" style={{ justifyContent: 'center', margin: '10px 0 0', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className={`btn small${micMuted ? ' danger' : ''}`}
@@ -839,12 +1104,28 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                   <i className={`bi ${micMuted ? 'bi-mic-mute-fill' : 'bi-mic-fill'}`} />
                   {micMuted ? 'Unmute Mic' : 'Mute Mic'}
                 </button>
+                <button type="button" className="btn small" onClick={() => setShowMicTweaks(v => !v)}>
+                  <i className="bi bi-sliders" /> Boost ({micGain.toFixed(1)}×)
+                </button>
                 {!micStreaming && (
                   <button type="button" className="btn small primary" onClick={() => void startPhoneMic(true)}>
                     Enable Mic
                   </button>
                 )}
               </div>
+
+              {showMicTweaks && (
+                <div className="stage-mic-tweaks" style={{ marginTop: 10 }}>
+                  <label className="field">
+                    <span>Mic Boost ({micGain.toFixed(1)}×)</span>
+                    <input type="range" min={0.5} max={3.5} step={0.1} value={micGain} onChange={e => setMicGain(Number(e.target.value))} />
+                  </label>
+                  <label className="field">
+                    <span>Sensitivity Gate ({Math.round(micGate * 1000)})</span>
+                    <input type="range" min={0.004} max={0.04} step={0.002} value={micGate} onChange={e => setMicGate(Number(e.target.value))} />
+                  </label>
+                </div>
+              )}
               {micErr && <div className="notice error" style={{ marginTop: 8 }}>{micErr}</div>}
             </div>
           )}
@@ -992,9 +1273,9 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                 type="button"
                 className="btn"
                 style={{ width: '100%', justifyContent: 'center' }}
-                onClick={() => void api.stagePhase('lobby')}
+                onClick={() => void api.stagePhase('mode-select')}
               >
-                Back to Lobby
+                Switch Game Mode
               </button>
             </div>
           ) : (

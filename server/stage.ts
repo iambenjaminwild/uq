@@ -6,15 +6,34 @@
  * singing state, and end-of-song USDX-scale results.
  */
 
-export type StagePhase = 'lobby' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results';
+export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results';
 export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames';
+export type StagePlayStyle = 'party' | 'manual';
 export type StageDifficulty = 'easy' | 'medium' | 'hard';
 export type StageMicMode = 'phone' | 'tv-1' | 'tv-2' | 'none';
+
+export interface StageSettings {
+  narratorEnabled: boolean;
+  showIntroTutorial: boolean;
+  modeVotingEnabled: boolean;
+  micMonitorEnabled: boolean;
+  micMonitorVolume: number;
+  songPreviewEnabled: boolean;
+}
+
+export interface StageModeVote {
+  votes: Record<string, StageMode>;
+  voterNames: Record<string, string>;
+  endsAt: number;
+  winnerMode: StageMode | null;
+}
 
 export interface StagePlayer {
   id: string;
   name: string;
   color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
   vip: boolean;
   ready: boolean;
   micMode: StageMicMode;
@@ -26,6 +45,8 @@ export interface StageActiveSinger {
   playerId: string;
   name: string;
   color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
   part: 1 | 2;
   micMode: StageMicMode;
 }
@@ -34,6 +55,8 @@ export interface StageResultEntry {
   playerId: string;
   name: string;
   color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
   part: 1 | 2;
   noteScore: number;
   goldenScore: number;
@@ -92,6 +115,8 @@ export interface StageTournamentSlot {
   playerId: string;
   name: string;
   color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
   micMode: StageMicMode;
 }
 
@@ -121,9 +146,12 @@ export interface StageTournament {
 export interface StageState {
   code: string;
   active: boolean;
+  playStyle: StagePlayStyle;
   phase: StagePhase;
   mode: StageMode;
   difficulty: StageDifficulty;
+  settings: StageSettings;
+  modeVote: StageModeVote | null;
   players: StagePlayer[];
   carousel: StageCarouselState;
   playingSongId: string | null;
@@ -139,6 +167,16 @@ export interface StageState {
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PLAYER_COLORS = ['#ec4899', '#38bdf8', '#a855f7', '#22c55e', '#f59e0b', '#ef4444', '#14b8a6', '#f97316'];
+const PLAYER_AVATARS = ['🎤', '🎸', '🌟', '🔥', '👑', '🦄', '🦊', '🤖', '🐱', '⚡', '🎧', '🪩'];
+
+const DEFAULT_STAGE_SETTINGS: StageSettings = {
+  narratorEnabled: true,
+  showIntroTutorial: true,
+  modeVotingEnabled: false,
+  micMonitorEnabled: false,
+  micMonitorVolume: 0.65,
+  songPreviewEnabled: true,
+};
 
 function genRoomCode(): string {
   let out = '';
@@ -154,19 +192,23 @@ export class StageRoom {
   private countdownTimer: ReturnType<typeof setTimeout> | null = null;
   private battleTimer: ReturnType<typeof setTimeout> | null = null;
   private battleLaunchTimer: ReturnType<typeof setTimeout> | null = null;
+  private modeVoteTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(onChange: (s: StageState) => void) {
     this.onChange = onChange;
     this.state = this.makeFreshState();
   }
 
-  private makeFreshState(): StageState {
+  private makeFreshState(keepSettings?: StageSettings): StageState {
     return {
       code: genRoomCode(),
       active: false,
-      phase: 'lobby',
+      playStyle: 'party',
+      phase: 'menu',
       mode: 'karaoke',
       difficulty: 'medium',
+      settings: keepSettings ? { ...keepSettings } : { ...DEFAULT_STAGE_SETTINGS },
+      modeVote: null,
       players: [],
       carousel: {
         songId: null,
@@ -207,11 +249,23 @@ export class StageRoom {
       clearTimeout(this.battleLaunchTimer);
       this.battleLaunchTimer = null;
     }
+    if (this.modeVoteTimer) {
+      clearTimeout(this.modeVoteTimer);
+      this.modeVoteTimer = null;
+    }
   }
 
   snapshot(): StageState {
     return {
       ...this.state,
+      settings: { ...this.state.settings },
+      modeVote: this.state.modeVote
+        ? {
+            ...this.state.modeVote,
+            votes: { ...this.state.modeVote.votes },
+            voterNames: { ...this.state.modeVote.voterNames },
+          }
+        : null,
       players: this.state.players.map(p => ({ ...p })),
       carousel: { ...this.state.carousel },
       activeSingers: this.state.activeSingers.map(s => ({ ...s })),
@@ -252,14 +306,67 @@ export class StageRoom {
     return this.snapshot();
   }
 
+  /** Close the TV stage so UQ hides the live Stage banner. */
+  closeTV(): StageState {
+    this.clearCountdown();
+    this.clearBattleTimers();
+    this.state.active = false;
+    this.state.phase = 'menu';
+    this.state.playingSongId = null;
+    this.state.paused = false;
+    this.emit();
+    return this.snapshot();
+  }
+
+  setPlayStyle(playStyle: StagePlayStyle): StageState {
+    this.clearCountdown();
+    this.clearBattleTimers();
+    this.state.active = true;
+    this.state.playStyle = playStyle;
+    if (playStyle === 'manual') {
+      // Manual USB-mic mode: seed 2 local couch singers if empty and jump straight to mode/song select
+      if (this.state.players.length === 0) {
+        const now = Date.now();
+        this.state.players = [
+          { id: 'tv-p1', name: 'Mic 1', color: PLAYER_COLORS[0], avatar: '🎤', avatarUrl: null, vip: true, ready: true, micMode: 'tv-1', joinedAt: now, lastSeen: now },
+          { id: 'tv-p2', name: 'Mic 2', color: PLAYER_COLORS[1], avatar: '🎸', avatarUrl: null, vip: false, ready: true, micMode: 'tv-2', joinedAt: now, lastSeen: now },
+        ];
+      }
+      this.state.phase = 'mode-select';
+    } else {
+      this.state.phase = 'lobby';
+    }
+    this.emit();
+    return this.snapshot();
+  }
+
+  updateSettings(patch: Partial<StageSettings>): StageState {
+    const inPlay = this.state.phase === 'singing' || this.state.phase === 'countdown';
+    if (patch.narratorEnabled !== undefined) this.state.settings.narratorEnabled = !!patch.narratorEnabled;
+    if (patch.micMonitorEnabled !== undefined) this.state.settings.micMonitorEnabled = !!patch.micMonitorEnabled;
+    if (typeof patch.micMonitorVolume === 'number' && Number.isFinite(patch.micMonitorVolume)) {
+      this.state.settings.micMonitorVolume = Math.max(0, Math.min(1, patch.micMonitorVolume));
+    }
+    if (patch.songPreviewEnabled !== undefined) this.state.settings.songPreviewEnabled = !!patch.songPreviewEnabled;
+    // These two affect pre-song flow so they are locked while actively singing
+    if (!inPlay) {
+      if (patch.showIntroTutorial !== undefined) this.state.settings.showIntroTutorial = !!patch.showIntroTutorial;
+      if (patch.modeVotingEnabled !== undefined) this.state.settings.modeVotingEnabled = !!patch.modeVotingEnabled;
+    }
+    this.emit();
+    return this.snapshot();
+  }
+
   reset(keepPlayers = false): StageState {
     this.clearCountdown();
     this.clearBattleTimers();
     const prevPlayers = keepPlayers
       ? this.state.players.map((p, idx) => ({ ...p, ready: false, vip: idx === 0 }))
       : [];
-    this.state = this.makeFreshState();
+    const prevSettings = { ...this.state.settings };
+    this.state = this.makeFreshState(prevSettings);
     this.state.active = true;
+    this.state.phase = 'lobby';
     this.state.players = prevPlayers;
     this.emit();
     return this.snapshot();
@@ -270,6 +377,8 @@ export class StageRoom {
     playerId?: string;
     name: string;
     color?: string;
+    avatar?: string;
+    avatarUrl?: string | null;
     micMode?: StageMicMode;
     bypassCode?: boolean;
   }): { ok: true; player: StagePlayer; state: StageState } | { ok: false; error: string } {
@@ -289,6 +398,8 @@ export class StageRoom {
     if (existing) {
       existing.name = cleanName;
       if (opts.color) existing.color = opts.color;
+      if (opts.avatar) existing.avatar = opts.avatar.slice(0, 8);
+      if (opts.avatarUrl !== undefined) existing.avatarUrl = opts.avatarUrl;
       if (opts.micMode) existing.micMode = opts.micMode;
       existing.lastSeen = now;
       if (!this.state.players.some(p => p.vip)) existing.vip = true;
@@ -300,11 +411,17 @@ export class StageRoom {
     const pickColor = opts.color
       || PLAYER_COLORS.find(c => !usedColors.has(c))
       || PLAYER_COLORS[this.state.players.length % PLAYER_COLORS.length];
+    const usedAvatars = new Set(this.state.players.map(p => p.avatar).filter(Boolean));
+    const pickAvatar = opts.avatar?.slice(0, 8)
+      || PLAYER_AVATARS.find(a => !usedAvatars.has(a))
+      || PLAYER_AVATARS[this.state.players.length % PLAYER_AVATARS.length];
 
     const player: StagePlayer = {
       id,
       name: cleanName,
       color: pickColor,
+      avatar: pickAvatar,
+      avatarUrl: opts.avatarUrl ?? null,
       vip: this.state.players.length === 0,
       ready: false,
       micMode: opts.micMode ?? 'phone',
@@ -328,12 +445,14 @@ export class StageRoom {
     return this.snapshot();
   }
 
-  updatePlayer(playerId: string, patch: { ready?: boolean; micMode?: StageMicMode; color?: string; vip?: boolean }): StageState {
+  updatePlayer(playerId: string, patch: { ready?: boolean; micMode?: StageMicMode; color?: string; avatar?: string; avatarUrl?: string | null; vip?: boolean }): StageState {
     const p = this.state.players.find(x => x.id === playerId);
     if (!p) return this.snapshot();
     if (patch.ready !== undefined) p.ready = !!patch.ready;
     if (patch.micMode) p.micMode = patch.micMode;
     if (patch.color) p.color = patch.color;
+    if (patch.avatar) p.avatar = patch.avatar.slice(0, 8);
+    if (patch.avatarUrl !== undefined) p.avatarUrl = patch.avatarUrl;
     if (patch.vip) {
       for (const other of this.state.players) other.vip = other.id === playerId;
     }
@@ -364,15 +483,91 @@ export class StageRoom {
     if (phase !== 'battle-vote') {
       this.state.battleVote = null;
     }
-    if (phase === 'lobby' || phase === 'select' || phase === 'bracket') {
+    if (phase !== 'mode-select') {
+      this.state.modeVote = null;
+    }
+    if (phase === 'mode-select' && this.state.settings.modeVotingEnabled && this.state.playStyle === 'party') {
+      this.startModeVote(15);
+      return this.snapshot();
+    }
+    if (phase === 'menu' || phase === 'lobby' || phase === 'intro' || phase === 'mode-select' || phase === 'select' || phase === 'bracket') {
       this.state.playingSongId = null;
       this.state.countdownEndsAt = null;
       this.state.startedAt = null;
       this.state.paused = false;
-      if (phase === 'lobby') {
+      if (phase === 'lobby' || phase === 'menu') {
         this.state.results = null;
       }
     }
+    this.emit();
+    return this.snapshot();
+  }
+
+  startModeVote(seconds = 15): StageState {
+    this.clearBattleTimers();
+    const secs = Math.max(6, Math.min(45, Math.round(seconds)));
+    this.state.phase = 'mode-select';
+    this.state.modeVote = {
+      votes: {},
+      voterNames: {},
+      endsAt: Date.now() + secs * 1000,
+      winnerMode: null,
+    };
+    this.emit();
+    this.modeVoteTimer = setTimeout(() => {
+      this.modeVoteTimer = null;
+      if (this.state.phase === 'mode-select' && this.state.modeVote && !this.state.modeVote.winnerMode) {
+        this.resolveModeVote();
+      }
+    }, secs * 1000);
+    return this.snapshot();
+  }
+
+  castModeVote(voterId: string, voterName: string, mode: StageMode): StageState {
+    const mv = this.state.modeVote;
+    if (this.state.phase !== 'mode-select' || !mv || mv.winnerMode) return this.snapshot();
+    if (!['karaoke', 'duets', 'duel', 'battle'].includes(mode)) return this.snapshot();
+    const cleanId = String(voterId || '').trim() || `anon-${Math.random().toString(36).slice(2, 6)}`;
+    mv.votes[cleanId] = mode;
+    mv.voterNames[cleanId] = String(voterName || 'Player').trim().slice(0, 24);
+    this.emit();
+    const joinedIds = this.state.players.map(p => p.id);
+    if (joinedIds.length > 0 && joinedIds.every(id => !!mv.votes[id])) {
+      this.clearBattleTimers();
+      mv.endsAt = Date.now() + 900;
+      this.modeVoteTimer = setTimeout(() => {
+        this.modeVoteTimer = null;
+        if (this.state.phase === 'mode-select' && this.state.modeVote && !this.state.modeVote.winnerMode) {
+          this.resolveModeVote();
+        }
+      }, 900);
+      this.emit();
+    }
+    return this.snapshot();
+  }
+
+  resolveModeVote(): StageState {
+    const mv = this.state.modeVote;
+    if (!mv || mv.winnerMode) return this.snapshot();
+    this.clearBattleTimers();
+    const candidates: StageMode[] = ['karaoke', 'duets', 'duel', 'battle'];
+    const counts = new Map<StageMode, number>(candidates.map(m => [m, 0]));
+    for (const m of Object.values(mv.votes)) {
+      if (counts.has(m)) counts.set(m, (counts.get(m) ?? 0) + 1);
+    }
+    let best = -1;
+    let leaders: StageMode[] = [];
+    for (const m of candidates) {
+      const c = counts.get(m) ?? 0;
+      if (c > best) { best = c; leaders = [m]; }
+      else if (c === best) leaders.push(m);
+    }
+    const winner = leaders[Math.floor(Math.random() * leaders.length)] ?? 'karaoke';
+    mv.winnerMode = winner;
+    mv.endsAt = Date.now();
+    this.state.mode = winner;
+    if (winner === 'duets') this.state.carousel.filter = 'duets';
+    else if (this.state.carousel.filter === 'duets') this.state.carousel.filter = 'all';
     this.emit();
     return this.snapshot();
   }
@@ -579,7 +774,7 @@ export class StageRoom {
       pool = opts.playerIds
         .map(id => this.state.players.find(p => p.id === id))
         .filter((p): p is StagePlayer => !!p)
-        .map(p => ({ playerId: p.id, name: p.name, color: p.color, micMode: p.micMode === 'none' ? 'tv-1' : p.micMode }));
+        .map(p => ({ playerId: p.id, name: p.name, color: p.color, avatar: p.avatar, avatarUrl: p.avatarUrl, micMode: p.micMode === 'none' ? 'tv-1' : p.micMode }));
     } else {
       const singers = this.state.players.filter(p => p.micMode !== 'none');
       const base = singers.length >= 2 ? singers : this.state.players;
@@ -587,6 +782,8 @@ export class StageRoom {
         playerId: p.id,
         name: p.name,
         color: p.color,
+        avatar: p.avatar,
+        avatarUrl: p.avatarUrl,
         micMode: p.micMode === 'none' ? 'tv-1' : p.micMode,
       }));
     }
@@ -594,8 +791,8 @@ export class StageRoom {
     // Ensure at least 2 competitors so hosts can test or run TV-mic couch duels immediately
     if (pool.length === 0) {
       pool.push(
-        { playerId: 'guest-1', name: 'Challenger 1', color: PLAYER_COLORS[0], micMode: 'tv-1' },
-        { playerId: 'guest-2', name: 'Challenger 2', color: PLAYER_COLORS[1], micMode: 'tv-2' },
+        { playerId: 'guest-1', name: 'Challenger 1', color: PLAYER_COLORS[0], avatar: '🎤', avatarUrl: null, micMode: 'tv-1' },
+        { playerId: 'guest-2', name: 'Challenger 2', color: PLAYER_COLORS[1], avatar: '🎸', avatarUrl: null, micMode: 'tv-2' },
       );
     } else if (pool.length === 1) {
       const takenColor = pool[0].color;
@@ -604,6 +801,8 @@ export class StageRoom {
         playerId: 'guest-2',
         name: 'Challenger 2',
         color: altColor,
+        avatar: '🎸',
+        avatarUrl: null,
         micMode: pool[0].micMode === 'tv-1' ? 'tv-2' : 'tv-1',
       });
     }
@@ -670,7 +869,6 @@ export class StageRoom {
         }
       }
     }
-    // Check if Round 1 already has ready matches (e.g. 3-player bracket where a BYE meets another BYE? No, max 1 BYE in 4-bracket, up to 3 BYEs in 8-bracket -> could have 2 BYEs feeding same R1 match!)
     if (rounds[1]) {
       for (const m of rounds[1]) {
         if (m.p1 && m.p2 && m.status === 'pending') {
@@ -722,8 +920,8 @@ export class StageRoom {
       songId: opts.songId,
       countdownMs: opts.countdownMs,
       singers: [
-        { playerId: target.p1.playerId, name: target.p1.name, color: target.p1.color, part: 1, micMode: target.p1.micMode },
-        { playerId: target.p2.playerId, name: target.p2.name, color: target.p2.color, part: 2, micMode: target.p2.micMode },
+        { playerId: target.p1.playerId, name: target.p1.name, color: target.p1.color, avatar: target.p1.avatar, avatarUrl: target.p1.avatarUrl, part: 1, micMode: target.p1.micMode },
+        { playerId: target.p2.playerId, name: target.p2.name, color: target.p2.color, avatar: target.p2.avatar, avatarUrl: target.p2.avatarUrl, part: 2, micMode: target.p2.micMode },
       ],
     });
   }
@@ -740,7 +938,7 @@ export class StageRoom {
 
   startSong(opts: {
     songId: string;
-    singers?: { playerId: string; name?: string; color?: string; part?: 1 | 2; micMode?: StageMicMode }[];
+    singers?: { playerId: string; name?: string; color?: string; avatar?: string; avatarUrl?: string | null; part?: 1 | 2; micMode?: StageMicMode }[];
     difficulty?: StageDifficulty;
     countdownMs?: number;
   }): StageState {
@@ -754,7 +952,7 @@ export class StageRoom {
       ? opts.singers
       : this.state.players
           .slice(0, this.state.mode === 'duets' || this.state.mode === 'duel' || this.state.mode === 'battle' ? 2 : 1)
-          .map((p, i) => ({ playerId: p.id, name: p.name, color: p.color, part: (i === 1 ? 2 : 1) as 1 | 2, micMode: p.micMode }));
+          .map((p, i) => ({ playerId: p.id, name: p.name, color: p.color, avatar: p.avatar, avatarUrl: p.avatarUrl, part: (i === 1 ? 2 : 1) as 1 | 2, micMode: p.micMode }));
 
     reqList.slice(0, 2).forEach((s, idx) => {
       const p = this.state.players.find(x => x.id === s.playerId);
@@ -762,6 +960,8 @@ export class StageRoom {
         playerId: s.playerId || p?.id || `singer-${idx + 1}`,
         name: s.name || p?.name || `Singer ${idx + 1}`,
         color: s.color || p?.color || PLAYER_COLORS[idx % PLAYER_COLORS.length],
+        avatar: s.avatar || p?.avatar || PLAYER_AVATARS[idx % PLAYER_AVATARS.length],
+        avatarUrl: s.avatarUrl !== undefined ? s.avatarUrl : (p?.avatarUrl ?? null),
         part: s.part ?? (idx === 1 ? 2 : 1),
         micMode: s.micMode ?? p?.micMode ?? (idx === 0 ? 'tv-1' : 'tv-2'),
       });
@@ -772,6 +972,8 @@ export class StageRoom {
         playerId: 'guest-1',
         name: 'Singer 1',
         color: PLAYER_COLORS[0],
+        avatar: '🎤',
+        avatarUrl: null,
         part: 1,
         micMode: 'tv-1',
       });

@@ -931,8 +931,8 @@ export default function App() {
                 : <><i className="bi bi-person" /> {name || 'Guest'}</>}
             </button>
             <button
-              className="icon-btn"
-              title="Open UQ Stage (TV Karaoke)"
+              className="icon-btn desktop-only-btn"
+              title="Open UQ Stage (TV Karaoke — Tablet, TV & Desktop)"
               onClick={() => { location.hash = '#stage'; setShowStage(true); }}
             >
               <i className="bi bi-tv" />
@@ -971,18 +971,38 @@ export default function App() {
       </header>
 
       {stageLive?.active && !showStage && !showPlay && (
-        <div
-          className="stage-live-banner"
-          onClick={() => {
-            location.hash = `#play?code=${stageLive.code}`;
-            setShowPlay(true);
-          }}
-        >
-          <span>
-            <i className="bi bi-broadcast" /> UQ Stage is LIVE · Room <strong>{stageLive.code}</strong>
-            {stageLive.players.length > 0 ? ` · ${stageLive.players.length} joined` : ''}
-          </span>
-          <span className="stage-live-cta">Join on phone <i className="bi bi-arrow-right-short" /></span>
+        <div className="stage-live-banner">
+          <div className="stage-live-info">
+            <span className="stage-live-pill"><span className="stage-live-dot" /> LIVE STAGE</span>
+            <div className="stage-live-meta">
+              <strong>UQ Stage · Room {stageLive.code}</strong>
+              <span>
+                {stageLive.players.length > 0 ? `${stageLive.players.length} singer${stageLive.players.length === 1 ? '' : 's'} connected` : 'Waiting for singers'}
+                {stageLive.phase === 'singing' ? ' · Singing now!' : stageLive.phase === 'select' ? ' · Picking song' : stageLive.phase === 'mode-select' ? ' · Choosing mode' : ''}
+              </span>
+            </div>
+          </div>
+          <div className="stage-live-actions">
+            <button
+              className="stage-live-cta"
+              onClick={() => {
+                location.hash = `#play?code=${stageLive.code}`;
+                setShowPlay(true);
+              }}
+            >
+              <i className="bi bi-mic-fill" /> Join Stage
+            </button>
+            <button
+              className="stage-live-tv-btn desktop-only-btn"
+              title="Open TV Stage in a separate window"
+              onClick={() => {
+                const w = window.open(`${location.origin}/#stage`, 'uq-stage-tv', 'noopener');
+                if (!w) { location.hash = '#stage'; setShowStage(true); }
+              }}
+            >
+              <i className="bi bi-box-arrow-up-right" /> TV Window
+            </button>
+          </div>
         </div>
       )}
 
@@ -1799,6 +1819,10 @@ function WelcomeModal({ onJoined, onGuest }: {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [presets, setPresets] = useState<number[]>([]);
+  const [pickedPreset, setPickedPreset] = useState<number | null>(null);
+  const [pickedPhoto, setPickedPhoto] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     api.players().then(r => {
@@ -1806,19 +1830,55 @@ function WelcomeModal({ onJoined, onGuest }: {
       setCodeRequired(!!(r as { codeRequired?: boolean }).codeRequired);
       setCode(sessionStorage.getItem('uq-room-code') ?? '');
     }).catch(() => setPlayers([]));
+    api.getAvatarPresets()
+      .then(r => setPresets(r.presets.filter(p => p.available).map(p => p.index)))
+      .catch(() => {});
   }, []);
+
+  const handlePhotoPick = (file: File | undefined) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const size = 256;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        setPickedPhoto(canvas.toDataURL('image/jpeg', 0.84));
+        setPickedPreset(null);
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
 
   const join = async (p?: Player) => {
     setBusy(true); setError('');
     try {
       let player = p;
+      const creatingNew = !player;
       if (!player) {
         const n = name.trim();
         if (!n) { setBusy(false); return; }
-        // reuse an existing player with the same name if there is one
         const existing = players?.find(x => x.name.toLowerCase() === n.toLowerCase());
         player = existing ?? (await api.createPlayer(n, code.trim().toUpperCase())).player;
         if (code.trim()) sessionStorage.setItem('uq-room-code', code.trim().toUpperCase());
+      }
+      if (creatingNew && player) {
+        if (pickedPhoto) {
+          await api.uploadAvatar(player.id, pickedPhoto).catch(() => {});
+          player = { ...player, hasAvatar: true };
+        } else if (pickedPreset != null) {
+          await api.applyPresetAvatar(player.id, pickedPreset).catch(() => {});
+          player = { ...player, hasAvatar: true };
+        }
       }
       setPlayerId(player.id);
       setVoterName(player.name);
@@ -1840,7 +1900,7 @@ function WelcomeModal({ onJoined, onGuest }: {
         <div className="body">
           <h3 style={{ marginTop: 0 }}>Join as a player</h3>
           <p className="muted small" style={{ marginTop: -4 }}>
-            Track votes, queue adds and USDX scores on the leaderboard.
+            Track votes, queue adds and scores on the leaderboard &amp; UQ Stage.
           </p>
           {players === null ? <SkeletonRows count={2} /> : players.length > 0 && (
             <div className="welcome-players">
@@ -1868,6 +1928,47 @@ function WelcomeModal({ onJoined, onGuest }: {
               {busy ? '…' : 'Join'}
             </button>
           </div>
+
+          <div className="welcome-avatar-picker">
+            <div className="welcome-avatar-head">
+              <span className="muted small">Profile image (optional)</span>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                style={{ display: 'none' }}
+                onChange={e => handlePhotoPick(e.target.files?.[0])}
+              />
+              <button type="button" className="btn small" onClick={() => fileRef.current?.click()}>
+                <i className="bi bi-camera" /> {pickedPhoto ? 'Change photo' : 'Upload photo'}
+              </button>
+            </div>
+            {(pickedPhoto || presets.length > 0) && (
+              <div className="welcome-avatar-strip">
+                {pickedPhoto && (
+                  <button
+                    type="button"
+                    className="welcome-avatar-opt active"
+                    title="Uploaded photo"
+                    onClick={() => setPickedPhoto(null)}
+                  >
+                    <img src={pickedPhoto} alt="Uploaded avatar" />
+                  </button>
+                )}
+                {presets.slice(0, 8).map(idx => (
+                  <button
+                    type="button"
+                    key={idx}
+                    className={`welcome-avatar-opt ${pickedPreset === idx && !pickedPhoto ? 'active' : ''}`}
+                    onClick={() => { setPickedPreset(pickedPreset === idx ? null : idx); setPickedPhoto(null); }}
+                  >
+                    <img src={api.presetAvatarUrl(idx)} alt={`Avatar ${idx}`} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           {error && <div className="notice error">{error}</div>}
           <button className="btn welcome-guest" onClick={onGuest} disabled={busy}>
             <i className="bi bi-eye" /> Browse as guest
@@ -2480,7 +2581,7 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
   labs: Labs; onLabs: (v: Labs) => void; onOpenJumbo: () => void;
   onLibraryChanged?: () => void;
 }) {
-  type SettingsPage = 'general' | 'party' | 'integrations' | 'usdx' | 'labs' | 'library' | 'a11y' | 'updates';
+  type SettingsPage = 'general' | 'stage' | 'party' | 'integrations' | 'usdx' | 'labs' | 'library' | 'a11y' | 'updates';
   type LabId = 'ai' | 'jumbotron' | 'reactions' | 'photos' | 'remote' | 'mic' | 'suggester' | 'cleanup' | 'recap' | 'roulette' | 'teams' | 'sharecard' | 'predict' | 'autoplay';
   type LabCat = 'all' | 'display' | 'party' | 'controls' | 'ai';
 
@@ -2705,6 +2806,7 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
 
   const navItems: { id: SettingsPage; icon: string; label: string; sub: string; badge?: string; hidden?: boolean }[] = [
     { id: 'general', icon: 'bi-sliders', label: 'General', sub: 'Theme, accent, playback & alerts' },
+    { id: 'stage', icon: 'bi-tv', label: 'UQ Stage', sub: 'Narrator, voting, mic monitor & TV window' },
     { id: 'party', icon: 'bi-shield-check', label: 'Host & Queue', sub: 'Host PIN, approvals, queue & USDX bridge', badge: isHost ? 'Host' : undefined },
     { id: 'integrations', icon: 'bi-puzzle', label: 'Store & Integrations', sub: 'USDB login, MusicBrainz, covers & tabs', badge: settings?.usdbUser ? 'USDB' : undefined },
     { id: 'usdx', icon: 'bi-controller', label: 'USDX Remote', sub: 'Volume, pause, deck & room code', hidden: !(labs.enabled && labs.remote) },
@@ -3598,6 +3700,16 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
               </div>
             )}
 
+            {page === 'stage' && (
+              <div className="settings-section">
+                <div className="settings-page-head">
+                  <h2>UQ Stage</h2>
+                  <p className="muted small">Configure Tony Treble (narrator), game mode voting, stage mic monitoring and TV launch.</p>
+                </div>
+                <SettingsStagePanel />
+              </div>
+            )}
+
             {page === 'updates' && (
               <div className="settings-section">
                 <div className="settings-page-head">
@@ -3613,6 +3725,172 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
         </div>
       </div>
       {showRecap && <RecapModal onClose={() => setShowRecap(false)} />}
+    </div>
+  );
+}
+
+function SettingsStagePanel() {
+  const [st, setSt] = useState<StageState | null>(null);
+  const [saving, setSaving] = useState(false);
+  const androidBridge = (window as unknown as { UQAndroid?: { openServerSettings: () => void; getServerUrl?: () => string } }).UQAndroid;
+
+  useEffect(() => {
+    api.stageState().then(setSt).catch(() => {});
+    const sock = io();
+    sock.on('stage:state', (next: StageState) => setSt(next));
+    return () => { sock.disconnect(); };
+  }, []);
+
+  const patch = async (p: Partial<StageState['settings']>) => {
+    setSaving(true);
+    try {
+      const next = await api.stageSettings(p);
+      setSt(next);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const inPlay = st?.phase === 'singing' || st?.phase === 'countdown';
+  const cfg = st?.settings ?? {
+    narratorEnabled: true,
+    showIntroTutorial: true,
+    modeVotingEnabled: false,
+    micMonitorEnabled: false,
+    micMonitorVolume: 0.45,
+    songPreviewEnabled: true,
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {inPlay && (
+        <div className="notice" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <i className="bi bi-lock-fill" />
+          <span>A song is currently playing on UQ Stage. Pre-round flow settings are locked until the track finishes.</span>
+        </div>
+      )}
+
+      <div className="settings-card">
+        <div className="settings-card-title">Live Stage Controls</div>
+        <label className="setting-row toggle">
+          <div>
+            <strong>Narrator — Tony Treble</strong>
+            <div className="muted small">Comedic announcer with countdown voiceovers, lobby quips &amp; post-song roasts</div>
+          </div>
+          <input
+            type="checkbox"
+            checked={cfg.narratorEnabled}
+            disabled={saving}
+            onChange={e => patch({ narratorEnabled: e.target.checked })}
+          />
+        </label>
+
+        <label className="setting-row toggle">
+          <div>
+            <strong>Stage Microphone Monitoring</strong>
+            <div className="muted small">Hear plugged-in USB microphones through the TV speakers while singing or testing</div>
+          </div>
+          <input
+            type="checkbox"
+            checked={cfg.micMonitorEnabled}
+            disabled={saving}
+            onChange={e => patch({ micMonitorEnabled: e.target.checked })}
+          />
+        </label>
+
+        {cfg.micMonitorEnabled && (
+          <div className="setting-row">
+            <div>
+              <strong>Mic Monitor Volume ({Math.round(cfg.micMonitorVolume * 100)}%)</strong>
+              <div className="muted small">Keep low if mics are close to speakers to avoid feedback</div>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(cfg.micMonitorVolume * 100)}
+              onChange={e => patch({ micMonitorVolume: Number(e.target.value) / 100 })}
+            />
+          </div>
+        )}
+
+        <label className="setting-row toggle">
+          <div>
+            <strong>Song Select Audio Preview</strong>
+            <div className="muted small">Auto-play a preview clip when browsing the TV song carousel</div>
+          </div>
+          <input
+            type="checkbox"
+            checked={cfg.songPreviewEnabled}
+            disabled={saving}
+            onChange={e => patch({ songPreviewEnabled: e.target.checked })}
+          />
+        </label>
+      </div>
+
+      <div className="settings-card">
+        <div className="settings-card-title">Pre-Round Flow {inPlay && <span className="muted small">· Locked during play</span>}</div>
+        <label className={`setting-row toggle ${inPlay ? 'setting-locked' : ''}`}>
+          <div>
+            <strong>Opening Intro Tutorial</strong>
+            <div className="muted small">Quick animated Tony Treble walkthrough before the first song selection</div>
+          </div>
+          <input
+            type="checkbox"
+            checked={cfg.showIntroTutorial}
+            disabled={saving || inPlay}
+            onChange={e => patch({ showIntroTutorial: e.target.checked })}
+          />
+        </label>
+
+        <label className={`setting-row toggle ${inPlay ? 'setting-locked' : ''}`}>
+          <div>
+            <strong>Game Mode Voting</strong>
+            <div className="muted small">Let phones vote on the next game mode instead of scrolling cards on TV</div>
+          </div>
+          <input
+            type="checkbox"
+            checked={cfg.modeVotingEnabled}
+            disabled={saving || inPlay}
+            onChange={e => patch({ modeVotingEnabled: e.target.checked })}
+          />
+        </label>
+      </div>
+
+      <div className="settings-card desktop-only-card">
+        <div className="settings-card-title">TV Window Launch</div>
+        <p className="muted small" style={{ marginTop: 0 }}>
+          Open UQ Stage in a dedicated window on your TV, tablet, or desktop to keep the screen awake while singing.
+        </p>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <button
+            className="btn primary"
+            onClick={() => {
+              const w = window.open(`${location.origin}/#stage`, 'uq-stage-tv', 'noopener');
+              if (!w) location.hash = '#stage';
+            }}
+          >
+            <i className="bi bi-box-arrow-up-right" /> Open UQ Stage in New Window
+          </button>
+          {st?.active && (
+            <button className="btn" onClick={() => api.stageCloseTv().then(setSt).catch(() => {})}>
+              <i className="bi bi-stop-circle" /> Close Active Stage
+            </button>
+          )}
+        </div>
+      </div>
+
+      {androidBridge && (
+        <div className="settings-card">
+          <div className="settings-card-title">Android App Connection</div>
+          <p className="muted small" style={{ marginTop: 0 }}>
+            Current server: <code>{androidBridge.getServerUrl?.() || location.origin}</code>
+          </p>
+          <button className="btn" onClick={() => androidBridge.openServerSettings()}>
+            <i className="bi bi-hdd-network" /> Change Server Address
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -9203,42 +9481,88 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
   };
 
   const [jobsOpen, setJobsOpen] = useState(true);
+  const autoHideTimerRef = useRef<number | null>(null);
+  const prevActiveCountRef = useRef(0);
+
+  useEffect(() => {
+    const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
+    if (activeJobs.length > prevActiveCountRef.current) {
+      setJobsOpen(true);
+      if (autoHideTimerRef.current) window.clearTimeout(autoHideTimerRef.current);
+      if (isMobile) {
+        autoHideTimerRef.current = window.setTimeout(() => {
+          setJobsOpen(false);
+        }, 4500);
+      }
+    }
+    prevActiveCountRef.current = activeJobs.length;
+    return () => {
+      if (autoHideTimerRef.current) window.clearTimeout(autoHideTimerRef.current);
+    };
+  }, [activeJobs.length]);
+
   const jobsAside = hasJobs && (
-    <aside className="store-side">
+    <aside className={`store-side ${activeJobs.length > 0 ? 'has-active' : ''} ${!jobsOpen ? 'collapsed' : ''}`}>
       <div className="store-side-head">
         <button className="store-side-toggle" onClick={() => setJobsOpen(v => !v)}>
           <i className={`bi bi-chevron-${jobsOpen ? 'up' : 'down'}`} />
-          <span><i className="bi bi-download" /> Downloads{activeJobs.length > 0 ? ` · ${activeJobs.length} active` : ''}</span>
+          <span className="store-side-title">
+            {activeJobs.length > 0 ? <span className="store-dl-pulse" /> : <i className="bi bi-download" />}
+            {activeJobs.length > 0
+              ? ` Downloading · ${activeJobs.length} active`
+              : ` Session downloads (${finishedJobs.length})`}
+          </span>
         </button>
         {finishedJobs.length > 0 && (
-          <button className="btn small" onClick={clearJobs}>Clear</button>
+          <button className="btn small" onClick={clearJobs}>Clear history</button>
         )}
       </div>
       <div className="store-jobs" style={jobsOpen ? undefined : { display: 'none' }}>
-        {activeJobs.map(j => (
-          <div className="store-job" key={j.id}>
-            {j.status === 'downloading' ? <span className="spinner" />
-              : j.status === 'waiting' ? <span className="muted" title="Waiting for connection"><i className="bi bi-wifi-off" /></span>
-              : <span className="muted"><i className="bi bi-hourglass-split" /></span>}
-            <div className="grow">
-              <div className="t" style={{ fontSize: 13 }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
-              <div className="s muted small">{j.message}</div>
-              {j.progress != null && (
-                <div className="progress"><div className="progress-fill" style={{ width: `${j.progress}%` }} /></div>
-              )}
+        {activeJobs.length > 0 && (
+          <div className="store-jobs-group active-group">
+            <div className="store-jobs-subhead">
+              <span className="store-dl-pulse" /> Downloading now
             </div>
-            <button className="icon-btn" title="Cancel" onClick={() => cancelJob(j.id)}><i className="bi bi-x-lg" /></button>
+            {activeJobs.map(j => (
+              <div className={`store-job active-job ${j.status}`} key={j.id}>
+                <div className="store-job-icon">
+                  {j.status === 'downloading' ? <span className="spinner" />
+                    : j.status === 'waiting' ? <span className="muted" title="Waiting for connection"><i className="bi bi-wifi-off" /></span>
+                    : <span className="muted"><i className="bi bi-hourglass-split" /></span>}
+                </div>
+                <div className="grow">
+                  <div className="t" style={{ fontSize: 13 }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
+                  <div className="s muted small">{j.message}</div>
+                  <div className="progress store-progress-anim">
+                    <div
+                      className={`progress-fill ${j.progress == null ? 'indeterminate' : ''}`}
+                      style={j.progress != null ? { width: `${j.progress}%` } : undefined}
+                    />
+                  </div>
+                </div>
+                <button className="icon-btn store-cancel-btn" title="Cancel download" onClick={() => cancelJob(j.id)}>
+                  <i className="bi bi-x-circle-fill" />
+                </button>
+              </div>
+            ))}
           </div>
-        ))}
-        {finishedJobs.map(j => (
-          <div className="store-job done" key={j.id}>
-            <span>{j.status === 'done' ? <i className="bi bi-check-lg" /> : j.status === 'cancelled' ? <i className="bi bi-slash-circle" /> : <i className="bi bi-x-lg" />}</span>
-            <div className="grow">
-              <div className="t" style={{ fontSize: 13 }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
-              <div className="s muted small">{j.message}</div>
-            </div>
+        )}
+        {finishedJobs.length > 0 && (
+          <div className="store-jobs-group history-group">
+            <div className="store-jobs-subhead">Session download history</div>
+            {finishedJobs.map(j => (
+              <div className="store-job done" key={j.id}>
+                <span className={j.status === 'done' ? 'ok-txt' : 'err-txt'}>
+                  {j.status === 'done' ? <i className="bi bi-check-circle-fill" /> : j.status === 'cancelled' ? <i className="bi bi-slash-circle" /> : <i className="bi bi-exclamation-circle-fill" />}
+                </span>
+                <div className="grow">
+                  <div className="t" style={{ fontSize: 13 }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
+                  <div className="s muted small">{j.message}</div>
+                </div>
+              </div>
+            ))}
           </div>
-        ))}
+        )}
       </div>
     </aside>
   );

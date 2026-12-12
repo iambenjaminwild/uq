@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   cleanName,
@@ -18,15 +18,95 @@ import {
   type MicCaptureHandle,
   type PitchReading,
 } from './stagePitch';
+import {
+  onNarratorLine,
+  setNarratorEnabled,
+  speakTony,
+  stopNarrator,
+  TONY_QUIPS,
+  type NarratorLine,
+} from './stageNarrator';
+import { playCountdownTick, playResultsFanfare } from './stageSfx';
 import { StageSingingCanvas } from './StageSingingCanvas';
 
-const MODE_CARDS: { id: StageMode; icon: string; name: string; desc: string; soon?: boolean }[] = [
-  { id: 'karaoke', icon: 'bi-mic-fill', name: 'Normal Karaoke', desc: 'Solo or group singing with live pitch scoring & reactions' },
-  { id: 'duets', icon: 'bi-people-fill', name: 'Duets Only', desc: 'Split P1 / P2 / Both vocal tracks for two singers' },
-  { id: 'duel', icon: 'bi-lightning-charge-fill', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes on any song — phrase verdicts & crown' },
-  { id: 'battle', icon: 'bi-trophy-fill', name: 'Song Battles', desc: 'Audience Song Vote showdowns & elimination Tournament Brackets' },
-  { id: 'minigames', icon: 'bi-controller', name: 'Party Mini-Games', desc: 'Pass-the-Mic, Blind Bars & Trivia twists (Phase 4)', soon: true },
+interface ModeCardDef {
+  id: StageMode;
+  name: string;
+  desc: string;
+  accent: string;
+  soon?: boolean;
+}
+
+const MODE_CARDS: ModeCardDef[] = [
+  { id: 'karaoke', name: 'One at a Time (Solos)', desc: 'Classic solo spotlight with live pitch bars & audience reactions', accent: '#ec4899' },
+  { id: 'duets', name: 'Duets Only', desc: 'Split P1 / P2 / Both vocal lanes with turn alerts', accent: '#38bdf8' },
+  { id: 'duel', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes on any song — crown the winner', accent: '#f59e0b' },
+  { id: 'battle', name: 'Song Battles', desc: 'Audience Song Vote showdowns & elimination Tournament Brackets', accent: '#a855f7' },
+  { id: 'minigames', name: 'Party Mini-Games', desc: 'Pass-the-Mic, Blind Bars & Trivia twists — coming next!', accent: '#10b981', soon: true },
 ];
+
+/** Simple animated clipart-style SVG icon rendered on top of each Game Mode card. */
+function ModeClipart({ id }: { id: StageMode }) {
+  if (id === 'karaoke') {
+    return (
+      <svg className="stage-clipart anim-bob" viewBox="0 0 80 80" aria-hidden="true">
+        <defs>
+          <linearGradient id="mcSolo" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#ff5ca8" />
+            <stop offset="100%" stopColor="#c7226b" />
+          </linearGradient>
+        </defs>
+        <circle cx="40" cy="40" r="34" fill="rgba(236,72,153,0.16)" />
+        <rect x="30" y="16" width="20" height="30" rx="10" fill="url(#mcSolo)" stroke="#fff" strokeWidth="2.5" />
+        <path d="M22 36a18 18 0 0 0 36 0" fill="none" stroke="#fde047" strokeWidth="3.5" strokeLinecap="round" />
+        <line x1="40" y1="54" x2="40" y2="65" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" />
+        <line x1="30" y1="65" x2="50" y2="65" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" />
+        <text x="58" y="24" fontSize="14" fill="#fde047">♪</text>
+      </svg>
+    );
+  }
+  if (id === 'duets') {
+    return (
+      <svg className="stage-clipart anim-sway" viewBox="0 0 80 80" aria-hidden="true">
+        <circle cx="40" cy="40" r="34" fill="rgba(56,189,248,0.16)" />
+        <circle cx="28" cy="30" r="10" fill="#ec4899" stroke="#fff" strokeWidth="2.5" />
+        <path d="M14 58c2-10 26-10 28 0" fill="#ec4899" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" />
+        <circle cx="52" cy="30" r="10" fill="#38bdf8" stroke="#fff" strokeWidth="2.5" />
+        <path d="M38 58c2-10 26-10 28 0" fill="#38bdf8" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" />
+        <text x="34" y="21" fontSize="14" fill="#fde047">♫</text>
+      </svg>
+    );
+  }
+  if (id === 'duel') {
+    return (
+      <svg className="stage-clipart anim-zap" viewBox="0 0 80 80" aria-hidden="true">
+        <circle cx="40" cy="40" r="34" fill="rgba(245,158,11,0.18)" />
+        <polygon points="44,12 22,44 38,44 34,68 58,34 42,34" fill="#facc15" stroke="#fff" strokeWidth="2.5" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (id === 'battle') {
+    return (
+      <svg className="stage-clipart anim-bob" viewBox="0 0 80 80" aria-hidden="true">
+        <circle cx="40" cy="40" r="34" fill="rgba(168,85,247,0.18)" />
+        <path d="M24 20h32v14a16 16 0 0 1-32 0V20z" fill="#facc15" stroke="#fff" strokeWidth="2.5" />
+        <path d="M24 24h-8a8 8 0 0 0 8 12M56 24h8a8 8 0 0 1-8 12" fill="none" stroke="#fde047" strokeWidth="3" strokeLinecap="round" />
+        <line x1="40" y1="50" x2="40" y2="61" stroke="#fff" strokeWidth="4" />
+        <rect x="28" y="60" width="24" height="6" rx="3" fill="#c084fc" stroke="#fff" strokeWidth="2" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="stage-clipart anim-sway" viewBox="0 0 80 80" aria-hidden="true">
+      <circle cx="40" cy="40" r="34" fill="rgba(16,185,129,0.16)" />
+      <rect x="18" y="28" width="44" height="26" rx="13" fill="#10b981" stroke="#fff" strokeWidth="2.5" />
+      <line x1="28" y1="41" x2="36" y2="41" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
+      <line x1="32" y1="37" x2="32" y2="45" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="49" cy="38" r="2.8" fill="#fde047" />
+      <circle cx="54" cy="44" r="2.8" fill="#ff5ca8" />
+    </svg>
+  );
+}
 
 function roundLabel(roundIdx: number, totalRounds: number): string {
   const fromEnd = totalRounds - 1 - roundIdx;
@@ -38,23 +118,75 @@ function roundLabel(roundIdx: number, totalRounds: number): string {
 
 const EMPTY_PITCH: PitchReading = { midi: null, freq: null, clarity: 0, rms: 0, t: 0 };
 
+function StageAvatar({ name, avatar, avatarUrl, size = 'md' }: {
+  name: string;
+  avatar?: string;
+  avatarUrl?: string | null;
+  size?: 'sm' | 'md' | 'lg';
+}) {
+  return (
+    <div className={`stage-avatar ${size}`}>
+      {avatarUrl ? <img src={avatarUrl} alt={name} /> : <span>{avatar || name.slice(0, 2).toUpperCase()}</span>}
+    </div>
+  );
+}
+
 export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void }) {
   const [stage, setStage] = useState<StageState | null>(null);
   const [nowMs, setNowMs] = useState(Date.now());
   const [showMicSetup, setShowMicSetup] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [audioInputs, setAudioInputs] = useState<AudioInputInfo[]>([]);
   const [mic1Device, setMic1Device] = useState(() => localStorage.getItem('uq-stage-mic1') ?? 'default');
   const [mic2Device, setMic2Device] = useState(() => localStorage.getItem('uq-stage-mic2') ?? '');
   const [stereoSplit, setStereoSplit] = useState(() => localStorage.getItem('uq-stage-stereo') === '1');
   const [micActive, setMicActive] = useState(false);
+  const [testFeedback, setTestFeedback] = useState(false);
+  const [micToast, setMicToast] = useState('');
   const [micErr, setMicErr] = useState('');
   const [micMeters, setMicMeters] = useState<[PitchReading, PitchReading]>([EMPTY_PITCH, EMPTY_PITCH]);
   const [latencyMs, setLatencyMs] = useState(() => Number(localStorage.getItem('uq-stage-latency') ?? 80) || 80);
   const [carouselVidCompat, setCarouselVidCompat] = useState(false);
   const [carouselVidErr, setCarouselVidErr] = useState(false);
+  const [previewMuted, setPreviewMuted] = useState(false);
+  const [tonyLine, setTonyLine] = useState<NarratorLine | null>(null);
+  const [introStep, setIntroStep] = useState(0);
+  const [introSeen, setIntroSeen] = useState(false);
 
   const localMicRef = useRef<[PitchReading, PitchReading]>([EMPTY_PITCH, EMPTY_PITCH]);
   const micHandlesRef = useRef<MicCaptureHandle[]>([]);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const lastCountdownSpokenRef = useRef<number | null>(null);
+  const lastResultsSpokenRef = useRef<number | null>(null);
+  const knownInputCountRef = useRef<number>(-1);
+
+  // Screen Wake Lock so TV/tablet never dims or sleeps during UQ Stage
+  useEffect(() => {
+    let sentinel: { release?: () => Promise<void> } | null = null;
+    const lock = async () => {
+      try {
+        const wl = (navigator as unknown as { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock;
+        if (wl) sentinel = await wl.request('screen');
+      } catch { /* wakeLock optional */ }
+    };
+    void lock();
+    const onVis = () => { if (document.visibilityState === 'visible') void lock(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      void sentinel?.release?.().catch(() => {});
+    };
+  }, []);
+
+  // Subscribe to Tony Treble narrator captions
+  useEffect(() => onNarratorLine(setTonyLine), []);
+
+  // Keep narrator enabled state synced with StageSettings
+  useEffect(() => {
+    if (stage?.settings) {
+      setNarratorEnabled(stage.settings.narratorEnabled);
+    }
+  }, [stage?.settings?.narratorEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Open TV Stage session and subscribe to live room state
   useEffect(() => {
@@ -63,17 +195,133 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     });
     const sock = getSocket();
     const onState = (st: StageState) => setStage(st);
+    const onRemoteMicTest = (msg: { slot?: 1 | 2; enabled?: boolean; from?: string }) => {
+      setTestFeedback(!!msg.enabled);
+      if (msg.enabled) {
+        setMicToast(`${msg.from || 'Phone'} is testing TV Mic ${msg.slot || 1} — speak into the mic!`);
+        setShowMicSetup(true);
+      } else {
+        setMicToast('');
+      }
+    };
     sock.on('stage:state', onState);
-    return () => { sock.off('stage:state', onState); };
+    sock.on('stage:test-mic', onRemoteMicTest);
+    return () => {
+      sock.off('stage:state', onState);
+      sock.off('stage:test-mic', onRemoteMicTest);
+      stopNarrator();
+    };
   }, []);
 
-  // Countdown & Battle Vote tick timer
+  // USB Microphone hot-plug detection (devicechange)
   useEffect(() => {
-    if (stage?.phase !== 'countdown' && stage?.phase !== 'battle-vote') return;
+    const refreshInputs = async (autoPrompt: boolean) => {
+      const devs = await listAudioInputs();
+      setAudioInputs(devs);
+      if (knownInputCountRef.current >= 0 && devs.length > knownInputCountRef.current && autoPrompt) {
+        setMicToast('USB Microphone detected! Configure & test it here.');
+        setShowMicSetup(true);
+        window.setTimeout(() => setMicToast(''), 6000);
+      }
+      knownInputCountRef.current = devs.length;
+    };
+    void refreshInputs(false);
+    const onDevChange = () => void refreshInputs(true);
+    navigator.mediaDevices?.addEventListener?.('devicechange', onDevChange);
+    return () => navigator.mediaDevices?.removeEventListener?.('devicechange', onDevChange);
+  }, []);
+
+  // Sync live speaker monitoring with StageSettings OR Test Feedback toggle
+  useEffect(() => {
+    const monOn = testFeedback || !!stage?.settings?.micMonitorEnabled;
+    const monVol = testFeedback ? 0.65 : (stage?.settings?.micMonitorVolume ?? 0.45);
+    for (const h of micHandlesRef.current) {
+      h.setMonitor(monOn, monVol);
+    }
+  }, [testFeedback, stage?.settings?.micMonitorEnabled, stage?.settings?.micMonitorVolume, micActive]);
+
+  // Countdown, Battle Vote, & Mode Vote tick timer
+  useEffect(() => {
+    if (stage?.phase !== 'countdown' && stage?.phase !== 'battle-vote' && stage?.phase !== 'mode-select') return;
     setNowMs(Date.now());
     const t = window.setInterval(() => setNowMs(Date.now()), 100);
     return () => window.clearInterval(t);
   }, [stage?.phase]);
+
+  // Tony Treble: Lobby welcome + periodic comedic idle quips
+  useEffect(() => {
+    if (stage?.phase !== 'lobby') return;
+    speakTony(TONY_QUIPS.lobbyWelcome(), 'hype');
+    const idleTimer = window.setInterval(() => {
+      speakTony(TONY_QUIPS.lobbyIdle(stage.players.length), 'sass');
+    }, 24_000);
+    return () => window.clearInterval(idleTimer);
+  }, [stage?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Tony Treble: Opening Intro Tutorial auto-sequence
+  useEffect(() => {
+    if (stage?.phase !== 'intro') return;
+    const lines = TONY_QUIPS.introTutorial();
+    setIntroStep(0);
+    speakTony(lines[0], 'intro', { durationMs: 4200 });
+    const t1 = window.setTimeout(() => {
+      setIntroStep(1);
+      speakTony(lines[1], 'intro', { durationMs: 4500 });
+    }, 4200);
+    const t2 = window.setTimeout(() => {
+      setIntroStep(2);
+      speakTony(lines[2], 'cheer', { durationMs: 4200 });
+    }, 8800);
+    const t3 = window.setTimeout(() => {
+      setIntroSeen(true);
+      void api.stagePhase('mode-select');
+    }, 13_200);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+    };
+  }, [stage?.phase]);
+
+  // Animated Countdown SFX + Tony Treble voiceover
+  const countdownNum = stage?.countdownEndsAt
+    ? Math.max(1, Math.ceil((stage.countdownEndsAt - nowMs) / 1000))
+    : 3;
+
+  useEffect(() => {
+    if (stage?.phase !== 'countdown') {
+      lastCountdownSpokenRef.current = null;
+      return;
+    }
+    if (lastCountdownSpokenRef.current !== countdownNum) {
+      lastCountdownSpokenRef.current = countdownNum;
+      playCountdownTick(countdownNum);
+      speakTony(TONY_QUIPS.countdown(countdownNum), 'countdown', { durationMs: 1100 });
+    }
+  }, [stage?.phase, countdownNum]);
+
+  // Results SFX + Tony Treble comedic score feedback
+  useEffect(() => {
+    if (stage?.phase !== 'results' || !stage.results) return;
+    if (lastResultsSpokenRef.current === stage.results.finishedAt) return;
+    lastResultsSpokenRef.current = stage.results.finishedAt;
+
+    const sorted = [...stage.results.entries].sort((a, b) => b.total - a.total);
+    const top = sorted[0];
+    const runnerUp = sorted[1];
+    const topScore = top?.total ?? 0;
+
+    playResultsFanfare(topScore);
+    if (top) {
+      window.setTimeout(() => {
+        speakTony(
+          TONY_QUIPS.results(top.name, top.total, sorted.length > 1, runnerUp?.name),
+          topScore >= 6000 ? 'cheer' : 'sass',
+          { durationMs: 7000 },
+        );
+      }, 650);
+    }
+  }, [stage?.phase, stage?.results]);
 
   // Stop local mics on unmount
   useEffect(() => () => {
@@ -81,27 +329,29 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     micHandlesRef.current = [];
   }, []);
 
-  const stopLocalMics = () => {
+  const stopLocalMics = useCallback(() => {
     micHandlesRef.current.forEach(h => h.stop());
     micHandlesRef.current = [];
     localMicRef.current = [EMPTY_PITCH, EMPTY_PITCH];
     setMicMeters([EMPTY_PITCH, EMPTY_PITCH]);
     setMicActive(false);
-  };
+    setTestFeedback(false);
+  }, []);
 
   const enableLocalMics = async () => {
     stopLocalMics();
     setMicErr('');
     try {
+      const monOn = testFeedback || !!stage?.settings?.micMonitorEnabled;
+      const monVol = testFeedback ? 0.65 : (stage?.settings?.micMonitorVolume ?? 0.45);
       const h1 = await startMicCapture({
         deviceId: mic1Device,
         stereoSplit,
+        monitor: monOn,
+        monitorVolume: monVol,
         onReading: (r, ch) => {
-          if (stereoSplit) {
-            localMicRef.current[ch] = r;
-          } else {
-            localMicRef.current[0] = r;
-          }
+          if (stereoSplit) localMicRef.current[ch] = r;
+          else localMicRef.current[0] = r;
         },
       });
       micHandlesRef.current.push(h1);
@@ -109,6 +359,8 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
         const h2 = await startMicCapture({
           deviceId: mic2Device,
           stereoSplit: false,
+          monitor: monOn,
+          monitorVolume: monVol,
           onReading: r => { localMicRef.current[1] = r; },
         });
         micHandlesRef.current.push(h2);
@@ -164,6 +416,44 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     setCarouselVidErr(false);
   }, [frontSong?.id]);
 
+  // Song Select Carousel Audio Preview (plays a snippet of the highlighted song!)
+  useEffect(() => {
+    const a = previewAudioRef.current;
+    if (!a) return;
+    const shouldPlay = stage?.phase === 'select'
+      && !!frontSong?.hasAudio
+      && !!stage?.settings?.songPreviewEnabled
+      && !previewMuted;
+
+    if (!shouldPlay || !frontSong) {
+      a.pause();
+      return;
+    }
+
+    const src = mediaUrl(frontSong.id, 'audio');
+    const timer = window.setTimeout(() => {
+      if (a.getAttribute('data-song-id') !== frontSong.id) {
+        a.setAttribute('data-song-id', frontSong.id);
+        a.src = src;
+        a.volume = 0.35;
+        a.onloadedmetadata = () => {
+          if (Number.isFinite(a.duration) && a.duration > 35) {
+            try { a.currentTime = Math.min(45, a.duration * 0.22); } catch { /* ignore */ }
+          }
+          void a.play().catch(() => {});
+        };
+      } else {
+        a.volume = 0.35;
+        void a.play().catch(() => {});
+      }
+    }, 380);
+
+    return () => {
+      window.clearTimeout(timer);
+      a.pause();
+    };
+  }, [stage?.phase, frontSong?.id, stage?.settings?.songPreviewEnabled, previewMuted]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const activeTournamentMatch = useMemo(() => {
     const trn = stage?.tournament;
     if (!trn?.activeMatchId) return null;
@@ -175,12 +465,21 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     return null;
   }, [stage?.tournament]);
 
-  const launchSelectedSong = (songId: string) => {
+  const launchSelectedSong = useCallback((songId: string) => {
+    previewAudioRef.current?.pause();
     if (activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2) {
       void api.stageTournamentStartMatch({ matchId: activeTournamentMatch.id, songId });
     } else {
       void api.stageStart({ songId });
     }
+  }, [activeTournamentMatch]);
+
+  const narratorPickSong = () => {
+    if (!playableSongs.length) return;
+    const pick = playableSongs[Math.floor(Math.random() * playableSongs.length)];
+    getSocket().emit('stage:carousel', { songId: pick.id, controlledBy: 'Tony Treble' });
+    speakTony(TONY_QUIPS.narratorPick(pick.title, pick.artist), 'hype', { durationMs: 4200 });
+    window.setTimeout(() => launchSelectedSong(pick.id), 2400);
   };
 
   // Keyboard fallback on the TV (ArrowLeft / ArrowRight / Enter in Song Select)
@@ -199,7 +498,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [stage?.phase, playableSongs, carouselIdx, frontSong, activeTournamentMatch]);
+  }, [stage?.phase, playableSongs, carouselIdx, frontSong, launchSelectedSong]);
 
   const playingSong = useMemo(
     () => (stage?.playingSongId ? songs.find(s => s.id === stage.playingSongId) ?? null : null),
@@ -212,6 +511,36 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
       localStorage.setItem('uq-stage-latency', String(next));
       return next;
     });
+  };
+
+  const leaveStage = () => {
+    stopNarrator();
+    stopLocalMics();
+    previewAudioRef.current?.pause();
+    void api.stageCloseTv().catch(() => {});
+    onClose();
+  };
+
+  const proceedFromLobby = () => {
+    if (stage?.settings?.showIntroTutorial && !introSeen) {
+      void api.stagePhase('intro');
+    } else {
+      void api.stagePhase('mode-select');
+    }
+  };
+
+  const enterMode = (mode: StageMode) => {
+    void api.stageMode(mode, stage?.difficulty ?? 'medium');
+    if (mode === 'battle') {
+      // Let user pick between Song Vote Showdown or Tournament Bracket inside Song Select / Battle
+      const firstId = stage?.carousel.songId ?? playableSongs[0]?.id ?? null;
+      if (firstId) void api.stageCarousel({ songId: firstId });
+      void api.stagePhase('select');
+    } else {
+      const firstId = stage?.carousel.songId ?? playableSongs[0]?.id ?? null;
+      if (firstId) void api.stageCarousel({ songId: firstId });
+      void api.stagePhase('select');
+    }
   };
 
   if (!stage) {
@@ -248,30 +577,33 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
   }
 
   const joinHost = `${location.host}`;
-  const countdownNum = stage.countdownEndsAt
-    ? Math.max(1, Math.ceil((stage.countdownEndsAt - nowMs) / 1000))
-    : 3;
+  const inPlay = stage.phase === 'countdown';
 
   return (
     <div className="stage-tv-root">
       <div className="stage-tv-glow" aria-hidden="true" />
+      <audio ref={previewAudioRef} preload="none" />
 
       {/* Top TV header bar */}
       <header className="stage-tv-header">
-        <div className="stage-tv-brand">
+        <div className="stage-tv-brand" onClick={() => void api.stagePhase('menu')} style={{ cursor: 'pointer' }}>
           <span className="stage-logo-mark">U<span>Q</span></span>
           <div>
             <div className="stage-brand-title">STAGE</div>
-            <div className="stage-brand-sub">Jackbox-style Karaoke Engine</div>
+            <div className="stage-brand-sub">
+              {stage.playStyle === 'manual' ? 'Manual USB Mic Mode' : 'Jackbox-style Karaoke Engine'}
+            </div>
           </div>
         </div>
 
-        <div className="stage-tv-room-pill">
-          <span className="muted">ROOM</span>
-          <strong>{stage.code}</strong>
-          <span className="stage-pill-sep">·</span>
-          <span><i className="bi bi-people-fill" /> {stage.players.length}</span>
-        </div>
+        {stage.phase !== 'menu' && (
+          <div className="stage-tv-room-pill">
+            <span className="muted">ROOM</span>
+            <strong>{stage.code}</strong>
+            <span className="stage-pill-sep">·</span>
+            <span><i className="bi bi-people-fill" /> {stage.players.length}</span>
+          </div>
+        )}
 
         <div className="stage-tv-actions">
           <button
@@ -280,36 +612,117 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
             onClick={() => setShowMicSetup(v => !v)}
           >
             <i className={`bi ${micActive ? 'bi-mic-fill' : 'bi-mic'}`} />
-            {micActive ? 'TV Mics On' : 'TV Mics'}
+            {micActive ? 'USB Mics On' : 'USB Mics'}
+          </button>
+          <button
+            type="button"
+            className="stage-hdr-btn"
+            title="UQ Stage Settings"
+            onClick={() => setShowSettingsModal(true)}
+          >
+            <i className="bi bi-sliders" /> Settings
           </button>
           {stage.tournament && stage.phase !== 'bracket' && (
             <button type="button" className="stage-hdr-btn active" onClick={() => void api.stagePhase('bracket')}>
               <i className="bi bi-trophy-fill" /> Bracket
             </button>
           )}
-          {stage.phase !== 'lobby' && (
-            <button type="button" className="stage-hdr-btn" onClick={() => void api.stagePhase('lobby')}>
-              <i className="bi bi-house" /> Lobby
+          {stage.phase !== 'menu' && (
+            <button type="button" className="stage-hdr-btn" onClick={() => void api.stagePhase('menu')}>
+              <i className="bi bi-grid-fill" /> Menu
             </button>
           )}
           <button
             type="button"
             className="stage-hdr-btn"
-            title="New room code"
-            onClick={() => void api.stageReset(false)}
+            title="Open UQ Stage in a dedicated TV window"
+            onClick={() => window.open(`${location.origin}/#stage`, 'uq-stage-tv', 'noopener')}
           >
-            <i className="bi bi-arrow-clockwise" /> New Room
+            <i className="bi bi-box-arrow-up-right" />
           </button>
-          <button type="button" className="stage-hdr-btn" onClick={onClose} title="Exit Stage">
+          <button type="button" className="stage-hdr-btn" onClick={leaveStage} title="Leave UQ Stage">
             <i className="bi bi-x-lg" />
           </button>
         </div>
       </header>
 
-      {/* PHASE 1: JACKBOX LOBBY */}
+      {micToast && (
+        <div className="stage-mic-toast" onClick={() => setShowMicSetup(true)}>
+          <i className="bi bi-usb-symbol" /> {micToast}
+        </div>
+      )}
+
+      {/* PHASE 0: MAIN MENU */}
+      {stage.phase === 'menu' && (
+        <main className="stage-menu-wrap">
+          <div className="stage-menu-hero">
+            <div className="stage-eyebrow">WELCOME TO THE SHOW</div>
+            <h1 className="stage-menu-title">U<span>Q</span> STAGE</h1>
+            <p className="stage-menu-sub">
+              Pick how you want to sing tonight — connect phones for the full Jackbox party or plug in USB mics for instant couch karaoke.
+            </p>
+          </div>
+
+          <div className="stage-menu-grid">
+            <button
+              type="button"
+              className="stage-menu-card primary"
+              onClick={() => void api.stagePlayStyle('party')}
+            >
+              <div className="stage-menu-icon"><i className="bi bi-phone-vibrate-fill" /></div>
+              <div className="stage-menu-body">
+                <h2>Sing Now</h2>
+                <p>Full UQ Stage party experience — scan the QR code on phones for wireless mics, song browsing, queue &amp; voting.</p>
+              </div>
+              <span className="stage-menu-arrow"><i className="bi bi-arrow-right-circle-fill" /></span>
+            </button>
+
+            <button
+              type="button"
+              className="stage-menu-card manual"
+              onClick={() => {
+                void api.stagePlayStyle('manual');
+                if (!micActive) setShowMicSetup(true);
+              }}
+            >
+              <div className="stage-menu-icon"><i className="bi bi-mic-fill" /></div>
+              <div className="stage-menu-body">
+                <h2>Manual Mode</h2>
+                <p>Simple USB microphones only — no phones required! Grab Mic 1 &amp; Mic 2 and jump straight into song select.</p>
+              </div>
+              <span className="stage-menu-arrow"><i className="bi bi-arrow-right-circle-fill" /></span>
+            </button>
+
+            <button
+              type="button"
+              className="stage-menu-card subtle"
+              onClick={() => setShowSettingsModal(true)}
+            >
+              <div className="stage-menu-icon"><i className="bi bi-gear-fill" /></div>
+              <div className="stage-menu-body">
+                <h2>Stage Settings</h2>
+                <p>Configure Tony Treble (narrator), opening intro, game mode voting, USB mic monitoring &amp; audio previews.</p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="stage-menu-card exit"
+              onClick={leaveStage}
+            >
+              <div className="stage-menu-icon"><i className="bi bi-door-open-fill" /></div>
+              <div className="stage-menu-body">
+                <h2>Leave the Stage</h2>
+                <p>Close this Stage session and return to your UltraQueue library.</p>
+              </div>
+            </button>
+          </div>
+        </main>
+      )}
+
+      {/* PHASE 1: PLAYER LOBBY (JOINING & CUSTOMISATION ONLY) */}
       {stage.phase === 'lobby' && (
         <main className="stage-lobby-grid">
-          {/* Left: Giant Room Code + QR join card */}
           <section className="stage-join-panel">
             <div className="stage-eyebrow">JOIN ON YOUR PHONE</div>
             <div className="stage-join-url">{joinHost}/#play</div>
@@ -323,18 +736,17 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
             </div>
             <div className="stage-qr-frame">
               <img src={api.stageQrUrl(stage.code)} alt={`Scan to join room ${stage.code}`} />
-              <span>Scan to jump straight in</span>
+              <span>Scan to pick your avatar &amp; join</span>
             </div>
             <div className="stage-join-tip">
-              <i className="bi bi-phone-fill" /> Phones can act as <strong>wireless mics</strong> OR control <strong>TV USB mics</strong>!
+              <i className="bi bi-phone-fill" /> Use your phone as a <strong>wireless mic</strong> or control <strong>USB mics</strong>!
             </div>
           </section>
 
-          {/* Right: Players roster + Game Mode picker */}
           <section className="stage-lobby-main">
             <div className="stage-panel-head">
               <h2>
-                Players in the room
+                Players in the lobby
                 <span className="stage-count-badge">{stage.players.length}</span>
               </h2>
               <div className="stage-diff-pills">
@@ -354,8 +766,8 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
             {stage.players.length === 0 ? (
               <div className="stage-empty-roster">
                 <i className="bi bi-qr-code-scan" />
-                <h3>Waiting for singers…</h3>
-                <p>Scan the QR code or open <code>/#play</code> on any phone and enter code <strong>{stage.code}</strong>. First player becomes the VIP controller!</p>
+                <h3>Waiting for singers to join…</h3>
+                <p>Scan the QR code on any phone to pick your name, avatar &amp; microphone. First player becomes VIP!</p>
               </div>
             ) : (
               <div className="stage-player-grid">
@@ -365,7 +777,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                     className={`stage-player-card${p.ready ? ' ready' : ''}`}
                     style={{ '--pcol': p.color } as React.CSSProperties}
                   >
-                    <div className="stage-avatar">{p.name.slice(0, 2).toUpperCase()}</div>
+                    <StageAvatar name={p.name} avatar={p.avatar} avatarUrl={p.avatarUrl} />
                     <div className="stage-player-info">
                       <div className="stage-player-name">
                         {p.name}
@@ -379,85 +791,199 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                       </div>
                     </div>
                     <span className={`stage-ready-tag${p.ready ? ' on' : ''}`}>
-                      {p.ready ? <><i className="bi bi-check-lg" /> READY</> : 'Waiting'}
+                      {p.ready ? <><i className="bi bi-check-lg" /> READY</> : 'Customising…'}
                     </span>
                   </div>
                 ))}
               </div>
             )}
 
-            <div className="stage-modes-section">
-              <div className="stage-eyebrow">GAME MODE</div>
-              <div className="stage-mode-grid">
-                {MODE_CARDS.map(m => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    disabled={m.soon}
-                    className={`stage-mode-card${stage.mode === m.id ? ' active' : ''}${m.soon ? ' soon' : ''}`}
-                    onClick={() => void api.stageMode(m.id, stage.difficulty)}
-                  >
-                    <i className={`bi ${m.icon}`} />
-                    <div className="grow">
-                      <strong>{m.name} {m.soon && <span className="stage-soon-pill">Soon</span>}</strong>
-                      <span>{m.desc}</span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
             <div className="stage-lobby-foot">
-              {stage.mode === 'battle' ? (
-                <>
-                  <button
-                    type="button"
-                    className="stage-big-btn"
-                    disabled={playableSongs.length < 2}
-                    onClick={() => void api.stageBattleStart({ count: 2, seconds: 15 })}
-                  >
-                    <i className="bi bi-dice-5-fill" /> Song Vote Showdown
-                  </button>
-                  <button
-                    type="button"
-                    className="stage-big-btn gold"
-                    disabled={playableSongs.length === 0}
-                    onClick={() => void api.stageTournamentCreate({ shuffle: true })}
-                  >
-                    <i className="bi bi-trophy-fill" /> Start Tournament Bracket
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="stage-big-btn"
-                  disabled={playableSongs.length === 0}
-                  onClick={() => {
-                    const firstId = stage.carousel.songId ?? playableSongs[0]?.id ?? null;
-                    if (firstId) void api.stageCarousel({ songId: firstId });
-                    void api.stagePhase('select');
-                  }}
-                >
-                  <i className="bi bi-collection-play-fill" /> Enter Song Select
-                </button>
-              )}
+              <button
+                type="button"
+                className="stage-big-btn"
+                disabled={playableSongs.length === 0}
+                onClick={proceedFromLobby}
+              >
+                <i className="bi bi-play-circle-fill" /> Everybody&apos;s In — Choose Game Mode →
+              </button>
               <span className="muted small">
-                {playableSongs.length} playable songs ready · VIP can also launch from their phone
+                {playableSongs.length} playable songs ready · Or tap <strong>Manual Mode</strong> in Menu for USB-only play
               </span>
             </div>
           </section>
         </main>
       )}
 
-      {/* PHASE 2: PHONE-MIRRORED 3D CAROUSEL SONG SELECT */}
+      {/* PHASE 1B: ANIMATED TONY TREBLE INTRO TUTORIAL */}
+      {stage.phase === 'intro' && (
+        <main className="stage-intro-wrap">
+          <div className="stage-intro-card">
+            <div className="stage-tony-badge">
+              <span className="stage-tony-avatar">🎙️</span>
+              <div>
+                <strong>TONY TREBLE</strong>
+                <span>YOUR STAGE HOST</span>
+              </div>
+            </div>
+            <div className="stage-intro-steps">
+              <div className={`stage-intro-step${introStep === 0 ? ' active' : introStep > 0 ? ' done' : ''}`}>
+                <span className="stage-intro-num">1</span>
+                <h3>Welcome to UQ Stage!</h3>
+                <p>Phones are locked in — pick a game mode or vote together.</p>
+              </div>
+              <div className={`stage-intro-step${introStep === 1 ? ' active' : introStep > 1 ? ' done' : ''}`}>
+                <span className="stage-intro-num">2</span>
+                <h3>Browse &amp; Queue on Phone</h3>
+                <p>Swipe the TV carousel from your phone, or ask Tony Treble to pick!</p>
+              </div>
+              <div className={`stage-intro-step${introStep === 2 ? ' active' : ''}`}>
+                <span className="stage-intro-num">3</span>
+                <h3>Hit Golden Notes</h3>
+                <p>Match the glowing pitch bars &amp; nail gold notes for double points!</p>
+              </div>
+            </div>
+            <div className="stage-intro-foot">
+              <button
+                type="button"
+                className="stage-big-btn"
+                onClick={() => {
+                  setIntroSeen(true);
+                  stopNarrator();
+                  void api.stagePhase('mode-select');
+                }}
+              >
+                Let&apos;s Go! <i className="bi bi-arrow-right" />
+              </button>
+            </div>
+          </div>
+        </main>
+      )}
+
+      {/* PHASE 2A: GAME MODE SELECT (SCROLLABLE ANIMATED CLIPART CARDS OR LIVE VOTING) */}
+      {stage.phase === 'mode-select' && (() => {
+        const mv = stage.modeVote;
+        const voteSecs = mv ? Math.max(0, Math.ceil((mv.endsAt - nowMs) / 1000)) : 0;
+        const totalVotes = mv ? Object.keys(mv.votes).length : 0;
+        return (
+          <main className="stage-modesel-wrap">
+            <div className="stage-modesel-head">
+              <div>
+                <div className="stage-eyebrow">
+                  {mv ? `VOTE ON YOUR PHONE · ${voteSecs}s LEFT` : 'CHOOSE HOW YOU WANT TO PLAY'}
+                </div>
+                <h1 className="stage-modesel-title">
+                  {mv?.winnerMode ? `🏆 ${MODE_CARDS.find(m => m.id === mv.winnerMode)?.name}!` : 'Select Game Mode'}
+                </h1>
+              </div>
+              <div className="stage-diff-pills">
+                {(['easy', 'medium', 'hard'] as StageDifficulty[]).map(d => (
+                  <button
+                    key={d}
+                    type="button"
+                    className={`stage-chip${stage.difficulty === d ? ' active' : ''}`}
+                    onClick={() => void api.stageMode(stage.mode, d)}
+                  >
+                    {d[0].toUpperCase() + d.slice(1)}
+                  </button>
+                ))}
+                {!mv && stage.playStyle === 'party' && (
+                  <button
+                    type="button"
+                    className="stage-hdr-btn"
+                    onClick={() => void api.stageModeVoteStart(15)}
+                  >
+                    <i className="bi bi-ballot-fill" /> Let Phones Vote
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="stage-modesel-strip">
+              {MODE_CARDS.map(m => {
+                const modeVotes = mv ? Object.values(mv.votes).filter(v => v === m.id).length : 0;
+                const pct = totalVotes > 0 ? Math.round((modeVotes / totalVotes) * 100) : 0;
+                const isWinner = mv?.winnerMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={m.soon}
+                    className={`stage-mode-bigcard${stage.mode === m.id ? ' active' : ''}${isWinner ? ' winner' : ''}${m.soon ? ' soon' : ''}`}
+                    style={{ '--mcol': m.accent } as React.CSSProperties}
+                    onClick={() => enterMode(m.id)}
+                  >
+                    <div className="stage-mode-art-top">
+                      <ModeClipart id={m.id} />
+                      {m.soon && <span className="stage-soon-pill">Coming Next</span>}
+                    </div>
+                    <h3>{m.name}</h3>
+                    <p>{m.desc}</p>
+                    {mv && !m.soon && (
+                      <div className="stage-mode-vote-bar">
+                        <div className="stage-mode-vote-fill" style={{ width: `${pct}%` }} />
+                        <span>{modeVotes} vote{modeVotes === 1 ? '' : 's'} ({pct}%)</span>
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="stage-modesel-foot">
+              {mv && !mv.winnerMode ? (
+                <button type="button" className="stage-big-btn" onClick={() => void api.stageModeVoteResolve()}>
+                  <i className="bi bi-check2-circle" /> Lock Mode Votes Now
+                </button>
+              ) : (
+                <>
+                  {stage.mode === 'battle' && (
+                    <>
+                      <button
+                        type="button"
+                        className="stage-big-btn"
+                        disabled={playableSongs.length < 2}
+                        onClick={() => void api.stageBattleStart({ count: 2, seconds: 15 })}
+                      >
+                        <i className="bi bi-dice-5-fill" /> Song Vote Showdown
+                      </button>
+                      <button
+                        type="button"
+                        className="stage-big-btn gold"
+                        disabled={playableSongs.length === 0}
+                        onClick={() => void api.stageTournamentCreate({ shuffle: true })}
+                      >
+                        <i className="bi bi-trophy-fill" /> Start Tournament Bracket
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="stage-hdr-btn lg"
+                    onClick={() => void api.stagePhase(stage.playStyle === 'manual' ? 'menu' : 'lobby')}
+                  >
+                    <i className="bi bi-arrow-left" /> Back
+                  </button>
+                </>
+              )}
+            </div>
+          </main>
+        );
+      })()}
+
+      {/* PHASE 2B: PHONE-MIRRORED 3D CAROUSEL SONG SELECT */}
       {stage.phase === 'select' && (
         <main className="stage-select-stage">
           <div className="stage-select-top">
             <div className="stage-mode-banner">
-              <span className="stage-chip active">
-                <i className={`bi ${MODE_CARDS.find(m => m.id === stage.mode)?.icon ?? 'bi-mic-fill'}`} />{' '}
-                {MODE_CARDS.find(m => m.id === stage.mode)?.name ?? 'Normal Karaoke'}
-              </span>
+              <button
+                type="button"
+                className="stage-chip active"
+                title="Change game mode"
+                onClick={() => void api.stagePhase('mode-select')}
+              >
+                {MODE_CARDS.find(m => m.id === stage.mode)?.name ?? 'One at a Time (Solos)'} ▾
+              </button>
               <span className="stage-chip">{stage.difficulty.toUpperCase()}</span>
               {activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2 && (
                 <span className="stage-chip active" style={{ background: 'linear-gradient(135deg,#f59e0b,#ec4899)', color: '#fff', border: 'none' }}>
@@ -471,11 +997,33 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                 <span className="stage-chip active">Search: “{stage.carousel.query}”</span>
               )}
             </div>
-            <div className="stage-phone-ctrl-badge">
-              <i className="bi bi-phone-vibrate" />
-              {stage.carousel.controlledBy
-                ? <>Controlled by <strong>{stage.carousel.controlledBy}</strong>&apos;s phone</>
-                : <>Browse &amp; pick songs from your phone (Room <strong>{stage.code}</strong>)</>}
+            <div className="stage-select-right-ctrls">
+              <button
+                type="button"
+                className={`stage-hdr-btn${!previewMuted && stage.settings.songPreviewEnabled ? ' active' : ''}`}
+                title="Toggle song audio preview"
+                onClick={() => setPreviewMuted(v => !v)}
+              >
+                <i className={`bi ${previewMuted || !stage.settings.songPreviewEnabled ? 'bi-volume-mute-fill' : 'bi-volume-up-fill'}`} />
+                Preview
+              </button>
+              <button
+                type="button"
+                className="stage-hdr-btn"
+                title="Let Tony Treble pick a random song!"
+                disabled={playableSongs.length === 0}
+                onClick={narratorPickSong}
+              >
+                🎙️ Tony&apos;s Pick
+              </button>
+              <div className="stage-phone-ctrl-badge">
+                <i className="bi bi-phone-vibrate" />
+                {stage.carousel.controlledBy
+                  ? <>Controlled by <strong>{stage.carousel.controlledBy}</strong></>
+                  : stage.playStyle === 'manual'
+                    ? <>Use arrows or click a card</>
+                    : <>Browse on phone · Room <strong>{stage.code}</strong></>}
+              </div>
             </div>
           </div>
 
@@ -483,7 +1031,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
             <div className="stage-empty-roster" style={{ maxWidth: 520, margin: 'auto' }}>
               <i className="bi bi-music-note-list" />
               <h3>No matching songs</h3>
-              <p>Clear the search or filter on the VIP phone to see all playable tracks.</p>
+              <p>Clear the search or filter on the phone to see all playable tracks.</p>
             </div>
           ) : (
             <div className="stage-carousel-wrap">
@@ -586,7 +1134,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                     </button>
                   </div>
                   <div className="muted small" style={{ marginTop: 6 }}>
-                    {carouselIdx + 1} / {playableSongs.length} · Tap on your phone to swipe or launch
+                    {carouselIdx + 1} / {playableSongs.length} · Tap on phone or TV to sing
                   </div>
                 </div>
               )}
@@ -707,7 +1255,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                 <button
                   type="button"
                   className="stage-hdr-btn lg"
-                  onClick={() => void api.stagePhase(stage.tournament ? 'bracket' : 'lobby')}
+                  onClick={() => void api.stagePhase(stage.tournament ? 'bracket' : 'mode-select')}
                 >
                   Cancel
                 </button>
@@ -729,18 +1277,10 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                 <h1 className="stage-bracket-title">🏆 {trn.name}</h1>
               </div>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="stage-hdr-btn"
-                  onClick={() => void api.stageTournamentCreate({ shuffle: true })}
-                >
+                <button type="button" className="stage-hdr-btn" onClick={() => void api.stageTournamentCreate({ shuffle: true })}>
                   <i className="bi bi-shuffle" /> Reshuffle Bracket
                 </button>
-                <button
-                  type="button"
-                  className="stage-hdr-btn"
-                  onClick={() => void api.stageTournamentClear()}
-                >
+                <button type="button" className="stage-hdr-btn" onClick={() => void api.stageTournamentClear()}>
                   <i className="bi bi-x-circle" /> End Tournament
                 </button>
               </div>
@@ -754,11 +1294,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                   <h2>{trn.champion.name}</h2>
                   <p>Undisputed Karaoke Champion of Room {stage.code}!</p>
                 </div>
-                <button
-                  type="button"
-                  className="stage-big-btn gold"
-                  onClick={() => void api.stageTournamentCreate({ shuffle: true })}
-                >
+                <button type="button" className="stage-big-btn gold" onClick={() => void api.stageTournamentCreate({ shuffle: true })}>
                   <i className="bi bi-arrow-repeat" /> Play New Bracket
                 </button>
               </div>
@@ -861,7 +1397,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
         );
       })()}
 
-      {/* PHASE 3C: 3-2-1 COUNTDOWN */}
+      {/* PHASE 3C: ANIMATED 3-2-1 COUNTDOWN */}
       {stage.phase === 'countdown' && playingSong && (
         <main className="stage-countdown-wrap">
           {playingSong.hasCover && (
@@ -874,13 +1410,15 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
             <div className="stage-countdown-singers">
               {stage.activeSingers.map(s => (
                 <span key={s.playerId} className="stage-singer-chip" style={{ '--pcol': s.color } as React.CSSProperties}>
-                  <i className={`bi ${s.micMode === 'phone' ? 'bi-phone-fill' : 'bi-mic-fill'}`} />
+                  <StageAvatar name={s.name} avatar={s.avatar} avatarUrl={s.avatarUrl} size="sm" />
                   {s.name}
                   {stage.activeSingers.length > 1 && <em>P{s.part}</em>}
                 </span>
               ))}
             </div>
-            <div key={countdownNum} className="stage-countdown-num">{countdownNum}</div>
+            <div className="stage-countdown-ring">
+              <div key={countdownNum} className="stage-countdown-num animated">{countdownNum}</div>
+            </div>
           </div>
         </main>
       )}
@@ -915,7 +1453,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                   >
                     {winner && <div className="stage-winner-crown">👑 WINNER</div>}
                     <div className="stage-result-head">
-                      <div className="stage-avatar lg">{entry.name.slice(0, 2).toUpperCase()}</div>
+                      <StageAvatar name={entry.name} avatar={entry.avatar} avatarUrl={entry.avatarUrl} size="lg" />
                       <div>
                         <h3>{entry.name}</h3>
                         <span className="stage-rating-tier">{entry.rating}</span>
@@ -939,11 +1477,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
 
           <div className="stage-results-actions">
             {stage.tournament ? (
-              <button
-                type="button"
-                className="stage-big-btn gold"
-                onClick={() => void api.stagePhase('bracket')}
-              >
+              <button type="button" className="stage-big-btn gold" onClick={() => void api.stagePhase('bracket')}>
                 <i className="bi bi-trophy-fill" />{' '}
                 {stage.tournament.champion ? 'See Champion Podium' : 'Back to Bracket →'}
               </button>
@@ -957,20 +1491,12 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                 >
                   <i className="bi bi-dice-5-fill" /> Next Song Vote Battle
                 </button>
-                <button
-                  type="button"
-                  className="stage-hdr-btn lg"
-                  onClick={() => void api.stagePhase('select')}
-                >
+                <button type="button" className="stage-hdr-btn lg" onClick={() => void api.stagePhase('select')}>
                   <i className="bi bi-collection-play-fill" /> Song Select
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                className="stage-big-btn"
-                onClick={() => void api.stagePhase('select')}
-              >
+              <button type="button" className="stage-big-btn" onClick={() => void api.stagePhase('select')}>
                 <i className="bi bi-collection-play-fill" /> Pick Next Song
               </button>
             )}
@@ -987,19 +1513,30 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
         </main>
       )}
 
+      {/* Tony Treble Animated Narrator Speech Bubble */}
+      {tonyLine && stage.settings.narratorEnabled && (
+        <div key={tonyLine.id} className={`stage-tony-bubble mood-${tonyLine.mood}`}>
+          <span className="stage-tony-icon">🎙️</span>
+          <div className="stage-tony-text">
+            <strong>Tony Treble</strong>
+            <span>{tonyLine.text}</span>
+          </div>
+        </div>
+      )}
+
       {/* Local TV USB / SingStar Mic Setup Drawer */}
       {showMicSetup && (
         <div className="modal-backdrop" style={{ zIndex: 90 }} onClick={() => setShowMicSetup(false)}>
-          <div className="modal" style={{ maxWidth: 520 }} onClick={e => e.stopPropagation()}>
+          <div className="modal" style={{ maxWidth: 540 }} onClick={e => e.stopPropagation()}>
             <div className="modal-head">
-              <h3><i className="bi bi-mic-fill" /> TV Microphone Setup</h3>
+              <h3><i className="bi bi-mic-fill" /> USB &amp; Stage Microphone Setup</h3>
               <button type="button" className="icon-btn" onClick={() => setShowMicSetup(false)}>
                 <i className="bi bi-x-lg" />
               </button>
             </div>
             <div className="body" style={{ paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
               <p className="muted small" style={{ margin: 0 }}>
-                Connect USB microphones or a SingStar stereo adapter directly to this TV/PC — or skip this and let singers use <strong>Phone Mic</strong> mode on their own phones!
+                Plug in USB microphones or a SingStar stereo adapter to this device — or use <strong>Phone Mic</strong> mode on phones.
               </p>
 
               <label className="field">
@@ -1038,6 +1575,18 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                 </label>
               )}
 
+              <label className="wizard-check">
+                <input
+                  type="checkbox"
+                  checked={stage.settings.micMonitorEnabled}
+                  onChange={e => void api.stageSettings({ micMonitorEnabled: e.target.checked })}
+                />
+                <span>
+                  <strong>Hear microphones on stage (Live Monitor)</strong>
+                  <span className="muted small">Route USB mic vocals to TV speakers during singing</span>
+                </span>
+              </label>
+
               <label className="field">
                 <span>Mic Latency Compensation ({latencyMs} ms)</span>
                 <input
@@ -1072,18 +1621,116 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                 </div>
               )}
 
-              <div className="actions" style={{ margin: '6px 0 0' }}>
+              <div className="actions" style={{ margin: '6px 0 0', flexWrap: 'wrap' }}>
                 {!micActive ? (
                   <button type="button" className="btn primary" onClick={() => void enableLocalMics()}>
-                    <i className="bi bi-mic-fill" /> Enable &amp; Test TV Mics
+                    <i className="bi bi-mic-fill" /> Enable &amp; Test USB Mics
                   </button>
                 ) : (
                   <>
+                    <button
+                      type="button"
+                      className={`btn ${testFeedback ? 'primary' : ''}`}
+                      onClick={() => setTestFeedback(v => !v)}
+                    >
+                      <i className={`bi ${testFeedback ? 'bi-volume-up-fill' : 'bi-soundwave'}`} />{' '}
+                      {testFeedback ? 'Stop Test Feedback' : 'Play Test Feedback'}
+                    </button>
                     <button type="button" className="btn" onClick={() => void enableLocalMics()}>Reconnect</button>
-                    <button type="button" className="btn danger" onClick={stopLocalMics}>Stop TV Mics</button>
+                    <button type="button" className="btn danger" onClick={stopLocalMics}>Stop Mics</button>
                   </>
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Inline UQ Stage Settings Modal */}
+      {showSettingsModal && (
+        <div className="modal-backdrop" style={{ zIndex: 95 }} onClick={() => setShowSettingsModal(false)}>
+          <div className="modal" style={{ maxWidth: 500 }} onClick={e => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3><i className="bi bi-sliders" /> UQ Stage Settings</h3>
+              <button type="button" className="icon-btn" onClick={() => setShowSettingsModal(false)}>
+                <i className="bi bi-x-lg" />
+              </button>
+            </div>
+            <div className="body" style={{ paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <label className="setting-row toggle">
+                <div>
+                  <strong>Narrator — Tony Treble</strong>
+                  <div className="muted small">Comedic voiceover, countdowns &amp; post-song roasts</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={stage.settings.narratorEnabled}
+                  onChange={e => void api.stageSettings({ narratorEnabled: e.target.checked })}
+                />
+              </label>
+
+              <label className="setting-row toggle">
+                <div>
+                  <strong>Stage Mic Monitoring</strong>
+                  <div className="muted small">Hear USB microphones through TV speakers</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={stage.settings.micMonitorEnabled}
+                  onChange={e => void api.stageSettings({ micMonitorEnabled: e.target.checked })}
+                />
+              </label>
+
+              {stage.settings.micMonitorEnabled && (
+                <label className="field">
+                  <span>Monitor Volume ({Math.round(stage.settings.micMonitorVolume * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(stage.settings.micMonitorVolume * 100)}
+                    onChange={e => void api.stageSettings({ micMonitorVolume: Number(e.target.value) / 100 })}
+                  />
+                </label>
+              )}
+
+              <label className="setting-row toggle">
+                <div>
+                  <strong>Song Select Audio Preview</strong>
+                  <div className="muted small">Auto-play a clip of the highlighted carousel song</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={stage.settings.songPreviewEnabled}
+                  onChange={e => void api.stageSettings({ songPreviewEnabled: e.target.checked })}
+                />
+              </label>
+
+              <label className={`setting-row toggle${inPlay ? ' setting-locked' : ''}`}>
+                <div>
+                  <strong>Opening Intro Tutorial</strong>
+                  <div className="muted small">Quick Tony Treble intro before game mode selection</div>
+                </div>
+                <input
+                  type="checkbox"
+                  disabled={inPlay}
+                  checked={stage.settings.showIntroTutorial}
+                  onChange={e => void api.stageSettings({ showIntroTutorial: e.target.checked })}
+                />
+              </label>
+
+              <label className={`setting-row toggle${inPlay ? ' setting-locked' : ''}`}>
+                <div>
+                  <strong>Game Mode Voting</strong>
+                  <div className="muted small">Let phones vote on the game mode instead of scrolling</div>
+                </div>
+                <input
+                  type="checkbox"
+                  disabled={inPlay}
+                  checked={stage.settings.modeVotingEnabled}
+                  onChange={e => void api.stageSettings({ modeVotingEnabled: e.target.checked })}
+                />
+              </label>
             </div>
           </div>
         </div>

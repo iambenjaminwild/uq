@@ -3,8 +3,9 @@
  *
  * Supports:
  * - Local TV microphones (single USB mic, dual USB mics, or SingStar stereo L/R split)
- * - Phone-as-Mic low-bandwidth pitch streaming (runs YIN on the phone and sends
- *   ~35Hz { playerId, midi, clarity, rms } frames over Socket.IO — zero audio routing).
+ *   with optional live speaker monitoring & test feedback.
+ * - Phone-as-Mic low-bandwidth pitch streaming (iOS-tuned vocal conditioning chain:
+ *   HighPass 80Hz -> Boost Gain -> DynamicsCompressor -> YIN).
  */
 
 export interface PitchReading {
@@ -22,6 +23,12 @@ export interface PitchReading {
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
+export function isIOSDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
 export function midiToNoteName(midi: number | null): string {
   if (midi == null || !Number.isFinite(midi)) return '—';
   const r = Math.round(midi);
@@ -37,8 +44,8 @@ export function midiToNoteName(midi: number | null): string {
 export function detectYinPitch(
   buf: Float32Array,
   sampleRate: number,
-  noiseGate = 0.012,
-  yinThreshold = 0.22,
+  noiseGate = 0.01,
+  yinThreshold = 0.24,
 ): PitchReading {
   const now = performance.now();
   const n = buf.length;
@@ -106,7 +113,7 @@ export function detectYinPitch(
   }
 
   const clarity = Math.max(0, Math.min(1, 1 - bestVal));
-  if (clarity < 0.65) {
+  if (clarity < 0.58) {
     return { midi: null, freq: null, clarity, rms, t: now };
   }
 
@@ -153,26 +160,36 @@ export async function listAudioInputs(): Promise<AudioInputInfo[]> {
 export interface MicCaptureHandle {
   stop: () => void;
   getLatest: (channel?: 0 | 1) => PitchReading;
+  setGain: (gain: number) => void;
+  setNoiseGate: (gate: number) => void;
+  setMonitor: (enabled: boolean, volume?: number) => void;
 }
 
 /**
  * Start live local microphone pitch capture (supports mono OR stereo L/R split for SingStar dual mics).
+ * Includes iOS-optimized vocal conditioning (HighPass -> Gain -> Compressor) and optional speaker monitoring.
  */
 export async function startMicCapture(opts: {
   deviceId?: string;
   stereoSplit?: boolean;
   noiseGate?: number;
+  gain?: number;
+  monitor?: boolean;
+  monitorVolume?: number;
   onReading?: (reading: PitchReading, channel: 0 | 1) => void;
 }): Promise<MicCaptureHandle> {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error('Microphone access requires HTTPS or localhost in your browser.');
   }
 
+  const ios = isIOSDevice();
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
       ...(opts.deviceId && opts.deviceId !== 'default' ? { deviceId: { ideal: opts.deviceId } } : {}),
       echoCancellation: false,
       noiseSuppression: false,
+      // On iOS Safari, keeping AGC off with our own Gain+Compressor gives much cleaner pitch;
+      // fall back cleanly if browser ignores constraints.
       autoGainControl: false,
       channelCount: opts.stereoSplit ? { ideal: 2 } : { ideal: 1 },
     },
@@ -187,6 +204,7 @@ export async function startMicCapture(opts: {
 
   const src = ctx.createMediaStreamSource(stream);
   const analysers: AnalyserNode[] = [];
+  const gainNodes: GainNode[] = [];
   const bufs: Float32Array<ArrayBuffer>[] = [];
   const smoothers = [new PitchSmoother(), new PitchSmoother()];
   const latest: [PitchReading, PitchReading] = [
@@ -194,25 +212,59 @@ export async function startMicCapture(opts: {
     { midi: null, freq: null, clarity: 0, rms: 0, t: 0 },
   ];
 
+  // Optional live speaker monitoring (for TV USB mics & mic test feedback)
+  const monitorGain = ctx.createGain();
+  let monitorOn = !!opts.monitor;
+  let monitorVol = Math.max(0, Math.min(1, opts.monitorVolume ?? 0.45));
+  monitorGain.gain.value = monitorOn ? monitorVol : 0;
+  monitorGain.connect(ctx.destination);
+
+  const initialGain = opts.gain ?? (ios ? 2.2 : 1.15);
+
+  const buildChain = (inputNode: AudioNode, outputIndex?: number) => {
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 80;
+    hp.Q.value = 0.7;
+
+    const g = ctx.createGain();
+    g.gain.value = initialGain;
+    gainNodes.push(g);
+
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -26;
+    comp.knee.value = 18;
+    comp.ratio.value = 4;
+    comp.attack.value = 0.005;
+    comp.release.value = 0.12;
+
+    const an = ctx.createAnalyser();
+    an.fftSize = 2048;
+
+    if (outputIndex !== undefined) {
+      inputNode.connect(hp, outputIndex);
+    } else {
+      inputNode.connect(hp);
+    }
+    hp.connect(g);
+    g.connect(comp);
+    comp.connect(an);
+    comp.connect(monitorGain);
+
+    analysers.push(an);
+    bufs.push(new Float32Array(an.fftSize));
+  };
+
   if (opts.stereoSplit) {
     const splitter = ctx.createChannelSplitter(2);
     src.connect(splitter);
-    for (let ch = 0; ch < 2; ch++) {
-      const an = ctx.createAnalyser();
-      an.fftSize = 2048;
-      splitter.connect(an, ch);
-      analysers.push(an);
-      bufs.push(new Float32Array(an.fftSize));
-    }
+    buildChain(splitter, 0);
+    buildChain(splitter, 1);
   } else {
-    const an = ctx.createAnalyser();
-    an.fftSize = 2048;
-    src.connect(an);
-    analysers.push(an);
-    bufs.push(new Float32Array(an.fftSize));
+    buildChain(src);
   }
 
-  const gate = opts.noiseGate ?? 0.012;
+  let gate = opts.noiseGate ?? (ios ? 0.008 : 0.011);
   const timer = window.setInterval(() => {
     for (let ch = 0; ch < analysers.length; ch++) {
       analysers[ch].getFloatTimeDomainData(bufs[ch]);
@@ -225,6 +277,18 @@ export async function startMicCapture(opts: {
 
   return {
     getLatest: (ch: 0 | 1 = 0) => latest[ch],
+    setGain: (val: number) => {
+      const clamped = Math.max(0.4, Math.min(4.0, val));
+      for (const g of gainNodes) g.gain.setTargetAtTime(clamped, ctx.currentTime, 0.03);
+    },
+    setNoiseGate: (val: number) => {
+      gate = Math.max(0.003, Math.min(0.08, val));
+    },
+    setMonitor: (enabled: boolean, volume?: number) => {
+      monitorOn = enabled;
+      if (volume !== undefined) monitorVol = Math.max(0, Math.min(1, volume));
+      monitorGain.gain.setTargetAtTime(monitorOn ? monitorVol : 0, ctx.currentTime, 0.03);
+    },
     stop: () => {
       window.clearInterval(timer);
       stream.getTracks().forEach(t => t.stop());

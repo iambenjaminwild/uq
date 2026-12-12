@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   mediaUrl,
@@ -27,6 +27,7 @@ interface Particle {
   life: number;
   color: string;
   size: number;
+  star?: boolean;
 }
 
 interface StageSingingCanvasProps {
@@ -62,6 +63,19 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+function drawStar(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rad = i % 2 === 0 ? r : r * 0.45;
+    const ang = (Math.PI / 5) * i - Math.PI / 2;
+    const x = cx + Math.cos(ang) * rad;
+    const y = cy + Math.sin(ang) * rad;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
 export function StageSingingCanvas({
   song,
   singers,
@@ -88,9 +102,10 @@ export function StageSingingCanvas({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasSizeRef = useRef({ w: 960, h: 360, dpr: 1 });
   const scorerRef = useRef<StageScorer | null>(null);
   const tracksRef = useRef<{ track1: StageTrack; track2: StageTrack; endS: number } | null>(null);
-  const phonePitchRef = useRef<Map<string, { midi: number | null; rms: number; at: number }>>(new Map());
+  const phonePitchRef = useRef<Map<string, { midi: number | null; rms: number; latencyMs: number; at: number }>>(new Map());
   const trailRef = useRef<Map<string, { x: number; y: number; hit: boolean; t: number }[]>>(new Map());
   const particlesRef = useRef<Particle[]>([]);
   const finishedRef = useRef(false);
@@ -98,6 +113,48 @@ export function StageSingingCanvas({
   latencyRef.current = latencyMs;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
+
+  const isDuet = singers.length > 1;
+
+  const finishOnce = useCallback(() => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    audioRef.current?.pause();
+    videoRef.current?.pause();
+    const raw = scorerRef.current?.getResults() ?? [];
+    const enriched: StageResultEntry[] = raw.map(e => {
+      const s = singers.find(x => x.playerId === e.playerId);
+      return {
+        ...e,
+        avatar: s?.avatar,
+        avatarUrl: s?.avatarUrl ?? null,
+      };
+    });
+    onFinish(enriched);
+  }, [onFinish, singers]);
+
+  // Cache canvas dimensions with ResizeObserver (eliminates 60Hz layout reflow)
+  useEffect(() => {
+    const c = canvasRef.current;
+    if (!c) return;
+    const update = () => {
+      const rect = c.getBoundingClientRect();
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      const w = Math.max(320, rect.width || 960);
+      const h = Math.max(180, rect.height || 360);
+      canvasSizeRef.current = { w, h, dpr };
+      const cw = Math.round(w * dpr);
+      const ch = Math.round(h * dpr);
+      if (c.width !== cw || c.height !== ch) {
+        c.width = cw;
+        c.height = ch;
+      }
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(c);
+    return () => ro.disconnect();
+  }, [chart]);
 
   // Load full chart (with pitches, golden notes, #VIDEOGAP, duet tracks)
   useEffect(() => {
@@ -118,7 +175,7 @@ export function StageSingingCanvas({
           difficulty,
           onVerdict: v => {
             setVerdict(v);
-            window.setTimeout(() => setVerdict(cur => (cur?.id === v.id ? null : cur)), 2200);
+            window.setTimeout(() => setVerdict(cur => (cur?.id === v.id ? null : cur)), 2100);
           },
         });
         scorerRef.current = scorer;
@@ -133,11 +190,12 @@ export function StageSingingCanvas({
   // Listen to Socket.IO phone pitches, VIP playback commands, and audience reactions
   useEffect(() => {
     const sock = getSocket();
-    const onPitch = (msg: { playerId?: string; midi?: number | null; rms?: number }) => {
+    const onPitch = (msg: { playerId?: string; midi?: number | null; rms?: number; latencyMs?: number }) => {
       if (!msg?.playerId) return;
       phonePitchRef.current.set(msg.playerId, {
         midi: typeof msg.midi === 'number' ? msg.midi : null,
         rms: typeof msg.rms === 'number' ? msg.rms : 0,
+        latencyMs: typeof msg.latencyMs === 'number' ? msg.latencyMs : 0,
         at: performance.now(),
       });
     };
@@ -147,18 +205,15 @@ export function StageSingingCanvas({
         audioRef.current.currentTime = 0;
         if (videoRef.current) videoRef.current.currentTime = Math.max(0, -(chart?.videoGapS ?? 0));
         void audioRef.current.play().catch(() => {});
-      } else if (cmd.action === 'skip' && !finishedRef.current) {
-        finishedRef.current = true;
-        audioRef.current?.pause();
-        videoRef.current?.pause();
-        onFinish(scorerRef.current?.getResults() ?? []);
+      } else if (cmd.action === 'skip') {
+        finishOnce();
       }
     };
     const onReact = (r: { emoji?: string }) => {
       if (!r?.emoji) return;
       const id = Date.now() + Math.random();
-      setReactions(prev => [...prev.slice(-30), { id, emoji: r.emoji!, x: 10 + Math.random() * 80 }]);
-      window.setTimeout(() => setReactions(prev => prev.filter(item => item.id !== id)), 3400);
+      setReactions(prev => [...prev.slice(-24), { id, emoji: r.emoji!, x: 10 + Math.random() * 80 }]);
+      window.setTimeout(() => setReactions(prev => prev.filter(item => item.id !== id)), 3200);
     };
     sock.on('stage:pitch', onPitch);
     sock.on('stage:control', onControl);
@@ -168,7 +223,7 @@ export function StageSingingCanvas({
       sock.off('stage:control', onControl);
       sock.off('stage:react', onReact);
     };
-  }, [chart?.videoGapS, onFinish]);
+  }, [chart?.videoGapS, finishOnce]);
 
   // Keep audio & video play/pause synchronized with `paused`
   useEffect(() => {
@@ -186,12 +241,14 @@ export function StageSingingCanvas({
     }
   }, [paused, chart]);
 
-  // Main 60fps scoring + Canvas rendering + telemetry loop
+  // Main 60fps scoring + low-overhead Canvas rendering + telemetry loop
   useEffect(() => {
     if (!chart) return;
     let raf = 0;
     let lastUiAt = 0;
     let lastEmitAt = 0;
+    let lastAudioT = -1;
+    let stallSince = 0;
     const videoGapS = chart.videoGapS ?? 0;
 
     const getCurrentPhrase = (track: StageTrack, t: number): StagePhrase | null => {
@@ -211,25 +268,33 @@ export function StageSingingCanvas({
       score: StageLiveScore | undefined,
       track: StageTrack,
       t: number,
+      nowPerf: number,
     ) => {
       const ph = getCurrentPhrase(track, t);
       if (!ph) return;
 
-      // Lane background glass card
+      const isResting = isDuet && (t < ph.startS - 2.4 || t > ph.endS + 0.6);
+
       ctx.save();
       drawRoundedRect(ctx, laneX, laneY, laneW, laneH, 16);
-      ctx.fillStyle = 'rgba(10, 8, 22, 0.56)';
+      ctx.fillStyle = isResting ? 'rgba(10, 8, 22, 0.36)' : 'rgba(10, 8, 22, 0.62)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = isResting
+        ? 'rgba(255, 255, 255, 0.08)'
+        : score?.hittingGolden
+          ? 'rgba(250, 204, 21, 0.72)'
+          : score?.hitting
+            ? `${singer.color}aa`
+            : 'rgba(255, 255, 255, 0.16)';
+      ctx.lineWidth = isResting ? 1 : 2;
       ctx.stroke();
 
       // Subtle pitch staff lines
       const padX = 28;
-      const padY = 22;
+      const padY = 24;
       const innerW = laneW - padX * 2;
       const innerH = laneH - padY * 2;
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
       ctx.lineWidth = 1;
       for (let s = 0; s < 5; s++) {
         const sy = laneY + padY + (innerH * s) / 4;
@@ -239,45 +304,63 @@ export function StageSingingCanvas({
         ctx.stroke();
       }
 
-      // Compute visible time window for this phrase
       const winStart = ph.startS - 0.35;
       const winEnd = Math.max(ph.endS + 0.35, winStart + 3.2);
       const winSpan = Math.max(0.5, winEnd - winStart);
 
-      // Compute pitch range for this phrase with comfortable padding
       const minP = ph.minPitch - 2.5;
       const maxP = Math.max(ph.maxPitch + 2.5, minP + 8);
       const pitchSpan = Math.max(6, maxP - minP);
       const yForPitch = (p: number) => laneY + padY + (1 - (p - minP) / pitchSpan) * innerH;
       const xForTime = (sec: number) => laneX + padX + ((sec - winStart) / winSpan) * innerW;
 
-      const barH = Math.max(14, Math.min(24, innerH / 6.5));
+      const barH = Math.max(15, Math.min(25, innerH / 6.2));
+      const shimmerPhase = (nowPerf * 0.0025) % 1;
 
-      // Draw each note bar in the phrase
+      if (isResting) ctx.globalAlpha = 0.42;
+
+      // Draw each note bar in the phrase (no expensive shadowBlur!)
       for (const n of ph.notes) {
         const nx = xForTime(n.startS);
-        const nw = Math.max(10, xForTime(n.endS) - nx);
+        const nw = Math.max(11, xForTime(n.endS) - nx);
         const ny = yForPitch(n.pitch) - barH / 2;
         const isGolden = n.type === '*';
         const isFree = n.type === 'F';
         const hitFrac = n.ticks > 0 ? Math.min(1, n.hits / n.ticks) : 0;
         const isNow = t >= n.startS && t <= n.endS;
 
+        // Golden outer halo (cheap translucent stroke, zero shadowBlur cost)
+        if (isGolden) {
+          drawRoundedRect(ctx, nx - 3, ny - 3, nw + 6, barH + 6, (barH + 6) / 2);
+          ctx.fillStyle = isNow ? 'rgba(250, 204, 21, 0.34)' : 'rgba(250, 204, 21, 0.16)';
+          ctx.fill();
+        }
+
         // Base note capsule
         drawRoundedRect(ctx, nx, ny, nw, barH, barH / 2);
         if (isFree) {
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
           ctx.fill();
           ctx.setLineDash([4, 4]);
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
           ctx.lineWidth = 1.5;
           ctx.stroke();
           ctx.setLineDash([]);
-        } else {
-          ctx.fillStyle = isGolden ? 'rgba(250, 204, 21, 0.24)' : 'rgba(255, 255, 255, 0.16)';
+        } else if (isGolden) {
+          const gGrad = ctx.createLinearGradient(nx, ny, nx + nw, ny + barH);
+          gGrad.addColorStop(0, 'rgba(254, 240, 138, 0.38)');
+          gGrad.addColorStop(0.5, 'rgba(250, 204, 21, 0.52)');
+          gGrad.addColorStop(1, 'rgba(245, 158, 11, 0.38)');
+          ctx.fillStyle = gGrad;
           ctx.fill();
-          ctx.strokeStyle = isGolden ? 'rgba(250, 204, 21, 0.82)' : `${singer.color}99`;
-          ctx.lineWidth = isGolden ? 2 : 1.5;
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+          ctx.fill();
+          ctx.strokeStyle = `${singer.color}aa`;
+          ctx.lineWidth = 1.6;
           ctx.stroke();
         }
 
@@ -287,20 +370,45 @@ export function StageSingingCanvas({
           const fillW = Math.max(6, nw * timeProg);
           ctx.save();
           drawRoundedRect(ctx, nx, ny, fillW, barH, barH / 2);
-          ctx.shadowColor = isGolden ? '#facc15' : singer.color;
-          ctx.shadowBlur = isNow && score?.hitting ? 16 : 8;
-          ctx.fillStyle = isGolden ? '#facc15' : singer.color;
-          ctx.globalAlpha = 0.45 + 0.55 * Math.max(hitFrac, isNow && score?.hitting ? 0.95 : 0.2);
+          if (isGolden) {
+            const fg = ctx.createLinearGradient(nx, ny, nx + fillW, ny);
+            fg.addColorStop(0, '#f59e0b');
+            fg.addColorStop(0.5, '#fef08a');
+            fg.addColorStop(1, '#facc15');
+            ctx.fillStyle = fg;
+          } else {
+            ctx.fillStyle = singer.color;
+          }
+          ctx.globalAlpha = 0.52 + 0.48 * Math.max(hitFrac, isNow && score?.hitting ? 0.96 : 0.25);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Animated glint sweep + star badge on golden notes
+        if (isGolden && nw >= 14) {
+          const glintX = nx + shimmerPhase * nw;
+          ctx.save();
+          drawRoundedRect(ctx, nx, ny, nw, barH, barH / 2);
+          ctx.clip();
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+          ctx.fillRect(glintX - 6, ny, 12, barH);
+          ctx.restore();
+
+          ctx.save();
+          ctx.fillStyle = '#fef9c3';
+          drawStar(ctx, nx + Math.min(12, nw / 2), ny + barH / 2, 5.5);
           ctx.fill();
           ctx.restore();
         }
       }
 
+      if (isResting) ctx.globalAlpha = 1;
+
       // Playhead vertical sweep bar
       const px = xForTime(t);
       if (px >= laneX + padX && px <= laneX + laneW - padX) {
         ctx.save();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(px, laneY + 10);
@@ -315,20 +423,20 @@ export function StageSingingCanvas({
         const clampedP = Math.max(minP, Math.min(maxP, score.foldedPitch));
         const py = yForPitch(clampedP);
         trail.push({ x: px, y: py, hit: score.hitting, t });
-        if (score.hittingGolden && Math.random() < 0.6) {
+        if (score.hittingGolden && particlesRef.current.length < 48 && Math.random() < 0.65) {
           particlesRef.current.push({
             x: px,
             y: py,
-            vx: (Math.random() - 0.5) * 2.8,
-            vy: -1.2 - Math.random() * 2.2,
+            vx: (Math.random() - 0.5) * 3.4,
+            vy: -1.4 - Math.random() * 2.6,
             life: 1,
-            color: '#facc15',
-            size: 2.5 + Math.random() * 3.5,
+            color: Math.random() < 0.5 ? '#fef08a' : '#facc15',
+            size: 3.5 + Math.random() * 3.5,
+            star: true,
           });
         }
       }
-      // Keep only recent points belonging to this phrase window
-      const freshTrail = trail.filter(pt => t - pt.t < 1.6 && pt.x <= px + 2 && pt.x >= laneX + padX - 4);
+      const freshTrail = trail.filter(pt => t - pt.t < 1.4 && pt.x <= px + 2 && pt.x >= laneX + padX - 4);
       trailRef.current.set(singer.playerId, freshTrail);
 
       if (freshTrail.length >= 2) {
@@ -341,7 +449,7 @@ export function StageSingingCanvas({
           const cur = freshTrail[i];
           if (cur.x < prev.x || cur.t - prev.t > 0.2) continue;
           ctx.strokeStyle = cur.hit ? '#ffffff' : `${singer.color}cc`;
-          ctx.globalAlpha = Math.max(0.15, 1 - (t - cur.t) / 1.6);
+          ctx.globalAlpha = Math.max(0.15, 1 - (t - cur.t) / 1.4);
           ctx.beginPath();
           ctx.moveTo(prev.x, prev.y);
           ctx.lineTo(cur.x, cur.y);
@@ -352,21 +460,27 @@ export function StageSingingCanvas({
 
       if (score?.foldedPitch != null && px >= laneX + padX && px <= laneX + laneW - padX) {
         const py = yForPitch(Math.max(minP, Math.min(maxP, score.foldedPitch)));
+        // Cheap outer ring halo instead of shadowBlur
         ctx.save();
         ctx.beginPath();
-        ctx.arc(px, py, score.hitting ? 8 : 6, 0, Math.PI * 2);
-        ctx.fillStyle = score.hittingGolden ? '#facc15' : score.hitting ? '#ffffff' : singer.color;
-        ctx.shadowColor = score.hittingGolden ? '#facc15' : singer.color;
-        ctx.shadowBlur = score.hitting ? 18 : 8;
+        ctx.arc(px, py, score.hitting ? 13 : 9, 0, Math.PI * 2);
+        ctx.fillStyle = score.hittingGolden ? 'rgba(250, 204, 21, 0.32)' : `${singer.color}44`;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(px, py, score.hitting ? 7.5 : 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = score.hittingGolden ? '#fef08a' : score.hitting ? '#ffffff' : singer.color;
         ctx.fill();
         ctx.restore();
       }
 
-      // Singer label tag inside lane top-left
+      // Singer label badge inside lane top-left
       ctx.save();
-      ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      ctx.fillStyle = singer.color;
-      ctx.fillText(singer.name, laneX + 14, laneY + 19);
+      ctx.font = '800 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillStyle = isResting ? 'rgba(255,255,255,0.45)' : singer.color;
+      const badgeText = isDuet
+        ? `${singer.avatar || '🎤'} P${singer.part} · ${singer.name}${isResting ? ' (listening…)' : ''}`
+        : `${singer.avatar || '🎤'} ${singer.name}`;
+      ctx.fillText(badgeText, laneX + 14, laneY + 19);
       ctx.restore();
 
       ctx.restore();
@@ -381,16 +495,39 @@ export function StageSingingCanvas({
         const rawT = a.currentTime;
         const evalT = Math.max(0, rawT - latencyRef.current / 1000);
 
+        // Guaranteed song-end transition (never freeze at end of track!)
+        const audioDur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
+        const chartEnd = tracksRef.current.endS;
+        if (
+          a.ended
+          || (audioDur > 2 && rawT >= audioDur - 0.14)
+          || (chartEnd > 5 && evalT >= chartEnd + 2.8)
+        ) {
+          finishOnce();
+          return;
+        }
+        // Stalled-tail safeguard: if near the end and playback stops advancing for 2.2s, finish cleanly
+        if (Math.abs(rawT - lastAudioT) < 0.002) {
+          if (stallSince === 0) stallSince = nowPerf;
+          else if (nowPerf - stallSince > 2200 && ((audioDur > 0 && rawT > audioDur - 3) || (chartEnd > 5 && evalT > chartEnd - 1))) {
+            finishOnce();
+            return;
+          }
+        } else {
+          lastAudioT = rawT;
+          stallSince = 0;
+        }
+
         // Keep background video synced with audio + #VIDEOGAP
         if (v && v.readyState >= 2) {
           const wantV = Math.max(0, rawT + videoGapS);
-          if (Math.abs(v.currentTime - wantV) > 0.35) {
+          if (Math.abs(v.currentTime - wantV) > 0.45) {
             try { v.currentTime = wantV; } catch { /* ignore */ }
           }
           if (v.paused) void v.play().catch(() => {});
         }
 
-        // Gather live pitch for each active singer (local TV mic OR phone pitch stream)
+        // Gather live pitch for each active singer
         const pitchMap = new Map<string, number | null>();
         for (const s of singers) {
           if (s.micMode === 'tv-1') {
@@ -399,7 +536,7 @@ export function StageSingingCanvas({
             pitchMap.set(s.playerId, localMicRef.current[1]?.midi ?? null);
           } else if (s.micMode === 'phone') {
             const pm = phonePitchRef.current.get(s.playerId);
-            pitchMap.set(s.playerId, pm && nowPerf - pm.at < 260 ? pm.midi : null);
+            pitchMap.set(s.playerId, pm && nowPerf - pm.at < 280 ? pm.midi : null);
           } else {
             pitchMap.set(s.playerId, null);
           }
@@ -407,23 +544,14 @@ export function StageSingingCanvas({
 
         const liveScores = scorerRef.current.tick(evalT, pitchMap);
 
-        // Draw 60fps pitch lanes canvas
+        // Draw 60fps pitch lanes canvas using cached ResizeObserver size
         const canvas = canvasRef.current;
         if (canvas) {
-          const rect = canvas.getBoundingClientRect();
-          const dpr = Math.min(2, window.devicePixelRatio || 1);
-          const cw = Math.max(320, Math.round(rect.width * dpr));
-          const ch = Math.max(180, Math.round(rect.height * dpr));
-          if (canvas.width !== cw || canvas.height !== ch) {
-            canvas.width = cw;
-            canvas.height = ch;
-          }
+          const { w: W, h: H, dpr } = canvasSizeRef.current;
           const ctx = canvas.getContext('2d');
           if (ctx) {
             ctx.save();
-            ctx.scale(dpr, dpr);
-            const W = rect.width;
-            const H = rect.height;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             ctx.clearRect(0, 0, W, H);
 
             const nSingers = Math.max(1, singers.length);
@@ -442,21 +570,26 @@ export function StageSingingCanvas({
                 liveScores[idx],
                 track,
                 evalT,
+                nowPerf,
               );
             });
 
-            // Render & update golden burst particles
+            // Render & update golden star burst particles
             particlesRef.current = particlesRef.current.filter(p => {
               p.x += p.vx;
               p.y += p.vy;
               p.vy += 0.08;
-              p.life -= 0.035;
+              p.life -= 0.036;
               if (p.life <= 0) return false;
               ctx.save();
               ctx.globalAlpha = p.life;
               ctx.fillStyle = p.color;
-              ctx.beginPath();
-              ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+              if (p.star) {
+                drawStar(ctx, p.x, p.y, p.size);
+              } else {
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+              }
               ctx.fill();
               ctx.restore();
               return true;
@@ -466,8 +599,8 @@ export function StageSingingCanvas({
           }
         }
 
-        // Update React HUD at ~24fps (smooth rolling numbers + lyric word sweep)
-        if (nowPerf - lastUiAt > 40) {
+        // Throttle React HUD updates to ~10Hz (prevents React reconciliation lag in duet)
+        if (nowPerf - lastUiAt > 95) {
           lastUiAt = nowPerf;
           setPosS(evalT);
           setScores(liveScores);
@@ -477,11 +610,13 @@ export function StageSingingCanvas({
         if (nowPerf - lastEmitAt > 125) {
           lastEmitAt = nowPerf;
           const ph1 = getCurrentPhrase(tracksRef.current.track1, evalT);
+          const activeNote1 = ph1?.notes.find(n => evalT >= n.startS && evalT <= n.endS) ?? null;
           getSocket().emit('stage:live', {
             songId: song.id,
             posS: evalT,
-            durS: a.duration || tracksRef.current.endS,
+            durS: audioDur || tracksRef.current.endS,
             lyric: ph1?.text ?? '',
+            targetMidi: activeNote1 ? activeNote1.pitch + 48 : null,
             scores: liveScores.map(sc => ({
               playerId: sc.playerId,
               name: sc.name,
@@ -492,15 +627,6 @@ export function StageSingingCanvas({
             })),
           });
         }
-
-        // Auto-finish smoothly 2.5s after final chart note if audio has long silence tail
-        if (!finishedRef.current && tracksRef.current.endS > 5 && evalT > tracksRef.current.endS + 4.5 && a.duration && evalT > a.duration - 1.5) {
-          finishedRef.current = true;
-          a.pause();
-          v?.pause();
-          onFinish(scorerRef.current.getResults());
-          return;
-        }
       }
 
       raf = requestAnimationFrame(tick);
@@ -508,19 +634,68 @@ export function StageSingingCanvas({
 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [chart, singers, song.id, localMicRef, onFinish]);
+  }, [chart, singers, song.id, localMicRef, finishOnce, isDuet]);
 
-  // Active & next lyric phrase for the bottom TV karaoke bar
-  const { curPhrase, nextPhrase } = useMemo(() => {
-    const tr = tracksRef.current?.track1;
-    if (!tr || !tr.phrases.length) return { curPhrase: null as StagePhrase | null, nextPhrase: null as StagePhrase | null };
-    let idx = tr.phrases.findIndex(p => posS <= p.endS + 0.35);
-    if (idx === -1) idx = tr.phrases.length - 1;
-    return {
-      curPhrase: tr.phrases[idx] ?? null,
-      nextPhrase: tr.phrases[idx + 1] ?? null,
-    };
-  }, [posS, chart]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Active & next lyric phrase, instrumental interval countdown, and Duet "Up Next" turn alert
+  const { curPhrase, nextPhrase, instrumentalBreak, turnAlert } = useMemo(() => {
+    const tracks = tracksRef.current;
+    if (!tracks) {
+      return {
+        curPhrase: null as StagePhrase | null,
+        nextPhrase: null as StagePhrase | null,
+        instrumentalBreak: null as { remainingS: number; totalS: number } | null,
+        turnAlert: null as { singerName: string; color: string; avatar?: string; inS: number; both?: boolean } | null,
+      };
+    }
+
+    const tr1 = tracks.track1;
+    let idx = tr1.phrases.findIndex(p => posS <= p.endS + 0.35);
+    if (idx === -1) idx = tr1.phrases.length - 1;
+    const cur = tr1.phrases[idx] ?? null;
+    const next = tr1.phrases[idx + 1] ?? null;
+
+    // Detect instrumental / non-sung intervals (> 4.2s before next sung phrase across active tracks)
+    const allNextStarts: number[] = [];
+    for (const s of singers) {
+      const tr = s.part === 2 ? tracks.track2 : tracks.track1;
+      const p = tr.phrases.find(ph => posS <= ph.endS + 0.2);
+      if (p) allNextStarts.push(p.startS);
+    }
+    const earliestNextS = allNextStarts.length ? Math.min(...allNextStarts) : null;
+    let inst: { remainingS: number; totalS: number } | null = null;
+    if (earliestNextS != null && earliestNextS - posS > 3.6) {
+      const prevEnd = tr1.phrases.filter(p => p.endS < earliestNextS).slice(-1)[0]?.endS ?? 0;
+      const span = Math.max(4, earliestNextS - prevEnd);
+      if (span >= 4.2) {
+        inst = { remainingS: earliestNextS - posS, totalS: span };
+      }
+    }
+
+    // Duet "Up Next" turn alert: notify singer 3.2s..0.2s before their phrase begins after a rest
+    let alert: { singerName: string; color: string; avatar?: string; inS: number; both?: boolean } | null = null;
+    if (isDuet) {
+      for (const s of singers) {
+        const tr = s.part === 2 ? tracks.track2 : tracks.track1;
+        const upcoming = tr.phrases.find(p => p.startS > posS && p.startS - posS <= 3.2);
+        if (upcoming) {
+          const prev = tr.phrases.filter(p => p.endS < upcoming.startS).slice(-1)[0];
+          const wasResting = !prev || upcoming.startS - prev.endS >= 2.2;
+          if (wasResting) {
+            alert = {
+              singerName: upcoming.part === 'both' ? 'BOTH SINGERS' : s.name,
+              color: upcoming.part === 'both' ? '#facc15' : s.color,
+              avatar: upcoming.part === 'both' ? '🎤' : s.avatar,
+              inS: Math.ceil(upcoming.startS - posS),
+              both: upcoming.part === 'both',
+            };
+            break;
+          }
+        }
+      }
+    }
+
+    return { curPhrase: cur, nextPhrase: next, instrumentalBreak: inst, turnAlert: alert };
+  }, [posS, chart, singers, isDuet]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const coverUrl = song.hasCover ? mediaUrl(song.id, 'cover') : song.hasBackground ? mediaUrl(song.id, 'background') : null;
   const hasVideo = !!(song.hasVideo && song.video && !videoFailed);
@@ -528,7 +703,7 @@ export function StageSingingCanvas({
   const pct = durS > 0 ? Math.min(100, (posS / durS) * 100) : 0;
 
   return (
-    <div className="stage-sing-root">
+    <div className={`stage-sing-root${isDuet ? ' is-duet' : ''}`}>
       {/* Background: full-bleed music video or blurred cover backdrop */}
       <div className="stage-sing-bg">
         {hasVideo ? (
@@ -561,43 +736,51 @@ export function StageSingingCanvas({
             const d = (e.target as HTMLAudioElement).duration;
             if (Number.isFinite(d) && d > 0) setDurS(d);
           }}
-          onEnded={() => {
-            if (!finishedRef.current) {
-              finishedRef.current = true;
-              videoRef.current?.pause();
-              onFinish(scorerRef.current?.getResults() ?? []);
-            }
-          }}
+          onEnded={finishOnce}
         />
       )}
 
-      {/* Top HUD: song info + live singer score cards + quick controls */}
+      {/* Top HUD: song info + animated avatar score cards + quick controls */}
       <header className="stage-sing-hud">
         <div className="stage-sing-song">
           {coverUrl && <img src={coverUrl} alt="" className="stage-sing-thumb" />}
           <div className="grow">
-            <div className="stage-sing-title">{song.title}</div>
+            <div className="stage-sing-title">
+              {song.title}
+              {isDuet && <span className="stage-duet-tag">DUET</span>}
+            </div>
             <div className="stage-sing-artist">{song.artist}</div>
           </div>
         </div>
 
         <div className="stage-sing-scores">
-          {scores.map(sc => (
-            <div
-              key={sc.playerId}
-              className={`stage-score-pill${sc.hitting ? ' hitting' : ''}${sc.hittingGolden ? ' golden' : ''}`}
-              style={{ '--pcol': sc.color } as React.CSSProperties}
-            >
-              <span className="stage-score-dot" />
-              <div className="stage-score-meta">
-                <span className="stage-score-name">{sc.name}</span>
-                <span className="stage-score-sub">
-                  {sc.accuracy}%{sc.streak >= 2 ? ` · 🔥${sc.streak}` : ''}
-                </span>
+          {scores.map(sc => {
+            const singer = singers.find(x => x.playerId === sc.playerId);
+            return (
+              <div
+                key={sc.playerId}
+                className={`stage-score-pill${sc.hitting ? ' hitting' : ''}${sc.hittingGolden ? ' golden' : ''}${sc.streak >= 3 ? ' on-fire' : ''}`}
+                style={{ '--pcol': sc.color } as React.CSSProperties}
+              >
+                <div className="stage-score-avatar">
+                  {singer?.avatarUrl ? (
+                    <img src={singer.avatarUrl} alt={sc.name} />
+                  ) : (
+                    <span>{singer?.avatar || '🎤'}</span>
+                  )}
+                </div>
+                <div className="stage-score-meta">
+                  <span className="stage-score-name">
+                    {isDuet && <em className="stage-part-mini">P{sc.part}</em>} {sc.name}
+                  </span>
+                  <span className="stage-score-sub">
+                    {sc.accuracy}%{sc.streak >= 2 ? ` · 🔥${sc.streak}` : ''}
+                  </span>
+                </div>
+                <strong className="stage-score-num">{sc.total.toLocaleString()}</strong>
               </div>
-              <strong className="stage-score-num">{sc.total.toLocaleString()}</strong>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         <div className="stage-sing-ctrls">
@@ -625,13 +808,7 @@ export function StageSingingCanvas({
             type="button"
             className="stage-ctrl-btn"
             title="Skip to results"
-            onClick={() => {
-              if (finishedRef.current) return;
-              finishedRef.current = true;
-              audioRef.current?.pause();
-              videoRef.current?.pause();
-              onFinish(scorerRef.current?.getResults() ?? []);
-            }}
+            onClick={finishOnce}
           >
             <i className="bi bi-skip-forward-fill" />
           </button>
@@ -658,6 +835,36 @@ export function StageSingingCanvas({
           </div>
         ) : (
           <canvas ref={canvasRef} className="stage-pitch-canvas" />
+        )}
+
+        {/* Instrumental / Non-sung interval banner */}
+        {instrumentalBreak && !paused && !autoplayBlocked && (
+          <div className="stage-interval-banner">
+            <div className="stage-interval-head">
+              <i className="bi bi-music-note-beamed" />
+              <strong>INSTRUMENTAL · LISTEN</strong>
+              <span>Next vocals in {Math.ceil(instrumentalBreak.remainingS)}s</span>
+            </div>
+            <div className="stage-interval-bar">
+              <div
+                className="stage-interval-fill"
+                style={{ width: `${Math.max(4, Math.min(100, (1 - instrumentalBreak.remainingS / instrumentalBreak.totalS) * 100))}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Duet Turn Alert ("GET READY [Name] — YOUR TURN IN 3…2…1!") */}
+        {turnAlert && !paused && !autoplayBlocked && (
+          <div
+            className={`stage-turn-callout${turnAlert.both ? ' both' : ''}`}
+            style={{ '--pcol': turnAlert.color } as React.CSSProperties}
+          >
+            <span className="stage-turn-av">{turnAlert.avatar || '🎤'}</span>
+            <span>
+              <strong>GET READY {turnAlert.singerName}!</strong> Your turn in <b>{turnAlert.inS}</b>…
+            </span>
+          </div>
         )}
 
         {verdict && (
@@ -696,10 +903,18 @@ export function StageSingingCanvas({
 
       {/* Bottom Karaoke Word-by-Word Lyrics Bar */}
       <footer className="stage-lyrics-stage">
-        {curPhrase ? (
+        {instrumentalBreak ? (
+          <div className="stage-lyric-next stage-lyric-inst">
+            🎵 No vocals right now — enjoy the instrumental! Up next: <em>{curPhrase?.text || '…'}</em>
+          </div>
+        ) : curPhrase ? (
           <>
             <div className={`stage-lyric-cur${curPhrase.part === 'both' ? ' both' : curPhrase.part === 2 ? ' p2' : ' p1'}`}>
-              {curPhrase.part === 'both' && singers.length > 1 && <span className="stage-part-pill both">BOTH</span>}
+              {isDuet && (
+                <span className={`stage-part-pill ${curPhrase.part === 'both' ? 'both' : curPhrase.part === 2 ? 'p2' : 'p1'}`}>
+                  {curPhrase.part === 'both' ? 'BOTH' : curPhrase.part === 2 ? (singers[1]?.name || 'P2') : (singers[0]?.name || 'P1')}
+                </span>
+              )}
               {curPhrase.notes.map(n => {
                 const isSinging = posS >= n.startS - 0.04 && posS <= n.endS + 0.05;
                 const isSung = posS > n.endS + 0.05;

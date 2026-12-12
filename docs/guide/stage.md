@@ -1,56 +1,53 @@
 # UQ Stage
 
-**UQ Stage** is UltraQueue's built-in, Jackbox-style standalone karaoke engine. It combines UltraStar Deluxe `.txt`/`.ult` chart mechanics and exact 10,000-point pitch scoring with a TV lobby, 4-letter room code + QR onboarding, wireless phone microphones, a phone-mirrored 3D cover-flow carousel, Song Battle voting, and elimination Tournament Brackets — all running straight in the browser with no external desktop karaoke app required.
+**UQ Stage** is UltraQueue's built-in, Jackbox-style standalone karaoke engine. It combines UltraStar Deluxe `.txt`/`.ult` chart mechanics and exact 10,000-point pitch scoring with a Main Menu (Sing Now & Manual USB Mic Mode), 4-letter room code + QR onboarding with custom avatars & photo uploads, comedic host **Tony Treble**, iOS-tuned wireless phone microphones, a phone-mirrored 3D cover-flow carousel with audio previews and UQ Queue integration, Song Battle voting, and elimination Tournament Brackets — all running straight in the browser with no external desktop karaoke app required.
 
 ---
 
-## Launching & Joining
+## Launching & Main Menu
 
-1. **Open the TV Stage** — Tap the **TV icon** (`<i class="bi bi-tv">`) in the UltraQueue top bar, or navigate directly to `http://<your-host>:8484/#stage` on a TV, laptop, or media PC.
-2. **Join from Phones** — Guests scan the QR code on the TV (served dynamically from `/api/stage/qr.png`), tap the live **UQ Stage is LIVE** banner in UltraQueue, or open `/#play` and enter the **4-letter room code**.
-3. **Pick Name, Colour & Microphone** — Each player chooses their display name, accent colour, and microphone mode:
-   - **Phone Mic** — Sing directly into your phone! On-device Web Audio YIN pitch detection streams compact ~40-byte pitch frames (`stage:pitch`) over Socket.IO with zero virtual audio drivers and zero speaker feedback.
-   - **TV Mic 1 / TV Mic 2** — Use USB microphones or a **SingStar stereo L+R adapter** plugged straight into the TV/PC (configured from the **TV Mics** drawer on the TV screen).
-   - **Audience** — Join without a microphone to vote in Song Battles, cheer with floating emoji reactions, and follow synced lyrics and scores live.
-4. **VIP Controller** — The first player to join receives the **👑 VIP** crown and controls game modes, difficulty, song selection, playback, and tournament matches right from their phone.
-
----
-
-## Game Modes
-
-### Normal Karaoke
-Solo or duo singing with real-time pitch lanes, golden note multipliers, phrase streaks, floating audience emoji reactions, and an animated USDX-scale results screen.
-
-### Duets Only
-Filters the carousel to duet charts and renders split **P1 / P2** vocal lanes, including shared **Both** chorus phrases where both singers score simultaneously.
-
-### 1v1 Pitch Duel
-Turns **any** song in your library into a head-to-head split-lane duel — both singers get mirrored pitch lanes, live per-phrase head-to-head verdicts, and a winner crown on the results podium.
-
-### Song Battles & Tournament Brackets
-Two Jackbox-style competitive formats built into the **Song Battles** mode:
-
-- **Song Vote Showdown (`battle-vote`)** — 2–3 songs go head-to-head on the TV with giant album covers, a live countdown clock, racing percentage bars, and voter name pills. Every joined phone (including Audience) taps to vote; when everyone votes (or time expires), the winning song reveals (with a coin-flip tie-breaker if tied) and immediately launches into singing.
-- **Elimination Tournament Bracket (`bracket`)** — Generates a live multi-round elimination tree for **2–8 players** (Quarterfinals → Semifinals → Grand Final) with automatic Round-1 **BYEs** when player counts aren't a power of two. For every match, the VIP or either active duelist can kick off with:
-  - **Crowd Votes Song** — launches a 2-song audience vote specifically for that match
-  - **Pick on Carousel** — opens the phone-mirrored 3D carousel bound to that matchup
-  - **Random Song** — launches an instant surprise duel
-  - Finishing a match automatically records USDX scores into the bracket, advances the winner to the next round, and crowns the **Tournament Champion** on the TV podium.
+1. **Open the TV Stage** — On a TV, tablet, or desktop, tap the **TV icon** in the UltraQueue top bar (hidden on phones), open **Settings → UQ Stage → Open in New Window**, or navigate to `http://<your-host>:8484/#stage`. Screen Wake Lock automatically keeps the display awake while singing.
+2. **Choose Play Style**:
+   - **Sing Now** — Full UQ Stage party experience with phones joining via QR code / room code for wireless mics, song browsing, UQ Queue access, and voting.
+   - **Manual Mode** — Plugged-in USB microphones only, no phones required! Jumps straight into Mode & Song Select with Mic 1 and Mic 2 ready.
+   - **Stage Settings** — Configure Tony Treble, Opening Intro Tutorial, Game Mode Voting, USB Mic Monitoring, and Song Select Audio Previews (pre-round flow settings automatically lock while singing).
+   - **Leave the Stage** — Closes the active stage session and returns to UltraQueue.
+3. **Join from Phones** — Guests scan the QR code on the TV or tap the prominent **LIVE STAGE** banner in UltraQueue, pick their name, colour, **emoji avatar or uploaded photo**, and microphone mode:
+   - **Phone Mic** — Sing directly into your phone! Includes an iOS-boosted vocal conditioning chain (High-Pass filter + Gain boost + Compressor), live Mic Boost / Noise Gate / Latency sliders, and a live Flat / On-Pitch / Sharp guide.
+   - **TV Mic 1 / TV Mic 2** — Use USB microphones or a **SingStar stereo L+R adapter** plugged into the TV/PC. Plugging in a USB mic automatically surfaces the setup drawer, with **Live Monitor** and **Play Test Feedback** (also triggerable right from a player's phone).
+   - **Audience** — Join without a microphone to vote in Mode/Song Battles, cheer with floating emoji reactions, and follow synced lyrics and scores live.
 
 ---
 
-## Phone-Mirrored 3D Carousel
+## Flow & Game Modes
 
-In Song Select, the VIP searches, filters (*All*, *Duets*, *Imported*), and taps songs on their phone while the TV's 3D cover-flow carousel glides smoothly in lockstep over Socket.IO (`stage:carousel`), complete with muted front-card music-video previews and keyboard arrow/Enter fallback on the TV.
+1. **Lobby** — Dedicated to player joining, avatar customisation, and mic checks.
+2. **Opening Intro Tutorial** *(toggleable)* — A quick animated walkthrough hosted by **Tony Treble** introducing the game before Mode Select.
+3. **Game Mode Select** — Browse animated clipart mode cards horizontally, or turn on **Game Mode Voting** in Settings so phones vote together:
+   - **One at a Time (Solos)** — Classic solo spotlight with live pitch bars, golden notes & audience reactions.
+   - **Duets Only** — Split **P1 / P2 / Both** vocal lanes with dimmed resting lanes and animated **"GET READY [Name] — Your turn in 3…2…1!"** callouts before a singer's line enters.
+   - **1v1 Pitch Duel** — Turns any song into a head-to-head split-lane duel with live phrase verdicts and a winner crown.
+   - **Song Battles** — Includes both **Song Vote Showdown** (2–3 songs voted live on phones) and **Elimination Tournament Brackets** for 2–8 players with automatic BYEs.
 
 ---
 
-## Scoring & Audio Engine
+## Narrator ("Tony Treble") & Sound Effects
 
-UQ Stage evaluates singing using UltraStar Deluxe's exact scoring scale:
+- **Tony Treble** brings Jackbox-style comedy to the TV with Web Speech voiceovers and animated captions for lobby idle quips, the opening intro tutorial, **Tony's Pick** random song selection, animated **3… 2… 1…** countdowns, and score-tiered feedback on Results. Toggleable anytime in **Settings → UQ Stage**.
+- Synthesized Web Audio sound effects play crisp countdown ticks and tier-based fanfare/applause when a song finishes.
 
-- **Octave-invariant pitch matching** (`semitoneDistanceMod12`) so baritones, altos, and sopranos are scored fairly regardless of octave.
-- **Difficulty tolerances**: Easy (`±2.0` semitones), Medium (`±1.0`), Hard (`±0.6`).
-- **10,000-point scale**: up to **9,000** points for normal (`1×`) and golden (`2×`) notes (using exact frame-to-note time overlap integration) plus up to **1,000** points of per-phrase **Line Bonus**.
-- **Video & latency sync**: honours `#VIDEOGAP`, falls back transparently to `?compat=1` H.264/AAC transcoding for legacy video files, and includes a live **Mic Latency Compensation** slider (`-250ms` to `+350ms`).
-- **Unified leaderboards**: every completed UQ Stage performance is automatically saved into UltraQueue's score history and player leaderboards alongside desktop USDX scores.
+---
+
+## Phone-Mirrored 3D Carousel, Audio Previews & UQ Queue
+
+- Highlighting a song on the TV carousel automatically plays a snippet preview (toggleable in Settings or via the Preview button).
+- On mobile, the Stage Song Select screen merges UQ's familiar search & filter bar with **+ Queue** buttons and a live **UQ Queue** tab so guests can browse, queue, and launch songs seamlessly.
+
+---
+
+## Singing HUD, Intervals & Scoring
+
+- **Zero-lag Canvas**: Cached `ResizeObserver` layout and fast layered golden-note rendering (shimmering gold gradients, glint sweep, star particles) keep solo and duet lanes silky smooth.
+- **Instrumental / Non-Sung Intervals**: Gaps longer than 4 seconds show a clear **"INSTRUMENTAL · LISTEN — Next vocals in Xs"** banner and countdown bar so singers know when to rest.
+- **Guaranteed Finish**: Songs transition immediately to Results upon completion with tier-based fanfare, avatars, and unified UQ leaderboard persistence.
+- **Lyrics Timing Fix (`#GAP`)**: If a downloaded USDB chart starts too early or late, open **Edit song & lyrics** in UltraQueue and use **Check Start Timing** (auto-checks LRCLIB) or tap **Set [playhead]** on any verse line to align `#GAP` instantly.

@@ -5,7 +5,7 @@
     <color name="uq_bg">#0e0b14</color>
     <color name="uq_accent">#c7226b</color>
     <style name="Theme.UltraQueue" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/uq_bg</item>
+        <item name="android:windowBackground">@drawable/splash_screen</item>
         <item name="android:statusBarColor">@color/uq_bg</item>
         <item name="android:navigationBarColor">@color/uq_bg</item>
         <item name="android:windowLightStatusBar">false</item>

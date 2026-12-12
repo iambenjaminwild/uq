@@ -291,15 +291,34 @@ export interface EditableSongChart {
   rawTxt: string;
 }
 
-export type StagePhase = 'lobby' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results';
+export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results';
 export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames';
 export type StageDifficulty = 'easy' | 'medium' | 'hard';
 export type StageMicMode = 'phone' | 'tv-1' | 'tv-2' | 'none';
+export type StagePlayStyle = 'party' | 'manual';
+
+export interface StageSettings {
+  narratorEnabled: boolean;
+  showIntroTutorial: boolean;
+  modeVotingEnabled: boolean;
+  micMonitorEnabled: boolean;
+  micMonitorVolume: number;
+  songPreviewEnabled: boolean;
+}
+
+export interface StageModeVote {
+  votes: Record<string, StageMode>;
+  voterNames: Record<string, string>;
+  endsAt: number;
+  winnerMode: StageMode | null;
+}
 
 export interface StagePlayer {
   id: string;
   name: string;
   color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
   vip: boolean;
   ready: boolean;
   micMode: StageMicMode;
@@ -311,6 +330,8 @@ export interface StageActiveSinger {
   playerId: string;
   name: string;
   color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
   part: 1 | 2;
   micMode: StageMicMode;
 }
@@ -319,6 +340,8 @@ export interface StageResultEntry {
   playerId: string;
   name: string;
   color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
   part: 1 | 2;
   noteScore: number;
   goldenScore: number;
@@ -373,6 +396,8 @@ export interface StageTournamentSlot {
   playerId: string;
   name: string;
   color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
   micMode: StageMicMode;
 }
 
@@ -402,9 +427,12 @@ export interface StageTournament {
 export interface StageState {
   code: string;
   active: boolean;
+  playStyle: StagePlayStyle;
   phase: StagePhase;
   mode: StageMode;
   difficulty: StageDifficulty;
+  settings: StageSettings;
+  modeVote: StageModeVote | null;
   players: StagePlayer[];
   carousel: StageCarouselState;
   playingSongId: string | null;
@@ -904,11 +932,18 @@ export const api = {
   // UQ Stage (Jackbox-style standalone karaoke engine)
   stageState: () => req<StageState>('GET', '/api/stage'),
   stageOpenTv: () => req<StageState>('POST', '/api/stage/open'),
+  stageCloseTv: () => req<StageState>('POST', '/api/stage/close'),
+  stagePlayStyle: (playStyle: StagePlayStyle) => req<StageState>('POST', '/api/stage/play-style', { playStyle }),
+  stageSettings: (patch: Partial<StageSettings>) => req<StageState>('PATCH', '/api/stage/settings', patch),
+  stageModeVoteStart: (seconds = 15) => req<StageState>('POST', '/api/stage/mode-vote/start', { seconds }),
+  stageModeVoteCast: (voterId: string, name: string, mode: StageMode) =>
+    req<StageState>('POST', '/api/stage/mode-vote/cast', { voterId, name, mode }),
+  stageModeVoteResolve: () => req<StageState>('POST', '/api/stage/mode-vote/resolve', {}),
   stageReset: (keepPlayers = false) => req<StageState>('POST', '/api/stage/reset', { keepPlayers }),
-  stageJoin: (body: { code?: string; playerId?: string; name: string; color?: string; micMode?: StageMicMode; bypassCode?: boolean }) =>
+  stageJoin: (body: { code?: string; playerId?: string; name: string; color?: string; avatar?: string; avatarUrl?: string | null; micMode?: StageMicMode; bypassCode?: boolean }) =>
     req<{ ok: boolean; player: StagePlayer; state: StageState }>('POST', '/api/stage/join', body),
   stageLeave: (playerId: string) => req<StageState>('POST', '/api/stage/leave', { playerId }),
-  stagePlayer: (playerId: string, patch: { ready?: boolean; micMode?: StageMicMode; color?: string; vip?: boolean }) =>
+  stagePlayer: (playerId: string, patch: { ready?: boolean; micMode?: StageMicMode; color?: string; avatar?: string; avatarUrl?: string | null; vip?: boolean }) =>
     req<StageState>('PATCH', `/api/stage/players/${encodeURIComponent(playerId)}`, patch),
   stageMode: (mode: StageMode, difficulty?: StageDifficulty) =>
     req<StageState>('POST', '/api/stage/mode', { mode, difficulty }),
@@ -917,7 +952,7 @@ export const api = {
     req<StageState>('POST', '/api/stage/carousel', patch),
   stageStart: (body: {
     songId: string;
-    singers?: { playerId: string; name?: string; color?: string; part?: 1 | 2; micMode?: StageMicMode }[];
+    singers?: { playerId: string; name?: string; color?: string; avatar?: string; avatarUrl?: string | null; part?: 1 | 2; micMode?: StageMicMode }[];
     difficulty?: StageDifficulty;
     countdownMs?: number;
   }) => req<StageState>('POST', '/api/stage/start', body),
@@ -930,7 +965,7 @@ export const api = {
     seconds?: number;
     filter?: string;
     forMatchId?: string | null;
-    singers?: { playerId: string; name?: string; color?: string; part?: 1 | 2; micMode?: StageMicMode }[];
+    singers?: { playerId: string; name?: string; color?: string; avatar?: string; avatarUrl?: string | null; part?: 1 | 2; micMode?: StageMicMode }[];
   } = {}) => req<StageState>('POST', '/api/stage/battle/start', body),
   stageBattleVote: (voterId: string, name: string, songId: string) =>
     req<StageState>('POST', '/api/stage/battle/vote', { voterId, name, songId }),
@@ -943,6 +978,17 @@ export const api = {
     req<StageState>('POST', '/api/stage/tournament/start-match', body),
   stageTournamentClear: () => req<StageState>('POST', '/api/stage/tournament/clear', {}),
   stageQrUrl: (code: string) => `/api/stage/qr.png?code=${encodeURIComponent(code)}`,
+
+  songAutoGap: (songId: string) =>
+    req<{
+      ok: boolean;
+      currentGapMs: number;
+      suggestedGapMs: number;
+      deltaMs: number;
+      firstLyricS: number;
+      firstLyricText: string;
+      source: string;
+    }>('POST', `/api/library/${encodeURIComponent(songId)}/auto-gap`, {}),
 };
 
 export function mediaUrl(songId: string, kind: 'audio' | 'cover' | 'background' | 'video'): string {

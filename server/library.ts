@@ -49,6 +49,32 @@ export class Library {
     return this.byId.get(id);
   }
 
+  /** Fast in-memory removal of all songs inside a deleted song folder (avoids slow full NAS rescan). */
+  removeByFolder(dirRel: string): string[] {
+    const norm = dirRel.replace(/\\/g, '/').replace(/\/+$/, '');
+    const removed: string[] = [];
+    const kept: Song[] = [];
+    for (const s of this.songs) {
+      const sNorm = s.id.replace(/\\/g, '/');
+      const sDir = sNorm.includes('/') ? sNorm.slice(0, sNorm.lastIndexOf('/')) : '';
+      if (sDir === norm || sNorm === norm) {
+        removed.push(s.id);
+        this.byId.delete(s.id);
+      } else {
+        kept.push(s);
+      }
+    }
+    if (removed.length > 0) {
+      this.songs = kept;
+      this.byArtistTitle.clear();
+      for (const s of this.songs) {
+        if (!this.byArtistTitle.has(s.artistTitle)) this.byArtistTitle.set(s.artistTitle, s);
+      }
+      this.linkVariants();
+    }
+    return removed;
+  }
+
   /** Manually linked "same song" pairs, persisted in .ultraqueue.json. */
   manualLinks = new Set<string>();
   private static pairKey(a: string, b: string) { return [a, b].sort().join('|'); }

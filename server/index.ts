@@ -724,7 +724,7 @@ app.put('/api/library/:id', (req, res) => {
   const body = (req.body ?? {}) as Record<string, unknown>;
   const updates: Record<string, string> = {};
   for (const tag of EDITABLE_TAGS) {
-    const v = body[tag.toLowerCase()];
+    const v = body[tag.toLowerCase()] ?? body[tag];
     if (typeof v === 'string') updates[tag] = v.trim();
   }
   if (Object.keys(updates).length === 0) {
@@ -869,6 +869,61 @@ app.post('/api/library/:id/analyze-lyrics', async (req, res) => {
       duet: !!b.duet,
     });
     res.json(chart);
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+/** Check synced lyrics timing (LRCLIB) and suggest a corrected #GAP when a USDB chart starts too early/late. */
+app.post('/api/library/:id/auto-gap', async (req, res) => {
+  const ultPath = songUltPath(req.params.id);
+  const s = library.song(req.params.id);
+  if (!ultPath || !s) return res.status(404).json({ error: 'song not found' });
+  try {
+    const rawTxt = decodeUlt(fs.readFileSync(ultPath));
+    const parsed = importer.parseUltToStructured(rawTxt);
+    const bpm = parsed.bpm || 120;
+    const spb = 60 / (bpm * 16); // seconds per USDX beat unit
+    const allNotes = parsed.phrases.flatMap(p => p.notes).sort((a, b) => a.start - b.start);
+    const firstBeat = allNotes[0]?.start ?? 0;
+    const currentGapMs = Math.round(parsed.gapMs || 0);
+    const currentFirstS = currentGapMs / 1000 + firstBeat * spb;
+    const durationS = s.lengthMs ? Math.round(s.lengthMs / 1000) : 200;
+
+    const auto = await importer.fetchAutoLyrics({
+      artist: s.artist,
+      title: s.title,
+      album: s.album,
+      durationS,
+      tmpDir: importer.stagingDir(config.songsDir),
+    });
+
+    const firstSynced = auto.synced ? auto.lines.find(l => l.startS != null && l.text.trim().length > 1) : null;
+    if (!firstSynced || firstSynced.startS == null) {
+      return res.json({
+        found: false,
+        currentGapMs,
+        currentFirstS: Math.round(currentFirstS * 100) / 100,
+        message: 'No synced timing reference found online — play the song below and click "Set line start to playhead" on line 1 instead.',
+      });
+    }
+
+    const targetStartS = firstSynced.startS;
+    const suggestedGapMs = Math.max(0, Math.round((targetStartS - firstBeat * spb) * 1000));
+    const deltaMs = suggestedGapMs - currentGapMs;
+    res.json({
+      found: true,
+      source: auto.source,
+      currentGapMs,
+      suggestedGapMs,
+      deltaMs,
+      currentFirstS: Math.round(currentFirstS * 100) / 100,
+      targetFirstS: Math.round(targetStartS * 100) / 100,
+      matchedLine: firstSynced.text,
+      message: Math.abs(deltaMs) < 350
+        ? `Timing looks right on track (within ${Math.abs(deltaMs)}ms of ${auto.source}).`
+        : `Lyrics currently start at ${currentFirstS.toFixed(1)}s, but synced vocals start at ${targetStartS.toFixed(1)}s (${deltaMs > 0 ? '+' : ''}${(deltaMs / 1000).toFixed(1)}s shift).`,
+    });
   } catch (e) {
     res.status(500).json({ error: (e as Error).message });
   }
@@ -1299,15 +1354,26 @@ app.delete('/api/library/:id', requirePin, (req, res) => {
   if (fs.existsSync(target)) target = path.join(TRASH_DIR, `${base}-${Date.now()}`);
   try {
     trashMeta[path.basename(target)] = { title: song.title, artist: song.artist, deletedAt: Date.now() };
-    fs.renameSync(songDir, target);
+    try {
+      fs.renameSync(songDir, target);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EXDEV') {
+        fs.cpSync(songDir, target, { recursive: true });
+        fs.rmSync(songDir, { recursive: true, force: true });
+      } else {
+        throw err;
+      }
+    }
     saveTrashMeta();
   } catch (e) {
     delete trashMeta[path.basename(target)];
     return res.status(500).json({ error: `trash failed: ${(e as Error).message}` });
   }
-  library.scan();
+  const removedIds = library.removeByFolder(path.dirname(song.id));
+  if (removedIds.length === 0) library.scan();
   broadcastParty();
-  res.json({ ok: true, trashed: path.basename(target) });
+  io.emit('library:updated', { removed: removedIds.length ? removedIds : [song.id] });
+  res.json({ ok: true, trashed: path.basename(target), removed: removedIds });
 });
 
 app.get('/api/trash', (_req, res) => {
@@ -4552,6 +4618,42 @@ app.post('/api/stage/open', (_req, res) => {
   res.json(stageRoom.openTV());
 });
 
+app.post('/api/stage/close', (_req, res) => {
+  res.json(stageRoom.closeTV());
+});
+
+app.post('/api/stage/play-style', (req, res) => {
+  const playStyle = req.body?.playStyle === 'manual' ? 'manual' : 'party';
+  res.json(stageRoom.setPlayStyle(playStyle));
+});
+
+app.patch('/api/stage/settings', (req, res) => {
+  const b = req.body ?? {};
+  res.json(stageRoom.updateSettings({
+    narratorEnabled: b.narratorEnabled !== undefined ? !!b.narratorEnabled : undefined,
+    showIntroTutorial: b.showIntroTutorial !== undefined ? !!b.showIntroTutorial : undefined,
+    modeVotingEnabled: b.modeVotingEnabled !== undefined ? !!b.modeVotingEnabled : undefined,
+    micMonitorEnabled: b.micMonitorEnabled !== undefined ? !!b.micMonitorEnabled : undefined,
+    micMonitorVolume: typeof b.micMonitorVolume === 'number' ? b.micMonitorVolume : undefined,
+    songPreviewEnabled: b.songPreviewEnabled !== undefined ? !!b.songPreviewEnabled : undefined,
+  }));
+});
+
+app.post('/api/stage/mode-vote/start', (req, res) => {
+  const seconds = Math.max(6, Math.min(45, Number(req.body?.seconds) || 15));
+  res.json(stageRoom.startModeVote(seconds));
+});
+
+app.post('/api/stage/mode-vote/cast', (req, res) => {
+  const b = req.body ?? {};
+  const mode = ['karaoke', 'duets', 'duel', 'battle'].includes(b.mode) ? b.mode : 'karaoke';
+  res.json(stageRoom.castModeVote(String(b.voterId ?? ''), String(b.name ?? 'Player'), mode));
+});
+
+app.post('/api/stage/mode-vote/resolve', (_req, res) => {
+  res.json(stageRoom.resolveModeVote());
+});
+
 app.post('/api/stage/reset', (req, res) => {
   res.json(stageRoom.reset(!!req.body?.keepPlayers));
 });
@@ -4577,6 +4679,8 @@ app.post('/api/stage/join', (req, res) => {
     playerId: b.playerId,
     name: String(b.name ?? ''),
     color: typeof b.color === 'string' ? b.color : undefined,
+    avatar: typeof b.avatar === 'string' ? b.avatar : undefined,
+    avatarUrl: typeof b.avatarUrl === 'string' ? b.avatarUrl : (b.avatarUrl === null ? null : undefined),
     micMode: ['phone', 'tv-1', 'tv-2', 'none'].includes(b.micMode) ? b.micMode : undefined,
     bypassCode: !!b.bypassCode,
   });
@@ -4594,6 +4698,8 @@ app.patch('/api/stage/players/:id', (req, res) => {
     ready: b.ready !== undefined ? !!b.ready : undefined,
     micMode: ['phone', 'tv-1', 'tv-2', 'none'].includes(b.micMode) ? b.micMode : undefined,
     color: typeof b.color === 'string' ? b.color : undefined,
+    avatar: typeof b.avatar === 'string' ? b.avatar : undefined,
+    avatarUrl: typeof b.avatarUrl === 'string' ? b.avatarUrl : (b.avatarUrl === null ? null : undefined),
     vip: b.vip !== undefined ? !!b.vip : undefined,
   }));
 });
@@ -4606,7 +4712,7 @@ app.post('/api/stage/mode', (req, res) => {
 });
 
 app.post('/api/stage/phase', (req, res) => {
-  const phase = ['lobby', 'select', 'battle-vote', 'bracket', 'countdown', 'singing', 'results'].includes(req.body?.phase)
+  const phase = ['menu', 'lobby', 'intro', 'mode-select', 'select', 'battle-vote', 'bracket', 'countdown', 'singing', 'results'].includes(req.body?.phase)
     ? req.body.phase : 'lobby';
   res.json(stageRoom.setPhase(phase));
 });
@@ -4832,7 +4938,7 @@ io.on('connection', socket => {
 
   // UQ Stage: low-bandwidth real-time phone pitch frames (~30Hz, ~40 bytes/msg)
   let lastPitchAt = 0;
-  socket.on('stage:pitch', (msg: { playerId?: string; midi?: number | null; clarity?: number; rms?: number; t?: number }) => {
+  socket.on('stage:pitch', (msg: { playerId?: string; midi?: number | null; clarity?: number; rms?: number; latencyMs?: number; t?: number }) => {
     const now = Date.now();
     if (now - lastPitchAt < 14) return;
     lastPitchAt = now;
@@ -4842,7 +4948,18 @@ io.on('connection', socket => {
       midi: typeof msg.midi === 'number' && Number.isFinite(msg.midi) ? msg.midi : null,
       clarity: typeof msg.clarity === 'number' ? Math.max(0, Math.min(1, msg.clarity)) : 0,
       rms: typeof msg.rms === 'number' ? Math.max(0, Math.min(1, msg.rms)) : 0,
+      latencyMs: typeof msg.latencyMs === 'number' && Number.isFinite(msg.latencyMs) ? Math.max(-250, Math.min(350, msg.latencyMs)) : 0,
       t: now,
+    });
+  });
+
+  // UQ Stage: remote TV USB-mic test trigger from phone
+  socket.on('stage:test-mic', (msg: { slot?: 1 | 2; enabled?: boolean; from?: string }) => {
+    io.emit('stage:test-mic', {
+      slot: msg?.slot === 2 ? 2 : 1,
+      enabled: !!msg?.enabled,
+      from: String(msg?.from ?? '').slice(0, 24),
+      at: Date.now(),
     });
   });
 

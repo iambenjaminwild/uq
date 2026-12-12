@@ -92,10 +92,50 @@ export function SongEditorModal({
   const [videoFailed, setVideoFailed] = useState(false);
   const [playSec, setPlaySec] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [autoGapBusy, setAutoGapBusy] = useState(false);
+  const [autoGapInfo, setAutoGapInfo] = useState<{
+    suggestedGapMs: number;
+    deltaMs: number;
+    firstLyricS: number;
+    firstLyricText: string;
+    source: string;
+  } | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const phraseRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  const doCheckAutoGap = async () => {
+    setAutoGapBusy(true);
+    setErr('');
+    setAutoGapInfo(null);
+    try {
+      const r = await api.songAutoGap(song.id);
+      setAutoGapInfo({
+        suggestedGapMs: r.suggestedGapMs,
+        deltaMs: r.deltaMs,
+        firstLyricS: r.firstLyricS,
+        firstLyricText: r.firstLyricText,
+        source: r.source,
+      });
+      if (Math.abs(r.deltaMs) < 350) {
+        setNotice(`Timing looks close! (${r.source} starts at ${r.firstLyricS.toFixed(1)}s, delta ${r.deltaMs > 0 ? '+' : ''}${r.deltaMs}ms)`);
+      }
+    } catch (e) {
+      setErr((e as Error).message || 'Could not auto-check lyrics timing.');
+    } finally {
+      setAutoGapBusy(false);
+    }
+  };
+
+  const syncLineToPlayhead = (ph: ChartPhrase) => {
+    if (!ph.notes.length) return;
+    const curLineStartS = beatToSec(ph.notes[0].start, bpm, gapMs);
+    const deltaMs = Math.round((playSec - curLineStartS) * 1000);
+    const nextGap = Math.max(0, gapMs + deltaMs);
+    setGapMs(nextGap);
+    setNotice(`Shifted #GAP by ${deltaMs >= 0 ? '+' : ''}${(deltaMs / 1000).toFixed(2)}s → ${nextGap}ms so this line starts at ${fmtSec(playSec)}.`);
+  };
 
   // Load full editable chart for this song
   useEffect(() => {
@@ -748,16 +788,51 @@ export function SongEditorModal({
                   <input type="number" step={50} value={gapMs} onChange={e => setGapMs(Number(e.target.value) || 0)} />
                 </label>
                 <div className="chart-nudge-group">
-                  <span className="muted small">Sync:</span>
-                  <button type="button" className="btn small" onClick={() => setGapMs(g => Math.max(0, g - 250))}>-250ms</button>
-                  <button type="button" className="btn small" onClick={() => setGapMs(g => g + 250)}>+250ms</button>
+                  <span className="muted small">Gap:</span>
+                  <button type="button" className="btn small" onClick={() => setGapMs(g => Math.max(0, g - 500))}>-500ms</button>
+                  <button type="button" className="btn small" onClick={() => setGapMs(g => Math.max(0, g - 100))}>-100ms</button>
+                  <button type="button" className="btn small" onClick={() => setGapMs(g => g + 100)}>+100ms</button>
+                  <button type="button" className="btn small" onClick={() => setGapMs(g => g + 500)}>+500ms</button>
                 </div>
                 <div className="chart-nudge-group">
                   <span className="muted small">Pitch:</span>
                   <button type="button" className="btn small" onClick={() => transposeAll(-1)}>-1 st</button>
                   <button type="button" className="btn small" onClick={() => transposeAll(1)}>+1 st</button>
                 </div>
+                <button
+                  type="button"
+                  className="btn small primary"
+                  disabled={autoGapBusy}
+                  title="Check LRCLIB synced lyrics to detect if the song's #GAP starts too early or late"
+                  onClick={() => void doCheckAutoGap()}
+                >
+                  {autoGapBusy ? <><span className="spinner" /> Checking…</> : <><i className="bi bi-clock-history" /> Check Start Timing</>}
+                </button>
               </div>
+
+              {autoGapInfo && Math.abs(autoGapInfo.deltaMs) >= 350 && (
+                <div className="notice" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <span>
+                    <i className="bi bi-clock-history" />{' '}
+                    <strong>{autoGapInfo.source}</strong> starts at <strong>{autoGapInfo.firstLyricS.toFixed(1)}s</strong> (“{autoGapInfo.firstLyricText}”).
+                    Suggested <code>#GAP</code>: <strong>{autoGapInfo.suggestedGapMs}ms</strong> ({autoGapInfo.deltaMs > 0 ? '+' : ''}{(autoGapInfo.deltaMs / 1000).toFixed(1)}s).
+                  </span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn small primary"
+                      onClick={() => {
+                        setGapMs(autoGapInfo.suggestedGapMs);
+                        setNotice(`Applied #GAP: ${autoGapInfo.suggestedGapMs}ms — press Play to verify, then Save!`);
+                        setAutoGapInfo(null);
+                      }}
+                    >
+                      Apply {autoGapInfo.suggestedGapMs}ms
+                    </button>
+                    <button type="button" className="btn small" onClick={() => setAutoGapInfo(null)}>Dismiss</button>
+                  </div>
+                </div>
+              )}
 
               {/* Duet mode controls */}
               <div className="wizard-duet-box">
@@ -832,6 +907,16 @@ export function SongEditorModal({
                         >
                           <i className="bi bi-play-fill" /> {fmtSec(startS)}
                         </button>
+                        {(hasAudio || hasLocalVideo) && (
+                          <button
+                            type="button"
+                            className="btn small"
+                            title={`Shift #GAP so this line starts at current playhead (${fmtSec(playSec)})`}
+                            onClick={() => syncLineToPlayhead(ph)}
+                          >
+                            <i className="bi bi-crosshair" /> Set {fmtSec(playSec)}
+                          </button>
+                        )}
                         <input
                           className="phrase-text-input"
                           value={phraseText(ph)}
