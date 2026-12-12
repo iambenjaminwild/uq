@@ -1,5 +1,6 @@
 import express from 'express';
 import http from 'node:http';
+import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -4925,3 +4926,22 @@ server.listen(config.port, config.host, () => {
   console.log(`USDX Companion listening on http://localhost:${config.port}`);
   console.log(`On your LAN, open http://<this-pc-ip>:${config.port}`);
 });
+
+// Optional TLS listener — point UQ_TLS_CERT/UQ_TLS_KEY at a cert (e.g.
+// `tailscale cert nas.tail499d8d.ts.net`) and phones can reach UQ over
+// HTTPS, which browsers require for microphone access (phone-mic lab).
+// HTTP on the main port stays up alongside it.
+const tlsCert = process.env.UQ_TLS_CERT;
+const tlsKey = process.env.UQ_TLS_KEY;
+const httpsPort = Number(process.env.UQ_HTTPS_PORT ?? 8443);
+if (tlsCert && tlsKey) {
+  try {
+    const tlsOpts = { cert: fs.readFileSync(tlsCert), key: fs.readFileSync(tlsKey) };
+    const httpsServer = https.createServer(tlsOpts, app);
+    io.attach(httpsServer);
+    httpsServer.listen(httpsPort, config.host, () =>
+      console.log(`USDX Companion HTTPS on https://<host>:${httpsPort}`));
+  } catch (e) {
+    console.warn(`TLS listener disabled — ${(e as Error).message}`);
+  }
+}

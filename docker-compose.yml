@@ -5,6 +5,8 @@ services:
     restart: unless-stopped
     ports:
       - "8484:8484"
+      # Uncomment for HTTPS (phone-mic needs a secure context):
+      # - "8443:8443"
     environment:
       # Point these at your UltraStar songs / playlists folders on the NAS.
       # If the music lives on the NAS itself, mount it below and use the
@@ -15,6 +17,11 @@ services:
       UQ_PUBLIC_URL: http://192.168.50.251:8484
       PORT: "8484"
       HOST: 0.0.0.0
+      # Optional TLS listener (e.g. Tailscale certs — `tailscale cert <host>`).
+      # HTTPS is required for phone-mic getUserMedia on iOS/Android.
+      # UQ_TLS_CERT: /certs/cert.pem
+      # UQ_TLS_KEY: /certs/key.pem
+      # UQ_HTTPS_PORT: "8443"
     volumes:
       # Edit the left side to wherever your songs folder lives on the NAS.
       # Songs and playlists must be writable for playlist editing to work.

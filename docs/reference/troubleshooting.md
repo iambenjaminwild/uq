@@ -60,8 +60,10 @@
 ## Phone as mic won't start
 
 - Browsers only allow `getUserMedia` in **secure contexts** — HTTPS or
-  localhost. `http://<lan-ip>:8484` will always refuse; put UQ behind a
-  TLS-terminating proxy (Caddy, Tailscale Serve) or use it on the host.
+  localhost. `http://<lan-ip>:8484` will always refuse. Options: run
+  `sudo tailscale serve --bg 8484` on a Tailscale-enabled NAS, or give UQ
+  its own TLS listener (`UQ_TLS_CERT` + `UQ_TLS_KEY`, port `UQ_HTTPS_PORT`
+  default 8443 — see Installation → Native TLS).
 - The bridge script (`tools/usdx-mic-bridge.sh`) needs BlackHole or an
   equivalent virtual input selected in USDX's mic settings.
 

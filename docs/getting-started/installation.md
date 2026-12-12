@@ -92,5 +92,37 @@ WebView shell — sideload it, enter your server URL once
 ## Reverse proxy / HTTPS
 
 UQ works fine on plain LAN HTTP for everything **except** the phone-as-mic
-lab (browsers require a secure context for `getUserMedia`). Put it behind
-Caddy or Tailscale Serve if you want mic support away from localhost.
+lab (browsers require a secure context for `getUserMedia`).
+
+### Tailscale (easiest on a NAS)
+
+If Tailscale runs on the NAS and HTTPS is enabled in the admin console,
+one command proxies trusted HTTPS to UQ:
+
+```bash
+sudo tailscale serve --bg 8484
+```
+
+Then open `https://nas.<tailnet>.ts.net` (no port). If Tailscale runs in
+a container, serve the NAS LAN IP instead:
+`docker exec <tailscale-container> tailscale serve --bg http://<nas-lan-ip>:8484`.
+
+### Native TLS
+
+UQ can serve HTTPS itself on a second port (HTTP keeps working in
+parallel). Generate a cert — for Tailscale that's `tailscale cert
+<machine>.<tailnet>.ts.net` — then set env and map the port:
+
+```yaml
+ports: ["8484:8484", "8443:8443"]
+environment:
+  UQ_TLS_CERT: /certs/cert.pem
+  UQ_TLS_KEY: /certs/key.pem
+  UQ_HTTPS_PORT: "8443"
+  UQ_PUBLIC_URL: https://nas.<tailnet>.ts.net:8443
+volumes:
+  - /path/to/certs:/certs
+```
+
+Any TLS-terminating reverse proxy (Caddy, nginx) in front of port 8484
+works too.
