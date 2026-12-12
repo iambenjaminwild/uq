@@ -1052,7 +1052,19 @@ export const api = {
       firstLyricText?: string;
       source?: string;
       message?: string;
+      matchedCount?: number;
     }>('POST', `/api/library/${encodeURIComponent(songId)}/auto-gap`, {}),
+
+  songResyncLrclib: (songId: string) =>
+    req<{
+      ok: boolean;
+      source: string;
+      bpm: number;
+      gapMs: number;
+      matchedCount: number;
+      totalCount: number;
+      phrases: ChartPhrase[];
+    }>('POST', `/api/library/${encodeURIComponent(songId)}/resync-lrclib`, {}),
 
   songAudioInfo: (songId: string) =>
     req<{

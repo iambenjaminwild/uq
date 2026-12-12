@@ -6,6 +6,7 @@ import {
   type ChartNote,
   type ChartPhrase,
   type Song,
+  type VideoCandidate,
 } from './api';
 import {
   autoFixPhrases,
@@ -84,11 +85,14 @@ export function SongEditorModal({
   const [onlyIssues, setOnlyIssues] = useState(false);
   const [selNote, setSelNote] = useState<{ pid: string; ni: number } | null>(null);
 
-  // Synced Audio + Music Video preview + Audio repair state
+  // Synced Audio + Music Video preview + Audio/Video repair state
   const [localHasAudio, setLocalHasAudio] = useState(!!song.hasAudio);
+  const [localHasVideo, setLocalHasVideo] = useState(!!(song.hasVideo && song.video));
   const hasAudio = localHasAudio;
-  const hasLocalVideo = !!(song.hasVideo && song.video);
+  const hasLocalVideo = localHasVideo;
   const [audioRev, setAudioRev] = useState(0);
+  const [videoRev, setVideoRev] = useState(0);
+  const [audioDurS, setAudioDurS] = useState(song.lengthMs ? Math.round(song.lengthMs / 1000) : 0);
   const [playbackRate, setPlaybackRate] = useState<0.75 | 1 | 1.25>(1);
   const [audioInfo, setAudioInfo] = useState<{
     currentFile: string | null;
@@ -101,7 +105,17 @@ export function SongEditorModal({
   } | null>(null);
   const [ytAudioInput, setYtAudioInput] = useState('');
   const [audioBusy, setAudioBusy] = useState('');
-  const [showVideo, setShowVideo] = useState(hasLocalVideo);
+  const [resyncBusy, setResyncBusy] = useState(false);
+  const [vidSearch, setVidSearch] = useState<{
+    loading: boolean;
+    results: VideoCandidate[];
+    err: string;
+    current: string | null;
+    audioSeconds: number | null;
+  } | null>(null);
+  const [ytVideoInput, setYtVideoInput] = useState('');
+  const [videoBusy, setVideoBusy] = useState('');
+  const [showVideo, setShowVideo] = useState(false);
   const [videoCompat, setVideoCompat] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
   const [playSec, setPlaySec] = useState(0);
@@ -123,6 +137,117 @@ export function SongEditorModal({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioUploadRef = useRef<HTMLInputElement | null>(null);
   const phraseRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  const togglePlay = () => {
+    const master = hasAudio ? audioRef.current : videoRef.current;
+    if (!master) return;
+    if (master.paused) {
+      master.playbackRate = playbackRate;
+      void master.play().catch(() => {});
+    } else {
+      master.pause();
+    }
+  };
+
+  const seekTo = (sec: number) => {
+    const maxS = audioDurS > 0 ? audioDurS : 600;
+    const clamped = Math.max(0, Math.min(maxS, sec));
+    setPlaySec(clamped);
+    if (hasAudio && audioRef.current) {
+      audioRef.current.currentTime = clamped;
+      syncVideoTo(clamped, !audioRef.current.paused);
+    } else if (videoRef.current) {
+      videoRef.current.currentTime = clamped;
+    }
+  };
+
+  const seekBy = (delta: number) => seekTo(playSec + delta);
+
+  const cycleSpeed = () => {
+    setPlaybackRate(r => (r === 1 ? 0.75 : r === 0.75 ? 1.25 : 1));
+  };
+
+  const doResyncLrclib = async () => {
+    setResyncBusy(true);
+    setErr('');
+    setNotice('');
+    try {
+      const r = await api.songResyncLrclib(song.id);
+      setBpm(r.bpm);
+      setGapMs(r.gapMs);
+      setPhrases(r.phrases);
+      setAutoGapInfo(null);
+      setNotice(`Re-synced ${r.matchedCount}/${r.totalCount} lines from ${r.source}! Press Play to check, then tap Save changes.`);
+    } catch (e) {
+      setErr((e as Error).message || 'Could not re-sync lyrics from LRCLIB.');
+    } finally {
+      setResyncBusy(false);
+    }
+  };
+
+  const doSearchVideos = () => {
+    setVidSearch({ loading: true, results: [], err: '', current: null, audioSeconds: null });
+    api.videoSearch(song.id)
+      .then(r => setVidSearch({
+        loading: false,
+        results: r.results,
+        err: r.results.length ? '' : 'No YouTube videos found.',
+        current: r.current,
+        audioSeconds: r.audioSeconds,
+      }))
+      .catch(e => setVidSearch({
+        loading: false,
+        results: [],
+        err: (e as Error).message,
+        current: null,
+        audioSeconds: null,
+      }));
+  };
+
+  const doSetVideo = async (ytidOrUrl: string, download = true) => {
+    const raw = ytidOrUrl.trim();
+    const m = /(?:v=|youtu\.be\/|shorts\/)([A-Za-z0-9_-]{11})/.exec(raw);
+    const ytid = m ? m[1] : raw;
+    if (!ytid) return;
+    setVideoBusy(ytid);
+    setErr('');
+    setNotice('');
+    try {
+      const r = await api.setVideo(song.id, ytid, download);
+      setLocalHasVideo(true);
+      setVideoFailed(false);
+      setVideoCompat(false);
+      setVideoRev(v => v + 1);
+      setVidSearch(null);
+      setYtVideoInput('');
+      loadAudioInfo();
+      onSaved(r.song ?? null);
+      setNotice(download ? 'Video downloaded and linked! Tap Video in the player bar to preview it.' : 'Video reference updated.');
+    } catch (e) {
+      setErr((e as Error).message || 'Could not update music video.');
+    } finally {
+      setVideoBusy('');
+    }
+  };
+
+  const doDisableVideo = async () => {
+    setVideoBusy('disable');
+    setErr('');
+    setNotice('');
+    try {
+      const r = await api.updateSong(song.id, { video: '' });
+      setLocalHasVideo(false);
+      setShowVideo(false);
+      setVideoRev(v => v + 1);
+      loadAudioInfo();
+      onSaved(r.song ?? null);
+      setNotice('Music video disabled for this song.');
+    } catch (e) {
+      setErr((e as Error).message || 'Could not disable music video.');
+    } finally {
+      setVideoBusy('');
+    }
+  };
 
   /** Adjust BPM while keeping the first lyric locked to its current timestamp. */
   const adjustBpmAnchored = (nextRaw: number, reason?: string) => {
@@ -638,13 +763,16 @@ export function SongEditorModal({
               <div className="song-editor-video-wrap">
                 <video
                   ref={videoRef}
-                  key={videoSrc}
-                  src={videoSrc}
+                  key={`${videoSrc}-${videoRev}`}
+                  src={`${videoSrc}${videoSrc.includes('?') ? '&' : '?'}v=${videoRev}`}
                   poster={coverSrc ?? undefined}
                   playsInline
                   preload="metadata"
                   muted={hasAudio}
-                  controls={!hasAudio}
+                  onLoadedMetadata={e => {
+                    const d = (e.target as HTMLVideoElement).duration;
+                    if (!hasAudio && Number.isFinite(d) && d > 0) setAudioDurS(d);
+                  }}
                   onTimeUpdate={!hasAudio ? e => setPlaySec((e.target as HTMLVideoElement).currentTime) : undefined}
                   onSeeked={!hasAudio ? e => setPlaySec((e.target as HTMLVideoElement).currentTime) : undefined}
                   onPlay={!hasAudio ? () => setIsPlaying(true) : undefined}
@@ -663,72 +791,102 @@ export function SongEditorModal({
               </div>
             )}
 
-            <div className="song-editor-player-row">
-              {hasAudio && (
-                <div className="chart-audio-bar" style={{ flex: 1, minWidth: 0 }}>
-                  <audio
-                    ref={audioRef}
-                    key={`${song.id}-${audioRev}`}
-                    controls
-                    playsInline
-                    src={`${mediaUrl(song.id, 'audio')}?v=${audioRev}`}
-                    onTimeUpdate={e => setPlaySec((e.target as HTMLAudioElement).currentTime)}
-                    onSeeked={e => {
-                      const t = (e.target as HTMLAudioElement).currentTime;
-                      setPlaySec(t);
-                      syncVideoTo(t, !(e.target as HTMLAudioElement).paused);
-                    }}
-                    onPlay={e => {
-                      const el = e.target as HTMLAudioElement;
-                      el.playbackRate = playbackRate;
-                      setIsPlaying(true);
-                      syncVideoTo(el.currentTime, true);
-                    }}
-                    onPause={e => {
-                      setIsPlaying(false);
-                      syncVideoTo((e.target as HTMLAudioElement).currentTime, false);
-                    }}
-                    onEnded={() => {
-                      setIsPlaying(false);
-                      syncVideoTo(0, false);
-                    }}
-                  />
-                </div>
-              )}
-              <div className="song-editor-speed-pills" title="Playback speed for fine timing checks">
-                {([0.75, 1, 1.25] as const).map(spd => (
+            {/* Hidden native audio engine driven by custom touch-friendly transport controls */}
+            {hasAudio && (
+              <audio
+                ref={audioRef}
+                key={`${song.id}-${audioRev}`}
+                preload="metadata"
+                playsInline
+                src={`${mediaUrl(song.id, 'audio')}?v=${audioRev}`}
+                onLoadedMetadata={e => {
+                  const d = (e.target as HTMLAudioElement).duration;
+                  if (Number.isFinite(d) && d > 0) setAudioDurS(d);
+                }}
+                onTimeUpdate={e => setPlaySec((e.target as HTMLAudioElement).currentTime)}
+                onSeeked={e => {
+                  const t = (e.target as HTMLAudioElement).currentTime;
+                  setPlaySec(t);
+                  syncVideoTo(t, !(e.target as HTMLAudioElement).paused);
+                }}
+                onPlay={e => {
+                  const el = e.target as HTMLAudioElement;
+                  el.playbackRate = playbackRate;
+                  setIsPlaying(true);
+                  syncVideoTo(el.currentTime, true);
+                }}
+                onPause={e => {
+                  setIsPlaying(false);
+                  syncVideoTo((e.target as HTMLAudioElement).currentTime, false);
+                }}
+                onEnded={() => {
+                  setIsPlaying(false);
+                  syncVideoTo(0, false);
+                }}
+              />
+            )}
+
+            {/* Custom Touch-Friendly Transport Bar */}
+            <div className="se-transport">
+              <div className="se-transport-top">
+                <button
+                  type="button"
+                  className="se-play-btn"
+                  aria-label={isPlaying ? 'Pause' : 'Play'}
+                  onClick={togglePlay}
+                >
+                  <i className={`bi ${isPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
+                </button>
+                <button type="button" className="se-skip-btn" title="Back 5 seconds" onClick={() => seekBy(-5)}>
+                  <i className="bi bi-arrow-counterclockwise" /> 5s
+                </button>
+                <button type="button" className="se-skip-btn" title="Forward 5 seconds" onClick={() => seekBy(5)}>
+                  5s <i className="bi bi-arrow-clockwise" />
+                </button>
+                <span className="se-time">
+                  {fmtSec(playSec)} <em>/ {fmtSec(audioDurS || audioInfo?.durationS || 0)}</em>
+                </span>
+                <div className="se-transport-right">
                   <button
-                    key={spd}
                     type="button"
-                    className={`chip${playbackRate === spd ? ' active' : ''}`}
-                    onClick={() => setPlaybackRate(spd)}
+                    className={`chip se-mini-chip${playbackRate !== 1 ? ' active' : ''}`}
+                    title="Cycle playback speed (1x / 0.75x / 1.25x)"
+                    onClick={cycleSpeed}
                   >
-                    {spd}×
+                    {playbackRate}×
                   </button>
-                ))}
+                  {phrases.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn small primary se-mini-chip"
+                      title="Tap the exact moment the first lyric starts"
+                      onClick={tapFirstLyricNow}
+                    >
+                      <i className="bi bi-bullseye" /> 1st
+                    </button>
+                  )}
+                  {hasLocalVideo && !videoFailed && (
+                    <button
+                      type="button"
+                      className={`chip se-mini-chip${showVideo ? ' active' : ''}`}
+                      onClick={() => setShowVideo(v => !v)}
+                      title={showVideo ? 'Hide synced video preview' : 'Show synced video preview'}
+                    >
+                      <i className={`bi ${showVideo ? 'bi-camera-video-fill' : 'bi-camera-video'}`} />
+                    </button>
+                  )}
+                </div>
               </div>
-              {phrases.length > 0 && (
-                <button
-                  type="button"
-                  className="btn small primary"
-                  style={{ flexShrink: 0 }}
-                  title="Play the song and tap the exact moment the first lyric starts"
-                  onClick={tapFirstLyricNow}
-                >
-                  <i className="bi bi-bullseye" /> First Lyric NOW ({fmtSec(playSec)})
-                </button>
-              )}
-              {hasLocalVideo && !videoFailed && (
-                <button
-                  type="button"
-                  className={`chip${showVideo ? ' active' : ''}`}
-                  style={{ flexShrink: 0 }}
-                  onClick={() => setShowVideo(v => !v)}
-                  title={showVideo ? 'Hide synced video preview' : 'Show synced video preview'}
-                >
-                  <i className={`bi ${showVideo ? 'bi-camera-video-fill' : 'bi-camera-video'}`} /> Video
-                </button>
-              )}
+              <input
+                type="range"
+                className="se-scrubber"
+                min={0}
+                max={Math.max(1, audioDurS || audioInfo?.durationS || 200)}
+                step={0.05}
+                value={Math.min(playSec, Math.max(1, audioDurS || audioInfo?.durationS || 200))}
+                aria-label="Seek song position"
+                onChange={e => seekTo(Number(e.target.value))}
+              />
             </div>
 
             {activePhrase && (isPlaying || playSec > 0) && (
@@ -767,10 +925,10 @@ export function SongEditorModal({
             <i className="bi bi-card-heading" /> Details
           </button>
           <button type="button" className={`chip${tab === 'lyrics' ? ' active' : ''}`} onClick={() => switchTab('lyrics')}>
-            <i className="bi bi-sliders" /> Lyrics &amp; Pitch ({phrases.length})
+            <i className="bi bi-sliders" /> Lyrics ({phrases.length})
           </button>
           <button type="button" className={`chip${tab === 'audio' ? ' active' : ''}`} onClick={() => switchTab('audio')}>
-            <i className="bi bi-file-earmark-music" /> Audio &amp; Sync{!hasAudio ? ' !' : ''}
+            <i className="bi bi-film" /> Media &amp; Sync{!hasAudio ? ' !' : ''}
           </button>
           <button type="button" className={`chip${tab === 'raw' ? ' active' : ''}`} onClick={() => switchTab('raw')}>
             <i className="bi bi-code-slash" /> Raw .ult
@@ -1438,23 +1596,122 @@ export function SongEditorModal({
                   )}
                 </div>
 
+                {/* Change / Fetch / Disable Music Video */}
+                <div className="settings-card">
+                  <h4 className="settings-card-title">
+                    <i className="bi bi-camera-video-fill" /> Music Video
+                  </h4>
+                  <div className="song-editor-audio-stats" style={{ marginBottom: 10 }}>
+                    <span className={`badge ${hasLocalVideo ? 'owned' : ''}`}>
+                      {hasLocalVideo ? 'Video Ready' : 'No Local Video'}
+                    </span>
+                    {audioInfo?.videoFile && <code className="song-editor-file-pill">{audioInfo.videoFile}</code>}
+                  </div>
+                  <div className="song-editor-audio-row">
+                    <input
+                      type="text"
+                      placeholder="Paste YouTube video URL or 11-char ID…"
+                      value={ytVideoInput}
+                      onChange={e => setYtVideoInput(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={!ytVideoInput.trim() || !!videoBusy}
+                      onClick={() => void doSetVideo(ytVideoInput, true)}
+                    >
+                      {videoBusy && videoBusy !== 'disable' ? <><span className="spinner" /> Downloading…</> : <><i className="bi bi-download" /> Use Video</>}
+                    </button>
+                  </div>
+                  <div className="actions" style={{ margin: '10px 0 0', flexWrap: 'wrap', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn small"
+                      disabled={!!videoBusy || !!vidSearch?.loading}
+                      onClick={doSearchVideos}
+                    >
+                      {vidSearch?.loading ? <><span className="spinner" /> Searching YouTube…</> : <><i className="bi bi-search" /> Search YouTube Videos</>}
+                    </button>
+                    {hasLocalVideo && (
+                      <>
+                        <button
+                          type="button"
+                          className={`btn small${showVideo ? ' primary' : ''}`}
+                          onClick={() => setShowVideo(v => !v)}
+                        >
+                          <i className="bi bi-play-btn" /> {showVideo ? 'Hide Preview' : 'Preview Video'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn small danger"
+                          disabled={!!videoBusy}
+                          onClick={() => void doDisableVideo()}
+                        >
+                          {videoBusy === 'disable' ? 'Disabling…' : <><i className="bi bi-camera-video-off" /> Disable Video</>}
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  {vidSearch && !vidSearch.loading && (
+                    <div className="se-vid-results">
+                      {vidSearch.err && <div className="muted small">{vidSearch.err}</div>}
+                      {vidSearch.results.map(v => {
+                        const diff = vidSearch.audioSeconds != null && v.duration != null
+                          ? Math.abs(v.duration - vidSearch.audioSeconds)
+                          : null;
+                        return (
+                          <div key={v.id} className="se-vid-item">
+                            <img src={`https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`} alt="" className="se-vid-thumb" />
+                            <div className="grow" style={{ minWidth: 0 }}>
+                              <div className="se-vid-title">{v.title}</div>
+                              <div className="muted small">
+                                {v.channel}
+                                {v.duration ? ` · ${fmtSec(v.duration)}` : ''}
+                                {diff != null && diff <= 5 ? ' · ✓ Length match' : ''}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn small primary"
+                              disabled={!!videoBusy}
+                              onClick={() => void doSetVideo(v.id, true)}
+                            >
+                              {videoBusy === v.id ? <span className="spinner" /> : 'Use'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
                 {/* Fast Audio ↔ Lyrics Timing & Speed Sync */}
                 <div className="settings-card">
                   <h4 className="settings-card-title">
                     <i className="bi bi-stopwatch" /> Smart Timing &amp; Lyric Speed Fix
                   </h4>
                   <p className="muted small" style={{ margin: '0 0 10px' }}>
-                    Lyrics starting early/late or running <strong>too fast / too slow</strong>? Run Smart Check first, or use the quick speed buttons &amp; 2-Point Sync below.
+                    Lyrics starting early/late or running <strong>too fast / too slow</strong>? Run Smart Check (matches lyric text to synced timestamps), or re-sync every line from LRCLIB.
                   </p>
 
                   <div className="actions" style={{ margin: '0 0 10px', flexWrap: 'wrap', gap: 8 }}>
                     <button
                       type="button"
                       className="btn primary"
-                      disabled={autoGapBusy}
+                      disabled={autoGapBusy || resyncBusy}
                       onClick={() => void doCheckAutoGap()}
                     >
                       {autoGapBusy ? <><span className="spinner" /> Checking…</> : <><i className="bi bi-magic" /> Smart Timing &amp; Speed Check</>}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={resyncBusy || autoGapBusy}
+                      title="Match & re-time every phrase directly from LRCLIB synced lyrics while preserving vocal pitches"
+                      onClick={() => void doResyncLrclib()}
+                    >
+                      {resyncBusy ? <><span className="spinner" /> Re-syncing…</> : <><i className="bi bi-arrow-repeat" /> Re-sync All Lines (LRCLIB)</>}
                     </button>
                     <button
                       type="button"

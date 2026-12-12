@@ -903,7 +903,75 @@ app.post('/api/library/:id/analyze-lyrics', async (req, res) => {
   }
 });
 
-/** Smart timing & speed check: compares chart start + span against LRCLIB synced lyrics AND actual audio length to fix #GAP and #BPM (too fast / too slow / drifting). */
+/** Text-matching helpers for aligning USDB phrases against LRCLIB synced lines. */
+function normLyricWords(s: string): string[] {
+  return s
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .split(/\s+/)
+    .filter(w => w.length >= 2);
+}
+
+function lyricOverlap(aWords: string[], bWords: string[]): number {
+  if (!aWords.length || !bWords.length) return 0;
+  const setB = new Set(bWords);
+  let hits = 0;
+  for (const w of aWords) if (setB.has(w)) hits++;
+  return (2 * hits) / (aWords.length + bWords.length);
+}
+
+function medianNum(arr: number[]): number {
+  const s = [...arr].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 === 1 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+function matchPhrasesToSynced(
+  phrases: importer.ChartPhrase[],
+  syncedLines: importer.TimedLine[],
+): { phraseIdx: number; beat: number; refS: number; text: string; score: number }[] {
+  const lrcPrepared = syncedLines
+    .filter(l => l.startS != null && l.text.trim().length > 1)
+    .map(l => ({ startS: l.startS!, text: l.text.trim(), words: normLyricWords(l.text) }));
+  if (!lrcPrepared.length) return [];
+
+  const matches: { phraseIdx: number; beat: number; refS: number; text: string; score: number }[] = [];
+  let lrcCursor = 0;
+  for (let pi = 0; pi < phrases.length; pi++) {
+    const ph = phrases[pi];
+    if (!ph.notes.length) continue;
+    const pText = ph.notes.map(n => n.text).join('').trim();
+    const pWords = normLyricWords(pText);
+    if (pWords.length < 2) continue;
+
+    // Look ahead in a sliding window of up to 14 synced lines to stay monotonic
+    let bestIdx = -1;
+    let bestScore = 0;
+    const maxJ = Math.min(lrcPrepared.length, lrcCursor + 14);
+    for (let j = lrcCursor; j < maxJ; j++) {
+      const sc = lyricOverlap(pWords, lrcPrepared[j].words);
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestIdx = j;
+      }
+    }
+    if (bestIdx >= 0 && bestScore >= 0.55) {
+      matches.push({
+        phraseIdx: pi,
+        beat: ph.notes[0].start,
+        refS: lrcPrepared[bestIdx].startS,
+        text: lrcPrepared[bestIdx].text,
+        score: bestScore,
+      });
+      lrcCursor = bestIdx + 1;
+    }
+  }
+  return matches;
+}
+
+/** Smart timing & speed check: text-matches USDB phrases to LRCLIB synced lines (Theil-Sen robust regression) + audio duration check. */
 app.post('/api/library/:id/auto-gap', async (req, res) => {
   const ultPath = songUltPath(req.params.id);
   const s = library.song(req.params.id);
@@ -912,19 +980,15 @@ app.post('/api/library/:id/auto-gap', async (req, res) => {
     const rawTxt = decodeUlt(fs.readFileSync(ultPath));
     const parsed = importer.parseUltToStructured(rawTxt);
     const bpm = parsed.bpm || 120;
-    const spb = 60 / (bpm * 16); // seconds per USDX beat unit
+    const spb = 60 / (bpm * 16);
     const allNotes = parsed.phrases.flatMap(p => p.notes).sort((a, b) => a.start - b.start);
     const firstBeat = allNotes[0]?.start ?? 0;
-    const lastPhraseStartBeat = parsed.phrases.length
-      ? Math.max(...parsed.phrases.filter(p => p.notes.length).map(p => p.notes[0].start))
-      : firstBeat;
     const lastEndBeat = allNotes.length ? Math.max(...allNotes.map(n => n.start + n.duration)) : firstBeat;
 
     const currentGapMs = Math.round(parsed.gapMs || 0);
     const currentFirstS = currentGapMs / 1000 + firstBeat * spb;
-    const currentLastS = currentGapMs / 1000 + lastPhraseStartBeat * spb;
     const currentEndS = currentGapMs / 1000 + lastEndBeat * spb;
-    const chartSpanS = Math.max(0, currentLastS - currentFirstS);
+    const chartSpanS = Math.max(0, currentEndS - currentFirstS);
 
     const audioFullPath = s.hasAudio && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
     const probedDur = audioFullPath && fs.existsSync(audioFullPath) ? await probeDurationSec(audioFullPath) : null;
@@ -941,120 +1005,246 @@ app.post('/api/library/:id/auto-gap', async (req, res) => {
     const syncedLines = auto.synced
       ? auto.lines.filter(l => l.startS != null && l.text.trim().length > 1)
       : [];
-    const firstSynced = syncedLines[0] ?? null;
-    const lastSynced = syncedLines.length >= 2 ? syncedLines[syncedLines.length - 1] : null;
+    const matched = syncedLines.length ? matchPhrasesToSynced(parsed.phrases, syncedLines) : [];
 
-    // Fallback when no online synced lyrics exist: check audio duration for obvious half-time / double-time BPM errors
-    if (!firstSynced || firstSynced.startS == null) {
-      if (probedDur && probedDur >= 45 && chartSpanS >= 15) {
-        if (currentEndS < probedDur * 0.56) {
-          const halfBpm = Math.max(40, Math.round((bpm / 2) * 100) / 100);
-          return res.json({
-            ok: true,
-            found: true,
-            source: 'audio length check',
-            currentGapMs,
-            suggestedGapMs: currentGapMs,
-            deltaMs: 0,
-            currentBpm: bpm,
-            suggestedBpm: halfBpm,
-            bpmIssue: 'too-fast',
-            firstLyricS: Math.round(currentFirstS * 100) / 100,
-            firstLyricText: parsed.phrases[0]?.notes.map(n => n.text).join('').trim() || '',
-            speedReason: `Lyrics finish at ${Math.round(currentEndS)}s on a ${Math.round(probedDur)}s track — they look ~2× too fast. Halving BPM (${bpm} → ${halfBpm}) slows them down to match.`,
-            message: `Lyrics finish way too early (${Math.round(currentEndS)}s vs ${Math.round(probedDur)}s audio). Halving BPM to ${halfBpm} should fix the speed.`,
-          });
+    // 1. Best case: >= 3 text-matched lines across the song -> robust Theil-Sen regression for exact BPM + GAP!
+    if (matched.length >= 3) {
+      const slopes: number[] = [];
+      for (let i = 0; i < matched.length; i++) {
+        for (let j = i + 1; j < matched.length; j++) {
+          const dBeat = matched[j].beat - matched[i].beat;
+          const dRef = matched[j].refS - matched[i].refS;
+          if (dBeat >= 80 && dRef >= 12) {
+            slopes.push(dRef / dBeat); // seconds per beat
+          }
         }
-        if (currentEndS > probedDur + 12) {
-          const usableSpan = Math.max(20, probedDur - currentFirstS - 4);
-          const ratio = chartSpanS / usableSpan;
-          const fitBpm = ratio >= 1.7 && ratio <= 2.35
-            ? Math.min(280, Math.round((bpm * 2) * 100) / 100)
-            : Math.min(280, Math.max(40, Math.round((bpm * ratio) * 100) / 100));
-          return res.json({
-            ok: true,
-            found: true,
-            source: 'audio length check',
-            currentGapMs,
-            suggestedGapMs: currentGapMs,
-            deltaMs: 0,
-            currentBpm: bpm,
-            suggestedBpm: fitBpm,
-            bpmIssue: 'too-slow',
-            firstLyricS: Math.round(currentFirstS * 100) / 100,
-            firstLyricText: parsed.phrases[0]?.notes.map(n => n.text).join('').trim() || '',
-            speedReason: `Lyrics stretch past the end of the audio (${Math.round(currentEndS)}s vs ${Math.round(probedDur)}s). Adjusting BPM (${bpm} → ${fitBpm}) fits them to the track.`,
-            message: `Lyrics run past the audio end (${Math.round(currentEndS)}s vs ${Math.round(probedDur)}s). Adjusting BPM to ${fitBpm} fits them in.`,
-          });
+      }
+      let suggestedBpm = bpm;
+      let bpmIssue: 'too-fast' | 'too-slow' | null = null;
+      let speedReason = '';
+
+      if (slopes.length >= 2) {
+        const medSpb = medianNum(slopes);
+        const exactBpm = 60 / (medSpb * 16);
+        const relDiff = Math.abs(exactBpm - bpm) / bpm;
+        if (relDiff >= 0.018 && exactBpm >= 40 && exactBpm <= 280) {
+          // Snap to exact half/double if within 2.5%
+          if (Math.abs(exactBpm - bpm / 2) / (bpm / 2) < 0.025) {
+            suggestedBpm = Math.round((bpm / 2) * 100) / 100;
+          } else if (Math.abs(exactBpm - bpm * 2) / (bpm * 2) < 0.025) {
+            suggestedBpm = Math.round((bpm * 2) * 100) / 100;
+          } else {
+            suggestedBpm = Math.round(exactBpm * 100) / 100;
+          }
+          bpmIssue = suggestedBpm < bpm ? 'too-fast' : 'too-slow';
+          const pct = Math.round(Math.abs(bpm / suggestedBpm - 1) * 100);
+          speedReason = bpmIssue === 'too-fast'
+            ? `Matched ${matched.length} lines: lyrics are running ~${pct}% too fast. Adjusting BPM ${bpm} → ${suggestedBpm} locks them to the vocals.`
+            : `Matched ${matched.length} lines: lyrics are running ~${pct}% too slow. Adjusting BPM ${bpm} → ${suggestedBpm} locks them to the vocals.`;
         }
       }
 
+      const effSpb = 60 / (suggestedBpm * 16);
+      const gapEstimates = matched.map(m => (m.refS - m.beat * effSpb) * 1000);
+      const suggestedGapMs = Math.max(0, Math.round(medianNum(gapEstimates)));
+      const deltaMs = suggestedGapMs - currentGapMs;
+      const firstM = matched[0];
+
       return res.json({
-        found: false,
+        ok: true,
+        found: true,
+        source: `${auto.source} (${matched.length} lines matched)`,
+        matchedCount: matched.length,
         currentGapMs,
+        suggestedGapMs,
+        deltaMs,
         currentBpm: bpm,
-        currentFirstS: Math.round(currentFirstS * 100) / 100,
-        message: 'No online synced timing found — use the 2-Point Anchor Sync (tap First Lyric & Last Lyric) to lock both start time and speed!',
+        suggestedBpm,
+        bpmIssue,
+        speedReason: speedReason || undefined,
+        firstLyricS: Math.round(firstM.refS * 100) / 100,
+        firstLyricText: firstM.text,
+        message: speedReason
+          ? speedReason
+          : Math.abs(deltaMs) < 300
+            ? `Matched ${matched.length} lines — timing & speed are already spot-on (within ${Math.abs(deltaMs)}ms)!`
+            : `Matched ${matched.length} lines (e.g. "${firstM.text}" at ${firstM.refS.toFixed(1)}s). Shifting #GAP by ${deltaMs > 0 ? '+' : ''}${(deltaMs / 1000).toFixed(1)}s fixes the sync.`,
       });
     }
 
-    const targetStartS = firstSynced.startS;
-    let suggestedBpm = bpm;
-    let bpmIssue: 'too-fast' | 'too-slow' | null = null;
-    let speedReason = '';
+    // 2. Fallback: 1–2 matched lines or first synced line for #GAP only
+    if (matched.length >= 1 || syncedLines.length >= 1) {
+      const anchor = matched[0]
+        ? { beat: matched[0].beat, refS: matched[0].refS, text: matched[0].text }
+        : { beat: firstBeat, refS: syncedLines[0].startS!, text: syncedLines[0].text };
+      const suggestedGapMs = Math.max(0, Math.round((anchor.refS - anchor.beat * spb) * 1000));
+      const deltaMs = suggestedGapMs - currentGapMs;
+      return res.json({
+        ok: true,
+        found: true,
+        source: auto.source,
+        matchedCount: matched.length,
+        currentGapMs,
+        suggestedGapMs,
+        deltaMs,
+        currentBpm: bpm,
+        suggestedBpm: bpm,
+        bpmIssue: null,
+        firstLyricS: Math.round(anchor.refS * 100) / 100,
+        firstLyricText: anchor.text,
+        message: Math.abs(deltaMs) < 300
+          ? `Start timing looks close (within ${Math.abs(deltaMs)}ms of ${auto.source}).`
+          : `Shifting #GAP by ${deltaMs > 0 ? '+' : ''}${(deltaMs / 1000).toFixed(1)}s aligns "${anchor.text}" to ${anchor.refS.toFixed(1)}s.`,
+      });
+    }
 
-    // Compare lyric span against synced reference span to catch too-fast / too-slow / drifting BPM!
-    if (lastSynced && lastSynced.startS != null && chartSpanS >= 15) {
-      const refSpanS = lastSynced.startS - targetStartS;
-      if (refSpanS >= 25) {
-        const paceRatio = refSpanS / chartSpanS; // > 1 means chart runs too fast; < 1 means chart runs too slow
-        if (paceRatio >= 1.045 && paceRatio <= 2.6) {
-          bpmIssue = 'too-fast';
-          suggestedBpm = paceRatio >= 1.8 && paceRatio <= 2.2
-            ? Math.max(40, Math.round((bpm / 2) * 100) / 100)
-            : Math.max(40, Math.round((bpm / paceRatio) * 100) / 100);
-          const pct = Math.round((paceRatio - 1) * 100);
-          speedReason = paceRatio >= 1.8 && paceRatio <= 2.2
-            ? `Lyrics are running ~2× too fast! Slowing BPM from ${bpm} → ${suggestedBpm} matches the real track pace.`
-            : `Lyrics are running ~${pct}% too fast (finishing early). Adjusting BPM from ${bpm} → ${suggestedBpm} fixes the drift.`;
-        } else if (paceRatio <= 0.955 && paceRatio >= 0.38) {
-          bpmIssue = 'too-slow';
-          suggestedBpm = paceRatio >= 0.45 && paceRatio <= 0.56
-            ? Math.min(280, Math.round((bpm * 2) * 100) / 100)
-            : Math.min(280, Math.round((bpm / paceRatio) * 100) / 100);
-          const pct = Math.round((1 - paceRatio) * 100);
-          speedReason = paceRatio >= 0.45 && paceRatio <= 0.56
-            ? `Lyrics are running ~2× too slow! Doubling BPM from ${bpm} → ${suggestedBpm} matches the real track pace.`
-            : `Lyrics are running ~${pct}% too slow. Adjusting BPM from ${bpm} → ${suggestedBpm} fixes the drift.`;
-        }
+    // 3. No online synced lyrics: check audio length for obvious 2x too-fast / too-slow BPM bugs
+    if (probedDur && probedDur >= 45 && chartSpanS >= 15) {
+      if (currentEndS < probedDur * 0.56) {
+        const halfBpm = Math.max(40, Math.round((bpm / 2) * 100) / 100);
+        return res.json({
+          ok: true,
+          found: true,
+          source: 'audio length check',
+          currentGapMs,
+          suggestedGapMs: currentGapMs,
+          deltaMs: 0,
+          currentBpm: bpm,
+          suggestedBpm: halfBpm,
+          bpmIssue: 'too-fast',
+          firstLyricS: Math.round(currentFirstS * 100) / 100,
+          firstLyricText: parsed.phrases[0]?.notes.map(n => n.text).join('').trim() || '',
+          speedReason: `Lyrics finish at ${Math.round(currentEndS)}s on a ${Math.round(probedDur)}s track — ~2× too fast! Halving BPM (${bpm} → ${halfBpm}) slows them to match.`,
+          message: `Lyrics finish way too early (${Math.round(currentEndS)}s vs ${Math.round(probedDur)}s audio). Halving BPM to ${halfBpm} fixes the speed.`,
+        });
+      }
+      if (currentEndS > probedDur + 12) {
+        const usableSpan = Math.max(20, probedDur - currentFirstS - 4);
+        const ratio = chartSpanS / usableSpan;
+        const fitBpm = ratio >= 1.7 && ratio <= 2.35
+          ? Math.min(280, Math.round((bpm * 2) * 100) / 100)
+          : Math.min(280, Math.max(40, Math.round((bpm * ratio) * 100) / 100));
+        return res.json({
+          ok: true,
+          found: true,
+          source: 'audio length check',
+          currentGapMs,
+          suggestedGapMs: currentGapMs,
+          deltaMs: 0,
+          currentBpm: bpm,
+          suggestedBpm: fitBpm,
+          bpmIssue: 'too-slow',
+          firstLyricS: Math.round(currentFirstS * 100) / 100,
+          firstLyricText: parsed.phrases[0]?.notes.map(n => n.text).join('').trim() || '',
+          speedReason: `Lyrics run past the audio end (${Math.round(currentEndS)}s vs ${Math.round(probedDur)}s). Adjusting BPM (${bpm} → ${fitBpm}) fits them in.`,
+          message: `Lyrics run past the audio end (${Math.round(currentEndS)}s vs ${Math.round(probedDur)}s). Adjusting BPM to ${fitBpm} fits them in.`,
+        });
       }
     }
 
-    const effSpb = 60 / (suggestedBpm * 16);
-    const suggestedGapMs = Math.max(0, Math.round((targetStartS - firstBeat * effSpb) * 1000));
-    const deltaMs = suggestedGapMs - currentGapMs;
-
-    res.json({
-      ok: true,
-      found: true,
-      source: auto.source,
+    return res.json({
+      found: false,
       currentGapMs,
-      suggestedGapMs,
-      deltaMs,
       currentBpm: bpm,
-      suggestedBpm,
-      bpmIssue,
-      speedReason: speedReason || undefined,
       currentFirstS: Math.round(currentFirstS * 100) / 100,
-      targetFirstS: Math.round(targetStartS * 100) / 100,
-      firstLyricS: Math.round(targetStartS * 100) / 100,
-      matchedLine: firstSynced.text,
-      firstLyricText: firstSynced.text,
-      message: speedReason
-        ? speedReason
-        : Math.abs(deltaMs) < 350
-          ? `Timing & speed look right on track (within ${Math.abs(deltaMs)}ms of ${auto.source}).`
-          : `Lyrics currently start at ${currentFirstS.toFixed(1)}s, but synced vocals start at ${targetStartS.toFixed(1)}s (${deltaMs > 0 ? '+' : ''}${(deltaMs / 1000).toFixed(1)}s shift).`,
+      message: 'No synced lyrics found online — use the 2-Point Lock below (mark 1st lyric & last lyric) to fix both start time and speed!',
+    });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+/** Re-time every phrase in a song directly from LRCLIB synced lyrics while preserving vocal pitches & duet parts! */
+app.post('/api/library/:id/resync-lrclib', async (req, res) => {
+  const ultPath = songUltPath(req.params.id);
+  const s = library.song(req.params.id);
+  if (!ultPath || !s) return res.status(404).json({ error: 'song not found' });
+  try {
+    const rawTxt = decodeUlt(fs.readFileSync(ultPath));
+    const parsed = importer.parseUltToStructured(rawTxt);
+    const audioFullPath = s.hasAudio && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
+    const probedDur = audioFullPath && fs.existsSync(audioFullPath) ? await probeDurationSec(audioFullPath) : null;
+    const durationS = probedDur ?? (s.lengthMs ? Math.round(s.lengthMs / 1000) : 200);
+
+    const auto = await importer.fetchAutoLyrics({
+      artist: s.artist,
+      title: s.title,
+      album: s.album,
+      durationS,
+      tmpDir: importer.stagingDir(config.songsDir),
+    });
+    const syncedLines = auto.synced
+      ? auto.lines.filter(l => l.startS != null && l.text.trim().length > 1)
+      : [];
+    if (syncedLines.length < 3) {
+      return res.status(404).json({ error: 'No synced LRCLIB lyrics found for this song.' });
+    }
+
+    const bpm = parsed.bpm && parsed.bpm >= 60 && parsed.bpm <= 220 ? parsed.bpm : 120;
+    const spb = 60 / (bpm * 16);
+    const firstS = syncedLines[0].startS!;
+    const gapMs = Math.max(0, Math.round(firstS * 1000));
+
+    // Match each existing phrase to a synced line and reposition its notes cleanly while keeping pitches & duet parts!
+    const matches = matchPhrasesToSynced(parsed.phrases, syncedLines);
+    const byIdx = new Map(matches.map(m => [m.phraseIdx, m]));
+
+    if (matches.length >= Math.max(3, Math.floor(parsed.phrases.length * 0.35))) {
+      // Interpolate unmatched phrases between matched neighbours
+      const updated = parsed.phrases.map((ph, idx) => {
+        if (!ph.notes.length) return ph;
+        let targetStartS: number | null = byIdx.get(idx)?.refS ?? null;
+        if (targetStartS == null) {
+          const prevM = [...matches].reverse().find(m => m.phraseIdx < idx);
+          const nextM = matches.find(m => m.phraseIdx > idx);
+          if (prevM && nextM) {
+            const frac = (idx - prevM.phraseIdx) / (nextM.phraseIdx - prevM.phraseIdx);
+            targetStartS = prevM.refS + frac * (nextM.refS - prevM.refS);
+          } else if (prevM) {
+            targetStartS = prevM.refS + (idx - prevM.phraseIdx) * 3.2;
+          } else if (nextM) {
+            targetStartS = Math.max(0, nextM.refS - (nextM.phraseIdx - idx) * 3.2);
+          }
+        }
+        if (targetStartS == null) return ph;
+        const oldStartBeat = ph.notes[0].start;
+        const newStartBeat = Math.max(0, Math.round((targetStartS - gapMs / 1000) / spb));
+        const shift = newStartBeat - oldStartBeat;
+        return {
+          ...ph,
+          notes: ph.notes.map(n => ({ ...n, start: Math.max(0, n.start + shift) })),
+        };
+      });
+      return res.json({
+        ok: true,
+        source: auto.source,
+        bpm,
+        gapMs,
+        matchedCount: matches.length,
+        totalCount: parsed.phrases.length,
+        phrases: updated,
+      });
+    }
+
+    // If chart text differed too much, rebuild clean synced phrases directly from LRCLIB + audio pitch scan
+    const rebuilt = await importer.buildStructuredChart({
+      lines: syncedLines,
+      source: 'lrclib-synced',
+      synced: true,
+      bpm,
+      gapMs,
+      durationS,
+      audioPath: audioFullPath && fs.existsSync(audioFullPath) ? audioFullPath : null,
+      duet: parsed.duet,
+    });
+    return res.json({
+      ok: true,
+      source: `${auto.source} (rebuilt)`,
+      bpm: rebuilt.bpm,
+      gapMs: rebuilt.gapMs,
+      matchedCount: rebuilt.phrases.length,
+      totalCount: rebuilt.phrases.length,
+      phrases: rebuilt.phrases,
     });
   } catch (e) {
     res.status(500).json({ error: (e as Error).message });
