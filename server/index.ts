@@ -22,6 +22,7 @@ import { checkUpdates, installUpdate, updateJob, REPO_URL } from './updates.js';
 import { updateUltTags, setTxtBackupDir, timedLyrics, backupOriginal, type TimedLyrics } from './ult.js';
 import { decodeUlt } from './encoding.js';
 import { StageRoom, type StageResultEntry } from './stage.js';
+import { StageCareerStore, ALL_CAREER_BADGES, ALL_AVATAR_FRAMES, type AvatarFrameId } from './stageCareer.js';
 
 import { Players, AVATAR_PRESET_URLS } from './players.js';
 import { UsdxScores, type UsdxScoreEvent } from './usdxscores.js';
@@ -5106,6 +5107,8 @@ let stageIo: Server | null = null;
 const stageRoom = new StageRoom(st => {
   stageIo?.emit('stage:state', st);
 });
+const stageCareers = new StageCareerStore(path.join(path.dirname(settingsPath), '.ultraqueue-stage-careers.json'));
+let lastStageTwistAt = 0;
 
 app.get('/api/stage', (_req, res) => {
   res.json(stageRoom.snapshot());
@@ -5133,6 +5136,8 @@ app.patch('/api/stage/settings', (req, res) => {
     micMonitorEnabled: b.micMonitorEnabled !== undefined ? !!b.micMonitorEnabled : undefined,
     micMonitorVolume: typeof b.micMonitorVolume === 'number' ? b.micMonitorVolume : undefined,
     songPreviewEnabled: b.songPreviewEnabled !== undefined ? !!b.songPreviewEnabled : undefined,
+    partyAwardsEnabled: b.partyAwardsEnabled !== undefined ? !!b.partyAwardsEnabled : undefined,
+    audienceTwistsEnabled: b.audienceTwistsEnabled !== undefined ? !!b.audienceTwistsEnabled : undefined,
   }));
 });
 
@@ -5228,13 +5233,16 @@ app.get('/api/stage/qr.png', async (req, res) => {
 
 app.post('/api/stage/join', (req, res) => {
   const b = req.body ?? {};
+  const joinName = String(b.name ?? '');
+  const career = joinName.trim() ? stageCareers.getCareer(joinName) : null;
   const r = stageRoom.join({
     code: b.code,
     playerId: b.playerId,
-    name: String(b.name ?? ''),
+    name: joinName,
     color: typeof b.color === 'string' ? b.color : undefined,
     avatar: typeof b.avatar === 'string' ? b.avatar : undefined,
     avatarUrl: typeof b.avatarUrl === 'string' ? b.avatarUrl : (b.avatarUrl === null ? null : undefined),
+    avatarFrame: career?.avatarFrame ?? 'none',
     micMode: ['phone', 'tv-1', 'tv-2', 'none'].includes(b.micMode) ? b.micMode : undefined,
     bypassCode: !!b.bypassCode,
   });
@@ -5254,6 +5262,7 @@ app.patch('/api/stage/players/:id', (req, res) => {
     color: typeof b.color === 'string' ? b.color : undefined,
     avatar: typeof b.avatar === 'string' ? b.avatar : undefined,
     avatarUrl: typeof b.avatarUrl === 'string' ? b.avatarUrl : (b.avatarUrl === null ? null : undefined),
+    avatarFrame: typeof b.avatarFrame === 'string' ? b.avatarFrame : undefined,
     vip: b.vip !== undefined ? !!b.vip : undefined,
   }));
 });
@@ -5266,16 +5275,17 @@ app.post('/api/stage/mode', (req, res) => {
 });
 
 app.post('/api/stage/phase', (req, res) => {
-  const phase = ['menu', 'lobby', 'intro', 'mode-select', 'minigame-pick', 'trivia', 'select', 'battle-vote', 'bracket', 'countdown', 'singing', 'results'].includes(req.body?.phase)
+  const phase = ['menu', 'lobby', 'intro', 'mode-select', 'minigame-pick', 'trivia', 'select', 'battle-vote', 'bracket', 'countdown', 'singing', 'results', 'awards'].includes(req.body?.phase)
     ? req.body.phase : 'lobby';
   res.json(stageRoom.setPhase(phase));
 });
 
-// Phase 4: Party Mini-Games (Music Trivia Blitz, Pass the Mic, Blind Bars)
-function buildTriviaQuestions(count = 5): import('./stage.js').StageTriviaQuestion[] {
-  const pool = library.songs.filter(s => s.title && s.artist && (s.hasAudio || s.hasCover));
+// Party Mini-Game: Music Trivia Blitz (Audio, True/False, Album Art, Silent Music Video, Spotle "What Artist Am I?", Year)
+function buildTriviaQuestions(count = 6): import('./stage.js').StageTriviaQuestion[] {
+  const pool = library.songs.filter(s => s.title && s.artist && (s.hasAudio || s.hasCover || s.hasVideo));
   if (pool.length < 4) return [];
   const shuffled = [...pool].sort(() => Math.random() - 0.5);
+  const videoPool = shuffled.filter(s => s.hasVideo);
   const questions: import('./stage.js').StageTriviaQuestion[] = [];
   const usedIds = new Set<string>();
 
@@ -5292,52 +5302,139 @@ function buildTriviaQuestions(count = 5): import('./stage.js').StageTriviaQuesti
     return out;
   };
 
-  const kinds: ('audio' | 'cover' | 'year')[] = ['audio', 'cover', 'year'];
-  for (const song of shuffled) {
-    if (questions.length >= count) break;
-    if (usedIds.has(song.id)) continue;
+  // Build artist stats for Spotle-style "What Artist Am I?" clue rounds
+  const byArtist = new Map<string, Song[]>();
+  for (const s of pool) {
+    const k = s.artist.trim().toLowerCase();
+    const list = byArtist.get(k) ?? [];
+    list.push(s);
+    byArtist.set(k, list);
+  }
 
-    // Choose a question kind this song supports well
-    const preferred = kinds[questions.length % kinds.length];
-    let kind: 'audio' | 'cover' | 'year' = preferred;
-    if (kind === 'audio' && !song.hasAudio) kind = song.hasCover ? 'cover' : 'year';
-    if (kind === 'cover' && !song.hasCover) kind = song.hasAudio ? 'audio' : 'year';
-    if (kind === 'year' && !/^\d{4}$/.test(song.year || '')) {
-      kind = song.hasAudio ? 'audio' : song.hasCover ? 'cover' : 'audio';
+  // Balanced rotation across all 6 question formats
+  const kindRotation: ('audio' | 'truefalse' | 'cover' | 'video' | 'spotle' | 'year')[] = [
+    'audio', 'truefalse', 'cover', 'video', 'spotle', 'year',
+  ];
+
+  const takeSongForKind = (want: typeof kindRotation[number]): Song | null => {
+    if (want === 'video') {
+      return videoPool.find(s => !usedIds.has(s.id)) ?? null;
     }
+    if (want === 'cover') {
+      return shuffled.find(s => !usedIds.has(s.id) && s.hasCover) ?? null;
+    }
+    if (want === 'year') {
+      return shuffled.find(s => !usedIds.has(s.id) && /^\d{4}$/.test(s.year || '')) ?? null;
+    }
+    if (want === 'audio') {
+      return shuffled.find(s => !usedIds.has(s.id) && s.hasAudio) ?? null;
+    }
+    if (want === 'spotle') {
+      return shuffled.find(s => !usedIds.has(s.id) && (s.genre || s.year || s.language)) ?? shuffled.find(s => !usedIds.has(s.id)) ?? null;
+    }
+    return shuffled.find(s => !usedIds.has(s.id)) ?? null;
+  };
+
+  for (let slot = 0; slot < count * 2 && questions.length < count; slot++) {
+    let kind = kindRotation[questions.length % kindRotation.length];
+    let song = takeSongForKind(kind);
+    if (!song) {
+      // Fall back to a supported format if library lacks e.g. music videos
+      const fallbacks: typeof kindRotation = ['audio', 'truefalse', 'spotle', 'cover', 'year'];
+      for (const fb of fallbacks) {
+        song = takeSongForKind(fb);
+        if (song) { kind = fb; break; }
+      }
+    }
+    if (!song) break;
 
     let prompt = '';
-    let correctVal = '';
-    let distractors: string[] = [];
+    let options: string[] = [];
+    let correctIdx = 0;
+    let clues: { label: string; value: string }[] | undefined;
+    let factDetail: string | undefined;
 
-    if (kind === 'audio' && song.hasAudio) {
-      prompt = 'Name this track from the audio clip!';
-      correctVal = `${song.title} — ${song.artist}`;
-      distractors = pickDistractors(correctVal, s => `${s.title} — ${s.artist}`);
+    if (kind === 'truefalse') {
+      const makeTrue = Math.random() < 0.5;
+      const useYear = /^\d{4}$/.test(song.year || '') && Math.random() < 0.45;
+      if (useYear) {
+        const realYr = Number(song.year);
+        const shownYr = makeTrue ? realYr : realYr + (Math.random() < 0.5 ? 3 : -3);
+        prompt = `True or False: "${song.title}" by ${song.artist} was released in ${shownYr}.`;
+        factDetail = `"${song.title}" was released in ${song.year}.`;
+      } else {
+        const fakeArtist = pickDistractors(song.artist, s => s.artist, 1)[0] || 'The Beatles';
+        const shownArtist = makeTrue ? song.artist : fakeArtist;
+        prompt = `True or False: "${song.title}" is performed by ${shownArtist}.`;
+        factDetail = `"${song.title}" is performed by ${song.artist}.`;
+      }
+      options = ['True', 'False'];
+      correctIdx = makeTrue ? 0 : 1;
+    } else if (kind === 'video' && song.hasVideo) {
+      prompt = "Who's music video is this? (Audio muted!)";
+      const correctVal = `${song.artist} — ${song.title}`;
+      const distractors = pickDistractors(correctVal, s => `${s.artist} — ${s.title}`);
+      if (distractors.length < 3) { usedIds.add(song.id); continue; }
+      options = [correctVal, ...distractors.slice(0, 3)].sort(() => Math.random() - 0.5);
+      correctIdx = options.indexOf(correctVal);
+    } else if (kind === 'spotle') {
+      prompt = 'What Artist Am I? Use the Spotle clues!';
+      const artistSongs = byArtist.get(song.artist.trim().toLowerCase()) ?? [song];
+      const yrNum = /^\d{4}$/.test(song.year || '') ? Number(song.year) : 0;
+      const decade = yrNum ? `${Math.floor(yrNum / 10) * 10}s` : 'Classic Era';
+      const genre = (song.genre || 'Pop / Rock').split(/[,;/]/)[0].trim();
+      const lang = song.language || 'English';
+      const initials = song.artist.trim().split(/\s+/).map(w => w[0]?.toUpperCase() || '').join('.') + '.';
+      const wordCount = song.artist.trim().split(/\s+/).length;
+      clues = [
+        { label: 'Era', value: decade },
+        { label: 'Genre', value: genre },
+        { label: 'Language', value: lang },
+        { label: 'Name Clue', value: `${wordCount === 1 ? '1 word' : `${wordCount} words`} · Starts with "${song.artist.trim()[0]?.toUpperCase() || '?'}" (${initials})` },
+        { label: 'Library Track', value: `Known for "${song.title}"${artistSongs.length > 1 ? ` (+${artistSongs.length - 1} more in UQ)` : ''}` },
+      ];
+      factDetail = `Mystery artist: ${song.artist} ("${song.title}")`;
+      const correctVal = song.artist;
+      const distractors = pickDistractors(correctVal, s => s.artist);
+      if (distractors.length < 3) { usedIds.add(song.id); continue; }
+      options = [correctVal, ...distractors.slice(0, 3)].sort(() => Math.random() - 0.5);
+      correctIdx = options.indexOf(correctVal);
     } else if (kind === 'cover' && song.hasCover) {
-      prompt = 'Who performs the song with this album cover?';
-      correctVal = song.artist;
-      distractors = pickDistractors(correctVal, s => s.artist);
+      prompt = 'Album Art Guess: Who performs this track?';
+      const correctVal = `${song.artist} — ${song.title}`;
+      const distractors = pickDistractors(correctVal, s => `${s.artist} — ${s.title}`);
+      if (distractors.length < 3) { usedIds.add(song.id); continue; }
+      options = [correctVal, ...distractors.slice(0, 3)].sort(() => Math.random() - 0.5);
+      correctIdx = options.indexOf(correctVal);
+    } else if (kind === 'audio' && song.hasAudio) {
+      prompt = 'Name this track from the audio clip!';
+      const correctVal = `${song.title} — ${song.artist}`;
+      const distractors = pickDistractors(correctVal, s => `${s.title} — ${s.artist}`);
+      if (distractors.length < 3) { usedIds.add(song.id); continue; }
+      options = [correctVal, ...distractors.slice(0, 3)].sort(() => Math.random() - 0.5);
+      correctIdx = options.indexOf(correctVal);
     } else if (/^\d{4}$/.test(song.year || '')) {
       kind = 'year';
       prompt = `What year was "${song.title}" by ${song.artist} released?`;
-      correctVal = song.year;
+      const correctVal = song.year;
       const yr = Number(song.year);
       const offsets = [-6, -4, -2, -1, 1, 2, 3, 5, 7].sort(() => Math.random() - 0.5);
       const curYear = new Date().getFullYear();
+      const distractors: string[] = [];
       for (const off of offsets) {
         const y = Math.min(curYear, Math.max(1955, yr + off));
         const ys = String(y);
         if (ys !== correctVal && !distractors.includes(ys)) distractors.push(ys);
         if (distractors.length >= 3) break;
       }
+      if (distractors.length < 3) { usedIds.add(song.id); continue; }
+      options = [correctVal, ...distractors.slice(0, 3)].sort(() => Math.random() - 0.5);
+      correctIdx = options.indexOf(correctVal);
     } else {
+      usedIds.add(song.id);
       continue;
     }
 
-    if (distractors.length < 3) continue;
-    const options = [correctVal, ...distractors.slice(0, 3)].sort(() => Math.random() - 0.5);
-    const correctIdx = options.indexOf(correctVal);
     usedIds.add(song.id);
     questions.push({
       id: `tq-${questions.length + 1}-${song.id.slice(0, 6)}`,
@@ -5349,6 +5446,9 @@ function buildTriviaQuestions(count = 5): import('./stage.js').StageTriviaQuesti
       year: song.year || undefined,
       hasCover: song.hasCover,
       hasAudio: song.hasAudio,
+      hasVideo: song.hasVideo,
+      clues,
+      factDetail,
       options,
       correctIdx,
     });
@@ -5358,13 +5458,68 @@ function buildTriviaQuestions(count = 5): import('./stage.js').StageTriviaQuesti
 
 app.post('/api/stage/minigame/select', (req, res) => {
   const raw = req.body?.kind;
-  const kind = raw === 'trivia' || raw === 'pass-the-mic' || raw === 'blind-bars' ? raw : null;
+  const kind = raw === 'trivia' || raw === 'pass-the-mic' || raw === 'blind-bars' || raw === 'finish-lyric' || raw === 'medley' ? raw : null;
   if (kind === 'trivia') {
-    const qs = buildTriviaQuestions(Math.max(3, Math.min(10, Number(req.body?.count) || 5)));
+    const qs = buildTriviaQuestions(Math.max(3, Math.min(10, Number(req.body?.count) || 6)));
     if (!qs.length) return res.status(400).json({ error: 'Need at least 4 songs in your library for Music Trivia Blitz.' });
-    return res.json(stageRoom.startTrivia(qs, Number(req.body?.seconds) || 14));
+    return res.json(stageRoom.startTrivia(qs, Number(req.body?.seconds) || 16));
+  }
+  if (kind === 'medley') {
+    const picked = pickStageRandomSongs(4);
+    if (picked.length < 2) return res.status(400).json({ error: 'Need at least 2 playable songs for Medley Blitz.' });
+    const firstRec = stageCareers.getSongRecord(picked[0].id);
+    return res.json(stageRoom.startMedley(
+      picked.map(s => s.id),
+      Number(req.body?.sliceSec) || 30,
+      firstRec ? { score: firstRec.score, playerName: firstRec.playerName } : null,
+    ));
   }
   res.json(stageRoom.selectMiniGame(kind));
+});
+
+app.post('/api/stage/medley/next', (req, res) => {
+  const entries: StageResultEntry[] = Array.isArray(req.body?.entries) ? req.body.entries : [];
+  const snap = stageRoom.snapshot();
+  const nextSongId = snap.medley ? snap.medley.songIds[snap.medley.index + 1] : undefined;
+  const nextRec = nextSongId ? stageCareers.getSongRecord(nextSongId) : null;
+  const result = stageRoom.advanceMedley(
+    entries,
+    nextRec ? { score: nextRec.score, playerName: nextRec.playerName } : null,
+  );
+  res.json(result);
+});
+
+app.post('/api/stage/awards', (_req, res) => {
+  res.json(stageRoom.startAwards());
+});
+
+app.post('/api/stage/awards/next', (_req, res) => {
+  res.json(stageRoom.nextAward());
+});
+
+app.get('/api/stage/career', (req, res) => {
+  const name = String(req.query.name ?? '').trim();
+  if (!name) return res.status(400).json({ error: 'name required' });
+  const career = stageCareers.getCareer(name);
+  res.json({
+    career,
+    badges: ALL_CAREER_BADGES,
+    frames: ALL_AVATAR_FRAMES,
+  });
+});
+
+app.post('/api/stage/career/frame', (req, res) => {
+  const name = String(req.body?.name ?? '').trim();
+  const frame = String(req.body?.frame ?? 'none') as AvatarFrameId;
+  if (!name) return res.status(400).json({ error: 'name required' });
+  const career = stageCareers.setAvatarFrame(name, frame);
+  stageRoom.setPlayerAvatarFrame(name, career.avatarFrame);
+  res.json({ career, badges: ALL_CAREER_BADGES, frames: ALL_AVATAR_FRAMES });
+});
+
+app.get('/api/stage/records/:songId', (req, res) => {
+  const rec = stageCareers.getSongRecord(String(req.params.songId ?? ''));
+  res.json({ record: rec });
 });
 
 app.post('/api/stage/trivia/start', (req, res) => {
@@ -5506,7 +5661,14 @@ app.post('/api/stage/start', (req, res) => {
   if (!songId || !library.song(songId)) return res.status(404).json({ error: 'song not found' });
   const singers = Array.isArray(b.singers) ? b.singers : undefined;
   const difficulty = ['easy', 'medium', 'hard'].includes(b.difficulty) ? b.difficulty : undefined;
-  res.json(stageRoom.startSong({ songId, singers, difficulty, countdownMs: Number(b.countdownMs) || 3200 }));
+  const rec = stageCareers.getSongRecord(songId);
+  res.json(stageRoom.startSong({
+    songId,
+    singers,
+    difficulty,
+    countdownMs: Number(b.countdownMs) || 3200,
+    songRecord: rec ? { score: rec.score, playerName: rec.playerName } : null,
+  }));
 });
 
 app.post('/api/stage/pause', (req, res) => {
@@ -5518,19 +5680,46 @@ app.post('/api/stage/finish', (req, res) => {
   const songId = String(b.songId ?? '');
   const s = songId ? library.song(songId) : null;
   const entries: StageResultEntry[] = Array.isArray(b.entries) ? b.entries : [];
+  const songTitle = String(b.title || s?.title || '');
+  const songArtist = String(b.artist || s?.artist || '');
+
+  let recordBroken = false;
+  let previousRecord: { score: number; playerName: string } | null = null;
+  if (entries.length > 0 && songId) {
+    const perf = stageCareers.recordSongPerformance({
+      songId,
+      title: songTitle,
+      artist: songArtist,
+      genre: s?.genre,
+      entries: entries.map(e => ({
+        name: e.name,
+        total: e.total,
+        goldenScore: e.goldenScore,
+        accuracy: e.accuracy,
+        maxStreak: e.maxStreak,
+      })),
+    });
+    recordBroken = perf.recordBroken;
+    if (perf.previousRecord) {
+      previousRecord = { score: perf.previousRecord.score, playerName: perf.previousRecord.playerName };
+    }
+  }
+
   const next = stageRoom.finishSong({
     songId,
-    title: String(b.title || s?.title || ''),
-    artist: String(b.artist || s?.artist || ''),
+    title: songTitle,
+    artist: songArtist,
     entries,
+    recordBroken,
+    previousRecord,
   });
   // Persist UQ Stage scores straight into UQ's unified score history & leaderboards
   if (entries.length > 0 && (s || (b.artist && b.title))) {
     const nowSec = Math.floor(Date.now() / 1000);
     const diffNum = next.difficulty === 'easy' ? 0 : next.difficulty === 'hard' ? 2 : 1;
     const scoreEvents: UsdxScoreEvent[] = entries.map(e => ({
-      artist: String(b.artist || s?.artist || ''),
-      title: String(b.title || s?.title || ''),
+      artist: songArtist,
+      title: songTitle,
       player: e.name,
       score: Math.max(0, Math.min(10000, Math.round(e.total))),
       difficulty: diffNum,
@@ -5670,7 +5859,25 @@ io.on('connection', socket => {
     const now = Date.now();
     if (!e || now - lastStageReact < 160) return;
     lastStageReact = now;
+    stageRoom.recordReaction();
     io.emit('stage:react', { emoji: e, from: String(from ?? '').slice(0, 24), at: now });
+  });
+
+  // UQ Stage: optional Audience Party Twists / Secret Sabotage (10s Blind Bars, Speed-Up, or Confetti Hype)
+  socket.on('stage:twist', ({ kind, from }: { kind?: string; from?: string }) => {
+    const st = stageRoom.snapshot();
+    if (!st.settings.audienceTwistsEnabled || st.phase !== 'singing') return;
+    const valid = kind === 'blind' || kind === 'speedup' || kind === 'hype' ? kind : null;
+    if (!valid) return;
+    const now = Date.now();
+    if (now - lastStageTwistAt < 22_000) return; // 22s global cooldown so it's fun, not spammy
+    lastStageTwistAt = now;
+    io.emit('stage:twist', {
+      kind: valid,
+      from: String(from ?? 'The Crowd').slice(0, 24),
+      durationMs: 10_000,
+      at: now,
+    });
   });
 
   // phone-as-mic: binary s16le 48kHz mono chunks relayed to /api/mic/stream

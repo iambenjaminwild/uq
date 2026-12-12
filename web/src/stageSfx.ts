@@ -167,3 +167,41 @@ export function playGoldenSparkle() {
   });
 }
 
+/** Crisp woodblock-style metronome tick for the 5-second TV/Mic Calibration Wizard. */
+export function playCalibrationClick(accent = false) {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  tone(ctx, accent ? 1100 : 820, t, 0.06, accent ? 0.22 : 0.16, 'triangle');
+  tone(ctx, accent ? 2200 : 1640, t, 0.035, 0.08, 'sine');
+}
+
+/** Grand Oscars/Jackbox-style fanfare for revealing each Party Award. */
+export function playAwardFanfare() {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const notes = [392.0, 523.25, 659.25, 783.99, 1046.5];
+  notes.forEach((f, i) => {
+    tone(ctx, f, t + i * 0.085, i === 4 ? 0.9 : 0.22, 0.13, 'triangle');
+  });
+  tone(ctx, 1318.51, t + 0.36, 0.85, 0.09, 'sine');
+}
+
+/** Mischievous game-show sting when the audience triggers a live Party Twist. */
+export function playTwistAlert(kind: 'blind' | 'speedup' | 'hype') {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  if (kind === 'hype') {
+    [587.33, 739.99, 880, 1174.66].forEach((f, i) => tone(ctx, f, t + i * 0.06, 0.24, 0.12, 'triangle'));
+  } else if (kind === 'speedup') {
+    [440, 554.37, 659.25, 880, 1108.73].forEach((f, i) => tone(ctx, f, t + i * 0.045, 0.15, 0.13, 'sawtooth'));
+  } else {
+    tone(ctx, 622.25, t, 0.14, 0.14, 'sine');
+    tone(ctx, 466.16, t + 0.12, 0.2, 0.14, 'triangle');
+    tone(ctx, 311.13, t + 0.24, 0.3, 0.14, 'triangle');
+  }
+}
+
+

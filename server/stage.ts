@@ -6,16 +6,49 @@
  * singing state, and end-of-song USDX-scale results.
  */
 
-export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results';
+export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards';
 export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames';
-export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars';
+export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars' | 'finish-lyric' | 'medley';
 export type StagePlayStyle = 'party' | 'manual';
 export type StageDifficulty = 'easy' | 'medium' | 'hard';
 export type StageMicMode = 'phone' | 'tv-1' | 'tv-2' | 'none';
 
+export interface StageSongRecordHint {
+  score: number;
+  playerName: string;
+}
+
+export interface StageAward {
+  id: 'pitch-perfectionist' | 'golden-magnet' | 'crowd-favourite' | 'longest-streak' | 'comeback' | 'party-mvp';
+  icon: string;
+  title: string;
+  subtitle: string;
+  winnerName: string;
+  winnerColor: string;
+  winnerAvatar?: string;
+  winnerAvatarUrl?: string | null;
+  winnerAvatarFrame?: string;
+  statLabel: string;
+}
+
+export interface StageAwardsState {
+  awards: StageAward[];
+  index: number;
+  finished: boolean;
+  totalSongs: number;
+}
+
+export interface StageMedleyState {
+  songIds: string[];
+  index: number;
+  total: number;
+  sliceSec: number;
+  scores: Record<string, { name: string; color: string; avatar?: string; avatarUrl?: string | null; avatarFrame?: string; total: number }>;
+}
+
 export interface StageTriviaQuestion {
   id: string;
-  kind: 'audio' | 'cover' | 'year';
+  kind: 'audio' | 'cover' | 'year' | 'truefalse' | 'video' | 'spotle';
   prompt: string;
   songId: string;
   title: string;
@@ -23,6 +56,11 @@ export interface StageTriviaQuestion {
   year?: string;
   hasCover?: boolean;
   hasAudio?: boolean;
+  hasVideo?: boolean;
+  /** Progressive Spotle-style clue cards for 'spotle' ("What Artist Am I?") */
+  clues?: { label: string; value: string }[];
+  /** Extra reveal explanation (e.g. for True/False) */
+  factDetail?: string;
   options: string[];
   correctIdx: number;
 }
@@ -66,6 +104,8 @@ export interface StageSettings {
   micMonitorEnabled: boolean;
   micMonitorVolume: number;
   songPreviewEnabled: boolean;
+  partyAwardsEnabled: boolean;
+  audienceTwistsEnabled: boolean;
 }
 
 export interface StageModeVote {
@@ -81,6 +121,7 @@ export interface StagePlayer {
   color: string;
   avatar?: string;
   avatarUrl?: string | null;
+  avatarFrame?: string;
   vip: boolean;
   ready: boolean;
   micMode: StageMicMode;
@@ -94,6 +135,7 @@ export interface StageActiveSinger {
   color: string;
   avatar?: string;
   avatarUrl?: string | null;
+  avatarFrame?: string;
   part: 1 | 2;
   micMode: StageMicMode;
 }
@@ -104,6 +146,7 @@ export interface StageResultEntry {
   color: string;
   avatar?: string;
   avatarUrl?: string | null;
+  avatarFrame?: string;
   part: 1 | 2;
   noteScore: number;
   goldenScore: number;
@@ -126,6 +169,9 @@ export interface StageResults {
   tournamentMatchId?: string | null;
   tournamentWinnerName?: string | null;
   tournamentChampionName?: string | null;
+  /** Career record callout */
+  recordBroken?: boolean;
+  previousRecord?: StageSongRecordHint | null;
 }
 
 export interface StageCarouselState {
@@ -212,6 +258,27 @@ export interface StageState {
   tournament: StageTournament | null;
   activeMiniGame: StageMiniGameKind | null;
   trivia: StageTriviaState | null;
+  awards: StageAwardsState | null;
+  medley: StageMedleyState | null;
+  songRecord: StageSongRecordHint | null;
+  sessionSongCount: number;
+}
+
+interface SessionPlayerStats {
+  name: string;
+  color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
+  avatarFrame?: string;
+  songsSung: number;
+  totalScore: number;
+  bestScore: number;
+  firstScore: number | null;
+  lastScore: number | null;
+  bestAccuracy: number;
+  totalGoldenScore: number;
+  bestStreak: number;
+  reactionsReceived: number;
 }
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -225,6 +292,8 @@ const DEFAULT_STAGE_SETTINGS: StageSettings = {
   micMonitorEnabled: false,
   micMonitorVolume: 0.65,
   songPreviewEnabled: true,
+  partyAwardsEnabled: true,
+  audienceTwistsEnabled: true,
 };
 
 function genRoomCode(): string {
@@ -243,6 +312,7 @@ export class StageRoom {
   private battleLaunchTimer: ReturnType<typeof setTimeout> | null = null;
   private modeVoteTimer: ReturnType<typeof setTimeout> | null = null;
   private triviaTimer: ReturnType<typeof setTimeout> | null = null;
+  private sessionStats = new Map<string, SessionPlayerStats>();
 
   constructor(onChange: (s: StageState) => void) {
     this.onChange = onChange;
@@ -257,7 +327,7 @@ export class StageRoom {
       phase: 'menu',
       mode: 'karaoke',
       difficulty: 'medium',
-      settings: keepSettings ? { ...keepSettings } : { ...DEFAULT_STAGE_SETTINGS },
+      settings: keepSettings ? { ...DEFAULT_STAGE_SETTINGS, ...keepSettings } : { ...DEFAULT_STAGE_SETTINGS },
       modeVote: null,
       players: [],
       carousel: {
@@ -278,6 +348,10 @@ export class StageRoom {
       tournament: null,
       activeMiniGame: null,
       trivia: null,
+      awards: null,
+      medley: null,
+      songRecord: null,
+      sessionSongCount: 0,
     };
   }
 
@@ -326,7 +400,11 @@ export class StageRoom {
       carousel: { ...this.state.carousel },
       activeSingers: this.state.activeSingers.map(s => ({ ...s })),
       results: this.state.results
-        ? { ...this.state.results, entries: this.state.results.entries.map(e => ({ ...e })) }
+        ? {
+            ...this.state.results,
+            entries: this.state.results.entries.map(e => ({ ...e })),
+            previousRecord: this.state.results.previousRecord ? { ...this.state.results.previousRecord } : null,
+          }
         : null,
       battleVote: this.state.battleVote
         ? {
@@ -362,6 +440,19 @@ export class StageRoom {
             ),
           }
         : null,
+      awards: this.state.awards
+        ? { ...this.state.awards, awards: this.state.awards.awards.map(a => ({ ...a })) }
+        : null,
+      medley: this.state.medley
+        ? {
+            ...this.state.medley,
+            songIds: [...this.state.medley.songIds],
+            scores: Object.fromEntries(
+              Object.entries(this.state.medley.scores).map(([k, v]) => [k, { ...v }]),
+            ),
+          }
+        : null,
+      songRecord: this.state.songRecord ? { ...this.state.songRecord } : null,
     };
   }
 
@@ -382,6 +473,8 @@ export class StageRoom {
     this.state.phase = 'menu';
     this.state.playingSongId = null;
     this.state.paused = false;
+    this.state.awards = null;
+    this.state.medley = null;
     this.emit();
     return this.snapshot();
   }
@@ -396,8 +489,8 @@ export class StageRoom {
       if (this.state.players.length === 0) {
         const now = Date.now();
         this.state.players = [
-          { id: 'tv-p1', name: 'Mic 1', color: PLAYER_COLORS[0], avatar: '🎤', avatarUrl: null, vip: true, ready: true, micMode: 'tv-1', joinedAt: now, lastSeen: now },
-          { id: 'tv-p2', name: 'Mic 2', color: PLAYER_COLORS[1], avatar: '🎸', avatarUrl: null, vip: false, ready: true, micMode: 'tv-2', joinedAt: now, lastSeen: now },
+          { id: 'tv-p1', name: 'Mic 1', color: PLAYER_COLORS[0], avatar: '🎤', avatarUrl: null, avatarFrame: 'none', vip: true, ready: true, micMode: 'tv-1', joinedAt: now, lastSeen: now },
+          { id: 'tv-p2', name: 'Mic 2', color: PLAYER_COLORS[1], avatar: '🎸', avatarUrl: null, avatarFrame: 'none', vip: false, ready: true, micMode: 'tv-2', joinedAt: now, lastSeen: now },
         ];
       }
       this.state.phase = 'mode-select';
@@ -416,6 +509,8 @@ export class StageRoom {
       this.state.settings.micMonitorVolume = Math.max(0, Math.min(1, patch.micMonitorVolume));
     }
     if (patch.songPreviewEnabled !== undefined) this.state.settings.songPreviewEnabled = !!patch.songPreviewEnabled;
+    if (patch.partyAwardsEnabled !== undefined) this.state.settings.partyAwardsEnabled = !!patch.partyAwardsEnabled;
+    if (patch.audienceTwistsEnabled !== undefined) this.state.settings.audienceTwistsEnabled = !!patch.audienceTwistsEnabled;
     // These two affect pre-song flow so they are locked while actively singing
     if (!inPlay) {
       if (patch.showIntroTutorial !== undefined) this.state.settings.showIntroTutorial = !!patch.showIntroTutorial;
@@ -428,6 +523,7 @@ export class StageRoom {
   reset(keepPlayers = false): StageState {
     this.clearCountdown();
     this.clearBattleTimers();
+    this.sessionStats.clear();
     const prevPlayers = keepPlayers
       ? this.state.players.map((p, idx) => ({ ...p, ready: false, vip: idx === 0 }))
       : [];
@@ -447,6 +543,7 @@ export class StageRoom {
     color?: string;
     avatar?: string;
     avatarUrl?: string | null;
+    avatarFrame?: string;
     micMode?: StageMicMode;
     bypassCode?: boolean;
   }): { ok: true; player: StagePlayer; state: StageState } | { ok: false; error: string } {
@@ -468,6 +565,7 @@ export class StageRoom {
       if (opts.color) existing.color = opts.color;
       if (opts.avatar) existing.avatar = opts.avatar.slice(0, 8);
       if (opts.avatarUrl !== undefined) existing.avatarUrl = opts.avatarUrl;
+      if (opts.avatarFrame) existing.avatarFrame = opts.avatarFrame;
       if (opts.micMode) existing.micMode = opts.micMode;
       existing.lastSeen = now;
       if (!this.state.players.some(p => p.vip)) existing.vip = true;
@@ -490,6 +588,7 @@ export class StageRoom {
       color: pickColor,
       avatar: pickAvatar,
       avatarUrl: opts.avatarUrl ?? null,
+      avatarFrame: opts.avatarFrame ?? 'none',
       vip: this.state.players.length === 0,
       ready: false,
       micMode: opts.micMode ?? 'phone',
@@ -513,7 +612,7 @@ export class StageRoom {
     return this.snapshot();
   }
 
-  updatePlayer(playerId: string, patch: { ready?: boolean; micMode?: StageMicMode; color?: string; avatar?: string; avatarUrl?: string | null; vip?: boolean }): StageState {
+  updatePlayer(playerId: string, patch: { ready?: boolean; micMode?: StageMicMode; color?: string; avatar?: string; avatarUrl?: string | null; avatarFrame?: string; vip?: boolean }): StageState {
     const p = this.state.players.find(x => x.id === playerId);
     if (!p) return this.snapshot();
     if (patch.ready !== undefined) p.ready = !!patch.ready;
@@ -521,11 +620,31 @@ export class StageRoom {
     if (patch.color) p.color = patch.color;
     if (patch.avatar) p.avatar = patch.avatar.slice(0, 8);
     if (patch.avatarUrl !== undefined) p.avatarUrl = patch.avatarUrl;
+    if (patch.avatarFrame !== undefined) p.avatarFrame = patch.avatarFrame;
     if (patch.vip) {
       for (const other of this.state.players) other.vip = other.id === playerId;
     }
     p.lastSeen = Date.now();
     this.emit();
+    return this.snapshot();
+  }
+
+  setPlayerAvatarFrame(name: string, frame: string): StageState {
+    const target = name.trim().toLowerCase();
+    let changed = false;
+    for (const p of this.state.players) {
+      if (p.name.trim().toLowerCase() === target) {
+        p.avatarFrame = frame;
+        changed = true;
+      }
+    }
+    for (const s of this.state.activeSingers) {
+      if (s.name.trim().toLowerCase() === target) {
+        s.avatarFrame = frame;
+        changed = true;
+      }
+    }
+    if (changed) this.emit();
     return this.snapshot();
   }
 
@@ -1010,9 +1129,10 @@ export class StageRoom {
 
   startSong(opts: {
     songId: string;
-    singers?: { playerId: string; name?: string; color?: string; avatar?: string; avatarUrl?: string | null; part?: 1 | 2; micMode?: StageMicMode }[];
+    singers?: { playerId: string; name?: string; color?: string; avatar?: string; avatarUrl?: string | null; avatarFrame?: string; part?: 1 | 2; micMode?: StageMicMode }[];
     difficulty?: StageDifficulty;
     countdownMs?: number;
+    songRecord?: StageSongRecordHint | null;
   }): StageState {
     this.clearCountdown();
     this.clearBattleTimers();
@@ -1024,7 +1144,7 @@ export class StageRoom {
       ? opts.singers
       : this.state.players
           .slice(0, this.state.mode === 'duets' || this.state.mode === 'duel' || this.state.mode === 'battle' ? 2 : 1)
-          .map((p, i) => ({ playerId: p.id, name: p.name, color: p.color, avatar: p.avatar, avatarUrl: p.avatarUrl, part: (i === 1 ? 2 : 1) as 1 | 2, micMode: p.micMode }));
+          .map((p, i) => ({ playerId: p.id, name: p.name, color: p.color, avatar: p.avatar, avatarUrl: p.avatarUrl, avatarFrame: p.avatarFrame, part: (i === 1 ? 2 : 1) as 1 | 2, micMode: p.micMode }));
 
     reqList.slice(0, 2).forEach((s, idx) => {
       const p = this.state.players.find(x => x.id === s.playerId);
@@ -1034,6 +1154,7 @@ export class StageRoom {
         color: s.color || p?.color || PLAYER_COLORS[idx % PLAYER_COLORS.length],
         avatar: s.avatar || p?.avatar || PLAYER_AVATARS[idx % PLAYER_AVATARS.length],
         avatarUrl: s.avatarUrl !== undefined ? s.avatarUrl : (p?.avatarUrl ?? null),
+        avatarFrame: s.avatarFrame ?? p?.avatarFrame ?? 'none',
         part: s.part ?? (idx === 1 ? 2 : 1),
         micMode: s.micMode ?? p?.micMode ?? (idx === 0 ? 'tv-1' : 'tv-2'),
       });
@@ -1046,6 +1167,7 @@ export class StageRoom {
         color: PLAYER_COLORS[0],
         avatar: '🎤',
         avatarUrl: null,
+        avatarFrame: 'none',
         part: 1,
         micMode: 'tv-1',
       });
@@ -1056,6 +1178,7 @@ export class StageRoom {
     this.state.playingSongId = opts.songId;
     this.state.carousel.songId = opts.songId;
     this.state.activeSingers = resolvedSingers;
+    this.state.songRecord = opts.songRecord ?? null;
     this.state.phase = 'countdown';
     this.state.countdownEndsAt = Date.now() + countdownMs;
     this.state.startedAt = null;
@@ -1084,9 +1207,80 @@ export class StageRoom {
     return this.snapshot();
   }
 
+  /** Track audience reactions while a singer is on stage for the Crowd Favourite award. */
+  recordReaction(): void {
+    if (this.state.phase !== 'singing' && this.state.phase !== 'results') return;
+    for (const s of this.state.activeSingers) {
+      const k = s.name.trim().toLowerCase();
+      if (!k) continue;
+      let st = this.sessionStats.get(k);
+      if (!st) {
+        st = {
+          name: s.name,
+          color: s.color,
+          avatar: s.avatar,
+          avatarUrl: s.avatarUrl,
+          avatarFrame: s.avatarFrame,
+          songsSung: 0,
+          totalScore: 0,
+          bestScore: 0,
+          firstScore: null,
+          lastScore: null,
+          bestAccuracy: 0,
+          totalGoldenScore: 0,
+          bestStreak: 0,
+          reactionsReceived: 0,
+        };
+        this.sessionStats.set(k, st);
+      }
+      st.reactionsReceived += 1;
+    }
+  }
+
   finishSong(results: Omit<StageResults, 'finishedAt' | 'difficulty' | 'mode'>): StageState {
     this.clearCountdown();
     this.clearBattleTimers();
+
+    // Update session stats for end-of-night Party Awards
+    this.state.sessionSongCount += 1;
+    for (const e of results.entries) {
+      const k = e.name.trim().toLowerCase();
+      if (!k) continue;
+      const p = this.state.players.find(x => x.id === e.playerId || x.name.trim().toLowerCase() === k);
+      let st = this.sessionStats.get(k);
+      if (!st) {
+        st = {
+          name: e.name,
+          color: e.color || p?.color || PLAYER_COLORS[0],
+          avatar: e.avatar || p?.avatar,
+          avatarUrl: e.avatarUrl !== undefined ? e.avatarUrl : (p?.avatarUrl ?? null),
+          avatarFrame: e.avatarFrame || p?.avatarFrame || 'none',
+          songsSung: 0,
+          totalScore: 0,
+          bestScore: 0,
+          firstScore: null,
+          lastScore: null,
+          bestAccuracy: 0,
+          totalGoldenScore: 0,
+          bestStreak: 0,
+          reactionsReceived: 0,
+        };
+        this.sessionStats.set(k, st);
+      }
+      st.name = e.name;
+      st.color = e.color || st.color;
+      if (e.avatar) st.avatar = e.avatar;
+      if (e.avatarUrl !== undefined) st.avatarUrl = e.avatarUrl;
+      if (p?.avatarFrame) st.avatarFrame = p.avatarFrame;
+      st.songsSung += 1;
+      st.totalScore += Math.round(e.total);
+      if (e.total > st.bestScore) st.bestScore = Math.round(e.total);
+      if (st.firstScore === null) st.firstScore = Math.round(e.total);
+      st.lastScore = Math.round(e.total);
+      if (e.accuracy > st.bestAccuracy) st.bestAccuracy = e.accuracy;
+      st.totalGoldenScore += Math.round(e.goldenScore);
+      if (e.maxStreak > st.bestStreak) st.bestStreak = e.maxStreak;
+    }
 
     let tournamentMatchId: string | null = null;
     let tournamentWinnerName: string | null = null;
@@ -1132,8 +1326,15 @@ export class StageRoom {
       }
     }
 
+    // Attach avatarFrame onto result entries
+    const enrichedEntries = results.entries.map(e => {
+      const p = this.state.players.find(x => x.id === e.playerId || x.name.trim().toLowerCase() === e.name.trim().toLowerCase());
+      return { ...e, avatarFrame: e.avatarFrame ?? p?.avatarFrame ?? 'none' };
+    });
+
     this.state.results = {
       ...results,
+      entries: enrichedEntries,
       difficulty: this.state.difficulty,
       mode: this.state.mode,
       finishedAt: Date.now(),
@@ -1147,7 +1348,147 @@ export class StageRoom {
     return this.snapshot();
   }
 
-  // ---------- Phase 4: Party Mini-Games (Music Trivia Blitz, Pass the Mic, Blind Bars) ----------
+  // ---------- End-of-Night Party Awards & Recap ----------
+
+  startAwards(): StageState {
+    this.clearCountdown();
+    this.clearBattleTimers();
+    const list = [...this.sessionStats.values()].filter(s => s.songsSung > 0);
+    const awards: StageAward[] = [];
+
+    if (list.length > 0) {
+      const pick = (fn: (s: SessionPlayerStats) => number) =>
+        [...list].sort((a, b) => fn(b) - fn(a))[0];
+
+      // 1. Pitch Perfectionist (highest single-song accuracy)
+      const accW = pick(s => s.bestAccuracy);
+      awards.push({
+        id: 'pitch-perfectionist',
+        icon: '🎯',
+        title: 'Pitch Perfectionist',
+        subtitle: 'Laser-guided vocal cords',
+        winnerName: accW.name,
+        winnerColor: accW.color,
+        winnerAvatar: accW.avatar,
+        winnerAvatarUrl: accW.avatarUrl,
+        winnerAvatarFrame: accW.avatarFrame,
+        statLabel: `${Math.round(accW.bestAccuracy * 100)}% peak accuracy`,
+      });
+
+      // 2. Golden Note Magnet (most golden bonus pts)
+      const goldW = pick(s => s.totalGoldenScore);
+      if (goldW.totalGoldenScore > 0) {
+        awards.push({
+          id: 'golden-magnet',
+          icon: '✨',
+          title: 'Golden Note Magnet',
+          subtitle: 'Pure 24-karat showstopper',
+          winnerName: goldW.name,
+          winnerColor: goldW.color,
+          winnerAvatar: goldW.avatar,
+          winnerAvatarUrl: goldW.avatarUrl,
+          winnerAvatarFrame: goldW.avatarFrame,
+          statLabel: `${goldW.totalGoldenScore.toLocaleString()} golden pts`,
+        });
+      }
+
+      // 3. Longest Streak
+      const strW = pick(s => s.bestStreak);
+      if (strW.bestStreak >= 2) {
+        awards.push({
+          id: 'longest-streak',
+          icon: '🔥',
+          title: 'Longest Streak',
+          subtitle: 'Unstoppable momentum',
+          winnerName: strW.name,
+          winnerColor: strW.color,
+          winnerAvatar: strW.avatar,
+          winnerAvatarUrl: strW.avatarUrl,
+          winnerAvatarFrame: strW.avatarFrame,
+          statLabel: `${strW.bestStreak} lines in a row`,
+        });
+      }
+
+      // 4. Crowd Favourite (most audience reactions received)
+      const crowdW = pick(s => s.reactionsReceived);
+      if (crowdW.reactionsReceived > 0) {
+        awards.push({
+          id: 'crowd-favourite',
+          icon: '💖',
+          title: 'Crowd Favourite',
+          subtitle: 'The room went wild for them',
+          winnerName: crowdW.name,
+          winnerColor: crowdW.color,
+          winnerAvatar: crowdW.avatar,
+          winnerAvatarUrl: crowdW.avatarUrl,
+          winnerAvatarFrame: crowdW.avatarFrame,
+          statLabel: `${crowdW.reactionsReceived} live cheers`,
+        });
+      }
+
+      // 5. Most Dramatic Comeback (biggest positive jump from first song to best/last song)
+      const multiSong = list.filter(s => s.songsSung >= 2 && s.firstScore !== null);
+      if (multiSong.length > 0) {
+        const cbW = [...multiSong].sort((a, b) => (b.bestScore - (b.firstScore ?? 0)) - (a.bestScore - (a.firstScore ?? 0)))[0];
+        const gain = cbW.bestScore - (cbW.firstScore ?? 0);
+        if (gain > 0) {
+          awards.push({
+            id: 'comeback',
+            icon: '🚀',
+            title: 'Most Dramatic Comeback',
+            subtitle: 'Warmed up and stole the show',
+            winnerName: cbW.name,
+            winnerColor: cbW.color,
+            winnerAvatar: cbW.avatar,
+            winnerAvatarUrl: cbW.avatarUrl,
+            winnerAvatarFrame: cbW.avatarFrame,
+            statLabel: `+${gain.toLocaleString()} pts surge`,
+          });
+        }
+      }
+
+      // 6. Party MVP (highest total score across the night)
+      const mvp = pick(s => s.totalScore);
+      awards.push({
+        id: 'party-mvp',
+        icon: '👑',
+        title: 'Party MVP',
+        subtitle: 'Undisputed ruler of the microphone',
+        winnerName: mvp.name,
+        winnerColor: mvp.color,
+        winnerAvatar: mvp.avatar,
+        winnerAvatarUrl: mvp.avatarUrl,
+        winnerAvatarFrame: mvp.avatarFrame,
+        statLabel: `${mvp.totalScore.toLocaleString()} pts across ${mvp.songsSung} ${mvp.songsSung === 1 ? 'song' : 'songs'}`,
+      });
+    }
+
+    this.state.awards = {
+      awards,
+      index: 0,
+      finished: awards.length === 0,
+      totalSongs: this.state.sessionSongCount,
+    };
+    this.state.phase = 'awards';
+    this.state.playingSongId = null;
+    this.state.paused = false;
+    this.emit();
+    return this.snapshot();
+  }
+
+  nextAward(): StageState {
+    const aw = this.state.awards;
+    if (!aw) return this.snapshot();
+    if (aw.index + 1 >= aw.awards.length) {
+      aw.finished = true;
+    } else {
+      aw.index += 1;
+    }
+    this.emit();
+    return this.snapshot();
+  }
+
+  // ---------- Phase 4 & 5: Party Mini-Games ----------
 
   selectMiniGame(kind: StageMiniGameKind | null): StageState {
     this.clearCountdown();
@@ -1155,13 +1496,112 @@ export class StageRoom {
     this.state.mode = 'minigames';
     this.state.activeMiniGame = kind;
     this.state.trivia = null;
-    if (kind === 'pass-the-mic' || kind === 'blind-bars') {
+    this.state.medley = null;
+    if (kind === 'pass-the-mic' || kind === 'blind-bars' || kind === 'finish-lyric') {
       this.state.phase = 'select';
     } else if (kind === null) {
       this.state.phase = 'minigame-pick';
     }
     this.emit();
     return this.snapshot();
+  }
+
+  /** Start a 4-song, 30-second-per-chorus Medley Blitz with rapid singer swaps! */
+  startMedley(songIds: string[], sliceSec = 30, songRecord?: StageSongRecordHint | null): StageState {
+    if (!songIds.length) throw new Error('Need at least 1 song for Medley Blitz.');
+    this.clearCountdown();
+    this.clearBattleTimers();
+    this.state.active = true;
+    this.state.mode = 'minigames';
+    this.state.activeMiniGame = 'medley';
+    this.state.trivia = null;
+    this.state.medley = {
+      songIds: songIds.slice(0, 4),
+      index: 0,
+      total: Math.min(4, songIds.length),
+      sliceSec: Math.max(15, Math.min(45, sliceSec)),
+      scores: {},
+    };
+    const singer = this.pickMedleySinger(0);
+    return this.startSong({
+      songId: this.state.medley.songIds[0],
+      singers: [singer],
+      countdownMs: 3600,
+      songRecord: songRecord ?? null,
+    });
+  }
+
+  private pickMedleySinger(index: number): { playerId: string; name: string; color: string; avatar?: string; avatarUrl?: string | null; avatarFrame?: string; part: 1; micMode: StageMicMode } {
+    const pool = this.state.players.filter(p => p.micMode !== 'none');
+    const list = pool.length ? pool : this.state.players;
+    if (list.length > 0) {
+      const p = list[index % list.length];
+      return { playerId: p.id, name: p.name, color: p.color, avatar: p.avatar, avatarUrl: p.avatarUrl, avatarFrame: p.avatarFrame, part: 1, micMode: p.micMode === 'none' ? 'tv-1' : p.micMode };
+    }
+    return { playerId: 'guest-1', name: `Singer ${(index % 2) + 1}`, color: PLAYER_COLORS[index % PLAYER_COLORS.length], avatar: '🎤', avatarUrl: null, avatarFrame: 'none', part: 1, micMode: 'tv-1' };
+  }
+
+  advanceMedley(entries: StageResultEntry[], nextSongRecord?: StageSongRecordHint | null): { done: boolean; state: StageState } {
+    const med = this.state.medley;
+    if (!med) return { done: true, state: this.snapshot() };
+
+    // Accumulate scores
+    for (const e of entries) {
+      const key = e.playerId || e.name;
+      const cur = med.scores[key] ?? {
+        name: e.name,
+        color: e.color,
+        avatar: e.avatar,
+        avatarUrl: e.avatarUrl,
+        avatarFrame: e.avatarFrame,
+        total: 0,
+      };
+      cur.total += Math.round(e.total);
+      med.scores[key] = cur;
+    }
+
+    if (med.index + 1 < med.songIds.length) {
+      med.index += 1;
+      const nextId = med.songIds[med.index];
+      const singer = this.pickMedleySinger(med.index);
+      const st = this.startSong({
+        songId: nextId,
+        singers: [singer],
+        countdownMs: 2800,
+        songRecord: nextSongRecord ?? null,
+      });
+      return { done: false, state: st };
+    }
+
+    // Medley complete! Build combined results
+    const combinedEntries: StageResultEntry[] = Object.entries(med.scores)
+      .sort((a, b) => b[1].total - a[1].total)
+      .map(([pid, sc], idx) => ({
+        playerId: pid,
+        name: sc.name,
+        color: sc.color,
+        avatar: sc.avatar,
+        avatarUrl: sc.avatarUrl,
+        avatarFrame: sc.avatarFrame,
+        part: (idx === 1 ? 2 : 1) as 1 | 2,
+        noteScore: sc.total,
+        goldenScore: 0,
+        lineBonus: 0,
+        total: sc.total,
+        accuracy: 0.85,
+        maxStreak: 0,
+        rating: sc.total >= 20000 ? 'Medley Legend' : sc.total >= 12000 ? 'Mashup Star' : 'Party Rocker',
+      }));
+
+    this.state.medley = null;
+    this.state.activeMiniGame = null;
+    const st = this.finishSong({
+      songId: med.songIds[med.songIds.length - 1],
+      title: `Medley Blitz (${med.total} Songs)`,
+      artist: 'UQ Stage Mashup',
+      entries: combinedEntries,
+    });
+    return { done: true, state: st };
   }
 
   startTrivia(questions: StageTriviaQuestion[], secondsPerQuestion = 14): StageState {

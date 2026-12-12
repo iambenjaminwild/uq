@@ -6,9 +6,11 @@ import {
   type Song,
   type StageActiveSinger,
   type StageDifficulty,
+  type StageMedleyState,
   type StageMiniGameKind,
   type StagePlayer,
   type StageResultEntry,
+  type StageSongRecordHint,
 } from './api';
 import { getSocket } from './useParty';
 import {
@@ -21,7 +23,7 @@ import {
 } from './stageEngine';
 import type { PitchReading } from './stagePitch';
 import { speakTony, TONY_QUIPS } from './stageNarrator';
-import { playBlindBarsAlert, playGoldenSparkle, playPassMicAlert } from './stageSfx';
+import { playBlindBarsAlert, playGoldenSparkle, playPassMicAlert, playTwistAlert } from './stageSfx';
 
 interface Particle {
   x: number;
@@ -41,8 +43,12 @@ interface StageSingingCanvasProps {
   paused: boolean;
   /** Head-to-head (1v1 Duel / Battle / Tournament): every singer sings the same lyrics against each other */
   versus?: boolean;
-  /** Optional Phase 4 party mini-game twist */
+  /** Optional party mini-game twist */
   miniGame?: StageMiniGameKind | null;
+  /** Optional active Medley Blitz state */
+  medley?: StageMedleyState | null;
+  /** Optional all-time Stage song record to beat */
+  songRecord?: StageSongRecordHint | null;
   /** All room players for Pass-the-Mic relay */
   allPlayers?: StagePlayer[];
   /** Latest local TV mic readings [mic1, mic2] */
@@ -104,6 +110,8 @@ export function StageSingingCanvas({
   paused,
   versus = false,
   miniGame,
+  medley,
+  songRecord,
   allPlayers,
   localMicRef,
   latencyMs,
@@ -123,6 +131,9 @@ export function StageSingingCanvas({
   const [reactions, setReactions] = useState<{ id: number; emoji: string; x: number }[]>([]);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [blindActive, setBlindActive] = useState(false);
+  const [finishLyricActive, setFinishLyricActive] = useState(false);
+  const [activeTwist, setActiveTwist] = useState<{ kind: 'blind' | 'speedup' | 'hype'; from: string; endsAt: number } | null>(null);
+  const [medleyRemS, setMedleyRemS] = useState<number | null>(null);
   const [passBanner, setPassBanner] = useState<{ name: string; color: string; avatar?: string } | null>(null);
   const [relayIdx, setRelayIdx] = useState(0);
   /** True only when the chart really has P1/P2 parts AND we're not in a head-to-head mode */
@@ -160,6 +171,10 @@ export function StageSingingCanvas({
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const blindActiveRef = useRef(false);
+  const finishLyricActiveRef = useRef(false);
+  const twistBlindUntilRef = useRef(0);
+  const twistSpeedUntilRef = useRef(0);
+  const medleyStartSRef = useRef<number | null>(null);
   const relayIdxRef = useRef(0);
   const lastPassSlotRef = useRef(0);
 
@@ -277,13 +292,43 @@ export function StageSingingCanvas({
       setReactions(prev => [...prev.slice(-24), { id, emoji: r.emoji!, x: 10 + Math.random() * 80 }]);
       window.setTimeout(() => setReactions(prev => prev.filter(item => item.id !== id)), 3200);
     };
+    const onTwist = (tw: { kind?: 'blind' | 'speedup' | 'hype'; from?: string; durationMs?: number }) => {
+      if (!tw?.kind) return;
+      const dur = Math.max(4000, Math.min(15000, tw.durationMs ?? 10000));
+      const endsAt = Date.now() + dur;
+      const from = tw.from || 'The Crowd';
+      setActiveTwist({ kind: tw.kind, from, endsAt });
+      playTwistAlert(tw.kind);
+      speakTony(TONY_QUIPS.audienceTwist(tw.kind, from), tw.kind === 'hype' ? 'cheer' : 'sass');
+      if (tw.kind === 'blind') {
+        twistBlindUntilRef.current = endsAt;
+      } else if (tw.kind === 'speedup') {
+        twistSpeedUntilRef.current = endsAt;
+      } else if (tw.kind === 'hype') {
+        // Confetti emoji shower!
+        const emojis = ['🎉', '✨', '🔥', '👑', '🎊', '⭐'];
+        for (let i = 0; i < 10; i++) {
+          const id = Date.now() + Math.random() + i;
+          const em = emojis[i % emojis.length];
+          window.setTimeout(() => {
+            setReactions(prev => [...prev.slice(-24), { id, emoji: em, x: 8 + Math.random() * 84 }]);
+            window.setTimeout(() => setReactions(prev => prev.filter(item => item.id !== id)), 3200);
+          }, i * 110);
+        }
+      }
+      window.setTimeout(() => {
+        setActiveTwist(cur => (cur && cur.endsAt === endsAt ? null : cur));
+      }, dur);
+    };
     sock.on('stage:pitch', onPitch);
     sock.on('stage:control', onControl);
     sock.on('stage:react', onReact);
+    sock.on('stage:twist', onTwist);
     return () => {
       sock.off('stage:pitch', onPitch);
       sock.off('stage:control', onControl);
       sock.off('stage:react', onReact);
+      sock.off('stage:twist', onTwist);
     };
   }, [chart?.videoGapS, finishOnce]);
 
@@ -625,15 +670,64 @@ export function StageSingingCanvas({
           if (v.paused) void v.play().catch(() => {});
         }
 
-        // Phase 4 Party Mini-Game twists: Pass the Mic & Blind Bars
-        if (miniGame === 'blind-bars') {
+        // Party Mini-Games & Audience Twists (Blind Bars, Speed-Up, Finish the Lyric, Medley Blitz, Pass the Mic)
+        const nowEpoch = Date.now();
+        const twistBlind = nowEpoch < twistBlindUntilRef.current;
+        const twistSpeed = nowEpoch < twistSpeedUntilRef.current;
+        const targetRate = twistSpeed ? 1.18 : 1.0;
+        if (Math.abs(a.playbackRate - targetRate) > 0.01) {
+          a.playbackRate = targetRate;
+          if (v) v.playbackRate = targetRate;
+        }
+
+        // Finish the Lyric: every 4th phrase (index 3, 7, 11...) cuts audio volume & hides words
+        let inFinishBlank = false;
+        if (miniGame === 'finish-lyric' && tracksRef.current) {
+          const phs = tracksRef.current.track1.phrases;
+          const curIdx = phs.findIndex(p => evalT >= p.startS - 0.12 && evalT <= p.endS + 0.15);
+          inFinishBlank = curIdx >= 2 && curIdx % 4 === 3;
+          const wantVol = inFinishBlank ? 0.04 : 1.0;
+          if (Math.abs(a.volume - wantVol) > 0.05) a.volume = wantVol;
+          if (inFinishBlank !== finishLyricActiveRef.current) {
+            finishLyricActiveRef.current = inFinishBlank;
+            setFinishLyricActive(inFinishBlank);
+            if (inFinishBlank) {
+              playBlindBarsAlert(true);
+              speakTony(TONY_QUIPS.finishLyricBlank(), 'sass');
+            }
+          }
+        } else if (finishLyricActiveRef.current) {
+          finishLyricActiveRef.current = false;
+          setFinishLyricActive(false);
+          if (a.volume < 0.95) a.volume = 1.0;
+        }
+
+        // Medley Blitz: 30-second chorus slice timer
+        if (miniGame === 'medley' && medley) {
+          if (medleyStartSRef.current === null && rawT > 0.2) {
+            medleyStartSRef.current = rawT;
+          }
+          if (medleyStartSRef.current !== null) {
+            const elapsed = rawT - medleyStartSRef.current;
+            const rem = Math.max(0, medley.sliceSec - elapsed);
+            if (nowPerf - lastUiAt > 120) setMedleyRemS(Math.ceil(rem));
+            if (elapsed >= medley.sliceSec) {
+              finishOnce();
+              return;
+            }
+          }
+        }
+
+        if (miniGame === 'blind-bars' || twistBlind || inFinishBlank) {
           const cycle = evalT % 28;
-          const shouldBlind = evalT > 12 && cycle >= 16 && cycle <= 26;
+          const shouldBlind = twistBlind || inFinishBlank || (miniGame === 'blind-bars' && evalT > 12 && cycle >= 16 && cycle <= 26);
           if (shouldBlind !== blindActiveRef.current) {
             blindActiveRef.current = shouldBlind;
             setBlindActive(shouldBlind);
-            playBlindBarsAlert(shouldBlind);
-            speakTony(shouldBlind ? TONY_QUIPS.blindBarsOn() : TONY_QUIPS.blindBarsOff(), shouldBlind ? 'sass' : 'cheer');
+            if (miniGame === 'blind-bars' && !twistBlind && !inFinishBlank) {
+              playBlindBarsAlert(shouldBlind);
+              speakTony(shouldBlind ? TONY_QUIPS.blindBarsOn() : TONY_QUIPS.blindBarsOff(), shouldBlind ? 'sass' : 'cheer');
+            }
           }
         } else if (blindActiveRef.current) {
           blindActiveRef.current = false;
@@ -956,8 +1050,18 @@ export function StageSingingCanvas({
           autoPlay
           playsInline
           onLoadedMetadata={e => {
-            const d = (e.target as HTMLAudioElement).duration;
-            if (Number.isFinite(d) && d > 0) setDurS(d);
+            const el = e.target as HTMLAudioElement;
+            const d = el.duration;
+            if (Number.isFinite(d) && d > 0) {
+              setDurS(d);
+              if (miniGame === 'medley' && d > 50 && el.currentTime < 2) {
+                const startAt = Math.max(12, Math.min(d - (medley?.sliceSec ?? 30) - 4, d * 0.28));
+                try {
+                  el.currentTime = startAt;
+                  medleyStartSRef.current = startAt;
+                } catch { /* ignore */ }
+              }
+            }
           }}
           onEnded={finishOnce}
         />
@@ -974,6 +1078,11 @@ export function StageSingingCanvas({
               {isHeadToHead && (
                 <span className="stage-duet-tag versus">{versus ? '⚔️ 1v1 VERSUS' : '2-PLAYER'}</span>
               )}
+              {songRecord && (
+                <span className="stage-record-pill">
+                  🏆 Beat {songRecord.playerName}: {songRecord.score.toLocaleString()}
+                </span>
+              )}
             </div>
             <div className="stage-sing-artist">{song.artist}</div>
           </div>
@@ -982,13 +1091,14 @@ export function StageSingingCanvas({
         <div className="stage-sing-scores">
           {scores.map(sc => {
             const singer = singers.find(x => x.playerId === sc.playerId);
+            const frameCls = singer?.avatarFrame && singer.avatarFrame !== 'none' ? ` avatar-frame-${singer.avatarFrame}` : '';
             return (
               <div
                 key={sc.playerId}
                 className={`stage-score-pill${sc.hitting ? ' hitting' : ''}${sc.hittingGolden ? ' golden' : ''}${sc.streak >= 3 ? ' on-fire' : ''}`}
                 style={{ '--pcol': sc.color } as React.CSSProperties}
               >
-                <div className="stage-score-avatar">
+                <div className={`stage-score-avatar${frameCls}`}>
                   {singer?.avatarUrl ? (
                     <img src={singer.avatarUrl} alt={sc.name} />
                   ) : (
@@ -1121,8 +1231,38 @@ export function StageSingingCanvas({
           </div>
         )}
 
+        {/* Live Audience Party Twist Banner */}
+        {activeTwist && !paused && !autoplayBlocked && (
+          <div className={`stage-minigame-pill twist-${activeTwist.kind}`}>
+            {activeTwist.kind === 'blind' && (
+              <>😈 <strong>AUDIENCE TWIST!</strong> {activeTwist.from} activated 10s Blind Bars!</>
+            )}
+            {activeTwist.kind === 'speedup' && (
+              <>⚡ <strong>AUDIENCE TWIST!</strong> {activeTwist.from} triggered 1.18× Speed-Up!</>
+            )}
+            {activeTwist.kind === 'hype' && (
+              <>🎉 <strong>CROWD HYPE!</strong> {activeTwist.from} launched the confetti cannon!</>
+            )}
+          </div>
+        )}
+
+        {/* Medley Blitz HUD Pill */}
+        {miniGame === 'medley' && medley && !paused && !autoplayBlocked && (
+          <div className="stage-minigame-pill medley">
+            ⚡ <strong>MEDLEY BLITZ {medley.index + 1}/{medley.total}</strong>
+            {medleyRemS !== null && <> · <span>{medleyRemS}s left</span></>}
+          </div>
+        )}
+
+        {/* Finish the Lyric Blank Pill */}
+        {finishLyricActive && !paused && !autoplayBlocked && (
+          <div className="stage-minigame-pill finish-lyric">
+            🎤 <strong>FINISH THE LYRIC!</strong> Audio cut — sing the missing line from memory!
+          </div>
+        )}
+
         {/* Phase 4 Mini-Game Overlays: Blind Bars & Hot Potato Pass the Mic */}
-        {blindActive && !paused && !autoplayBlocked && (
+        {blindActive && !finishLyricActive && !activeTwist && !paused && !autoplayBlocked && (
           <div className="stage-minigame-pill blind">
             🙈 <strong>BLIND BARS ACTIVE!</strong> Pitch guides hidden — trust your ears!
           </div>
@@ -1182,7 +1322,7 @@ export function StageSingingCanvas({
       </div>
 
       {/* Bottom Karaoke Word-by-Word Lyrics Bar */}
-      <footer className="stage-lyrics-stage">
+      <footer className={`stage-lyrics-stage${finishLyricActive ? ' finish-lyric-blank' : ''}`}>
         {instrumentalBreak ? (
           <div className="stage-lyric-next stage-lyric-inst">
             🎵 No vocals right now — enjoy the instrumental! Up next: <em>{activeLyricRows[0]?.phrase.text || '…'}</em>
@@ -1207,13 +1347,16 @@ export function StageSingingCanvas({
                     const fill = isSinging
                       ? Math.round(Math.max(0, Math.min(1, (posS - n.startS) / Math.max(0.05, n.endS - n.startS))) * 100)
                       : isSung ? 100 : 0;
+                    const displayTxt = finishLyricActive
+                      ? n.text.replace(/[A-Za-z0-9]/g, '•')
+                      : n.text;
                     return (
                       <span
                         key={n.id}
-                        className={`k-word${isSinging ? ' singing' : isSung ? ' sung' : ''}${n.type === '*' ? ' golden' : ''}`}
+                        className={`k-word${isSinging ? ' singing' : isSung ? ' sung' : ''}${n.type === '*' ? ' golden' : ''}${finishLyricActive ? ' blanked' : ''}`}
                         style={{ '--fill': `${fill}%` } as React.CSSProperties}
                       >
-                        {n.text}
+                        {displayTxt}
                       </span>
                     );
                   })}

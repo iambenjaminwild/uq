@@ -356,6 +356,43 @@ export const TONY_QUIPS = {
     `Unstoppable! ${name} dominates Trivia Blitz with ${score.toLocaleString()} points!`,
   ]),
 
+  triviaPrompt: (kind: string, prompt: string, num: number) => {
+    if (kind === 'video') {
+      return pickFresh('triviaVideo', [
+        `Question ${num}: Silent Music Video! Eyes on the screen — who's music video is this?`,
+        `Round ${num}, audio muted! Watch the video clip and tell me who's rocking the screen!`,
+      ]);
+    }
+    if (kind === 'spotle') {
+      return pickFresh('triviaSpotle', [
+        `Question ${num}: What Artist Am I! Watch the clues drop and guess the mystery artist!`,
+        `Spotle showdown! Check out these artist clues and lock in your guess!`,
+      ]);
+    }
+    if (kind === 'truefalse') {
+      return `Question ${num}! ${prompt}`;
+    }
+    if (kind === 'cover') {
+      return pickFresh('triviaCover', [
+        `Question ${num}: Album Art Guess! Look closely at that cover — who performs this track?`,
+        `Zooming in on the album art for Question ${num}! Who owns this record?`,
+      ]);
+    }
+    if (kind === 'audio') {
+      return pickFresh('triviaAudio', [
+        `Question ${num}: Ears up! Name this track from the audio clip!`,
+        `Listen closely for Question ${num}! Fastest buzz-in wins the big points!`,
+      ]);
+    }
+    return `Question ${num}! ${prompt}`;
+  },
+
+  triviaCloseMissSing: (answer: string) => pickFresh('triviaCloseMissSing', [
+    `Ooh, so close and yet so far! Hit the tape! Laaa-la-la-laaa, you almost had it! The answer was ${answer}!`,
+    `Cue the dramatic music! Ohhh-woah-ohhh, close only counts in horseshoes, baby! It was ${answer}!`,
+    `Roll the clip! Daaa-da-da-daaa, swing and a miss! Almost nailed ${answer}!`,
+  ]),
+
   passTheMic: (nextName: string) => pickFresh('passTheMic', [
     `Pass the mic! ${nextName}, you're up right now!`,
     `Hot potato! Hand it over — ${nextName}, take the spotlight!`,
@@ -393,4 +430,62 @@ export const TONY_QUIPS = {
       ? `Hope you're stretched and hydrated, ${singer} — "${title}" by ${artist} is next!`
       : `Stretch those vocal cords — "${title}" by ${artist} is coming right up!`,
   ]),
+
+  awardIntro: (totalSongs: number) => pickFresh('awardIntro', [
+    `What a night! ${totalSongs} unforgettable songs, and now it's time for the UQ Stage Party Awards!`,
+    `Roll out the red carpet! After ${totalSongs} tracks, let's hand out tonight's golden trophies!`,
+    `Envelope please! ${totalSongs} performances later, here come your official UQ Stage Party Awards!`,
+  ]),
+
+  awardWinner: (title: string, winnerName: string, statLabel: string) => pickFresh(`award-${title}`, [
+    `The award for ${title} goes to ${winnerName}, with ${statLabel}!`,
+    `Make some noise for ${winnerName}, taking home ${title} — ${statLabel}!`,
+    `And the trophy for ${title} belongs to ${winnerName}! ${statLabel}!`,
+  ]),
+
+  audienceTwist: (kind: 'blind' | 'speedup' | 'hype', from: string) => {
+    if (kind === 'blind') {
+      return pickFresh('twistBlind', [
+        `Plot twist! ${from} just triggered ten seconds of Blind Bars!`,
+        `Oh, sneaky! ${from} killed the pitch guides for ten seconds!`,
+      ]);
+    }
+    if (kind === 'speedup') {
+      return pickFresh('twistSpeed', [
+        `Turbo mode! ${from} cranked up the tempo for ten seconds — hold on tight!`,
+        `Look out! ${from} hit the speed-up button! Hope you did your breathing exercises!`,
+      ]);
+    }
+    return pickFresh('twistHype', [
+      `${from} just dropped the confetti cannon! Feel that crowd energy!`,
+      `Massive love from ${from} — the room is going wild!`,
+    ]);
+  },
+
+  finishLyricBlank: () => pickFresh('finishLyric', [
+    "Audio out! Finish the lyric from memory!",
+    "Drop the backing track — do you actually know the words?",
+    "No safety net! Sing the missing line!",
+  ]),
+
+  medleyStart: () => pickFresh('medleyStart', [
+    "Medley Blitz! Four random choruses, thirty seconds each, rapid singer swaps — let's go!",
+    "Buckle up for Medley Blitz! Four tracks back-to-back, thirty seconds a piece!",
+  ]),
+
+  medleyNext: (index: number, total: number, singer: string) => pickFresh('medleyNext', [
+    `Track ${index} of ${total}! ${singer}, grab the mic right now!`,
+    `Rapid swap! ${singer}, you're up for track ${index} of ${total}!`,
+  ]),
+
+  newRecord: (winnerName: string, score: number, prevHolder?: string) => prevHolder
+    ? pickFresh('newRecordBeat', [
+        `Stop the presses! ${winnerName} just shattered ${prevHolder}'s all-time Stage record with ${score.toLocaleString()} points!`,
+        `New Stage record! ${winnerName} dethroned ${prevHolder} with a massive ${score.toLocaleString()}!`,
+      ])
+    : pickFresh('newRecordFresh', [
+        `History made! ${winnerName} sets a brand new all-time Stage record with ${score.toLocaleString()} points!`,
+        `Into the record books! ${winnerName} claims the song record at ${score.toLocaleString()}!`,
+      ]),
 };
+

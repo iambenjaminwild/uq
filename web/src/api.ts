@@ -291,16 +291,95 @@ export interface EditableSongChart {
   rawTxt: string;
 }
 
-export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results';
+export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards';
 export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames';
-export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars';
+export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars' | 'finish-lyric' | 'medley';
 export type StageDifficulty = 'easy' | 'medium' | 'hard';
 export type StageMicMode = 'phone' | 'tv-1' | 'tv-2' | 'none';
 export type StagePlayStyle = 'party' | 'manual';
 
+export interface StageSongRecordHint {
+  score: number;
+  playerName: string;
+}
+
+export interface StageAward {
+  id: 'pitch-perfectionist' | 'golden-magnet' | 'crowd-favourite' | 'longest-streak' | 'comeback' | 'party-mvp';
+  icon: string;
+  title: string;
+  subtitle: string;
+  winnerName: string;
+  winnerColor: string;
+  winnerAvatar?: string;
+  winnerAvatarUrl?: string | null;
+  winnerAvatarFrame?: string;
+  statLabel: string;
+}
+
+export interface StageAwardsState {
+  awards: StageAward[];
+  index: number;
+  finished: boolean;
+  totalSongs: number;
+}
+
+export interface StageMedleyState {
+  songIds: string[];
+  index: number;
+  total: number;
+  sliceSec: number;
+  scores: Record<string, { name: string; color: string; avatar?: string; avatarUrl?: string | null; avatarFrame?: string; total: number }>;
+}
+
+export interface CareerBadge {
+  id: string;
+  icon: string;
+  label: string;
+  desc: string;
+}
+
+export type AvatarFrameId = 'none' | 'neon-pink' | 'cyber-cyan' | 'fire-ring' | 'gold-crown' | 'rainbow-star';
+
+export interface AvatarFrameDef {
+  id: AvatarFrameId;
+  label: string;
+  unlockHint: string;
+}
+
+export interface PlayerCareer {
+  key: string;
+  name: string;
+  songsSung: number;
+  totalScore: number;
+  bestScore: number;
+  bestSongTitle: string;
+  bestStreak: number;
+  totalGoldenScore: number;
+  bestAccuracy: number;
+  wins: number;
+  recordsHeld: number;
+  genreCounts: Record<string, number>;
+  favoriteGenre: string;
+  badgeIds: string[];
+  unlockedFrames: AvatarFrameId[];
+  avatarFrame: AvatarFrameId;
+  lastPlayedAt: number;
+}
+
+export interface SongStageRecord {
+  songId: string;
+  title: string;
+  artist: string;
+  score: number;
+  playerName: string;
+  accuracy: number;
+  maxStreak: number;
+  date: number;
+}
+
 export interface StageTriviaQuestion {
   id: string;
-  kind: 'audio' | 'cover' | 'year';
+  kind: 'audio' | 'cover' | 'year' | 'truefalse' | 'video' | 'spotle';
   prompt: string;
   songId: string;
   title: string;
@@ -308,6 +387,9 @@ export interface StageTriviaQuestion {
   year?: string;
   hasCover?: boolean;
   hasAudio?: boolean;
+  hasVideo?: boolean;
+  clues?: { label: string; value: string }[];
+  factDetail?: string;
   options: string[];
   correctIdx: number;
 }
@@ -349,6 +431,8 @@ export interface StageSettings {
   micMonitorEnabled: boolean;
   micMonitorVolume: number;
   songPreviewEnabled: boolean;
+  partyAwardsEnabled: boolean;
+  audienceTwistsEnabled: boolean;
 }
 
 export interface StageModeVote {
@@ -364,6 +448,7 @@ export interface StagePlayer {
   color: string;
   avatar?: string;
   avatarUrl?: string | null;
+  avatarFrame?: string;
   vip: boolean;
   ready: boolean;
   micMode: StageMicMode;
@@ -377,6 +462,7 @@ export interface StageActiveSinger {
   color: string;
   avatar?: string;
   avatarUrl?: string | null;
+  avatarFrame?: string;
   part: 1 | 2;
   micMode: StageMicMode;
 }
@@ -387,6 +473,7 @@ export interface StageResultEntry {
   color: string;
   avatar?: string;
   avatarUrl?: string | null;
+  avatarFrame?: string;
   part: 1 | 2;
   noteScore: number;
   goldenScore: number;
@@ -408,6 +495,8 @@ export interface StageResults {
   tournamentMatchId?: string | null;
   tournamentWinnerName?: string | null;
   tournamentChampionName?: string | null;
+  recordBroken?: boolean;
+  previousRecord?: StageSongRecordHint | null;
 }
 
 export interface StageCarouselState {
@@ -491,6 +580,10 @@ export interface StageState {
   tournament: StageTournament | null;
   activeMiniGame?: StageMiniGameKind | null;
   trivia?: StageTriviaState | null;
+  awards?: StageAwardsState | null;
+  medley?: StageMedleyState | null;
+  songRecord?: StageSongRecordHint | null;
+  sessionSongCount?: number;
 }
 
 export interface GeneratedChart {
@@ -1028,6 +1121,16 @@ export const api = {
   stageTournamentClear: () => req<StageState>('POST', '/api/stage/tournament/clear', {}),
   stageMiniGameSelect: (kind: StageMiniGameKind | null, count = 5, seconds = 14) =>
     req<StageState>('POST', '/api/stage/minigame/select', { kind, count, seconds }),
+  stageMedleyNext: (entries: StageResultEntry[]) =>
+    req<{ done: boolean; state: StageState }>('POST', '/api/stage/medley/next', { entries }),
+  stageAwardsStart: () => req<StageState>('POST', '/api/stage/awards', {}),
+  stageAwardsNext: () => req<StageState>('POST', '/api/stage/awards/next', {}),
+  stageCareer: (name: string) =>
+    req<{ career: PlayerCareer; badges: CareerBadge[]; frames: AvatarFrameDef[] }>('GET', `/api/stage/career?name=${encodeURIComponent(name)}`),
+  stageCareerFrame: (name: string, frame: AvatarFrameId) =>
+    req<{ career: PlayerCareer; badges: CareerBadge[]; frames: AvatarFrameDef[] }>('POST', '/api/stage/career/frame', { name, frame }),
+  stageSongRecord: (songId: string) =>
+    req<{ record: SongStageRecord | null }>('GET', `/api/stage/records/${encodeURIComponent(songId)}`),
   stageTriviaStart: (count = 5, seconds = 14) =>
     req<StageState>('POST', '/api/stage/trivia/start', { count, seconds }),
   stageTriviaAnswer: (playerId: string, name: string, optionIdx: number) =>

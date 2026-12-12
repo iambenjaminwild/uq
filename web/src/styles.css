@@ -6469,3 +6469,554 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 
 
 
+
+/* ---------- v0.1.30: Party Awards, Avatar Frames, Calibration, Audience Twists, Career & 6-Format Trivia ---------- */
+.stage-hdr-btn.awards-btn {
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.25), rgba(245, 158, 11, 0.35));
+  border-color: rgba(250, 204, 21, 0.65);
+  color: #fef08a;
+}
+
+/* Unlockable Avatar Frames */
+.avatar-frame-neon-pink {
+  box-shadow: 0 0 0 3px #ec4899, 0 0 14px rgba(236, 72, 153, 0.75) !important;
+}
+.avatar-frame-cyber-cyan {
+  box-shadow: 0 0 0 3px #38bdf8, 0 0 16px rgba(56, 189, 248, 0.8) !important;
+}
+.avatar-frame-fire-ring {
+  box-shadow: 0 0 0 3px #f97316, 0 0 18px rgba(239, 68, 68, 0.8) !important;
+}
+.avatar-frame-gold-crown {
+  box-shadow: 0 0 0 3px #facc15, 0 0 20px rgba(250, 204, 21, 0.88) !important;
+}
+.avatar-frame-rainbow-star {
+  box-shadow: 0 0 0 3px #a855f7, 0 0 14px #ec4899, 0 0 24px #38bdf8 !important;
+  animation: rainbowFramePulse 3s linear infinite;
+}
+@keyframes rainbowFramePulse {
+  0%, 100% { filter: hue-rotate(0deg); }
+  50% { filter: hue-rotate(140deg); }
+}
+
+/* Beat Song Record & New Record Callouts */
+.stage-record-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  background: rgba(250, 204, 21, 0.16);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  color: #fde047;
+  vertical-align: middle;
+}
+.stage-record-callout {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px auto 4px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.16);
+  border: 1.5px solid rgba(250, 204, 21, 0.52);
+  color: #fef08a;
+  font-size: 15px;
+  font-weight: 700;
+}
+.stage-record-callout span {
+  color: #facc15;
+  font-weight: 900;
+}
+.stage-results-trn-pill.record-broken {
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.28), rgba(236, 72, 153, 0.28));
+  border-color: rgba(250, 204, 21, 0.72);
+  color: #fef08a;
+}
+
+/* Party Mini-Games 5-Card Grid & Singing Overlays */
+.stage-minigame-grid.five {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  width: 100%;
+}
+.stage-minigame-pill.medley {
+  background: rgba(14, 165, 233, 0.25);
+  border-color: rgba(56, 189, 248, 0.7);
+  color: #bae6fd;
+}
+.stage-minigame-pill.finish-lyric {
+  background: rgba(236, 72, 153, 0.28);
+  border-color: rgba(244, 114, 182, 0.75);
+  color: #fbcfe8;
+}
+.stage-minigame-pill.twist-blind {
+  background: rgba(168, 85, 247, 0.3);
+  border-color: rgba(192, 132, 252, 0.8);
+  color: #f3e8ff;
+}
+.stage-minigame-pill.twist-speedup {
+  background: rgba(245, 158, 11, 0.3);
+  border-color: rgba(251, 191, 36, 0.8);
+  color: #fef3c7;
+}
+.stage-minigame-pill.twist-hype {
+  background: rgba(16, 185, 129, 0.28);
+  border-color: rgba(52, 211, 153, 0.8);
+  color: #d1fae5;
+}
+.stage-lyrics-stage.finish-lyric-blank {
+  border-top: 2px solid rgba(236, 72, 153, 0.75);
+  background: linear-gradient(180deg, rgba(131, 24, 67, 0.45), rgba(10, 12, 24, 0.94));
+}
+.k-word.blanked {
+  letter-spacing: 0.14em;
+  color: #f472b6 !important;
+  text-shadow: 0 0 12px rgba(236, 72, 153, 0.7);
+}
+
+/* Upgraded Music Trivia Blitz: Silent Video, Spotle Clues & True/False */
+.stage-trivia-video-box {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  aspect-ratio: 16 / 9;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  background: #000;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+}
+.stage-trivia-video-box video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.stage-trivia-video-tag {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fde047;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+.stage-spotle-board {
+  width: 100%;
+  max-width: 440px;
+  padding: 16px;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1.5px solid rgba(56, 189, 248, 0.4);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.stage-spotle-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #7dd3fc;
+}
+.stage-spotle-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.stage-spotle-tile {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: transform 0.25s ease, opacity 0.25s ease;
+}
+.stage-spotle-tile:last-child {
+  grid-column: 1 / -1;
+}
+.stage-spotle-tile.revealed {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.55);
+}
+.stage-spotle-tile.locked {
+  opacity: 0.45;
+}
+.stage-spotle-lbl {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.stage-spotle-mini {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.stage-trivia-tf-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  width: 100%;
+  max-width: 380px;
+}
+.stage-trivia-tf-thumb {
+  width: 130px;
+  height: 130px;
+  border-radius: 14px;
+  object-fit: cover;
+}
+.stage-trivia-tf-badge {
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #fde047;
+}
+.stage-trivia-fact {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(34, 197, 94, 0.18);
+  border: 1px solid rgba(34, 197, 94, 0.5);
+  color: #bbf7d0;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+.stage-trivia-options.tf-grid {
+  grid-template-columns: repeat(2, 1fr);
+}
+.stage-trivia-options.tf-grid .stage-trivia-opt {
+  min-height: 110px;
+  font-size: 26px;
+  justify-content: center;
+}
+
+/* End-of-Night Party Awards & Recap Ceremony */
+.stage-awards-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 32px;
+  text-align: center;
+  overflow-y: auto;
+}
+.stage-award-spotlight {
+  max-width: 680px;
+  width: 100%;
+  padding: 36px 32px;
+  border-radius: 26px;
+  background: radial-gradient(circle at top, rgba(250, 204, 21, 0.18), rgba(15, 23, 42, 0.92));
+  border: 2px solid rgba(250, 204, 21, 0.5);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+  animation: stagePopIn 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.stage-award-icon {
+  font-size: 74px;
+  line-height: 1;
+  margin: 10px 0 8px;
+}
+.stage-award-title {
+  font-size: clamp(30px, 4.5vw, 48px);
+  font-weight: 900;
+  margin: 0;
+  color: #fef08a;
+}
+.stage-award-sub {
+  margin: 6px 0 22px;
+  color: var(--muted);
+  font-size: 17px;
+}
+.stage-award-winner-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 26px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 2px solid var(--pcol, #facc15);
+  text-align: left;
+}
+.stage-award-winner-name {
+  font-size: 28px;
+  font-weight: 900;
+}
+.stage-award-stat {
+  font-size: 15px;
+  color: #fde047;
+  font-weight: 700;
+}
+.stage-awards-recap {
+  max-width: 1040px;
+  width: 100%;
+}
+.stage-awards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin-top: 18px;
+}
+.stage-award-mini-card {
+  padding: 16px;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  border-top: 3px solid var(--pcol, #facc15);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.stage-award-mini-icon { font-size: 32px; }
+.stage-award-mini-title { font-size: 13px; font-weight: 800; color: #fef08a; text-transform: uppercase; letter-spacing: 0.06em; }
+.stage-award-mini-winner { display: flex; align-items: center; gap: 8px; font-size: 18px; }
+.stage-award-mini-stat { font-size: 13px; color: var(--muted); }
+
+/* Grouped Stage Settings Modal & 5-Second Calibration Wizard */
+.stage-settings-body {
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 74vh;
+  overflow-y: auto;
+}
+.stage-settings-group {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.stage-settings-group-title {
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.stage-cal-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+.stage-cal-src-row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.stage-cal-ring {
+  width: 148px;
+  height: 148px;
+  border-radius: 50%;
+  margin: 0 auto 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, rgba(236, 72, 153, 0.25), rgba(15, 23, 42, 0.9));
+  border: 3px solid #ec4899;
+  box-shadow: 0 0 32px rgba(236, 72, 153, 0.35);
+}
+.stage-cal-ring.pulsing {
+  animation: calPulse 0.45s ease-out;
+}
+@keyframes calPulse {
+  0% { transform: scale(1.16); border-color: #facc15; box-shadow: 0 0 42px rgba(250, 204, 21, 0.75); }
+  100% { transform: scale(1); }
+}
+.stage-cal-ring strong { font-size: 32px; font-weight: 900; }
+.stage-cal-ring span { font-size: 11px; font-weight: 800; letter-spacing: 0.08em; color: #f9a8d4; }
+.stage-cal-dots { display: flex; justify-content: center; gap: 8px; margin-bottom: 8px; }
+.stage-cal-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+  transition: transform 0.15s, background 0.15s;
+}
+.stage-cal-dot.hit { background: #facc15; transform: scale(1.25); }
+.stage-cal-result {
+  margin: 12px 0 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.stage-cal-result.ok { background: rgba(34, 197, 94, 0.18); border: 1px solid rgba(34, 197, 94, 0.5); color: #bbf7d0; }
+.stage-cal-result.warn { background: rgba(245, 158, 11, 0.18); border: 1px solid rgba(245, 158, 11, 0.5); color: #fde68a; }
+.stage-cal-actions { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 14px; }
+.stage-cal-manual { display: flex; align-items: center; gap: 10px; }
+
+/* Phone Companion: Career Stats, Badges, Avatar Frames & Audience Twists */
+.stage-career-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.stage-career-body { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.stage-career-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.stage-career-stats-grid > div {
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 10px;
+  padding: 8px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.stage-career-stats-grid span { font-size: 11px; color: var(--muted); }
+.stage-career-stats-grid strong { font-size: 14px; }
+.stage-career-sub {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.stage-frame-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.stage-frame-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 6px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1.5px solid var(--border);
+  color: var(--fg);
+  font-size: 12px;
+  cursor: pointer;
+}
+.stage-frame-btn.active { border-color: #facc15; background: rgba(250, 204, 21, 0.14); }
+.stage-frame-btn.locked { opacity: 0.45; cursor: not-allowed; }
+.stage-frame-btn small { font-size: 10px; color: var(--muted); text-align: center; line-height: 1.2; }
+.stage-frame-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+}
+.stage-badge-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+.stage-badge-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  text-align: left;
+}
+.stage-badge-pill.earned { border-color: rgba(250, 204, 21, 0.55); background: rgba(250, 204, 21, 0.1); }
+.stage-badge-pill.locked { opacity: 0.42; }
+.stage-badge-pill > span { font-size: 20px; }
+.stage-badge-pill strong { display: block; font-size: 12px; }
+.stage-badge-pill small { display: block; font-size: 10px; color: var(--muted); line-height: 1.2; }
+
+.stage-twist-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.stage-twist-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 10px 6px;
+  border-radius: 12px;
+  background: rgba(168, 85, 247, 0.14);
+  border: 1.5px solid rgba(192, 132, 252, 0.45);
+  color: var(--fg);
+  cursor: pointer;
+}
+.stage-twist-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.stage-twist-btn > span { font-size: 22px; }
+.stage-twist-btn strong { font-size: 12px; }
+.stage-twist-btn small { font-size: 10px; color: var(--muted); }
+
+/* Trivia Blitz Close-Miss Comedic Video Overlay */
+.stage-closemiss-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(6, 8, 18, 0.78);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.stage-closemiss-card {
+  width: min(560px, 94vw);
+  border-radius: 22px;
+  overflow: hidden;
+  background: #0f172a;
+  border: 2px solid rgba(250, 204, 21, 0.65);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+}
+.stage-closemiss-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #fde047;
+  background: rgba(250, 204, 21, 0.12);
+}
+.stage-closemiss-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+.stage-closemiss-frame iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.stage-closemiss-foot {
+  padding: 12px 16px;
+  text-align: center;
+  font-size: 16px;
+}

@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   mediaUrl,
+  type AvatarFrameDef,
+  type AvatarFrameId,
+  type CareerBadge,
   type PartyState,
+  type PlayerCareer,
   type QueueItem,
   type Song,
   type StageMicMode,
@@ -29,7 +33,7 @@ const MODE_OPTIONS: { id: StageMode; icon: string; name: string; desc: string }[
   { id: 'duets', icon: 'bi-people-fill', name: 'Duets Only', desc: 'Split P1 / P2 / Both tracks' },
   { id: 'duel', icon: 'bi-lightning-charge-fill', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes' },
   { id: 'battle', icon: 'bi-trophy-fill', name: 'Song Battles', desc: 'Crowd vote & brackets' },
-  { id: 'minigames', icon: 'bi-controller', name: 'Party Mini-Games', desc: 'Trivia Blitz, Pass-the-Mic & Blind Bars' },
+  { id: 'minigames', icon: 'bi-controller', name: 'Party Mini-Games', desc: 'Trivia, Finish the Lyric, Medley & more' },
 ];
 
 function codeFromHash(): string {
@@ -71,6 +75,11 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   const [joined, setJoined] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // Career stats, badges & unlockable avatar frames + Audience Twist cooldown
+  const [careerInfo, setCareerInfo] = useState<{ career: PlayerCareer; badges: CareerBadge[]; frames: AvatarFrameDef[] } | null>(null);
+  const [showCareer, setShowCareer] = useState(false);
+  const [twistCooldownUntil, setTwistCooldownUntil] = useState(0);
 
   // Song select remote + UQ Queue integration + rich filters
   const [browseTab, setBrowseTab] = useState<'browse' | 'queue'>('browse');
@@ -180,14 +189,22 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     [stage, myId],
   );
   const isVip = !!me?.vip;
-  const amSingingWithPhone = !!(
+  const amSinging = !!(
     stage &&
     (stage.phase === 'countdown' || stage.phase === 'singing') &&
     me &&
-    me.micMode === 'phone' &&
     (stage.activeSingers.some(s => s.playerId === me.id)
       || (stage.activeMiniGame === 'pass-the-mic' && liveTel?.passToPlayerId === me.id))
   );
+  const amSingingWithPhone = !!(amSinging && me?.micMode === 'phone');
+
+  // Auto-load & refresh lifetime career stats, badges & avatar frames
+  useEffect(() => {
+    if (!me?.name) return;
+    if (stage?.phase === 'lobby' || stage?.phase === 'results' || stage?.phase === 'awards' || !careerInfo) {
+      void api.stageCareer(me.name).then(setCareerInfo).catch(() => {});
+    }
+  }, [me?.name, stage?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!stage?.players.length) return;
@@ -624,10 +641,14 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
           </button>
         </main>
       ) : stage?.phase === 'menu' || stage?.phase === 'lobby' ? (
-        /* LOBBY CONTROLLER (PLAYER CUSTOMISATION + MIC SETUP) */
+        /* LOBBY CONTROLLER (PLAYER CUSTOMISATION + CAREER + MIC SETUP) */
         <main className="stage-phone-body">
           <div className="stage-phone-me-card" style={{ '--pcol': me.color } as React.CSSProperties}>
-            <div className="stage-avatar" onClick={() => fileRef.current?.click()} style={{ cursor: 'pointer' }}>
+            <div
+              className={`stage-avatar${me.avatarFrame && me.avatarFrame !== 'none' ? ` avatar-frame-${me.avatarFrame}` : ''}`}
+              onClick={() => fileRef.current?.click()}
+              style={{ cursor: 'pointer' }}
+            >
               {me.avatarUrl ? <img src={me.avatarUrl} alt={me.name} /> : <span>{me.avatar || me.name.slice(0, 2).toUpperCase()}</span>}
             </div>
             <div className="grow">
@@ -654,6 +675,85 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             <i className={`bi ${me.ready ? 'bi-check-circle-fill' : 'bi-circle'}`} />
             {me.ready ? 'YOU ARE READY!' : 'TAP WHEN READY'}
           </button>
+
+          {/* Persistent Career Stats, Unlockable Badges & Avatar Frames */}
+          <div className="settings-card stage-career-card">
+            <div
+              className="stage-career-head"
+              onClick={() => {
+                setShowCareer(v => !v);
+                if (!careerInfo && me.name) {
+                  void api.stageCareer(me.name).then(setCareerInfo).catch(() => {});
+                }
+              }}
+              style={{ cursor: 'pointer' }}
+            >
+              <div>
+                <h4 className="settings-card-title" style={{ margin: 0 }}>
+                  <i className="bi bi-award-fill" /> My Career &amp; Avatar Frames
+                </h4>
+                <div className="muted small">
+                  {careerInfo
+                    ? `${careerInfo.career.songsSung} songs · Best ${careerInfo.career.bestScore.toLocaleString()} · ${careerInfo.career.recordsHeld} records · ${careerInfo.career.badgeIds.length}/${careerInfo.badges.length} badges`
+                    : 'Tap to view lifetime stats, badges & avatar frames'}
+                </div>
+              </div>
+              <i className={`bi ${showCareer ? 'bi-chevron-up' : 'bi-chevron-down'}`} />
+            </div>
+
+            {showCareer && careerInfo && (
+              <div className="stage-career-body">
+                <div className="stage-career-stats-grid">
+                  <div><span>Songs Sung</span><strong>{careerInfo.career.songsSung}</strong></div>
+                  <div><span>Best Score</span><strong>{careerInfo.career.bestScore.toLocaleString()}</strong></div>
+                  <div><span>Stage Records</span><strong>🏆 {careerInfo.career.recordsHeld}</strong></div>
+                  <div><span>Best Streak</span><strong>🔥 {careerInfo.career.bestStreak}</strong></div>
+                  <div><span>Duel Wins</span><strong>⚔️ {careerInfo.career.wins}</strong></div>
+                  <div><span>Fav Genre</span><strong>{careerInfo.career.favoriteGenre || '—'}</strong></div>
+                </div>
+
+                <div className="stage-career-sub">Avatar Frames</div>
+                <div className="stage-frame-grid">
+                  {careerInfo.frames.map(f => {
+                    const unlocked = careerInfo.career.unlockedFrames.includes(f.id);
+                    const active = (me.avatarFrame || careerInfo.career.avatarFrame) === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        disabled={!unlocked}
+                        className={`stage-frame-btn${active ? ' active' : ''}${!unlocked ? ' locked' : ''}`}
+                        title={unlocked ? f.label : `Locked: ${f.unlockHint}`}
+                        onClick={() => {
+                          void api.stageCareerFrame(me.name, f.id as AvatarFrameId).then(setCareerInfo).catch(() => {});
+                        }}
+                      >
+                        <span className={`stage-frame-swatch avatar-frame-${f.id}`} />
+                        <strong>{f.label}</strong>
+                        {!unlocked && <small>{f.unlockHint}</small>}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="stage-career-sub">Badges ({careerInfo.career.badgeIds.length}/{careerInfo.badges.length})</div>
+                <div className="stage-badge-grid">
+                  {careerInfo.badges.map(b => {
+                    const earned = careerInfo.career.badgeIds.includes(b.id);
+                    return (
+                      <div key={b.id} className={`stage-badge-pill${earned ? ' earned' : ' locked'}`} title={b.desc}>
+                        <span>{b.icon}</span>
+                        <div>
+                          <strong>{b.label}</strong>
+                          <small>{b.desc}</small>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
 
           <div className="settings-card">
             <h4 className="settings-card-title"><i className="bi bi-mic" /> Your Microphone</h4>
@@ -840,13 +940,15 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
           </main>
         );
       })() : stage?.phase === 'minigame-pick' ? (
-        /* PHONE PARTY MINI-GAMES HUB */
+        /* PHONE PARTY MINI-GAMES HUB (5 MODES) */
         <main className="stage-phone-body">
-          <div className="stage-eyebrow">PHASE 4 · PARTY MINI-GAMES</div>
+          <div className="stage-eyebrow">PARTY MINI-GAMES · 5 MODES</div>
           <h3 style={{ margin: '0 0 10px' }}>{isVip ? 'Choose a Party Mini-Game' : 'Waiting for VIP to pick a Mini-Game…'}</h3>
           <div className="stage-phone-vote-cards">
             {([
-              ['trivia', '🎵', 'Music Trivia Blitz', '5-round audio, cover & year quiz from your library!'],
+              ['trivia', '🎵', 'Music Trivia Blitz', '6 mixed rounds: Audio, True/False, Album Art, Music Video & Spotle clues!'],
+              ['finish-lyric', '🎤', 'Finish the Lyric', 'Audio cuts out & lyrics turn to ••• — sing the missing line from memory!'],
+              ['medley', '⚡', 'Medley Blitz', '30s chorus mashup of 4 random songs back-to-back with rapid swaps!'],
               ['pass-the-mic', '🔥', 'Hot Potato: Pass the Mic', 'Swap the mic mid-song whenever Tony shouts!'],
               ['blind-bars', '🙈', 'Blind Bars', 'Pitch bars vanish mid-song — trust your ears!'],
             ] as const).map(([kind, emoji, title, desc]) => (
@@ -855,7 +957,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                 type="button"
                 disabled={!isVip}
                 className="stage-phone-vote-card"
-                onClick={() => void api.stageMiniGameSelect(kind)}
+                onClick={() => void api.stageMiniGameSelect(kind, 6, 16)}
               >
                 <div className="stage-phone-vote-top">
                   <span className="stage-phone-vote-thumb ph" style={{ fontSize: 22 }}>{emoji}</span>
@@ -873,8 +975,8 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               className="stage-big-btn"
               style={{ width: '100%', justifyContent: 'center', marginTop: 10 }}
               onClick={() => {
-                const kinds = ['trivia', 'pass-the-mic', 'blind-bars'] as const;
-                void api.stageMiniGameSelect(kinds[Math.floor(Math.random() * kinds.length)]);
+                const kinds = ['trivia', 'finish-lyric', 'medley', 'pass-the-mic', 'blind-bars'] as const;
+                void api.stageMiniGameSelect(kinds[Math.floor(Math.random() * kinds.length)], 6, 16);
               }}
             >
               <i className="bi bi-dice-5-fill" /> Spin Random Mini-Game
@@ -888,8 +990,14 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
         const secsLeft = Math.max(0, Math.ceil((trv.endsAt - voteNowMs) / 1000));
         const myAns = trv.answers[me.id] ?? null;
         const myScore = trv.scores[me.id]?.score ?? 0;
-        const optColors = ['#ec4899', '#38bdf8', '#f59e0b', '#10b981'];
-        const optLetters = ['A', 'B', 'C', 'D'];
+        const optColors = q.kind === 'truefalse' ? ['#22c55e', '#ef4444'] : ['#ec4899', '#38bdf8', '#f59e0b', '#10b981'];
+        const optLetters = q.kind === 'truefalse' ? ['T', 'F'] : ['A', 'B', 'C', 'D'];
+        const kindLabel = q.kind === 'video' ? '🎬 SILENT VIDEO'
+          : q.kind === 'spotle' ? '🕵️ WHAT ARTIST AM I?'
+          : q.kind === 'truefalse' ? '⚖️ TRUE OR FALSE'
+          : q.kind === 'cover' ? '🖼️ ALBUM ART'
+          : q.kind === 'audio' ? '🎧 AUDIO CLIP'
+          : '📅 RELEASE YEAR';
         const sortedScores = Object.values(trv.scores).sort((a, b) => b.score - a.score);
         const myRank = sortedScores.findIndex(s => s.playerId === me.id) + 1;
 
@@ -916,7 +1024,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               </div>
               {isVip && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <button type="button" className="stage-big-btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => void api.stageTriviaStart(5, 14)}>
+                  <button type="button" className="stage-big-btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => void api.stageTriviaStart(6, 16)}>
                     <i className="bi bi-arrow-repeat" /> Play Trivia Again
                   </button>
                   <button type="button" className="btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => void api.stageMiniGameEnd()}>
@@ -932,13 +1040,24 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
           <main className="stage-phone-body">
             <div className="stage-phone-battle-head">
               <div>
-                <div className="stage-eyebrow">QUESTION {trv.index + 1} / {trv.questions.length}</div>
+                <div className="stage-eyebrow">{kindLabel} · Q{trv.index + 1}/{trv.questions.length}</div>
                 <strong style={{ fontSize: 16 }}>{q.prompt}</strong>
               </div>
               <div className={`stage-phone-vote-clock${secsLeft <= 4 && !trv.revealed ? ' urgent' : ''}`}>
                 {trv.revealed ? '!' : `${secsLeft}s`}
               </div>
             </div>
+
+            {q.kind === 'spotle' && q.clues && (
+              <div className="settings-card" style={{ padding: 10 }}>
+                <div className="muted small" style={{ marginBottom: 6 }}>🕵️ Watch the TV as Spotle clues unlock!</div>
+                <div className="stage-spotle-mini">
+                  {q.clues.slice(0, trv.revealed ? q.clues.length : 3).map(c => (
+                    <span key={c.label} className="stage-chip"><strong>{c.label}:</strong> {c.value}</span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {myAns && !trv.revealed && (
               <div className="stage-phone-match-pill hot" style={{ textAlign: 'center' }}>
@@ -967,7 +1086,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                     type="button"
                     disabled={!!myAns || trv.revealed}
                     className={`stage-phone-trivia-btn${picked ? ' picked' : ''}${isCorrect ? ' correct' : ''}${isWrongPick ? ' wrong' : ''}`}
-                    style={{ '--ocol': optColors[idx % 4] } as React.CSSProperties}
+                    style={{ '--ocol': optColors[idx % optColors.length] } as React.CSSProperties}
                     onClick={() => void api.stageTriviaAnswer(me.id, me.name, idx)}
                   >
                     <span className="stage-trivia-letter">{optLetters[idx]}</span>
@@ -1640,6 +1759,40 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             </div>
           </div>
 
+          {/* Optional Live Audience Party Twists (Secret Sabotage) for non-singers */}
+          {!amSinging && stage.phase === 'singing' && stage.settings.audienceTwistsEnabled && (() => {
+            const cdLeft = Math.max(0, Math.ceil((twistCooldownUntil - Date.now()) / 1000));
+            const fireTwist = (kind: 'blind' | 'speedup' | 'hype') => {
+              if (cdLeft > 0) return;
+              getSocket().emit('stage:twist', { kind, from: me.name });
+              setTwistCooldownUntil(Date.now() + 22_000);
+            };
+            return (
+              <div className="settings-card stage-twist-card">
+                <h4 className="settings-card-title">
+                  😈 Audience Party Twists {cdLeft > 0 ? <span className="muted small">({cdLeft}s cooldown)</span> : null}
+                </h4>
+                <div className="stage-twist-grid">
+                  <button type="button" className="stage-twist-btn" disabled={cdLeft > 0} onClick={() => fireTwist('blind')}>
+                    <span>🙈</span>
+                    <strong>Blind Bars</strong>
+                    <small>10s no guides</small>
+                  </button>
+                  <button type="button" className="stage-twist-btn" disabled={cdLeft > 0} onClick={() => fireTwist('speedup')}>
+                    <span>⚡</span>
+                    <strong>Speed-Up</strong>
+                    <small>10s 1.18× tempo</small>
+                  </button>
+                  <button type="button" className="stage-twist-btn" disabled={cdLeft > 0} onClick={() => fireTwist('hype')}>
+                    <span>🎉</span>
+                    <strong>Confetti Hype</strong>
+                    <small>Crowd shower</small>
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
           {isVip && (
             <div className="settings-card">
               <h4 className="settings-card-title">👑 VIP Playback</h4>
@@ -1670,7 +1823,67 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             </div>
           )}
         </main>
-      ) : (
+      ) : stage?.phase === 'awards' && stage.awards ? (() => {
+        /* END-OF-NIGHT PARTY AWARDS CONTROLLER */
+        const aw = stage.awards;
+        const cur = aw.awards[aw.index];
+        return (
+          <main className="stage-phone-body" style={{ textAlign: 'center' }}>
+            <div className="settings-card">
+              <div className="stage-eyebrow">🏆 PARTY AWARDS CEREMONY</div>
+              {!aw.finished && cur ? (
+                <>
+                  <div style={{ fontSize: 48, margin: '8px 0 4px' }}>{cur.icon}</div>
+                  <h2 style={{ margin: '0 0 4px' }}>{cur.title}</h2>
+                  <p className="muted small" style={{ margin: '0 0 12px' }}>{cur.subtitle}</p>
+                  <div className="stage-phone-match-pill win">
+                    Winner: <strong>{cur.winnerName}</strong> · {cur.statLabel}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h2 style={{ margin: '6px 0' }}>🎉 What a Night!</h2>
+                  <p className="muted small">{aw.totalSongs} songs sung · Check out tonight&apos;s Hall of Fame on the TV!</p>
+                </>
+              )}
+            </div>
+            {isVip ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {!aw.finished ? (
+                  <button
+                    type="button"
+                    className="stage-big-btn gold"
+                    style={{ width: '100%', justifyContent: 'center' }}
+                    onClick={() => void api.stageAwardsNext()}
+                  >
+                    <i className="bi bi-arrow-right-circle-fill" />{' '}
+                    {aw.index + 1 >= aw.awards.length ? 'Show Full Recap →' : 'Next Award →'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="stage-big-btn"
+                    style={{ width: '100%', justifyContent: 'center' }}
+                    onClick={() => void api.stageReset(true)}
+                  >
+                    <i className="bi bi-arrow-repeat" /> Start Fresh Party Night
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ width: '100%', justifyContent: 'center' }}
+                  onClick={() => void api.stagePhase('select')}
+                >
+                  Back to Song Select
+                </button>
+              </div>
+            ) : (
+              <div className="notice">Eyes on the TV for Tony Treble&apos;s Party Awards!</div>
+            )}
+          </main>
+        );
+      })() : (
         /* RESULTS CONTROLLER */
         <main className="stage-phone-body">
           {stage?.results && (
@@ -1678,6 +1891,11 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               <div className="stage-eyebrow">RESULTS</div>
               <h3 style={{ margin: '4px 0 2px' }}>{stage.results.title}</h3>
               <p className="muted small" style={{ margin: '0 0 12px' }}>{stage.results.artist}</p>
+              {stage.results.recordBroken && (
+                <div className="stage-phone-match-pill win" style={{ marginBottom: 10 }}>
+                  🎉 NEW ALL-TIME STAGE RECORD!
+                </div>
+              )}
               {stage.results.tournamentChampionName ? (
                 <div className="stage-phone-match-pill win" style={{ marginBottom: 10 }}>
                   👑 {stage.results.tournamentChampionName} WINS THE TOURNAMENT!
@@ -1743,6 +1961,16 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                     </button>
                   )}
                 </>
+              )}
+              {stage?.settings.partyAwardsEnabled && (stage.sessionSongCount ?? 0) > 0 && (
+                <button
+                  type="button"
+                  className="stage-big-btn gold"
+                  style={{ width: '100%', justifyContent: 'center' }}
+                  onClick={() => void api.stageAwardsStart()}
+                >
+                  <i className="bi bi-trophy-fill" /> End Night &amp; Party Awards
+                </button>
               )}
               <button
                 type="button"

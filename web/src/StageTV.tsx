@@ -26,7 +26,7 @@ import {
   stopNarrator,
   TONY_QUIPS,
 } from './stageNarrator';
-import { playCountdownTick, playResultsFanfare, playTriviaReveal } from './stageSfx';
+import { playAwardFanfare, playCalibrationClick, playCountdownTick, playResultsFanfare, playTriviaReveal } from './stageSfx';
 import { StageSingingCanvas } from './StageSingingCanvas';
 
 interface ModeCardDef {
@@ -42,7 +42,7 @@ const MODE_CARDS: ModeCardDef[] = [
   { id: 'duets', name: 'Duets Only', desc: 'Split P1 / P2 / Both vocal lanes with turn alerts', accent: '#38bdf8' },
   { id: 'duel', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes on any song — crown the winner', accent: '#f59e0b' },
   { id: 'battle', name: 'Song Battles', desc: 'Audience Song Vote showdowns & elimination Tournament Brackets', accent: '#a855f7' },
-  { id: 'minigames', name: 'Party Mini-Games', desc: 'Music Trivia Blitz, Hot Potato Pass-the-Mic & Blind Bars!', accent: '#10b981' },
+  { id: 'minigames', name: 'Party Mini-Games', desc: 'Trivia Blitz, Finish the Lyric, Medley Blitz, Pass-the-Mic & Blind Bars!', accent: '#10b981' },
 ];
 
 /** Simple animated clipart-style SVG icon rendered on top of each Game Mode card. */
@@ -118,14 +118,16 @@ function roundLabel(roundIdx: number, totalRounds: number): string {
 
 const EMPTY_PITCH: PitchReading = { midi: null, freq: null, clarity: 0, rms: 0, t: 0 };
 
-function StageAvatar({ name, avatar, avatarUrl, size = 'md' }: {
+function StageAvatar({ name, avatar, avatarUrl, avatarFrame, size = 'md' }: {
   name: string;
   avatar?: string;
   avatarUrl?: string | null;
+  avatarFrame?: string;
   size?: 'sm' | 'md' | 'lg';
 }) {
+  const frameCls = avatarFrame && avatarFrame !== 'none' ? ` avatar-frame-${avatarFrame}` : '';
   return (
-    <div className={`stage-avatar ${size}`}>
+    <div className={`stage-avatar ${size}${frameCls}`}>
       {avatarUrl ? <img src={avatarUrl} alt={name} /> : <span>{avatar || name.slice(0, 2).toUpperCase()}</span>}
     </div>
   );
@@ -136,6 +138,13 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
   const [nowMs, setNowMs] = useState(Date.now());
   const [showMicSetup, setShowMicSetup] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showCalibration, setShowCalibration] = useState(false);
+  const [calRunning, setCalRunning] = useState(false);
+  const [calBeat, setCalBeat] = useState(0);
+  const [calSamples, setCalSamples] = useState<number[]>([]);
+  const [calResultMs, setCalResultMs] = useState<number | null>(null);
+  const [calSource, setCalSource] = useState<'auto' | 'usb' | 'phone'>('auto');
+  const [triviaCloseMissClip, setTriviaCloseMissClip] = useState<{ answer: string; at: number } | null>(null);
   const [audioInputs, setAudioInputs] = useState<AudioInputInfo[]>([]);
   const [mic1Device, setMic1Device] = useState(() => localStorage.getItem('uq-stage-mic1') ?? 'default');
   const [mic2Device, setMic2Device] = useState(() => localStorage.getItem('uq-stage-mic2') ?? '');
@@ -158,6 +167,10 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
   const [tvSinger1Id, setTvSinger1Id] = useState('');
   const [tvSinger2Id, setTvSinger2Id] = useState('');
   const [queueAutoSecs, setQueueAutoSecs] = useState<number | null>(null);
+  const lastAwardKeyRef = useRef<string>('');
+  const calBeatTimesRef = useRef<number[]>([]);
+  const calCollectedRef = useRef<number[]>([]);
+  const calLastPeakRef = useRef(0);
   const [queueAutoPaused, setQueueAutoPaused] = useState(false);
   const [showUpNextScreen, setShowUpNextScreen] = useState(false);
 
@@ -353,7 +366,8 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     }
 
     if (!trv.revealed) {
-      speakTony(TONY_QUIPS.triviaQuestion(trv.index + 1, q.kind), 'hype');
+      setTriviaCloseMissClip(null);
+      speakTony(TONY_QUIPS.triviaPrompt(q.kind, q.prompt, trv.index + 1), 'hype');
       if (q.kind === 'audio' && q.hasAudio && triviaAudioRef.current) {
         const a = triviaAudioRef.current;
         a.src = mediaUrl(q.songId, 'audio');
@@ -369,11 +383,127 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
       }
     } else {
       triviaAudioRef.current?.pause();
-      const correctCount = Object.values(trv.answers).filter(a => a.correct).length;
+      const answers = Object.values(trv.answers);
+      const correctCount = answers.filter(a => a.correct).length;
+      const wrongCount = answers.filter(a => !a.correct).length;
+      const isArtistGuess = q.kind === 'spotle' || q.kind === 'cover' || q.kind === 'video' || q.kind === 'audio';
       playTriviaReveal(correctCount > 0);
-      speakTony(TONY_QUIPS.triviaReveal(q.options[q.correctIdx], correctCount), correctCount > 0 ? 'cheer' : 'sass');
+      if (isArtistGuess && wrongCount > 0) {
+        const at = Date.now();
+        setTriviaCloseMissClip({ answer: q.options[q.correctIdx], at });
+        speakTony(TONY_QUIPS.triviaCloseMissSing(q.options[q.correctIdx]), 'sass');
+        window.setTimeout(() => {
+          setTriviaCloseMissClip(cur => (cur && cur.at === at ? null : cur));
+        }, 7600);
+      } else {
+        speakTony(TONY_QUIPS.triviaReveal(q.options[q.correctIdx], correctCount), correctCount > 0 ? 'cheer' : 'sass');
+      }
     }
   }, [stage?.phase, stage?.trivia?.id, stage?.trivia?.index, stage?.trivia?.revealed, stage?.trivia?.finished]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Party Awards Ceremony: fanfare + Tony Treble announcing each trophy
+  useEffect(() => {
+    if (stage?.phase !== 'awards' || !stage.awards) return;
+    const aw = stage.awards;
+    const key = `${aw.totalSongs}:${aw.index}:${aw.finished ? 'F' : 'A'}`;
+    if (lastAwardKeyRef.current === key) return;
+    lastAwardKeyRef.current = key;
+
+    if (aw.finished) {
+      playResultsFanfare(9500);
+      return;
+    }
+    const cur = aw.awards[aw.index];
+    if (!cur) return;
+    playAwardFanfare();
+    const delay = aw.index === 0 ? 500 : 350;
+    const text = aw.index === 0
+      ? `${TONY_QUIPS.awardIntro(aw.totalSongs)} First up: ${TONY_QUIPS.awardWinner(cur.title, cur.winnerName, cur.statLabel)}`
+      : TONY_QUIPS.awardWinner(cur.title, cur.winnerName, cur.statLabel);
+    const t = window.setTimeout(() => speakTony(text, 'cheer'), delay);
+    return () => window.clearTimeout(t);
+  }, [stage?.phase, stage?.awards?.index, stage?.awards?.finished, stage?.awards?.totalSongs]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 5-second interactive TV + Phone Audio/Mic Calibration Wizard
+  useEffect(() => {
+    if (!calRunning) return;
+    calBeatTimesRef.current = [];
+    calCollectedRef.current = [];
+    calLastPeakRef.current = 0;
+    setCalSamples([]);
+    setCalResultMs(null);
+    setCalBeat(0);
+
+    const BEAT_MS = 600;
+    const TOTAL_BEATS = 8;
+    let beatIdx = 0;
+
+    const recordImpulse = (nowPerf: number) => {
+      if (nowPerf - calLastPeakRef.current < 280) return;
+      const beats = calBeatTimesRef.current;
+      if (!beats.length) return;
+      // Match against the most recent beat click
+      const lastBeat = beats[beats.length - 1];
+      const delta = nowPerf - lastBeat;
+      if (delta >= 10 && delta <= 380) {
+        calLastPeakRef.current = nowPerf;
+        calCollectedRef.current.push(Math.round(delta));
+        setCalSamples([...calCollectedRef.current]);
+      }
+    };
+
+    const sock = getSocket();
+    const onPhonePitch = (msg: { rms?: number }) => {
+      if (calSource === 'usb') return;
+      if (typeof msg?.rms === 'number' && msg.rms > 0.08) {
+        recordImpulse(performance.now());
+      }
+    };
+    sock.on('stage:pitch', onPhonePitch);
+
+    const pollLocal = window.setInterval(() => {
+      if (calSource === 'phone') return;
+      const r1 = localMicRef.current[0]?.rms ?? 0;
+      const r2 = localMicRef.current[1]?.rms ?? 0;
+      if (Math.max(r1, r2) > 0.09) {
+        recordImpulse(performance.now());
+      }
+    }, 16);
+
+    const fireBeat = () => {
+      beatIdx += 1;
+      setCalBeat(beatIdx);
+      calBeatTimesRef.current.push(performance.now());
+      playCalibrationClick(beatIdx === 1 || beatIdx === 5);
+      if (beatIdx >= TOTAL_BEATS) {
+        window.setTimeout(() => {
+          const vals = [...calCollectedRef.current].sort((a, b) => a - b);
+          if (vals.length >= 2) {
+            const med = vals[Math.floor(vals.length / 2)];
+            const clamped = Math.max(0, Math.min(250, Math.round(med / 5) * 5));
+            setCalResultMs(clamped);
+            setLatencyMs(clamped);
+            localStorage.setItem('uq-stage-latency', String(clamped));
+          } else {
+            setCalResultMs(-1);
+          }
+          setCalRunning(false);
+        }, 550);
+      }
+    };
+
+    fireBeat();
+    const beatTimer = window.setInterval(() => {
+      if (beatIdx < TOTAL_BEATS) fireBeat();
+      else window.clearInterval(beatTimer);
+    }, BEAT_MS);
+
+    return () => {
+      window.clearInterval(beatTimer);
+      window.clearInterval(pollLocal);
+      sock.off('stage:pitch', onPhonePitch);
+    };
+  }, [calRunning, calSource]);
 
   // Tony Treble: Lobby welcome + periodic comedic idle quips
   useEffect(() => {
@@ -424,7 +554,15 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     if (lastSongIntroRef.current !== stage.roundNumber) {
       lastSongIntroRef.current = stage.roundNumber;
       const sng = stage.playingSongId ? songs.find(x => x.id === stage.playingSongId) : null;
-      if (sng) {
+      if (stage.activeMiniGame === 'medley' && stage.medley) {
+        const who = stage.activeSingers[0]?.name || 'Singer';
+        speakTony(
+          stage.medley.index === 0
+            ? TONY_QUIPS.medleyStart()
+            : TONY_QUIPS.medleyNext(stage.medley.index + 1, stage.medley.total, who),
+          'hype',
+        );
+      } else if (sng) {
         const names = stage.activeSingers.map(s => s.name);
         const isVs = stage.mode === 'duel' || stage.mode === 'battle' || !!stage.tournament;
         const isSplit = !isVs && !!sng.duet && stage.activeSingers.length > 1;
@@ -438,7 +576,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     }
   }, [stage?.phase, stage?.roundNumber, stage?.playingSongId, countdownNum]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Results SFX + Tony Treble comedic score feedback
+  // Results SFX + Tony Treble comedic score feedback (and New Stage Record callout!)
   useEffect(() => {
     if (stage?.phase !== 'results' || !stage.results) return;
     if (lastResultsSpokenRef.current === stage.results.finishedAt) return;
@@ -449,18 +587,24 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     const runnerUp = sorted[1];
     const topScore = top?.total ?? 0;
 
-    playResultsFanfare(topScore);
+    playResultsFanfare(stage.results.recordBroken ? 9500 : topScore);
     if (top) {
+      const recBroken = stage.results.recordBroken;
+      const prevHolder = stage.results.previousRecord?.playerName;
       window.setTimeout(() => {
-        speakTony(
-          TONY_QUIPS.results(top.name, top.total, sorted.length > 1, runnerUp?.name, {
-            maxStreak: top.maxStreak,
-            goldenScore: top.goldenScore,
-            accuracy: top.accuracy,
-            runnerUpScore: runnerUp?.total,
-          }),
-          topScore >= 6000 ? 'cheer' : 'sass',
-        );
+        if (recBroken) {
+          speakTony(TONY_QUIPS.newRecord(top.name, top.total, prevHolder), 'cheer');
+        } else {
+          speakTony(
+            TONY_QUIPS.results(top.name, top.total, sorted.length > 1, runnerUp?.name, {
+              maxStreak: top.maxStreak,
+              goldenScore: top.goldenScore,
+              accuracy: top.accuracy,
+              runnerUpScore: runnerUp?.total,
+            }),
+            topScore >= 6000 ? 'cheer' : 'sass',
+          );
+        }
       }, 650);
     }
   }, [stage?.phase, stage?.results]);
@@ -799,12 +943,18 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
         difficulty={stage.difficulty}
         paused={stage.paused}
         miniGame={stage.activeMiniGame ?? null}
+        medley={stage.medley ?? null}
+        songRecord={stage.songRecord ?? null}
         allPlayers={stage.players}
         localMicRef={localMicRef}
         latencyMs={latencyMs}
         onChangeLatency={changeLatency}
         onPauseToggle={() => void api.stagePause(!stage.paused)}
         onFinish={(entries: StageResultEntry[]) => {
+          if (stage.activeMiniGame === 'medley' && stage.medley) {
+            void api.stageMedleyNext(entries);
+            return;
+          }
           void api.stageFinish({
             songId: playingSong.id,
             title: playingSong.title,
@@ -848,6 +998,16 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
         )}
 
         <div className="stage-tv-actions">
+          {stage.settings.partyAwardsEnabled && (stage.sessionSongCount ?? 0) > 0 && stage.phase !== 'awards' && stage.phase !== 'menu' && (
+            <button
+              type="button"
+              className="stage-hdr-btn awards-btn"
+              title="End Night & Launch Party Awards Ceremony"
+              onClick={() => void api.stageAwardsStart()}
+            >
+              <i className="bi bi-trophy-fill" /> Party Awards
+            </button>
+          )}
           <button
             type="button"
             className={`stage-hdr-btn${micActive ? ' active' : ''}`}
@@ -859,7 +1019,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
           <button
             type="button"
             className="stage-hdr-btn"
-            title="UQ Stage Settings"
+            title="UQ Stage Settings & Calibration"
             onClick={() => setShowSettingsModal(true)}
           >
             <i className="bi bi-sliders" /> Settings
@@ -1222,19 +1382,19 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
         );
       })()}
 
-      {/* PHASE 4A: PARTY MINI-GAMES HUB */}
+      {/* PARTY MINI-GAMES HUB */}
       {stage.phase === 'minigame-pick' && (
         <main className="stage-modesel-wrap">
           <div className="stage-modesel-head">
             <div>
-              <div className="stage-eyebrow">PHASE 4 · PARTY MINI-GAMES</div>
+              <div className="stage-eyebrow">PARTY MINI-GAMES · 5 MODES</div>
               <h1 className="stage-modesel-title">Pick a Party Twist!</h1>
             </div>
             <button
               type="button"
               className="stage-big-btn"
               onClick={() => {
-                const kinds = ['trivia', 'pass-the-mic', 'blind-bars'] as const;
+                const kinds = ['trivia', 'finish-lyric', 'medley', 'pass-the-mic', 'blind-bars'] as const;
                 const pick = kinds[Math.floor(Math.random() * kinds.length)];
                 void api.stageMiniGameSelect(pick);
               }}
@@ -1243,41 +1403,65 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
             </button>
           </div>
 
-          <div className="stage-minigame-grid">
+          <div className="stage-minigame-grid five">
             <button
               type="button"
               className="stage-mode-bigcard active"
-              style={{ '--mcol': '#10b981', flex: '1 1 0' } as React.CSSProperties}
-              onClick={() => void api.stageMiniGameSelect('trivia', 5, 14)}
+              style={{ '--mcol': '#10b981' } as React.CSSProperties}
+              onClick={() => void api.stageMiniGameSelect('trivia', 6, 16)}
             >
               <div className="stage-minigame-emoji">🎵</div>
               <h3>Music Trivia Blitz</h3>
-              <p>5-round Jackbox quiz from your own library! Guess audio clips, unblurring album covers &amp; release years on your phones.</p>
-              <span className="stage-chip active">All Phones Play · Speed Bonus</span>
+              <p>6 mixed rounds hosted by Tony: Audio clips, True/False, Album Art, Silent Music Videos &amp; Spotle "What Artist Am I?"!</p>
+              <span className="stage-chip active">All Phones Play · 6 Formats</span>
             </button>
 
             <button
               type="button"
               className="stage-mode-bigcard"
-              style={{ '--mcol': '#f97316', flex: '1 1 0' } as React.CSSProperties}
+              style={{ '--mcol': '#ec4899' } as React.CSSProperties}
+              onClick={() => void api.stageMiniGameSelect('finish-lyric')}
+            >
+              <div className="stage-minigame-emoji">🎤</div>
+              <h3>Finish the Lyric</h3>
+              <p>The backing track suddenly cuts out and the lyrics turn to ••• — keep singing the missing line from pure memory!</p>
+              <span className="stage-chip">Audio Drop-Out Challenge</span>
+            </button>
+
+            <button
+              type="button"
+              className="stage-mode-bigcard"
+              style={{ '--mcol': '#38bdf8' } as React.CSSProperties}
+              onClick={() => void api.stageMiniGameSelect('medley')}
+            >
+              <div className="stage-minigame-emoji">⚡</div>
+              <h3>Medley Blitz</h3>
+              <p>30-second chorus mashup of 4 random songs back-to-back with rapid-fire singer swaps every track!</p>
+              <span className="stage-chip">4-Song Mashup · Instant Start</span>
+            </button>
+
+            <button
+              type="button"
+              className="stage-mode-bigcard"
+              style={{ '--mcol': '#f97316' } as React.CSSProperties}
               onClick={() => void api.stageMiniGameSelect('pass-the-mic')}
             >
               <div className="stage-minigame-emoji">🔥</div>
               <h3>Hot Potato: Pass the Mic</h3>
               <p>Every 16 seconds, Tony Treble shouts PASS THE MIC and switches the spotlight to the next player mid-song!</p>
-              <span className="stage-chip">Vocal Relay · Phone &amp; USB Mics</span>
+              <span className="stage-chip">Vocal Relay</span>
             </button>
 
             <button
               type="button"
               className="stage-mode-bigcard"
-              style={{ '--mcol': '#a855f7', flex: '1 1 0' } as React.CSSProperties}
+              style={{ '--mcol': '#a855f7' } as React.CSSProperties}
               onClick={() => void api.stageMiniGameSelect('blind-bars')}
             >
               <div className="stage-minigame-emoji">🙈</div>
               <h3>Blind Bars</h3>
               <p>Pitch bars periodically fade out mid-song — keep singing from memory while Tony Treble tests your ears!</p>
-              <span className="stage-chip">Pitch Memory Challenge</span>
+              <span className="stage-chip">Pitch Memory</span>
             </button>
           </div>
 
@@ -1289,7 +1473,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
         </main>
       )}
 
-      {/* PHASE 4B: MUSIC TRIVIA BLITZ TV SHOWDOWN */}
+      {/* MUSIC TRIVIA BLITZ TV SHOWDOWN (Audio, True/False, Album Art, Silent Music Video, Spotle Artist Clues, Year) */}
       {stage.phase === 'trivia' && stage.trivia && (() => {
         const trv = stage.trivia;
         const q = trv.questions[trv.index];
@@ -1300,8 +1484,20 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
         const blurPx = trv.revealed ? 0 : Math.max(0, Math.round(22 * (1 - progress)));
         const answerCount = Object.keys(trv.answers).length;
         const sortedScores = Object.values(trv.scores).sort((a, b) => b.score - a.score);
-        const optColors = ['#ec4899', '#38bdf8', '#f59e0b', '#10b981'];
-        const optLetters = ['A', 'B', 'C', 'D'];
+        const optColors = q.kind === 'truefalse'
+          ? ['#22c55e', '#ef4444']
+          : ['#ec4899', '#38bdf8', '#f59e0b', '#10b981'];
+        const optLetters = q.kind === 'truefalse' ? ['T', 'F'] : ['A', 'B', 'C', 'D'];
+        const kindBadge = q.kind === 'video' ? '🎬 SILENT MUSIC VIDEO'
+          : q.kind === 'spotle' ? '🕵️ WHAT ARTIST AM I? (SPOTLE)'
+          : q.kind === 'truefalse' ? '⚖️ TRUE OR FALSE'
+          : q.kind === 'cover' ? '🖼️ ALBUM ART GUESS'
+          : q.kind === 'audio' ? '🎧 NAME THAT TUNE'
+          : '📅 RELEASE YEAR';
+        // Reveal Spotle clues progressively (2 immediately, then +1 every ~20% of the clock, all on reveal)
+        const visibleClues = q.clues
+          ? (trv.revealed ? q.clues.length : Math.min(q.clues.length, 2 + Math.floor(progress * 3.5)))
+          : 0;
 
         if (trv.finished) {
           const champ = sortedScores[0];
@@ -1331,7 +1527,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                 ))}
               </div>
               <div className="stage-results-actions">
-                <button type="button" className="stage-big-btn" onClick={() => void api.stageTriviaStart(5, 14)}>
+                <button type="button" className="stage-big-btn" onClick={() => void api.stageTriviaStart(6, 16)}>
                   <i className="bi bi-arrow-repeat" /> Play Trivia Again
                 </button>
                 <button type="button" className="stage-hdr-btn lg" onClick={() => void api.stageMiniGameEnd()}>
@@ -1347,7 +1543,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
             <div className="stage-trivia-head">
               <div>
                 <div className="stage-eyebrow">
-                  MUSIC TRIVIA BLITZ · QUESTION {trv.index + 1} OF {trv.questions.length}
+                  {kindBadge} · QUESTION {trv.index + 1} OF {trv.questions.length}
                 </div>
                 <h1 className="stage-trivia-prompt">{q.prompt}</h1>
               </div>
@@ -1367,7 +1563,57 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
 
             <div className="stage-trivia-stage">
               <div className="stage-trivia-clue">
-                {q.kind === 'audio' ? (
+                {q.kind === 'video' && q.hasVideo ? (
+                  <div className="stage-trivia-video-box">
+                    <video
+                      key={q.id}
+                      src={mediaUrl(q.songId, 'video')}
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      onLoadedMetadata={e => {
+                        const v = e.target as HTMLVideoElement;
+                        if (Number.isFinite(v.duration) && v.duration > 40) {
+                          try { v.currentTime = Math.min(45, v.duration * 0.25); } catch { /* ignore */ }
+                        }
+                      }}
+                    />
+                    <div className="stage-trivia-video-tag">🔇 AUDIO MUTED</div>
+                    {trv.revealed && <div className="stage-trivia-cover-cap">{q.artist} — {q.title}</div>}
+                  </div>
+                ) : q.kind === 'spotle' && q.clues?.length ? (
+                  <div className="stage-spotle-board">
+                    <div className="stage-spotle-head">
+                      <span>🕵️ MYSTERY ARTIST CLUES</span>
+                      <em>{visibleClues} / {q.clues.length}</em>
+                    </div>
+                    <div className="stage-spotle-grid">
+                      {q.clues.map((c, ci) => {
+                        const shown = ci < visibleClues;
+                        return (
+                          <div key={c.label} className={`stage-spotle-tile${shown ? ' revealed' : ' locked'}`}>
+                            <span className="stage-spotle-lbl">{c.label}</span>
+                            <strong>{shown ? c.value : '???'}</strong>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {trv.revealed && q.factDetail && (
+                      <div className="stage-trivia-fact">{q.factDetail}</div>
+                    )}
+                  </div>
+                ) : q.kind === 'truefalse' ? (
+                  <div className="stage-trivia-tf-box">
+                    {q.hasCover && (
+                      <img src={mediaUrl(q.songId, 'cover')} alt="" className="stage-trivia-tf-thumb" />
+                    )}
+                    <div className="stage-trivia-tf-badge">TRUE OR FALSE?</div>
+                    {trv.revealed && q.factDetail && (
+                      <div className="stage-trivia-fact">{q.factDetail}</div>
+                    )}
+                  </div>
+                ) : q.kind === 'audio' ? (
                   <div className="stage-trivia-audio-viz">
                     <div className="stage-trivia-bars">
                       <span /><span /><span /><span /><span />
@@ -1391,7 +1637,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                 )}
               </div>
 
-              <div className="stage-trivia-options">
+              <div className={`stage-trivia-options${q.kind === 'truefalse' ? ' tf-grid' : ''}`}>
                 {q.options.map((opt, idx) => {
                   const picks = Object.values(trv.answers).filter(a => a.optionIdx === idx).length;
                   const isCorrect = trv.revealed && idx === q.correctIdx;
@@ -1400,7 +1646,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                     <div
                       key={idx}
                       className={`stage-trivia-opt${isCorrect ? ' correct' : ''}${isWrong ? ' dimmed' : ''}`}
-                      style={{ '--ocol': optColors[idx % 4] } as React.CSSProperties}
+                      style={{ '--ocol': optColors[idx % optColors.length] } as React.CSSProperties}
                     >
                       <span className="stage-trivia-letter">{optLetters[idx]}</span>
                       <span className="stage-trivia-opt-txt">{opt}</span>
@@ -1441,15 +1687,39 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                   <i className="bi bi-eye-fill" /> Reveal Answer Now
                 </button>
               ) : (
-                <button type="button" className="stage-big-btn" onClick={() => void api.stageTriviaNext(14)}>
+                <button type="button" className="stage-big-btn" onClick={() => { setTriviaCloseMissClip(null); void api.stageTriviaNext(16); }}>
                   <i className="bi bi-arrow-right-circle-fill" />{' '}
                   {trv.index + 1 >= trv.questions.length ? 'Show Final Podium' : 'Next Question →'}
                 </button>
               )}
-              <button type="button" className="stage-hdr-btn lg" onClick={() => void api.stageMiniGameEnd()}>
+              <button type="button" className="stage-hdr-btn lg" onClick={() => { setTriviaCloseMissClip(null); void api.stageMiniGameEnd(); }}>
                 Exit Trivia
               </button>
             </div>
+
+            {triviaCloseMissClip && (
+              <div className="stage-closemiss-overlay" onClick={() => setTriviaCloseMissClip(null)}>
+                <div className="stage-closemiss-card" onClick={e => e.stopPropagation()}>
+                  <div className="stage-closemiss-head">
+                    <span>🎤 TONY TREBLE: SO CLOSE!</span>
+                    <button type="button" className="icon-btn" onClick={() => setTriviaCloseMissClip(null)}>
+                      <i className="bi bi-x-lg" />
+                    </button>
+                  </div>
+                  <div className="stage-closemiss-frame">
+                    <iframe
+                      title="Close Miss Clip"
+                      src="https://www.youtube.com/embed/5HDgGzI0Pb8?start=23&end=30&autoplay=1&rel=0&controls=0&modestbranding=1"
+                      allow="autoplay; encrypted-media"
+                      allowFullScreen
+                    />
+                  </div>
+                  <div className="stage-closemiss-foot">
+                    Almost had it! Answer: <strong>{triviaCloseMissClip.answer}</strong>
+                  </div>
+                </div>
+              </div>
+            )}
           </main>
         );
       })()}
@@ -1957,21 +2227,29 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
             )}
             <div className={`stage-countdown-card${isIntroStage ? ' intro-stage' : ''}`}>
               <div className="stage-eyebrow">
-                {isIntroStage
-                  ? (isVs ? '⚔️ HEAD-TO-HEAD SHOWDOWN' : isSplit ? '👥 DUET SPOTLIGHT' : '🎤 NOW TAKING THE STAGE')
-                  : 'GET READY TO SING'}
+                {stage.activeMiniGame === 'medley' && stage.medley
+                  ? `⚡ MEDLEY BLITZ · TRACK ${stage.medley.index + 1} OF ${stage.medley.total}`
+                  : isIntroStage
+                    ? (isVs ? '⚔️ HEAD-TO-HEAD SHOWDOWN' : isSplit ? '👥 DUET SPOTLIGHT' : '🎤 NOW TAKING THE STAGE')
+                    : 'GET READY TO SING'}
               </div>
               {playingSong.hasCover && (
                 <img src={mediaUrl(playingSong.id, 'cover')} alt="" className="stage-countdown-cover" />
               )}
               <h1>{playingSong.title}</h1>
               <div className="stage-countdown-artist">{playingSong.artist}</div>
+              {stage.songRecord && (
+                <div className="stage-record-callout">
+                  🏆 Beat <strong>{stage.songRecord.playerName}&apos;s</strong> Stage Record:{' '}
+                  <span>{stage.songRecord.score.toLocaleString()}</span>!
+                </div>
+              )}
               <div className="stage-countdown-singers">
                 {stage.activeSingers.map((s, i) => (
                   <span key={s.playerId} style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
                     {i === 1 && isVs && <span className="stage-countdown-vs">VS</span>}
                     <span className="stage-singer-chip" style={{ '--pcol': s.color } as React.CSSProperties}>
-                      <StageAvatar name={s.name} avatar={s.avatar} avatarUrl={s.avatarUrl} size="sm" />
+                      <StageAvatar name={s.name} avatar={s.avatar} avatarUrl={s.avatarUrl} avatarFrame={s.avatarFrame} size="sm" />
                       {s.name}
                       {isSplit && <em>P{s.part}</em>}
                     </span>
@@ -2086,12 +2364,21 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
         );
       })()}
 
-      {/* PHASE 4B: PURE SHOWTIME RESULTS (no cluttering queue box!) */}
+      {/* PHASE 4B: PURE SHOWTIME RESULTS */}
       {stage.phase === 'results' && stage.results && !(showUpNextScreen && nextQueued && !stage.tournament) && (
         <main className="stage-results-wrap">
           <div className="stage-eyebrow">PERFORMANCE COMPLETE</div>
           <h1 className="stage-results-title">{stage.results.title}</h1>
           <div className="stage-results-artist">{stage.results.artist}</div>
+
+          {stage.results.recordBroken && (
+            <div className="stage-results-trn-pill record-broken">
+              🎉 NEW ALL-TIME STAGE RECORD!
+              {stage.results.previousRecord && (
+                <span> (Beat {stage.results.previousRecord.playerName}&apos;s {stage.results.previousRecord.score.toLocaleString()})</span>
+              )}
+            </div>
+          )}
 
           {stage.results.tournamentChampionName ? (
             <div className="stage-results-trn-pill champion">
@@ -2116,7 +2403,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                   >
                     {winner && <div className="stage-winner-crown">👑 WINNER</div>}
                     <div className="stage-result-head">
-                      <StageAvatar name={entry.name} avatar={entry.avatar} avatarUrl={entry.avatarUrl} size="lg" />
+                      <StageAvatar name={entry.name} avatar={entry.avatar} avatarUrl={entry.avatarUrl} avatarFrame={entry.avatarFrame} size="lg" />
                       <div>
                         <h3>{entry.name}</h3>
                         <span className="stage-rating-tier">{entry.rating}</span>
@@ -2189,9 +2476,101 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                 <i className="bi bi-arrow-repeat" /> Sing Again
               </button>
             )}
+            {stage.settings.partyAwardsEnabled && (stage.sessionSongCount ?? 0) > 0 && (
+              <button
+                type="button"
+                className="stage-hdr-btn lg awards-btn"
+                onClick={() => void api.stageAwardsStart()}
+              >
+                <i className="bi bi-trophy-fill" /> End Night &amp; Party Awards
+              </button>
+            )}
           </div>
         </main>
       )}
+
+      {/* END-OF-NIGHT JACKBOX-STYLE PARTY AWARDS & RECAP CEREMONY */}
+      {stage.phase === 'awards' && stage.awards && (() => {
+        const aw = stage.awards;
+        const cur = aw.awards[aw.index];
+        return (
+          <main className="stage-awards-wrap">
+            {!aw.finished && cur ? (
+              <div key={cur.id} className="stage-award-spotlight" style={{ '--pcol': cur.winnerColor } as React.CSSProperties}>
+                <div className="stage-eyebrow">
+                  UQ STAGE PARTY AWARDS · TROPHY {aw.index + 1} OF {aw.awards.length}
+                </div>
+                <div className="stage-award-icon">{cur.icon}</div>
+                <h1 className="stage-award-title">{cur.title}</h1>
+                <p className="stage-award-sub">{cur.subtitle}</p>
+                <div className="stage-award-winner-card">
+                  <StageAvatar
+                    name={cur.winnerName}
+                    avatar={cur.winnerAvatar}
+                    avatarUrl={cur.winnerAvatarUrl}
+                    avatarFrame={cur.winnerAvatarFrame}
+                    size="lg"
+                  />
+                  <div>
+                    <div className="stage-award-winner-name">{cur.winnerName}</div>
+                    <div className="stage-award-stat">{cur.statLabel}</div>
+                  </div>
+                </div>
+                <div className="stage-results-actions" style={{ marginTop: 22 }}>
+                  <button type="button" className="stage-big-btn gold" onClick={() => void api.stageAwardsNext()}>
+                    <i className="bi bi-arrow-right-circle-fill" />{' '}
+                    {aw.index + 1 >= aw.awards.length ? 'Show Full Night Recap →' : 'Next Award →'}
+                  </button>
+                  <button type="button" className="stage-hdr-btn lg" onClick={() => void api.stagePhase('select')}>
+                    Back to Stage
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="stage-awards-recap">
+                <div className="stage-eyebrow">
+                  END-OF-NIGHT RECAP · {aw.totalSongs} {aw.totalSongs === 1 ? 'SONG' : 'SONGS'} SUNG TONIGHT
+                </div>
+                <h1 className="stage-results-title">🏆 Tonight&apos;s Hall of Fame</h1>
+                {aw.awards.length === 0 ? (
+                  <p className="muted">Sing at least one song to unlock tonight&apos;s Party Awards!</p>
+                ) : (
+                  <div className="stage-awards-grid">
+                    {aw.awards.map(a => (
+                      <div key={a.id} className="stage-award-mini-card" style={{ '--pcol': a.winnerColor } as React.CSSProperties}>
+                        <div className="stage-award-mini-icon">{a.icon}</div>
+                        <div className="stage-award-mini-title">{a.title}</div>
+                        <div className="stage-award-mini-winner">
+                          <StageAvatar
+                            name={a.winnerName}
+                            avatar={a.winnerAvatar}
+                            avatarUrl={a.winnerAvatarUrl}
+                            avatarFrame={a.winnerAvatarFrame}
+                            size="sm"
+                          />
+                          <strong>{a.winnerName}</strong>
+                        </div>
+                        <div className="stage-award-mini-stat">{a.statLabel}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="stage-results-actions" style={{ marginTop: 24 }}>
+                  <button type="button" className="stage-big-btn" onClick={() => void api.stageReset(true)}>
+                    <i className="bi bi-arrow-repeat" /> Start Fresh Party Night
+                  </button>
+                  <button type="button" className="stage-hdr-btn lg" onClick={() => void api.stagePhase('select')}>
+                    <i className="bi bi-music-note-beamed" /> Keep Singing
+                  </button>
+                  <button type="button" className="stage-hdr-btn lg" onClick={() => { void api.stageCloseTv(); onClose(); }}>
+                    <i className="bi bi-box-arrow-left" /> Leave Stage
+                  </button>
+                </div>
+              </div>
+            )}
+          </main>
+        );
+      })()}
 
       {/* Local TV USB / SingStar Mic Setup Drawer */}
       {showMicSetup && (
@@ -2315,91 +2694,220 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
         </div>
       )}
 
-      {/* Inline UQ Stage Settings Modal */}
+      {/* Upgraded Grouped UQ Stage Settings Modal */}
       {showSettingsModal && (
         <div className="modal-backdrop" style={{ zIndex: 95 }} onClick={() => setShowSettingsModal(false)}>
-          <div className="modal" style={{ maxWidth: 500 }} onClick={e => e.stopPropagation()}>
+          <div className="modal stage-settings-modal" style={{ maxWidth: 560 }} onClick={e => e.stopPropagation()}>
             <div className="modal-head">
               <h3><i className="bi bi-sliders" /> UQ Stage Settings</h3>
               <button type="button" className="icon-btn" onClick={() => setShowSettingsModal(false)}>
                 <i className="bi bi-x-lg" />
               </button>
             </div>
-            <div className="body" style={{ paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <label className="setting-row toggle">
-                <div>
-                  <strong>Narrator — Tony Treble</strong>
-                  <div className="muted small">Comedic voiceover, countdowns &amp; post-song roasts</div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={stage.settings.narratorEnabled}
-                  onChange={e => void api.stageSettings({ narratorEnabled: e.target.checked })}
-                />
-              </label>
-
-              <label className="setting-row toggle">
-                <div>
-                  <strong>Stage Mic Monitoring</strong>
-                  <div className="muted small">Hear USB microphones through TV speakers</div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={stage.settings.micMonitorEnabled}
-                  onChange={e => void api.stageSettings({ micMonitorEnabled: e.target.checked })}
-                />
-              </label>
-
-              {stage.settings.micMonitorEnabled && (
-                <label className="field">
-                  <span>Monitor Volume ({Math.round(stage.settings.micMonitorVolume * 100)}%)</span>
+            <div className="body stage-settings-body">
+              <div className="stage-settings-group">
+                <div className="stage-settings-group-title"><i className="bi bi-stars" /> Show &amp; Host</div>
+                <label className="setting-row toggle">
+                  <div>
+                    <strong>Narrator — Tony Treble</strong>
+                    <div className="muted small">Comedic voiceover, trivia hosting, awards &amp; post-song roasts</div>
+                  </div>
                   <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={Math.round(stage.settings.micMonitorVolume * 100)}
-                    onChange={e => void api.stageSettings({ micMonitorVolume: Number(e.target.value) / 100 })}
+                    type="checkbox"
+                    checked={stage.settings.narratorEnabled}
+                    onChange={e => void api.stageSettings({ narratorEnabled: e.target.checked })}
                   />
                 </label>
+
+                <label className="setting-row toggle">
+                  <div>
+                    <strong>Song Select Audio Preview</strong>
+                    <div className="muted small">Auto-play a clip of the highlighted carousel song</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={stage.settings.songPreviewEnabled}
+                    onChange={e => void api.stageSettings({ songPreviewEnabled: e.target.checked })}
+                  />
+                </label>
+
+                <label className={`setting-row toggle${inPlay ? ' setting-locked' : ''}`}>
+                  <div>
+                    <strong>Opening Intro Tutorial</strong>
+                    <div className="muted small">Quick Tony Treble intro before game mode selection</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    disabled={inPlay}
+                    checked={stage.settings.showIntroTutorial}
+                    onChange={e => void api.stageSettings({ showIntroTutorial: e.target.checked })}
+                  />
+                </label>
+
+                <label className={`setting-row toggle${inPlay ? ' setting-locked' : ''}`}>
+                  <div>
+                    <strong>Game Mode Voting</strong>
+                    <div className="muted small">Let phones vote on the game mode instead of scrolling</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    disabled={inPlay}
+                    checked={stage.settings.modeVotingEnabled}
+                    onChange={e => void api.stageSettings({ modeVotingEnabled: e.target.checked })}
+                  />
+                </label>
+              </div>
+
+              <div className="stage-settings-group">
+                <div className="stage-settings-group-title"><i className="bi bi-trophy" /> Party Features &amp; Audience Twists</div>
+                <label className="setting-row toggle">
+                  <div>
+                    <strong>End-of-Night Party Awards</strong>
+                    <div className="muted small">Track session stats for Jackbox-style awards &amp; Party MVP recap</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={stage.settings.partyAwardsEnabled}
+                    onChange={e => void api.stageSettings({ partyAwardsEnabled: e.target.checked })}
+                  />
+                </label>
+
+                <label className="setting-row toggle">
+                  <div>
+                    <strong>Live Audience Twists (Secret Sabotage)</strong>
+                    <div className="muted small">Let non-singing phones trigger 10s Blind Bars, Speed-Up, or Confetti Hype</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={stage.settings.audienceTwistsEnabled}
+                    onChange={e => void api.stageSettings({ audienceTwistsEnabled: e.target.checked })}
+                  />
+                </label>
+              </div>
+
+              <div className="stage-settings-group">
+                <div className="stage-settings-group-title"><i className="bi bi-mic-fill" /> Audio &amp; Mic Sync</div>
+                <div className="stage-cal-banner">
+                  <div>
+                    <strong>TV Audio/Mic Calibration</strong>
+                    <div className="muted small">Current offset: <strong>{latencyMs}ms</strong> — run the 5-second clap test for exact sync</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn primary sm"
+                    onClick={() => {
+                      setShowSettingsModal(false);
+                      setCalResultMs(null);
+                      setCalSamples([]);
+                      setShowCalibration(true);
+                    }}
+                  >
+                    <i className="bi bi-stopwatch" /> Calibrate (5s)
+                  </button>
+                </div>
+
+                <label className="setting-row toggle">
+                  <div>
+                    <strong>Stage Mic Monitoring</strong>
+                    <div className="muted small">Hear USB microphones through TV speakers</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={stage.settings.micMonitorEnabled}
+                    onChange={e => void api.stageSettings({ micMonitorEnabled: e.target.checked })}
+                  />
+                </label>
+
+                {stage.settings.micMonitorEnabled && (
+                  <label className="field">
+                    <span>Monitor Volume ({Math.round(stage.settings.micMonitorVolume * 100)}%)</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={Math.round(stage.settings.micMonitorVolume * 100)}
+                      onChange={e => void api.stageSettings({ micMonitorVolume: Number(e.target.value) / 100 })}
+                    />
+                  </label>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 5-Second Interactive TV + Phone Audio/Mic Calibration Wizard */}
+      {showCalibration && (
+        <div className="modal-backdrop" style={{ zIndex: 96 }} onClick={() => { setCalRunning(false); setShowCalibration(false); }}>
+          <div className="modal stage-cal-modal" style={{ maxWidth: 480 }} onClick={e => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3><i className="bi bi-stopwatch-fill" /> 5-Second Audio/Mic Calibration</h3>
+              <button type="button" className="icon-btn" onClick={() => { setCalRunning(false); setShowCalibration(false); }}>
+                <i className="bi bi-x-lg" />
+              </button>
+            </div>
+            <div className="body" style={{ paddingTop: 12, textAlign: 'center' }}>
+              <p className="muted small" style={{ marginBottom: 14 }}>
+                Clap or tap near your USB mic or active Phone Mic on every beat click (8 beats). We&apos;ll measure your exact round-trip latency and save it automatically!
+              </p>
+
+              <div className="stage-cal-src-row">
+                {(['auto', 'usb', 'phone'] as const).map(src => (
+                  <button
+                    key={src}
+                    type="button"
+                    className={`stage-chip${calSource === src ? ' active' : ''}`}
+                    disabled={calRunning}
+                    onClick={() => setCalSource(src)}
+                  >
+                    {src === 'auto' ? 'Auto (USB + Phone)' : src === 'usb' ? 'USB Mic' : 'Phone Mic'}
+                  </button>
+                ))}
+              </div>
+
+              <div className={`stage-cal-ring${calRunning ? ' pulsing' : ''}`} key={calBeat}>
+                <strong>{calRunning ? `${calBeat} / 8` : `${latencyMs}ms`}</strong>
+                <span>{calRunning ? 'CLAP ON THE BEAT!' : 'Current Offset'}</span>
+              </div>
+
+              <div className="stage-cal-dots">
+                {Array.from({ length: 8 }).map((_, i) => (
+                  <span key={i} className={`stage-cal-dot${i < calBeat ? ' hit' : ''}`} />
+                ))}
+              </div>
+
+              {calSamples.length > 0 && (
+                <div className="muted small" style={{ marginTop: 8 }}>
+                  Captured {calSamples.length} clap{calSamples.length === 1 ? '' : 's'} ({calSamples.join('ms, ')}ms)
+                </div>
               )}
 
-              <label className="setting-row toggle">
-                <div>
-                  <strong>Song Select Audio Preview</strong>
-                  <div className="muted small">Auto-play a clip of the highlighted carousel song</div>
+              {calResultMs !== null && calResultMs >= 0 && (
+                <div className="stage-cal-result ok">
+                  <i className="bi bi-check-circle-fill" /> Calibrated &amp; saved: <strong>{calResultMs}ms</strong>!
                 </div>
-                <input
-                  type="checkbox"
-                  checked={stage.settings.songPreviewEnabled}
-                  onChange={e => void api.stageSettings({ songPreviewEnabled: e.target.checked })}
-                />
-              </label>
+              )}
+              {calResultMs === -1 && (
+                <div className="stage-cal-result warn">
+                  <i className="bi bi-exclamation-triangle-fill" /> Didn&apos;t hear enough claps — make sure your USB mic or Phone Mic is turned on, then try again.
+                </div>
+              )}
 
-              <label className={`setting-row toggle${inPlay ? ' setting-locked' : ''}`}>
-                <div>
-                  <strong>Opening Intro Tutorial</strong>
-                  <div className="muted small">Quick Tony Treble intro before game mode selection</div>
+              <div className="stage-cal-actions">
+                <button
+                  type="button"
+                  className="stage-big-btn"
+                  disabled={calRunning}
+                  onClick={() => setCalRunning(true)}
+                >
+                  <i className="bi bi-play-fill" /> {calRunning ? 'Listening…' : 'Start 5s Clap Test'}
+                </button>
+                <div className="stage-cal-manual">
+                  <button type="button" className="btn sm" onClick={() => changeLatency(-10)}>−10ms</button>
+                  <span className="muted small">Fine-tune</span>
+                  <button type="button" className="btn sm" onClick={() => changeLatency(10)}>+10ms</button>
                 </div>
-                <input
-                  type="checkbox"
-                  disabled={inPlay}
-                  checked={stage.settings.showIntroTutorial}
-                  onChange={e => void api.stageSettings({ showIntroTutorial: e.target.checked })}
-                />
-              </label>
-
-              <label className={`setting-row toggle${inPlay ? ' setting-locked' : ''}`}>
-                <div>
-                  <strong>Game Mode Voting</strong>
-                  <div className="muted small">Let phones vote on the game mode instead of scrolling</div>
-                </div>
-                <input
-                  type="checkbox"
-                  disabled={inPlay}
-                  checked={stage.settings.modeVotingEnabled}
-                  onChange={e => void api.stageSettings({ modeVotingEnabled: e.target.checked })}
-                />
-              </label>
+              </div>
             </div>
           </div>
         </div>
