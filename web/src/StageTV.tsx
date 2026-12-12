@@ -453,7 +453,12 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     if (top) {
       window.setTimeout(() => {
         speakTony(
-          TONY_QUIPS.results(top.name, top.total, sorted.length > 1, runnerUp?.name),
+          TONY_QUIPS.results(top.name, top.total, sorted.length > 1, runnerUp?.name, {
+            maxStreak: top.maxStreak,
+            goldenScore: top.goldenScore,
+            accuracy: top.accuracy,
+            runnerUpScore: runnerUp?.total,
+          }),
           topScore >= 6000 ? 'cheer' : 'sass',
         );
       }, 650);

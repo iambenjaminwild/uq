@@ -248,7 +248,47 @@ export const TONY_QUIPS = {
     return 'Sing it!';
   },
 
-  results: (topName: string, score: number, isDuetOrDuel: boolean, runnerUp?: string) => {
+  results: (
+    topName: string,
+    score: number,
+    isDuetOrDuel: boolean,
+    runnerUp?: string,
+    stats?: { maxStreak?: number; goldenScore?: number; accuracy?: number; runnerUpScore?: number },
+  ) => {
+    const maxStreak = stats?.maxStreak ?? 0;
+    const goldenScore = stats?.goldenScore ?? 0;
+    const accuracy = stats?.accuracy ?? 0;
+    const margin = isDuetOrDuel && runnerUp && stats?.runnerUpScore != null ? score - stats.runnerUpScore : null;
+
+    // Special standout moments: photo finish, huge streak, golden note master, or laser accuracy!
+    if (margin != null && margin > 0 && margin <= 450) {
+      return pickFresh('resultsClose', [
+        `Photo finish! ${topName} edges out ${runnerUp} by just ${margin.toLocaleString()} points! What a battle!`,
+        `Whoa, razor-thin margin! ${topName} steals it from ${runnerUp} by ${margin.toLocaleString()} points!`,
+        `Down to the final syllable! ${topName} takes it over ${runnerUp} with ${score.toLocaleString()} points!`,
+      ]);
+    }
+    if (maxStreak >= 6) {
+      return pickFresh('resultsStreak', [
+        `A ${maxStreak}-line unbroken streak from ${topName}?! ${score.toLocaleString()} points — somebody check if the mic is actually on fire!`,
+        `Unstoppable! ${topName} locked in a massive ${maxStreak}-line streak for ${score.toLocaleString()} points!`,
+        `Pure momentum! ${topName} rattled off ${maxStreak} straight killer lines and finished with ${score.toLocaleString()}!`,
+      ]);
+    }
+    if (goldenScore >= 650) {
+      return pickFresh('resultsGolden', [
+        `Pure twenty-four-karat vocals! ${topName} cashed in ${goldenScore.toLocaleString()} golden bonus points on the way to ${score.toLocaleString()}!`,
+        `Golden note magnet! ${topName} nailed the sparkle bars for ${score.toLocaleString()} total points!`,
+        `Somebody hand ${topName} a gold record — ${goldenScore.toLocaleString()} bonus points on those golden lines!`,
+      ]);
+    }
+    if (accuracy >= 92 && score >= 7500) {
+      return pickFresh('resultsAcc', [
+        `${accuracy} percent accuracy?! ${topName}, are you secretly the original artist? ${score.toLocaleString()} points!`,
+        `Laser-guided pitch! ${topName} hit ${accuracy} percent accuracy for a massive ${score.toLocaleString()}!`,
+      ]);
+    }
+
     if (score >= 8500) {
       return pickFresh('resultsHigh', [
         `Whoa! ${topName} just dropped ${score.toLocaleString()} points! Somebody call a record label!`,

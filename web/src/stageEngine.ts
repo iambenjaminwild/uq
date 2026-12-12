@@ -230,7 +230,10 @@ export class StageScorer {
   private states: PlayerScorerState[];
   private tolerance: number;
   private onVerdict?: (v: StageVerdict) => void;
+  private onGoldenHit?: (singer: StageActiveSinger) => void;
   private lastPhraseAccByPlayer = new Map<string, { idx: number; acc: number; golden: boolean }>();
+  private lastVerdictPhraseByPlayer = new Map<string, number>();
+  private awardedGoldenNotes = new Set<string>();
 
   constructor(opts: {
     singers: StageActiveSinger[];
@@ -238,9 +241,11 @@ export class StageScorer {
     track2: StageTrack;
     difficulty: StageDifficulty;
     onVerdict?: (v: StageVerdict) => void;
+    onGoldenHit?: (singer: StageActiveSinger) => void;
   }) {
     this.tolerance = DIFFICULTY_TOLERANCE[opts.difficulty] ?? 1.0;
     this.onVerdict = opts.onVerdict;
+    this.onGoldenHit = opts.onGoldenHit;
     this.states = opts.singers.map(singer => ({
       singer,
       track: singer.part === 2 ? opts.track2 : opts.track1,
@@ -317,6 +322,17 @@ export class StageScorer {
         }
       }
 
+      // Award golden sparkle chime the instant a golden note completes with >= 55% hit accuracy
+      for (const n of st.track.notes) {
+        if (n.type !== '*' || posS <= n.endS) continue;
+        const gKey = `${st.singer.playerId}:${n.id}`;
+        if (this.awardedGoldenNotes.has(gKey)) continue;
+        this.awardedGoldenNotes.add(gKey);
+        if (n.ticks > 0 && n.hits / n.ticks >= 0.55) {
+          this.onGoldenHit?.(st.singer);
+        }
+      }
+
       // Check completed phrases for USDX Line Bonus (up to 1,000 pts total across all phrases)
       for (const ph of st.track.phrases) {
         if (ph.completed || posS <= ph.endS + 0.08) continue;
@@ -328,7 +344,7 @@ export class StageScorer {
           if (n.type === 'F') continue;
           phTicks += n.ticks;
           phHits += n.hits;
-          if (n.type === '*' && n.ticks > 0 && n.hits / n.ticks >= 0.6) goldenHit = true;
+          if (n.type === '*' && n.ticks > 0 && n.hits / n.ticks >= 0.55) goldenHit = true;
         }
         const acc = phTicks > 0 ? phHits / phTicks : 0;
         ph.accuracy = acc;
@@ -350,40 +366,32 @@ export class StageScorer {
 
         this.lastPhraseAccByPlayer.set(st.singer.playerId, { idx: ph.index, acc, golden: goldenHit });
 
-        if (this.states.length === 1 && phTicks > 0) {
-          const [text, cls] = goldenHit
-            ? ['GOLDEN LINE!', 'gold'] as const
-            : acc >= 0.92 ? ['PERFECT!', 'gold'] as const
-            : acc >= 0.78 ? ['GREAT!', 'good'] as const
-            : acc >= 0.58 ? ['SOLID', 'ok'] as const
-            : acc >= 0.32 ? ['SHAKY…', 'meh'] as const
-            : ['OOPS!', 'bad'] as const;
-          this.onVerdict?.({ id: Date.now() + ph.index, text, cls });
-        }
-      }
-    }
+        // Tasteful milestone-only callouts (never spam every phrase!)
+        if (phTicks > 0) {
+          const multi = this.states.length > 1;
+          const prefix = multi ? `${st.singer.name} · ` : '';
+          const lastV = this.lastVerdictPhraseByPlayer.get(st.singer.playerId) ?? -99;
+          const playerCls = multi ? (st.singer.part === 2 ? 'p2' : 'p1') : 'gold';
 
-    // 2-player head-to-head phrase verdict when both singers complete the same phrase index
-    if (this.states.length === 2) {
-      const a = this.lastPhraseAccByPlayer.get(this.states[0].singer.playerId);
-      const b = this.lastPhraseAccByPlayer.get(this.states[1].singer.playerId);
-      if (a && b && a.idx === b.idx) {
-        this.lastPhraseAccByPlayer.clear();
-        const diff = a.acc - b.acc;
-        if (Math.abs(diff) < 0.05) {
-          this.onVerdict?.({ id: Date.now(), text: 'DEAD HEAT!', cls: 'p0' });
-        } else if (diff > 0) {
-          this.onVerdict?.({
-            id: Date.now(),
-            text: a.golden ? `${this.states[0].singer.name} — GOLDEN LINE!` : `${this.states[0].singer.name} TAKES IT!`,
-            cls: 'p1',
-          });
-        } else {
-          this.onVerdict?.({
-            id: Date.now(),
-            text: b.golden ? `${this.states[1].singer.name} — GOLDEN LINE!` : `${this.states[1].singer.name} TAKES IT!`,
-            cls: 'p2',
-          });
+          let callout: { text: string; cls: StageVerdict['cls'] } | null = null;
+          if (st.streak === 3) {
+            callout = { text: `🔥 ${prefix}3× STREAK!`, cls: 'gold' };
+          } else if (st.streak === 5) {
+            callout = { text: `⚡ ${prefix}5× ON FIRE!`, cls: 'gold' };
+          } else if (st.streak === 8) {
+            callout = { text: `👑 ${prefix}8× UNSTOPPABLE!`, cls: 'gold' };
+          } else if (st.streak >= 10 && st.streak % 5 === 0) {
+            callout = { text: `🌟 ${prefix}${st.streak}× LEGENDARY!`, cls: 'gold' };
+          } else if (goldenHit) {
+            callout = { text: `✨ ${prefix}GOLDEN LINE!`, cls: 'gold' };
+          } else if (acc >= 0.94 && ph.index - lastV >= 3) {
+            callout = { text: `✨ ${prefix}PERFECT!`, cls: playerCls };
+          }
+
+          if (callout) {
+            this.lastVerdictPhraseByPlayer.set(st.singer.playerId, ph.index);
+            this.onVerdict?.({ id: Date.now() + ph.index, text: callout.text, cls: callout.cls });
+          }
         }
       }
     }

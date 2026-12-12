@@ -21,7 +21,7 @@ import {
 } from './stageEngine';
 import type { PitchReading } from './stagePitch';
 import { speakTony, TONY_QUIPS } from './stageNarrator';
-import { playBlindBarsAlert, playPassMicAlert } from './stageSfx';
+import { playBlindBarsAlert, playGoldenSparkle, playPassMicAlert } from './stageSfx';
 
 interface Particle {
   x: number;
@@ -83,6 +83,17 @@ function drawStar(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: numb
     if (i === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   }
+  ctx.closePath();
+}
+
+function drawSparkle(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
+  const ir = r * 0.28;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - r);
+  ctx.quadraticCurveTo(cx + ir, cy - ir, cx + r, cy);
+  ctx.quadraticCurveTo(cx + ir, cy + ir, cx, cy + r);
+  ctx.quadraticCurveTo(cx - ir, cy + ir, cx - r, cy);
+  ctx.quadraticCurveTo(cx - ir, cy - ir, cx, cy - r);
   ctx.closePath();
 }
 
@@ -223,7 +234,10 @@ export function StageSingingCanvas({
           difficulty,
           onVerdict: v => {
             setVerdict(v);
-            window.setTimeout(() => setVerdict(cur => (cur?.id === v.id ? null : cur)), 2100);
+            window.setTimeout(() => setVerdict(cur => (cur?.id === v.id ? null : cur)), 2600);
+          },
+          onGoldenHit: () => {
+            playGoldenSparkle();
           },
         });
         scorerRef.current = scorer;
@@ -433,19 +447,38 @@ export function StageSingingCanvas({
           ctx.restore();
         }
 
-        // Animated glint sweep + star badge on golden notes
-        if (isGolden && nw >= 14) {
-          const glintX = nx + shimmerPhase * nw;
+        // Animated diagonal shimmer + twinkling glitter sparkles on golden notes
+        if (isGolden && nw >= 10) {
+          const glintX = nx + ((shimmerPhase * 1.35) % 1.35 - 0.2) * nw;
           ctx.save();
           drawRoundedRect(ctx, nx, ny, nw, barH, barH / 2);
           ctx.clip();
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-          ctx.fillRect(glintX - 6, ny, 12, barH);
+          const sheen = ctx.createLinearGradient(glintX - 24, ny, glintX + 24, ny + barH);
+          sheen.addColorStop(0, 'rgba(255, 255, 255, 0)');
+          sheen.addColorStop(0.45, 'rgba(255, 253, 224, 0.72)');
+          sheen.addColorStop(0.55, 'rgba(255, 255, 255, 0.9)');
+          sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.fillStyle = sheen;
+          ctx.fillRect(nx, ny, nw, barH);
           ctx.restore();
 
+          // Twinkling 4-point glitter sparkles dancing across & around the golden bar
+          const sparkleCount = Math.max(2, Math.min(6, Math.floor(nw / 24) + 1));
           ctx.save();
+          for (let si = 0; si < sparkleCount; si++) {
+            const frac = (si + 0.5) / sparkleCount;
+            const phase = (nowPerf * 0.0042 + si * 1.9 + n.startS * 2.1) % (Math.PI * 2);
+            const twinkle = 0.2 + 0.8 * Math.pow(0.5 + 0.5 * Math.sin(phase), 2);
+            const sx = nx + nw * frac + Math.sin(phase * 0.6) * 3;
+            const sy = ny + (si % 2 === 0 ? 1 : barH - 1) + Math.cos(phase * 0.8) * 3.5;
+            ctx.globalAlpha = twinkle;
+            ctx.fillStyle = si % 2 === 0 ? '#ffffff' : '#fef08a';
+            drawSparkle(ctx, sx, sy, 3.5 + twinkle * 3.8);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 0.95;
           ctx.fillStyle = '#fef9c3';
-          drawStar(ctx, nx + Math.min(12, nw / 2), ny + barH / 2, 5.5);
+          drawStar(ctx, nx + Math.min(11, nw / 2), ny + barH / 2, 5.2);
           ctx.fill();
           ctx.restore();
         }
@@ -472,17 +505,20 @@ export function StageSingingCanvas({
         const clampedP = Math.max(minP, Math.min(maxP, score.foldedPitch));
         const py = yForPitch(clampedP);
         trail.push({ x: px, y: py, hit: score.hitting, t });
-        if (score.hittingGolden && particlesRef.current.length < 48 && Math.random() < 0.65) {
-          particlesRef.current.push({
-            x: px,
-            y: py,
-            vx: (Math.random() - 0.5) * 3.4,
-            vy: -1.4 - Math.random() * 2.6,
-            life: 1,
-            color: Math.random() < 0.5 ? '#fef08a' : '#facc15',
-            size: 3.5 + Math.random() * 3.5,
-            star: true,
-          });
+        if (score.hittingGolden && particlesRef.current.length < 80 && Math.random() < 0.82) {
+          const palette = ['#ffffff', '#fef9c3', '#fef08a', '#facc15', '#fbbf24'];
+          for (let k = 0; k < 2; k++) {
+            particlesRef.current.push({
+              x: px + (Math.random() - 0.5) * 10,
+              y: py + (Math.random() - 0.5) * 10,
+              vx: (Math.random() - 0.5) * 4.2,
+              vy: -1.2 - Math.random() * 3.0,
+              life: 1,
+              color: palette[Math.floor(Math.random() * palette.length)],
+              size: 3.5 + Math.random() * 4.5,
+              star: Math.random() < 0.75,
+            });
+          }
         }
       }
       const freshTrail = trail.filter(pt => t - pt.t < 1.4 && pt.x <= px + 2 && pt.x >= laneX + padX - 4);

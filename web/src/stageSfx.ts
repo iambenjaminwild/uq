@@ -148,3 +148,22 @@ export function playTriviaReveal(anyCorrect: boolean) {
     tone(ctx, 293.66, t + 0.2, 0.35, 0.13, 'sawtooth');
   }
 }
+
+let lastGoldenSfxAt = 0;
+
+/** Crisp, magical crystalline glitter chime played when a singer nails a golden note/line. */
+export function playGoldenSparkle() {
+  const now = performance.now();
+  if (now - lastGoldenSfxAt < 750) return;
+  lastGoldenSfxAt = now;
+  const ctx = getCtx();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  // Shimmering ascending bell arpeggio (E6 -> G#6 -> B6 -> E7) with delicate high sparkle
+  const sparkleNotes = [1318.51, 1661.22, 1975.53, 2637.02];
+  sparkleNotes.forEach((f, i) => {
+    tone(ctx, f, t + i * 0.045, 0.28 + i * 0.05, 0.075, 'sine');
+    tone(ctx, f * 1.5, t + i * 0.045 + 0.015, 0.18, 0.028, 'triangle');
+  });
+}
+
