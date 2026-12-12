@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   release:
@@ -21,4 +22,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-        run: gh release create "$TAG" --generate-notes --title "$TAG" || gh release view "$TAG"
+        run: |
+          gh release create "$TAG" --generate-notes --title "$TAG" || gh release view "$TAG"
+          # releases made by GITHUB_TOKEN don't cascade release:published —
+          # dispatch the asset builders explicitly so APK + patched USDX attach
+          gh workflow run android.yml -f tag="$TAG" || true
+          gh workflow run usdx-patched.yml -f tag="$TAG" || true

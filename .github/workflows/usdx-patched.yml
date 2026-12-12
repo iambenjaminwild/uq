@@ -125,7 +125,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}"
-          gh release upload "$tag" UltraStarDeluxe-UQ-patched-windows-installer.exe UltraStarDeluxe-UQ-patched-windows-portable.zip --clobber
+          gh release upload "$tag" UltraStarDeluxe-UQ-patched-windows-installer.exe UltraStarDeluxe-UQ-patched-windows-portable.zip --clobber -R "${{ github.repository }}"
 
   build_mac:
     name: Patched USDX (macOS ${{ matrix.cpu_name }})
@@ -234,7 +234,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}"
-          gh release upload "$TAG" "UltraStarDeluxe-UQ-patched-mac-${{ matrix.cpu_filename }}.dmg" --clobber
+          gh release upload "$TAG" "UltraStarDeluxe-UQ-patched-mac-${{ matrix.cpu_filename }}.dmg" --clobber -R "${{ github.repository }}"
 
   build_linux:
     name: Patched USDX (Linux AppImage)
@@ -298,4 +298,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}"
-          gh release upload "$TAG" UltraStarDeluxe-UQ-patched-linux.AppImage --clobber
+          gh release upload "$TAG" UltraStarDeluxe-UQ-patched-linux.AppImage --clobber -R "${{ github.repository }}"

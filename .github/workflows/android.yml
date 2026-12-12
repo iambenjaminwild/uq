@@ -47,4 +47,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}"
-          gh release upload "$TAG" ultraqueue.apk --clobber
+          gh release upload "$TAG" ultraqueue.apk --clobber -R "${{ github.repository }}"
