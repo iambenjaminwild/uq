@@ -621,9 +621,11 @@ export interface ChartNote {
   confidence?: number;
 }
 
+export type ChartPart = 1 | 2 | 'both';
+
 export interface ChartPhrase {
   id: string;
-  part: 1 | 2;
+  part: ChartPart;
   notes: ChartNote[];
 }
 
@@ -957,12 +959,16 @@ export async function buildStructuredChart(opts: {
       if (notes.length) {
         phrases.push({
           id: `p-${li}`,
-          part: opts.duet && li % 2 === 1 ? 2 : 1,
+          part: 1,
           notes,
         });
       }
     });
   }
+
+  const finalPhrases = opts.duet && phrases.length > 1
+    ? smartAutoAssignDuet(phrases, realBpm, gapMs)
+    : phrases;
 
   return {
     source: opts.source,
@@ -970,9 +976,118 @@ export async function buildStructuredChart(opts: {
     pitchAnalyzed: !!pcm,
     bpm: realBpm,
     gapMs,
-    phrases,
+    phrases: finalPhrases,
     rawLyrics: validLines.map(l => l.text).join('\n'),
   };
+}
+
+const phraseNormText = (ph: ChartPhrase) =>
+  ph.notes.map(n => n.text).join('').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * Intelligently assign duet singer parts (1, 2, or 'both'):
+ * - Explicit cues like (Both) / [Both] / All: -> 'both'
+ * - Groups phrases into musical stanzas using timing gaps (>= 2.2s) or 4-line blocks
+ * - Detects repeated chorus/hook stanzas & refrains -> 'both'
+ * - Alternates non-chorus verses cleanly between Singer 1 and Singer 2
+ * - Splits long bridges / ensures both singers always participate
+ */
+export function smartAutoAssignDuet(phrases: ChartPhrase[], bpm = 120, gapMs = 0): ChartPhrase[] {
+  if (phrases.length === 0) return phrases;
+  if (phrases.length === 1) return [{ ...phrases[0], part: 'both' }];
+
+  const spb = 60 / (Math.max(50, Math.min(300, bpm || 120)) * 4 * 4);
+  const startSec = (ph: ChartPhrase) => ph.notes.length ? gapMs / 1000 + ph.notes[0].start * spb : 0;
+  const endSec = (ph: ChartPhrase) => {
+    if (!ph.notes.length) return 0;
+    const last = ph.notes[ph.notes.length - 1];
+    return gapMs / 1000 + (last.start + last.duration) * spb;
+  };
+
+  // Count normalized lyric occurrences to spot chorus lines
+  const norms = phrases.map(phraseNormText);
+  const counts = new Map<string, number>();
+  for (const t of norms) {
+    if (t.length >= 6) counts.set(t, (counts.get(t) ?? 0) + 1);
+  }
+
+  // Compute adaptive stanza break threshold from inter-line gaps
+  const gaps: number[] = [];
+  for (let i = 1; i < phrases.length; i++) {
+    gaps.push(Math.max(0, startSec(phrases[i]) - endSec(phrases[i - 1])));
+  }
+  const sortedGaps = [...gaps].sort((a, b) => a - b);
+  const medianGap = sortedGaps[Math.floor(sortedGaps.length / 2)] ?? 0.4;
+  const stanzaBreakS = Math.min(2.2, Math.max(1.1, medianGap * 2.2));
+
+  // Group into stanzas using musical pauses (or 4-line blocks when evenly spaced)
+  const stanzas: number[][] = [];
+  let cur: number[] = [0];
+  for (let i = 1; i < phrases.length; i++) {
+    const gapS = gaps[i - 1];
+    if (gapS >= stanzaBreakS || cur.length >= 4) {
+      stanzas.push(cur);
+      cur = [i];
+    } else {
+      cur.push(i);
+    }
+  }
+  if (cur.length) stanzas.push(cur);
+
+  // Merge isolated 1-line fragments only if they aren't separated by a long instrumental gap
+  const grouped: number[][] = [];
+  for (const st of stanzas) {
+    const prev = grouped[grouped.length - 1];
+    if (prev && st.length === 1 && prev.length < 4 && startSec(phrases[st[0]]) - endSec(phrases[prev[prev.length - 1]]) < stanzaBreakS) {
+      prev.push(st[0]);
+    } else {
+      grouped.push([...st]);
+    }
+  }
+
+  const parts: ChartPart[] = new Array<ChartPart>(phrases.length).fill(1);
+  let nextVerseSinger: 1 | 2 = 1;
+
+  grouped.forEach((idxs, si) => {
+    // Check if this stanza is a repeated chorus (at least half of its lines repeat elsewhere)
+    const repeated = idxs.filter(i => (counts.get(norms[i]) ?? 0) >= 2).length;
+    const isChorus = repeated >= Math.max(1, Math.ceil(idxs.length * 0.5)) && (grouped.length >= 3 || repeated === idxs.length);
+    const isFinalOutro = si === grouped.length - 1 && grouped.length >= 4 && repeated > 0;
+
+    if (isChorus || isFinalOutro) {
+      for (const i of idxs) parts[i] = 'both';
+    } else if (idxs.length >= 4 && si > 1 && si === grouped.length - 2) {
+      // Bridge: split first half / second half between singers
+      const mid = Math.ceil(idxs.length / 2);
+      idxs.forEach((i, k) => { parts[i] = k < mid ? 1 : 2; });
+    } else {
+      for (const i of idxs) parts[i] = nextVerseSinger;
+      nextVerseSinger = nextVerseSinger === 1 ? 2 : 1;
+    }
+  });
+
+  // Honor explicit "(both)" / "[both]" / "all:" cues or strong refrain lines repeated 3+ times
+  phrases.forEach((ph, i) => {
+    const raw = ph.notes.map(n => n.text).join('');
+    if (/[\(\[]\s*(?:both|all|duet|together)\s*[\)\]]|^\s*(?:both|all)\s*:/i.test(raw)) {
+      parts[i] = 'both';
+    } else if ((counts.get(norms[i]) ?? 0) >= 3 && norms[i].length >= 8) {
+      parts[i] = 'both';
+    }
+  });
+
+  // Safety guarantee: ensure both P1 and P2 actually sing (never degenerate all-P1)
+  const hasP1 = parts.some(p => p === 1 || p === 'both');
+  const hasP2 = parts.some(p => p === 2 || p === 'both');
+  if (!hasP1 || !hasP2) {
+    const mid = Math.ceil(phrases.length / 2);
+    for (let i = 0; i < phrases.length; i++) {
+      if (phrases.length >= 4 && i >= phrases.length - 2) parts[i] = 'both';
+      else parts[i] = i < mid ? 1 : 2;
+    }
+  }
+
+  return phrases.map((ph, i) => ({ ...ph, part: parts[i] }));
 }
 
 /** Parse an existing UltraStar .txt / .ult chart into editable structured phrases. */
@@ -986,14 +1101,14 @@ export function parseUltToStructured(txt: string): {
   phrases: ChartPhrase[];
 } {
   const headers: Record<string, string> = {};
-  const phrases: ChartPhrase[] = [];
+  const rawPhrases: { part: 1 | 2; notes: ChartNote[] }[] = [];
   let curPart: 1 | 2 = 1;
   let curNotes: ChartNote[] = [];
   let duet = false;
 
   const flush = () => {
     if (curNotes.length) {
-      phrases.push({ id: `p-${phrases.length}`, part: curPart, notes: curNotes });
+      rawPhrases.push({ part: curPart, notes: curNotes });
       curNotes = [];
     }
   };
@@ -1007,10 +1122,10 @@ export function parseUltToStructured(txt: string): {
     }
     const trimmed = line.trim();
     if (!trimmed) continue;
-    if (/^P1:?$/i.test(trimmed)) { flush(); curPart = 1; duet = true; continue; }
-    if (/^P2:?$/i.test(trimmed)) { flush(); curPart = 2; duet = true; continue; }
+    if (/^P\s*1:?$/i.test(trimmed)) { flush(); curPart = 1; duet = true; continue; }
+    if (/^P\s*2:?$/i.test(trimmed)) { flush(); curPart = 2; duet = true; continue; }
     if (trimmed.startsWith('-')) { flush(); continue; }
-    if (trimmed === 'E') { flush(); break; }
+    if (trimmed === 'E' || trimmed.startsWith('E ')) { flush(); break; }
     const m = /^([:*FRG])\s+(-?\d+)\s+(\d+)\s+(-?\d+)\s(.*)$/.exec(line);
     if (m) {
       const type = (m[1] === '*' ? '*' : m[1] === 'F' ? 'F' : ':') as ':' | '*' | 'F';
@@ -1025,6 +1140,33 @@ export function parseUltToStructured(txt: string): {
   }
   flush();
 
+  // Sort chronologically and merge simultaneous identical P1+P2 phrases into part='both'
+  const phrases: ChartPhrase[] = [];
+  if (duet) {
+    rawPhrases.sort((a, b) => (a.notes[0]?.start ?? 0) - (b.notes[0]?.start ?? 0) || a.part - b.part);
+    const normPh = (ns: ChartNote[]) => ns.map(n => n.text).join('').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    for (const rp of rawPhrases) {
+      const prev = phrases[phrases.length - 1];
+      if (
+        prev &&
+        prev.part !== 'both' &&
+        prev.part !== rp.part &&
+        prev.notes.length &&
+        rp.notes.length &&
+        Math.abs(prev.notes[0].start - rp.notes[0].start) <= 2 &&
+        normPh(prev.notes) === normPh(rp.notes)
+      ) {
+        prev.part = 'both';
+        continue;
+      }
+      phrases.push({ id: `p-${phrases.length}`, part: rp.part, notes: rp.notes });
+    }
+  } else {
+    rawPhrases.forEach((rp, idx) => {
+      phrases.push({ id: `p-${idx}`, part: rp.part, notes: rp.notes });
+    });
+  }
+
   const rawBpm = parseFloat((headers['BPM'] || '480').replace(',', '.'));
   const realBpm = Number.isFinite(rawBpm) ? (rawBpm > 240 ? rawBpm / 4 : rawBpm) : 120;
   const gapMs = parseFloat((headers['GAP'] || '0').replace(',', '.')) || 0;
@@ -1038,6 +1180,40 @@ export function parseUltToStructured(txt: string): {
     duetP2: headers['DUETSINGERP2'] || 'P2',
     phrases,
   };
+}
+
+function serializePhraseBody(phrases: ChartPhrase[], duet: boolean): string[] {
+  const body: string[] = [];
+  const emitPart = (partPhrases: ChartPhrase[]) => {
+    const ordered = [...partPhrases]
+      .filter(ph => ph.notes.length > 0)
+      .sort((a, b) => (a.notes[0]?.start ?? 0) - (b.notes[0]?.start ?? 0));
+    ordered.forEach((ph, idx) => {
+      const sorted = [...ph.notes].sort((a, b) => a.start - b.start);
+      for (const n of sorted) {
+        body.push(`${n.type} ${Math.round(n.start)} ${Math.max(1, Math.round(n.duration))} ${Math.round(n.pitch)} ${n.text}`);
+      }
+      if (idx < ordered.length - 1 && sorted.length) {
+        const last = sorted[sorted.length - 1];
+        const nextFirst = ordered[idx + 1].notes[0];
+        const breakBeat = nextFirst
+          ? Math.max(last.start + last.duration, Math.floor((last.start + last.duration + nextFirst.start) / 2))
+          : last.start + last.duration + 1;
+        body.push(`- ${breakBeat}`);
+      }
+    });
+  };
+
+  if (duet) {
+    const p1 = phrases.filter(p => p.part === 1 || p.part === 'both');
+    const p2 = phrases.filter(p => p.part === 2 || p.part === 'both');
+    if (p1.length) { body.push('P1'); emitPart(p1); }
+    if (p2.length) { body.push('P2'); emitPart(p2); }
+  } else {
+    emitPart(phrases);
+  }
+  body.push('E');
+  return body;
 }
 
 /** Serialize structured phrases + metadata into valid UltraStar Deluxe .txt format. */
@@ -1074,34 +1250,81 @@ export function serializeStructuredToUlt(opts: {
     opts.comment ? `#COMMENT:${opts.comment}` : null,
   ].filter(Boolean).join('\n');
 
-  const body: string[] = [];
-  const emitPart = (partPhrases: ChartPhrase[]) => {
-    partPhrases.forEach((ph, idx) => {
-      const sorted = [...ph.notes].sort((a, b) => a.start - b.start);
-      for (const n of sorted) {
-        body.push(`${n.type} ${Math.round(n.start)} ${Math.max(1, Math.round(n.duration))} ${Math.round(n.pitch)} ${n.text}`);
-      }
-      if (idx < partPhrases.length - 1 && sorted.length) {
-        const last = sorted[sorted.length - 1];
-        const nextFirst = partPhrases[idx + 1].notes[0];
-        const breakBeat = nextFirst
-          ? Math.max(last.start + last.duration, Math.floor((last.start + last.duration + nextFirst.start) / 2))
-          : last.start + last.duration + 1;
-        body.push(`- ${breakBeat}`);
-      }
-    });
-  };
-
-  if (opts.duet) {
-    const p1 = opts.phrases.filter(p => p.part !== 2);
-    const p2 = opts.phrases.filter(p => p.part === 2);
-    if (p1.length) { body.push('P1'); emitPart(p1); }
-    if (p2.length) { body.push('P2'); emitPart(p2); }
-  } else {
-    emitPart(opts.phrases);
-  }
-  body.push('E');
+  const body = serializePhraseBody(opts.phrases, !!opts.duet);
   return header + '\n' + body.join('\n') + '\n';
+}
+
+/**
+ * Rewrite an existing .txt/.ult file with updated metadata headers and structured
+ * phrases while preserving untouched headers (#MP3, #AUDIO, #COVER, #VIDEO, #VIDEOGAP, etc.).
+ */
+export function mergeEditableUlt(
+  originalTxt: string,
+  opts: {
+    meta: Partial<Record<'artist' | 'title' | 'album' | 'year' | 'genre' | 'language' | 'edition' | 'tags' | 'creator' | 'comment', string>>;
+    bpm: number;
+    gapMs: number;
+    duet: boolean;
+    duetP1?: string;
+    duetP2?: string;
+    phrases: ChartPhrase[];
+  },
+): string {
+  const existingHeaders: [string, string][] = [];
+  const seen = new Set<string>();
+  for (const raw of originalTxt.split(/\r?\n/)) {
+    const line = raw.replace(/^\uFEFF/, '');
+    if (!line.startsWith('#')) continue;
+    const c = line.indexOf(':');
+    if (c <= 0) continue;
+    const key = line.slice(1, c).trim().toUpperCase();
+    const val = line.slice(c + 1).trim();
+    if (!seen.has(key)) {
+      seen.add(key);
+      existingHeaders.push([key, val]);
+    }
+  }
+
+  const realBpm = Math.max(50, Math.min(300, opts.bpm || 120));
+  const ultBpm = Math.round(realBpm * 4 * 100) / 100;
+  const overrides = new Map<string, string | null>([
+    ['BPM', String(ultBpm)],
+    ['GAP', String(Math.round(Math.max(0, opts.gapMs || 0)))],
+    ['DUETSINGERP1', opts.duet ? (opts.duetP1?.trim() || 'P1') : null],
+    ['DUETSINGERP2', opts.duet ? (opts.duetP2?.trim() || 'P2') : null],
+  ]);
+
+  const mapFields: [keyof typeof opts.meta, string][] = [
+    ['artist', 'ARTIST'], ['title', 'TITLE'], ['album', 'ALBUM'], ['year', 'YEAR'],
+    ['genre', 'GENRE'], ['language', 'LANGUAGE'], ['edition', 'EDITION'],
+    ['tags', 'TAGS'], ['creator', 'CREATOR'], ['comment', 'COMMENT'],
+  ];
+  for (const [k, tag] of mapFields) {
+    if (opts.meta[k] !== undefined) {
+      const v = String(opts.meta[k] ?? '').trim();
+      overrides.set(tag, v || null);
+    }
+  }
+
+  const headerLines: string[] = [];
+  const written = new Set<string>();
+  for (const [key, val] of existingHeaders) {
+    if (overrides.has(key)) {
+      const next = overrides.get(key);
+      written.add(key);
+      if (next !== null && next !== '') headerLines.push(`#${key}:${next}`);
+    } else {
+      headerLines.push(`#${key}:${val}`);
+    }
+  }
+  for (const [key, val] of overrides.entries()) {
+    if (!written.has(key) && val !== null && val !== '') {
+      headerLines.push(`#${key}:${val}`);
+    }
+  }
+
+  const body = serializePhraseBody(opts.phrases, opts.duet);
+  return headerLines.join('\n') + '\n' + body.join('\n') + '\n';
 }
 
 /**
@@ -1127,7 +1350,7 @@ export function chartFromLines(opts: {
   const introBeats = 4;
   const block = Math.max(4, Math.floor((totalBeats - introBeats) / Math.max(1, lines.length)));
 
-  const phrases: ChartPhrase[] = lines.map((line, li) => {
+  const basePhrases: ChartPhrase[] = lines.map((line, li) => {
     const syls = lineToSyllables(line);
     const per = Math.max(2, Math.floor(block / Math.max(1, syls.length)));
     let beat = introBeats + li * block;
@@ -1136,8 +1359,12 @@ export function chartFromLines(opts: {
       beat += per;
       return n;
     });
-    return { id: `p-${li}`, part: opts.duet && li % 2 === 1 ? 2 : 1, notes };
+    return { id: `p-${li}`, part: 1, notes };
   });
+
+  const phrases = opts.duet && basePhrases.length > 1
+    ? smartAutoAssignDuet(basePhrases, realBpm, gapMs)
+    : basePhrases;
 
   return serializeStructuredToUlt({
     artist: opts.artist, title: opts.title, album: opts.album,

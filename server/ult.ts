@@ -291,9 +291,30 @@ export function timedLyrics(ultPath: string): TimedLyrics {
     }
   }
   flush();
-  // Duet charts list P1 then P2 sequentially; sort lines chronologically so sync works seamlessly
+  // Duet charts list P1 then P2 sequentially; sort lines chronologically and merge simultaneous P1+P2 lines into part=3 (Both)
   if (lines.some(l => l.part)) {
-    lines.sort((a, b) => a.t - b.t);
+    lines.sort((a, b) => a.t - b.t || (a.part ?? 0) - (b.part ?? 0));
+    const merged: TimedLyrics['lines'] = [];
+    const normTxt = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    for (const ln of lines) {
+      const prev = merged[merged.length - 1];
+      if (
+        prev &&
+        prev.part &&
+        ln.part &&
+        prev.part !== ln.part &&
+        prev.part !== 3 &&
+        Math.abs(prev.t - ln.t) <= 0.25 &&
+        normTxt(prev.text) === normTxt(ln.text)
+      ) {
+        prev.part = 3;
+        prev.endT = Math.max(prev.endT ?? prev.t, ln.endT ?? ln.t);
+        continue;
+      }
+      merged.push(ln);
+    }
+    lines.length = 0;
+    lines.push(...merged);
   }
   return {
     lines,
@@ -305,7 +326,7 @@ export function timedLyrics(ultPath: string): TimedLyrics {
 export function setTxtBackupDir(dir: string) { txtBackupDir = dir; }
 
 /** One-time copy of the pristine .txt before UltraQueue ever rewrites it. */
-function backupOriginal(ultPath: string) {
+export function backupOriginal(ultPath: string) {
   if (!txtBackupDir) return;
   try {
     const dest = path.join(txtBackupDir, ultPath.replace(/[/\\:]/g, '__'));

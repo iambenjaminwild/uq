@@ -262,10 +262,34 @@ export interface ChartNote {
   confidence?: number;
 }
 
+export type ChartPart = 1 | 2 | 'both';
+
 export interface ChartPhrase {
   id: string;
-  part: 1 | 2;
+  part: ChartPart;
   notes: ChartNote[];
+}
+
+export interface EditableSongChart {
+  meta: {
+    artist: string;
+    title: string;
+    album: string;
+    year: string;
+    genre: string;
+    language: string;
+    edition: string;
+    tags: string;
+    creator: string;
+    comment: string;
+  };
+  bpm: number;
+  gapMs: number;
+  duet: boolean;
+  duetP1: string;
+  duetP2: string;
+  phrases: ChartPhrase[];
+  rawTxt: string;
 }
 
 export interface GeneratedChart {
@@ -340,7 +364,7 @@ export function songMatchKey(artist: string, title: string): string {
 
 export function primaryArtist(s: string): string {
   const c = cleanName(s);
-  return c.split(/\s+(?:[Ff]eat\.?|[Ff]eaturing|[Ff]t\.|[Vv]s\.?|x|[Ww]ith)\s+/)[0].trim() || c;
+  return c.split(/\s+(?:[Ff]eat\.?|[Ff]eaturing|[Ff]t\.|[Vv]s\.?|x|[Ww]ith|&)\s+/)[0].trim() || c;
 }
 
 export interface StoreStatus {
@@ -583,13 +607,27 @@ export const api = {
   videoSearch: (id: string) =>
     req<{ results: VideoCandidate[]; current: string | null; audioSeconds: number | null }>('GET', `/api/library/${encodeURIComponent(id)}/video-search`),
   setVideo: (id: string, ytid: string, download: boolean) =>
-    req<{ ok: boolean }>('POST', `/api/library/${encodeURIComponent(id)}/video`, { ytid, download }),
+    req<{ ok: boolean; song?: Song }>('POST', `/api/library/${encodeURIComponent(id)}/video`, { ytid, download }),
   song: (id: string) => req<Song>('GET', `/api/library/${encodeURIComponent(id)}`),
   rescan: () => req<{ songs: number; ms: number }>('POST', '/api/rescan'),
   updates: (force?: boolean) => req<UpdateCheck>('GET', `/api/updates${force ? '?force=1' : ''}`),
   installUpdate: () => req<{ started: boolean; error?: string }>('POST', '/api/updates/install'),
   updateSong: (id: string, fields: Record<string, string>) =>
     req<{ ok: boolean; song: Song }>('PUT', `/api/library/${encodeURIComponent(id)}`, fields),
+  songChart: (id: string) =>
+    req<EditableSongChart>('GET', `/api/library/${encodeURIComponent(id)}/chart`),
+  saveSongChart: (id: string, body: {
+    meta?: Partial<EditableSongChart['meta']>;
+    bpm?: number;
+    gapMs?: number;
+    duet?: boolean;
+    duetP1?: string;
+    duetP2?: string;
+    phrases?: ChartPhrase[];
+    rawTxt?: string;
+  }) => req<{ ok: boolean; song: Song }>('PUT', `/api/library/${encodeURIComponent(id)}/chart`, body),
+  analyzeSongLyrics: (id: string, body: { text: string; bpm?: number; gapMs?: number; duet?: boolean }) =>
+    req<GeneratedChart>('POST', `/api/library/${encodeURIComponent(id)}/analyze-lyrics`, body),
   deleteSong: (id: string) => req<{ ok: boolean }>('DELETE', `/api/library/${encodeURIComponent(id)}`),
   fixCover: (id: string) => req<{ ok: boolean; source: string }>('POST', `/api/library/${encodeURIComponent(id)}/fix-cover`),
   applyMusicbrainz: (id: string, url: string) =>

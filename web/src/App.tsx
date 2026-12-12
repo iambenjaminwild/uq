@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
 import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters } from './api';
 import { ImportWizard } from './ImportWizard';
+import { SongEditorModal } from './SongEditorModal';
 import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
 import { getSocket, useParty, useUsdxNowPlaying, useHost, type UsdxNow } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
@@ -34,6 +35,9 @@ function hasScrolledAncestor(target: EventTarget | null, boundary: HTMLElement |
 
 function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.TouchEvent) => boolean) {
   const startY = useRef<number | null>(null);
+  const startX = useRef<number>(0);
+  const dragActive = useRef(false);
+  const dragYRef = useRef(0);
   const last = useRef({ y: 0, t: 0 });
   const [dragY, setDragY] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -42,18 +46,18 @@ function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.
   const timer = useRef<number | undefined>(undefined);
   // iOS Safari: React touch listeners are passive, so the native scroller
   // (rubber-band / scroll chaining) can steal a downward drag that starts at
-  // the top. A non-passive listener claims the gesture while the sheet drags.
+  // the top. A non-passive listener claims the gesture ONLY once a clear
+  // vertical downward drag is established.
   const sheetEl = useRef<HTMLElement | null>(null);
   const blockNative = useRef((ev: TouchEvent) => {
-    if (startY.current == null || !sheetEl.current) return;
+    if (startY.current == null || !sheetEl.current || !ev.touches.length) return;
     if (hasScrolledAncestor(ev.target, sheetEl.current)) return;
-    // Only claim sustained downward drags — preventing touchmove (even a few
-    // px of thumb jitter) cancels click synthesis, which made sheet buttons
-    // dead on real devices. Require 12px of travel AND a downward latest
-    // move so a wobbly-but-upward finger still registers as a tap.
     const dy = ev.touches[0].clientY - startY.current;
+    const dx = Math.abs(ev.touches[0].clientX - startX.current);
     const stillDown = ev.touches[0].clientY > last.current.y + 1;
-    if (dy > 12 && stillDown && sheetEl.current.scrollTop <= 0 && ev.cancelable) ev.preventDefault();
+    if ((dragActive.current || (dy > 14 && dy > dx * 1.2 && stillDown)) && sheetEl.current.scrollTop <= 0 && ev.cancelable) {
+      ev.preventDefault();
+    }
   });
   const release = () => {
     sheetEl.current?.removeEventListener('touchmove', blockNative.current);
@@ -62,12 +66,12 @@ function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.
   useEffect(() => () => { clearTimeout(timer.current); release(); }, []);
 
   const dismiss = () => {
+    dragActive.current = false;
+    dragYRef.current = 0;
     // slide the sheet fully off-screen before unmounting — no hard cut
     setDragY(window.innerHeight + 60);
     timer.current = window.setTimeout(() => {
       onCloseRef.current();
-      // reset so the next open starts on-screen — the state lives in the
-      // hook and would otherwise keep the slide-off offset forever
       setDragY(0);
       setDragging(false);
     }, 210);
@@ -78,8 +82,6 @@ function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.
     sheetStyle: {
       transform: dragY ? `translateY(${dragY}px)` : undefined,
       transition: dragging ? 'none' : 'transform .21s cubic-bezier(.2,.85,.3,1)',
-      // only hint during the drag — a standing will-change:transform makes this
-      // element a containing block and traps position:fixed children inside it
       willChange: dragging ? 'transform' : undefined,
     } as CSSProperties,
     backdropStyle: {
@@ -88,36 +90,71 @@ function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.
     } as CSSProperties,
     handlers: {
       onTouchStart: (e: React.TouchEvent) => {
+        dragActive.current = false;
+        dragYRef.current = 0;
         if (hasScrolledAncestor(e.target, e.currentTarget as HTMLElement)) {
-          startY.current = null; setDragging(false); return;
+          startY.current = null; return;
         }
-        if (canStart && !canStart(e)) { startY.current = null; setDragging(false); return; }
+        if (canStart && !canStart(e)) { startY.current = null; return; }
         startY.current = e.touches[0].clientY;
+        startX.current = e.touches[0].clientX;
         last.current = { y: startY.current, t: e.timeStamp };
         release();
         sheetEl.current = e.currentTarget as HTMLElement;
         sheetEl.current.addEventListener('touchmove', blockNative.current, { passive: false });
-        setDragging(true);
       },
       onTouchMove: (e: React.TouchEvent) => {
         if (startY.current == null) return;
         const dy = e.touches[0].clientY - startY.current;
-        // disarm on clear upward intent — otherwise reversing mid-scroll lets
-        // the sheet hijack the native scroller and the page jumps ("goes funny")
-        if (dy < -8) { startY.current = null; setDragY(0); setDragging(false); release(); return; }
+        const dx = Math.abs(e.touches[0].clientX - startX.current);
+        if (!dragActive.current) {
+          // Disarm immediately on upward scroll or horizontal gesture so native scroll never stutters
+          if (dy < -6 || (dx > 10 && dx > Math.abs(dy))) {
+            startY.current = null; release(); return;
+          }
+          if (dy <= 12 || dy < dx * 1.2) return;
+          if (hasScrolledAncestor(e.target, e.currentTarget as HTMLElement)) {
+            startY.current = null; release(); return;
+          }
+          dragActive.current = true;
+          setDragging(true);
+        } else if (dy < -8) {
+          dragActive.current = false;
+          dragYRef.current = 0;
+          startY.current = null;
+          setDragY(0);
+          setDragging(false);
+          release();
+          return;
+        }
+        const nextY = Math.max(0, dy - 12);
         last.current = { y: e.touches[0].clientY, t: e.timeStamp };
-        setDragY(Math.max(0, dy));
+        dragYRef.current = nextY;
+        setDragY(nextY);
       },
       onTouchEnd: (e: React.TouchEvent) => {
-        setDragging(false);
-        if (startY.current == null) return;
-        const v = (e.changedTouches[0].clientY - last.current.y)
-          / Math.max(1, e.timeStamp - last.current.t);
-        if (dragY > threshold || v > 0.4) dismiss(); else setDragY(0);
+        const wasDragging = dragActive.current;
+        const curY = dragYRef.current;
+        dragActive.current = false;
+        dragYRef.current = 0;
+        const hadStart = startY.current != null;
         startY.current = null;
         release();
+        if (!wasDragging) return;
+        setDragging(false);
+        if (!hadStart) return;
+        const v = (e.changedTouches[0].clientY - last.current.y)
+          / Math.max(1, e.timeStamp - last.current.t);
+        if (curY > threshold || v > 0.4) dismiss(); else setDragY(0);
       },
-      onTouchCancel: () => { setDragging(false); setDragY(0); startY.current = null; release(); },
+      onTouchCancel: () => {
+        const wasDragging = dragActive.current;
+        dragActive.current = false;
+        dragYRef.current = 0;
+        startY.current = null;
+        release();
+        if (wasDragging) { setDragging(false); setDragY(0); }
+      },
     },
   };
 }
@@ -490,7 +527,11 @@ export default function App() {
   // light refresh — mutations (delete/edit/link/import) already changed server state,
   // so skip the full disk rescan
   const refreshLibrary = () => api.library()
-    .then(r => setSongs(r.songs.filter((s): s is Song => !!s)))
+    .then(r => {
+      const next = r.songs.filter((s): s is Song => !!s);
+      setSongs(next);
+      setSelected(cur => cur ? (next.find(s => s.id === cur.id) ?? cur) : null);
+    })
     .catch(() => {});
 
   useEffect(() => {
@@ -1541,18 +1582,41 @@ function YouTubePreview({ videoId }: { videoId: string }) {
   );
 }
 
-/** Fetches and shows full song lyrics (lyrics.ovh), with Genius/Lyrics.com fallbacks. */
-function LyricsBox({ song }: { song: Song }) {
+/** Main collapsible lyrics panel at the top of Song Details — shows synced karaoke chart lyrics first, with plain-chart and online fallbacks. */
+function LyricsBox({ song, timed, plainLyrics, playerActive, playerPlaying, liveMediaSec, activeLyricIdx, onPlayFull, onSeekMedia }: {
+  song: Song;
+  timed: TimedLineItem[] | null;
+  plainLyrics: string[];
+  playerActive: boolean;
+  playerPlaying: boolean;
+  liveMediaSec: number;
+  activeLyricIdx: number;
+  onPlayFull: () => void;
+  onSeekMedia?: (sec: number) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<'idle' | 'loading' | 'ok' | 'err'>('idle');
   const [text, setText] = useState('');
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const hasTimed = !!(timed && timed.length > 0);
+  const hasPlain = plainLyrics.length > 0;
   const q = `${song.artist} ${song.title}`.replace(/\s+/g, ' ').trim();
   const path = `${encodeURIComponent(song.artist)}/${encodeURIComponent(song.title)}`;
+
+  useEffect(() => {
+    setResult('idle');
+    setText('');
+  }, [song.id]);
+
+  useEffect(() => {
+    if (!open || !playerActive || !playerPlaying || activeLyricIdx < 0) return;
+    listRef.current?.children[activeLyricIdx]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [open, playerActive, playerPlaying, activeLyricIdx]);
 
   const toggle = () => {
     const next = !open;
     setOpen(next);
-    if (next && result === 'idle') {
+    if (next && !hasTimed && !hasPlain && result === 'idle') {
       setResult('loading');
       fetch(`https://api.lyrics.ovh/v1/${path}`)
         .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
@@ -1564,26 +1628,74 @@ function LyricsBox({ song }: { song: Song }) {
     }
   };
 
+  const count = hasTimed ? timed!.length : hasPlain ? plainLyrics.length : 0;
+  const hint = open
+    ? (hasTimed && song.hasAudio ? 'tap a line to jump · collapse' : 'tap to collapse')
+    : hasTimed
+      ? `${count} lines · synced`
+      : hasPlain
+        ? `${count} lines`
+        : 'fetch online';
+
   return (
     <div className={`lyrics-box ${open ? 'open' : ''}`}>
-      <button className="accordion-head" onClick={toggle}>
+      <button type="button" className="accordion-head" onClick={toggle}>
         <i className="bi bi-text-paragraph" />
         <span className="accordion-label">Lyrics</span>
-        <span className="accordion-hint">{open ? 'tap to collapse' : 'fetched online'}</span>
+        {hasTimed && playerActive && (
+          <span className="accordion-sync-pill">
+            <i className="bi bi-soundwave" /> {playerPlaying ? 'live' : 'synced'}
+          </span>
+        )}
+        <span className="accordion-hint">{hint}</span>
         <i className={`bi ${open ? 'bi-chevron-down' : 'bi-chevron-right'} accordion-chev`} />
       </button>
       {open && (
-        <div className="lyrics-fetch">
-          {result === 'loading' && <span className="muted small">Searching for lyrics…</span>}
-          {result === 'err' && (
-            <span className="muted small">
-              No lyrics found — try{' '}
-              <a href={`https://genius.com/search?q=${encodeURIComponent(q)}`} target="_blank" rel="noreferrer">Genius</a>
-              {' or '}
-              <a href={`https://search.lyrics.com/?keyword=${encodeURIComponent(q)}`} target="_blank" rel="noreferrer">Lyrics.com</a>
-            </span>
+        <div className="lyrics-box-body">
+          {hasTimed ? (
+            <div className={`lyrics${playerActive ? ' synced' : ''}`} ref={listRef}>
+              {timed!.slice(0, 500).map((lineObj, i) => {
+                const isAct = playerActive && i === activeLyricIdx;
+                const isPast = playerActive && activeLyricIdx >= 0 && i < activeLyricIdx;
+                const canSeek = song.hasAudio && !!onSeekMedia;
+                return (
+                  <div
+                    key={i}
+                    className={`lyric-line${isAct ? ' active' : isPast ? ' past' : ''}${lineObj.part ? ` part${lineObj.part}` : ''}${canSeek ? ' seekable' : ''}`}
+                    onClick={canSeek ? () => {
+                      if (!playerActive) {
+                        onPlayFull();
+                        window.setTimeout(() => onSeekMedia?.(lineObj.t), 200);
+                      } else {
+                        onSeekMedia?.(lineObj.t);
+                      }
+                    } : undefined}
+                  >
+                    <KaraokeLine line={lineObj} posS={liveMediaSec} isActive={isAct} />
+                  </div>
+                );
+              })}
+              {timed!.length > 500 && <div className="lyric-line" style={{ color: 'var(--muted)' }}>… {timed!.length - 500} more lines</div>}
+            </div>
+          ) : hasPlain ? (
+            <div className="lyrics">
+              {plainLyrics.slice(0, 500).map((l, i) => <div key={i} className="lyric-line">{l}</div>)}
+              {plainLyrics.length > 500 && <div className="lyric-line" style={{ color: 'var(--muted)' }}>… {plainLyrics.length - 500} more lines</div>}
+            </div>
+          ) : (
+            <div className="lyrics-fetch">
+              {result === 'loading' && <span className="muted small">Searching for lyrics…</span>}
+              {result === 'err' && (
+                <span className="muted small">
+                  No lyrics found — try{' '}
+                  <a href={`https://genius.com/search?q=${encodeURIComponent(q)}`} target="_blank" rel="noreferrer">Genius</a>
+                  {' or '}
+                  <a href={`https://search.lyrics.com/?keyword=${encodeURIComponent(q)}`} target="_blank" rel="noreferrer">Lyrics.com</a>
+                </span>
+              )}
+              {result === 'ok' && <pre className="lyrics-text">{text}</pre>}
+            </div>
           )}
-          {result === 'ok' && <pre className="lyrics-text">{text}</pre>}
         </div>
       )}
     </div>
@@ -2319,10 +2431,7 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
   const shellRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const swipe = useSwipeDown(onClose, 90, e =>
-    (e.target as HTMLElement).closest('.sheet-grip-zone, .settings-modal-head') != null ||
-    ((!shellRef.current || shellRef.current.scrollTop <= 0) &&
-      (!contentRef.current || contentRef.current.scrollTop <= 0) &&
-      (!modalRef.current || modalRef.current.scrollTop <= 0)));
+    (e.target as HTMLElement).closest('.sheet-grip-zone, .settings-modal-head') != null);
 
   useEffect(() => {
     shellRef.current?.scrollTo({ top: 0 });
@@ -5753,7 +5862,7 @@ function KaraokeLine({ line, posS, isActive }: { line: TimedLineItem; posS: numb
 }
 
 /** Local song video player with playsInline + automatic H.264/AAC compat fallback on error. */
-function SongVideoPlayer({ songId, poster }: { songId: string; poster?: string }) {
+function SongVideoPlayer({ songId, poster, cacheKey }: { songId: string; poster?: string; cacheKey?: string | number }) {
   const [compat, setCompat] = useState(false);
   const [converting, setConverting] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -5761,10 +5870,13 @@ function SongVideoPlayer({ songId, poster }: { songId: string; poster?: string }
     setCompat(false);
     setConverting(false);
     setFailed(false);
-  }, [songId]);
+  }, [songId, cacheKey]);
 
   const baseUrl = mediaUrl(songId, 'video');
-  const src = compat ? `${baseUrl}?compat=1` : baseUrl;
+  const params: string[] = [];
+  if (compat) params.push('compat=1');
+  if (cacheKey) params.push(`v=${encodeURIComponent(String(cacheKey))}`);
+  const src = params.length ? `${baseUrl}?${params.join('&')}` : baseUrl;
 
   if (failed) {
     return (
@@ -6304,6 +6416,15 @@ function ViewSwitch({ value, onChange, modes }: { value: ViewMode; onChange: (v:
   );
 }
 
+function ActionSheetRow({ icon, label, onClick, active }: { icon: string; label: string; onClick: () => void; active?: boolean }) {
+  return (
+    <button type="button" className={`settings-menu-row ${active ? 'active' : ''}`} onClick={onClick}>
+      <i className={`bi ${icon}`} />
+      <span className="grow"><strong>{label}</strong></span>
+    </button>
+  );
+}
+
 /** Bottom action sheet from long-pressing a carousel card. */
 function SongActionSheet({ song, fav, playlists, previewActive, previewPlaying, onQueue, onPreview, onPlaylist, onFav, onArtist, onDetails, onClose }: {
   song: Song; fav: boolean; playlists: Playlist[];
@@ -6315,14 +6436,7 @@ function SongActionSheet({ song, fav, playlists, previewActive, previewPlaying, 
   const [plOpen, setPlOpen] = useState(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const swipe = useSwipeDown(onClose, 90, e =>
-    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
-    !bodyRef.current || bodyRef.current.scrollTop <= 0);
-  const Row = ({ icon, label, onClick, active }: { icon: string; label: string; onClick: () => void; active?: boolean }) => (
-    <button className={`settings-menu-row ${active ? 'active' : ''}`} onClick={onClick}>
-      <i className={`bi ${icon}`} />
-      <span className="grow"><strong>{label}</strong></span>
-    </button>
-  );
+    (e.target as HTMLElement).closest('.sheet-grip-zone, .as-title') != null);
   return (
     <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
       <div className="modal action-sheet" style={swipe.sheetStyle} ref={bodyRef}
@@ -6333,28 +6447,28 @@ function SongActionSheet({ song, fav, playlists, previewActive, previewPlaying, 
             <strong>{song.title}</strong>
             <span className="muted small">{song.artist}</span>
           </div>
-          <Row icon="bi-plus-circle" label="Add to queue" onClick={onQueue} />
+          <ActionSheetRow icon="bi-plus-circle" label="Add to queue" onClick={onQueue} />
           {song.hasAudio && (
-            <Row icon={previewActive && previewPlaying ? 'bi-pause-circle' : 'bi-play-circle'}
+            <ActionSheetRow icon={previewActive && previewPlaying ? 'bi-pause-circle' : 'bi-play-circle'}
               label={previewActive && previewPlaying ? 'Stop preview' : 'Preview'}
               onClick={onPreview} />
           )}
-          <Row icon="bi-music-note-list" label="Add to playlist…" onClick={() => setPlOpen(v => !v)} />
+          <ActionSheetRow icon="bi-music-note-list" label="Add to playlist…" onClick={() => setPlOpen(v => !v)} />
           {plOpen && (
             <div className="as-playlists">
               {playlists.length === 0 && <div className="muted small" style={{ padding: '6px 8px' }}>No playlists yet</div>}
               {playlists.map(p => (
-                <button key={p.file} className="settings-menu-row" onClick={() => onPlaylist(p.file)}>
+                <button type="button" key={p.file} className="settings-menu-row" onClick={() => onPlaylist(p.file)}>
                   <i className="bi bi-list-music" />
                   <span className="grow"><strong>{p.name}</strong></span>
                 </button>
               ))}
             </div>
           )}
-          <Row icon={fav ? 'bi-star-fill' : 'bi-star'} label={fav ? 'Remove from favourites' : 'Favourite'}
+          <ActionSheetRow icon={fav ? 'bi-star-fill' : 'bi-star'} label={fav ? 'Remove from favourites' : 'Favourite'}
             onClick={onFav} active={fav} />
-          <Row icon="bi-person-badge" label="More from this artist" onClick={onArtist} />
-          <Row icon="bi-info-circle" label="Song details" onClick={onDetails} />
+          <ActionSheetRow icon="bi-person-badge" label="More from this artist" onClick={onArtist} />
+          <ActionSheetRow icon="bi-info-circle" label="Song details" onClick={onDetails} />
         </div>
       </div>
     </div>
@@ -6795,24 +6909,23 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
   const [detail, setDetail] = useState<Song | null>(null);
   const [timed, setTimed] = useState<TimedLineItem[] | null>(null);
   const [liveMediaSec, setLiveMediaSec] = useState(0);
-  const songLyricsRef = useRef<HTMLDivElement | null>(null);
+  const videoSectionRef = useRef<HTMLDivElement | null>(null);
+  const [videoRev, setVideoRev] = useState(0);
+  const [videoFlash, setVideoFlash] = useState<'' | 'updating' | 'updated'>('');
+  const [videoJob, setVideoJob] = useState<VideoJob | null>(null);
   const [msg, setMsg] = useState('');
   const [editing, setEditing] = useState(false);
-  const [editFields, setEditFields] = useState<Record<string, string>>({});
-  const [mbUrl, setMbUrl] = useState('');
-  const [mbBusy, setMbBusy] = useState(false);
   const [heroCompact, setHeroCompact] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [variants, setVariants] = useState<Song[]>([]);
   const [manualIds, setManualIds] = useState<string[]>([]);
-  const [linkQuery, setLinkQuery] = useState('');
-  const [linkBusy, setLinkBusy] = useState(false);
   const [fixingCover, setFixingCover] = useState(false);
   const [audioJob, setAudioJob] = useState<MediaJob | null>(null);
   const [vidPick, setVidPick] = useState<{ loading: boolean; results: VideoCandidate[]; err: string; current: string | null; audioSeconds: number | null } | null>(null);
   const mmss = (n: number) => `${Math.floor(n / 60)}:${String(Math.round(n % 60)).padStart(2, '0')}`;
   const audioBusy = !!audioJob && (audioJob.status === 'queued' || audioJob.status === 'downloading');
+  const videoBusy = !!videoJob && (videoJob.status === 'queued' || videoJob.status === 'downloading');
   useEffect(() => {
     if (!audioBusy) return;
     const t = setInterval(() => api.libraryAudio().then(r => {
@@ -6823,6 +6936,30 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
     }).catch(() => {}), 3000);
     return () => clearInterval(t);
   }, [audioBusy, song.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!videoBusy) return;
+    const t = setInterval(() => api.libraryVideos().then(r => {
+      const j = r.jobs.find(x => x.songId === song.id);
+      if (!j) return;
+      setVideoJob(j);
+      if (j.status === 'done') {
+        setVideoRev(v => v + 1);
+        setVideoFlash('updated');
+        setMsg('New music video downloaded and ready.');
+        onChanged();
+        api.song(song.id).then(fresh => { if (fresh) onSwapSong(fresh); }).catch(() => {});
+      } else if (j.status === 'failed') {
+        setVideoFlash('');
+        setMsg(`Error: video download failed${j.error ? ` (${j.error})` : ''}.`);
+      }
+    }).catch(() => {}), 2000);
+    return () => clearInterval(t);
+  }, [videoBusy, song.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (videoFlash !== 'updated') return;
+    const t = window.setTimeout(() => setVideoFlash(''), 2600);
+    return () => clearTimeout(t);
+  }, [videoFlash]);
   const searchVideos = () => {
     setVidPick({ loading: true, results: [], err: '', current: null, audioSeconds: null });
     api.videoSearch(song.id)
@@ -6834,7 +6971,7 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
   const [duetSuggested, setDuetSuggested] = useState<string | null>(null);
   const [sungWarn, setSungWarn] = useState(false);
   const [sigWarn, setSigWarn] = useState(false);
-  useEffect(() => { setDuetPick(false); setSungWarn(false); }, [song.id]);
+  useEffect(() => { setDuetPick(false); setSungWarn(false); setVideoJob(null); setVideoFlash(''); }, [song.id]);
   const modalRef = useRef<HTMLDivElement | null>(null);
   const swipe = useSwipeDown(onClose, 90, e =>
     (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
@@ -6903,11 +7040,6 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
     return idx;
   }, [playerActive, timed, liveMediaSec]);
 
-  useEffect(() => {
-    if (!playerActive || !playerPlaying || activeLyricIdx < 0) return;
-    songLyricsRef.current?.children[activeLyricIdx]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [playerActive, playerPlaying, activeLyricIdx]);
-
   const refreshVariants = async () => {
     const d = await api.song(song.id).catch(() => null);
     if (!d) return;
@@ -6918,14 +7050,10 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
   };
 
   const linkVariant = (otherId: string) => act(async () => {
-    setLinkBusy(true);
-    try {
-      await api.linkVariant(song.id, otherId);
-      setLinkQuery('');
-      await refreshVariants();
-      onChanged();
-      setMsg('Linked as the same song.');
-    } finally { setLinkBusy(false); }
+    await api.linkVariant(song.id, otherId);
+    await refreshVariants();
+    onChanged();
+    setMsg('Linked as the same song.');
   });
 
   const unlinkVariant = (otherId: string) => act(async () => {
@@ -7002,36 +7130,6 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
     await api.nowPlaying(isNowPlaying ? null : song.id);
   });
 
-  const startEdit = () => {
-    setEditFields({
-      artist: song.artist, title: song.title, album: song.album,
-      genre: song.genre, year: song.year, language: song.language,
-      bpm: song.bpm?.toString() ?? '', tags: song.tags.join(', '),
-    });
-    setEditing(true);
-  };
-
-  const saveEdit = async () => {
-    setBusy(true);
-    try {
-      await api.updateSong(song.id, editFields);
-      setEditing(false);
-      setMsg('Saved — library updated.');
-      onChanged();
-    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
-    finally { setBusy(false); }
-  };
-
-  const applyMb = () => act(async () => {
-    setMbBusy(true);
-    try {
-      const r = await api.applyMusicbrainz(song.id, mbUrl.trim());
-      const bits = [r.applied.artist, r.applied.title, r.applied.album, r.applied.year].filter(Boolean).join(' · ');
-      setMsg(`MusicBrainz applied${bits ? ` — ${bits}` : ''}${r.cover ? ' · cover art updated' : ' (no cover art found)'}.`);
-      onChanged();
-    } finally { setMbBusy(false); }
-  });
-
   const removeSong = () => setConfirmDelete(true);
 
   const fixCover = () => act(async () => {
@@ -7049,14 +7147,32 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
   });
 
   const useVideo = (ytid: string, download: boolean) => act(async () => {
-    await api.setVideo(song.id, ytid, download);
+    setVideoFlash('updating');
+    const r = await api.setVideo(song.id, ytid, download);
     setVidPick(null);
-    setMsg(download ? 'Video set — downloading it in the background.' : 'Video set — USDX will stream it.');
+    setHideVideos(false);
+    setVideoRev(v => v + 1);
+    if (r.song) onSwapSong(r.song);
+    if (download) {
+      setVideoJob({ songId: song.id, artist: song.artist, title: song.title, ytid, status: 'downloading' });
+      setMsg('Video changed — downloading new video…');
+    } else {
+      setVideoFlash('updated');
+      setMsg('Music video updated — ready to preview.');
+    }
     onChanged();
+    window.setTimeout(() => {
+      videoSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
   });
 
   const setVideoEnabled = (enabled: boolean) => act(async () => {
     await api.updateSong(song.id, { VIDEO: enabled ? (song.videoSpec ?? song.videoRef ?? song.video ?? '') : '' });
+    setVideoRev(v => v + 1);
+    if (enabled) {
+      setHideVideos(false);
+      setVideoFlash('updated');
+    }
     setMsg(enabled
       ? 'Music video re-enabled.'
       : 'Music video disabled — USDX will not play it on the next run. The spec is kept so you can re-enable it.');
@@ -7129,7 +7245,17 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
             </div>
           )}
 
-          <LyricsBox song={song} />
+          <LyricsBox
+            song={song}
+            timed={timed}
+            plainLyrics={(detail?.lyrics ?? song.lyrics ?? []).filter(l => l.trim())}
+            playerActive={playerActive}
+            playerPlaying={playerPlaying}
+            liveMediaSec={liveMediaSec}
+            activeLyricIdx={activeLyricIdx}
+            onPlayFull={onPlayFull}
+            onSeekMedia={onSeekMedia}
+          />
 
           <div className="actions actions-main">
             <button className={`btn ${myVote ? 'primary' : ''}`} onClick={vote}>
@@ -7216,96 +7342,11 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
               <option value="">Add to playlist…</option>
               {playlists.map(p => <option key={p.file} value={p.file}>{p.name}</option>)}
             </select>
-            <button className="btn small" onClick={editing ? () => setEditing(false) : startEdit} disabled={busy}>
-              {editing ? 'Cancel' : <><i className="bi bi-pencil" /> Edit</>}
+            <button className="btn small" onClick={() => setEditing(true)} disabled={busy}>
+              <i className="bi bi-pencil" /> Edit
             </button>
             <button className="btn small danger" onClick={removeSong} disabled={busy}><i className="bi bi-trash" /> Delete</button>
           </div>
-
-          {editing && (
-            <div className="edit-form">
-              {integrations.musicbrainz && (
-                <label className="field">
-                  <span>MusicBrainz release link <em>— fills metadata + cover art</em></span>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <input style={{ flex: 1, minWidth: 0 }} value={mbUrl}
-                      onChange={e => setMbUrl(e.target.value)}
-                      placeholder="https://musicbrainz.org/release/…"
-                      onKeyDown={e => e.key === 'Enter' && !mbBusy && mbUrl.trim() && applyMb()} />
-                    <button className="btn small" style={{ flexShrink: 0 }}
-                      onClick={applyMb} disabled={mbBusy || !mbUrl.trim()}>
-                      {mbBusy ? 'Fetching…' : 'Fetch'}
-                    </button>
-                  </div>
-                </label>
-              )}
-              {([['artist', 'Artist'], ['title', 'Title'], ['album', 'Album'], ['genre', 'Genre'],
-                 ['year', 'Year'], ['language', 'Language'], ['bpm', 'BPM'], ['tags', 'Tags (comma-separated)']] as const)
-                .map(([key, label]) => (
-                  <label className="field" key={key}>
-                    <span>{label}</span>
-                    <input value={editFields[key] ?? ''}
-                      onChange={e => setEditFields(f => ({ ...f, [key]: e.target.value }))} />
-                  </label>
-                ))}
-              <div className="actions">
-                <button className="btn primary" onClick={saveEdit} disabled={busy}>
-                  {busy ? 'Saving…' : 'Save changes'}
-                </button>
-              </div>
-              <p className="muted small">Edits write to the .ult file headers — note data is untouched.</p>
-
-              <div className="section-title" style={{ marginTop: 16 }}>Same song</div>
-              <p className="muted small">
-                Copies of this song that UltraQueue groups as one track (duet, live,
-                remix or duplicate files). Link two copies by hand when the names
-                differ too much to match automatically.
-              </p>
-              {variants.length > 1 && (
-                <div className="variant-list">
-                  {variants.filter(v => v.id !== song.id).map(v => (
-                    <div key={v.id} className="variant-row">
-                      <span className="grow">
-                        <strong>{v.title}</strong>
-                        <span className="muted small"> — {v.artist}</span>
-                      </span>
-                      {manualIds.includes(v.id) && (
-                        <button className="btn small" disabled={linkBusy}
-                          onClick={() => unlinkVariant(v.id)}>Unlink</button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-              <label className="field" style={{ marginTop: 8 }}>
-                <span>Link another copy</span>
-                <input value={linkQuery} onChange={e => setLinkQuery(e.target.value)}
-                  placeholder="Search library — e.g. Barbie Girl" />
-              </label>
-              {linkQuery.trim().length > 1 && (
-                <div className="variant-list">
-                  {allSongs
-                    .filter(s => s.id !== song.id && !variants.some(v => v.id === s.id))
-                    .filter(s => `${s.artist} ${s.title}`.toLowerCase().includes(linkQuery.trim().toLowerCase()))
-                    .slice(0, 6)
-                    .map(s => (
-                      <div key={s.id} className="variant-row">
-                        <span className="grow">
-                          <strong>{s.title}</strong>
-                          <span className="muted small"> — {s.artist}</span>
-                        </span>
-                        <button className="btn small primary" disabled={linkBusy}
-                          onClick={() => linkVariant(s.id)}>Link</button>
-                      </div>
-                    ))}
-                  {allSongs.filter(s => s.id !== song.id && !variants.some(v => v.id === s.id))
-                    .filter(s => `${s.artist} ${s.title}`.toLowerCase().includes(linkQuery.trim().toLowerCase())).length === 0 && (
-                    <div className="muted small">No matching songs.</div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
 
           {variants.length > 1 && (
             <div className={`variant-picker${variants.some(v => v.duet) ? ' has-duet' : ''}`}>
@@ -7333,21 +7374,42 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
             </div>
           )}
 
-          {!editing && (
-            <div className="detail-grid">
-              {!hideVideos && song.youtubeId && (
-                <div className="video-section"><YouTubePreview videoId={song.youtubeId} /></div>
-              )}
-              {!hideVideos && !song.youtubeId && song.hasVideo && song.video && (
-                <div className="video-section">
-                  <SongVideoPlayer songId={song.id} poster={cover} />
+          <div className="detail-grid">
+              {!hideVideos && (song.youtubeId || (song.hasVideo && song.video) || videoBusy) && (
+                <div
+                  ref={videoSectionRef}
+                  key={`vid-${song.youtubeId ?? song.video ?? 'none'}-${videoRev}`}
+                  className={`video-section${videoFlash === 'updated' || videoRev > 0 ? ' video-swap-in' : ''}`}
+                >
+                  {song.youtubeId ? (
+                    <YouTubePreview key={song.youtubeId} videoId={song.youtubeId} />
+                  ) : song.hasVideo && song.video ? (
+                    <SongVideoPlayer
+                      songId={song.id}
+                      poster={cover}
+                      cacheKey={`${song.video}-${song.modified}-${videoRev}`}
+                    />
+                  ) : (
+                    <div className="video-preview" />
+                  )}
+                  {videoBusy && (
+                    <div className="video-change-overlay" role="status" aria-live="polite">
+                      <span className="eq"><i /><i /><i /></span>
+                      <strong>Downloading new music video…</strong>
+                      <div className="wizard-busy-track"><div className="wizard-busy-bar" /></div>
+                    </div>
+                  )}
+                  {!videoBusy && videoFlash === 'updated' && (
+                    <div className="video-updated-pill">
+                      <i className="bi bi-check-circle-fill" /> Video updated
+                    </div>
+                  )}
                 </div>
               )}
               <dl className="meta-grid">
                 {meta.map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd>{v}</dd></div>)}
               </dl>
-            </div>
-          )}
+          </div>
 
           {(() => {
             const moreBy = collapseDuets(allSongs.filter(s =>
@@ -7381,53 +7443,6 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
                   })}
                 </div>
               </section>
-            );
-          })()}
-
-          {(() => {
-            if (timed && timed.length > 0) {
-              return (
-                <>
-                  <div className="section-title">
-                    Lyrics ({timed.length} lines){playerActive ? ' · synced' : ''}
-                  </div>
-                  <div className={`lyrics${playerActive ? ' synced' : ''}`} ref={songLyricsRef}>
-                    {timed.slice(0, 500).map((lineObj, i) => {
-                      const isAct = playerActive && i === activeLyricIdx;
-                      const isPast = playerActive && activeLyricIdx >= 0 && i < activeLyricIdx;
-                      const canSeek = song.hasAudio && !!onSeekMedia;
-                      return (
-                        <div
-                          key={i}
-                          className={`lyric-line${isAct ? ' active' : isPast ? ' past' : ''}${lineObj.part ? ` part${lineObj.part}` : ''}${canSeek ? ' seekable' : ''}`}
-                          onClick={canSeek ? () => {
-                            if (!playerActive) {
-                              onPlayFull();
-                              window.setTimeout(() => onSeekMedia?.(lineObj.t), 200);
-                            } else {
-                              onSeekMedia?.(lineObj.t);
-                            }
-                          } : undefined}
-                        >
-                          <KaraokeLine line={lineObj} posS={liveMediaSec} isActive={isAct} />
-                        </div>
-                      );
-                    })}
-                    {timed.length > 500 && <div className="lyric-line" style={{ color: 'var(--muted)' }}>… {timed.length - 500} more lines</div>}
-                  </div>
-                </>
-              );
-            }
-            const lyrics = (detail?.lyrics ?? song.lyrics ?? []).filter(l => l.trim());
-            if (lyrics.length === 0) return null;
-            return (
-              <>
-                <div className="section-title">Lyrics ({lyrics.length} lines)</div>
-                <div className="lyrics">
-                  {lyrics.slice(0, 500).map((l, i) => <div key={i} className="lyric-line">{l}</div>)}
-                  {lyrics.length > 500 && <div className="lyric-line" style={{ color: 'var(--muted)' }}>… {lyrics.length - 500} more lines</div>}
-                </div>
-              </>
             );
           })()}
 
@@ -7571,6 +7586,25 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
           )}
         </div>
       </div>
+      {editing && (
+        <SongEditorModal
+          song={song}
+          allSongs={allSongs}
+          variants={variants}
+          manualIds={manualIds}
+          integrations={integrations}
+          onLinkVariant={linkVariant}
+          onUnlinkVariant={unlinkVariant}
+          onSaved={updated => {
+            if (updated) onSwapSong(updated);
+            api.song(song.id).then(setDetail).catch(() => {});
+            api.lyrics(song.id).then(d => setTimed(d.lines)).catch(() => setTimed(null));
+            setMsg('Saved — metadata & lyrics updated.');
+            onChanged();
+          }}
+          onClose={() => setEditing(false)}
+        />
+      )}
       {confirmDelete && (
         <ConfirmDialog
           title="Delete song?"
@@ -9597,6 +9631,7 @@ function StoreHero({ slides, jobFor, owns, pv, onArtist, onDownload }: {
   onDownload: (id: number, song?: StoreSong) => void;
 }) {
   const [idx, setIdx] = useState(0);
+  const swipeX = useRef<number | null>(null);
   const count = slides.length;
   useEffect(() => {
     if (count < 2) return;
@@ -9606,7 +9641,18 @@ function StoreHero({ slides, jobFor, owns, pv, onArtist, onDownload }: {
   const slide = slides[Math.min(idx, count - 1)];
 
   return (
-    <div className="store-hero-slider">
+    <div
+      className="store-hero-slider"
+      onTouchStart={e => { swipeX.current = e.touches[0]?.clientX ?? null; }}
+      onTouchEnd={e => {
+        if (swipeX.current == null || count < 2) return;
+        const dx = (e.changedTouches[0]?.clientX ?? swipeX.current) - swipeX.current;
+        swipeX.current = null;
+        if (Math.abs(dx) > 42) {
+          setIdx(i => (dx < 0 ? (i + 1) % count : (i - 1 + count) % count));
+        }
+      }}
+    >
       {slides.map((sl, i) => sl === 'welcome' ? (
         <div key="welcome" className={`hero-slide hero-welcome ${i === idx ? 'active' : ''}`}>
           <div className="welcome-inner">

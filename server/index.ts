@@ -18,7 +18,8 @@ import QRCode from 'qrcode';
 import type { StoreSong } from './usdb.js';
 import { getChart, getCountryChart, STORE_COUNTRIES } from './charts.js';
 import { checkUpdates, installUpdate, updateJob, REPO_URL } from './updates.js';
-import { updateUltTags, setTxtBackupDir, timedLyrics, type TimedLyrics } from './ult.js';
+import { updateUltTags, setTxtBackupDir, timedLyrics, backupOriginal, type TimedLyrics } from './ult.js';
+import { decodeUlt } from './encoding.js';
 
 import { Players, AVATAR_PRESET_URLS } from './players.js';
 import { UsdxScores, type UsdxScoreEvent } from './usdxscores.js';
@@ -767,6 +768,131 @@ app.put('/api/library/:id', (req, res) => {
   res.json({ ok: true, song: publicSong(library.song(req.params.id) ?? null) });
 });
 
+/** Read full editable metadata + structured phrases + raw .ult text for any library song. */
+app.get('/api/library/:id/chart', (req, res) => {
+  const ultPath = songUltPath(req.params.id);
+  if (!ultPath) return res.status(404).json({ error: 'not found' });
+  try {
+    const rawTxt = decodeUlt(fs.readFileSync(ultPath));
+    const parsed = importer.parseUltToStructured(rawTxt);
+    const h = parsed.headers;
+    res.json({
+      meta: {
+        artist: h['ARTIST'] ?? '',
+        title: h['TITLE'] ?? '',
+        album: h['ALBUM'] ?? '',
+        year: h['YEAR'] ?? '',
+        genre: h['GENRE'] ?? '',
+        language: h['LANGUAGE'] ?? '',
+        edition: h['EDITION'] ?? '',
+        tags: h['TAGS'] ?? '',
+        creator: h['CREATOR'] ?? '',
+        comment: h['COMMENT'] ?? '',
+      },
+      bpm: parsed.bpm,
+      gapMs: parsed.gapMs,
+      duet: parsed.duet,
+      duetP1: parsed.duetP1,
+      duetP2: parsed.duetP2,
+      phrases: parsed.phrases,
+      rawTxt,
+    });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+/** Save edited metadata, timing, pitch, duet parts, or raw .ult text for any library song. */
+app.put('/api/library/:id/chart', (req, res) => {
+  const ultPath = songUltPath(req.params.id);
+  if (!ultPath) return res.status(404).json({ error: 'not found' });
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  try {
+    const buf = fs.readFileSync(ultPath);
+    const hadBom = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
+    const originalTxt = decodeUlt(buf);
+    backupOriginal(ultPath);
+
+    let nextTxt: string;
+    if (typeof b.rawTxt === 'string' && b.rawTxt.trim()) {
+      nextTxt = b.rawTxt.replace(/\r\n/g, '\n');
+      if (!nextTxt.endsWith('\n')) nextTxt += '\n';
+    } else if (Array.isArray(b.phrases)) {
+      const duet = !!b.duet;
+      let phrases = b.phrases as importer.ChartPhrase[];
+      if (duet && phrases.length > 1 && !phrases.some(p => p.part === 2 || p.part === 'both')) {
+        phrases = importer.smartAutoAssignDuet(phrases, Number(b.bpm) || 120, Number(b.gapMs) || 0);
+      }
+      nextTxt = importer.mergeEditableUlt(originalTxt, {
+        meta: (b.meta && typeof b.meta === 'object' ? b.meta : {}) as Record<string, string>,
+        bpm: Number(b.bpm) || 120,
+        gapMs: Number(b.gapMs) || 0,
+        duet,
+        duetP1: typeof b.duetP1 === 'string' ? b.duetP1 : undefined,
+        duetP2: typeof b.duetP2 === 'string' ? b.duetP2 : undefined,
+        phrases,
+      });
+    } else {
+      return res.status(400).json({ error: 'phrases or rawTxt required' });
+    }
+
+    fs.writeFileSync(ultPath, (hadBom ? '\uFEFF' : '') + nextTxt, 'utf8');
+    lyricsCache.delete(String(req.params.id));
+    library.scan();
+    broadcastParty();
+    io.emit('library:updated', { ids: [req.params.id] });
+    res.json({ ok: true, song: publicSong(library.song(req.params.id) ?? null) });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+/** Re-time & analyze vocal pitch from pasted lyrics/LRC against an existing song's local audio. */
+app.post('/api/library/:id/analyze-lyrics', async (req, res) => {
+  const s = library.song(req.params.id);
+  const ultPath = songUltPath(req.params.id);
+  if (!s || !ultPath) return res.status(404).json({ error: 'not found' });
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  const text = String(b.text ?? '');
+  if (!text.trim()) return res.status(400).json({ error: 'lyrics text required' });
+  const audioPath = s.hasAudio && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
+  const durationS = s.lengthMs ? Math.round(s.lengthMs / 1000) : 200;
+  try {
+    if (/^\s*#TITLE:/im.test(text) || /^[:*F]\s+-?\d+\s+\d+\s+-?\d+/m.test(text)) {
+      const parsed = importer.parseUltToStructured(text);
+      return res.json({
+        source: 'paste',
+        synced: true,
+        pitchAnalyzed: true,
+        bpm: parsed.bpm,
+        gapMs: parsed.gapMs,
+        duet: parsed.duet,
+        duetP1: parsed.duetP1,
+        duetP2: parsed.duetP2,
+        phrases: parsed.phrases,
+        rawLyrics: parsed.phrases.map(p => p.notes.map(n => n.text).join('').trim()).join('\n'),
+      });
+    }
+    const hasLrc = /\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/.test(text);
+    const lines: importer.TimedLine[] = hasLrc
+      ? importer.parseLrc(text, durationS)
+      : text.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(t => ({ startS: null, endS: null, text: t }));
+    const chart = await importer.buildStructuredChart({
+      lines,
+      source: 'manual',
+      synced: hasLrc,
+      bpm: b.bpm ? Number(b.bpm) : undefined,
+      gapMs: b.gapMs !== undefined && b.gapMs !== '' ? Number(b.gapMs) : undefined,
+      durationS,
+      audioPath: audioPath && fs.existsSync(audioPath) ? audioPath : null,
+      duet: !!b.duet,
+    });
+    res.json(chart);
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
 /** Manually link/unlink two songs as versions of the same song. */
 // ---------- music video fetch ----------
 // Most USDB charts only carry a video *reference* (#VIDEO:v=<ytid>,co=…):
@@ -838,7 +964,7 @@ function ytdlpVideo(ytid: string, outBase: string): Promise<string | null> {
 async function runVideoWorker() {
   if (videoWorker) return videoWorker;
   videoWorker = (async () => {
-    let changed = false;
+    const doneIds: string[] = [];
     for (const job of videoJobs.values()) {
       if (job.status !== 'queued') continue;
       job.status = 'downloading';
@@ -857,13 +983,17 @@ async function runVideoWorker() {
           job.status = 'failed'; job.error = 'could not retag txt'; continue;
         }
         job.status = 'done';
-        changed = true;
+        doneIds.push(job.songId);
       } catch (e) {
         job.status = 'failed';
         job.error = (e as Error).message;
       }
     }
-    if (changed) { library.scan(); broadcastParty(); }
+    if (doneIds.length) {
+      library.scan();
+      broadcastParty();
+      io.emit('library:updated', { ids: doneIds });
+    }
   })().finally(() => { videoWorker = null; });
   return videoWorker;
 }
@@ -1593,9 +1723,9 @@ const ownsSong = (artist: string, title: string) => {
   const k = songMatchKey(artist, title);
   return library.songs.some(s => songMatchKey(s.artist, s.title) === k);
 };
-/** Lead artist for profiles: "Calvin Harris feat. Ne-Yo" / "Elvis Presley vs. JXL" → first name. */
+/** Lead artist for profiles: "Calvin Harris feat. Ne-Yo" / "Elvis Presley vs. JXL" / "Name & Other" → first name. */
 const primaryArtist = (s: string) =>
-  cleanName(s).split(/\s+(?:[Ff]eat\.?|[Ff]eaturing|[Ff]t\.|[Vv]s\.?|x|[Ww]ith)\s+/)[0].trim() || cleanName(s);
+  cleanName(s).split(/\s+(?:[Ff]eat\.?|[Ff]eaturing|[Ff]t\.|[Vv]s\.?|x|[Ww]ith|&)\s+/)[0].trim() || cleanName(s);
 const artistInfoCache = new Map<string, ArtistInfo | null>();
 app.get('/api/artist-info', async (req, res) => {
   if (!integrations.musicbrainz) {
@@ -2511,9 +2641,8 @@ app.post('/api/import/create', requirePin, async (req, res) => {
     };
     if (Array.isArray(b.phrases) && b.phrases.length > 0) {
       let phList = b.phrases as importer.ChartPhrase[];
-      if (asDuet && !phList.some(p => p.part === 2) && phList.length > 1) {
-        // Ensure a duet chart actually splits lines across P1 & P2 if user didn't split manually
-        phList = phList.map((p, idx) => ({ ...p, part: (idx % 2 === 0 ? 1 : 2) as 1 | 2 }));
+      if (asDuet && !phList.some(p => p.part === 2 || p.part === 'both') && phList.length > 1) {
+        phList = importer.smartAutoAssignDuet(phList, Number(b.bpm) || 120, Number(b.gap) || 0);
       }
       return importer.serializeStructuredToUlt({
         ...metaTags,
