@@ -1699,40 +1699,6 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             </div>
           )}
 
-          {!stage?.tournament && queueItems.length > 0 && (() => {
-            const nextQ = queueItems[0];
-            const nextSong = nextQ.song ?? songs.find(s => s.id === nextQ.songId) ?? null;
-            return (
-              <div className="stage-queue-next-card phone">
-                <div className="stage-eyebrow">UP NEXT IN QUEUE ({queueItems.length}) · AUTO-PLAYING ON TV</div>
-                <div className="stage-queue-next-row">
-                  {nextSong?.hasCover ? (
-                    <img src={mediaUrl(nextSong.id, 'cover')} alt="" className="stage-queue-next-thumb" />
-                  ) : (
-                    <span className="stage-queue-next-thumb ph"><i className="bi bi-music-note-beamed" /></span>
-                  )}
-                  <div className="grow" style={{ minWidth: 0 }}>
-                    <strong>{nextQ.mystery ? '??? Mystery Song' : (nextSong?.title ?? 'Queued Song')}</strong>
-                    <span className="muted small">
-                      {nextQ.mystery ? 'Hidden until play' : (nextSong?.artist ?? '')} · {nextQ.addedBy}
-                      {nextQ.duetPartner ? ` + ${nextQ.duetPartner}` : ''}
-                    </span>
-                  </div>
-                </div>
-                {isVip && nextSong && (
-                  <button
-                    type="button"
-                    className="stage-big-btn gold"
-                    style={{ width: '100%', justifyContent: 'center', marginTop: 8 }}
-                    onClick={() => void launchQueuedItem(nextQ)}
-                  >
-                    <i className="bi bi-play-fill" /> Play Next Now
-                  </button>
-                )}
-              </div>
-            );
-          })()}
-
           {isVip ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {stage?.tournament ? (
@@ -1747,6 +1713,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                 </button>
               ) : (
                 <>
+                  {playQueueButton()}
                   {stage?.mode === 'battle' && playableSongs.length >= 2 && (
                     <button
                       type="button"

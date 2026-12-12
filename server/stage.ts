@@ -1051,7 +1051,8 @@ export class StageRoom {
       });
     }
 
-    const countdownMs = Math.max(1000, Math.min(6000, opts.countdownMs ?? 3200));
+    const defaultCountdown = this.state.settings.narratorEnabled ? 6800 : 3500;
+    const countdownMs = Math.max(1500, Math.min(12000, opts.countdownMs ?? defaultCountdown));
     this.state.playingSongId = opts.songId;
     this.state.carousel.songId = opts.songId;
     this.state.activeSingers = resolvedSingers;

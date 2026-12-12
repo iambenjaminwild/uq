@@ -13,7 +13,23 @@ let speakSeq = 0;
 let elevenLabsUnavailableUntil = 0;
 const blobCache = new Map<string, string>();
 
-const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+const recentByKey = new Map<string, number[]>();
+
+/** Pick a random line without repeating recent ones for the same category. */
+function pickFresh<T>(key: string, arr: T[]): T {
+  if (arr.length <= 1) return arr[0];
+  const recent = recentByKey.get(key) ?? [];
+  const maxRemember = Math.min(arr.length - 1, Math.max(1, Math.floor(arr.length * 0.65)));
+  const pool: number[] = [];
+  for (let i = 0; i < arr.length; i++) {
+    if (!recent.includes(i)) pool.push(i);
+  }
+  const chosen = pool.length ? pool[Math.floor(Math.random() * pool.length)] : Math.floor(Math.random() * arr.length);
+  recent.push(chosen);
+  while (recent.length > maxRemember) recent.shift();
+  recentByKey.set(key, recent);
+  return arr[chosen];
+}
 
 export function setNarratorEnabled(on: boolean) {
   enabled = on;
@@ -41,7 +57,7 @@ function chooseMaleFallbackVoice(): SpeechSynthesisVoice | null {
   return (
     voices.find(v => /en-(GB|US|AU)/i.test(v.lang) && /Daniel|Arthur|Ryan|George|Guy|Oliver|Google UK English Male|Natural/i.test(v.name))
     ?? voices.find(v => /en-(GB|US|AU)/i.test(v.lang) && /Male/i.test(v.name))
-    ?? voices.find(v => /en-(GB|US)/i.test(v.lang))
+    ?? voices.find(v => /en-(GB|US|AU)/i.test(v.lang))
     ?? voices.find(v => v.lang.startsWith('en'))
     ?? voices[0]
   );
@@ -142,34 +158,87 @@ export function speakTony(
 }
 
 export const TONY_QUIPS = {
-  lobbyWelcome: () => pick([
+  lobbyWelcome: () => pickFresh('lobbyWelcome', [
     "Welcome to UQ Stage! I'm Tony Treble. Scan the QR code and warm up those vocal cords!",
     "Tony Treble here! Grab your phones, scan the screen, and let's see who actually knows the words.",
     "Lights up, mics hot! Scan in on your phone — no shower-singing excuses tonight!",
+    "Good evening, future chart-toppers! I'm Tony Treble — scan the QR code and claim your spotlight!",
+    "Welcome back to the main stage! Phones out, drinks down, and let's find out who's got the golden pipes.",
+    "It's showtime! Scan the room code on your phone — I promise to only judge your high notes a little bit.",
+    "Live from your living room, it's UQ Stage! Scan in now before the good avatars get taken!",
+    "Clear your throats and silence the critics — Tony Treble is in the booth! Scan that QR code to join!",
   ]),
 
   lobbyIdle: (count: number) => count === 0
-    ? pick([
+    ? pickFresh('lobbyIdle0', [
         "Hello? Anyone out there? Even my microphone is getting lonely. Scan that QR code!",
         "Still waiting on singer number one! Don't be shy — auto-tune is strictly forbidden anyway.",
         "I've got all night, folks, though my agent says we should probably get a player in here soon.",
+        "Testing, testing, one two! Is everyone still arguing over who goes first? Scan in!",
+        "The spotlight is burning electricity here, people! Somebody scan the QR code and break the ice!",
       ])
-    : pick([
+    : pickFresh('lobbyIdleN', [
         `${count} brave soul${count === 1 ? '' : 's'} in the lobby! Anyone else joining before we drop the beat?`,
         "Tap Ready on your phone when you're brave enough — or just keep pretending to tie your shoes.",
         "Tick-tock, superstars! Hit Start when the whole crew is locked in.",
+        "Ooh, the tension is building! Somebody hit Start before everyone loses their nerve!",
+        "My pitch meter is warmed up and hungry — tap Ready when you want to kick off the show!",
       ]),
 
-  introTutorial: () => [
-    "Hey hey! I'm Tony Treble, your host for tonight's UQ Stage showdown!",
-    "Pick your game mode, browse songs right from your phone or TV, and sing into your phone or USB mic.",
-    "Match the pitch bars, nail the golden notes for double points, and let's make some noise!",
-  ],
+  introTutorial: () => pickFresh('introTutorial', [
+    [
+      "Hey hey! I'm Tony Treble, your host for tonight's UQ Stage showdown!",
+      "Pick your game mode, browse songs right from your phone or TV, and sing into your phone or USB mic.",
+      "Match the pitch bars, nail the golden notes for double points, and let's make some noise!",
+    ],
+    [
+      "Welcome to the big leagues! Tony Treble at your service for tonight's karaoke chaos!",
+      "Swipe the carousel from your phone, queue up bangers, and challenge your friends head-to-head.",
+      "Hit those glowing gold bars for double points — and remember, confidence covers a multitude of flat notes!",
+    ],
+    [
+      "Ladies and gentlemen, welcome to UQ Stage! I'm your musical ringmaster, Tony Treble!",
+      "Use your phone as a wireless mic or grab the USB mics — solos, duets, duels, and mini-games are all on the menu.",
+      "Follow the pitch track, chase those golden streaks, and let's raise the roof!",
+    ],
+  ]),
 
-  narratorPick: (title: string, artist: string) => pick([
+  songIntro: (title: string, artist: string, names: string[], isVersus: boolean, isDuet: boolean) => {
+    const who = names.length >= 2 ? `${names[0]} and ${names[1]}` : (names[0] || 'our next star');
+    if (isVersus && names.length >= 2) {
+      return pickFresh('songIntroVersus', [
+        `Head-to-head showdown! ${names[0]} versus ${names[1]} on "${title}"!`,
+        `Gloves off! ${names[0]} takes on ${names[1]} — "${title}" by ${artist}!`,
+        `Two mics, one crown! ${names[0]} versus ${names[1]} on "${title}"!`,
+        `Battle stations! ${names[0]} and ${names[1]}, let's settle this with "${title}"!`,
+        `Spotlight split in two! ${names[0]} versus ${names[1]} — show no mercy!`,
+      ]);
+    }
+    if (isDuet && names.length >= 2) {
+      return pickFresh('songIntroDuet', [
+        `Duet time! ${who}, harmonize on "${title}" by ${artist}!`,
+        `Watch your cues, ${who} — "${title}" is coming right up!`,
+        `Two voices, one stage! ${who} taking on "${title}"!`,
+        `Dynamic duo alert! ${who} are up with "${title}" by ${artist}!`,
+      ]);
+    }
+    return pickFresh('songIntroSolo', [
+      `Make some noise for ${who} — singing "${title}" by ${artist}!`,
+      `Spotlight on ${who}! Here comes "${title}"!`,
+      `Step up to the mic, ${who} — it's time for "${title}" by ${artist}!`,
+      `Take a deep breath, ${who}! "${title}" is all yours!`,
+      `Give it up for ${who}, about to own "${title}"!`,
+      `Big energy for ${who} on "${title}" by ${artist}!`,
+    ]);
+  },
+
+  narratorPick: (title: string, artist: string) => pickFresh('narratorPick', [
     `Can't decide? Leave it to Tony Treble! You're singing "${title}" by ${artist}!`,
     `Executive producer's choice! Step up for "${title}" by ${artist}. No backing out now!`,
     `I spun the totally-real golden wheel and landed on "${title}" by ${artist}!`,
+    `Trust the host! Tonight's mystery banger is "${title}" by ${artist}!`,
+    `Plot twist! I'm throwing "${title}" by ${artist} onto the deck — good luck!`,
+    `Fate has spoken, and fate wants "${title}" by ${artist}!`,
   ]),
 
   countdown: (n: number) => {
@@ -181,39 +250,52 @@ export const TONY_QUIPS = {
 
   results: (topName: string, score: number, isDuetOrDuel: boolean, runnerUp?: string) => {
     if (score >= 8500) {
-      return pick([
+      return pickFresh('resultsHigh', [
         `Whoa! ${topName} just dropped ${score.toLocaleString()} points! Somebody call a record label!`,
         `Standing ovation for ${topName}! ${score.toLocaleString()} points — even my pitch meter is blushing.`,
         isDuetOrDuel && runnerUp
           ? `${topName} takes the crown with ${score.toLocaleString()}! Better luck next chorus, ${runnerUp}!`
           : `Absolute vocal royalty! ${topName} crushed it with ${score.toLocaleString()}!`,
+        `Unbelievable! ${score.toLocaleString()} points for ${topName}! Did you secretly rehearse this all week?`,
+        `Drop the mic, ${topName}! ${score.toLocaleString()} points — pure headline-act energy!`,
+        `Hall of Fame material! ${topName} just lit up the scoreboard with ${score.toLocaleString()}!`,
       ]);
     }
     if (score >= 6000) {
-      return pick([
+      return pickFresh('resultsMid', [
         `Solid set, ${topName}! ${score.toLocaleString()} points — definitely better than my cousin's wedding band.`,
         `Nice pipes, ${topName}! ${score.toLocaleString()} points and only a couple of jazz improvisations.`,
         `${topName} brings home ${score.toLocaleString()} points! Crowd approved!`,
+        isDuetOrDuel && runnerUp
+          ? `${topName} edges out ${runnerUp} with ${score.toLocaleString()} points! Close call!`
+          : `Smooth work, ${topName}! ${score.toLocaleString()} points and plenty of style!`,
+        `Respectable! ${score.toLocaleString()} for ${topName} — the crowd's definitely still on your side!`,
+        `Good stuff, ${topName}! ${score.toLocaleString()} points — a few more gold notes and you're touring!`,
       ]);
     }
     if (score >= 3500) {
-      return pick([
+      return pickFresh('resultsLow', [
         `${score.toLocaleString()} points for ${topName}! Look, confidence is ninety percent of karaoke, and you nailed that part.`,
         `Hey ${topName}, ${score.toLocaleString()} points! Pitch is just a suggestion anyway, right?`,
         `A brave ${score.toLocaleString()} from ${topName}! Next song, turn the passion up to eleven!`,
+        `${score.toLocaleString()} points, ${topName}! Let's call that a bold acoustic remix!`,
+        `You survived with ${score.toLocaleString()} points, ${topName}! Extra credit for committing to the high notes!`,
       ]);
     }
-    return pick([
+    return pickFresh('resultsTiny', [
       `${score.toLocaleString()} points, ${topName}! Don't worry — the neighbors definitely heard the enthusiasm.`,
       `Well ${topName}, ${score.toLocaleString()} points! On the bright side, nobody can accuse you of lip-syncing!`,
       `Bold creative reinterpretation by ${topName} for ${score.toLocaleString()} points! Encore?`,
+      `${score.toLocaleString()} points for ${topName}! Hey, legends aren't built in a single verse!`,
+      `A fearless ${score.toLocaleString()} from ${topName}! The pitch bars were clearly intimidated.`,
     ]);
   },
 
-  miniGameHub: () => pick([
+  miniGameHub: () => pickFresh('miniGameHub', [
     "Welcome to Party Mini-Games! Pick Trivia Blitz, Hot Potato Pass the Mic, or Blind Bars!",
     "Time to shake things up! Choose a mini-game or spin the wheel and let chaos decide!",
     "Regular karaoke too easy? Let's test your trivia brains, reflexes, and pitch memory!",
+    "Bonus round energy! Pick a party twist and let's see who thrives under pressure!",
   ]),
 
   triviaQuestion: (num: number, kind: 'audio' | 'cover' | 'year') => {
@@ -228,33 +310,47 @@ export const TONY_QUIPS = {
     return `Boom! The answer is ${answer}, and ${correctCount} of you nailed it!`;
   },
 
-  triviaChampion: (name: string, score: number) => pick([
+  triviaChampion: (name: string, score: number) => pickFresh('triviaChamp', [
     `Bow down to ${name}, your Music Trivia Champion with ${score.toLocaleString()} points!`,
     `${name} takes the Trivia crown with ${score.toLocaleString()} points! Certified human jukebox!`,
+    `Unstoppable! ${name} dominates Trivia Blitz with ${score.toLocaleString()} points!`,
   ]),
 
-  passTheMic: (nextName: string) => pick([
+  passTheMic: (nextName: string) => pickFresh('passTheMic', [
     `Pass the mic! ${nextName}, you're up right now!`,
     `Hot potato! Hand it over — ${nextName}, take the spotlight!`,
     `Switch! ${nextName}, grab the mic and keep it rolling!`,
+    `Tag team! ${nextName}, jump in and save the chorus!`,
+    `Incoming! ${nextName}, it's all on you now!`,
   ]),
 
-  blindBarsOn: () => pick([
+  blindBarsOn: () => pickFresh('blindBarsOn', [
     "Blind Bars activated! Pitch guides off — trust your ears for bonus points!",
     "Lights out on the pitch bars! Sing from memory for extra points!",
+    "No training wheels! Pitch bars are gone — show us what you've got!",
   ]),
 
-  blindBarsOff: () => pick([
+  blindBarsOff: () => pickFresh('blindBarsOff', [
     "Pitch bars are back! How did your ears hold up?",
     "Guides restored! Nice survival!",
+    "Lights back on! Not bad at all!",
   ]),
 
-  queueUpNext: (title: string, artist: string, singer?: string) => pick([
+  queueUpNext: (title: string, artist: string, singer?: string) => pickFresh('queueUpNext', [
     singer
-      ? `Up next from the queue: "${title}" by ${artist}, requested by ${singer}! Get ready!`
-      : `Up next from the queue: "${title}" by ${artist}! Step right up!`,
+      ? `Coming up next from the queue: "${title}" by ${artist}, requested by ${singer}! Grab your mics!`
+      : `Coming up next from the queue: "${title}" by ${artist}! Step right up!`,
     singer
-      ? `${singer}, you're on deck with "${title}" by ${artist}!`
-      : `Next in the queue: "${title}" by ${artist}!`,
+      ? `${singer}, you're on deck! Get ready for "${title}" by ${artist}!`
+      : `Next in the queue: "${title}" by ${artist} — clear those throats!`,
+    singer
+      ? `Don't go anywhere! ${singer} queued up "${title}" by ${artist}, starting in just a moment!`
+      : `Keep the party rolling! "${title}" by ${artist} is up next!`,
+    singer
+      ? `Spotlight warming up for ${singer} — "${title}" by ${artist} is about to drop!`
+      : `Queue check! "${title}" by ${artist} is rolling onto the stage next!`,
+    singer
+      ? `Hope you're stretched and hydrated, ${singer} — "${title}" by ${artist} is next!`
+      : `Stretch those vocal cords — "${title}" by ${artist} is coming right up!`,
   ]),
 };

@@ -5731,4 +5731,191 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   gap: 6px;
 }
 
+/* ---------- v0.1.25: 2-Stage Song Spotlight Intro & Dedicated Full-Screen Up Next Queue Screen ---------- */
+@keyframes stageSpotlightIn {
+  0% { opacity: 0; transform: translateY(18px) scale(0.96); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes stageEqBounce {
+  0%, 100% { transform: scaleY(0.32); }
+  50% { transform: scaleY(1); }
+}
+.stage-countdown-card.intro-stage {
+  animation: stageSpotlightIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.stage-countdown-cover {
+  width: 132px;
+  height: 132px;
+  border-radius: 20px;
+  object-fit: cover;
+  margin: 12px auto 10px;
+  display: block;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(255, 255, 255, 0.14);
+}
+.stage-countdown-vs {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f97316, #ef4444);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+.stage-intro-spotlight-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 22px;
+  padding: 12px 24px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  font-size: 16px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+.stage-intro-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 22px;
+}
+.stage-intro-eq span {
+  width: 4px;
+  height: 20px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #facc15, #ec4899);
+  transform-origin: bottom;
+  animation: stageEqBounce 0.75s ease-in-out infinite;
+}
+.stage-intro-eq span:nth-child(2) { animation-delay: 0.12s; }
+.stage-intro-eq span:nth-child(3) { animation-delay: 0.24s; }
+.stage-intro-eq span:nth-child(4) { animation-delay: 0.36s; }
+.stage-intro-eq span:nth-child(5) { animation-delay: 0.48s; }
+
+/* Dedicated Full-Screen "Up Next from the Queue" Screen */
+.stage-upnext-wrap {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 36px;
+  overflow: hidden;
+}
+.stage-upnext-card {
+  position: relative;
+  z-index: 2;
+  width: min(920px, 100%);
+  padding: 34px 38px;
+  border-radius: 28px;
+  background: rgba(10, 14, 28, 0.82);
+  backdrop-filter: blur(22px);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.58);
+  animation: stageSpotlightIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.stage-upnext-hero {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  margin-top: 14px;
+}
+.stage-upnext-cover {
+  width: 156px;
+  height: 156px;
+  border-radius: 22px;
+  object-fit: cover;
+  flex-shrink: 0;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 48px;
+}
+.stage-upnext-info {
+  flex: 1;
+  min-width: 0;
+}
+.stage-upnext-info h1 {
+  margin: 0 0 6px;
+  font-size: clamp(28px, 3.6vw, 44px);
+  line-height: 1.1;
+}
+.stage-upnext-artist {
+  font-size: clamp(17px, 2vw, 22px);
+  color: rgba(255, 255, 255, 0.78);
+  margin-bottom: 10px;
+}
+.stage-upnext-req {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  font-size: 15px;
+}
+.stage-upnext-clock {
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 30% 30%, rgba(236, 72, 153, 0.32), rgba(15, 23, 42, 0.92));
+  border: 3px solid rgba(236, 72, 153, 0.65);
+  box-shadow: 0 10px 30px rgba(236, 72, 153, 0.25);
+}
+.stage-upnext-clock strong {
+  font-size: 34px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.stage-upnext-clock span {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  opacity: 0.78;
+  margin-top: 4px;
+}
+.stage-upnext-clock.urgent {
+  border-color: #facc15;
+  color: #fde047;
+  box-shadow: 0 0 28px rgba(250, 204, 21, 0.4);
+}
+.stage-upnext-progress {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin: 22px 0 16px;
+}
+.stage-upnext-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ec4899, #a855f7, #38bdf8);
+  transition: width 0.9s linear;
+}
+.stage-upnext-later {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 22px;
+}
+.stage-upnext-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+
 

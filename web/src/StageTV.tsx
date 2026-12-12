@@ -159,11 +159,13 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
   const [tvSinger2Id, setTvSinger2Id] = useState('');
   const [queueAutoSecs, setQueueAutoSecs] = useState<number | null>(null);
   const [queueAutoPaused, setQueueAutoPaused] = useState(false);
+  const [showUpNextScreen, setShowUpNextScreen] = useState(false);
 
   const localMicRef = useRef<[PitchReading, PitchReading]>([EMPTY_PITCH, EMPTY_PITCH]);
   const micHandlesRef = useRef<MicCaptureHandle[]>([]);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const lastCountdownSpokenRef = useRef<number | null>(null);
+  const lastSongIntroRef = useRef<number>(-1);
   const lastResultsSpokenRef = useRef<number | null>(null);
   const knownInputCountRef = useRef<number>(-1);
 
@@ -408,7 +410,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     };
   }, [stage?.phase]);
 
-  // Animated Countdown SFX + Tony Treble voiceover
+  // 2-Stage Song Start: Animated Spotlight Intro (Tony Treble speaks uninterrupted) -> 3-2-1 Countdown SFX
   const countdownNum = stage?.countdownEndsAt
     ? Math.max(1, Math.ceil((stage.countdownEndsAt - nowMs) / 1000))
     : 3;
@@ -418,12 +420,23 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
       lastCountdownSpokenRef.current = null;
       return;
     }
-    if (lastCountdownSpokenRef.current !== countdownNum) {
+    // Speak presenter hype line once at the start of the song intro with full breathing room
+    if (lastSongIntroRef.current !== stage.roundNumber) {
+      lastSongIntroRef.current = stage.roundNumber;
+      const sng = stage.playingSongId ? songs.find(x => x.id === stage.playingSongId) : null;
+      if (sng) {
+        const names = stage.activeSingers.map(s => s.name);
+        const isVs = stage.mode === 'duel' || stage.mode === 'battle' || !!stage.tournament;
+        const isSplit = !isVs && !!sng.duet && stage.activeSingers.length > 1;
+        speakTony(TONY_QUIPS.songIntro(sng.title, sng.artist, names, isVs, isSplit), 'hype');
+      }
+    }
+    // Play crisp musical ticks only during the final 3-2-1 countdown (never interrupting Tony's intro!)
+    if (countdownNum <= 3 && lastCountdownSpokenRef.current !== countdownNum) {
       lastCountdownSpokenRef.current = countdownNum;
       playCountdownTick(countdownNum);
-      speakTony(TONY_QUIPS.countdown(countdownNum), 'countdown');
     }
-  }, [stage?.phase, countdownNum]);
+  }, [stage?.phase, stage?.roundNumber, stage?.playingSongId, countdownNum]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Results SFX + Tony Treble comedic score feedback
   useEffect(() => {
@@ -661,38 +674,48 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     void api.stageStart({ songId: song.id, singers: singers.length ? singers : undefined });
   }, [nextQueued, stage?.players, stage?.mode]);
 
-  // Automatic 10-second Queue Scheduler on Results when UQ Queue has songs waiting!
+  // Results -> Dedicated Full-Screen "Up Next" Queue Screen (7.5s on pure Results, then 15s Up Next countdown!)
   const nextQueuedId = nextQueued?.item.songId ?? null;
   useEffect(() => {
     if (stage?.phase !== 'results' || !nextQueued || stage.tournament) {
+      setShowUpNextScreen(false);
       setQueueAutoSecs(null);
       setQueueAutoPaused(false);
       return;
     }
+    setShowUpNextScreen(false);
     setQueueAutoPaused(false);
-    setQueueAutoSecs(10);
-    const announceTimer = window.setTimeout(() => {
-      speakTony(TONY_QUIPS.queueUpNext(nextQueued.song.title, nextQueued.song.artist, nextQueued.item.addedBy), 'hype');
-    }, 3600);
-    return () => window.clearTimeout(announceTimer);
+    setQueueAutoSecs(null);
+    // Let players enjoy the pure Results podium & Tony's verdict for 7.5s, then sweep into the Up Next screen
+    const toUpNext = window.setTimeout(() => {
+      setShowUpNextScreen(true);
+      setQueueAutoSecs(15);
+    }, 7500);
+    return () => window.clearTimeout(toUpNext);
   }, [stage?.phase, nextQueuedId, stage?.tournament]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Announce the upcoming queued song right when the dedicated Up Next screen appears
   useEffect(() => {
-    if (stage?.phase !== 'results' || queueAutoSecs === null || queueAutoPaused || !nextQueued) return;
+    if (stage?.phase !== 'results' || !showUpNextScreen || !nextQueued) return;
+    speakTony(TONY_QUIPS.queueUpNext(nextQueued.song.title, nextQueued.song.artist, nextQueued.item.addedBy), 'hype');
+  }, [stage?.phase, showUpNextScreen, nextQueuedId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (stage?.phase !== 'results' || !showUpNextScreen || queueAutoSecs === null || queueAutoPaused || !nextQueued) return;
     if (queueAutoSecs <= 0) {
       void launchNextQueuedSong();
       return;
     }
     const t = window.setTimeout(() => setQueueAutoSecs(s => (s !== null ? s - 1 : null)), 1000);
     return () => window.clearTimeout(t);
-  }, [stage?.phase, queueAutoSecs, queueAutoPaused, nextQueued, launchNextQueuedSong]);
+  }, [stage?.phase, showUpNextScreen, queueAutoSecs, queueAutoPaused, nextQueued, launchNextQueuedSong]);
 
   const narratorPickSong = () => {
     if (!playableSongs.length) return;
     const pick = playableSongs[Math.floor(Math.random() * playableSongs.length)];
     getSocket().emit('stage:carousel', { songId: pick.id, controlledBy: 'Tony Treble' });
     speakTony(TONY_QUIPS.narratorPick(pick.title, pick.artist), 'hype');
-    window.setTimeout(() => launchSelectedSong(pick.id), 2400);
+    window.setTimeout(() => launchSelectedSong(pick.id), 4200);
   };
 
   // Keyboard fallback on the TV (ArrowLeft / ArrowRight / Enter in Song Select)
@@ -1917,34 +1940,149 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
         );
       })()}
 
-      {/* PHASE 3C: ANIMATED 3-2-1 COUNTDOWN */}
-      {stage.phase === 'countdown' && playingSong && (
-        <main className="stage-countdown-wrap">
-          {playingSong.hasCover && (
-            <div className="stage-countdown-bg" style={{ backgroundImage: `url("${mediaUrl(playingSong.id, 'cover')}")` }} />
-          )}
-          <div className="stage-countdown-card">
-            <div className="stage-eyebrow">GET READY TO SING</div>
-            <h1>{playingSong.title}</h1>
-            <div className="stage-countdown-artist">{playingSong.artist}</div>
-            <div className="stage-countdown-singers">
-              {stage.activeSingers.map(s => (
-                <span key={s.playerId} className="stage-singer-chip" style={{ '--pcol': s.color } as React.CSSProperties}>
-                  <StageAvatar name={s.name} avatar={s.avatar} avatarUrl={s.avatarUrl} size="sm" />
-                  {s.name}
-                  {stage.activeSingers.length > 1 && <em>P{s.part}</em>}
-                </span>
-              ))}
+      {/* PHASE 3C: 2-STAGE ANIMATED SPOTLIGHT INTRO + 3-2-1 COUNTDOWN */}
+      {stage.phase === 'countdown' && playingSong && (() => {
+        const isIntroStage = countdownNum > 3;
+        const isVs = stage.mode === 'duel' || stage.mode === 'battle' || !!stage.tournament;
+        const isSplit = !isVs && !!playingSong.duet && stage.activeSingers.length > 1;
+        return (
+          <main className="stage-countdown-wrap">
+            {playingSong.hasCover && (
+              <div className="stage-countdown-bg" style={{ backgroundImage: `url("${mediaUrl(playingSong.id, 'cover')}")` }} />
+            )}
+            <div className={`stage-countdown-card${isIntroStage ? ' intro-stage' : ''}`}>
+              <div className="stage-eyebrow">
+                {isIntroStage
+                  ? (isVs ? '⚔️ HEAD-TO-HEAD SHOWDOWN' : isSplit ? '👥 DUET SPOTLIGHT' : '🎤 NOW TAKING THE STAGE')
+                  : 'GET READY TO SING'}
+              </div>
+              {playingSong.hasCover && (
+                <img src={mediaUrl(playingSong.id, 'cover')} alt="" className="stage-countdown-cover" />
+              )}
+              <h1>{playingSong.title}</h1>
+              <div className="stage-countdown-artist">{playingSong.artist}</div>
+              <div className="stage-countdown-singers">
+                {stage.activeSingers.map((s, i) => (
+                  <span key={s.playerId} style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                    {i === 1 && isVs && <span className="stage-countdown-vs">VS</span>}
+                    <span className="stage-singer-chip" style={{ '--pcol': s.color } as React.CSSProperties}>
+                      <StageAvatar name={s.name} avatar={s.avatar} avatarUrl={s.avatarUrl} size="sm" />
+                      {s.name}
+                      {isSplit && <em>P{s.part}</em>}
+                    </span>
+                  </span>
+                ))}
+              </div>
+              {isIntroStage ? (
+                <div className="stage-intro-spotlight-bar">
+                  <div className="stage-intro-eq" aria-hidden="true">
+                    <span /><span /><span /><span /><span />
+                  </div>
+                  <span>Grab your mic — starting in {countdownNum}s</span>
+                </div>
+              ) : (
+                <div className="stage-countdown-ring">
+                  <div key={countdownNum} className="stage-countdown-num animated">{countdownNum}</div>
+                </div>
+              )}
             </div>
-            <div className="stage-countdown-ring">
-              <div key={countdownNum} className="stage-countdown-num animated">{countdownNum}</div>
-            </div>
-          </div>
-        </main>
-      )}
+          </main>
+        );
+      })()}
 
-      {/* PHASE 4: SHOWTIME RESULTS */}
-      {stage.phase === 'results' && stage.results && (
+      {/* PHASE 4A: DEDICATED FULL-SCREEN "UP NEXT IN QUEUE" TRANSITION SCREEN */}
+      {stage.phase === 'results' && showUpNextScreen && nextQueued && !stage.tournament && (() => {
+        const secs = queueAutoSecs ?? 15;
+        const pct = Math.max(0, Math.min(100, (secs / 15) * 100));
+        const afterNext = partyQueue.slice(1, 4);
+        return (
+          <main className="stage-upnext-wrap">
+            {nextQueued.song.hasCover && (
+              <div
+                className="stage-countdown-bg"
+                style={{ backgroundImage: `url("${mediaUrl(nextQueued.song.id, 'cover')}")` }}
+              />
+            )}
+            <div className="stage-upnext-card">
+              <div className="stage-eyebrow">
+                UP NEXT FROM THE QUEUE · {partyQueue.length} {partyQueue.length === 1 ? 'SONG' : 'SONGS'} WAITING
+              </div>
+
+              <div className="stage-upnext-hero">
+                {nextQueued.song.hasCover ? (
+                  <img src={mediaUrl(nextQueued.song.id, 'cover')} alt="" className="stage-upnext-cover" />
+                ) : (
+                  <div className="stage-upnext-cover ph"><i className="bi bi-music-note-beamed" /></div>
+                )}
+                <div className="stage-upnext-info">
+                  <h1>{nextQueued.song.title}</h1>
+                  <div className="stage-upnext-artist">{nextQueued.song.artist}</div>
+                  <div className="stage-upnext-req">
+                    <i className="bi bi-person-fill" /> Requested by <strong>{nextQueued.item.addedBy}</strong>
+                    {nextQueued.item.duetPartner ? <> &amp; <strong>{nextQueued.item.duetPartner}</strong></> : null}
+                  </div>
+                </div>
+                <div className={`stage-upnext-clock${secs <= 5 && !queueAutoPaused ? ' urgent' : ''}`}>
+                  <strong>{queueAutoPaused ? '⏸' : `${secs}s`}</strong>
+                  <span>{queueAutoPaused ? 'PAUSED' : 'STARTING'}</span>
+                </div>
+              </div>
+
+              <div className="stage-upnext-progress">
+                <div className="stage-upnext-progress-fill" style={{ width: `${pct}%` }} />
+              </div>
+
+              {afterNext.length > 0 && (
+                <div className="stage-upnext-later">
+                  <span className="muted small">Coming up after:</span>
+                  {afterNext.map((q, i) => (
+                    <span key={`${q.item.songId}-${i}`} className="stage-chip">
+                      {i + 2}. {q.song.title} — {q.item.addedBy}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="stage-upnext-actions">
+                <button type="button" className="stage-big-btn" onClick={() => void launchNextQueuedSong()}>
+                  <i className="bi bi-play-fill" /> Play Now
+                </button>
+                <button
+                  type="button"
+                  className="stage-hdr-btn lg"
+                  onClick={() => setQueueAutoPaused(v => !v)}
+                >
+                  <i className={`bi ${queueAutoPaused ? 'bi-play-circle' : 'bi-pause-circle'}`} />{' '}
+                  {queueAutoPaused ? 'Resume Countdown' : 'Pause Countdown'}
+                </button>
+                <button
+                  type="button"
+                  className="stage-hdr-btn lg"
+                  onClick={() => void api.queueRemove(nextQueued.item.songId).catch(() => {})}
+                >
+                  <i className="bi bi-skip-forward" /> Skip Song
+                </button>
+                <button
+                  type="button"
+                  className="stage-hdr-btn lg"
+                  onClick={() => {
+                    setQueueAutoPaused(true);
+                    setShowUpNextScreen(false);
+                  }}
+                >
+                  <i className="bi bi-arrow-left" /> Back to Results
+                </button>
+                <button type="button" className="stage-hdr-btn lg" onClick={() => void api.stagePhase('select')}>
+                  <i className="bi bi-collection-play-fill" /> Song Select
+                </button>
+              </div>
+            </div>
+          </main>
+        );
+      })()}
+
+      {/* PHASE 4B: PURE SHOWTIME RESULTS (no cluttering queue box!) */}
+      {stage.phase === 'results' && stage.results && !(showUpNextScreen && nextQueued && !stage.tournament) && (
         <main className="stage-results-wrap">
           <div className="stage-eyebrow">PERFORMANCE COMPLETE</div>
           <h1 className="stage-results-title">{stage.results.title}</h1>
@@ -1995,56 +2133,29 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
               })}
           </div>
 
-          {nextQueued && !stage.tournament && (
-            <div className="stage-queue-next-card">
-              <div className="stage-queue-next-left">
-                {nextQueued.song.hasCover ? (
-                  <img src={mediaUrl(nextQueued.song.id, 'cover')} alt="" className="stage-queue-next-thumb" />
-                ) : (
-                  <div className="stage-queue-next-thumb ph">🎵</div>
-                )}
-                <div>
-                  <div className="stage-eyebrow">
-                    📋 UP NEXT IN QUEUE ({partyQueue.length} WAITING)
-                    {queueAutoSecs !== null && !queueAutoPaused ? ` · STARTING IN ${queueAutoSecs}s` : ' · AUTO-PLAY PAUSED'}
-                  </div>
-                  <h3>{nextQueued.song.title}</h3>
-                  <div className="muted small">
-                    {nextQueued.song.artist} · Requested by <strong>{nextQueued.item.addedBy}</strong>
-                    {nextQueued.item.duetPartner ? ` & ${nextQueued.item.duetPartner}` : ''}
-                  </div>
-                </div>
-              </div>
-              <div className="stage-queue-next-actions">
-                <button type="button" className="stage-big-btn" onClick={() => void launchNextQueuedSong()}>
-                  <i className="bi bi-play-fill" /> Play Next Now
-                </button>
-                <button
-                  type="button"
-                  className="stage-hdr-btn"
-                  onClick={() => setQueueAutoPaused(v => !v)}
-                >
-                  <i className={`bi ${queueAutoPaused ? 'bi-play-circle' : 'bi-pause-circle'}`} />{' '}
-                  {queueAutoPaused ? 'Resume Auto-Play' : 'Pause Auto-Play'}
-                </button>
-                <button
-                  type="button"
-                  className="stage-hdr-btn"
-                  title="Remove this song from the queue"
-                  onClick={() => void api.queueRemove(nextQueued.item.songId).catch(() => {})}
-                >
-                  <i className="bi bi-skip-forward" /> Skip
-                </button>
-              </div>
-            </div>
-          )}
-
           <div className="stage-results-actions">
             {stage.tournament ? (
               <button type="button" className="stage-big-btn gold" onClick={() => void api.stagePhase('bracket')}>
                 <i className="bi bi-trophy-fill" />{' '}
                 {stage.tournament.champion ? 'See Champion Podium' : 'Back to Bracket →'}
               </button>
+            ) : nextQueued ? (
+              <>
+                <button
+                  type="button"
+                  className="stage-big-btn gold"
+                  onClick={() => {
+                    setQueueAutoPaused(false);
+                    setQueueAutoSecs(15);
+                    setShowUpNextScreen(true);
+                  }}
+                >
+                  <i className="bi bi-music-note-list" /> Up Next in Queue ({partyQueue.length}) →
+                </button>
+                <button type="button" className="stage-hdr-btn lg" onClick={() => void api.stagePhase('select')}>
+                  <i className="bi bi-collection-play-fill" /> Song Select
+                </button>
+              </>
             ) : stage.mode === 'battle' ? (
               <>
                 <button
