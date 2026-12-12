@@ -61,6 +61,20 @@ export function streamFile(req: Request, res: Response, filePath: string): void 
   res.setHeader('Content-Type', type);
   res.setHeader('Cache-Control', 'public, max-age=3600');
 
+  const pipeRange = (opts?: { start: number; end: number }) => {
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    const stream = opts ? fs.createReadStream(filePath, opts) : fs.createReadStream(filePath);
+    res.on('close', () => stream.destroy());
+    stream.on('error', () => {
+      if (!res.headersSent) res.status(500).end();
+      else res.end();
+    });
+    stream.pipe(res);
+  };
+
   if (range) {
     const m = /bytes=(\d*)-(\d*)/.exec(range);
     if (m) {
@@ -81,11 +95,11 @@ export function streamFile(req: Request, res: Response, filePath: string): void 
       res.status(206);
       res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
       res.setHeader('Content-Length', end - start + 1);
-      fs.createReadStream(filePath, { start, end }).pipe(res);
+      pipeRange({ start, end });
       return;
     }
   }
 
   res.setHeader('Content-Length', size);
-  fs.createReadStream(filePath).pipe(res);
+  pipeRange();
 }

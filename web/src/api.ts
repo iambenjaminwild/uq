@@ -116,6 +116,7 @@ export interface PartyState {
   queue: QueueItem[];
   votes: Record<string, VoteInfo>;
   nowPlaying: string | null;
+  nowPlayingAt?: number | null;
   voters: Record<string, string>;
   pendingCount?: number;
   pendingRequests?: SongRequest[];
@@ -650,7 +651,18 @@ export const api = {
   nowPlaying: (songId: string | null) => req('POST', '/api/party/nowplaying', { songId, playerId: playerId() }),
   usdxCommand: (action: 'play' | 'stop' | 'pause' | 'skip' | 'continue' | 'restart' | 'deck' | 'start' | 'medley' | 'duetshuffle' | 'party' | 'tournament', songId?: string) =>
     req<{ ok: boolean }>('POST', '/api/usdx/command', { action, songId, playerId: playerId() }),
-  lyrics: (songId: string) => req<{ lines: { t: number; text: string; part?: number }[]; duet?: boolean; p1Name?: string; p2Name?: string }>('GET', `/api/lyrics/${encodeURIComponent(songId)}`),
+  lyrics: (songId: string) => req<{
+    lines: {
+      t: number;
+      endT?: number;
+      text: string;
+      part?: number;
+      notes?: { t: number; d: number; text: string; golden?: boolean }[];
+    }[];
+    duet?: boolean;
+    p1Name?: string;
+    p2Name?: string;
+  }>('GET', `/api/lyrics/${encodeURIComponent(songId)}`),
   sharecardSvg: (mode?: 'standings') => fetch(`/api/sharecard${mode ? `?mode=${mode}` : ''}`).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.text(); }),
   usdxVolume: (level: number) =>
     req<{ ok: boolean }>('POST', '/api/usdx/command', { action: 'volume', level }),

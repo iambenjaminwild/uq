@@ -74,6 +74,8 @@ export interface PartyState {
   votes: Record<string, Vote[]>;
   /** songId currently marked as playing, if any */
   nowPlaying: string | null;
+  /** epoch ms when nowPlaying was set */
+  nowPlayingAt?: number | null;
   /** voterId -> display name */
   voters: Record<string, string>;
   /** guest song requests awaiting host approval (song-request mode) */
@@ -87,7 +89,7 @@ export interface PartyState {
 }
 
 export class Party {
-  state: PartyState = { queue: [], votes: {}, nowPlaying: null, voters: {}, pendingRequests: [], swapRequests: [], battle: null, duetRequests: [] };
+  state: PartyState = { queue: [], votes: {}, nowPlaying: null, nowPlayingAt: null, voters: {}, pendingRequests: [], swapRequests: [], battle: null, duetRequests: [] };
   /** round-robin ordering: everyone's first song before anyone's second */
   fairness = false;
   listeners = new Set<() => void>();
@@ -394,11 +396,13 @@ export class Party {
   queueClear() {
     this.state.queue = [];
     this.state.nowPlaying = null;
+    this.state.nowPlayingAt = null;
     this.emit();
   }
 
   setNowPlaying(songId: string | null) {
     this.state.nowPlaying = songId;
+    this.state.nowPlayingAt = songId ? Date.now() : null;
     this.emit();
   }
 
@@ -417,6 +421,7 @@ export class Party {
         Object.entries(this.state.votes).map(([id, votes]) => [id, { count: votes.length, votes }])
       ),
       nowPlaying: this.state.nowPlaying,
+      nowPlayingAt: this.state.nowPlayingAt ?? null,
       voters: this.state.voters,
       pendingRequests: this.state.pendingRequests
         .map(r => ({ ...r, song: library.song(r.songId) ?? null }))

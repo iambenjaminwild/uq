@@ -74,13 +74,35 @@ function findByPattern(dir: string, re: RegExp, exts: Set<string>): string | nul
 function parseNotes(rest: string): { count: number; lyrics: string[] } {
   const lyrics: string[] = [];
   let count = 0;
-  for (const line of rest.split('\n')) {
-    if (!/^\s*\d/.test(line)) continue;
-    count++;
-    // note line: <start> <duration> <pitch> <pitch2> <effect> <effectparam> <text...>
-    const tokens = line.trim().split(/\s+/);
-    lyrics.push(tokens.length > 6 ? tokens.slice(6).join(' ') : '');
+  let curPhrase: string[] = [];
+  const flush = () => {
+    const joined = curPhrase.join('').replace(/\s+/g, ' ').trim();
+    if (joined) lyrics.push(joined);
+    curPhrase = [];
+  };
+  for (const raw of rest.split('\n')) {
+    const line = raw.replace(/^\s+/, '');
+    if (!line.trim()) continue;
+    if (line === 'E' || line.startsWith('E ')) { flush(); break; }
+    if (line[0] === '-' || /^P\s*\d+/i.test(line)) { flush(); continue; }
+    // Legacy numeric note format: <start> <duration> <pitch> <pitch2> <effect> <effectparam> <text...>
+    if (/^\d/.test(line)) {
+      count++;
+      const tokens = line.trim().split(/\s+/);
+      lyrics.push(tokens.length > 6 ? tokens.slice(6).join(' ') : '');
+      continue;
+    }
+    // Standard UltraStar format: [: * F R G] <start> <dur> <pitch> <text...>
+    const m = /^[:*FRG]\s+(-?\d+)\s+(\d+)\s+(-?\d+)( .*)?$/.exec(line);
+    if (m) {
+      count++;
+      let txt = (m[4] ?? '').slice(1);
+      const lead = /^(-?\d+) (-?\d+) (.*)$/.exec(txt);
+      if (lead) txt = lead[3];
+      curPhrase.push(txt);
+    }
   }
+  flush();
   return { count, lyrics };
 }
 
@@ -185,11 +207,17 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
  */
 /** Central backup dir for original .txt files — set once at startup. */
 let txtBackupDir: string | null = null;
-/** Timed lyric lines for the sing-along view: phrase start seconds + joined text.
+/** Timed lyric lines for the sing-along view: phrase start seconds + joined text + per-syllable notes.
  *  Duet charts carry `P1:`/`P2:` part markers between note blocks — each line
  *  gets `part` so the phone view can colour who sings it. */
+export interface TimedLyricNote {
+  t: number;
+  d: number;
+  text: string;
+  golden?: boolean;
+}
 export interface TimedLyrics {
-  lines: { t: number; text: string; part?: number }[];
+  lines: { t: number; endT?: number; text: string; part?: number; notes?: TimedLyricNote[] }[];
   /** #DUETSINGERP1/#DUETSINGERP2 names when the chart declares them */
   p1Name?: string;
   p2Name?: string;
@@ -202,20 +230,29 @@ export function timedLyrics(ultPath: string): TimedLyrics {
     return { lines: [] };
   }
   const { tags, rest } = parseHeader(decodeUlt(buf));
-  const bpm = Number.parseFloat(tags['BPM'] ?? '');
+  const bpm = Number.parseFloat((tags['BPM'] ?? '').replace(',', '.'));
   if (!Number.isFinite(bpm) || bpm <= 0) return { lines: [] };
-  const gap = (Number.parseFloat(tags['GAP'] ?? '') || 0) / 1000;
+  const gap = (Number.parseFloat((tags['GAP'] ?? '').replace(',', '.')) || 0) / 1000;
   const spb = 60 / (bpm * 4);
 
   const lines: TimedLyrics['lines'] = [];
   let cur: string[] = [];
+  let curNotes: TimedLyricNote[] = [];
   let curT = -1;
+  let curEndT = -1;
   let part = 0;
   const flush = () => {
     const text = cur.join('').replace(/\s+/g, ' ').trim();
-    if (text && curT >= 0)
-      lines.push({ t: Math.round(curT * 100) / 100, text, ...(part > 0 ? { part } : {}) });
-    cur = []; curT = -1;
+    if (text && curT >= 0) {
+      lines.push({
+        t: Math.round(curT * 100) / 100,
+        endT: Math.round(Math.max(curT + 0.1, curEndT) * 100) / 100,
+        text,
+        notes: curNotes.length ? curNotes : undefined,
+        ...(part > 0 ? { part } : {}),
+      });
+    }
+    cur = []; curNotes = []; curT = -1; curEndT = -1;
   };
   for (const raw of rest.split('\n')) {
     // lstrip only — a trailing space on the syllable marks a word end
@@ -223,24 +260,41 @@ export function timedLyrics(ultPath: string): TimedLyrics {
     if (!line.trim()) continue;
     if (line === 'E' || line.startsWith('E ')) break;
     // P1:/P2: switch the singing part in duet charts
-    const pm = /^P\s*(\d+)/.exec(line);
+    const pm = /^P\s*(\d+)/i.exec(line);
     if (pm) { flush(); part = +pm[1]; continue; }
     if (line[0] === '-') { flush(); continue; }
     // note line: [type char] <start> <dur> <pitch> [extra nums] <text…>
     // single space after pitch = continuation syllable; double space =
     // new word — the second space is part of the syllable, keep it
-    const m = /^[^0-9]*?(\d+)\s+(\d+)\s+(-?\d+)( .*)?$/.exec(line);
+    const m = /^([:*FRG]?)\s*(-?\d+)\s+(\d+)\s+(-?\d+)( .*)?$/.exec(line);
     if (!m) continue;
-    const start = +m[1];
-    if (curT < 0) curT = gap + start * spb;
+    const kind = m[1];
+    const start = +m[2];
+    const dur = Math.max(1, +m[3]);
+    const noteT = Math.max(0, gap + start * spb);
+    const noteD = Math.max(0.05, dur * spb);
+    if (curT < 0) curT = noteT;
+    curEndT = Math.max(curEndT, noteT + noteD);
     // drop the single separator space; a second space (word boundary) survives
-    let text = (m[4] ?? '').slice(1);
+    let text = (m[5] ?? '').slice(1);
     // some charts carry two extra numeric columns before the syllable
     const lead = /^(-?\d+) (-?\d+) (.*)$/.exec(text);
     if (lead) text = lead[3];
     cur.push(text);
+    if (text.length > 0) {
+      curNotes.push({
+        t: Math.round(noteT * 1000) / 1000,
+        d: Math.round(noteD * 1000) / 1000,
+        text,
+        ...(kind === '*' ? { golden: true } : {}),
+      });
+    }
   }
   flush();
+  // Duet charts list P1 then P2 sequentially; sort lines chronologically so sync works seamlessly
+  if (lines.some(l => l.part)) {
+    lines.sort((a, b) => a.t - b.t);
+  }
   return {
     lines,
     ...(tags['DUETSINGERP1'] ? { p1Name: tags['DUETSINGERP1'] } : {}),

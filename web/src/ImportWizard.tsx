@@ -374,9 +374,18 @@ const SOURCE_LABELS: Record<GeneratedChart['source'], string> = {
   blank: 'Blank chart',
 };
 
-export function ImportWizard({ onClose }: { onClose: () => void }) {
+export function ImportWizard({ onClose, onCreated }: { onClose: () => void; onCreated?: () => void }) {
   type Step = 'url' | 'meta' | 'media' | 'chart' | 'review' | 'done';
-  const [step, setStep] = useState<Step>('url');
+  type DuetMode = 'solo' | 'duet' | 'both';
+  const STEP_ORDER: Step[] = ['url', 'meta', 'media', 'chart', 'review', 'done'];
+  const [step, setStepState] = useState<Step>('url');
+  const [stepDir, setStepDir] = useState<'fwd' | 'back'>('fwd');
+  const setStep = (next: Step) => {
+    setStepState(cur => {
+      setStepDir(STEP_ORDER.indexOf(next) >= STEP_ORDER.indexOf(cur) ? 'fwd' : 'back');
+      return next;
+    });
+  };
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [busyMsg, setBusyMsg] = useState('');
@@ -409,7 +418,9 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
   const [rawUltDraft, setRawUltDraft] = useState('');
   const [bpm, setBpm] = useState(120);
   const [gapMs, setGapMs] = useState(1500);
-  const [duet, setDuet] = useState(false);
+  const [duetMode, setDuetMode] = useState<DuetMode>('solo');
+  const duet = duetMode !== 'solo';
+  const setDuet = (on: boolean) => setDuetMode(on ? 'duet' : 'solo');
   const [duetP1, setDuetP1] = useState('P1');
   const [duetP2, setDuetP2] = useState('P2');
 
@@ -418,6 +429,22 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
   const [playSec, setPlaySec] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const phraseRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  // Smooth 60fps playhead tracking while audio plays so individual words animate accurately
+  useEffect(() => {
+    if (!isPlaying) return;
+    let raf = 0;
+    const tick = () => {
+      const el = audioRef.current;
+      if (el && !el.paused) {
+        setPlaySec(el.currentTime);
+        raf = requestAnimationFrame(tick);
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [isPlaying]);
 
   const duetHint = /\bfeat\.?|\bduet\b|\bvs\.?\b|\bwith\b| & /.test(
     `${meta.artist} ${meta.title}`.toLowerCase(),
@@ -556,6 +583,9 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
       setAudio(r.audio);
       setAudioFile(r.audioFile);
       setVideoFile(r.video);
+      if (wantVideo && !r.video) {
+        setErr('Audio downloaded, but the YouTube music video could not be downloaded.');
+      }
       setStep('chart');
       setBusyMsg(usdbTxt ? 'Loading USDB chart…' : 'Generating synced lyrics & vocal pitch…');
       const ch = await api.importAutoChart({
@@ -623,6 +653,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
         bpm,
         gap: gapMs,
         duet,
+        duetMode,
         duetP1,
         duetP2,
       };
@@ -634,6 +665,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
         body.lyrics = rawLyricsInput;
       }
       await api.importCreate(body);
+      onCreated?.();
       setStep('done');
     } catch (e) {
       setErr((e as Error).message);
@@ -755,17 +787,23 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
   const stepIdx = step === 'done' ? steps.length : steps.findIndex(s => s.id === step);
 
   // Determine currently active phrase during audio playback
-  const activePhraseId = useMemo(() => {
+  const activePhrase = useMemo(() => {
     if (!isPlaying || !phrases.length) return null;
     for (const ph of phrases) {
       if (!ph.notes.length) continue;
       const startS = beatToSec(ph.notes[0].start, bpm, gapMs);
       const last = ph.notes[ph.notes.length - 1];
       const endS = beatToSec(last.start + last.duration, bpm, gapMs);
-      if (playSec >= startS - 0.15 && playSec <= endS + 0.35) return ph.id;
+      if (playSec >= startS - 0.15 && playSec <= endS + 0.35) return ph;
     }
     return null;
   }, [isPlaying, playSec, phrases, bpm, gapMs]);
+  const activePhraseId = activePhrase?.id ?? null;
+
+  useEffect(() => {
+    if (!isPlaying || !activePhraseId) return;
+    phraseRefs.current.get(activePhraseId)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [isPlaying, activePhraseId]);
 
   const visiblePhrases = useMemo(() => {
     if (!onlyIssues) return phrases;
@@ -814,6 +852,17 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
           </div>
         ) : null}
 
+        {busy && (
+          <div className="wizard-busy-banner" role="status" aria-live="polite">
+            <div className="wizard-busy-row">
+              <span className="eq"><i /><i /><i /></span>
+              <span className="wizard-busy-text">{busyMsg || 'Working…'}</span>
+            </div>
+            <div className="wizard-busy-track"><div className="wizard-busy-bar" /></div>
+          </div>
+        )}
+
+        <div key={step} className={`wizard-stage ${stepDir}`}>
         {step === 'url' && (
           <div className="wizard-body">
             <p className="muted" style={{ margin: 0 }}>
@@ -995,7 +1044,48 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
           </div>
         )}
 
-        {step === 'chart' && (
+        {step === 'chart' && (<>
+          {/* Pinned audio player + live word-by-word karaoke preview */}
+          {audioFile && (
+            <div className="chart-audio-pinned">
+              <div className="chart-audio-bar">
+                <audio
+                  ref={audioRef}
+                  controls
+                  playsInline
+                  src={api.importAudioUrl(audioFile)}
+                  onTimeUpdate={e => setPlaySec((e.target as HTMLAudioElement).currentTime)}
+                  onSeeked={e => setPlaySec((e.target as HTMLAudioElement).currentTime)}
+                  onPlay={() => setIsPlaying(true)}
+                  onPause={() => setIsPlaying(false)}
+                  onEnded={() => setIsPlaying(false)}
+                />
+              </div>
+              {isPlaying && activePhrase && (
+                <div className="chart-live-karaoke" aria-live="polite">
+                  {activePhrase.notes.map((n, ni) => {
+                    const ns = beatToSec(n.start, bpm, gapMs);
+                    const ne = beatToSec(n.start + n.duration, bpm, gapMs);
+                    const isSinging = playSec >= ns - 0.04 && playSec <= ne + 0.06;
+                    const isSung = playSec > ne + 0.06;
+                    const fill = isSinging
+                      ? Math.round(Math.max(0, Math.min(1, (playSec - ns) / Math.max(0.06, ne - ns))) * 100)
+                      : isSung ? 100 : 0;
+                    return (
+                      <span
+                        key={ni}
+                        className={`k-word${isSinging ? ' singing' : isSung ? ' sung' : ''}${n.type === '*' ? ' golden' : ''}`}
+                        style={{ '--fill': `${fill}%` } as React.CSSProperties}
+                      >
+                        {n.text}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="wizard-body wizard-chart-body">
             {/* Top summary & mode switcher */}
             <div className="chart-toolbar">
@@ -1021,21 +1111,6 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
                 </button>
               </div>
             </div>
-
-            {/* Inline staged audio player */}
-            {audioFile && (
-              <div className="chart-audio-bar">
-                <audio
-                  ref={audioRef}
-                  controls
-                  src={api.importAudioUrl(audioFile)}
-                  onTimeUpdate={e => setPlaySec((e.target as HTMLAudioElement).currentTime)}
-                  onPlay={() => setIsPlaying(true)}
-                  onPause={() => setIsPlaying(false)}
-                  onEnded={() => setIsPlaying(false)}
-                />
-              </div>
-            )}
 
             {/* Status & diagnostics bar */}
             <div className="chart-diag-bar">
@@ -1123,6 +1198,10 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
                       return (
                         <div
                           key={ph.id}
+                          ref={el => {
+                            if (el) phraseRefs.current.set(ph.id, el);
+                            else phraseRefs.current.delete(ph.id);
+                          }}
                           className={`phrase-card${isNow ? ' playing' : ''}${d?.errors ? ' has-error' : d?.warnings ? ' has-warn' : ''}`}
                         >
                           <div className="phrase-head">
@@ -1158,12 +1237,19 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
                               const issue = d?.noteIssues.get(ni);
                               const relY = maxP === minP ? 0.5 : (n.pitch - minP) / spanP;
                               const isSel = selNote?.pid === ph.id && selNote.ni === ni;
+                              const ns = beatToSec(n.start, bpm, gapMs);
+                              const ne = beatToSec(n.start + n.duration, bpm, gapMs);
+                              const isSinging = isPlaying && playSec >= ns - 0.04 && playSec <= ne + 0.06;
+                              const isSung = isPlaying && isNow && playSec > ne + 0.06;
+                              const fill = isSinging
+                                ? Math.round(Math.max(0, Math.min(1, (playSec - ns) / Math.max(0.06, ne - ns))) * 100)
+                                : isSung ? 100 : 0;
                               return (
                                 <button
                                   key={ni}
                                   type="button"
-                                  className={`pitch-pill${isSel ? ' selected' : ''}${issue ? ` issue-${issue.severity}` : ''}${n.type === '*' ? ' golden' : n.type === 'F' ? ' freestyle' : ''}`}
-                                  style={{ '--py': `${Math.round((1 - relY) * 14)}px` } as React.CSSProperties}
+                                  className={`pitch-pill${isSel ? ' selected' : ''}${isSinging ? ' singing' : isSung ? ' sung' : ''}${issue ? ` issue-${issue.severity}` : ''}${n.type === '*' ? ' golden' : n.type === 'F' ? ' freestyle' : ''}`}
+                                  style={{ '--py': `${Math.round((1 - relY) * 14)}px`, '--fill': `${fill}%` } as React.CSSProperties}
                                   title={issue ? `${issue.label} · ${pitchLabel(n.pitch)}` : `${n.text.trim()} · ${pitchLabel(n.pitch)}`}
                                   onClick={() => setSelNote(isSel ? null : { pid: ph.id, ni })}
                                 >
@@ -1288,14 +1374,30 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
               </div>
             )}
 
-            {/* Duet controls */}
+            {/* Song version: Original (Solo), Duet, or Both */}
             <div className="wizard-duet-box">
-              <label className="wizard-check compact">
-                <input type="checkbox" checked={duet} onChange={e => setDuet(e.target.checked)} />
-                <span><strong>Duet song (two singers)</strong></span>
-              </label>
+              <div className="wizard-version-head">
+                <strong>Version to create</strong>
+                <span className="muted small">Create solo, duet, or both linked versions</span>
+              </div>
+              <div className="wizard-version-pills">
+                {([
+                  ['solo', 'bi-person-fill', 'Original (Solo)'],
+                  ['duet', 'bi-people-fill', 'Duet only'],
+                  ['both', 'bi-layers-fill', 'Both Original & Duet'],
+                ] as const).map(([mode, icon, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`chip${duetMode === mode ? ' active' : ''}`}
+                    onClick={() => setDuetMode(mode)}
+                  >
+                    <i className={`bi ${icon}`} /> {label}
+                  </button>
+                ))}
+              </div>
               {duet && (
-                <div className="wizard-grid" style={{ marginTop: 8 }}>
+                <div className="wizard-grid" style={{ marginTop: 10 }}>
                   <label className="field">
                     <span>Singer 1</span>
                     <input value={duetP1} onChange={e => setDuetP1(e.target.value)} />
@@ -1317,26 +1419,26 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
                 </button>
               )}
             </div>
-
-            <div className="wizard-footer">
-              <button type="button" className="btn" onClick={() => setStep('media')}>Back</button>
-              <button
-                type="button"
-                className="btn primary"
-                disabled={busy}
-                onClick={() => {
-                  if (chartTab === 'raw' && rawUltDraft.trim()) {
-                    const parsed = parseUltClient(rawUltDraft);
-                    if (parsed.phrases.length) setPhrases(parsed.phrases);
-                  }
-                  setStep('review');
-                }}
-              >
-                Next <i className="bi bi-arrow-right" />
-              </button>
-            </div>
           </div>
-        )}
+
+          <div className="wizard-footer wizard-footer-pinned">
+            <button type="button" className="btn" onClick={() => setStep('media')}>Back</button>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={busy}
+              onClick={() => {
+                if (chartTab === 'raw' && rawUltDraft.trim()) {
+                  const parsed = parseUltClient(rawUltDraft);
+                  if (parsed.phrases.length) setPhrases(parsed.phrases);
+                }
+                setStep('review');
+              }}
+            >
+              Next <i className="bi bi-arrow-right" />
+            </button>
+          </div>
+        </>)}
 
         {step === 'review' && (
           <div className="wizard-body">
@@ -1353,12 +1455,20 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
                   <span className="badge owned"><i className="bi bi-music-note-beamed" /> Audio</span>
                   {videoFile && <span className="badge owned"><i className="bi bi-camera-video" /> Video</span>}
                   {coverUrl && <span className="badge owned"><i className="bi bi-image" /> Cover</span>}
-                  {duet && <span className="badge duet"><i className="bi bi-people-fill" /> {duetP1} / {duetP2}</span>}
+                  {duetMode === 'both' ? (
+                    <span className="badge duet"><i className="bi bi-layers-fill" /> Original + Duet ({duetP1} / {duetP2})</span>
+                  ) : duet ? (
+                    <span className="badge duet"><i className="bi bi-people-fill" /> Duet ({duetP1} / {duetP2})</span>
+                  ) : (
+                    <span className="badge"><i className="bi bi-person-fill" /> Solo</span>
+                  )}
                 </div>
               </div>
             </div>
 
             <dl className="meta-grid" style={{ margin: '4px 0' }}>
+              <dt>Version</dt>
+              <dd>{duetMode === 'both' ? 'Original (Solo) + Duet (linked)' : duet ? `Duet (${duetP1} / ${duetP2})` : 'Original (Solo)'}</dd>
               <dt>Chart source</dt><dd>{SOURCE_LABELS[chartSource]}</dd>
               <dt>Lyrics &amp; notes</dt><dd>{phrases.length} lines · {totalNotes} notes</dd>
               <dt>BPM / Gap</dt><dd>{bpm} BPM · {gapMs} ms</dd>
@@ -1375,7 +1485,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
               <button type="button" className="btn primary" disabled={busy} onClick={doCreate}>
                 {busy
                   ? <><span className="spinner" /> {busyMsg || 'Creating…'}</>
-                  : <><i className="bi bi-check-lg" /> Create song</>}
+                  : <><i className="bi bi-check-lg" /> {duetMode === 'both' ? 'Create solo & duet' : 'Create song'}</>}
               </button>
             </div>
           </div>
@@ -1384,13 +1494,18 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
         {step === 'done' && (
           <div className="wizard-body">
             <div className="notice" style={{ marginBottom: 0 }}>
-              <i className="bi bi-check-circle-fill" /> <strong>{meta.artist} — {meta.title}</strong> has been added to your library.
+              <i className="bi bi-check-circle-fill" />{' '}
+              <strong>{meta.artist} — {meta.title}</strong>{' '}
+              {duetMode === 'both'
+                ? '(Original & Duet versions) have been added to your library and the Imported tracks smart playlist.'
+                : 'has been added to your library and the Imported tracks smart playlist.'}
             </div>
             <div className="wizard-footer">
               <button type="button" className="btn primary" onClick={onClose}>Done</button>
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>,
     document.body,

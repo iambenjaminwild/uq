@@ -2,6 +2,7 @@ import express from 'express';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { Server } from 'socket.io';
 import { fileURLToPath } from 'node:url';
@@ -810,20 +811,23 @@ app.post('/api/library-videos/fetch', requirePin, (req, res) => {
 function ytdlpVideo(ytid: string, outBase: string): Promise<string | null> {
   return new Promise((resolve) => {
     const child = spawn('yt-dlp', [
-      // prefer a 720p avc+m4a pair merged to mp4; fall back to pre-merged
-      '-f', 'bv*[height<=720][vcodec^=avc]+ba/b[height<=720]/best',
+      // prefer browser-universal 720p H.264 + AAC merged to mp4; fall back gracefully
+      '-f', 'bv*[height<=720][vcodec^=avc1]+ba[acodec^=mp4a]/bv*[height<=720][vcodec^=avc]+ba[ext=m4a]/b[height<=720][ext=mp4]/bv*[height<=720]+ba/b[height<=720]/best',
       '--merge-output-format', 'mp4',
-      '--no-playlist', '--newline', '--no-progress',
+      '--no-playlist', '--newline', '--no-progress', '--no-warnings',
       '-o', `${outBase}.%(ext)s`,
       `https://www.youtube.com/watch?v=${ytid}`,
-    ]);
-    child.stderr.resume();
-    child.stdout.resume();
-    child.on('close', (code) => {
+    ], { stdio: 'ignore' });
+    child.on('close', async (code) => {
       if (code !== 0) return resolve(null);
       for (const ext of ['mp4', 'mkv', 'webm', 'avi', 'mov']) {
         const p = `${outBase}.${ext}`;
-        if (fs.existsSync(p)) return resolve(p);
+        if (fs.existsSync(p)) {
+          const dst = ext === 'mp4' ? undefined : `${outBase}.mp4`;
+          const playable = await importer.ensureBrowserPlayableMp4(p, dst);
+          if (playable !== p) { try { fs.unlinkSync(p); } catch { /* ignore */ } }
+          return resolve(playable);
+        }
       }
       resolve(null);
     });
@@ -2490,44 +2494,76 @@ app.post('/api/import/create', requirePin, async (req, res) => {
   const mp3 = 'song.mp3';
   const cover = coverTmp ? 'cover.jpg' : undefined;
   const video = b.video ? 'video.mp4' : undefined;
-  const metaTags = {
-    artist, title, album,
-    year: String(b.year ?? '').trim(),
-    genre: String(b.genre ?? '').trim(),
-    language: String(b.language ?? '').trim(),
-    edition: String(b.edition ?? '').trim(),
-  };
+  const duetMode: 'solo' | 'duet' | 'both' = b.duetMode === 'both'
+    ? 'both'
+    : (b.duetMode === 'duet' || b.duet) ? 'duet' : 'solo';
+  const duetSpec = { p1: String(b.duetP1 || 'P1'), p2: String(b.duetP2 || 'P2') };
 
-  let txt: string;
-  if (Array.isArray(b.phrases) && b.phrases.length > 0) {
-    txt = importer.serializeStructuredToUlt({
-      ...metaTags,
-      bpm: Number(b.bpm) || 120,
-      gapMs: Number(b.gap) || 0,
-      mp3, cover, video,
-      duet: b.duet ? { p1: String(b.duetP1 || 'P1'), p2: String(b.duetP2 || 'P2') } : undefined,
-      phrases: b.phrases as importer.ChartPhrase[],
-    });
-  } else if (b.chartTxt) {
-    txt = importer.repointUsdbTxt(String(b.chartTxt), mp3, cover, video, metaTags);
-  } else {
+  const buildTxtFor = (asDuet: boolean, outTitle: string): string => {
+    const tags = asDuet ? 'Imported, Duet' : 'Imported';
+    const metaTags = {
+      artist, title: outTitle, album,
+      year: String(b.year ?? '').trim(),
+      genre: String(b.genre ?? '').trim(),
+      language: String(b.language ?? '').trim(),
+      edition: String(b.edition ?? '').trim(),
+      tags,
+    };
+    if (Array.isArray(b.phrases) && b.phrases.length > 0) {
+      let phList = b.phrases as importer.ChartPhrase[];
+      if (asDuet && !phList.some(p => p.part === 2) && phList.length > 1) {
+        // Ensure a duet chart actually splits lines across P1 & P2 if user didn't split manually
+        phList = phList.map((p, idx) => ({ ...p, part: (idx % 2 === 0 ? 1 : 2) as 1 | 2 }));
+      }
+      return importer.serializeStructuredToUlt({
+        ...metaTags,
+        bpm: Number(b.bpm) || 120,
+        gapMs: Number(b.gap) || 0,
+        mp3, cover, video,
+        duet: asDuet ? duetSpec : undefined,
+        phrases: phList,
+      });
+    }
+    if (b.chartTxt) {
+      return importer.repointUsdbTxt(String(b.chartTxt), mp3, cover, video, metaTags);
+    }
     const lines = Array.isArray(b.lyrics) ? b.lyrics.map(String) : String(b.lyrics ?? '').split('\n');
-    txt = importer.chartFromLines({
+    return importer.chartFromLines({
       ...metaTags,
       bpm: Number(b.bpm) || 120, gapMs: Number(b.gap) || 1500,
       mp3, cover, video,
       lines, durationS: Number(b.duration) || 200,
-      duet: b.duet ? { p1: String(b.duetP1 || 'P1'), p2: String(b.duetP2 || 'P2') } : undefined,
+      duet: asDuet ? duetSpec : undefined,
     });
-  }
+  };
 
   try {
-    const out = importer.writeSong({
-      songsDir: config.songsDir, artist, title, audioTmp: audio,
-      coverTmp, videoTmp: b.video ? String(b.video) : null, txt,
-    });
+    const createdIds: string[] = [];
+    const baseTitle = title.replace(/\s*[\[\(]\s*duet\s*[\]\)]\s*$/i, '').trim() || title;
+    const duetTitle = /[\[\(]\s*duet\s*[\]\)]/i.test(title) ? title : `${baseTitle} [DUET]`;
+
+    if (duetMode === 'solo' || duetMode === 'both') {
+      const soloTitle = duetMode === 'both' ? baseTitle : title;
+      const out = importer.writeSong({
+        songsDir: config.songsDir, artist, title: soloTitle, audioTmp: audio,
+        coverTmp, videoTmp: b.video ? String(b.video) : null,
+        txt: buildTxtFor(false, soloTitle),
+      });
+      createdIds.push(out.id);
+    }
+    if (duetMode === 'duet' || duetMode === 'both') {
+      const out = importer.writeSong({
+        songsDir: config.songsDir, artist, title: duetTitle, audioTmp: audio,
+        coverTmp, videoTmp: b.video ? String(b.video) : null,
+        txt: buildTxtFor(true, duetTitle),
+      });
+      createdIds.push(out.id);
+    }
+
     library.scan();
-    res.json({ ok: true, id: out.id });
+    broadcastParty();
+    io.emit('library:updated', { ids: createdIds });
+    res.json({ ok: true, id: createdIds[0], ids: createdIds });
   } catch (e) {
     res.status(500).json({ error: (e as Error).message });
   }
@@ -4352,12 +4388,38 @@ app.get('/api/qr.png', async (_req, res) => {
 });
 
 // ---------- media ----------
+const videoCompatJobs = new Map<string, Promise<string>>();
+
+async function getCompatVideo(srcFile: string): Promise<string> {
+  const stat = fs.statSync(srcFile);
+  const hash = crypto.createHash('sha1').update(`${srcFile}:${stat.size}:${stat.mtimeMs}`).digest('hex').slice(0, 16);
+  const cacheDir = path.join(importer.stagingDir(config.songsDir), 'video-cache');
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const dst = path.join(cacheDir, `${hash}.mp4`);
+  if (fs.existsSync(dst) && fs.statSync(dst).size > 1000) return dst;
+  let job = videoCompatJobs.get(hash);
+  if (!job) {
+    job = importer.ensureBrowserPlayableMp4(srcFile, dst)
+      .finally(() => videoCompatJobs.delete(hash));
+    videoCompatJobs.set(hash, job);
+  }
+  return job;
+}
+
 function mediaHandler(kind: 'audio' | 'cover' | 'background' | 'video') {
-  return (req: express.Request, res: express.Response) => {
+  return async (req: express.Request, res: express.Response) => {
     const song = library.song(req.params.id);
     if (!song) return res.status(404).json({ error: 'song not found' });
     const file = resolveMedia(config.songsDir, song, kind);
     if (!file) return res.status(404).json({ error: 'file not found' });
+    if (kind === 'video' && req.query.compat === '1') {
+      try {
+        const compat = await getCompatVideo(file);
+        return streamFile(req, res, compat);
+      } catch {
+        // fall through to original file
+      }
+    }
     streamFile(req, res, file);
   };
 }

@@ -23,6 +23,15 @@ function fmtTime(sec: number) {
 /** Touch-drag-down-to-dismiss for bottom sheets/modals.
  *  canStart(e) lets callers ignore drags that should scroll instead (e.g.
  *  a scrollable body that isn't at the top). */
+function hasScrolledAncestor(target: EventTarget | null, boundary: HTMLElement | null): boolean {
+  let el = target instanceof HTMLElement ? target : null;
+  while (el && el !== boundary) {
+    if (el.scrollTop > 0 && el.scrollHeight > el.clientHeight) return true;
+    el = el.parentElement;
+  }
+  return false;
+}
+
 function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.TouchEvent) => boolean) {
   const startY = useRef<number | null>(null);
   const last = useRef({ y: 0, t: 0 });
@@ -37,6 +46,7 @@ function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.
   const sheetEl = useRef<HTMLElement | null>(null);
   const blockNative = useRef((ev: TouchEvent) => {
     if (startY.current == null || !sheetEl.current) return;
+    if (hasScrolledAncestor(ev.target, sheetEl.current)) return;
     // Only claim sustained downward drags — preventing touchmove (even a few
     // px of thumb jitter) cancels click synthesis, which made sheet buttons
     // dead on real devices. Require 12px of travel AND a downward latest
@@ -78,6 +88,9 @@ function useSwipeDown(onClose: () => void, threshold = 90, canStart?: (e: React.
     } as CSSProperties,
     handlers: {
       onTouchStart: (e: React.TouchEvent) => {
+        if (hasScrolledAncestor(e.target, e.currentTarget as HTMLElement)) {
+          startY.current = null; setDragging(false); return;
+        }
         if (canStart && !canStart(e)) { startY.current = null; setDragging(false); return; }
         startY.current = e.touches[0].clientY;
         last.current = { y: startY.current, t: e.timeStamp };
@@ -245,14 +258,16 @@ export default function App() {
   const previewRef = useRef<Song | null>(null);
   previewRef.current = preview;
   const modeRef = useRef<'snippet' | 'full'>('snippet');
+  const forceZeroRef = useRef(false);
   const startRef = useRef(0);
   const PREVIEW_MS = 30000;
 
-  const loadTrack = (s: Song, mode: 'snippet' | 'full', autoplay: boolean) => {
+  const loadTrack = (s: Song, mode: 'snippet' | 'full', autoplay: boolean, fromZero = false) => {
     const a = audioRef.current;
     if (!a || !s.hasAudio) return;
     previewRef.current = s;
     modeRef.current = mode;
+    forceZeroRef.current = fromZero;
     setPlayerMode(mode);
     setPreview(s);
     setPreviewTime(0);
@@ -279,8 +294,10 @@ export default function App() {
         setPreviewDur(Math.max(1, Math.min(30, dur - start)));
         a.currentTime = start;
       } else {
-        // full song from #PREVIEWSTART (or 0)
-        const start = Math.min((previewRef.current?.previewStartMs ?? 0) / 1000, Math.max(0, dur - 1));
+        // full song from 0:00 (when forced for Now Playing) or #PREVIEWSTART
+        const start = forceZeroRef.current
+          ? 0
+          : Math.min((previewRef.current?.previewStartMs ?? 0) / 1000, Math.max(0, dur - 1));
         startRef.current = start;
         setPreviewDur(Math.max(1, dur - start));
         a.currentTime = start;
@@ -321,6 +338,17 @@ export default function App() {
     loadTrack(s, 'full', true);
   };
 
+  // now playing preview: full track starting cleanly at 0:00 so lyrics start in sync from the top
+  const playFromStart = (s: Song) => {
+    const a = audioRef.current;
+    if (!a || !s.hasAudio) return;
+    if (preview?.id === s.id && modeRef.current === 'full') {
+      if (a.paused) a.play().catch(() => {}); else a.pause();
+      return;
+    }
+    loadTrack(s, 'full', true, true);
+  };
+
   const togglePlayPause = () => {
     const a = audioRef.current;
     if (!a) return;
@@ -333,6 +361,15 @@ export default function App() {
     a.currentTime = startRef.current + Math.max(0, Math.min(posSec, previewDur));
     setPreviewTime(Math.max(0, Math.min(posSec, previewDur)));
     setMediaTime(a.currentTime);
+  };
+
+  const seekMedia = (sec: number) => {
+    const a = audioRef.current;
+    if (!a) return;
+    const clamped = Math.max(0, Math.min(sec, a.duration || sec));
+    a.currentTime = clamped;
+    setMediaTime(clamped);
+    setPreviewTime(Math.max(0, clamped - startRef.current));
   };
 
   const stopPreview = () => {
@@ -450,11 +487,18 @@ export default function App() {
     setScanning(false);
   };
 
-  // light refresh — mutations (delete/edit/link) already changed server state,
+  // light refresh — mutations (delete/edit/link/import) already changed server state,
   // so skip the full disk rescan
   const refreshLibrary = () => api.library()
     .then(r => setSongs(r.songs.filter((s): s is Song => !!s)))
     .catch(() => {});
+
+  useEffect(() => {
+    const sock = getSocket();
+    const onLib = () => { void refreshLibrary(); };
+    sock.on('library:updated', onLib);
+    return () => { sock.off('library:updated', onLib); };
+  }, []);
 
   const [artistView, setArtistView] = useState<string | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
@@ -1050,7 +1094,7 @@ export default function App() {
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected}
           favorites={favorites} activePlayer={activePlayer} amHost={amHost} onToast={showToast} />}
         {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} shareCard={labs.enabled && labs.sharecard} crown={party?.crown} />}
-        {tab === 'store' && <StoreView songs={songs} onOpenSettings={() => { setSettingsFocus('usdb'); setShowSettings(true); }} />}
+        {tab === 'store' && <StoreView songs={songs} onOpenSettings={() => { setSettingsFocus('usdb'); setShowSettings(true); }} onLibraryChanged={refreshLibrary} />}
       </main>
 
       {preview && preview.hasAudio && (
@@ -1203,7 +1247,11 @@ export default function App() {
           playerPlaying={previewPlaying}
           playerTime={previewTime}
           playerDur={previewDur}
+          playerMediaTime={mediaTime}
+          audioEl={audioRef.current}
           onSeek={seekPlayer}
+          onSeekMedia={seekMedia}
+          onOpenNowPlaying={() => { setSelected(null); setShowNowPlaying(true); }}
           integrations={integrations}
           onClose={() => setSelected(null)}
         />
@@ -1295,6 +1343,13 @@ export default function App() {
           fallbackSong={nowSong}
           party={party} history={historyEntries}
           reactionsEnabled={labs.enabled && labs.jumbotron && labs.reactions}
+          audioEl={audioRef.current}
+          previewSong={preview}
+          previewPlaying={previewPlaying}
+          previewMediaTime={mediaTime}
+          previewMediaDur={mediaDur}
+          onPlayPreview={playFromStart}
+          onSeekMedia={seekMedia}
           onOpenSong={s => { setShowNowPlaying(false); setSelected(s); }}
           onClose={() => setShowNowPlaying(false)} />
       )}
@@ -2261,13 +2316,16 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
   };
 
   const modalRef = useRef<HTMLDivElement | null>(null);
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const swipe = useSwipeDown(onClose, 90, e =>
-    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
-    ((!contentRef.current || contentRef.current.scrollTop <= 0) &&
+    (e.target as HTMLElement).closest('.sheet-grip-zone, .settings-modal-head') != null ||
+    ((!shellRef.current || shellRef.current.scrollTop <= 0) &&
+      (!contentRef.current || contentRef.current.scrollTop <= 0) &&
       (!modalRef.current || modalRef.current.scrollTop <= 0)));
 
   useEffect(() => {
+    shellRef.current?.scrollTo({ top: 0 });
     contentRef.current?.scrollTo({ top: 0 });
     modalRef.current?.scrollTo({ top: 0 });
   }, [page, mobileMenu]);
@@ -2878,7 +2936,7 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
           </button>
         </div>
 
-        <div className={`settings-shell${mobileMenu ? ' mobile-menu-open' : ''}`}>
+        <div ref={shellRef} className={`settings-shell${mobileMenu ? ' mobile-menu-open' : ''}`}>
           {/* Desktop sidebar / Mobile root menu */}
           <nav className="settings-sidebar" aria-label="Settings sections">
             <div className="settings-nav-list">
@@ -3503,7 +3561,9 @@ function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) 
     'installing dependencies': 62, 'building web app': 85, restart: 97,
   };
   const jobPct = job?.state === 'running' ? (STEP_PCT[job.step] ?? 10) : job?.state === 'needs-restart' ? 100 : 0;
-  const canInstall = u && !u.upToDate && u.latest && job?.state !== 'running' && job?.state !== 'needs-restart';
+  const hasUpdate = !!(u && !u.upToDate && u.latest);
+  const canInstall = hasUpdate && job?.state !== 'running' && job?.state !== 'needs-restart';
+  const lockedByPin = pinSet && !isHost;
   const install = () => {
     setMsg('');
     void api.installUpdate()
@@ -3512,47 +3572,80 @@ function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) 
   };
 
   return (
-    <>
-      <div className={`file-check ${u ? (u.upToDate ? 'ok' : 'muted') : ''}`}>
-        <i className={`bi ${u?.upToDate ? 'bi-check-circle' : 'bi-arrow-up-circle'}`} />
-        <span>
-          <strong>UltraQueue v{u?.current ?? '…'}</strong>
-          {u ? ` — ${u.upToDate ? 'up to date' : `update available: ${u.latest?.tag}`}` : ' checking…'}
-          {u?.error ? <span className="muted small"> · check failed: {u.error}</span> : null}
-        </span>
-        <button className="btn small" disabled={busy} onClick={() => { setBusy(true); void load(true).finally(() => setBusy(false)); }}>
-          <i className="bi bi-arrow-repeat" /> Check
-        </button>
-      </div>
-      {msg && <div className="notice" style={{ marginTop: 8 }}>{msg}</div>}
-      {u?.latest && (
-        <div className="list" style={{ marginTop: 10 }}>
-          <div className="list-item">
-            <div className="grow">
-              <div className="t">{u.latest.name || u.latest.tag} <span className="badge">{u.latest.tag}</span></div>
-              <div className="s">
-                Released {new Date(u.latest.publishedAt).toLocaleDateString()} —{' '}
-                <a href={u.latest.url} target="_blank" rel="noreferrer">view on GitHub</a>
-              </div>
-              {u.latest.notes && <ReleaseNotes md={u.latest.notes} />}
-            </div>
+    <div className="upd-panel">
+      {/* Status hero card */}
+      <div className={`upd-hero${!u ? ' checking' : u.upToDate ? ' ok' : ' avail'}`}>
+        <div className={`upd-hero-emblem${!u ? '' : u.upToDate ? ' ok' : ' avail'}`}>
+          {!u || busy ? (
+            <span className="spinner" style={{ width: 22, height: 22 }} />
+          ) : u.upToDate ? (
+            <i className="bi bi-patch-check-fill" />
+          ) : (
+            <i className="bi bi-arrow-up-circle-fill" />
+          )}
+        </div>
+        <div className="upd-hero-text">
+          <div className="upd-hero-title">
+            {!u ? 'Checking for updates…'
+              : u.upToDate ? 'UltraQueue is up to date'
+              : `Update available — ${u.latest?.tag}`}
+          </div>
+          <div className="upd-hero-sub muted small">
+            {!u ? 'Contacting GitHub releases'
+              : u.upToDate
+                ? <>Running <strong>v{u.current}</strong>{u.latest?.publishedAt ? ` · Released ${new Date(u.latest.publishedAt).toLocaleDateString()}` : ''}</>
+                : <>Installed <strong>v{u.current}</strong> → Latest <strong>{u.latest?.tag}</strong></>}
+            {u?.error ? <span className="upd-hero-err"> · Check failed: {u.error}</span> : null}
           </div>
         </div>
-      )}
-      {canInstall && (
-        <div className="actions" style={{ marginTop: 10 }}>
-          <button className="btn small primary" onClick={install}>
-            <i className="bi bi-download" /> Update to {u.latest?.tag}
+        <div className="upd-hero-actions">
+          {canInstall && (
+            <button type="button" className="btn small primary" disabled={lockedByPin} onClick={install}
+              title={lockedByPin ? 'Enter the host PIN in Host & Queue to install updates' : undefined}>
+              <i className="bi bi-download" /> Install {u.latest?.tag}
+            </button>
+          )}
+          <button type="button" className="btn small" disabled={busy}
+            onClick={() => { setBusy(true); void load(true).finally(() => setBusy(false)); }}>
+            <i className={`bi bi-arrow-repeat${busy ? ' upd-spin' : ''}`} /> Check
           </button>
         </div>
+      </div>
+
+      {msg && <div className="notice" style={{ margin: 0 }}>{msg}</div>}
+
+      {/* Only display release information & changelog when an update is actually available */}
+      {hasUpdate && u?.latest && (
+        <div className="upd-release-card">
+          <div className="upd-release-head">
+            <div className="grow">
+              <div className="upd-release-title">
+                <strong>What&apos;s new in {u.latest.name || u.latest.tag}</strong>
+                <span className="badge owned">{u.latest.tag}</span>
+              </div>
+              <div className="muted small">
+                Released {new Date(u.latest.publishedAt).toLocaleDateString()}
+              </div>
+            </div>
+            <a className="btn small" href={u.latest.url} target="_blank" rel="noreferrer">
+              GitHub <i className="bi bi-box-arrow-up-right" />
+            </a>
+          </div>
+          {u.latest.notes && (
+            <div className="upd-release-body">
+              <ReleaseNotes md={u.latest.notes} />
+            </div>
+          )}
+        </div>
       )}
+
       {job && (job.state === 'running' || job.state === 'needs-restart' || job.state === 'error') && (
         <div className="upd-card">
           {job.state === 'running' && (
             <>
               <div className="upd-icon"><i className="bi bi-arrow-repeat" /></div>
               <div className="grow">
-                <strong>Installing {job.version ?? u.latest?.tag ?? 'update'}…</strong>
+                <strong>Installing {job.version ?? u?.latest?.tag ?? 'update'}…</strong>
                 <span className="muted small">{job.step || 'starting'}</span>
                 <div className="upd-bar"><div className="upd-bar-fill" style={{ width: `${jobPct}%` }} /></div>
               </div>
@@ -3578,23 +3671,29 @@ function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) 
               </div>
             </>
           )}
-          <button className="btn small" onClick={() => setShowLog(v => !v)}>
-            <i className={`bi bi-chevron-${showLog ? 'up' : 'down'}`} /> Advanced
+          <button type="button" className="btn small" onClick={() => setShowLog(v => !v)}>
+            <i className={`bi bi-chevron-${showLog ? 'up' : 'down'}`} /> Log
           </button>
         </div>
       )}
+
       {showLog && job && job.log.length > 0 && (
-        <div ref={logRef} style={{ marginTop: 8, maxHeight: 220, overflow: 'auto', background: 'rgba(0,0,0,.25)', borderRadius: 8, padding: '10px 12px', fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap' }}>
+        <div ref={logRef} className="upd-log">
           {job.log.join('\n')}
         </div>
       )}
-      <p className="muted" style={{ fontSize: 13, marginTop: 14 }}>
-        Releases come from <a href={u?.repo ?? 'https://github.com/iambenjaminwild/uq'} target="_blank" rel="noreferrer">github.com</a>.
-        Checkouts update with <code>git pull</code>; Docker/source-free installs download the release tarball.
-        After installing, the server rebuilds the web app and restarts itself — the page returns in a few seconds.
-        {pinSet && !isHost ? ' Enter the host PIN below to unlock installing.' : ''}
-      </p>
-    </>
+
+      <div className="upd-foot muted small">
+        <span>
+          Releases are fetched from{' '}
+          <a href={`${u?.repo ?? 'https://github.com/iambenjaminwild/uq'}/releases`} target="_blank" rel="noreferrer">
+            GitHub
+          </a>
+          . Installs rebuild the web app and restart automatically.
+          {lockedByPin ? ' Unlock Host mode in Host & Queue to install updates.' : ''}
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -5620,21 +5719,128 @@ async function shareSvgAsPng(svg: string, filename: string) {
 
 const REACTIONS = ['👏', '❤️', '🔥', '😂', '🎉', '😮', '🎤', '⭐'];
 
-function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, singAlong, shareCard, onOpenSong, onClose }: {
+interface TimedLineItem {
+  t: number;
+  endT?: number;
+  text: string;
+  part?: number;
+  notes?: { t: number; d: number; text: string; golden?: boolean }[];
+}
+
+/** Renders a timed lyric line with live per-syllable/word karaoke sweep when active. */
+function KaraokeLine({ line, posS, isActive }: { line: TimedLineItem; posS: number; isActive: boolean }) {
+  if (!isActive || !line.notes || line.notes.length === 0) return <>{line.text}</>;
+  return (
+    <>
+      {line.notes.map((n, ni) => {
+        const isSinging = posS >= n.t - 0.04 && posS <= n.t + n.d + 0.06;
+        const isSung = posS > n.t + n.d + 0.06;
+        const fill = isSinging
+          ? Math.round(Math.max(0, Math.min(1, (posS - n.t) / Math.max(0.05, n.d))) * 100)
+          : isSung ? 100 : 0;
+        return (
+          <span
+            key={ni}
+            className={`k-word${isSinging ? ' singing' : isSung ? ' sung' : ''}${n.golden ? ' golden' : ''}`}
+            style={{ '--fill': `${fill}%` } as CSSProperties}
+          >
+            {n.text}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
+/** Local song video player with playsInline + automatic H.264/AAC compat fallback on error. */
+function SongVideoPlayer({ songId, poster }: { songId: string; poster?: string }) {
+  const [compat, setCompat] = useState(false);
+  const [converting, setConverting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setCompat(false);
+    setConverting(false);
+    setFailed(false);
+  }, [songId]);
+
+  const baseUrl = mediaUrl(songId, 'video');
+  const src = compat ? `${baseUrl}?compat=1` : baseUrl;
+
+  if (failed) {
+    return (
+      <div className="video-preview video-preview-err">
+        <span className="muted small">Couldn&apos;t play this video in your browser.</span>
+        <button type="button" className="btn small" onClick={() => { setFailed(false); setCompat(true); setConverting(true); }}>
+          <i className="bi bi-arrow-clockwise" /> Retry
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="video-preview">
+      <video
+        key={src}
+        controls
+        playsInline
+        preload="metadata"
+        poster={poster}
+        src={src}
+        onLoadedData={() => setConverting(false)}
+        onCanPlay={() => setConverting(false)}
+        onError={() => {
+          if (!compat) {
+            setCompat(true);
+            setConverting(true);
+          } else {
+            setConverting(false);
+            setFailed(true);
+          }
+        }}
+      />
+      {converting && (
+        <div className="video-compat-badge">
+          <span className="spinner" style={{ width: 12, height: 12 }} /> Preparing browser-compatible video…
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, singAlong, shareCard, audioEl, previewSong, previewPlaying, previewMediaTime, previewMediaDur, onPlayPreview, onSeekMedia, onOpenSong, onClose }: {
   np: UsdxNow | null; fallbackSong: Song | null;
   party: PartyState | null; history: HistoryEntry[];
   reactionsEnabled: boolean; singAlong?: boolean; shareCard?: boolean;
+  audioEl?: HTMLAudioElement | null;
+  previewSong?: Song | null;
+  previewPlaying?: boolean;
+  previewMediaTime?: number;
+  previewMediaDur?: number;
+  onPlayPreview?: (s: Song) => void;
+  onSeekMedia?: (sec: number) => void;
   onOpenSong: (s: Song) => void; onClose: () => void;
 }) {
   const songId = np?.songId ?? fallbackSong?.id ?? null;
   const [song, setSong] = useState<Song | null>(null);
-  const [timed, setTimed] = useState<{ t: number; text: string; part?: number }[] | null>(null);
+  const [timed, setTimed] = useState<TimedLineItem[] | null>(null);
   const [duetMeta, setDuetMeta] = useState<{ p1Name?: string; p2Name?: string }>({});
   const [predPlayers, setPredPlayers] = useState<Player[]>([]);
   useEffect(() => {
     if (party?.predictions) api.players().then(r => setPredPlayers(r.players)).catch(() => {});
   }, [!!party?.predictions]);
-  const [elapsed, setElapsed] = useState(() => Math.max(0, Date.now() - (np?.at ?? 0)));
+
+  const activeSong = song ?? fallbackSong;
+  const audioSynced = !np && !!songId && previewSong?.id === songId && !!audioEl;
+  const manualStartRef = useRef<number>(party?.nowPlayingAt ?? Date.now());
+  useEffect(() => {
+    manualStartRef.current = party?.nowPlayingAt ?? Date.now();
+  }, [songId, party?.nowPlayingAt]);
+
+  const [elapsed, setElapsed] = useState(() => {
+    if (audioSynced && audioEl) return Math.max(0, audioEl.currentTime * 1000);
+    if (np) return Math.max(0, Date.now() - np.at);
+    return Math.max(0, Date.now() - (party?.nowPlayingAt ?? Date.now()));
+  });
   const [encoreHit, setEncoreHit] = useState(false);
   const [myRating, setMyRating] = useState<number | null>(null);
   useEffect(() => { setMyRating(null); }, [np?.songId, np?.at]);
@@ -5661,34 +5867,56 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
   if (np?.pos != null && np.pos !== posAnchor.current.pos)
     posAnchor.current = { pos: np.pos, at: Date.now() };
 
+  // Keep elapsed updated at 60fps during audio preview or live USDX playback for smooth word animations
   useEffect(() => {
-    if (!np || np.paused) return;
-    const t = setInterval(() => {
-      const a = posAnchor.current;
-      setElapsed(a.pos >= 0 ? a.pos * 1000 + (Date.now() - a.at) : Math.max(0, Date.now() - np.at));
-    }, 250);
+    if (audioSynced && audioEl) {
+      setElapsed(Math.max(0, audioEl.currentTime * 1000));
+      if (!previewPlaying) return;
+      let raf = 0;
+      const tick = () => {
+        setElapsed(Math.max(0, audioEl.currentTime * 1000));
+        if (!audioEl.paused) raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+      return () => cancelAnimationFrame(raf);
+    }
+    if (np) {
+      if (np.paused) return;
+      let raf = 0;
+      const tick = () => {
+        const a = posAnchor.current;
+        setElapsed(a.pos >= 0 ? a.pos * 1000 + (Date.now() - a.at) : Math.max(0, Date.now() - np.at));
+        raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+      return () => cancelAnimationFrame(raf);
+    }
+    // Manual "Now playing" preview without USDX or audio playing yet: tick from when Now playing was tapped
+    const updateManual = () => {
+      const base = party?.nowPlayingAt ?? manualStartRef.current;
+      setElapsed(Math.max(0, Date.now() - base));
+    };
+    updateManual();
+    const t = setInterval(updateManual, 200);
     return () => clearInterval(t);
-  }, [np, np?.paused]);
+  }, [audioSynced, audioEl, previewPlaying, previewMediaTime, np, np?.paused, party?.nowPlayingAt]);
 
   // pause freezes the anchor so elapsed doesn't drift while paused
   useEffect(() => {
     if (np?.paused) posAnchor.current = { ...posAnchor.current, at: Date.now() };
   }, [np?.paused]);
 
-  // timed lines (sing-along lab) follow the real playhead; the untimed
-  // fallback spreads syllables proportionally and drifts
-  const posMs = posAnchor.current.pos >= 0 ? elapsed : elapsed - (song?.startMs ?? 0);
-  const posS = posMs / 1000;
+  // timed lines follow the exact playhead (audio preview currentTime, USDX pos, or manual timer)
+  const posMs = audioSynced || posAnchor.current.pos >= 0 ? elapsed : elapsed - (song?.startMs ?? 0);
+  const posS = Math.max(0, posMs / 1000);
   let lyrics: string[];
   let lyricParts: (number | undefined)[] | null = null;
   let active = -1;
   if (timed && timed.length) {
     lyrics = timed.map(l => l.text);
     lyricParts = timed.map(l => l.part);
-    // small lookahead: flip to the line just before its first syllable
-    // lands so it reads as current rather than catching up
     for (let i = 0; i < timed.length; i++) {
-      if (timed[i].t <= posS + 0.35) active = i; else break;
+      if (timed[i].t <= posS + 0.25) active = i; else break;
     }
   } else {
     lyrics = song?.lyrics ?? [];
@@ -5720,11 +5948,12 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
   const duetSingers = (histEntry?.partner || queueEntry?.duetPartner) && singer
     ? singer.split(' & ') : [singer];
 
-  const cover = song?.hasCover ? mediaUrl(song.id, 'cover') : null;
+  const cover = song?.hasCover ? mediaUrl(song.id, 'cover') : fallbackSong?.hasCover ? mediaUrl(fallbackSong.id, 'cover') : null;
   const title = np?.title || song?.title || fallbackSong?.title || 'Unknown';
   const artist = np?.artist || song?.artist || fallbackSong?.artist || '';
   const mm = Math.floor(elapsed / 60000);
   const ss = Math.floor((elapsed % 60000) / 1000);
+  const audioDur = previewMediaDur || (song?.lengthMs ? song.lengthMs / 1000 : 0);
 
   return (
     <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
@@ -5754,9 +5983,44 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
               {np.score2 != null && <ScoreBar label={duetSingers[1] ?? 'P2'} value={np.score2} />}
             </div>
           )}
-          {np && np.state !== 'result' && <div className="nps-time">{mm}:{String(ss).padStart(2, '0')} elapsed</div>}
+          {np?.state !== 'result' && (
+            <div className="nps-time">
+              {mm}:{String(ss).padStart(2, '0')} {audioSynced ? (previewPlaying ? '· synced to audio' : '· audio paused') : 'elapsed'}
+            </div>
+          )}
         </div>
         <div className="body">
+          {/* Manual Now Playing preview audio sync bar (when not driven by live USDX) */}
+          {!np && activeSong?.hasAudio && onPlayPreview && (
+            <div className={`preview-bar nps-audio-bar${audioSynced ? ' active' : ''}`}>
+              <button
+                type="button"
+                className="pp-btn"
+                aria-label={audioSynced && previewPlaying ? 'Pause audio preview' : 'Play audio in sync with lyrics'}
+                onClick={() => onPlayPreview(activeSong)}
+              >
+                <i className={`bi ${audioSynced && previewPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
+              </button>
+              <div className="pp-track">
+                <input
+                  className="mp-scrub"
+                  type="range"
+                  min={0}
+                  max={audioDur || 0.1}
+                  step={0.1}
+                  value={audioSynced ? Math.min(posS, audioDur || posS) : 0}
+                  disabled={!audioSynced}
+                  onChange={e => onSeekMedia?.(parseFloat(e.target.value))}
+                />
+                <div className="pp-meta">
+                  <span className="pp-time">{audioSynced ? fmtTime(posS) : '0:00'}</span>
+                  <span className="pp-hint">
+                    {audioSynced ? (audioDur ? fmtTime(audioDur) : 'synced') : 'tap play to sync audio & lyrics'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
           {party?.predictions && (np?.state === 'playing' || np?.state === 'result') && (() => {
             const pred = party.predictions;
             const myPick = pred.picks[voterId()];
@@ -5828,10 +6092,26 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
           )}
           {lyrics.length > 0 ? (
             <div className="nps-lyrics" ref={lyricsRef}>
-              {lyrics.map((l, i) => (
-                <div key={i}
-                  className={`nps-line ${lyricParts?.[i] ? `part${lyricParts[i]}` : ''} ${i === active ? 'active' : i < active ? 'past' : ''}`}>{l}</div>
-              ))}
+              {lyrics.map((l, i) => {
+                const lineObj = timed?.[i];
+                const clickable = !np && !!lineObj && !!activeSong?.hasAudio && !!onSeekMedia;
+                return (
+                  <div
+                    key={i}
+                    className={`nps-line ${lyricParts?.[i] ? `part${lyricParts[i]}` : ''} ${i === active ? 'active' : i < active ? 'past' : ''}${clickable ? ' seekable' : ''}`}
+                    onClick={clickable ? () => {
+                      if (!audioSynced && onPlayPreview && activeSong) {
+                        onPlayPreview(activeSong);
+                        window.setTimeout(() => onSeekMedia?.(lineObj.t), 180);
+                      } else {
+                        onSeekMedia?.(lineObj.t);
+                      }
+                    } : undefined}
+                  >
+                    {lineObj ? <KaraokeLine line={lineObj} posS={posS} isActive={i === active} /> : l}
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <p className="muted" style={{ textAlign: 'center', padding: '18px 0' }}>
@@ -5839,8 +6119,8 @@ function NowPlayingModal({ np, fallbackSong, party, history, reactionsEnabled, s
             </p>
           )}
           <div className="actions" style={{ justifyContent: 'center', marginTop: 10 }}>
-            {song && (
-              <button className="btn small" onClick={() => onOpenSong(song)}>
+            {activeSong && (
+              <button className="btn small" onClick={() => onOpenSong(activeSong)}>
                 <i className="bi bi-info-circle" /> Song details
               </button>
             )}
@@ -6100,6 +6380,7 @@ function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onAc
   const [drag, setDrag] = useState(0);
   const [settledKey, setSettledKey] = useState('');
   const [videoReady, setVideoReady] = useState(false);
+  const [videoCompat, setVideoCompat] = useState(false);
   const [videoErr, setVideoErr] = useState(false);
   const [videoMuted, setVideoMuted] = useState(true);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
@@ -6113,10 +6394,14 @@ function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onAc
 
   const activeKey = n > 0 ? keyOf(items[i]) : '';
   const activeVideoUrl = n > 0 && video ? video(items[i]) : null;
+  const resolvedVideoUrl = activeVideoUrl
+    ? (videoCompat ? `${activeVideoUrl}${activeVideoUrl.includes('?') ? '&' : '?'}compat=1` : activeVideoUrl)
+    : null;
   const onActiveRef = useRef(onActive);
   onActiveRef.current = onActive;
   useEffect(() => {
     setVideoReady(false);
+    setVideoCompat(false);
     setVideoErr(false);
     setSettledKey('');
     if (!activeKey) return;
@@ -6127,13 +6412,19 @@ function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onAc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeKey, activeVideoUrl]);
 
-  // Keep DOM muted property in sync (React's muted attr isn't always reflected in Safari/iOS)
+  // Keep DOM muted/playsInline properties in sync (iOS Safari requires defaultMuted + muted attribute before play)
   useEffect(() => {
     const el = videoElRef.current;
     if (!el) return;
+    el.defaultMuted = true;
     el.muted = videoMuted;
+    el.playsInline = true;
+    if (videoMuted) el.setAttribute('muted', '');
+    else el.removeAttribute('muted');
+    el.setAttribute('playsinline', '');
+    el.setAttribute('webkit-playsinline', '');
     if (el.paused) el.play().catch(() => {});
-  }, [videoMuted, settledKey, activeVideoUrl]);
+  }, [videoMuted, settledKey, resolvedVideoUrl]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -6211,7 +6502,7 @@ function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onAc
           const o = k - i;
           const c = cover(it);
           const ph = coverPh(c.seed);
-          const showVideo = o === 0 && !!activeVideoUrl && settledKey === key && !videoErr;
+          const showVideo = o === 0 && !!resolvedVideoUrl && settledKey === key && !videoErr;
           return (
             <div key={key} className={`stack-card${o === 0 ? ' front' : ''}`}
               style={{ '--o': o, '--a': Math.abs(o), zIndex: 20 - Math.abs(o) } as CSSProperties}
@@ -6221,23 +6512,37 @@ function StackCarousel<T>({ items, keyOf, cover, title, sub, onOpen, extra, onAc
                 : <span className="ph-wrap" style={ph.style}><span className="cover-ph">{ph.initials}</span></span>}
               {showVideo && (
                 <video
+                  key={resolvedVideoUrl}
                   ref={el => {
                     videoElRef.current = el;
                     if (el) {
+                      el.defaultMuted = true;
                       el.muted = videoMuted;
+                      el.playsInline = true;
+                      el.setAttribute('playsinline', '');
+                      el.setAttribute('webkit-playsinline', '');
+                      if (videoMuted) el.setAttribute('muted', '');
                       el.play().catch(() => {});
                     }
                   }}
                   className={`stack-video${videoReady ? ' ready' : ''}`}
-                  src={activeVideoUrl}
+                  src={resolvedVideoUrl}
                   autoPlay
                   muted={videoMuted}
                   loop
                   playsInline
                   preload="auto"
-                  onLoadedData={() => setVideoReady(true)}
+                  onLoadedData={e => { setVideoReady(true); (e.currentTarget as HTMLVideoElement).play().catch(() => {}); }}
+                  onCanPlay={e => { setVideoReady(true); (e.currentTarget as HTMLVideoElement).play().catch(() => {}); }}
                   onPlaying={() => setVideoReady(true)}
-                  onError={() => setVideoErr(true)}
+                  onError={() => {
+                    if (!videoCompat) {
+                      setVideoReady(false);
+                      setVideoCompat(true);
+                    } else {
+                      setVideoErr(true);
+                    }
+                  }}
                 />
               )}
               {showVideo && videoReady && (
@@ -6475,17 +6780,22 @@ function SongRow({ song, hasDuet, votes, queued, sung, fav, selectMode, checked,
   );
 }
 
-function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlaying, playerTime, playerDur, onToggleFav, onChanged, onOpenArtist, onSwapSong, onPlayFull, onSeek, integrations, onClose }: {
+function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlaying, playerTime, playerDur, playerMediaTime, audioEl, onToggleFav, onChanged, onOpenArtist, onSwapSong, onPlayFull, onSeek, onSeekMedia, onOpenNowPlaying, integrations, onClose }: {
   song: Song; allSongs: Song[]; party: PartyState | null; fav: boolean; sung?: boolean;
   playerActive: boolean; playerPlaying: boolean; playerTime: number; playerDur: number;
+  playerMediaTime?: number; audioEl?: HTMLAudioElement | null;
   onToggleFav: () => void; onChanged: () => void;
   onOpenArtist: (name: string) => void; onSwapSong: (s: Song) => void;
-  onPlayFull: () => void; onSeek: (posSec: number) => void;
+  onPlayFull: () => void; onSeek: (posSec: number) => void; onSeekMedia?: (sec: number) => void;
+  onOpenNowPlaying?: () => void;
   integrations: { musicbrainz: boolean; autoCover: boolean }; onClose: () => void;
 }) {
   const [addingTo, setAddingTo] = useState('');
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [detail, setDetail] = useState<Song | null>(null);
+  const [timed, setTimed] = useState<TimedLineItem[] | null>(null);
+  const [liveMediaSec, setLiveMediaSec] = useState(0);
+  const songLyricsRef = useRef<HTMLDivElement | null>(null);
   const [msg, setMsg] = useState('');
   const [editing, setEditing] = useState(false);
   const [editFields, setEditFields] = useState<Record<string, string>>({});
@@ -6555,8 +6865,10 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
 
   useEffect(() => {
     setDetail(null);
+    setTimed(null);
     setVariants([]);
     api.song(song.id).then(setDetail).catch(() => {});
+    api.lyrics(song.id).then(d => setTimed(d.lines)).catch(() => setTimed(null));
     api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
     // load other versions (e.g. [DUET] vs original) for the variant picker
     const ids = song.variantIds ?? [];
@@ -6566,6 +6878,35 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
     }
     setManualIds(song.manualVariantIds ?? []);
   }, [song.id]);
+
+  // Smooth 60fps media playhead sync in Song Info so words animate as the track plays
+  useEffect(() => {
+    if (!playerActive) return;
+    if (audioEl) setLiveMediaSec(audioEl.currentTime);
+    else if (playerMediaTime != null) setLiveMediaSec(playerMediaTime);
+    if (!playerPlaying || !audioEl) return;
+    let raf = 0;
+    const tick = () => {
+      setLiveMediaSec(audioEl.currentTime);
+      if (!audioEl.paused) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playerActive, playerPlaying, playerMediaTime, audioEl]);
+
+  const activeLyricIdx = useMemo(() => {
+    if (!playerActive || !timed || !timed.length) return -1;
+    let idx = -1;
+    for (let i = 0; i < timed.length; i++) {
+      if (timed[i].t <= liveMediaSec + 0.2) idx = i; else break;
+    }
+    return idx;
+  }, [playerActive, timed, liveMediaSec]);
+
+  useEffect(() => {
+    if (!playerActive || !playerPlaying || activeLyricIdx < 0) return;
+    songLyricsRef.current?.children[activeLyricIdx]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [playerActive, playerPlaying, activeLyricIdx]);
 
   const refreshVariants = async () => {
     const d = await api.song(song.id).catch(() => null);
@@ -6859,6 +7200,11 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
             <button className="btn small" onClick={markPlaying}>
               {isNowPlaying ? <><i className="bi bi-stop-circle" /> Stop</> : <><i className="bi bi-play-circle" /> Now playing</>}
             </button>
+            {isNowPlaying && onOpenNowPlaying && (
+              <button className="btn small primary" onClick={onOpenNowPlaying}>
+                <i className="bi bi-broadcast" /> Preview stage
+              </button>
+            )}
             <button className="btn small" title="Start this song in UltraStar Deluxe"
               onClick={() => act(() => api.usdxCommand('play', song.id), 'Sent to USDX — it will start within a second.')}>
               <i className="bi bi-display" /> USDX
@@ -6994,9 +7340,7 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
               )}
               {!hideVideos && !song.youtubeId && song.hasVideo && song.video && (
                 <div className="video-section">
-                  <div className="video-preview">
-                    <video controls preload="metadata" src={mediaUrl(song.id, 'video')} />
-                  </div>
+                  <SongVideoPlayer songId={song.id} poster={cover} />
                 </div>
               )}
               <dl className="meta-grid">
@@ -7041,6 +7385,39 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
           })()}
 
           {(() => {
+            if (timed && timed.length > 0) {
+              return (
+                <>
+                  <div className="section-title">
+                    Lyrics ({timed.length} lines){playerActive ? ' · synced' : ''}
+                  </div>
+                  <div className={`lyrics${playerActive ? ' synced' : ''}`} ref={songLyricsRef}>
+                    {timed.slice(0, 500).map((lineObj, i) => {
+                      const isAct = playerActive && i === activeLyricIdx;
+                      const isPast = playerActive && activeLyricIdx >= 0 && i < activeLyricIdx;
+                      const canSeek = song.hasAudio && !!onSeekMedia;
+                      return (
+                        <div
+                          key={i}
+                          className={`lyric-line${isAct ? ' active' : isPast ? ' past' : ''}${lineObj.part ? ` part${lineObj.part}` : ''}${canSeek ? ' seekable' : ''}`}
+                          onClick={canSeek ? () => {
+                            if (!playerActive) {
+                              onPlayFull();
+                              window.setTimeout(() => onSeekMedia?.(lineObj.t), 200);
+                            } else {
+                              onSeekMedia?.(lineObj.t);
+                            }
+                          } : undefined}
+                        >
+                          <KaraokeLine line={lineObj} posS={liveMediaSec} isActive={isAct} />
+                        </div>
+                      );
+                    })}
+                    {timed.length > 500 && <div className="lyric-line" style={{ color: 'var(--muted)' }}>… {timed.length - 500} more lines</div>}
+                  </div>
+                </>
+              );
+            }
             const lyrics = (detail?.lyrics ?? song.lyrics ?? []).filter(l => l.trim());
             if (lyrics.length === 0) return null;
             return (
@@ -7735,6 +8112,12 @@ function PlaylistsView({ songs, party, history, onOpen, favorites, activePlayer,
     if (voted.length) out.push({ key: 'voted', icon: 'bi-hand-thumbs-up', name: 'Top voted', songs: voted });
     const duets = songs.filter(s => s.duet);
     if (duets.length) out.push({ key: 'duets', icon: 'bi-people', name: 'Duets', songs: duets });
+    const imported = songs
+      .filter(s =>
+        s.tags.some(t => t.toLowerCase() === 'imported' || t.toLowerCase() === 'youtube-import') ||
+        /ultraqueue importer/i.test(s.creator || ''))
+      .sort((a, b) => b.modified - a.modified);
+    if (imported.length) out.push({ key: 'imported', icon: 'bi-youtube', name: 'Imported tracks', songs: imported });
     const sungIds = new Set(history.filter(e => e.songId).map(e => e.songId!));
     const decades = new Map<string, Song[]>();
     for (const s of songs) {
@@ -8470,7 +8853,7 @@ function ArtistTrackRow({ song, index, playlists, menuOpen, onToggleMenu, onOpen
 
 // ---------- Store (usdb.animux.de catalog) ----------
 
-function StoreView({ songs, onOpenSettings }: { songs: Song[]; onOpenSettings: () => void }) {
+function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[]; onOpenSettings: () => void; onLibraryChanged?: () => void }) {
   const ownedKeys = useMemo(() => new Set(songs.map(s => songMatchKey(s.artist, s.title))), [songs]);
   const owns = (artist: string, title: string) => ownedKeys.has(songMatchKey(artist, title));
   const pv = useStorePreview();
@@ -8839,7 +9222,7 @@ function StoreView({ songs, onOpenSettings }: { songs: Song[]; onOpenSettings: (
           </div>
         </div>
       </div>
-      {importOpen && <ImportWizard onClose={() => setImportOpen(false)} />}
+      {importOpen && <ImportWizard onClose={() => setImportOpen(false)} onCreated={onLibraryChanged} />}
     </div>
   );
 
@@ -9162,7 +9545,7 @@ function StoreView({ songs, onOpenSettings }: { songs: Song[]; onOpenSettings: (
           <i className="bi bi-magic" /> Import wizard
         </button>
       </div>
-      {importOpen && <ImportWizard onClose={() => setImportOpen(false)} />}
+      {importOpen && <ImportWizard onClose={() => setImportOpen(false)} onCreated={onLibraryChanged} />}
 
       </div>
 
