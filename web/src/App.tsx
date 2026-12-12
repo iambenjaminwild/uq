@@ -9337,6 +9337,16 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
   }>>({});
   const [yearSections, setYearSections] = useState<Record<number, StoreSearchResult | 'loading' | 'error'>>({});
   const [yearPick, setYearPick] = useState('');
+  type StorePage = 'featured' | 'charts' | 'artists' | 'countries' | 'years' | 'new';
+  const [storePage, setStorePage] = useState<StorePage>('featured');
+  const [chartTab, setChartTab] = useState<'uk' | 'global' | 'topRated' | 'mostViewed'>('uk');
+  const [globalChartCode, setGlobalChartCode] = useState('gb');
+  const [globalCharts, setGlobalCharts] = useState<Record<string, StoreChart | 'loading' | 'error'>>({});
+  const [artistFilter, setArtistFilter] = useState('');
+  const [artistLetter, setArtistLetter] = useState('ALL');
+  const [activeCountryCode, setActiveCountryCode] = useState('');
+  const [activeDecade, setActiveDecade] = useState<number>(2020);
+  const [newTab, setNewTab] = useState<'latest' | 'popular' | 'rated'>('latest');
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -9409,16 +9419,50 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
     };
   }, []);
 
-  // Featured feeds: newest uploads + top rated + popular artists, shown when
-  // logged in and no search is active
+  // Featured feeds: newest uploads + top rated + popular artists
   useEffect(() => {
     if (status?.loggedIn && !result) {
-      api.storeFeatured().then(r => setFeatured(r.songs)).catch(() => setFeatured([]));
-      api.storeFeatured('rating', 5).then(r => setTopRated(r.songs)).catch(() => setTopRated([]));
-      api.storeFeatured('views', 6).then(r => setPopularSongs(r.songs)).catch(() => setPopularSongs([]));
+      api.storeFeatured('lastchange', 24).then(r => setFeatured(r.songs)).catch(() => setFeatured([]));
+      api.storeFeatured('rating', 20).then(r => setTopRated(r.songs)).catch(() => setTopRated([]));
+      api.storeFeatured('views', 20).then(r => setPopularSongs(r.songs)).catch(() => setPopularSongs([]));
       api.storeArtists().then(r => setStoreArtists(r.artists)).catch(() => setStoreArtists([]));
     }
   }, [status?.loggedIn, result]);
+
+  const loadGlobalChart = async (code: string) => {
+    setGlobalChartCode(code);
+    if (globalCharts[code] && globalCharts[code] !== 'error') return;
+    setGlobalCharts(prev => ({ ...prev, [code]: 'loading' }));
+    try {
+      const r = await api.storeCountryChart(code);
+      setGlobalCharts(prev => ({ ...prev, [code]: r }));
+    } catch {
+      setGlobalCharts(prev => ({ ...prev, [code]: 'error' }));
+    }
+  };
+
+  const goStorePage = (next: StorePage) => {
+    setStorePage(next);
+    setResult(null);
+    setChartPage(null);
+    setPage(0);
+    setError('');
+    const scroller = pillRef.current?.closest('.main');
+    if (scroller) scroller.scrollTo({ top: 0, behavior: 'smooth' });
+    if (next === 'countries' && countries.length > 0 && !activeCountryCode) {
+      const first = countries[0];
+      setActiveCountryCode(first.code);
+      if (!countrySections[first.code]) {
+        if (first.language) void loadCountryUsdb(first, 0);
+        else void loadCountryChart(first);
+      }
+    }
+    if (next === 'years' && Object.keys(yearSections).length === 0) {
+      const curY = new Date().getFullYear();
+      setYearPick(String(curY));
+      void loadYear(curY, 0);
+    }
+  };
 
   const loadCountryUsdb = async (c: StoreCountry, p = 0) => {
     setCountrySections(prev => ({
@@ -9650,20 +9694,37 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
 
   const pill = (
     <div className={`store-pill${pillStuck ? ' stuck' : ''}`} ref={pillRef}>
-      <span className="store-brand">U<span>Q</span> Store</span>
-      {!result && !chartPage && status?.loggedIn && (
+      <button
+        type="button"
+        className="store-brand store-brand-btn"
+        onClick={() => goStorePage('featured')}
+      >
+        U<span>Q</span> Store
+      </button>
+      {status?.loggedIn && (
         <div className="store-pill-nav">
-          <button className="store-nav-chip" onClick={() => document.getElementById('store-hero')?.scrollIntoView({ behavior: 'smooth' })}>Featured</button>
-          <button className="store-nav-chip" onClick={() => document.getElementById('store-charts-sec')?.scrollIntoView({ behavior: 'smooth' })}>Charts</button>
-          <button className="store-nav-chip" onClick={() => document.getElementById('store-artists-sec')?.scrollIntoView({ behavior: 'smooth' })}>Artists</button>
-          <button className="store-nav-chip" onClick={() => document.getElementById('store-countries-sec')?.scrollIntoView({ behavior: 'smooth' })}>By country</button>
-          <button className="store-nav-chip" onClick={() => document.getElementById('store-years-sec')?.scrollIntoView({ behavior: 'smooth' })}>By year</button>
-          <button className="store-nav-chip" onClick={() => document.getElementById('store-new-sec')?.scrollIntoView({ behavior: 'smooth' })}>New</button>
+          {([
+            ['featured', 'Featured', 'bi-stars'],
+            ['charts', 'Charts', 'bi-trophy'],
+            ['artists', 'Artists', 'bi-mic'],
+            ['countries', 'By country', 'bi-globe2'],
+            ['years', 'By year', 'bi-calendar3'],
+            ['new', 'New', 'bi-lightning-charge'],
+          ] as [StorePage, string, string][]).map(([id, label, icon]) => (
+            <button
+              key={id}
+              type="button"
+              className={`store-nav-chip${!result && !chartPage && storePage === id ? ' active' : ''}`}
+              onClick={() => goStorePage(id)}
+            >
+              <i className={`bi ${icon}`} /> {label}
+            </button>
+          ))}
         </div>
       )}
       {(result || chartPage) && (
         <button className="btn small store-back" onClick={() => { setResult(null); setChartPage(null); setPage(0); }}>
-          <i className="bi bi-arrow-left" /> Store
+          <i className="bi bi-arrow-left" /> {chartPage ? 'Charts' : storePage === 'artists' ? 'Artists' : 'Back'}
         </button>
       )}
       <div className="store-pill-search">
@@ -9792,10 +9853,11 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
 
       {searching && !result ? (
         <SkeletonStoreRows />
-      ) : !result && (
+      ) : !result && storePage === 'featured' ? (
+        /* ---------- FEATURED HOME PAGE ---------- */
         <>
           {(() => {
-            const featuredIds = new Set((topRated ?? []).map(s => s.id));
+            const featuredIds = new Set((topRated ?? []).slice(0, 3).map(s => s.id));
             const popularPicks = (popularSongs ?? []).filter(s => !featuredIds.has(s.id)).slice(0, 2);
             const slides: (StoreSong | 'welcome')[] = [
               'welcome',
@@ -9810,32 +9872,67 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
             ) : null;
           })()}
 
+          {/* Quick explore page cards */}
+          <div className="store-hub-grid">
+            <button type="button" className="store-hub-card" onClick={() => goStorePage('charts')}>
+              <i className="bi bi-trophy-fill" />
+              <strong>Charts</strong>
+              <span>UK Official, Global Top 25 &amp; USDB rankings</span>
+            </button>
+            <button type="button" className="store-hub-card" onClick={() => goStorePage('artists')}>
+              <i className="bi bi-mic-fill" />
+              <strong>Artists</strong>
+              <span>Browse popular singers &amp; search any artist</span>
+            </button>
+            <button type="button" className="store-hub-card" onClick={() => goStorePage('countries')}>
+              <i className="bi bi-globe2" />
+              <strong>By Country</strong>
+              <span>20 karaoke markets &amp; regional charts</span>
+            </button>
+            <button type="button" className="store-hub-card" onClick={() => goStorePage('years')}>
+              <i className="bi bi-calendar3" />
+              <strong>By Year</strong>
+              <span>Explore decades from the 60s to today</span>
+            </button>
+            <button type="button" className="store-hub-card" onClick={() => goStorePage('new')}>
+              <i className="bi bi-lightning-charge-fill" />
+              <strong>New &amp; Trending</strong>
+              <span>Fresh uploads, top rated &amp; most played</span>
+            </button>
+          </div>
+
           <div id="store-charts-sec">
-            <div className="section-title">UK charts</div>
+            <div className="store-sec-head">
+              <div className="section-title" style={{ marginBottom: 0 }}>UK charts</div>
+              <button type="button" className="link-btn" onClick={() => goStorePage('charts')}>All charts →</button>
+            </div>
             <div className="chart-cards">
-              <button className="chart-card" onClick={() => openChart('singles')}>
+              <button className="chart-card" onClick={() => { setStorePage('charts'); openChart('singles'); }}>
                 <i className="bi bi-trophy-fill" />
                 <span className="chart-card-title">UK Top 10 Singles</span>
-                <span className="chart-card-sub">This week's biggest songs</span>
+                <span className="chart-card-sub">This week&apos;s biggest songs</span>
               </button>
-              <button className="chart-card" onClick={() => openChart('songs')}>
+              <button className="chart-card" onClick={() => { setStorePage('charts'); openChart('songs'); }}>
                 <i className="bi bi-music-note-beamed" />
                 <span className="chart-card-title">UK Top 40 Songs</span>
                 <span className="chart-card-sub">Full chart with usdb downloads</span>
               </button>
-              <button className="chart-card" onClick={() => openChart('albums')}>
+              <button className="chart-card" onClick={() => { setStorePage('charts'); openChart('albums'); }}>
                 <i className="bi bi-collection-fill" />
                 <span className="chart-card-title">UK Top Albums</span>
-                <span className="chart-card-sub">This week's album chart</span>
+                <span className="chart-card-sub">This week&apos;s album chart</span>
               </button>
             </div>
           </div>
 
           {storeArtists && storeArtists.length > 0 && (
             <div id="store-artists-sec">
-              <div className="section-title">Popular artists</div>
+              <div className="store-sec-head">
+                <div className="section-title" style={{ marginBottom: 0 }}>Popular artists</div>
+                <button type="button" className="link-btn" onClick={() => goStorePage('artists')}>All artists →</button>
+              </div>
               <div className="store-artists">
-                {storeArtists.map(a => (
+                {storeArtists.slice(0, 10).map(a => (
                   <button key={a.artist} className="store-artist" onClick={() => searchArtist(a.artist)}>
                     <FallbackCover className="store-artist-img" src={api.storeCoverUrl(a.sampleId)} seed={a.artist} />
                     <span className="artist-name">{a.artist}</span>
@@ -9846,38 +9943,304 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
             </div>
           )}
 
-          <div className="store-browse-head" id="store-countries-sec">
-            <div className="section-title" style={{ marginBottom: 0 }}>Browse by country</div>
-            <select className="year-select" value={countryPick}
-              onChange={e => {
-                const code = e.target.value;
-                setCountryPick('');
-                if (code && !countrySections[code]) pickCountry(code);
-              }}>
-              <option value="">Pick a country…</option>
-              {countries.map(c => (
-                <option key={c.code} value={c.code}>{c.flag} {c.name}</option>
-              ))}
-            </select>
-          </div>
-          {countries.length > 0 && (
-            <div className="country-chips">
-              {countries.slice(0, 12).map(c => (
-                <button
-                  key={c.code}
-                  type="button"
-                  className={`chip country-chip${countrySections[c.code] ? ' active' : ''}`}
-                  onClick={() => pickCountry(c.code)}
-                >
-                  <span className="country-flag">{c.flag}</span> {c.name}
-                </button>
-              ))}
+          {featured === null && status?.loggedIn ? (
+            <SkeletonStoreRows />
+          ) : featured && featured.length > 0 && (
+            <div id="store-new-sec">
+              <div className="store-sec-head">
+                <div className="section-title" style={{ marginBottom: 0 }}>New on usdb</div>
+                <button type="button" className="link-btn" onClick={() => goStorePage('new')}>See all new →</button>
+              </div>
+              <div className="store-results">
+                {featured.slice(0, 8).map(s => (
+                  <StoreSongRow key={s.id} song={s} job={jobFor(s.id)} owned={owns(s.artist, s.title)}
+                    preview={pv.stateFor(s.artist, s.title)} onPreview={() => pv.toggle(s.artist, s.title, s.audioUrl)}
+                    onDownload={() => download(s.id, s)} />
+                ))}
+              </div>
             </div>
           )}
-          {Object.values(countrySections).map(sec => {
+        </>
+      ) : !result && storePage === 'charts' ? (
+        /* ---------- DEDICATED CHARTS PAGE ---------- */
+        <div className="store-page-wrap">
+          <div className="store-page-hero">
+            <div>
+              <h1 className="page-title" style={{ margin: '0 0 4px' }}>Charts &amp; Rankings</h1>
+              <p className="muted small" style={{ margin: 0 }}>
+                Official UK charts, live Global Top 25 charts matched against USDB, and community rankings.
+              </p>
+            </div>
+          </div>
+
+          <div className="store-subtabs">
+            {([
+              ['uk', 'UK Official Charts', 'bi-trophy-fill'],
+              ['global', 'Global Top 25', 'bi-globe2'],
+              ['topRated', 'USDB Top Rated', 'bi-star-fill'],
+              ['mostViewed', 'USDB Most Viewed', 'bi-fire'],
+            ] as const).map(([id, lbl, icon]) => (
+              <button
+                key={id}
+                type="button"
+                className={`chip${chartTab === id ? ' active' : ''}`}
+                onClick={() => {
+                  setChartTab(id);
+                  if (id === 'global' && !globalCharts[globalChartCode]) {
+                    void loadGlobalChart(globalChartCode);
+                  }
+                }}
+              >
+                <i className={`bi ${icon}`} /> {lbl}
+              </button>
+            ))}
+          </div>
+
+          {chartTab === 'uk' && (
+            <>
+              <div className="chart-cards">
+                <button className="chart-card" onClick={() => openChart('singles')}>
+                  <i className="bi bi-trophy-fill" />
+                  <span className="chart-card-title">UK Top 10 Singles</span>
+                  <span className="chart-card-sub">This week&apos;s biggest official singles</span>
+                </button>
+                <button className="chart-card" onClick={() => openChart('songs')}>
+                  <i className="bi bi-music-note-beamed" />
+                  <span className="chart-card-title">UK Top 40 Songs</span>
+                  <span className="chart-card-sub">Full Top 40 matched to USDB downloads</span>
+                </button>
+                <button className="chart-card" onClick={() => openChart('albums')}>
+                  <i className="bi bi-collection-fill" />
+                  <span className="chart-card-title">UK Top Albums</span>
+                  <span className="chart-card-sub">This week&apos;s UK album chart</span>
+                </button>
+              </div>
+              <div className="section-title" style={{ marginTop: 22 }}>Quick Global Top 25 Charts</div>
+              <div className="country-chips">
+                {countries.slice(0, 10).map(c => (
+                  <button
+                    key={c.code}
+                    type="button"
+                    className="chip country-chip"
+                    onClick={() => { setChartTab('global'); void loadGlobalChart(c.code); }}
+                  >
+                    <span className="country-flag">{c.flag}</span> {c.name} Top 25
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {chartTab === 'global' && (
+            <>
+              <div className="country-chips" style={{ marginBottom: 14 }}>
+                {countries.map(c => (
+                  <button
+                    key={c.code}
+                    type="button"
+                    className={`chip country-chip${globalChartCode === c.code ? ' active' : ''}`}
+                    onClick={() => void loadGlobalChart(c.code)}
+                  >
+                    <span className="country-flag">{c.flag}</span> {c.name}
+                  </button>
+                ))}
+              </div>
+              {(() => {
+                const cur = globalCharts[globalChartCode];
+                const curCountry = countries.find(c => c.code === globalChartCode);
+                if (!cur || cur === 'loading') return <SkeletonStoreRows />;
+                if (cur === 'error') {
+                  return (
+                    <div className="notice">
+                      Could not load {curCountry?.name ?? globalChartCode} Top 25 chart.{' '}
+                      <button className="btn small" style={{ marginLeft: 8 }} onClick={() => void loadGlobalChart(globalChartCode)}>Retry</button>
+                    </div>
+                  );
+                }
+                return (
+                  <>
+                    <div className="section-title">
+                      {cur.label}
+                      <a className="chart-link" href={cur.url} target="_blank" rel="noreferrer">
+                        Apple Music <i className="bi bi-box-arrow-up-right" />
+                      </a>
+                    </div>
+                    <div className="store-results chart-list">
+                      {cur.entries.map(e => (
+                        <ChartRow
+                          key={e.position}
+                          entry={e}
+                          owned={owns(e.artist, e.title)}
+                          preview={pv.stateFor(e.artist, e.title)}
+                          onPreview={() => pv.toggle(e.artist, e.title)}
+                          onDownload={() => e.usdbId != null && download(e.usdbId, {
+                            id: e.usdbId, artist: e.artist, title: e.title,
+                            genre: '', year: '', edition: curCountry?.edition ?? '', goldenNotes: '',
+                            language: curCountry?.language ?? '', creator: '', rating: '', sampleUrl: '',
+                          })}
+                          onSearchArtist={() => searchArtist(e.artist)}
+                        />
+                      ))}
+                    </div>
+                  </>
+                );
+              })()}
+            </>
+          )}
+
+          {chartTab === 'topRated' && (
+            topRated === null ? <SkeletonStoreRows /> : (
+              <div className="store-results chart-list">
+                {topRated.map((s, idx) => (
+                  <div key={s.id} className="store-ranked-row">
+                    <span className="uk-pos">{idx + 1}</span>
+                    <div className="grow">
+                      <StoreSongRow song={s} job={jobFor(s.id)} owned={owns(s.artist, s.title)}
+                        preview={pv.stateFor(s.artist, s.title)} onPreview={() => pv.toggle(s.artist, s.title, s.audioUrl)}
+                        onDownload={() => download(s.id, s)} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
+          )}
+
+          {chartTab === 'mostViewed' && (
+            popularSongs === null ? <SkeletonStoreRows /> : (
+              <div className="store-results chart-list">
+                {popularSongs.map((s, idx) => (
+                  <div key={s.id} className="store-ranked-row">
+                    <span className="uk-pos">{idx + 1}</span>
+                    <div className="grow">
+                      <StoreSongRow song={s} job={jobFor(s.id)} owned={owns(s.artist, s.title)}
+                        preview={pv.stateFor(s.artist, s.title)} onPreview={() => pv.toggle(s.artist, s.title, s.audioUrl)}
+                        onDownload={() => download(s.id, s)} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
+          )}
+        </div>
+      ) : !result && storePage === 'artists' ? (
+        /* ---------- DEDICATED ARTISTS PAGE ---------- */
+        <div className="store-page-wrap">
+          <div className="store-page-hero">
+            <div>
+              <h1 className="page-title" style={{ margin: '0 0 4px' }}>Artists on USDB</h1>
+              <p className="muted small" style={{ margin: 0 }}>
+                Explore popular karaoke artists or search any artist directly on USDB.
+              </p>
+            </div>
+          </div>
+
+          <div className="store-artist-search-bar">
+            <input
+              type="search"
+              placeholder="Find an artist (filter below or press Enter to search all USDB)…"
+              value={artistFilter}
+              onChange={e => setArtistFilter(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && artistFilter.trim()) searchArtist(artistFilter.trim());
+              }}
+            />
+            <button
+              type="button"
+              className="btn small primary"
+              disabled={!artistFilter.trim()}
+              onClick={() => artistFilter.trim() && searchArtist(artistFilter.trim())}
+            >
+              <i className="bi bi-search" /> Search USDB
+            </button>
+          </div>
+
+          <div className="store-alpha-bar">
+            {['ALL', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')].map(ch => (
+              <button
+                key={ch}
+                type="button"
+                className={`store-alpha-btn${artistLetter === ch ? ' active' : ''}`}
+                onClick={() => setArtistLetter(ch)}
+              >
+                {ch === 'ALL' ? 'All' : ch}
+              </button>
+            ))}
+          </div>
+
+          {storeArtists === null ? (
+            <SkeletonStoreRows />
+          ) : (() => {
+            const qLow = artistFilter.trim().toLowerCase();
+            const list = storeArtists.filter(a => {
+              if (artistLetter !== 'ALL' && !a.artist.toUpperCase().startsWith(artistLetter)) return false;
+              if (qLow && !a.artist.toLowerCase().includes(qLow)) return false;
+              return true;
+            });
+            return list.length === 0 ? (
+              <div className="empty">
+                No popular artists matched.
+                {artistFilter.trim() && (
+                  <div style={{ marginTop: 10 }}>
+                    <button type="button" className="btn small primary" onClick={() => searchArtist(artistFilter.trim())}>
+                      <i className="bi bi-search" /> Search USDB for “{artistFilter.trim()}”
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="store-artists store-artists-grid">
+                {list.map(a => (
+                  <button key={a.artist} className="store-artist" onClick={() => searchArtist(a.artist)}>
+                    <FallbackCover className="store-artist-img" src={api.storeCoverUrl(a.sampleId)} seed={a.artist} />
+                    <span className="artist-name">{a.artist}</span>
+                    <span className="artist-count">{a.count} track{a.count === 1 ? '' : 's'}</span>
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
+        </div>
+      ) : !result && storePage === 'countries' ? (
+        /* ---------- DEDICATED BY COUNTRY PAGE ---------- */
+        <div className="store-page-wrap">
+          <div className="store-page-hero">
+            <div>
+              <h1 className="page-title" style={{ margin: '0 0 4px' }}>Browse by Country</h1>
+              <p className="muted small" style={{ margin: 0 }}>
+                Pick any of 20 curated karaoke markets — switch between its USDB regional catalog and live Top 25 chart.
+              </p>
+            </div>
+          </div>
+
+          <div className="store-country-grid">
+            {countries.map(c => (
+              <button
+                key={c.code}
+                type="button"
+                className={`store-country-card${activeCountryCode === c.code ? ' active' : ''}`}
+                onClick={() => {
+                  setActiveCountryCode(c.code);
+                  if (!countrySections[c.code]) {
+                    if (c.language) void loadCountryUsdb(c, 0);
+                    else void loadCountryChart(c);
+                  }
+                }}
+              >
+                <span className="store-country-flag">{c.flag}</span>
+                <span className="store-country-meta">
+                  <strong>{c.name}</strong>
+                  <span className="muted small">{c.language || c.edition || 'Chart & Catalog'}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {(() => {
+            const sec = activeCountryCode ? countrySections[activeCountryCode] : undefined;
+            if (!sec) return null;
             const c = sec.country;
             return (
-              <div className="year-section country-section" key={c.code}>
+              <div className="year-section country-section" style={{ marginTop: 18 }}>
                 <div className="section-title country-section-head">
                   <span>{c.flag} {c.name}</span>
                   <div className="country-mode-tabs">
@@ -9896,10 +10259,6 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
                       Top 25 chart
                     </button>
                   </div>
-                  <button className="icon-btn" title="Remove" onClick={() =>
-                    setCountrySections(prev => { const n = { ...prev }; delete n[c.code]; return n; })}>
-                    <i className="bi bi-x-lg" />
-                  </button>
                 </div>
                 {sec.mode === 'usdb' ? (
                   sec.usdb === 'loading' || !sec.usdb ? <SkeletonStoreRows /> : sec.usdb === 'error' ? (
@@ -9921,7 +10280,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
                         ))}
                       </div>
                       {sec.usdb.songs.length >= sec.usdb.pageSize && (
-                        <button className="btn small" style={{ marginTop: 8 }} onClick={() => loadCountryUsdb(c, (sec.usdb as StoreSearchResult).page + 1)}>
+                        <button className="btn small" style={{ marginTop: 10 }} onClick={() => loadCountryUsdb(c, (sec.usdb as StoreSearchResult).page + 1)}>
                           More from {c.name} →
                         </button>
                       )}
@@ -9952,32 +10311,79 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
                 )}
               </div>
             );
-          })}
-
-          <div className="store-browse-head" id="store-years-sec">
-            <div className="section-title" style={{ marginBottom: 0 }}>Browse by year</div>
-            <select className="year-select" value={yearPick}
+          })()}
+        </div>
+      ) : !result && storePage === 'years' ? (
+        /* ---------- DEDICATED BY YEAR & DECADE PAGE ---------- */
+        <div className="store-page-wrap">
+          <div className="store-page-hero">
+            <div>
+              <h1 className="page-title" style={{ margin: '0 0 4px' }}>Browse by Year &amp; Decade</h1>
+              <p className="muted small" style={{ margin: 0 }}>
+                Jump to any era or pick an exact year to browse its top-rated USDB karaoke tracks.
+              </p>
+            </div>
+            <select
+              className="year-select"
+              value={yearPick}
               onChange={e => {
                 const y = Number(e.target.value);
                 setYearPick(e.target.value);
-                if (y && !yearSections[y]) void loadYear(y);
-              }}>
-              <option value="">Pick a year…</option>
+                if (y) {
+                  setActiveDecade(Math.floor(y / 10) * 10);
+                  if (!yearSections[y]) void loadYear(y);
+                }
+              }}
+            >
+              <option value="">Jump to year…</option>
               {Array.from({ length: new Date().getFullYear() - 1949 }, (_, i) => new Date().getFullYear() - i)
                 .map(y => <option key={y} value={y}>{y}</option>)}
             </select>
           </div>
-          {Object.entries(yearSections).map(([ys, sec]) => {
-            const y = Number(ys);
-            return (
-              <div className="year-section" key={ys}>
-                <div className="section-title">
+
+          <div className="store-subtabs">
+            {[2020, 2010, 2000, 1990, 1980, 1970, 1960].map(dec => (
+              <button
+                key={dec}
+                type="button"
+                className={`chip${activeDecade === dec ? ' active' : ''}`}
+                onClick={() => {
+                  setActiveDecade(dec);
+                  const maxY = Math.min(new Date().getFullYear(), dec + 9);
+                  setYearPick(String(maxY));
+                  if (!yearSections[maxY]) void loadYear(maxY);
+                }}
+              >
+                {dec}s
+              </button>
+            ))}
+          </div>
+
+          <div className="country-chips" style={{ marginBottom: 16 }}>
+            {Array.from({ length: 10 }, (_, i) => activeDecade + 9 - i)
+              .filter(y => y <= new Date().getFullYear())
+              .map(y => (
+                <button
+                  key={y}
+                  type="button"
+                  className={`chip${Number(yearPick) === y ? ' active' : ''}`}
+                  onClick={() => {
+                    setYearPick(String(y));
+                    if (!yearSections[y]) void loadYear(y);
+                  }}
+                >
                   {y}
-                  <button className="icon-btn" title="Remove" onClick={() =>
-                    setYearSections(prev => { const n = { ...prev }; delete n[y]; return n; })}>
-                    <i className="bi bi-x-lg" />
-                  </button>
-                </div>
+                </button>
+              ))}
+          </div>
+
+          {(() => {
+            const y = Number(yearPick);
+            const sec = y ? yearSections[y] : undefined;
+            if (!y || !sec) return <div className="empty">Pick a year above to browse its USDB tracks.</div>;
+            return (
+              <div className="year-section">
+                <div className="section-title">Top Karaoke Songs of {y}</div>
                 {sec === 'loading' ? <SkeletonStoreRows /> : sec === 'error' ? (
                   <div className="empty">Could not load {y}.</div>
                 ) : sec.songs.length === 0 ? <div className="empty">No songs for {y}.</div> : (
@@ -9985,12 +10391,12 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
                     <div className="store-results">
                       {sec.songs.map(s => (
                         <StoreSongRow key={s.id} song={s} job={jobFor(s.id)} owned={owns(s.artist, s.title)}
-                    preview={pv.stateFor(s.artist, s.title)} onPreview={() => pv.toggle(s.artist, s.title, s.audioUrl)}
+                          preview={pv.stateFor(s.artist, s.title)} onPreview={() => pv.toggle(s.artist, s.title, s.audioUrl)}
                           onDownload={() => download(s.id, s)} />
                       ))}
                     </div>
                     {sec.songs.length >= sec.pageSize && (
-                      <button className="btn small" onClick={() => loadYear(y, sec.page + 1)}>
+                      <button className="btn small" style={{ marginTop: 10 }} onClick={() => loadYear(y, sec.page + 1)}>
                         More from {y} →
                       </button>
                     )}
@@ -9998,24 +10404,53 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
                 )}
               </div>
             );
-          })}
+          })()}
+        </div>
+      ) : !result && storePage === 'new' ? (
+        /* ---------- DEDICATED NEW & TRENDING PAGE ---------- */
+        <div className="store-page-wrap">
+          <div className="store-page-hero">
+            <div>
+              <h1 className="page-title" style={{ margin: '0 0 4px' }}>New &amp; Trending on USDB</h1>
+              <p className="muted small" style={{ margin: 0 }}>
+                Fresh community uploads, most popular tracks, and highest-rated karaoke charts.
+              </p>
+            </div>
+          </div>
 
-          {featured === null && status?.loggedIn ? (
-            <SkeletonStoreRows />
-          ) : featured && featured.length > 0 && (
-            <div id="store-new-sec">
-              <div className="section-title">New on usdb</div>
+          <div className="store-subtabs">
+            {([
+              ['latest', 'Newest Uploads', 'bi-lightning-charge-fill'],
+              ['popular', 'Most Popular', 'bi-fire'],
+              ['rated', 'Highest Rated', 'bi-star-fill'],
+            ] as const).map(([id, lbl, icon]) => (
+              <button
+                key={id}
+                type="button"
+                className={`chip${newTab === id ? ' active' : ''}`}
+                onClick={() => setNewTab(id)}
+              >
+                <i className={`bi ${icon}`} /> {lbl}
+              </button>
+            ))}
+          </div>
+
+          {(() => {
+            const list = newTab === 'latest' ? featured : newTab === 'popular' ? popularSongs : topRated;
+            if (list === null) return <SkeletonStoreRows />;
+            if (!list.length) return <div className="empty">No tracks loaded yet.</div>;
+            return (
               <div className="store-results">
-                {featured.map(s => (
+                {list.map(s => (
                   <StoreSongRow key={s.id} song={s} job={jobFor(s.id)} owned={owns(s.artist, s.title)}
                     preview={pv.stateFor(s.artist, s.title)} onPreview={() => pv.toggle(s.artist, s.title, s.audioUrl)}
                     onDownload={() => download(s.id, s)} />
                 ))}
               </div>
-            </div>
-          )}
-        </>
-      )}
+            );
+          })()}
+        </div>
+      ) : null}
 
       {result && (
         <div className="store-results">
