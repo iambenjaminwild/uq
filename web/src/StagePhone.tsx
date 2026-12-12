@@ -28,6 +28,7 @@ const MODE_OPTIONS: { id: StageMode; icon: string; name: string; desc: string }[
   { id: 'duets', icon: 'bi-people-fill', name: 'Duets Only', desc: 'Split P1 / P2 / Both tracks' },
   { id: 'duel', icon: 'bi-lightning-charge-fill', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes' },
   { id: 'battle', icon: 'bi-trophy-fill', name: 'Song Battles', desc: 'Crowd vote & brackets' },
+  { id: 'minigames', icon: 'bi-controller', name: 'Party Mini-Games', desc: 'Trivia Blitz, Pass-the-Mic & Blind Bars' },
 ];
 
 function codeFromHash(): string {
@@ -92,6 +93,9 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   const [liveTel, setLiveTel] = useState<{
     lyric: string;
     targetMidi?: number | null;
+    passToPlayerId?: string | null;
+    passToName?: string | null;
+    blindBars?: boolean;
     scores: { playerId: string; name: string; total: number; accuracy: number; streak: number; hitting: boolean }[];
   } | null>(null);
 
@@ -139,11 +143,17 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     const onLive = (payload: {
       lyric?: string;
       targetMidi?: number | null;
+      passToPlayerId?: string | null;
+      passToName?: string | null;
+      blindBars?: boolean;
       scores?: { playerId: string; name: string; total: number; accuracy: number; streak: number; hitting: boolean }[];
     }) => {
       setLiveTel({
         lyric: payload.lyric ?? '',
         targetMidi: typeof payload.targetMidi === 'number' ? payload.targetMidi : null,
+        passToPlayerId: payload.passToPlayerId ?? null,
+        passToName: payload.passToName ?? null,
+        blindBars: !!payload.blindBars,
         scores: Array.isArray(payload.scores) ? payload.scores : [],
       });
     };
@@ -166,7 +176,9 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     stage &&
     (stage.phase === 'countdown' || stage.phase === 'singing') &&
     me &&
-    stage.activeSingers.some(s => s.playerId === me.id && s.micMode === 'phone')
+    me.micMode === 'phone' &&
+    (stage.activeSingers.some(s => s.playerId === me.id)
+      || (stage.activeMiniGame === 'pass-the-mic' && liveTel?.passToPlayerId === me.id))
   );
 
   useEffect(() => {
@@ -318,7 +330,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
 
   const [voteNowMs, setVoteNowMs] = useState(Date.now());
   useEffect(() => {
-    if (stage?.phase !== 'battle-vote' && stage?.phase !== 'mode-select') return;
+    if (stage?.phase !== 'battle-vote' && stage?.phase !== 'mode-select' && stage?.phase !== 'trivia') return;
     setVoteNowMs(Date.now());
     const t = window.setInterval(() => setVoteNowMs(Date.now()), 200);
     return () => window.clearInterval(t);
@@ -681,6 +693,10 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                         void api.stageModeVoteCast(me.id, me.name, m.id);
                       } else if (isVip) {
                         void api.stageMode(m.id, stage.difficulty);
+                        if (m.id === 'minigames') {
+                          void api.stagePhase('minigame-pick');
+                          return;
+                        }
                         const firstId = playableSongs[0]?.id ?? null;
                         if (firstId) mirrorToTv({ songId: firstId, filter: m.id === 'duets' ? 'duets' : 'all', query: '' });
                         void api.stagePhase('select');
@@ -699,6 +715,163 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                 );
               })}
             </div>
+          </main>
+        );
+      })() : stage?.phase === 'minigame-pick' ? (
+        /* PHONE PARTY MINI-GAMES HUB */
+        <main className="stage-phone-body">
+          <div className="stage-eyebrow">PHASE 4 · PARTY MINI-GAMES</div>
+          <h3 style={{ margin: '0 0 10px' }}>{isVip ? 'Choose a Party Mini-Game' : 'Waiting for VIP to pick a Mini-Game…'}</h3>
+          <div className="stage-phone-vote-cards">
+            {([
+              ['trivia', '🎵', 'Music Trivia Blitz', '5-round audio, cover & year quiz from your library!'],
+              ['pass-the-mic', '🔥', 'Hot Potato: Pass the Mic', 'Swap the mic mid-song whenever Tony shouts!'],
+              ['blind-bars', '🙈', 'Blind Bars', 'Pitch bars vanish mid-song — trust your ears!'],
+            ] as const).map(([kind, emoji, title, desc]) => (
+              <button
+                key={kind}
+                type="button"
+                disabled={!isVip}
+                className="stage-phone-vote-card"
+                onClick={() => void api.stageMiniGameSelect(kind)}
+              >
+                <div className="stage-phone-vote-top">
+                  <span className="stage-phone-vote-thumb ph" style={{ fontSize: 22 }}>{emoji}</span>
+                  <div className="grow" style={{ textAlign: 'left' }}>
+                    <strong>{title}</strong>
+                    <span className="muted small">{desc}</span>
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+          {isVip && (
+            <button
+              type="button"
+              className="stage-big-btn"
+              style={{ width: '100%', justifyContent: 'center', marginTop: 10 }}
+              onClick={() => {
+                const kinds = ['trivia', 'pass-the-mic', 'blind-bars'] as const;
+                void api.stageMiniGameSelect(kinds[Math.floor(Math.random() * kinds.length)]);
+              }}
+            >
+              <i className="bi bi-dice-5-fill" /> Spin Random Mini-Game
+            </button>
+          )}
+        </main>
+      ) : stage?.phase === 'trivia' && stage.trivia ? (() => {
+        /* PHONE MUSIC TRIVIA BLITZ BUZZER */
+        const trv = stage.trivia;
+        const q = trv.questions[trv.index];
+        const secsLeft = Math.max(0, Math.ceil((trv.endsAt - voteNowMs) / 1000));
+        const myAns = trv.answers[me.id] ?? null;
+        const myScore = trv.scores[me.id]?.score ?? 0;
+        const optColors = ['#ec4899', '#38bdf8', '#f59e0b', '#10b981'];
+        const optLetters = ['A', 'B', 'C', 'D'];
+        const sortedScores = Object.values(trv.scores).sort((a, b) => b.score - a.score);
+        const myRank = sortedScores.findIndex(s => s.playerId === me.id) + 1;
+
+        if (trv.finished) {
+          return (
+            <main className="stage-phone-body" style={{ textAlign: 'center' }}>
+              <div className="settings-card">
+                <div className="stage-eyebrow">TRIVIA COMPLETE</div>
+                <h2 style={{ margin: '6px 0' }}>
+                  {myRank === 1 ? '👑 YOU WON!' : `#${myRank || '-'} Place`}
+                </h2>
+                <div style={{ fontSize: 32, fontWeight: 900, color: '#facc15' }}>
+                  {myScore.toLocaleString()} pts
+                </div>
+                <div className="stage-phone-scores" style={{ marginTop: 14 }}>
+                  {sortedScores.map((sc, i) => (
+                    <div key={sc.playerId} className="stage-phone-score-row">
+                      <strong>#{i + 1} {sc.name}</strong>
+                      <span className="muted small">{sc.correctCount}/{trv.questions.length}</span>
+                      <span className="stage-phone-pts">{sc.score.toLocaleString()}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              {isVip && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <button type="button" className="stage-big-btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => void api.stageTriviaStart(5, 14)}>
+                    <i className="bi bi-arrow-repeat" /> Play Trivia Again
+                  </button>
+                  <button type="button" className="btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => void api.stageMiniGameEnd()}>
+                    More Mini-Games
+                  </button>
+                </div>
+              )}
+            </main>
+          );
+        }
+
+        return (
+          <main className="stage-phone-body">
+            <div className="stage-phone-battle-head">
+              <div>
+                <div className="stage-eyebrow">QUESTION {trv.index + 1} / {trv.questions.length}</div>
+                <strong style={{ fontSize: 16 }}>{q.prompt}</strong>
+              </div>
+              <div className={`stage-phone-vote-clock${secsLeft <= 4 && !trv.revealed ? ' urgent' : ''}`}>
+                {trv.revealed ? '!' : `${secsLeft}s`}
+              </div>
+            </div>
+
+            {myAns && !trv.revealed && (
+              <div className="stage-phone-match-pill hot" style={{ textAlign: 'center' }}>
+                ✓ Answer locked in! Eyes on the TV…
+              </div>
+            )}
+
+            {trv.revealed && (
+              <div className={`stage-phone-match-pill ${myAns?.correct ? 'win' : ''}`} style={{ textAlign: 'center' }}>
+                {myAns?.correct
+                  ? `🎉 CORRECT! +${myAns.points.toLocaleString()} pts`
+                  : myAns
+                    ? `😅 Wrong! Answer: ${q.options[q.correctIdx]}`
+                    : `⏱ Time's up! Answer: ${q.options[q.correctIdx]}`}
+              </div>
+            )}
+
+            <div className="stage-phone-trivia-grid">
+              {q.options.map((opt, idx) => {
+                const picked = myAns?.optionIdx === idx;
+                const isCorrect = trv.revealed && idx === q.correctIdx;
+                const isWrongPick = trv.revealed && picked && idx !== q.correctIdx;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={!!myAns || trv.revealed}
+                    className={`stage-phone-trivia-btn${picked ? ' picked' : ''}${isCorrect ? ' correct' : ''}${isWrongPick ? ' wrong' : ''}`}
+                    style={{ '--ocol': optColors[idx % 4] } as React.CSSProperties}
+                    onClick={() => void api.stageTriviaAnswer(me.id, me.name, idx)}
+                  >
+                    <span className="stage-trivia-letter">{optLetters[idx]}</span>
+                    <span className="grow" style={{ textAlign: 'left' }}>{opt}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="muted small" style={{ textAlign: 'center' }}>
+              Your score: <strong>{myScore.toLocaleString()} pts</strong>{myRank > 0 ? ` · Rank #${myRank}` : ''}
+            </div>
+
+            {isVip && (
+              <div style={{ display: 'flex', gap: 8 }}>
+                {!trv.revealed ? (
+                  <button type="button" className="btn small primary" style={{ flex: 1, justifyContent: 'center' }} onClick={() => void api.stageTriviaReveal()}>
+                    Reveal Now
+                  </button>
+                ) : (
+                  <button type="button" className="stage-big-btn" style={{ flex: 1, justifyContent: 'center' }} onClick={() => void api.stageTriviaNext(14)}>
+                    {trv.index + 1 >= trv.questions.length ? 'Final Podium →' : 'Next Question →'}
+                  </button>
+                )}
+              </div>
+            )}
           </main>
         );
       })() : stage?.phase === 'battle-vote' && stage.battleVote ? (() => {
@@ -1076,6 +1249,18 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       ) : stage?.phase === 'countdown' || stage?.phase === 'singing' ? (
         /* LIVE SINGING / AUDIENCE PHONE SCREEN */
         <main className="stage-phone-body">
+          {stage.activeMiniGame === 'pass-the-mic' && liveTel?.passToName && (
+            <div className={`stage-phone-match-pill ${liveTel.passToPlayerId === me.id ? 'hot' : ''}`} style={{ textAlign: 'center' }}>
+              {liveTel.passToPlayerId === me.id
+                ? '🔥 PASS THE MIC — YOUR TURN! SING NOW!'
+                : `🔥 Pass the Mic · Singing now: ${liveTel.passToName}`}
+            </div>
+          )}
+          {liveTel?.blindBars && (
+            <div className="stage-phone-match-pill" style={{ textAlign: 'center' }}>
+              🙈 BLIND BARS ACTIVE — Pitch guides hidden on TV!
+            </div>
+          )}
           {amSingingWithPhone && (
             <div className="stage-phone-mic-hero" style={{ '--pcol': me.color } as React.CSSProperties}>
               <div className="stage-eyebrow">LIVE WIRELESS MIC {ios ? '· iOS BOOST' : ''}</div>

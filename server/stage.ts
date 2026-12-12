@@ -6,11 +6,58 @@
  * singing state, and end-of-song USDX-scale results.
  */
 
-export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results';
+export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results';
 export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames';
+export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars';
 export type StagePlayStyle = 'party' | 'manual';
 export type StageDifficulty = 'easy' | 'medium' | 'hard';
 export type StageMicMode = 'phone' | 'tv-1' | 'tv-2' | 'none';
+
+export interface StageTriviaQuestion {
+  id: string;
+  kind: 'audio' | 'cover' | 'year';
+  prompt: string;
+  songId: string;
+  title: string;
+  artist: string;
+  year?: string;
+  hasCover?: boolean;
+  hasAudio?: boolean;
+  options: string[];
+  correctIdx: number;
+}
+
+export interface StageTriviaAnswer {
+  optionIdx: number;
+  at: number;
+  correct: boolean;
+  points: number;
+}
+
+export interface StageTriviaScore {
+  playerId: string;
+  name: string;
+  color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
+  score: number;
+  correctCount: number;
+  streak: number;
+}
+
+export interface StageTriviaState {
+  id: string;
+  questions: StageTriviaQuestion[];
+  index: number;
+  questionStartedAt: number;
+  endsAt: number;
+  revealed: boolean;
+  finished: boolean;
+  /** playerId -> answer for current question */
+  answers: Record<string, StageTriviaAnswer>;
+  /** playerId -> cumulative score */
+  scores: Record<string, StageTriviaScore>;
+}
 
 export interface StageSettings {
   narratorEnabled: boolean;
@@ -163,6 +210,8 @@ export interface StageState {
   roundNumber: number;
   battleVote: StageBattleVote | null;
   tournament: StageTournament | null;
+  activeMiniGame: StageMiniGameKind | null;
+  trivia: StageTriviaState | null;
 }
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -193,6 +242,7 @@ export class StageRoom {
   private battleTimer: ReturnType<typeof setTimeout> | null = null;
   private battleLaunchTimer: ReturnType<typeof setTimeout> | null = null;
   private modeVoteTimer: ReturnType<typeof setTimeout> | null = null;
+  private triviaTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(onChange: (s: StageState) => void) {
     this.onChange = onChange;
@@ -226,6 +276,8 @@ export class StageRoom {
       roundNumber: 0,
       battleVote: null,
       tournament: null,
+      activeMiniGame: null,
+      trivia: null,
     };
   }
 
@@ -252,6 +304,10 @@ export class StageRoom {
     if (this.modeVoteTimer) {
       clearTimeout(this.modeVoteTimer);
       this.modeVoteTimer = null;
+    }
+    if (this.triviaTimer) {
+      clearTimeout(this.triviaTimer);
+      this.triviaTimer = null;
     }
   }
 
@@ -291,6 +347,18 @@ export class StageRoom {
                 p1: m.p1 ? { ...m.p1 } : null,
                 p2: m.p2 ? { ...m.p2 } : null,
               })),
+            ),
+          }
+        : null,
+      trivia: this.state.trivia
+        ? {
+            ...this.state.trivia,
+            questions: this.state.trivia.questions.map(q => ({ ...q, options: [...q.options] })),
+            answers: Object.fromEntries(
+              Object.entries(this.state.trivia.answers).map(([k, v]) => [k, { ...v }]),
+            ),
+            scores: Object.fromEntries(
+              Object.entries(this.state.trivia.scores).map(([k, v]) => [k, { ...v }]),
             ),
           }
         : null,
@@ -464,6 +532,10 @@ export class StageRoom {
   setMode(mode: StageMode, difficulty?: StageDifficulty): StageState {
     this.state.mode = mode;
     if (difficulty) this.state.difficulty = difficulty;
+    if (mode !== 'minigames') {
+      this.state.activeMiniGame = null;
+      this.state.trivia = null;
+    }
     if (mode === 'duets') this.state.carousel.filter = 'duets';
     else if (this.state.carousel.filter === 'duets') this.state.carousel.filter = 'all';
     this.emit();
@@ -1070,6 +1142,174 @@ export class StageRoom {
     };
     this.state.phase = 'results';
     this.state.paused = false;
+    this.emit();
+    return this.snapshot();
+  }
+
+  // ---------- Phase 4: Party Mini-Games (Music Trivia Blitz, Pass the Mic, Blind Bars) ----------
+
+  selectMiniGame(kind: StageMiniGameKind | null): StageState {
+    this.clearCountdown();
+    this.clearBattleTimers();
+    this.state.mode = 'minigames';
+    this.state.activeMiniGame = kind;
+    this.state.trivia = null;
+    if (kind === 'pass-the-mic' || kind === 'blind-bars') {
+      this.state.phase = 'select';
+    } else if (kind === null) {
+      this.state.phase = 'minigame-pick';
+    }
+    this.emit();
+    return this.snapshot();
+  }
+
+  startTrivia(questions: StageTriviaQuestion[], secondsPerQuestion = 14): StageState {
+    if (!questions.length) throw new Error('Need at least 1 trivia question.');
+    this.clearCountdown();
+    this.clearBattleTimers();
+    const now = Date.now();
+    const secs = Math.max(8, Math.min(30, Math.round(secondsPerQuestion)));
+
+    const scores: Record<string, StageTriviaScore> = {};
+    for (const p of this.state.players) {
+      scores[p.id] = {
+        playerId: p.id,
+        name: p.name,
+        color: p.color,
+        avatar: p.avatar,
+        avatarUrl: p.avatarUrl,
+        score: 0,
+        correctCount: 0,
+        streak: 0,
+      };
+    }
+
+    this.state.active = true;
+    this.state.mode = 'minigames';
+    this.state.activeMiniGame = 'trivia';
+    this.state.phase = 'trivia';
+    this.state.trivia = {
+      id: `trv-${now.toString(36)}`,
+      questions,
+      index: 0,
+      questionStartedAt: now,
+      endsAt: now + secs * 1000,
+      revealed: false,
+      finished: false,
+      answers: {},
+      scores,
+    };
+    this.emit();
+    this.scheduleTriviaReveal(secs * 1000);
+    return this.snapshot();
+  }
+
+  private scheduleTriviaReveal(ms: number) {
+    if (this.triviaTimer) clearTimeout(this.triviaTimer);
+    const id = this.state.trivia?.id;
+    const idx = this.state.trivia?.index;
+    this.triviaTimer = setTimeout(() => {
+      this.triviaTimer = null;
+      const trv = this.state.trivia;
+      if (this.state.phase === 'trivia' && trv && trv.id === id && trv.index === idx && !trv.revealed) {
+        this.revealTrivia();
+      }
+    }, ms);
+  }
+
+  submitTriviaAnswer(playerId: string, name: string, optionIdx: number): StageState {
+    const trv = this.state.trivia;
+    if (this.state.phase !== 'trivia' || !trv || trv.revealed || trv.finished) return this.snapshot();
+    const q = trv.questions[trv.index];
+    if (!q || optionIdx < 0 || optionIdx >= q.options.length) return this.snapshot();
+    const pid = String(playerId || '').trim() || `anon-${Date.now()}`;
+    if (trv.answers[pid]) return this.snapshot(); // already locked in
+
+    const now = Date.now();
+    const totalMs = Math.max(1000, trv.endsAt - trv.questionStartedAt);
+    const leftFrac = Math.max(0, Math.min(1, (trv.endsAt - now) / totalMs));
+    const correct = optionIdx === q.correctIdx;
+
+    if (!trv.scores[pid]) {
+      const p = this.state.players.find(x => x.id === pid);
+      trv.scores[pid] = {
+        playerId: pid,
+        name: p?.name || name || 'Player',
+        color: p?.color || PLAYER_COLORS[Object.keys(trv.scores).length % PLAYER_COLORS.length],
+        avatar: p?.avatar || '🎤',
+        avatarUrl: p?.avatarUrl ?? null,
+        score: 0,
+        correctCount: 0,
+        streak: 0,
+      };
+    }
+
+    const sc = trv.scores[pid];
+    let points = 0;
+    if (correct) {
+      sc.streak++;
+      sc.correctCount++;
+      // Up to 1,000 pts per question + small streak bonus
+      points = Math.round(500 + 500 * leftFrac + Math.min(200, (sc.streak - 1) * 75));
+      sc.score += points;
+    } else {
+      sc.streak = 0;
+    }
+
+    trv.answers[pid] = { optionIdx, at: now, correct, points };
+    this.emit();
+
+    // Auto-reveal early once all joined players have answered
+    if (this.state.players.length > 0 && this.state.players.every(p => !!trv.answers[p.id])) {
+      this.revealTrivia();
+    }
+    return this.snapshot();
+  }
+
+  revealTrivia(): StageState {
+    const trv = this.state.trivia;
+    if (!trv || trv.revealed) return this.snapshot();
+    if (this.triviaTimer) {
+      clearTimeout(this.triviaTimer);
+      this.triviaTimer = null;
+    }
+    trv.revealed = true;
+    trv.endsAt = Date.now();
+    this.emit();
+    return this.snapshot();
+  }
+
+  nextTriviaQuestion(secondsPerQuestion = 14): StageState {
+    const trv = this.state.trivia;
+    if (!trv) return this.snapshot();
+    if (this.triviaTimer) {
+      clearTimeout(this.triviaTimer);
+      this.triviaTimer = null;
+    }
+    if (trv.index + 1 >= trv.questions.length) {
+      trv.finished = true;
+      trv.revealed = true;
+      this.emit();
+      return this.snapshot();
+    }
+    const now = Date.now();
+    const secs = Math.max(8, Math.min(30, Math.round(secondsPerQuestion)));
+    trv.index++;
+    trv.revealed = false;
+    trv.answers = {};
+    trv.questionStartedAt = now;
+    trv.endsAt = now + secs * 1000;
+    this.emit();
+    this.scheduleTriviaReveal(secs * 1000);
+    return this.snapshot();
+  }
+
+  endMiniGame(): StageState {
+    this.clearCountdown();
+    this.clearBattleTimers();
+    this.state.trivia = null;
+    this.state.activeMiniGame = null;
+    this.state.phase = 'minigame-pick';
     this.emit();
     return this.snapshot();
   }

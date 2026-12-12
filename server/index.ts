@@ -4814,9 +4814,128 @@ app.post('/api/stage/mode', (req, res) => {
 });
 
 app.post('/api/stage/phase', (req, res) => {
-  const phase = ['menu', 'lobby', 'intro', 'mode-select', 'select', 'battle-vote', 'bracket', 'countdown', 'singing', 'results'].includes(req.body?.phase)
+  const phase = ['menu', 'lobby', 'intro', 'mode-select', 'minigame-pick', 'trivia', 'select', 'battle-vote', 'bracket', 'countdown', 'singing', 'results'].includes(req.body?.phase)
     ? req.body.phase : 'lobby';
   res.json(stageRoom.setPhase(phase));
+});
+
+// Phase 4: Party Mini-Games (Music Trivia Blitz, Pass the Mic, Blind Bars)
+function buildTriviaQuestions(count = 5): import('./stage.js').StageTriviaQuestion[] {
+  const pool = library.songs.filter(s => s.title && s.artist && (s.hasAudio || s.hasCover));
+  if (pool.length < 4) return [];
+  const shuffled = [...pool].sort(() => Math.random() - 0.5);
+  const questions: import('./stage.js').StageTriviaQuestion[] = [];
+  const usedIds = new Set<string>();
+
+  const pickDistractors = (correctVal: string, getter: (s: Song) => string, need = 3): string[] => {
+    const out: string[] = [];
+    const seen = new Set<string>([correctVal.toLowerCase()]);
+    for (const cand of [...pool].sort(() => Math.random() - 0.5)) {
+      const val = getter(cand).trim();
+      if (!val || seen.has(val.toLowerCase())) continue;
+      seen.add(val.toLowerCase());
+      out.push(val);
+      if (out.length >= need) break;
+    }
+    return out;
+  };
+
+  const kinds: ('audio' | 'cover' | 'year')[] = ['audio', 'cover', 'year'];
+  for (const song of shuffled) {
+    if (questions.length >= count) break;
+    if (usedIds.has(song.id)) continue;
+
+    // Choose a question kind this song supports well
+    const preferred = kinds[questions.length % kinds.length];
+    let kind: 'audio' | 'cover' | 'year' = preferred;
+    if (kind === 'audio' && !song.hasAudio) kind = song.hasCover ? 'cover' : 'year';
+    if (kind === 'cover' && !song.hasCover) kind = song.hasAudio ? 'audio' : 'year';
+    if (kind === 'year' && !/^\d{4}$/.test(song.year || '')) {
+      kind = song.hasAudio ? 'audio' : song.hasCover ? 'cover' : 'audio';
+    }
+
+    let prompt = '';
+    let correctVal = '';
+    let distractors: string[] = [];
+
+    if (kind === 'audio' && song.hasAudio) {
+      prompt = 'Name this track from the audio clip!';
+      correctVal = `${song.title} — ${song.artist}`;
+      distractors = pickDistractors(correctVal, s => `${s.title} — ${s.artist}`);
+    } else if (kind === 'cover' && song.hasCover) {
+      prompt = 'Who performs the song with this album cover?';
+      correctVal = song.artist;
+      distractors = pickDistractors(correctVal, s => s.artist);
+    } else if (/^\d{4}$/.test(song.year || '')) {
+      kind = 'year';
+      prompt = `What year was "${song.title}" by ${song.artist} released?`;
+      correctVal = song.year;
+      const yr = Number(song.year);
+      const offsets = [-6, -4, -2, -1, 1, 2, 3, 5, 7].sort(() => Math.random() - 0.5);
+      const curYear = new Date().getFullYear();
+      for (const off of offsets) {
+        const y = Math.min(curYear, Math.max(1955, yr + off));
+        const ys = String(y);
+        if (ys !== correctVal && !distractors.includes(ys)) distractors.push(ys);
+        if (distractors.length >= 3) break;
+      }
+    } else {
+      continue;
+    }
+
+    if (distractors.length < 3) continue;
+    const options = [correctVal, ...distractors.slice(0, 3)].sort(() => Math.random() - 0.5);
+    const correctIdx = options.indexOf(correctVal);
+    usedIds.add(song.id);
+    questions.push({
+      id: `tq-${questions.length + 1}-${song.id.slice(0, 6)}`,
+      kind,
+      prompt,
+      songId: song.id,
+      title: song.title,
+      artist: song.artist,
+      year: song.year || undefined,
+      hasCover: song.hasCover,
+      hasAudio: song.hasAudio,
+      options,
+      correctIdx,
+    });
+  }
+  return questions;
+}
+
+app.post('/api/stage/minigame/select', (req, res) => {
+  const raw = req.body?.kind;
+  const kind = raw === 'trivia' || raw === 'pass-the-mic' || raw === 'blind-bars' ? raw : null;
+  if (kind === 'trivia') {
+    const qs = buildTriviaQuestions(Math.max(3, Math.min(10, Number(req.body?.count) || 5)));
+    if (!qs.length) return res.status(400).json({ error: 'Need at least 4 songs in your library for Music Trivia Blitz.' });
+    return res.json(stageRoom.startTrivia(qs, Number(req.body?.seconds) || 14));
+  }
+  res.json(stageRoom.selectMiniGame(kind));
+});
+
+app.post('/api/stage/trivia/start', (req, res) => {
+  const qs = buildTriviaQuestions(Math.max(3, Math.min(10, Number(req.body?.count) || 5)));
+  if (!qs.length) return res.status(400).json({ error: 'Need at least 4 songs in your library for Music Trivia Blitz.' });
+  res.json(stageRoom.startTrivia(qs, Number(req.body?.seconds) || 14));
+});
+
+app.post('/api/stage/trivia/answer', (req, res) => {
+  const b = req.body ?? {};
+  res.json(stageRoom.submitTriviaAnswer(String(b.playerId ?? ''), String(b.name ?? 'Player'), Number(b.optionIdx)));
+});
+
+app.post('/api/stage/trivia/reveal', (_req, res) => {
+  res.json(stageRoom.revealTrivia());
+});
+
+app.post('/api/stage/trivia/next', (req, res) => {
+  res.json(stageRoom.nextTriviaQuestion(Number(req.body?.seconds) || 14));
+});
+
+app.post('/api/stage/minigame/end', (_req, res) => {
+  res.json(stageRoom.endMiniGame());
 });
 
 app.post('/api/stage/carousel', (req, res) => {

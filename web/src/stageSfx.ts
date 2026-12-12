@@ -108,3 +108,43 @@ export function playResultsFanfare(topScore: number) {
     } catch { /* ignore */ }
   }
 }
+
+export function playPassMicAlert() {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  // Energetic 3-note game-show swap siren
+  tone(ctx, 587.33, t, 0.11, 0.16, 'triangle');
+  tone(ctx, 783.99, t + 0.1, 0.11, 0.16, 'triangle');
+  tone(ctx, 1046.5, t + 0.2, 0.24, 0.18, 'triangle');
+}
+
+export function playBlindBarsAlert(entering: boolean) {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  if (entering) {
+    // Dramatic descending shimmer
+    tone(ctx, 659.25, t, 0.14, 0.14, 'sine');
+    tone(ctx, 493.88, t + 0.12, 0.16, 0.14, 'sine');
+    tone(ctx, 392.0, t + 0.25, 0.28, 0.14, 'triangle');
+  } else {
+    // Bright restore chime
+    tone(ctx, 523.25, t, 0.14, 0.14, 'triangle');
+    tone(ctx, 783.99, t + 0.12, 0.24, 0.15, 'triangle');
+  }
+}
+
+export function playTriviaReveal(anyCorrect: boolean) {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  if (anyCorrect) {
+    tone(ctx, 523.25, t, 0.14, 0.14, 'triangle');
+    tone(ctx, 659.25, t + 0.1, 0.14, 0.14, 'triangle');
+    tone(ctx, 783.99, t + 0.2, 0.3, 0.15, 'triangle');
+  } else {
+    tone(ctx, 349.23, t, 0.2, 0.13, 'sawtooth');
+    tone(ctx, 293.66, t + 0.2, 0.35, 0.13, 'sawtooth');
+  }
+}

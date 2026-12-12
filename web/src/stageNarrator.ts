@@ -209,4 +209,43 @@ export const TONY_QUIPS = {
       `Bold creative reinterpretation by ${topName} for ${score.toLocaleString()} points! Encore?`,
     ]);
   },
+
+  miniGameHub: () => pick([
+    "Welcome to Party Mini-Games! Pick Trivia Blitz, Hot Potato Pass the Mic, or Blind Bars!",
+    "Time to shake things up! Choose a mini-game or spin the wheel and let chaos decide!",
+    "Regular karaoke too easy? Let's test your trivia brains, reflexes, and pitch memory!",
+  ]),
+
+  triviaQuestion: (num: number, kind: 'audio' | 'cover' | 'year') => {
+    if (kind === 'audio') return `Question ${num}! Ears up — name this track from the clip!`;
+    if (kind === 'cover') return `Question ${num}! Eyes on the cover art — who sings this one?`;
+    return `Question ${num}! Time-machine check — what year did this banger drop?`;
+  },
+
+  triviaReveal: (answer: string, correctCount: number) => {
+    if (correctCount === 0) return `Ooh, tough crowd! Nobody nailed it — the answer was ${answer}!`;
+    if (correctCount === 1) return `The answer is ${answer}! One sharp music genius got it right!`;
+    return `Boom! The answer is ${answer}, and ${correctCount} of you nailed it!`;
+  },
+
+  triviaChampion: (name: string, score: number) => pick([
+    `Bow down to ${name}, your Music Trivia Champion with ${score.toLocaleString()} points!`,
+    `${name} takes the Trivia crown with ${score.toLocaleString()} points! Certified human jukebox!`,
+  ]),
+
+  passTheMic: (nextName: string) => pick([
+    `Pass the mic! ${nextName}, you're up right now!`,
+    `Hot potato! Hand it over — ${nextName}, take the spotlight!`,
+    `Switch! ${nextName}, grab the mic and keep it rolling!`,
+  ]),
+
+  blindBarsOn: () => pick([
+    "Blind Bars activated! Pitch guides off — trust your ears for bonus points!",
+    "Lights out on the pitch bars! Sing from memory for extra points!",
+  ]),
+
+  blindBarsOff: () => pick([
+    "Pitch bars are back! How did your ears hold up?",
+    "Guides restored! Nice survival!",
+  ]),
 };

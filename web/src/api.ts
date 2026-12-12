@@ -291,11 +291,56 @@ export interface EditableSongChart {
   rawTxt: string;
 }
 
-export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results';
+export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results';
 export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames';
+export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars';
 export type StageDifficulty = 'easy' | 'medium' | 'hard';
 export type StageMicMode = 'phone' | 'tv-1' | 'tv-2' | 'none';
 export type StagePlayStyle = 'party' | 'manual';
+
+export interface StageTriviaQuestion {
+  id: string;
+  kind: 'audio' | 'cover' | 'year';
+  prompt: string;
+  songId: string;
+  title: string;
+  artist: string;
+  year?: string;
+  hasCover?: boolean;
+  hasAudio?: boolean;
+  options: string[];
+  correctIdx: number;
+}
+
+export interface StageTriviaAnswer {
+  optionIdx: number;
+  at: number;
+  correct: boolean;
+  points: number;
+}
+
+export interface StageTriviaScore {
+  playerId: string;
+  name: string;
+  color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
+  score: number;
+  correctCount: number;
+  streak: number;
+}
+
+export interface StageTriviaState {
+  id: string;
+  questions: StageTriviaQuestion[];
+  index: number;
+  questionStartedAt: number;
+  endsAt: number;
+  revealed: boolean;
+  finished: boolean;
+  answers: Record<string, StageTriviaAnswer>;
+  scores: Record<string, StageTriviaScore>;
+}
 
 export interface StageSettings {
   narratorEnabled: boolean;
@@ -444,6 +489,8 @@ export interface StageState {
   roundNumber: number;
   battleVote: StageBattleVote | null;
   tournament: StageTournament | null;
+  activeMiniGame?: StageMiniGameKind | null;
+  trivia?: StageTriviaState | null;
 }
 
 export interface GeneratedChart {
@@ -979,6 +1026,15 @@ export const api = {
   stageTournamentStartMatch: (body: { matchId?: string; songId?: string; countdownMs?: number } = {}) =>
     req<StageState>('POST', '/api/stage/tournament/start-match', body),
   stageTournamentClear: () => req<StageState>('POST', '/api/stage/tournament/clear', {}),
+  stageMiniGameSelect: (kind: StageMiniGameKind | null, count = 5, seconds = 14) =>
+    req<StageState>('POST', '/api/stage/minigame/select', { kind, count, seconds }),
+  stageTriviaStart: (count = 5, seconds = 14) =>
+    req<StageState>('POST', '/api/stage/trivia/start', { count, seconds }),
+  stageTriviaAnswer: (playerId: string, name: string, optionIdx: number) =>
+    req<StageState>('POST', '/api/stage/trivia/answer', { playerId, name, optionIdx }),
+  stageTriviaReveal: () => req<StageState>('POST', '/api/stage/trivia/reveal', {}),
+  stageTriviaNext: (seconds = 14) => req<StageState>('POST', '/api/stage/trivia/next', { seconds }),
+  stageMiniGameEnd: () => req<StageState>('POST', '/api/stage/minigame/end', {}),
   stageQrUrl: (code: string) => `/api/stage/qr.png?code=${encodeURIComponent(code)}`,
 
   songAutoGap: (songId: string) =>

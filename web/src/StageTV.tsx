@@ -24,7 +24,7 @@ import {
   stopNarrator,
   TONY_QUIPS,
 } from './stageNarrator';
-import { playCountdownTick, playResultsFanfare } from './stageSfx';
+import { playCountdownTick, playResultsFanfare, playTriviaReveal } from './stageSfx';
 import { StageSingingCanvas } from './StageSingingCanvas';
 
 interface ModeCardDef {
@@ -40,7 +40,7 @@ const MODE_CARDS: ModeCardDef[] = [
   { id: 'duets', name: 'Duets Only', desc: 'Split P1 / P2 / Both vocal lanes with turn alerts', accent: '#38bdf8' },
   { id: 'duel', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes on any song — crown the winner', accent: '#f59e0b' },
   { id: 'battle', name: 'Song Battles', desc: 'Audience Song Vote showdowns & elimination Tournament Brackets', accent: '#a855f7' },
-  { id: 'minigames', name: 'Party Mini-Games', desc: 'Pass-the-Mic, Blind Bars & Trivia twists — coming next!', accent: '#10b981', soon: true },
+  { id: 'minigames', name: 'Party Mini-Games', desc: 'Music Trivia Blitz, Hot Potato Pass-the-Mic & Blind Bars!', accent: '#10b981' },
 ];
 
 /** Simple animated clipart-style SVG icon rendered on top of each Game Mode card. */
@@ -290,13 +290,75 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     }
   }, [testFeedback, stage?.settings?.micMonitorEnabled, stage?.settings?.micMonitorVolume, micActive]);
 
-  // Countdown, Battle Vote, & Mode Vote tick timer
+  // Countdown, Battle Vote, Mode Vote, & Trivia tick timer
   useEffect(() => {
-    if (stage?.phase !== 'countdown' && stage?.phase !== 'battle-vote' && stage?.phase !== 'mode-select') return;
+    if (
+      stage?.phase !== 'countdown'
+      && stage?.phase !== 'battle-vote'
+      && stage?.phase !== 'mode-select'
+      && stage?.phase !== 'trivia'
+    ) return;
     setNowMs(Date.now());
     const t = window.setInterval(() => setNowMs(Date.now()), 100);
     return () => window.clearInterval(t);
   }, [stage?.phase]);
+
+  // Tony Treble: Party Mini-Games hub welcome
+  useEffect(() => {
+    if (stage?.phase !== 'minigame-pick') return;
+    speakTony(TONY_QUIPS.miniGameHub(), 'hype');
+  }, [stage?.phase]);
+
+  // Phase 4 Music Trivia Blitz: audio clip playback + Tony Treble Q&A narration + SFX
+  const triviaAudioRef = useRef<HTMLAudioElement | null>(null);
+  const lastTriviaKeyRef = useRef('');
+  useEffect(() => {
+    const trv = stage?.trivia;
+    if (stage?.phase !== 'trivia' || !trv) {
+      triviaAudioRef.current?.pause();
+      lastTriviaKeyRef.current = '';
+      return;
+    }
+    const q = trv.questions[trv.index];
+    if (!q) return;
+
+    const stateKey = `${trv.id}:${trv.index}:${trv.revealed ? 'R' : 'Q'}:${trv.finished ? 'F' : ''}`;
+    if (lastTriviaKeyRef.current === stateKey) return;
+    lastTriviaKeyRef.current = stateKey;
+
+    if (trv.finished) {
+      triviaAudioRef.current?.pause();
+      const sorted = Object.values(trv.scores).sort((a, b) => b.score - a.score);
+      const top = sorted[0];
+      playResultsFanfare(top ? Math.min(10000, top.score * 2) : 6000);
+      if (top) {
+        window.setTimeout(() => speakTony(TONY_QUIPS.triviaChampion(top.name, top.score), 'cheer'), 550);
+      }
+      return;
+    }
+
+    if (!trv.revealed) {
+      speakTony(TONY_QUIPS.triviaQuestion(trv.index + 1, q.kind), 'hype');
+      if (q.kind === 'audio' && q.hasAudio && triviaAudioRef.current) {
+        const a = triviaAudioRef.current;
+        a.src = mediaUrl(q.songId, 'audio');
+        a.volume = 0.45;
+        a.onloadedmetadata = () => {
+          if (Number.isFinite(a.duration) && a.duration > 35) {
+            try { a.currentTime = Math.min(50, a.duration * 0.28); } catch { /* ignore */ }
+          }
+          void a.play().catch(() => {});
+        };
+      } else {
+        triviaAudioRef.current?.pause();
+      }
+    } else {
+      triviaAudioRef.current?.pause();
+      const correctCount = Object.values(trv.answers).filter(a => a.correct).length;
+      playTriviaReveal(correctCount > 0);
+      speakTony(TONY_QUIPS.triviaReveal(q.options[q.correctIdx], correctCount), correctCount > 0 ? 'cheer' : 'sass');
+    }
+  }, [stage?.phase, stage?.trivia?.id, stage?.trivia?.index, stage?.trivia?.revealed, stage?.trivia?.finished]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Tony Treble: Lobby welcome + periodic comedic idle quips
   useEffect(() => {
@@ -580,16 +642,13 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
 
   const enterMode = (mode: StageMode) => {
     void api.stageMode(mode, stage?.difficulty ?? 'medium');
-    if (mode === 'battle') {
-      // Let user pick between Song Vote Showdown or Tournament Bracket inside Song Select / Battle
-      const firstId = stage?.carousel.songId ?? playableSongs[0]?.id ?? null;
-      if (firstId) void api.stageCarousel({ songId: firstId });
-      void api.stagePhase('select');
-    } else {
-      const firstId = stage?.carousel.songId ?? playableSongs[0]?.id ?? null;
-      if (firstId) void api.stageCarousel({ songId: firstId });
-      void api.stagePhase('select');
+    if (mode === 'minigames') {
+      void api.stagePhase('minigame-pick');
+      return;
     }
+    const firstId = stage?.carousel.songId ?? playableSongs[0]?.id ?? null;
+    if (firstId) void api.stageCarousel({ songId: firstId });
+    void api.stagePhase('select');
   };
 
   if (!stage) {
@@ -608,6 +667,8 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
         singers={stage.activeSingers}
         difficulty={stage.difficulty}
         paused={stage.paused}
+        miniGame={stage.activeMiniGame ?? null}
+        allPlayers={stage.players}
         localMicRef={localMicRef}
         latencyMs={latencyMs}
         onChangeLatency={changeLatency}
@@ -620,7 +681,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
             entries,
           });
         }}
-        onExit={() => void api.stagePhase(stage.tournament ? 'bracket' : 'select')}
+        onExit={() => void api.stagePhase(stage.tournament ? 'bracket' : stage.mode === 'minigames' ? 'minigame-pick' : 'select')}
       />
     );
   }
@@ -632,6 +693,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     <div className="stage-tv-root">
       <div className="stage-tv-glow" aria-hidden="true" />
       <audio ref={previewAudioRef} preload="none" />
+      <audio ref={triviaAudioRef} preload="none" />
 
       {/* Top TV header bar */}
       <header className="stage-tv-header">
@@ -1024,6 +1086,238 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                   </button>
                 </>
               )}
+            </div>
+          </main>
+        );
+      })()}
+
+      {/* PHASE 4A: PARTY MINI-GAMES HUB */}
+      {stage.phase === 'minigame-pick' && (
+        <main className="stage-modesel-wrap">
+          <div className="stage-modesel-head">
+            <div>
+              <div className="stage-eyebrow">PHASE 4 · PARTY MINI-GAMES</div>
+              <h1 className="stage-modesel-title">Pick a Party Twist!</h1>
+            </div>
+            <button
+              type="button"
+              className="stage-big-btn"
+              onClick={() => {
+                const kinds = ['trivia', 'pass-the-mic', 'blind-bars'] as const;
+                const pick = kinds[Math.floor(Math.random() * kinds.length)];
+                void api.stageMiniGameSelect(pick);
+              }}
+            >
+              <i className="bi bi-dice-5-fill" /> Spin Random Mini-Game
+            </button>
+          </div>
+
+          <div className="stage-minigame-grid">
+            <button
+              type="button"
+              className="stage-mode-bigcard active"
+              style={{ '--mcol': '#10b981', flex: '1 1 0' } as React.CSSProperties}
+              onClick={() => void api.stageMiniGameSelect('trivia', 5, 14)}
+            >
+              <div className="stage-minigame-emoji">🎵</div>
+              <h3>Music Trivia Blitz</h3>
+              <p>5-round Jackbox quiz from your own library! Guess audio clips, unblurring album covers &amp; release years on your phones.</p>
+              <span className="stage-chip active">All Phones Play · Speed Bonus</span>
+            </button>
+
+            <button
+              type="button"
+              className="stage-mode-bigcard"
+              style={{ '--mcol': '#f97316', flex: '1 1 0' } as React.CSSProperties}
+              onClick={() => void api.stageMiniGameSelect('pass-the-mic')}
+            >
+              <div className="stage-minigame-emoji">🔥</div>
+              <h3>Hot Potato: Pass the Mic</h3>
+              <p>Every 16 seconds, Tony Treble shouts PASS THE MIC and switches the spotlight to the next player mid-song!</p>
+              <span className="stage-chip">Vocal Relay · Phone &amp; USB Mics</span>
+            </button>
+
+            <button
+              type="button"
+              className="stage-mode-bigcard"
+              style={{ '--mcol': '#a855f7', flex: '1 1 0' } as React.CSSProperties}
+              onClick={() => void api.stageMiniGameSelect('blind-bars')}
+            >
+              <div className="stage-minigame-emoji">🙈</div>
+              <h3>Blind Bars</h3>
+              <p>Pitch bars periodically fade out mid-song — keep singing from memory while Tony Treble tests your ears!</p>
+              <span className="stage-chip">Pitch Memory Challenge</span>
+            </button>
+          </div>
+
+          <div className="stage-modesel-foot">
+            <button type="button" className="stage-hdr-btn lg" onClick={() => void api.stagePhase('mode-select')}>
+              <i className="bi bi-arrow-left" /> Back to Game Modes
+            </button>
+          </div>
+        </main>
+      )}
+
+      {/* PHASE 4B: MUSIC TRIVIA BLITZ TV SHOWDOWN */}
+      {stage.phase === 'trivia' && stage.trivia && (() => {
+        const trv = stage.trivia;
+        const q = trv.questions[trv.index];
+        const totalMs = Math.max(1000, trv.endsAt - trv.questionStartedAt);
+        const msLeft = Math.max(0, trv.endsAt - nowMs);
+        const secsLeft = Math.ceil(msLeft / 1000);
+        const progress = Math.max(0, Math.min(1, 1 - msLeft / totalMs));
+        const blurPx = trv.revealed ? 0 : Math.max(0, Math.round(22 * (1 - progress)));
+        const answerCount = Object.keys(trv.answers).length;
+        const sortedScores = Object.values(trv.scores).sort((a, b) => b.score - a.score);
+        const optColors = ['#ec4899', '#38bdf8', '#f59e0b', '#10b981'];
+        const optLetters = ['A', 'B', 'C', 'D'];
+
+        if (trv.finished) {
+          const champ = sortedScores[0];
+          return (
+            <main className="stage-results-wrap">
+              <div className="stage-eyebrow">MUSIC TRIVIA BLITZ · FINAL STANDINGS</div>
+              <h1 className="stage-results-title">
+                {champ ? `🏆 ${champ.name} WINS!` : 'Trivia Complete!'}
+              </h1>
+              <div className="stage-results-grid">
+                {sortedScores.map((sc, idx) => (
+                  <div
+                    key={sc.playerId}
+                    className={`stage-result-card${idx === 0 ? ' winner' : ''}`}
+                    style={{ '--pcol': sc.color } as React.CSSProperties}
+                  >
+                    {idx === 0 && <div className="stage-winner-crown">👑 TRIVIA CHAMPION</div>}
+                    <div className="stage-result-head">
+                      <StageAvatar name={sc.name} avatar={sc.avatar} avatarUrl={sc.avatarUrl} size="lg" />
+                      <div>
+                        <h3>#{idx + 1} {sc.name}</h3>
+                        <span className="stage-rating-tier">{sc.correctCount} / {trv.questions.length} correct</span>
+                      </div>
+                      <strong className="stage-result-total">{sc.score.toLocaleString()}</strong>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="stage-results-actions">
+                <button type="button" className="stage-big-btn" onClick={() => void api.stageTriviaStart(5, 14)}>
+                  <i className="bi bi-arrow-repeat" /> Play Trivia Again
+                </button>
+                <button type="button" className="stage-hdr-btn lg" onClick={() => void api.stageMiniGameEnd()}>
+                  <i className="bi bi-controller" /> More Mini-Games
+                </button>
+              </div>
+            </main>
+          );
+        }
+
+        return (
+          <main className="stage-trivia-wrap">
+            <div className="stage-trivia-head">
+              <div>
+                <div className="stage-eyebrow">
+                  MUSIC TRIVIA BLITZ · QUESTION {trv.index + 1} OF {trv.questions.length}
+                </div>
+                <h1 className="stage-trivia-prompt">{q.prompt}</h1>
+              </div>
+              <div className="stage-battle-clock-box">
+                {trv.revealed ? (
+                  <span className="stage-battle-locked">ANSWER REVEALED</span>
+                ) : (
+                  <>
+                    <div className={`stage-battle-clock${secsLeft <= 4 ? ' urgent' : ''}`}>{secsLeft}s</div>
+                    <span className="muted small">
+                      {answerCount}{stage.players.length > 0 ? ` / ${stage.players.length}` : ''} answered
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="stage-trivia-stage">
+              <div className="stage-trivia-clue">
+                {q.kind === 'audio' ? (
+                  <div className="stage-trivia-audio-viz">
+                    <div className="stage-trivia-bars">
+                      <span /><span /><span /><span /><span />
+                    </div>
+                    <strong>{trv.revealed ? `${q.title} — ${q.artist}` : 'Listen closely to the clip!'}</strong>
+                  </div>
+                ) : q.hasCover ? (
+                  <div className="stage-trivia-cover-box">
+                    <img
+                      src={mediaUrl(q.songId, 'cover')}
+                      alt=""
+                      style={{ filter: q.kind === 'cover' ? `blur(${blurPx}px)` : 'none', transition: 'filter 0.25s linear' }}
+                    />
+                    {trv.revealed && <div className="stage-trivia-cover-cap">{q.title} — {q.artist}{q.year ? ` (${q.year})` : ''}</div>}
+                  </div>
+                ) : (
+                  <div className="stage-trivia-audio-viz">
+                    <div style={{ fontSize: 54 }}>🎵</div>
+                    <strong>{q.title}</strong>
+                  </div>
+                )}
+              </div>
+
+              <div className="stage-trivia-options">
+                {q.options.map((opt, idx) => {
+                  const picks = Object.values(trv.answers).filter(a => a.optionIdx === idx).length;
+                  const isCorrect = trv.revealed && idx === q.correctIdx;
+                  const isWrong = trv.revealed && idx !== q.correctIdx;
+                  return (
+                    <div
+                      key={idx}
+                      className={`stage-trivia-opt${isCorrect ? ' correct' : ''}${isWrong ? ' dimmed' : ''}`}
+                      style={{ '--ocol': optColors[idx % 4] } as React.CSSProperties}
+                    >
+                      <span className="stage-trivia-letter">{optLetters[idx]}</span>
+                      <span className="stage-trivia-opt-txt">{opt}</span>
+                      {trv.revealed && (
+                        <span className="stage-trivia-tally">
+                          {isCorrect && '✓ '}
+                          {picks}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {sortedScores.length > 0 && (
+              <div className="stage-trivia-scores">
+                {sortedScores.slice(0, 6).map(sc => {
+                  const ans = trv.answers[sc.playerId];
+                  return (
+                    <div
+                      key={sc.playerId}
+                      className={`stage-trivia-score-chip${trv.revealed && ans?.correct ? ' hit' : ''}`}
+                      style={{ '--pcol': sc.color } as React.CSSProperties}
+                    >
+                      <span>{sc.avatar || '🎤'} {sc.name}</span>
+                      <strong>{sc.score.toLocaleString()}</strong>
+                      {trv.revealed && ans?.points ? <em>+{ans.points}</em> : null}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="stage-battle-foot">
+              {!trv.revealed ? (
+                <button type="button" className="stage-big-btn" onClick={() => void api.stageTriviaReveal()}>
+                  <i className="bi bi-eye-fill" /> Reveal Answer Now
+                </button>
+              ) : (
+                <button type="button" className="stage-big-btn" onClick={() => void api.stageTriviaNext(14)}>
+                  <i className="bi bi-arrow-right-circle-fill" />{' '}
+                  {trv.index + 1 >= trv.questions.length ? 'Show Final Podium' : 'Next Question →'}
+                </button>
+              )}
+              <button type="button" className="stage-hdr-btn lg" onClick={() => void api.stageMiniGameEnd()}>
+                Exit Trivia
+              </button>
             </div>
           </main>
         );

@@ -28,6 +28,10 @@
    - **Duets Only** — Split **P1 / P2 / Both** vocal lanes with dimmed resting lanes and animated **"GET READY [Name] — Your turn in 3…2…1!"** callouts before a singer's line enters.
    - **1v1 Pitch Duel** — Turns any song into a head-to-head split-lane duel with live phrase verdicts and a winner crown.
    - **Song Battles** — Includes both **Song Vote Showdown** (2–3 songs voted live on phones) and **Elimination Tournament Brackets** for 2–8 players with automatic BYEs.
+   - **Party Mini-Games** — Three Jackbox-style party twists hosted by Tony Treble (or spin randomly!):
+     - **🎵 Music Trivia Blitz** — 5-round multiplayer quiz auto-generated from your own library (audio clip guessing, progressively unblurring album covers, and release year challenges) with speed-bonus scoring on phones and a Final Trivia Champion podium.
+     - **🔥 Hot Potato: Pass the Mic** — Vocal relay that rotates the spotlight & active mic to the next player every 16 seconds mid-song with live alerts and Tony Treble callouts.
+     - **🙈 Blind Bars** — Periodically fades out the pitch guide bars mid-song so singers must rely on pitch memory while lyrics keep scrolling.
 
 ---
 

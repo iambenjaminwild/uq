@@ -6,6 +6,8 @@ import {
   type Song,
   type StageActiveSinger,
   type StageDifficulty,
+  type StageMiniGameKind,
+  type StagePlayer,
   type StageResultEntry,
 } from './api';
 import { getSocket } from './useParty';
@@ -18,6 +20,8 @@ import {
   type StageVerdict,
 } from './stageEngine';
 import type { PitchReading } from './stagePitch';
+import { speakTony, TONY_QUIPS } from './stageNarrator';
+import { playBlindBarsAlert, playPassMicAlert } from './stageSfx';
 
 interface Particle {
   x: number;
@@ -35,6 +39,10 @@ interface StageSingingCanvasProps {
   singers: StageActiveSinger[];
   difficulty: StageDifficulty;
   paused: boolean;
+  /** Optional Phase 4 party mini-game twist */
+  miniGame?: StageMiniGameKind | null;
+  /** All room players for Pass-the-Mic relay */
+  allPlayers?: StagePlayer[];
   /** Latest local TV mic readings [mic1, mic2] */
   localMicRef: React.MutableRefObject<[PitchReading, PitchReading]>;
   /** User-calibrated audio/mic latency offset in ms */
@@ -81,6 +89,8 @@ export function StageSingingCanvas({
   singers,
   difficulty,
   paused,
+  miniGame,
+  allPlayers,
   localMicRef,
   latencyMs,
   onChangeLatency,
@@ -98,6 +108,24 @@ export function StageSingingCanvas({
   const [videoFailed, setVideoFailed] = useState(false);
   const [reactions, setReactions] = useState<{ id: number; emoji: string; x: number }[]>([]);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [blindActive, setBlindActive] = useState(false);
+  const [passBanner, setPassBanner] = useState<{ name: string; color: string; avatar?: string } | null>(null);
+  const [relayIdx, setRelayIdx] = useState(0);
+
+  const relayRoster = useMemo(() => {
+    if (miniGame !== 'pass-the-mic') return [];
+    const pool = (allPlayers ?? []).filter(p => p.micMode !== 'none');
+    if (pool.length >= 2) return pool;
+    if (allPlayers && allPlayers.length >= 2) return allPlayers;
+    return singers.map(s => ({
+      id: s.playerId,
+      name: s.name,
+      color: s.color,
+      avatar: s.avatar,
+      avatarUrl: s.avatarUrl,
+      micMode: s.micMode,
+    }));
+  }, [miniGame, allPlayers, singers]);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -113,6 +141,9 @@ export function StageSingingCanvas({
   latencyRef.current = latencyMs;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
+  const blindActiveRef = useRef(false);
+  const relayIdxRef = useRef(0);
+  const lastPassSlotRef = useRef(0);
 
   const isDuet = singers.length > 1;
 
@@ -317,7 +348,8 @@ export function StageSingingCanvas({
       const barH = Math.max(15, Math.min(25, innerH / 6.2));
       const shimmerPhase = (nowPerf * 0.0025) % 1;
 
-      if (isResting) ctx.globalAlpha = 0.42;
+      if (blindActiveRef.current) ctx.globalAlpha = 0.07;
+      else if (isResting) ctx.globalAlpha = 0.42;
 
       // Draw each note bar in the phrase (no expensive shadowBlur!)
       for (const n of ph.notes) {
@@ -402,7 +434,7 @@ export function StageSingingCanvas({
         }
       }
 
-      if (isResting) ctx.globalAlpha = 1;
+      if (isResting || blindActiveRef.current) ctx.globalAlpha = 1;
 
       // Playhead vertical sweep bar
       const px = xForTime(t);
@@ -527,15 +559,50 @@ export function StageSingingCanvas({
           if (v.paused) void v.play().catch(() => {});
         }
 
-        // Gather live pitch for each active singer
+        // Phase 4 Party Mini-Game twists: Pass the Mic & Blind Bars
+        if (miniGame === 'blind-bars') {
+          const cycle = evalT % 28;
+          const shouldBlind = evalT > 12 && cycle >= 16 && cycle <= 26;
+          if (shouldBlind !== blindActiveRef.current) {
+            blindActiveRef.current = shouldBlind;
+            setBlindActive(shouldBlind);
+            playBlindBarsAlert(shouldBlind);
+            speakTony(shouldBlind ? TONY_QUIPS.blindBarsOn() : TONY_QUIPS.blindBarsOff(), shouldBlind ? 'sass' : 'cheer');
+          }
+        } else if (blindActiveRef.current) {
+          blindActiveRef.current = false;
+          setBlindActive(false);
+        }
+
+        if (miniGame === 'pass-the-mic' && relayRoster.length >= 2) {
+          const slot = Math.floor(evalT / 16);
+          if (slot > lastPassSlotRef.current) {
+            lastPassSlotRef.current = slot;
+            const nextIdx = slot % relayRoster.length;
+            relayIdxRef.current = nextIdx;
+            setRelayIdx(nextIdx);
+            const nextP = relayRoster[nextIdx];
+            playPassMicAlert();
+            speakTony(TONY_QUIPS.passTheMic(nextP.name), 'hype');
+            setPassBanner({ name: nextP.name, color: nextP.color, avatar: nextP.avatar });
+            window.setTimeout(() => setPassBanner(null), 3200);
+          }
+        }
+
+        // Gather live pitch for each active singer (Pass-the-Mic routes the active relay player's mic!)
         const pitchMap = new Map<string, number | null>();
+        const activeRelay = miniGame === 'pass-the-mic' && relayRoster.length >= 2
+          ? relayRoster[relayIdxRef.current % relayRoster.length]
+          : null;
         for (const s of singers) {
-          if (s.micMode === 'tv-1') {
+          const micSrc = activeRelay && s.part === 1 ? activeRelay : s;
+          const pid = activeRelay && s.part === 1 ? activeRelay.id : s.playerId;
+          if (micSrc.micMode === 'tv-1') {
             pitchMap.set(s.playerId, localMicRef.current[0]?.midi ?? null);
-          } else if (s.micMode === 'tv-2') {
+          } else if (micSrc.micMode === 'tv-2') {
             pitchMap.set(s.playerId, localMicRef.current[1]?.midi ?? null);
-          } else if (s.micMode === 'phone') {
-            const pm = phonePitchRef.current.get(s.playerId);
+          } else if (micSrc.micMode === 'phone') {
+            const pm = phonePitchRef.current.get(pid);
             pitchMap.set(s.playerId, pm && nowPerf - pm.at < 280 ? pm.midi : null);
           } else {
             pitchMap.set(s.playerId, null);
@@ -559,6 +626,9 @@ export function StageSingingCanvas({
             const laneH = (H - gap * (nSingers - 1)) / nSingers;
 
             singers.forEach((singer, idx) => {
+              const displaySinger = activeRelay && idx === 0
+                ? { ...singer, name: activeRelay.name, color: activeRelay.color, avatar: activeRelay.avatar }
+                : singer;
               const track = singer.part === 2 ? tracksRef.current!.track2 : tracksRef.current!.track1;
               drawLane(
                 ctx,
@@ -566,7 +636,7 @@ export function StageSingingCanvas({
                 idx * (laneH + gap),
                 W,
                 laneH,
-                singer,
+                displaySinger,
                 liveScores[idx],
                 track,
                 evalT,
@@ -617,6 +687,9 @@ export function StageSingingCanvas({
             durS: audioDur || tracksRef.current.endS,
             lyric: ph1?.text ?? '',
             targetMidi: activeNote1 ? activeNote1.pitch + 48 : null,
+            passToPlayerId: activeRelay?.id ?? null,
+            passToName: activeRelay?.name ?? null,
+            blindBars: blindActiveRef.current,
             scores: liveScores.map(sc => ({
               playerId: sc.playerId,
               name: sc.name,
@@ -892,6 +965,32 @@ export function StageSingingCanvas({
             <span>
               <strong>GET READY {turnAlert.singerName}!</strong> Your turn in <b>{turnAlert.inS}</b>…
             </span>
+          </div>
+        )}
+
+        {/* Phase 4 Mini-Game Overlays: Blind Bars & Hot Potato Pass the Mic */}
+        {blindActive && !paused && !autoplayBlocked && (
+          <div className="stage-minigame-pill blind">
+            🙈 <strong>BLIND BARS ACTIVE!</strong> Pitch guides hidden — trust your ears!
+          </div>
+        )}
+
+        {miniGame === 'pass-the-mic' && relayRoster.length >= 2 && !paused && !autoplayBlocked && (
+          <div className="stage-minigame-pill relay">
+            🔥 <strong>PASS THE MIC</strong> · Singing now:{' '}
+            <span style={{ color: relayRoster[relayIdx % relayRoster.length]?.color }}>
+              {relayRoster[relayIdx % relayRoster.length]?.name}
+            </span>
+          </div>
+        )}
+
+        {passBanner && !paused && !autoplayBlocked && (
+          <div className="stage-pass-callout" style={{ '--pcol': passBanner.color } as React.CSSProperties}>
+            <span className="stage-pass-icon">🔥</span>
+            <div>
+              <div className="stage-eyebrow">PASS THE MIC!</div>
+              <strong>{passBanner.avatar || '🎤'} {passBanner.name} — YOUR TURN!</strong>
+            </div>
           </div>
         )}
 

@@ -5089,3 +5089,262 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   max-width: none !important;
   max-height: none !important;
 }
+
+/* ---------- Phase 4: Party Mini-Games (Music Trivia Blitz, Pass the Mic, Blind Bars) ---------- */
+.stage-minigame-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+@media (max-width: 820px) {
+  .stage-minigame-grid { grid-template-columns: 1fr; }
+}
+.stage-minigame-emoji {
+  font-size: 52px;
+  line-height: 1;
+  margin-bottom: 4px;
+  animation: tonyBob 2.2s ease-in-out infinite;
+}
+
+.stage-minigame-pill {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  z-index: 25;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(14, 11, 28, 0.9);
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.stage-minigame-pill.blind {
+  border: 1.5px solid #c084fc;
+  color: #f3e8ff;
+}
+.stage-minigame-pill.relay {
+  border: 1.5px solid #fb923c;
+  color: #ffedd5;
+}
+
+.stage-pass-callout {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 28px;
+  border-radius: 24px;
+  background: rgba(12, 10, 24, 0.95);
+  border: 2.5px solid var(--pcol, #f97316);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+  animation: countdownPop 0.35s ease;
+}
+.stage-pass-icon { font-size: 42px; }
+.stage-pass-callout strong {
+  display: block;
+  font-size: 24px;
+  color: #fff;
+}
+
+/* Music Trivia Blitz TV Screen */
+.stage-trivia-wrap {
+  flex: 1;
+  max-width: 1200px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 16px 28px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.stage-trivia-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.stage-trivia-prompt {
+  margin: 4px 0 0;
+  font-size: clamp(22px, 3vw, 34px);
+}
+.stage-trivia-stage {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 22px;
+  align-items: center;
+}
+@media (max-width: 820px) {
+  .stage-trivia-stage { grid-template-columns: 1fr; }
+}
+.stage-trivia-clue {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.stage-trivia-cover-box {
+  width: 280px;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  position: relative;
+}
+.stage-trivia-cover-box img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  display: block;
+}
+.stage-trivia-cover-cap {
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  background: rgba(10, 8, 22, 0.9);
+}
+.stage-trivia-audio-viz {
+  width: 280px;
+  height: 280px;
+  border-radius: 24px;
+  background: linear-gradient(145deg, rgba(199, 34, 107, 0.28), rgba(108, 63, 214, 0.34));
+  border: 2px solid rgba(255, 92, 168, 0.45);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 20px;
+  text-align: center;
+}
+.stage-trivia-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 70px;
+}
+.stage-trivia-bars span {
+  width: 12px;
+  border-radius: 999px;
+  background: #ff6ea8;
+  animation: triviaEq 0.9s ease-in-out infinite alternate;
+}
+.stage-trivia-bars span:nth-child(2) { animation-delay: 0.15s; background: #38bdf8; }
+.stage-trivia-bars span:nth-child(3) { animation-delay: 0.3s; background: #facc15; }
+.stage-trivia-bars span:nth-child(4) { animation-delay: 0.45s; background: #a855f7; }
+.stage-trivia-bars span:nth-child(5) { animation-delay: 0.6s; background: #38d9a9; }
+@keyframes triviaEq {
+  from { height: 18px; }
+  to { height: 68px; }
+}
+
+.stage-trivia-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 640px) {
+  .stage-trivia-options { grid-template-columns: 1fr; }
+}
+.stage-trivia-opt {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 2px solid var(--ocol, var(--accent));
+  font-size: 17px;
+  font-weight: 700;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+.stage-trivia-opt.correct {
+  background: rgba(16, 185, 129, 0.28);
+  border-color: #34d399;
+  transform: scale(1.03);
+  box-shadow: 0 0 28px rgba(52, 211, 153, 0.35);
+}
+.stage-trivia-opt.dimmed { opacity: 0.38; }
+.stage-trivia-letter {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--ocol, var(--accent));
+  color: #fff;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.stage-trivia-opt-txt { flex: 1; }
+.stage-trivia-tally {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 13px;
+}
+
+.stage-trivia-scores {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.stage-trivia-score-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1.5px solid var(--pcol, rgba(255, 255, 255, 0.18));
+  font-size: 14px;
+}
+.stage-trivia-score-chip.hit {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: #34d399;
+}
+.stage-trivia-score-chip em {
+  font-style: normal;
+  color: #34d399;
+  font-weight: 800;
+}
+
+/* Phone Trivia Buzzer Grid */
+.stage-phone-trivia-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.stage-phone-trivia-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 16px;
+  border-radius: 16px;
+  border: 2px solid var(--ocol, var(--accent));
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+.stage-phone-trivia-btn:active:not(:disabled) { transform: scale(0.98); }
+.stage-phone-trivia-btn.picked {
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 0 0 3px var(--ocol, var(--accent));
+}
+.stage-phone-trivia-btn.correct {
+  background: rgba(16, 185, 129, 0.32);
+  border-color: #34d399;
+}
+.stage-phone-trivia-btn.wrong {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: #f87171;
+}
