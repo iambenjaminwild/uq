@@ -505,14 +505,25 @@ export function StageSingingCanvas({
         ctx.restore();
       }
 
-      // Singer label badge inside lane top-left
+      // Singer label pill badge inside lane top-left (large & TV-readable)
       ctx.save();
-      ctx.font = '800 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      ctx.fillStyle = isResting ? 'rgba(255,255,255,0.45)' : singer.color;
+      ctx.font = '800 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
       const badgeText = isDuet
         ? `${singer.avatar || '🎤'} P${singer.part} · ${singer.name}${isResting ? ' (listening…)' : ''}`
         : `${singer.avatar || '🎤'} ${singer.name}`;
-      ctx.fillText(badgeText, laneX + 14, laneY + 19);
+      const tw = ctx.measureText(badgeText).width;
+      const bx = laneX + 12;
+      const by = laneY + 8;
+      const bw = tw + 22;
+      const bh = 28;
+      drawRoundedRect(ctx, bx, by, bw, bh, 14);
+      ctx.fillStyle = isResting ? 'rgba(12, 10, 26, 0.65)' : 'rgba(12, 10, 26, 0.88)';
+      ctx.fill();
+      ctx.strokeStyle = isResting ? 'rgba(255,255,255,0.16)' : singer.color;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.fillStyle = isResting ? 'rgba(255,255,255,0.55)' : '#ffffff';
+      ctx.fillText(badgeText, bx + 11, by + 20);
       ctx.restore();
 
       ctx.restore();
@@ -709,12 +720,19 @@ export function StageSingingCanvas({
     return () => cancelAnimationFrame(raf);
   }, [chart, singers, song.id, localMicRef, finishOnce, isDuet]);
 
-  // Active & next lyric phrase, instrumental interval countdown, and Duet "Up Next" turn alert
-  const { curPhrase, nextPhrase, instrumentalBreak, turnAlert } = useMemo(() => {
+  // Active & next lyric phrases (supports split P1/P2/Both duets), instrumental interval countdown, and Duet "Up Next" turn alert
+  const { activeLyricRows, nextPhrase, instrumentalBreak, turnAlert } = useMemo(() => {
+    type LyricRow = {
+      key: string;
+      phrase: StagePhrase;
+      label: string | null;
+      color: string;
+      cls: 'p1' | 'p2' | 'both';
+    };
     const tracks = tracksRef.current;
     if (!tracks) {
       return {
-        curPhrase: null as StagePhrase | null,
+        activeLyricRows: [] as LyricRow[],
         nextPhrase: null as StagePhrase | null,
         instrumentalBreak: null as { remainingS: number; totalS: number } | null,
         turnAlert: null as { singerName: string; color: string; avatar?: string; inS: number; both?: boolean } | null,
@@ -722,10 +740,84 @@ export function StageSingingCanvas({
     }
 
     const tr1 = tracks.track1;
-    let idx = tr1.phrases.findIndex(p => posS <= p.endS + 0.35);
-    if (idx === -1) idx = tr1.phrases.length - 1;
-    const cur = tr1.phrases[idx] ?? null;
-    const next = tr1.phrases[idx + 1] ?? null;
+    const tr2 = tracks.track2;
+    const hasSplitDuet = !!(chart?.duet && tr2.phrases.length > 0 && (
+      tr1.phrases.length !== tr2.phrases.length
+      || tr1.phrases.some((p, i) => tr2.phrases[i]?.text !== p.text || tr2.phrases[i]?.part !== p.part)
+    ));
+
+    const findCurAndNext = (tr: StageTrack) => {
+      if (!tr.phrases.length) return { cur: null as StagePhrase | null, next: null as StagePhrase | null };
+      let idx = tr.phrases.findIndex(p => posS <= p.endS + 0.35);
+      if (idx === -1) idx = tr.phrases.length - 1;
+      return { cur: tr.phrases[idx] ?? null, next: tr.phrases[idx + 1] ?? null };
+    };
+
+    const p1 = findCurAndNext(tr1);
+    const p2 = hasSplitDuet ? findCurAndNext(tr2) : { cur: null, next: null };
+
+    const rows: LyricRow[] = [];
+    let next: StagePhrase | null = p1.next;
+
+    if (isDuet && hasSplitDuet) {
+      const p1Active = !!p1.cur && posS >= p1.cur.startS - 2.6 && posS <= p1.cur.endS + 0.4;
+      const p2Active = !!p2.cur && posS >= p2.cur.startS - 2.6 && posS <= p2.cur.endS + 0.4;
+      const sameShared = p1.cur && p2.cur
+        && (p1.cur.part === 'both' || p2.cur.part === 'both')
+        && Math.abs(p1.cur.startS - p2.cur.startS) < 0.6;
+
+      if (sameShared && p1.cur) {
+        rows.push({
+          key: `both-${p1.cur.startS}`,
+          phrase: p1.cur,
+          label: 'BOTH',
+          color: '#a855f7',
+          cls: 'both',
+        });
+      } else if (p1Active && p2Active && p1.cur && p2.cur) {
+        rows.push(
+          { key: `p1-${p1.cur.startS}`, phrase: p1.cur, label: singers[0]?.name || 'P1', color: singers[0]?.color || '#ec4899', cls: 'p1' },
+          { key: `p2-${p2.cur.startS}`, phrase: p2.cur, label: singers[1]?.name || 'P2', color: singers[1]?.color || '#38bdf8', cls: 'p2' },
+        );
+      } else if (p2Active && p2.cur && !p1Active) {
+        rows.push({ key: `p2-${p2.cur.startS}`, phrase: p2.cur, label: singers[1]?.name || 'P2', color: singers[1]?.color || '#38bdf8', cls: 'p2' });
+      } else if (p1Active && p1.cur) {
+        rows.push({ key: `p1-${p1.cur.startS}`, phrase: p1.cur, label: singers[0]?.name || 'P1', color: singers[0]?.color || '#ec4899', cls: 'p1' });
+      } else {
+        // Between phrases: show whichever track comes up soonest
+        const cands: { ph: StagePhrase; part: 1 | 2 }[] = [];
+        if (p1.cur) cands.push({ ph: p1.cur, part: 1 });
+        if (p2.cur) cands.push({ ph: p2.cur, part: 2 });
+        cands.sort((a, b) => a.ph.startS - b.ph.startS);
+        const soonest = cands[0];
+        if (soonest) {
+          const isBoth = soonest.ph.part === 'both';
+          rows.push({
+            key: `up-${soonest.part}-${soonest.ph.startS}`,
+            phrase: soonest.ph,
+            label: isBoth ? 'BOTH' : soonest.part === 2 ? (singers[1]?.name || 'P2') : (singers[0]?.name || 'P1'),
+            color: isBoth ? '#a855f7' : soonest.part === 2 ? (singers[1]?.color || '#38bdf8') : (singers[0]?.color || '#ec4899'),
+            cls: isBoth ? 'both' : soonest.part === 2 ? 'p2' : 'p1',
+          });
+        }
+      }
+
+      // Pick earliest upcoming nextPhrase across both tracks after current rows
+      const curEndMax = rows.length ? Math.max(...rows.map(r => r.phrase.endS)) : posS;
+      const upcomingAll = [...tr1.phrases, ...tr2.phrases]
+        .filter(ph => ph.startS > curEndMax - 0.1)
+        .sort((a, b) => a.startS - b.startS);
+      next = upcomingAll[0] ?? null;
+    } else if (p1.cur) {
+      // Solo OR 1v1 Duel on a shared single-track song (never stamp P1's name alone on shared lyrics!)
+      rows.push({
+        key: `solo-${p1.cur.startS}`,
+        phrase: p1.cur,
+        label: isDuet ? 'BOTH' : null,
+        color: isDuet ? '#a855f7' : (singers[0]?.color || '#ec4899'),
+        cls: isDuet ? 'both' : 'p1',
+      });
+    }
 
     // Detect instrumental / non-sung intervals (> 4.2s before next sung phrase across active tracks)
     const allNextStarts: number[] = [];
@@ -737,7 +829,10 @@ export function StageSingingCanvas({
     const earliestNextS = allNextStarts.length ? Math.min(...allNextStarts) : null;
     let inst: { remainingS: number; totalS: number } | null = null;
     if (earliestNextS != null && earliestNextS - posS > 3.6) {
-      const prevEnd = tr1.phrases.filter(p => p.endS < earliestNextS).slice(-1)[0]?.endS ?? 0;
+      const mergedPrev = [...tr1.phrases, ...(hasSplitDuet ? tr2.phrases : [])]
+        .filter(p => p.endS < earliestNextS)
+        .sort((a, b) => b.endS - a.endS);
+      const prevEnd = mergedPrev[0]?.endS ?? 0;
       const span = Math.max(4, earliestNextS - prevEnd);
       if (span >= 4.2) {
         inst = { remainingS: earliestNextS - posS, totalS: span };
@@ -746,7 +841,7 @@ export function StageSingingCanvas({
 
     // Duet "Up Next" turn alert: notify singer 3.2s..0.2s before their phrase begins after a rest
     let alert: { singerName: string; color: string; avatar?: string; inS: number; both?: boolean } | null = null;
-    if (isDuet) {
+    if (isDuet && hasSplitDuet) {
       for (const s of singers) {
         const tr = s.part === 2 ? tracks.track2 : tracks.track1;
         const upcoming = tr.phrases.find(p => p.startS > posS && p.startS - posS <= 3.2);
@@ -767,7 +862,7 @@ export function StageSingingCanvas({
       }
     }
 
-    return { curPhrase: cur, nextPhrase: next, instrumentalBreak: inst, turnAlert: alert };
+    return { activeLyricRows: rows, nextPhrase: next, instrumentalBreak: inst, turnAlert: alert };
   }, [posS, chart, singers, isDuet]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const coverUrl = song.hasCover ? mediaUrl(song.id, 'cover') : song.hasBackground ? mediaUrl(song.id, 'background') : null;
@@ -1032,33 +1127,41 @@ export function StageSingingCanvas({
       <footer className="stage-lyrics-stage">
         {instrumentalBreak ? (
           <div className="stage-lyric-next stage-lyric-inst">
-            🎵 No vocals right now — enjoy the instrumental! Up next: <em>{curPhrase?.text || '…'}</em>
+            🎵 No vocals right now — enjoy the instrumental! Up next: <em>{activeLyricRows[0]?.phrase.text || '…'}</em>
           </div>
-        ) : curPhrase ? (
+        ) : activeLyricRows.length > 0 ? (
           <>
-            <div className={`stage-lyric-cur${curPhrase.part === 'both' ? ' both' : curPhrase.part === 2 ? ' p2' : ' p1'}`}>
-              {isDuet && (
-                <span className={`stage-part-pill ${curPhrase.part === 'both' ? 'both' : curPhrase.part === 2 ? 'p2' : 'p1'}`}>
-                  {curPhrase.part === 'both' ? 'BOTH' : curPhrase.part === 2 ? (singers[1]?.name || 'P2') : (singers[0]?.name || 'P1')}
-                </span>
-              )}
-              {curPhrase.notes.map(n => {
-                const isSinging = posS >= n.startS - 0.04 && posS <= n.endS + 0.05;
-                const isSung = posS > n.endS + 0.05;
-                const fill = isSinging
-                  ? Math.round(Math.max(0, Math.min(1, (posS - n.startS) / Math.max(0.05, n.endS - n.startS))) * 100)
-                  : isSung ? 100 : 0;
-                return (
-                  <span
-                    key={n.id}
-                    className={`k-word${isSinging ? ' singing' : isSung ? ' sung' : ''}${n.type === '*' ? ' golden' : ''}`}
-                    style={{ '--fill': `${fill}%` } as React.CSSProperties}
-                  >
-                    {n.text}
+            {activeLyricRows.map(row => (
+              <div
+                key={row.key}
+                className={`stage-lyric-row ${row.cls}${activeLyricRows.length > 1 ? ' compact' : ''}`}
+                style={{ '--pcol': row.color } as React.CSSProperties}
+              >
+                {row.label && (
+                  <span className={`stage-part-pill ${row.cls}`}>
+                    {row.label}
                   </span>
-                );
-              })}
-            </div>
+                )}
+                <div className={`stage-lyric-cur ${row.cls}`}>
+                  {row.phrase.notes.map(n => {
+                    const isSinging = posS >= n.startS - 0.04 && posS <= n.endS + 0.05;
+                    const isSung = posS > n.endS + 0.05;
+                    const fill = isSinging
+                      ? Math.round(Math.max(0, Math.min(1, (posS - n.startS) / Math.max(0.05, n.endS - n.startS))) * 100)
+                      : isSung ? 100 : 0;
+                    return (
+                      <span
+                        key={n.id}
+                        className={`k-word${isSinging ? ' singing' : isSung ? ' sung' : ''}${n.type === '*' ? ' golden' : ''}`}
+                        style={{ '--fill': `${fill}%` } as React.CSSProperties}
+                      >
+                        {n.text}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
             {nextPhrase && <div className="stage-lyric-next">{nextPhrase.text}</div>}
           </>
         ) : (
