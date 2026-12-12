@@ -19,12 +19,10 @@ import {
   type PitchReading,
 } from './stagePitch';
 import {
-  onNarratorLine,
   setNarratorEnabled,
   speakTony,
   stopNarrator,
   TONY_QUIPS,
-  type NarratorLine,
 } from './stageNarrator';
 import { playCountdownTick, playResultsFanfare } from './stageSfx';
 import { StageSingingCanvas } from './StageSingingCanvas';
@@ -149,7 +147,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
   const [carouselVidCompat, setCarouselVidCompat] = useState(false);
   const [carouselVidErr, setCarouselVidErr] = useState(false);
   const [previewMuted, setPreviewMuted] = useState(false);
-  const [tonyLine, setTonyLine] = useState<NarratorLine | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [introStep, setIntroStep] = useState(0);
   const [introSeen, setIntroSeen] = useState(false);
 
@@ -159,6 +157,61 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
   const lastCountdownSpokenRef = useRef<number | null>(null);
   const lastResultsSpokenRef = useRef<number | null>(null);
   const knownInputCountRef = useRef<number>(-1);
+
+  const toggleFullscreen = useCallback(() => {
+    const doc = document as Document & {
+      mozFullScreenElement?: Element | null;
+      webkitFullscreenElement?: Element | null;
+      mozCancelFullScreen?: () => Promise<void> | void;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const root = document.documentElement as HTMLElement & {
+      mozRequestFullScreen?: () => Promise<void> | void;
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    const active = !!(doc.fullscreenElement || doc.mozFullScreenElement || doc.webkitFullscreenElement);
+    try {
+      if (active) {
+        if (doc.exitFullscreen) void doc.exitFullscreen().catch(() => {});
+        else if (doc.mozCancelFullScreen) void doc.mozCancelFullScreen();
+        else if (doc.webkitExitFullscreen) void doc.webkitExitFullscreen();
+      } else {
+        if (root.requestFullscreen) void root.requestFullscreen().catch(() => {});
+        else if (root.mozRequestFullScreen) void root.mozRequestFullScreen();
+        else if (root.webkitRequestFullscreen) void root.webkitRequestFullscreen();
+      }
+    } catch { /* ignore */ }
+  }, []);
+
+  // Track fullscreen state across Firefox, Chrome, and Safari + F hotkey
+  useEffect(() => {
+    const syncFs = () => {
+      const doc = document as Document & {
+        mozFullScreenElement?: Element | null;
+        webkitFullscreenElement?: Element | null;
+      };
+      setIsFullscreen(!!(doc.fullscreenElement || doc.mozFullScreenElement || doc.webkitFullscreenElement));
+    };
+    syncFs();
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('mozfullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        toggleFullscreen();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('mozfullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [toggleFullscreen]);
 
   // Screen Wake Lock so TV/tablet never dims or sleeps during UQ Stage
   useEffect(() => {
@@ -177,9 +230,6 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
       void sentinel?.release?.().catch(() => {});
     };
   }, []);
-
-  // Subscribe to Tony Treble narrator captions
-  useEffect(() => onNarratorLine(setTonyLine), []);
 
   // Keep narrator enabled state synced with StageSettings
   useEffect(() => {
@@ -263,14 +313,14 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     if (stage?.phase !== 'intro') return;
     const lines = TONY_QUIPS.introTutorial();
     setIntroStep(0);
-    speakTony(lines[0], 'intro', { durationMs: 4200 });
+    speakTony(lines[0], 'intro');
     const t1 = window.setTimeout(() => {
       setIntroStep(1);
-      speakTony(lines[1], 'intro', { durationMs: 4500 });
+      speakTony(lines[1], 'intro');
     }, 4200);
     const t2 = window.setTimeout(() => {
       setIntroStep(2);
-      speakTony(lines[2], 'cheer', { durationMs: 4200 });
+      speakTony(lines[2], 'cheer');
     }, 8800);
     const t3 = window.setTimeout(() => {
       setIntroSeen(true);
@@ -296,7 +346,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     if (lastCountdownSpokenRef.current !== countdownNum) {
       lastCountdownSpokenRef.current = countdownNum;
       playCountdownTick(countdownNum);
-      speakTony(TONY_QUIPS.countdown(countdownNum), 'countdown', { durationMs: 1100 });
+      speakTony(TONY_QUIPS.countdown(countdownNum), 'countdown');
     }
   }, [stage?.phase, countdownNum]);
 
@@ -317,7 +367,6 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
         speakTony(
           TONY_QUIPS.results(top.name, top.total, sorted.length > 1, runnerUp?.name),
           topScore >= 6000 ? 'cheer' : 'sass',
-          { durationMs: 7000 },
         );
       }, 650);
     }
@@ -478,7 +527,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     if (!playableSongs.length) return;
     const pick = playableSongs[Math.floor(Math.random() * playableSongs.length)];
     getSocket().emit('stage:carousel', { songId: pick.id, controlledBy: 'Tony Treble' });
-    speakTony(TONY_QUIPS.narratorPick(pick.title, pick.artist), 'hype', { durationMs: 4200 });
+    speakTony(TONY_QUIPS.narratorPick(pick.title, pick.artist), 'hype');
     window.setTimeout(() => launchSelectedSong(pick.id), 2400);
   };
 
@@ -632,6 +681,15 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
               <i className="bi bi-grid-fill" /> Menu
             </button>
           )}
+          <button
+            type="button"
+            className={`stage-hdr-btn${isFullscreen ? ' active' : ''}`}
+            title={isFullscreen ? 'Exit Fullscreen (F)' : 'Enter Fullscreen (F)'}
+            onClick={toggleFullscreen}
+          >
+            <i className={`bi ${isFullscreen ? 'bi-fullscreen-exit' : 'bi-fullscreen'}`} />
+            {isFullscreen ? 'Exit Full' : 'Fullscreen'}
+          </button>
           <button
             type="button"
             className="stage-hdr-btn"
@@ -1511,17 +1569,6 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
             )}
           </div>
         </main>
-      )}
-
-      {/* Tony Treble Animated Narrator Speech Bubble */}
-      {tonyLine && stage.settings.narratorEnabled && (
-        <div key={tonyLine.id} className={`stage-tony-bubble mood-${tonyLine.mood}`}>
-          <span className="stage-tony-icon">🎙️</span>
-          <div className="stage-tony-text">
-            <strong>Tony Treble</strong>
-            <span>{tonyLine.text}</span>
-          </div>
-        </div>
       )}
 
       {/* Local TV USB / SingStar Mic Setup Drawer */}

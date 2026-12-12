@@ -5074,3 +5074,18 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   font-weight: 800;
   flex-shrink: 0;
 }
+
+/* Firefox & cross-browser Fullscreen guarantee for UQ Stage */
+:fullscreen .stage-tv-root,
+:fullscreen .stage-sing-root,
+:-moz-full-screen .stage-tv-root,
+:-moz-full-screen .stage-sing-root,
+:-webkit-full-screen .stage-tv-root,
+:-webkit-full-screen .stage-sing-root {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: none !important;
+  max-height: none !important;
+}

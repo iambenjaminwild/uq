@@ -110,16 +110,34 @@ export function SongEditorModal({
     setErr('');
     setAutoGapInfo(null);
     try {
-      const r = await api.songAutoGap(song.id);
+      const r = await api.songAutoGap(song.id) as {
+        found?: boolean;
+        message?: string;
+        suggestedGapMs?: number;
+        deltaMs?: number;
+        firstLyricS?: number;
+        targetFirstS?: number;
+        firstLyricText?: string;
+        matchedLine?: string;
+        source?: string;
+      };
+      const firstS = r.firstLyricS ?? r.targetFirstS;
+      if (r.found === false || firstS == null || r.suggestedGapMs == null) {
+        setNotice(r.message || 'No synced timing reference found online — play the song and tap "Set [time]" on line 1 instead.');
+        return;
+      }
+      const deltaMs = r.deltaMs ?? 0;
+      const firstText = r.firstLyricText ?? r.matchedLine ?? '';
+      const src = r.source ?? 'LRCLIB';
       setAutoGapInfo({
         suggestedGapMs: r.suggestedGapMs,
-        deltaMs: r.deltaMs,
-        firstLyricS: r.firstLyricS,
-        firstLyricText: r.firstLyricText,
-        source: r.source,
+        deltaMs,
+        firstLyricS: Number(firstS) || 0,
+        firstLyricText: firstText,
+        source: src,
       });
-      if (Math.abs(r.deltaMs) < 350) {
-        setNotice(`Timing looks close! (${r.source} starts at ${r.firstLyricS.toFixed(1)}s, delta ${r.deltaMs > 0 ? '+' : ''}${r.deltaMs}ms)`);
+      if (Math.abs(deltaMs) < 350) {
+        setNotice(`Timing looks close! (${src} starts at ${(Number(firstS) || 0).toFixed(1)}s, delta ${deltaMs > 0 ? '+' : ''}${deltaMs}ms)`);
       }
     } catch (e) {
       setErr((e as Error).message || 'Could not auto-check lyrics timing.');

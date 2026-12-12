@@ -79,6 +79,30 @@ const UQ_DATA_DIR = path.dirname(path.resolve(config.songsDir));
 setTxtBackupDir(path.join(UQ_DATA_DIR, '.ultraqueue-txt-backups'));
 const llmConfig: { enabled: boolean; baseUrl: string; model: string; key: string } =
   { enabled: false, baseUrl: '', model: '', key: '' };
+const ELEVENLABS_MALE_VOICES = [
+  { id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George (British, warm host)' },
+  { id: 'IKne3meq5aSn9XLyUdCD', name: 'Charlie (Australian, energetic)' },
+  { id: 'N2lVS1w4EtoT3dr4eOWO', name: 'Callum (Charismatic showman)' },
+  { id: 'TX3LPaxmHKxFdv7VOQHJ', name: 'Liam (Friendly announcer)' },
+  { id: 'pNInz6obpgDQGcFmaJgB', name: 'Adam (Deep radio voice)' },
+];
+const elevenLabsConfig: { key: string; voiceId: string } = {
+  key: '',
+  voiceId: ELEVENLABS_MALE_VOICES[0].id,
+};
+/** Resolve ElevenLabs API key from env, local .env, or saved host settings (never sent to browser). */
+function getElevenLabsApiKey(): string {
+  if (elevenLabsConfig.key.trim()) return elevenLabsConfig.key.trim();
+  if (process.env.ELEVENLABS_API_KEY?.trim()) return process.env.ELEVENLABS_API_KEY.trim();
+  try {
+    const envPath = path.join(ROOT, '.env');
+    if (fs.existsSync(envPath)) {
+      const m = /^ELEVENLABS_API_KEY\s*=\s*["']?([^"'\r\n#]+)["']?/m.exec(fs.readFileSync(envPath, 'utf8'));
+      if (m?.[1]?.trim()) return m[1].trim();
+    }
+  } catch { /* ignore */ }
+  return '';
+}
 const integrations = { musicbrainz: true, autoCover: true, autoAudio: false, autoVideo: false, autoBackground: false };
 const labs = { enabled: false, suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false, teams: false, sharecard: false, predict: false, autoplay: false };
 const host = { approval: false, songApproval: false, pin: '' };
@@ -112,6 +136,11 @@ try {
     if (typeof l.baseUrl === 'string') llmConfig.baseUrl = l.baseUrl;
     if (typeof l.model === 'string') llmConfig.model = l.model;
     if (typeof l.key === 'string') llmConfig.key = l.key;
+  }
+  if (saved.elevenLabs && typeof saved.elevenLabs === 'object') {
+    const el = saved.elevenLabs as Record<string, unknown>;
+    if (typeof el.key === 'string') elevenLabsConfig.key = el.key;
+    if (typeof el.voiceId === 'string' && el.voiceId.trim()) elevenLabsConfig.voiceId = el.voiceId.trim();
   }
   if (saved.labs && typeof saved.labs === 'object') {
     const l = saved.labs as Record<string, unknown>;
@@ -912,6 +941,7 @@ app.post('/api/library/:id/auto-gap', async (req, res) => {
     const suggestedGapMs = Math.max(0, Math.round((targetStartS - firstBeat * spb) * 1000));
     const deltaMs = suggestedGapMs - currentGapMs;
     res.json({
+      ok: true,
       found: true,
       source: auto.source,
       currentGapMs,
@@ -919,7 +949,9 @@ app.post('/api/library/:id/auto-gap', async (req, res) => {
       deltaMs,
       currentFirstS: Math.round(currentFirstS * 100) / 100,
       targetFirstS: Math.round(targetStartS * 100) / 100,
+      firstLyricS: Math.round(targetStartS * 100) / 100,
       matchedLine: firstSynced.text,
+      firstLyricText: firstSynced.text,
       message: Math.abs(deltaMs) < 350
         ? `Timing looks right on track (within ${Math.abs(deltaMs)}ms of ${auto.source}).`
         : `Lyrics currently start at ${currentFirstS.toFixed(1)}s, but synced vocals start at ${targetStartS.toFixed(1)}s (${deltaMs > 0 ? '+' : ''}${(deltaMs / 1000).toFixed(1)}s shift).`,
@@ -1996,6 +2028,11 @@ app.get('/api/settings', (_req, res) => {
       model: llmConfig.model,
       keySet: !!llmConfig.key,
     },
+    elevenLabs: {
+      keySet: !!getElevenLabsApiKey(),
+      voiceId: elevenLabsConfig.voiceId,
+      voices: ELEVENLABS_MALE_VOICES,
+    },
     integrations: { ...integrations },
     labs: { ...labs },
     queue: { fairness: party.fairness, maxPerSinger: queueMaxPerSinger, autopilot: queueAutopilot },
@@ -2007,9 +2044,10 @@ app.get('/api/settings', (_req, res) => {
 });
 
 app.put('/api/settings', requirePin, (req, res) => {
-  const { usdbUser, usdbPass, llm, integrations: integ, labs: labCfg, queue: queueCfg, host: hostCfg, backup: backupCfg, usdx: usdxCfg } = (req.body ?? {}) as {
+  const { usdbUser, usdbPass, llm, elevenLabs, integrations: integ, labs: labCfg, queue: queueCfg, host: hostCfg, backup: backupCfg, usdx: usdxCfg } = (req.body ?? {}) as {
     usdbUser?: string; usdbPass?: string;
     llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
+    elevenLabs?: { key?: string; voiceId?: string };
     integrations?: { musicbrainz?: boolean; autoCover?: boolean; autoAudio?: boolean; autoVideo?: boolean; autoBackground?: boolean };
     labs?: Partial<typeof labs>;
     queue?: { fairness?: boolean; maxPerSinger?: number; autopilot?: boolean };
@@ -2033,6 +2071,13 @@ app.put('/api/settings', requirePin, (req, res) => {
     if (llm.model !== undefined) llmConfig.model = llm.model.trim();
     if (llm.key !== undefined) llmConfig.key = llm.key;
     saved.llm = { ...llmConfig };
+  }
+  if (elevenLabs && typeof elevenLabs === 'object') {
+    if (elevenLabs.key !== undefined) elevenLabsConfig.key = elevenLabs.key.trim();
+    if (elevenLabs.voiceId !== undefined && elevenLabs.voiceId.trim()) {
+      elevenLabsConfig.voiceId = elevenLabs.voiceId.trim();
+    }
+    saved.elevenLabs = { ...elevenLabsConfig };
   }
   if (integ && typeof integ === 'object') {
     if (integ.musicbrainz !== undefined) integrations.musicbrainz = !!integ.musicbrainz;
@@ -4637,6 +4682,63 @@ app.patch('/api/stage/settings', (req, res) => {
     micMonitorVolume: typeof b.micMonitorVolume === 'number' ? b.micMonitorVolume : undefined,
     songPreviewEnabled: b.songPreviewEnabled !== undefined ? !!b.songPreviewEnabled : undefined,
   }));
+});
+
+/** ElevenLabs natural male voice TTS for Tony Treble with disk caching (free-plan friendly). */
+const TTS_CACHE_DIR = path.join(UQ_DATA_DIR, '.ultraqueue-tts-cache');
+app.post('/api/stage/narrator-tts', async (req, res) => {
+  const apiKey = getElevenLabsApiKey();
+  if (!apiKey) return res.status(503).json({ error: 'ElevenLabs API key not configured' });
+  const text = String(req.body?.text ?? '').trim().slice(0, 400);
+  if (!text) return res.status(400).json({ error: 'text required' });
+  const voiceId = String(req.body?.voiceId ?? elevenLabsConfig.voiceId ?? ELEVENLABS_MALE_VOICES[0].id).trim();
+  const hash = crypto.createHash('sha1').update(`${voiceId}::${text}`).digest('hex');
+  const cacheFile = path.join(TTS_CACHE_DIR, `${hash}.mp3`);
+
+  try {
+    if (fs.existsSync(cacheFile) && fs.statSync(cacheFile).size > 200) {
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      return res.send(fs.readFileSync(cacheFile));
+    }
+
+    const r = await fetch(
+      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`,
+      {
+        method: 'POST',
+        headers: {
+          'xi-api-key': apiKey,
+          'Content-Type': 'application/json',
+          Accept: 'audio/mpeg',
+        },
+        body: JSON.stringify({
+          text,
+          model_id: 'eleven_turbo_v2_5',
+          voice_settings: {
+            stability: 0.45,
+            similarity_boost: 0.78,
+            style: 0.35,
+            use_speaker_boost: true,
+          },
+        }),
+        signal: AbortSignal.timeout(12_000),
+      },
+    );
+    if (!r.ok) {
+      return res.status(502).json({ error: `ElevenLabs HTTP ${r.status}` });
+    }
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length < 200) return res.status(502).json({ error: 'Empty TTS response' });
+    try {
+      fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
+      fs.writeFileSync(cacheFile, buf);
+    } catch { /* cache write optional */ }
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(buf);
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
 });
 
 app.post('/api/stage/mode-vote/start', (req, res) => {

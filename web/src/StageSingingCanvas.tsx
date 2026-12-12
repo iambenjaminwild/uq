@@ -812,6 +812,34 @@ export function StageSingingCanvas({
           >
             <i className="bi bi-skip-forward-fill" />
           </button>
+          <button
+            type="button"
+            className="stage-ctrl-btn"
+            title="Toggle Fullscreen (F)"
+            onClick={() => {
+              const doc = document as Document & {
+                mozFullScreenElement?: Element | null;
+                webkitFullscreenElement?: Element | null;
+                mozCancelFullScreen?: () => Promise<void> | void;
+                webkitExitFullscreen?: () => Promise<void> | void;
+              };
+              const root = document.documentElement as HTMLElement & {
+                mozRequestFullScreen?: () => Promise<void> | void;
+                webkitRequestFullscreen?: () => Promise<void> | void;
+              };
+              if (doc.fullscreenElement || doc.mozFullScreenElement || doc.webkitFullscreenElement) {
+                if (doc.exitFullscreen) void doc.exitFullscreen().catch(() => {});
+                else if (doc.mozCancelFullScreen) void doc.mozCancelFullScreen();
+                else if (doc.webkitExitFullscreen) void doc.webkitExitFullscreen();
+              } else {
+                if (root.requestFullscreen) void root.requestFullscreen().catch(() => {});
+                else if (root.mozRequestFullScreen) void root.mozRequestFullScreen();
+                else if (root.webkitRequestFullscreen) void root.webkitRequestFullscreen();
+              }
+            }}
+          >
+            <i className="bi bi-fullscreen" />
+          </button>
           <button type="button" className="stage-ctrl-btn" title="Back to song select" onClick={onExit}>
             <i className="bi bi-x-lg" />
           </button>

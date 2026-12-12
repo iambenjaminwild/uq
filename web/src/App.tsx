@@ -3732,14 +3732,53 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
 function SettingsStagePanel() {
   const [st, setSt] = useState<StageState | null>(null);
   const [saving, setSaving] = useState(false);
+  const [elKeySet, setElKeySet] = useState(false);
+  const [elVoiceId, setElVoiceId] = useState('JBFqnCBsd6RMkjVDRZzb');
+  const [elVoices, setElVoices] = useState<{ id: string; name: string }[]>([
+    { id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George (British, warm host)' },
+    { id: 'IKne3meq5aSn9XLyUdCD', name: 'Charlie (Australian, energetic)' },
+    { id: 'N2lVS1w4EtoT3dr4eOWO', name: 'Callum (Charismatic showman)' },
+    { id: 'TX3LPaxmHKxFdv7VOQHJ', name: 'Liam (Friendly announcer)' },
+    { id: 'pNInz6obpgDQGcFmaJgB', name: 'Adam (Deep radio voice)' },
+  ]);
+  const [elKeyInput, setElKeyInput] = useState('');
+  const [elMsg, setElMsg] = useState('');
   const androidBridge = (window as unknown as { UQAndroid?: { openServerSettings: () => void; getServerUrl?: () => string } }).UQAndroid;
 
   useEffect(() => {
     api.stageState().then(setSt).catch(() => {});
+    api.settings().then(s => {
+      if (s.elevenLabs) {
+        setElKeySet(!!s.elevenLabs.keySet);
+        if (s.elevenLabs.voiceId) setElVoiceId(s.elevenLabs.voiceId);
+        if (s.elevenLabs.voices?.length) setElVoices(s.elevenLabs.voices);
+      }
+    }).catch(() => {});
     const sock = io();
     sock.on('stage:state', (next: StageState) => setSt(next));
     return () => { sock.disconnect(); };
   }, []);
+
+  const saveElevenLabs = async (voiceOnly?: string) => {
+    setSaving(true);
+    setElMsg('');
+    try {
+      const payload = voiceOnly
+        ? { voiceId: voiceOnly }
+        : { ...(elKeyInput.trim() ? { key: elKeyInput.trim() } : {}), voiceId: elVoiceId };
+      await api.saveSettings({ elevenLabs: payload });
+      if (!voiceOnly && elKeyInput.trim()) {
+        setElKeySet(true);
+        setElKeyInput('');
+      }
+      setElMsg('Saved ElevenLabs narrator voice.');
+      window.setTimeout(() => setElMsg(''), 3000);
+    } catch (e) {
+      setElMsg((e as Error).message || 'Could not save ElevenLabs settings');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const patch = async (p: Partial<StageState['settings']>) => {
     setSaving(true);
@@ -3775,7 +3814,7 @@ function SettingsStagePanel() {
         <label className="setting-row toggle">
           <div>
             <strong>Narrator — Tony Treble</strong>
-            <div className="muted small">Comedic announcer with countdown voiceovers, lobby quips &amp; post-song roasts</div>
+            <div className="muted small">Natural male voiceover for countdowns, lobby quips &amp; post-song roasts (audio only, no captions)</div>
           </div>
           <input
             type="checkbox"
@@ -3784,6 +3823,48 @@ function SettingsStagePanel() {
             onChange={e => patch({ narratorEnabled: e.target.checked })}
           />
         </label>
+
+        <div className="setting-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+          <div>
+            <strong>ElevenLabs Voice (Free Plan Supported)</strong>
+            <div className="muted small">
+              {elKeySet
+                ? 'ElevenLabs API key configured on server · phrases are cached on disk to save free credits.'
+                : 'Add your ElevenLabs API key (or set ELEVENLABS_API_KEY in .env) for a natural male host voice.'}
+            </div>
+          </div>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <select
+              value={elVoiceId}
+              onChange={e => {
+                const v = e.target.value;
+                setElVoiceId(v);
+                void saveElevenLabs(v);
+              }}
+              style={{ flex: 1, minWidth: 200 }}
+            >
+              {elVoices.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+            </select>
+          </div>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <input
+              type="password"
+              value={elKeyInput}
+              placeholder={elKeySet ? '•••••••• (API key saved — enter to replace)' : 'Paste ElevenLabs API key (sk_…)'}
+              onChange={e => setElKeyInput(e.target.value)}
+              style={{ flex: 1, minWidth: 200 }}
+            />
+            <button
+              type="button"
+              className="btn small primary"
+              disabled={saving || !elKeyInput.trim()}
+              onClick={() => void saveElevenLabs()}
+            >
+              Save Key
+            </button>
+          </div>
+          {elMsg && <div className="muted small" style={{ color: '#38d9a9' }}>{elMsg}</div>}
+        </div>
 
         <label className="setting-row toggle">
           <div>

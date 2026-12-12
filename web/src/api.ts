@@ -602,6 +602,7 @@ export interface Settings {
   usdbUser: string | null;
   usdbPassSet: boolean;
   llm: { enabled: boolean; baseUrl: string; model: string; keySet: boolean };
+  elevenLabs?: { keySet: boolean; voiceId: string; voices: { id: string; name: string }[] };
   integrations: { musicbrainz: boolean; autoCover: boolean; autoAudio?: boolean; autoVideo?: boolean; autoBackground?: boolean };
   labs: Labs;
   queue: { fairness: boolean; maxPerSinger: number; autopilot?: boolean };
@@ -722,6 +723,7 @@ export const api = {
   saveSettings: (data: {
     usdbUser?: string; usdbPass?: string;
     llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
+    elevenLabs?: { key?: string; voiceId?: string };
     integrations?: { musicbrainz?: boolean; autoCover?: boolean };
     labs?: Partial<Labs>;
     queue?: { fairness?: boolean; maxPerSinger?: number; autopilot?: boolean };

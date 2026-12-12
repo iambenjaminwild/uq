@@ -1,24 +1,17 @@
 /**
  * Tony Treble — UQ Stage's comedic musical host & announcer.
- * Uses browser Web Speech API (speechSynthesis) when enabled and broadcasts
- * subtitle quips to the TV speech-bubble banner.
+ * Uses ElevenLabs natural male voice via POST /api/stage/narrator-tts (cached on server + client
+ * so free-plan credits last), with automatic fallback to browser Web Speech if no key is set.
+ * Audio-only: no text captions cluttering the TV screen.
  */
 
 export type NarratorMood = 'hype' | 'sass' | 'cheer' | 'countdown' | 'intro';
 
-export interface NarratorLine {
-  id: number;
-  text: string;
-  mood: NarratorMood;
-  at: number;
-}
-
-type Listener = (line: NarratorLine | null) => void;
-
-const listeners = new Set<Listener>();
-let lineSeq = 1;
-let hideTimer: number | null = null;
 let enabled = true;
+let activeAudio: HTMLAudioElement | null = null;
+let speakSeq = 0;
+let elevenLabsUnavailableUntil = 0;
+const blobCache = new Map<string, string>();
 
 const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
 
@@ -28,62 +21,124 @@ export function setNarratorEnabled(on: boolean) {
 }
 
 export function stopNarrator() {
+  speakSeq++;
+  if (activeAudio) {
+    try {
+      activeAudio.pause();
+      activeAudio.currentTime = 0;
+    } catch { /* ignore */ }
+    activeAudio = null;
+  }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
   }
-  if (hideTimer) {
-    window.clearTimeout(hideTimer);
-    hideTimer = null;
-  }
-  for (const fn of listeners) fn(null);
 }
 
-export function onNarratorLine(fn: Listener): () => void {
-  listeners.add(fn);
-  return () => { listeners.delete(fn); };
-}
-
-function chooseVoice(): SpeechSynthesisVoice | null {
+function chooseMaleFallbackVoice(): SpeechSynthesisVoice | null {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
   const voices = window.speechSynthesis.getVoices();
   if (!voices.length) return null;
-  // Prefer a crisp English theatrical/natural voice
   return (
-    voices.find(v => /en-(GB|US)/i.test(v.lang) && /Daniel|Arthur|Ryan|Guy|Google UK English Male|Natural/i.test(v.name))
+    voices.find(v => /en-(GB|US|AU)/i.test(v.lang) && /Daniel|Arthur|Ryan|George|Guy|Oliver|Google UK English Male|Natural/i.test(v.name))
+    ?? voices.find(v => /en-(GB|US|AU)/i.test(v.lang) && /Male/i.test(v.name))
     ?? voices.find(v => /en-(GB|US)/i.test(v.lang))
     ?? voices.find(v => v.lang.startsWith('en'))
     ?? voices[0]
   );
 }
 
+function speakBrowserFallback(text: string, mood: NarratorMood, opts: { rate?: number; pitch?: number }) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    const voice = chooseMaleFallbackVoice();
+    if (voice) u.voice = voice;
+    u.rate = opts.rate ?? (mood === 'countdown' ? 1.12 : 1.0);
+    u.pitch = opts.pitch ?? (mood === 'countdown' ? 1.0 : 0.92);
+    u.volume = 0.95;
+    window.speechSynthesis.speak(u);
+  } catch { /* speechSynthesis optional */ }
+}
+
+async function fetchElevenLabsAudio(text: string): Promise<string | null> {
+  const key = text.trim();
+  const cached = blobCache.get(key);
+  if (cached) return cached;
+  if (Date.now() < elevenLabsUnavailableUntil) return null;
+
+  try {
+    const res = await fetch('/api/stage/narrator-tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: key }),
+    });
+    if (res.status === 503) {
+      // No key configured yet — back off for 60s before re-checking
+      elevenLabsUnavailableUntil = Date.now() + 60_000;
+      return null;
+    }
+    if (!res.ok) {
+      elevenLabsUnavailableUntil = Date.now() + 15_000;
+      return null;
+    }
+    const blob = await res.blob();
+    if (blob.size < 200) return null;
+    const url = URL.createObjectURL(blob);
+    // Keep client cache bounded
+    if (blobCache.size > 60) {
+      const oldest = blobCache.keys().next().value;
+      if (oldest) {
+        const oldUrl = blobCache.get(oldest);
+        if (oldUrl) URL.revokeObjectURL(oldUrl);
+        blobCache.delete(oldest);
+      }
+    }
+    blobCache.set(key, url);
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+export function clearNarratorCache() {
+  elevenLabsUnavailableUntil = 0;
+  for (const url of blobCache.values()) URL.revokeObjectURL(url);
+  blobCache.clear();
+}
+
 export function speakTony(
   text: string,
   mood: NarratorMood = 'hype',
-  opts: { interrupt?: boolean; rate?: number; pitch?: number; durationMs?: number } = {},
+  opts: { interrupt?: boolean; rate?: number; pitch?: number } = {},
 ) {
   if (!enabled || !text.trim()) return;
-  const line: NarratorLine = { id: lineSeq++, text, mood, at: Date.now() };
-  for (const fn of listeners) fn(line);
+  const seq = ++speakSeq;
 
-  if (hideTimer) window.clearTimeout(hideTimer);
-  const hold = opts.durationMs ?? Math.max(3200, Math.min(8500, text.length * 68));
-  hideTimer = window.setTimeout(() => {
-    hideTimer = null;
-    for (const fn of listeners) fn(null);
-  }, hold);
-
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    try {
-      if (opts.interrupt !== false) window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      const voice = chooseVoice();
-      if (voice) u.voice = voice;
-      u.rate = opts.rate ?? (mood === 'countdown' ? 1.15 : 1.03);
-      u.pitch = opts.pitch ?? (mood === 'countdown' ? 1.12 : 1.04);
-      u.volume = 0.95;
-      window.speechSynthesis.speak(u);
-    } catch { /* speechSynthesis optional */ }
+  if (opts.interrupt !== false) {
+    if (activeAudio) {
+      try { activeAudio.pause(); } catch { /* ignore */ }
+      activeAudio = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
+    }
   }
+
+  void fetchElevenLabsAudio(text).then(url => {
+    if (!enabled || seq !== speakSeq) return;
+    if (url) {
+      const a = new Audio(url);
+      a.volume = 0.96;
+      activeAudio = a;
+      a.onended = () => { if (activeAudio === a) activeAudio = null; };
+      a.play().catch(() => {
+        if (seq === speakSeq) speakBrowserFallback(text, mood, opts);
+      });
+    } else {
+      speakBrowserFallback(text, mood, opts);
+    }
+  });
 }
 
 export const TONY_QUIPS = {
@@ -137,13 +192,13 @@ export const TONY_QUIPS = {
     if (score >= 6000) {
       return pick([
         `Solid set, ${topName}! ${score.toLocaleString()} points — definitely better than my cousin's wedding band.`,
-        `Nice pipes, ${topName}! ${score.toLocaleString()} points and only a couple of "jazz improvisations".`,
+        `Nice pipes, ${topName}! ${score.toLocaleString()} points and only a couple of jazz improvisations.`,
         `${topName} brings home ${score.toLocaleString()} points! Crowd approved!`,
       ]);
     }
     if (score >= 3500) {
       return pick([
-        `${score.toLocaleString()} points for ${topName}! Look, confidence is 90% of karaoke, and you nailed that part.`,
+        `${score.toLocaleString()} points for ${topName}! Look, confidence is ninety percent of karaoke, and you nailed that part.`,
         `Hey ${topName}, ${score.toLocaleString()} points! Pitch is just a suggestion anyway, right?`,
         `A brave ${score.toLocaleString()} from ${topName}! Next song, turn the passion up to eleven!`,
       ]);

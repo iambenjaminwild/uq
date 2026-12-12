@@ -4,3 +4,5 @@ web/dist/
 config.json
 *.log
 site/
+# Local secrets written by `elevenlabs onboard`
+/.env
