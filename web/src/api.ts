@@ -1044,6 +1044,10 @@ export const api = {
       currentGapMs: number;
       suggestedGapMs?: number;
       deltaMs?: number;
+      currentBpm?: number;
+      suggestedBpm?: number;
+      bpmIssue?: 'too-fast' | 'too-slow' | null;
+      speedReason?: string;
       firstLyricS?: number;
       firstLyricText?: string;
       source?: string;

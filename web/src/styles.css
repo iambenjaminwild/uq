@@ -6098,6 +6098,143 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   text-overflow: ellipsis;
 }
 
+/* ---------- v0.1.27: Smart Timing/Speed Cards, Mobile Song Editor & Docked Mobile Preview Player ---------- */
+.smart-sync-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.song-editor-speed-fix,
+.song-editor-2pt-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  margin-bottom: 10px;
+}
+.song-editor-speed-btns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 760px) {
+  /* Dock the song preview player all the way to the bottom edge underneath the queue pill */
+  .fab-row {
+    z-index: 46;
+  }
+  .mini-player {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    transform: none;
+    width: 100%;
+    z-index: 38;
+    border-radius: 20px 20px 0 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    padding: 12px 14px calc(78px + env(safe-area-inset-bottom, 0px));
+    background: color-mix(in srgb, var(--bg2) 96%, transparent);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.45);
+  }
+
+  /* Full-screen mobile-optimised Edit Song & Lyrics sheet */
+  .modal-backdrop:has(.song-editor-modal) {
+    padding: 0;
+    align-items: stretch;
+  }
+  .song-editor-modal {
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: 0;
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .song-editor-modal .modal-head {
+    padding: 12px 14px;
+  }
+  .song-editor-modal .song-editor-media {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .song-editor-modal .song-editor-video-wrap {
+    max-height: 120px;
+  }
+  .song-editor-modal .song-editor-player-row {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .song-editor-modal .song-editor-player-row .chart-audio-bar {
+    flex: 1 1 100%;
+  }
+  .song-editor-modal .song-editor-tabs {
+    padding: 8px 12px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .song-editor-modal .song-editor-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .song-editor-modal .song-editor-tabs .chip {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .song-editor-modal .wizard-chart-body {
+    padding: 12px 12px calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+  .song-editor-modal input,
+  .song-editor-modal select,
+  .song-editor-modal textarea {
+    font-size: 16px;
+  }
+  .song-editor-modal .chart-global-controls {
+    gap: 8px;
+    padding: 10px;
+  }
+  .song-editor-modal .chart-nudge-group {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .song-editor-modal .phrase-card {
+    padding: 10px;
+  }
+  .song-editor-modal .phrase-head {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .song-editor-modal .phrase-text-input {
+    flex: 1 1 100%;
+    order: 3;
+    min-height: 40px;
+  }
+  .song-editor-modal .phrase-foot {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .song-editor-modal .phrase-quick-btns {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .song-editor-modal .phrase-quick-btns .btn.small {
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+  .song-editor-speed-btns {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+
 
 
 

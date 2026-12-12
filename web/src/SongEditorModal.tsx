@@ -107,9 +107,13 @@ export function SongEditorModal({
   const [playSec, setPlaySec] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [autoGapBusy, setAutoGapBusy] = useState(false);
+  const [anchorFirstS, setAnchorFirstS] = useState<number | null>(null);
   const [autoGapInfo, setAutoGapInfo] = useState<{
     suggestedGapMs: number;
     deltaMs: number;
+    suggestedBpm?: number;
+    bpmIssue?: 'too-fast' | 'too-slow' | null;
+    speedReason?: string;
     firstLyricS: number;
     firstLyricText: string;
     source: string;
@@ -119,6 +123,43 @@ export function SongEditorModal({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioUploadRef = useRef<HTMLInputElement | null>(null);
   const phraseRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  /** Adjust BPM while keeping the first lyric locked to its current timestamp. */
+  const adjustBpmAnchored = (nextRaw: number, reason?: string) => {
+    const nextBpm = Math.max(40, Math.min(280, Math.round(nextRaw * 100) / 100));
+    const firstNote = phrases.find(p => p.notes.length > 0)?.notes[0];
+    if (firstNote) {
+      const curFirstS = beatToSec(firstNote.start, bpm, gapMs);
+      const nextGap = Math.max(0, Math.round((curFirstS - firstNote.start * spbFor(nextBpm)) * 1000));
+      setGapMs(nextGap);
+    }
+    setBpm(nextBpm);
+    if (reason) setNotice(`${reason} (#BPM → ${nextBpm}). Press Play to check, then Save changes!`);
+  };
+
+  /** 2-Point Anchor Sync: lock BOTH 1st lyric start & last lyric start to compute exact #BPM + #GAP! */
+  const applyTwoPointAnchor = (lastLyricRealS: number) => {
+    if (anchorFirstS == null) return;
+    const valid = phrases.filter(p => p.notes.length > 0);
+    if (valid.length < 2) return;
+    const firstBeat = valid[0].notes[0].start;
+    const lastBeat = valid[valid.length - 1].notes[0].start;
+    const beatSpan = lastBeat - firstBeat;
+    const realSpan = lastLyricRealS - anchorFirstS;
+    if (beatSpan <= 0 || realSpan < 10) {
+      setErr('Mark the last lyric at least 10 seconds after the first lyric.');
+      return;
+    }
+    // beatSpan * (60 / (nextBpm * 16)) = realSpan  =>  nextBpm = (beatSpan * 60) / (realSpan * 16)
+    const rawBpm = (beatSpan * 60) / (realSpan * 16);
+    const nextBpm = Math.max(40, Math.min(280, Math.round(rawBpm * 100) / 100));
+    const nextGap = Math.max(0, Math.round((anchorFirstS - firstBeat * spbFor(nextBpm)) * 1000));
+    setBpm(nextBpm);
+    setGapMs(nextGap);
+    setAnchorFirstS(null);
+    setErr('');
+    setNotice(`2-Point Sync locked! Set #BPM → ${nextBpm} and #GAP → ${nextGap}ms so lyrics run from ${fmtSec(anchorFirstS)} to ${fmtSec(lastLyricRealS)}.`);
+  };
 
   const loadAudioInfo = () => {
     api.songAudioInfo(song.id)
@@ -218,6 +259,9 @@ export function SongEditorModal({
         message?: string;
         suggestedGapMs?: number;
         deltaMs?: number;
+        suggestedBpm?: number;
+        bpmIssue?: 'too-fast' | 'too-slow' | null;
+        speedReason?: string;
         firstLyricS?: number;
         targetFirstS?: number;
         firstLyricText?: string;
@@ -226,7 +270,7 @@ export function SongEditorModal({
       };
       const firstS = r.firstLyricS ?? r.targetFirstS;
       if (r.found === false || firstS == null || r.suggestedGapMs == null) {
-        setNotice(r.message || 'No synced timing reference found online — play the song and tap "First Lyric Starts NOW" or "Set [time]" on line 1 instead.');
+        setNotice(r.message || 'No synced timing reference found online — use 2-Point Anchor Sync or tap "First Lyric NOW".');
         return;
       }
       const deltaMs = r.deltaMs ?? 0;
@@ -235,12 +279,15 @@ export function SongEditorModal({
       setAutoGapInfo({
         suggestedGapMs: r.suggestedGapMs,
         deltaMs,
+        suggestedBpm: r.suggestedBpm,
+        bpmIssue: r.bpmIssue ?? null,
+        speedReason: r.speedReason,
         firstLyricS: Number(firstS) || 0,
         firstLyricText: firstText,
         source: src,
       });
-      if (Math.abs(deltaMs) < 350) {
-        setNotice(`Timing looks close! (${src} starts at ${(Number(firstS) || 0).toFixed(1)}s, delta ${deltaMs > 0 ? '+' : ''}${deltaMs}ms)`);
+      if (Math.abs(deltaMs) < 350 && !r.bpmIssue) {
+        setNotice(`Timing & speed look right on track! (${src} starts at ${(Number(firstS) || 0).toFixed(1)}s)`);
       }
     } catch (e) {
       setErr((e as Error).message || 'Could not auto-check lyrics timing.');
@@ -982,31 +1029,53 @@ export function SongEditorModal({
                   type="button"
                   className="btn small primary"
                   disabled={autoGapBusy}
-                  title="Check LRCLIB synced lyrics to detect if the song's #GAP starts too early or late"
+                  title="Smart check: compares start time & lyric speed against synced lyrics and audio length"
                   onClick={() => void doCheckAutoGap()}
                 >
-                  {autoGapBusy ? <><span className="spinner" /> Checking…</> : <><i className="bi bi-clock-history" /> Check Start Timing</>}
+                  {autoGapBusy ? <><span className="spinner" /> Checking…</> : <><i className="bi bi-magic" /> Smart Timing &amp; Speed Check</>}
                 </button>
               </div>
 
-              {autoGapInfo && Math.abs(autoGapInfo.deltaMs) >= 350 && (
-                <div className="notice" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-                  <span>
-                    <i className="bi bi-clock-history" />{' '}
-                    <strong>{autoGapInfo.source}</strong> starts at <strong>{autoGapInfo.firstLyricS.toFixed(1)}s</strong> (“{autoGapInfo.firstLyricText}”).
-                    Suggested <code>#GAP</code>: <strong>{autoGapInfo.suggestedGapMs}ms</strong> ({autoGapInfo.deltaMs > 0 ? '+' : ''}{(autoGapInfo.deltaMs / 1000).toFixed(1)}s).
-                  </span>
-                  <div style={{ display: 'flex', gap: 6 }}>
+              {autoGapInfo && (Math.abs(autoGapInfo.deltaMs) >= 350 || !!autoGapInfo.bpmIssue) && (
+                <div className="notice smart-sync-banner">
+                  <div style={{ flex: 1, minWidth: 200 }}>
+                    <div>
+                      <i className="bi bi-magic" />{' '}
+                      {autoGapInfo.speedReason ? (
+                        <strong>{autoGapInfo.speedReason}</strong>
+                      ) : (
+                        <>
+                          <strong>{autoGapInfo.source}</strong> starts at <strong>{autoGapInfo.firstLyricS.toFixed(1)}s</strong> (“{autoGapInfo.firstLyricText}”).
+                        </>
+                      )}
+                    </div>
+                    <div className="muted small" style={{ marginTop: 4 }}>
+                      Suggested fix:{' '}
+                      {autoGapInfo.bpmIssue && autoGapInfo.suggestedBpm != null && (
+                        <><code>#BPM</code> → <strong>{autoGapInfo.suggestedBpm}</strong>{' · '}</>
+                      )}
+                      <code>#GAP</code> → <strong>{autoGapInfo.suggestedGapMs}ms</strong>
+                      {Math.abs(autoGapInfo.deltaMs) >= 350 ? ` (${autoGapInfo.deltaMs > 0 ? '+' : ''}${(autoGapInfo.deltaMs / 1000).toFixed(1)}s)` : ''}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     <button
                       type="button"
                       className="btn small primary"
                       onClick={() => {
+                        if (autoGapInfo.bpmIssue && autoGapInfo.suggestedBpm != null) {
+                          setBpm(autoGapInfo.suggestedBpm);
+                        }
                         setGapMs(autoGapInfo.suggestedGapMs);
-                        setNotice(`Applied #GAP: ${autoGapInfo.suggestedGapMs}ms — press Play to verify, then Save!`);
+                        setNotice(
+                          autoGapInfo.bpmIssue && autoGapInfo.suggestedBpm != null
+                            ? `Applied Smart Fix (#BPM → ${autoGapInfo.suggestedBpm}, #GAP → ${autoGapInfo.suggestedGapMs}ms) — press Play to verify, then Save!`
+                            : `Applied #GAP: ${autoGapInfo.suggestedGapMs}ms — press Play to verify, then Save!`,
+                        );
                         setAutoGapInfo(null);
                       }}
                     >
-                      Apply {autoGapInfo.suggestedGapMs}ms
+                      <i className="bi bi-check2" /> Apply Smart Fix
                     </button>
                     <button type="button" className="btn small" onClick={() => setAutoGapInfo(null)}>Dismiss</button>
                   </div>
@@ -1369,31 +1438,31 @@ export function SongEditorModal({
                   )}
                 </div>
 
-                {/* Fast Audio ↔ Lyrics Timing Sync */}
+                {/* Fast Audio ↔ Lyrics Timing & Speed Sync */}
                 <div className="settings-card">
                   <h4 className="settings-card-title">
-                    <i className="bi bi-stopwatch" /> Audio ↔ Lyrics Timing Sync
+                    <i className="bi bi-stopwatch" /> Smart Timing &amp; Lyric Speed Fix
                   </h4>
                   <p className="muted small" style={{ margin: '0 0 10px' }}>
-                    Press <strong>Play</strong> above and tap <strong>First Lyric Starts NOW</strong> at the exact moment the vocals begin — or auto-detect from synced lyrics, then click <strong>Save changes</strong>.
+                    Lyrics starting early/late or running <strong>too fast / too slow</strong>? Run Smart Check first, or use the quick speed buttons &amp; 2-Point Sync below.
                   </p>
 
                   <div className="actions" style={{ margin: '0 0 10px', flexWrap: 'wrap', gap: 8 }}>
                     <button
                       type="button"
                       className="btn primary"
-                      disabled={!phrases.length}
-                      onClick={tapFirstLyricNow}
+                      disabled={autoGapBusy}
+                      onClick={() => void doCheckAutoGap()}
                     >
-                      <i className="bi bi-bullseye" /> First Lyric Starts NOW ({fmtSec(playSec)})
+                      {autoGapBusy ? <><span className="spinner" /> Checking…</> : <><i className="bi bi-magic" /> Smart Timing &amp; Speed Check</>}
                     </button>
                     <button
                       type="button"
                       className="btn"
-                      disabled={autoGapBusy}
-                      onClick={() => void doCheckAutoGap()}
+                      disabled={!phrases.length}
+                      onClick={tapFirstLyricNow}
                     >
-                      {autoGapBusy ? <><span className="spinner" /> Checking…</> : <><i className="bi bi-clock-history" /> Auto-Check Start Timing</>}
+                      <i className="bi bi-bullseye" /> First Lyric NOW ({fmtSec(playSec)})
                     </button>
                     {firstNoteS != null && hasAudio && (
                       <button
@@ -1406,7 +1475,96 @@ export function SongEditorModal({
                     )}
                   </div>
 
-                  <div className="chart-global-controls" style={{ margin: 0 }}>
+                  {autoGapInfo && (Math.abs(autoGapInfo.deltaMs) >= 350 || !!autoGapInfo.bpmIssue) && (
+                    <div className="notice smart-sync-banner" style={{ marginBottom: 10 }}>
+                      <div style={{ flex: 1, minWidth: 180 }}>
+                        <div>
+                          <i className="bi bi-magic" />{' '}
+                          {autoGapInfo.speedReason ? (
+                            <strong>{autoGapInfo.speedReason}</strong>
+                          ) : (
+                            <><strong>{autoGapInfo.source}</strong> starts at <strong>{autoGapInfo.firstLyricS.toFixed(1)}s</strong>.</>
+                          )}
+                        </div>
+                        <div className="muted small" style={{ marginTop: 4 }}>
+                          {autoGapInfo.bpmIssue && autoGapInfo.suggestedBpm != null && (
+                            <><code>#BPM</code> → <strong>{autoGapInfo.suggestedBpm}</strong>{' · '}</>
+                          )}
+                          <code>#GAP</code> → <strong>{autoGapInfo.suggestedGapMs}ms</strong>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn small primary"
+                          onClick={() => {
+                            if (autoGapInfo.bpmIssue && autoGapInfo.suggestedBpm != null) setBpm(autoGapInfo.suggestedBpm);
+                            setGapMs(autoGapInfo.suggestedGapMs);
+                            setNotice('Applied Smart Fix — press Play above to verify, then Save changes!');
+                            setAutoGapInfo(null);
+                          }}
+                        >
+                          <i className="bi bi-check2" /> Apply Smart Fix
+                        </button>
+                        <button type="button" className="btn small" onClick={() => setAutoGapInfo(null)}>Dismiss</button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Plain-English Lyric Speed Fix (keeps 1st lyric anchored!) */}
+                  <div className="song-editor-speed-fix">
+                    <div className="muted small" style={{ marginBottom: 6 }}>
+                      <strong>Lyrics running too fast or too slow?</strong> (Keeps the first lyric in place)
+                    </div>
+                    <div className="song-editor-speed-btns">
+                      <button type="button" className="btn small" onClick={() => adjustBpmAnchored(bpm / 2, 'Slowed lyrics to half speed')}>
+                        🐢 Way too fast (½×)
+                      </button>
+                      <button type="button" className="btn small" onClick={() => adjustBpmAnchored(bpm * 0.95, 'Slowed lyrics by 5%')}>
+                        Slower (-5%)
+                      </button>
+                      <button type="button" className="btn small" onClick={() => adjustBpmAnchored(bpm * 1.05, 'Sped up lyrics by 5%')}>
+                        Faster (+5%)
+                      </button>
+                      <button type="button" className="btn small" onClick={() => adjustBpmAnchored(bpm * 2, 'Sped up lyrics to double speed')}>
+                        🐇 Way too slow (2×)
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 2-Point Anchor Sync: tap 1st lyric & last lyric to lock exact BPM + GAP */}
+                  {phrases.length >= 2 && (
+                    <div className="song-editor-2pt-box">
+                      <div className="muted small" style={{ marginBottom: 6 }}>
+                        <strong>2-Point Lock</strong> — if lyrics drift over the song, mark when the <strong>1st</strong> and <strong>last</strong> lyrics start:
+                      </div>
+                      <div className="actions" style={{ margin: 0, flexWrap: 'wrap', gap: 8 }}>
+                        <button
+                          type="button"
+                          className={`btn small${anchorFirstS != null ? ' primary' : ''}`}
+                          onClick={() => {
+                            setAnchorFirstS(playSec);
+                            setNotice(`Marked 1st lyric at ${fmtSec(playSec)} — now scrub near the end and tap "2. Last Lyric NOW"!`);
+                          }}
+                        >
+                          1. First Lyric NOW {anchorFirstS != null ? `(${fmtSec(anchorFirstS)} ✓)` : `(${fmtSec(playSec)})`}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn small primary"
+                          disabled={anchorFirstS == null}
+                          onClick={() => applyTwoPointAnchor(playSec)}
+                        >
+                          2. Last Lyric NOW ({fmtSec(playSec)}) → Lock Speed
+                        </button>
+                        {anchorFirstS != null && (
+                          <button type="button" className="btn small" onClick={() => setAnchorFirstS(null)}>Reset</button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="chart-global-controls" style={{ margin: '10px 0 0' }}>
                     <label className="chart-num-field">
                       <span>#GAP (ms)</span>
                       <input type="number" step={50} value={gapMs} onChange={e => setGapMs(Math.max(0, Number(e.target.value) || 0))} />
@@ -1424,16 +1582,14 @@ export function SongEditorModal({
                   <div className="chart-global-controls" style={{ margin: '10px 0 0' }}>
                     <label className="chart-num-field">
                       <span>BPM</span>
-                      <input type="number" step={0.5} min={40} max={260} value={bpm} onChange={e => setBpm(Number(e.target.value) || 120)} />
+                      <input type="number" step={0.5} min={40} max={280} value={bpm} onChange={e => adjustBpmAnchored(Number(e.target.value) || 120)} />
                     </label>
                     <div className="chart-nudge-group">
-                      <span className="muted small">Tempo:</span>
-                      <button type="button" className="btn small" onClick={() => setBpm(b => Math.max(40, Math.round((b / 2) * 100) / 100))}>÷2</button>
-                      <button type="button" className="btn small" onClick={() => setBpm(b => Math.max(40, Math.round((b - 1) * 100) / 100))}>-1</button>
-                      <button type="button" className="btn small" onClick={() => setBpm(b => Math.max(40, Math.round((b - 0.5) * 100) / 100))}>-0.5</button>
-                      <button type="button" className="btn small" onClick={() => setBpm(b => Math.min(260, Math.round((b + 0.5) * 100) / 100))}>+0.5</button>
-                      <button type="button" className="btn small" onClick={() => setBpm(b => Math.min(260, Math.round((b + 1) * 100) / 100))}>+1</button>
-                      <button type="button" className="btn small" onClick={() => setBpm(b => Math.min(260, Math.round((b * 2) * 100) / 100))}>×2</button>
+                      <span className="muted small">Fine BPM:</span>
+                      <button type="button" className="btn small" onClick={() => adjustBpmAnchored(bpm - 1)}>-1</button>
+                      <button type="button" className="btn small" onClick={() => adjustBpmAnchored(bpm - 0.5)}>-0.5</button>
+                      <button type="button" className="btn small" onClick={() => adjustBpmAnchored(bpm + 0.5)}>+0.5</button>
+                      <button type="button" className="btn small" onClick={() => adjustBpmAnchored(bpm + 1)}>+1</button>
                     </div>
                   </div>
                 </div>
