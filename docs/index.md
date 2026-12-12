@@ -10,22 +10,31 @@ Think Jackbox-style onboarding for your karaoke nights.
 ## What it does
 
 - **Song library on every phone** — browse, search and filter your whole USDX
-  catalog in grid, list or stacked-carousel views: title, artist, album,
-  genre, language, decade, tags, favourites. Duet charts group under one
-  card with a variant switch.
+  catalog in grid, list or stacked-carousel views (with optional auto-playing
+  music-video overlays): title, artist, album, genre, language, decade, tags,
+  favourites. Duet charts group under one card with a variant switch.
+- **Word-by-word synced lyrics & previews** — stream audio previews right from
+  the song sheet or Now Playing stage with 60fps word-level karaoke highlighting
+  and tap-to-seek on any line.
 - **Party queue & voting** — guests queue songs and up-vote what they want to
-  sing. Fair-queue ordering keeps the rotation even; the host stays in control.
+  sing. Fair-queue ordering keeps the rotation even; smart playlists (*Sung
+  tonight*, *Top voted*, *Duets*, *Imported tracks*, decades, *Never sung yet*)
+  keep discovery effortless.
 - **Social layer** — named players with avatars, sing history, per-player
-  profile cards, leaderboards, achievement badges, duet partners.
+  profile cards, leaderboards, achievement badges, duet partners, teams and
+  audience predictions.
 - **Deep USDX integration** — write `Party Queue.upl` into your playlists
   folder, sync players into the name screen, show a Jackbox-style join card
   with a rotating room code, remote-control playback (patched build).
-- **Store & media** — pull new songs from usdb.animux.de with previews and
-  resilient downloads, fetch missing audio/covers/backgrounds/music videos,
-  normalise messy tags, clean up the library.
-- **Extras** — installable PWA with iOS splash screens, web-push "you're up
-  next" alerts, vote battles, queue swap/claim, autopilot mode, jumbotron
-  party screen, phone sing-along lyrics.
+- **Store, charts & YouTube importer** — browse USDB with structured filters,
+  20 country catalogs & live Top 25 charts, 10-second previews and resilient
+  downloads, or import any YouTube video into a playable Solo/Duet chart with
+  auto-metadata, synced lyrics, `ffmpeg` vocal pitch detection and an
+  interactive editor.
+- **Extras** — responsive Settings & Labs workspace with one-tap GitHub
+  updates, installable PWA with iOS splash screens, web-push "you're up next"
+  alerts, vote battles, queue swap/claim, autopilot mode and jumbotron party
+  screen.
 
 ## Two flavours of USDX support
 

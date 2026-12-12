@@ -4,7 +4,13 @@
 
 <p align="center">
   <b>A self-hosted, mobile-first companion app for <a href="https://github.com/UltraStar-Deluxe/USDX">UltraStar Deluxe</a>.</b><br>
-  Browse your karaoke library, run the party queue from everyone's phones, grab new songs from USDB, and keep every song's media in shape.
+  Browse your karaoke library, run the party queue from everyone's phones, grab new songs from USDB or YouTube, and keep every song's media in shape.
+</p>
+
+<p align="center">
+  <a href="https://iambenjaminwild.github.io/uq/"><b>Website</b></a> ·
+  <a href="https://iambenjaminwild.github.io/uq/docs/"><b>Documentation</b></a> ·
+  <a href="https://github.com/iambenjaminwild/uq/releases"><b>Releases</b></a>
 </p>
 
 <p align="center">
@@ -27,13 +33,17 @@
 
 UltraQueue (UQ) runs next to USDX — on a NAS, a home server or the karaoke PC — and serves a web app that
 guests open on their phones. It reads the same `songs` and `playlists` folders USDX uses, so everything you
-do in UQ shows up in the game.
+do in UQ shows up in the game. Full guides live on the [documentation site](https://iambenjaminwild.github.io/uq/docs/).
 
 ### Library
 - **Songs, Artists, Albums** with **grid**, **list** and a **stacked carousel** view (swipe, drag, arrow keys,
-  trackpad), plus search and filters for language, genre, decade, tags and favourites.
-- **Song pages** with cover art, the music video preview, synced lyrics, an audio player, metadata,
-  and an animated *More by this artist* row.
+  trackpad) — plus optional muted **music-video overlays** on the front carousel card (toolbar **Video** chip
+  or Settings toggle, with an inline mute/unmute button).
+- **Search, filters & smart playlists** — filter by language, genre, decade, tags and favourites, or browse
+  auto-updating smart playlists (*Sung tonight*, *Top voted*, *Duets*, *Imported tracks*, decades, and *Never sung yet*).
+- **Song pages & synced karaoke lyrics** — cover art, music video preview, **60fps word-by-word synced karaoke
+  lyrics** (tap any line to seek, plus synchronized **Now Playing** previews), audio player, metadata, and an
+  animated *More by this artist* row.
 - **Duets grouped** — songs with both a solo and a duet chart show once, with a `+ DUET` badge and a switch.
 - **Primary-artist profiles** — `Artist feat. X`, `Artist vs. X`, `Artist x X` all count towards `Artist`.
 - **Placeholder covers** generated from the artist name for songs without art.
@@ -45,29 +55,39 @@ do in UQ shows up in the game.
 - **Push to USDX** — writes a fixed-order `Party Queue.upl` that USDX plays in sequence.
 - **Karaoke roulette** — a dice button next to Queue picks a random song for you.
 
-### UQ Store (USDB)
+### UQ Store (USDB) & YouTube Importer
 - Search [USDB](https://usdb.animux.de) by artist or title — tolerant of accents, apostrophes and spacing
-  (`Beyonce`, `Guns N' Roses`, `NSYNC` all work).
-- **10-second previews** of each result.
-- **Knows your library** — songs you already have are marked *In library* and can't be downloaded twice.
-- **Resilient downloads** — taps made while offline are held on the phone; server downloads pause on network
-  loss, resume automatically and survive restarts.
+  (`Beyonce`, `Guns N' Roses`, `NSYNC` all work) — plus **structured filters** (Country/edition, Language,
+  Genre, Year, Creator).
+- **Browse by country** — 20 curated karaoke markets with quick-tap country chips and dropdown, switching
+  between each country's **USDB catalog** and live **Top 25 chart** matched against USDB.
+- **10-second previews**, library duplicate detection (*In library*), and **resilient downloads** (offline
+  queue holds on phones, server pause/resume across restarts).
+- **Import from YouTube wizard** — animated 5-step wizard turning any YouTube link into a playable song:
+  auto-fills metadata & high-res cover art via iTunes + MusicBrainz, downloads audio & browser-safe H.264/AAC
+  MP4 video, loads a matching USDB chart or fetches synced lyrics (LRCLIB → YouTube captions → lyrics.ovh) with
+  `ffmpeg` BPM & vocal pitch detection, provides a mobile-friendly interactive editor with pinned audio bar and
+  60fps word-highlighted lyrics, lets you create **Original (Solo)**, **Duet only**, or **Both Original & Duet**
+  versions, tags imports with `#TAGS:Imported` (auto-collected in the **Imported tracks** smart playlist), and
+  refreshes the library on every connected device immediately.
 
 ### Song media health
 - Songs with a **missing audio file** get a `NO AUDIO` badge, can't be queued, and offer **Find audio**: UQ
   downloads the YouTube audio the chart was timed to (falls back to a search) and relinks the chart.
 - **Backgrounds** from an HD frame of the song's music video, or a large artist photo.
-- **Music videos** — pick from ranked YouTube matches per song (title, channel, *official video*, length vs.
-  your audio), stream or download, hide per song, or hide all at once.
+- **Music videos** — pick from ranked YouTube matches per song, stream or download, hide per song or globally.
+  Videos use browser-friendly H.264/AAC MP4 with `faststart`, and incompatible legacy codecs (AVI, MPEG, VP9/AV1)
+  are transparently transcoded on demand (`?compat=1`) so playback works reliably on mobile Safari, Chrome, and desktop.
 - Optional **automatic** audio / background / video fetching (Settings → Library & backup).
 
 ### Everything else
-- Installable **PWA** with iOS splash screens and a home-screen prompt.
+- Installable **PWA** with iOS splash screens and a home-screen prompt, plus a companion Android APK on Releases.
+- **Redesigned Settings & Labs** — responsive sidebar on desktop and drill-down categories on mobile, categorized
+  **Labs** workspace (AI song suggester, cleanup tool, USDX remote, jumbotron, live reactions, phone-as-mic,
+  photo memories, and more), and a streamlined **Updates** page with one-tap GitHub release installs.
 - **Host PIN** protecting destructive actions and bulk writes; optional join code for guests.
 - **Backups** of settings, players and history (daily auto-backup), plus a 30-day trash for deleted songs.
 - Accessibility options: AMOLED black, higher contrast, larger text, reduced motion.
-- **Labs** (opt-in): AI song suggester, cleanup tool, USDX remote, jumbotron, live reactions, phone-as-mic,
-  photo memories and more.
 
 <p align="center">
   <img src="docs/screenshots/desktop-songs.jpg" width="820" alt="Songs on desktop">
@@ -142,15 +162,17 @@ Media sourcing needs `yt-dlp` and `ffmpeg` on the `PATH`.
 ## Repository layout
 
 ```
-server/        Express + Socket.IO API (library scan, party, store, media, integrations)
-web/           React + Vite frontend (App.tsx, api.ts, styles.css)
+server/        Express + Socket.IO API (library scan, party, store, importer, media, integrations)
+web/           React + Vite frontend (App.tsx, ImportWizard.tsx, api.ts, styles.css)
 tools/         USDX helpers: score sync, phone-mic bridge, USDX patch and UQFlat theme
 splash/        iOS PWA splash screens
-docs/          Logo and README screenshots
+docs/          MkDocs knowledge base, logo, and screenshots
+landing/       GitHub Pages landing page
 ```
 
 ## Credits
 
 Inspired by [ultrastarCatalog](https://github.com/DoubleDee73/ultrastarCatalog). Song data from
-[USDB](https://usdb.animux.de), album info from [MusicBrainz](https://musicbrainz.org), artist images from
-Deezer and Wikipedia. Built for [UltraStar Deluxe](https://github.com/UltraStar-Deluxe/USDX).
+[USDB](https://usdb.animux.de), lyrics from [LRCLIB](https://lrclib.net), metadata & album info from
+iTunes and [MusicBrainz](https://musicbrainz.org), artist images from Deezer and Wikipedia. Built for
+[UltraStar Deluxe](https://github.com/UltraStar-Deluxe/USDX).

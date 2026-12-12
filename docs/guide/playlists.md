@@ -1,5 +1,22 @@
 # Playlists
 
+## Smart playlists
+
+UltraQueue generates live smart playlists automatically from your library
+and tonight's session:
+
+- **Sung tonight** — most-sung tracks from the current session.
+- **Top voted** — songs with the most guest votes right now.
+- **Duets** — all duet-capable songs in your catalog.
+- **Imported tracks** — songs created via the YouTube Importer wizard
+  (matched by `#TAGS:Imported` or `UltraQueue Importer` creator, newest
+  first).
+- **Decades** — automatic 1960s, 1970s, 1980s, 1990s, 2000s, 2010s, 2020s
+  collections.
+- **Never sung yet** — unplayed songs in your library.
+
+## USDX playlists (`.upl`)
+
 Real `.upl` files in your USDX playlists folder — the exact format USDX
 writes itself (`Artist : Title` lines, `#FixedOrder` header).
 

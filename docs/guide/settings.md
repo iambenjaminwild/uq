@@ -1,58 +1,69 @@
 # Settings
 
-The gear opens a page-style settings sheet. Main page groups:
+The gear icon opens a responsive multi-section settings workspace — a
+persistent sidebar on desktop and a smooth drill-down menu on mobile:
 
-## Appearance
+## General
 
-- Theme: Dark / Light / Auto (follows the OS).
-- **Accent picker** — colour swatches writing the app's accent vars,
-  stored per device; reset restores the default violet.
-- Hide music-video previews in the song view.
-- Auto-play song previews while browsing the stacked carousel.
+- **Appearance** — Dark / Light / Auto theme and a per-device **Accent
+  picker** (colour swatches with one-tap reset).
+- **Playback** — hide music-video previews in song view, auto-play song
+  previews in carousel view, and **auto-play music videos over carousel
+  covers**.
+- **Notifications** — **Web push** toggle to subscribe this device for
+  "you're up next" lock-screen alerts (on iOS, add UQ to the Home Screen
+  first).
 
-## Notifications
+## Host & Queue
 
-- **Web push** toggle — subscribe this device; "you're up next" lands on
-  the lock screen when your song reaches the top two. On iOS, add UQ to
-  the home screen first.
+- **Host controls** — set or enter the **Host PIN** (protects destructive
+  actions, bulk writes, and installing updates), plus toggles to require
+  host approval for new players or guest song requests.
+- **Queue link** — auto-sync to `Party Queue.upl`, auto-play in USDX, fair
+  round-robin queue, max queued songs per singer, and autopilot mode.
+- **UltraStar Deluxe bridge** — live heartbeat status showing whether the
+  patched USDX bridge file is active and what is playing.
 
-## Features (sub-pages)
+## Store & Integrations
 
-- **Integrations** — MusicBrainz/artist info, cover art, page visibility,
-  album-info fill, and automatic media fetching (missing audio, backgrounds,
-  music videos — see [media health](songs.md#media-health)).
-- **Queue link** — auto-sync, auto-play, fair queue, max per singer,
-  autopilot.
-- **Host controls** — approvals, PIN, welcome flow.
-- **USDX remote** *(patched build + Remote lab only)* — volume, pause,
-  skip-to-scores, stop; on-deck highlight; room code; results linger;
-  browse-from-the-couch deck search. The bridge status lives on the main
-  page so you can always see if the heartbeat is arriving.
-- **Accessibility** — reduce motion, larger text, higher contrast,
-  AMOLED black.
-- **Library & backup** — rescan, cover fetcher, music-video job, media
-  jobs (audio/background/video progress), per-song and bulk video
-  show/hide, feat scanner, cleanup/trash, backups.
+- **USDB Store** — configure your `usdb.animux.de` username and password
+  and connect right away.
+- **Metadata & Artwork** — toggle **MusicBrainz** release/album lookup,
+  **Automatic cover art** (Deezer/iTunes), and run the album-info backfill.
+- **Main Menu Tabs** — show or hide top-bar tabs (*Artists*, *Albums*,
+  *History*, *Playlists*, *Store*) per device.
+
+## USDX Remote *(patched build + Remote lab)*
+
+- Master volume slider, Pause, Skip to scores, Stop USDX, browse-from-the-couch
+  deck search, on-deck highlight, rotating room code, and score-screen linger
+  timer.
+
+## Labs
+
+- Categorized master-detail workspace (*TV & Display*, *Party & Games*,
+  *Controls*, *AI & Tools*) with a desktop side-column settings panel and
+  inline expandable settings drawers on mobile. See [Labs](labs.md).
+
+## Library & Backup
+
+- Library rescan, media health jobs (missing audio, backgrounds, music
+  videos), per-song and bulk video show/hide, featuring-artist scanner,
+  30-day song trash restore, and settings/player/history backups & export.
 
 <p class="shot-row">
   <img src="../screenshots/desktop-settings-media.jpg" alt="Library and backup settings with media jobs" width="420">
 </p>
-- **Labs** — experimental features (jumbotron extras, mic, photos,
-  roulette, recap, remote, suggester, cleanup).
-- **Tabs** — hide nav entries you don't use, per device.
-- **Updates** — current version, latest GitHub release + notes, one-tap
-  install (checkouts update via `git pull`, Docker/source-free installs
-  download the release tarball; rebuilds and restarts itself).
 
-Under **Labs**:
+## Accessibility
 
-- **Team mode** — assign players to the red or blue team on the Players
-  page; tonight's pooled scores show there, result rows tint by team, and
-  roster sync paints USDX slot colours to match each side.
-- **Share card** — after a song ends, the result view gets a *Share card*
-  button that renders the scores into a PNG you can save or send.
+- Reduce motion, larger text, higher contrast, and AMOLED pure-black mode.
 
-## Host PIN
+## Updates
 
-Many actions ask for the host PIN — it's what stops a guest from pausing
-the TV or deleting a song. Set/change it under Host controls.
+- Clean status card showing whether UltraQueue is up to date (hiding
+  redundant release notes for the version you already have).
+- When a newer GitHub release is available, displays a **What's new**
+  changelog card with a one-tap **Install** button (host PIN gated when
+  set). Checkouts update via `git pull` and Docker/tarball installs pull the
+  release archive, then rebuild and restart automatically.

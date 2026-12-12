@@ -40,32 +40,41 @@ hot and one-tap download it.
 ## Import from YouTube
 
 The card at the bottom of the Store (and on the Store sign-in screen) opens
-a step-by-step wizard that turns a YouTube video into a playable song:
+an animated step-by-step wizard (with live loading/download progress banners)
+that turns any YouTube video into a playable song:
 
-1. **Paste the link** — `yt-dlp` on the server reads the video's title,
-   uploader, track tags, duration and caption availability.
+1. **Link** — `yt-dlp` on the server reads the video's title, uploader,
+   track tags, duration and caption availability.
 2. **Details (auto-metadata)** — automatically queries iTunes and
    MusicBrainz to populate Artist, Title, Album, Year, Genre, Language,
    Country/Edition and high-res cover art, with one-tap switching between
    alternative matches.
 3. **Media** — downloads the audio (`#MP3`) and optionally the music video
-   (`#VIDEO`).
+   (`#VIDEO`, normalized to browser-universal H.264/AAC/`faststart` MP4 so
+   it plays cleanly in USDX, on carousel cards, and on mobile browsers).
 4. **Lyrics & Pitch** — automatically loads a matching USDB chart if found,
    or fetches synced lyrics (LRCLIB → YouTube captions → lyrics.ovh) and
-   scans BPM, gap and per-syllable vocal pitch via `ffmpeg`. The built-in
-   interactive editor plays the downloaded audio line-by-line, flags timing
+   scans BPM, gap and per-syllable vocal pitch via `ffmpeg`. The pinned
+   audio player animates each **word/syllable** as it is sung, flags timing
    overlaps, caption artifacts and uncertain/jumping pitches, offers
-   one-click **Auto-fix**, and lets you edit lyrics, nudge timing/pitch per
-   line or syllable, assign duet parts, or edit raw `.ult` text.
-5. **Create** — writes the song folder (including `#COVER` and `#ALBUM`)
-   into `songsDir` and re-scans the library immediately.
+   one-click **Auto-fix**, lets you edit lyrics or nudge timing/pitch per
+   line or syllable, edit raw `.ult` text, and pick **Original (Solo)**,
+   **Duet only**, or **Both Original & Duet** (creating both linked variants
+   with named singers, smart stanza/chorus auto-assignment, and per-line
+   **Singer 1 / Singer 2 / Both** selection).
+5. **Create** — writes the song folder(s) (tagged `#TAGS:Imported`, plus
+   `#COVER` and `#ALBUM`) into `songsDir`, re-scans the library, and
+   broadcasts a live refresh to every connected device so the track appears
+   immediately in Songs and the **Imported tracks** smart playlist.
 
-The wizard needs `yt-dlp` (and `ffmpeg` for audio pitch/BPM analysis) on the
-server — both are bundled in the Docker image.
+The wizard needs `yt-dlp` (and `ffmpeg` for audio pitch/BPM analysis and
+H.264 MP4 normalization) on the server — both are bundled in the Docker
+image.
 
 ## After download
 
-New songs land in `songsDir` and the library re-scans — they appear in
-the Songs tab moments later. Tag lint (★-style prefixes), cover fetch,
-MusicBrainz fix and the media-health jobs all apply to downloaded songs
-like any other.
+New songs land in `songsDir` and the library refreshes automatically across
+all phones — they appear in the Songs tab (and **Imported tracks** smart
+playlist for YouTube imports) moments later. Tag lint (★-style prefixes),
+cover fetch, MusicBrainz fix and the media-health jobs all apply to
+downloaded songs like any other.

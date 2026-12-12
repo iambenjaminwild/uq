@@ -1,14 +1,15 @@
 # HTTP API
 
-Socket.IO carries realtime state (`party`, `usdxNow`, `toast`, `react`,
-`mic`); everything else is plain JSON over HTTP. PIN-gated routes return
-`401`/`403` without a valid `x-host-pin` header.
+Socket.IO carries realtime state (`party`, `usdxNow`, `library:updated`,
+`toast`, `react`, `mic`); everything else is plain JSON over HTTP.
+PIN-gated routes return `401`/`403` without a valid `x-host-pin` header.
 
 ## Library & media
 
 | Route | Notes |
 |---|---|
 | `GET /api/library` · `GET/PUT/DELETE /api/library/:id` | Songs, detail, tag edit, trash |
+| `GET/PUT /api/library/:id/chart` · `POST …/analyze-lyrics` | Read/save full editable metadata, lyrics, pitch & duet `P1`/`P2`/`both` phrases (backs up original `.txt`), or re-scan vocal pitch |
 | `GET /api/library/feat-scan` · `POST …/normalize-artist` | Featuring-artist lint |
 | `GET /api/library-videos` · `POST /api/library-videos/fetch` · `PUT …/enabled` | Video coverage, fetch job, bulk show/hide |
 | `GET /api/library/:id/video-search` · `POST …/video` | Ranked YouTube matches, pick a video |
@@ -16,9 +17,9 @@ Socket.IO carries realtime state (`party`, `usdxNow`, `toast`, `react`,
 | `GET /api/library-backgrounds` · `POST …/fetch` | Background coverage + fetch job |
 | `GET /api/library-albums/fill` · `POST …/fill` | MusicBrainz album-info backfill |
 | `PUT/DELETE /api/library/:id/variants` | Grouped copies (duet/live variants) |
-| `GET /api/lyrics/:id` | Phrase-timed lyric lines `{t, text, part?}` — `part` 1/2 marks duet lines |
+| `GET /api/lyrics/:id` | Timed lyric lines `{t, endT?, text, part?, notes?: [{t, d, text, golden?}]}` — word/syllable timings + duet `part` 1/2/3 (`Both`) |
 | `GET /api/sharecard` | Server-rendered SVG of the last result (share-card lab) |
-| `GET /media/{audio,cover,background,video}/:id` | Streams (Range on audio) |
+| `GET /media/{audio,cover,background,video}/:id` | Streams with Range/`HEAD` support; `/media/video/:id?compat=1` serves cached H.264/AAC/`faststart` MP4 fallback |
 
 ## Artists
 
@@ -31,7 +32,7 @@ Socket.IO carries realtime state (`party`, `usdxNow`, `toast`, `react`,
 
 | Route | Notes |
 |---|---|
-| `GET /api/party` | Full snapshot: queue, votes, players, battle, swaps, open slots |
+| `GET /api/party` | Full snapshot: queue, votes, `nowPlaying`, `nowPlayingAt`, players, battle, swaps, open slots |
 | `POST /api/party/queue` · `DELETE …/:songId` | Add/remove |
 | `POST …/queue/:songId/{move,release,claim}` | Reorder, open a slot, take it |
 | `POST /api/party/swap*` · `…/duetreq*` | Swap / duet-invite propose + answer + cancel |
@@ -39,7 +40,7 @@ Socket.IO carries realtime state (`party`, `usdxNow`, `toast`, `react`,
 | `POST /api/party/battle{,/vote,/cancel,/add}` | Vote battles (2–5 options; `/add` extends a live one) |
 | `POST /api/party/queue/bulk` · `…/queue/clear` · `POST …/requests/:id/approve` | Bulk queue, clear, approval mode |
 | `POST /api/reactions` | Floating emoji for the jumbotron |
-| `POST /api/party/{push,nowplaying,name}` | Playlist push, NP override, voter name |
+| `POST /api/party/{push,nowplaying,name}` | Playlist push, NP override (tracks `nowPlayingAt`), voter name |
 | `POST /api/trivia/start` · `…/answer` | Jumbotron trivia rounds (`kind`: `cover`/`year`/`lyric`) — `party.trivia` carries the round |
 | `POST /api/party/queue/mystery` · `…/mystery-duet` | Server-picked masked queue entries — mystery duet also hides the partner (`???` until start) |
 | `POST /api/party/rate` | Live 1–5 crowd rating while a song plays → `party.crowd` (avg + sparkline series) |
@@ -69,8 +70,8 @@ Socket.IO carries realtime state (`party`, `usdxNow`, `toast`, `react`,
 | Route | Notes |
 |---|---|
 | `GET /api/playlists` + CRUD | `.upl` management |
-| `GET/POST /api/store/*` | Browse, artists, featured, charts, tolerant search (`?edition/language/genre/year/creator` filters), 10s `preview-audio`, download jobs, login, cancel |
-| `GET/POST /api/import/{tools,probe,mb,usdb-txt,download,create}` | YouTube→song importer wizard (PIN) |
+| `GET/POST /api/store/*` | Browse (`browse`, `countries`, `browse-country?country=&mode=usdb\|chart`), artists, featured, charts, tolerant search (`?edition/language/genre/year/creator` filters), 10s `preview-audio`, download jobs, login, cancel |
+| `GET/POST /api/import/{tools,probe,meta,mb,usdb-txt,download,audio/:file,auto-chart,parse-lyrics,create}` | YouTube→song importer wizard (PIN): dual iTunes/MusicBrainz lookup, staged audio stream, synced lyrics + `ffmpeg` BPM/YIN pitch analysis, `duetMode` (`solo`/`duet`/`both`) + `library:updated` broadcast |
 | `POST /api/push/{subscribe,unsubscribe}` · `GET /api/push/key` | Web push (VAPID) |
 | `GET/POST /api/memories*` | Photo-memory bank (lab) |
 | `GET /api/mic/stream` | Phone-mic PCM relay (lab) |

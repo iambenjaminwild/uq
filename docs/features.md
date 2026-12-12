@@ -6,15 +6,16 @@ and the **patched build** from `tools/usdx-patch`.
 | Feature | Stock USDX | Patched USDX | Other needs |
 |---|:---:|:---:|---|
 | Browse/search/filter library | — | — | — |
-| Grid / list / stacked-carousel views | — | — | — |
-| Duet grouping & variants | — | — | — |
-| Audio previews (seek/stream) | — | — | — |
+| Grid / list / stacked-carousel views | — | — | Optional muted music-video overlay on front card |
+| Duet grouping & variants | — | — | Auto-pairs Solo + `[DUET]` copies |
+| Audio previews & word-by-word synced lyrics | — | — | 60fps word sweep + tap-to-seek in Song Info & Now Playing |
+| Browser-compatible video playback | — | — | H.264/AAC/`faststart` + automatic `?compat=1` fallback |
 | Song details, covers, metadata | — | — | — |
 | Media health (NO AUDIO, Find audio, backgrounds, video picker) | — | — | yt-dlp+ffmpeg for fetches |
 | Installable PWA (iOS splash screens) | — | — | — |
 | Vote + queue for guests | — | — | — |
 | `Party Queue.upl` push | ✅ | ✅ | Writable playlists dir |
-| Playlist manager (.upl) | ✅ | ✅ | Writable playlists dir |
+| Playlist manager (.upl) & Smart playlists | ✅ | ✅ | Includes *Imported tracks*, *Duets*, *Sung tonight*, decades |
 | Players, roster, avatars | — | synced into name screen | Patch for on-screen roster |
 | Profiles, history, streaks | ✅ | ✅ | — |
 | Leaderboards & achievements | ✅ | ✅ | — |
@@ -23,22 +24,23 @@ and the **patched build** from `tools/usdx-patch`.
 | Queue swap / claim / release | — | — | — |
 | Autopilot (auto-queue when empty) | — | — | — |
 | Queue ETA | — | — | — |
-| Store downloads (usdb) | ✅ | ✅ | usdb account, yt-dlp+ffmpeg |
+| Store downloads, structured filters & browse by country | ✅ | ✅ | usdb account; 20 markets (USDB catalog + Top 25 charts) |
 | Store previews, tolerant search, offline/resilient downloads | ✅ | ✅ | usdb account |
+| YouTube → Song Importer wizard | ✅ | ✅ | yt-dlp + ffmpeg; auto metadata, synced lyrics, pitch scan, Solo/Duet/Both |
 | Cover art fetch | ✅ | ✅ | Internet |
 | Music video fetch | ✅ | ✅ | yt-dlp+ffmpeg, ~35 MB/song |
 | MusicBrainz fix/metadata | ✅ | ✅ | Internet; Integrations on |
 | Feat. normaliser, library cleanup | ✅ | ✅ | — |
-| Self-update from GitHub releases | ✅ | ✅ | Internet; host PIN to install |
-| Duet-aware sing-along lyrics | ✅ | ✅ | `P1:`/`P2:` markers in the chart |
+| Self-update from GitHub releases | ✅ | ✅ | Redesigned status card; host PIN to install |
+| Duet-aware word-level sing-along lyrics | ✅ | ✅ | `P1:`/`P2:` markers; synced to USDX `pos=` or preview audio |
 | Team mode (red vs blue, pooled scores) | ✅ (labs) | ✅ | Bridge for roster colours |
 | Post-song share card | ✅ (labs) | ✅ | Bridge for live results |
 | Score-reveal push notifications | ✅ | ✅ | Patched USDX score screen |
 | Android app (WebView wrapper) | ✅ | ✅ | APK on each GitHub release |
 | Jumbotron party screen | — | screen-aware slides | Patch for `screen=` |
-| Now-playing sync | — | ✅ | Patch |
+| Now-playing sync & manual preview stage | ✅ (preview) | ✅ (live) | Inline audio sync + word karaoke without USDX; live `pos=` with patch |
 | Live scores + results | — | ✅ | Patch |
-| Phone sing-along (timed lyrics) | — | ✅ | Patch (`pos=`) |
+| Phone sing-along (timed word-by-word lyrics) | ✅ (audio preview) | ✅ (live) | Works with preview audio or patched USDX (`pos=`) |
 | USDX remote (volume/pause/skip/stop/deck) | — | ✅ | Patch + Remote lab |
 | Game-mode remote (medley/duet-shuffle/party/tournament) | — | ✅ | Patch 1.1 + Remote lab |
 | Remote song start (begins the deck song) | — | ✅ | Patch 1.2 (`action=start`) |
