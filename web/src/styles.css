@@ -5430,3 +5430,198 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   background: linear-gradient(135deg, #ec4899, #a855f7, #38bdf8);
   margin-right: 0;
 }
+
+/* ---------- v0.1.23: Pre-play Solo/Duet Toggle, Queue Auto-Play & Phone Filters ---------- */
+.stage-queue-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.22), rgba(236, 72, 153, 0.16));
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  margin-bottom: 10px;
+}
+.stage-queue-banner-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.stage-queue-banner-info strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stage-preplay-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.stage-format-toggle {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  gap: 3px;
+}
+.stage-format-toggle button {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  padding: 7px 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.16s, color 0.16s, transform 0.12s;
+}
+.stage-format-toggle button.active {
+  background: linear-gradient(135deg, #ec4899, #8b5cf6);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(236, 72, 153, 0.35);
+}
+.stage-format-toggle.compact {
+  width: 100%;
+  margin-bottom: 6px;
+}
+.stage-format-toggle.compact button {
+  flex: 1;
+  justify-content: center;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.stage-tv-singer-picks {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.stage-tv-singer-picks select {
+  background: rgba(15, 23, 42, 0.88);
+  color: #fff;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.stage-solo-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.stage-queue-next-card {
+  width: min(760px, 100%);
+  margin: 14px auto;
+  padding: 16px 20px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.22), rgba(15, 23, 42, 0.85));
+  border: 1.5px solid rgba(168, 85, 247, 0.55);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  text-align: left;
+}
+.stage-queue-next-card.phone {
+  width: 100%;
+  margin: 0;
+  padding: 14px;
+}
+.stage-queue-next-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+.stage-queue-next-thumb {
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 20px;
+}
+.stage-queue-next-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* Phone Search + Expandable Filter Panel + Pagination */
+.stage-phone-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.stage-phone-search-row input {
+  flex: 1;
+  min-width: 0;
+}
+.stage-phone-filters-box {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--bg2, rgba(255, 255, 255, 0.05));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+}
+.stage-phone-filters-box label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.stage-phone-filters-box select {
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 9px;
+  font-size: 13px;
+  background: var(--bg, #0f172a);
+  color: var(--text, #fff);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.15));
+}
+.stage-phone-count-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+  padding: 0 2px;
+}
+.stage-phone-more-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 4px 16px;
+  flex-wrap: wrap;
+}
+

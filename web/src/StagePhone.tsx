@@ -3,6 +3,7 @@ import {
   api,
   mediaUrl,
   type PartyState,
+  type QueueItem,
   type Song,
   type StageMicMode,
   type StageMode,
@@ -71,10 +72,17 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // Song select remote + UQ Queue integration
+  // Song select remote + UQ Queue integration + rich filters
   const [browseTab, setBrowseTab] = useState<'browse' | 'queue'>('browse');
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<'all' | 'duets' | 'imported'>('all');
+  const [filter, setFilter] = useState<'all' | 'duets' | 'solos' | 'video' | 'imported'>('all');
+  const [genreFilter, setGenreFilter] = useState('');
+  const [langFilter, setLangFilter] = useState('');
+  const [decadeFilter, setDecadeFilter] = useState('');
+  const [sortBy, setSortBy] = useState<'title' | 'artist' | 'year' | 'newest'>('title');
+  const [showFilters, setShowFilters] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(150);
+  const [playFormat, setPlayFormat] = useState<'solo' | 'duet'>('solo');
   const [singer1Id, setSinger1Id] = useState('');
   const [singer2Id, setSinger2Id] = useState('');
   const [queuedNotice, setQueuedNotice] = useState('');
@@ -294,24 +302,92 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     }
   };
 
+  const allPlayableSongs = useMemo(() => songs.filter(s => s.hasAudio), [songs]);
+
+  const filterOptions = useMemo(() => {
+    const genres = new Set<string>();
+    const langs = new Set<string>();
+    const decades = new Set<string>();
+    for (const s of allPlayableSongs) {
+      if (s.genre) {
+        for (const g of s.genre.split(/[,;/]/).map(x => x.trim()).filter(Boolean)) genres.add(g);
+      }
+      if (s.languages?.length) {
+        for (const l of s.languages) if (l) langs.add(l);
+      } else if (s.language) {
+        langs.add(s.language);
+      }
+      const yr = parseInt(s.year || '', 10);
+      if (yr >= 1950 && yr <= 2039) decades.add(`${Math.floor(yr / 10) * 10}s`);
+    }
+    return {
+      genres: [...genres].sort((a, b) => a.localeCompare(b)),
+      langs: [...langs].sort((a, b) => a.localeCompare(b)),
+      decades: [...decades].sort((a, b) => b.localeCompare(a)),
+    };
+  }, [allPlayableSongs]);
+
+  const activeFilterCount = (filter !== 'all' ? 1 : 0)
+    + (genreFilter ? 1 : 0)
+    + (langFilter ? 1 : 0)
+    + (decadeFilter ? 1 : 0)
+    + (sortBy !== 'title' ? 1 : 0);
+
   const playableSongs = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return songs.filter(s => {
-      if (!s.hasAudio) return false;
+    const list = allPlayableSongs.filter(s => {
       if (filter === 'duets' && !s.duet) return false;
+      if (filter === 'solos' && s.duet) return false;
+      if (filter === 'video' && !s.hasVideo) return false;
       if (filter === 'imported' && !s.tags.some(t => t.toLowerCase() === 'imported')) return false;
+      if (genreFilter && !(s.genre || '').toLowerCase().includes(genreFilter.toLowerCase())) return false;
+      if (langFilter) {
+        const hasLang = (s.languages?.length ? s.languages : [s.language]).some(
+          l => l && l.toLowerCase() === langFilter.toLowerCase(),
+        );
+        if (!hasLang) return false;
+      }
+      if (decadeFilter) {
+        const yr = parseInt(s.year || '', 10);
+        const targetDec = parseInt(decadeFilter, 10);
+        if (!yr || Math.floor(yr / 10) * 10 !== targetDec) return false;
+      }
       if (q) {
-        const hay = `${s.title} ${s.artist} ${s.album} ${s.genre}`.toLowerCase();
+        const hay = `${s.title} ${s.artist} ${s.album} ${s.genre} ${s.year} ${s.language}`.toLowerCase();
         if (!q.split(/\s+/).every(term => hay.includes(term))) return false;
       }
       return true;
     });
-  }, [songs, query, filter]);
+    const sorted = [...list];
+    if (sortBy === 'artist') {
+      sorted.sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title));
+    } else if (sortBy === 'year') {
+      sorted.sort((a, b) => (parseInt(b.year || '0', 10) || 0) - (parseInt(a.year || '0', 10) || 0) || a.title.localeCompare(b.title));
+    } else if (sortBy === 'newest') {
+      sorted.sort((a, b) => (b.modified || 0) - (a.modified || 0));
+    } else {
+      sorted.sort((a, b) => a.title.localeCompare(b.title));
+    }
+    return sorted;
+  }, [allPlayableSongs, query, filter, genreFilter, langFilter, decadeFilter, sortBy]);
+
+  // Reset pagination whenever search or filters change
+  useEffect(() => {
+    setVisibleCount(150);
+  }, [query, filter, genreFilter, langFilter, decadeFilter, sortBy]);
 
   const focusedSong = useMemo(() => {
     const id = stage?.carousel.songId;
-    return (id ? playableSongs.find(s => s.id === id) : null) ?? playableSongs[0] ?? null;
-  }, [playableSongs, stage?.carousel.songId]);
+    return (id ? playableSongs.find(s => s.id === id) ?? allPlayableSongs.find(s => s.id === id) : null) ?? playableSongs[0] ?? null;
+  }, [playableSongs, allPlayableSongs, stage?.carousel.songId]);
+
+  // Smart default for Solo vs Duet whenever focused song or game mode changes (always user-toggleable)
+  useEffect(() => {
+    const hasTwoPlayers = (stage?.players.length ?? 0) > 1;
+    const modeWantsTwo = stage?.mode === 'duets' || stage?.mode === 'duel';
+    const songIsDuet = !!focusedSong?.duet;
+    setPlayFormat(hasTwoPlayers && (modeWantsTwo || songIsDuet) ? 'duet' : 'solo');
+  }, [focusedSong?.id, focusedSong?.duet, stage?.mode, stage?.players.length]);
 
   const mirrorToTv = (patch: { songId?: string | null; query?: string; filter?: 'all' | 'duets' | 'imported' }) => {
     getSocket().emit('stage:carousel', {
@@ -347,21 +423,44 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     return null;
   }, [stage?.tournament]);
 
-  const launchSelectedSong = (songOverride?: Song) => {
+  const launchSelectedSong = (songOverride?: Song, formatOverride?: 'solo' | 'duet') => {
     const target = songOverride ?? focusedSong;
     if (!target || !stage) return;
     if (activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2) {
       void api.stageTournamentStartMatch({ matchId: activeTournamentMatch.id, songId: target.id });
       return;
     }
-    const wantTwo = stage.mode === 'duets' || stage.mode === 'duel' || stage.mode === 'battle' || (target.duet && !!singer2Id);
+    const fmt = formatOverride ?? playFormat;
+    const wantTwo = fmt === 'duet' && stage.players.length > 1;
     const p1 = stage.players.find(p => p.id === singer1Id) ?? me ?? stage.players[0];
-    const p2 = wantTwo ? stage.players.find(p => p.id === singer2Id && p.id !== p1?.id) : null;
+    const p2 = wantTwo
+      ? (stage.players.find(p => p.id === singer2Id && p.id !== p1?.id)
+        ?? stage.players.find(p => p.id !== p1?.id) ?? null)
+      : null;
     const singers = [
       ...(p1 ? [{ playerId: p1.id, name: p1.name, color: p1.color, avatar: p1.avatar, avatarUrl: p1.avatarUrl, part: 1 as const, micMode: p1.micMode }] : []),
       ...(p2 ? [{ playerId: p2.id, name: p2.name, color: p2.color, avatar: p2.avatar, avatarUrl: p2.avatarUrl, part: 2 as const, micMode: p2.micMode }] : []),
     ];
     void api.stageStart({ songId: target.id, singers, difficulty: stage.difficulty });
+  };
+
+  const launchQueuedItem = async (item: QueueItem) => {
+    if (!stage) return;
+    const song = item.song ?? songs.find(s => s.id === item.songId) ?? null;
+    if (!song) return;
+    try { await api.queueRemove(item.songId); } catch { /* ignore */ }
+    const norm = (v?: string | null) => (v || '').trim().toLowerCase();
+    const p1 = stage.players.find(p => norm(p.name) === norm(item.addedBy)) ?? me ?? stage.players[0];
+    const partner = item.duetPartner
+      ? stage.players.find(p => p.id !== p1?.id && norm(p.name) === norm(item.duetPartner))
+      : null;
+    const wantTwo = !!partner || ((stage.mode === 'duets' || stage.mode === 'duel' || !!song.duet) && stage.players.length > 1);
+    const p2 = wantTwo ? (partner ?? stage.players.find(p => p.id !== p1?.id) ?? null) : null;
+    const singers = [
+      ...(p1 ? [{ playerId: p1.id, name: p1.name, color: p1.color, avatar: p1.avatar, avatarUrl: p1.avatarUrl, part: 1 as const, micMode: p1.micMode }] : []),
+      ...(p2 ? [{ playerId: p2.id, name: p2.name, color: p2.color, avatar: p2.avatar, avatarUrl: p2.avatarUrl, part: 2 as const, micMode: p2.micMode }] : []),
+    ];
+    await api.stageStart({ songId: song.id, singers, difficulty: stage.difficulty });
   };
 
   // Pitch tuning delta (semitones) vs current target note for live phone guide
@@ -1106,49 +1205,71 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             <div className="stage-phone-song-list">
               {queueItems.length === 0 ? (
                 <div className="notice" style={{ textAlign: 'center', marginTop: 12 }}>
-                  Queue is empty — tap <strong>+ Queue</strong> on any song while browsing!
+                  Queue is empty — tap <strong>+</strong> on any song while browsing to schedule it!
                 </div>
-              ) : queueItems.map((q, idx) => {
-                const song = q.song ?? songs.find(s => s.id === q.songId) ?? null;
-                return (
-                  <div key={`${q.songId}-${q.addedAt}-${idx}`} className="stage-phone-song-row">
-                    <span className="stage-queue-num">{idx + 1}</span>
-                    <span className="grow">
-                      <strong>{q.mystery ? '??? Mystery Song' : (song?.title ?? 'Song')}</strong>
-                      <span className="muted small">
-                        {q.mystery ? 'Hidden until play' : (song?.artist ?? '')} · Added by {q.addedBy}
-                      </span>
-                    </span>
-                    {song && (
-                      <button
-                        type="button"
-                        className="btn small primary"
-                        onClick={() => launchSelectedSong(song)}
-                      >
-                        <i className="bi bi-mic-fill" /> Sing
-                      </button>
-                    )}
+              ) : (
+                <>
+                  <div className="notice" style={{ fontSize: 12, textAlign: 'center', marginBottom: 6 }}>
+                    <i className="bi bi-clock-history" /> Songs in the Queue auto-schedule after each performance!
                   </div>
-                );
-              })}
+                  {queueItems.map((q, idx) => {
+                    const song = q.song ?? songs.find(s => s.id === q.songId) ?? null;
+                    return (
+                      <div key={`${q.songId}-${q.addedAt}-${idx}`} className="stage-phone-song-row">
+                        <span className="stage-queue-num">{idx + 1}</span>
+                        <span className="grow">
+                          <strong>{q.mystery ? '??? Mystery Song' : (song?.title ?? 'Song')}</strong>
+                          <span className="muted small">
+                            {q.mystery ? 'Hidden until play' : (song?.artist ?? '')} · Added by {q.addedBy}
+                            {q.duetPartner ? ` + ${q.duetPartner}` : ''}
+                          </span>
+                        </span>
+                        {song && (
+                          <button
+                            type="button"
+                            className="btn small primary"
+                            onClick={() => void launchQueuedItem(q)}
+                          >
+                            <i className="bi bi-mic-fill" /> Sing
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </>
+              )}
             </div>
           ) : (
             <>
               <div className="stage-phone-search">
-                <input
-                  type="search"
-                  placeholder="Search UQ library (glides TV carousel)…"
-                  value={query}
-                  onChange={e => {
-                    const next = e.target.value;
-                    setQuery(next);
-                    mirrorToTv({ query: next });
-                  }}
-                />
+                <div className="stage-phone-search-row">
+                  <input
+                    type="search"
+                    placeholder={`Search all ${allPlayableSongs.length.toLocaleString()} songs…`}
+                    value={query}
+                    onChange={e => {
+                      const next = e.target.value;
+                      setQuery(next);
+                      mirrorToTv({ query: next });
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className={`btn small${showFilters || activeFilterCount > 0 ? ' primary' : ''}`}
+                    onClick={() => setShowFilters(v => !v)}
+                    aria-label="Filter songs"
+                  >
+                    <i className="bi bi-sliders" />
+                    {activeFilterCount > 0 ? ` ${activeFilterCount}` : ''}
+                  </button>
+                </div>
+
                 <div className="stage-phone-mode-list">
                   {([
                     ['all', 'All'],
                     ['duets', 'Duets'],
+                    ['solos', 'Solos'],
+                    ['video', 'Video'],
                     ['imported', 'Imported'],
                   ] as const).map(([f, lbl]) => (
                     <button
@@ -1157,7 +1278,8 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                       className={`chip${filter === f ? ' active' : ''}`}
                       onClick={() => {
                         setFilter(f);
-                        mirrorToTv({ filter: f });
+                        if (f === 'all' || f === 'duets' || f === 'imported') mirrorToTv({ filter: f });
+                        else mirrorToTv({ filter: 'all' });
                       }}
                     >
                       {lbl}
@@ -1173,40 +1295,154 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                     </button>
                   )}
                 </div>
+
+                {showFilters && (
+                  <div className="stage-phone-filters-box">
+                    <label>
+                      <span>Genre</span>
+                      <select value={genreFilter} onChange={e => setGenreFilter(e.target.value)}>
+                        <option value="">All Genres</option>
+                        {filterOptions.genres.map(g => <option key={g} value={g}>{g}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      <span>Language</span>
+                      <select value={langFilter} onChange={e => setLangFilter(e.target.value)}>
+                        <option value="">All Languages</option>
+                        {filterOptions.langs.map(l => <option key={l} value={l}>{l}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      <span>Decade</span>
+                      <select value={decadeFilter} onChange={e => setDecadeFilter(e.target.value)}>
+                        <option value="">All Years</option>
+                        {filterOptions.decades.map(d => <option key={d} value={d}>{d}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      <span>Sort By</span>
+                      <select value={sortBy} onChange={e => setSortBy(e.target.value as 'title' | 'artist' | 'year' | 'newest')}>
+                        <option value="title">Title (A–Z)</option>
+                        <option value="artist">Artist (A–Z)</option>
+                        <option value="year">Year (Newest)</option>
+                        <option value="newest">Recently Added</option>
+                      </select>
+                    </label>
+                    {activeFilterCount > 0 && (
+                      <button
+                        type="button"
+                        className="btn small"
+                        style={{ gridColumn: '1 / -1', justifyContent: 'center' }}
+                        onClick={() => {
+                          setFilter('all');
+                          setGenreFilter('');
+                          setLangFilter('');
+                          setDecadeFilter('');
+                          setSortBy('title');
+                          mirrorToTv({ filter: 'all' });
+                        }}
+                      >
+                        <i className="bi bi-x-circle" /> Clear all filters
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="stage-phone-count-row muted small">
+                  <span>
+                    Showing <strong>{Math.min(visibleCount, playableSongs.length).toLocaleString()}</strong> of{' '}
+                    <strong>{playableSongs.length.toLocaleString()}</strong> songs
+                    {playableSongs.length !== allPlayableSongs.length ? ` (${allPlayableSongs.length.toLocaleString()} total)` : ''}
+                  </span>
+                  {playableSongs.length > visibleCount && (
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={() => setVisibleCount(playableSongs.length)}
+                    >
+                      Show all
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="stage-phone-song-list">
-                {playableSongs.slice(0, 120).map(s => {
-                  const active = focusedSong?.id === s.id;
-                  const cov = s.hasCover ? mediaUrl(s.id, 'cover') : null;
-                  return (
-                    <div
-                      key={s.id}
-                      className={`stage-phone-song-row${active ? ' active' : ''}`}
-                      onClick={() => mirrorToTv({ songId: s.id })}
-                    >
-                      {cov ? (
-                        <img src={cov} alt="" className="stage-phone-song-thumb" />
-                      ) : (
-                        <span className="stage-phone-song-thumb ph"><i className="bi bi-music-note" /></span>
-                      )}
-                      <span className="grow">
-                        <strong>{s.title}</strong>
-                        <span className="muted small">{s.artist}{s.year ? ` · ${s.year}` : ''}</span>
-                      </span>
-                      {s.duet && <span className="badge duet">DUET</span>}
-                      {active && <span className="stage-on-tv-tag">ON TV</span>}
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        title="Add to UQ Queue"
-                        onClick={e => { e.stopPropagation(); void addToUqQueue(s); }}
-                      >
-                        <i className="bi bi-plus-circle" />
-                      </button>
-                    </div>
-                  );
-                })}
+                {playableSongs.length === 0 ? (
+                  <div className="notice" style={{ textAlign: 'center', marginTop: 12 }}>
+                    No songs match those filters.
+                    {(query || activeFilterCount > 0) && (
+                      <div style={{ marginTop: 8 }}>
+                        <button
+                          type="button"
+                          className="btn small"
+                          onClick={() => {
+                            setQuery('');
+                            setFilter('all');
+                            setGenreFilter('');
+                            setLangFilter('');
+                            setDecadeFilter('');
+                            setSortBy('title');
+                            mirrorToTv({ query: '', filter: 'all' });
+                          }}
+                        >
+                          Reset search &amp; filters
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    {playableSongs.slice(0, visibleCount).map(s => {
+                      const active = focusedSong?.id === s.id;
+                      const cov = s.hasCover ? mediaUrl(s.id, 'cover') : null;
+                      return (
+                        <div
+                          key={s.id}
+                          className={`stage-phone-song-row${active ? ' active' : ''}`}
+                          onClick={() => mirrorToTv({ songId: s.id })}
+                        >
+                          {cov ? (
+                            <img src={cov} alt="" className="stage-phone-song-thumb" loading="lazy" />
+                          ) : (
+                            <span className="stage-phone-song-thumb ph"><i className="bi bi-music-note" /></span>
+                          )}
+                          <span className="grow">
+                            <strong>{s.title}</strong>
+                            <span className="muted small">{s.artist}{s.year ? ` · ${s.year}` : ''}</span>
+                          </span>
+                          {s.duet && <span className="badge duet">DUET</span>}
+                          {active && <span className="stage-on-tv-tag">ON TV</span>}
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Add to UQ Queue"
+                            onClick={e => { e.stopPropagation(); void addToUqQueue(s); }}
+                          >
+                            <i className="bi bi-plus-circle" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                    {playableSongs.length > visibleCount && (
+                      <div className="stage-phone-more-bar">
+                        <button
+                          type="button"
+                          className="btn small"
+                          onClick={() => setVisibleCount(v => v + 150)}
+                        >
+                          Load +150 more ({(playableSongs.length - visibleCount).toLocaleString()} left)
+                        </button>
+                        <button
+                          type="button"
+                          className="btn small primary"
+                          onClick={() => setVisibleCount(playableSongs.length)}
+                        >
+                          Show all {playableSongs.length.toLocaleString()}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             </>
           )}
@@ -1214,25 +1450,45 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
           {focusedSong && browseTab === 'browse' && (
             <div className="stage-phone-launch-bar">
               {!activeTournamentMatch && (
-                <div className="stage-phone-launch-singers">
-                  <label>
-                    <span>Singer 1</span>
-                    <select value={singer1Id} onChange={e => setSinger1Id(e.target.value)}>
-                      {stage.players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    </select>
-                  </label>
-                  {(stage.mode === 'duets' || stage.mode === 'duel' || stage.mode === 'battle' || focusedSong.duet) && stage.players.length > 1 && (
+                <>
+                  {stage.players.length > 1 && (
+                    <div className="stage-format-toggle compact" role="group" aria-label="Solo or Duet">
+                      <button
+                        type="button"
+                        className={playFormat === 'solo' ? 'active' : ''}
+                        onClick={() => setPlayFormat('solo')}
+                      >
+                        <i className="bi bi-person-fill" /> Solo (1P)
+                      </button>
+                      <button
+                        type="button"
+                        className={playFormat === 'duet' ? 'active' : ''}
+                        onClick={() => setPlayFormat('duet')}
+                      >
+                        <i className="bi bi-people-fill" />{' '}
+                        {focusedSong.duet ? 'Split Duet (P1/P2)' : '2P Shared'}
+                      </button>
+                    </div>
+                  )}
+                  <div className="stage-phone-launch-singers">
                     <label>
-                      <span>Singer 2</span>
-                      <select value={singer2Id} onChange={e => setSinger2Id(e.target.value)}>
-                        <option value="">Solo</option>
-                        {stage.players.filter(p => p.id !== singer1Id).map(p => (
-                          <option key={p.id} value={p.id}>{p.name}</option>
-                        ))}
+                      <span>{playFormat === 'duet' && stage.players.length > 1 ? 'Singer 1 (P1)' : 'Singer'}</span>
+                      <select value={singer1Id} onChange={e => setSinger1Id(e.target.value)}>
+                        {stage.players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                       </select>
                     </label>
-                  )}
-                </div>
+                    {playFormat === 'duet' && stage.players.length > 1 && (
+                      <label>
+                        <span>Singer 2 (P2)</span>
+                        <select value={singer2Id} onChange={e => setSinger2Id(e.target.value)}>
+                          {stage.players.filter(p => p.id !== singer1Id).map(p => (
+                            <option key={p.id} value={p.id}>{p.name}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                </>
               )}
               <button
                 type="button"
@@ -1241,7 +1497,11 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                 onClick={() => launchSelectedSong()}
               >
                 <i className="bi bi-mic-fill" />{' '}
-                {activeTournamentMatch ? `Duel on “${focusedSong.title}”!` : `Sing “${focusedSong.title}” on TV!`}
+                {activeTournamentMatch
+                  ? `Duel on “${focusedSong.title}”!`
+                  : playFormat === 'duet' && stage.players.length > 1
+                    ? `${focusedSong.duet ? 'Sing Duet' : 'Sing 2P'}: “${focusedSong.title}”`
+                    : `Sing Solo: “${focusedSong.title}”`}
               </button>
             </div>
           )}
@@ -1409,6 +1669,40 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               </div>
             </div>
           )}
+
+          {!stage?.tournament && queueItems.length > 0 && (() => {
+            const nextQ = queueItems[0];
+            const nextSong = nextQ.song ?? songs.find(s => s.id === nextQ.songId) ?? null;
+            return (
+              <div className="stage-queue-next-card phone">
+                <div className="stage-eyebrow">UP NEXT IN QUEUE ({queueItems.length}) · AUTO-PLAYING ON TV</div>
+                <div className="stage-queue-next-row">
+                  {nextSong?.hasCover ? (
+                    <img src={mediaUrl(nextSong.id, 'cover')} alt="" className="stage-queue-next-thumb" />
+                  ) : (
+                    <span className="stage-queue-next-thumb ph"><i className="bi bi-music-note-beamed" /></span>
+                  )}
+                  <div className="grow" style={{ minWidth: 0 }}>
+                    <strong>{nextQ.mystery ? '??? Mystery Song' : (nextSong?.title ?? 'Queued Song')}</strong>
+                    <span className="muted small">
+                      {nextQ.mystery ? 'Hidden until play' : (nextSong?.artist ?? '')} · {nextQ.addedBy}
+                      {nextQ.duetPartner ? ` + ${nextQ.duetPartner}` : ''}
+                    </span>
+                  </div>
+                </div>
+                {isVip && nextSong && (
+                  <button
+                    type="button"
+                    className="stage-big-btn gold"
+                    style={{ width: '100%', justifyContent: 'center', marginTop: 8 }}
+                    onClick={() => void launchQueuedItem(nextQ)}
+                  >
+                    <i className="bi bi-play-fill" /> Play Next Now
+                  </button>
+                )}
+              </div>
+            );
+          })()}
 
           {isVip ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

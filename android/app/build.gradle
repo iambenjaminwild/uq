@@ -11,8 +11,8 @@ android {
         applicationId 'uk.co.benjaminwild.ultraqueue'
         minSdk 24
         targetSdk 34
-        versionCode 6
-        versionName '0.1.22'
+        versionCode 7
+        versionName '0.1.23'
     }
 
     compileOptions {

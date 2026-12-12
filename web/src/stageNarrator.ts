@@ -248,4 +248,13 @@ export const TONY_QUIPS = {
     "Pitch bars are back! How did your ears hold up?",
     "Guides restored! Nice survival!",
   ]),
+
+  queueUpNext: (title: string, artist: string, singer?: string) => pick([
+    singer
+      ? `Up next from the queue: "${title}" by ${artist}, requested by ${singer}! Get ready!`
+      : `Up next from the queue: "${title}" by ${artist}! Step right up!`,
+    singer
+      ? `${singer}, you're on deck with "${title}" by ${artist}!`
+      : `Next in the queue: "${title}" by ${artist}!`,
+  ]),
 };

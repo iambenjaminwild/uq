@@ -3,6 +3,8 @@ import {
   api,
   cleanName,
   mediaUrl,
+  type PartyState,
+  type QueueItem,
   type Song,
   type StageDifficulty,
   type StageMode,
@@ -151,6 +153,13 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
   const [introStep, setIntroStep] = useState(0);
   const [introSeen, setIntroSeen] = useState(false);
 
+  const [party, setParty] = useState<PartyState | null>(null);
+  const [playFormat, setPlayFormat] = useState<'solo' | 'duet'>('solo');
+  const [tvSinger1Id, setTvSinger1Id] = useState('');
+  const [tvSinger2Id, setTvSinger2Id] = useState('');
+  const [queueAutoSecs, setQueueAutoSecs] = useState<number | null>(null);
+  const [queueAutoPaused, setQueueAutoPaused] = useState(false);
+
   const localMicRef = useRef<[PitchReading, PitchReading]>([EMPTY_PITCH, EMPTY_PITCH]);
   const micHandlesRef = useRef<MicCaptureHandle[]>([]);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -238,13 +247,15 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     }
   }, [stage?.settings?.narratorEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Open TV Stage session and subscribe to live room state
+  // Open TV Stage session and subscribe to live room state + UQ Party Queue
   useEffect(() => {
     api.stageOpenTv().then(setStage).catch(() => {
       api.stageState().then(setStage).catch(() => {});
     });
+    api.party().then(setParty).catch(() => {});
     const sock = getSocket();
     const onState = (st: StageState) => setStage(st);
+    const onParty = (p: PartyState) => setParty(p);
     const onRemoteMicTest = (msg: { slot?: 1 | 2; enabled?: boolean; from?: string }) => {
       setTestFeedback(!!msg.enabled);
       if (msg.enabled) {
@@ -255,9 +266,11 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
       }
     };
     sock.on('stage:state', onState);
+    sock.on('party', onParty);
     sock.on('stage:test-mic', onRemoteMicTest);
     return () => {
       sock.off('stage:state', onState);
+      sock.off('party', onParty);
       sock.off('stage:test-mic', onRemoteMicTest);
       stopNarrator();
     };
@@ -576,14 +589,100 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     return null;
   }, [stage?.tournament]);
 
-  const launchSelectedSong = useCallback((songId: string) => {
+  // Default Solo vs Duet choice when highlighted song or mode changes
+  useEffect(() => {
+    if (!stage) return;
+    const defaultDuet = stage.mode === 'duets' || stage.mode === 'duel' || !!frontSong?.duet;
+    setPlayFormat(defaultDuet && stage.players.length >= 2 ? 'duet' : (stage.mode === 'duets' || stage.mode === 'duel') ? 'duet' : 'solo');
+  }, [frontSong?.id, frontSong?.duet, stage?.mode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Keep TV singer dropdowns synced with room players
+  useEffect(() => {
+    const pls = stage?.players ?? [];
+    if (!pls.length) return;
+    if (!tvSinger1Id || !pls.some(p => p.id === tvSinger1Id)) setTvSinger1Id(pls[0].id);
+    if ((!tvSinger2Id || !pls.some(p => p.id === tvSinger2Id) || tvSinger2Id === tvSinger1Id) && pls.length >= 2) {
+      const alt = pls.find(p => p.id !== (tvSinger1Id || pls[0].id));
+      setTvSinger2Id(alt?.id ?? '');
+    }
+  }, [stage?.players, tvSinger1Id, tvSinger2Id]);
+
+  const partyQueue = useMemo(() => {
+    const q = party?.queue ?? [];
+    return q
+      .map(item => ({ item, song: item.song ?? songs.find(s => s.id === item.songId) ?? null }))
+      .filter((x): x is { item: QueueItem; song: Song } => !!x.song && x.song.hasAudio);
+  }, [party?.queue, songs]);
+
+  const nextQueued = partyQueue[0] ?? null;
+
+  const launchSelectedSong = useCallback((songId: string, overrideFormat?: 'solo' | 'duet') => {
     previewAudioRef.current?.pause();
     if (activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2) {
       void api.stageTournamentStartMatch({ matchId: activeTournamentMatch.id, songId });
-    } else {
-      void api.stageStart({ songId });
+      return;
     }
-  }, [activeTournamentMatch]);
+    const fmt = overrideFormat ?? playFormat;
+    const pls = stage?.players ?? [];
+    const p1 = pls.find(p => p.id === tvSinger1Id) ?? pls[0];
+    const p2 = fmt === 'duet'
+      ? (pls.find(p => p.id === tvSinger2Id && p.id !== p1?.id) ?? pls.find(p => p.id !== p1?.id))
+      : null;
+    const singers = [
+      ...(p1 ? [{ playerId: p1.id, name: p1.name, color: p1.color, avatar: p1.avatar, avatarUrl: p1.avatarUrl, part: 1 as const, micMode: p1.micMode }] : []),
+      ...(p2 ? [{ playerId: p2.id, name: p2.name, color: p2.color, avatar: p2.avatar, avatarUrl: p2.avatarUrl, part: 2 as const, micMode: p2.micMode }] : []),
+    ];
+    void api.stageStart({ songId, singers: singers.length ? singers : undefined });
+  }, [activeTournamentMatch, playFormat, stage?.players, tvSinger1Id, tvSinger2Id]);
+
+  const launchNextQueuedSong = useCallback(async () => {
+    if (!nextQueued) return;
+    setQueueAutoSecs(null);
+    previewAudioRef.current?.pause();
+    const { item, song } = nextQueued;
+    // Pop from UQ Queue so it isn't re-played twice
+    await api.queueRemove(item.songId).catch(() => {});
+    const pls = stage?.players ?? [];
+    const findPlayer = (nm?: string) => nm
+      ? pls.find(p => p.name.toLowerCase() === nm.trim().toLowerCase())
+      : undefined;
+    const p1 = findPlayer(item.addedBy) ?? pls[0];
+    const wantTwo = !!item.duetPartner || (song.duet && pls.length >= 2);
+    const p2 = wantTwo
+      ? (findPlayer(item.duetPartner) ?? pls.find(p => p.id !== p1?.id))
+      : null;
+    const singers = [
+      ...(p1 ? [{ playerId: p1.id, name: p1.name, color: p1.color, avatar: p1.avatar, avatarUrl: p1.avatarUrl, part: 1 as const, micMode: p1.micMode }] : []),
+      ...(p2 ? [{ playerId: p2.id, name: p2.name, color: p2.color, avatar: p2.avatar, avatarUrl: p2.avatarUrl, part: 2 as const, micMode: p2.micMode }] : []),
+    ];
+    void api.stageStart({ songId: song.id, singers: singers.length ? singers : undefined });
+  }, [nextQueued, stage?.players]);
+
+  // Automatic 10-second Queue Scheduler on Results when UQ Queue has songs waiting!
+  const nextQueuedId = nextQueued?.item.songId ?? null;
+  useEffect(() => {
+    if (stage?.phase !== 'results' || !nextQueued || stage.tournament) {
+      setQueueAutoSecs(null);
+      setQueueAutoPaused(false);
+      return;
+    }
+    setQueueAutoPaused(false);
+    setQueueAutoSecs(10);
+    const announceTimer = window.setTimeout(() => {
+      speakTony(TONY_QUIPS.queueUpNext(nextQueued.song.title, nextQueued.song.artist, nextQueued.item.addedBy), 'hype');
+    }, 3600);
+    return () => window.clearTimeout(announceTimer);
+  }, [stage?.phase, nextQueuedId, stage?.tournament]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (stage?.phase !== 'results' || queueAutoSecs === null || queueAutoPaused || !nextQueued) return;
+    if (queueAutoSecs <= 0) {
+      void launchNextQueuedSong();
+      return;
+    }
+    const t = window.setTimeout(() => setQueueAutoSecs(s => (s !== null ? s - 1 : null)), 1000);
+    return () => window.clearTimeout(t);
+  }, [stage?.phase, queueAutoSecs, queueAutoPaused, nextQueued, launchNextQueuedSong]);
 
   const narratorPickSong = () => {
     if (!playableSongs.length) return;
@@ -1437,15 +1536,86 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                 })}
               </div>
 
+              {nextQueued && (
+                <div className="stage-queue-banner">
+                  <div className="stage-queue-banner-info">
+                    <span className="stage-chip active">📋 QUEUE ({partyQueue.length})</span>
+                    <strong>{nextQueued.song.title}</strong>
+                    <span className="muted">
+                      — {nextQueued.song.artist} · for <b>{nextQueued.item.addedBy}</b>
+                      {nextQueued.item.duetPartner ? ` & ${nextQueued.item.duetPartner}` : ''}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="stage-hdr-btn active"
+                    onClick={() => void launchNextQueuedSong()}
+                  >
+                    <i className="bi bi-play-fill" /> Play Queued Now
+                  </button>
+                </div>
+              )}
+
               {frontSong && (
                 <div className="stage-front-meta">
-                  <h2>{frontSong.title}</h2>
+                  <h2>
+                    {frontSong.title}
+                    {frontSong.duet
+                      ? <span className="stage-duet-tag">SPLIT DUET</span>
+                      : <span className="stage-solo-tag">SOLO / SHARED</span>}
+                  </h2>
                   <div className="stage-front-artist">
                     {frontSong.artist}
                     {[frontSong.year, frontSong.genre, frontSong.language].filter(Boolean).length > 0 && (
                       <span> · {[frontSong.year, frontSong.genre, frontSong.language].filter(Boolean).join(' · ')}</span>
                     )}
                   </div>
+
+                  {/* Pre-play Solo vs Duet / 2-Player choice & Singer Picker */}
+                  {!activeTournamentMatch && (
+                    <div className="stage-preplay-bar">
+                      <div className="stage-format-toggle" role="group" aria-label="Solo or Duet">
+                        <button
+                          type="button"
+                          className={`stage-chip${playFormat === 'solo' ? ' active' : ''}`}
+                          onClick={() => setPlayFormat('solo')}
+                        >
+                          🎤 Solo (1 Player)
+                        </button>
+                        <button
+                          type="button"
+                          className={`stage-chip${playFormat === 'duet' ? ' active' : ''}`}
+                          onClick={() => setPlayFormat('duet')}
+                        >
+                          {frontSong.duet ? '👥 Split Duet (P1 & P2)' : '⚡ 2-Player Shared'}
+                        </button>
+                      </div>
+
+                      {stage.players.length > 0 && (
+                        <div className="stage-tv-singer-picks">
+                          <label>
+                            <span>{playFormat === 'duet' ? 'P1' : 'Singer'}</span>
+                            <select value={tvSinger1Id} onChange={e => setTvSinger1Id(e.target.value)}>
+                              {stage.players.map(p => (
+                                <option key={p.id} value={p.id}>{p.avatar || '🎤'} {p.name}</option>
+                              ))}
+                            </select>
+                          </label>
+                          {playFormat === 'duet' && stage.players.length > 1 && (
+                            <label>
+                              <span>P2</span>
+                              <select value={tvSinger2Id} onChange={e => setTvSinger2Id(e.target.value)}>
+                                {stage.players.filter(p => p.id !== tvSinger1Id).map(p => (
+                                  <option key={p.id} value={p.id}>{p.avatar || '🎤'} {p.name}</option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <div className="stage-front-actions">
                     <button
                       type="button"
@@ -1463,7 +1633,11 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                       onClick={() => launchSelectedSong(frontSong.id)}
                     >
                       <i className="bi bi-mic-fill" />{' '}
-                      {activeTournamentMatch ? 'Start Tournament Duel!' : 'Sing This Song!'}
+                      {activeTournamentMatch
+                        ? 'Start Tournament Duel!'
+                        : playFormat === 'duet'
+                          ? (frontSong.duet ? 'Sing Split Duet!' : 'Sing 2-Player!')
+                          : 'Sing Solo!'}
                     </button>
                     {stage.mode === 'battle' && !activeTournamentMatch && playableSongs.length >= 2 && (
                       <button
@@ -1826,6 +2000,50 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                 );
               })}
           </div>
+
+          {nextQueued && !stage.tournament && (
+            <div className="stage-queue-next-card">
+              <div className="stage-queue-next-left">
+                {nextQueued.song.hasCover ? (
+                  <img src={mediaUrl(nextQueued.song.id, 'cover')} alt="" className="stage-queue-next-thumb" />
+                ) : (
+                  <div className="stage-queue-next-thumb ph">🎵</div>
+                )}
+                <div>
+                  <div className="stage-eyebrow">
+                    📋 UP NEXT IN QUEUE ({partyQueue.length} WAITING)
+                    {queueAutoSecs !== null && !queueAutoPaused ? ` · STARTING IN ${queueAutoSecs}s` : ' · AUTO-PLAY PAUSED'}
+                  </div>
+                  <h3>{nextQueued.song.title}</h3>
+                  <div className="muted small">
+                    {nextQueued.song.artist} · Requested by <strong>{nextQueued.item.addedBy}</strong>
+                    {nextQueued.item.duetPartner ? ` & ${nextQueued.item.duetPartner}` : ''}
+                  </div>
+                </div>
+              </div>
+              <div className="stage-queue-next-actions">
+                <button type="button" className="stage-big-btn" onClick={() => void launchNextQueuedSong()}>
+                  <i className="bi bi-play-fill" /> Play Next Now
+                </button>
+                <button
+                  type="button"
+                  className="stage-hdr-btn"
+                  onClick={() => setQueueAutoPaused(v => !v)}
+                >
+                  <i className={`bi ${queueAutoPaused ? 'bi-play-circle' : 'bi-pause-circle'}`} />{' '}
+                  {queueAutoPaused ? 'Resume Auto-Play' : 'Pause Auto-Play'}
+                </button>
+                <button
+                  type="button"
+                  className="stage-hdr-btn"
+                  title="Remove this song from the queue"
+                  onClick={() => void api.queueRemove(nextQueued.item.songId).catch(() => {})}
+                >
+                  <i className="bi bi-skip-forward" /> Skip
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="stage-results-actions">
             {stage.tournament ? (
