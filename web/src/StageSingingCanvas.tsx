@@ -1,0 +1,737 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  api,
+  mediaUrl,
+  type EditableSongChart,
+  type Song,
+  type StageActiveSinger,
+  type StageDifficulty,
+  type StageResultEntry,
+} from './api';
+import { getSocket } from './useParty';
+import {
+  buildStageTracks,
+  StageScorer,
+  type StageLiveScore,
+  type StagePhrase,
+  type StageTrack,
+  type StageVerdict,
+} from './stageEngine';
+import type { PitchReading } from './stagePitch';
+
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  color: string;
+  size: number;
+}
+
+interface StageSingingCanvasProps {
+  song: Song;
+  singers: StageActiveSinger[];
+  difficulty: StageDifficulty;
+  paused: boolean;
+  /** Latest local TV mic readings [mic1, mic2] */
+  localMicRef: React.MutableRefObject<[PitchReading, PitchReading]>;
+  /** User-calibrated audio/mic latency offset in ms */
+  latencyMs: number;
+  onChangeLatency: (deltaMs: number) => void;
+  onPauseToggle: () => void;
+  onFinish: (entries: StageResultEntry[]) => void;
+  onExit: () => void;
+}
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+export function StageSingingCanvas({
+  song,
+  singers,
+  difficulty,
+  paused,
+  localMicRef,
+  latencyMs,
+  onChangeLatency,
+  onPauseToggle,
+  onFinish,
+  onExit,
+}: StageSingingCanvasProps) {
+  const [chart, setChart] = useState<EditableSongChart | null>(null);
+  const [err, setErr] = useState('');
+  const [scores, setScores] = useState<StageLiveScore[]>([]);
+  const [posS, setPosS] = useState(0);
+  const [durS, setDurS] = useState(0);
+  const [verdict, setVerdict] = useState<StageVerdict | null>(null);
+  const [videoCompat, setVideoCompat] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+  const [reactions, setReactions] = useState<{ id: number; emoji: string; x: number }[]>([]);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const scorerRef = useRef<StageScorer | null>(null);
+  const tracksRef = useRef<{ track1: StageTrack; track2: StageTrack; endS: number } | null>(null);
+  const phonePitchRef = useRef<Map<string, { midi: number | null; rms: number; at: number }>>(new Map());
+  const trailRef = useRef<Map<string, { x: number; y: number; hit: boolean; t: number }[]>>(new Map());
+  const particlesRef = useRef<Particle[]>([]);
+  const finishedRef = useRef(false);
+  const latencyRef = useRef(latencyMs);
+  latencyRef.current = latencyMs;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+
+  // Load full chart (with pitches, golden notes, #VIDEOGAP, duet tracks)
+  useEffect(() => {
+    let alive = true;
+    finishedRef.current = false;
+    setChart(null);
+    setErr('');
+    api.songChart(song.id)
+      .then(ch => {
+        if (!alive) return;
+        setChart(ch);
+        const tracks = buildStageTracks(ch);
+        tracksRef.current = tracks;
+        const scorer = new StageScorer({
+          singers,
+          track1: tracks.track1,
+          track2: tracks.track2,
+          difficulty,
+          onVerdict: v => {
+            setVerdict(v);
+            window.setTimeout(() => setVerdict(cur => (cur?.id === v.id ? null : cur)), 2200);
+          },
+        });
+        scorerRef.current = scorer;
+        setScores(scorer.getLiveScores());
+      })
+      .catch(e => {
+        if (alive) setErr((e as Error).message || 'Could not load song chart');
+      });
+    return () => { alive = false; };
+  }, [song.id, difficulty]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Listen to Socket.IO phone pitches, VIP playback commands, and audience reactions
+  useEffect(() => {
+    const sock = getSocket();
+    const onPitch = (msg: { playerId?: string; midi?: number | null; rms?: number }) => {
+      if (!msg?.playerId) return;
+      phonePitchRef.current.set(msg.playerId, {
+        midi: typeof msg.midi === 'number' ? msg.midi : null,
+        rms: typeof msg.rms === 'number' ? msg.rms : 0,
+        at: performance.now(),
+      });
+    };
+    const onControl = (cmd: { action?: string }) => {
+      if (!cmd?.action) return;
+      if (cmd.action === 'restart' && audioRef.current) {
+        audioRef.current.currentTime = 0;
+        if (videoRef.current) videoRef.current.currentTime = Math.max(0, -(chart?.videoGapS ?? 0));
+        void audioRef.current.play().catch(() => {});
+      } else if (cmd.action === 'skip' && !finishedRef.current) {
+        finishedRef.current = true;
+        audioRef.current?.pause();
+        videoRef.current?.pause();
+        onFinish(scorerRef.current?.getResults() ?? []);
+      }
+    };
+    const onReact = (r: { emoji?: string }) => {
+      if (!r?.emoji) return;
+      const id = Date.now() + Math.random();
+      setReactions(prev => [...prev.slice(-30), { id, emoji: r.emoji!, x: 10 + Math.random() * 80 }]);
+      window.setTimeout(() => setReactions(prev => prev.filter(item => item.id !== id)), 3400);
+    };
+    sock.on('stage:pitch', onPitch);
+    sock.on('stage:control', onControl);
+    sock.on('stage:react', onReact);
+    return () => {
+      sock.off('stage:pitch', onPitch);
+      sock.off('stage:control', onControl);
+      sock.off('stage:react', onReact);
+    };
+  }, [chart?.videoGapS, onFinish]);
+
+  // Keep audio & video play/pause synchronized with `paused`
+  useEffect(() => {
+    const a = audioRef.current;
+    const v = videoRef.current;
+    if (!a) return;
+    if (paused) {
+      a.pause();
+      v?.pause();
+    } else if (chart) {
+      a.play()
+        .then(() => setAutoplayBlocked(false))
+        .catch(() => setAutoplayBlocked(true));
+      if (v && v.readyState >= 2) void v.play().catch(() => {});
+    }
+  }, [paused, chart]);
+
+  // Main 60fps scoring + Canvas rendering + telemetry loop
+  useEffect(() => {
+    if (!chart) return;
+    let raf = 0;
+    let lastUiAt = 0;
+    let lastEmitAt = 0;
+    const videoGapS = chart.videoGapS ?? 0;
+
+    const getCurrentPhrase = (track: StageTrack, t: number): StagePhrase | null => {
+      for (const ph of track.phrases) {
+        if (t <= ph.endS + 0.35) return ph;
+      }
+      return track.phrases[track.phrases.length - 1] ?? null;
+    };
+
+    const drawLane = (
+      ctx: CanvasRenderingContext2D,
+      laneX: number,
+      laneY: number,
+      laneW: number,
+      laneH: number,
+      singer: StageActiveSinger,
+      score: StageLiveScore | undefined,
+      track: StageTrack,
+      t: number,
+    ) => {
+      const ph = getCurrentPhrase(track, t);
+      if (!ph) return;
+
+      // Lane background glass card
+      ctx.save();
+      drawRoundedRect(ctx, laneX, laneY, laneW, laneH, 16);
+      ctx.fillStyle = 'rgba(10, 8, 22, 0.56)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Subtle pitch staff lines
+      const padX = 28;
+      const padY = 22;
+      const innerW = laneW - padX * 2;
+      const innerH = laneH - padY * 2;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.lineWidth = 1;
+      for (let s = 0; s < 5; s++) {
+        const sy = laneY + padY + (innerH * s) / 4;
+        ctx.beginPath();
+        ctx.moveTo(laneX + padX, sy);
+        ctx.lineTo(laneX + laneW - padX, sy);
+        ctx.stroke();
+      }
+
+      // Compute visible time window for this phrase
+      const winStart = ph.startS - 0.35;
+      const winEnd = Math.max(ph.endS + 0.35, winStart + 3.2);
+      const winSpan = Math.max(0.5, winEnd - winStart);
+
+      // Compute pitch range for this phrase with comfortable padding
+      const minP = ph.minPitch - 2.5;
+      const maxP = Math.max(ph.maxPitch + 2.5, minP + 8);
+      const pitchSpan = Math.max(6, maxP - minP);
+      const yForPitch = (p: number) => laneY + padY + (1 - (p - minP) / pitchSpan) * innerH;
+      const xForTime = (sec: number) => laneX + padX + ((sec - winStart) / winSpan) * innerW;
+
+      const barH = Math.max(14, Math.min(24, innerH / 6.5));
+
+      // Draw each note bar in the phrase
+      for (const n of ph.notes) {
+        const nx = xForTime(n.startS);
+        const nw = Math.max(10, xForTime(n.endS) - nx);
+        const ny = yForPitch(n.pitch) - barH / 2;
+        const isGolden = n.type === '*';
+        const isFree = n.type === 'F';
+        const hitFrac = n.ticks > 0 ? Math.min(1, n.hits / n.ticks) : 0;
+        const isNow = t >= n.startS && t <= n.endS;
+
+        // Base note capsule
+        drawRoundedRect(ctx, nx, ny, nw, barH, barH / 2);
+        if (isFree) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+          ctx.fill();
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else {
+          ctx.fillStyle = isGolden ? 'rgba(250, 204, 21, 0.24)' : 'rgba(255, 255, 255, 0.16)';
+          ctx.fill();
+          ctx.strokeStyle = isGolden ? 'rgba(250, 204, 21, 0.82)' : `${singer.color}99`;
+          ctx.lineWidth = isGolden ? 2 : 1.5;
+          ctx.stroke();
+        }
+
+        // Filled progress based on elapsed playback & hit accuracy
+        if (t > n.startS && (hitFrac > 0.05 || (isNow && score?.hitting))) {
+          const timeProg = Math.max(0, Math.min(1, (t - n.startS) / Math.max(0.05, n.endS - n.startS)));
+          const fillW = Math.max(6, nw * timeProg);
+          ctx.save();
+          drawRoundedRect(ctx, nx, ny, fillW, barH, barH / 2);
+          ctx.shadowColor = isGolden ? '#facc15' : singer.color;
+          ctx.shadowBlur = isNow && score?.hitting ? 16 : 8;
+          ctx.fillStyle = isGolden ? '#facc15' : singer.color;
+          ctx.globalAlpha = 0.45 + 0.55 * Math.max(hitFrac, isNow && score?.hitting ? 0.95 : 0.2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // Playhead vertical sweep bar
+      const px = xForTime(t);
+      if (px >= laneX + padX && px <= laneX + laneW - padX) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(px, laneY + 10);
+        ctx.lineTo(px, laneY + laneH - 10);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Live vocal pitch ribbon & glowing head dot
+      const trail = trailRef.current.get(singer.playerId) ?? [];
+      if (score?.foldedPitch != null && px >= laneX + padX && px <= laneX + laneW - padX) {
+        const clampedP = Math.max(minP, Math.min(maxP, score.foldedPitch));
+        const py = yForPitch(clampedP);
+        trail.push({ x: px, y: py, hit: score.hitting, t });
+        if (score.hittingGolden && Math.random() < 0.6) {
+          particlesRef.current.push({
+            x: px,
+            y: py,
+            vx: (Math.random() - 0.5) * 2.8,
+            vy: -1.2 - Math.random() * 2.2,
+            life: 1,
+            color: '#facc15',
+            size: 2.5 + Math.random() * 3.5,
+          });
+        }
+      }
+      // Keep only recent points belonging to this phrase window
+      const freshTrail = trail.filter(pt => t - pt.t < 1.6 && pt.x <= px + 2 && pt.x >= laneX + padX - 4);
+      trailRef.current.set(singer.playerId, freshTrail);
+
+      if (freshTrail.length >= 2) {
+        ctx.save();
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (let i = 1; i < freshTrail.length; i++) {
+          const prev = freshTrail[i - 1];
+          const cur = freshTrail[i];
+          if (cur.x < prev.x || cur.t - prev.t > 0.2) continue;
+          ctx.strokeStyle = cur.hit ? '#ffffff' : `${singer.color}cc`;
+          ctx.globalAlpha = Math.max(0.15, 1 - (t - cur.t) / 1.6);
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.y);
+          ctx.lineTo(cur.x, cur.y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      if (score?.foldedPitch != null && px >= laneX + padX && px <= laneX + laneW - padX) {
+        const py = yForPitch(Math.max(minP, Math.min(maxP, score.foldedPitch)));
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(px, py, score.hitting ? 8 : 6, 0, Math.PI * 2);
+        ctx.fillStyle = score.hittingGolden ? '#facc15' : score.hitting ? '#ffffff' : singer.color;
+        ctx.shadowColor = score.hittingGolden ? '#facc15' : singer.color;
+        ctx.shadowBlur = score.hitting ? 18 : 8;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Singer label tag inside lane top-left
+      ctx.save();
+      ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillStyle = singer.color;
+      ctx.fillText(singer.name, laneX + 14, laneY + 19);
+      ctx.restore();
+
+      ctx.restore();
+    };
+
+    const tick = () => {
+      const a = audioRef.current;
+      const v = videoRef.current;
+      const nowPerf = performance.now();
+
+      if (a && !a.paused && !pausedRef.current && scorerRef.current && tracksRef.current) {
+        const rawT = a.currentTime;
+        const evalT = Math.max(0, rawT - latencyRef.current / 1000);
+
+        // Keep background video synced with audio + #VIDEOGAP
+        if (v && v.readyState >= 2) {
+          const wantV = Math.max(0, rawT + videoGapS);
+          if (Math.abs(v.currentTime - wantV) > 0.35) {
+            try { v.currentTime = wantV; } catch { /* ignore */ }
+          }
+          if (v.paused) void v.play().catch(() => {});
+        }
+
+        // Gather live pitch for each active singer (local TV mic OR phone pitch stream)
+        const pitchMap = new Map<string, number | null>();
+        for (const s of singers) {
+          if (s.micMode === 'tv-1') {
+            pitchMap.set(s.playerId, localMicRef.current[0]?.midi ?? null);
+          } else if (s.micMode === 'tv-2') {
+            pitchMap.set(s.playerId, localMicRef.current[1]?.midi ?? null);
+          } else if (s.micMode === 'phone') {
+            const pm = phonePitchRef.current.get(s.playerId);
+            pitchMap.set(s.playerId, pm && nowPerf - pm.at < 260 ? pm.midi : null);
+          } else {
+            pitchMap.set(s.playerId, null);
+          }
+        }
+
+        const liveScores = scorerRef.current.tick(evalT, pitchMap);
+
+        // Draw 60fps pitch lanes canvas
+        const canvas = canvasRef.current;
+        if (canvas) {
+          const rect = canvas.getBoundingClientRect();
+          const dpr = Math.min(2, window.devicePixelRatio || 1);
+          const cw = Math.max(320, Math.round(rect.width * dpr));
+          const ch = Math.max(180, Math.round(rect.height * dpr));
+          if (canvas.width !== cw || canvas.height !== ch) {
+            canvas.width = cw;
+            canvas.height = ch;
+          }
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            const W = rect.width;
+            const H = rect.height;
+            ctx.clearRect(0, 0, W, H);
+
+            const nSingers = Math.max(1, singers.length);
+            const gap = 14;
+            const laneH = (H - gap * (nSingers - 1)) / nSingers;
+
+            singers.forEach((singer, idx) => {
+              const track = singer.part === 2 ? tracksRef.current!.track2 : tracksRef.current!.track1;
+              drawLane(
+                ctx,
+                0,
+                idx * (laneH + gap),
+                W,
+                laneH,
+                singer,
+                liveScores[idx],
+                track,
+                evalT,
+              );
+            });
+
+            // Render & update golden burst particles
+            particlesRef.current = particlesRef.current.filter(p => {
+              p.x += p.vx;
+              p.y += p.vy;
+              p.vy += 0.08;
+              p.life -= 0.035;
+              if (p.life <= 0) return false;
+              ctx.save();
+              ctx.globalAlpha = p.life;
+              ctx.fillStyle = p.color;
+              ctx.beginPath();
+              ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+              return true;
+            });
+
+            ctx.restore();
+          }
+        }
+
+        // Update React HUD at ~24fps (smooth rolling numbers + lyric word sweep)
+        if (nowPerf - lastUiAt > 40) {
+          lastUiAt = nowPerf;
+          setPosS(evalT);
+          setScores(liveScores);
+        }
+
+        // Broadcast lightweight live telemetry to phones at ~8Hz
+        if (nowPerf - lastEmitAt > 125) {
+          lastEmitAt = nowPerf;
+          const ph1 = getCurrentPhrase(tracksRef.current.track1, evalT);
+          getSocket().emit('stage:live', {
+            songId: song.id,
+            posS: evalT,
+            durS: a.duration || tracksRef.current.endS,
+            lyric: ph1?.text ?? '',
+            scores: liveScores.map(sc => ({
+              playerId: sc.playerId,
+              name: sc.name,
+              total: sc.total,
+              accuracy: sc.accuracy,
+              streak: sc.streak,
+              hitting: sc.hitting,
+            })),
+          });
+        }
+
+        // Auto-finish smoothly 2.5s after final chart note if audio has long silence tail
+        if (!finishedRef.current && tracksRef.current.endS > 5 && evalT > tracksRef.current.endS + 4.5 && a.duration && evalT > a.duration - 1.5) {
+          finishedRef.current = true;
+          a.pause();
+          v?.pause();
+          onFinish(scorerRef.current.getResults());
+          return;
+        }
+      }
+
+      raf = requestAnimationFrame(tick);
+    };
+
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [chart, singers, song.id, localMicRef, onFinish]);
+
+  // Active & next lyric phrase for the bottom TV karaoke bar
+  const { curPhrase, nextPhrase } = useMemo(() => {
+    const tr = tracksRef.current?.track1;
+    if (!tr || !tr.phrases.length) return { curPhrase: null as StagePhrase | null, nextPhrase: null as StagePhrase | null };
+    let idx = tr.phrases.findIndex(p => posS <= p.endS + 0.35);
+    if (idx === -1) idx = tr.phrases.length - 1;
+    return {
+      curPhrase: tr.phrases[idx] ?? null,
+      nextPhrase: tr.phrases[idx + 1] ?? null,
+    };
+  }, [posS, chart]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const coverUrl = song.hasCover ? mediaUrl(song.id, 'cover') : song.hasBackground ? mediaUrl(song.id, 'background') : null;
+  const hasVideo = !!(song.hasVideo && song.video && !videoFailed);
+  const videoSrc = `${mediaUrl(song.id, 'video')}${videoCompat ? '?compat=1' : ''}`;
+  const pct = durS > 0 ? Math.min(100, (posS / durS) * 100) : 0;
+
+  return (
+    <div className="stage-sing-root">
+      {/* Background: full-bleed music video or blurred cover backdrop */}
+      <div className="stage-sing-bg">
+        {hasVideo ? (
+          <video
+            ref={videoRef}
+            key={videoSrc}
+            src={videoSrc}
+            muted
+            playsInline
+            preload="auto"
+            onError={() => {
+              if (!videoCompat) setVideoCompat(true);
+              else setVideoFailed(true);
+            }}
+          />
+        ) : coverUrl ? (
+          <div className="stage-sing-cover-bg" style={{ backgroundImage: `url("${coverUrl}")` }} />
+        ) : null}
+        <div className="stage-sing-scrim" />
+      </div>
+
+      {/* Master audio track */}
+      {song.hasAudio && (
+        <audio
+          ref={audioRef}
+          src={mediaUrl(song.id, 'audio')}
+          autoPlay
+          playsInline
+          onLoadedMetadata={e => {
+            const d = (e.target as HTMLAudioElement).duration;
+            if (Number.isFinite(d) && d > 0) setDurS(d);
+          }}
+          onEnded={() => {
+            if (!finishedRef.current) {
+              finishedRef.current = true;
+              videoRef.current?.pause();
+              onFinish(scorerRef.current?.getResults() ?? []);
+            }
+          }}
+        />
+      )}
+
+      {/* Top HUD: song info + live singer score cards + quick controls */}
+      <header className="stage-sing-hud">
+        <div className="stage-sing-song">
+          {coverUrl && <img src={coverUrl} alt="" className="stage-sing-thumb" />}
+          <div className="grow">
+            <div className="stage-sing-title">{song.title}</div>
+            <div className="stage-sing-artist">{song.artist}</div>
+          </div>
+        </div>
+
+        <div className="stage-sing-scores">
+          {scores.map(sc => (
+            <div
+              key={sc.playerId}
+              className={`stage-score-pill${sc.hitting ? ' hitting' : ''}${sc.hittingGolden ? ' golden' : ''}`}
+              style={{ '--pcol': sc.color } as React.CSSProperties}
+            >
+              <span className="stage-score-dot" />
+              <div className="stage-score-meta">
+                <span className="stage-score-name">{sc.name}</span>
+                <span className="stage-score-sub">
+                  {sc.accuracy}%{sc.streak >= 2 ? ` · 🔥${sc.streak}` : ''}
+                </span>
+              </div>
+              <strong className="stage-score-num">{sc.total.toLocaleString()}</strong>
+            </div>
+          ))}
+        </div>
+
+        <div className="stage-sing-ctrls">
+          <button
+            type="button"
+            className="stage-ctrl-btn"
+            title="Adjust mic sync latency earlier (-25ms)"
+            onClick={() => onChangeLatency(-25)}
+          >
+            −25ms
+          </button>
+          <span className="stage-latency-tag" title="Mic latency compensation">{latencyMs}ms</span>
+          <button
+            type="button"
+            className="stage-ctrl-btn"
+            title="Adjust mic sync latency later (+25ms)"
+            onClick={() => onChangeLatency(25)}
+          >
+            +25ms
+          </button>
+          <button type="button" className="stage-ctrl-btn" onClick={onPauseToggle} title={paused ? 'Resume' : 'Pause'}>
+            <i className={`bi ${paused ? 'bi-play-fill' : 'bi-pause-fill'}`} />
+          </button>
+          <button
+            type="button"
+            className="stage-ctrl-btn"
+            title="Skip to results"
+            onClick={() => {
+              if (finishedRef.current) return;
+              finishedRef.current = true;
+              audioRef.current?.pause();
+              videoRef.current?.pause();
+              onFinish(scorerRef.current?.getResults() ?? []);
+            }}
+          >
+            <i className="bi bi-skip-forward-fill" />
+          </button>
+          <button type="button" className="stage-ctrl-btn" title="Back to song select" onClick={onExit}>
+            <i className="bi bi-x-lg" />
+          </button>
+        </div>
+      </header>
+
+      {/* Thin song progress line */}
+      <div className="stage-progress-track">
+        <div className="stage-progress-fill" style={{ width: `${pct}%` }} />
+      </div>
+
+      {/* Main 60fps Pitch Lanes Canvas */}
+      <div className="stage-canvas-zone">
+        {err ? (
+          <div className="stage-center-msg">
+            <i className="bi bi-exclamation-triangle" /> {err}
+          </div>
+        ) : !chart ? (
+          <div className="stage-center-msg">
+            <span className="spinner" /> Loading stage chart…
+          </div>
+        ) : (
+          <canvas ref={canvasRef} className="stage-pitch-canvas" />
+        )}
+
+        {verdict && (
+          <div key={verdict.id} className={`stage-verdict ${verdict.cls}`}>
+            {verdict.text}
+          </div>
+        )}
+
+        {autoplayBlocked && (
+          <div className="stage-autoplay-gate">
+            <button
+              type="button"
+              className="stage-big-btn"
+              onClick={() => {
+                setAutoplayBlocked(false);
+                void audioRef.current?.play().catch(() => {});
+                void videoRef.current?.play().catch(() => {});
+              }}
+            >
+              <i className="bi bi-volume-up-fill" /> Tap to start audio
+            </button>
+          </div>
+        )}
+
+        {paused && !autoplayBlocked && (
+          <div className="stage-autoplay-gate">
+            <div className="stage-paused-card">
+              <h2>PAUSED</h2>
+              <button type="button" className="stage-big-btn" onClick={onPauseToggle}>
+                <i className="bi bi-play-fill" /> Resume
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Karaoke Word-by-Word Lyrics Bar */}
+      <footer className="stage-lyrics-stage">
+        {curPhrase ? (
+          <>
+            <div className={`stage-lyric-cur${curPhrase.part === 'both' ? ' both' : curPhrase.part === 2 ? ' p2' : ' p1'}`}>
+              {curPhrase.part === 'both' && singers.length > 1 && <span className="stage-part-pill both">BOTH</span>}
+              {curPhrase.notes.map(n => {
+                const isSinging = posS >= n.startS - 0.04 && posS <= n.endS + 0.05;
+                const isSung = posS > n.endS + 0.05;
+                const fill = isSinging
+                  ? Math.round(Math.max(0, Math.min(1, (posS - n.startS) / Math.max(0.05, n.endS - n.startS))) * 100)
+                  : isSung ? 100 : 0;
+                return (
+                  <span
+                    key={n.id}
+                    className={`k-word${isSinging ? ' singing' : isSung ? ' sung' : ''}${n.type === '*' ? ' golden' : ''}`}
+                    style={{ '--fill': `${fill}%` } as React.CSSProperties}
+                  >
+                    {n.text}
+                  </span>
+                );
+              })}
+            </div>
+            {nextPhrase && <div className="stage-lyric-next">{nextPhrase.text}</div>}
+          </>
+        ) : (
+          <div className="stage-lyric-next">Instrumental…</div>
+        )}
+      </footer>
+
+      {/* Floating audience reactions */}
+      <div className="stage-reactions" aria-hidden="true">
+        {reactions.map(r => (
+          <span key={r.id} className="stage-react-float" style={{ left: `${r.x}%` }}>
+            {r.emoji}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}

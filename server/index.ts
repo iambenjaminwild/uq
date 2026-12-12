@@ -20,6 +20,7 @@ import { getChart, getCountryChart, STORE_COUNTRIES } from './charts.js';
 import { checkUpdates, installUpdate, updateJob, REPO_URL } from './updates.js';
 import { updateUltTags, setTxtBackupDir, timedLyrics, backupOriginal, type TimedLyrics } from './ult.js';
 import { decodeUlt } from './encoding.js';
+import { StageRoom, type StageResultEntry } from './stage.js';
 
 import { Players, AVATAR_PRESET_URLS } from './players.js';
 import { UsdxScores, type UsdxScoreEvent } from './usdxscores.js';
@@ -791,6 +792,9 @@ app.get('/api/library/:id/chart', (req, res) => {
       },
       bpm: parsed.bpm,
       gapMs: parsed.gapMs,
+      videoGapS: Number.isFinite(parseFloat((h['VIDEOGAP'] ?? '').replace(',', '.')))
+        ? parseFloat((h['VIDEOGAP'] ?? '').replace(',', '.'))
+        : 0,
       duet: parsed.duet,
       duetP1: parsed.duetP1,
       duetP2: parsed.duetP2,
@@ -4557,6 +4561,134 @@ app.get('/media/cover/:id', mediaHandler('cover'));
 app.get('/media/background/:id', mediaHandler('background'));
 app.get('/media/video/:id', mediaHandler('video'));
 
+// ---------- UQ Stage (Jackbox-style standalone karaoke engine) ----------
+let stageIo: Server | null = null;
+const stageRoom = new StageRoom(st => {
+  stageIo?.emit('stage:state', st);
+});
+
+app.get('/api/stage', (_req, res) => {
+  res.json(stageRoom.snapshot());
+});
+
+app.post('/api/stage/open', (_req, res) => {
+  res.json(stageRoom.openTV());
+});
+
+app.post('/api/stage/reset', (req, res) => {
+  res.json(stageRoom.reset(!!req.body?.keepPlayers));
+});
+
+app.get('/api/stage/qr.png', async (req, res) => {
+  const code = String(req.query.code ?? stageRoom.snapshot().code).trim().toUpperCase();
+  const base = (publicUrl || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+  const joinUrl = `${base}/#play?code=${encodeURIComponent(code)}`;
+  try {
+    const png = await QRCode.toBuffer(joinUrl, { width: 340, margin: 1 });
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.send(png);
+  } catch {
+    res.status(500).json({ error: 'qr failed' });
+  }
+});
+
+app.post('/api/stage/join', (req, res) => {
+  const b = req.body ?? {};
+  const r = stageRoom.join({
+    code: b.code,
+    playerId: b.playerId,
+    name: String(b.name ?? ''),
+    color: typeof b.color === 'string' ? b.color : undefined,
+    micMode: ['phone', 'tv-1', 'tv-2', 'none'].includes(b.micMode) ? b.micMode : undefined,
+    bypassCode: !!b.bypassCode,
+  });
+  if (!r.ok) return res.status(400).json({ error: r.error });
+  res.json(r);
+});
+
+app.post('/api/stage/leave', (req, res) => {
+  res.json(stageRoom.leave(String(req.body?.playerId ?? '')));
+});
+
+app.patch('/api/stage/players/:id', (req, res) => {
+  const b = req.body ?? {};
+  res.json(stageRoom.updatePlayer(String(req.params.id), {
+    ready: b.ready !== undefined ? !!b.ready : undefined,
+    micMode: ['phone', 'tv-1', 'tv-2', 'none'].includes(b.micMode) ? b.micMode : undefined,
+    color: typeof b.color === 'string' ? b.color : undefined,
+    vip: b.vip !== undefined ? !!b.vip : undefined,
+  }));
+});
+
+app.post('/api/stage/mode', (req, res) => {
+  const b = req.body ?? {};
+  const mode = ['karaoke', 'duets', 'duel', 'battle', 'minigames'].includes(b.mode) ? b.mode : 'karaoke';
+  const diff = ['easy', 'medium', 'hard'].includes(b.difficulty) ? b.difficulty : undefined;
+  res.json(stageRoom.setMode(mode, diff));
+});
+
+app.post('/api/stage/phase', (req, res) => {
+  const phase = ['lobby', 'select', 'countdown', 'singing', 'results'].includes(req.body?.phase)
+    ? req.body.phase : 'lobby';
+  res.json(stageRoom.setPhase(phase));
+});
+
+app.post('/api/stage/carousel', (req, res) => {
+  const b = req.body ?? {};
+  res.json(stageRoom.updateCarousel({
+    ...(b.songId !== undefined ? { songId: b.songId ? String(b.songId) : null } : {}),
+    ...(typeof b.query === 'string' ? { query: b.query.slice(0, 80) } : {}),
+    ...(['all', 'duets', 'imported', 'favorites'].includes(b.filter) ? { filter: b.filter } : {}),
+    ...(b.controlledBy !== undefined ? { controlledBy: b.controlledBy ? String(b.controlledBy).slice(0, 30) : null } : {}),
+  }));
+});
+
+app.post('/api/stage/start', (req, res) => {
+  const b = req.body ?? {};
+  const songId = String(b.songId ?? '');
+  if (!songId || !library.song(songId)) return res.status(404).json({ error: 'song not found' });
+  const singers = Array.isArray(b.singers) ? b.singers : undefined;
+  const difficulty = ['easy', 'medium', 'hard'].includes(b.difficulty) ? b.difficulty : undefined;
+  res.json(stageRoom.startSong({ songId, singers, difficulty, countdownMs: Number(b.countdownMs) || 3200 }));
+});
+
+app.post('/api/stage/pause', (req, res) => {
+  res.json(stageRoom.setPaused(!!req.body?.paused));
+});
+
+app.post('/api/stage/finish', (req, res) => {
+  const b = req.body ?? {};
+  const songId = String(b.songId ?? '');
+  const s = songId ? library.song(songId) : null;
+  const entries: StageResultEntry[] = Array.isArray(b.entries) ? b.entries : [];
+  const next = stageRoom.finishSong({
+    songId,
+    title: String(b.title || s?.title || ''),
+    artist: String(b.artist || s?.artist || ''),
+    entries,
+  });
+  // Persist UQ Stage scores straight into UQ's unified score history & leaderboards
+  if (entries.length > 0 && (s || (b.artist && b.title))) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const diffNum = next.difficulty === 'easy' ? 0 : next.difficulty === 'hard' ? 2 : 1;
+    const scoreEvents: UsdxScoreEvent[] = entries.map(e => ({
+      artist: String(b.artist || s?.artist || ''),
+      title: String(b.title || s?.title || ''),
+      player: e.name,
+      score: Math.max(0, Math.min(10000, Math.round(e.total))),
+      difficulty: diffNum,
+      date: nowSec,
+    }));
+    const added = usdxScores.add(scoreEvents);
+    if (added > 0) {
+      rebuildBestBySong();
+      broadcastParty();
+    }
+  }
+  res.json(next);
+});
+
 // ---------- static frontend ----------
 const distDir = path.join(ROOT, 'web', 'dist');
 const indexHtml = path.join(distDir, 'index.html');
@@ -4599,9 +4731,11 @@ setInterval(() => {
 // ---------- socket.io ----------
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: true } });
+stageIo = io;
 io.on('connection', socket => {
   socket.emit('party', partyPayload());
   socket.emit('store', store.status());
+  socket.emit('stage:state', stageRoom.snapshot());
   if (lastNpPayload) socket.emit('usdxNow', lastNpPayload);
   socket.on('vote', ({ voterId, name, songId }) => {
     const song = songId ? library.song(String(songId)) : null;
@@ -4617,6 +4751,59 @@ io.on('connection', socket => {
     lastReact = now;
     recordReaction(e);
     io.emit('reaction', { emoji: e, at: now });
+  });
+
+  // UQ Stage: low-bandwidth real-time phone pitch frames (~30Hz, ~40 bytes/msg)
+  let lastPitchAt = 0;
+  socket.on('stage:pitch', (msg: { playerId?: string; midi?: number | null; clarity?: number; rms?: number; t?: number }) => {
+    const now = Date.now();
+    if (now - lastPitchAt < 14) return;
+    lastPitchAt = now;
+    if (!msg?.playerId) return;
+    socket.broadcast.emit('stage:pitch', {
+      playerId: String(msg.playerId).slice(0, 48),
+      midi: typeof msg.midi === 'number' && Number.isFinite(msg.midi) ? msg.midi : null,
+      clarity: typeof msg.clarity === 'number' ? Math.max(0, Math.min(1, msg.clarity)) : 0,
+      rms: typeof msg.rms === 'number' ? Math.max(0, Math.min(1, msg.rms)) : 0,
+      t: now,
+    });
+  });
+
+  // UQ Stage: live TV telemetry (~10Hz) so phone controllers show synced lyrics & live scores
+  socket.on('stage:live', (payload: unknown) => {
+    if (payload && typeof payload === 'object') {
+      socket.broadcast.emit('stage:live', payload);
+    }
+  });
+
+  // UQ Stage: live carousel glide from phone to TV without HTTP roundtrip lag
+  socket.on('stage:carousel', (patch: { songId?: string | null; query?: string; filter?: 'all' | 'duets' | 'imported' | 'favorites'; controlledBy?: string | null }) => {
+    if (!patch || typeof patch !== 'object') return;
+    stageRoom.updateCarousel({
+      ...(patch.songId !== undefined ? { songId: patch.songId ? String(patch.songId) : null } : {}),
+      ...(typeof patch.query === 'string' ? { query: patch.query.slice(0, 80) } : {}),
+      ...(['all', 'duets', 'imported', 'favorites'].includes(String(patch.filter)) ? { filter: patch.filter } : {}),
+      ...(patch.controlledBy !== undefined ? { controlledBy: patch.controlledBy ? String(patch.controlledBy).slice(0, 30) : null } : {}),
+    });
+  });
+
+  // UQ Stage: VIP phone playback commands (pause/resume/restart/skip)
+  socket.on('stage:control', (cmd: { action?: string; value?: number }) => {
+    if (!cmd?.action) return;
+    const action = String(cmd.action);
+    if (action === 'pause') stageRoom.setPaused(true);
+    else if (action === 'resume') stageRoom.setPaused(false);
+    io.emit('stage:control', { action, value: cmd.value, at: Date.now() });
+  });
+
+  // UQ Stage: audience emoji reactions straight to the TV stage
+  let lastStageReact = 0;
+  socket.on('stage:react', ({ emoji, from }: { emoji?: string; from?: string }) => {
+    const e = String(emoji ?? '').slice(0, 8);
+    const now = Date.now();
+    if (!e || now - lastStageReact < 160) return;
+    lastStageReact = now;
+    io.emit('stage:react', { emoji: e, from: String(from ?? '').slice(0, 24), at: now });
   });
 
   // phone-as-mic: binary s16le 48kHz mono chunks relayed to /api/mic/stream

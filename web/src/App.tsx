@@ -1,9 +1,11 @@
 import { Component, useEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
-import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters } from './api';
+import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters } from './api';
 import { ImportWizard } from './ImportWizard';
 import { SongEditorModal } from './SongEditorModal';
+import { StageTV } from './StageTV';
+import { StagePhone } from './StagePhone';
 import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
 import { getSocket, useParty, useUsdxNowPlaying, useHost, type UsdxNow } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
@@ -235,12 +237,36 @@ export default function App() {
   const [profileFor, setProfileFor] = useState<string | null>(null);
   const [rouletteOpen, setRouletteOpen] = useState(false);
   const [showJumbo, setShowJumbo] = useState(() => location.hash === '#jumbo');
+  const [showStage, setShowStage] = useState(() => location.hash === '#stage');
+  const [showPlay, setShowPlay] = useState(() => /^#play\b/.test(location.hash));
+  const [stageLive, setStageLive] = useState<StageState | null>(null);
   const [showMic] = useState(() => location.hash === '#mic');
   const [showNowPlaying, setShowNowPlaying] = useState(false);
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
   const [turnMsg, setTurnMsg] = useState('');
   const [online, setOnline] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Keep #jumbo / #stage / #play hash views synced with browser navigation & QR links
+  useEffect(() => {
+    const syncHash = () => {
+      setShowJumbo(location.hash === '#jumbo');
+      setShowStage(location.hash === '#stage');
+      setShowPlay(/^#play\b/.test(location.hash));
+    };
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
+
+  // Track active UQ Stage room so guests on phones see a one-tap Join Stage banner
+  useEffect(() => {
+    let alive = true;
+    api.stageState().then(s => { if (alive) setStageLive(s); }).catch(() => {});
+    const sock = getSocket();
+    const onStage = (s: StageState) => setStageLive(s);
+    sock.on('stage:state', onStage);
+    return () => { alive = false; sock.off('stage:state', onStage); };
+  }, []);
   // apply saved accessibility classes + accent once on boot
   useEffect(() => {
     for (const k of ['motion', 'text', 'contrast', 'amoled']) {
@@ -884,6 +910,13 @@ export default function App() {
                 ? <><PlayerAvatar p={activePlayer} size={18} />{activePlayer.name}</>
                 : <><i className="bi bi-person" /> {name || 'Guest'}</>}
             </button>
+            <button
+              className="icon-btn"
+              title="Open UQ Stage (TV Karaoke)"
+              onClick={() => { location.hash = '#stage'; setShowStage(true); }}
+            >
+              <i className="bi bi-tv" />
+            </button>
             <button className="icon-btn" title="Settings" onClick={() => setShowSettings(true)}><i className="bi bi-gear" /></button>
           </div>
         </div>
@@ -916,6 +949,22 @@ export default function App() {
           )}
         </nav>
       </header>
+
+      {stageLive?.active && !showStage && !showPlay && (
+        <div
+          className="stage-live-banner"
+          onClick={() => {
+            location.hash = `#play?code=${stageLive.code}`;
+            setShowPlay(true);
+          }}
+        >
+          <span>
+            <i className="bi bi-broadcast" /> UQ Stage is LIVE · Room <strong>{stageLive.code}</strong>
+            {stageLive.players.length > 0 ? ` · ${stageLive.players.length} joined` : ''}
+          </span>
+          <span className="stage-live-cta">Join on phone <i className="bi bi-arrow-right-short" /></span>
+        </div>
+      )}
 
       {turnMsg && (
         <div className="turn-banner" onClick={() => setTurnMsg('')}>
@@ -1317,6 +1366,24 @@ export default function App() {
         <JumboView party={party} usdxNow={usdxNow} songs={songs} history={historyEntries}
           reactionsEnabled={labs.enabled && labs.reactions} photos={labs.enabled && labs.photos}
           onClose={() => setShowJumbo(false)} />
+      )}
+      {showStage && (
+        <StageTV
+          songs={songs}
+          onClose={() => {
+            setShowStage(false);
+            if (location.hash === '#stage') history.replaceState(null, '', location.pathname + location.search);
+          }}
+        />
+      )}
+      {showPlay && (
+        <StagePhone
+          songs={songs}
+          onClose={() => {
+            setShowPlay(false);
+            if (/^#play\b/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+          }}
+        />
       )}
       {showMic && <MicPage />}
       {showWelcome && (

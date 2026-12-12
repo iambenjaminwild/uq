@@ -285,11 +285,85 @@ export interface EditableSongChart {
   };
   bpm: number;
   gapMs: number;
+  videoGapS?: number;
   duet: boolean;
   duetP1: string;
   duetP2: string;
   phrases: ChartPhrase[];
   rawTxt: string;
+}
+
+export type StagePhase = 'lobby' | 'select' | 'countdown' | 'singing' | 'results';
+export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames';
+export type StageDifficulty = 'easy' | 'medium' | 'hard';
+export type StageMicMode = 'phone' | 'tv-1' | 'tv-2' | 'none';
+
+export interface StagePlayer {
+  id: string;
+  name: string;
+  color: string;
+  vip: boolean;
+  ready: boolean;
+  micMode: StageMicMode;
+  joinedAt: number;
+  lastSeen: number;
+}
+
+export interface StageActiveSinger {
+  playerId: string;
+  name: string;
+  color: string;
+  part: 1 | 2;
+  micMode: StageMicMode;
+}
+
+export interface StageResultEntry {
+  playerId: string;
+  name: string;
+  color: string;
+  part: 1 | 2;
+  noteScore: number;
+  goldenScore: number;
+  lineBonus: number;
+  total: number;
+  accuracy: number;
+  maxStreak: number;
+  rating: string;
+}
+
+export interface StageResults {
+  songId: string;
+  title: string;
+  artist: string;
+  difficulty: StageDifficulty;
+  mode: StageMode;
+  finishedAt: number;
+  entries: StageResultEntry[];
+}
+
+export interface StageCarouselState {
+  songId: string | null;
+  query: string;
+  filter: 'all' | 'duets' | 'imported' | 'favorites';
+  controlledBy: string | null;
+  updatedAt: number;
+}
+
+export interface StageState {
+  code: string;
+  active: boolean;
+  phase: StagePhase;
+  mode: StageMode;
+  difficulty: StageDifficulty;
+  players: StagePlayer[];
+  carousel: StageCarouselState;
+  playingSongId: string | null;
+  activeSingers: StageActiveSinger[];
+  countdownEndsAt: number | null;
+  startedAt: number | null;
+  paused: boolean;
+  results: StageResults | null;
+  roundNumber: number;
 }
 
 export interface GeneratedChart {
@@ -774,6 +848,31 @@ export const api = {
     req<{ ok: boolean }>('PUT', `/api/players/${encodeURIComponent(id)}/avatar`, { dataUrl }),
   deleteAvatar: (id: string) =>
     req<{ ok: boolean }>('DELETE', `/api/players/${encodeURIComponent(id)}/avatar`),
+
+  // UQ Stage (Jackbox-style standalone karaoke engine)
+  stageState: () => req<StageState>('GET', '/api/stage'),
+  stageOpenTv: () => req<StageState>('POST', '/api/stage/open'),
+  stageReset: (keepPlayers = false) => req<StageState>('POST', '/api/stage/reset', { keepPlayers }),
+  stageJoin: (body: { code?: string; playerId?: string; name: string; color?: string; micMode?: StageMicMode; bypassCode?: boolean }) =>
+    req<{ ok: boolean; player: StagePlayer; state: StageState }>('POST', '/api/stage/join', body),
+  stageLeave: (playerId: string) => req<StageState>('POST', '/api/stage/leave', { playerId }),
+  stagePlayer: (playerId: string, patch: { ready?: boolean; micMode?: StageMicMode; color?: string; vip?: boolean }) =>
+    req<StageState>('PATCH', `/api/stage/players/${encodeURIComponent(playerId)}`, patch),
+  stageMode: (mode: StageMode, difficulty?: StageDifficulty) =>
+    req<StageState>('POST', '/api/stage/mode', { mode, difficulty }),
+  stagePhase: (phase: StagePhase) => req<StageState>('POST', '/api/stage/phase', { phase }),
+  stageCarousel: (patch: Partial<StageCarouselState>) =>
+    req<StageState>('POST', '/api/stage/carousel', patch),
+  stageStart: (body: {
+    songId: string;
+    singers?: { playerId: string; name?: string; color?: string; part?: 1 | 2; micMode?: StageMicMode }[];
+    difficulty?: StageDifficulty;
+    countdownMs?: number;
+  }) => req<StageState>('POST', '/api/stage/start', body),
+  stagePause: (paused: boolean) => req<StageState>('POST', '/api/stage/pause', { paused }),
+  stageFinish: (body: { songId: string; title: string; artist: string; entries: StageResultEntry[] }) =>
+    req<StageState>('POST', '/api/stage/finish', body),
+  stageQrUrl: (code: string) => `/api/stage/qr.png?code=${encodeURIComponent(code)}`,
 };
 
 export function mediaUrl(songId: string, kind: 'audio' | 'cover' | 'background' | 'video'): string {
