@@ -45,7 +45,7 @@ export function SongEditorModal({
   onSaved,
   onClose,
 }: SongEditorModalProps) {
-  type EditorTab = 'details' | 'lyrics' | 'raw';
+  type EditorTab = 'details' | 'lyrics' | 'audio' | 'raw';
   const [tab, setTab] = useState<EditorTab>('lyrics');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -84,9 +84,23 @@ export function SongEditorModal({
   const [onlyIssues, setOnlyIssues] = useState(false);
   const [selNote, setSelNote] = useState<{ pid: string; ni: number } | null>(null);
 
-  // Synced Audio + Music Video preview state
-  const hasAudio = !!song.hasAudio;
+  // Synced Audio + Music Video preview + Audio repair state
+  const [localHasAudio, setLocalHasAudio] = useState(!!song.hasAudio);
+  const hasAudio = localHasAudio;
   const hasLocalVideo = !!(song.hasVideo && song.video);
+  const [audioRev, setAudioRev] = useState(0);
+  const [playbackRate, setPlaybackRate] = useState<0.75 | 1 | 1.25>(1);
+  const [audioInfo, setAudioInfo] = useState<{
+    currentFile: string | null;
+    exists: boolean;
+    sizeBytes: number | null;
+    durationS: number | null;
+    hasVideo: boolean;
+    videoFile: string | null;
+    folderFiles: string[];
+  } | null>(null);
+  const [ytAudioInput, setYtAudioInput] = useState('');
+  const [audioBusy, setAudioBusy] = useState('');
   const [showVideo, setShowVideo] = useState(hasLocalVideo);
   const [videoCompat, setVideoCompat] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
@@ -103,7 +117,96 @@ export function SongEditorModal({
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioUploadRef = useRef<HTMLInputElement | null>(null);
   const phraseRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  const loadAudioInfo = () => {
+    api.songAudioInfo(song.id)
+      .then(info => {
+        setAudioInfo(info);
+        if (info.exists) setLocalHasAudio(true);
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadAudioInfo();
+  }, [song.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.playbackRate = playbackRate;
+    if (videoRef.current) videoRef.current.playbackRate = playbackRate;
+  }, [playbackRate, audioRev]);
+
+  const afterAudioReplaced = (file: string, updated: Song | null, label: string) => {
+    setLocalHasAudio(true);
+    setAudioRev(r => r + 1);
+    loadAudioInfo();
+    onSaved(updated);
+    setNotice(`${label}: #MP3 set to “${file}”. Press Play above to check timing, then save any #GAP adjustment.`);
+  };
+
+  const doReplaceAudioYouTube = async (useSearchFallback = false) => {
+    setAudioBusy('youtube');
+    setErr('');
+    setNotice('');
+    try {
+      const raw = ytAudioInput.trim();
+      const body = !useSearchFallback && raw
+        ? (/^https?:\/\/|^[A-Za-z0-9_-]{11}$/.test(raw) ? { url: raw } : { query: raw })
+        : { query: `${meta.artist || song.artist} ${meta.title || song.title} official audio` };
+      const r = await api.songAudioFromYouTube(song.id, body);
+      afterAudioReplaced(r.file, r.song, 'Downloaded from YouTube');
+      setYtAudioInput('');
+    } catch (e) {
+      setErr((e as Error).message || 'Could not download audio from YouTube');
+    } finally {
+      setAudioBusy('');
+    }
+  };
+
+  const doUploadAudioFile = async (file: File | undefined) => {
+    if (!file) return;
+    setAudioBusy('upload');
+    setErr('');
+    setNotice('');
+    try {
+      const r = await api.songAudioUpload(song.id, file);
+      afterAudioReplaced(r.file, r.song, 'Uploaded audio');
+    } catch (e) {
+      setErr((e as Error).message || 'Audio upload failed');
+    } finally {
+      setAudioBusy('');
+    }
+  };
+
+  const doExtractAudioFromVideo = async () => {
+    setAudioBusy('video');
+    setErr('');
+    setNotice('');
+    try {
+      const r = await api.songAudioFromVideo(song.id);
+      afterAudioReplaced(r.file, r.song, 'Extracted audio from video');
+    } catch (e) {
+      setErr((e as Error).message || 'Could not extract audio from video');
+    } finally {
+      setAudioBusy('');
+    }
+  };
+
+  const doSelectFolderAudio = async (file: string) => {
+    setAudioBusy('select');
+    setErr('');
+    setNotice('');
+    try {
+      const r = await api.songAudioSelect(song.id, file);
+      afterAudioReplaced(r.file, r.song, 'Switched audio file');
+    } catch (e) {
+      setErr((e as Error).message || 'Could not switch audio file');
+    } finally {
+      setAudioBusy('');
+    }
+  };
 
   const doCheckAutoGap = async () => {
     setAutoGapBusy(true);
@@ -123,7 +226,7 @@ export function SongEditorModal({
       };
       const firstS = r.firstLyricS ?? r.targetFirstS;
       if (r.found === false || firstS == null || r.suggestedGapMs == null) {
-        setNotice(r.message || 'No synced timing reference found online — play the song and tap "Set [time]" on line 1 instead.');
+        setNotice(r.message || 'No synced timing reference found online — play the song and tap "First Lyric Starts NOW" or "Set [time]" on line 1 instead.');
         return;
       }
       const deltaMs = r.deltaMs ?? 0;
@@ -153,6 +256,31 @@ export function SongEditorModal({
     const nextGap = Math.max(0, gapMs + deltaMs);
     setGapMs(nextGap);
     setNotice(`Shifted #GAP by ${deltaMs >= 0 ? '+' : ''}${(deltaMs / 1000).toFixed(2)}s → ${nextGap}ms so this line starts at ${fmtSec(playSec)}.`);
+  };
+
+  /** Shift ONLY this line and every line after it (keeps earlier synced verses untouched). */
+  const shiftFromLineToPlayhead = (ph: ChartPhrase) => {
+    if (!ph.notes.length) return;
+    const curLineStartS = beatToSec(ph.notes[0].start, bpm, gapMs);
+    const deltaS = playSec - curLineStartS;
+    const deltaBeats = Math.round(deltaS / spbFor(bpm));
+    if (!deltaBeats) return;
+    const targetBeat = ph.notes[0].start;
+    setPhrases(prev => prev.map(p => {
+      if (!p.notes.length || p.notes[0].start < targetBeat) return p;
+      return {
+        ...p,
+        notes: p.notes.map(n => ({ ...n, start: Math.max(0, n.start + deltaBeats) })),
+      };
+    }));
+    setNotice(`Shifted this line and all following lines by ${deltaS >= 0 ? '+' : ''}${deltaS.toFixed(2)}s (${deltaBeats > 0 ? '+' : ''}${deltaBeats} beats).`);
+  };
+
+  /** Live tap-sync: set #GAP so the very first lyric line starts at the current audio playhead. */
+  const tapFirstLyricNow = () => {
+    const first = phrases.find(p => p.notes.length > 0);
+    if (!first) return;
+    syncLineToPlayhead(first);
   };
 
   // Load full editable chart for this song
@@ -493,9 +621,10 @@ export function SongEditorModal({
                 <div className="chart-audio-bar" style={{ flex: 1, minWidth: 0 }}>
                   <audio
                     ref={audioRef}
+                    key={`${song.id}-${audioRev}`}
                     controls
                     playsInline
-                    src={mediaUrl(song.id, 'audio')}
+                    src={`${mediaUrl(song.id, 'audio')}?v=${audioRev}`}
                     onTimeUpdate={e => setPlaySec((e.target as HTMLAudioElement).currentTime)}
                     onSeeked={e => {
                       const t = (e.target as HTMLAudioElement).currentTime;
@@ -503,8 +632,10 @@ export function SongEditorModal({
                       syncVideoTo(t, !(e.target as HTMLAudioElement).paused);
                     }}
                     onPlay={e => {
+                      const el = e.target as HTMLAudioElement;
+                      el.playbackRate = playbackRate;
                       setIsPlaying(true);
-                      syncVideoTo((e.target as HTMLAudioElement).currentTime, true);
+                      syncVideoTo(el.currentTime, true);
                     }}
                     onPause={e => {
                       setIsPlaying(false);
@@ -516,6 +647,29 @@ export function SongEditorModal({
                     }}
                   />
                 </div>
+              )}
+              <div className="song-editor-speed-pills" title="Playback speed for fine timing checks">
+                {([0.75, 1, 1.25] as const).map(spd => (
+                  <button
+                    key={spd}
+                    type="button"
+                    className={`chip${playbackRate === spd ? ' active' : ''}`}
+                    onClick={() => setPlaybackRate(spd)}
+                  >
+                    {spd}×
+                  </button>
+                ))}
+              </div>
+              {phrases.length > 0 && (
+                <button
+                  type="button"
+                  className="btn small primary"
+                  style={{ flexShrink: 0 }}
+                  title="Play the song and tap the exact moment the first lyric starts"
+                  onClick={tapFirstLyricNow}
+                >
+                  <i className="bi bi-bullseye" /> First Lyric NOW ({fmtSec(playSec)})
+                </button>
               )}
               {hasLocalVideo && !videoFailed && (
                 <button
@@ -563,10 +717,13 @@ export function SongEditorModal({
         {/* Editor section tabs */}
         <div className="song-editor-tabs">
           <button type="button" className={`chip${tab === 'details' ? ' active' : ''}`} onClick={() => switchTab('details')}>
-            <i className="bi bi-card-heading" /> Details &amp; Metadata
+            <i className="bi bi-card-heading" /> Details
           </button>
           <button type="button" className={`chip${tab === 'lyrics' ? ' active' : ''}`} onClick={() => switchTab('lyrics')}>
             <i className="bi bi-sliders" /> Lyrics &amp; Pitch ({phrases.length})
+          </button>
+          <button type="button" className={`chip${tab === 'audio' ? ' active' : ''}`} onClick={() => switchTab('audio')}>
+            <i className="bi bi-file-earmark-music" /> Audio &amp; Sync{!hasAudio ? ' !' : ''}
           </button>
           <button type="button" className={`chip${tab === 'raw' ? ' active' : ''}`} onClick={() => switchTab('raw')}>
             <i className="bi bi-code-slash" /> Raw .ult
@@ -807,10 +964,14 @@ export function SongEditorModal({
                 </label>
                 <div className="chart-nudge-group">
                   <span className="muted small">Gap:</span>
-                  <button type="button" className="btn small" onClick={() => setGapMs(g => Math.max(0, g - 500))}>-500ms</button>
-                  <button type="button" className="btn small" onClick={() => setGapMs(g => Math.max(0, g - 100))}>-100ms</button>
-                  <button type="button" className="btn small" onClick={() => setGapMs(g => g + 100)}>+100ms</button>
-                  <button type="button" className="btn small" onClick={() => setGapMs(g => g + 500)}>+500ms</button>
+                  <button type="button" className="btn small" onClick={() => setGapMs(g => Math.max(0, g - 5000))}>-5s</button>
+                  <button type="button" className="btn small" onClick={() => setGapMs(g => Math.max(0, g - 1000))}>-1s</button>
+                  <button type="button" className="btn small" onClick={() => setGapMs(g => Math.max(0, g - 500))}>-0.5s</button>
+                  <button type="button" className="btn small" onClick={() => setGapMs(g => Math.max(0, g - 100))}>-0.1s</button>
+                  <button type="button" className="btn small" onClick={() => setGapMs(g => g + 100)}>+0.1s</button>
+                  <button type="button" className="btn small" onClick={() => setGapMs(g => g + 500)}>+0.5s</button>
+                  <button type="button" className="btn small" onClick={() => setGapMs(g => g + 1000)}>+1s</button>
+                  <button type="button" className="btn small" onClick={() => setGapMs(g => g + 5000)}>+5s</button>
                 </div>
                 <div className="chart-nudge-group">
                   <span className="muted small">Pitch:</span>
@@ -926,14 +1087,26 @@ export function SongEditorModal({
                           <i className="bi bi-play-fill" /> {fmtSec(startS)}
                         </button>
                         {(hasAudio || hasLocalVideo) && (
-                          <button
-                            type="button"
-                            className="btn small"
-                            title={`Shift #GAP so this line starts at current playhead (${fmtSec(playSec)})`}
-                            onClick={() => syncLineToPlayhead(ph)}
-                          >
-                            <i className="bi bi-crosshair" /> Set {fmtSec(playSec)}
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              className="btn small"
+                              title={`Shift whole song (#GAP) so this line starts at ${fmtSec(playSec)}`}
+                              onClick={() => syncLineToPlayhead(ph)}
+                            >
+                              <i className="bi bi-crosshair" /> Sync All → {fmtSec(playSec)}
+                            </button>
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                className="btn small"
+                                title={`Shift ONLY this line and all lines after it to start at ${fmtSec(playSec)} (keeps earlier lines locked)`}
+                                onClick={() => shiftFromLineToPlayhead(ph)}
+                              >
+                                <i className="bi bi-arrow-bar-right" /> From Here
+                              </button>
+                            )}
+                          </>
                         )}
                         <input
                           className="phrase-text-input"
@@ -1069,7 +1242,204 @@ export function SongEditorModal({
                 </button>
               </div>
             </>
-          ) : (
+          ) : tab === 'audio' ? (() => {
+            const allNotes = phrases.flatMap(p => p.notes);
+            const firstNoteS = allNotes.length
+              ? beatToSec(Math.min(...allNotes.map(n => n.start)), bpm, gapMs)
+              : null;
+            const lastNoteS = allNotes.length
+              ? beatToSec(Math.max(...allNotes.map(n => n.start + n.duration)), bpm, gapMs)
+              : null;
+            const durS = audioInfo?.durationS ?? (song.lengthMs ? Math.round((song.lengthMs / 1000) * 10) / 10 : null);
+            const sizeMb = audioInfo?.sizeBytes ? `${(audioInfo.sizeBytes / (1024 * 1024)).toFixed(1)} MB` : null;
+            const lyricsPastEnd = !!(durS && lastNoteS && lastNoteS > durS + 4);
+            return (
+              <div className="song-editor-audio-tab">
+                <input
+                  ref={audioUploadRef}
+                  type="file"
+                  accept="audio/*,.mp3,.m4a,.ogg,.opus,.wav,.flac"
+                  style={{ display: 'none' }}
+                  onChange={e => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    void doUploadAudioFile(f);
+                  }}
+                />
+
+                {/* Current Audio Health & Timing Overview */}
+                <div className="settings-card">
+                  <h4 className="settings-card-title">
+                    <i className="bi bi-file-earmark-music-fill" /> Current Audio File
+                  </h4>
+                  <div className="song-editor-audio-stats">
+                    <span className={`badge ${hasAudio ? 'owned' : 'noaudio'}`}>
+                      {hasAudio ? 'Audio Ready' : 'Missing Audio'}
+                    </span>
+                    {audioInfo?.currentFile && <code className="song-editor-file-pill">{audioInfo.currentFile}</code>}
+                    {sizeMb && <span className="muted small">{sizeMb}</span>}
+                    {durS != null && <span className="muted small">Length: <strong>{fmtSec(durS)}</strong></span>}
+                    {firstNoteS != null && <span className="muted small">1st lyric: <strong>{fmtSec(firstNoteS)}</strong></span>}
+                    {lastNoteS != null && <span className="muted small">Last lyric: <strong>{fmtSec(lastNoteS)}</strong></span>}
+                  </div>
+                  {lyricsPastEnd && (
+                    <div className="notice error" style={{ marginTop: 8 }}>
+                      <i className="bi bi-exclamation-triangle-fill" />{' '}
+                      Lyrics end at <strong>{fmtSec(lastNoteS!)}</strong>, which is past the audio length (<strong>{fmtSec(durS!)}</strong>) — your <code>#BPM</code> or <code>#GAP</code> may need adjusting, or the wrong audio version was downloaded.
+                    </div>
+                  )}
+                </div>
+
+                {/* Replace / Fix Audio File */}
+                <div className="settings-card">
+                  <h4 className="settings-card-title">
+                    <i className="bi bi-arrow-repeat" /> Fix or Replace Audio File
+                  </h4>
+                  <p className="muted small" style={{ margin: '0 0 10px' }}>
+                    Wrong track, bad edit, radio intro, or missing MP3? Swap the song&apos;s audio right here without losing your lyrics.
+                  </p>
+
+                  <div className="song-editor-audio-row">
+                    <input
+                      type="text"
+                      placeholder="Paste YouTube URL / video ID, or type a search (e.g. Savage Garden To The Moon And Back studio audio)"
+                      value={ytAudioInput}
+                      onChange={e => setYtAudioInput(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={!!audioBusy}
+                      onClick={() => void doReplaceAudioYouTube(false)}
+                    >
+                      {audioBusy === 'youtube' ? <><span className="spinner" /> Downloading…</> : <><i className="bi bi-youtube" /> Fetch from YouTube</>}
+                    </button>
+                  </div>
+
+                  <div className="actions" style={{ margin: '10px 0 0', flexWrap: 'wrap', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn small"
+                      disabled={!!audioBusy}
+                      onClick={() => audioUploadRef.current?.click()}
+                    >
+                      {audioBusy === 'upload' ? <><span className="spinner" /> Uploading…</> : <><i className="bi bi-upload" /> Upload MP3 / Audio File</>}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn small"
+                      disabled={!!audioBusy}
+                      onClick={() => void doReplaceAudioYouTube(true)}
+                    >
+                      <i className="bi bi-search" /> Auto-find Official Audio
+                    </button>
+                    {audioInfo?.hasVideo && (
+                      <button
+                        type="button"
+                        className="btn small"
+                        disabled={!!audioBusy}
+                        title={`Extract clean MP3 from ${audioInfo.videoFile}`}
+                        onClick={() => void doExtractAudioFromVideo()}
+                      >
+                        {audioBusy === 'video' ? <><span className="spinner" /> Extracting…</> : <><i className="bi bi-film" /> Extract Audio from Video</>}
+                      </button>
+                    )}
+                  </div>
+
+                  {audioInfo && audioInfo.folderFiles.length > 1 && (
+                    <div style={{ marginTop: 12 }}>
+                      <div className="muted small" style={{ marginBottom: 6 }}>Other audio files already in this song folder:</div>
+                      <div className="song-editor-folder-files">
+                        {audioInfo.folderFiles.map(f => {
+                          const isCur = f === audioInfo.currentFile;
+                          return (
+                            <button
+                              key={f}
+                              type="button"
+                              className={`chip${isCur ? ' active' : ''}`}
+                              disabled={isCur || !!audioBusy}
+                              onClick={() => void doSelectFolderAudio(f)}
+                            >
+                              <i className={`bi ${isCur ? 'bi-check-circle-fill' : 'bi-file-earmark-music'}`} /> {f}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Fast Audio ↔ Lyrics Timing Sync */}
+                <div className="settings-card">
+                  <h4 className="settings-card-title">
+                    <i className="bi bi-stopwatch" /> Audio ↔ Lyrics Timing Sync
+                  </h4>
+                  <p className="muted small" style={{ margin: '0 0 10px' }}>
+                    Press <strong>Play</strong> above and tap <strong>First Lyric Starts NOW</strong> at the exact moment the vocals begin — or auto-detect from synced lyrics, then click <strong>Save changes</strong>.
+                  </p>
+
+                  <div className="actions" style={{ margin: '0 0 10px', flexWrap: 'wrap', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={!phrases.length}
+                      onClick={tapFirstLyricNow}
+                    >
+                      <i className="bi bi-bullseye" /> First Lyric Starts NOW ({fmtSec(playSec)})
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={autoGapBusy}
+                      onClick={() => void doCheckAutoGap()}
+                    >
+                      {autoGapBusy ? <><span className="spinner" /> Checking…</> : <><i className="bi bi-clock-history" /> Auto-Check Start Timing</>}
+                    </button>
+                    {firstNoteS != null && hasAudio && (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => seekAndPlay(firstNoteS)}
+                      >
+                        <i className="bi bi-play-fill" /> Preview 1st Lyric ({fmtSec(firstNoteS)})
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="chart-global-controls" style={{ margin: 0 }}>
+                    <label className="chart-num-field">
+                      <span>#GAP (ms)</span>
+                      <input type="number" step={50} value={gapMs} onChange={e => setGapMs(Math.max(0, Number(e.target.value) || 0))} />
+                    </label>
+                    <div className="chart-nudge-group">
+                      <button type="button" className="btn small" onClick={() => setGapMs(g => Math.max(0, g - 5000))}>-5s</button>
+                      <button type="button" className="btn small" onClick={() => setGapMs(g => Math.max(0, g - 1000))}>-1s</button>
+                      <button type="button" className="btn small" onClick={() => setGapMs(g => Math.max(0, g - 250))}>-0.25s</button>
+                      <button type="button" className="btn small" onClick={() => setGapMs(g => g + 250)}>+0.25s</button>
+                      <button type="button" className="btn small" onClick={() => setGapMs(g => g + 1000)}>+1s</button>
+                      <button type="button" className="btn small" onClick={() => setGapMs(g => g + 5000)}>+5s</button>
+                    </div>
+                  </div>
+
+                  <div className="chart-global-controls" style={{ margin: '10px 0 0' }}>
+                    <label className="chart-num-field">
+                      <span>BPM</span>
+                      <input type="number" step={0.5} min={40} max={260} value={bpm} onChange={e => setBpm(Number(e.target.value) || 120)} />
+                    </label>
+                    <div className="chart-nudge-group">
+                      <span className="muted small">Tempo:</span>
+                      <button type="button" className="btn small" onClick={() => setBpm(b => Math.max(40, Math.round((b / 2) * 100) / 100))}>÷2</button>
+                      <button type="button" className="btn small" onClick={() => setBpm(b => Math.max(40, Math.round((b - 1) * 100) / 100))}>-1</button>
+                      <button type="button" className="btn small" onClick={() => setBpm(b => Math.max(40, Math.round((b - 0.5) * 100) / 100))}>-0.5</button>
+                      <button type="button" className="btn small" onClick={() => setBpm(b => Math.min(260, Math.round((b + 0.5) * 100) / 100))}>+0.5</button>
+                      <button type="button" className="btn small" onClick={() => setBpm(b => Math.min(260, Math.round((b + 1) * 100) / 100))}>+1</button>
+                      <button type="button" className="btn small" onClick={() => setBpm(b => Math.min(260, Math.round((b * 2) * 100) / 100))}>×2</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })() : (
             <div className="chart-paste-pane">
               <p className="muted small" style={{ margin: 0 }}>
                 Direct UltraStar Deluxe <code>.txt</code> format — switching back to Lyrics &amp; Pitch syncs your edits automatically.

@@ -1040,13 +1040,65 @@ export const api = {
   songAutoGap: (songId: string) =>
     req<{
       ok: boolean;
+      found?: boolean;
       currentGapMs: number;
-      suggestedGapMs: number;
-      deltaMs: number;
-      firstLyricS: number;
-      firstLyricText: string;
-      source: string;
+      suggestedGapMs?: number;
+      deltaMs?: number;
+      firstLyricS?: number;
+      firstLyricText?: string;
+      source?: string;
+      message?: string;
     }>('POST', `/api/library/${encodeURIComponent(songId)}/auto-gap`, {}),
+
+  songAudioInfo: (songId: string) =>
+    req<{
+      currentFile: string | null;
+      exists: boolean;
+      sizeBytes: number | null;
+      durationS: number | null;
+      hasVideo: boolean;
+      videoFile: string | null;
+      folderFiles: string[];
+    }>('GET', `/api/library/${encodeURIComponent(songId)}/audio-info`),
+
+  songAudioFromYouTube: (songId: string, body: { url?: string; query?: string }) =>
+    req<{ ok: boolean; file: string; song: Song | null }>(
+      'POST',
+      `/api/library/${encodeURIComponent(songId)}/audio/youtube`,
+      body,
+    ),
+
+  songAudioFromVideo: (songId: string) =>
+    req<{ ok: boolean; file: string; song: Song | null }>(
+      'POST',
+      `/api/library/${encodeURIComponent(songId)}/audio/from-video`,
+      {},
+    ),
+
+  songAudioSelect: (songId: string, file: string) =>
+    req<{ ok: boolean; file: string; song: Song | null }>(
+      'POST',
+      `/api/library/${encodeURIComponent(songId)}/audio/select`,
+      { file },
+    ),
+
+  songAudioUpload: async (songId: string, file: File): Promise<{ ok: boolean; file: string; song: Song | null }> => {
+    const headers: Record<string, string> = { 'content-type': 'application/octet-stream' };
+    const pin = localStorage.getItem('uq-host-pin');
+    if (pin) headers['x-uq-pin'] = pin;
+    const res = await fetch(
+      `/api/library/${encodeURIComponent(songId)}/audio/upload?name=${encodeURIComponent(file.name)}`,
+      { method: 'POST', headers, body: file },
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 403 && (data as { error?: string }).error === 'host-pin') {
+        window.dispatchEvent(new CustomEvent('uq-need-pin'));
+      }
+      throw new Error((data as { error?: string; message?: string }).message || (data as { error?: string }).error || `Upload failed (${res.status})`);
+    }
+    return data as { ok: boolean; file: string; song: Song | null };
+  },
 };
 
 export function mediaUrl(songId: string, kind: 'audio' | 'cover' | 'background' | 'video'): string {

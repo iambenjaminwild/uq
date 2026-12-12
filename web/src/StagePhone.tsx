@@ -384,7 +384,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   // Smart default for Solo vs Duet whenever focused song or game mode changes (always user-toggleable)
   useEffect(() => {
     const hasTwoPlayers = (stage?.players.length ?? 0) > 1;
-    const modeWantsTwo = stage?.mode === 'duets' || stage?.mode === 'duel';
+    const modeWantsTwo = stage?.mode === 'duets' || stage?.mode === 'duel' || stage?.mode === 'battle';
     const songIsDuet = !!focusedSong?.duet;
     setPlayFormat(hasTwoPlayers && (modeWantsTwo || songIsDuet) ? 'duet' : 'solo');
   }, [focusedSong?.id, focusedSong?.duet, stage?.mode, stage?.players.length]);
@@ -454,7 +454,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     const partner = item.duetPartner
       ? stage.players.find(p => p.id !== p1?.id && norm(p.name) === norm(item.duetPartner))
       : null;
-    const wantTwo = !!partner || ((stage.mode === 'duets' || stage.mode === 'duel' || !!song.duet) && stage.players.length > 1);
+    const wantTwo = !!partner || ((stage.mode === 'duets' || stage.mode === 'duel' || stage.mode === 'battle' || !!song.duet) && stage.players.length > 1);
     const p2 = wantTwo ? (partner ?? stage.players.find(p => p.id !== p1?.id) ?? null) : null;
     const singers = [
       ...(p1 ? [{ playerId: p1.id, name: p1.name, color: p1.color, avatar: p1.avatar, avatarUrl: p1.avatarUrl, part: 1 as const, micMode: p1.micMode }] : []),
@@ -473,6 +473,22 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   }, [pitch.midi, liveTel?.targetMidi]);
 
   const queueItems = party?.queue ?? [];
+  /** 1v1 Duel / Battle / Tournament = both singers on the same lyrics, head-to-head */
+  const isVersusMode = stage?.mode === 'duel' || stage?.mode === 'battle' || !!activeTournamentMatch;
+  const firstPlayableQueued = queueItems.find(q => !!(q.song ?? songs.find(s => s.id === q.songId))) ?? null;
+  const startPlayQueue = () => {
+    if (firstPlayableQueued) void launchQueuedItem(firstPlayableQueued);
+  };
+  const playQueueButton = (cls = 'stage-big-btn gold') => firstPlayableQueued ? (
+    <button
+      type="button"
+      className={`${cls} stage-play-queue-btn`}
+      style={{ width: '100%', justifyContent: 'center' }}
+      onClick={startPlayQueue}
+    >
+      <i className="bi bi-play-circle-fill" /> Start Play Queue ({queueItems.length})
+    </button>
+  ) : null;
 
   return (
     <div className="stage-phone-root">
@@ -740,6 +756,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               Waiting for the <strong>👑 VIP</strong> to start the show…
             </div>
           )}
+          {isVip && playQueueButton('btn primary')}
         </main>
       ) : stage?.phase === 'intro' ? (
         /* INTRO TUTORIAL WATCH SCREEN */
@@ -777,6 +794,12 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               {mv && <div className={`stage-phone-vote-clock${secs <= 5 ? ' urgent' : ''}`}>{mv.winnerMode ? 'GO!' : `${secs}s`}</div>}
             </div>
 
+            {isVip && !mv && firstPlayableQueued && (
+              <div className="stage-phone-queue-shortcut">
+                {playQueueButton()}
+                <span className="muted small">Skip mode select and sing straight through the UQ Queue.</span>
+              </div>
+            )}
             <div className="stage-phone-vote-cards">
               {MODE_OPTIONS.map(m => {
                 const picked = mv ? myVote === m.id : stage.mode === m.id;
@@ -1181,6 +1204,10 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             </div>
           )}
 
+          {browseTab === 'browse' && !activeTournamentMatch && firstPlayableQueued && (
+            <div style={{ marginBottom: 8 }}>{playQueueButton('btn primary')}</div>
+          )}
+
           {/* Unified Browse / Queue switcher */}
           <div className="stage-phone-subtabs">
             <button
@@ -1209,8 +1236,9 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                 </div>
               ) : (
                 <>
+                  <div style={{ marginBottom: 8 }}>{playQueueButton()}</div>
                   <div className="notice" style={{ fontSize: 12, textAlign: 'center', marginBottom: 6 }}>
-                    <i className="bi bi-clock-history" /> Songs in the Queue auto-schedule after each performance!
+                    <i className="bi bi-clock-history" /> After each song the next queued track auto-plays on the TV.
                   </div>
                   {queueItems.map((q, idx) => {
                     const song = q.song ?? songs.find(s => s.id === q.songId) ?? null;
@@ -1458,28 +1486,29 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                         className={playFormat === 'solo' ? 'active' : ''}
                         onClick={() => setPlayFormat('solo')}
                       >
-                        <i className="bi bi-person-fill" /> Solo (1P)
+                        <i className="bi bi-person-fill" /> Solo
                       </button>
                       <button
                         type="button"
                         className={playFormat === 'duet' ? 'active' : ''}
                         onClick={() => setPlayFormat('duet')}
                       >
-                        <i className="bi bi-people-fill" />{' '}
-                        {focusedSong.duet ? 'Split Duet (P1/P2)' : '2P Shared'}
+                        {isVersusMode
+                          ? <><i className="bi bi-lightning-charge-fill" /> 1v1 Head-to-Head</>
+                          : <><i className="bi bi-people-fill" /> {focusedSong.duet ? 'Duet (P1/P2)' : '2 Players'}</>}
                       </button>
                     </div>
                   )}
                   <div className="stage-phone-launch-singers">
                     <label>
-                      <span>{playFormat === 'duet' && stage.players.length > 1 ? 'Singer 1 (P1)' : 'Singer'}</span>
+                      <span>{playFormat === 'duet' && stage.players.length > 1 ? (isVersusMode ? 'Player 1' : 'Singer 1 (P1)') : 'Singer'}</span>
                       <select value={singer1Id} onChange={e => setSinger1Id(e.target.value)}>
                         {stage.players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                       </select>
                     </label>
                     {playFormat === 'duet' && stage.players.length > 1 && (
                       <label>
-                        <span>Singer 2 (P2)</span>
+                        <span>{isVersusMode ? 'Player 2 (VS)' : 'Singer 2 (P2)'}</span>
                         <select value={singer2Id} onChange={e => setSinger2Id(e.target.value)}>
                           {stage.players.filter(p => p.id !== singer1Id).map(p => (
                             <option key={p.id} value={p.id}>{p.name}</option>
@@ -1500,7 +1529,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                 {activeTournamentMatch
                   ? `Duel on “${focusedSong.title}”!`
                   : playFormat === 'duet' && stage.players.length > 1
-                    ? `${focusedSong.duet ? 'Sing Duet' : 'Sing 2P'}: “${focusedSong.title}”`
+                    ? `${isVersusMode ? 'Start 1v1' : focusedSong.duet ? 'Sing Duet' : 'Sing Together'}: “${focusedSong.title}”`
                     : `Sing Solo: “${focusedSong.title}”`}
               </button>
             </div>

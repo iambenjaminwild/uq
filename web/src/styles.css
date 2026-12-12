@@ -5625,3 +5625,110 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   flex-wrap: wrap;
 }
 
+/* ---------- v0.1.24: Tidy TV Song Select, 1v1 Versus Badge, Play Queue & Song Audio Editor ---------- */
+.stage-duet-tag.versus {
+  background: linear-gradient(135deg, #f97316, #ef4444);
+  color: #fff;
+  box-shadow: 0 3px 12px rgba(249, 115, 22, 0.4);
+}
+.stage-queue-chip {
+  cursor: pointer;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.28), rgba(236, 72, 153, 0.24));
+  border: 1px solid rgba(236, 72, 153, 0.55);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 340px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stage-queue-chip:hover {
+  filter: brightness(1.12);
+}
+.stage-setup-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.58);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+.stage-setup-row .stage-format-toggle {
+  border-radius: 999px;
+  padding: 2px;
+}
+.stage-setup-row .stage-format-toggle button {
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+}
+.stage-setup-row .stage-tv-singer-picks select {
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+}
+.stage-vs-sep {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #fb923c;
+  padding: 0 2px;
+}
+.stage-phone-queue-shortcut {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: center;
+  margin-bottom: 10px;
+}
+
+/* Song Editor Audio & Sync tab */
+.song-editor-speed-pills {
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.song-editor-speed-pills .chip {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.song-editor-audio-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.song-editor-audio-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.song-editor-file-pill {
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  word-break: break-all;
+}
+.song-editor-audio-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.song-editor-audio-row input {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.song-editor-folder-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+

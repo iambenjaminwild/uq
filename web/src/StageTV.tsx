@@ -589,12 +589,15 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     return null;
   }, [stage?.tournament]);
 
-  // Default Solo vs Duet choice when highlighted song or mode changes
+  /** 1v1 Duel / Battle / Tournament = head-to-head on the same lyrics (not a duet) */
+  const isVersusMode = stage?.mode === 'duel' || stage?.mode === 'battle' || !!activeTournamentMatch;
+
+  // Default format when highlighted song or mode changes (always user-toggleable)
   useEffect(() => {
     if (!stage) return;
-    const defaultDuet = stage.mode === 'duets' || stage.mode === 'duel' || !!frontSong?.duet;
-    setPlayFormat(defaultDuet && stage.players.length >= 2 ? 'duet' : (stage.mode === 'duets' || stage.mode === 'duel') ? 'duet' : 'solo');
-  }, [frontSong?.id, frontSong?.duet, stage?.mode]); // eslint-disable-line react-hooks/exhaustive-deps
+    const wantTwo = stage.mode === 'duel' || stage.mode === 'battle' || stage.mode === 'duets' || !!frontSong?.duet;
+    setPlayFormat(wantTwo && stage.players.length >= 2 ? 'duet' : 'solo');
+  }, [frontSong?.id, frontSong?.duet, stage?.mode, stage?.players.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep TV singer dropdowns synced with room players
   useEffect(() => {
@@ -647,7 +650,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
       ? pls.find(p => p.name.toLowerCase() === nm.trim().toLowerCase())
       : undefined;
     const p1 = findPlayer(item.addedBy) ?? pls[0];
-    const wantTwo = !!item.duetPartner || (song.duet && pls.length >= 2);
+    const wantTwo = !!item.duetPartner || ((song.duet || stage?.mode === 'duel' || stage?.mode === 'battle') && pls.length >= 2);
     const p2 = wantTwo
       ? (findPlayer(item.duetPartner) ?? pls.find(p => p.id !== p1?.id))
       : null;
@@ -656,7 +659,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
       ...(p2 ? [{ playerId: p2.id, name: p2.name, color: p2.color, avatar: p2.avatar, avatarUrl: p2.avatarUrl, part: 2 as const, micMode: p2.micMode }] : []),
     ];
     void api.stageStart({ songId: song.id, singers: singers.length ? singers : undefined });
-  }, [nextQueued, stage?.players]);
+  }, [nextQueued, stage?.players, stage?.mode]);
 
   // Automatic 10-second Queue Scheduler on Results when UQ Queue has songs waiting!
   const nextQueuedId = nextQueued?.item.songId ?? null;
@@ -764,6 +767,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
       <StageSingingCanvas
         song={playingSong}
         singers={stage.activeSingers}
+        versus={stage.mode === 'duel' || stage.mode === 'battle' || !!stage.tournament}
         difficulty={stage.difficulty}
         paused={stage.paused}
         miniGame={stage.activeMiniGame ?? null}
@@ -1447,6 +1451,17 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
               {stage.carousel.query && (
                 <span className="stage-chip active">Search: “{stage.carousel.query}”</span>
               )}
+              {nextQueued && !activeTournamentMatch && (
+                <button
+                  type="button"
+                  className="stage-chip stage-queue-chip"
+                  title="Play the next song in the UQ Queue"
+                  onClick={() => void launchNextQueuedSong()}
+                >
+                  <i className="bi bi-music-note-list" /> Queue ({partyQueue.length}) · Next: <strong>{nextQueued.song.title}</strong>
+                  <i className="bi bi-play-fill" />
+                </button>
+              )}
             </div>
             <div className="stage-select-right-ctrls">
               <button
@@ -1536,85 +1551,18 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                 })}
               </div>
 
-              {nextQueued && (
-                <div className="stage-queue-banner">
-                  <div className="stage-queue-banner-info">
-                    <span className="stage-chip active">📋 QUEUE ({partyQueue.length})</span>
-                    <strong>{nextQueued.song.title}</strong>
-                    <span className="muted">
-                      — {nextQueued.song.artist} · for <b>{nextQueued.item.addedBy}</b>
-                      {nextQueued.item.duetPartner ? ` & ${nextQueued.item.duetPartner}` : ''}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="stage-hdr-btn active"
-                    onClick={() => void launchNextQueuedSong()}
-                  >
-                    <i className="bi bi-play-fill" /> Play Queued Now
-                  </button>
-                </div>
-              )}
-
               {frontSong && (
                 <div className="stage-front-meta">
                   <h2>
                     {frontSong.title}
-                    {frontSong.duet
-                      ? <span className="stage-duet-tag">SPLIT DUET</span>
-                      : <span className="stage-solo-tag">SOLO / SHARED</span>}
+                    {frontSong.duet && <span className="stage-duet-tag">DUET</span>}
                   </h2>
                   <div className="stage-front-artist">
                     {frontSong.artist}
-                    {[frontSong.year, frontSong.genre, frontSong.language].filter(Boolean).length > 0 && (
-                      <span> · {[frontSong.year, frontSong.genre, frontSong.language].filter(Boolean).join(' · ')}</span>
+                    {[frontSong.year, frontSong.genre].filter(Boolean).length > 0 && (
+                      <span> · {[frontSong.year, frontSong.genre].filter(Boolean).join(' · ')}</span>
                     )}
                   </div>
-
-                  {/* Pre-play Solo vs Duet / 2-Player choice & Singer Picker */}
-                  {!activeTournamentMatch && (
-                    <div className="stage-preplay-bar">
-                      <div className="stage-format-toggle" role="group" aria-label="Solo or Duet">
-                        <button
-                          type="button"
-                          className={`stage-chip${playFormat === 'solo' ? ' active' : ''}`}
-                          onClick={() => setPlayFormat('solo')}
-                        >
-                          🎤 Solo (1 Player)
-                        </button>
-                        <button
-                          type="button"
-                          className={`stage-chip${playFormat === 'duet' ? ' active' : ''}`}
-                          onClick={() => setPlayFormat('duet')}
-                        >
-                          {frontSong.duet ? '👥 Split Duet (P1 & P2)' : '⚡ 2-Player Shared'}
-                        </button>
-                      </div>
-
-                      {stage.players.length > 0 && (
-                        <div className="stage-tv-singer-picks">
-                          <label>
-                            <span>{playFormat === 'duet' ? 'P1' : 'Singer'}</span>
-                            <select value={tvSinger1Id} onChange={e => setTvSinger1Id(e.target.value)}>
-                              {stage.players.map(p => (
-                                <option key={p.id} value={p.id}>{p.avatar || '🎤'} {p.name}</option>
-                              ))}
-                            </select>
-                          </label>
-                          {playFormat === 'duet' && stage.players.length > 1 && (
-                            <label>
-                              <span>P2</span>
-                              <select value={tvSinger2Id} onChange={e => setTvSinger2Id(e.target.value)}>
-                                {stage.players.filter(p => p.id !== tvSinger1Id).map(p => (
-                                  <option key={p.id} value={p.id}>{p.avatar || '🎤'} {p.name}</option>
-                                ))}
-                              </select>
-                            </label>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
 
                   <div className="stage-front-actions">
                     <button
@@ -1635,8 +1583,8 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                       <i className="bi bi-mic-fill" />{' '}
                       {activeTournamentMatch
                         ? 'Start Tournament Duel!'
-                        : playFormat === 'duet'
-                          ? (frontSong.duet ? 'Sing Split Duet!' : 'Sing 2-Player!')
+                        : playFormat === 'duet' && stage.players.length > 1
+                          ? (isVersusMode ? 'Start 1v1!' : frontSong.duet ? 'Sing Duet!' : 'Sing Together!')
                           : 'Sing Solo!'}
                     </button>
                     {stage.mode === 'battle' && !activeTournamentMatch && playableSongs.length >= 2 && (
@@ -1659,6 +1607,52 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                       <i className="bi bi-chevron-right" />
                     </button>
                   </div>
+
+                  {/* Compact single-row setup: format + who's singing */}
+                  {!activeTournamentMatch && stage.players.length > 0 && (
+                    <div className="stage-setup-row">
+                      {stage.players.length > 1 && (
+                        <div className="stage-format-toggle" role="group" aria-label="Play format">
+                          <button
+                            type="button"
+                            className={playFormat === 'solo' ? 'active' : ''}
+                            onClick={() => setPlayFormat('solo')}
+                          >
+                            <i className="bi bi-person-fill" /> Solo
+                          </button>
+                          <button
+                            type="button"
+                            className={playFormat === 'duet' ? 'active' : ''}
+                            onClick={() => setPlayFormat('duet')}
+                          >
+                            {isVersusMode
+                              ? <><i className="bi bi-lightning-charge-fill" /> 1v1</>
+                              : frontSong.duet
+                                ? <><i className="bi bi-people-fill" /> Duet</>
+                                : <><i className="bi bi-people-fill" /> 2 Players</>}
+                          </button>
+                        </div>
+                      )}
+                      <div className="stage-tv-singer-picks">
+                        <select value={tvSinger1Id} onChange={e => setTvSinger1Id(e.target.value)} aria-label="Singer 1">
+                          {stage.players.map(p => (
+                            <option key={p.id} value={p.id}>{p.avatar || '🎤'} {p.name}</option>
+                          ))}
+                        </select>
+                        {playFormat === 'duet' && stage.players.length > 1 && (
+                          <>
+                            <span className="stage-vs-sep">{isVersusMode ? 'VS' : '&'}</span>
+                            <select value={tvSinger2Id} onChange={e => setTvSinger2Id(e.target.value)} aria-label="Singer 2">
+                              {stage.players.filter(p => p.id !== tvSinger1Id).map(p => (
+                                <option key={p.id} value={p.id}>{p.avatar || '🎤'} {p.name}</option>
+                              ))}
+                            </select>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="muted small" style={{ marginTop: 6 }}>
                     {carouselIdx + 1} / {playableSongs.length} · Tap on phone or TV to sing
                   </div>

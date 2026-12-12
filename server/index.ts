@@ -961,6 +961,168 @@ app.post('/api/library/:id/auto-gap', async (req, res) => {
   }
 });
 
+// ---------- song audio repair / replacement ----------
+const AUDIO_EXTS = new Set(['.mp3', '.m4a', '.ogg', '.opus', '.wav', '.flac', '.aac', '.webm']);
+
+function probeDurationSec(filePath: string): Promise<number | null> {
+  return new Promise(resolve => {
+    const child = spawn('ffprobe', ['-v', 'quiet', '-show_entries', 'format=duration', '-of', 'csv=p=0', filePath]);
+    let out = '';
+    child.stdout.on('data', (d: Buffer) => { out += d.toString(); });
+    child.on('close', () => {
+      const n = parseFloat(out.trim());
+      resolve(Number.isFinite(n) && n > 0 ? Math.round(n * 10) / 10 : null);
+    });
+    child.on('error', () => resolve(null));
+    setTimeout(() => { child.kill('SIGKILL'); resolve(null); }, 8000).unref();
+  });
+}
+
+function applyAudioTagAndRescan(songId: string, ultPath: string, fileName: string) {
+  backupOriginal(ultPath);
+  const raw = decodeUlt(fs.readFileSync(ultPath));
+  const updates: Record<string, string> = { MP3: fileName };
+  if (/^#AUDIO:/im.test(raw)) updates.AUDIO = fileName;
+  updateUltTags(ultPath, updates);
+  lyricsCache.delete(songId);
+  library.scan();
+  broadcastParty();
+  io.emit('library:updated', { ids: [songId] });
+  return publicSong(library.song(songId) ?? null);
+}
+
+/** Inspect a song's current audio file, duration, size, and other audio files in its folder. */
+app.get('/api/library/:id/audio-info', async (req, res) => {
+  const s = library.song(req.params.id);
+  const ultPath = songUltPath(req.params.id);
+  if (!s || !ultPath) return res.status(404).json({ error: 'song not found' });
+  const dir = path.dirname(ultPath);
+  const currentFile = s.audio || null;
+  const fullPath = currentFile ? path.join(dir, currentFile) : null;
+  const exists = !!(fullPath && fs.existsSync(fullPath));
+  let sizeBytes: number | null = null;
+  let durationS: number | null = s.lengthMs ? Math.round((s.lengthMs / 1000) * 10) / 10 : null;
+  if (exists && fullPath) {
+    try { sizeBytes = fs.statSync(fullPath).size; } catch { /* ignore */ }
+    const probed = await probeDurationSec(fullPath);
+    if (probed) durationS = probed;
+  }
+  let folderFiles: string[] = [];
+  try {
+    folderFiles = fs.readdirSync(dir)
+      .filter(f => AUDIO_EXTS.has(path.extname(f).toLowerCase()))
+      .sort((a, b) => a.localeCompare(b));
+  } catch { /* ignore */ }
+  res.json({
+    currentFile,
+    exists,
+    sizeBytes,
+    durationS,
+    hasVideo: !!(s.hasVideo && s.video),
+    videoFile: s.video || null,
+    folderFiles,
+  });
+});
+
+/** Replace or download a song's audio file from a YouTube URL/ID or YouTube search query. */
+app.post('/api/library/:id/audio/youtube', requirePin, async (req, res) => {
+  const s = library.song(String(req.params.id));
+  const ultPath = songUltPath(String(req.params.id));
+  if (!s || !ultPath) return res.status(404).json({ error: 'song not found' });
+  const b = (req.body ?? {}) as { url?: string; query?: string };
+  const rawUrl = String(b.url ?? '').trim();
+  const rawQuery = String(b.query ?? '').trim();
+
+  let target: string;
+  if (/^https?:\/\//i.test(rawUrl)) {
+    target = rawUrl;
+  } else if (/^[A-Za-z0-9_-]{11}$/.test(rawUrl)) {
+    target = `https://www.youtube.com/watch?v=${rawUrl}`;
+  } else if (rawQuery) {
+    target = `ytsearch1:${rawQuery}`;
+  } else {
+    target = `ytsearch1:${primaryArtist(s.artist)} ${s.title} audio`;
+  }
+
+  const dir = path.dirname(ultPath);
+  const safeBase = fileSafe(`${s.artist} - ${s.title}`) || 'song';
+  const outBase = path.join(dir, `${safeBase}-fixed-${Date.now().toString(36)}`);
+  try {
+    const got = await ytdlpAudio(target, outBase, undefined, AbortSignal.timeout(180_000));
+    if (!got || !fs.existsSync(got)) {
+      return res.status(502).json({ error: 'Could not download audio from YouTube. Check the link or try another search.' });
+    }
+    const file = path.basename(got);
+    const updated = applyAudioTagAndRescan(s.id, ultPath, file);
+    res.json({ ok: true, file, song: updated });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+/** Upload a replacement audio file (.mp3, .m4a, .ogg, .wav, .flac) directly into the song folder. */
+app.post('/api/library/:id/audio/upload', requirePin, express.raw({ type: '*/*', limit: '45mb' }), (req, res) => {
+  const s = library.song(String(req.params.id));
+  const ultPath = songUltPath(String(req.params.id));
+  if (!s || !ultPath) return res.status(404).json({ error: 'song not found' });
+  const buf = req.body as Buffer;
+  if (!Buffer.isBuffer(buf) || buf.length < 1024) {
+    return res.status(400).json({ error: 'Uploaded audio file is empty or too small' });
+  }
+  const origName = path.basename(String(req.query.name ?? 'audio.mp3'));
+  const extRaw = path.extname(origName).toLowerCase();
+  const ext = AUDIO_EXTS.has(extRaw) ? extRaw : '.mp3';
+  const baseName = fileSafe(path.basename(origName, extRaw)) || fileSafe(`${s.artist} - ${s.title}`) || 'audio';
+  const file = `${baseName}${ext}`;
+  const dest = path.join(path.dirname(ultPath), file);
+  try {
+    fs.writeFileSync(dest, buf);
+    const updated = applyAudioTagAndRescan(s.id, ultPath, file);
+    res.json({ ok: true, file, song: updated });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+/** Extract MP3 audio from the song's local music video (#VIDEO) using ffmpeg. */
+app.post('/api/library/:id/audio/from-video', requirePin, async (req, res) => {
+  const s = library.song(String(req.params.id));
+  const ultPath = songUltPath(String(req.params.id));
+  if (!s || !ultPath) return res.status(404).json({ error: 'song not found' });
+  const dir = path.dirname(ultPath);
+  const vidPath = s.hasVideo && s.video ? path.join(dir, s.video) : null;
+  if (!vidPath || !fs.existsSync(vidPath)) {
+    return res.status(400).json({ error: 'This song does not have a downloaded local music video.' });
+  }
+  const safeBase = fileSafe(`${s.artist} - ${s.title}`) || 'song';
+  const file = `${safeBase}-from-video.mp3`;
+  const dest = path.join(dir, file);
+  const ok = await new Promise<boolean>(resolve => {
+    const child = spawn('ffmpeg', ['-y', '-v', 'error', '-i', vidPath, '-vn', '-c:a', 'libmp3lame', '-q:a', '2', dest]);
+    child.on('close', code => resolve(code === 0 && fs.existsSync(dest)));
+    child.on('error', () => resolve(false));
+    setTimeout(() => { child.kill('SIGKILL'); resolve(false); }, 120_000).unref();
+  });
+  if (!ok) return res.status(500).json({ error: 'ffmpeg could not extract audio from the video.' });
+  const updated = applyAudioTagAndRescan(s.id, ultPath, file);
+  res.json({ ok: true, file, song: updated });
+});
+
+/** Switch #MP3 to another existing audio file already inside the song folder. */
+app.post('/api/library/:id/audio/select', requirePin, (req, res) => {
+  const s = library.song(String(req.params.id));
+  const ultPath = songUltPath(String(req.params.id));
+  if (!s || !ultPath) return res.status(404).json({ error: 'song not found' });
+  const file = path.basename(String(req.body?.file ?? '').trim());
+  if (!file || !AUDIO_EXTS.has(path.extname(file).toLowerCase())) {
+    return res.status(400).json({ error: 'Invalid audio file name' });
+  }
+  const dest = path.join(path.dirname(ultPath), file);
+  if (!fs.existsSync(dest)) return res.status(404).json({ error: 'Audio file not found in song folder' });
+  const updated = applyAudioTagAndRescan(s.id, ultPath, file);
+  res.json({ ok: true, file, song: updated });
+});
+
 /** Manually link/unlink two songs as versions of the same song. */
 // ---------- music video fetch ----------
 // Most USDB charts only carry a video *reference* (#VIDEO:v=<ytid>,co=…):

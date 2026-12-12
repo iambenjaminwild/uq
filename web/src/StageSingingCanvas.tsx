@@ -39,6 +39,8 @@ interface StageSingingCanvasProps {
   singers: StageActiveSinger[];
   difficulty: StageDifficulty;
   paused: boolean;
+  /** Head-to-head (1v1 Duel / Battle / Tournament): every singer sings the same lyrics against each other */
+  versus?: boolean;
   /** Optional Phase 4 party mini-game twist */
   miniGame?: StageMiniGameKind | null;
   /** All room players for Pass-the-Mic relay */
@@ -86,9 +88,10 @@ function drawStar(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: numb
 
 export function StageSingingCanvas({
   song,
-  singers,
+  singers: rawSingers,
   difficulty,
   paused,
+  versus = false,
   miniGame,
   allPlayers,
   localMicRef,
@@ -111,6 +114,10 @@ export function StageSingingCanvas({
   const [blindActive, setBlindActive] = useState(false);
   const [passBanner, setPassBanner] = useState<{ name: string; color: string; avatar?: string } | null>(null);
   const [relayIdx, setRelayIdx] = useState(0);
+  /** True only when the chart really has P1/P2 parts AND we're not in a head-to-head mode */
+  const [splitDuet, setSplitDuet] = useState(false);
+  /** Effective singers: everyone is remapped to Track 1 unless this is a real split duet */
+  const [singers, setSingers] = useState<StageActiveSinger[]>(() => rawSingers.map(s => ({ ...s, part: 1 as const })));
 
   const relayRoster = useMemo(() => {
     if (miniGame !== 'pass-the-mic') return [];
@@ -145,7 +152,10 @@ export function StageSingingCanvas({
   const relayIdxRef = useRef(0);
   const lastPassSlotRef = useRef(0);
 
-  const isDuet = singers.length > 1;
+  /** Real split duet (P1 / P2 / Both parts) */
+  const isDuet = splitDuet && singers.length > 1;
+  /** Two+ singers on the same lyrics (1v1 Duel, Battle, Tournament or 2-Player shared) */
+  const isHeadToHead = !isDuet && singers.length > 1;
 
   const finishOnce = useCallback(() => {
     if (finishedRef.current) return;
@@ -199,8 +209,15 @@ export function StageSingingCanvas({
         setChart(ch);
         const tracks = buildStageTracks(ch);
         tracksRef.current = tracks;
+        const chartHasParts = !!ch.duet && ch.phrases.some(p => p.part === 2);
+        const isSplit = !versus && chartHasParts && rawSingers.length > 1;
+        const effSingers: StageActiveSinger[] = isSplit
+          ? rawSingers
+          : rawSingers.map(s => ({ ...s, part: 1 as const }));
+        setSplitDuet(isSplit);
+        setSingers(effSingers);
         const scorer = new StageScorer({
-          singers,
+          singers: effSingers,
           track1: tracks.track1,
           track2: tracks.track2,
           difficulty,
@@ -510,7 +527,9 @@ export function StageSingingCanvas({
       ctx.font = '800 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
       const badgeText = isDuet
         ? `${singer.avatar || '🎤'} P${singer.part} · ${singer.name}${isResting ? ' (listening…)' : ''}`
-        : `${singer.avatar || '🎤'} ${singer.name}`;
+        : isHeadToHead
+          ? `${singer.avatar || '🎤'} ${singer.name} ⚔️`
+          : `${singer.avatar || '🎤'} ${singer.name}`;
       const tw = ctx.measureText(badgeText).width;
       const bx = laneX + 12;
       const by = laneY + 8;
@@ -718,7 +737,7 @@ export function StageSingingCanvas({
 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [chart, singers, song.id, localMicRef, finishOnce, isDuet]);
+  }, [chart, singers, song.id, localMicRef, finishOnce, isDuet, isHeadToHead]);
 
   // Active & next lyric phrases (supports split P1/P2/Both duets), instrumental interval countdown, and Duet "Up Next" turn alert
   const { activeLyricRows, nextPhrase, instrumentalBreak, turnAlert } = useMemo(() => {
@@ -813,9 +832,9 @@ export function StageSingingCanvas({
       rows.push({
         key: `solo-${p1.cur.startS}`,
         phrase: p1.cur,
-        label: isDuet ? 'BOTH' : null,
-        color: isDuet ? '#a855f7' : (singers[0]?.color || '#ec4899'),
-        cls: isDuet ? 'both' : 'p1',
+        label: isHeadToHead ? 'HEAD-TO-HEAD' : null,
+        color: isHeadToHead ? '#f97316' : (singers[0]?.color || '#ec4899'),
+        cls: isHeadToHead ? 'both' : 'p1',
       });
     }
 
@@ -863,7 +882,7 @@ export function StageSingingCanvas({
     }
 
     return { activeLyricRows: rows, nextPhrase: next, instrumentalBreak: inst, turnAlert: alert };
-  }, [posS, chart, singers, isDuet]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [posS, chart, singers, isDuet, isHeadToHead]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const coverUrl = song.hasCover ? mediaUrl(song.id, 'cover') : song.hasBackground ? mediaUrl(song.id, 'background') : null;
   const hasVideo = !!(song.hasVideo && song.video && !videoFailed);
@@ -871,7 +890,7 @@ export function StageSingingCanvas({
   const pct = durS > 0 ? Math.min(100, (posS / durS) * 100) : 0;
 
   return (
-    <div className={`stage-sing-root${isDuet ? ' is-duet' : ''}`}>
+    <div className={`stage-sing-root${isDuet ? ' is-duet' : ''}${isHeadToHead ? ' is-versus' : ''}`}>
       {/* Background: full-bleed music video or blurred cover backdrop */}
       <div className="stage-sing-bg">
         {hasVideo ? (
@@ -916,6 +935,9 @@ export function StageSingingCanvas({
             <div className="stage-sing-title">
               {song.title}
               {isDuet && <span className="stage-duet-tag">DUET</span>}
+              {isHeadToHead && (
+                <span className="stage-duet-tag versus">{versus ? '⚔️ 1v1 VERSUS' : '2-PLAYER'}</span>
+              )}
             </div>
             <div className="stage-sing-artist">{song.artist}</div>
           </div>
