@@ -274,34 +274,10 @@ function teamTotals() {
   return { red, blue };
 }
 
-/** Party wishlist — favourites aggregated across joined players, most
- *  wanted first. Favourites are pressure-free "someone should sing this". */
-function partyWishes() {
-  const m = new Map<string, { songId: string; names: string[] }>();
-  for (const p of players.list()) {
-    if (p.pending) continue;
-    for (const id of p.favorites ?? []) {
-      const w = m.get(id) ?? { songId: id, names: [] };
-      if (!w.names.includes(p.name)) w.names.push(p.name);
-      m.set(id, w);
-    }
-  }
-  return [...m.values()]
-    .map(w => ({ ...w, count: w.names.length, song: library.song(w.songId) }))
-    .filter(w => w.song)
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 8)
-    .map(w => ({
-      songId: w.songId, count: w.count, names: w.names,
-      title: w.song!.title, artist: w.song!.artist, hasCover: w.song!.hasCover,
-    }));
-}
-
 function partyPayload() {
   return {
     ...party.snapshot(library),
     pendingCount: players.list().filter(p => p.pending).length + party.state.pendingRequests.length,
-    wishes: partyWishes(),
     // signatures are auto-owned: the player holding the highest score on a
     // track claims it — no manual picking, records break and badges move on
     signatures: Object.fromEntries(

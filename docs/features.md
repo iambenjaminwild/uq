@@ -57,7 +57,7 @@ and the **patched build** from `tools/usdx-patch`.
 | Trivia: cover / year / finish-the-lyric | ✅ | Labs + jumbotron | Rotating round kinds |
 | Mic-live indicator | ✅ | Patch 1.5 | Pulsing dot = mic actually hot |
 | Party standings share image | ✅ (labs) | — | `/api/sharecard?mode=standings` |
-| Wishlist (favorites → TOP WISHES, host assign) | ✅ | ✅ | Synced player favorites |
+| Synced player favourites | ✅ | — | Starred songs synced across devices |
 | Jumbotron idle music (random library tracks) | — | — | Device-local setting |
 | Result verdicts + head-to-head card | — | — | History scores |
 | Audience predictions (bet on results) | ✅ (labs) | ✅ | Bridge for live results |

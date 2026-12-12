@@ -674,8 +674,7 @@ export default function App() {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id); else next.add(id);
       localStorage.setItem('usdx-favorites', JSON.stringify([...next]));
-      // favourites live on the player record server-side — they double as
-      // that player's "wishlist" for the party
+      // favourites live on the player record server-side
       if (activePlayer) {
         api.updatePlayer(activePlayer.id, { favorites: [...next] })
           .then(r => setActivePlayer(ap => ap?.id === r.player.id ? r.player : ap))
@@ -686,7 +685,7 @@ export default function App() {
   };
 
   // sync favourites with the active player's server-side list — local
-  // device favourites merge up into the player's wishlist on first connect
+  // device favourites merge up into the player record on first connect
   const favSynced = useRef<string | null>(null);
   useEffect(() => {
     if (!activePlayer || favSynced.current === activePlayer.id) return;
@@ -1182,7 +1181,7 @@ export default function App() {
             onOpen={s => { ensureName(); setSelected(s); }} />
         )}
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected}
-          favorites={favorites} activePlayer={activePlayer} amHost={amHost} onToast={showToast} />}
+          favorites={favorites} activePlayer={activePlayer} onToast={showToast} />}
         {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} shareCard={labs.enabled && labs.sharecard} crown={party?.crown} />}
         {tab === 'store' && <StoreView songs={songs} onOpenSettings={() => { setSettingsFocus('usdb'); setShowSettings(true); }} onLibraryChanged={refreshLibrary} />}
       </main>
@@ -5293,7 +5292,7 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
     [slideIdx, songs],
   );
 
-  const idleSlides = ['upnext', 'cta', ...(party?.wishes?.length ? ['wishes'] : []),
+  const idleSlides = ['upnext', 'cta',
     ...(tonightTop.length ? ['lb'] : []),
     ...(chartSeries.length ? ['chart'] : []), ...(reelPick ? ['reel'] : []),
     ...(cfg.trivia ? ['trivia'] : [])];
@@ -5705,21 +5704,6 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
                   ))}
                   <div className="jumbo-artist">next round when the slide comes back</div>
                 </div>
-              )}
-              {effectiveSlide === 'wishes' && (party?.wishes?.length ?? 0) > 0 && (
-                <>
-                  <div className="jumbo-eyebrow">TOP WISHES</div>
-                  <div className="jumbo-lb">
-                    {(party?.wishes ?? []).slice(0, 5).map((w, i) => (
-                      <div className="jumbo-lb-row" key={w.songId}>
-                        <span className="jumbo-lb-pos">{i + 1}</span>
-                        <span className="jumbo-lb-name">{w.title} <em className="muted">{w.artist}</em></span>
-                        <span className="jumbo-lb-n"><i className="bi bi-star-fill" /> {w.names.join(', ')}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="jumbo-artist" style={{ marginTop: 14 }}>star a song on your phone to wish it — someone brave can sing it</div>
-                </>
               )}
             </div>
           )}
@@ -8174,9 +8158,9 @@ function BattleClock({ endsAt }: { endsAt: number }) {
   return <span className="battle-clock">{Math.ceil(left / 1000)}s</span>;
 }
 
-function PlaylistsView({ songs, party, history, onOpen, favorites, activePlayer, amHost, onToast }: {
+function PlaylistsView({ songs, party, history, onOpen, favorites, activePlayer, onToast }: {
   songs: Song[]; party: PartyState | null; history: HistoryEntry[]; onOpen: (s: Song) => void;
-  favorites?: Set<string>; activePlayer?: Player | null; amHost?: boolean;
+  favorites?: Set<string>; activePlayer?: Player | null;
   onToast?: (msg: string) => void;
 }) {
   const [playlists, setPlaylists] = useState<Playlist[] | null>(null);
@@ -8187,13 +8171,10 @@ function PlaylistsView({ songs, party, history, onOpen, favorites, activePlayer,
   const [msg, setMsg] = useState('');
   const [confirmPl, setConfirmPl] = useState<Playlist | null>(null);
 
-  // favourites = the player's wishlist; party wishes = favourites pooled
-  // across joined players (a wish is "someone should sing this")
   const favSongs = useMemo(() =>
     [...(favorites ?? [])].map(id => songs.find(s => s.id === id)).filter((s): s is Song => !!s),
     [favorites, songs]);
-  const wishes = party?.wishes ?? [];
-  const wishQueue = (songId: string, forName: string) => {
+  const queueFav = (songId: string, forName: string) => {
     api.queueAdd(voterId(), forName, songId)
       .then(() => onToast?.(`Queued for ${forName}!`))
       .catch(e => setMsg(`Error: ${(e as Error).message}`));
@@ -8297,7 +8278,7 @@ function PlaylistsView({ songs, party, history, onOpen, favorites, activePlayer,
               <i className="bi bi-star-fill" style={{ color: '#facc15' }} />
               <div className="grow">
                 <div className="t">Starred songs</div>
-                <div className="s">{favSongs.length} · also your wishlist for the party</div>
+                <div className="s">{favSongs.length} {favSongs.length === 1 ? 'song' : 'songs'}</div>
               </div>
               <span style={{ color: 'var(--muted)' }}>{openFavs ? <i className="bi bi-chevron-down" /> : <i className="bi bi-chevron-right" />}</span>
             </div>
@@ -8309,7 +8290,7 @@ function PlaylistsView({ songs, party, history, onOpen, favorites, activePlayer,
                       <div className="t">{s.title}</div>
                       <div className="s">{s.artist}{s.year ? ` · ${s.year}` : ''}</div>
                     </div>
-                    <button className="btn small" onClick={() => activePlayer && wishQueue(s.id, activePlayer.name)}>
+                    <button className="btn small" onClick={() => activePlayer && queueFav(s.id, activePlayer.name)}>
                       <i className="bi bi-plus-lg" /> Queue
                     </button>
                   </div>
@@ -8317,37 +8298,6 @@ function PlaylistsView({ songs, party, history, onOpen, favorites, activePlayer,
                 {favSongs.length > 40 && <div className="empty" style={{ padding: '8px 0' }}>…and {favSongs.length - 40} more</div>}
               </div>
             )}
-          </div>
-        </>
-      )}
-
-      {wishes.length > 0 && (
-        <>
-          <div className="section-title">Party wishlist</div>
-          <div className="list" style={{ marginBottom: 18 }}>
-            {wishes.map(w => (
-              <div className="mini-song" key={w.songId}>
-                <div className="grow" style={{ cursor: 'pointer' }} onClick={() => {
-                  const s = songs.find(x => x.id === w.songId);
-                  if (s) onOpen(s);
-                }}>
-                  <div className="t">{w.title}</div>
-                  <div className="s">{w.artist} — wished by {w.names.join(', ')}</div>
-                </div>
-                {amHost && w.names.slice(0, 3).map(n => (
-                  <button key={n} className="btn small" title={`Queue for ${n}`}
-                    onClick={() => wishQueue(w.songId, n)}>
-                    <i className="bi bi-plus-lg" /> {n}
-                  </button>
-                ))}
-                {!amHost && activePlayer && w.names.includes(activePlayer.name) && (
-                  <button className="btn small" onClick={() => wishQueue(w.songId, activePlayer.name)}>
-                    <i className="bi bi-mic" /> I'll sing it
-                  </button>
-                )}
-              </div>
-            ))}
-            {!amHost && <div className="empty" style={{ padding: '6px 0' }}>Star songs on the Songs tab to add wishes — the host can queue them.</div>}
           </div>
         </>
       )}

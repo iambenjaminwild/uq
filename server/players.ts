@@ -24,7 +24,7 @@ export interface Player {
   host?: boolean;
   /** team-mode assignment (labs) — red or blue side for pooled scores */
   team?: 'red' | 'blue';
-  /** favourited song ids — also the player's "wishlist" for the party */
+  /** favourited song ids */
   favorites?: string[];
   /** claimed signature song id — jumbotron calls it out, others get warned */
   signature?: string;
