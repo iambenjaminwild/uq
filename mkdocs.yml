@@ -49,6 +49,7 @@ nav:
     - First party: getting-started/first-party.md
   - Features & requirements: features.md
   - Guides:
+    - UQ Stage (Browser Karaoke): guide/stage.md
     - Songs: guide/songs.md
     - Artists & albums: guide/artists-and-albums.md
     - Queue & voting: guide/queue-and-voting.md

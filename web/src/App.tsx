@@ -571,7 +571,12 @@ export default function App() {
   const [queueOpen, setQueueOpen] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     (localStorage.getItem('usdx-view') as ViewMode) || 'grid');
-  const [theme, setTheme] = useState(() => localStorage.getItem('usdx-theme') ?? 'auto');
+  const [amoled, setAmoled] = useState(() => localStorage.getItem('uq-a11y-amoled') === '1');
+  const [theme, setTheme] = useState(() =>
+    localStorage.getItem('uq-a11y-amoled') === '1'
+      ? 'dark'
+      : (localStorage.getItem('usdx-theme') ?? 'auto'),
+  );
   const queueBodyRef = useRef<HTMLDivElement | null>(null);
   const queueSwipe = useSwipeDown(() => setQueueOpen(false), 90, e =>
     (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
@@ -650,23 +655,39 @@ export default function App() {
 
   useEffect(() => {
     const root = document.documentElement;
+    root.classList.toggle('a11y-amoled', amoled);
     const apply = () => {
+      if (amoled) {
+        root.dataset.theme = 'dark';
+        return;
+      }
       root.dataset.theme = theme === 'auto'
         ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
         : theme;
     };
     apply();
-    if (theme === 'auto') {
+    if (!amoled && theme === 'auto') {
       const mq = matchMedia('(prefers-color-scheme: light)');
       mq.addEventListener('change', apply);
       return () => mq.removeEventListener('change', apply);
     }
-  }, [theme]);
+  }, [theme, amoled]);
 
   const changeTheme = (t: string) => {
+    if (amoled && t !== 'dark') return;
     setTheme(t);
     if (t === 'auto') localStorage.removeItem('usdx-theme');
     else localStorage.setItem('usdx-theme', t);
+  };
+
+  const changeAmoled = (on: boolean) => {
+    setAmoled(on);
+    localStorage.setItem('uq-a11y-amoled', on ? '1' : '0');
+    document.documentElement.classList.toggle('a11y-amoled', on);
+    if (on) {
+      setTheme('dark');
+      localStorage.setItem('usdx-theme', 'dark');
+    }
   };
 
   const toggleFav = (id: string) => {
@@ -1354,7 +1375,7 @@ export default function App() {
         />
       )}
       {showSettings && (
-        <SettingsModal theme={theme} onTheme={changeTheme} focus={settingsFocus}
+        <SettingsModal theme={theme} onTheme={changeTheme} amoled={amoled} onAmoledChange={changeAmoled} focus={settingsFocus}
           onClose={() => { setShowSettings(false); setSettingsFocus(undefined); }} songs={songs}
           hiddenTabs={hiddenTabs} onToggleTab={toggleTab}
           integrations={integrations} onIntegrations={setIntegrations}
@@ -2447,8 +2468,10 @@ function RouletteModal({ name, onQueued, onClose }: {
   );
 }
 
-function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab, integrations, onIntegrations, labs, onLabs, onOpenJumbo, onLibraryChanged, songs }: {
-  theme: string; onTheme: (t: string) => void; onClose: () => void;
+function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus, hiddenTabs, onToggleTab, integrations, onIntegrations, labs, onLabs, onOpenJumbo, onLibraryChanged, songs }: {
+  theme: string; onTheme: (t: string) => void;
+  amoled: boolean; onAmoledChange: (on: boolean) => void;
+  onClose: () => void;
   focus?: 'usdb';
   songs?: Song[];
   hiddenTabs: Set<string>; onToggleTab: (t: string) => void;
@@ -3149,13 +3172,37 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
                 <div className="settings-card">
                   <h3 className="settings-card-title"><i className="bi bi-palette" /> Appearance</h3>
                   <div className="actions" style={{ margin: '0 0 10px' }}>
-                    {(['dark', 'light', 'auto'] as const).map(t => (
-                      <button key={t} type="button" className={`chip ${theme === t ? 'active' : ''}`}
-                        onClick={() => onTheme(t)}>
-                        {t === 'auto' ? 'Auto' : t[0].toUpperCase() + t.slice(1)}
-                      </button>
-                    ))}
+                    {(['dark', 'light', 'auto'] as const).map(t => {
+                      const locked = amoled && t !== 'dark';
+                      const active = amoled ? t === 'dark' : theme === t;
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          disabled={locked}
+                          title={locked ? 'Turn off AMOLED black in Accessibility to use Light or Auto' : undefined}
+                          className={`chip ${active ? 'active' : ''}`}
+                          style={locked ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
+                          onClick={() => onTheme(t)}
+                        >
+                          {t === 'auto' ? 'Auto' : t[0].toUpperCase() + t.slice(1)}
+                        </button>
+                      );
+                    })}
                   </div>
+                  {amoled && (
+                    <div className="muted small" style={{ marginBottom: 10 }}>
+                      <i className="bi bi-lock-fill" /> Locked to <strong>Dark</strong> while AMOLED black is on.{' '}
+                      <button
+                        type="button"
+                        className="link-btn"
+                        style={{ background: 'none', border: 0, color: 'var(--accent)', cursor: 'pointer', padding: 0, font: 'inherit', textDecoration: 'underline' }}
+                        onClick={() => onAmoledChange(false)}
+                      >
+                        Disable AMOLED
+                      </button>
+                    </div>
+                  )}
                   <AccentPicker />
                 </div>
 
@@ -3534,7 +3581,7 @@ function SettingsModal({ theme, onTheme, onClose, focus, hiddenTabs, onToggleTab
                   <p className="muted small">Motion, text sizing, contrast and AMOLED mode for this device.</p>
                 </div>
                 <div className="settings-card">
-                  <SettingsA11y />
+                  <SettingsA11y amoled={amoled} onAmoledChange={onAmoledChange} />
                 </div>
               </div>
             )}
@@ -4212,12 +4259,11 @@ function DeckSearch({ songs, onMsg }: { songs: Song[]; onMsg: (m: string) => voi
   );
 }
 
-function SettingsA11y() {
+function SettingsA11y({ amoled, onAmoledChange }: { amoled: boolean; onAmoledChange: (on: boolean) => void }) {
   const [a11y, setA11y] = useState(() => ({
     motion: localStorage.getItem('uq-a11y-motion') === '1',
     text: localStorage.getItem('uq-a11y-text') === '1',
     contrast: localStorage.getItem('uq-a11y-contrast') === '1',
-    amoled: localStorage.getItem('uq-a11y-amoled') === '1',
   }));
   const [textScale, setTextScale] = useState(() => localStorage.getItem('uq-text-scale') ?? '100');
   const applyScale = (v: string) => {
@@ -4251,8 +4297,8 @@ function SettingsA11y() {
         </div>
         <Toggle on={a11y.contrast} onChange={() => set('contrast')}
           label="Higher contrast" desc="Brighter secondary text and stronger borders." />
-        <Toggle on={a11y.amoled} onChange={() => set('amoled')}
-          label="AMOLED black" desc="Pure-black backgrounds — saves battery and looks sharp on OLED screens." />
+        <Toggle on={amoled} onChange={() => onAmoledChange(!amoled)}
+          label="AMOLED black" desc="Pure-black backgrounds (forces & locks Dark mode) — saves battery and looks sharp on OLED screens." />
       </div>
     </>
   );

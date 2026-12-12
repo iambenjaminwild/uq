@@ -35,23 +35,30 @@ UltraQueue (UQ) runs next to USDX — on a NAS, a home server or the karaoke PC 
 guests open on their phones. It reads the same `songs` and `playlists` folders USDX uses, so everything you
 do in UQ shows up in the game. Full guides live on the [documentation site](https://iambenjaminwild.github.io/uq/docs/).
 
+### UQ Stage (Built-in Jackbox Karaoke Engine)
+- **Standalone browser karaoke (`/#stage` + `/#play`)** — open `/#stage` on any TV (or tap the TV icon in UQ's header) and let guests scan the QR code or enter the **4-letter room code** on their phones.
+- **Wireless Phone Mics & TV USB/SingStar Mics** — sing directly into your phone via on-device YIN pitch streaming (`stage:pitch`) with zero feedback or drivers, or plug USB / SingStar L+R stereo mics straight into the TV.
+- **Exact USDX 10,000-point scoring** — 60fps HTML5 Canvas pitch bars over `#VIDEO` (`#VIDEOGAP` synced), golden notes & burst sparkles, word-by-word karaoke sweep, octave-invariant matching, and automatic score saving into UQ leaderboards.
+- **Phone-Mirrored 3D Carousel** — the VIP searches, filters, and swipes songs on their phone while the TV cover-flow carousel glides live with music-video previews.
+- **Game Modes** — **Normal Karaoke**, **Duets Only** (`P1`/`P2`/`Both`), **1v1 Pitch Duel** on any song, **Song Battle Vote Showdowns** (crowd votes on phones with live racing bars), and **2–8 Player Elimination Tournament Brackets** with automatic BYEs and Champion crowning.
+
 ### Library
 - **Songs, Artists, Albums** with **grid**, **list** and a **stacked carousel** view (swipe, drag, arrow keys,
   trackpad) — plus optional muted **music-video overlays** on the front carousel card (toolbar **Video** chip
   or Settings toggle, with an inline mute/unmute button).
-- **Search, filters & smart playlists** — filter by language, genre, decade, tags and favourites, or browse
+- **Search, filters & smart playlists** — filter by language, genre, decade, tags and synced player favourites, or browse
   auto-updating smart playlists (*Sung tonight*, *Top voted*, *Duets*, *Imported tracks*, decades, and *Never sung yet*).
-- **Song pages & synced karaoke lyrics** — cover art, music video preview, **60fps word-by-word synced karaoke
-  lyrics** (tap any line to seek, plus synchronized **Now Playing** previews), audio player, metadata, and an
-  animated *More by this artist* row.
+- **Song pages, live editor & synced karaoke lyrics** — cover art, animated music-video switching, **60fps word-by-word
+  synced karaoke lyrics** (tap any line to seek, plus synchronized **Now Playing** previews), full live **Song Editor**
+  (metadata, lyrics, pitch & duet `P1`/`P2`/`Both` with synced music-video preview), and an animated *More by this artist* row.
 - **Duets grouped** — songs with both a solo and a duet chart show once, with a `+ DUET` badge and a switch.
-- **Primary-artist profiles** — `Artist feat. X`, `Artist vs. X`, `Artist x X` all count towards `Artist`.
+- **Primary-artist profiles** — `Artist feat. X`, `Artist & Other`, `Artist vs. X`, `Artist x X` all count towards `Artist`.
 - **Placeholder covers** generated from the artist name for songs without art.
 - **Album info** filled from MusicBrainz (earliest official studio album, falls back to soundtrack/EP/single).
 
 ### Party
 - **Live queue** with voting, per-singer limits, fair rotation, autopilot and host approval of requests.
-- **Players & leaderboard**, score history synced from USDX, achievements and a session recap.
+- **Players & leaderboard**, unified score history from both UQ Stage and USDX, achievements and a session recap.
 - **Push to USDX** — writes a fixed-order `Party Queue.upl` that USDX plays in sequence.
 - **Karaoke roulette** — a dice button next to Queue picks a random song for you.
 
@@ -80,6 +87,9 @@ do in UQ shows up in the game. Full guides live on the [documentation site](http
   are transparently transcoded on demand (`?compat=1`) so playback works reliably on mobile Safari, Chrome, and desktop.
 - Optional **automatic** audio / background / video fetching (Settings → Library & backup).
 
+### Download UltraStar Deluxe (With or Without Patch)
+- Grab ready-to-run **Patched USDX v2026.12.0** (Windows Installer, Windows Portable, macOS Apple Silicon/Intel, Linux AppImage — built automatically via GitHub Actions with `usdx-bridge.patch` included) or **Stock USDX** directly from the [website download section](https://iambenjaminwild.github.io/uq/#usdx-download) or [GitHub Releases](https://github.com/iambenjaminwild/uq/releases/latest).
+
 ### Everything else
 - Installable **PWA** with iOS splash screens and a home-screen prompt, plus a companion Android APK on Releases.
 - **Redesigned Settings & Labs** — responsive sidebar on desktop and drill-down categories on mobile, categorized
@@ -87,7 +97,7 @@ do in UQ shows up in the game. Full guides live on the [documentation site](http
   photo memories, and more), and a streamlined **Updates** page with one-tap GitHub release installs.
 - **Host PIN** protecting destructive actions and bulk writes; optional join code for guests.
 - **Backups** of settings, players and history (daily auto-backup), plus a 30-day trash for deleted songs.
-- Accessibility options: AMOLED black, higher contrast, larger text, reduced motion.
+- Accessibility options: AMOLED pure-black mode (locks Dark mode cleanly), higher contrast, larger text, reduced motion.
 
 <p align="center">
   <img src="docs/screenshots/desktop-songs.jpg" width="820" alt="Songs on desktop">

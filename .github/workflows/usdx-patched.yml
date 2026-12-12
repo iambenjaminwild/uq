@@ -1,0 +1,301 @@
+name: Patched USDX builds
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to attach patched USDX builds to (optional)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  USDX_VERSION: v2026.12.0
+
+jobs:
+  build_windows:
+    name: Patched USDX (Windows)
+    runs-on: windows-2022
+    env:
+      FPC_VERSION: 3.2.2
+      FPC_SHA256: 8c255390544b051388b577eb61c6191a04883264afe0e3369b3600a56daf7bde
+    steps:
+      - name: Checkout UQ (for patch)
+        uses: actions/checkout@v4
+        with:
+          path: uq
+
+      - name: Checkout UltraStar Deluxe ${{ env.USDX_VERSION }}
+        uses: actions/checkout@v4
+        with:
+          repository: UltraStar-Deluxe/USDX
+          ref: ${{ env.USDX_VERSION }}
+          path: usdx
+
+      - name: Apply UQ bridge patch
+        shell: bash
+        run: |
+          cd usdx
+          git apply --check "$GITHUB_WORKSPACE/uq/tools/usdx-patch/usdx-bridge.patch"
+          git apply "$GITHUB_WORKSPACE/uq/tools/usdx-patch/usdx-bridge.patch"
+
+      - name: Setup MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            base-devel
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-autotools
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-meson
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-git
+            mingw-w64-ucrt-x86_64-ntldd
+            mingw-w64-ucrt-x86_64-nasm
+            patch
+            unzip
+
+      - name: Install FPC & NSIS
+        timeout-minutes: 20
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          curl.exe -fL --retry 5 --connect-timeout 30 --max-time 300 -o fpc-installer.exe "https://downloads.freepascal.org/fpc/dist/$env:FPC_VERSION/i386-win32/fpc-$env:FPC_VERSION.win32.and.win64.exe"
+          if ((Get-FileHash fpc-installer.exe -Algorithm SHA256).Hash -ne $env:FPC_SHA256) { throw "FPC installer checksum mismatch" }
+          curl.exe -fL --retry 5 --connect-timeout 30 --max-time 300 -o nsis-3.05-setup.exe "https://sourceforge.net/projects/nsis/files/NSIS%203/3.05/nsis-3.05-setup.exe/download"
+          $fpc = Start-Process -FilePath ".\fpc-installer.exe" -ArgumentList "/TYPE=full /VERYSILENT /SP- /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+          if ($fpc.ExitCode -ne 0) { throw "FPC installer failed with exit code $($fpc.ExitCode)" }
+          ./nsis-3.05-setup.exe /S
+
+      - name: Cache Windows DLLs
+        id: cache-dlls
+        uses: actions/cache@v4
+        with:
+          path: usdx/dists/windows/prefix
+          key: usdx-windows-dlls-${{ env.USDX_VERSION }}-${{ hashFiles('usdx/dists/windows/tasks.sh') }}
+
+      - name: Build Windows DLLs
+        if: steps.cache-dlls.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: make -C usdx/dists/windows
+
+      - name: Install Windows DLLs
+        shell: msys2 {0}
+        run: |
+          touch -d @0 usdx/dists/windows/tasks.sh
+          make -C usdx/dists/windows install
+
+      - name: Compile patched USDX
+        shell: msys2 {0}
+        run: |
+          cd usdx
+          export PATH="$PATH:/c/FPC/$FPC_VERSION/bin/i386-win32"
+          export FPCCFG="/c/FPC/$FPC_VERSION/bin/i386-win32/fpc.cfg"
+          export FPCDIR="/c/FPC/$FPC_VERSION"
+          export FPCMAKE="/c/FPC/$FPC_VERSION/bin/i386-win32/fpcmake"
+          ./autogen.sh
+          ./configure --with-opencv --with-libprojectM
+          make
+
+      - name: Package installer & portable zip
+        run: |
+          cd usdx
+          if (Test-Path game\*.debug) { Remove-Item game\*.debug }
+          xcopy game\*.dll installer\dependencies\dll /y
+          & 'C:\Program Files (x86)\NSIS\makensis.exe' "installer/UltraStar Deluxe.nsi"
+          $inst = Get-ChildItem installer\dist\UltraStar.Deluxe_*_installer.exe | Select-Object -First 1
+          Copy-Item $inst.FullName "$env:GITHUB_WORKSPACE\UltraStarDeluxe-UQ-patched-windows-installer.exe"
+          Compress-Archive -Path game\* -DestinationPath "$env:GITHUB_WORKSPACE\UltraStarDeluxe-UQ-patched-windows-portable.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: usdx-patched-windows
+          path: |
+            UltraStarDeluxe-UQ-patched-windows-installer.exe
+            UltraStarDeluxe-UQ-patched-windows-portable.zip
+
+      - name: Attach Windows builds to release
+        if: github.event_name == 'release' || inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}"
+          gh release upload "$tag" UltraStarDeluxe-UQ-patched-windows-installer.exe UltraStarDeluxe-UQ-patched-windows-portable.zip --clobber
+
+  build_mac:
+    name: Patched USDX (macOS ${{ matrix.cpu_name }})
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            cpu_name: Apple Silicon
+            fpc_arch: aarch64
+            cpu_filename: ARM
+          - arch: x86_64
+            cpu_name: Intel
+            fpc_arch: x86_64
+            cpu_filename: x86
+    env:
+      DEPLOYMENT_TARGET_ARM64: "11.0"
+      DEPLOYMENT_TARGET_X86_64: "10.15"
+    steps:
+      - name: Checkout UQ (for patch)
+        uses: actions/checkout@v4
+        with:
+          path: uq
+
+      - name: Checkout UltraStar Deluxe ${{ env.USDX_VERSION }}
+        uses: actions/checkout@v4
+        with:
+          repository: UltraStar-Deluxe/USDX
+          ref: ${{ env.USDX_VERSION }}
+          path: usdx
+
+      - name: Apply UQ bridge patch
+        run: |
+          cd usdx
+          git apply --check "$GITHUB_WORKSPACE/uq/tools/usdx-patch/usdx-bridge.patch"
+          git apply "$GITHUB_WORKSPACE/uq/tools/usdx-patch/usdx-bridge.patch"
+
+      - name: Set Deployment Target
+        run: |
+          if [[ ${{ matrix.arch }} == arm64 ]]; then
+            echo "DEPLOYMENT_TARGET=${{ env.DEPLOYMENT_TARGET_ARM64 }}" >> $GITHUB_ENV
+          else
+            echo "DEPLOYMENT_TARGET=${{ env.DEPLOYMENT_TARGET_X86_64 }}" >> $GITHUB_ENV
+          fi
+
+      - name: Cache Dependencies
+        id: cache-dependencies
+        uses: actions/cache@v4
+        with:
+          path: usdx/dists/macos/prefix/${{ matrix.arch }}
+          key: usdx-mac-deps-${{ env.USDX_VERSION }}-${{ matrix.arch }}-${{ env.DEPLOYMENT_TARGET }}-${{ hashFiles('usdx/dists/macos/tasks.sh') }}
+
+      - name: Build Dependencies
+        if: steps.cache-dependencies.outputs.cache-hit != 'true'
+        run: |
+          brew install meson nasm
+          make -C usdx/dists/macos ARCH=${{ matrix.arch }} MACOSX_DEPLOYMENT_TARGET=${{ env.DEPLOYMENT_TARGET }}
+          brew uninstall meson nasm
+
+      - name: Restore FPC
+        id: restore-fpc
+        uses: actions/cache/restore@v4
+        with:
+          path: fpc
+          key: usdx-mac-fpc-${{ env.USDX_VERSION }}-${{ hashFiles('usdx/dists/macos/make_fpc.sh') }}-${{ env.DEPLOYMENT_TARGET_ARM64 }}-${{ env.DEPLOYMENT_TARGET_X86_64 }}
+
+      - name: Build FPC
+        if: steps.restore-fpc.outputs.cache-hit != 'true'
+        run: |
+          brew install fpc
+          INSTALL_PREFIX=$GITHUB_WORKSPACE/fpc usdx/dists/macos/make_fpc.sh
+          brew uninstall fpc
+
+      - name: Cache FPC
+        if: steps.restore-fpc.outputs.cache-hit != 'true' && matrix.arch == 'arm64'
+        uses: actions/cache/save@v4
+        with:
+          path: fpc
+          key: usdx-mac-fpc-${{ env.USDX_VERSION }}-${{ hashFiles('usdx/dists/macos/make_fpc.sh') }}-${{ env.DEPLOYMENT_TARGET_ARM64 }}-${{ env.DEPLOYMENT_TARGET_X86_64 }}
+
+      - name: Configure & Build DMG
+        run: |
+          cd usdx
+          brew install autoconf automake
+          ./autogen.sh
+          ./configure \
+            --with-fpc=$GITHUB_WORKSPACE/fpc/bin \
+            --with-fpc-cpu-target=${{ matrix.fpc_arch }} \
+            --with-macos-deployment-target=${{ env.DEPLOYMENT_TARGET }} \
+            --with-opencv \
+            --with-libprojectM \
+            PKG_CONFIG_LIBDIR=$(pwd)/dists/macos/prefix/${{ matrix.arch }}/lib/pkgconfig \
+            CMAKE_PREFIX=$(pwd)/dists/macos/prefix/${{ matrix.arch }}
+          make macos-dmg
+          mv "UltraStar Deluxe.dmg" "$GITHUB_WORKSPACE/UltraStarDeluxe-UQ-patched-mac-${{ matrix.cpu_filename }}.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: usdx-patched-mac-${{ matrix.cpu_filename }}
+          path: UltraStarDeluxe-UQ-patched-mac-${{ matrix.cpu_filename }}.dmg
+
+      - name: Attach macOS DMG to release
+        if: github.event_name == 'release' || inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}"
+          gh release upload "$TAG" "UltraStarDeluxe-UQ-patched-mac-${{ matrix.cpu_filename }}.dmg" --clobber
+
+  build_linux:
+    name: Patched USDX (Linux AppImage)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout UQ (for patch)
+        uses: actions/checkout@v4
+        with:
+          path: uq
+
+      - name: Checkout UltraStar Deluxe ${{ env.USDX_VERSION }}
+        uses: actions/checkout@v4
+        with:
+          repository: UltraStar-Deluxe/USDX
+          ref: ${{ env.USDX_VERSION }}
+          path: usdx
+
+      - name: Apply UQ bridge patch
+        run: |
+          cd usdx
+          git apply --check "$GITHUB_WORKSPACE/uq/tools/usdx-patch/usdx-bridge.patch"
+          git apply "$GITHUB_WORKSPACE/uq/tools/usdx-patch/usdx-bridge.patch"
+
+      - name: Cache Linux build deps
+        uses: actions/cache@v4
+        with:
+          key: usdx-linux-docker-${{ env.USDX_VERSION }}-${{ hashFiles('usdx/dists/linux/dl.sh', 'usdx/dists/linux/tasks.sh', 'usdx/dists/linux/dockerenv.sh', 'usdx/dists/linux/Dockerfile.in') }}
+          path: usdx/dists/linux/prefix
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Generate Dockerfile
+        run: |
+          cd usdx/dists/linux
+          ./dockerenv.sh --dockerfile > Dockerfile
+
+      - name: Build container
+        uses: docker/build-push-action@v6
+        with:
+          context: usdx/dists/linux
+          cache-from: type=gha
+          cache-to: type=gha,mode=max,ignore-error=true
+          load: true
+          tags: usdx/buildenv:latest
+
+      - name: Build AppImage
+        run: |
+          cd usdx/dists/linux
+          sed -i '/docker/s/-it\>//' dockerenv.sh
+          ./dockerenv.sh --use-existing=usdx/buildenv:latest make compress
+          mv UltraStar*.AppImage "$GITHUB_WORKSPACE/UltraStarDeluxe-UQ-patched-linux.AppImage"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: usdx-patched-linux
+          path: UltraStarDeluxe-UQ-patched-linux.AppImage
+
+      - name: Attach Linux AppImage to release
+        if: github.event_name == 'release' || inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}"
+          gh release upload "$TAG" UltraStarDeluxe-UQ-patched-linux.AppImage --clobber

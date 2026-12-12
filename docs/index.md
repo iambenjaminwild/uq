@@ -9,20 +9,27 @@ Think Jackbox-style onboarding for your karaoke nights.
 
 ## What it does
 
+- **UQ Stage — built-in Jackbox karaoke engine** — open `/#stage` on any TV
+  and join from phones at `/#play` with a 4-letter room code & QR. Sing using
+  **wireless phone mics** or **TV USB / SingStar L+R mics** over `#VIDEO` +
+  `#MP3` with 60fps USDX pitch scoring, phone-mirrored 3D carousel, 1v1 Pitch
+  Duels, Duets, crowd-voted **Song Battles**, and 2–8 player **Tournament
+  Brackets**. See [UQ Stage](guide/stage.md).
 - **Song library on every phone** — browse, search and filter your whole USDX
   catalog in grid, list or stacked-carousel views (with optional auto-playing
   music-video overlays): title, artist, album, genre, language, decade, tags,
   favourites. Duet charts group under one card with a variant switch.
-- **Word-by-word synced lyrics & previews** — stream audio previews right from
-  the song sheet or Now Playing stage with 60fps word-level karaoke highlighting
-  and tap-to-seek on any line.
+- **Word-by-word synced lyrics & live song editor** — stream audio previews
+  right from the song sheet or Now Playing stage with 60fps word-level karaoke
+  highlighting, or edit metadata, lyrics, pitch & duet `P1`/`P2`/`Both` tracks
+  with synced music-video playback.
 - **Party queue & voting** — guests queue songs and up-vote what they want to
   sing. Fair-queue ordering keeps the rotation even; smart playlists (*Sung
   tonight*, *Top voted*, *Duets*, *Imported tracks*, decades, *Never sung yet*)
   keep discovery effortless.
-- **Social layer** — named players with avatars, sing history, per-player
-  profile cards, leaderboards, achievement badges, duet partners, teams and
-  audience predictions.
+- **Social layer** — named players with avatars, unified UQ Stage + USDX score
+  history, per-player profile cards, leaderboards, achievement badges, duet
+  partners, teams and audience predictions.
 - **Deep USDX integration** — write `Party Queue.upl` into your playlists
   folder, sync players into the name screen, show a Jackbox-style join card
   with a rotating room code, remote-control playback (patched build).
@@ -31,18 +38,23 @@ Think Jackbox-style onboarding for your karaoke nights.
   downloads, or import any YouTube video into a playable Solo/Duet chart with
   auto-metadata, synced lyrics, `ffmpeg` vocal pitch detection and an
   interactive editor.
-- **Extras** — responsive Settings & Labs workspace with one-tap GitHub
-  updates, installable PWA with iOS splash screens, web-push "you're up next"
-  alerts, vote battles, queue swap/claim, autopilot mode and jumbotron party
+- **Extras** — responsive Settings & Labs workspace with AMOLED dark-mode lock,
+  one-tap GitHub updates, installable PWA with iOS splash screens, web-push
+  "you're up next" alerts, queue swap/claim, autopilot mode and jumbotron party
   screen.
 
-## Two flavours of USDX support
+## Three ways to sing
 
-UltraQueue works with **stock UltraStar Deluxe** out of the box — library,
-voting, playlists, web push, store, profiles all work. An **optional patch**
-for USDX (shipped in `tools/usdx-patch`) unlocks live now-playing sync,
-remote control, player-screen integration and more. See
-[Standard vs patched](usdx-bridge/overview.md) for the full matrix.
+- **UQ Stage (built-in)** — sing directly in the browser on your TV with phone
+  or USB mics; no desktop USDX installation required.
+- **Stock UltraStar Deluxe** — works out of the box with UQ's library, queue,
+  voting, playlists, Store, YouTube importer & profiles. Download stock USDX
+  from the [landing page](https://iambenjaminwild.github.io/uq/#usdx-download).
+- **Patched UltraStar Deluxe** — pre-built Windows, macOS (Apple Silicon &
+  Intel), and Linux AppImage binaries with `usdx-bridge.patch` pre-applied are
+  attached to every UQ GitHub Release (or compile it yourself from
+  `tools/usdx-patch`). See [Standard vs patched](usdx-bridge/overview.md) and
+  [Installing the patch](usdx-bridge/install.md).
 
 ## Quick start
 

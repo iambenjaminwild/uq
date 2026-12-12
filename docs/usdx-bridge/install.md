@@ -1,5 +1,23 @@
 # Installing the bridge patch
 
+## Pre-built downloads (with or without patch)
+
+You don't have to compile UltraStar Deluxe yourself unless you want to:
+
+- **With UQ Bridge Patch (pre-built)** — Ready-to-run Windows Installer (`.exe`),
+  Windows Portable (`.zip`), macOS Apple Silicon (`.dmg`), macOS Intel (`.dmg`),
+  and Linux `.AppImage` builds compiled from `USDX v2026.12.0 + usdx-bridge.patch`
+  are attached to every
+  [UltraQueue GitHub Release](https://github.com/iambenjaminwild/uq/releases/latest)
+  and linked directly on the
+  [landing page](https://iambenjaminwild.github.io/uq/#usdx-download).
+- **Without Patch (stock USDX v2026.12.0)** — Download official unmodified
+  builds from the
+  [upstream UltraStar Deluxe releases](https://github.com/UltraStar-Deluxe/USDX/releases/tag/v2026.12.0)
+  (also linked on the landing page's *Without Patch* tab).
+
+## Building from the patch files
+
 The patch lives in `tools/usdx-patch/`:
 
 - `usdx-bridge.patch` — self-contained diff against vanilla v2026.12.0:

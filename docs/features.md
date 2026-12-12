@@ -57,6 +57,10 @@ and the **patched build** from `tools/usdx-patch`.
 | Trivia: cover / year / finish-the-lyric | ✅ | Labs + jumbotron | Rotating round kinds |
 | Mic-live indicator | ✅ | Patch 1.5 | Pulsing dot = mic actually hot |
 | Party standings share image | ✅ (labs) | — | `/api/sharecard?mode=standings` |
+| UQ Stage — standalone 60fps browser karaoke (`/#stage`) | — | — | Exact USDX 10,000-pt scoring, `#VIDEO` + `#VIDEOGAP`, golden notes |
+| UQ Stage — Jackbox lobby & phone controller (`/#play`) | — | — | 4-letter room code + QR, VIP crown, phone-mirrored 3D carousel |
+| UQ Stage — wireless phone mics & TV USB/SingStar mics | — | — | Browser YIN pitch streaming (`stage:pitch`) + stereo L+R split |
+| UQ Stage — Duets, 1v1 Pitch Duels, Song Battles & Brackets | — | — | Crowd song vote showdowns + 2–8 player elimination brackets |
 | Synced player favourites | ✅ | — | Starred songs synced across devices |
 | Jumbotron idle music (random library tracks) | — | — | Device-local setting |
 | Result verdicts + head-to-head card | — | — | History scores |

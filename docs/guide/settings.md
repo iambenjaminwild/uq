@@ -57,7 +57,10 @@ persistent sidebar on desktop and a smooth drill-down menu on mobile:
 
 ## Accessibility
 
-- Reduce motion, larger text, higher contrast, and AMOLED pure-black mode.
+- Reduce motion, larger text, text size scaling (90%–140%), higher contrast,
+  and **AMOLED black** pure-black mode (automatically forces and locks **Dark**
+  mode so light mode contrast is never broken; disable AMOLED to switch back to
+  Light or Auto).
 
 ## Updates
 

@@ -33,7 +33,7 @@ jobs:
           # GitHub release — no manual bump needed
           TAG=$(curl -s https://api.github.com/repos/iambenjaminwild/uq/releases/latest \
             | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'])")
-          sed -i -E "s/v[0-9]+\.[0-9]+\.[0-9]+/$TAG/g; s|releases/tag/v[0-9]+\.[0-9]+\.[0-9]+|releases/tag/$TAG|g" site/index.html
+          sed -i -E "s/\bv[0-9]{1,2}\.[0-9]+\.[0-9]+\b/$TAG/g; s|releases/tag/v[0-9]{1,2}\.[0-9]+\.[0-9]+|releases/tag/$TAG|g" site/index.html
           mv docs-site site/docs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

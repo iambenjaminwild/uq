@@ -2199,7 +2199,7 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .accent-swatch.reset { border-color: var(--border); }
 
 /* ── AMOLED black ───────────────────────────────────────────── */
-.a11y-amoled[data-theme="dark"], :root.a11y-amoled { --bg: #000; --bg2: #0c0c0c; }
+.a11y-amoled[data-theme="dark"] { --bg: #000; --bg2: #0c0c0c; }
 
 /* ── more by artist strip ───────────────────────────────────── */
 .moreby {
