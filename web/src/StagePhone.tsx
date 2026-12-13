@@ -1914,6 +1914,75 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             </div>
           </div>
 
+          {/* Crowd Games: call the result before the song gets going */}
+          {!amSinging && stage.predictions && (stage.phase === 'countdown' || stage.phase === 'singing') && (() => {
+            const pr = stage.predictions;
+            const mine = pr.picks.find(p => p.voterId === me.id)?.pick ?? null;
+            const open = Date.now() < pr.locksAt;
+            const options = pr.kind === 'winner'
+              ? stage.activeSingers.map(s => ({ id: s.playerId, label: s.name, color: s.color }))
+              : [
+                  { id: 'over', label: `Over ${pr.line.toLocaleString()}`, color: '#22c55e' },
+                  { id: 'under', label: `Under ${pr.line.toLocaleString()}`, color: '#f43f5e' },
+                ];
+            return (
+              <div className="settings-card stage-predict-card">
+                <h4 className="settings-card-title">
+                  🔮 {pr.kind === 'winner' ? 'Who wins this one?' : `Will ${stage.activeSingers[0]?.name ?? 'they'} beat ${pr.line.toLocaleString()}?`}{' '}
+                  <span className="muted small">{open ? `${pr.picks.length} in` : 'locked'}</span>
+                </h4>
+                <div className="stage-predict-grid">
+                  {options.map(o => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      className={`stage-predict-btn${mine === o.id ? ' picked' : ''}`}
+                      style={{ '--pcol': o.color } as React.CSSProperties}
+                      disabled={!open}
+                      onClick={() => getSocket().emit('stage:predict', { playerId: me.id, name: me.name, pick: o.id })}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Crowd Games: vote which surprise Tony drops next */}
+          {!amSinging && stage.phase === 'singing' && stage.settings.surprisesEnabled && stage.settings.crowdGamesEnabled !== false && !stage.activeMiniGame && (stage.surprisesLeft ?? 0) > 0 && (() => {
+            const votes = stage.surpriseVotes ?? {};
+            const mine = votes[me.id];
+            const opts = [
+              ['golden-rush', '🪙', 'Golden Rush'],
+              ['lyrics-vanish', '👻', 'Lyrics Vanish'],
+              ['blind', '🙈', 'Blind Bars'],
+              ['speedup', '⚡', 'Speed-Up'],
+            ] as const;
+            return (
+              <div className="settings-card stage-twist-card">
+                <h4 className="settings-card-title">🎲 Pick Tony&apos;s next surprise</h4>
+                <div className="stage-twist-grid">
+                  {opts.map(([k, icon, label]) => {
+                    const n = Object.values(votes).filter(v => v === k).length;
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        className={`stage-twist-btn${mine === k ? ' picked' : ''}`}
+                        onClick={() => getSocket().emit('stage:surprise-vote', { playerId: me.id, kind: k })}
+                      >
+                        <span>{icon}</span>
+                        <strong>{label}</strong>
+                        <small>{n} vote{n === 1 ? '' : 's'}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Optional Live Audience Party Twists (Secret Sabotage) for non-singers */}
           {!amSinging && stage.phase === 'singing' && stage.settings.audienceTwistsEnabled && (() => {
             const cdLeft = Math.max(0, Math.ceil((twistCooldownUntil - Date.now()) / 1000));
@@ -2051,6 +2120,15 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                   🎉 NEW ALL-TIME STAGE RECORD!
                 </div>
               )}
+              {stage.results.prediction && (() => {
+                const pred = stage.results.prediction;
+                const calledIt = pred.winners.some(w => w.voterId === me?.id);
+                return (
+                  <div className={`stage-phone-match-pill${calledIt ? ' win' : ''}`} style={{ marginBottom: 10 }}>
+                    🔮 {calledIt ? 'You called it! ' : ''}{pred.outcomeLabel} · {pred.winners.length}/{pred.total} called it
+                  </div>
+                );
+              })()}
               {stage.results.tournamentChampionName ? (
                 <div className="stage-phone-match-pill win" style={{ marginBottom: 10 }}>
                   👑 {stage.results.tournamentChampionName} WINS THE TOURNAMENT!

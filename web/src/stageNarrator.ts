@@ -497,6 +497,31 @@ export const TONY_QUIPS = {
         `Mission failed! ${name} was secretly trying to ${text.toLowerCase()}.`,
       ]),
 
+  comeback: (name: string) => pickFresh('comeback', [
+    `What a comeback! ${name} storms into the lead!`,
+    `Hold on — ${name} just snatched first place!`,
+    `${name} was down but not out. New leader!`,
+  ]),
+
+  photoFinish: (winner: string, runnerUp: string, gap: number) => pickFresh('photoFinish', [
+    `Photo finish! ${winner} edges out ${runnerUp} by just ${gap} points!`,
+    `Oof, ${runnerUp}, so close! ${winner} wins by a whisker — ${gap} points!`,
+  ]),
+
+  predictions: (names: string[], outcome: string) => {
+    if (names.length === 0) {
+      return pickFresh('predNone', [
+        `Nobody in the crowd called ${outcome}! You lot need glasses.`,
+        `Zero correct predictions — ${outcome} surprised everyone!`,
+      ]);
+    }
+    const who = names.length <= 2 ? names.join(' and ') : `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`;
+    return pickFresh('predSome', [
+      `The crowd called it: ${outcome}. Psychic powers confirmed for ${who}!`,
+      `${who} saw it coming — ${outcome}!`,
+    ]);
+  },
+
   finishLyricBlank: () => pickFresh('finishLyric', [
     "Audio out! Finish the lyric from memory!",
     "Drop the backing track — do you actually know the words?",

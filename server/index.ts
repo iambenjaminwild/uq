@@ -5109,10 +5109,10 @@ const stageRoom = new StageRoom(st => {
 });
 const stageCareers = new StageCareerStore(path.join(path.dirname(settingsPath), '.ultraqueue-stage-careers.json'));
 let lastStageTwistAt = 0;
-stageRoom.onSurprise = (kind, durationMs) => {
+stageRoom.onSurprise = (kind, durationMs, crowdPicked) => {
   const now = Date.now();
   lastStageTwistAt = now;
-  stageIo?.emit('stage:twist', { kind, from: 'Tony Treble', surprise: true, durationMs, at: now });
+  stageIo?.emit('stage:twist', { kind, from: crowdPicked ? 'The Crowd' : 'Tony Treble', surprise: true, crowdPicked, durationMs, at: now });
 };
 
 /** Link a Stage join to the persistent UQ roster so UQ, Stage & USDX share one identity. */
@@ -5169,6 +5169,7 @@ app.patch('/api/stage/settings', (req, res) => {
     audienceTwistsEnabled: b.audienceTwistsEnabled !== undefined ? !!b.audienceTwistsEnabled : undefined,
     surprisesEnabled: b.surprisesEnabled !== undefined ? !!b.surprisesEnabled : undefined,
     missionsEnabled: b.missionsEnabled !== undefined ? !!b.missionsEnabled : undefined,
+    crowdGamesEnabled: b.crowdGamesEnabled !== undefined ? !!b.crowdGamesEnabled : undefined,
     queueEngine: ['auto', 'stage', 'usdx'].includes(b.queueEngine) ? b.queueEngine : undefined,
     maxPlayers: typeof b.maxPlayers === 'number' ? b.maxPlayers : undefined,
     modeOptions: b.modeOptions && typeof b.modeOptions === 'object' ? b.modeOptions : undefined,
@@ -5950,6 +5951,14 @@ io.on('connection', socket => {
       durationMs: 10_000,
       at: now,
     });
+  });
+
+  // UQ Stage Crowd Games: audience predictions & voting for the next surprise
+  socket.on('stage:predict', (m?: { playerId?: string; name?: string; pick?: string } | null) => {
+    stageRoom.predict(String(m?.playerId ?? ''), String(m?.name ?? ''), String(m?.pick ?? ''));
+  });
+  socket.on('stage:surprise-vote', (m?: { playerId?: string; kind?: string } | null) => {
+    stageRoom.voteSurprise(String(m?.playerId ?? ''), String(m?.kind ?? ''));
   });
 
   // phone-as-mic: binary s16le 48kHz mono chunks relayed to /api/mic/stream

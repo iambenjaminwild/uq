@@ -625,6 +625,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       window.setTimeout(() => {
         if (recBroken) {
           speakTony(TONY_QUIPS.newRecord(top.name, top.total, prevHolder), 'cheer');
+        } else if (runnerUp && top.total > runnerUp.total && top.total - runnerUp.total <= 250) {
+          speakTony(TONY_QUIPS.photoFinish(top.name, runnerUp.name, Math.round(top.total - runnerUp.total)), 'hype');
         } else {
           speakTony(
             TONY_QUIPS.results(top.name, top.total, sorted.length > 1, runnerUp?.name, {
@@ -886,9 +888,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     lastMissionRevealRef.current = res.finishedAt;
     if (!stage?.settings.narratorEnabled) return;
     const reveals = res.entries.filter(e => e.mission).slice(0, 2);
+    const pred = res.prediction;
+    const offset = pred ? 4500 : 0;
     const timers = reveals.map((e, i) => window.setTimeout(() => {
       speakTony(TONY_QUIPS.missionReveal(e.name, e.mission!.text, !!e.mission!.done), e.mission!.done ? 'cheer' : 'sass');
-    }, 6500 + i * 4500));
+    }, 6500 + offset + i * 4500));
+    if (pred) {
+      timers.push(window.setTimeout(() => {
+        speakTony(TONY_QUIPS.predictions(pred.winners.map(w => w.name), pred.outcomeLabel), 'cheer');
+      }, 6500));
+    }
     return () => timers.forEach(t => window.clearTimeout(t));
   }, [stage?.results, stage?.phase, stage?.settings.narratorEnabled]);
 
@@ -2443,6 +2452,11 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   </span>
                 ))}
               </div>
+              {stage.predictions && (
+                <div className="stage-mission-tease predict">
+                  🔮 Crowd: {stage.predictions.kind === 'winner' ? 'who wins?' : `over or under ${stage.predictions.line.toLocaleString()}?`} Call it on your phones · {stage.predictions.picks.length} in
+                </div>
+              )}
               {!!stage.missions?.length && (
                 <div className="stage-mission-tease">
                   🤫 Secret missions sent to {stage.missions.length === 1 ? '1 phone' : `${stage.missions.length} phones`} — revealed after the song!
@@ -2586,6 +2600,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               {stage.results.previousRecord && (
                 <span> (Beat {stage.results.previousRecord.playerName}&apos;s {stage.results.previousRecord.score.toLocaleString()})</span>
               )}
+            </div>
+          )}
+
+          {stage.results.prediction && (
+            <div className="stage-results-trn-pill stage-predict-pill">
+              <span>
+                🔮 {stage.results.prediction.outcomeLabel} — {stage.results.prediction.winners.length
+                  ? `called by ${stage.results.prediction.winners.slice(0, 4).map(w => w.name).join(', ')}${stage.results.prediction.winners.length > 4 ? ` +${stage.results.prediction.winners.length - 4}` : ''}`
+                  : 'nobody in the crowd saw it coming!'}
+              </span>
             </div>
           )}
 
@@ -3024,6 +3048,18 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     type="checkbox"
                     checked={stage.settings.missionsEnabled ?? true}
                     onChange={e => void api.stageSettings({ missionsEnabled: e.target.checked })}
+                  />
+                </label>
+
+                <label className="setting-row toggle">
+                  <div>
+                    <strong>Crowd Games</strong>
+                    <div className="muted small">Audience phones call the winner (or over/under) before each song and vote on Tony&apos;s next surprise</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={stage.settings.crowdGamesEnabled ?? true}
+                    onChange={e => void api.stageSettings({ crowdGamesEnabled: e.target.checked })}
                   />
                 </label>
 
