@@ -6,6 +6,8 @@
  * singing state, and end-of-song USDX-scale results.
  */
 
+import { randomBytes } from 'node:crypto';
+
 export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards';
 export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames';
 export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars' | 'finish-lyric' | 'medley';
@@ -620,7 +622,19 @@ export class StageRoom {
     }
   }
 
-  missionFor(playerId: string): StageMission | null {
+  /** Per-seat secret handed only to the joining phone; proves ownership for private data like missions. */
+  private seatKeys = new Map<string, string>();
+  private seatKey(playerId: string): string {
+    let k = this.seatKeys.get(playerId);
+    if (!k) {
+      k = randomBytes(16).toString('hex');
+      this.seatKeys.set(playerId, k);
+    }
+    return k;
+  }
+
+  missionFor(playerId: string, key: string): StageMission | null {
+    if (!key || this.seatKeys.get(playerId) !== key) return null;
     const m = this.state.missions?.find(x => x.playerId === playerId);
     return m ? { ...m } : null;
   }
@@ -909,7 +923,7 @@ export class StageRoom {
     role?: StagePlayerRole;
     bypassCode?: boolean;
     uqPlayerId?: string | null;
-  }): { ok: true; player: StagePlayer; overflowReason?: 'full' | 'in-progress' | null; state: StageState } | { ok: false; error: string } {
+  }): { ok: true; player: StagePlayer; seatKey: string; overflowReason?: 'full' | 'in-progress' | null; state: StageState } | { ok: false; error: string } {
     const cleanCode = String(opts.code ?? '').trim().toUpperCase();
     if (!opts.bypassCode && cleanCode !== this.state.code) {
       return { ok: false, error: 'Room code does not match the TV screen.' };
@@ -934,7 +948,7 @@ export class StageRoom {
       existing.lastSeen = now;
       this.ensureVip();
       this.emit();
-      return { ok: true, player: { ...existing }, overflowReason: null, state: this.snapshot() };
+      return { ok: true, player: { ...existing }, seatKey: this.seatKey(existing.id), overflowReason: null, state: this.snapshot() };
     }
 
     const usedColors = new Set(this.state.players.map(p => p.color));
@@ -981,7 +995,7 @@ export class StageRoom {
     this.state.players.push(player);
     this.ensureVip();
     this.emit();
-    return { ok: true, player: { ...player }, overflowReason, state: this.snapshot() };
+    return { ok: true, player: { ...player }, seatKey: this.seatKey(player.id), overflowReason, state: this.snapshot() };
   }
 
   leave(playerId: string): StageState {

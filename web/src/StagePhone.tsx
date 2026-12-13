@@ -212,7 +212,8 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   useEffect(() => {
     if (!missionListed || !myId) { setMyMission(null); return; }
     let alive = true;
-    getSocket().emit('stage:mission', { playerId: myId }, (m: StageMission | null) => { if (alive) setMyMission(m); });
+    const key = localStorage.getItem('uq-stage-key') || '';
+    getSocket().emit('stage:mission', { playerId: myId, key }, (m: StageMission | null) => { if (alive) setMyMission(m); });
     return () => { alive = false; };
   }, [missionListed, myId, stage?.roundNumber]);
   const amSinging = !!(
@@ -332,6 +333,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
         uqPlayerId: storedPlayerId(),
       });
       if (r.uqPlayer?.id) storeUqPlayerId(r.uqPlayer.id);
+      if (r.seatKey) localStorage.setItem('uq-stage-key', r.seatKey);
       setMyId(r.player.id);
       localStorage.setItem('uq-stage-pid', r.player.id);
       localStorage.setItem('uq-stage-name', r.player.name);
