@@ -850,7 +850,13 @@ export class StageRoom {
     if (patch.audienceTwistsEnabled !== undefined) this.state.settings.audienceTwistsEnabled = !!patch.audienceTwistsEnabled;
     if (patch.surprisesEnabled !== undefined) this.state.settings.surprisesEnabled = !!patch.surprisesEnabled;
     if (patch.missionsEnabled !== undefined) this.state.settings.missionsEnabled = !!patch.missionsEnabled;
-    if (patch.crowdGamesEnabled !== undefined) this.state.settings.crowdGamesEnabled = !!patch.crowdGamesEnabled;
+    if (patch.crowdGamesEnabled !== undefined) {
+      this.state.settings.crowdGamesEnabled = !!patch.crowdGamesEnabled;
+      if (!patch.crowdGamesEnabled) {
+        this.state.predictions = null;
+        this.state.surpriseVotes = {};
+      }
+    }
     if (patch.queueEngine === 'auto' || patch.queueEngine === 'stage' || patch.queueEngine === 'usdx') this.state.settings.queueEngine = patch.queueEngine;
     if (typeof patch.maxPlayers === 'number' && Number.isFinite(patch.maxPlayers)) {
       this.state.settings.maxPlayers = Math.max(2, Math.min(12, Math.round(patch.maxPlayers)));
