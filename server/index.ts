@@ -5268,14 +5268,15 @@ app.post('/api/stage/join', (req, res) => {
   const joinName = String(b.name ?? '');
   const career = joinName.trim() ? stageCareers.getCareer(joinName) : null;
   const role = b.role === 'audience' || b.role === 'player' ? b.role : undefined;
-  const uq = linkStagePlayer({
+  const codeOk = !!b.bypassCode || String(b.code ?? '').trim().toUpperCase() === stageRoom.snapshot().code;
+  const uq = codeOk && linkStagePlayer({
     uqPlayerId: b.uqPlayerId,
     name: joinName,
     color: typeof b.color === 'string' ? b.color : undefined,
     avatarUrl: typeof b.avatarUrl === 'string' ? b.avatarUrl : null,
     role: role ?? (b.micMode === 'none' ? 'audience' : 'player'),
   });
-  const uqAvatar = uq?.hasAvatar ? `/api/players/${encodeURIComponent(uq.id)}/avatar?v=${Date.now().toString(36)}` : undefined;
+  const uqAvatar = uq && uq.hasAvatar ? `/api/players/${encodeURIComponent(uq.id)}/avatar?v=${Date.now().toString(36)}` : undefined;
   const r = stageRoom.join({
     code: b.code,
     playerId: b.playerId,
