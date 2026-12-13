@@ -451,6 +451,7 @@ export interface StageSettings {
   surprisesEnabled: boolean;
   missionsEnabled: boolean;
   queueEngine?: 'auto' | 'stage' | 'usdx';
+  crowdGamesEnabled?: boolean;
   maxPlayers: number;
 }
 
@@ -515,7 +516,24 @@ export interface StageTwistEvent {
   from?: string;
   durationMs?: number;
   surprise?: boolean;
+  crowdPicked?: boolean;
   at?: number;
+}
+
+export interface StagePredictions {
+  kind: 'winner' | 'overunder';
+  line: number;
+  locksAt: number;
+  picks: { voterId: string; name: string; pick: string }[];
+}
+
+export interface StagePredictionResult {
+  kind: 'winner' | 'overunder';
+  line: number;
+  outcome: string;
+  outcomeLabel: string;
+  winners: { voterId: string; name: string }[];
+  total: number;
 }
 
 export interface StageMission {
@@ -542,6 +560,7 @@ export interface StageResults {
   tournamentChampionName?: string | null;
   recordBroken?: boolean;
   previousRecord?: StageSongRecordHint | null;
+  prediction?: StagePredictionResult | null;
 }
 
 export interface StageCarouselState {
@@ -631,6 +650,8 @@ export interface StageState {
   sessionSongCount?: number;
   effectiveMaxPlayers?: number;
   missions?: StageMission[] | null;
+  predictions?: StagePredictions | null;
+  surpriseVotes?: Record<string, StageSurpriseKind>;
 }
 
 export interface GeneratedChart {

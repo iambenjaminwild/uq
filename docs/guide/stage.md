@@ -69,6 +69,12 @@ Phones buzz and show what just happened.
 
 Party points are shown alongside the score and count towards the Party MVP award, but never change the 0–10,000 score saved to the leaderboards or career records.
 
+**Crowd Games** (Stage Settings, on by default) give the audience something to play while others sing:
+- **🔮 Call it** — from the countdown until 20 seconds into the song, non-singing phones pick the winner (or, for solo songs, *over/under* a line based on the song's Stage record, 6,000 by default). The TV shows how many are in; results show who called it and Tony names them.
+- **🎲 Pick Tony's next surprise** — during the song, non-singers vote Golden Rush, Lyrics Vanish, Blind Bars or Speed-Up. When the next scheduled surprise fires, the most-voted one wins (ties are random) and the TV credits *The Crowd*.
+
+Tony also calls out **comebacks** (a new leader after trailing by 1,000+) and **photo finishes** (winning by 250 points or less).
+
 ---
 
 ## End-of-Night "Party Awards & Recap" Ceremony

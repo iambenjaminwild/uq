@@ -124,6 +124,8 @@ export interface StageSettings {
   audienceTwistsEnabled: boolean;
   surprisesEnabled: boolean;
   missionsEnabled: boolean;
+  /** Audience predictions & crowd-voted surprises */
+  crowdGamesEnabled: boolean;
   /** Which engine plays songs from the shared queue: browser Stage, patched USDX, or auto */
   queueEngine: 'auto' | 'stage' | 'usdx';
   maxPlayers: number;
@@ -199,6 +201,29 @@ export interface StageMission {
   done?: boolean;
 }
 
+export interface StagePredictionPick {
+  voterId: string;
+  name: string;
+  /** singer playerId ('winner') or 'over' / 'under' ('overunder') */
+  pick: string;
+}
+
+export interface StagePredictions {
+  kind: 'winner' | 'overunder';
+  line: number;
+  locksAt: number;
+  picks: StagePredictionPick[];
+}
+
+export interface StagePredictionResult {
+  kind: 'winner' | 'overunder';
+  line: number;
+  outcome: string;
+  outcomeLabel: string;
+  winners: { voterId: string; name: string }[];
+  total: number;
+}
+
 export interface StageResults {
   songId: string;
   title: string;
@@ -214,6 +239,8 @@ export interface StageResults {
   /** Career record callout */
   recordBroken?: boolean;
   previousRecord?: StageSongRecordHint | null;
+  /** Crowd prediction outcome (who called it) */
+  prediction?: StagePredictionResult | null;
 }
 
 export interface StageCarouselState {
@@ -306,6 +333,9 @@ export interface StageState {
   sessionSongCount: number;
   effectiveMaxPlayers: number;
   missions: StageMission[] | null;
+  predictions: StagePredictions | null;
+  /** Audience votes for the next mid-song surprise, by voter (Stage player) id */
+  surpriseVotes: Record<string, StageSurpriseKind>;
 }
 
 interface SessionPlayerStats {
@@ -404,6 +434,7 @@ const DEFAULT_STAGE_SETTINGS: StageSettings = {
   audienceTwistsEnabled: true,
   surprisesEnabled: true,
   missionsEnabled: true,
+  crowdGamesEnabled: true,
   queueEngine: 'auto',
   maxPlayers: 8,
 };
@@ -466,7 +497,7 @@ export class StageRoom {
   private sessionStats = new Map<string, SessionPlayerStats>();
   private surpriseTimers: ReturnType<typeof setTimeout>[] = [];
   /** Fired when a scheduled mid-song surprise goes off (wired to Socket.IO by the server). */
-  onSurprise: ((kind: StageSurpriseKind, durationMs: number) => void) | null = null;
+  onSurprise: ((kind: StageSurpriseKind, durationMs: number, crowdPicked: boolean) => void) | null = null;
 
   constructor(onChange: (s: StageState) => void) {
     this.onChange = onChange;
@@ -510,6 +541,8 @@ export class StageRoom {
       sessionSongCount: 0,
       effectiveMaxPlayers: keepSettings?.maxPlayers ?? DEFAULT_STAGE_SETTINGS.maxPlayers,
       missions: null,
+      predictions: null,
+      surpriseVotes: {},
     };
   }
 
@@ -571,10 +604,67 @@ export class StageRoom {
           if (retries > 0) this.surpriseTimers.push(setTimeout(() => fire(retries - 1), 5000));
           return;
         }
-        this.onSurprise?.(kind, SURPRISE_DURATIONS[kind]);
+        const voted = this.takeVotedSurprise();
+        const chosen = voted ?? kind;
+        this.onSurprise?.(chosen, SURPRISE_DURATIONS[chosen], !!voted);
+        if (voted) this.emit();
       };
       this.surpriseTimers.push(setTimeout(() => fire(12), atMs));
     }
+  }
+
+  /** Audience phone calls the result while predictions are open. */
+  predict(voterId: string, name: string, pick: string): boolean {
+    const pr = this.state.predictions;
+    const id = String(voterId ?? '').trim();
+    if (!pr || !id || (this.state.phase !== 'countdown' && this.state.phase !== 'singing') || Date.now() > pr.locksAt) return false;
+    if (this.state.activeSingers.some(s => s.playerId === id)) return false;
+    const valid = pr.kind === 'winner'
+      ? this.state.activeSingers.some(s => s.playerId === pick)
+      : pick === 'over' || pick === 'under';
+    if (!valid) return false;
+    const cleanName = String(name ?? '').trim().slice(0, 40) || 'Guest';
+    pr.picks = [...pr.picks.filter(p => p.voterId !== id), { voterId: id, name: cleanName, pick }];
+    this.emit();
+    return true;
+  }
+
+  /** Audience phone votes for which surprise Tony fires next. */
+  voteSurprise(voterId: string, kind: string): boolean {
+    const id = String(voterId ?? '').trim();
+    const s = this.state.settings;
+    if (!id || this.state.phase !== 'singing' || !s.surprisesEnabled || !s.crowdGamesEnabled || this.state.activeMiniGame) return false;
+    if (!Object.prototype.hasOwnProperty.call(SURPRISE_DURATIONS, kind)) return false;
+    if (this.state.activeSingers.some(x => x.playerId === id)) return false;
+    this.state.surpriseVotes = { ...this.state.surpriseVotes, [id]: kind as StageSurpriseKind };
+    this.emit();
+    return true;
+  }
+
+  private takeVotedSurprise(): StageSurpriseKind | null {
+    const tally = new Map<StageSurpriseKind, number>();
+    for (const k of Object.values(this.state.surpriseVotes)) tally.set(k, (tally.get(k) ?? 0) + 1);
+    this.state.surpriseVotes = {};
+    if (!tally.size) return null;
+    const max = Math.max(...tally.values());
+    const top = [...tally].filter(([, n]) => n === max).map(([k]) => k);
+    return top[Math.floor(Math.random() * top.length)];
+  }
+
+  private resolvePrediction(entries: StageResultEntry[]): StagePredictionResult | null {
+    const pr = this.state.predictions;
+    if (!pr || !pr.picks.length || !entries.length) return null;
+    const top = [...entries].sort((a, b) => b.total - a.total)[0];
+    const over = top.total >= pr.line;
+    const outcome = pr.kind === 'winner' ? top.playerId : (over ? 'over' : 'under');
+    return {
+      kind: pr.kind,
+      line: pr.line,
+      outcome,
+      outcomeLabel: pr.kind === 'winner' ? top.name : `${over ? 'Over' : 'Under'} ${pr.line.toLocaleString('en-US')}`,
+      winners: pr.picks.filter(p => p.pick === outcome).map(p => ({ voterId: p.voterId, name: p.name })),
+      total: pr.picks.length,
+    };
   }
 
   private assignMissions(singers: StageActiveSinger[]): StageMission[] | null {
@@ -750,6 +840,7 @@ export class StageRoom {
     if (patch.audienceTwistsEnabled !== undefined) this.state.settings.audienceTwistsEnabled = !!patch.audienceTwistsEnabled;
     if (patch.surprisesEnabled !== undefined) this.state.settings.surprisesEnabled = !!patch.surprisesEnabled;
     if (patch.missionsEnabled !== undefined) this.state.settings.missionsEnabled = !!patch.missionsEnabled;
+    if (patch.crowdGamesEnabled !== undefined) this.state.settings.crowdGamesEnabled = !!patch.crowdGamesEnabled;
     if (patch.queueEngine === 'auto' || patch.queueEngine === 'stage' || patch.queueEngine === 'usdx') this.state.settings.queueEngine = patch.queueEngine;
     if (typeof patch.maxPlayers === 'number' && Number.isFinite(patch.maxPlayers)) {
       this.state.settings.maxPlayers = Math.max(2, Math.min(12, Math.round(patch.maxPlayers)));
@@ -1497,6 +1588,16 @@ export class StageRoom {
     this.state.results = null;
     this.state.roundNumber++;
     this.state.missions = this.assignMissions(resolvedSingers);
+    this.state.surpriseVotes = {};
+    const recordScore = this.state.songRecord?.score ?? 0;
+    this.state.predictions = this.state.settings.crowdGamesEnabled && !this.state.activeMiniGame && resolvedSingers.length > 0
+      ? {
+          kind: resolvedSingers.length > 1 ? 'winner' : 'overunder',
+          line: recordScore ? Math.min(9500, Math.max(3000, Math.round(recordScore / 250) * 250)) : 6000,
+          locksAt: Date.now() + countdownMs + 20_000,
+          picks: [],
+        }
+      : null;
     this.emit();
 
     this.countdownTimer = setTimeout(() => {
@@ -1671,8 +1772,12 @@ export class StageRoom {
       return { ...e, avatarFrame: e.avatarFrame ?? p?.avatarFrame ?? 'none' };
     });
 
+    const prediction = this.resolvePrediction(enrichedEntries);
+    this.state.predictions = null;
+    this.state.surpriseVotes = {};
     this.state.results = {
       ...results,
+      prediction,
       entries: enrichedEntries,
       difficulty: this.state.difficulty,
       mode: this.state.mode,

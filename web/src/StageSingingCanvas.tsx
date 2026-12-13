@@ -183,6 +183,7 @@ export function StageSingingCanvas({
   const finishLyricActiveRef = useRef(false);
   const twistBlindUntilRef = useRef(0);
   const twistLyricsUntilRef = useRef(0);
+  const leadRef = useRef({ id: '', maxGap: 0, quipAt: 0 });
   const twistSpeedUntilRef = useRef(0);
   const medleyPlayedSRef = useRef(0);
   const medleyLastTickRef = useRef<number | null>(null);
@@ -832,6 +833,23 @@ export function StageSingingCanvas({
         }
 
         const liveScores = scorerRef.current.tick(evalT, pitchMap);
+
+        // Tony calls out comebacks: a new leader after trailing by 1,000+
+        if (liveScores.length > 1 && evalT > 20) {
+          const [lead, second] = [...liveScores].sort((a, b) => b.total - a.total);
+          const lr = leadRef.current;
+          if (lead.total > second.total) {
+            if (lr.id && lr.id !== lead.playerId) {
+              if (lr.maxGap >= 1000 && Date.now() - lr.quipAt > 25_000) {
+                lr.quipAt = Date.now();
+                speakTony(TONY_QUIPS.comeback(lead.name), 'hype');
+              }
+              lr.maxGap = 0;
+            }
+            lr.id = lead.playerId;
+            lr.maxGap = Math.max(lr.maxGap, lead.total - second.total);
+          }
+        }
 
         // Draw 60fps pitch lanes canvas using cached ResizeObserver size
         const canvas = canvasRef.current;
