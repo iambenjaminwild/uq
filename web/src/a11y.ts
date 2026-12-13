@@ -42,6 +42,7 @@ const TV_SCALE = 'uq-tv-text-scale';
 const TV_CONTRAST = 'uq-tv-a11y-contrast';
 
 export function tvTextScale(): string {
+  migrateLegacyTextToggle();
   return localStorage.getItem(TV_SCALE) ?? textScale();
 }
 
