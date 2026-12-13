@@ -5120,10 +5120,8 @@ function linkStagePlayer(b: { uqPlayerId?: unknown; name: string; color?: string
   const name = b.name.trim().slice(0, 24);
   if (!name) return null;
   let p = typeof b.uqPlayerId === 'string' ? players.get(b.uqPlayerId) : undefined;
-  if (p && p.name.trim().toLowerCase() !== name.toLowerCase()) {
-    const clash = players.list().find(x => x.id !== p!.id && x.name.trim().toLowerCase() === name.toLowerCase());
-    p = clash ?? (players.update(p.id, { name }) ?? undefined);
-  }
+  // History and careers are keyed by name, so a different join name is a different roster player
+  if (p && p.name.trim().toLowerCase() !== name.toLowerCase()) p = undefined;
   p ??= players.list().find(x => x.name.trim().toLowerCase() === name.toLowerCase());
   if (!p) {
     if (b.role === 'audience') return null;
