@@ -297,6 +297,7 @@ export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars' | 'fini
 export type StageDifficulty = 'easy' | 'medium' | 'hard';
 export type StageMicMode = 'phone' | 'tv-1' | 'tv-2' | 'none';
 export type StagePlayStyle = 'party' | 'manual';
+export type StagePlayerRole = 'player' | 'audience';
 
 export interface StageSongRecordHint {
   score: number;
@@ -407,6 +408,7 @@ export interface StageTriviaScore {
   color: string;
   avatar?: string;
   avatarUrl?: string | null;
+  isAudience?: boolean;
   score: number;
   correctCount: number;
   streak: number;
@@ -433,6 +435,7 @@ export interface StageSettings {
   songPreviewEnabled: boolean;
   partyAwardsEnabled: boolean;
   audienceTwistsEnabled: boolean;
+  maxPlayers: number;
 }
 
 export interface StageModeVote {
@@ -449,6 +452,7 @@ export interface StagePlayer {
   avatar?: string;
   avatarUrl?: string | null;
   avatarFrame?: string;
+  role: StagePlayerRole;
   vip: boolean;
   ready: boolean;
   micMode: StageMicMode;
@@ -584,6 +588,7 @@ export interface StageState {
   medley?: StageMedleyState | null;
   songRecord?: StageSongRecordHint | null;
   sessionSongCount?: number;
+  effectiveMaxPlayers?: number;
 }
 
 export interface GeneratedChart {
@@ -1082,9 +1087,11 @@ export const api = {
     req<StageState>('POST', '/api/stage/mode-vote/cast', { voterId, name, mode }),
   stageModeVoteResolve: () => req<StageState>('POST', '/api/stage/mode-vote/resolve', {}),
   stageReset: (keepPlayers = false) => req<StageState>('POST', '/api/stage/reset', { keepPlayers }),
-  stageJoin: (body: { code?: string; playerId?: string; name: string; color?: string; avatar?: string; avatarUrl?: string | null; micMode?: StageMicMode; bypassCode?: boolean }) =>
-    req<{ ok: boolean; player: StagePlayer; state: StageState }>('POST', '/api/stage/join', body),
+  stageJoin: (body: { code?: string; playerId?: string; name: string; color?: string; avatar?: string; avatarUrl?: string | null; micMode?: StageMicMode; role?: StagePlayerRole; bypassCode?: boolean }) =>
+    req<{ ok: boolean; player: StagePlayer; overflowReason?: 'full' | 'in-progress' | null; state: StageState }>('POST', '/api/stage/join', body),
   stageLeave: (playerId: string) => req<StageState>('POST', '/api/stage/leave', { playerId }),
+  stagePlayerRole: (playerId: string, role: StagePlayerRole) =>
+    req<StageState>('POST', `/api/stage/players/${encodeURIComponent(playerId)}/role`, { role }),
   stagePlayer: (playerId: string, patch: { ready?: boolean; micMode?: StageMicMode; color?: string; avatar?: string; avatarUrl?: string | null; vip?: boolean }) =>
     req<StageState>('PATCH', `/api/stage/players/${encodeURIComponent(playerId)}`, patch),
   stageMode: (mode: StageMode, difficulty?: StageDifficulty) =>

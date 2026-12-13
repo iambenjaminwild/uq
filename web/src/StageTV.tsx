@@ -33,16 +33,17 @@ interface ModeCardDef {
   id: StageMode;
   name: string;
   desc: string;
+  playersLabel: string;
   accent: string;
   soon?: boolean;
 }
 
 const MODE_CARDS: ModeCardDef[] = [
-  { id: 'karaoke', name: 'One at a Time (Solos)', desc: 'Classic solo spotlight with live pitch bars & audience reactions', accent: '#ec4899' },
-  { id: 'duets', name: 'Duets Only', desc: 'Split P1 / P2 / Both vocal lanes with turn alerts', accent: '#38bdf8' },
-  { id: 'duel', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes on any song — crown the winner', accent: '#f59e0b' },
-  { id: 'battle', name: 'Song Battles', desc: 'Audience Song Vote showdowns & elimination Tournament Brackets', accent: '#a855f7' },
-  { id: 'minigames', name: 'Party Mini-Games', desc: 'Trivia Blitz, Finish the Lyric, Medley Blitz, Pass-the-Mic & Blind Bars!', accent: '#10b981' },
+  { id: 'karaoke', name: 'One at a Time (Solos)', desc: 'Classic solo spotlight with live pitch bars & audience reactions', playersLabel: '1–8 Players · + Audience', accent: '#ec4899' },
+  { id: 'duets', name: 'Duets Only', desc: 'Split P1 / P2 / Both vocal lanes with turn alerts', playersLabel: '2–8 Players · + Audience', accent: '#38bdf8' },
+  { id: 'duel', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes on any song — crown the winner', playersLabel: '2–8 Players · + Audience', accent: '#f59e0b' },
+  { id: 'battle', name: 'Song Battles', desc: 'Audience Song Vote showdowns & elimination Tournament Brackets', playersLabel: '2–8 Players · + Audience', accent: '#a855f7' },
+  { id: 'minigames', name: 'Party Mini-Games', desc: 'Trivia Blitz, Finish the Lyric, Medley Blitz, Pass-the-Mic & Blind Bars!', playersLabel: '1–12 Players · + Audience', accent: '#10b981' },
 ];
 
 /** Simple animated clipart-style SVG icon rendered on top of each Game Mode card. */
@@ -988,14 +989,25 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
           </div>
         </div>
 
-        {stage.phase !== 'menu' && (
-          <div className="stage-tv-room-pill">
-            <span className="muted">ROOM</span>
-            <strong>{stage.code}</strong>
-            <span className="stage-pill-sep">·</span>
-            <span><i className="bi bi-people-fill" /> {stage.players.length}</span>
-          </div>
-        )}
+        {stage.phase !== 'menu' && (() => {
+          const activeCnt = stage.players.filter(p => p.role !== 'audience').length;
+          const audCnt = stage.players.length - activeCnt;
+          const maxP = stage.effectiveMaxPlayers ?? stage.settings.maxPlayers ?? 8;
+          return (
+            <div className="stage-tv-room-pill">
+              <span className="muted">ROOM</span>
+              <strong>{stage.code}</strong>
+              <span className="stage-pill-sep">·</span>
+              <span><i className="bi bi-people-fill" /> {activeCnt}/{maxP}</span>
+              {audCnt > 0 && (
+                <>
+                  <span className="stage-pill-sep">·</span>
+                  <span className="stage-aud-pill"><i className="bi bi-eye-fill" /> {audCnt}</span>
+                </>
+              )}
+            </div>
+          );
+        })()}
 
         <div className="stage-tv-actions">
           {stage.settings.partyAwardsEnabled && (stage.sessionSongCount ?? 0) > 0 && stage.phase !== 'awards' && stage.phase !== 'menu' && (
@@ -1155,59 +1167,111 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
           </section>
 
           <section className="stage-lobby-main">
-            <div className="stage-panel-head">
-              <h2>
-                Players in the lobby
-                <span className="stage-count-badge">{stage.players.length}</span>
-              </h2>
-              <div className="stage-diff-pills">
-                {(['easy', 'medium', 'hard'] as StageDifficulty[]).map(d => (
-                  <button
-                    key={d}
-                    type="button"
-                    className={`stage-chip${stage.difficulty === d ? ' active' : ''}`}
-                    onClick={() => void api.stageMode(stage.mode, d)}
-                  >
-                    {d[0].toUpperCase() + d.slice(1)}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {stage.players.length === 0 ? (
-              <div className="stage-empty-roster">
-                <i className="bi bi-qr-code-scan" />
-                <h3>Waiting for singers to join…</h3>
-                <p>Scan the QR code on any phone to pick your name, avatar &amp; microphone. First player becomes VIP!</p>
-              </div>
-            ) : (
-              <div className="stage-player-grid">
-                {stage.players.map(p => (
-                  <div
-                    key={p.id}
-                    className={`stage-player-card${p.ready ? ' ready' : ''}`}
-                    style={{ '--pcol': p.color } as React.CSSProperties}
-                  >
-                    <StageAvatar name={p.name} avatar={p.avatar} avatarUrl={p.avatarUrl} />
-                    <div className="stage-player-info">
-                      <div className="stage-player-name">
-                        {p.name}
-                        {p.vip && <span className="stage-vip-pill">👑 VIP</span>}
-                      </div>
-                      <div className="stage-player-mic">
-                        {p.micMode === 'phone' && <><i className="bi bi-phone" /> Phone Mic</>}
-                        {p.micMode === 'tv-1' && <><i className="bi bi-mic-fill" /> TV Mic 1</>}
-                        {p.micMode === 'tv-2' && <><i className="bi bi-mic-fill" /> TV Mic 2</>}
-                        {p.micMode === 'none' && <><i className="bi bi-eye" /> Audience</>}
-                      </div>
+            {(() => {
+              const activeRoster = stage.players.filter(p => p.role !== 'audience');
+              const audienceRoster = stage.players.filter(p => p.role === 'audience');
+              const maxP = stage.effectiveMaxPlayers ?? stage.settings.maxPlayers ?? 8;
+              const isFull = activeRoster.length >= maxP;
+              return (
+                <>
+                  <div className="stage-panel-head">
+                    <h2>
+                      Players in the lobby
+                      <span className={`stage-count-badge${isFull ? ' full' : ''}`}>
+                        {activeRoster.length} / {maxP}
+                      </span>
+                      {audienceRoster.length > 0 && (
+                        <span className="stage-count-badge aud">+{audienceRoster.length} Audience</span>
+                      )}
+                    </h2>
+                    <div className="stage-diff-pills">
+                      {(['easy', 'medium', 'hard'] as StageDifficulty[]).map(d => (
+                        <button
+                          key={d}
+                          type="button"
+                          className={`stage-chip${stage.difficulty === d ? ' active' : ''}`}
+                          onClick={() => void api.stageMode(stage.mode, d)}
+                        >
+                          {d[0].toUpperCase() + d.slice(1)}
+                        </button>
+                      ))}
                     </div>
-                    <span className={`stage-ready-tag${p.ready ? ' on' : ''}`}>
-                      {p.ready ? <><i className="bi bi-check-lg" /> READY</> : 'Customising…'}
-                    </span>
                   </div>
-                ))}
-              </div>
-            )}
+
+                  {activeRoster.length === 0 && audienceRoster.length === 0 ? (
+                    <div className="stage-empty-roster">
+                      <i className="bi bi-qr-code-scan" />
+                      <h3>Waiting for singers to join…</h3>
+                      <p>Scan the QR code on any phone to pick your name, avatar &amp; microphone. Up to {maxP} active players + unlimited Audience!</p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="stage-player-grid">
+                        {activeRoster.map(p => (
+                          <div
+                            key={p.id}
+                            className={`stage-player-card${p.ready ? ' ready' : ''}`}
+                            style={{ '--pcol': p.color } as React.CSSProperties}
+                          >
+                            <StageAvatar name={p.name} avatar={p.avatar} avatarUrl={p.avatarUrl} avatarFrame={p.avatarFrame} />
+                            <div className="stage-player-info">
+                              <div className="stage-player-name">
+                                {p.name}
+                                {p.vip && <span className="stage-vip-pill">👑 VIP</span>}
+                              </div>
+                              <div className="stage-player-mic">
+                                {p.micMode === 'phone' && <><i className="bi bi-phone" /> Phone Mic</>}
+                                {p.micMode === 'tv-1' && <><i className="bi bi-mic-fill" /> TV Mic 1</>}
+                                {p.micMode === 'tv-2' && <><i className="bi bi-mic-fill" /> TV Mic 2</>}
+                              </div>
+                            </div>
+                            <div className="stage-seat-col">
+                              <span className={`stage-ready-tag${p.ready ? ' on' : ''}`}>
+                                {p.ready ? <><i className="bi bi-check-lg" /> READY</> : 'Customising…'}
+                              </span>
+                              <button
+                                type="button"
+                                className="stage-seat-btn"
+                                title="Move player to Audience"
+                                onClick={() => void api.stagePlayerRole(p.id, 'audience').catch(() => {})}
+                              >
+                                <i className="bi bi-eye" /> Audience
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {audienceRoster.length > 0 && (
+                        <div className="stage-audience-strip">
+                          <div className="stage-audience-strip-head">
+                            <i className="bi bi-eye-fill" /> <strong>Audience ({audienceRoster.length})</strong>
+                            <span className="muted small">Can vote, cheer, trigger twists &amp; play Trivia!</span>
+                          </div>
+                          <div className="stage-audience-chips">
+                            {audienceRoster.map(a => (
+                              <div key={a.id} className="stage-audience-chip" style={{ '--pcol': a.color } as React.CSSProperties}>
+                                <span>{a.avatar || '👀'} {a.name}</span>
+                                {!isFull && (
+                                  <button
+                                    type="button"
+                                    className="stage-seat-btn promote"
+                                    title="Promote to active player"
+                                    onClick={() => void api.stagePlayerRole(a.id, 'player').catch(() => {})}
+                                  >
+                                    <i className="bi bi-arrow-up-circle" /> Step Up
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </>
+              );
+            })()}
 
             <div className="stage-lobby-foot">
               <button
@@ -1330,6 +1394,9 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                     </div>
                     <h3>{m.name}</h3>
                     <p>{m.desc}</p>
+                    <span className="stage-mode-cap-pill">
+                      <i className="bi bi-people-fill" /> {m.playersLabel}
+                    </span>
                     {mv && !m.soon && (
                       <div className="stage-mode-vote-bar">
                         <div className="stage-mode-vote-fill" style={{ width: `${pct}%` }} />
@@ -1413,6 +1480,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
               <div className="stage-minigame-emoji">🎵</div>
               <h3>Music Trivia Blitz</h3>
               <p>6 mixed rounds hosted by Tony: Audio clips, True/False, Album Art, Silent Music Videos &amp; Spotle "What Artist Am I?"!</p>
+              <span className="stage-mode-cap-pill"><i className="bi bi-people-fill" /> 1–12 Players · + Audience</span>
               <span className="stage-chip active">All Phones Play · 6 Formats</span>
             </button>
 
@@ -1425,6 +1493,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
               <div className="stage-minigame-emoji">🎤</div>
               <h3>Finish the Lyric</h3>
               <p>The backing track suddenly cuts out and the lyrics turn to ••• — keep singing the missing line from pure memory!</p>
+              <span className="stage-mode-cap-pill"><i className="bi bi-people-fill" /> 1–8 Players · + Audience</span>
               <span className="stage-chip">Audio Drop-Out Challenge</span>
             </button>
 
@@ -1437,6 +1506,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
               <div className="stage-minigame-emoji">⚡</div>
               <h3>Medley Blitz</h3>
               <p>30-second chorus mashup of 4 random songs back-to-back with rapid-fire singer swaps every track!</p>
+              <span className="stage-mode-cap-pill"><i className="bi bi-people-fill" /> 2–8 Players · + Audience</span>
               <span className="stage-chip">4-Song Mashup · Instant Start</span>
             </button>
 
@@ -1449,6 +1519,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
               <div className="stage-minigame-emoji">🔥</div>
               <h3>Hot Potato: Pass the Mic</h3>
               <p>Every 16 seconds, Tony Treble shouts PASS THE MIC and switches the spotlight to the next player mid-song!</p>
+              <span className="stage-mode-cap-pill"><i className="bi bi-people-fill" /> 2–8 Players · + Audience</span>
               <span className="stage-chip">Vocal Relay</span>
             </button>
 
@@ -1461,6 +1532,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
               <div className="stage-minigame-emoji">🙈</div>
               <h3>Blind Bars</h3>
               <p>Pitch bars periodically fade out mid-song — keep singing from memory while Tony Treble tests your ears!</p>
+              <span className="stage-mode-cap-pill"><i className="bi bi-people-fill" /> 1–8 Players · + Audience</span>
               <span className="stage-chip">Pitch Memory</span>
             </button>
           </div>
@@ -1518,7 +1590,10 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                     <div className="stage-result-head">
                       <StageAvatar name={sc.name} avatar={sc.avatar} avatarUrl={sc.avatarUrl} size="lg" />
                       <div>
-                        <h3>#{idx + 1} {sc.name}</h3>
+                        <h3>
+                          #{idx + 1} {sc.name}
+                          {sc.isAudience && <span className="stage-aud-mini-tag">AUDIENCE</span>}
+                        </h3>
                         <span className="stage-rating-tier">{sc.correctCount} / {trv.questions.length} correct</span>
                       </div>
                       <strong className="stage-result-total">{sc.score.toLocaleString()}</strong>
@@ -2783,6 +2858,25 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                     onChange={e => void api.stageSettings({ audienceTwistsEnabled: e.target.checked })}
                   />
                 </label>
+
+                <div className="setting-row">
+                  <div>
+                    <strong>Max Active Players ({stage.settings.maxPlayers ?? 8})</strong>
+                    <div className="muted small">Extra joiners automatically overflow into Audience</div>
+                  </div>
+                  <div className="stage-cap-stepper">
+                    {[4, 6, 8, 10, 12].map(n => (
+                      <button
+                        key={n}
+                        type="button"
+                        className={`stage-chip${(stage.settings.maxPlayers ?? 8) === n ? ' active' : ''}`}
+                        onClick={() => void api.stageSettings({ maxPlayers: n })}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               <div className="stage-settings-group">

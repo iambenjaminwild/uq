@@ -28,12 +28,12 @@ const AVATARS = ['🎤', '🎸', '🎧', '🌟', '🔥', '👑', '🦊', '🐱',
 const REACTIONS = ['🔥', '👏', '❤️', '🎤', '⭐', '🤯'];
 const EMPTY_PITCH: PitchReading = { midi: null, freq: null, clarity: 0, rms: 0, t: 0 };
 
-const MODE_OPTIONS: { id: StageMode; icon: string; name: string; desc: string }[] = [
-  { id: 'karaoke', icon: 'bi-mic-fill', name: 'One at a Time (Solos)', desc: 'Classic solo spotlight' },
-  { id: 'duets', icon: 'bi-people-fill', name: 'Duets Only', desc: 'Split P1 / P2 / Both tracks' },
-  { id: 'duel', icon: 'bi-lightning-charge-fill', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes' },
-  { id: 'battle', icon: 'bi-trophy-fill', name: 'Song Battles', desc: 'Crowd vote & brackets' },
-  { id: 'minigames', icon: 'bi-controller', name: 'Party Mini-Games', desc: 'Trivia, Finish the Lyric, Medley & more' },
+const MODE_OPTIONS: { id: StageMode; icon: string; name: string; desc: string; playersLabel: string }[] = [
+  { id: 'karaoke', icon: 'bi-mic-fill', name: 'One at a Time (Solos)', desc: 'Classic solo spotlight', playersLabel: '1–8 Players · + Audience' },
+  { id: 'duets', icon: 'bi-people-fill', name: 'Duets Only', desc: 'Split P1 / P2 / Both tracks', playersLabel: '2–8 Players · + Audience' },
+  { id: 'duel', icon: 'bi-lightning-charge-fill', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes', playersLabel: '2–8 Players · + Audience' },
+  { id: 'battle', icon: 'bi-trophy-fill', name: 'Song Battles', desc: 'Crowd vote & brackets', playersLabel: '2–8 Players · + Audience' },
+  { id: 'minigames', icon: 'bi-controller', name: 'Party Mini-Games', desc: 'Trivia, Finish the Lyric, Medley & more', playersLabel: '1–12 Players · + Audience' },
 ];
 
 function codeFromHash(): string {
@@ -75,6 +75,8 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   const [joined, setJoined] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [overflowNotice, setOverflowNotice] = useState('');
+  const [seatErr, setSeatErr] = useState('');
 
   // Career stats, badges & unlockable avatar frames + Audience Twist cooldown
   const [careerInfo, setCareerInfo] = useState<{ career: PlayerCareer; badges: CareerBadge[]; frames: AvatarFrameDef[] } | null>(null);
@@ -312,6 +314,14 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       localStorage.setItem('uq-stage-micmode', r.player.micMode);
       setStage(r.state);
       setJoined(true);
+      if (r.overflowReason === 'full') {
+        const cap = r.state.effectiveMaxPlayers ?? r.state.settings.maxPlayers ?? 8;
+        setOverflowNotice(`Room is full (${cap}/${cap} players) — you joined the Audience! You can vote, cheer, trigger twists & play Trivia.`);
+      } else if (r.overflowReason === 'in-progress') {
+        setOverflowNotice('Game is already in progress — you joined the Audience! Step up whenever a seat opens.');
+      } else {
+        setOverflowNotice('');
+      }
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -652,7 +662,11 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               {me.avatarUrl ? <img src={me.avatarUrl} alt={me.name} /> : <span>{me.avatar || me.name.slice(0, 2).toUpperCase()}</span>}
             </div>
             <div className="grow">
-              <strong>{me.name} {isVip && <span className="stage-vip-pill">👑 VIP</span>}</strong>
+              <strong>
+                {me.name}
+                {isVip && <span className="stage-vip-pill">👑 VIP</span>}
+                {me.role === 'audience' && <span className="stage-aud-mini-tag">👀 AUDIENCE</span>}
+              </strong>
               <span className="muted small">Room {stage.code} · Tap avatar to change photo</span>
             </div>
             <button
@@ -667,14 +681,105 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             </button>
           </div>
 
-          <button
-            type="button"
-            className={`stage-ready-big${me.ready ? ' on' : ''}`}
-            onClick={() => void api.stagePlayer(me.id, { ready: !me.ready })}
-          >
-            <i className={`bi ${me.ready ? 'bi-check-circle-fill' : 'bi-circle'}`} />
-            {me.ready ? 'YOU ARE READY!' : 'TAP WHEN READY'}
-          </button>
+          {overflowNotice && (
+            <div className="stage-phone-match-pill" style={{ textAlign: 'center' }}>
+              👀 {overflowNotice}
+            </div>
+          )}
+          {seatErr && (
+            <div className="notice error" style={{ marginBottom: 8 }}>{seatErr}</div>
+          )}
+
+          {(() => {
+            const activePlayers = stage.players.filter(p => p.role !== 'audience');
+            const audienceMembers = stage.players.filter(p => p.role === 'audience');
+            const maxP = stage.effectiveMaxPlayers ?? stage.settings.maxPlayers ?? 8;
+            const hasOpenSeat = activePlayers.length < maxP;
+            const changeRole = async (pid: string, role: 'player' | 'audience') => {
+              setSeatErr('');
+              try {
+                await api.stagePlayerRole(pid, role);
+              } catch (e) {
+                setSeatErr((e as Error).message);
+              }
+            };
+            return (
+              <>
+                {me.role === 'audience' ? (
+                  <div className="settings-card" style={{ textAlign: 'center' }}>
+                    <div className="stage-eyebrow">AUDIENCE SEAT · {activePlayers.length}/{maxP} PLAYERS</div>
+                    <p className="muted small" style={{ margin: '6px 0 10px' }}>
+                      You can vote in Battles, cheer on the TV, trigger Audience Twists &amp; play Music Trivia Blitz!
+                    </p>
+                    <button
+                      type="button"
+                      className="stage-big-btn"
+                      disabled={!hasOpenSeat}
+                      style={{ width: '100%', justifyContent: 'center' }}
+                      onClick={() => void changeRole(me.id, 'player')}
+                    >
+                      <i className="bi bi-arrow-up-circle-fill" />{' '}
+                      {hasOpenSeat ? 'Step Up to Play' : `Room Full (${maxP}/${maxP}) — Waiting for Seat`}
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className={`stage-ready-big${me.ready ? ' on' : ''}`}
+                      onClick={() => void api.stagePlayer(me.id, { ready: !me.ready })}
+                    >
+                      <i className={`bi ${me.ready ? 'bi-check-circle-fill' : 'bi-circle'}`} />
+                      {me.ready ? 'YOU ARE READY!' : 'TAP WHEN READY'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn small"
+                      style={{ width: '100%', justifyContent: 'center' }}
+                      onClick={() => void changeRole(me.id, 'audience')}
+                    >
+                      <i className="bi bi-eye" /> Step Down to Audience (Free My Seat)
+                    </button>
+                  </>
+                )}
+
+                {isVip && (audienceMembers.length > 0 || activePlayers.length > 1) && (
+                  <div className="settings-card">
+                    <h4 className="settings-card-title">
+                      👑 Room Seats ({activePlayers.length}/{maxP} Players{audienceMembers.length > 0 ? ` · ${audienceMembers.length} Audience` : ''})
+                    </h4>
+                    <div className="stage-seat-list">
+                      {activePlayers.map(p => (
+                        <div key={p.id} className="stage-seat-row">
+                          <span>{p.avatar || '🎤'} <strong>{p.name}</strong>{p.vip ? ' 👑' : ''}</span>
+                          <button
+                            type="button"
+                            className="btn small"
+                            onClick={() => void changeRole(p.id, 'audience')}
+                          >
+                            Move to Audience
+                          </button>
+                        </div>
+                      ))}
+                      {audienceMembers.map(a => (
+                        <div key={a.id} className="stage-seat-row aud">
+                          <span>👀 <strong>{a.name}</strong> <em className="muted small">Audience</em></span>
+                          <button
+                            type="button"
+                            className="btn small primary"
+                            disabled={!hasOpenSeat}
+                            onClick={() => void changeRole(a.id, 'player')}
+                          >
+                            {hasOpenSeat ? 'Step Up →' : 'Full'}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            );
+          })()}
 
           {/* Persistent Career Stats, Unlockable Badges & Avatar Frames */}
           <div className="settings-card stage-career-card">
@@ -930,6 +1035,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                       <div className="grow" style={{ textAlign: 'left' }}>
                         <strong>{m.name}</strong>
                         <span className="muted small">{m.desc}</span>
+                        <span className="stage-mode-cap-pill sm"><i className="bi bi-people-fill" /> {m.playersLabel}</span>
                       </div>
                       {picked && <span className="stage-vote-picked-tag">✓</span>}
                     </div>
@@ -946,12 +1052,12 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
           <h3 style={{ margin: '0 0 10px' }}>{isVip ? 'Choose a Party Mini-Game' : 'Waiting for VIP to pick a Mini-Game…'}</h3>
           <div className="stage-phone-vote-cards">
             {([
-              ['trivia', '🎵', 'Music Trivia Blitz', '6 mixed rounds: Audio, True/False, Album Art, Music Video & Spotle clues!'],
-              ['finish-lyric', '🎤', 'Finish the Lyric', 'Audio cuts out & lyrics turn to ••• — sing the missing line from memory!'],
-              ['medley', '⚡', 'Medley Blitz', '30s chorus mashup of 4 random songs back-to-back with rapid swaps!'],
-              ['pass-the-mic', '🔥', 'Hot Potato: Pass the Mic', 'Swap the mic mid-song whenever Tony shouts!'],
-              ['blind-bars', '🙈', 'Blind Bars', 'Pitch bars vanish mid-song — trust your ears!'],
-            ] as const).map(([kind, emoji, title, desc]) => (
+              ['trivia', '🎵', 'Music Trivia Blitz', '6 mixed rounds: Audio, True/False, Album Art, Music Video & Spotle clues!', '1–12 Players · + Audience'],
+              ['finish-lyric', '🎤', 'Finish the Lyric', 'Audio cuts out & lyrics turn to ••• — sing the missing line from memory!', '1–8 Players · + Audience'],
+              ['medley', '⚡', 'Medley Blitz', '30s chorus mashup of 4 random songs back-to-back with rapid swaps!', '2–8 Players · + Audience'],
+              ['pass-the-mic', '🔥', 'Hot Potato: Pass the Mic', 'Swap the mic mid-song whenever Tony shouts!', '2–8 Players · + Audience'],
+              ['blind-bars', '🙈', 'Blind Bars', 'Pitch bars vanish mid-song — trust your ears!', '1–8 Players · + Audience'],
+            ] as const).map(([kind, emoji, title, desc, cap]) => (
               <button
                 key={kind}
                 type="button"
@@ -964,6 +1070,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                   <div className="grow" style={{ textAlign: 'left' }}>
                     <strong>{title}</strong>
                     <span className="muted small">{desc}</span>
+                    <span className="stage-mode-cap-pill sm"><i className="bi bi-people-fill" /> {cap}</span>
                   </div>
                 </div>
               </button>

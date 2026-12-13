@@ -12,6 +12,7 @@ export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars' | 'fini
 export type StagePlayStyle = 'party' | 'manual';
 export type StageDifficulty = 'easy' | 'medium' | 'hard';
 export type StageMicMode = 'phone' | 'tv-1' | 'tv-2' | 'none';
+export type StagePlayerRole = 'player' | 'audience';
 
 export interface StageSongRecordHint {
   score: number;
@@ -78,6 +79,7 @@ export interface StageTriviaScore {
   color: string;
   avatar?: string;
   avatarUrl?: string | null;
+  isAudience?: boolean;
   score: number;
   correctCount: number;
   streak: number;
@@ -106,6 +108,7 @@ export interface StageSettings {
   songPreviewEnabled: boolean;
   partyAwardsEnabled: boolean;
   audienceTwistsEnabled: boolean;
+  maxPlayers: number;
 }
 
 export interface StageModeVote {
@@ -122,6 +125,7 @@ export interface StagePlayer {
   avatar?: string;
   avatarUrl?: string | null;
   avatarFrame?: string;
+  role: StagePlayerRole;
   vip: boolean;
   ready: boolean;
   micMode: StageMicMode;
@@ -262,6 +266,7 @@ export interface StageState {
   medley: StageMedleyState | null;
   songRecord: StageSongRecordHint | null;
   sessionSongCount: number;
+  effectiveMaxPlayers: number;
 }
 
 interface SessionPlayerStats {
@@ -294,6 +299,7 @@ const DEFAULT_STAGE_SETTINGS: StageSettings = {
   songPreviewEnabled: true,
   partyAwardsEnabled: true,
   audienceTwistsEnabled: true,
+  maxPlayers: 8,
 };
 
 function genRoomCode(): string {
@@ -352,7 +358,35 @@ export class StageRoom {
       medley: null,
       songRecord: null,
       sessionSongCount: 0,
+      effectiveMaxPlayers: keepSettings?.maxPlayers ?? DEFAULT_STAGE_SETTINGS.maxPlayers,
     };
+  }
+
+  /** Effective active-player cap for the current mode (Trivia Blitz allows up to 12; singing modes default to 8). */
+  getEffectiveMaxPlayers(): number {
+    const base = Math.max(2, Math.min(12, Math.round(this.state.settings.maxPlayers || 8)));
+    if (this.state.activeMiniGame === 'trivia') {
+      return Math.max(base, 12);
+    }
+    if (this.state.mode === 'karaoke' || this.state.mode === 'duets' || this.state.mode === 'duel' || this.state.mode === 'battle') {
+      return Math.min(base, 8);
+    }
+    return base;
+  }
+
+  private activePlayers(): StagePlayer[] {
+    return this.state.players.filter(p => p.role === 'player');
+  }
+
+  private ensureVip(): void {
+    const active = this.activePlayers();
+    if (!active.length) {
+      for (const p of this.state.players) p.vip = false;
+      return;
+    }
+    if (!active.some(p => p.vip)) {
+      for (const p of this.state.players) p.vip = p.id === active[0].id;
+    }
   }
 
   private emit() {
@@ -453,6 +487,7 @@ export class StageRoom {
           }
         : null,
       songRecord: this.state.songRecord ? { ...this.state.songRecord } : null,
+      effectiveMaxPlayers: this.getEffectiveMaxPlayers(),
     };
   }
 
@@ -489,8 +524,8 @@ export class StageRoom {
       if (this.state.players.length === 0) {
         const now = Date.now();
         this.state.players = [
-          { id: 'tv-p1', name: 'Mic 1', color: PLAYER_COLORS[0], avatar: '🎤', avatarUrl: null, avatarFrame: 'none', vip: true, ready: true, micMode: 'tv-1', joinedAt: now, lastSeen: now },
-          { id: 'tv-p2', name: 'Mic 2', color: PLAYER_COLORS[1], avatar: '🎸', avatarUrl: null, avatarFrame: 'none', vip: false, ready: true, micMode: 'tv-2', joinedAt: now, lastSeen: now },
+          { id: 'tv-p1', name: 'Mic 1', color: PLAYER_COLORS[0], avatar: '🎤', avatarUrl: null, avatarFrame: 'none', role: 'player', vip: true, ready: true, micMode: 'tv-1', joinedAt: now, lastSeen: now },
+          { id: 'tv-p2', name: 'Mic 2', color: PLAYER_COLORS[1], avatar: '🎸', avatarUrl: null, avatarFrame: 'none', role: 'player', vip: false, ready: true, micMode: 'tv-2', joinedAt: now, lastSeen: now },
         ];
       }
       this.state.phase = 'mode-select';
@@ -511,6 +546,9 @@ export class StageRoom {
     if (patch.songPreviewEnabled !== undefined) this.state.settings.songPreviewEnabled = !!patch.songPreviewEnabled;
     if (patch.partyAwardsEnabled !== undefined) this.state.settings.partyAwardsEnabled = !!patch.partyAwardsEnabled;
     if (patch.audienceTwistsEnabled !== undefined) this.state.settings.audienceTwistsEnabled = !!patch.audienceTwistsEnabled;
+    if (typeof patch.maxPlayers === 'number' && Number.isFinite(patch.maxPlayers)) {
+      this.state.settings.maxPlayers = Math.max(2, Math.min(12, Math.round(patch.maxPlayers)));
+    }
     // These two affect pre-song flow so they are locked while actively singing
     if (!inPlay) {
       if (patch.showIntroTutorial !== undefined) this.state.settings.showIntroTutorial = !!patch.showIntroTutorial;
@@ -524,8 +562,13 @@ export class StageRoom {
     this.clearCountdown();
     this.clearBattleTimers();
     this.sessionStats.clear();
+    let assignedVip = false;
     const prevPlayers = keepPlayers
-      ? this.state.players.map((p, idx) => ({ ...p, ready: false, vip: idx === 0 }))
+      ? this.state.players.map(p => {
+          const isVip = p.role === 'player' && !assignedVip;
+          if (isVip) assignedVip = true;
+          return { ...p, ready: p.role === 'audience', vip: isVip };
+        })
       : [];
     const prevSettings = { ...this.state.settings };
     this.state = this.makeFreshState(prevSettings);
@@ -545,8 +588,9 @@ export class StageRoom {
     avatarUrl?: string | null;
     avatarFrame?: string;
     micMode?: StageMicMode;
+    role?: StagePlayerRole;
     bypassCode?: boolean;
-  }): { ok: true; player: StagePlayer; state: StageState } | { ok: false; error: string } {
+  }): { ok: true; player: StagePlayer; overflowReason?: 'full' | 'in-progress' | null; state: StageState } | { ok: false; error: string } {
     const cleanCode = String(opts.code ?? '').trim().toUpperCase();
     if (!opts.bypassCode && cleanCode !== this.state.code) {
       return { ok: false, error: 'Room code does not match the TV screen.' };
@@ -566,11 +610,11 @@ export class StageRoom {
       if (opts.avatar) existing.avatar = opts.avatar.slice(0, 8);
       if (opts.avatarUrl !== undefined) existing.avatarUrl = opts.avatarUrl;
       if (opts.avatarFrame) existing.avatarFrame = opts.avatarFrame;
-      if (opts.micMode) existing.micMode = opts.micMode;
+      if (opts.micMode && existing.role === 'player') existing.micMode = opts.micMode;
       existing.lastSeen = now;
-      if (!this.state.players.some(p => p.vip)) existing.vip = true;
+      this.ensureVip();
       this.emit();
-      return { ok: true, player: { ...existing }, state: this.snapshot() };
+      return { ok: true, player: { ...existing }, overflowReason: null, state: this.snapshot() };
     }
 
     const usedColors = new Set(this.state.players.map(p => p.color));
@@ -582,6 +626,23 @@ export class StageRoom {
       || PLAYER_AVATARS.find(a => !usedAvatars.has(a))
       || PLAYER_AVATARS[this.state.players.length % PLAYER_AVATARS.length];
 
+    const activeCount = this.activePlayers().length;
+    const maxP = this.getEffectiveMaxPlayers();
+    const gameInProgress = !['menu', 'lobby', 'intro', 'mode-select'].includes(this.state.phase);
+    const wantsAudience = opts.role === 'audience' || opts.micMode === 'none';
+
+    let role: StagePlayerRole = 'player';
+    let overflowReason: 'full' | 'in-progress' | null = null;
+    if (wantsAudience) {
+      role = 'audience';
+    } else if (activeCount >= maxP) {
+      role = 'audience';
+      overflowReason = 'full';
+    } else if (gameInProgress) {
+      role = 'audience';
+      overflowReason = 'in-progress';
+    }
+
     const player: StagePlayer = {
       id,
       name: cleanName,
@@ -589,41 +650,82 @@ export class StageRoom {
       avatar: pickAvatar,
       avatarUrl: opts.avatarUrl ?? null,
       avatarFrame: opts.avatarFrame ?? 'none',
-      vip: this.state.players.length === 0,
-      ready: false,
-      micMode: opts.micMode ?? 'phone',
+      role,
+      vip: role === 'player' && activeCount === 0,
+      ready: role === 'audience',
+      micMode: role === 'audience' ? 'none' : (opts.micMode ?? 'phone'),
       joinedAt: now,
       lastSeen: now,
     };
     this.state.players.push(player);
+    this.ensureVip();
     this.emit();
-    return { ok: true, player: { ...player }, state: this.snapshot() };
+    return { ok: true, player: { ...player }, overflowReason, state: this.snapshot() };
   }
 
   leave(playerId: string): StageState {
     const idx = this.state.players.findIndex(p => p.id === playerId);
     if (idx === -1) return this.snapshot();
-    const wasVip = this.state.players[idx].vip;
     this.state.players.splice(idx, 1);
-    if (wasVip && this.state.players.length > 0) {
-      this.state.players[0].vip = true;
-    }
+    this.ensureVip();
     this.emit();
     return this.snapshot();
+  }
+
+  /** Promote an Audience member into an open active player seat, or step a player down to Audience. */
+  setPlayerRole(playerId: string, targetRole: StagePlayerRole): { ok: true; state: StageState } | { ok: false; error: string } {
+    const p = this.state.players.find(x => x.id === playerId);
+    if (!p) return { ok: false, error: 'Player not found.' };
+    if (p.role === targetRole) return { ok: true, state: this.snapshot() };
+
+    if (targetRole === 'player') {
+      const maxP = this.getEffectiveMaxPlayers();
+      if (this.activePlayers().length >= maxP) {
+        return { ok: false, error: `Room is full (${maxP}/${maxP} players). Step a player down to Audience first.` };
+      }
+      p.role = 'player';
+      if (p.micMode === 'none') p.micMode = 'phone';
+      p.ready = false;
+    } else {
+      p.role = 'audience';
+      p.micMode = 'none';
+      p.ready = true;
+      p.vip = false;
+    }
+    this.ensureVip();
+    p.lastSeen = Date.now();
+    this.emit();
+    return { ok: true, state: this.snapshot() };
   }
 
   updatePlayer(playerId: string, patch: { ready?: boolean; micMode?: StageMicMode; color?: string; avatar?: string; avatarUrl?: string | null; avatarFrame?: string; vip?: boolean }): StageState {
     const p = this.state.players.find(x => x.id === playerId);
     if (!p) return this.snapshot();
     if (patch.ready !== undefined) p.ready = !!patch.ready;
-    if (patch.micMode) p.micMode = patch.micMode;
+    if (patch.micMode) {
+      if (patch.micMode === 'none') {
+        p.role = 'audience';
+        p.micMode = 'none';
+        p.ready = true;
+        p.vip = false;
+      } else if (p.role === 'audience') {
+        // Switching from Audience to a mic attempts to take an open player seat
+        if (this.activePlayers().length < this.getEffectiveMaxPlayers()) {
+          p.role = 'player';
+          p.micMode = patch.micMode;
+        }
+      } else {
+        p.micMode = patch.micMode;
+      }
+    }
     if (patch.color) p.color = patch.color;
     if (patch.avatar) p.avatar = patch.avatar.slice(0, 8);
     if (patch.avatarUrl !== undefined) p.avatarUrl = patch.avatarUrl;
     if (patch.avatarFrame !== undefined) p.avatarFrame = patch.avatarFrame;
-    if (patch.vip) {
+    if (patch.vip && p.role === 'player') {
       for (const other of this.state.players) other.vip = other.id === playerId;
     }
+    this.ensureVip();
     p.lastSeen = Date.now();
     this.emit();
     return this.snapshot();
@@ -967,8 +1069,8 @@ export class StageRoom {
         .filter((p): p is StagePlayer => !!p)
         .map(p => ({ playerId: p.id, name: p.name, color: p.color, avatar: p.avatar, avatarUrl: p.avatarUrl, micMode: p.micMode === 'none' ? 'tv-1' : p.micMode }));
     } else {
-      const singers = this.state.players.filter(p => p.micMode !== 'none');
-      const base = singers.length >= 2 ? singers : this.state.players;
+      const singers = this.state.players.filter(p => p.role === 'player' && p.micMode !== 'none');
+      const base = singers.length >= 2 ? singers : this.activePlayers();
       pool = base.map(p => ({
         playerId: p.id,
         name: p.name,
@@ -1142,7 +1244,7 @@ export class StageRoom {
     const resolvedSingers: StageActiveSinger[] = [];
     const reqList = opts.singers?.length
       ? opts.singers
-      : this.state.players
+      : this.activePlayers()
           .slice(0, this.state.mode === 'duets' || this.state.mode === 'duel' || this.state.mode === 'battle' ? 2 : 1)
           .map((p, i) => ({ playerId: p.id, name: p.name, color: p.color, avatar: p.avatar, avatarUrl: p.avatarUrl, avatarFrame: p.avatarFrame, part: (i === 1 ? 2 : 1) as 1 | 2, micMode: p.micMode }));
 
@@ -1532,8 +1634,8 @@ export class StageRoom {
   }
 
   private pickMedleySinger(index: number): { playerId: string; name: string; color: string; avatar?: string; avatarUrl?: string | null; avatarFrame?: string; part: 1; micMode: StageMicMode } {
-    const pool = this.state.players.filter(p => p.micMode !== 'none');
-    const list = pool.length ? pool : this.state.players;
+    const pool = this.state.players.filter(p => p.role === 'player' && p.micMode !== 'none');
+    const list = pool.length ? pool : this.activePlayers();
     if (list.length > 0) {
       const p = list[index % list.length];
       return { playerId: p.id, name: p.name, color: p.color, avatar: p.avatar, avatarUrl: p.avatarUrl, avatarFrame: p.avatarFrame, part: 1, micMode: p.micMode === 'none' ? 'tv-1' : p.micMode };
@@ -1619,6 +1721,7 @@ export class StageRoom {
         color: p.color,
         avatar: p.avatar,
         avatarUrl: p.avatarUrl,
+        isAudience: p.role === 'audience',
         score: 0,
         correctCount: 0,
         streak: 0,
@@ -1679,6 +1782,7 @@ export class StageRoom {
         color: p?.color || PLAYER_COLORS[Object.keys(trv.scores).length % PLAYER_COLORS.length],
         avatar: p?.avatar || '🎤',
         avatarUrl: p?.avatarUrl ?? null,
+        isAudience: p ? p.role === 'audience' : true,
         score: 0,
         correctCount: 0,
         streak: 0,
@@ -1700,8 +1804,9 @@ export class StageRoom {
     trv.answers[pid] = { optionIdx, at: now, correct, points };
     this.emit();
 
-    // Auto-reveal early once all joined players have answered
-    if (this.state.players.length > 0 && this.state.players.every(p => !!trv.answers[p.id])) {
+    // Auto-reveal early once all active players have answered (audience can still play along!)
+    const active = this.activePlayers();
+    if (active.length > 0 && active.every(p => !!trv.answers[p.id])) {
       this.revealTrivia();
     }
     return this.snapshot();

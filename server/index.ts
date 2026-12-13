@@ -5138,6 +5138,7 @@ app.patch('/api/stage/settings', (req, res) => {
     songPreviewEnabled: b.songPreviewEnabled !== undefined ? !!b.songPreviewEnabled : undefined,
     partyAwardsEnabled: b.partyAwardsEnabled !== undefined ? !!b.partyAwardsEnabled : undefined,
     audienceTwistsEnabled: b.audienceTwistsEnabled !== undefined ? !!b.audienceTwistsEnabled : undefined,
+    maxPlayers: typeof b.maxPlayers === 'number' ? b.maxPlayers : undefined,
   }));
 });
 
@@ -5244,6 +5245,7 @@ app.post('/api/stage/join', (req, res) => {
     avatarUrl: typeof b.avatarUrl === 'string' ? b.avatarUrl : (b.avatarUrl === null ? null : undefined),
     avatarFrame: career?.avatarFrame ?? 'none',
     micMode: ['phone', 'tv-1', 'tv-2', 'none'].includes(b.micMode) ? b.micMode : undefined,
+    role: b.role === 'audience' || b.role === 'player' ? b.role : undefined,
     bypassCode: !!b.bypassCode,
   });
   if (!r.ok) return res.status(400).json({ error: r.error });
@@ -5252,6 +5254,13 @@ app.post('/api/stage/join', (req, res) => {
 
 app.post('/api/stage/leave', (req, res) => {
   res.json(stageRoom.leave(String(req.body?.playerId ?? '')));
+});
+
+app.post('/api/stage/players/:id/role', (req, res) => {
+  const role = req.body?.role === 'audience' ? 'audience' : 'player';
+  const r = stageRoom.setPlayerRole(String(req.params.id), role);
+  if (!r.ok) return res.status(400).json({ error: r.error });
+  res.json(r.state);
 });
 
 app.patch('/api/stage/players/:id', (req, res) => {
