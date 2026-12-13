@@ -189,11 +189,15 @@ export function playAwardFanfare() {
 }
 
 /** Mischievous game-show sting when the audience triggers a live Party Twist. */
-export function playTwistAlert(kind: 'blind' | 'speedup' | 'hype') {
+export function playTwistAlert(kind: 'blind' | 'speedup' | 'hype' | 'golden-rush' | 'lyrics-vanish') {
   const ctx = getCtx();
   if (!ctx) return;
   const t = ctx.currentTime;
-  if (kind === 'hype') {
+  if (kind === 'golden-rush') {
+    [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98].forEach((f, i) => tone(ctx, f, t + i * 0.07, 0.3, 0.11, 'triangle'));
+  } else if (kind === 'lyrics-vanish') {
+    [880, 698.46, 554.37, 440].forEach((f, i) => tone(ctx, f, t + i * 0.09, 0.28, 0.1, 'sine'));
+  } else if (kind === 'hype') {
     [587.33, 739.99, 880, 1174.66].forEach((f, i) => tone(ctx, f, t + i * 0.06, 0.24, 0.12, 'triangle'));
   } else if (kind === 'speedup') {
     [440, 554.37, 659.25, 880, 1108.73].forEach((f, i) => tone(ctx, f, t + i * 0.045, 0.15, 0.13, 'sawtooth'));

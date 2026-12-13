@@ -7059,3 +7059,83 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .stage-mo-label span { font-size: 12px; color: rgba(255,255,255,.6); }
 .stage-mo-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .stage-mo-launch { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Mid-song surprises & secret missions */
+.stage-minigame-pill.twist-golden-rush {
+  border: 1.5px solid #facc15;
+  background: linear-gradient(135deg, rgba(161, 98, 7, 0.92), rgba(234, 179, 8, 0.85));
+  box-shadow: 0 0 28px rgba(250, 204, 21, 0.55);
+  animation: stage-surprise-pop 0.45s cubic-bezier(.2, 1.4, .4, 1);
+}
+.stage-minigame-pill.twist-lyrics-vanish {
+  border: 1.5px solid #a5b4fc;
+  background: linear-gradient(135deg, rgba(49, 46, 129, 0.92), rgba(99, 102, 241, 0.8));
+  animation: stage-surprise-pop 0.45s cubic-bezier(.2, 1.4, .4, 1);
+}
+.stage-minigame-pill.surprise { animation: stage-surprise-pop 0.45s cubic-bezier(.2, 1.4, .4, 1); }
+@keyframes stage-surprise-pop {
+  0% { opacity: 0; transform: scale(0.6); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.stage-mission-tease {
+  margin: 10px auto 0;
+  padding: 8px 16px;
+  border-radius: 999px;
+  width: fit-content;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px dashed rgba(196, 181, 253, 0.7);
+  color: #ddd6fe;
+  font-weight: 700;
+  font-size: clamp(13px, 1.4vw, 18px);
+}
+.stage-mission-reveal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  font-size: 14px;
+  animation: stage-surprise-pop 0.5s 0.6s both cubic-bezier(.2, 1.4, .4, 1);
+}
+.stage-mission-reveal em { color: #c4b5fd; font-style: normal; font-weight: 700; }
+.stage-mission-reveal.done { border-color: rgba(74, 222, 128, 0.6); background: rgba(22, 101, 52, 0.35); }
+.stage-mission-reveal.failed { opacity: 0.8; }
+.stage-mission-reveal strong { color: #fde047; }
+.stage-mission-reveal.sm { margin: 4px 0 8px; font-size: 12px; padding: 6px 10px; }
+.stage-phone-mission {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(76, 29, 149, 0.55), rgba(15, 23, 42, 0.85));
+  border: 1.5px dashed color-mix(in srgb, var(--pcol, #a78bfa) 70%, white);
+  text-align: center;
+}
+.stage-phone-mission strong { font-size: 18px; }
+.stage-phone-mission span { font-size: 12px; color: #fde68a; }
+.stage-phone-surprise {
+  padding: 12px 14px;
+  border-radius: 14px;
+  text-align: center;
+  font-size: 15px;
+  color: #fff;
+  background: linear-gradient(135deg, #7c3aed, #db2777);
+  animation: stage-surprise-pop 0.45s cubic-bezier(.2, 1.4, .4, 1);
+}
+.stage-phone-surprise.golden-rush { background: linear-gradient(135deg, #b45309, #eab308); }
+.stage-phone-surprise.lyrics-vanish { background: linear-gradient(135deg, #3730a3, #6366f1); }
+@media (prefers-reduced-motion: reduce) {
+  .stage-minigame-pill.surprise, .stage-minigame-pill.twist-golden-rush, .stage-minigame-pill.twist-lyrics-vanish,
+  .stage-mission-reveal, .stage-phone-surprise { animation: none; }
+}
+
+/* One shared TV: USDX live hand-over & per-song engine picker */
+.stage-usdx-live { position: fixed; inset: 0; z-index: 60; background: #05030f; }
+.stage-engine-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.stage-engine-pick .stage-chip { cursor: pointer; font-size: clamp(13px, 1.3vw, 17px); }

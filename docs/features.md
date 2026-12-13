@@ -65,6 +65,9 @@ and the **patched build** from `tools/usdx-patch`.
 | UQ Stage — 5 Party Mini-Games | — | — | 6-Format Music Trivia Blitz, Finish the Lyric, Medley Blitz, Pass the Mic, Blind Bars |
 | UQ Stage — Live Audience Party Twists & End-of-Night Party Awards | — | — | 10s Blind Bars / Speed-Up / Confetti Hype + 6-award Tony Treble ceremony |
 | UQ Stage — Persistent Career Stats, Badges, Avatar Frames & Records | — | — | Lifetime stats, 10 badges, 6 avatar frames, *"Beat Record!"* TV callouts |
+| UQ Stage — Mid-Song Surprises & Secret Missions | — | — | Golden Rush, Lyrics Vanish, Blind Bars, Speed-Up; private phone missions revealed for party points |
+| UQ Stage — One player identity with the UQ roster | — | — | Stage joins link/create UQ players; colour & photo sync; Stage career on UQ profiles |
+| UQ Stage — Per-song engine (Stage or USDX) & shared TV | — | ✅ | Up Next *Plays on* picker + Queue Engine setting; Stage TV shows the Jumbotron while USDX sings |
 | Synced player favourites | ✅ | — | Starred songs synced across devices |
 | Jumbotron idle music (random library tracks) | — | — | Device-local setting |
 | Result verdicts + head-to-head card | — | — | History scores |

@@ -122,6 +122,10 @@ export interface StageSettings {
   songPreviewEnabled: boolean;
   partyAwardsEnabled: boolean;
   audienceTwistsEnabled: boolean;
+  surprisesEnabled: boolean;
+  missionsEnabled: boolean;
+  /** Which engine plays songs from the shared queue: browser Stage, patched USDX, or auto */
+  queueEngine: 'auto' | 'stage' | 'usdx';
   maxPlayers: number;
 }
 
@@ -145,6 +149,8 @@ export interface StagePlayer {
   micMode: StageMicMode;
   joinedAt: number;
   lastSeen: number;
+  /** Linked UQ roster player (one identity across UQ, Stage & USDX) */
+  uqPlayerId?: string | null;
 }
 
 export interface StageActiveSinger {
@@ -173,6 +179,24 @@ export interface StageResultEntry {
   accuracy: number;
   maxStreak: number;
   rating: string;
+  /** Party points from surprises & secret missions (kept separate from the 0–10000 score) */
+  bonus?: number;
+  mission?: StageMission | null;
+}
+
+export type StageSurpriseKind = 'golden-rush' | 'lyrics-vanish' | 'blind' | 'speedup';
+
+export type StageMissionKind = 'golden' | 'accuracy' | 'streak' | 'score' | 'beat';
+
+export interface StageMission {
+  playerId: string;
+  name: string;
+  kind: StageMissionKind;
+  text: string;
+  target: number;
+  rivalName?: string;
+  bonus: number;
+  done?: boolean;
 }
 
 export interface StageResults {
@@ -281,6 +305,7 @@ export interface StageState {
   songRecord: StageSongRecordHint | null;
   sessionSongCount: number;
   effectiveMaxPlayers: number;
+  missions: StageMission[] | null;
 }
 
 interface SessionPlayerStats {
@@ -377,8 +402,50 @@ const DEFAULT_STAGE_SETTINGS: StageSettings = {
   songPreviewEnabled: true,
   partyAwardsEnabled: true,
   audienceTwistsEnabled: true,
+  surprisesEnabled: true,
+  missionsEnabled: true,
+  queueEngine: 'auto',
   maxPlayers: 8,
 };
+
+const SURPRISE_DURATIONS: Record<StageSurpriseKind, number> = {
+  'golden-rush': 15_000,
+  'lyrics-vanish': 8_000,
+  blind: 10_000,
+  speedup: 8_000,
+};
+
+function pickSurprise(used: Set<StageSurpriseKind>, multi: boolean): StageSurpriseKind {
+  const weights: [StageSurpriseKind, number][] = [
+    ['golden-rush', multi ? 4 : 3],
+    ['lyrics-vanish', 3],
+    ['blind', 2],
+    ['speedup', 2],
+  ];
+  const pool = weights.filter(([k]) => !used.has(k));
+  const total = pool.reduce((n, [, w]) => n + w, 0);
+  let r = Math.random() * total;
+  for (const [k, w] of pool) {
+    r -= w;
+    if (r <= 0) return k;
+  }
+  return pool[0]?.[0] ?? 'golden-rush';
+}
+
+const MISSION_TARGETS: Record<Exclude<StageMissionKind, 'beat'>, [number, number, number]> = {
+  golden: [600, 1000, 1500],
+  accuracy: [55, 65, 75],
+  streak: [5, 7, 10],
+  score: [4500, 6000, 7500],
+};
+
+function missionText(kind: StageMissionKind, target: number, rival?: string): string {
+  if (kind === 'golden') return `Bank ${target.toLocaleString('en-GB')}+ golden-note points`;
+  if (kind === 'accuracy') return `Hit ${target}% of your notes`;
+  if (kind === 'streak') return `Chain a ${target}-line streak`;
+  if (kind === 'score') return `Finish with ${target.toLocaleString('en-GB')}+ points`;
+  return `Out-score ${rival ?? 'your rival'}`;
+}
 
 function genRoomCode(): string {
   let out = '';
@@ -397,6 +464,9 @@ export class StageRoom {
   private modeVoteTimer: ReturnType<typeof setTimeout> | null = null;
   private triviaTimer: ReturnType<typeof setTimeout> | null = null;
   private sessionStats = new Map<string, SessionPlayerStats>();
+  private surpriseTimers: ReturnType<typeof setTimeout>[] = [];
+  /** Fired when a scheduled mid-song surprise goes off (wired to Socket.IO by the server). */
+  onSurprise: ((kind: StageSurpriseKind, durationMs: number) => void) | null = null;
 
   constructor(onChange: (s: StageState) => void) {
     this.onChange = onChange;
@@ -439,6 +509,7 @@ export class StageRoom {
       songRecord: null,
       sessionSongCount: 0,
       effectiveMaxPlayers: keepSettings?.maxPlayers ?? DEFAULT_STAGE_SETTINGS.maxPlayers,
+      missions: null,
     };
   }
 
@@ -478,6 +549,56 @@ export class StageRoom {
       clearTimeout(this.countdownTimer);
       this.countdownTimer = null;
     }
+    for (const t of this.surpriseTimers) clearTimeout(t);
+    this.surpriseTimers = [];
+  }
+
+  /** Schedule 1–2 bounded, weighted surprises in the middle of a song (never in mini-games). */
+  private scheduleSurprises(songId: string, durationSec: number) {
+    if (!this.state.settings.surprisesEnabled || this.state.activeMiniGame || !this.onSurprise) return;
+    const dur = Math.max(60, Math.min(600, durationSec || 180));
+    const count = dur >= 150 ? 2 : 1;
+    const used = new Set<StageSurpriseKind>();
+    for (let i = 0; i < count; i++) {
+      const lo = 0.2 + (i * 0.55) / count;
+      const hi = lo + 0.5 / count;
+      const atMs = Math.round(dur * 1000 * (lo + Math.random() * (hi - lo)));
+      const kind = pickSurprise(used, this.state.activeSingers.length > 1);
+      used.add(kind);
+      const fire = (retries: number) => {
+        if (this.state.phase !== 'singing' || this.state.playingSongId !== songId) return;
+        if (this.state.paused) {
+          if (retries > 0) this.surpriseTimers.push(setTimeout(() => fire(retries - 1), 5000));
+          return;
+        }
+        this.onSurprise?.(kind, SURPRISE_DURATIONS[kind]);
+      };
+      this.surpriseTimers.push(setTimeout(() => fire(12), atMs));
+    }
+  }
+
+  private assignMissions(singers: StageActiveSinger[]): StageMission[] | null {
+    if (!this.state.settings.missionsEnabled || this.state.activeMiniGame) return null;
+    const real = singers.filter(s => this.state.players.some(p => p.id === s.playerId));
+    if (real.length === 0) return null;
+    const d = this.state.difficulty;
+    const tier = d === 'easy' ? 0 : d === 'hard' ? 2 : 1;
+    return real.map((s, i) => {
+      const rival = real.length > 1 ? real[(i + 1) % real.length] : null;
+      const kinds: StageMissionKind[] = ['golden', 'accuracy', 'streak', 'score'];
+      if (rival) kinds.push('beat', 'beat');
+      const kind = kinds[Math.floor(Math.random() * kinds.length)];
+      const target = kind === 'beat' ? 0 : MISSION_TARGETS[kind][tier];
+      return {
+        playerId: s.playerId,
+        name: s.name,
+        kind,
+        target,
+        rivalName: kind === 'beat' ? rival?.name : undefined,
+        bonus: kind === 'beat' ? 750 : 500,
+        text: missionText(kind, target, rival?.name),
+      };
+    });
   }
 
   private clearBattleTimers() {
@@ -627,6 +748,9 @@ export class StageRoom {
     if (patch.songPreviewEnabled !== undefined) this.state.settings.songPreviewEnabled = !!patch.songPreviewEnabled;
     if (patch.partyAwardsEnabled !== undefined) this.state.settings.partyAwardsEnabled = !!patch.partyAwardsEnabled;
     if (patch.audienceTwistsEnabled !== undefined) this.state.settings.audienceTwistsEnabled = !!patch.audienceTwistsEnabled;
+    if (patch.surprisesEnabled !== undefined) this.state.settings.surprisesEnabled = !!patch.surprisesEnabled;
+    if (patch.missionsEnabled !== undefined) this.state.settings.missionsEnabled = !!patch.missionsEnabled;
+    if (patch.queueEngine === 'auto' || patch.queueEngine === 'stage' || patch.queueEngine === 'usdx') this.state.settings.queueEngine = patch.queueEngine;
     if (typeof patch.maxPlayers === 'number' && Number.isFinite(patch.maxPlayers)) {
       this.state.settings.maxPlayers = Math.max(2, Math.min(12, Math.round(patch.maxPlayers)));
     }
@@ -671,6 +795,7 @@ export class StageRoom {
     micMode?: StageMicMode;
     role?: StagePlayerRole;
     bypassCode?: boolean;
+    uqPlayerId?: string | null;
   }): { ok: true; player: StagePlayer; overflowReason?: 'full' | 'in-progress' | null; state: StageState } | { ok: false; error: string } {
     const cleanCode = String(opts.code ?? '').trim().toUpperCase();
     if (!opts.bypassCode && cleanCode !== this.state.code) {
@@ -692,6 +817,7 @@ export class StageRoom {
       if (opts.avatarUrl !== undefined) existing.avatarUrl = opts.avatarUrl;
       if (opts.avatarFrame) existing.avatarFrame = opts.avatarFrame;
       if (opts.micMode && existing.role === 'player') existing.micMode = opts.micMode;
+      if (opts.uqPlayerId) existing.uqPlayerId = opts.uqPlayerId;
       existing.lastSeen = now;
       this.ensureVip();
       this.emit();
@@ -735,6 +861,7 @@ export class StageRoom {
       vip: role === 'player' && activeCount === 0,
       ready: role === 'audience',
       micMode: role === 'audience' ? 'none' : (opts.micMode ?? 'phone'),
+      uqPlayerId: opts.uqPlayerId ?? null,
       joinedAt: now,
       lastSeen: now,
     };
@@ -1316,6 +1443,7 @@ export class StageRoom {
     difficulty?: StageDifficulty;
     countdownMs?: number;
     songRecord?: StageSongRecordHint | null;
+    durationSec?: number;
   }): StageState {
     this.clearCountdown();
     this.clearBattleTimers();
@@ -1368,6 +1496,7 @@ export class StageRoom {
     this.state.paused = false;
     this.state.results = null;
     this.state.roundNumber++;
+    this.state.missions = this.assignMissions(resolvedSingers);
     this.emit();
 
     this.countdownTimer = setTimeout(() => {
@@ -1377,6 +1506,7 @@ export class StageRoom {
         this.state.countdownEndsAt = null;
         this.state.startedAt = Date.now();
         this.emit();
+        this.scheduleSurprises(opts.songId, opts.durationSec ?? 0);
       }
     }, countdownMs);
 
@@ -1420,9 +1550,35 @@ export class StageRoom {
     }
   }
 
+  /** Reveal secret missions: mark completion and add party bonus points to the matching entries. */
+  private applyMissions(entries: StageResultEntry[]): StageResultEntry[] {
+    const missions = this.state.missions;
+    const out = entries.map(e => ({ ...e, bonus: Math.max(0, Math.round(e.bonus ?? 0)) }));
+    if (!missions?.length) return out;
+    const byName = (n?: string) => out.find(e => n && e.name.trim().toLowerCase() === n.trim().toLowerCase());
+    for (const m of missions) {
+      const e = out.find(x => x.playerId === m.playerId) ?? byName(m.name);
+      if (!e) continue;
+      let done = false;
+      if (m.kind === 'golden') done = e.goldenScore >= m.target;
+      else if (m.kind === 'accuracy') done = e.accuracy >= m.target;
+      else if (m.kind === 'streak') done = e.maxStreak >= m.target;
+      else if (m.kind === 'score') done = e.total >= m.target;
+      else if (m.kind === 'beat') {
+        const r = byName(m.rivalName);
+        done = !!r && e.total > r.total;
+      }
+      m.done = done;
+      e.mission = { ...m };
+      if (done) e.bonus = (e.bonus ?? 0) + m.bonus;
+    }
+    return out;
+  }
+
   finishSong(results: Omit<StageResults, 'finishedAt' | 'difficulty' | 'mode'>): StageState {
     this.clearCountdown();
     this.clearBattleTimers();
+    results = { ...results, entries: this.applyMissions(results.entries) };
 
     // Update session stats for end-of-night Party Awards
     this.state.sessionSongCount += 1;
@@ -1456,7 +1612,7 @@ export class StageRoom {
       if (e.avatarUrl !== undefined) st.avatarUrl = e.avatarUrl;
       if (p?.avatarFrame) st.avatarFrame = p.avatarFrame;
       st.songsSung += 1;
-      st.totalScore += Math.round(e.total);
+      st.totalScore += Math.round(e.total + (e.bonus ?? 0));
       if (e.total > st.bestScore) st.bestScore = Math.round(e.total);
       if (st.firstScore === null) st.firstScore = Math.round(e.total);
       st.lastScore = Math.round(e.total);

@@ -1,7 +1,7 @@
 import { Component, useEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
-import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters } from './api';
+import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerCareer, type CareerBadge, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters } from './api';
 import { ImportWizard } from './ImportWizard';
 import { SongEditorModal } from './SongEditorModal';
 import { StageTV } from './StageTV';
@@ -1410,6 +1410,13 @@ export default function App() {
       {showStage && (
         <StageTV
           songs={songs}
+          usdxNow={usdxNow}
+          usdxRemote={labs.enabled && labs.remote}
+          renderUsdxLive={onBack => (
+            <JumboView party={party} usdxNow={usdxNow} songs={songs} history={historyEntries}
+              reactionsEnabled={labs.enabled && labs.reactions} photos={labs.enabled && labs.photos}
+              onClose={onBack} />
+          )}
           onClose={() => {
             setShowStage(false);
             if (location.hash === '#stage') history.replaceState(null, '', location.pathname + location.search);
@@ -5277,8 +5284,10 @@ function ProfileModal({ name, onClose }: { name: string; onClose: () => void }) 
   const swipe = useSwipeDown(onClose, 90, e =>
     (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
     !modalRef.current || modalRef.current.scrollTop <= 0);
+  const [career, setCareer] = useState<{ career: PlayerCareer; badges: CareerBadge[] } | null>(null);
   useEffect(() => {
     api.playerProfile(name).then(setP).catch(e => setErr((e as Error).message));
+    api.stageCareer(name).then(setCareer).catch(() => setCareer(null));
   }, [name]);
 
   const scoreSeries = p ? [...p.recent].reverse().map(e => e.score).filter((s): s is number => typeof s === 'number') : [];
@@ -5313,6 +5322,25 @@ function ProfileModal({ name, onClose }: { name: string; onClose: () => void }) 
                       <span>{scoreSeries[scoreSeries.length - 1].toLocaleString()}</span>
                     </div>
                   </div>
+                </>
+              )}
+
+              {career && career.career.songsSung > 0 && (
+                <>
+                  <div className="section-title" style={{ marginTop: 14 }}><i className="bi bi-mic-fill" /> UQ Stage career</div>
+                  <div className="profile-stats">
+                    <div className="pstat"><strong>{career.career.songsSung}</strong><span>stage songs</span></div>
+                    <div className="pstat"><strong>{career.career.bestScore.toLocaleString()}</strong><span>best</span></div>
+                    <div className="pstat"><strong>{career.career.wins}</strong><span>wins</span></div>
+                    <div className="pstat"><strong>{career.career.recordsHeld}</strong><span>records</span></div>
+                  </div>
+                  {career.badges.length > 0 && (
+                    <div className="recap-chips" style={{ marginTop: 8 }}>
+                      {career.badges.filter(b => career.career.badgeIds.includes(b.id)).map(b => (
+                        <span key={b.id} className="chip" title={b.desc}>{b.icon} {b.label}</span>
+                      ))}
+                    </div>
+                  )}
                 </>
               )}
 

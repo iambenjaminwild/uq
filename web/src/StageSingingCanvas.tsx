@@ -11,6 +11,8 @@ import {
   type StagePlayer,
   type StageResultEntry,
   type StageSongRecordHint,
+  type StageTwistEvent,
+  type StageTwistKind,
 } from './api';
 import { getSocket } from './useParty';
 import type { StageModeOptions } from './api';
@@ -136,7 +138,9 @@ export function StageSingingCanvas({
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [blindActive, setBlindActive] = useState(false);
   const [finishLyricActive, setFinishLyricActive] = useState(false);
-  const [activeTwist, setActiveTwist] = useState<{ kind: 'blind' | 'speedup' | 'hype'; from: string; endsAt: number } | null>(null);
+  const [activeTwist, setActiveTwist] = useState<{ kind: StageTwistKind; from: string; endsAt: number; surprise: boolean } | null>(null);
+  const rushBonusRef = useRef<Record<string, number>>({});
+  const rushStartRef = useRef<Record<string, number> | null>(null);
   const [medleyRemS, setMedleyRemS] = useState<number | null>(null);
   const [passBanner, setPassBanner] = useState<{ name: string; color: string; avatar?: string } | null>(null);
   const [relayIdx, setRelayIdx] = useState(0);
@@ -178,6 +182,7 @@ export function StageSingingCanvas({
   const passNextAtRef = useRef(0);
   const finishLyricActiveRef = useRef(false);
   const twistBlindUntilRef = useRef(0);
+  const twistLyricsUntilRef = useRef(0);
   const twistSpeedUntilRef = useRef(0);
   const medleyPlayedSRef = useRef(0);
   const medleyLastTickRef = useRef<number | null>(null);
@@ -189,22 +194,36 @@ export function StageSingingCanvas({
   /** Two+ singers on the same lyrics (1v1 Duel, Battle, Tournament or 2-Player shared) */
   const isHeadToHead = !isDuet && singers.length > 1;
 
+  /** Golden Rush: points earned during the window are paid out again as party bonus. */
+  const settleGoldenRush = useCallback(() => {
+    const start = rushStartRef.current;
+    if (!start) return;
+    rushStartRef.current = null;
+    for (const sc of scorerRef.current?.getLiveScores() ?? []) {
+      const delta = sc.total - (start[sc.playerId] ?? sc.total);
+      if (delta > 0) rushBonusRef.current[sc.playerId] = (rushBonusRef.current[sc.playerId] ?? 0) + delta;
+    }
+  }, []);
+
   const finishOnce = useCallback(() => {
     if (finishedRef.current) return;
     finishedRef.current = true;
     audioRef.current?.pause();
     videoRef.current?.pause();
+    settleGoldenRush();
     const raw = scorerRef.current?.getResults() ?? [];
     const enriched: StageResultEntry[] = raw.map(e => {
       const s = singers.find(x => x.playerId === e.playerId);
+      const bonus = Math.round(rushBonusRef.current[e.playerId] ?? 0);
       return {
         ...e,
         avatar: s?.avatar,
         avatarUrl: s?.avatarUrl ?? null,
+        ...(bonus > 0 ? { bonus } : {}),
       };
     });
     onFinish(enriched);
-  }, [onFinish, singers]);
+  }, [onFinish, singers, settleGoldenRush]);
 
   // Cache canvas dimensions with ResizeObserver (eliminates 60Hz layout reflow)
   useEffect(() => {
@@ -298,21 +317,37 @@ export function StageSingingCanvas({
       setReactions(prev => [...prev.slice(-24), { id, emoji: r.emoji!, x: 10 + Math.random() * 80 }]);
       window.setTimeout(() => setReactions(prev => prev.filter(item => item.id !== id)), 3200);
     };
-    const onTwist = (tw: { kind?: 'blind' | 'speedup' | 'hype'; from?: string; durationMs?: number }) => {
+    const onTwist = (tw: StageTwistEvent) => {
       if (!tw?.kind) return;
+      const kind = tw.kind;
       const dur = Math.max(4000, Math.min(15000, tw.durationMs ?? 10000));
       const endsAt = Date.now() + dur;
       const from = tw.from || 'The Crowd';
-      setActiveTwist({ kind: tw.kind, from, endsAt });
-      playTwistAlert(tw.kind);
-      speakTony(TONY_QUIPS.audienceTwist(tw.kind, from), tw.kind === 'hype' ? 'cheer' : 'sass');
-      if (tw.kind === 'blind') {
+      const surprise = !!tw.surprise;
+      setActiveTwist({ kind, from, endsAt, surprise });
+      playTwistAlert(kind);
+      if (surprise && kind !== 'hype') {
+        speakTony(TONY_QUIPS.surprise(kind), kind === 'golden-rush' ? 'cheer' : 'sass');
+      } else if (kind === 'blind' || kind === 'speedup' || kind === 'hype') {
+        speakTony(TONY_QUIPS.audienceTwist(kind, from), kind === 'hype' ? 'cheer' : 'sass');
+      }
+      if (kind === 'golden-rush') {
+        settleGoldenRush();
+        const snap: Record<string, number> = {};
+        for (const sc of scorerRef.current?.getLiveScores() ?? []) snap[sc.playerId] = sc.total;
+        rushStartRef.current = snap;
+        window.setTimeout(settleGoldenRush, dur);
+      }
+      if (kind === 'lyrics-vanish') {
+        twistLyricsUntilRef.current = endsAt;
+      }
+      if (kind === 'blind') {
         twistBlindUntilRef.current = endsAt;
-      } else if (tw.kind === 'speedup') {
+      } else if (kind === 'speedup') {
         twistSpeedUntilRef.current = endsAt;
-      } else if (tw.kind === 'hype') {
+      } else if (kind === 'hype' || kind === 'golden-rush') {
         // Confetti emoji shower!
-        const emojis = ['🎉', '✨', '🔥', '👑', '🎊', '⭐'];
+        const emojis = kind === 'golden-rush' ? ['🪙', '✨', '💰', '⭐', '🌟', '🏆'] : ['🎉', '✨', '🔥', '👑', '🎊', '⭐'];
         for (let i = 0; i < 10; i++) {
           const id = Date.now() + Math.random() + i;
           const em = emojis[i % emojis.length];
@@ -336,7 +371,7 @@ export function StageSingingCanvas({
       sock.off('stage:react', onReact);
       sock.off('stage:twist', onTwist);
     };
-  }, [chart?.videoGapS, finishOnce]);
+  }, [chart?.videoGapS, finishOnce, settleGoldenRush]);
 
   // Keep audio & video play/pause synchronized with `paused`
   useEffect(() => {
@@ -872,7 +907,7 @@ export function StageSingingCanvas({
             songId: song.id,
             posS: evalT,
             durS: audioDur || tracksRef.current.endS,
-            lyric: ph1?.text ?? '',
+            lyric: Date.now() < twistLyricsUntilRef.current ? '👻 Lyrics vanished — sing from memory!' : (ph1?.text ?? ''),
             targetMidi: activeNote1 ? activeNote1.pitch + 48 : null,
             passToPlayerId: activeRelay?.id ?? null,
             passToName: activeRelay?.name ?? null,
@@ -1045,6 +1080,8 @@ export function StageSingingCanvas({
   const hasVideo = !!(song.hasVideo && song.video && !videoFailed);
   const videoSrc = `${mediaUrl(song.id, 'video')}${videoCompat ? '?compat=1' : ''}`;
   const pct = durS > 0 ? Math.min(100, (posS / durS) * 100) : 0;
+
+  const lyricsHidden = finishLyricActive || activeTwist?.kind === 'lyrics-vanish';
 
   return (
     <div className={`stage-sing-root${isDuet ? ' is-duet' : ''}${isHeadToHead ? ' is-versus' : ''}`}>
@@ -1259,12 +1296,20 @@ export function StageSingingCanvas({
 
         {/* Live Audience Party Twist Banner */}
         {activeTwist && !paused && !autoplayBlocked && (
-          <div className={`stage-minigame-pill twist-${activeTwist.kind}`}>
-            {activeTwist.kind === 'blind' && (
-              <>😈 <strong>AUDIENCE TWIST!</strong> {activeTwist.from} activated 10s Blind Bars!</>
+          <div className={`stage-minigame-pill twist-${activeTwist.kind}${activeTwist.surprise ? ' surprise' : ''}`}>
+            {activeTwist.kind === 'golden-rush' && (
+              <>🪙 <strong>SURPRISE · GOLDEN RUSH!</strong> Every point for 15s pays out double!</>
             )}
-            {activeTwist.kind === 'speedup' && (
-              <>⚡ <strong>AUDIENCE TWIST!</strong> {activeTwist.from} triggered 1.18× Speed-Up!</>
+            {activeTwist.kind === 'lyrics-vanish' && (
+              <>👻 <strong>SURPRISE · LYRICS VANISH!</strong> Sing it from memory!</>
+            )}
+            {activeTwist.kind === 'blind' && (activeTwist.surprise
+              ? <>🙈 <strong>SURPRISE · BLIND BARS!</strong> Pitch guides hidden — trust your ears!</>
+              : <>😈 <strong>AUDIENCE TWIST!</strong> {activeTwist.from} activated 10s Blind Bars!</>
+            )}
+            {activeTwist.kind === 'speedup' && (activeTwist.surprise
+              ? <>⚡ <strong>SURPRISE · SPEED-UP!</strong> Keep up with the 1.18× tempo!</>
+              : <>⚡ <strong>AUDIENCE TWIST!</strong> {activeTwist.from} triggered 1.18× Speed-Up!</>
             )}
             {activeTwist.kind === 'hype' && (
               <>🎉 <strong>CROWD HYPE!</strong> {activeTwist.from} launched the confetti cannon!</>
@@ -1348,7 +1393,7 @@ export function StageSingingCanvas({
       </div>
 
       {/* Bottom Karaoke Word-by-Word Lyrics Bar */}
-      <footer className={`stage-lyrics-stage${finishLyricActive ? ' finish-lyric-blank' : ''}`}>
+      <footer className={`stage-lyrics-stage${lyricsHidden ? ' finish-lyric-blank' : ''}`}>
         {instrumentalBreak ? (
           <div className="stage-lyric-next stage-lyric-inst">
             🎵 No vocals right now — enjoy the instrumental! Up next: <em>{activeLyricRows[0]?.phrase.text || '…'}</em>
@@ -1373,13 +1418,13 @@ export function StageSingingCanvas({
                     const fill = isSinging
                       ? Math.round(Math.max(0, Math.min(1, (posS - n.startS) / Math.max(0.05, n.endS - n.startS))) * 100)
                       : isSung ? 100 : 0;
-                    const displayTxt = finishLyricActive
+                    const displayTxt = lyricsHidden
                       ? n.text.replace(/[A-Za-z0-9]/g, '•')
                       : n.text;
                     return (
                       <span
                         key={n.id}
-                        className={`k-word${isSinging ? ' singing' : isSung ? ' sung' : ''}${n.type === '*' ? ' golden' : ''}${finishLyricActive ? ' blanked' : ''}`}
+                        className={`k-word${isSinging ? ' singing' : isSung ? ' sung' : ''}${n.type === '*' ? ' golden' : ''}${lyricsHidden ? ' blanked' : ''}`}
                         style={{ '--fill': `${fill}%` } as React.CSSProperties}
                       >
                         {displayTxt}

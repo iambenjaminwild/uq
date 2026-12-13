@@ -54,6 +54,21 @@ When **Live Audience Twists** is enabled in Stage Settings, non-singing phones g
 
 Tony Treble calls out whoever triggered the twist with custom SFX!
 
+## Mid-Song Surprises & Secret Missions
+
+Two Jackbox-style extras keep every song unpredictable. Both are on by default and can be switched off in Stage Settings.
+
+**Mid-Song Surprises** — Tony drops 1 random event per song (2 on songs longer than 2½ minutes), somewhere between 20% and 75% of the way through. Events never fire during mini-games or while paused, and share the audience-twist cooldown so the screen never gets spammy:
+- **🪙 Golden Rush (15s)** — every point earned in the window is paid out again as *party points*.
+- **👻 Lyrics Vanish (8s)** — the lyric bar (and phone lyric card) is blanked; sing from memory.
+- **🙈 Blind Bars (10s)** and **⚡ Speed-Up (8s)** — the classic twists, triggered by Tony instead of the crowd.
+
+Phones buzz and show what just happened.
+
+**Secret Missions** — at the start of each song every singer gets a private goal on their phone ("Chain a 7-line streak", "Out-score Alex", …). Targets scale with difficulty. Missions are revealed on the TV results cards and read out by Tony; completing one earns **+500** party points (**+750** for beating a rival).
+
+Party points are shown alongside the score and count towards the Party MVP award, but never change the 0–10,000 score saved to the leaderboards or career records.
+
 ---
 
 ## End-of-Night "Party Awards & Recap" Ceremony
@@ -92,6 +107,12 @@ Every player's performances persist across party nights in **My Career & Avatar 
 - Highlighting a song on the TV carousel plays a snippet preview (toggleable in Settings or via the Preview button).
 - On mobile, Stage Song Select shows the **full library** with search, genre/language/decade/format filters, **+ Queue** buttons, and a live **UQ Queue** tab with one-tap **Start Play Queue**.
 - After Results, if songs are waiting in the queue, UQ Stage transitions to a dedicated full-screen **"Up Next from the Queue"** screen with a 15-second countdown (Play Now, Pause, Skip, or Back to Results).
+
+## One Party Across UQ, Stage & USDX
+
+- **One player identity** — joining Stage links the phone to the UQ player roster (by the phone's saved UQ player, otherwise by name). New Stage players are added to the roster (pending host approval when that's on), colour and uploaded photo sync both ways, and the UQ player profile shows the Stage career and badges.
+- **Per-song engine** — with **USDX Remote** enabled (Settings → Labs), the Up Next screen shows *Plays on: UQ Stage / USDX* for each song. Stage Settings → **Queue Engine** sets the default: **Auto** (USDX when the patched bridge is connected and idle, otherwise Stage), **Stage**, or **USDX**. If USDX rejects the song, it falls back to Stage.
+- **One TV screen** — while USDX is singing, the Stage TV hands over to the live Jumbotron view (pitch duel, lyrics, crowd). Closing it returns to Stage for that song; the hand-over happens again on the next USDX song.
 
 ---
 
