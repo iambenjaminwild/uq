@@ -7162,14 +7162,17 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .stage-mission-tease.predict { border-color: rgba(125, 211, 252, 0.7); color: #bae6fd; }
 .stage-predict-pill { background: rgba(14, 116, 144, 0.35); border-color: rgba(125, 211, 252, 0.6); }
 
-/* High contrast: lift faint white text */
-html.a11y-contrast:not([data-theme="light"]) .ambient-sub,
-html.a11y-contrast:not([data-theme="light"]) .stage-brand-sub,
-html.a11y-contrast:not([data-theme="light"]) .stage-code-label,
-html.a11y-contrast:not([data-theme="light"]) .stage-player-mic,
-html.a11y-contrast:not([data-theme="light"]) .stage-ready-tag,
-html.a11y-contrast:not([data-theme="light"]) .stage-mode-card span,
-html.a11y-contrast:not([data-theme="light"]) .stage-lyric-next,
-html.a11y-contrast:not([data-theme="light"]) .stage-mo-label span {
+/* Stage screens are always dark: keep dark-theme contrast values even in Light mode */
+html.a11y-contrast .stage-tv-root,
+html.a11y-contrast .stage-phone-root { --text: #ffffff; --muted: #d3d7e3; --border: #586078; }
+/* High contrast: lift faint white text (Stage screens) */
+html.a11y-contrast .ambient-sub,
+html.a11y-contrast .stage-brand-sub,
+html.a11y-contrast .stage-code-label,
+html.a11y-contrast .stage-player-mic,
+html.a11y-contrast .stage-ready-tag,
+html.a11y-contrast .stage-mode-card span,
+html.a11y-contrast .stage-lyric-next,
+html.a11y-contrast .stage-mo-label span {
   color: rgba(255, 255, 255, 0.92);
 }
