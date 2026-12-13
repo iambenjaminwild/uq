@@ -57,8 +57,13 @@ persistent sidebar on desktop and a smooth drill-down menu on mobile:
 
 ## Accessibility
 
-- Reduce motion, larger text, text size scaling (90%–140%), higher contrast,
-  and **AMOLED black** pure-black mode (automatically forces and locks **Dark**
+- **Text size** (Small 90% → XXL 140%) scales all text in UQ and on Stage
+  phones. The old "Larger text" switch is folded into this (it becomes Large).
+- **Higher contrast** makes text white, secondary text brighter and borders
+  stronger, including on Stage screens.
+- The Stage TV has its own **TV Text Size** and **High Contrast** options in
+  Stage Settings, saved on the TV only.
+- Reduce motion and **AMOLED black** pure-black mode (automatically forces and locks **Dark**
   mode so light mode contrast is never broken; disable AMOLED to switch back to
   Light or Auto).
 
