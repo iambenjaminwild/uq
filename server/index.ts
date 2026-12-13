@@ -5121,10 +5121,10 @@ function linkStagePlayer(b: { uqPlayerId?: unknown; name: string; color?: string
   if (!name) return null;
   let p = typeof b.uqPlayerId === 'string' ? players.get(b.uqPlayerId) : undefined;
   // History and careers are keyed by name, so a different join name is a different roster player
-  // Stage names are capped at 24 chars, so compare roster names the same way
-  const sameName = (x: { name: string }) => x.name.trim().slice(0, 24).toLowerCase() === name.toLowerCase();
-  if (p && !sameName(p)) p = undefined;
-  p ??= players.list().find(sameName);
+  // Stage names are capped at 24 chars: a phone's saved roster player still matches on that prefix,
+  // but a guest without a saved ID must match a roster name exactly
+  if (p && p.name.trim().slice(0, 24).toLowerCase() !== name.toLowerCase()) p = undefined;
+  p ??= players.list().find(x => x.name.trim().toLowerCase() === name.toLowerCase());
   if (!p) {
     if (b.role === 'audience') return null;
     p = players.create(name, b.color, host.approval);
