@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { TEXT_SCALES, applyHighContrast, applyTextScale, highContrast, textScale } from './a11y';
+import { TEXT_SCALES, applyHighContrast, applyTextScale, restoreDeviceDisplay, saveTvDisplay, tvHighContrast, tvTextScale } from './a11y';
 import {
   api,
   cleanName,
@@ -147,8 +147,13 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   usdxRemote?: boolean;
   renderUsdxLive?: (onBack: () => void) => React.ReactNode;
 }) {
-  const [tvScale, setTvScale] = useState(textScale);
-  const [tvContrast, setTvContrast] = useState(highContrast);
+  const [tvScale, setTvScale] = useState(tvTextScale);
+  const [tvContrast, setTvContrast] = useState(tvHighContrast);
+  useEffect(() => {
+    applyTextScale(tvScale, false);
+    applyHighContrast(tvContrast, false);
+  }, [tvScale, tvContrast]);
+  useEffect(() => restoreDeviceDisplay, []);
   const [stage, setStage] = useState<StageState | null>(null);
   const [usdxHiddenKey, setUsdxHiddenKey] = useState<string | null>(null);
   const [engineOverride, setEngineOverride] = useState<Record<string, StageEngine>>({});
@@ -3065,7 +3070,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                         key={v}
                         type="button"
                         className={`chip${tvScale === v ? ' active' : ''}`}
-                        onClick={() => { applyTextScale(v); setTvScale(v); }}
+                        onClick={() => { setTvScale(v); saveTvDisplay(v, tvContrast); }}
                       >
                         {l}
                       </button>
@@ -3081,7 +3086,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   <input
                     type="checkbox"
                     checked={tvContrast}
-                    onChange={e => { applyHighContrast(e.target.checked); setTvContrast(e.target.checked); }}
+                    onChange={e => { setTvContrast(e.target.checked); saveTvDisplay(tvScale, e.target.checked); }}
                   />
                 </label>
 

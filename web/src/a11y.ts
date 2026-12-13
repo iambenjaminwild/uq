@@ -36,3 +36,26 @@ export function migrateLegacyTextToggle() {
   }
   localStorage.removeItem('uq-a11y-text');
 }
+
+/* Stage TV keeps its own display prefs so a host browser's UQ prefs survive opening the TV. */
+const TV_SCALE = 'uq-tv-text-scale';
+const TV_CONTRAST = 'uq-tv-a11y-contrast';
+
+export function tvTextScale(): string {
+  return localStorage.getItem(TV_SCALE) ?? textScale();
+}
+
+export function tvHighContrast(): boolean {
+  const v = localStorage.getItem(TV_CONTRAST);
+  return v === null ? highContrast() : v === '1';
+}
+
+export function saveTvDisplay(scale: string, contrast: boolean) {
+  localStorage.setItem(TV_SCALE, scale);
+  localStorage.setItem(TV_CONTRAST, contrast ? '1' : '0');
+}
+
+export function restoreDeviceDisplay() {
+  applyTextScale(textScale(), false);
+  applyHighContrast(highContrast(), false);
+}
