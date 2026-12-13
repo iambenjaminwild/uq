@@ -7162,9 +7162,9 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .stage-mission-tease.predict { border-color: rgba(125, 211, 252, 0.7); color: #bae6fd; }
 .stage-predict-pill { background: rgba(14, 116, 144, 0.35); border-color: rgba(125, 211, 252, 0.6); }
 
-/* Stage screens are always dark: keep dark-theme contrast values even in Light mode */
-html.a11y-contrast .stage-tv-root,
-html.a11y-contrast .stage-phone-root { --text: #ffffff; --muted: #d3d7e3; --border: #586078; }
+/* Stage screens mix dark and light surfaces in Light mode: keep the standard light values there */
+html.a11y-contrast[data-theme="light"] .stage-tv-root,
+html.a11y-contrast[data-theme="light"] .stage-phone-root { --text: #1b1e26; --muted: #5a6070; --border: #d4d8e2; }
 /* High contrast: lift faint white text (Stage screens) */
 html.a11y-contrast .ambient-sub,
 html.a11y-contrast .stage-brand-sub,
