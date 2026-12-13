@@ -37,7 +37,7 @@
   "url": "https://iambenjaminwild.github.io/uq/",
   "codeRepository": "https://github.com/iambenjaminwild/uq",
   "license": "https://github.com/iambenjaminwild/uq/blob/main/LICENSE",
-  "softwareVersion": "0.1.15",
+  "softwareVersion": "0.1.31",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
   "author": { "@type": "Person", "url": "https://github.com/iambenjaminwild" }
 }
@@ -407,7 +407,7 @@
     <a href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>GitHub</a>
     <a href="https://github.com/iambenjaminwild/uq/releases"><i class="bi bi-tag"></i>Releases</a>
   </nav>
-  <div class="d-foot">UltraQueue <a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.1.16" style="color:#fff;text-decoration:underline">v0.1.16</a> · MIT licensed</div>
+  <div class="d-foot">UltraQueue <a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.1.31" style="color:#fff;text-decoration:underline">v0.1.31</a> · MIT licensed</div>
 </aside>
 
 <header class="hero">
@@ -417,7 +417,8 @@
     <p class="sub">
       UltraQueue is a self-hosted karaoke party system and UltraStar Deluxe companion —
       complete with <strong>UQ Stage</strong>, a built-in Jackbox-style browser karaoke engine
-      with wireless phone mics, TV 3D carousel, Song Battles &amp; Tournament Brackets.
+      hosted by <strong>Tony Treble</strong>, with wireless phone mics, 5 Party Mini-Games,
+      Live Audience Twists, Party Awards, Career Stats &amp; Tournament Brackets.
     </p>
     <div class="cta">
       <a class="btn btn-primary" href="#quickstart"><i class="bi bi-play-circle"></i>Quick start</a>
@@ -425,10 +426,10 @@
       <a class="btn btn-ghost" href="/uq/docs/"><i class="bi bi-book"></i>Docs</a>
     </div>
     <div class="badges">
-      <span class="badge"><b>UQ Stage</b> · Standalone browser karaoke + Jackbox lobby</span>
+      <span class="badge"><b>UQ Stage</b> · Standalone browser karaoke + Tony Treble host</span>
+      <span class="badge"><b>5 Party Mini-Games</b> · 6-Format Trivia, Finish the Lyric &amp; Medley Blitz</span>
       <span class="badge"><b>Stock or Patched USDX</b> · Direct downloads included</span>
-      <span class="badge"><b>Self-hosted</b> · NAS, PC, Raspberry Pi</span>
-      <span class="badge"><b>MIT</b> licensed</span>
+      <span class="badge"><b>Self-hosted</b> · NAS, PC, Raspberry Pi · MIT</span>
     </div>
   </div>
 </header>
@@ -437,30 +438,34 @@
   <div class="wrap">
     <div class="stage-callout">
       <div>
-        <span class="eyebrow">New · UQ Stage</span>
-        <h3>Jackbox-style karaoke right in the browser</h3>
+        <span class="eyebrow">UQ Stage · Jackbox Karaoke Engine</span>
+        <h3>Full karaoke &amp; party games right in the browser</h3>
         <p>
           Open <code>/#stage</code> on any TV and let guests scan the QR code or enter the 4-letter
-          room code at <code>/#play</code>. Browse songs together on a live phone-mirrored 3D
-          carousel, sing with <strong>wireless phone mics</strong> or <strong>TV USB / SingStar L+R mics</strong>,
-          and score on the exact USDX 10,000-point scale — no external desktop app required.
+          room code at <code>/#play</code> (or jump straight into <strong>Manual USB Mic Mode</strong>).
+          Browse songs together on a live phone-mirrored 3D carousel, sing with <strong>wireless phone mics</strong>
+          or <strong>TV USB / SingStar L+R mics</strong>, calibrate exact mic sync in 5 seconds, and chase
+          all-time song records, unlockable avatar frames, and end-of-night <strong>Party Awards</strong>.
         </p>
         <div class="stage-pills">
           <span class="stage-pill"><i class="bi bi-qr-code"></i> 4-letter Room Code + QR</span>
-          <span class="stage-pill"><i class="bi bi-phone-fill"></i> Wireless Phone Mics</span>
+          <span class="stage-pill"><i class="bi bi-phone-fill"></i> Wireless Phone Mics (iOS Boost)</span>
           <span class="stage-pill"><i class="bi bi-mic-fill"></i> SingStar / USB TV Mics</span>
-          <span class="stage-pill"><i class="bi bi-lightning-charge-fill"></i> 1v1 Pitch Duels &amp; Duets</span>
-          <span class="stage-pill"><i class="bi bi-dice-5-fill"></i> Song Vote Showdowns</span>
-          <span class="stage-pill"><i class="bi bi-trophy-fill"></i> 2–8 Player Tournament Brackets</span>
+          <span class="stage-pill"><i class="bi bi-stopwatch-fill"></i> 5s TV Calibration Wizard</span>
+          <span class="stage-pill"><i class="bi bi-stars"></i> Tony Treble Host (ElevenLabs)</span>
+          <span class="stage-pill"><i class="bi bi-award-fill"></i> Career Stats, Badges &amp; Frames</span>
+          <span class="stage-pill"><i class="bi bi-trophy-fill"></i> End-of-Night Party Awards</span>
+          <span class="stage-pill"><i class="bi bi-lightning-fill"></i> Live Audience Party Twists</span>
         </div>
       </div>
       <div class="panel" style="margin:0">
-        <h3><i class="bi bi-tv"></i>&nbsp;Game Modes</h3>
+        <h3><i class="bi bi-tv"></i>&nbsp;Game Modes &amp; Mini-Games</h3>
         <ul>
-          <li><strong>Normal Karaoke</strong> — Solo or group singing with golden notes, streaks &amp; live reactions</li>
-          <li><strong>Duets Only</strong> — Split P1, P2 &amp; Both vocal lanes from any duet chart</li>
-          <li><strong>1v1 Pitch Duel</strong> — Head-to-head split lanes on any song in your library</li>
-          <li><strong>Song Battles &amp; Brackets</strong> — Crowd-voted song showdowns &amp; elimination tournaments with automatic BYEs</li>
+          <li><strong>Solos, Duets &amp; 1v1 Pitch Duels</strong> — Golden note glitter shimmer, milestone streaks &amp; duet turn alerts</li>
+          <li><strong>Song Battles &amp; Brackets</strong> — Crowd-voted song showdowns &amp; 2–8 player elimination tournaments</li>
+          <li><strong>6-Format Music Trivia Blitz</strong> — Audio clips, True/False, Album Art, Silent Music Videos &amp; Spotle artist clues</li>
+          <li><strong>Finish the Lyric &amp; Medley Blitz</strong> — Audio drop-out lyric blanks &amp; 4-song 30s chorus mashups</li>
+          <li><strong>Pass the Mic &amp; Blind Bars</strong> — Hot-potato vocal relays &amp; hidden pitch-guide challenges</li>
         </ul>
         <a class="btn btn-primary" style="margin-top:14px" href="/uq/docs/guide/stage/"><i class="bi bi-book"></i>Read the UQ Stage guide</a>
       </div>
@@ -479,17 +484,17 @@
       <div class="card">
         <div class="icon"><i class="bi bi-music-note-list"></i></div>
         <h3>Queue, voting &amp; smart playlists</h3>
-        <p>Guests queue songs and up-vote requests in realtime. Fair rotation, per-singer caps, host approvals, vote battles, autopilot, synced player favourites, and smart playlists including <em>Imported tracks</em>.</p>
+        <p>Guests queue songs and up-vote requests in realtime. Dedicated 15-second <em>Up Next from the Queue</em> TV transitions, fair rotation, vote battles, autopilot, synced favourites &amp; smart playlists.</p>
       </div>
       <div class="card">
         <div class="icon"><i class="bi bi-bag"></i></div>
-        <h3>Store, charts &amp; YouTube import</h3>
-        <p>Search USDB with structured filters, browse 20 country catalogs &amp; Top 25 charts with 10-second previews, or turn any YouTube link into a Solo, Duet, or Both song with auto-metadata, synced lyrics &amp; pitch scan.</p>
+        <h3>Multi-page Store &amp; YouTube import</h3>
+        <p>Dedicated UQ Store pages for Featured, Charts, Artists, 20 Countries, Years &amp; New releases with 10-second previews — or turn any YouTube link into a Solo/Duet chart with auto-metadata, synced lyrics &amp; pitch scan.</p>
       </div>
       <div class="card">
         <div class="icon"><i class="bi bi-mic"></i></div>
-        <h3>Synced lyrics &amp; live song editor</h3>
-        <p>60fps word-by-word karaoke sweep on Song info and Now Playing previews, full in-app metadata/lyrics/pitch editor with synced video playback, and optional carousel video overlays.</p>
+        <h3>Synced lyrics &amp; Smart Fix editor</h3>
+        <p>60fps word-by-word karaoke sweep, mobile-optimized Song &amp; Lyrics Editor with custom touch controls, Smart Timing Fix, 2-Point Anchor Sync, one-tap LRCLIB resync &amp; inline Change Music Video.</p>
       </div>
       <div class="card">
         <div class="icon"><i class="bi bi-heart-pulse"></i></div>
@@ -498,13 +503,13 @@
       </div>
       <div class="card">
         <div class="icon"><i class="bi bi-trophy"></i></div>
-        <h3>Players, stats &amp; Jumbotron</h3>
-        <p>Named players with avatars, unified UQ Stage + USDX scores, artist profiles, leaderboards, achievement badges, a TV party display with live scores &amp; reactions, and an end-of-night recap.</p>
+        <h3>Career stats, Awards &amp; Jumbotron</h3>
+        <p>Persistent lifetime player profiles, unlockable badges &amp; avatar frames, all-time <em>Beat Record!</em> callouts on Stage, End-of-Night Party Awards hosted by Tony Treble, and a live Jumbotron display.</p>
       </div>
       <div class="card">
         <div class="icon"><i class="bi bi-sliders"></i></div>
-        <h3>Settings, Labs &amp; updates</h3>
-        <p>Responsive sidebar Settings with AMOLED dark-mode lock, categorized Labs workspace (AI suggester, karaoke roulette, photo memories, USDX remote), and one-tap GitHub updates.</p>
+        <h3>Settings, Labs &amp; resilient updates</h3>
+        <p>Grouped Stage Settings with 5-second TV Calibration, AMOLED dark-mode lock, categorized Labs workspace, and rate-limit-free one-tap GitHub self-updates.</p>
       </div>
     </div>
   </div>
@@ -742,13 +747,13 @@
 <footer>
   <div class="wrap">
     <span>
-      <span class="ver"><i class="bi bi-tag-fill"></i>v0.1.16</span>
+      <span class="ver"><i class="bi bi-tag-fill"></i>v0.1.31</span>
       © 2026 <a href="https://github.com/iambenjaminwild" style="color:var(--text);text-decoration:none;font-weight:600">@iambenjaminwild</a> · MIT licensed
     </span>
     <span>
       <a href="/uq/docs/"><i class="bi bi-book"></i> Docs</a>
       <a href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i> GitHub</a>
-      <a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.1.16"><i class="bi bi-tag"></i> v0.1.16</a>
+      <a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.1.31"><i class="bi bi-tag"></i> v0.1.31</a>
       <a href="https://github.com/iambenjaminwild/uq/blob/main/LICENSE"><i class="bi bi-file-text"></i> License</a>
       <a href="https://github.com/iambenjaminwild/uq/blob/main/CODE_OF_CONDUCT.md"><i class="bi bi-heart"></i> Conduct</a>
     </span>

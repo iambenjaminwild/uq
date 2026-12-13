@@ -1,6 +1,6 @@
 # UQ Stage
 
-**UQ Stage** is UltraQueue's built-in, Jackbox-style standalone karaoke engine. It combines UltraStar Deluxe `.txt`/`.ult` chart mechanics and exact 10,000-point pitch scoring with a Main Menu (Sing Now & Manual USB Mic Mode), 4-letter room code + QR onboarding with custom avatars & photo uploads, comedic host **Tony Treble**, iOS-tuned wireless phone microphones, a phone-mirrored 3D cover-flow carousel with audio previews and UQ Queue integration, Song Battle voting, and elimination Tournament Brackets — all running straight in the browser with no external desktop karaoke app required.
+**UQ Stage** is UltraQueue's built-in, Jackbox-style standalone karaoke engine. It combines UltraStar Deluxe `.txt`/`.ult` chart mechanics and exact 10,000-point pitch scoring with a Main Menu (**Sing Now** & **Manual USB Mic Mode**), 4-letter room code + QR onboarding with custom avatars & unlockable frames, comedic host **Tony Treble** (with ElevenLabs natural voiceover), iOS-tuned wireless phone microphones, a 5-second TV Calibration Wizard, a phone-mirrored 3D cover-flow carousel, 5 Party Mini-Games, Live Audience Party Twists, End-of-Night Party Awards, and Persistent Career Stats — all running straight in the browser with no external desktop karaoke app required.
 
 ---
 
@@ -8,50 +8,96 @@
 
 1. **Open the TV Stage** — On a TV, tablet, or desktop, tap the **TV icon** in the UltraQueue top bar (hidden on phones), open **Settings → UQ Stage → Open in New Window**, or navigate to `http://<your-host>:8484/#stage`. Screen Wake Lock automatically keeps the display awake while singing.
 2. **Choose Play Style**:
-   - **Sing Now** — Full UQ Stage party experience with phones joining via QR code / room code for wireless mics, song browsing, UQ Queue access, and voting.
+   - **Sing Now** — Full UQ Stage party experience with phones joining via QR code / room code for wireless mics, song browsing, UQ Queue access, voting, and audience twists.
    - **Manual Mode** — Plugged-in USB microphones only, no phones required! Jumps straight into Mode & Song Select with Mic 1 and Mic 2 ready.
-   - **Stage Settings** — Configure Tony Treble, Opening Intro Tutorial, Game Mode Voting, USB Mic Monitoring, and Song Select Audio Previews (pre-round flow settings automatically lock while singing).
+   - **Stage Settings** — Clean grouped modal (**Show & Host**, **Party Features & Audience Twists**, **Audio & Mic Sync**) to configure Tony Treble, Opening Intro Tutorial, Game Mode Voting, Party Awards, Audience Twists, USB Mic Monitoring, Song Select Audio Previews, and the **5-Second TV Calibration Wizard**.
    - **Leave the Stage** — Closes the active stage session and returns to UltraQueue.
 3. **Join from Phones** — Guests scan the QR code on the TV or tap the prominent **LIVE STAGE** banner in UltraQueue, pick their name, colour, **emoji avatar or uploaded photo**, and microphone mode:
    - **Phone Mic** — Sing directly into your phone! Includes an iOS-boosted vocal conditioning chain (High-Pass filter + Gain boost + Compressor), live Mic Boost / Noise Gate / Latency sliders, and a live Flat / On-Pitch / Sharp guide.
    - **TV Mic 1 / TV Mic 2** — Use USB microphones or a **SingStar stereo L+R adapter** plugged into the TV/PC. Plugging in a USB mic automatically surfaces the setup drawer, with **Live Monitor** and **Play Test Feedback** (also triggerable right from a player's phone).
-   - **Audience** — Join without a microphone to vote in Mode/Song Battles, cheer with floating emoji reactions, and follow synced lyrics and scores live.
+   - **Audience** — Join without a microphone to vote in Mode/Song Battles, cheer with floating emoji reactions, trigger optional **Live Audience Party Twists**, and follow synced lyrics and scores live.
 
 ---
 
-## Flow & Game Modes
+## 5-Second TV Audio/Mic Calibration Wizard
 
-1. **Lobby** — Dedicated to player joining, avatar customisation, and mic checks.
+Open **Stage Settings → Audio & Mic Sync → Calibrate (5s)** to run an interactive 8-beat rhythm/clap test:
+- Plays 8 crisp metronome clicks while listening for claps or taps on your **USB Mic**, **Phone Mic**, or **Auto (both)**.
+- Measures your exact median round-trip mic latency in milliseconds and saves it automatically — no more guessing ±25ms!
+
+---
+
+## Flow, Game Modes & 5 Party Mini-Games
+
+1. **Lobby** — Dedicated to player joining, avatar customisation, **My Career & Avatar Frames**, and mic checks.
 2. **Opening Intro Tutorial** *(toggleable)* — A quick animated walkthrough hosted by **Tony Treble** introducing the game before Mode Select.
 3. **Game Mode Select** — Browse animated clipart mode cards horizontally, or turn on **Game Mode Voting** in Settings so phones vote together:
    - **One at a Time (Solos)** — Classic solo spotlight with live pitch bars, golden notes & audience reactions.
    - **Duets Only** — Split **P1 / P2 / Both** vocal lanes with dimmed resting lanes and animated **"GET READY [Name] — Your turn in 3…2…1!"** callouts before a singer's line enters.
-   - **1v1 Pitch Duel** — Turns any song into a head-to-head split-lane duel with live phrase verdicts and a winner crown.
+   - **1v1 Pitch Duel** — Turns any song into a head-to-head showdown where both singers compete on the same lyrics with live phrase verdicts and a winner crown.
    - **Song Battles** — Includes both **Song Vote Showdown** (2–3 songs voted live on phones) and **Elimination Tournament Brackets** for 2–8 players with automatic BYEs.
-   - **Party Mini-Games** — Three Jackbox-style party twists hosted by Tony Treble (or spin randomly!):
-     - **🎵 Music Trivia Blitz** — 5-round multiplayer quiz auto-generated from your own library (audio clip guessing, progressively unblurring album covers, and release year challenges) with speed-bonus scoring on phones and a Final Trivia Champion podium.
+   - **Party Mini-Games (5 Modes)** — Pick a mode or spin randomly:
+     - **🎵 Music Trivia Blitz (6 Mixed Formats)** — 6-round multiplayer quiz auto-generated from your own library and presented by Tony Treble: **Name That Tune (Audio)**, **True or False**, **Album Art Guess** (unblurring cover), **Silent Music Video ("Who's music video is this?")**, **Spotle-style "What Artist Am I?"** progressive clue cards, and **Release Year** — complete with speed bonuses and a comedic close-miss clip with Tony singing along when someone misses an artist guess!
+     - **🎤 Finish the Lyric** — Periodically cuts the backing track audio and masks the lyrics with `•••` so singers must finish the missing line from pure memory.
+     - **⚡ Medley Blitz** — Instant 4-song, 30-second-per-chorus mashup back-to-back with rapid-fire singer swaps every track.
      - **🔥 Hot Potato: Pass the Mic** — Vocal relay that rotates the spotlight & active mic to the next player every 16 seconds mid-song with live alerts and Tony Treble callouts.
      - **🙈 Blind Bars** — Periodically fades out the pitch guide bars mid-song so singers must rely on pitch memory while lyrics keep scrolling.
 
 ---
 
+## Live Audience Party Twists (Secret Sabotage)
+
+When **Live Audience Twists** is enabled in Stage Settings, non-singing phones gain a **😈 Audience Party Twists** card during singing (with a 22-second global cooldown so it stays fun):
+- **🙈 Blind Bars (10s)** — Hides the pitch guide bars on TV for 10 seconds.
+- **⚡ Speed-Up (10s)** — Cranks playback tempo to **1.18×** for 10 seconds.
+- **🎉 Confetti Hype** — Fires a celebratory confetti emoji shower onto the TV.
+
+Tony Treble calls out whoever triggered the twist with custom SFX!
+
+---
+
+## End-of-Night "Party Awards & Recap" Ceremony
+
+Track session performance across the whole night and tap **🏆 Party Awards** (in the TV header, Results screen, or VIP phone) when winding down to launch a Jackbox-style awards ceremony announced by Tony Treble:
+- **🎯 Pitch Perfectionist** — Highest peak vocal accuracy.
+- **✨ Golden Note Magnet** — Most golden bonus points earned.
+- **🔥 Longest Streak** — Longest unbroken phrase streak.
+- **💖 Crowd Favourite** — Most live audience cheers received while singing.
+- **🚀 Most Dramatic Comeback** — Biggest score surge from first song to best song.
+- **👑 Party MVP** — Highest cumulative score across the night.
+
+Finishes with a full **Tonight's Hall of Fame** recap grid. Toggleable anytime in **Stage Settings → Party Features & Audience Twists**.
+
+---
+
+## Persistent Career Stats, Badges, Avatar Frames & Song Records
+
+Every player's performances persist across party nights in **My Career & Avatar Frames** on their phone:
+- **Lifetime Stats**: Songs Sung, Best Score, All-Time Stage Records Held, Best Streak, Duel Wins, and Favourite Genre.
+- **10 Unlockable Badges** & **6 Unlockable Avatar Frames** (*Classic*, *Neon Stage*, *Pitch Laser*, *Hot Streak*, *24K Gold*, *Record Breaker*) that render live around the player's avatar on the TV HUD, Countdown, Results, and Awards screens.
+- **All-Time Song Records**: Every song tracks its highest Stage score and shows **"🏆 Beat [Name]'s Stage Record: 8,940!"** on Countdown & Singing HUD — and celebrates **"🎉 NEW ALL-TIME STAGE RECORD!"** with Tony Treble when broken!
+
+---
+
 ## Narrator ("Tony Treble") & Sound Effects
 
-- **Tony Treble** brings Jackbox-style comedy to the TV with Web Speech voiceovers and animated captions for lobby idle quips, the opening intro tutorial, **Tony's Pick** random song selection, animated **3… 2… 1…** countdowns, and score-tiered feedback on Results. Toggleable anytime in **Settings → UQ Stage**.
-- Synthesized Web Audio sound effects play crisp countdown ticks and tier-based fanfare/applause when a song finishes.
+- **Tony Treble** brings Jackbox-style comedy to the TV using **ElevenLabs** natural male voice TTS (with disk caching for free-plan efficiency) and automatic Web Speech fallback.
+- Features an expanded no-repeat quip library covering lobby welcomes/idle banter, the opening intro tutorial, **Tony's Pick**, 2-stage animated song intros (giving Tony room to finish speaking before the 3-2-1 countdown), Trivia hosting, Audience Twists, Party Awards, and special Results reactions for streaks, golden notes, accuracy, close finishes, and broken records.
+- Synthesized Web Audio SFX play countdown ticks, shimmering crystalline **Golden Note** chimes, twist alerts, calibration clicks, award fanfare, and tier-based results applause.
 
 ---
 
-## Phone-Mirrored 3D Carousel, Audio Previews & UQ Queue
+## Phone-Mirrored 3D Carousel, Audio Previews & Dedicated Queue Flow
 
-- Highlighting a song on the TV carousel automatically plays a snippet preview (toggleable in Settings or via the Preview button).
-- On mobile, the Stage Song Select screen merges UQ's familiar search & filter bar with **+ Queue** buttons and a live **UQ Queue** tab so guests can browse, queue, and launch songs seamlessly.
+- Highlighting a song on the TV carousel plays a snippet preview (toggleable in Settings or via the Preview button).
+- On mobile, Stage Song Select shows the **full library** with search, genre/language/decade/format filters, **+ Queue** buttons, and a live **UQ Queue** tab with one-tap **Start Play Queue**.
+- After Results, if songs are waiting in the queue, UQ Stage transitions to a dedicated full-screen **"Up Next from the Queue"** screen with a 15-second countdown (Play Now, Pause, Skip, or Back to Results).
 
 ---
 
-## Singing HUD, Intervals & Scoring
+## Singing HUD, Golden Glitter, Intervals & Scoring
 
-- **Zero-lag Canvas**: Cached `ResizeObserver` layout and fast layered golden-note rendering (shimmering gold gradients, glint sweep, star particles) keep solo and duet lanes silky smooth.
-- **Instrumental / Non-Sung Intervals**: Gaps longer than 4 seconds show a clear **"INSTRUMENTAL · LISTEN — Next vocals in Xs"** banner and countdown bar so singers know when to rest.
-- **Guaranteed Finish**: Songs transition immediately to Results upon completion with tier-based fanfare, avatars, and unified UQ leaderboard persistence.
-- **Lyrics Timing Fix (`#GAP`)**: If a downloaded USDB chart starts too early or late, open **Edit song & lyrics** in UltraQueue and use **Check Start Timing** (auto-checks LRCLIB) or tap **Set [playhead]** on any verse line to align `#GAP` instantly.
+- **Zero-lag 60fps Canvas**: Layered **Golden Note** bars with glitter shimmer, twinkling star sparkles, and crystalline chime SFX on hit; tasteful milestone-only streak callouts (`3×`, `5×`, `8×`, `12×`).
+- **Instrumental / Non-Sung Intervals**: Gaps longer than 4 seconds show a clear **"INSTRUMENTAL · LISTEN — Next vocals in Xs"** banner and countdown bar.
+- **Guaranteed Finish**: Songs transition cleanly to Results upon completion with unified UQ leaderboard and career persistence.
+- **Lyrics Timing Fix**: Open **Edit song & lyrics** in UltraQueue to use **Smart Timing Fix** (text-matched tempo & gap solver), **2-Point Anchor Sync**, one-tap **Resync from LRCLIB**, or inline **Change Music Video**.

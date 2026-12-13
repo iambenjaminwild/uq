@@ -10,38 +10,43 @@ Think Jackbox-style onboarding for your karaoke nights.
 ## What it does
 
 - **UQ Stage — built-in Jackbox karaoke engine** — open `/#stage` on any TV
-  and join from phones at `/#play` with a 4-letter room code & QR. Sing using
-  **wireless phone mics** or **TV USB / SingStar L+R mics** over `#VIDEO` +
-  `#MP3` with 60fps USDX pitch scoring, phone-mirrored 3D carousel, 1v1 Pitch
-  Duels, Duets, crowd-voted **Song Battles**, and 2–8 player **Tournament
-  Brackets**. See [UQ Stage](guide/stage.md).
+  and join from phones at `/#play` with a 4-letter room code & QR (or use
+  **Manual USB Mic Mode**). Hosted by **Tony Treble** (ElevenLabs natural voice
+  + Web Speech fallback), with **wireless phone mics** (iOS boost), **TV USB /
+  SingStar L+R mics**, a **5-second TV Calibration Wizard**, 60fps USDX pitch
+  scoring with golden-note glitter shimmer, 1v1 Pitch Duels, Duets, crowd-voted
+  **Song Battles**, **Tournament Brackets**, **5 Party Mini-Games** (6-format
+  Music Trivia Blitz, Finish the Lyric, Medley Blitz, Pass the Mic, Blind Bars),
+  **Live Audience Party Twists**, and an **End-of-Night Party Awards & Recap**
+  ceremony. See [UQ Stage](guide/stage.md).
 - **Song library on every phone** — browse, search and filter your whole USDX
   catalog in grid, list or stacked-carousel views (with optional auto-playing
   music-video overlays): title, artist, album, genre, language, decade, tags,
   favourites. Duet charts group under one card with a variant switch.
-- **Word-by-word synced lyrics & live song editor** — stream audio previews
+- **Word-by-word synced lyrics & mobile Song Editor** — stream audio previews
   right from the song sheet or Now Playing stage with 60fps word-level karaoke
   highlighting, or edit metadata, lyrics, pitch & duet `P1`/`P2`/`Both` tracks
-  with synced music-video playback.
+  with custom touch controls, **Smart Timing Fix**, **2-Point Anchor Sync**,
+  one-tap **LRCLIB resync**, and inline **Change Music Video**.
 - **Party queue & voting** — guests queue songs and up-vote what they want to
-  sing. Fair-queue ordering keeps the rotation even; smart playlists (*Sung
-  tonight*, *Top voted*, *Duets*, *Imported tracks*, decades, *Never sung yet*)
-  keep discovery effortless.
-- **Social layer** — named players with avatars, unified UQ Stage + USDX score
-  history, per-player profile cards, leaderboards, achievement badges, duet
+  sing. Dedicated 15-second **Up Next from the Queue** TV transition, fair-queue
+  ordering, and smart playlists (*Sung tonight*, *Top voted*, *Duets*, *Imported
+  tracks*, decades, *Never sung yet*).
+- **Career profiles & social layer** — persistent lifetime player career stats,
+  10 unlockable badges, 6 unlockable avatar frames, all-time **"Beat Record!"**
+  callouts on Stage, unified UQ Stage + USDX score history, leaderboards, duet
   partners, teams and audience predictions.
 - **Deep USDX integration** — write `Party Queue.upl` into your playlists
   folder, sync players into the name screen, show a Jackbox-style join card
   with a rotating room code, remote-control playback (patched build).
-- **Store, charts & YouTube importer** — browse USDB with structured filters,
-  20 country catalogs & live Top 25 charts, 10-second previews and resilient
-  downloads, or import any YouTube video into a playable Solo/Duet chart with
-  auto-metadata, synced lyrics, `ffmpeg` vocal pitch detection and an
-  interactive editor.
-- **Extras** — responsive Settings & Labs workspace with AMOLED dark-mode lock,
-  one-tap GitHub updates, installable PWA with iOS splash screens, web-push
-  "you're up next" alerts, queue swap/claim, autopilot mode and jumbotron party
-  screen.
+- **Multi-page Store, charts & YouTube importer** — dedicated UQ Store pages
+  for Featured, Charts, Artists, 20 Countries (USDB catalog + live Top 25
+  charts), Years and New releases with 10-second previews and resilient
+  downloads, plus a YouTube-to-song wizard with auto-metadata, synced lyrics,
+  `ffmpeg` vocal pitch detection and an interactive editor.
+- **Extras** — grouped Stage Settings, responsive Settings & Labs workspace with
+  AMOLED dark-mode lock, rate-limit-free one-tap GitHub updates, installable PWA
+  with iOS splash screens, Android APK, web-push alerts, autopilot and jumbotron.
 
 ## Three ways to sing
 

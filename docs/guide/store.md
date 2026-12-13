@@ -12,16 +12,17 @@ The Store tab browses and downloads songs without leaving the app.
 - The funnel button in the search pill opens **structured filters** —
   Country/edition, Language, Genre, Year and Creator narrow any search
   (or run alone, e.g. `edition = German`).
-- Browse **by country** (20 curated karaoke markets with quick-tap country
-  chips and a dropdown — switch any country between its **USDB catalog**
-  and live **Top 25 chart** matched against USDB) as well as **by year**,
-  featured picks, artists, and UK charts.
+- **Dedicated multi-page navigation** — switch between full pages for
+  **Featured**, **Charts** (UK & per-country Top 25), **Artists**, **By
+  Country** (20 curated karaoke markets — toggle any country between its
+  **USDB catalog** and live **Top 25 chart** matched against USDB), **By Year**,
+  and **New** releases.
 - Every result gets a **10-second preview** (one shared player — tap play,
   tap again to stop) plus ratings and your library status: songs you
   already have are marked *In library* and can't be downloaded twice.
-- Downloads run through a job queue — progress per file, errors surfaced,
-  cancellable. Audio pulls use `yt-dlp` + `ffmpeg` (bundled in the Docker
-  image).
+- Downloads run through an animated job queue — separate active downloads vs
+  session history, auto-hiding mobile drawer, red cancel button, and progress
+  per file. Audio pulls use `yt-dlp` + `ffmpeg` (bundled in the Docker image).
 
 ## Resilient downloads
 

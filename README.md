@@ -36,11 +36,12 @@ guests open on their phones. It reads the same `songs` and `playlists` folders U
 do in UQ shows up in the game. Full guides live on the [documentation site](https://iambenjaminwild.github.io/uq/docs/).
 
 ### UQ Stage (Built-in Jackbox Karaoke Engine)
-- **Standalone browser karaoke (`/#stage` + `/#play`)** — open `/#stage` on any TV (or tap the TV icon in UQ's header) and let guests scan the QR code or enter the **4-letter room code** on their phones.
-- **Wireless Phone Mics & TV USB/SingStar Mics** — sing directly into your phone via on-device YIN pitch streaming (`stage:pitch`) with zero feedback or drivers, or plug USB / SingStar L+R stereo mics straight into the TV.
-- **Exact USDX 10,000-point scoring** — 60fps HTML5 Canvas pitch bars over `#VIDEO` (`#VIDEOGAP` synced), golden notes & burst sparkles, word-by-word karaoke sweep, octave-invariant matching, and automatic score saving into UQ leaderboards.
-- **Phone-Mirrored 3D Carousel** — the VIP searches, filters, and swipes songs on their phone while the TV cover-flow carousel glides live with music-video previews.
-- **Game Modes** — **Normal Karaoke**, **Duets Only** (`P1`/`P2`/`Both`), **1v1 Pitch Duel** on any song, **Song Battle Vote Showdowns** (crowd votes on phones with live racing bars), and **2–8 Player Elimination Tournament Brackets** with automatic BYEs and Champion crowning.
+- **Standalone browser karaoke (`/#stage` + `/#play`)** — open `/#stage` on any TV (or tap the TV icon in UQ's header) and let guests scan the QR code or enter the **4-letter room code** on their phones, or jump straight into **Manual USB Mic Mode**.
+- **Comedic Host "Tony Treble"** — natural male voiceover powered by **ElevenLabs** (with disk caching + Web Speech fallback) for lobby banter, opening intro tutorial, 2-stage animated song intros, trivia hosting, audience twist callouts, and end-of-night awards.
+- **Wireless Phone Mics, TV USB/SingStar Mics & 5-Second Calibration Wizard** — sing directly into your phone (with iOS vocal boost) or plug USB / SingStar L+R mics into the TV, and run the interactive **5-second clap test** to measure and save exact mic latency automatically.
+- **Exact USDX 10,000-point scoring** — 60fps HTML5 Canvas pitch bars over `#VIDEO` (`#VIDEOGAP` synced), shimmering golden-note glitter & sparkles, milestone streak callouts, instrumental interval banners, and dedicated 15-second **Up Next from the Queue** TV transitions.
+- **Game Modes & 5 Party Mini-Games** — **One at a Time (Solos)**, **Duets Only** (`P1`/`P2`/`Both`), **1v1 Pitch Duel**, **Song Battles & 2–8 Player Tournament Brackets**, plus **6-Format Music Trivia Blitz** (Audio, True/False, Album Art, Silent Music Video, Spotle "What Artist Am I?" & Year), **Finish the Lyric**, **Medley Blitz** (4-song 30s chorus mashup), **Hot Potato: Pass the Mic**, and **Blind Bars**.
+- **Live Audience Party Twists, End-of-Night Party Awards & Career Stats** — optional 10s audience twists (Blind Bars, Speed-Up, Confetti Hype), a 6-award **Party Awards & Recap** ceremony, plus persistent lifetime player career stats, 10 unlockable badges, 6 avatar frames, and all-time **"Beat Record!"** TV callouts.
 
 ### Library
 - **Songs, Artists, Albums** with **grid**, **list** and a **stacked carousel** view (swipe, drag, arrow keys,
@@ -48,9 +49,11 @@ do in UQ shows up in the game. Full guides live on the [documentation site](http
   or Settings toggle, with an inline mute/unmute button).
 - **Search, filters & smart playlists** — filter by language, genre, decade, tags and synced player favourites, or browse
   auto-updating smart playlists (*Sung tonight*, *Top voted*, *Duets*, *Imported tracks*, decades, and *Never sung yet*).
-- **Song pages, live editor & synced karaoke lyrics** — cover art, animated music-video switching, **60fps word-by-word
-  synced karaoke lyrics** (tap any line to seek, plus synchronized **Now Playing** previews), full live **Song Editor**
-  (metadata, lyrics, pitch & duet `P1`/`P2`/`Both` with synced music-video preview), and an animated *More by this artist* row.
+- **Song pages, mobile Song Editor & Smart Timing Fix** — cover art, animated music-video switching, **60fps word-by-word
+  synced karaoke lyrics**, and a mobile-optimized **Song & Lyrics Editor** with custom touch controls, **Smart Timing Fix**,
+  **2-Point Anchor Sync**, one-tap **Resync from LRCLIB**, inline **Change Music Video**, and duet `P1`/`P2`/`Both` editing.
+- **Dedicated multi-page UQ Store** — browse **Featured**, **Charts**, **Artists**, **20 Countries** (USDB catalog + Top 25),
+  **By Year**, and **New** releases, plus the YouTube-to-song importer wizard.
 - **Duets grouped** — songs with both a solo and a duet chart show once, with a `+ DUET` badge and a switch.
 - **Primary-artist profiles** — `Artist feat. X`, `Artist & Other`, `Artist vs. X`, `Artist x X` all count towards `Artist`.
 - **Placeholder covers** generated from the artist name for songs without art.

@@ -63,11 +63,13 @@ Tapping a song opens a bottom sheet (swipe down to close on mobile):
   the full stage view with an inline audio sync bar and word-level karaoke
   sweep even when USDX isn't running.
 - **Interactive Song & Lyrics editor** — tap **Edit** on any song (existing
-  or YouTube-imported) to open a live editor popup with **Details & Metadata**
-  preview, **Lyrics & Pitch** editing (syllable pitch/timing nudges, duet
-  `P1` / `P2` / `Both` assignment, smart auto-duet, auto-fix, paste &
-  re-scan), **Raw `.ult`** editing, and a **synced audio + music video**
-  preview bar so you can edit lyrics in time with the track.
+  or YouTube-imported) to open a mobile-optimized editor with **Details &
+  Metadata** preview, **Audio & Sync** tools (**Smart Timing Fix** with
+  text-matched tempo & gap detection, **2-Point Anchor Sync**, one-tap
+  **Resync from LRCLIB**, custom touch play controls, and inline **Change
+  Music Video**), **Lyrics & Pitch** editing (syllable pitch/timing nudges,
+  duet `P1` / `P2` / `Both` assignment, smart auto-duet, auto-fix, paste &
+  re-scan), and **Raw `.ult`** editing.
 - **More by this artist** — an animated horizontal strip of their other
   songs (collaborations like `Name & Other` or `Name feat. Other` group
   under `Name`).

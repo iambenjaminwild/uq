@@ -24,14 +24,15 @@ and the **patched build** from `tools/usdx-patch`.
 | Queue swap / claim / release | — | — | — |
 | Autopilot (auto-queue when empty) | — | — | — |
 | Queue ETA | — | — | — |
-| Store downloads, structured filters & browse by country | ✅ | ✅ | usdb account; 20 markets (USDB catalog + Top 25 charts) |
+| Store multi-page browse, structured filters & 20 countries | ✅ | ✅ | Dedicated Featured, Charts, Artists, Countries, Years & New pages |
 | Store previews, tolerant search, offline/resilient downloads | ✅ | ✅ | usdb account |
 | YouTube → Song Importer wizard | ✅ | ✅ | yt-dlp + ffmpeg; auto metadata, synced lyrics, pitch scan, Solo/Duet/Both |
+| Mobile Song & Lyrics Editor + Smart Timing Fix | ✅ | ✅ | Custom touch controls, Smart Fix, 2-Point Anchor Sync, LRCLIB resync & Change Video |
 | Cover art fetch | ✅ | ✅ | Internet |
 | Music video fetch | ✅ | ✅ | yt-dlp+ffmpeg, ~35 MB/song |
 | MusicBrainz fix/metadata | ✅ | ✅ | Internet; Integrations on |
 | Feat. normaliser, library cleanup | ✅ | ✅ | — |
-| Self-update from GitHub releases | ✅ | ✅ | Redesigned status card; host PIN to install |
+| Self-update from GitHub releases | ✅ | ✅ | Rate-limit-free Atom/redirect fallback + direct archive download; host PIN |
 | Duet-aware word-level sing-along lyrics | ✅ | ✅ | `P1:`/`P2:` markers; synced to USDX `pos=` or preview audio |
 | Team mode (red vs blue, pooled scores) | ✅ (labs) | ✅ | Bridge for roster colours |
 | Post-song share card | ✅ (labs) | ✅ | Bridge for live results |
@@ -57,10 +58,13 @@ and the **patched build** from `tools/usdx-patch`.
 | Trivia: cover / year / finish-the-lyric | ✅ | Labs + jumbotron | Rotating round kinds |
 | Mic-live indicator | ✅ | Patch 1.5 | Pulsing dot = mic actually hot |
 | Party standings share image | ✅ (labs) | — | `/api/sharecard?mode=standings` |
-| UQ Stage — standalone 60fps browser karaoke (`/#stage`) | — | — | Exact USDX 10,000-pt scoring, `#VIDEO` + `#VIDEOGAP`, golden notes |
-| UQ Stage — Jackbox lobby & phone controller (`/#play`) | — | — | 4-letter room code + QR, VIP crown, phone-mirrored 3D carousel |
-| UQ Stage — wireless phone mics & TV USB/SingStar mics | — | — | Browser YIN pitch streaming (`stage:pitch`) + stereo L+R split |
+| UQ Stage — standalone 60fps browser karaoke (`/#stage`) | — | — | Exact USDX 10,000-pt scoring, `#VIDEO` + `#VIDEOGAP`, golden glitter shimmer |
+| UQ Stage — Jackbox lobby, Manual Mode & phone controller (`/#play`) | — | — | 4-letter room code + QR, VIP crown, Tony Treble (ElevenLabs), 15s Up Next queue |
+| UQ Stage — wireless phone mics, TV USB/SingStar mics & 5s Calibration | — | — | Browser YIN pitch streaming, iOS boost, stereo L+R split, 5s clap sync wizard |
 | UQ Stage — Duets, 1v1 Pitch Duels, Song Battles & Brackets | — | — | Crowd song vote showdowns + 2–8 player elimination brackets |
+| UQ Stage — 5 Party Mini-Games | — | — | 6-Format Music Trivia Blitz, Finish the Lyric, Medley Blitz, Pass the Mic, Blind Bars |
+| UQ Stage — Live Audience Party Twists & End-of-Night Party Awards | — | — | 10s Blind Bars / Speed-Up / Confetti Hype + 6-award Tony Treble ceremony |
+| UQ Stage — Persistent Career Stats, Badges, Avatar Frames & Records | — | — | Lifetime stats, 10 badges, 6 avatar frames, *"Beat Record!"* TV callouts |
 | Synced player favourites | ✅ | — | Starred songs synced across devices |
 | Jumbotron idle music (random library tracks) | — | — | Device-local setting |
 | Result verdicts + head-to-head card | — | — | History scores |
