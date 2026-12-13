@@ -663,7 +663,8 @@ export class StageRoom {
   private resolvePrediction(entries: StageResultEntry[]): StagePredictionResult | null {
     const pr = this.state.predictions;
     if (!pr || !pr.picks.length || !entries.length) return null;
-    const top = [...entries].sort((a, b) => b.total - a.total)[0];
+    // Same tie-break as tournament matches: equal totals go to the higher accuracy
+    const top = [...entries].sort((a, b) => b.total - a.total || b.accuracy - a.accuracy)[0];
     const over = top.total >= pr.line;
     const outcome = pr.kind === 'winner' ? top.playerId : (over ? 'over' : 'under');
     return {

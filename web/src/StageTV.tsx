@@ -625,7 +625,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       window.setTimeout(() => {
         if (recBroken) {
           speakTony(TONY_QUIPS.newRecord(top.name, top.total, prevHolder), 'cheer');
-        } else if (runnerUp && top.total - runnerUp.total <= 250) {
+        } else if (runnerUp && top.total > runnerUp.total && top.total - runnerUp.total <= 250) {
           speakTony(TONY_QUIPS.photoFinish(top.name, runnerUp.name, Math.round(top.total - runnerUp.total)), 'hype');
         } else {
           speakTony(
