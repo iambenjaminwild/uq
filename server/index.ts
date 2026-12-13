@@ -5117,7 +5117,7 @@ stageRoom.onSurprise = (kind, durationMs) => {
 
 /** Link a Stage join to the persistent UQ roster so UQ, Stage & USDX share one identity. */
 function linkStagePlayer(b: { uqPlayerId?: unknown; name: string; color?: string; avatarUrl?: string | null; role?: string }) {
-  // Match on the full submitted name; only the Stage seat itself is capped at 24 chars.
+  // Match on the full submitted name (Stage seats and UQ players both allow 40 chars).
   // History and careers are keyed by name, so a different name is a different roster player.
   const name = b.name.trim();
   if (!name) return null;

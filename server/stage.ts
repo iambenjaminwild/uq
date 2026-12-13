@@ -801,7 +801,7 @@ export class StageRoom {
     if (!opts.bypassCode && cleanCode !== this.state.code) {
       return { ok: false, error: 'Room code does not match the TV screen.' };
     }
-    const cleanName = String(opts.name ?? '').trim().slice(0, 24);
+    const cleanName = String(opts.name ?? '').trim().slice(0, 40);
     if (!cleanName) return { ok: false, error: 'Please enter a display name.' };
 
     this.state.active = true;
@@ -1030,7 +1030,7 @@ export class StageRoom {
     if (!['karaoke', 'duets', 'duel', 'battle'].includes(mode)) return this.snapshot();
     const cleanId = String(voterId || '').trim() || `anon-${Math.random().toString(36).slice(2, 6)}`;
     mv.votes[cleanId] = mode;
-    mv.voterNames[cleanId] = String(voterName || 'Player').trim().slice(0, 24);
+    mv.voterNames[cleanId] = String(voterName || 'Player').trim().slice(0, 40);
     this.emit();
     const joinedIds = this.state.players.map(p => p.id);
     if (joinedIds.length > 0 && joinedIds.every(id => !!mv.votes[id])) {
@@ -1160,7 +1160,7 @@ export class StageRoom {
     }
     const cleanId = String(voterId || '').trim() || `anon-${Math.random().toString(36).slice(2, 7)}`;
     bv.votes[cleanId] = songId;
-    bv.voterNames[cleanId] = String(voterName || 'Player').trim().slice(0, 24);
+    bv.voterNames[cleanId] = String(voterName || 'Player').trim().slice(0, 40);
     this.emit();
 
     // If every joined player in the room has voted, speed up the reveal!

@@ -576,7 +576,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             <span>Your name</span>
             <input
               placeholder="e.g. Ben"
-              maxLength={24}
+              maxLength={40}
               value={name}
               onChange={e => setName(e.target.value)}
             />
