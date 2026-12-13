@@ -14,6 +14,7 @@ import {
   type StageState,
   type StageTwistEvent,
   type StageTwistKind,
+  type StageMission,
 } from './api';
 import { getSocket } from './useParty';
 import { ModeOptionsDrawer, type ModeOptionsTab } from './StageModeOptions';
@@ -206,6 +207,14 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     [stage, myId],
   );
   const isVip = !!me?.vip;
+  const [myMission, setMyMission] = useState<StageMission | null>(null);
+  const missionListed = !!(me && stage?.missions?.some(m => m.playerId === me.id));
+  useEffect(() => {
+    if (!missionListed || !myId) { setMyMission(null); return; }
+    let alive = true;
+    getSocket().emit('stage:mission', { playerId: myId }, (m: StageMission | null) => { if (alive) setMyMission(m); });
+    return () => { alive = false; };
+  }, [missionListed, myId, stage?.roundNumber]);
   const amSinging = !!(
     stage &&
     (stage.phase === 'countdown' || stage.phase === 'singing') &&
@@ -1802,7 +1811,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             </div>
           )}
           {(() => {
-            const mission = stage.missions?.find(m => m.playerId === me.id);
+            const mission = myMission?.playerId === me.id ? myMission : null;
             return mission ? (
               <div className="stage-phone-mission" style={{ '--pcol': me.color } as React.CSSProperties}>
                 <div className="stage-eyebrow">🤫 SECRET MISSION · DON&apos;T TELL ANYONE</div>

@@ -601,8 +601,6 @@ export class StageRoom {
       const lo = 0.2 + (i * 0.55) / count;
       const hi = lo + 0.5 / count;
       const atMs = Math.round(dur * 1000 * (lo + Math.random() * (hi - lo)));
-      const kind = pickSurprise(used, this.state.activeSingers.length > 1);
-      used.add(kind);
       const fire = (retries: number) => {
         if (this.state.phase !== 'singing' || this.state.playingSongId !== songId) return;
         if (this.state.paused && retries > 0) {
@@ -612,13 +610,19 @@ export class StageRoom {
         this.state.surprisesLeft = Math.max(0, this.state.surprisesLeft - 1);
         if (!this.state.paused) {
           const voted = this.takeVotedSurprise();
-          const chosen = voted ?? kind;
+          const chosen = voted ?? pickSurprise(used, this.state.activeSingers.length > 1);
+          used.add(chosen);
           this.onSurprise?.(chosen, SURPRISE_DURATIONS[chosen], !!voted);
         }
         this.emit();
       };
       this.surpriseTimers.push(setTimeout(() => fire(12), atMs));
     }
+  }
+
+  missionFor(playerId: string): StageMission | null {
+    const m = this.state.missions?.find(x => x.playerId === playerId);
+    return m ? { ...m } : null;
   }
 
   /** Audience phone calls the result while predictions are open. */
@@ -724,6 +728,8 @@ export class StageRoom {
     return {
       ...this.state,
       settings: { ...this.state.settings },
+      // Mission details stay server-side; each phone asks for its own (missionFor)
+      missions: this.state.missions?.map(m => ({ playerId: m.playerId, name: m.name, kind: m.kind, text: '', target: 0, bonus: m.bonus, done: m.done })) ?? null,
       modeVote: this.state.modeVote
         ? {
             ...this.state.modeVote,
