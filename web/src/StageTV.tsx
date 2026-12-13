@@ -832,7 +832,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   }, [activeTournamentMatch, playFormat, stage?.players, tvSinger1Id, tvSinger2Id]);
 
   const queueEngine = stage?.settings.queueEngine ?? 'auto';
-  const usdxReady = usdxRemote && !!usdxNow?.patchver && usdxNow.state !== 'playing';
+  // USDX only honours remote Start while its song browser is up
+  const usdxReady = usdxRemote && !!usdxNow?.patchver && usdxNow.state !== 'playing' && usdxNow.screen === 'browser';
   const engineFor = useCallback((songId: string): StageEngine => {
     if (!usdxRemote) return 'stage';
     const pick = engineOverride[songId] ?? (queueEngine === 'auto' ? (usdxReady ? 'usdx' : 'stage') : queueEngine);
@@ -844,7 +845,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     setQueueAutoSecs(null);
     previewAudioRef.current?.pause();
     const { item, song } = nextQueued;
-    if (engineFor(song.id) === 'usdx') {
+    if (engineFor(song.id) === 'usdx' && !usdxReady) {
+      setEngineErr("USDX isn't on its song browser — playing on Stage instead.");
+    } else if (engineFor(song.id) === 'usdx') {
       try {
         await api.usdxCommand('start', song.id);
         await api.queueRemove(item.songId).catch(() => {});
@@ -873,7 +876,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       ...(p2 ? [{ playerId: p2.id, name: p2.name, color: p2.color, avatar: p2.avatar, avatarUrl: p2.avatarUrl, part: 2 as const, micMode: p2.micMode }] : []),
     ];
     void api.stageStart({ songId: song.id, singers: singers.length ? singers : undefined });
-  }, [nextQueued, stage?.players, stage?.mode, engineFor]);
+  }, [nextQueued, stage?.players, stage?.mode, engineFor, usdxReady]);
 
   // Secret mission reveals: Tony reads them out after the results quip
   const lastMissionRevealRef = useRef<number | null>(null);
