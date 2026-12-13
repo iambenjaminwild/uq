@@ -5117,14 +5117,14 @@ stageRoom.onSurprise = (kind, durationMs) => {
 
 /** Link a Stage join to the persistent UQ roster so UQ, Stage & USDX share one identity. */
 function linkStagePlayer(b: { uqPlayerId?: unknown; name: string; color?: string; avatarUrl?: string | null; role?: string }) {
-  const name = b.name.trim().slice(0, 24);
+  // Match on the full submitted name; only the Stage seat itself is capped at 24 chars.
+  // History and careers are keyed by name, so a different name is a different roster player.
+  const name = b.name.trim();
   if (!name) return null;
+  const sameName = (x: { name: string }) => x.name.trim().toLowerCase() === name.toLowerCase();
   let p = typeof b.uqPlayerId === 'string' ? players.get(b.uqPlayerId) : undefined;
-  // History and careers are keyed by name, so a different join name is a different roster player
-  // Stage names are capped at 24 chars: a phone's saved roster player still matches on that prefix,
-  // but a guest without a saved ID must match a roster name exactly
-  if (p && p.name.trim().slice(0, 24).toLowerCase() !== name.toLowerCase()) p = undefined;
-  p ??= players.list().find(x => x.name.trim().toLowerCase() === name.toLowerCase());
+  if (p && !sameName(p)) p = undefined;
+  p ??= players.list().find(sameName);
   if (!p) {
     if (b.role === 'audience') return null;
     p = players.create(name, b.color, host.approval);
