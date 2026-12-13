@@ -5160,6 +5160,9 @@ app.patch('/api/stage/settings', (req, res) => {
   const b = req.body ?? {};
   res.json(stageRoom.updateSettings({
     narratorEnabled: b.narratorEnabled !== undefined ? !!b.narratorEnabled : undefined,
+    narratorCaptions: b.narratorCaptions !== undefined ? !!b.narratorCaptions : undefined,
+    narratorVolume: typeof b.narratorVolume === 'number' ? b.narratorVolume : undefined,
+    narratorSpeed: typeof b.narratorSpeed === 'number' ? b.narratorSpeed : undefined,
     showIntroTutorial: b.showIntroTutorial !== undefined ? !!b.showIntroTutorial : undefined,
     modeVotingEnabled: b.modeVotingEnabled !== undefined ? !!b.modeVotingEnabled : undefined,
     micMonitorEnabled: b.micMonitorEnabled !== undefined ? !!b.micMonitorEnabled : undefined,

@@ -2,12 +2,41 @@
  * Tony Treble — UQ Stage's comedic musical host & announcer.
  * Uses ElevenLabs natural male voice via POST /api/stage/narrator-tts (cached on server + client
  * so free-plan credits last), with automatic fallback to browser Web Speech if no key is set.
- * Audio-only: no text captions cluttering the TV screen.
+ * Optional captions (onTonyCaption) and per-room voice volume/speed via setNarratorPrefs.
  */
 
 export type NarratorMood = 'hype' | 'sass' | 'cheer' | 'countdown' | 'intro';
 
 let enabled = true;
+let voiceVolume = 1;
+let voiceSpeed = 1;
+let captionsOn = false;
+
+export interface TonyCaption { text: string; ms: number }
+const captionListeners = new Set<(c: TonyCaption | null) => void>();
+
+/** Subscribe to Tony's spoken lines (null = clear). Returns an unsubscribe function. */
+export function onTonyCaption(cb: (c: TonyCaption | null) => void): () => void {
+  captionListeners.add(cb);
+  return () => { captionListeners.delete(cb); };
+}
+
+function emitCaption(c: TonyCaption | null) {
+  for (const cb of captionListeners) cb(c);
+}
+
+export function setNarratorPrefs(p: { volume?: number; speed?: number; captions?: boolean }) {
+  if (typeof p.volume === 'number') voiceVolume = Math.max(0, Math.min(1, p.volume));
+  if (typeof p.speed === 'number') voiceSpeed = Math.max(0.75, Math.min(1.4, p.speed));
+  if (typeof p.captions === 'boolean') {
+    captionsOn = p.captions;
+    if (!captionsOn) emitCaption(null);
+  }
+  if (activeAudio) {
+    activeAudio.volume = 0.96 * voiceVolume;
+    activeAudio.playbackRate = voiceSpeed;
+  }
+}
 let activeAudio: HTMLAudioElement | null = null;
 let speakSeq = 0;
 let elevenLabsUnavailableUntil = 0;
@@ -38,6 +67,7 @@ export function setNarratorEnabled(on: boolean) {
 
 export function stopNarrator() {
   speakSeq++;
+  emitCaption(null);
   if (activeAudio) {
     try {
       activeAudio.pause();
@@ -70,9 +100,9 @@ function speakBrowserFallback(text: string, mood: NarratorMood, opts: { rate?: n
     const u = new SpeechSynthesisUtterance(text);
     const voice = chooseMaleFallbackVoice();
     if (voice) u.voice = voice;
-    u.rate = opts.rate ?? (mood === 'countdown' ? 1.12 : 1.0);
+    u.rate = (opts.rate ?? (mood === 'countdown' ? 1.12 : 1.0)) * voiceSpeed;
     u.pitch = opts.pitch ?? (mood === 'countdown' ? 1.0 : 0.92);
-    u.volume = 0.95;
+    u.volume = 0.95 * voiceVolume;
     window.speechSynthesis.speak(u);
   } catch { /* speechSynthesis optional */ }
 }
@@ -128,7 +158,12 @@ export function speakTony(
   mood: NarratorMood = 'hype',
   opts: { interrupt?: boolean; rate?: number; pitch?: number } = {},
 ) {
-  if (!enabled || !text.trim()) return;
+  if (!text.trim()) return;
+  if (captionsOn) {
+    const words = text.trim().split(/\s+/).length;
+    emitCaption({ text: text.trim(), ms: Math.max(2500, (words * 380) / voiceSpeed + 1200) });
+  }
+  if (!enabled || voiceVolume <= 0) return;
   const seq = ++speakSeq;
 
   if (opts.interrupt !== false) {
@@ -145,7 +180,8 @@ export function speakTony(
     if (!enabled || seq !== speakSeq) return;
     if (url) {
       const a = new Audio(url);
-      a.volume = 0.96;
+      a.volume = 0.96 * voiceVolume;
+      a.playbackRate = voiceSpeed;
       activeAudio = a;
       a.onended = () => { if (activeAudio === a) activeAudio = null; };
       a.play().catch(() => {
