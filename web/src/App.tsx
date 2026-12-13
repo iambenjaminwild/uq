@@ -1,4 +1,4 @@
-import { Component, useEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from 'react';
+import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { TEXT_SCALES, applyHighContrast, applyTextScale, migrateLegacyTextToggle, textScale as savedTextScale } from './a11y';
 import { io } from 'socket.io-client';
@@ -268,8 +268,9 @@ export default function App() {
     sock.on('stage:state', onStage);
     return () => { alive = false; sock.off('stage:state', onStage); };
   }, []);
-  // apply saved accessibility classes + accent once on boot
-  useEffect(() => {
+  // apply saved accessibility classes + accent once on boot; layout effect so it
+  // runs before child passive effects (Stage TV applies its own display prefs)
+  useLayoutEffect(() => {
     migrateLegacyTextToggle();
     for (const k of ['motion', 'contrast', 'amoled']) {
       document.documentElement.classList.toggle(`a11y-${k}`, localStorage.getItem(`uq-a11y-${k}`) === '1');
