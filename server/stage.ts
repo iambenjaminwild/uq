@@ -336,6 +336,8 @@ export interface StageState {
   predictions: StagePredictions | null;
   /** Audience votes for the next mid-song surprise, by voter (Stage player) id */
   surpriseVotes: Record<string, StageSurpriseKind>;
+  /** Scheduled surprises still to fire this song (crowd voting only while > 0) */
+  surprisesLeft: number;
 }
 
 interface SessionPlayerStats {
@@ -543,6 +545,7 @@ export class StageRoom {
       missions: null,
       predictions: null,
       surpriseVotes: {},
+      surprisesLeft: 0,
     };
   }
 
@@ -584,6 +587,7 @@ export class StageRoom {
     }
     for (const t of this.surpriseTimers) clearTimeout(t);
     this.surpriseTimers = [];
+    this.state.surprisesLeft = 0;
   }
 
   /** Schedule 1–2 bounded, weighted surprises in the middle of a song (never in mini-games). */
@@ -591,6 +595,7 @@ export class StageRoom {
     if (!this.state.settings.surprisesEnabled || this.state.activeMiniGame || !this.onSurprise) return;
     const dur = Math.max(60, Math.min(600, durationSec || 180));
     const count = dur >= 150 ? 2 : 1;
+    this.state.surprisesLeft = count;
     const used = new Set<StageSurpriseKind>();
     for (let i = 0; i < count; i++) {
       const lo = 0.2 + (i * 0.55) / count;
@@ -600,14 +605,17 @@ export class StageRoom {
       used.add(kind);
       const fire = (retries: number) => {
         if (this.state.phase !== 'singing' || this.state.playingSongId !== songId) return;
-        if (this.state.paused) {
-          if (retries > 0) this.surpriseTimers.push(setTimeout(() => fire(retries - 1), 5000));
+        if (this.state.paused && retries > 0) {
+          this.surpriseTimers.push(setTimeout(() => fire(retries - 1), 5000));
           return;
         }
-        const voted = this.takeVotedSurprise();
-        const chosen = voted ?? kind;
-        this.onSurprise?.(chosen, SURPRISE_DURATIONS[chosen], !!voted);
-        if (voted) this.emit();
+        this.state.surprisesLeft = Math.max(0, this.state.surprisesLeft - 1);
+        if (!this.state.paused) {
+          const voted = this.takeVotedSurprise();
+          const chosen = voted ?? kind;
+          this.onSurprise?.(chosen, SURPRISE_DURATIONS[chosen], !!voted);
+        }
+        this.emit();
       };
       this.surpriseTimers.push(setTimeout(() => fire(12), atMs));
     }
@@ -634,6 +642,7 @@ export class StageRoom {
     const id = String(voterId ?? '').trim();
     const s = this.state.settings;
     if (!id || this.state.phase !== 'singing' || !s.surprisesEnabled || !s.crowdGamesEnabled || this.state.activeMiniGame) return false;
+    if (this.state.surprisesLeft <= 0) return false;
     if (!Object.prototype.hasOwnProperty.call(SURPRISE_DURATIONS, kind)) return false;
     if (this.state.activeSingers.some(x => x.playerId === id)) return false;
     this.state.surpriseVotes = { ...this.state.surpriseVotes, [id]: kind as StageSurpriseKind };

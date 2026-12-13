@@ -652,6 +652,7 @@ export interface StageState {
   missions?: StageMission[] | null;
   predictions?: StagePredictions | null;
   surpriseVotes?: Record<string, StageSurpriseKind>;
+  surprisesLeft?: number;
 }
 
 export interface GeneratedChart {

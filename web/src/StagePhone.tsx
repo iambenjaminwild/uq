@@ -1950,7 +1950,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
           })()}
 
           {/* Crowd Games: vote which surprise Tony drops next */}
-          {!amSinging && stage.phase === 'singing' && stage.settings.surprisesEnabled && stage.settings.crowdGamesEnabled !== false && !stage.activeMiniGame && (() => {
+          {!amSinging && stage.phase === 'singing' && stage.settings.surprisesEnabled && stage.settings.crowdGamesEnabled !== false && !stage.activeMiniGame && (stage.surprisesLeft ?? 0) > 0 && (() => {
             const votes = stage.surpriseVotes ?? {};
             const mine = votes[me.id];
             const opts = [
