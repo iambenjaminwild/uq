@@ -11,7 +11,7 @@ import {
   type StageResultEntry,
   type StageState,
 } from './api';
-import { getSocket } from './useParty';
+import { getSocket, type UsdxNow } from './useParty';
 import {
   listAudioInputs,
   midiToNoteName,
@@ -135,8 +135,21 @@ function StageAvatar({ name, avatar, avatarUrl, avatarFrame, size = 'md' }: {
   );
 }
 
-export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void }) {
+type StageEngine = 'stage' | 'usdx';
+
+export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, renderUsdxLive }: {
+  songs: Song[];
+  onClose: () => void;
+  /** Live USDX bridge state, so the Stage TV can be the one shared party screen */
+  usdxNow?: UsdxNow | null;
+  /** USDX remote (Labs) is on, so queue songs can be sent to USDX */
+  usdxRemote?: boolean;
+  renderUsdxLive?: (onBack: () => void) => React.ReactNode;
+}) {
   const [stage, setStage] = useState<StageState | null>(null);
+  const [usdxHiddenKey, setUsdxHiddenKey] = useState<string | null>(null);
+  const [engineOverride, setEngineOverride] = useState<Record<string, StageEngine>>({});
+  const [engineErr, setEngineErr] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
   const [showMicSetup, setShowMicSetup] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -818,11 +831,35 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     void api.stageStart({ songId, singers: singers.length ? singers : undefined });
   }, [activeTournamentMatch, playFormat, stage?.players, tvSinger1Id, tvSinger2Id]);
 
+  const queueEngine = stage?.settings.queueEngine ?? 'auto';
+  // USDX only honours remote Start while its song browser is up
+  const usdxReady = usdxRemote && !!usdxNow?.patchver && usdxNow.state !== 'playing' && usdxNow.screen === 'browser';
+  const engineFor = useCallback((songId: string): StageEngine => {
+    if (!usdxRemote) return 'stage';
+    const pick = engineOverride[songId] ?? (queueEngine === 'auto' ? (usdxReady ? 'usdx' : 'stage') : queueEngine);
+    return pick;
+  }, [usdxRemote, engineOverride, queueEngine, usdxReady]);
+
   const launchNextQueuedSong = useCallback(async () => {
     if (!nextQueued) return;
     setQueueAutoSecs(null);
     previewAudioRef.current?.pause();
     const { item, song } = nextQueued;
+    if (engineFor(song.id) === 'usdx' && !usdxReady) {
+      setEngineErr("USDX isn't on its song browser — playing on Stage instead.");
+    } else if (engineFor(song.id) === 'usdx') {
+      try {
+        await api.usdxCommand('start', song.id);
+        await api.queueRemove(item.songId).catch(() => {});
+        setEngineErr('');
+        setShowUpNextScreen(false);
+        setUsdxHiddenKey(null);
+        void api.stagePhase('select');
+        return;
+      } catch (e) {
+        setEngineErr(`USDX didn't take the song (${(e as Error).message}) — playing on Stage instead.`);
+      }
+    }
     // Pop from UQ Queue so it isn't re-played twice
     await api.queueRemove(item.songId).catch(() => {});
     const pls = stage?.players ?? [];
@@ -839,7 +876,21 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
       ...(p2 ? [{ playerId: p2.id, name: p2.name, color: p2.color, avatar: p2.avatar, avatarUrl: p2.avatarUrl, part: 2 as const, micMode: p2.micMode }] : []),
     ];
     void api.stageStart({ songId: song.id, singers: singers.length ? singers : undefined });
-  }, [nextQueued, stage?.players, stage?.mode]);
+  }, [nextQueued, stage?.players, stage?.mode, engineFor, usdxReady]);
+
+  // Secret mission reveals: Tony reads them out after the results quip
+  const lastMissionRevealRef = useRef<number | null>(null);
+  useEffect(() => {
+    const res = stage?.results;
+    if (!res || stage?.phase !== 'results' || lastMissionRevealRef.current === res.finishedAt) return;
+    lastMissionRevealRef.current = res.finishedAt;
+    if (!stage?.settings.narratorEnabled) return;
+    const reveals = res.entries.filter(e => e.mission).slice(0, 2);
+    const timers = reveals.map((e, i) => window.setTimeout(() => {
+      speakTony(TONY_QUIPS.missionReveal(e.name, e.mission!.text, !!e.mission!.done), e.mission!.done ? 'cheer' : 'sass');
+    }, 6500 + i * 4500));
+    return () => timers.forEach(t => window.clearTimeout(t));
+  }, [stage?.results, stage?.phase, stage?.settings.narratorEnabled]);
 
   // Results -> Dedicated Full-Screen "Up Next" Queue Screen (7.5s on pure Results, then 15s Up Next countdown!)
   const nextQueuedId = nextQueued?.item.songId ?? null;
@@ -999,6 +1050,12 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
         onExit={() => void api.stagePhase(stage.tournament ? 'bracket' : stage.mode === 'minigames' ? 'minigame-pick' : 'select')}
       />
     );
+  }
+
+  // One shared TV: while USDX is singing, the Stage screen hands over to the live Jumbotron view
+  const usdxKey = usdxNow?.state === 'playing' ? `${usdxNow.artist}|${usdxNow.title}` : null;
+  if (usdxKey && renderUsdxLive && usdxHiddenKey !== usdxKey && stage.phase !== 'countdown') {
+    return <div className="stage-usdx-live">{renderUsdxLive(() => setUsdxHiddenKey(usdxKey))}</div>;
   }
 
   const joinHost = `${location.host}`;
@@ -2386,6 +2443,11 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                   </span>
                 ))}
               </div>
+              {!!stage.missions?.length && (
+                <div className="stage-mission-tease">
+                  🤫 Secret missions sent to {stage.missions.length === 1 ? '1 phone' : `${stage.missions.length} phones`} — revealed after the song!
+                </div>
+              )}
               {isIntroStage ? (
                 <div className="stage-intro-spotlight-bar">
                   <div className="stage-intro-eq" aria-hidden="true">
@@ -2434,6 +2496,23 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                     <i className="bi bi-person-fill" /> Requested by <strong>{nextQueued.item.addedBy}</strong>
                     {nextQueued.item.duetPartner ? <> &amp; <strong>{nextQueued.item.duetPartner}</strong></> : null}
                   </div>
+                  {usdxRemote && (
+                    <div className="stage-engine-pick" role="group" aria-label="Engine for this song">
+                      <span className="muted small">Plays on</span>
+                      {(['stage', 'usdx'] as const).map(e => (
+                        <button
+                          key={e}
+                          type="button"
+                          className={`stage-chip${engineFor(nextQueued.song.id) === e ? ' active' : ''}`}
+                          onClick={() => setEngineOverride(o => ({ ...o, [nextQueued.song.id]: e }))}
+                        >
+                          {e === 'stage' ? '🎤 UQ Stage' : '🕹️ USDX'}
+                        </button>
+                      ))}
+                      {!usdxNow?.patchver && <span className="muted small">USDX bridge not connected</span>}
+                    </div>
+                  )}
+                  {engineErr && <div className="notice error" style={{ marginTop: 8 }}>{engineErr}</div>}
                 </div>
                 <div className={`stage-upnext-clock${secs <= 5 && !queueAutoPaused ? ' urgent' : ''}`}>
                   <strong>{queueAutoPaused ? '⏸' : `${secs}s`}</strong>
@@ -2550,6 +2629,16 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                       <span>Accuracy: <strong>{entry.accuracy}%</strong></span>
                       <span>Best Streak: <strong>🔥 {entry.maxStreak}</strong></span>
                     </div>
+                    {(entry.mission || (entry.bonus ?? 0) > 0) && (
+                      <div className={`stage-mission-reveal${entry.mission?.done ? ' done' : entry.mission ? ' failed' : ''}`}>
+                        {entry.mission && (
+                          <span>
+                            🤫 <em>Secret mission:</em> {entry.mission.text} {entry.mission.done ? '✅' : '❌'}
+                          </span>
+                        )}
+                        {(entry.bonus ?? 0) > 0 && <strong>+{(entry.bonus ?? 0).toLocaleString()} party pts</strong>}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -2913,6 +3002,53 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                     onChange={e => void api.stageSettings({ audienceTwistsEnabled: e.target.checked })}
                   />
                 </label>
+
+                <label className="setting-row toggle">
+                  <div>
+                    <strong>Mid-Song Surprises</strong>
+                    <div className="muted small">Tony drops 1–2 random events per song: Golden Rush, Lyrics Vanish, Blind Bars or Speed-Up</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={stage.settings.surprisesEnabled ?? true}
+                    onChange={e => void api.stageSettings({ surprisesEnabled: e.target.checked })}
+                  />
+                </label>
+
+                <label className="setting-row toggle">
+                  <div>
+                    <strong>Secret Missions</strong>
+                    <div className="muted small">Each singer gets a private goal on their phone, revealed after the song for bonus party points</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={stage.settings.missionsEnabled ?? true}
+                    onChange={e => void api.stageSettings({ missionsEnabled: e.target.checked })}
+                  />
+                </label>
+
+                <div className="setting-row">
+                  <div>
+                    <strong>Queue Engine</strong>
+                    <div className="muted small">
+                      Where songs from the shared queue play. Auto uses USDX when the patched bridge is connected and idle, otherwise UQ Stage.
+                      {!usdxRemote && ' Turn on USDX Remote in Settings → Labs to use USDX.'}
+                    </div>
+                  </div>
+                  <div className="stage-cap-stepper">
+                    {(['auto', 'stage', 'usdx'] as const).map(e => (
+                      <button
+                        key={e}
+                        type="button"
+                        className={`stage-chip${(stage.settings.queueEngine ?? 'auto') === e ? ' active' : ''}`}
+                        disabled={e === 'usdx' && !usdxRemote}
+                        onClick={() => void api.stageSettings({ queueEngine: e })}
+                      >
+                        {e === 'auto' ? 'Auto' : e === 'stage' ? 'Stage' : 'USDX'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
                 <div className="setting-row">
                   <div>

@@ -12,10 +12,12 @@ import {
   type StageMicMode,
   type StageMode,
   type StageState,
+  type StageTwistEvent,
+  type StageTwistKind,
 } from './api';
 import { getSocket } from './useParty';
 import { ModeOptionsDrawer, type ModeOptionsTab } from './StageModeOptions';
-import { playerId as storedPlayerId, voterId, voterName } from './voter';
+import { playerId as storedPlayerId, setPlayerId as storeUqPlayerId, voterId, voterName } from './voter';
 import {
   isIOSDevice,
   midiToNoteName,
@@ -79,6 +81,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   const [overflowNotice, setOverflowNotice] = useState('');
   const [seatErr, setSeatErr] = useState('');
   const [modeOpts, setModeOpts] = useState<ModeOptionsTab | null>(null);
+  const [phoneSurprise, setPhoneSurprise] = useState<{ kind: StageTwistKind; endsAt: number } | null>(null);
 
   // Career stats, badges & unlockable avatar frames + Audience Twist cooldown
   const [careerInfo, setCareerInfo] = useState<{ career: PlayerCareer; badges: CareerBadge[]; frames: AvatarFrameDef[] } | null>(null);
@@ -181,10 +184,20 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     sock.on('stage:state', onState);
     sock.on('party', onParty);
     sock.on('stage:live', onLive);
+    const onTwist = (tw: StageTwistEvent) => {
+      if (!tw?.surprise || !tw.kind) return;
+      const dur = Math.max(4000, Math.min(15000, tw.durationMs ?? 10000));
+      const endsAt = Date.now() + dur;
+      setPhoneSurprise({ kind: tw.kind, endsAt });
+      try { navigator.vibrate?.([60, 40, 60]); } catch { /* unsupported */ }
+      window.setTimeout(() => setPhoneSurprise(cur => (cur?.endsAt === endsAt ? null : cur)), dur);
+    };
+    sock.on('stage:twist', onTwist);
     return () => {
       sock.off('stage:state', onState);
       sock.off('party', onParty);
       sock.off('stage:live', onLive);
+      sock.off('stage:twist', onTwist);
     };
   }, [myId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -307,7 +320,9 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
         avatar,
         avatarUrl,
         micMode,
+        uqPlayerId: storedPlayerId(),
       });
+      if (r.uqPlayer?.id) storeUqPlayerId(r.uqPlayer.id);
       setMyId(r.player.id);
       localStorage.setItem('uq-stage-pid', r.player.id);
       localStorage.setItem('uq-stage-name', r.player.name);
@@ -561,7 +576,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             <span>Your name</span>
             <input
               placeholder="e.g. Ben"
-              maxLength={24}
+              maxLength={40}
               value={name}
               onChange={e => setName(e.target.value)}
             />
@@ -1786,6 +1801,24 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                 : `🔥 Pass the Mic · Singing now: ${liveTel.passToName}`}
             </div>
           )}
+          {(() => {
+            const mission = stage.missions?.find(m => m.playerId === me.id);
+            return mission ? (
+              <div className="stage-phone-mission" style={{ '--pcol': me.color } as React.CSSProperties}>
+                <div className="stage-eyebrow">🤫 SECRET MISSION · DON&apos;T TELL ANYONE</div>
+                <strong>{mission.text}</strong>
+                <span>+{mission.bonus} party points if you pull it off</span>
+              </div>
+            ) : null;
+          })()}
+          {phoneSurprise && (
+            <div className={`stage-phone-surprise ${phoneSurprise.kind}`}>
+              {phoneSurprise.kind === 'golden-rush' && <>🪙 <strong>GOLDEN RUSH!</strong> Points pay double — sing!</>}
+              {phoneSurprise.kind === 'lyrics-vanish' && <>👻 <strong>LYRICS VANISHED!</strong> Sing from memory</>}
+              {phoneSurprise.kind === 'blind' && <>🙈 <strong>BLIND BARS!</strong> Trust your ears</>}
+              {phoneSurprise.kind === 'speedup' && <>⚡ <strong>SPEED-UP!</strong> Keep up!</>}
+            </div>
+          )}
           {liveTel?.blindBars && (
             <div className="stage-phone-match-pill" style={{ textAlign: 'center' }}>
               🙈 BLIND BARS ACTIVE — Pitch guides hidden on TV!
@@ -2029,10 +2062,18 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               ) : null}
               <div className="stage-phone-scores">
                 {[...stage.results.entries].sort((a, b) => b.total - a.total).map(e => (
-                  <div key={e.playerId} className="stage-phone-score-row">
-                    <strong>{e.name}</strong>
-                    <span className="badge owned">{e.rating}</span>
-                    <span className="stage-phone-pts">{e.total.toLocaleString()}</span>
+                  <div key={e.playerId}>
+                    <div className="stage-phone-score-row">
+                      <strong>{e.name}</strong>
+                      <span className="badge owned">{e.rating}</span>
+                      <span className="stage-phone-pts">{e.total.toLocaleString()}</span>
+                    </div>
+                    {(e.mission || (e.bonus ?? 0) > 0) && (
+                      <div className={`stage-mission-reveal sm${e.mission?.done ? ' done' : e.mission ? ' failed' : ''}`}>
+                        {e.mission && <span>🤫 {e.mission.text} {e.mission.done ? '✅' : '❌'}</span>}
+                        {(e.bonus ?? 0) > 0 && <strong>+{(e.bonus ?? 0).toLocaleString()} pts</strong>}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

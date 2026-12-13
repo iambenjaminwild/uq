@@ -5109,6 +5109,35 @@ const stageRoom = new StageRoom(st => {
 });
 const stageCareers = new StageCareerStore(path.join(path.dirname(settingsPath), '.ultraqueue-stage-careers.json'));
 let lastStageTwistAt = 0;
+stageRoom.onSurprise = (kind, durationMs) => {
+  const now = Date.now();
+  lastStageTwistAt = now;
+  stageIo?.emit('stage:twist', { kind, from: 'Tony Treble', surprise: true, durationMs, at: now });
+};
+
+/** Link a Stage join to the persistent UQ roster so UQ, Stage & USDX share one identity. */
+function linkStagePlayer(b: { uqPlayerId?: unknown; name: string; color?: string; avatarUrl?: string | null; role?: string }) {
+  // Match on the full submitted name (Stage seats and UQ players both allow 40 chars).
+  // History and careers are keyed by name, so a different name is a different roster player.
+  const name = b.name.trim();
+  if (!name) return null;
+  const sameName = (x: { name: string }) => x.name.trim().toLowerCase() === name.toLowerCase();
+  let p = typeof b.uqPlayerId === 'string' ? players.get(b.uqPlayerId) : undefined;
+  if (p && !sameName(p)) p = undefined;
+  p ??= players.list().find(sameName);
+  if (!p) {
+    if (b.role === 'audience') return null;
+    p = players.create(name, b.color, host.approval);
+  } else if (b.color && /^#[0-9a-f]{6}$/i.test(b.color) && b.color !== p.color) {
+    p = players.update(p.id, { color: b.color }) ?? p;
+  }
+  const m = typeof b.avatarUrl === 'string' && /^data:image\/(png|jpe?g|webp);base64,(.+)$/.exec(b.avatarUrl);
+  if (m) {
+    try { players.saveAvatar(p.id, Buffer.from(m[2], 'base64'), m[1] === 'jpeg' ? 'jpg' : m[1]); } catch { /* keep stage-only avatar */ }
+  }
+  broadcastParty();
+  return p;
+}
 
 app.get('/api/stage', (_req, res) => {
   res.json(stageRoom.snapshot());
@@ -5138,6 +5167,9 @@ app.patch('/api/stage/settings', (req, res) => {
     songPreviewEnabled: b.songPreviewEnabled !== undefined ? !!b.songPreviewEnabled : undefined,
     partyAwardsEnabled: b.partyAwardsEnabled !== undefined ? !!b.partyAwardsEnabled : undefined,
     audienceTwistsEnabled: b.audienceTwistsEnabled !== undefined ? !!b.audienceTwistsEnabled : undefined,
+    surprisesEnabled: b.surprisesEnabled !== undefined ? !!b.surprisesEnabled : undefined,
+    missionsEnabled: b.missionsEnabled !== undefined ? !!b.missionsEnabled : undefined,
+    queueEngine: ['auto', 'stage', 'usdx'].includes(b.queueEngine) ? b.queueEngine : undefined,
     maxPlayers: typeof b.maxPlayers === 'number' ? b.maxPlayers : undefined,
     modeOptions: b.modeOptions && typeof b.modeOptions === 'object' ? b.modeOptions : undefined,
   }));
@@ -5237,20 +5269,31 @@ app.post('/api/stage/join', (req, res) => {
   const b = req.body ?? {};
   const joinName = String(b.name ?? '');
   const career = joinName.trim() ? stageCareers.getCareer(joinName) : null;
+  const role = b.role === 'audience' || b.role === 'player' ? b.role : undefined;
+  const codeOk = !!b.bypassCode || String(b.code ?? '').trim().toUpperCase() === stageRoom.snapshot().code;
+  const uq = codeOk ? linkStagePlayer({
+    uqPlayerId: b.uqPlayerId,
+    name: joinName,
+    color: typeof b.color === 'string' ? b.color : undefined,
+    avatarUrl: typeof b.avatarUrl === 'string' ? b.avatarUrl : null,
+    role: role ?? (b.micMode === 'none' ? 'audience' : 'player'),
+  }) : null;
+  const uqAvatar = uq?.hasAvatar ? `/api/players/${encodeURIComponent(uq.id)}/avatar?v=${Date.now().toString(36)}` : undefined;
   const r = stageRoom.join({
     code: b.code,
     playerId: b.playerId,
     name: joinName,
     color: typeof b.color === 'string' ? b.color : undefined,
     avatar: typeof b.avatar === 'string' ? b.avatar : undefined,
-    avatarUrl: typeof b.avatarUrl === 'string' ? b.avatarUrl : (b.avatarUrl === null ? null : undefined),
+    avatarUrl: typeof b.avatarUrl === 'string' ? b.avatarUrl : (uqAvatar ?? (b.avatarUrl === null ? null : undefined)),
     avatarFrame: career?.avatarFrame ?? 'none',
     micMode: ['phone', 'tv-1', 'tv-2', 'none'].includes(b.micMode) ? b.micMode : undefined,
-    role: b.role === 'audience' || b.role === 'player' ? b.role : undefined,
+    role,
     bypassCode: !!b.bypassCode,
+    uqPlayerId: uq?.id ?? null,
   });
   if (!r.ok) return res.status(400).json({ error: r.error });
-  res.json(r);
+  res.json({ ...r, uqPlayer: uq ?? null });
 });
 
 app.post('/api/stage/leave', (req, res) => {
@@ -5696,6 +5739,7 @@ app.post('/api/stage/start', (req, res) => {
     difficulty,
     countdownMs: Number(b.countdownMs) || 3200,
     songRecord: rec ? { score: rec.score, playerName: rec.playerName } : null,
+    durationSec: (library.song(songId)?.lengthMs ?? 0) / 1000,
   }));
 });
 

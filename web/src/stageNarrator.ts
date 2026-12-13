@@ -462,6 +462,41 @@ export const TONY_QUIPS = {
     ]);
   },
 
+  surprise: (kind: 'golden-rush' | 'lyrics-vanish' | 'blind' | 'speedup') => {
+    if (kind === 'golden-rush') {
+      return pickFresh('surpriseGold', [
+        "Surprise! Golden Rush! Every note you nail for the next fifteen seconds pays out double party points!",
+        "Ding ding ding! It's a Golden Rush — sing your heart out, the points are flowing!",
+      ]);
+    }
+    if (kind === 'lyrics-vanish') {
+      return pickFresh('surpriseLyrics', [
+        "Uh oh, the lyrics just vanished! Sing it from memory!",
+        "Who turned off the words? Eight seconds, no lyrics — good luck!",
+      ]);
+    }
+    if (kind === 'blind') {
+      return pickFresh('surpriseBlind', [
+        "Surprise! I've hidden the pitch guides. Trust your ears!",
+        "Lights out on the note lanes! Ten seconds of Blind Bars, courtesy of yours truly!",
+      ]);
+    }
+    return pickFresh('surpriseSpeed', [
+      "Surprise! Let's pick up the pace a little!",
+      "Turbo button, pressed! Keep up if you can!",
+    ]);
+  },
+
+  missionReveal: (name: string, text: string, done: boolean) => done
+    ? pickFresh('missionDone', [
+        `Secret mission revealed! ${name} was told to ${text.toLowerCase()} — and nailed it! Bonus points!`,
+        `Psst — ${name} had a secret mission: ${text.toLowerCase()}. Mission accomplished!`,
+      ])
+    : pickFresh('missionFail', [
+        `${name}'s secret mission was to ${text.toLowerCase()}. So close! Better luck next time.`,
+        `Mission failed! ${name} was secretly trying to ${text.toLowerCase()}.`,
+      ]),
+
   finishLyricBlank: () => pickFresh('finishLyric', [
     "Audio out! Finish the lyric from memory!",
     "Drop the backing track — do you actually know the words?",
