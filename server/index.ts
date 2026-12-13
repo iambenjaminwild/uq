@@ -5954,11 +5954,11 @@ io.on('connection', socket => {
   });
 
   // UQ Stage Crowd Games: audience predictions & voting for the next surprise
-  socket.on('stage:predict', ({ playerId, name, pick }: { playerId?: string; name?: string; pick?: string }) => {
-    stageRoom.predict(String(playerId ?? ''), String(name ?? ''), String(pick ?? ''));
+  socket.on('stage:predict', (m?: { playerId?: string; name?: string; pick?: string } | null) => {
+    stageRoom.predict(String(m?.playerId ?? ''), String(m?.name ?? ''), String(m?.pick ?? ''));
   });
-  socket.on('stage:surprise-vote', ({ playerId, kind }: { playerId?: string; kind?: string }) => {
-    stageRoom.voteSurprise(String(playerId ?? ''), String(kind ?? ''));
+  socket.on('stage:surprise-vote', (m?: { playerId?: string; kind?: string } | null) => {
+    stageRoom.voteSurprise(String(m?.playerId ?? ''), String(m?.kind ?? ''));
   });
 
   // phone-as-mic: binary s16le 48kHz mono chunks relayed to /api/mic/stream
