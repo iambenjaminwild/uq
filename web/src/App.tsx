@@ -5287,7 +5287,8 @@ function ProfileModal({ name, onClose }: { name: string; onClose: () => void }) 
   const [career, setCareer] = useState<{ career: PlayerCareer; badges: CareerBadge[] } | null>(null);
   useEffect(() => {
     api.playerProfile(name).then(setP).catch(e => setErr((e as Error).message));
-    api.stageCareer(name).then(setCareer).catch(() => setCareer(null));
+    // Stage seats (and their careers) use the name capped at 24 chars
+    api.stageCareer(name.trim().slice(0, 24)).then(setCareer).catch(() => setCareer(null));
   }, [name]);
 
   const scoreSeries = p ? [...p.recent].reverse().map(e => e.score).filter((s): s is number => typeof s === 'number') : [];
