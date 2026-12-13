@@ -28,6 +28,7 @@ import {
 } from './stageNarrator';
 import { playAwardFanfare, playCalibrationClick, playCountdownTick, playResultsFanfare, playTriviaReveal } from './stageSfx';
 import { StageSingingCanvas } from './StageSingingCanvas';
+import { ModeOptionsDrawer, type ModeOptionsTab } from './StageModeOptions';
 
 interface ModeCardDef {
   id: StageMode;
@@ -146,6 +147,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
   const [calResultMs, setCalResultMs] = useState<number | null>(null);
   const [calSource, setCalSource] = useState<'auto' | 'usb' | 'phone'>('auto');
   const [triviaCloseMissClip, setTriviaCloseMissClip] = useState<{ answer: string; at: number } | null>(null);
+  const [triviaAudioBlocked, setTriviaAudioBlocked] = useState(false);
   const [audioInputs, setAudioInputs] = useState<AudioInputInfo[]>([]);
   const [mic1Device, setMic1Device] = useState(() => localStorage.getItem('uq-stage-mic1') ?? 'default');
   const [mic2Device, setMic2Device] = useState(() => localStorage.getItem('uq-stage-mic2') ?? '');
@@ -366,30 +368,43 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
       return;
     }
 
+    const playTriviaClip = (songId: string, vol: number) => {
+      const a = triviaAudioRef.current;
+      if (!a) return;
+      setTriviaAudioBlocked(false);
+      a.pause();
+      a.src = mediaUrl(songId, 'audio');
+      a.volume = vol;
+      let sought = false;
+      const tryPlay = () => {
+        if (!sought && Number.isFinite(a.duration) && a.duration > 35) {
+          sought = true;
+          try { a.currentTime = Math.min(50, a.duration * 0.28); } catch { /* ignore */ }
+        }
+        void a.play().then(() => setTriviaAudioBlocked(false)).catch(() => setTriviaAudioBlocked(true));
+      };
+      a.onloadedmetadata = tryPlay;
+      a.oncanplay = () => { if (a.paused) tryPlay(); };
+      a.load();
+      void a.play().then(() => setTriviaAudioBlocked(false)).catch(() => setTriviaAudioBlocked(true));
+    };
+
     if (!trv.revealed) {
       setTriviaCloseMissClip(null);
       speakTony(TONY_QUIPS.triviaPrompt(q.kind, q.prompt, trv.index + 1), 'hype');
-      if (q.kind === 'audio' && q.hasAudio && triviaAudioRef.current) {
-        const a = triviaAudioRef.current;
-        a.src = mediaUrl(q.songId, 'audio');
-        a.volume = 0.45;
-        a.onloadedmetadata = () => {
-          if (Number.isFinite(a.duration) && a.duration > 35) {
-            try { a.currentTime = Math.min(50, a.duration * 0.28); } catch { /* ignore */ }
-          }
-          void a.play().catch(() => {});
-        };
+      if (q.kind === 'audio' && q.hasAudio) {
+        playTriviaClip(q.songId, 0.78);
       } else {
         triviaAudioRef.current?.pause();
       }
     } else {
-      triviaAudioRef.current?.pause();
       const answers = Object.values(trv.answers);
       const correctCount = answers.filter(a => a.correct).length;
       const wrongCount = answers.filter(a => !a.correct).length;
       const isArtistGuess = q.kind === 'spotle' || q.kind === 'cover' || q.kind === 'video' || q.kind === 'audio';
       playTriviaReveal(correctCount > 0);
-      if (isArtistGuess && wrongCount > 0) {
+      if (isArtistGuess && wrongCount > 0 && stage?.settings.modeOptions?.trivia.closeMissClip !== false) {
+        triviaAudioRef.current?.pause();
         const at = Date.now();
         setTriviaCloseMissClip({ answer: q.options[q.correctIdx], at });
         speakTony(TONY_QUIPS.triviaCloseMissSing(q.options[q.correctIdx]), 'sass');
@@ -397,6 +412,8 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
           setTriviaCloseMissClip(cur => (cur && cur.at === at ? null : cur));
         }, 7600);
       } else {
+        if (q.hasAudio) playTriviaClip(q.songId, 0.52);
+        else triviaAudioRef.current?.pause();
         speakTony(TONY_QUIPS.triviaReveal(q.options[q.correctIdx], correctCount), correctCount > 0 ? 'cheer' : 'sass');
       }
     }
@@ -907,6 +924,20 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
     onClose();
   };
 
+  const [modeOpts, setModeOpts] = useState<ModeOptionsTab | null>(null);
+
+  // Auto-rotate singers: line up the next active player after each song's results
+  useEffect(() => {
+    if (stage?.phase !== 'results' || !stage.settings.modeOptions?.singing.autoRotate) return;
+    if (stage.tournament || stage.activeMiniGame) return;
+    const pls = stage.players.filter(p => p.role !== 'audience' && p.micMode !== 'none');
+    if (pls.length < 2) return;
+    const cur = pls.findIndex(p => p.id === tvSinger1Id);
+    const next = pls[(cur + 1) % pls.length];
+    setTvSinger1Id(next.id);
+    if (stage.mode === 'duets') setTvSinger2Id(pls[(cur + 2) % pls.length].id);
+  }, [stage?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const proceedFromLobby = () => {
     if (stage?.settings?.showIntroTutorial && !introSeen) {
       void api.stagePhase('intro');
@@ -938,12 +969,14 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
   if (stage.phase === 'singing' && playingSong) {
     return (
       <StageSingingCanvas
+        key={`${playingSong.id}:${stage.medley?.index ?? 0}`}
         song={playingSong}
         singers={stage.activeSingers}
         versus={stage.mode === 'duel' || stage.mode === 'battle' || !!stage.tournament}
         difficulty={stage.difficulty}
         paused={stage.paused}
         miniGame={stage.activeMiniGame ?? null}
+        modeOptions={stage.settings.modeOptions}
         medley={stage.medley ?? null}
         songRecord={stage.songRecord ?? null}
         allPlayers={stage.players}
@@ -974,8 +1007,9 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
   return (
     <div className="stage-tv-root">
       <div className="stage-tv-glow" aria-hidden="true" />
-      <audio ref={previewAudioRef} preload="none" />
-      <audio ref={triviaAudioRef} preload="none" />
+      <audio ref={previewAudioRef} preload="auto" />
+      <audio ref={triviaAudioRef} preload="auto" />
+      {modeOpts && <ModeOptionsDrawer stage={stage} canEdit initialTab={modeOpts} onClose={() => setModeOpts(null)} />}
 
       {/* Top TV header bar */}
       <header className="stage-tv-header">
@@ -1362,6 +1396,9 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                     {d[0].toUpperCase() + d.slice(1)}
                   </button>
                 ))}
+                <button type="button" className="stage-hdr-btn stage-mo-launch" onClick={() => setModeOpts(stage.mode === 'battle' ? 'battle' : 'singing')}>
+                  <i className="bi bi-sliders" /> Mode Options
+                </button>
                 {!mv && stage.playStyle === 'party' && (
                   <button
                     type="button"
@@ -1457,6 +1494,9 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
               <div className="stage-eyebrow">PARTY MINI-GAMES · 5 MODES</div>
               <h1 className="stage-modesel-title">Pick a Party Twist!</h1>
             </div>
+            <button type="button" className="stage-hdr-btn stage-mo-launch" onClick={() => setModeOpts('trivia')}>
+              <i className="bi bi-sliders" /> Mode Options
+            </button>
             <button
               type="button"
               className="stage-big-btn"
@@ -1475,7 +1515,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
               type="button"
               className="stage-mode-bigcard active"
               style={{ '--mcol': '#10b981' } as React.CSSProperties}
-              onClick={() => void api.stageMiniGameSelect('trivia', 6, 16)}
+              onClick={() => void api.stageMiniGameSelect('trivia')}
             >
               <div className="stage-minigame-emoji">🎵</div>
               <h3>Music Trivia Blitz</h3>
@@ -1602,7 +1642,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                 ))}
               </div>
               <div className="stage-results-actions">
-                <button type="button" className="stage-big-btn" onClick={() => void api.stageTriviaStart(6, 16)}>
+                <button type="button" className="stage-big-btn" onClick={() => void api.stageTriviaStart()}>
                   <i className="bi bi-arrow-repeat" /> Play Trivia Again
                 </button>
                 <button type="button" className="stage-hdr-btn lg" onClick={() => void api.stageMiniGameEnd()}>
@@ -1694,6 +1734,21 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                       <span /><span /><span /><span /><span />
                     </div>
                     <strong>{trv.revealed ? `${q.title} — ${q.artist}` : 'Listen closely to the clip!'}</strong>
+                    {q.hasAudio && (
+                      <button
+                        type="button"
+                        className="stage-hdr-btn"
+                        style={{ marginTop: 10 }}
+                        onClick={() => {
+                          const a = triviaAudioRef.current;
+                          if (!a) return;
+                          a.volume = 0.78;
+                          void a.play().then(() => setTriviaAudioBlocked(false)).catch(() => {});
+                        }}
+                      >
+                        <i className="bi bi-volume-up-fill" /> {triviaAudioBlocked ? 'Tap to Play Audio Clip' : 'Replay Clip'}
+                      </button>
+                    )}
                   </div>
                 ) : q.hasCover ? (
                   <div className="stage-trivia-cover-box">
@@ -1762,7 +1817,7 @@ export function StageTV({ songs, onClose }: { songs: Song[]; onClose: () => void
                   <i className="bi bi-eye-fill" /> Reveal Answer Now
                 </button>
               ) : (
-                <button type="button" className="stage-big-btn" onClick={() => { setTriviaCloseMissClip(null); void api.stageTriviaNext(16); }}>
+                <button type="button" className="stage-big-btn" onClick={() => { setTriviaCloseMissClip(null); void api.stageTriviaNext(); }}>
                   <i className="bi bi-arrow-right-circle-fill" />{' '}
                   {trv.index + 1 >= trv.questions.length ? 'Show Final Podium' : 'Next Question →'}
                 </button>

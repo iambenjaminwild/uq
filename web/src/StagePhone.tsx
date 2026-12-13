@@ -14,6 +14,7 @@ import {
   type StageState,
 } from './api';
 import { getSocket } from './useParty';
+import { ModeOptionsDrawer, type ModeOptionsTab } from './StageModeOptions';
 import { playerId as storedPlayerId, voterId, voterName } from './voter';
 import {
   isIOSDevice,
@@ -77,6 +78,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   const [busy, setBusy] = useState(false);
   const [overflowNotice, setOverflowNotice] = useState('');
   const [seatErr, setSeatErr] = useState('');
+  const [modeOpts, setModeOpts] = useState<ModeOptionsTab | null>(null);
 
   // Career stats, badges & unlockable avatar frames + Audience Twist cooldown
   const [careerInfo, setCareerInfo] = useState<{ career: PlayerCareer; badges: CareerBadge[]; frames: AvatarFrameDef[] } | null>(null);
@@ -996,7 +998,13 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                   {mv ? (mv.winnerMode ? '🏆 Mode Selected!' : 'Tap your favourite mode!') : (isVip ? 'Pick a mode to play' : 'Eyes on the TV…')}
                 </strong>
               </div>
-              {mv && <div className={`stage-phone-vote-clock${secs <= 5 ? ' urgent' : ''}`}>{mv.winnerMode ? 'GO!' : `${secs}s`}</div>}
+              {mv ? (
+                <div className={`stage-phone-vote-clock${secs <= 5 ? ' urgent' : ''}`}>{mv.winnerMode ? 'GO!' : `${secs}s`}</div>
+              ) : (
+                <button type="button" className="btn small" onClick={() => setModeOpts(stage.mode === 'battle' ? 'battle' : 'singing')}>
+                  <i className="bi bi-sliders" /> Options
+                </button>
+              )}
             </div>
 
             {isVip && !mv && firstPlayableQueued && (
@@ -1048,8 +1056,15 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       })() : stage?.phase === 'minigame-pick' ? (
         /* PHONE PARTY MINI-GAMES HUB (5 MODES) */
         <main className="stage-phone-body">
-          <div className="stage-eyebrow">PARTY MINI-GAMES · 5 MODES</div>
-          <h3 style={{ margin: '0 0 10px' }}>{isVip ? 'Choose a Party Mini-Game' : 'Waiting for VIP to pick a Mini-Game…'}</h3>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 }}>
+            <div>
+              <div className="stage-eyebrow">PARTY MINI-GAMES · 5 MODES</div>
+              <h3 style={{ margin: 0 }}>{isVip ? 'Choose a Party Mini-Game' : 'Waiting for VIP to pick a Mini-Game…'}</h3>
+            </div>
+            <button type="button" className="btn small" onClick={() => setModeOpts('trivia')}>
+              <i className="bi bi-sliders" /> Options
+            </button>
+          </div>
           <div className="stage-phone-vote-cards">
             {([
               ['trivia', '🎵', 'Music Trivia Blitz', '6 mixed rounds: Audio, True/False, Album Art, Music Video & Spotle clues!', '1–12 Players · + Audience'],
@@ -1063,7 +1078,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                 type="button"
                 disabled={!isVip}
                 className="stage-phone-vote-card"
-                onClick={() => void api.stageMiniGameSelect(kind, 6, 16)}
+                onClick={() => void api.stageMiniGameSelect(kind)}
               >
                 <div className="stage-phone-vote-top">
                   <span className="stage-phone-vote-thumb ph" style={{ fontSize: 22 }}>{emoji}</span>
@@ -1083,7 +1098,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               style={{ width: '100%', justifyContent: 'center', marginTop: 10 }}
               onClick={() => {
                 const kinds = ['trivia', 'finish-lyric', 'medley', 'pass-the-mic', 'blind-bars'] as const;
-                void api.stageMiniGameSelect(kinds[Math.floor(Math.random() * kinds.length)], 6, 16);
+                void api.stageMiniGameSelect(kinds[Math.floor(Math.random() * kinds.length)]);
               }}
             >
               <i className="bi bi-dice-5-fill" /> Spin Random Mini-Game
@@ -1131,7 +1146,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               </div>
               {isVip && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <button type="button" className="stage-big-btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => void api.stageTriviaStart(6, 16)}>
+                  <button type="button" className="stage-big-btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => void api.stageTriviaStart()}>
                     <i className="bi bi-arrow-repeat" /> Play Trivia Again
                   </button>
                   <button type="button" className="btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => void api.stageMiniGameEnd()}>
@@ -1214,7 +1229,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                     Reveal Now
                   </button>
                 ) : (
-                  <button type="button" className="stage-big-btn" style={{ flex: 1, justifyContent: 'center' }} onClick={() => void api.stageTriviaNext(14)}>
+                  <button type="button" className="stage-big-btn" style={{ flex: 1, justifyContent: 'center' }} onClick={() => void api.stageTriviaNext()}>
                     {trv.index + 1 >= trv.questions.length ? 'Final Podium →' : 'Next Question →'}
                   </button>
                 )}
@@ -2095,6 +2110,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
           )}
         </main>
       )}
+      {modeOpts && stage && <ModeOptionsDrawer stage={stage} canEdit={isVip} initialTab={modeOpts} onClose={() => setModeOpts(null)} />}
     </div>
   );
 }

@@ -13,6 +13,7 @@ import {
   type StageSongRecordHint,
 } from './api';
 import { getSocket } from './useParty';
+import type { StageModeOptions } from './api';
 import {
   buildStageTracks,
   StageScorer,
@@ -45,6 +46,8 @@ interface StageSingingCanvasProps {
   versus?: boolean;
   /** Optional party mini-game twist */
   miniGame?: StageMiniGameKind | null;
+  /** Per-mode quick options chosen by the host */
+  modeOptions?: StageModeOptions | null;
   /** Optional active Medley Blitz state */
   medley?: StageMedleyState | null;
   /** Optional all-time Stage song record to beat */
@@ -110,6 +113,7 @@ export function StageSingingCanvas({
   paused,
   versus = false,
   miniGame,
+  modeOptions,
   medley,
   songRecord,
   allPlayers,
@@ -171,10 +175,12 @@ export function StageSingingCanvas({
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const blindActiveRef = useRef(false);
+  const passNextAtRef = useRef(0);
   const finishLyricActiveRef = useRef(false);
   const twistBlindUntilRef = useRef(0);
   const twistSpeedUntilRef = useRef(0);
-  const medleyStartSRef = useRef<number | null>(null);
+  const medleyPlayedSRef = useRef(0);
+  const medleyLastTickRef = useRef<number | null>(null);
   const relayIdxRef = useRef(0);
   const lastPassSlotRef = useRef(0);
 
@@ -246,7 +252,7 @@ export function StageSingingCanvas({
           singers: effSingers,
           track1: tracks.track1,
           track2: tracks.track2,
-          difficulty,
+          difficulty: modeOptions?.singing.noFail ? 'easy' : difficulty,
           onVerdict: v => {
             setVerdict(v);
             window.setTimeout(() => setVerdict(cur => (cur?.id === v.id ? null : cur)), 2600);
@@ -685,8 +691,9 @@ export function StageSingingCanvas({
         if (miniGame === 'finish-lyric' && tracksRef.current) {
           const phs = tracksRef.current.track1.phrases;
           const curIdx = phs.findIndex(p => evalT >= p.startS - 0.12 && evalT <= p.endS + 0.15);
-          inFinishBlank = curIdx >= 2 && curIdx % 4 === 3;
-          const wantVol = inFinishBlank ? 0.04 : 1.0;
+          const nth = modeOptions?.finishLyric.everyNth ?? 4;
+          inFinishBlank = curIdx >= 2 && curIdx % nth === nth - 1;
+          const wantVol = inFinishBlank ? (modeOptions?.finishLyric.vocals === 'faint' ? 0.18 : 0.0) : 1.0;
           if (Math.abs(a.volume - wantVol) > 0.05) a.volume = wantVol;
           if (inFinishBlank !== finishLyricActiveRef.current) {
             finishLyricActiveRef.current = inFinishBlank;
@@ -702,25 +709,37 @@ export function StageSingingCanvas({
           if (a.volume < 0.95) a.volume = 1.0;
         }
 
-        // Medley Blitz: 30-second chorus slice timer
+        // Medley Blitz: accumulate actual playing time so seeking into the chorus never skips early
         if (miniGame === 'medley' && medley) {
-          if (medleyStartSRef.current === null && rawT > 0.2) {
-            medleyStartSRef.current = rawT;
-          }
-          if (medleyStartSRef.current !== null) {
-            const elapsed = rawT - medleyStartSRef.current;
-            const rem = Math.max(0, medley.sliceSec - elapsed);
-            if (nowPerf - lastUiAt > 120) setMedleyRemS(Math.ceil(rem));
-            if (elapsed >= medley.sliceSec) {
-              finishOnce();
-              return;
+          if (!a.paused && !a.seeking && a.readyState >= 2) {
+            if (medleyLastTickRef.current !== null) {
+              const dt = Math.min(0.25, Math.max(0, (nowPerf - medleyLastTickRef.current) / 1000));
+              medleyPlayedSRef.current += dt;
             }
+            medleyLastTickRef.current = nowPerf;
+          } else {
+            medleyLastTickRef.current = null;
+          }
+          const rem = Math.max(0, medley.sliceSec - medleyPlayedSRef.current);
+          if (nowPerf - lastUiAt > 120) setMedleyRemS(Math.ceil(rem));
+          if (medleyPlayedSRef.current >= medley.sliceSec) {
+            finishOnce();
+            return;
           }
         }
 
         if (miniGame === 'blind-bars' || twistBlind || inFinishBlank) {
-          const cycle = evalT % 28;
-          const shouldBlind = twistBlind || inFinishBlank || (miniGame === 'blind-bars' && evalT > 12 && cycle >= 16 && cycle <= 26);
+          const bd = modeOptions?.blindBars.difficulty ?? 'standard';
+          const blindLen = bd === 'mild' ? 6 : bd === 'hardcore' ? 14 : 10;
+          const period = 12 + blindLen + 6;
+          const cycle = (evalT - 12) % period;
+          let inBlindWindow = evalT > 12 && cycle >= 6 && cycle < 6 + blindLen;
+          if (bd === 'hardcore') {
+            // Hardcore: the entire chorus (back half of the song) is blind
+            const dur = audioRef.current?.duration || 0;
+            inBlindWindow = dur > 0 ? evalT > dur * 0.5 && evalT < dur - 3 : inBlindWindow;
+          }
+          const shouldBlind = twistBlind || inFinishBlank || (miniGame === 'blind-bars' && inBlindWindow);
           if (shouldBlind !== blindActiveRef.current) {
             blindActiveRef.current = shouldBlind;
             setBlindActive(shouldBlind);
@@ -735,10 +754,18 @@ export function StageSingingCanvas({
         }
 
         if (miniGame === 'pass-the-mic' && relayRoster.length >= 2) {
-          const slot = Math.floor(evalT / 16);
+          const pmo = modeOptions?.passTheMic;
+          const ivl = pmo?.intervalSec ?? 16;
+          if (ivl === 0 && passNextAtRef.current === 0) passNextAtRef.current = 8 + Math.random() * 12;
+          const slot = ivl === 0 ? lastPassSlotRef.current + (evalT >= passNextAtRef.current ? 1 : 0) : Math.floor(evalT / ivl);
           if (slot > lastPassSlotRef.current) {
             lastPassSlotRef.current = slot;
-            const nextIdx = slot % relayRoster.length;
+            if (ivl === 0) passNextAtRef.current = evalT + 8 + Math.random() * 12;
+            let nextIdx = slot % relayRoster.length;
+            if (pmo?.order === 'random') {
+              const cand = relayRoster.map((_, i) => i).filter(i => i !== relayIdxRef.current);
+              nextIdx = cand[Math.floor(Math.random() * cand.length)] ?? nextIdx;
+            }
             relayIdxRef.current = nextIdx;
             setRelayIdx(nextIdx);
             const nextP = relayRoster[nextIdx];
@@ -1058,7 +1085,6 @@ export function StageSingingCanvas({
                 const startAt = Math.max(12, Math.min(d - (medley?.sliceSec ?? 30) - 4, d * 0.28));
                 try {
                   el.currentTime = startAt;
-                  medleyStartSRef.current = startAt;
                 } catch { /* ignore */ }
               }
             }

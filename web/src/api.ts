@@ -426,7 +426,20 @@ export interface StageTriviaState {
   scores: Record<string, StageTriviaScore>;
 }
 
+export type StageTriviaFormat = 'audio' | 'truefalse' | 'cover' | 'video' | 'spotle' | 'year';
+
+export interface StageModeOptions {
+  trivia: { rounds: number; secondsPerQuestion: number; formats: StageTriviaFormat[]; closeMissClip: boolean };
+  passTheMic: { intervalSec: number; order: 'fixed' | 'random' };
+  medley: { songs: number; sliceSec: number; filter: string };
+  finishLyric: { everyNth: number; vocals: 'mute' | 'faint' };
+  blindBars: { difficulty: 'mild' | 'standard' | 'hardcore' };
+  battle: { voteSecs: number; optionsPerVote: number; bracketSize: number };
+  singing: { difficulty: StageDifficulty; autoRotate: boolean; noFail: boolean };
+}
+
 export interface StageSettings {
+  modeOptions: StageModeOptions;
   narratorEnabled: boolean;
   showIntroTutorial: boolean;
   modeVotingEnabled: boolean;
@@ -1081,7 +1094,7 @@ export const api = {
   stageOpenTv: () => req<StageState>('POST', '/api/stage/open'),
   stageCloseTv: () => req<StageState>('POST', '/api/stage/close'),
   stagePlayStyle: (playStyle: StagePlayStyle) => req<StageState>('POST', '/api/stage/play-style', { playStyle }),
-  stageSettings: (patch: Partial<StageSettings>) => req<StageState>('PATCH', '/api/stage/settings', patch),
+  stageSettings: (patch: Partial<Omit<StageSettings, 'modeOptions'>> & { modeOptions?: { [K in keyof StageModeOptions]?: Partial<StageModeOptions[K]> } }) => req<StageState>('PATCH', '/api/stage/settings', patch),
   stageModeVoteStart: (seconds = 15) => req<StageState>('POST', '/api/stage/mode-vote/start', { seconds }),
   stageModeVoteCast: (voterId: string, name: string, mode: StageMode) =>
     req<StageState>('POST', '/api/stage/mode-vote/cast', { voterId, name, mode }),

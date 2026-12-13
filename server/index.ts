@@ -5139,6 +5139,7 @@ app.patch('/api/stage/settings', (req, res) => {
     partyAwardsEnabled: b.partyAwardsEnabled !== undefined ? !!b.partyAwardsEnabled : undefined,
     audienceTwistsEnabled: b.audienceTwistsEnabled !== undefined ? !!b.audienceTwistsEnabled : undefined,
     maxPlayers: typeof b.maxPlayers === 'number' ? b.maxPlayers : undefined,
+    modeOptions: b.modeOptions && typeof b.modeOptions === 'object' ? b.modeOptions : undefined,
   }));
 });
 
@@ -5290,7 +5291,7 @@ app.post('/api/stage/phase', (req, res) => {
 });
 
 // Party Mini-Game: Music Trivia Blitz (Audio, True/False, Album Art, Silent Music Video, Spotle "What Artist Am I?", Year)
-function buildTriviaQuestions(count = 6): import('./stage.js').StageTriviaQuestion[] {
+function buildTriviaQuestions(count = 6, formats?: string[]): import('./stage.js').StageTriviaQuestion[] {
   const pool = library.songs.filter(s => s.title && s.artist && (s.hasAudio || s.hasCover || s.hasVideo));
   if (pool.length < 4) return [];
   const shuffled = [...pool].sort(() => Math.random() - 0.5);
@@ -5321,9 +5322,11 @@ function buildTriviaQuestions(count = 6): import('./stage.js').StageTriviaQuesti
   }
 
   // Balanced rotation across all 6 question formats
-  const kindRotation: ('audio' | 'truefalse' | 'cover' | 'video' | 'spotle' | 'year')[] = [
+  const allKinds: ('audio' | 'truefalse' | 'cover' | 'video' | 'spotle' | 'year')[] = [
     'audio', 'truefalse', 'cover', 'video', 'spotle', 'year',
   ];
+  const enabledKinds = allKinds.filter(k => !formats?.length || formats.includes(k));
+  const kindRotation = enabledKinds.length ? enabledKinds : allKinds;
 
   const takeSongForKind = (want: typeof kindRotation[number]): Song | null => {
     if (want === 'video') {
@@ -5349,7 +5352,7 @@ function buildTriviaQuestions(count = 6): import('./stage.js').StageTriviaQuesti
     let song = takeSongForKind(kind);
     if (!song) {
       // Fall back to a supported format if library lacks e.g. music videos
-      const fallbacks: typeof kindRotation = ['audio', 'truefalse', 'spotle', 'cover', 'year'];
+      const fallbacks: typeof kindRotation = [...kindRotation, 'audio', 'truefalse', 'spotle', 'cover', 'year'];
       for (const fb of fallbacks) {
         song = takeSongForKind(fb);
         if (song) { kind = fb; break; }
@@ -5469,17 +5472,19 @@ app.post('/api/stage/minigame/select', (req, res) => {
   const raw = req.body?.kind;
   const kind = raw === 'trivia' || raw === 'pass-the-mic' || raw === 'blind-bars' || raw === 'finish-lyric' || raw === 'medley' ? raw : null;
   if (kind === 'trivia') {
-    const qs = buildTriviaQuestions(Math.max(3, Math.min(10, Number(req.body?.count) || 6)));
+    const to = stageRoom.snapshot().settings.modeOptions.trivia;
+    const qs = buildTriviaQuestions(to.rounds, to.formats);
     if (!qs.length) return res.status(400).json({ error: 'Need at least 4 songs in your library for Music Trivia Blitz.' });
-    return res.json(stageRoom.startTrivia(qs, Number(req.body?.seconds) || 16));
+    return res.json(stageRoom.startTrivia(qs, to.secondsPerQuestion));
   }
   if (kind === 'medley') {
-    const picked = pickStageRandomSongs(4);
+    const mo = stageRoom.snapshot().settings.modeOptions.medley;
+    const picked = pickStageRandomSongs(mo.songs, mo.filter);
     if (picked.length < 2) return res.status(400).json({ error: 'Need at least 2 playable songs for Medley Blitz.' });
     const firstRec = stageCareers.getSongRecord(picked[0].id);
     return res.json(stageRoom.startMedley(
       picked.map(s => s.id),
-      Number(req.body?.sliceSec) || 30,
+      mo.sliceSec,
       firstRec ? { score: firstRec.score, playerName: firstRec.playerName } : null,
     ));
   }
@@ -5532,9 +5537,10 @@ app.get('/api/stage/records/:songId', (req, res) => {
 });
 
 app.post('/api/stage/trivia/start', (req, res) => {
-  const qs = buildTriviaQuestions(Math.max(3, Math.min(10, Number(req.body?.count) || 5)));
+  const to = stageRoom.snapshot().settings.modeOptions.trivia;
+  const qs = buildTriviaQuestions(to.rounds, to.formats);
   if (!qs.length) return res.status(400).json({ error: 'Need at least 4 songs in your library for Music Trivia Blitz.' });
-  res.json(stageRoom.startTrivia(qs, Number(req.body?.seconds) || 14));
+  res.json(stageRoom.startTrivia(qs, to.secondsPerQuestion));
 });
 
 app.post('/api/stage/trivia/answer', (req, res) => {
@@ -5547,7 +5553,7 @@ app.post('/api/stage/trivia/reveal', (_req, res) => {
 });
 
 app.post('/api/stage/trivia/next', (req, res) => {
-  res.json(stageRoom.nextTriviaQuestion(Number(req.body?.seconds) || 14));
+  res.json(stageRoom.nextTriviaQuestion(stageRoom.snapshot().settings.modeOptions.trivia.secondsPerQuestion));
 });
 
 app.post('/api/stage/minigame/end', (_req, res) => {
@@ -5570,6 +5576,18 @@ function pickStageRandomSongs(count = 2, filter?: string) {
   if (filter === 'duets') {
     const d = pool.filter(s => s.duet);
     if (d.length >= count) pool = d;
+  } else if (filter && filter !== 'all') {
+    // Decade ('80s','90s','2000s','2010s') or genre keyword ('pop','rock',...)
+    const dec = /^(\d{2,4})s$/.exec(filter);
+    let matched: typeof pool;
+    if (dec) {
+      let start = Number(dec[1]);
+      if (start < 100) start += start < 30 ? 2000 : 1900;
+      matched = pool.filter(s => /^\d{4}$/.test(s.year || '') && Number(s.year) >= start && Number(s.year) < start + 10);
+    } else {
+      matched = pool.filter(s => (s.genre || '').toLowerCase().includes(filter));
+    }
+    if (matched.length >= Math.min(count, 2)) pool = matched;
   }
   const copy = [...pool];
   for (let i = copy.length - 1; i > 0; i--) {
@@ -5581,7 +5599,8 @@ function pickStageRandomSongs(count = 2, filter?: string) {
 
 app.post('/api/stage/battle/start', (req, res) => {
   const b = req.body ?? {};
-  const count = Math.max(2, Math.min(3, Number(b.count) || 2));
+  const bo = stageRoom.snapshot().settings.modeOptions.battle;
+  const count = bo.optionsPerVote;
   const reqIds: string[] = Array.isArray(b.songIds) ? b.songIds.map(String) : [];
   let chosen = reqIds
     .map(id => library.song(id))
@@ -5606,7 +5625,7 @@ app.post('/api/stage/battle/start', (req, res) => {
     artist: s.artist,
     hasCover: s.hasCover,
   }));
-  const seconds = Math.max(5, Math.min(60, Number(b.seconds) || 15));
+  const seconds = bo.voteSecs;
   const singers = Array.isArray(b.singers) ? b.singers : undefined;
   const forMatchId = typeof b.forMatchId === 'string' ? b.forMatchId : null;
   res.json(stageRoom.startBattleVote({ options, seconds, singers, forMatchId }));

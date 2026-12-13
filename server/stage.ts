@@ -99,7 +99,21 @@ export interface StageTriviaState {
   scores: Record<string, StageTriviaScore>;
 }
 
+export type StageTriviaFormat = 'audio' | 'truefalse' | 'cover' | 'video' | 'spotle' | 'year';
+
+/** Per-game-mode quick options (Mode Options drawer). */
+export interface StageModeOptions {
+  trivia: { rounds: number; secondsPerQuestion: number; formats: StageTriviaFormat[]; closeMissClip: boolean };
+  passTheMic: { intervalSec: number; order: 'fixed' | 'random' }; // intervalSec 0 = Random Chaos 8-20s
+  medley: { songs: number; sliceSec: number; filter: string };
+  finishLyric: { everyNth: number; vocals: 'mute' | 'faint' };
+  blindBars: { difficulty: 'mild' | 'standard' | 'hardcore' };
+  battle: { voteSecs: number; optionsPerVote: number; bracketSize: number };
+  singing: { difficulty: 'easy' | 'medium' | 'hard'; autoRotate: boolean; noFail: boolean };
+}
+
 export interface StageSettings {
+  modeOptions: StageModeOptions;
   narratorEnabled: boolean;
   showIntroTutorial: boolean;
   modeVotingEnabled: boolean;
@@ -290,7 +304,71 @@ const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PLAYER_COLORS = ['#ec4899', '#38bdf8', '#a855f7', '#22c55e', '#f59e0b', '#ef4444', '#14b8a6', '#f97316'];
 const PLAYER_AVATARS = ['🎤', '🎸', '🌟', '🔥', '👑', '🦄', '🦊', '🤖', '🐱', '⚡', '🎧', '🪩'];
 
+const ALL_TRIVIA_FORMATS: StageTriviaFormat[] = ['audio', 'truefalse', 'cover', 'video', 'spotle', 'year'];
+
+export function defaultModeOptions(): StageModeOptions {
+  return {
+    trivia: { rounds: 8, secondsPerQuestion: 22, formats: [...ALL_TRIVIA_FORMATS], closeMissClip: true },
+    passTheMic: { intervalSec: 16, order: 'fixed' },
+    medley: { songs: 4, sliceSec: 40, filter: 'all' },
+    finishLyric: { everyNth: 4, vocals: 'mute' },
+    blindBars: { difficulty: 'standard' },
+    battle: { voteSecs: 15, optionsPerVote: 2, bracketSize: 8 },
+    singing: { difficulty: 'medium', autoRotate: false, noFail: false },
+  };
+}
+
+const pickNum = (v: unknown, allowed: number[], fb: number) => (typeof v === 'number' && allowed.includes(v) ? v : fb);
+
+/** Merge a partial patch into a full options object, validating every field. */
+export function mergeModeOptions(cur: StageModeOptions, patch: any): StageModeOptions {
+  const o: StageModeOptions = JSON.parse(JSON.stringify(cur));
+  if (!patch || typeof patch !== 'object') return o;
+  const t = patch.trivia;
+  if (t) {
+    o.trivia.rounds = pickNum(t.rounds, [4, 6, 8, 10, 12], o.trivia.rounds);
+    o.trivia.secondsPerQuestion = pickNum(t.secondsPerQuestion, [12, 15, 16, 20, 22, 25, 30], o.trivia.secondsPerQuestion);
+    if (Array.isArray(t.formats)) {
+      const f = t.formats.filter((x: any) => ALL_TRIVIA_FORMATS.includes(x));
+      if (f.length) o.trivia.formats = Array.from(new Set(f)) as StageTriviaFormat[];
+    }
+    if (t.closeMissClip !== undefined) o.trivia.closeMissClip = !!t.closeMissClip;
+  }
+  const pm = patch.passTheMic;
+  if (pm) {
+    o.passTheMic.intervalSec = pickNum(pm.intervalSec, [0, 10, 16, 24], o.passTheMic.intervalSec);
+    if (pm.order === 'fixed' || pm.order === 'random') o.passTheMic.order = pm.order;
+  }
+  const m = patch.medley;
+  if (m) {
+    o.medley.songs = pickNum(m.songs, [3, 4, 6], o.medley.songs);
+    o.medley.sliceSec = pickNum(m.sliceSec, [20, 30, 40, 45, 60], o.medley.sliceSec);
+    if (typeof m.filter === 'string') o.medley.filter = m.filter.slice(0, 24).toLowerCase();
+  }
+  const fl = patch.finishLyric;
+  if (fl) {
+    o.finishLyric.everyNth = pickNum(fl.everyNth, [3, 4, 5], o.finishLyric.everyNth);
+    if (fl.vocals === 'mute' || fl.vocals === 'faint') o.finishLyric.vocals = fl.vocals;
+  }
+  const bb = patch.blindBars;
+  if (bb && ['mild', 'standard', 'hardcore'].includes(bb.difficulty)) o.blindBars.difficulty = bb.difficulty;
+  const b = patch.battle;
+  if (b) {
+    o.battle.voteSecs = pickNum(b.voteSecs, [10, 15, 25], o.battle.voteSecs);
+    o.battle.optionsPerVote = pickNum(b.optionsPerVote, [2, 3], o.battle.optionsPerVote);
+    o.battle.bracketSize = pickNum(b.bracketSize, [4, 8], o.battle.bracketSize);
+  }
+  const sg = patch.singing;
+  if (sg) {
+    if (['easy', 'medium', 'hard'].includes(sg.difficulty)) o.singing.difficulty = sg.difficulty;
+    if (sg.autoRotate !== undefined) o.singing.autoRotate = !!sg.autoRotate;
+    if (sg.noFail !== undefined) o.singing.noFail = !!sg.noFail;
+  }
+  return o;
+}
+
 const DEFAULT_STAGE_SETTINGS: StageSettings = {
+  modeOptions: defaultModeOptions(),
   narratorEnabled: true,
   showIntroTutorial: true,
   modeVotingEnabled: false,
@@ -333,7 +411,9 @@ export class StageRoom {
       phase: 'menu',
       mode: 'karaoke',
       difficulty: 'medium',
-      settings: keepSettings ? { ...DEFAULT_STAGE_SETTINGS, ...keepSettings } : { ...DEFAULT_STAGE_SETTINGS },
+      settings: keepSettings
+        ? { ...DEFAULT_STAGE_SETTINGS, ...keepSettings, modeOptions: mergeModeOptions(defaultModeOptions(), keepSettings.modeOptions) }
+        : { ...DEFAULT_STAGE_SETTINGS, modeOptions: defaultModeOptions() },
       modeVote: null,
       players: [],
       carousel: {
@@ -536,7 +616,8 @@ export class StageRoom {
     return this.snapshot();
   }
 
-  updateSettings(patch: Partial<StageSettings>): StageState {
+  updateSettings(patch: Partial<StageSettings> | any): StageState {
+    if (patch.modeOptions) this.state.settings.modeOptions = mergeModeOptions(this.state.settings.modeOptions, patch.modeOptions);
     const inPlay = this.state.phase === 'singing' || this.state.phase === 'countdown';
     if (patch.narratorEnabled !== undefined) this.state.settings.narratorEnabled = !!patch.narratorEnabled;
     if (patch.micMonitorEnabled !== undefined) this.state.settings.micMonitorEnabled = !!patch.micMonitorEnabled;
@@ -1100,7 +1181,7 @@ export class StageRoom {
       });
     }
 
-    pool = pool.slice(0, 8);
+    pool = pool.slice(0, this.state.settings.modeOptions.battle.bracketSize);
     if (opts.shuffle !== false && pool.length > 2) {
       for (let i = pool.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -1618,10 +1699,10 @@ export class StageRoom {
     this.state.activeMiniGame = 'medley';
     this.state.trivia = null;
     this.state.medley = {
-      songIds: songIds.slice(0, 4),
+      songIds: songIds.slice(0, 8),
       index: 0,
-      total: Math.min(4, songIds.length),
-      sliceSec: Math.max(15, Math.min(45, sliceSec)),
+      total: Math.min(8, songIds.length),
+      sliceSec: Math.max(15, Math.min(60, sliceSec)),
       scores: {},
     };
     const singer = this.pickMedleySinger(0);
@@ -1711,7 +1792,7 @@ export class StageRoom {
     this.clearCountdown();
     this.clearBattleTimers();
     const now = Date.now();
-    const secs = Math.max(8, Math.min(30, Math.round(secondsPerQuestion)));
+    const secs = Math.max(8, Math.min(45, Math.round(secondsPerQuestion)));
 
     const scores: Record<string, StageTriviaScore> = {};
     for (const p of this.state.players) {
@@ -1839,7 +1920,7 @@ export class StageRoom {
       return this.snapshot();
     }
     const now = Date.now();
-    const secs = Math.max(8, Math.min(30, Math.round(secondsPerQuestion)));
+    const secs = Math.max(8, Math.min(45, Math.round(secondsPerQuestion)));
     trv.index++;
     trv.revealed = false;
     trv.answers = {};
