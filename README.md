@@ -39,6 +39,8 @@ do in UQ shows up in the game. Full guides live on the [documentation site](http
 
 <p align="center">
   <img src="docs/screenshots/stage-tv-lobby.jpg" width="405" alt="Stage TV lobby">
+  <img src="docs/screenshots/stage-tv-modes.jpg" width="405" alt="Game mode select">
+  <img src="docs/screenshots/stage-tv-select.jpg" width="405" alt="Song select carousel">
   <img src="docs/screenshots/stage-tv-singing.jpg" width="405" alt="1v1 Pitch Duel">
   <img src="docs/screenshots/stage-tv-spotle-reveal.jpg" width="405" alt="Spotle trivia reveal">
   <img src="docs/screenshots/stage-tv-results.jpg" width="405" alt="Results with secret missions">

@@ -71,6 +71,7 @@ Open **Stage Settings → Audio & Mic Sync → Calibrate (5s)** to run an intera
      - **🙈 Blind Bars** — Periodically fades out the pitch guide bars mid-song so singers must rely on pitch memory while lyrics keep scrolling.
 
 <p align="center">
+  <img src="../../screenshots/stage-tv-modes.jpg" alt="Game mode select: Solos, Duets, 1v1 Pitch Duel, Song Battles and Party Mini-Games" width="420">
   <img src="../../screenshots/stage-tv-minigames.jpg" alt="Party mini-game picker" width="420">
   <img src="../../screenshots/stage-tv-spotle.jpg" alt="Spotle round: clues on the TV, guesses typed on phones" width="420">
   <img src="../../screenshots/stage-tv-spotle-reveal.jpg" alt="Spotle reveal with every guess marked right or wrong" width="420">
