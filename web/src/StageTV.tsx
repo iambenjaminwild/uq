@@ -22,7 +22,10 @@ import {
   type PitchReading,
 } from './stagePitch';
 import {
+  onTonyCaption,
   setNarratorEnabled,
+  setNarratorPrefs,
+  setNarratorVoiceOwner,
   speakTony,
   stopNarrator,
   TONY_QUIPS,
@@ -137,6 +140,31 @@ function StageAvatar({ name, avatar, avatarUrl, avatarFrame, size = 'md' }: {
 }
 
 type StageEngine = 'stage' | 'usdx';
+
+const TONY_SPEEDS: [number, string][] = [[0.85, 'Slow'], [1, 'Normal'], [1.15, 'Fast']];
+
+/** Subtitles for Tony's lines (Stage Settings → Tony Captions). */
+function TonyCaptionBar() {
+  const [cap, setCap] = useState<{ text: string; key: number } | null>(null);
+  useEffect(() => {
+    let timer = 0;
+    let n = 0;
+    const off = onTonyCaption(c => {
+      window.clearTimeout(timer);
+      if (!c) { setCap(null); return; }
+      setCap({ text: c.text, key: ++n });
+      timer = window.setTimeout(() => setCap(null), c.ms);
+    });
+    return () => { off(); window.clearTimeout(timer); };
+  }, []);
+  if (!cap) return null;
+  return (
+    <div className="stage-tony-caption" key={cap.key} role="status" aria-live="polite">
+      <span className="stage-tony-caption-name">🎙️ Tony</span>
+      <span>{cap.text}</span>
+    </div>
+  );
+}
 
 export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, renderUsdxLive }: {
   songs: Song[];
@@ -285,6 +313,30 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       setNarratorEnabled(stage.settings.narratorEnabled);
     }
   }, [stage?.settings?.narratorEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Only the newest TV window speaks as Tony, so pop-outs and second screens don't echo
+  useEffect(() => {
+    const sock = getSocket();
+    const claim = () => { sock.emit('stage:tv-claim'); };
+    const onVoice = (id: string | null) => setNarratorVoiceOwner(!id || id === sock.id);
+    sock.on('stage:tv-voice', onVoice);
+    sock.on('connect', claim);
+    if (sock.connected) claim();
+    return () => {
+      sock.emit('stage:tv-release');
+      sock.off('stage:tv-voice', onVoice);
+      sock.off('connect', claim);
+      setNarratorVoiceOwner(true);
+    };
+  }, []);
+
+  useEffect(() => {
+    setNarratorPrefs({
+      volume: stage?.settings?.narratorVolume ?? 1,
+      speed: stage?.settings?.narratorSpeed ?? 1,
+      captions: !!stage?.settings?.narratorCaptions,
+    });
+  }, [stage?.settings?.narratorVolume, stage?.settings?.narratorSpeed, stage?.settings?.narratorCaptions]);
 
   // Open TV Stage session and subscribe to live room state + UQ Party Queue
   useEffect(() => {
@@ -894,7 +946,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     const res = stage?.results;
     if (!res || stage?.phase !== 'results' || lastMissionRevealRef.current === res.finishedAt) return;
     lastMissionRevealRef.current = res.finishedAt;
-    if (!stage?.settings.narratorEnabled) return;
+    if (!stage?.settings.narratorEnabled && !stage?.settings.narratorCaptions) return;
     const reveals = res.entries.filter(e => e.mission).slice(0, 2);
     const pred = res.prediction;
     const offset = pred ? 4500 : 0;
@@ -907,7 +959,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       }, 6500));
     }
     return () => timers.forEach(t => window.clearTimeout(t));
-  }, [stage?.results, stage?.phase, stage?.settings.narratorEnabled]);
+  }, [stage?.results, stage?.phase, stage?.settings.narratorEnabled, stage?.settings.narratorCaptions]);
 
   // Results -> Dedicated Full-Screen "Up Next" Queue Screen (7.5s on pure Results, then 15s Up Next countdown!)
   const nextQueuedId = nextQueued?.item.songId ?? null;
@@ -1036,6 +1088,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   // Singing phase takes over the full TV screen
   if (stage.phase === 'singing' && playingSong) {
     return (
+      <>
+      <TonyCaptionBar />
       <StageSingingCanvas
         key={`${playingSong.id}:${stage.medley?.index ?? 0}`}
         song={playingSong}
@@ -1066,6 +1120,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         }}
         onExit={() => void api.stagePhase(stage.tournament ? 'bracket' : stage.mode === 'minigames' ? 'minigame-pick' : 'select')}
       />
+      </>
     );
   }
 
@@ -1081,6 +1136,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   return (
     <div className="stage-tv-root">
       <div className="stage-tv-glow" aria-hidden="true" />
+      <TonyCaptionBar />
       <audio ref={previewAudioRef} preload="auto" />
       <audio ref={triviaAudioRef} preload="auto" />
       {modeOpts && <ModeOptionsDrawer stage={stage} canEdit initialTab={modeOpts} onClose={() => setModeOpts(null)} />}
@@ -2969,6 +3025,51 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     onChange={e => void api.stageSettings({ narratorEnabled: e.target.checked })}
                   />
                 </label>
+
+                <label className="setting-row toggle">
+                  <div>
+                    <strong>Tony Captions</strong>
+                    <div className="muted small">Show Tony's lines as subtitles — works even with his voice off</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={!!stage.settings.narratorCaptions}
+                    onChange={e => void api.stageSettings({ narratorCaptions: e.target.checked })}
+                  />
+                </label>
+
+                <div className="setting-row">
+                  <div>
+                    <strong>Tony Voice Volume ({Math.round((stage.settings.narratorVolume ?? 1) * 100)}%)</strong>
+                    <div className="muted small">Separate from the music · 0% mutes Tony but keeps captions</div>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round((stage.settings.narratorVolume ?? 1) * 100)}
+                    onChange={e => void api.stageSettings({ narratorVolume: Number(e.target.value) / 100 })}
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <strong>Tony Speed</strong>
+                    <div className="muted small">How fast Tony talks</div>
+                  </div>
+                  <div className="chip-row">
+                    {TONY_SPEEDS.map(([v, l]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        className={`chip${(stage.settings.narratorSpeed ?? 1) === v ? ' active' : ''}`}
+                        onClick={() => void api.stageSettings({ narratorSpeed: v })}
+                      >
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
                 <label className="setting-row toggle">
                   <div>

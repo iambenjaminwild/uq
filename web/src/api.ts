@@ -441,6 +441,9 @@ export interface StageModeOptions {
 export interface StageSettings {
   modeOptions: StageModeOptions;
   narratorEnabled: boolean;
+  narratorCaptions?: boolean;
+  narratorVolume?: number;
+  narratorSpeed?: number;
   showIntroTutorial: boolean;
   modeVotingEnabled: boolean;
   micMonitorEnabled: boolean;

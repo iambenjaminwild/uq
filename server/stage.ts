@@ -117,6 +117,12 @@ export interface StageModeOptions {
 export interface StageSettings {
   modeOptions: StageModeOptions;
   narratorEnabled: boolean;
+  /** Show Tony's lines as subtitles on the TV (works even with his voice off) */
+  narratorCaptions: boolean;
+  /** Tony's voice volume 0–1, independent of music */
+  narratorVolume: number;
+  /** Tony's speaking speed multiplier (0.75–1.4) */
+  narratorSpeed: number;
   showIntroTutorial: boolean;
   modeVotingEnabled: boolean;
   micMonitorEnabled: boolean;
@@ -429,6 +435,9 @@ export function mergeModeOptions(cur: StageModeOptions, patch: any): StageModeOp
 const DEFAULT_STAGE_SETTINGS: StageSettings = {
   modeOptions: defaultModeOptions(),
   narratorEnabled: true,
+  narratorCaptions: false,
+  narratorVolume: 1,
+  narratorSpeed: 1,
   showIntroTutorial: true,
   modeVotingEnabled: false,
   micMonitorEnabled: false,
@@ -861,6 +870,13 @@ export class StageRoom {
     if (patch.modeOptions) this.state.settings.modeOptions = mergeModeOptions(this.state.settings.modeOptions, patch.modeOptions);
     const inPlay = this.state.phase === 'singing' || this.state.phase === 'countdown';
     if (patch.narratorEnabled !== undefined) this.state.settings.narratorEnabled = !!patch.narratorEnabled;
+    if (patch.narratorCaptions !== undefined) this.state.settings.narratorCaptions = !!patch.narratorCaptions;
+    if (typeof patch.narratorVolume === 'number' && Number.isFinite(patch.narratorVolume)) {
+      this.state.settings.narratorVolume = Math.max(0, Math.min(1, patch.narratorVolume));
+    }
+    if (typeof patch.narratorSpeed === 'number' && Number.isFinite(patch.narratorSpeed)) {
+      this.state.settings.narratorSpeed = Math.max(0.75, Math.min(1.4, patch.narratorSpeed));
+    }
     if (patch.micMonitorEnabled !== undefined) this.state.settings.micMonitorEnabled = !!patch.micMonitorEnabled;
     if (typeof patch.micMonitorVolume === 'number' && Number.isFinite(patch.micMonitorVolume)) {
       this.state.settings.micMonitorVolume = Math.max(0, Math.min(1, patch.micMonitorVolume));
