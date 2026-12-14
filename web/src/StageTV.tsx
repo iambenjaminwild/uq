@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { TEXT_SCALES, applyHighContrast, applyTextScale, restoreDeviceDisplay, saveTvDisplay, tvHighContrast, tvTextScale } from './a11y';
 import {
   api,
   cleanName,
@@ -146,6 +147,13 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   usdxRemote?: boolean;
   renderUsdxLive?: (onBack: () => void) => React.ReactNode;
 }) {
+  const [tvScale, setTvScale] = useState(tvTextScale);
+  const [tvContrast, setTvContrast] = useState(tvHighContrast);
+  useEffect(() => {
+    applyTextScale(tvScale, false);
+    applyHighContrast(tvContrast, false);
+  }, [tvScale, tvContrast]);
+  useEffect(() => restoreDeviceDisplay, []);
   const [stage, setStage] = useState<StageState | null>(null);
   const [usdxHiddenKey, setUsdxHiddenKey] = useState<string | null>(null);
   const [engineOverride, setEngineOverride] = useState<Record<string, StageEngine>>({});
@@ -1827,7 +1835,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   </div>
                 ) : (
                   <div className="stage-trivia-audio-viz">
-                    <div style={{ fontSize: 54 }}>🎵</div>
+                    <div style={{ fontSize: '3.375rem' }}>🎵</div>
                     <strong>{q.title}</strong>
                   </div>
                 )}
@@ -3048,6 +3056,37 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     type="checkbox"
                     checked={stage.settings.missionsEnabled ?? true}
                     onChange={e => void api.stageSettings({ missionsEnabled: e.target.checked })}
+                  />
+                </label>
+
+                <div className="setting-row">
+                  <div>
+                    <strong>TV Text Size</strong>
+                    <div className="muted small">Scales text on this screen only (saved on this TV)</div>
+                  </div>
+                  <div className="chip-row" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    {TEXT_SCALES.map(([v, l]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        className={`chip${tvScale === v ? ' active' : ''}`}
+                        onClick={() => { setTvScale(v); saveTvDisplay(v, tvContrast); }}
+                      >
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="setting-row toggle">
+                  <div>
+                    <strong>High Contrast</strong>
+                    <div className="muted small">White text and stronger borders on this screen</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={tvContrast}
+                    onChange={e => { setTvContrast(e.target.checked); saveTvDisplay(tvScale, e.target.checked); }}
                   />
                 </label>
 
