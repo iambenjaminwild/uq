@@ -506,7 +506,7 @@ function genRoomCode(): string {
 
 export function normArtist(s: string): string {
   return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-    .replace(/&/g, 'and').replace(/^the\s+/, '').replace(/[^\p{L}\p{N}]/gu, '');
+    .replace(/&/g, 'and').replace(/^the\s+/, '').replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 }
 
 /** A typed artist matches the full credit or the primary artist ("Elvis Presley" for "Elvis Presley vs JXL") */
