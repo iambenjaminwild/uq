@@ -7214,7 +7214,8 @@ html.a11y-contrast .stage-mo-label span {
 /* Tony captions (Stage TV) — top-centre so they never cover the lyric bar */
 .stage-tony-caption {
   position: fixed;
-  top: 84px;
+  /* over the header bar, so it never hides the game itself (clicks pass through) */
+  top: 10px;
   left: 50%;
   transform: translateX(-50%);
   max-width: min(78vw, 1100px);
@@ -7236,6 +7237,8 @@ html.a11y-contrast .stage-mo-label span {
   /* above the singing screen (85) and the close-miss clip (90) */
   z-index: 92;
 }
+/* singing: below the score cards, above the lanes */
+.stage-tony-caption.singing { top: 112px; }
 .stage-tony-caption-name {
   flex-shrink: 0;
   color: #facc15;
