@@ -85,6 +85,10 @@ export interface StageVerdict {
   id: number;
   text: string;
   cls: 'gold' | 'good' | 'ok' | 'meh' | 'bad' | 'p1' | 'p2' | 'p0';
+  /** 'callout' = big center banner (milestones); 'judge' = small per-phrase pop in the singer's lane */
+  kind?: 'callout' | 'judge';
+  playerId?: string;
+  tier?: 'perfect' | 'great' | 'good' | 'miss' | 'break';
 }
 
 export interface StageLiveScore {
@@ -103,6 +107,8 @@ export interface StageLiveScore {
   foldedPitch: number | null;
   hitting: boolean;
   hittingGolden: boolean;
+  /** Per-phrase judgement tallies (results screen) */
+  judges: { perfect: number; great: number; good: number; miss: number };
 }
 
 /** Octave-invariant semitone distance (0..6) — matches USDX pitch evaluation. */
@@ -221,6 +227,7 @@ interface PlayerScorerState {
   hitting: boolean;
   hittingGolden: boolean;
   lastEvalS: number;
+  judges: { perfect: number; great: number; good: number; miss: number };
 }
 
 /**
@@ -260,6 +267,7 @@ export class StageScorer {
       hitting: false,
       hittingGolden: false,
       lastEvalS: -1,
+      judges: { perfect: 0, great: 0, good: 0, miss: 0 },
     }));
   }
 
@@ -357,11 +365,29 @@ export class StageScorer {
           st.lineBonusEarned += perPhraseMax * bonusFrac;
         }
 
-        if (acc >= 0.7) {
-          st.streak++;
-          if (st.streak > st.maxStreak) st.maxStreak = st.streak;
-        } else if (phTicks > 0) {
-          st.streak = 0;
+        if (phTicks > 0) {
+          if (acc >= 0.7) {
+            st.streak++;
+            if (st.streak > st.maxStreak) st.maxStreak = st.streak;
+          } else {
+            if (st.streak >= 3) {
+              this.onVerdict?.({ id: Date.now() + ph.index + 7, text: 'streak lost', cls: 'meh', kind: 'judge', playerId: st.singer.playerId, tier: 'break' });
+            }
+            st.streak = 0;
+          }
+          const tier: NonNullable<StageVerdict['tier']> = acc >= 0.94 ? 'perfect' : acc >= 0.82 ? 'great' : acc >= 0.7 ? 'good' : 'miss';
+          if (tier === 'perfect') st.judges.perfect++;
+          else if (tier === 'great') st.judges.great++;
+          else if (tier === 'good') st.judges.good++;
+          else st.judges.miss++;
+          this.onVerdict?.({
+            id: Date.now() + ph.index,
+            text: tier === 'perfect' ? 'PERFECT' : tier === 'great' ? 'GREAT' : tier === 'good' ? 'GOOD' : 'MISS',
+            cls: 'ok',
+            kind: 'judge',
+            playerId: st.singer.playerId,
+            tier,
+          });
         }
 
         this.lastPhraseAccByPlayer.set(st.singer.playerId, { idx: ph.index, acc, golden: goldenHit });
@@ -422,6 +448,7 @@ export class StageScorer {
         foldedPitch: st.foldedPitch,
         hitting: st.hitting,
         hittingGolden: st.hittingGolden,
+        judges: { ...st.judges },
       };
     });
   }
@@ -438,6 +465,7 @@ export class StageScorer {
       total: sc.total,
       accuracy: sc.accuracy,
       maxStreak: sc.maxStreak,
+      judges: { ...sc.judges },
       rating: ratingForScore(sc.total),
     }));
   }

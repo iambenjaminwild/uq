@@ -2228,6 +2228,26 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                   🏆 {stage.results.tournamentWinnerName} advances!
                 </div>
               ) : null}
+              <button
+                type="button"
+                className="btn small"
+                style={{ marginBottom: 10 }}
+                onClick={() => {
+                  const r = stage.results!;
+                  const mine = [...r.entries].sort((a, b) => b.total - a.total).find(e => e.playerId === me?.id);
+                  const text = `🎤 UQ Stage: ${r.title} — ${r.artist}\n` +
+                    (mine ? `I scored ${mine.total.toLocaleString()} pts (${mine.accuracy}%, best streak ${mine.maxStreak}×)${mine.rating ? ` — ${mine.rating}` : ''}!` : 'Come play!');
+                  if (navigator.share) {
+                    void navigator.share({ title: 'UQ Stage', text }).catch(() => {});
+                  } else {
+                    void navigator.clipboard?.writeText(text);
+                    setQueuedNotice('Score copied — paste it anywhere!');
+                    window.setTimeout(() => setQueuedNotice(''), 2500);
+                  }
+                }}
+              >
+                <i className="bi bi-share-fill" /> Share my score
+              </button>
               <div className="stage-phone-scores">
                 {[...stage.results.entries].sort((a, b) => b.total - a.total).map(e => (
                   <div key={e.playerId}>

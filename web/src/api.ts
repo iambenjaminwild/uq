@@ -510,6 +510,7 @@ export interface StageResultEntry {
   total: number;
   accuracy: number;
   maxStreak: number;
+  judges?: { perfect: number; great: number; good: number; miss: number };
   rating: string;
   bonus?: number;
   mission?: StageMission | null;

@@ -132,6 +132,7 @@ export function StageSingingCanvas({
   const [posS, setPosS] = useState(0);
   const [durS, setDurS] = useState(0);
   const [verdict, setVerdict] = useState<StageVerdict | null>(null);
+  const judgePopsRef = useRef<Map<string, { text: string; tier: string; at: number }>>(new Map());
   const [videoCompat, setVideoCompat] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
   const [reactions, setReactions] = useState<{ id: number; emoji: string; x: number }[]>([]);
@@ -296,6 +297,10 @@ export function StageSingingCanvas({
           track2: tracks.track2,
           difficulty: modeOptions?.singing.noFail ? 'easy' : difficulty,
           onVerdict: v => {
+            if (v.kind === 'judge' && v.playerId) {
+              judgePopsRef.current.set(v.playerId, { text: v.text, tier: v.tier ?? 'good', at: performance.now() });
+              return;
+            }
             setVerdict(v);
             window.setTimeout(() => setVerdict(cur => (cur?.id === v.id ? null : cur)), 2600);
           },
@@ -975,6 +980,38 @@ export function StageSingingCanvas({
                 evalT,
                 nowPerf,
               );
+
+              // Per-phrase judgement word ("PERFECT"/"GREAT"/"GOOD"/"MISS"/streak lost) — quick scale pop in the lane
+              const jp = judgePopsRef.current.get(displaySinger.playerId);
+              if (jp) {
+                const age = nowPerf - jp.at;
+                if (age > 950) judgePopsRef.current.delete(displaySinger.playerId);
+                else {
+                  const t = Math.min(1, age / 240);
+                  const scale = 0.55 + 0.6 * (1 - Math.pow(1 - t, 3)); // overshoot then settle
+                  const alpha = age > 700 ? Math.max(0, 1 - (age - 700) / 250) : 1;
+                  const jy = idx * (laneH + gap) + laneH / 2;
+                  const jx = W - 110;
+                  const col = jp.tier === 'perfect' ? '#facc15'
+                    : jp.tier === 'great' ? '#4ade80'
+                    : jp.tier === 'good' ? '#38bdf8'
+                    : jp.tier === 'break' ? 'rgba(226,232,240,.75)'
+                    : '#f87171';
+                  ctx.save();
+                  ctx.globalAlpha = alpha;
+                  ctx.translate(jx, jy);
+                  ctx.scale(scale, scale);
+                  ctx.font = `italic 900 ${Math.max(22, laneH * 0.24)}px system-ui, sans-serif`;
+                  ctx.textAlign = 'center';
+                  ctx.textBaseline = 'middle';
+                  ctx.strokeStyle = 'rgba(0,0,0,.65)';
+                  ctx.lineWidth = 5;
+                  ctx.strokeText(jp.tier === 'break' ? '💔 streak lost' : jp.text, 0, 0);
+                  ctx.fillStyle = col;
+                  ctx.fillText(jp.tier === 'break' ? '💔 streak lost' : jp.text, 0, 0);
+                  ctx.restore();
+                }
+              }
             });
 
             // Render & update golden star burst particles
@@ -1043,7 +1080,7 @@ export function StageSingingCanvas({
   }, [chart, singers, song.id, localMicRef, finishOnce, isDuet, isHeadToHead, triggerGoldenRush]);
 
   // Active & next lyric phrases (supports split P1/P2/Both duets), instrumental interval countdown, and Duet "Up Next" turn alert
-  const { activeLyricRows, nextPhrase, instrumentalBreak, turnAlert } = useMemo(() => {
+  const { activeLyricRows, nextPhrase, instrumentalBreak, turnAlert, leadIn } = useMemo(() => {
     type LyricRow = {
       key: string;
       phrase: StagePhrase;
@@ -1184,7 +1221,12 @@ export function StageSingingCanvas({
       }
     }
 
-    return { activeLyricRows: rows, nextPhrase: next, instrumentalBreak: inst, turnAlert: alert };
+    // Karaoke lead-in: light up dots during the last ~3.5s before the next sung line
+    const leadIn = earliestNextS != null && earliestNextS - posS <= 3.5 && earliestNextS - posS > 0.05
+      ? { leftS: earliestNextS - posS, lit: Math.min(3, Math.max(1, Math.ceil((3.5 - (earliestNextS - posS)) / (3.5 / 3)))) }
+      : null;
+
+    return { activeLyricRows: rows, nextPhrase: next, instrumentalBreak: inst, turnAlert: alert, leadIn };
   }, [posS, chart, singers, isDuet, isHeadToHead]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const coverUrl = song.hasCover ? mediaUrl(song.id, 'cover') : song.hasBackground ? mediaUrl(song.id, 'background') : null;
@@ -1284,10 +1326,18 @@ export function StageSingingCanvas({
                     {isDuet && <em className="stage-part-mini">P{sc.part}</em>} {sc.name}
                   </span>
                   <span className="stage-score-sub">
-                    {sc.accuracy}%{sc.streak >= 2 ? ` · 🔥${sc.streak}` : ''}
+                    {sc.accuracy}%
                   </span>
                 </div>
                 <strong className="stage-score-num">{sc.total.toLocaleString()}</strong>
+                {sc.streak >= 3 && (
+                  <span
+                    className={`stage-streak-badge${sc.streak >= 10 ? ' t4' : sc.streak >= 8 ? ' t3' : sc.streak >= 5 ? ' t2' : ' t1'}`}
+                    title={`${sc.streak}-line streak`}
+                  >
+                    🔥×{sc.streak}
+                  </span>
+                )}
               </div>
             );
           })}
@@ -1514,6 +1564,11 @@ export function StageSingingCanvas({
 
       {/* Bottom Karaoke Word-by-Word Lyrics Bar */}
       <footer className={`stage-lyrics-stage${lyricsHidden ? ' finish-lyric-blank' : ''}${activeTwist?.kind === 'golden-rush' ? ' golden-rush' : ''}`}>
+        {leadIn && (
+          <div className="stage-lyric-leadin" aria-label="Next line starting">
+            {[1, 2, 3].map(d => <span key={d} className={`lead-dot${leadIn.lit >= d ? ' lit' : ''}`} />)}
+          </div>
+        )}
         {instrumentalBreak ? (
           <div className="stage-lyric-next stage-lyric-inst">
             🎵 No vocals right now — enjoy the instrumental! Up next: <em>{activeLyricRows[0]?.phrase.text || '…'}</em>

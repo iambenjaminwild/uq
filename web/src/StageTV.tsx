@@ -225,6 +225,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [latencyMs, setLatencyMs] = useState(() => Number(localStorage.getItem('uq-stage-latency') ?? 80) || 80);
   const [carouselVidCompat, setCarouselVidCompat] = useState(false);
   const [carouselVidErr, setCarouselVidErr] = useState(false);
+  const [resultsRevealT, setResultsRevealT] = useState(1); // 0→1 count-up for the results screen
   const [previewMuted, setPreviewMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [introSeen, setIntroSeen] = useState(false);
@@ -1064,6 +1065,23 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   }, [stage?.phase, showUpNextScreen, queueAutoSecs, queueAutoPaused, nextQueued, launchNextQueuedSong]);
 
   const [tonyPickSpinning, setTonyPickSpinning] = useState(false);
+  // Staggered results reveal: numbers count up, then stars, then fun awards
+  const resultsFinishedAt = stage?.results?.finishedAt;
+  useEffect(() => {
+    if (!resultsFinishedAt) return;
+    setResultsRevealT(0);
+    const t0 = performance.now();
+    let raf = 0;
+    const tick = () => {
+      const t = Math.min(1, (performance.now() - t0) / 1100);
+      setResultsRevealT(t);
+      if (t < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [resultsFinishedAt]);
+  const resultsStep = resultsRevealT >= 1 ? 2 : resultsRevealT >= 0.72 ? 1 : 0;
+
   const narratorPickSong = () => {
     if (!playableSongs.length || tonyPickSpinning) return;
     setTonyPickSpinning(true);
@@ -2879,36 +2897,76 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             </div>
           ) : null}
 
+          {(() => {
+            const entries = [...stage.results.entries].sort((a, b) => b.total - a.total);
+            // Fun awards — a reason to cheer even when you didn't top the board
+            const awards = new Map<string, string[]>();
+            const grant = (pid: string | undefined, label: string) => {
+              if (!pid) return;
+              awards.set(pid, [...(awards.get(pid) ?? []), label]);
+            };
+            const bestStreak = Math.max(0, ...entries.map(e => e.maxStreak));
+            if (bestStreak >= 3) grant(entries.find(e => e.maxStreak === bestStreak)?.playerId, '🔥 Longest Streak');
+            const bestGolden = Math.max(0, ...entries.map(e => e.goldenScore));
+            if (bestGolden > 0) grant(entries.find(e => e.goldenScore === bestGolden)?.playerId, '✨ Golden Touch');
+            const bestAcc = Math.max(0, ...entries.map(e => e.accuracy));
+            if (bestAcc > 0) grant(entries.find(e => e.accuracy === bestAcc)?.playerId, '🎯 Sharpshooter');
+            const bestBonus = Math.max(0, ...entries.map(e => e.bonus ?? 0));
+            if (bestBonus > 0) grant(entries.find(e => (e.bonus ?? 0) === bestBonus)?.playerId, '🎉 Crowd Favourite');
+            const ease = 1 - Math.pow(1 - resultsRevealT, 2.2);
+            return (
           <div className="stage-results-grid">
-            {[...stage.results.entries]
-              .sort((a, b) => b.total - a.total)
+            {entries
               .map((entry, idx, arr) => {
                 const winner = arr.length > 1 && idx === 0 && entry.total > (arr[1]?.total ?? -1);
+                const stars = entry.accuracy >= 90 ? 5 : entry.accuracy >= 75 ? 4 : entry.accuracy >= 55 ? 3 : entry.accuracy >= 35 ? 2 : entry.accuracy > 0 ? 1 : 0;
+                const shown = Math.round(entry.total * ease);
+                const j = entry.judges;
                 return (
                   <div
                     key={entry.playerId}
-                    className={`stage-result-card${winner ? ' winner' : ''}`}
+                    className={`stage-result-card${winner ? ' winner podium' : ''}`}
                     style={{ '--pcol': entry.color } as React.CSSProperties}
                   >
                     {winner && <div className="stage-winner-crown">👑 WINNER</div>}
                     <div className="stage-result-head">
+                      <span className={`stage-rank-badge${idx === 0 ? ' gold' : ''}`}>#{idx + 1}</span>
                       <StageAvatar name={entry.name} avatar={entry.avatar} avatarUrl={entry.avatarUrl} avatarFrame={entry.avatarFrame} size="lg" />
                       <div>
                         <h3>{entry.name}</h3>
-                        <span className="stage-rating-tier">{entry.rating}</span>
+                        {resultsStep >= 1
+                          ? <span className="stage-rating-tier stage-rating-pop">{entry.rating}</span>
+                          : <span className="stage-rating-tier" style={{ opacity: 0 }}>{entry.rating}</span>}
                       </div>
-                      <strong className="stage-result-total">{entry.total.toLocaleString()}</strong>
+                      <strong className="stage-result-total">{shown.toLocaleString()}</strong>
                     </div>
+                    {stars > 0 && (
+                      <div className={`stage-star-row${resultsStep >= 1 ? ' show' : ''}`}>
+                        {[1, 2, 3, 4, 5].map(i => (
+                          <span key={i} className={`stage-star${i <= stars ? ' lit' : ''}`} style={{ transitionDelay: `${i * 90}ms` }}>★</span>
+                        ))}
+                      </div>
+                    )}
                     <div className="stage-result-bar">
-                      <div className="stage-result-bar-fill" style={{ width: `${Math.min(100, entry.total / 100)}%` }} />
+                      <div className="stage-result-bar-fill" style={{ width: `${Math.min(100, shown / 100)}%` }} />
                     </div>
                     <div className="stage-result-stats">
-                      <span>Notes: <strong>{entry.noteScore.toLocaleString()}</strong></span>
-                      <span>Golden: <strong>+{entry.goldenScore.toLocaleString()}</strong></span>
-                      <span>Line Bonus: <strong>+{entry.lineBonus.toLocaleString()}</strong></span>
-                      {entry.accuracy > 0 && <span>Accuracy: <strong>{entry.accuracy}%</strong></span>}
+                      <span>Accuracy: <strong>{entry.accuracy}%</strong></span>
                       <span>Best Streak: <strong>🔥 {entry.maxStreak}</strong></span>
+                      {j && (
+                        <>
+                          <span className="judge perfect">Perfect: <strong>{j.perfect}</strong></span>
+                          <span className="judge great">Great: <strong>{j.great}</strong></span>
+                          <span className="judge good">Good: <strong>{j.good}</strong></span>
+                          <span className="judge miss">Miss: <strong>{j.miss}</strong></span>
+                        </>
+                      )}
                     </div>
+                    {resultsStep >= 2 && (awards.get(entry.playerId)?.length ?? 0) > 0 && (
+                      <div className="stage-fun-awards">
+                        {awards.get(entry.playerId)!.map(a => <span key={a} className="stage-fun-award">{a}</span>)}
+                      </div>
+                    )}
                     {(entry.mission || (entry.bonus ?? 0) > 0) && (
                       <div className={`stage-mission-reveal${entry.mission?.done ? ' done' : entry.mission ? ' failed' : ''}`}>
                         {entry.mission && (
@@ -2923,6 +2981,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 );
               })}
           </div>
+            );
+          })()}
 
           <div className="stage-results-actions">
             {stage.tournament ? (
