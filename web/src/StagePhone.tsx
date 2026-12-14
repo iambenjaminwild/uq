@@ -113,6 +113,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   const [micGain, setMicGain] = useState(() => Number(localStorage.getItem('uq-phone-gain') ?? (ios ? 2.2 : 1.2)) || (ios ? 2.2 : 1.2));
   const [micGate, setMicGate] = useState(() => Number(localStorage.getItem('uq-phone-gate') ?? (ios ? 0.008 : 0.011)) || 0.01);
   const [micLatency, setMicLatency] = useState(() => Number(localStorage.getItem('uq-phone-lat') ?? 0) || 0);
+  const [micSyncNote, setMicSyncNote] = useState<string | null>(null);
   const [showMicTweaks, setShowMicTweaks] = useState(false);
   const [micErr, setMicErr] = useState('');
   const [pitch, setPitch] = useState<PitchReading>(EMPTY_PITCH);
@@ -197,11 +198,22 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       window.setTimeout(() => setPhoneSurprise(cur => (cur?.endsAt === endsAt ? null : cur)), dur);
     };
     sock.on('stage:twist', onTwist);
+    const onMicSync = (m: { playerId?: string; latencyMs?: number }) => {
+      if (!m?.playerId || m.playerId !== myId || typeof m.latencyMs !== 'number') return;
+      const v = Math.max(-150, Math.min(450, Math.round(m.latencyMs)));
+      setMicLatency(v);
+      localStorage.setItem('uq-phone-lat', String(v));
+      setMicSyncNote(`TV calibration set your sync offset to ${v}ms`);
+      try { navigator.vibrate?.(80); } catch { /* unsupported */ }
+      window.setTimeout(() => setMicSyncNote(null), 6000);
+    };
+    sock.on('stage:mic-sync', onMicSync);
     return () => {
       sock.off('stage:state', onState);
       sock.off('party', onParty);
       sock.off('stage:live', onLive);
       sock.off('stage:twist', onTwist);
+      sock.off('stage:mic-sync', onMicSync);
     };
   }, [myId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -978,10 +990,12 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                     <label className="field">
                       <span>Sync Offset ({micLatency} ms)</span>
                       <input
-                        type="range" min={-150} max={250} step={10} value={micLatency}
+                        type="range" min={-150} max={450} step={10} value={micLatency}
                         onChange={e => { const v = Number(e.target.value); setMicLatency(v); localStorage.setItem('uq-phone-lat', String(v)); }}
                       />
+                      <span className="muted small">Scoring late on you? Increase — the TV&apos;s clap test (Settings → Audio &amp; Mic Sync) can set this automatically.</span>
                     </label>
+                    {micSyncNote && <div className="notice success" style={{ marginTop: 6 }}>{micSyncNote}</div>}
                   </div>
                 )}
                 {micErr && <div className="notice error">{micErr}</div>}

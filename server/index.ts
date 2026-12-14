@@ -5982,8 +5982,18 @@ io.on('connection', socket => {
       midi: typeof msg.midi === 'number' && Number.isFinite(msg.midi) ? msg.midi : null,
       clarity: typeof msg.clarity === 'number' ? Math.max(0, Math.min(1, msg.clarity)) : 0,
       rms: typeof msg.rms === 'number' ? Math.max(0, Math.min(1, msg.rms)) : 0,
-      latencyMs: typeof msg.latencyMs === 'number' && Number.isFinite(msg.latencyMs) ? Math.max(-250, Math.min(350, msg.latencyMs)) : 0,
+      latencyMs: typeof msg.latencyMs === 'number' && Number.isFinite(msg.latencyMs) ? Math.max(-150, Math.min(450, msg.latencyMs)) : 0,
       t: now,
+    });
+  });
+
+  // UQ Stage: TV calibration wizard pushes a measured sync offset back to a phone mic
+  socket.on('stage:mic-sync', (msg: { playerId?: string; latencyMs?: number }) => {
+    if (!msg?.playerId || typeof msg.latencyMs !== 'number' || !Number.isFinite(msg.latencyMs)) return;
+    io.emit('stage:mic-sync', {
+      playerId: String(msg.playerId).slice(0, 48),
+      latencyMs: Math.max(-150, Math.min(450, Math.round(msg.latencyMs))),
+      at: Date.now(),
     });
   });
 

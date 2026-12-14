@@ -239,6 +239,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const calBeatTimesRef = useRef<number[]>([]);
   const calCollectedRef = useRef<number[]>([]);
   const calLastPeakRef = useRef(0);
+  const calPhonePlayerRef = useRef<string | null>(null);
+  const calPhoneHitRef = useRef(false);
+  const calUsbHitRef = useRef(false);
+  const [calViaPhone, setCalViaPhone] = useState(false);
   const [queueAutoPaused, setQueueAutoPaused] = useState(false);
   const [showUpNextScreen, setShowUpNextScreen] = useState(false);
 
@@ -598,6 +602,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     calBeatTimesRef.current = [];
     calCollectedRef.current = [];
     calLastPeakRef.current = 0;
+    calPhonePlayerRef.current = null;
+    calPhoneHitRef.current = false;
+    calUsbHitRef.current = false;
+    setCalViaPhone(false);
     setCalSamples([]);
     setCalResultMs(null);
     setCalBeat(0);
@@ -606,25 +614,31 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     const TOTAL_BEATS = 8;
     let beatIdx = 0;
 
-    const recordImpulse = (nowPerf: number) => {
-      if (nowPerf - calLastPeakRef.current < 280) return;
+    const recordImpulse = (nowPerf: number): boolean => {
+      if (nowPerf - calLastPeakRef.current < 280) return false;
       const beats = calBeatTimesRef.current;
-      if (!beats.length) return;
-      // Match against the most recent beat click
+      if (!beats.length) return false;
+      // Match against the most recent beat click — phone/cast chains can run 300-550ms,
+      // so the window must cover nearly a full beat spacing (600ms) before deltas alias.
       const lastBeat = beats[beats.length - 1];
       const delta = nowPerf - lastBeat;
-      if (delta >= 10 && delta <= 380) {
+      if (delta >= 8 && delta <= 555) {
         calLastPeakRef.current = nowPerf;
         calCollectedRef.current.push(Math.round(delta));
         setCalSamples([...calCollectedRef.current]);
+        return true;
       }
+      return false;
     };
 
     const sock = getSocket();
-    const onPhonePitch = (msg: { rms?: number }) => {
+    const onPhonePitch = (msg: { playerId?: string; rms?: number }) => {
       if (calSource === 'usb') return;
       if (typeof msg?.rms === 'number' && msg.rms > 0.08) {
-        recordImpulse(performance.now());
+        if (recordImpulse(performance.now())) {
+          calPhoneHitRef.current = true;
+          if (msg.playerId) calPhonePlayerRef.current = String(msg.playerId);
+        }
       }
     };
     sock.on('stage:pitch', onPhonePitch);
@@ -634,7 +648,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       const r1 = localMicRef.current[0]?.rms ?? 0;
       const r2 = localMicRef.current[1]?.rms ?? 0;
       if (Math.max(r1, r2) > 0.09) {
-        recordImpulse(performance.now());
+        if (recordImpulse(performance.now())) calUsbHitRef.current = true;
       }
     }, 16);
 
@@ -648,10 +662,22 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
           const vals = [...calCollectedRef.current].sort((a, b) => a - b);
           if (vals.length >= 2) {
             const med = vals[Math.floor(vals.length / 2)];
-            const clamped = Math.max(0, Math.min(250, Math.round(med / 5) * 5));
+            const clamped = Math.max(0, Math.min(480, Math.round(med / 5) * 5));
             setCalResultMs(clamped);
-            setLatencyMs(clamped);
-            localStorage.setItem('uq-stage-latency', String(clamped));
+            // Measured through a phone mic → the offset belongs to that phone (on top of the
+            // shared TV baseline), not to the global USB/output offset — writing it to the
+            // global would double-correct USB singers and over-shift everyone else.
+            const viaPhone = calSource === 'phone'
+              || (calSource === 'auto' && calPhoneHitRef.current && !calUsbHitRef.current);
+            if (viaPhone && calPhonePlayerRef.current) {
+              setCalViaPhone(true);
+              const baseline = Number(localStorage.getItem('uq-stage-latency')) || latencyMs;
+              const extra = Math.max(-150, Math.min(450, clamped - baseline));
+              getSocket().emit('stage:mic-sync', { playerId: calPhonePlayerRef.current, latencyMs: extra });
+            } else {
+              setLatencyMs(clamped);
+              localStorage.setItem('uq-stage-latency', String(clamped));
+            }
           } else {
             setCalResultMs(-1);
           }
@@ -3206,7 +3232,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 <input
                   type="range"
                   min={-200}
-                  max={300}
+                  max={500}
                   step={10}
                   value={latencyMs}
                   onChange={e => {
@@ -3215,6 +3241,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     localStorage.setItem('uq-stage-latency', String(v));
                   }}
                 />
+                <span className="muted small">Vocals scoring late? Increase. Lyrics feeling early? Decrease. Shifts scoring AND lyric timing together — run the clap test below to auto-set it.</span>
               </label>
 
               {micErr && <div className="notice error">{micErr}</div>}
@@ -3623,7 +3650,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
               {calResultMs !== null && calResultMs >= 0 && (
                 <div className="stage-cal-result ok">
-                  <i className="bi bi-check-circle-fill" /> Calibrated &amp; saved: <strong>{calResultMs}ms</strong>!
+                  <i className="bi bi-check-circle-fill" /> {calViaPhone
+                    ? <>Phone mic measured <strong>{calResultMs}ms</strong> — offset sent to {stage?.players.find(p => p.id === calPhonePlayerRef.current)?.name ?? 'that phone'}&apos;s sync setting</>
+                    : <>Calibrated &amp; saved: <strong>{calResultMs}ms</strong>!</>}
                 </div>
               )}
               {calResultMs === -1 && (

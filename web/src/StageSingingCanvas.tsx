@@ -883,7 +883,20 @@ export function StageSingingCanvas({
           }
         }
 
-        const liveScores = scorerRef.current.tick(evalT, pitchMap);
+        // Per-singer mic lag: a phone's own capture+network offset (reported with each pitch
+        // packet, user- or wizard-calibrated) shifts ONLY that singer's scoring window earlier,
+        // on top of the shared TV output offset already in evalT — laggy phones aren't
+        // scored against lyrics they've already sung past.
+        const lagMap = new Map<string, number>();
+        for (const s of singers) {
+          const micSrc = activeRelay && s.part === 1 ? activeRelay : s;
+          const pid = activeRelay && s.part === 1 ? activeRelay.id : s.playerId;
+          if (micSrc.micMode !== 'phone') continue;
+          const pm = phonePitchRef.current.get(pid);
+          if (pm && pm.latencyMs) lagMap.set(s.playerId, Math.max(-0.4, Math.min(0.5, pm.latencyMs / 1000)));
+        }
+
+        const liveScores = scorerRef.current.tick(evalT, pitchMap, lagMap);
 
         // Auto Golden Rush: a singer on a hot streak, or the song's finale — not random mid-song
         if (!goldenAutoFiredRef.current && !rushStartRef.current && chartEnd > 30) {

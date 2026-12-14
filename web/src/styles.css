@@ -1875,6 +1875,7 @@ html { background: var(--bg); }
   white-space: pre-wrap; word-break: break-word;
 }
 .notice.err { border-color: color-mix(in srgb, var(--bad) 45%, transparent); color: #ff9096; background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.notice.success { border-color: color-mix(in srgb, var(--good, #34d399) 45%, transparent); color: #7ef0c0; background: color-mix(in srgb, var(--good, #34d399) 10%, transparent); }
 
 .offline-bar {
   display: flex; align-items: center; justify-content: center; gap: 8px;

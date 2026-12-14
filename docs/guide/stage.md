@@ -51,6 +51,8 @@ Guests scan the TV's QR code or open `/#play` and enter the room code. The phone
 Open **Stage Settings → Audio & Mic Sync → Calibrate (5s)** to run an interactive 8-beat rhythm/clap test:
 - Plays 8 crisp metronome clicks while listening for claps or taps on your **USB Mic**, **Phone Mic**, or **Auto (both)**.
 - Measures your exact median round-trip mic latency in milliseconds and saves it automatically — no more guessing ±25ms!
+- **Phone mics get their own offset.** If the claps were heard through a phone mic, the measured value is pushed over the air to that phone's **Sync Offset** slider (it vibrates and shows a confirmation) instead of overwriting the shared TV offset — phone lag is then applied per-singer in scoring, so a laggy phone is never judged against lyrics it already passed.
+- Casting chains can run half a second or more; the wizard measures up to ~550ms. Prefer a manual nudge? The **Mic Latency Compensation** slider (−200ms to +500ms) sits right above the wizard and shifts scoring *and* lyric timing together — increase when vocals score late, decrease when lyrics feel early.
 
 ---
 

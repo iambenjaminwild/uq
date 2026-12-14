@@ -277,9 +277,13 @@ export class StageScorer {
 
   /**
    * Evaluate one frame at media timestamp `posS` given each player's current MIDI pitch.
+   * `lagSByPlayerId` optionally shifts each player's scoring window earlier — used to
+   * compensate per-singer mic lag (e.g. a phone's own capture+network offset) so laggy
+   * mics aren't scored against notes they already passed.
    */
-  tick(posS: number, pitchByPlayerId: Map<string, number | null>): StageLiveScore[] {
+  tick(mediaPosS: number, pitchByPlayerId: Map<string, number | null>, lagSByPlayerId?: Map<string, number>): StageLiveScore[] {
     for (const st of this.states) {
+      const posS = Math.max(0, mediaPosS - (lagSByPlayerId?.get(st.singer.playerId) ?? 0));
       const prevS = st.lastEvalS >= 0 ? Math.max(posS - 0.08, Math.min(posS, st.lastEvalS)) : Math.max(0, posS - 0.02);
       const dt = Math.max(0, posS - prevS);
       st.lastEvalS = posS;
