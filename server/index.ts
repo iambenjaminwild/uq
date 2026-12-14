@@ -1455,7 +1455,8 @@ app.post('/api/library-videos/fetch', requirePin, (req, res) => {
   res.json({ ok: true, queued: targets.length });
 });
 
-function ytdlpVideo(ytid: string, outBase: string): Promise<string | null> {
+/** `section` (e.g. "*23-30") downloads only that part of the video */
+function ytdlpVideo(ytid: string, outBase: string, section?: string): Promise<string | null> {
   return new Promise((resolve) => {
     const child = spawn('yt-dlp', [
       // prefer browser-universal 720p H.264 + AAC merged to mp4; fall back gracefully
@@ -1463,6 +1464,7 @@ function ytdlpVideo(ytid: string, outBase: string): Promise<string | null> {
       '--merge-output-format', 'mp4',
       '--no-playlist', '--newline', '--no-progress', '--no-warnings',
       '-o', `${outBase}.%(ext)s`,
+      ...(section ? ['--download-sections', section, '--force-keyframes-at-cuts'] : []),
       `https://www.youtube.com/watch?v=${ytid}`,
     ], { stdio: 'ignore' });
     child.on('close', async (code) => {
@@ -5181,6 +5183,32 @@ app.patch('/api/stage/settings', (req, res) => {
 
 /** ElevenLabs natural male voice TTS for Tony Treble with disk caching (free-plan friendly). */
 const TTS_CACHE_DIR = path.join(UQ_DATA_DIR, '.ultraqueue-tts-cache');
+
+/** Spotle close-miss clip: downloaded once (7 s section) and played from disk, never streamed from YouTube */
+const CLOSE_MISS_CLIP = { ytid: '5HDgGzI0Pb8', section: '*23-30' };
+const CLOSE_MISS_FILE = path.join(TTS_CACHE_DIR, `closemiss-${CLOSE_MISS_CLIP.ytid}.mp4`);
+let closeMissJob: Promise<void> | null = null;
+let closeMissFailedAt = 0;
+function ensureCloseMissClip(): void {
+  if (fs.existsSync(CLOSE_MISS_FILE) || closeMissJob || Date.now() - closeMissFailedAt < 10 * 60_000) return;
+  closeMissJob = (async () => {
+    fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
+    const got = await ytdlpVideo(CLOSE_MISS_CLIP.ytid, path.join(TTS_CACHE_DIR, `closemiss-${CLOSE_MISS_CLIP.ytid}.part`), CLOSE_MISS_CLIP.section);
+    if (got) fs.renameSync(got, CLOSE_MISS_FILE);
+    else {
+      closeMissFailedAt = Date.now();
+      console.warn('[stage] close-miss clip download failed; retrying in 10 min');
+    }
+  })().catch(e => {
+    closeMissFailedAt = Date.now();
+    console.warn('[stage] close-miss clip:', e);
+  }).finally(() => { closeMissJob = null; });
+}
+app.get('/api/stage/closemiss-clip', (_req, res) => {
+  if (fs.existsSync(CLOSE_MISS_FILE)) return res.sendFile(CLOSE_MISS_FILE);
+  ensureCloseMissClip();
+  res.status(404).json({ error: 'Close-miss clip is still downloading' });
+});
 app.post('/api/stage/narrator-tts', async (req, res) => {
   const apiKey = getElevenLabsApiKey();
   if (!apiKey) return res.status(503).json({ error: 'ElevenLabs API key not configured' });
@@ -6048,6 +6076,7 @@ syncUsdxPlayers();
 server.listen(config.port, config.host, () => {
   console.log(`USDX Companion listening on http://localhost:${config.port}`);
   console.log(`On your LAN, open http://<this-pc-ip>:${config.port}`);
+  ensureCloseMissClip();
 });
 
 // Optional TLS listener — point UQ_TLS_CERT/UQ_TLS_KEY at a cert (e.g.

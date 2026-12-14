@@ -196,6 +196,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [calResultMs, setCalResultMs] = useState<number | null>(null);
   const [calSource, setCalSource] = useState<'auto' | 'usb' | 'phone'>('auto');
   const [triviaCloseMissClip, setTriviaCloseMissClip] = useState<{ answer: string; at: number } | null>(null);
+  // only show the clip once UQ has it on disk (it is downloaded, never streamed)
+  const closeMissReady = useRef(false);
+  useEffect(() => {
+    if (stage?.phase !== 'trivia') return;
+    let live = true;
+    fetch('/api/stage/closemiss-clip', { method: 'HEAD' })
+      .then(r => { if (live) closeMissReady.current = r.ok; })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [stage?.phase]);
   const [triviaAudioBlocked, setTriviaAudioBlocked] = useState(false);
   const [audioInputs, setAudioInputs] = useState<AudioInputInfo[]>([]);
   const [mic1Device, setMic1Device] = useState(() => localStorage.getItem('uq-stage-mic1') ?? 'default');
@@ -475,7 +485,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       const correctCount = answers.filter(a => a.correct).length;
       const closeGuess = q.kind === 'spotle' && answers.some(a => a.close);
       playTriviaReveal(correctCount > 0);
-      if (closeGuess && stage?.settings.modeOptions?.trivia.closeMissClip !== false) {
+      if (closeGuess && closeMissReady.current && stage?.settings.modeOptions?.trivia.closeMissClip !== false) {
         triviaAudioRef.current?.pause();
         const at = Date.now();
         setTriviaCloseMissClip({ answer: q.options[q.correctIdx], at });
@@ -1989,11 +1999,12 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     </button>
                   </div>
                   <div className="stage-closemiss-frame">
-                    <iframe
-                      title="Close Miss Clip"
-                      src="https://www.youtube.com/embed/5HDgGzI0Pb8?start=23&end=30&autoplay=1&rel=0&controls=0&modestbranding=1"
-                      allow="autoplay; encrypted-media"
-                      allowFullScreen
+                    <video
+                      src="/api/stage/closemiss-clip"
+                      autoPlay
+                      playsInline
+                      onEnded={() => setTriviaCloseMissClip(null)}
+                      onError={() => setTriviaCloseMissClip(null)}
                     />
                   </div>
                   <div className="stage-closemiss-foot">
