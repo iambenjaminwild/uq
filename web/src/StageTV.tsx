@@ -29,6 +29,8 @@ import {
   speakTony,
   stopNarrator,
   isNarratorVoiceOwner,
+  isTonySpeaking,
+  prefetchTony,
   INTRO_VIDEO_LINES,
   TONY_QUIPS,
 } from './stageNarrator';
@@ -144,6 +146,7 @@ function StageAvatar({ name, avatar, avatarUrl, avatarFrame, size = 'md' }: {
 type StageEngine = 'stage' | 'usdx';
 
 const TONY_SPEEDS: [number, string][] = [[0.85, 'Slow'], [1, 'Normal'], [1.15, 'Fast']];
+const INTRO_SOUNDS = [['video', 'Video soundtrack'], ['library', 'Song from library'], ['muted', 'Tony only']] as const;
 
 /** Subtitles for Tony's lines (Stage Settings → Tony Captions). */
 function TonyCaptionBar({ singing = false }: { singing?: boolean }) {
@@ -329,7 +332,15 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   useEffect(() => {
     const sock = getSocket();
     const claim = () => { sock.emit('stage:tv-claim'); };
-    const onVoice = (id: string | null) => setNarratorVoiceOwner(!id || id === sock.id);
+    const onVoice = (id: string | null) => {
+      const owner = !id || id === sock.id;
+      setNarratorVoiceOwner(owner);
+      // a playing intro hands its sound over with Tony's voice
+      const v = introVideoRef.current;
+      if (v) v.muted = !owner || introSoundRef.current !== 'video';
+      const m = introMusicRef.current;
+      if (m) { if (owner) void m.play().catch(() => {}); else m.pause(); }
+    };
     sock.on('stage:tv-voice', onVoice);
     sock.on('connect', claim);
     if (sock.connected) claim();
@@ -1045,18 +1056,53 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   }, [stage?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const introSpoken = useRef(new Set<number>());
+  const introVideoRef = useRef<HTMLVideoElement | null>(null);
+  const introMusicRef = useRef<HTMLAudioElement | null>(null);
+  const introSoundRef = useRef<'video' | 'muted' | 'library'>('video');
+  introSoundRef.current = stage?.settings?.introSound ?? 'video';
+  const songsRef = useRef(songs);
+  songsRef.current = songs;
   const finishIntro = () => {
     setIntroSeen(true);
     stopNarrator();
     if (stage?.phase === 'intro') void api.stagePhase('mode-select');
   };
+  const finishIntroRef = useRef(finishIntro);
+  finishIntroRef.current = finishIntro;
   const startIntroVideo = useCallback((v: HTMLVideoElement | null) => {
-    if (!v) return;
+    if (!v) {
+      introMusicRef.current?.pause();
+      introMusicRef.current = null;
+      introVideoRef.current = null;
+      return;
+    }
+    introVideoRef.current = v;
     introSpoken.current = new Set();
     stopNarrator();
-    // only the window with Tony's voice plays the soundtrack, so pop-out windows don't echo
-    v.muted = !isNarratorVoiceOwner();
-    v.play().catch(() => { v.muted = true; void v.play().catch(() => {}); });
+    INTRO_VIDEO_LINES.forEach(l => prefetchTony(l.text));
+    // only the window with Tony's voice plays sound, so pop-out windows don't echo
+    const owner = isNarratorVoiceOwner();
+    const sound = introSoundRef.current;
+    v.muted = !owner || sound !== 'video';
+    if (owner && sound === 'library') {
+      const pool = songsRef.current.filter(s => s.hasAudio);
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      if (pick) {
+        const a = new Audio(mediaUrl(pick.id, 'audio'));
+        a.volume = 0.9;
+        a.onloadedmetadata = () => {
+          if (Number.isFinite(a.duration) && a.duration > 35) {
+            try { a.currentTime = Math.min(50, a.duration * 0.28); } catch { /* ignore */ }
+          }
+        };
+        introMusicRef.current = a;
+        void a.play().catch(() => {});
+      }
+    }
+    v.play().catch(() => {
+      v.muted = true;
+      void v.play().catch(() => finishIntroRef.current());
+    });
   }, []);
   const introVideoTick = (v: HTMLVideoElement) => {
     const t = v.currentTime;
@@ -1066,9 +1112,15 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         speakTony(l.text, l.mood);
       }
     });
-    // duck the soundtrack while Tony talks
+    // duck the intro sound while Tony talks, including when his line starts late
     const tonyOn = !!stage?.settings.narratorEnabled && (stage?.settings.narratorVolume ?? 1) > 0;
-    v.volume = tonyOn && INTRO_VIDEO_LINES.some(l => t >= l.at && t < l.until) ? 0.3 : 0.9;
+    const vol = tonyOn && (isTonySpeaking() || INTRO_VIDEO_LINES.some(l => t >= l.at && t < l.until)) ? 0.3 : 0.9;
+    v.volume = vol;
+    if (introMusicRef.current) {
+      introMusicRef.current.volume = vol;
+      // fade the song out with the video's outro
+      if (Number.isFinite(v.duration) && v.duration - t < 4) introMusicRef.current.volume = vol * Math.max(0, (v.duration - t) / 4);
+    }
   };
 
   const proceedFromLobby = () => {
@@ -3093,6 +3145,25 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     onChange={e => void api.stageSettings({ songPreviewEnabled: e.target.checked })}
                   />
                 </label>
+
+                <div className="setting-row">
+                  <div>
+                    <strong>Intro Sound</strong>
+                    <div className="muted small">What plays under Tony during the intro video</div>
+                  </div>
+                  <div className="chip-row">
+                    {INTRO_SOUNDS.map(([v, l]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        className={`chip${(stage.settings.introSound ?? 'video') === v ? ' active' : ''}`}
+                        onClick={() => void api.stageSettings({ introSound: v })}
+                      >
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
                 <label className={`setting-row toggle${inPlay ? ' setting-locked' : ''}`}>
                   <div>

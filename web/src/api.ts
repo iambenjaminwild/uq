@@ -446,6 +446,8 @@ export interface StageSettings {
   narratorCaptions?: boolean;
   narratorVolume?: number;
   narratorSpeed?: number;
+  /** What plays under Tony in the intro video */
+  introSound?: 'video' | 'muted' | 'library';
   showIntroTutorial: boolean;
   modeVotingEnabled: boolean;
   micMonitorEnabled: boolean;

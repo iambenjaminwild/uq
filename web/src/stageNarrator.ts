@@ -76,6 +76,17 @@ export function isNarratorVoiceOwner() {
   return voiceOwner;
 }
 
+/** True while Tony's audio (ElevenLabs or Web Speech) is actually playing */
+export function isTonySpeaking() {
+  if (activeAudio && !activeAudio.paused) return true;
+  return typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking;
+}
+
+/** Warm the voice cache so a timed line starts on cue */
+export function prefetchTony(text: string) {
+  if (enabled && voiceOwner && voiceVolume > 0) void fetchElevenLabsAudio(text);
+}
+
 export function stopNarrator() {
   speakSeq++;
   emitCaption(null);

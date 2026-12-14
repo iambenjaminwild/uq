@@ -57,7 +57,7 @@ Open **Stage Settings → Audio & Mic Sync → Calibrate (5s)** to run an intera
 ## Flow, Game Modes & 5 Party Mini-Games
 
 1. **Lobby** — Dedicated to player joining, avatar customisation, **My Career & Avatar Frames**, and mic checks.
-2. **Opening Intro Video** *(toggleable)* — A one-minute full-screen UQ Stage intro video, with **Tony Treble** voicing over the quiet parts of the soundtrack (the music dips while he talks). It plays on the TV after the lobby and moves on to Mode Select when it ends; **Skip intro** jumps straight there. Only the window with Tony's voice plays the sound, so pop-out windows don't echo.
+2. **Opening Intro Video** *(toggleable)* — A one-minute full-screen UQ Stage intro video, with **Tony Treble** voicing over the quiet parts of the soundtrack (the music dips while he talks). It plays on the TV after the lobby and moves on to Mode Select when it ends; **Skip intro** jumps straight there. Only the window with Tony's voice plays the sound, so pop-out windows don't echo. **Intro Sound** (Stage Settings and UQ Settings → Stage) picks what plays under Tony: the **Video soundtrack**, a random **Song from library**, or **Tony only** (video muted).
 3. **Game Mode Select** — Browse animated clipart mode cards horizontally, or turn on **Game Mode Voting** in Settings so phones vote together:
    - **One at a Time (Solos)** — Classic solo spotlight with live pitch bars, golden notes & audience reactions.
    - **Duets Only** — Split **P1 / P2 / Both** vocal lanes with dimmed resting lanes and animated **"GET READY [Name] — Your turn in 3…2…1!"** callouts before a singer's line enters.
