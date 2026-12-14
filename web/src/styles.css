@@ -5151,8 +5151,8 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   background: rgba(10, 8, 22, 0.9);
 }
 .stage-trivia-audio-viz {
-  width: 280px;
-  height: 280px;
+  width: 320px;
+  min-height: 280px;
   border-radius: 24px;
   background: linear-gradient(145deg, rgba(199, 34, 107, 0.28), rgba(108, 63, 214, 0.34));
   border: 2px solid rgba(255, 92, 168, 0.45);
@@ -7261,7 +7261,7 @@ html.a11y-contrast .stage-mo-label span {
   image-rendering: pixelated;
 }
 .stage-trivia-reveal-art {
-  width: min(34vh, 300px); height: min(34vh, 300px);
+  width: min(26vh, 268px); height: min(26vh, 268px);
   object-fit: cover; border-radius: 16px;
   box-shadow: 0 16px 40px rgba(0,0,0,.5);
 }
@@ -7441,7 +7441,7 @@ html.a11y-contrast .stage-mo-label span {
 
 
 /* ---------- trivia reveal polish ---------- */
-.stage-trivia-video-box.big video { max-height: 52vh; }
+.stage-trivia-video-box.big { max-width: 640px; }
 .stage-trivia-video-watch {
   display: flex; align-items: center; justify-content: center;
   font-size: 1.3rem; font-weight: 800; color: var(--muted);
