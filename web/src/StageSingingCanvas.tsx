@@ -991,7 +991,11 @@ export function StageSingingCanvas({
                   const scale = 0.55 + 0.6 * (1 - Math.pow(1 - t, 3)); // overshoot then settle
                   const alpha = age > 700 ? Math.max(0, 1 - (age - 700) / 250) : 1;
                   const jy = idx * (laneH + gap) + laneH / 2;
-                  const jx = W - 110;
+                  const jfont = Math.max(22, laneH * 0.24);
+                  ctx.font = `italic 900 ${jfont}px system-ui, sans-serif`;
+                  const jtxt = jp.tier === 'break' ? '💔 streak lost' : jp.text;
+                  const jtw = ctx.measureText(jtxt).width;
+                  const jx = Math.max(jtw / 2 + 16, Math.min(W * 0.86, W - jtw / 2 - 18));
                   const col = jp.tier === 'perfect' ? '#facc15'
                     : jp.tier === 'great' ? '#4ade80'
                     : jp.tier === 'good' ? '#38bdf8'
@@ -1001,14 +1005,13 @@ export function StageSingingCanvas({
                   ctx.globalAlpha = alpha;
                   ctx.translate(jx, jy);
                   ctx.scale(scale, scale);
-                  ctx.font = `italic 900 ${Math.max(22, laneH * 0.24)}px system-ui, sans-serif`;
                   ctx.textAlign = 'center';
                   ctx.textBaseline = 'middle';
                   ctx.strokeStyle = 'rgba(0,0,0,.65)';
                   ctx.lineWidth = 5;
-                  ctx.strokeText(jp.tier === 'break' ? '💔 streak lost' : jp.text, 0, 0);
+                  ctx.strokeText(jtxt, 0, 0);
                   ctx.fillStyle = col;
-                  ctx.fillText(jp.tier === 'break' ? '💔 streak lost' : jp.text, 0, 0);
+                  ctx.fillText(jtxt, 0, 0);
                   ctx.restore();
                 }
               }

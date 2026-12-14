@@ -1277,13 +1277,17 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             )}
             {trv.revealed && myAns?.close && (
               <div className="stage-phone-match-pill hot" style={{ textAlign: 'center' }}>
-                🔥 So close — {myAns.guess} has the same genre and era!
+                🔥 So close — {q.kind === 'year' ? 'just a couple of years off!' : `${myAns.guess} has the same genre and era!`}
               </div>
             )}
 
-            {q.kind === 'spotle' ? (
+            {q.kind === 'spotle' || q.kind === 'cover' ? (
               !myAns && !trv.revealed && (
                 <SpotleGuess songs={songs} onGuess={g => void api.stageTriviaGuess(me.id, me.name, g)} />
+              )
+            ) : q.kind === 'year' ? (
+              !myAns && !trv.revealed && (
+                <YearGuess songs={songs} onGuess={g => void api.stageTriviaGuess(me.id, me.name, g)} />
               )
             ) : (
               <div className="stage-phone-trivia-grid">
@@ -2441,6 +2445,38 @@ function AvatarDrawModal({ color, onDone, onClose }: { color: string; onDone: (u
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Release-year guess: slide to a year, lock it in — closer earns more points. */
+function YearGuess({ songs, onGuess }: { songs: Song[]; onGuess: (year: string) => void }) {
+  const { min, max } = useMemo(() => {
+    const cur = new Date().getFullYear();
+    const ys = songs
+      .map(s => parseInt(s.year || '', 10))
+      .filter(y => Number.isFinite(y) && y >= 1900 && y <= cur + 1);
+    if (!ys.length) return { min: 1955, max: cur };
+    return { min: Math.floor(Math.min(...ys) / 5) * 5, max: Math.ceil(Math.max(...ys) / 5) * 5 };
+  }, [songs]);
+  const [year, setYear] = useState(() => Math.round((min + max) / 2));
+  const [touched, setTouched] = useState(false);
+  return (
+    <div className="stage-year-guess">
+      <div className={`stage-year-num${touched ? '' : ' hint'}`}>{year}</div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        value={year}
+        onChange={e => { setYear(Number(e.target.value)); setTouched(true); }}
+        aria-label="Pick a release year"
+      />
+      <div className="stage-year-bounds"><span>{min}</span><span>{max}</span></div>
+      <button type="button" className="stage-big-btn" onClick={() => onGuess(String(year))}>
+        <i className="bi bi-lock-fill" /> Lock in {year}
+      </button>
+      <div className="muted small" style={{ textAlign: 'center' }}>Closer = more points!</div>
     </div>
   );
 }

@@ -2291,30 +2291,56 @@ export class StageRoom {
     const trv = this.state.trivia;
     if (this.state.phase !== 'trivia' || !trv || trv.revealed || trv.finished) return this.snapshot();
     const q = trv.questions[trv.index];
-    if (!q || q.kind === 'spotle' || optionIdx < 0 || optionIdx >= q.options.length) return this.snapshot();
+    if (!q || q.kind === 'spotle' || q.kind === 'cover' || q.kind === 'year' || optionIdx < 0 || optionIdx >= q.options.length) return this.snapshot();
     return this.lockTriviaAnswer(playerId, name, { optionIdx, correct: optionIdx === q.correctIdx });
   }
 
-  /** Spotle: free-text artist guess. `close` (same genre and era) is worked out by the caller from the library. */
+  /** Free-text answers: Spotle (artist), Album Art (artist or title), Release Year (proximity-scored). */
   submitTriviaGuess(playerId: string, name: string, guess: string, close: boolean): StageState {
     const trv = this.state.trivia;
     if (this.state.phase !== 'trivia' || !trv || trv.revealed || trv.finished) return this.snapshot();
     const q = trv.questions[trv.index];
     const text = String(guess || '').trim().slice(0, 80);
-    if (!q || q.kind !== 'spotle' || !text) return this.snapshot();
-    const correct = artistGuessMatches(text, q.options[q.correctIdx]);
-    return this.lockTriviaAnswer(playerId, name, {
-      optionIdx: correct ? q.correctIdx : -1,
-      correct,
-      guess: text,
-      close: !correct && close,
-    });
+    if (!q || !text) return this.snapshot();
+    if (q.kind === 'spotle') {
+      const correct = artistGuessMatches(text, q.options[q.correctIdx]);
+      return this.lockTriviaAnswer(playerId, name, {
+        optionIdx: correct ? q.correctIdx : -1,
+        correct,
+        guess: text,
+        close: !correct && close,
+      });
+    }
+    if (q.kind === 'cover') {
+      const correct = artistGuessMatches(text, q.artist) || artistGuessMatches(text, q.title);
+      return this.lockTriviaAnswer(playerId, name, {
+        optionIdx: correct ? q.correctIdx : -1,
+        correct,
+        guess: text,
+      });
+    }
+    if (q.kind === 'year') {
+      const y = parseInt(text, 10);
+      const want = parseInt(q.options[q.correctIdx], 10);
+      if (!Number.isFinite(y) || !Number.isFinite(want)) return this.snapshot();
+      const dist = Math.abs(y - want);
+      // Full marks dead on; partial credit sliding to 0 at 15 years off
+      const frac = Math.max(0, 1 - dist / 15);
+      return this.lockTriviaAnswer(playerId, name, {
+        optionIdx: -1,
+        correct: dist === 0,
+        guess: text,
+        close: dist > 0 && dist <= 3,
+        pointsFrac: frac,
+      });
+    }
+    return this.snapshot();
   }
 
   private lockTriviaAnswer(
     playerId: string,
     name: string,
-    ans: { optionIdx: number; correct: boolean; guess?: string; close?: boolean },
+    ans: { optionIdx: number; correct: boolean; guess?: string; close?: boolean; pointsFrac?: number },
   ): StageState {
     const trv = this.state.trivia!;
     const pid = String(playerId || '').trim() || `anon-${Date.now()}`;
@@ -2345,11 +2371,14 @@ export class StageRoom {
     if (correct) {
       sc.streak++;
       sc.correctCount++;
-      // Up to 1,000 pts per question + small streak bonus
-      points = Math.round(500 + 500 * leftFrac + Math.min(200, (sc.streak - 1) * 75));
-      sc.score += points;
     } else {
       sc.streak = 0;
+    }
+    // Up to 1,000 pts per question + small streak bonus; year guesses scale by proximity
+    const frac = ans.pointsFrac ?? (correct ? 1 : 0);
+    if (frac > 0) {
+      points = Math.round(frac * (500 + 500 * leftFrac)) + (correct ? Math.min(200, (sc.streak - 1) * 75) : 0);
+      sc.score += points;
     }
 
     trv.answers[pid] = { ...ans, at: now, points };

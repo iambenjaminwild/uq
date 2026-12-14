@@ -1957,7 +1957,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             <div className="stage-trivia-stage">
               <div className="stage-trivia-clue">
                 {q.kind === 'video' && q.hasVideo ? (
-                  <div className="stage-trivia-video-box">
+                  <div className={`stage-trivia-video-box${!trv.revealed && progress < 0.25 ? ' big' : ''}`}>
                     <video
                       key={q.id}
                       src={mediaUrl(q.songId, 'video')}
@@ -2049,12 +2049,13 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 )}
               </div>
 
-              {q.kind === 'spotle' ? (
+              {q.kind === 'spotle' || q.kind === 'cover' || q.kind === 'year' ? (
                 <div className="stage-spotle-guesses">
                   {!trv.revealed ? (
                     <>
                       <div className="stage-spotle-typehint">
-                        <i className="bi bi-keyboard" /> Type your guess on your phone · {answerCount} locked in
+                        <i className="bi bi-keyboard" />{' '}
+                        {q.kind === 'year' ? 'Slide to a year on your phone' : 'Type your guess on your phone'} · {answerCount} locked in
                       </div>
                       {(() => {
                         const guesses = Object.entries(trv.answers)
@@ -2074,7 +2075,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     </>
                   ) : (
                     <>
-                      <div className="stage-spotle-answer">✓ {q.options[q.correctIdx]}</div>
+                      <div className="stage-spotle-answer">
+                        ✓ {q.kind === 'year' ? q.options[q.correctIdx] : q.kind === 'cover' ? `${q.artist} — ${q.title}` : q.options[q.correctIdx]}
+                      </div>
                       <div className="stage-spotle-guess-list">
                         {Object.entries(trv.answers).map(([pid, a]) => (
                           <span key={pid} className={`stage-spotle-guess-chip${a.correct ? ' correct' : a.close ? ' close' : ''}`}>
@@ -2086,6 +2089,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       </div>
                     </>
                   )}
+                </div>
+              ) : q.kind === 'video' && !trv.revealed && progress < 0.25 ? (
+                <div className="stage-trivia-video-watch">
+                  🎬 Watch the clip — answer options incoming…
                 </div>
               ) : (
                 <div className={`stage-trivia-options${q.kind === 'truefalse' ? ' tf-grid' : ''}`}>
@@ -2101,10 +2108,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       >
                         <span className="stage-trivia-letter">{optLetters[idx]}</span>
                         <span className="stage-trivia-opt-txt">{opt}</span>
-                        {trv.revealed && (
+                        {trv.revealed && (isCorrect || picks > 0) && (
                           <span className="stage-trivia-tally">
                             {isCorrect && '✓ '}
-                            {picks}
+                            {picks > 0 ? picks : ''}
                           </span>
                         )}
                       </div>

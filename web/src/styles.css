@@ -7261,7 +7261,7 @@ html.a11y-contrast .stage-mo-label span {
   image-rendering: pixelated;
 }
 .stage-trivia-reveal-art {
-  width: min(30vh, 240px); height: min(30vh, 240px);
+  width: min(34vh, 300px); height: min(34vh, 300px);
   object-fit: cover; border-radius: 16px;
   box-shadow: 0 16px 40px rgba(0,0,0,.5);
 }
@@ -7438,3 +7438,22 @@ html.a11y-contrast .stage-mo-label span {
   background: rgba(250,204,21,.14); border: 1px solid rgba(250,204,21,.45);
   color: #fde68a;
 }
+
+
+/* ---------- trivia reveal polish ---------- */
+.stage-trivia-video-box.big video { max-height: 52vh; }
+.stage-trivia-video-watch {
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1.3rem; font-weight: 800; color: var(--muted);
+  min-height: 120px;
+}
+
+
+/* ---------- release-year slider ---------- */
+.stage-year-guess { display: flex; flex-direction: column; gap: 10px; padding: 8px 4px; }
+.stage-year-num { font-size: 2.6rem; font-weight: 900; text-align: center; font-variant-numeric: tabular-nums; }
+.stage-year-num.hint { color: var(--muted); }
+.stage-year-guess input[type=range] { width: 100%; accent-color: var(--accent, #ec4899); height: 34px; }
+.stage-year-bounds { display: flex; justify-content: space-between; color: var(--muted); font-size: .8rem; }
+
+.stage-trivia-audio-viz { display: flex; flex-direction: column; align-items: center; gap: 10px; }
