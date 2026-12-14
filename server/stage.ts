@@ -1886,7 +1886,7 @@ export class StageRoom {
         winnerAvatar: accW.avatar,
         winnerAvatarUrl: accW.avatarUrl,
         winnerAvatarFrame: accW.avatarFrame,
-        statLabel: `${Math.round(accW.bestAccuracy * 100)}% peak accuracy`,
+        statLabel: `${Math.round(accW.bestAccuracy)}% peak accuracy`,
       });
 
       // 2. Golden Note Magnet (most golden bonus pts)
@@ -2102,7 +2102,7 @@ export class StageRoom {
         goldenScore: 0,
         lineBonus: 0,
         total: sc.total,
-        accuracy: 0.85,
+        accuracy: 85,
         maxStreak: 0,
         rating: sc.total >= 20000 ? 'Medley Legend' : sc.total >= 12000 ? 'Mashup Star' : 'Party Rocker',
       }));

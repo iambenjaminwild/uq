@@ -482,9 +482,9 @@ export const TONY_QUIPS = {
   ]),
 
   awardIntro: (totalSongs: number) => pickFresh('awardIntro', [
-    `What a night! ${totalSongs} unforgettable songs, and now it's time for the UQ Stage Party Awards!`,
-    `Roll out the red carpet! After ${totalSongs} tracks, let's hand out tonight's golden trophies!`,
-    `Envelope please! ${totalSongs} performances later, here come your official UQ Stage Party Awards!`,
+    `What a night! ${totalSongs} unforgettable song${totalSongs === 1 ? '' : 's'}, and now it's time for the UQ Stage Party Awards!`,
+    `Roll out the red carpet! After ${totalSongs} track${totalSongs === 1 ? '' : 's'}, let's hand out tonight's golden trophies!`,
+    `Envelope please! ${totalSongs} performance${totalSongs === 1 ? '' : 's'} later, here come your official UQ Stage Party Awards!`,
   ]),
 
   awardWinner: (title: string, winnerName: string, statLabel: string) => pickFresh(`award-${title}`, [
