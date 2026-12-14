@@ -7167,6 +7167,7 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   top: 10px;
   left: 50%;
   transform: translateX(-50%);
+  width: max-content;
   max-width: min(78vw, 1100px);
   display: flex;
   align-items: baseline;
