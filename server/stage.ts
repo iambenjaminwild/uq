@@ -128,6 +128,8 @@ export interface StageSettings {
   narratorVolume: number;
   /** Tony's speaking speed multiplier (0.75–1.4) */
   narratorSpeed: number;
+  /** What plays under Tony in the intro video: its own soundtrack, nothing, or a random library song */
+  introSound: 'video' | 'muted' | 'library';
   showIntroTutorial: boolean;
   modeVotingEnabled: boolean;
   micMonitorEnabled: boolean;
@@ -443,6 +445,7 @@ const DEFAULT_STAGE_SETTINGS: StageSettings = {
   narratorCaptions: false,
   narratorVolume: 1,
   narratorSpeed: 1,
+  introSound: 'video',
   showIntroTutorial: true,
   modeVotingEnabled: false,
   micMonitorEnabled: false,
@@ -903,6 +906,7 @@ export class StageRoom {
     if (typeof patch.narratorSpeed === 'number' && Number.isFinite(patch.narratorSpeed)) {
       this.state.settings.narratorSpeed = Math.max(0.75, Math.min(1.4, patch.narratorSpeed));
     }
+    if (patch.introSound === 'video' || patch.introSound === 'muted' || patch.introSound === 'library') this.state.settings.introSound = patch.introSound;
     if (patch.micMonitorEnabled !== undefined) this.state.settings.micMonitorEnabled = !!patch.micMonitorEnabled;
     if (typeof patch.micMonitorVolume === 'number' && Number.isFinite(patch.micMonitorVolume)) {
       this.state.settings.micMonitorVolume = Math.max(0, Math.min(1, patch.micMonitorVolume));

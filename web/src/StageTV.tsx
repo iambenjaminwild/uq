@@ -28,6 +28,10 @@ import {
   setNarratorVoiceOwner,
   speakTony,
   stopNarrator,
+  isNarratorVoiceOwner,
+  isTonySpeaking,
+  prefetchTony,
+  INTRO_VIDEO_LINES,
   TONY_QUIPS,
 } from './stageNarrator';
 import { playAwardFanfare, playCalibrationClick, playCountdownTick, playResultsFanfare, playTriviaReveal } from './stageSfx';
@@ -142,6 +146,7 @@ function StageAvatar({ name, avatar, avatarUrl, avatarFrame, size = 'md' }: {
 type StageEngine = 'stage' | 'usdx';
 
 const TONY_SPEEDS: [number, string][] = [[0.85, 'Slow'], [1, 'Normal'], [1.15, 'Fast']];
+const INTRO_SOUNDS = [['video', 'Video soundtrack'], ['library', 'Song from library'], ['muted', 'Tony only']] as const;
 
 /** Subtitles for Tony's lines (Stage Settings → Tony Captions). */
 function TonyCaptionBar({ singing = false }: { singing?: boolean }) {
@@ -221,7 +226,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [carouselVidErr, setCarouselVidErr] = useState(false);
   const [previewMuted, setPreviewMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [introStep, setIntroStep] = useState(0);
   const [introSeen, setIntroSeen] = useState(false);
 
   const [party, setParty] = useState<PartyState | null>(null);
@@ -328,7 +332,15 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   useEffect(() => {
     const sock = getSocket();
     const claim = () => { sock.emit('stage:tv-claim'); };
-    const onVoice = (id: string | null) => setNarratorVoiceOwner(!id || id === sock.id);
+    const onVoice = (id: string | null) => {
+      const owner = !id || id === sock.id;
+      setNarratorVoiceOwner(owner);
+      // a playing intro hands its sound over with Tony's voice
+      const v = introVideoRef.current;
+      if (v) v.muted = !owner || introSoundRef.current !== 'video';
+      const m = introMusicRef.current;
+      if (m) { if (owner) void m.play().catch(() => {}); else m.pause(); }
+    };
     sock.on('stage:tv-voice', onVoice);
     sock.on('connect', claim);
     if (sock.connected) claim();
@@ -615,30 +627,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     return () => window.clearInterval(idleTimer);
   }, [stage?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Tony Treble: Opening Intro Tutorial auto-sequence
-  useEffect(() => {
-    if (stage?.phase !== 'intro') return;
-    const lines = TONY_QUIPS.introTutorial();
-    setIntroStep(0);
-    speakTony(lines[0], 'intro');
-    const t1 = window.setTimeout(() => {
-      setIntroStep(1);
-      speakTony(lines[1], 'intro');
-    }, 4200);
-    const t2 = window.setTimeout(() => {
-      setIntroStep(2);
-      speakTony(lines[2], 'cheer');
-    }, 8800);
-    const t3 = window.setTimeout(() => {
-      setIntroSeen(true);
-      void api.stagePhase('mode-select');
-    }, 13_200);
-    return () => {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-      window.clearTimeout(t3);
-    };
-  }, [stage?.phase]);
 
   // 2-Stage Song Start: Animated Spotlight Intro (Tony Treble speaks uninterrupted) -> 3-2-1 Countdown SFX
   const countdownNum = stage?.countdownEndsAt
@@ -1067,6 +1055,74 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     if (stage.mode === 'duets') setTvSinger2Id(pls[(cur + 2) % pls.length].id);
   }, [stage?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const introSpoken = useRef(new Set<number>());
+  const introVideoRef = useRef<HTMLVideoElement | null>(null);
+  const introMusicRef = useRef<HTMLAudioElement | null>(null);
+  const introSoundRef = useRef<'video' | 'muted' | 'library'>('video');
+  introSoundRef.current = stage?.settings?.introSound ?? 'video';
+  const songsRef = useRef(songs);
+  songsRef.current = songs;
+  const finishIntro = () => {
+    setIntroSeen(true);
+    stopNarrator();
+    if (stage?.phase === 'intro') void api.stagePhase('mode-select');
+  };
+  const finishIntroRef = useRef(finishIntro);
+  finishIntroRef.current = finishIntro;
+  const startIntroVideo = useCallback((v: HTMLVideoElement | null) => {
+    if (!v) {
+      introMusicRef.current?.pause();
+      introMusicRef.current = null;
+      introVideoRef.current = null;
+      return;
+    }
+    introVideoRef.current = v;
+    introSpoken.current = new Set();
+    stopNarrator();
+    INTRO_VIDEO_LINES.forEach(l => prefetchTony(l.text));
+    // only the window with Tony's voice plays sound, so pop-out windows don't echo
+    const owner = isNarratorVoiceOwner();
+    const sound = introSoundRef.current;
+    v.muted = !owner || sound !== 'video';
+    if (owner && sound === 'library') {
+      const pool = songsRef.current.filter(s => s.hasAudio);
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      if (pick) {
+        const a = new Audio(mediaUrl(pick.id, 'audio'));
+        a.volume = 0.9;
+        a.onloadedmetadata = () => {
+          if (Number.isFinite(a.duration) && a.duration > 35) {
+            try { a.currentTime = Math.min(50, a.duration * 0.28); } catch { /* ignore */ }
+          }
+        };
+        introMusicRef.current = a;
+        void a.play().catch(() => {});
+      }
+    }
+    v.play().catch(() => {
+      v.muted = true;
+      void v.play().catch(() => finishIntroRef.current());
+    });
+  }, []);
+  const introVideoTick = (v: HTMLVideoElement) => {
+    const t = v.currentTime;
+    INTRO_VIDEO_LINES.forEach((l, i) => {
+      if (t >= l.at && t < l.until && !introSpoken.current.has(i)) {
+        introSpoken.current.add(i);
+        speakTony(l.text, l.mood);
+      }
+    });
+    // duck the intro sound while Tony talks, including when his line starts late
+    const tonyOn = !!stage?.settings.narratorEnabled && (stage?.settings.narratorVolume ?? 1) > 0;
+    const vol = tonyOn && (isTonySpeaking() || INTRO_VIDEO_LINES.some(l => t >= l.at && t < l.until)) ? 0.3 : 0.9;
+    v.volume = vol;
+    if (introMusicRef.current) {
+      introMusicRef.current.volume = vol;
+      // fade the song out with the video's outro
+      if (Number.isFinite(v.duration) && v.duration - t < 4) introMusicRef.current.volume = vol * Math.max(0, (v.duration - t) / 4);
+    }
+  };
+
   const proceedFromLobby = () => {
     if (stage?.settings?.showIntroTutorial && !introSeen) {
       void api.stagePhase('intro');
@@ -1463,48 +1519,21 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         </main>
       )}
 
-      {/* PHASE 1B: ANIMATED TONY TREBLE INTRO TUTORIAL */}
+      {/* PHASE 1B: OPENING INTRO VIDEO WITH TONY'S VOICEOVER */}
       {stage.phase === 'intro' && (
-        <main className="stage-intro-wrap">
-          <div className="stage-intro-card">
-            <div className="stage-tony-badge">
-              <span className="stage-tony-avatar">🎙️</span>
-              <div>
-                <strong>TONY TREBLE</strong>
-                <span>YOUR STAGE HOST</span>
-              </div>
-            </div>
-            <div className="stage-intro-steps">
-              <div className={`stage-intro-step${introStep === 0 ? ' active' : introStep > 0 ? ' done' : ''}`}>
-                <span className="stage-intro-num">1</span>
-                <h3>Welcome to UQ Stage!</h3>
-                <p>Phones are locked in — pick a game mode or vote together.</p>
-              </div>
-              <div className={`stage-intro-step${introStep === 1 ? ' active' : introStep > 1 ? ' done' : ''}`}>
-                <span className="stage-intro-num">2</span>
-                <h3>Browse &amp; Queue on Phone</h3>
-                <p>Swipe the TV carousel from your phone, or ask Tony Treble to pick!</p>
-              </div>
-              <div className={`stage-intro-step${introStep === 2 ? ' active' : ''}`}>
-                <span className="stage-intro-num">3</span>
-                <h3>Hit Golden Notes</h3>
-                <p>Match the glowing pitch bars &amp; nail gold notes for double points!</p>
-              </div>
-            </div>
-            <div className="stage-intro-foot">
-              <button
-                type="button"
-                className="stage-big-btn"
-                onClick={() => {
-                  setIntroSeen(true);
-                  stopNarrator();
-                  void api.stagePhase('mode-select');
-                }}
-              >
-                Let&apos;s Go! <i className="bi bi-arrow-right" />
-              </button>
-            </div>
-          </div>
+        <main className="stage-intro-video-wrap">
+          <video
+            className="stage-intro-video"
+            src="/stage/intro.mp4"
+            playsInline
+            ref={startIntroVideo}
+            onTimeUpdate={e => introVideoTick(e.currentTarget)}
+            onEnded={finishIntro}
+            onError={finishIntro}
+          />
+          <button type="button" className="stage-hdr-btn lg stage-intro-skip" onClick={finishIntro}>
+            Skip intro <i className="bi bi-skip-forward-fill" />
+          </button>
         </main>
       )}
 
@@ -3117,10 +3146,29 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   />
                 </label>
 
+                <div className="setting-row">
+                  <div>
+                    <strong>Intro Sound</strong>
+                    <div className="muted small">What plays under Tony during the intro video</div>
+                  </div>
+                  <div className="chip-row">
+                    {INTRO_SOUNDS.map(([v, l]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        className={`chip${(stage.settings.introSound ?? 'video') === v ? ' active' : ''}`}
+                        onClick={() => void api.stageSettings({ introSound: v })}
+                      >
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <label className={`setting-row toggle${inPlay ? ' setting-locked' : ''}`}>
                   <div>
-                    <strong>Opening Intro Tutorial</strong>
-                    <div className="muted small">Quick Tony Treble intro before game mode selection</div>
+                    <strong>Opening Intro Video</strong>
+                    <div className="muted small">Plays the UQ Stage intro video with Tony&apos;s voiceover before game mode select</div>
                   </div>
                   <input
                     type="checkbox"

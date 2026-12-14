@@ -3805,6 +3805,7 @@ function SettingsStagePanel() {
     narratorCaptions: false,
     narratorVolume: 1,
     narratorSpeed: 1,
+    introSound: 'video',
     showIntroTutorial: true,
     modeVotingEnabled: false,
     micMonitorEnabled: false,
@@ -3871,6 +3872,18 @@ function SettingsStagePanel() {
           <div className="chip-row">
             {([[0.85, 'Slow'], [1, 'Normal'], [1.15, 'Fast']] as const).map(([v, l]) => (
               <button key={v} type="button" className={`chip${(cfg.narratorSpeed ?? 1) === v ? ' active' : ''}`} disabled={saving} onClick={() => patch({ narratorSpeed: v })}>{l}</button>
+            ))}
+          </div>
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <strong>Intro Sound</strong>
+            <div className="muted small">What plays under Tony during the intro video</div>
+          </div>
+          <div className="chip-row">
+            {([['video', 'Video soundtrack'], ['library', 'Song from library'], ['muted', 'Tony only']] as const).map(([v, l]) => (
+              <button key={v} type="button" className={`chip${(cfg.introSound ?? 'video') === v ? ' active' : ''}`} disabled={saving} onClick={() => patch({ introSound: v })}>{l}</button>
             ))}
           </div>
         </div>
@@ -3964,8 +3977,8 @@ function SettingsStagePanel() {
         <div className="settings-card-title">Pre-Round Flow {inPlay && <span className="muted small">· Locked during play</span>}</div>
         <label className={`setting-row toggle ${inPlay ? 'setting-locked' : ''}`}>
           <div>
-            <strong>Opening Intro Tutorial</strong>
-            <div className="muted small">Quick animated Tony Treble walkthrough before the first song selection</div>
+            <strong>Opening Intro Video</strong>
+            <div className="muted small">Plays the UQ Stage intro video with Tony&apos;s voiceover before game mode select</div>
           </div>
           <input
             type="checkbox"
