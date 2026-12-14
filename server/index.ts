@@ -5160,6 +5160,9 @@ app.patch('/api/stage/settings', (req, res) => {
   const b = req.body ?? {};
   res.json(stageRoom.updateSettings({
     narratorEnabled: b.narratorEnabled !== undefined ? !!b.narratorEnabled : undefined,
+    narratorCaptions: b.narratorCaptions !== undefined ? !!b.narratorCaptions : undefined,
+    narratorVolume: typeof b.narratorVolume === 'number' ? b.narratorVolume : undefined,
+    narratorSpeed: typeof b.narratorSpeed === 'number' ? b.narratorSpeed : undefined,
     showIntroTutorial: b.showIntroTutorial !== undefined ? !!b.showIntroTutorial : undefined,
     modeVotingEnabled: b.modeVotingEnabled !== undefined ? !!b.modeVotingEnabled : undefined,
     micMonitorEnabled: b.micMonitorEnabled !== undefined ? !!b.micMonitorEnabled : undefined,
@@ -5850,7 +5853,24 @@ setInterval(() => {
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: true } });
 stageIo = io;
+// Several Stage TV windows can be open (pop-out, a second screen); only the newest speaks as Tony
+let stageVoiceTvs: string[] = [];
+function announceStageVoice() {
+  io.emit('stage:tv-voice', stageVoiceTvs[stageVoiceTvs.length - 1] ?? null);
+}
+function releaseStageVoice(id: string) {
+  if (!stageVoiceTvs.includes(id)) return;
+  stageVoiceTvs = stageVoiceTvs.filter(x => x !== id);
+  announceStageVoice();
+}
+
 io.on('connection', socket => {
+  socket.on('stage:tv-claim', () => {
+    stageVoiceTvs = [...stageVoiceTvs.filter(x => x !== socket.id), socket.id];
+    announceStageVoice();
+  });
+  socket.on('stage:tv-release', () => releaseStageVoice(socket.id));
+  socket.on('disconnect', () => releaseStageVoice(socket.id));
   socket.emit('party', partyPayload());
   socket.emit('store', store.status());
   socket.emit('stage:state', stageRoom.snapshot());

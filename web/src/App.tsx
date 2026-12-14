@@ -3802,6 +3802,9 @@ function SettingsStagePanel() {
   const inPlay = st?.phase === 'singing' || st?.phase === 'countdown';
   const cfg = st?.settings ?? {
     narratorEnabled: true,
+    narratorCaptions: false,
+    narratorVolume: 1,
+    narratorSpeed: 1,
     showIntroTutorial: true,
     modeVotingEnabled: false,
     micMonitorEnabled: false,
@@ -3823,7 +3826,7 @@ function SettingsStagePanel() {
         <label className="setting-row toggle">
           <div>
             <strong>Narrator — Tony Treble</strong>
-            <div className="muted small">Natural male voiceover for countdowns, lobby quips &amp; post-song roasts (audio only, no captions)</div>
+            <div className="muted small">Natural male voiceover for countdowns, lobby quips &amp; post-song roasts · turn off to mute Tony (music keeps playing)</div>
           </div>
           <input
             type="checkbox"
@@ -3832,6 +3835,45 @@ function SettingsStagePanel() {
             onChange={e => patch({ narratorEnabled: e.target.checked })}
           />
         </label>
+
+        <label className="setting-row toggle">
+          <div>
+            <strong>Tony Captions</strong>
+            <div className="muted small">Show Tony's lines as subtitles on the TV — for noisy rooms or guests who are hard of hearing. Works even with his voice off.</div>
+          </div>
+          <input
+            type="checkbox"
+            checked={!!cfg.narratorCaptions}
+            disabled={saving}
+            onChange={e => patch({ narratorCaptions: e.target.checked })}
+          />
+        </label>
+
+        <div className="setting-row">
+          <div>
+            <strong>Tony Voice Volume ({Math.round((cfg.narratorVolume ?? 1) * 100)}%)</strong>
+            <div className="muted small">Separate from the music · 0% mutes Tony but keeps captions</div>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={Math.round((cfg.narratorVolume ?? 1) * 100)}
+            onChange={e => patch({ narratorVolume: Number(e.target.value) / 100 })}
+          />
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <strong>Tony Speed</strong>
+            <div className="muted small">How fast Tony talks</div>
+          </div>
+          <div className="chip-row">
+            {([[0.85, 'Slow'], [1, 'Normal'], [1.15, 'Fast']] as const).map(([v, l]) => (
+              <button key={v} type="button" className={`chip${(cfg.narratorSpeed ?? 1) === v ? ' active' : ''}`} disabled={saving} onClick={() => patch({ narratorSpeed: v })}>{l}</button>
+            ))}
+          </div>
+        </div>
 
         <div className="setting-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
           <div>

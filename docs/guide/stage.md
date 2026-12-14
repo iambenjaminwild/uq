@@ -105,6 +105,8 @@ Every player's performances persist across party nights in **My Career & Avatar 
 ## Narrator ("Tony Treble") & Sound Effects
 
 - **Tony Treble** brings Jackbox-style comedy to the TV using **ElevenLabs** natural male voice TTS (with disk caching for free-plan efficiency) and automatic Web Speech fallback.
+- **Tony Captions** (Stage Settings) show each line as a subtitle at the top of the TV — handy for noisy rooms or guests who are hard of hearing. Captions still work with Tony's voice muted.
+- **Tony Voice Volume** (0–100%, separate from the music; 0% mutes Tony but keeps captions) and **Tony Speed** (Slow / Normal / Fast). Turning the Narrator off mutes Tony entirely while the music keeps playing.
 - Features an expanded no-repeat quip library covering lobby welcomes/idle banter, the opening intro tutorial, **Tony's Pick**, 2-stage animated song intros (giving Tony room to finish speaking before the 3-2-1 countdown), Trivia hosting, Audience Twists, Party Awards, and special Results reactions for streaks, golden notes, accuracy, close finishes, and broken records.
 - Synthesized Web Audio SFX play countdown ticks, shimmering crystalline **Golden Note** chimes, twist alerts, calibration clicks, award fanfare, and tier-based results applause.
 
