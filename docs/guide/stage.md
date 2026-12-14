@@ -6,10 +6,28 @@
   <img src="../screenshots/stage-tv-lobby.jpg" alt="Stage TV lobby with room code and joined players" width="420">
   <img src="../screenshots/stage-tv-select.jpg" alt="Song select carousel on the TV" width="420">
   <img src="../screenshots/stage-tv-singing.jpg" alt="1v1 Pitch Duel while singing" width="420">
-  <img src="../screenshots/stage-phone-controller.jpg" alt="Stage phone controller" width="140">
 </p>
 
 Stage screens always use their dark party colours, even when UQ itself is in Light mode, so text on the TV and on phones stays readable.
+
+## Phone Companion (`/#play`)
+
+Guests scan the TV's QR code or open `/#play` and enter the room code. The phone then follows whatever the TV is doing:
+
+<p align="center">
+  <img src="../screenshots/stage-phone-join.jpg" alt="Joining: room code, name, avatar, colour and mic choice" width="150">
+  <img src="../screenshots/stage-phone-controller.jpg" alt="Lobby controller: ready up, seats, career and microphone" width="150">
+  <img src="../screenshots/stage-phone-mission.jpg" alt="Singer's phone: secret mission and live wireless mic" width="150">
+  <img src="../screenshots/stage-phone-crowd.jpg" alt="Audience phone: cheers, Call It pick and party twists" width="150">
+  <img src="../screenshots/stage-phone-results.jpg" alt="Results on the phone with mission rewards and next-step buttons" width="150">
+  <img src="../screenshots/stage-phone-spotle.jpg" alt="Typing a Spotle artist guess with library suggestions" width="150">
+</p>
+
+- **Join** — room code, name, avatar or photo, colour, and how you'll sing (Phone Mic, TV Mic 1/2, or Audience).
+- **Lobby** — tap when ready, move between seats and the audience, check your career stats, and test your phone mic.
+- **Singing** — singers see their private secret mission and the live wireless mic; the audience gets cheers, **Call It** picks and party twists.
+- **Results** — scores, mission rewards, and the next-song, Sing Again and Party Awards buttons.
+- **Mini-games** — answer trivia, type Spotle guesses with suggestions from your library, and vote.
 
 ---
 
@@ -132,7 +150,7 @@ Every player's performances persist across party nights in **My Career & Avatar 
 - Features an expanded no-repeat quip library covering lobby welcomes/idle banter, the opening intro tutorial, **Tony's Pick**, 2-stage animated song intros (giving Tony room to finish speaking before the 3-2-1 countdown), Trivia hosting, Audience Twists, Party Awards, and special Results reactions for streaks, golden notes, accuracy, close finishes, and broken records.
 <p align="center">
   <img src="../screenshots/stage-tv-settings.jpg" alt="Tony settings: narrator, captions, voice volume and speed" width="420">
-  <img src="../screenshots/stage-tv-results.jpg" alt="Results screen with secret missions and Tony caption" width="420">
+  <img src="../screenshots/stage-tv-results.jpg" alt="Results screen with secret missions" width="420">
 </p>
 
 - Synthesized Web Audio SFX play countdown ticks, shimmering crystalline **Golden Note** chimes, twist alerts, calibration clicks, award fanfare, and tier-based results applause.

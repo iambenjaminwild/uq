@@ -43,6 +43,14 @@ do in UQ shows up in the game. Full guides live on the [documentation site](http
   <img src="docs/screenshots/stage-tv-spotle-reveal.jpg" width="405" alt="Spotle trivia reveal">
   <img src="docs/screenshots/stage-tv-results.jpg" width="405" alt="Results with secret missions">
 </p>
+<p align="center">
+  <img src="docs/screenshots/stage-phone-join.jpg" width="130" alt="Phone: join a room">
+  <img src="docs/screenshots/stage-phone-controller.jpg" width="130" alt="Phone: lobby controller">
+  <img src="docs/screenshots/stage-phone-mission.jpg" width="130" alt="Phone: secret mission and wireless mic">
+  <img src="docs/screenshots/stage-phone-crowd.jpg" width="130" alt="Phone: audience picks and twists">
+  <img src="docs/screenshots/stage-phone-results.jpg" width="130" alt="Phone: results">
+  <img src="docs/screenshots/stage-phone-spotle.jpg" width="130" alt="Phone: Spotle artist guess">
+</p>
 
 - **Standalone browser karaoke (`/#stage` + `/#play`)** — open `/#stage` on any TV (or tap the TV icon in UQ's header) and let guests scan the QR code or enter the **4-letter room code** on their phones, or jump straight into **Manual USB Mic Mode**.
 - **Comedic Host "Tony Treble"** — natural male voiceover powered by **ElevenLabs** (with disk caching + Web Speech fallback) with optional on-screen captions and separate voice volume and speed, for lobby banter, opening intro tutorial, 2-stage animated song intros, trivia hosting, audience twist callouts, and end-of-night awards.
