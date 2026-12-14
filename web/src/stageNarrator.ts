@@ -8,6 +8,8 @@
 export type NarratorMood = 'hype' | 'sass' | 'cheer' | 'countdown' | 'intro';
 
 let enabled = true;
+/** False on every TV window except the newest, so a pop-out or second screen doesn't echo Tony */
+let voiceOwner = true;
 let voiceVolume = 1;
 let voiceSpeed = 1;
 let captionsOn = false;
@@ -62,6 +64,11 @@ function pickFresh<T>(key: string, arr: T[]): T {
 
 export function setNarratorEnabled(on: boolean) {
   enabled = on;
+  if (!on) stopNarrator();
+}
+
+export function setNarratorVoiceOwner(on: boolean) {
+  voiceOwner = on;
   if (!on) stopNarrator();
 }
 
@@ -163,7 +170,7 @@ export function speakTony(
     const words = text.trim().split(/\s+/).length;
     emitCaption({ text: text.trim(), ms: Math.max(2500, (words * 380) / voiceSpeed + 1200) });
   }
-  if (!enabled || voiceVolume <= 0) return;
+  if (!enabled || !voiceOwner || voiceVolume <= 0) return;
   const seq = ++speakSeq;
 
   if (opts.interrupt !== false) {
@@ -177,7 +184,7 @@ export function speakTony(
   }
 
   void fetchElevenLabsAudio(text).then(url => {
-    if (!enabled || seq !== speakSeq) return;
+    if (!enabled || !voiceOwner || seq !== speakSeq) return;
     if (url) {
       const a = new Audio(url);
       a.volume = 0.96 * voiceVolume;

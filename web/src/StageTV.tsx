@@ -24,6 +24,7 @@ import {
   onTonyCaption,
   setNarratorEnabled,
   setNarratorPrefs,
+  setNarratorVoiceOwner,
   speakTony,
   stopNarrator,
   TONY_QUIPS,
@@ -304,6 +305,22 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       setNarratorEnabled(stage.settings.narratorEnabled);
     }
   }, [stage?.settings?.narratorEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Only the newest TV window speaks as Tony, so pop-outs and second screens don't echo
+  useEffect(() => {
+    const sock = getSocket();
+    const claim = () => { sock.emit('stage:tv-claim'); };
+    const onVoice = (id: string | null) => setNarratorVoiceOwner(!id || id === sock.id);
+    sock.on('stage:tv-voice', onVoice);
+    sock.on('connect', claim);
+    if (sock.connected) claim();
+    return () => {
+      sock.emit('stage:tv-release');
+      sock.off('stage:tv-voice', onVoice);
+      sock.off('connect', claim);
+      setNarratorVoiceOwner(true);
+    };
+  }, []);
 
   useEffect(() => {
     setNarratorPrefs({
