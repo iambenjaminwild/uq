@@ -513,7 +513,7 @@ export function normArtist(s: string): string {
 export function artistGuessMatches(guess: string, answer: string): boolean {
   const g = normArtist(guess);
   if (!g) return false;
-  const primary = answer.split(/\s+(?:feat\.?|ft\.?|featuring|vs\.?|x|with)\s+/i)[0];
+  const primary = answer.split(/\s*[([]\s*(?:feat\.?|ft\.?|featuring)\s+|\s+(?:feat\.?|ft\.?|featuring|vs\.?|x|with)\s+/i)[0].trim();
   const named = [answer, primary];
   // "BTS (방탄소년단)": the name before a trailing bracket counts, and so does the
   // bracketed alias when it's in another script (not a qualifier like "(UK)")
