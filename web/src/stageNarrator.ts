@@ -163,14 +163,21 @@ export function clearNarratorCache() {
 export function speakTony(
   text: string,
   mood: NarratorMood = 'hype',
-  opts: { interrupt?: boolean; rate?: number; pitch?: number } = {},
+  opts: {
+    interrupt?: boolean;
+    /** Speak even if another TV window has the voice (for lines only triggered in this window) */
+    here?: boolean;
+    rate?: number;
+    pitch?: number;
+  } = {},
 ) {
   if (!text.trim()) return;
   if (captionsOn) {
     const words = text.trim().split(/\s+/).length;
     emitCaption({ text: text.trim(), ms: Math.max(2500, (words * 380) / voiceSpeed + 1200) });
   }
-  if (!enabled || !voiceOwner || voiceVolume <= 0) return;
+  const owner = voiceOwner || !!opts.here;
+  if (!enabled || !owner || voiceVolume <= 0) return;
   const seq = ++speakSeq;
 
   if (opts.interrupt !== false) {
@@ -184,7 +191,7 @@ export function speakTony(
   }
 
   void fetchElevenLabsAudio(text).then(url => {
-    if (!enabled || !voiceOwner || seq !== speakSeq) return;
+    if (!enabled || !owner || seq !== speakSeq) return;
     if (url) {
       const a = new Audio(url);
       a.volume = 0.96 * voiceVolume;
