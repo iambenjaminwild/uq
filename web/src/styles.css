@@ -7287,7 +7287,7 @@ html.a11y-contrast .stage-mo-label span {
   font-weight: 800;
 }
 .stage-spotle-answer { font-size: 2.2rem; font-weight: 900; color: #4ade80; }
-.stage-spotle-guess-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.stage-spotle-guess-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; max-height: 26vh; overflow-y: auto; }
 .stage-spotle-guess-chip {
   display: inline-flex;
   gap: 8px;
