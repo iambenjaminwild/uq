@@ -22,7 +22,7 @@ Tapping a card opens the artist sheet (swipe-down dismiss):
 ## Albums tab
 
 <p class="shot-row">
-  <img src="../screenshots/desktop-albums-carousel.jpg" alt="Albums in carousel view" width="420">
+  <img src="../../screenshots/desktop-albums-carousel.jpg" alt="Albums in carousel view" width="420">
 </p>
 
 Albums group by `#ALBUM` + artist, sorted alphabetically with a cover from

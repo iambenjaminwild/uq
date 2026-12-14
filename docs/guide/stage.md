@@ -3,9 +3,9 @@
 **UQ Stage** is UltraQueue's built-in, Jackbox-style standalone karaoke engine. It combines UltraStar Deluxe `.txt`/`.ult` chart mechanics and exact 10,000-point pitch scoring with a Main Menu (**Sing Now** & **Manual USB Mic Mode**), 4-letter room code + QR onboarding with custom avatars & unlockable frames, comedic host **Tony Treble** (with ElevenLabs natural voiceover), iOS-tuned wireless phone microphones, a 5-second TV Calibration Wizard, a phone-mirrored 3D cover-flow carousel, 5 Party Mini-Games, Live Audience Party Twists, End-of-Night Party Awards, and Persistent Career Stats — all running straight in the browser with no external desktop karaoke app required.
 
 <p align="center">
-  <img src="../screenshots/stage-tv-lobby.jpg" alt="Stage TV lobby with room code and joined players" width="420">
-  <img src="../screenshots/stage-tv-select.jpg" alt="Song select carousel on the TV" width="420">
-  <img src="../screenshots/stage-tv-singing.jpg" alt="1v1 Pitch Duel while singing" width="420">
+  <img src="../../screenshots/stage-tv-lobby.jpg" alt="Stage TV lobby with room code and joined players" width="420">
+  <img src="../../screenshots/stage-tv-select.jpg" alt="Song select carousel on the TV" width="420">
+  <img src="../../screenshots/stage-tv-singing.jpg" alt="1v1 Pitch Duel while singing" width="420">
 </p>
 
 Stage screens always use their dark party colours, even when UQ itself is in Light mode, so text on the TV and on phones stays readable.
@@ -15,12 +15,12 @@ Stage screens always use their dark party colours, even when UQ itself is in Lig
 Guests scan the TV's QR code or open `/#play` and enter the room code. The phone then follows whatever the TV is doing:
 
 <p align="center">
-  <img src="../screenshots/stage-phone-join.jpg" alt="Joining: room code, name, avatar, colour and mic choice" width="150">
-  <img src="../screenshots/stage-phone-controller.jpg" alt="Lobby controller: ready up, seats, career and microphone" width="150">
-  <img src="../screenshots/stage-phone-mission.jpg" alt="Singer's phone: secret mission and live wireless mic" width="150">
-  <img src="../screenshots/stage-phone-crowd.jpg" alt="Audience phone: cheers, Call It pick and party twists" width="150">
-  <img src="../screenshots/stage-phone-results.jpg" alt="Results on the phone with mission rewards and next-step buttons" width="150">
-  <img src="../screenshots/stage-phone-spotle.jpg" alt="Typing a Spotle artist guess with library suggestions" width="150">
+  <img src="../../screenshots/stage-phone-join.jpg" alt="Joining: room code, name, avatar, colour and mic choice" width="150">
+  <img src="../../screenshots/stage-phone-controller.jpg" alt="Lobby controller: ready up, seats, career and microphone" width="150">
+  <img src="../../screenshots/stage-phone-mission.jpg" alt="Singer's phone: secret mission and live wireless mic" width="150">
+  <img src="../../screenshots/stage-phone-crowd.jpg" alt="Audience phone: cheers, Call It pick and party twists" width="150">
+  <img src="../../screenshots/stage-phone-results.jpg" alt="Results on the phone with mission rewards and next-step buttons" width="150">
+  <img src="../../screenshots/stage-phone-spotle.jpg" alt="Typing a Spotle artist guess with library suggestions" width="150">
 </p>
 
 - **Join** — room code, name, avatar or photo, colour, and how you'll sing (Phone Mic, TV Mic 1/2, or Audience).
@@ -71,10 +71,10 @@ Open **Stage Settings → Audio & Mic Sync → Calibrate (5s)** to run an intera
      - **🙈 Blind Bars** — Periodically fades out the pitch guide bars mid-song so singers must rely on pitch memory while lyrics keep scrolling.
 
 <p align="center">
-  <img src="../screenshots/stage-tv-minigames.jpg" alt="Party mini-game picker" width="420">
-  <img src="../screenshots/stage-tv-spotle.jpg" alt="Spotle round: clues on the TV, guesses typed on phones" width="420">
-  <img src="../screenshots/stage-tv-spotle-reveal.jpg" alt="Spotle reveal with every guess marked right or wrong" width="420">
-  <img src="../screenshots/stage-phone-spotle.jpg" alt="Typing an artist guess with library suggestions" width="140">
+  <img src="../../screenshots/stage-tv-minigames.jpg" alt="Party mini-game picker" width="420">
+  <img src="../../screenshots/stage-tv-spotle.jpg" alt="Spotle round: clues on the TV, guesses typed on phones" width="420">
+  <img src="../../screenshots/stage-tv-spotle-reveal.jpg" alt="Spotle reveal with every guess marked right or wrong" width="420">
+  <img src="../../screenshots/stage-phone-spotle.jpg" alt="Typing an artist guess with library suggestions" width="140">
 </p>
 
 ---
@@ -127,7 +127,7 @@ Finishes with a full **Tonight's Hall of Fame** recap grid. Toggleable anytime i
 
 
 <p align="center">
-  <img src="../screenshots/stage-tv-awards.jpg" alt="Party Awards ceremony" width="420">
+  <img src="../../screenshots/stage-tv-awards.jpg" alt="Party Awards ceremony" width="420">
 </p>
 
 ---
@@ -149,8 +149,8 @@ Every player's performances persist across party nights in **My Career & Avatar 
 - **Tony Voice Volume** (0–100%, separate from the music; 0% mutes Tony but keeps captions) and **Tony Speed** (Slow / Normal / Fast). Turning the Narrator off mutes Tony entirely while the music keeps playing.
 - Features an expanded no-repeat quip library covering lobby welcomes/idle banter, the opening intro tutorial, **Tony's Pick**, 2-stage animated song intros (giving Tony room to finish speaking before the 3-2-1 countdown), Trivia hosting, Audience Twists, Party Awards, and special Results reactions for streaks, golden notes, accuracy, close finishes, and broken records.
 <p align="center">
-  <img src="../screenshots/stage-tv-settings.jpg" alt="Tony settings: narrator, captions, voice volume and speed" width="420">
-  <img src="../screenshots/stage-tv-results.jpg" alt="Results screen with secret missions" width="420">
+  <img src="../../screenshots/stage-tv-settings.jpg" alt="Tony settings: narrator, captions, voice volume and speed" width="420">
+  <img src="../../screenshots/stage-tv-results.jpg" alt="Results screen with secret missions" width="420">
 </p>
 
 - Synthesized Web Audio SFX play countdown ticks, shimmering crystalline **Golden Note** chimes, twist alerts, calibration clicks, award fanfare, and tier-based results applause.

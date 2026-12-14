@@ -4,8 +4,8 @@ The **Songs** tab is the library. Everything searches and updates live —
 add a song on any phone and it appears for everyone via the socket.
 
 <p class="shot-row">
-  <img src="../screenshots/mobile-songs.jpg" alt="Songs tab on mobile" width="220">
-  <img src="../screenshots/desktop-songs.jpg" alt="Songs tab on desktop" width="420">
+  <img src="../../screenshots/mobile-songs.jpg" alt="Songs tab on mobile" width="220">
+  <img src="../../screenshots/desktop-songs.jpg" alt="Songs tab on desktop" width="420">
 </p>
 
 ## Searching & filtering
@@ -22,7 +22,7 @@ add a song on any phone and it appears for everyone via the socket.
   Settings → General → Playback, with an inline mute/unmute button).
 
 <p class="shot-row">
-  <img src="../screenshots/mobile-carousel.jpg" alt="Stacked carousel view" width="220">
+  <img src="../../screenshots/mobile-carousel.jpg" alt="Stacked carousel view" width="220">
 </p>
 - Pull-to-refresh on mobile re-scans the library.
 
@@ -43,7 +43,7 @@ between the grouped copies (duet, live and other variants).
 Tapping a song opens a bottom sheet (swipe down to close on mobile):
 
 <p class="shot-row">
-  <img src="../screenshots/mobile-song.jpg" alt="Song details sheet" width="220">
+  <img src="../../screenshots/mobile-song.jpg" alt="Song details sheet" width="220">
 </p>
 
 - **Cover/background art**, metadata (album, genre, year, BPM, composer,
