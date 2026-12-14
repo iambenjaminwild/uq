@@ -514,7 +514,9 @@ export function artistGuessMatches(guess: string, answer: string): boolean {
   const g = normArtist(guess);
   if (!g) return false;
   const primary = answer.split(/\s+(?:feat\.?|ft\.?|featuring|vs\.?|x|with)\s+/i)[0];
-  return g === normArtist(answer) || g === normArtist(primary);
+  // "BTS (방탄소년단)": either name on its own counts
+  const named = [answer, primary, ...primary.split(/\s*[()[\]]\s*/)];
+  return named.some(n => normArtist(n) === g);
 }
 
 export class StageRoom {
