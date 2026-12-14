@@ -7186,9 +7186,19 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .stage-hype-meter.hot { border-color: #f43f5e; box-shadow: 0 0 18px rgba(244, 63, 94, 0.45); }
 @media (prefers-reduced-motion: reduce) { .stage-hype-bar i { transition: none; } }
 
-/* Stage screens mix dark and light surfaces in Light mode: keep the standard light values there */
+/* Stage screens are designed dark: keep them dark when UQ is in Light mode */
+[data-theme="light"] .stage-tv-root,
+[data-theme="light"] .stage-phone-root {
+  --bg: #0d0f14;
+  --bg2: #14171f;
+  --bg3: #1c2029;
+  --border: #2a2f3d;
+  --text: #e8eaf0;
+  --muted: #9aa0b0;
+  color-scheme: dark;
+}
 html.a11y-contrast[data-theme="light"] .stage-tv-root,
-html.a11y-contrast[data-theme="light"] .stage-phone-root { --text: #1b1e26; --muted: #5a6070; --border: #d4d8e2; }
+html.a11y-contrast[data-theme="light"] .stage-phone-root { --text: #ffffff; --muted: #d3d7e3; --border: #586078; }
 /* High contrast: lift faint white text (Stage screens) */
 html.a11y-contrast .ambient-sub,
 html.a11y-contrast .stage-brand-sub,
@@ -7236,3 +7246,68 @@ html.a11y-contrast .stage-mo-label span {
 @media (prefers-reduced-motion: reduce) {
   .stage-tony-caption { animation: none; }
 }
+
+/* Spotle: free-text artist guess */
+.stage-spotle-guess { display: flex; flex-direction: column; gap: 10px; }
+.stage-spotle-guess input {
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 2px solid rgba(250, 204, 21, 0.55);
+  background: var(--bg2);
+  color: var(--text);
+  font-size: max(16px, 1.1rem);
+  font-weight: 700;
+}
+.stage-spotle-suggest { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.stage-spotle-suggest button {
+  text-align: left;
+  padding: 12px 14px;
+  background: var(--bg3);
+  color: var(--text);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.stage-spotle-suggest button:last-child { border-bottom: 0; }
+.stage-spotle-guess .stage-big-btn { justify-content: center; width: 100%; }
+.stage-spotle-guesses { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.stage-spotle-typehint {
+  padding: 18px 28px;
+  border-radius: 18px;
+  border: 2px dashed rgba(250, 204, 21, 0.5);
+  color: #fde68a;
+  font-size: 1.4rem;
+  font-weight: 800;
+}
+.stage-spotle-answer { font-size: 2.2rem; font-weight: 900; color: #4ade80; }
+.stage-spotle-guess-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.stage-spotle-guess-chip {
+  display: inline-flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f6f3ff;
+  font-size: 1.05rem;
+}
+.stage-spotle-guess-chip.correct { border-color: #4ade80; background: rgba(74, 222, 128, 0.16); }
+.stage-spotle-guess-chip.close { border-color: #fb923c; background: rgba(251, 146, 60, 0.18); }
+
+/* Close-miss clip plays full screen */
+.stage-closemiss-overlay { padding: 0; background: #000; backdrop-filter: none; }
+.stage-closemiss-card {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: 0;
+  background: #000;
+  box-shadow: none;
+}
+.stage-closemiss-frame { flex: 1; height: auto; padding-top: 0; aspect-ratio: auto; }
+.stage-closemiss-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }

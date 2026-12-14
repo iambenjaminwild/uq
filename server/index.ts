@@ -21,7 +21,7 @@ import { getChart, getCountryChart, STORE_COUNTRIES } from './charts.js';
 import { checkUpdates, installUpdate, updateJob, REPO_URL } from './updates.js';
 import { updateUltTags, setTxtBackupDir, timedLyrics, backupOriginal, type TimedLyrics } from './ult.js';
 import { decodeUlt } from './encoding.js';
-import { StageRoom, type StageResultEntry } from './stage.js';
+import { StageRoom, normArtist, type StageResultEntry } from './stage.js';
 import { StageCareerStore, ALL_CAREER_BADGES, ALL_AVATAR_FRAMES, type AvatarFrameId } from './stageCareer.js';
 
 import { Players, AVATAR_PRESET_URLS } from './players.js';
@@ -5593,6 +5593,28 @@ app.post('/api/stage/trivia/start', (req, res) => {
 app.post('/api/stage/trivia/answer', (req, res) => {
   const b = req.body ?? {};
   res.json(stageRoom.submitTriviaAnswer(String(b.playerId ?? ''), String(b.name ?? 'Player'), Number(b.optionIdx)));
+});
+
+/** Spotle near miss: the guessed artist shares a genre and is within 5 years of the answer (by library songs) */
+function spotleClose(guess: string, answer: string): boolean {
+  const songsBy = (a: string) => { const k = normArtist(a); return library.songs.filter(s => normArtist(s.artist) === k); };
+  const g = songsBy(guess);
+  const t = songsBy(answer);
+  if (!g.length || !t.length) return false;
+  const genres = (l: Song[]) => new Set(l.flatMap(s => (s.genre || '').split(/[,;/]/).map(x => x.trim().toLowerCase()).filter(Boolean)));
+  const years = (l: Song[]) => l.map(s => Number(s.year)).filter(y => y > 1900);
+  const tg = genres(t);
+  const ty = years(t);
+  return [...genres(g)].some(x => tg.has(x)) && years(g).some(y => ty.some(z => Math.abs(y - z) <= 5));
+}
+
+app.post('/api/stage/trivia/guess', (req, res) => {
+  const b = req.body ?? {};
+  const guess = String(b.guess ?? '').trim().slice(0, 80);
+  const trv = stageRoom.snapshot().trivia;
+  const q = trv?.questions[trv.index];
+  const close = !!q && q.kind === 'spotle' && !!guess && spotleClose(guess, q.options[q.correctIdx]);
+  res.json(stageRoom.submitTriviaGuess(String(b.playerId ?? ''), String(b.name ?? 'Player'), guess, close));
 });
 
 app.post('/api/stage/trivia/reveal', (_req, res) => {
