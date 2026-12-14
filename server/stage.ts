@@ -2102,7 +2102,8 @@ export class StageRoom {
         goldenScore: 0,
         lineBonus: 0,
         total: sc.total,
-        accuracy: 85,
+        // medleys don't measure pitch accuracy
+        accuracy: 0,
         maxStreak: 0,
         rating: sc.total >= 20000 ? 'Medley Legend' : sc.total >= 12000 ? 'Mashup Star' : 'Party Rocker',
       }));

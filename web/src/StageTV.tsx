@@ -2736,7 +2736,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       <span>Notes: <strong>{entry.noteScore.toLocaleString()}</strong></span>
                       <span>Golden: <strong>+{entry.goldenScore.toLocaleString()}</strong></span>
                       <span>Line Bonus: <strong>+{entry.lineBonus.toLocaleString()}</strong></span>
-                      <span>Accuracy: <strong>{entry.accuracy}%</strong></span>
+                      {entry.accuracy > 0 && <span>Accuracy: <strong>{entry.accuracy}%</strong></span>}
                       <span>Best Streak: <strong>🔥 {entry.maxStreak}</strong></span>
                     </div>
                     {(entry.mission || (entry.bonus ?? 0) > 0) && (
