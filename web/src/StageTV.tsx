@@ -1063,6 +1063,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   // Singing phase takes over the full TV screen
   if (stage.phase === 'singing' && playingSong) {
     return (
+      <>
+      <TonyCaptionBar />
       <StageSingingCanvas
         key={`${playingSong.id}:${stage.medley?.index ?? 0}`}
         song={playingSong}
@@ -1093,6 +1095,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         }}
         onExit={() => void api.stagePhase(stage.tournament ? 'bracket' : stage.mode === 'minigames' ? 'minigame-pick' : 'select')}
       />
+      </>
     );
   }
 
