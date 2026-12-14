@@ -952,7 +952,7 @@ export function SongEditorModal({
                 {coverSrc ? (
                   <img src={coverSrc} alt="" className="import-cover-preview" />
                 ) : (
-                  <span className="import-mb-nocov" style={{ width: 62, height: 62, fontSize: 24 }}><i className="bi bi-disc" /></span>
+                  <span className="import-mb-nocov" style={{ width: 62, height: 62, fontSize: '1.5rem' }}><i className="bi bi-disc" /></span>
                 )}
                 <div className="grow">
                   <div className="t">{meta.title || song.title}</div>

@@ -5977,6 +5977,9 @@ io.on('connection', socket => {
   socket.on('stage:predict', (m?: { playerId?: string; name?: string; pick?: string } | null) => {
     stageRoom.predict(String(m?.playerId ?? ''), String(m?.name ?? ''), String(m?.pick ?? ''));
   });
+  socket.on('stage:mission', (m: { playerId?: string; key?: string } | null | undefined, ack?: unknown) => {
+    if (typeof ack === 'function') ack(stageRoom.missionFor(String(m?.playerId ?? ''), String(m?.key ?? '')));
+  });
   socket.on('stage:surprise-vote', (m?: { playerId?: string; kind?: string } | null) => {
     stageRoom.voteSurprise(String(m?.playerId ?? ''), String(m?.kind ?? ''));
   });

@@ -14,6 +14,7 @@ import {
   type StageState,
   type StageTwistEvent,
   type StageTwistKind,
+  type StageMission,
 } from './api';
 import { getSocket } from './useParty';
 import { ModeOptionsDrawer, type ModeOptionsTab } from './StageModeOptions';
@@ -206,6 +207,15 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     [stage, myId],
   );
   const isVip = !!me?.vip;
+  const [myMission, setMyMission] = useState<StageMission | null>(null);
+  const missionListed = !!(me && stage?.missions?.some(m => m.playerId === me.id));
+  useEffect(() => {
+    if (!missionListed || !myId) { setMyMission(null); return; }
+    let alive = true;
+    const key = localStorage.getItem('uq-stage-key') || '';
+    getSocket().emit('stage:mission', { playerId: myId, key }, (m: StageMission | null) => { if (alive) setMyMission(m); });
+    return () => { alive = false; };
+  }, [missionListed, myId, stage?.roundNumber]);
   const amSinging = !!(
     stage &&
     (stage.phase === 'countdown' || stage.phase === 'singing') &&
@@ -323,6 +333,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
         uqPlayerId: storedPlayerId(),
       });
       if (r.uqPlayer?.id) storeUqPlayerId(r.uqPlayer.id);
+      if (r.seatKey) localStorage.setItem('uq-stage-key', r.seatKey);
       setMyId(r.player.id);
       localStorage.setItem('uq-stage-pid', r.player.id);
       localStorage.setItem('uq-stage-name', r.player.name);
@@ -984,7 +995,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
         /* INTRO TUTORIAL WATCH SCREEN */
         <main className="stage-phone-body" style={{ textAlign: 'center', justifyContent: 'center' }}>
           <div className="settings-card">
-            <div style={{ fontSize: 48 }}>🎙️</div>
+            <div style={{ fontSize: '3rem' }}>🎙️</div>
             <h3>Eyes on the TV!</h3>
             <p className="muted small">Tony Treble is welcoming everyone to UQ Stage…</p>
             {isVip && (
@@ -1009,7 +1020,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             <div className="stage-phone-battle-head">
               <div>
                 <div className="stage-eyebrow">{mv ? 'VOTE FOR GAME MODE' : 'CHOOSE GAME MODE'}</div>
-                <strong style={{ fontSize: 18 }}>
+                <strong style={{ fontSize: '1.125rem' }}>
                   {mv ? (mv.winnerMode ? '🏆 Mode Selected!' : 'Tap your favourite mode!') : (isVip ? 'Pick a mode to play' : 'Eyes on the TV…')}
                 </strong>
               </div>
@@ -1096,7 +1107,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                 onClick={() => void api.stageMiniGameSelect(kind)}
               >
                 <div className="stage-phone-vote-top">
-                  <span className="stage-phone-vote-thumb ph" style={{ fontSize: 22 }}>{emoji}</span>
+                  <span className="stage-phone-vote-thumb ph" style={{ fontSize: '1.375rem' }}>{emoji}</span>
                   <div className="grow" style={{ textAlign: 'left' }}>
                     <strong>{title}</strong>
                     <span className="muted small">{desc}</span>
@@ -1146,7 +1157,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                 <h2 style={{ margin: '6px 0' }}>
                   {myRank === 1 ? '👑 YOU WON!' : `#${myRank || '-'} Place`}
                 </h2>
-                <div style={{ fontSize: 32, fontWeight: 900, color: '#facc15' }}>
+                <div style={{ fontSize: '2rem', fontWeight: 900, color: '#facc15' }}>
                   {myScore.toLocaleString()} pts
                 </div>
                 <div className="stage-phone-scores" style={{ marginTop: 14 }}>
@@ -1178,7 +1189,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             <div className="stage-phone-battle-head">
               <div>
                 <div className="stage-eyebrow">{kindLabel} · Q{trv.index + 1}/{trv.questions.length}</div>
-                <strong style={{ fontSize: 16 }}>{q.prompt}</strong>
+                <strong style={{ fontSize: '1rem' }}>{q.prompt}</strong>
               </div>
               <div className={`stage-phone-vote-clock${secsLeft <= 4 && !trv.revealed ? ' urgent' : ''}`}>
                 {trv.revealed ? '!' : `${secsLeft}s`}
@@ -1268,7 +1279,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             <div className="stage-phone-battle-head">
               <div>
                 <div className="stage-eyebrow">SONG BATTLE VOTE</div>
-                <strong style={{ fontSize: 18 }}>
+                <strong style={{ fontSize: '1.125rem' }}>
                   {bv.winnerSongId ? '🏆 Winner Locked!' : 'Tap the song you want!'}
                 </strong>
               </div>
@@ -1493,7 +1504,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               ) : (
                 <>
                   <div style={{ marginBottom: 8 }}>{playQueueButton()}</div>
-                  <div className="notice" style={{ fontSize: 12, textAlign: 'center', marginBottom: 6 }}>
+                  <div className="notice" style={{ fontSize: '0.75rem', textAlign: 'center', marginBottom: 6 }}>
                     <i className="bi bi-clock-history" /> After each song the next queued track auto-plays on the TV.
                   </div>
                   {queueItems.map((q, idx) => {
@@ -1802,7 +1813,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             </div>
           )}
           {(() => {
-            const mission = stage.missions?.find(m => m.playerId === me.id);
+            const mission = myMission?.playerId === me.id ? myMission : null;
             return mission ? (
               <div className="stage-phone-mission" style={{ '--pcol': me.color } as React.CSSProperties}>
                 <div className="stage-eyebrow">🤫 SECRET MISSION · DON&apos;T TELL ANYONE</div>
@@ -2057,7 +2068,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               <div className="stage-eyebrow">🏆 PARTY AWARDS CEREMONY</div>
               {!aw.finished && cur ? (
                 <>
-                  <div style={{ fontSize: 48, margin: '8px 0 4px' }}>{cur.icon}</div>
+                  <div style={{ fontSize: '3rem', margin: '8px 0 4px' }}>{cur.icon}</div>
                   <h2 style={{ margin: '0 0 4px' }}>{cur.title}</h2>
                   <p className="muted small" style={{ margin: '0 0 12px' }}>{cur.subtitle}</p>
                   <div className="stage-phone-match-pill win">

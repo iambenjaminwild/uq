@@ -1,5 +1,6 @@
-import { Component, useEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from 'react';
+import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { TEXT_SCALES, applyHighContrast, applyTextScale, migrateLegacyTextToggle, textScale as savedTextScale } from './a11y';
 import { io } from 'socket.io-client';
 import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerCareer, type CareerBadge, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters } from './api';
 import { ImportWizard } from './ImportWizard';
@@ -267,13 +268,14 @@ export default function App() {
     sock.on('stage:state', onStage);
     return () => { alive = false; sock.off('stage:state', onStage); };
   }, []);
-  // apply saved accessibility classes + accent once on boot
-  useEffect(() => {
-    for (const k of ['motion', 'text', 'contrast', 'amoled']) {
+  // apply saved accessibility classes + accent once on boot; layout effect so it
+  // runs before child passive effects (Stage TV applies its own display prefs)
+  useLayoutEffect(() => {
+    migrateLegacyTextToggle();
+    for (const k of ['motion', 'contrast', 'amoled']) {
       document.documentElement.classList.toggle(`a11y-${k}`, localStorage.getItem(`uq-a11y-${k}`) === '1');
     }
-    const scale = localStorage.getItem('uq-text-scale');
-    if (scale && scale !== '100') document.documentElement.style.fontSize = `${Number(scale)}%`;
+    applyTextScale(savedTextScale(), false);
     try {
       const pair = JSON.parse(localStorage.getItem('uq-accent') ?? 'null') as [string, string] | null;
       if (pair) applyAccent(pair);
@@ -1901,7 +1903,7 @@ function WelcomeModal({ onJoined, onGuest }: {
     <div className="modal-backdrop">
       <div className="modal welcome-modal" onClick={e => e.stopPropagation()}>
         <div className="welcome-hero">
-          <div className="logo" style={{ fontSize: 34 }}>U<span>Q</span></div>
+          <div className="logo" style={{ fontSize: '2.125rem' }}>U<span>Q</span></div>
           <p className="muted">UltraQueue — your karaoke companion</p>
         </div>
         <div className="body">
@@ -4436,7 +4438,7 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
 
   return (
     <>
-      <h3 className="muted" style={{ fontSize: 14, margin: '0 0 6px' }}>Song media</h3>
+      <h3 className="muted" style={{ fontSize: '0.875rem', margin: '0 0 6px' }}>Song media</h3>
       <div className="file-checks" style={{ marginBottom: 10 }}>
         {audioSt && (audioSt.missing.length === 0 ? (
           <div className="file-check ok"><i className="bi bi-check-circle-fill" /><span>Every song has an audio file</span></div>
@@ -4503,8 +4505,8 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
       )}
       {videos && (videos.fetchable.length > 0 || videos.noRef > 0 || videos.jobs.length > 0) && (
         <>
-          <h3 className="muted" style={{ fontSize: 14, margin: '0 0 4px' }}>Music videos</h3>
-          <p className="muted" style={{ fontSize: 13 }}>
+          <h3 className="muted" style={{ fontSize: '0.875rem', margin: '0 0 4px' }}>Music videos</h3>
+          <p className="muted" style={{ fontSize: '0.8125rem' }}>
             {videos.withVideo} of {videos.total} songs have a video file.
             {videos.fetchable.length > 0 && ` ${videos.fetchable.length} have a video reference that can be fetched.`}
             {videos.noRef > 0 && ` ${videos.noRef} have no video reference.`}
@@ -4532,7 +4534,7 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
           )}
         </>
       )}
-      <p className="muted" style={{ fontSize: 13 }}>
+      <p className="muted" style={{ fontSize: '0.8125rem' }}>
         Deleted songs move here — they purge automatically after 30 days.
       </p>
       {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
@@ -4556,12 +4558,12 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
         </div>
       )}
 
-      <h3 className="muted" style={{ fontSize: 14, margin: '18px 0 4px' }}>UltraQueue data backup</h3>
+      <h3 className="muted" style={{ fontSize: '0.875rem', margin: '18px 0 4px' }}>UltraQueue data backup</h3>
       {auto !== null && (
         <Toggle on={auto} onChange={toggleAuto}
           label="Daily auto-backup" desc="Writes a full backup into .ultraqueue-backups/ on the NAS every day, keeps the last 30." />
       )}
-      <p className="muted" style={{ fontSize: 13 }}>
+      <p className="muted" style={{ fontSize: '0.8125rem' }}>
         Pick what to include, then export a .json you can restore later (e.g. after a reinstall).
         Song files and tag backups stay on the NAS drive itself.
       </p>
@@ -4670,41 +4672,41 @@ function DeckSearch({ songs, onMsg }: { songs: Song[]; onMsg: (m: string) => voi
 function SettingsA11y({ amoled, onAmoledChange }: { amoled: boolean; onAmoledChange: (on: boolean) => void }) {
   const [a11y, setA11y] = useState(() => ({
     motion: localStorage.getItem('uq-a11y-motion') === '1',
-    text: localStorage.getItem('uq-a11y-text') === '1',
     contrast: localStorage.getItem('uq-a11y-contrast') === '1',
   }));
-  const [textScale, setTextScale] = useState(() => localStorage.getItem('uq-text-scale') ?? '100');
+  const [textScale, setTextScale] = useState(savedTextScale);
   const applyScale = (v: string) => {
     setTextScale(v);
-    localStorage.setItem('uq-text-scale', v);
-    document.documentElement.style.fontSize = `${Number(v)}%`;
+    applyTextScale(v);
   };
   const set = (k: keyof typeof a11y) => {
     const v = !a11y[k];
     setA11y(s => ({ ...s, [k]: v }));
+    if (k === 'contrast') {
+      applyHighContrast(v);
+      return;
+    }
     localStorage.setItem(`uq-a11y-${k}`, v ? '1' : '0');
     document.documentElement.classList.toggle(`a11y-${k}`, v);
   };
   return (
     <>
-      <p className="muted" style={{ fontSize: 13 }}>
+      <p className="muted" style={{ fontSize: '0.8125rem' }}>
         These apply instantly and are saved on this device only.
       </p>
       <div className="settings-section">
         <Toggle on={a11y.motion} onChange={() => set('motion')}
           label="Reduce motion" desc="Turns off animations, sheet slides and pop effects — same as the system reduced-motion setting." />
-        <Toggle on={a11y.text} onChange={() => set('text')}
-          label="Larger text" desc="Scales the whole interface up ~10%." />
         <div style={{ marginTop: 10 }}>
-          <div className="muted" style={{ fontSize: 13, marginBottom: 6 }}>Text size</div>
+          <div className="muted" style={{ fontSize: '0.8125rem', marginBottom: 6 }}>Text size</div>
           <div className="chip-row">
-            {[['90','Small'],['100','Default'],['110','Large'],['125','XL'],['140','XXL']].map(([v, l]) => (
+            {TEXT_SCALES.map(([v, l]) => (
               <button key={v} className={`chip${textScale === v ? ' active' : ''}`} onClick={() => applyScale(v)}>{l}</button>
             ))}
           </div>
         </div>
         <Toggle on={a11y.contrast} onChange={() => set('contrast')}
-          label="Higher contrast" desc="Brighter secondary text and stronger borders." />
+          label="Higher contrast" desc="White text, brighter secondary text and stronger borders — also on Stage screens." />
         <Toggle on={amoled} onChange={() => onAmoledChange(!amoled)}
           label="AMOLED black" desc="Pure-black backgrounds (forces & locks Dark mode) — saves battery and looks sharp on OLED screens." />
       </div>
@@ -7241,8 +7243,8 @@ function AlbumFillPanel({ enabled }: { enabled: boolean }) {
   }, [st?.running]);
   const start = () => { setErr(''); api.albumFill().then(setSt).catch(e => setErr((e as Error).message)); };
   return (<>
-    <h4 className="muted" style={{ fontSize: 13, margin: '16px 0 4px' }}>Album info</h4>
-    <p className="muted" style={{ fontSize: 13 }}>
+    <h4 className="muted" style={{ fontSize: '0.8125rem', margin: '16px 0 4px' }}>Album info</h4>
+    <p className="muted" style={{ fontSize: '0.8125rem' }}>
       Look up each song with no album on MusicBrainz and save its original album as <code>#ALBUM</code>
       {' '}(and <code>#YEAR</code> if missing). Takes about a second per song.
     </p>
@@ -7252,16 +7254,16 @@ function AlbumFillPanel({ enabled }: { enabled: boolean }) {
       </button>
     </div>
     {st && st.running && (
-      <p className="muted" style={{ fontSize: 13 }}>
+      <p className="muted" style={{ fontSize: '0.8125rem' }}>
         {st.done}/{st.total} checked · {st.filled} found{st.current ? ` · ${st.current}` : ''}
       </p>
     )}
     {st && !st.running && st.finishedAt > 0 && !st.dryRun && (
-      <p className="muted" style={{ fontSize: 13 }}>
+      <p className="muted" style={{ fontSize: '0.8125rem' }}>
         Last run: {st.filled} of {st.total} songs got an album{st.errors ? ` · ${st.errors} lookups failed` : ''}.
       </p>
     )}
-    {err && <p className="error" style={{ fontSize: 13 }}>{err}</p>}
+    {err && <p className="error" style={{ fontSize: '0.8125rem' }}>{err}</p>}
   </>);
 }
 
@@ -8152,9 +8154,9 @@ function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCancel }: {
     <div className="modal-backdrop" style={{ zIndex: 70 }} onClick={onCancel}>
       <div className="modal confirm-modal" onClick={e => e.stopPropagation()}>
         <div className="body" style={{ textAlign: 'center', paddingTop: 24 }}>
-          <div style={{ fontSize: 34, color: 'var(--bad)', marginBottom: 8 }}><i className="bi bi-trash" /></div>
+          <div style={{ fontSize: '2.125rem', color: 'var(--bad)', marginBottom: 8 }}><i className="bi bi-trash" /></div>
           <h2 style={{ margin: '0 0 8px' }}>{title}</h2>
-          <p className="muted" style={{ fontSize: 14 }}>{message}</p>
+          <p className="muted" style={{ fontSize: '0.875rem' }}>{message}</p>
           <div className="actions" style={{ justifyContent: 'center' }}>
             <button className="btn" onClick={onCancel}>Cancel</button>
             <button className="btn danger solid" onClick={onConfirm}>{confirmLabel}</button>
@@ -8839,7 +8841,7 @@ function PlaylistsView({ songs, party, history, onOpen, favorites, activePlayer,
                   const song = byArtistTitle.get(key) ?? p.songs[i];
                   return (
                     <div className="mini-song" key={i}>
-                      <span style={{ color: 'var(--muted)', minWidth: 20, textAlign: 'center', fontSize: 12 }}>{i + 1}</span>
+                      <span style={{ color: 'var(--muted)', minWidth: 20, textAlign: 'center', fontSize: '0.75rem' }}>{i + 1}</span>
                       <div className="grow" style={song ? { cursor: 'pointer' } : undefined}
                         onClick={() => song && onOpen(song)}>
                         <div className="t">{e.title || '(untitled)'}</div>
@@ -9726,7 +9728,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
                     : <span className="muted"><i className="bi bi-hourglass-split" /></span>}
                 </div>
                 <div className="grow">
-                  <div className="t" style={{ fontSize: 13 }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
+                  <div className="t" style={{ fontSize: '0.8125rem' }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
                   <div className="s muted small">{j.message}</div>
                   <div className="progress store-progress-anim">
                     <div
@@ -9751,7 +9753,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
                   {j.status === 'done' ? <i className="bi bi-check-circle-fill" /> : j.status === 'cancelled' ? <i className="bi bi-slash-circle" /> : <i className="bi bi-exclamation-circle-fill" />}
                 </span>
                 <div className="grow">
-                  <div className="t" style={{ fontSize: 13 }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
+                  <div className="t" style={{ fontSize: '0.8125rem' }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
                   <div className="s muted small">{j.message}</div>
                 </div>
               </div>
@@ -10782,7 +10784,7 @@ function MicPage() {
 
   return (
     <div className="mic-page">
-      <div className="logo" style={{ fontSize: 30 }}>U<span>Q</span></div>
+      <div className="logo" style={{ fontSize: '1.875rem' }}>U<span>Q</span></div>
       <h2>Phone mic</h2>
       {!secure ? (
         <>

@@ -547,6 +547,12 @@ export const TONY_QUIPS = {
         `Mission failed! ${name} was secretly trying to ${text.toLowerCase()}.`,
       ]),
 
+  crowdHype: () => pickFresh('crowdHype', [
+    `Listen to that crowd! The hype meter just maxed out!`,
+    `The room is ON FIRE! Keep those reactions coming!`,
+    `Crowd hype: one hundred percent! Singers, you heard them!`,
+  ]),
+
   comeback: (name: string) => pickFresh('comeback', [
     `What a comeback! ${name} storms into the lead!`,
     `Hold on — ${name} just snatched first place!`,

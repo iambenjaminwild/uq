@@ -1155,7 +1155,7 @@ export const api = {
   stageModeVoteResolve: () => req<StageState>('POST', '/api/stage/mode-vote/resolve', {}),
   stageReset: (keepPlayers = false) => req<StageState>('POST', '/api/stage/reset', { keepPlayers }),
   stageJoin: (body: { code?: string; playerId?: string; name: string; color?: string; avatar?: string; avatarUrl?: string | null; micMode?: StageMicMode; role?: StagePlayerRole; bypassCode?: boolean; uqPlayerId?: string | null }) =>
-    req<{ ok: boolean; player: StagePlayer; overflowReason?: 'full' | 'in-progress' | null; state: StageState; uqPlayer?: Player | null }>('POST', '/api/stage/join', body),
+    req<{ ok: boolean; player: StagePlayer; seatKey?: string; overflowReason?: 'full' | 'in-progress' | null; state: StageState; uqPlayer?: Player | null }>('POST', '/api/stage/join', body),
   stageLeave: (playerId: string) => req<StageState>('POST', '/api/stage/leave', { playerId }),
   stagePlayerRole: (playerId: string, role: StagePlayerRole) =>
     req<StageState>('POST', `/api/stage/players/${encodeURIComponent(playerId)}/role`, { role }),
