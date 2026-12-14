@@ -37,7 +37,7 @@ Guests scan the TV's QR code or open `/#play` and enter the room code. The phone
 2. **Choose Play Style**:
    - **Sing Now** — Full UQ Stage party experience with phones joining via QR code / room code for wireless mics, song browsing, UQ Queue access, voting, and audience twists.
    - **Manual Mode** — Plugged-in USB microphones only, no phones required! Jumps straight into Mode & Song Select with Mic 1 and Mic 2 ready.
-   - **Stage Settings** — Clean grouped modal (**Show & Host**, **Party Features & Audience Twists**, **Audio & Mic Sync**) to configure Tony Treble, Opening Intro Tutorial, Game Mode Voting, Party Awards, Audience Twists, USB Mic Monitoring, Song Select Audio Previews, and the **5-Second TV Calibration Wizard**.
+   - **Stage Settings** — Clean grouped modal (**Show & Host**, **Party Features & Audience Twists**, **Audio & Mic Sync**) to configure Tony Treble, Opening Intro Video, Game Mode Voting, Party Awards, Audience Twists, USB Mic Monitoring, Song Select Audio Previews, and the **5-Second TV Calibration Wizard**.
    - **Leave the Stage** — Closes the active stage session and returns to UltraQueue.
 3. **Join from Phones** — Guests scan the QR code on the TV or tap the prominent **LIVE STAGE** banner in UltraQueue, pick their name, colour, **emoji avatar or uploaded photo**, and microphone mode:
    - **Phone Mic** — Sing directly into your phone! Includes an iOS-boosted vocal conditioning chain (High-Pass filter + Gain boost + Compressor), live Mic Boost / Noise Gate / Latency sliders, and a live Flat / On-Pitch / Sharp guide.
@@ -57,7 +57,7 @@ Open **Stage Settings → Audio & Mic Sync → Calibrate (5s)** to run an intera
 ## Flow, Game Modes & 5 Party Mini-Games
 
 1. **Lobby** — Dedicated to player joining, avatar customisation, **My Career & Avatar Frames**, and mic checks.
-2. **Opening Intro Tutorial** *(toggleable)* — A quick animated walkthrough hosted by **Tony Treble** introducing the game before Mode Select.
+2. **Opening Intro Video** *(toggleable)* — A one-minute full-screen UQ Stage intro video, with **Tony Treble** voicing over the quiet parts of the soundtrack (the music dips while he talks). It plays on the TV after the lobby and moves on to Mode Select when it ends; **Skip intro** jumps straight there. Only the window with Tony's voice plays the sound, so pop-out windows don't echo.
 3. **Game Mode Select** — Browse animated clipart mode cards horizontally, or turn on **Game Mode Voting** in Settings so phones vote together:
    - **One at a Time (Solos)** — Classic solo spotlight with live pitch bars, golden notes & audience reactions.
    - **Duets Only** — Split **P1 / P2 / Both** vocal lanes with dimmed resting lanes and animated **"GET READY [Name] — Your turn in 3…2…1!"** callouts before a singer's line enters.
@@ -148,7 +148,7 @@ Every player's performances persist across party nights in **My Career & Avatar 
 - **Tony Captions** (Stage Settings, off by default) show each line as a subtitle over the TV's top bar (just below the scores while singing), so they never cover the game or the lyrics — handy for noisy rooms or guests who are hard of hearing. Captions still work with Tony's voice muted.
 - **One voice per room** — if the Stage TV is open in more than one window (for example after **Pop out**), only the newest window speaks as Tony, so his lines never play twice or echo. A **Tony's Pick** always speaks on the window you clicked it on.
 - **Tony Voice Volume** (0–100%, separate from the music; 0% mutes Tony but keeps captions) and **Tony Speed** (Slow / Normal / Fast). Turning the Narrator off mutes Tony entirely while the music keeps playing.
-- Features an expanded no-repeat quip library covering lobby welcomes/idle banter, the opening intro tutorial, **Tony's Pick**, 2-stage animated song intros (giving Tony room to finish speaking before the 3-2-1 countdown), Trivia hosting, Audience Twists, Party Awards, and special Results reactions for streaks, golden notes, accuracy, close finishes, and broken records.
+- Features an expanded no-repeat quip library covering lobby welcomes/idle banter, the opening intro video, **Tony's Pick**, 2-stage animated song intros (giving Tony room to finish speaking before the 3-2-1 countdown), Trivia hosting, Audience Twists, Party Awards, and special Results reactions for streaks, golden notes, accuracy, close finishes, and broken records.
 <p align="center">
   <img src="../../screenshots/stage-tv-settings.jpg" alt="Tony settings: narrator, captions, voice volume and speed" width="420">
   <img src="../../screenshots/stage-tv-results.jpg" alt="Results screen with secret missions" width="420">

@@ -72,6 +72,10 @@ export function setNarratorVoiceOwner(on: boolean) {
   if (!on) stopNarrator();
 }
 
+export function isNarratorVoiceOwner() {
+  return voiceOwner;
+}
+
 export function stopNarrator() {
   speakSeq++;
   emitCaption(null);
@@ -207,6 +211,15 @@ export function speakTony(
   });
 }
 
+/** Tony's voiceover for the opening intro video (/stage/intro.mp4), placed in the gaps between its sung vocals; times in seconds */
+export const INTRO_VIDEO_LINES: { at: number; until: number; text: string; mood: NarratorMood }[] = [
+  { at: 1, until: 6.5, text: "Ladies and gentlemen, welcome to UQ Stage! I'm Tony Treble, your host tonight!", mood: 'intro' },
+  { at: 9.8, until: 16.8, text: 'Scan the code on the TV, pick a name, and your phone becomes your mic and your remote!', mood: 'intro' },
+  { at: 23.3, until: 26, text: 'Or plug in the USB mics!', mood: 'intro' },
+  { at: 29.3, until: 32.3, text: 'Solos, duets, duels and party games!', mood: 'hype' },
+  { at: 47.4, until: 54.5, text: "Nail the golden notes for double points, and watch out for surprises! Let's pick a game mode!", mood: 'cheer' },
+];
+
 export const TONY_QUIPS = {
   lobbyWelcome: () => pickFresh('lobbyWelcome', [
     "Welcome to UQ Stage! I'm Tony Treble. Scan the QR code and warm up those vocal cords!",
@@ -235,23 +248,6 @@ export const TONY_QUIPS = {
         "My pitch meter is warmed up and hungry — tap Ready when you want to kick off the show!",
       ]),
 
-  introTutorial: () => pickFresh('introTutorial', [
-    [
-      "Hey hey! I'm Tony Treble, your host for tonight's UQ Stage showdown!",
-      "Pick your game mode, browse songs right from your phone or TV, and sing into your phone or USB mic.",
-      "Match the pitch bars, nail the golden notes for double points, and let's make some noise!",
-    ],
-    [
-      "Welcome to the big leagues! Tony Treble at your service for tonight's karaoke chaos!",
-      "Swipe the carousel from your phone, queue up bangers, and challenge your friends head-to-head.",
-      "Hit those glowing gold bars for double points — and remember, confidence covers a multitude of flat notes!",
-    ],
-    [
-      "Ladies and gentlemen, welcome to UQ Stage! I'm your musical ringmaster, Tony Treble!",
-      "Use your phone as a wireless mic or grab the USB mics — solos, duets, duels, and mini-games are all on the menu.",
-      "Follow the pitch track, chase those golden streaks, and let's raise the roof!",
-    ],
-  ]),
 
   songIntro: (title: string, artist: string, names: string[], isVersus: boolean, isDuet: boolean) => {
     const who = names.length >= 2 ? `${names[0]} and ${names[1]}` : (names[0] || 'our next star');

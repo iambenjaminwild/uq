@@ -3964,8 +3964,8 @@ function SettingsStagePanel() {
         <div className="settings-card-title">Pre-Round Flow {inPlay && <span className="muted small">· Locked during play</span>}</div>
         <label className={`setting-row toggle ${inPlay ? 'setting-locked' : ''}`}>
           <div>
-            <strong>Opening Intro Tutorial</strong>
-            <div className="muted small">Quick animated Tony Treble walkthrough before the first song selection</div>
+            <strong>Opening Intro Video</strong>
+            <div className="muted small">Plays the UQ Stage intro video with Tony&apos;s voiceover before game mode select</div>
           </div>
           <input
             type="checkbox"

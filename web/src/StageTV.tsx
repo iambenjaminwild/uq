@@ -28,6 +28,8 @@ import {
   setNarratorVoiceOwner,
   speakTony,
   stopNarrator,
+  isNarratorVoiceOwner,
+  INTRO_VIDEO_LINES,
   TONY_QUIPS,
 } from './stageNarrator';
 import { playAwardFanfare, playCalibrationClick, playCountdownTick, playResultsFanfare, playTriviaReveal } from './stageSfx';
@@ -221,7 +223,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [carouselVidErr, setCarouselVidErr] = useState(false);
   const [previewMuted, setPreviewMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [introStep, setIntroStep] = useState(0);
   const [introSeen, setIntroSeen] = useState(false);
 
   const [party, setParty] = useState<PartyState | null>(null);
@@ -615,30 +616,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     return () => window.clearInterval(idleTimer);
   }, [stage?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Tony Treble: Opening Intro Tutorial auto-sequence
-  useEffect(() => {
-    if (stage?.phase !== 'intro') return;
-    const lines = TONY_QUIPS.introTutorial();
-    setIntroStep(0);
-    speakTony(lines[0], 'intro');
-    const t1 = window.setTimeout(() => {
-      setIntroStep(1);
-      speakTony(lines[1], 'intro');
-    }, 4200);
-    const t2 = window.setTimeout(() => {
-      setIntroStep(2);
-      speakTony(lines[2], 'cheer');
-    }, 8800);
-    const t3 = window.setTimeout(() => {
-      setIntroSeen(true);
-      void api.stagePhase('mode-select');
-    }, 13_200);
-    return () => {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-      window.clearTimeout(t3);
-    };
-  }, [stage?.phase]);
 
   // 2-Stage Song Start: Animated Spotlight Intro (Tony Treble speaks uninterrupted) -> 3-2-1 Countdown SFX
   const countdownNum = stage?.countdownEndsAt
@@ -1067,6 +1044,33 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     if (stage.mode === 'duets') setTvSinger2Id(pls[(cur + 2) % pls.length].id);
   }, [stage?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const introSpoken = useRef(new Set<number>());
+  const finishIntro = () => {
+    setIntroSeen(true);
+    stopNarrator();
+    if (stage?.phase === 'intro') void api.stagePhase('mode-select');
+  };
+  const startIntroVideo = useCallback((v: HTMLVideoElement | null) => {
+    if (!v) return;
+    introSpoken.current = new Set();
+    stopNarrator();
+    // only the window with Tony's voice plays the soundtrack, so pop-out windows don't echo
+    v.muted = !isNarratorVoiceOwner();
+    v.play().catch(() => { v.muted = true; void v.play().catch(() => {}); });
+  }, []);
+  const introVideoTick = (v: HTMLVideoElement) => {
+    const t = v.currentTime;
+    INTRO_VIDEO_LINES.forEach((l, i) => {
+      if (t >= l.at && t < l.until && !introSpoken.current.has(i)) {
+        introSpoken.current.add(i);
+        speakTony(l.text, l.mood);
+      }
+    });
+    // duck the soundtrack while Tony talks
+    const tonyOn = !!stage?.settings.narratorEnabled && (stage?.settings.narratorVolume ?? 1) > 0;
+    v.volume = tonyOn && INTRO_VIDEO_LINES.some(l => t >= l.at && t < l.until) ? 0.3 : 0.9;
+  };
+
   const proceedFromLobby = () => {
     if (stage?.settings?.showIntroTutorial && !introSeen) {
       void api.stagePhase('intro');
@@ -1463,48 +1467,21 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         </main>
       )}
 
-      {/* PHASE 1B: ANIMATED TONY TREBLE INTRO TUTORIAL */}
+      {/* PHASE 1B: OPENING INTRO VIDEO WITH TONY'S VOICEOVER */}
       {stage.phase === 'intro' && (
-        <main className="stage-intro-wrap">
-          <div className="stage-intro-card">
-            <div className="stage-tony-badge">
-              <span className="stage-tony-avatar">🎙️</span>
-              <div>
-                <strong>TONY TREBLE</strong>
-                <span>YOUR STAGE HOST</span>
-              </div>
-            </div>
-            <div className="stage-intro-steps">
-              <div className={`stage-intro-step${introStep === 0 ? ' active' : introStep > 0 ? ' done' : ''}`}>
-                <span className="stage-intro-num">1</span>
-                <h3>Welcome to UQ Stage!</h3>
-                <p>Phones are locked in — pick a game mode or vote together.</p>
-              </div>
-              <div className={`stage-intro-step${introStep === 1 ? ' active' : introStep > 1 ? ' done' : ''}`}>
-                <span className="stage-intro-num">2</span>
-                <h3>Browse &amp; Queue on Phone</h3>
-                <p>Swipe the TV carousel from your phone, or ask Tony Treble to pick!</p>
-              </div>
-              <div className={`stage-intro-step${introStep === 2 ? ' active' : ''}`}>
-                <span className="stage-intro-num">3</span>
-                <h3>Hit Golden Notes</h3>
-                <p>Match the glowing pitch bars &amp; nail gold notes for double points!</p>
-              </div>
-            </div>
-            <div className="stage-intro-foot">
-              <button
-                type="button"
-                className="stage-big-btn"
-                onClick={() => {
-                  setIntroSeen(true);
-                  stopNarrator();
-                  void api.stagePhase('mode-select');
-                }}
-              >
-                Let&apos;s Go! <i className="bi bi-arrow-right" />
-              </button>
-            </div>
-          </div>
+        <main className="stage-intro-video-wrap">
+          <video
+            className="stage-intro-video"
+            src="/stage/intro.mp4"
+            playsInline
+            ref={startIntroVideo}
+            onTimeUpdate={e => introVideoTick(e.currentTarget)}
+            onEnded={finishIntro}
+            onError={finishIntro}
+          />
+          <button type="button" className="stage-hdr-btn lg stage-intro-skip" onClick={finishIntro}>
+            Skip intro <i className="bi bi-skip-forward-fill" />
+          </button>
         </main>
       )}
 
@@ -3119,8 +3096,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
                 <label className={`setting-row toggle${inPlay ? ' setting-locked' : ''}`}>
                   <div>
-                    <strong>Opening Intro Tutorial</strong>
-                    <div className="muted small">Quick Tony Treble intro before game mode selection</div>
+                    <strong>Opening Intro Video</strong>
+                    <div className="muted small">Plays the UQ Stage intro video with Tony&apos;s voiceover before game mode select</div>
                   </div>
                   <input
                     type="checkbox"
