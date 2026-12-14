@@ -921,7 +921,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     const res = stage?.results;
     if (!res || stage?.phase !== 'results' || lastMissionRevealRef.current === res.finishedAt) return;
     lastMissionRevealRef.current = res.finishedAt;
-    if (!stage?.settings.narratorEnabled) return;
+    if (!stage?.settings.narratorEnabled && !stage?.settings.narratorCaptions) return;
     const reveals = res.entries.filter(e => e.mission).slice(0, 2);
     const pred = res.prediction;
     const offset = pred ? 4500 : 0;
@@ -934,7 +934,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       }, 6500));
     }
     return () => timers.forEach(t => window.clearTimeout(t));
-  }, [stage?.results, stage?.phase, stage?.settings.narratorEnabled]);
+  }, [stage?.results, stage?.phase, stage?.settings.narratorEnabled, stage?.settings.narratorCaptions]);
 
   // Results -> Dedicated Full-Screen "Up Next" Queue Screen (7.5s on pure Results, then 15s Up Next countdown!)
   const nextQueuedId = nextQueued?.item.songId ?? null;
