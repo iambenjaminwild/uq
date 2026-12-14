@@ -143,7 +143,7 @@ type StageEngine = 'stage' | 'usdx';
 const TONY_SPEEDS: [number, string][] = [[0.85, 'Slow'], [1, 'Normal'], [1.15, 'Fast']];
 
 /** Subtitles for Tony's lines (Stage Settings → Tony Captions). */
-function TonyCaptionBar() {
+function TonyCaptionBar({ singing = false }: { singing?: boolean }) {
   const [cap, setCap] = useState<{ text: string; key: number } | null>(null);
   useEffect(() => {
     let timer = 0;
@@ -158,7 +158,7 @@ function TonyCaptionBar() {
   }, []);
   if (!cap) return null;
   return (
-    <div className="stage-tony-caption" key={cap.key} role="status" aria-live="polite">
+    <div className={`stage-tony-caption${singing ? ' singing' : ''}`} key={cap.key} role="status" aria-live="polite">
       <span className="stage-tony-caption-name">🎙️ Tony</span>
       <span>{cap.text}</span>
     </div>
@@ -1081,7 +1081,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   if (stage.phase === 'singing' && playingSong) {
     return (
       <>
-      <TonyCaptionBar />
+      <TonyCaptionBar singing />
       <StageSingingCanvas
         key={`${playingSong.id}:${stage.medley?.index ?? 0}`}
         song={playingSong}
