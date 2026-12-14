@@ -1209,7 +1209,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
 
             {myAns && !trv.revealed && (
               <div className="stage-phone-match-pill hot" style={{ textAlign: 'center' }}>
-                ✓ Answer locked in! Eyes on the TV…
+                ✓ {myAns.guess ? `Locked in: ${myAns.guess}` : 'Answer locked in!'} Eyes on the TV…
               </div>
             )}
 
@@ -1222,27 +1222,38 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                     : `⏱ Time's up! Answer: ${q.options[q.correctIdx]}`}
               </div>
             )}
+            {trv.revealed && myAns?.close && (
+              <div className="stage-phone-match-pill hot" style={{ textAlign: 'center' }}>
+                🔥 So close — {myAns.guess} has the same genre and era!
+              </div>
+            )}
 
-            <div className="stage-phone-trivia-grid">
-              {q.options.map((opt, idx) => {
-                const picked = myAns?.optionIdx === idx;
-                const isCorrect = trv.revealed && idx === q.correctIdx;
-                const isWrongPick = trv.revealed && picked && idx !== q.correctIdx;
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    disabled={!!myAns || trv.revealed}
-                    className={`stage-phone-trivia-btn${picked ? ' picked' : ''}${isCorrect ? ' correct' : ''}${isWrongPick ? ' wrong' : ''}`}
-                    style={{ '--ocol': optColors[idx % optColors.length] } as React.CSSProperties}
-                    onClick={() => void api.stageTriviaAnswer(me.id, me.name, idx)}
-                  >
-                    <span className="stage-trivia-letter">{optLetters[idx]}</span>
-                    <span className="grow" style={{ textAlign: 'left' }}>{opt}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {q.kind === 'spotle' ? (
+              !myAns && !trv.revealed && (
+                <SpotleGuess songs={songs} onGuess={g => void api.stageTriviaGuess(me.id, me.name, g)} />
+              )
+            ) : (
+              <div className="stage-phone-trivia-grid">
+                {q.options.map((opt, idx) => {
+                  const picked = myAns?.optionIdx === idx;
+                  const isCorrect = trv.revealed && idx === q.correctIdx;
+                  const isWrongPick = trv.revealed && picked && idx !== q.correctIdx;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      disabled={!!myAns || trv.revealed}
+                      className={`stage-phone-trivia-btn${picked ? ' picked' : ''}${isCorrect ? ' correct' : ''}${isWrongPick ? ' wrong' : ''}`}
+                      style={{ '--ocol': optColors[idx % optColors.length] } as React.CSSProperties}
+                      onClick={() => void api.stageTriviaAnswer(me.id, me.name, idx)}
+                    >
+                      <span className="stage-trivia-letter">{optLetters[idx]}</span>
+                      <span className="grow" style={{ textAlign: 'left' }}>{opt}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="muted small" style={{ textAlign: 'center' }}>
               Your score: <strong>{myScore.toLocaleString()} pts</strong>{myRank > 0 ? ` · Rank #${myRank}` : ''}
@@ -2242,5 +2253,53 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       )}
       {modeOpts && stage && <ModeOptionsDrawer stage={stage} canEdit={isVip} initialTab={modeOpts} onClose={() => setModeOpts(null)} />}
     </div>
+  );
+}
+
+/** Spotle: type an artist, with suggestions from the UQ library */
+function SpotleGuess({ songs, onGuess }: { songs: Song[]; onGuess: (guess: string) => void }) {
+  const [text, setText] = useState('');
+  const artists = useMemo(
+    () => [...new Set(songs.map(s => s.artist.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [songs],
+  );
+  const term = text.trim().toLowerCase();
+  const matches = useMemo(() => {
+    if (!term) return [];
+    const starts = artists.filter(a => a.toLowerCase().startsWith(term));
+    const inside = artists.filter(a => !a.toLowerCase().startsWith(term) && a.toLowerCase().includes(term));
+    return [...starts, ...inside].slice(0, 6);
+  }, [artists, term]);
+  const exact = matches.some(a => a.toLowerCase() === term);
+  return (
+    <form
+      className="stage-spotle-guess"
+      onSubmit={e => {
+        e.preventDefault();
+        if (text.trim()) onGuess(text.trim());
+      }}
+    >
+      <input
+        value={text}
+        onChange={e => setText(e.target.value)}
+        placeholder="Type an artist…"
+        aria-label="Your artist guess"
+        autoComplete="off"
+        autoCapitalize="words"
+        enterKeyHint="send"
+      />
+      {matches.length > 0 && !exact && (
+        <div className="stage-spotle-suggest" role="listbox">
+          {matches.map(a => (
+            <button type="button" role="option" aria-selected={false} key={a} onClick={() => setText(a)}>
+              {a}
+            </button>
+          ))}
+        </div>
+      )}
+      <button type="submit" className="stage-big-btn" disabled={!text.trim()}>
+        <i className="bi bi-lock-fill" /> Lock in guess
+      </button>
+    </form>
   );
 }

@@ -2,6 +2,15 @@
 
 **UQ Stage** is UltraQueue's built-in, Jackbox-style standalone karaoke engine. It combines UltraStar Deluxe `.txt`/`.ult` chart mechanics and exact 10,000-point pitch scoring with a Main Menu (**Sing Now** & **Manual USB Mic Mode**), 4-letter room code + QR onboarding with custom avatars & unlockable frames, comedic host **Tony Treble** (with ElevenLabs natural voiceover), iOS-tuned wireless phone microphones, a 5-second TV Calibration Wizard, a phone-mirrored 3D cover-flow carousel, 5 Party Mini-Games, Live Audience Party Twists, End-of-Night Party Awards, and Persistent Career Stats — all running straight in the browser with no external desktop karaoke app required.
 
+<p align="center">
+  <img src="../screenshots/stage-tv-lobby.jpg" alt="Stage TV lobby with room code and joined players" width="420">
+  <img src="../screenshots/stage-tv-select.jpg" alt="Song select carousel on the TV" width="420">
+  <img src="../screenshots/stage-tv-singing.jpg" alt="1v1 Pitch Duel while singing" width="420">
+  <img src="../screenshots/stage-phone-controller.jpg" alt="Stage phone controller" width="140">
+</p>
+
+Stage screens always use their dark party colours, even when UQ itself is in Light mode, so text on the TV and on phones stays readable.
+
 ---
 
 ## Launching & Main Menu
@@ -37,11 +46,18 @@ Open **Stage Settings → Audio & Mic Sync → Calibrate (5s)** to run an intera
    - **1v1 Pitch Duel** — Turns any song into a head-to-head showdown where both singers compete on the same lyrics with live phrase verdicts and a winner crown.
    - **Song Battles** — Includes both **Song Vote Showdown** (2–3 songs voted live on phones) and **Elimination Tournament Brackets** for 2–8 players with automatic BYEs.
    - **Party Mini-Games (5 Modes)** — Pick a mode or spin randomly:
-     - **🎵 Music Trivia Blitz (6 Mixed Formats)** — 6-round multiplayer quiz auto-generated from your own library and presented by Tony Treble: **Name That Tune (Audio)**, **True or False**, **Album Art Guess** (unblurring cover), **Silent Music Video ("Who's music video is this?")**, **Spotle-style "What Artist Am I?"** progressive clue cards, and **Release Year** — complete with speed bonuses and a comedic close-miss clip with Tony singing along when someone misses an artist guess!
+     - **🎵 Music Trivia Blitz (6 Mixed Formats)** — 6-round multiplayer quiz auto-generated from your own library and presented by Tony Treble: **Name That Tune (Audio)**, **True or False**, **Album Art Guess** (unblurring cover), **Silent Music Video ("Who's music video is this?")**, **Spotle-style "What Artist Am I?"** progressive clue cards, and **Release Year** — complete with speed bonuses. In the Spotle round there are no multiple-choice answers: players type the artist on their phone, with suggestions from your library as they type. A guess whose artist shares a genre with the answer and released within 5 years of it counts as a near miss and plays Tony's close-miss clip full screen on the TV (UQ downloads the 7-second clip once and plays it from disk; it is never streamed) (switch it off under the Trivia options).
      - **🎤 Finish the Lyric** — Periodically cuts the backing track audio and masks the lyrics with `•••` so singers must finish the missing line from pure memory.
      - **⚡ Medley Blitz** — Instant 4-song, 30-second-per-chorus mashup back-to-back with rapid-fire singer swaps every track.
      - **🔥 Hot Potato: Pass the Mic** — Vocal relay that rotates the spotlight & active mic to the next player every 16 seconds mid-song with live alerts and Tony Treble callouts.
      - **🙈 Blind Bars** — Periodically fades out the pitch guide bars mid-song so singers must rely on pitch memory while lyrics keep scrolling.
+
+<p align="center">
+  <img src="../screenshots/stage-tv-minigames.jpg" alt="Party mini-game picker" width="420">
+  <img src="../screenshots/stage-tv-spotle.jpg" alt="Spotle round: clues on the TV, guesses typed on phones" width="420">
+  <img src="../screenshots/stage-tv-spotle-reveal.jpg" alt="Spotle reveal with every guess marked right or wrong" width="420">
+  <img src="../screenshots/stage-phone-spotle.jpg" alt="Typing an artist guess with library suggestions" width="140">
+</p>
 
 ---
 
@@ -91,6 +107,11 @@ Track session performance across the whole night and tap **🏆 Party Awards** (
 
 Finishes with a full **Tonight's Hall of Fame** recap grid. Toggleable anytime in **Stage Settings → Party Features & Audience Twists**.
 
+
+<p align="center">
+  <img src="../screenshots/stage-tv-awards.jpg" alt="Party Awards ceremony" width="420">
+</p>
+
 ---
 
 ## Persistent Career Stats, Badges, Avatar Frames & Song Records
@@ -105,9 +126,15 @@ Every player's performances persist across party nights in **My Career & Avatar 
 ## Narrator ("Tony Treble") & Sound Effects
 
 - **Tony Treble** brings Jackbox-style comedy to the TV using **ElevenLabs** natural male voice TTS (with disk caching for free-plan efficiency) and automatic Web Speech fallback.
-- **Tony Captions** (Stage Settings) show each line as a subtitle at the top of the TV — handy for noisy rooms or guests who are hard of hearing. Captions still work with Tony's voice muted.
+- **Tony Captions** (Stage Settings, off by default) show each line as a subtitle over the TV's top bar (just below the scores while singing), so they never cover the game or the lyrics — handy for noisy rooms or guests who are hard of hearing. Captions still work with Tony's voice muted.
+- **One voice per room** — if the Stage TV is open in more than one window (for example after **Pop out**), only the newest window speaks as Tony, so his lines never play twice or echo. A **Tony's Pick** always speaks on the window you clicked it on.
 - **Tony Voice Volume** (0–100%, separate from the music; 0% mutes Tony but keeps captions) and **Tony Speed** (Slow / Normal / Fast). Turning the Narrator off mutes Tony entirely while the music keeps playing.
 - Features an expanded no-repeat quip library covering lobby welcomes/idle banter, the opening intro tutorial, **Tony's Pick**, 2-stage animated song intros (giving Tony room to finish speaking before the 3-2-1 countdown), Trivia hosting, Audience Twists, Party Awards, and special Results reactions for streaks, golden notes, accuracy, close finishes, and broken records.
+<p align="center">
+  <img src="../screenshots/stage-tv-settings.jpg" alt="Tony settings: narrator, captions, voice volume and speed" width="420">
+  <img src="../screenshots/stage-tv-results.jpg" alt="Results screen with secret missions and Tony caption" width="420">
+</p>
+
 - Synthesized Web Audio SFX play countdown ticks, shimmering crystalline **Golden Note** chimes, twist alerts, calibration clicks, award fanfare, and tier-based results applause.
 
 ---

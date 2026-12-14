@@ -121,7 +121,7 @@ export function ModeOptionsDrawer({
               <Row title="Question formats" hint="At least one stays on">
                 {FORMATS.map(f => <Chip key={f.id} on={mo.trivia.formats.includes(f.id)} disabled={!canEdit} onClick={() => toggleFormat(f.id)}>{f.label}</Chip>)}
               </Row>
-              <Row title="Tony's close-miss clip" hint="Tony sings when someone is close on an artist guess">
+              <Row title="Tony's close-miss clip" hint="Plays full screen when a Spotle guess has the same genre and era as the answer">
                 <Chip on={!mo.trivia.closeMissClip} disabled={!canEdit} onClick={() => set('trivia', { closeMissClip: false })}>Off</Chip>
                 <Chip on={mo.trivia.closeMissClip} disabled={!canEdit} onClick={() => set('trivia', { closeMissClip: true })}>On</Chip>
               </Row>

@@ -400,6 +400,8 @@ export interface StageTriviaAnswer {
   at: number;
   correct: boolean;
   points: number;
+  guess?: string;
+  close?: boolean;
 }
 
 export interface StageTriviaScore {
@@ -1209,6 +1211,8 @@ export const api = {
     req<StageState>('POST', '/api/stage/trivia/start', { count, seconds }),
   stageTriviaAnswer: (playerId: string, name: string, optionIdx: number) =>
     req<StageState>('POST', '/api/stage/trivia/answer', { playerId, name, optionIdx }),
+  stageTriviaGuess: (playerId: string, name: string, guess: string) =>
+    req<StageState>('POST', '/api/stage/trivia/guess', { playerId, name, guess }),
   stageTriviaReveal: () => req<StageState>('POST', '/api/stage/trivia/reveal', {}),
   stageTriviaNext: (seconds = 14) => req<StageState>('POST', '/api/stage/trivia/next', { seconds }),
   stageMiniGameEnd: () => req<StageState>('POST', '/api/stage/minigame/end', {}),

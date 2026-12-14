@@ -69,10 +69,15 @@ export interface StageTriviaQuestion {
 }
 
 export interface StageTriviaAnswer {
+  /** -1 for a wrong free-text Spotle guess */
   optionIdx: number;
   at: number;
   correct: boolean;
   points: number;
+  /** Spotle: the artist the player typed */
+  guess?: string;
+  /** Spotle: wrong, but same genre and era as the answer */
+  close?: boolean;
 }
 
 export interface StageTriviaScore {
@@ -497,6 +502,27 @@ function genRoomCode(): string {
     out += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
   }
   return out;
+}
+
+export function normArtist(s: string): string {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/&/g, 'and').replace(/^the\s+/, '').replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+}
+
+/** A typed artist matches the full credit or the primary artist ("Elvis Presley" for "Elvis Presley vs JXL") */
+export function artistGuessMatches(guess: string, answer: string): boolean {
+  const g = normArtist(guess);
+  if (!g) return false;
+  const primary = answer.split(/\s*[([]\s*(?:feat\.?|ft\.?|featuring)\s+|\s+(?:feat\.?|ft\.?|featuring|vs\.?|x|with)\s+/i)[0].trim();
+  const named = [answer, primary];
+  // "BTS (방탄소년단)": the name before a trailing bracket counts, and so does the
+  // bracketed alias when it's in another script (not a qualifier like "(UK)")
+  const alias = primary.match(/^(.+?)\s*[([]([^()[\]]+)[)\]]$/);
+  if (alias) {
+    named.push(alias[1]);
+    if (/[^\p{Script=Latin}\P{L}]/u.test(alias[2])) named.push(alias[2]);
+  }
+  return named.some(n => normArtist(n) === g);
 }
 
 export class StageRoom {
@@ -1868,7 +1894,7 @@ export class StageRoom {
         winnerAvatar: accW.avatar,
         winnerAvatarUrl: accW.avatarUrl,
         winnerAvatarFrame: accW.avatarFrame,
-        statLabel: `${Math.round(accW.bestAccuracy * 100)}% peak accuracy`,
+        statLabel: `${Math.round(accW.bestAccuracy)}% peak accuracy`,
       });
 
       // 2. Golden Note Magnet (most golden bonus pts)
@@ -2084,7 +2110,8 @@ export class StageRoom {
         goldenScore: 0,
         lineBonus: 0,
         total: sc.total,
-        accuracy: 0.85,
+        // medleys don't measure pitch accuracy
+        accuracy: 0,
         maxStreak: 0,
         rating: sc.total >= 20000 ? 'Medley Legend' : sc.total >= 12000 ? 'Mashup Star' : 'Party Rocker',
       }));
@@ -2159,14 +2186,39 @@ export class StageRoom {
     const trv = this.state.trivia;
     if (this.state.phase !== 'trivia' || !trv || trv.revealed || trv.finished) return this.snapshot();
     const q = trv.questions[trv.index];
-    if (!q || optionIdx < 0 || optionIdx >= q.options.length) return this.snapshot();
+    if (!q || q.kind === 'spotle' || optionIdx < 0 || optionIdx >= q.options.length) return this.snapshot();
+    return this.lockTriviaAnswer(playerId, name, { optionIdx, correct: optionIdx === q.correctIdx });
+  }
+
+  /** Spotle: free-text artist guess. `close` (same genre and era) is worked out by the caller from the library. */
+  submitTriviaGuess(playerId: string, name: string, guess: string, close: boolean): StageState {
+    const trv = this.state.trivia;
+    if (this.state.phase !== 'trivia' || !trv || trv.revealed || trv.finished) return this.snapshot();
+    const q = trv.questions[trv.index];
+    const text = String(guess || '').trim().slice(0, 80);
+    if (!q || q.kind !== 'spotle' || !text) return this.snapshot();
+    const correct = artistGuessMatches(text, q.options[q.correctIdx]);
+    return this.lockTriviaAnswer(playerId, name, {
+      optionIdx: correct ? q.correctIdx : -1,
+      correct,
+      guess: text,
+      close: !correct && close,
+    });
+  }
+
+  private lockTriviaAnswer(
+    playerId: string,
+    name: string,
+    ans: { optionIdx: number; correct: boolean; guess?: string; close?: boolean },
+  ): StageState {
+    const trv = this.state.trivia!;
     const pid = String(playerId || '').trim() || `anon-${Date.now()}`;
     if (trv.answers[pid]) return this.snapshot(); // already locked in
 
     const now = Date.now();
     const totalMs = Math.max(1000, trv.endsAt - trv.questionStartedAt);
     const leftFrac = Math.max(0, Math.min(1, (trv.endsAt - now) / totalMs));
-    const correct = optionIdx === q.correctIdx;
+    const correct = ans.correct;
 
     if (!trv.scores[pid]) {
       const p = this.state.players.find(x => x.id === pid);
@@ -2195,7 +2247,7 @@ export class StageRoom {
       sc.streak = 0;
     }
 
-    trv.answers[pid] = { optionIdx, at: now, correct, points };
+    trv.answers[pid] = { ...ans, at: now, points };
     this.emit();
 
     // Auto-reveal early once all active players have answered (audience can still play along!)

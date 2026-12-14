@@ -196,6 +196,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [calResultMs, setCalResultMs] = useState<number | null>(null);
   const [calSource, setCalSource] = useState<'auto' | 'usb' | 'phone'>('auto');
   const [triviaCloseMissClip, setTriviaCloseMissClip] = useState<{ answer: string; at: number } | null>(null);
+  // only show the clip once UQ has it on disk (it is downloaded, never streamed)
+  const closeMissReady = useRef(false);
+  useEffect(() => {
+    if (stage?.phase !== 'trivia') return;
+    let live = true;
+    fetch('/api/stage/closemiss-clip', { method: 'HEAD' })
+      .then(r => { if (live) closeMissReady.current = r.ok; })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [stage?.phase]);
   const [triviaAudioBlocked, setTriviaAudioBlocked] = useState(false);
   const [audioInputs, setAudioInputs] = useState<AudioInputInfo[]>([]);
   const [mic1Device, setMic1Device] = useState(() => localStorage.getItem('uq-stage-mic1') ?? 'default');
@@ -473,10 +483,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     } else {
       const answers = Object.values(trv.answers);
       const correctCount = answers.filter(a => a.correct).length;
-      const wrongCount = answers.filter(a => !a.correct).length;
-      const isArtistGuess = q.kind === 'spotle' || q.kind === 'cover' || q.kind === 'video' || q.kind === 'audio';
+      const closeGuess = q.kind === 'spotle' && answers.some(a => a.close);
       playTriviaReveal(correctCount > 0);
-      if (isArtistGuess && wrongCount > 0 && stage?.settings.modeOptions?.trivia.closeMissClip !== false) {
+      if (closeGuess && closeMissReady.current && stage?.settings.modeOptions?.trivia.closeMissClip !== false) {
         triviaAudioRef.current?.pause();
         const at = Date.now();
         setTriviaCloseMissClip({ answer: q.options[q.correctIdx], at });
@@ -1897,29 +1906,52 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 )}
               </div>
 
-              <div className={`stage-trivia-options${q.kind === 'truefalse' ? ' tf-grid' : ''}`}>
-                {q.options.map((opt, idx) => {
-                  const picks = Object.values(trv.answers).filter(a => a.optionIdx === idx).length;
-                  const isCorrect = trv.revealed && idx === q.correctIdx;
-                  const isWrong = trv.revealed && idx !== q.correctIdx;
-                  return (
-                    <div
-                      key={idx}
-                      className={`stage-trivia-opt${isCorrect ? ' correct' : ''}${isWrong ? ' dimmed' : ''}`}
-                      style={{ '--ocol': optColors[idx % optColors.length] } as React.CSSProperties}
-                    >
-                      <span className="stage-trivia-letter">{optLetters[idx]}</span>
-                      <span className="stage-trivia-opt-txt">{opt}</span>
-                      {trv.revealed && (
-                        <span className="stage-trivia-tally">
-                          {isCorrect && '✓ '}
-                          {picks}
-                        </span>
-                      )}
+              {q.kind === 'spotle' ? (
+                <div className="stage-spotle-guesses">
+                  {!trv.revealed ? (
+                    <div className="stage-spotle-typehint">
+                      <i className="bi bi-keyboard" /> Type your guess on your phone · {answerCount} locked in
                     </div>
-                  );
-                })}
-              </div>
+                  ) : (
+                    <>
+                      <div className="stage-spotle-answer">✓ {q.options[q.correctIdx]}</div>
+                      <div className="stage-spotle-guess-list">
+                        {Object.entries(trv.answers).map(([pid, a]) => (
+                          <span key={pid} className={`stage-spotle-guess-chip${a.correct ? ' correct' : a.close ? ' close' : ''}`}>
+                            <strong>{trv.scores[pid]?.name ?? 'Player'}</strong>
+                            <span>{a.guess ?? '—'}</span>
+                            <span>{a.correct ? '✓' : a.close ? '🔥 close' : '✗'}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div className={`stage-trivia-options${q.kind === 'truefalse' ? ' tf-grid' : ''}`}>
+                  {q.options.map((opt, idx) => {
+                    const picks = Object.values(trv.answers).filter(a => a.optionIdx === idx).length;
+                    const isCorrect = trv.revealed && idx === q.correctIdx;
+                    const isWrong = trv.revealed && idx !== q.correctIdx;
+                    return (
+                      <div
+                        key={idx}
+                        className={`stage-trivia-opt${isCorrect ? ' correct' : ''}${isWrong ? ' dimmed' : ''}`}
+                        style={{ '--ocol': optColors[idx % optColors.length] } as React.CSSProperties}
+                      >
+                        <span className="stage-trivia-letter">{optLetters[idx]}</span>
+                        <span className="stage-trivia-opt-txt">{opt}</span>
+                        {trv.revealed && (
+                          <span className="stage-trivia-tally">
+                            {isCorrect && '✓ '}
+                            {picks}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {sortedScores.length > 0 && (
@@ -1967,15 +1999,17 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     </button>
                   </div>
                   <div className="stage-closemiss-frame">
-                    <iframe
-                      title="Close Miss Clip"
-                      src="https://www.youtube.com/embed/5HDgGzI0Pb8?start=23&end=30&autoplay=1&rel=0&controls=0&modestbranding=1"
-                      allow="autoplay; encrypted-media"
-                      allowFullScreen
+                    <video
+                      src="/api/stage/closemiss-clip"
+                      playsInline
+                      // play muted if this TV hasn't had a tap yet and blocks autoplay with sound
+                      ref={v => { if (v && v.paused) v.play().catch(() => { v.muted = true; void v.play().catch(() => {}); }); }}
+                      onEnded={() => setTriviaCloseMissClip(null)}
+                      onError={() => setTriviaCloseMissClip(null)}
                     />
                   </div>
                   <div className="stage-closemiss-foot">
-                    Almost had it! Answer: <strong>{triviaCloseMissClip.answer}</strong>
+                    So close — right genre and era! Answer: <strong>{triviaCloseMissClip.answer}</strong>
                   </div>
                 </div>
               </div>
@@ -2714,7 +2748,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       <span>Notes: <strong>{entry.noteScore.toLocaleString()}</strong></span>
                       <span>Golden: <strong>+{entry.goldenScore.toLocaleString()}</strong></span>
                       <span>Line Bonus: <strong>+{entry.lineBonus.toLocaleString()}</strong></span>
-                      <span>Accuracy: <strong>{entry.accuracy}%</strong></span>
+                      {entry.accuracy > 0 && <span>Accuracy: <strong>{entry.accuracy}%</strong></span>}
                       <span>Best Streak: <strong>🔥 {entry.maxStreak}</strong></span>
                     </div>
                     {(entry.mission || (entry.bonus ?? 0) > 0) && (
