@@ -52,7 +52,7 @@ persistent sidebar on desktop and a smooth drill-down menu on mobile:
   30-day song trash restore, and settings/player/history backups & export.
 
 <p class="shot-row">
-  <img src="../screenshots/desktop-settings-media.jpg" alt="Library and backup settings with media jobs" width="420">
+  <img src="../../screenshots/desktop-settings-media.jpg" alt="Library and backup settings with media jobs" width="420">
 </p>
 
 ## Accessibility
