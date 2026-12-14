@@ -7162,55 +7162,6 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .stage-mission-tease.predict { border-color: rgba(125, 211, 252, 0.7); color: #bae6fd; }
 .stage-predict-pill { background: rgba(14, 116, 144, 0.35); border-color: rgba(125, 211, 252, 0.6); }
 
-/* Crowd hype meter (TV singing screen) */
-.stage-hype-meter {
-  position: absolute;
-  top: 14px;
-  right: 18px;
-  z-index: 6;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: rgba(10, 6, 24, 0.7);
-  border: 1px solid rgba(251, 146, 60, 0.45);
-  color: #fed7aa;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  pointer-events: none;
-}
-.stage-hype-bar { width: 140px; height: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
-.stage-hype-bar i { display: block; height: 100%; width: var(--hype, 0%); background: linear-gradient(90deg, #f59e0b, #f43f5e); transition: width 0.25s linear; }
-.stage-hype-meter.hot { border-color: #f43f5e; box-shadow: 0 0 18px rgba(244, 63, 94, 0.45); }
-@media (prefers-reduced-motion: reduce) { .stage-hype-bar i { transition: none; } }
-
-/* Stage screens are designed dark: keep them dark when UQ is in Light mode */
-[data-theme="light"] .stage-tv-root,
-[data-theme="light"] .stage-phone-root {
-  --bg: #0d0f14;
-  --bg2: #14171f;
-  --bg3: #1c2029;
-  --border: #2a2f3d;
-  --text: #e8eaf0;
-  --muted: #9aa0b0;
-  color-scheme: dark;
-}
-html.a11y-contrast[data-theme="light"] .stage-tv-root,
-html.a11y-contrast[data-theme="light"] .stage-phone-root { --text: #ffffff; --muted: #d3d7e3; --border: #586078; }
-/* High contrast: lift faint white text (Stage screens) */
-html.a11y-contrast .ambient-sub,
-html.a11y-contrast .stage-brand-sub,
-html.a11y-contrast .stage-code-label,
-html.a11y-contrast .stage-player-mic,
-html.a11y-contrast .stage-ready-tag,
-html.a11y-contrast .stage-mode-card span,
-html.a11y-contrast .stage-lyric-next,
-html.a11y-contrast .stage-mo-label span {
-  color: rgba(255, 255, 255, 0.92);
-}
-
 /* Tony captions (Stage TV) — top-centre so they never cover the lyric bar */
 .stage-tony-caption {
   position: fixed;
@@ -7251,6 +7202,55 @@ html.a11y-contrast .stage-mo-label span {
 @media (prefers-reduced-motion: reduce) {
   .stage-tony-caption { animation: none; }
 }
+
+/* Stage screens are designed dark: keep them dark when UQ is in Light mode */
+[data-theme="light"] .stage-tv-root,
+[data-theme="light"] .stage-phone-root {
+  --bg: #0d0f14;
+  --bg2: #14171f;
+  --bg3: #1c2029;
+  --border: #2a2f3d;
+  --text: #e8eaf0;
+  --muted: #9aa0b0;
+  color-scheme: dark;
+}
+html.a11y-contrast[data-theme="light"] .stage-tv-root,
+html.a11y-contrast[data-theme="light"] .stage-phone-root { --text: #ffffff; --muted: #d3d7e3; --border: #586078; }
+/* High contrast: lift faint white text (Stage screens) */
+html.a11y-contrast .ambient-sub,
+html.a11y-contrast .stage-brand-sub,
+html.a11y-contrast .stage-code-label,
+html.a11y-contrast .stage-player-mic,
+html.a11y-contrast .stage-ready-tag,
+html.a11y-contrast .stage-mode-card span,
+html.a11y-contrast .stage-lyric-next,
+html.a11y-contrast .stage-mo-label span {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+/* Crowd hype meter (TV singing screen) */
+.stage-hype-meter {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(10, 6, 24, 0.7);
+  border: 1px solid rgba(251, 146, 60, 0.45);
+  color: #fed7aa;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+}
+.stage-hype-bar { width: 140px; height: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.stage-hype-bar i { display: block; height: 100%; width: var(--hype, 0%); background: linear-gradient(90deg, #f59e0b, #f43f5e); transition: width 0.25s linear; }
+.stage-hype-meter.hot { border-color: #f43f5e; box-shadow: 0 0 18px rgba(244, 63, 94, 0.45); }
+@media (prefers-reduced-motion: reduce) { .stage-hype-bar i { transition: none; } }
 
 /* Spotle: free-text artist guess */
 .stage-spotle-guess { display: flex; flex-direction: column; gap: 10px; }
