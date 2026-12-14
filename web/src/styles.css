@@ -7166,7 +7166,6 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   top: 84px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 60;
   max-width: min(78vw, 1100px);
   display: flex;
   align-items: baseline;
@@ -7183,6 +7182,8 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
   pointer-events: none;
   animation: tony-cap-in 0.25s ease-out;
+  /* above the singing screen (85) and the close-miss clip (90) */
+  z-index: 92;
 }
 .stage-tony-caption-name {
   flex-shrink: 0;
