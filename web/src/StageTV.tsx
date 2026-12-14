@@ -2001,8 +2001,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   <div className="stage-closemiss-frame">
                     <video
                       src="/api/stage/closemiss-clip"
-                      autoPlay
                       playsInline
+                      // play muted if this TV hasn't had a tap yet and blocks autoplay with sound
+                      ref={v => { if (v && v.paused) v.play().catch(() => { v.muted = true; void v.play().catch(() => {}); }); }}
                       onEnded={() => setTriviaCloseMissClip(null)}
                       onError={() => setTriviaCloseMissClip(null)}
                     />
