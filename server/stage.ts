@@ -6,6 +6,8 @@
  * singing state, and end-of-song USDX-scale results.
  */
 
+import { randomBytes } from 'node:crypto';
+
 export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards';
 export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames';
 export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars' | 'finish-lyric' | 'medley';
@@ -601,8 +603,6 @@ export class StageRoom {
       const lo = 0.2 + (i * 0.55) / count;
       const hi = lo + 0.5 / count;
       const atMs = Math.round(dur * 1000 * (lo + Math.random() * (hi - lo)));
-      const kind = pickSurprise(used, this.state.activeSingers.length > 1);
-      used.add(kind);
       const fire = (retries: number) => {
         if (this.state.phase !== 'singing' || this.state.playingSongId !== songId) return;
         if (this.state.paused && retries > 0) {
@@ -612,13 +612,31 @@ export class StageRoom {
         this.state.surprisesLeft = Math.max(0, this.state.surprisesLeft - 1);
         if (!this.state.paused) {
           const voted = this.takeVotedSurprise();
-          const chosen = voted ?? kind;
+          const chosen = voted ?? pickSurprise(used, this.state.activeSingers.length > 1);
+          used.add(chosen);
           this.onSurprise?.(chosen, SURPRISE_DURATIONS[chosen], !!voted);
         }
         this.emit();
       };
       this.surpriseTimers.push(setTimeout(() => fire(12), atMs));
     }
+  }
+
+  /** Per-seat secret handed only to the joining phone; proves ownership for private data like missions. */
+  private seatKeys = new Map<string, string>();
+  private seatKey(playerId: string): string {
+    let k = this.seatKeys.get(playerId);
+    if (!k) {
+      k = randomBytes(16).toString('hex');
+      this.seatKeys.set(playerId, k);
+    }
+    return k;
+  }
+
+  missionFor(playerId: string, key: string): StageMission | null {
+    if (!key || this.seatKeys.get(playerId) !== key) return null;
+    const m = this.state.missions?.find(x => x.playerId === playerId);
+    return m ? { ...m } : null;
   }
 
   /** Audience phone calls the result while predictions are open. */
@@ -724,6 +742,8 @@ export class StageRoom {
     return {
       ...this.state,
       settings: { ...this.state.settings },
+      // Mission details stay server-side; each phone asks for its own (missionFor)
+      missions: this.state.missions?.map(m => ({ playerId: m.playerId, name: m.name, kind: m.kind, text: '', target: 0, bonus: m.bonus, done: m.done })) ?? null,
       modeVote: this.state.modeVote
         ? {
             ...this.state.modeVote,
@@ -903,7 +923,7 @@ export class StageRoom {
     role?: StagePlayerRole;
     bypassCode?: boolean;
     uqPlayerId?: string | null;
-  }): { ok: true; player: StagePlayer; overflowReason?: 'full' | 'in-progress' | null; state: StageState } | { ok: false; error: string } {
+  }): { ok: true; player: StagePlayer; seatKey: string; overflowReason?: 'full' | 'in-progress' | null; state: StageState } | { ok: false; error: string } {
     const cleanCode = String(opts.code ?? '').trim().toUpperCase();
     if (!opts.bypassCode && cleanCode !== this.state.code) {
       return { ok: false, error: 'Room code does not match the TV screen.' };
@@ -928,7 +948,7 @@ export class StageRoom {
       existing.lastSeen = now;
       this.ensureVip();
       this.emit();
-      return { ok: true, player: { ...existing }, overflowReason: null, state: this.snapshot() };
+      return { ok: true, player: { ...existing }, seatKey: this.seatKey(existing.id), overflowReason: null, state: this.snapshot() };
     }
 
     const usedColors = new Set(this.state.players.map(p => p.color));
@@ -975,7 +995,7 @@ export class StageRoom {
     this.state.players.push(player);
     this.ensureVip();
     this.emit();
-    return { ok: true, player: { ...player }, overflowReason, state: this.snapshot() };
+    return { ok: true, player: { ...player }, seatKey: this.seatKey(player.id), overflowReason, state: this.snapshot() };
   }
 
   leave(playerId: string): StageState {

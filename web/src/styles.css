@@ -7176,3 +7176,27 @@ html.a11y-contrast .stage-lyric-next,
 html.a11y-contrast .stage-mo-label span {
   color: rgba(255, 255, 255, 0.92);
 }
+
+/* Crowd hype meter (TV singing screen) */
+.stage-hype-meter {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(10, 6, 24, 0.7);
+  border: 1px solid rgba(251, 146, 60, 0.45);
+  color: #fed7aa;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+}
+.stage-hype-bar { width: 140px; height: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.stage-hype-bar i { display: block; height: 100%; width: var(--hype, 0%); background: linear-gradient(90deg, #f59e0b, #f43f5e); transition: width 0.25s linear; }
+.stage-hype-meter.hot { border-color: #f43f5e; box-shadow: 0 0 18px rgba(244, 63, 94, 0.45); }
+@media (prefers-reduced-motion: reduce) { .stage-hype-bar i { transition: none; } }
