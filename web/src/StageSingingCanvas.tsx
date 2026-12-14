@@ -141,7 +141,9 @@ export function StageSingingCanvas({
   const [activeTwist, setActiveTwist] = useState<{ kind: StageTwistKind; from: string; endsAt: number; surprise: boolean } | null>(null);
   const rushBonusRef = useRef<Record<string, number>>({});
   const rushStartRef = useRef<Record<string, number> | null>(null);
+  const goldenAutoFiredRef = useRef(false);
   const [medleyRemS, setMedleyRemS] = useState<number | null>(null);
+  const [medleyEnding, setMedleyEnding] = useState(false);
   const [passBanner, setPassBanner] = useState<{ name: string; color: string; avatar?: string } | null>(null);
   const [relayIdx, setRelayIdx] = useState(0);
   /** True only when the chart really has P1/P2 parts AND we're not in a head-to-head mode */
@@ -216,6 +218,15 @@ export function StageSingingCanvas({
       if (delta > 0) rushBonusRef.current[sc.playerId] = (rushBonusRef.current[sc.playerId] ?? 0) + delta;
     }
   }, []);
+
+  /** Open a Golden Rush scoring window: snapshot scores now, settle the bonus when it ends. */
+  const triggerGoldenRush = useCallback((durMs: number) => {
+    settleGoldenRush();
+    const snap: Record<string, number> = {};
+    for (const sc of scorerRef.current?.getLiveScores() ?? []) snap[sc.playerId] = sc.total;
+    rushStartRef.current = snap;
+    window.setTimeout(settleGoldenRush, durMs);
+  }, [settleGoldenRush]);
 
   const finishOnce = useCallback(() => {
     if (finishedRef.current) return;
@@ -360,11 +371,7 @@ export function StageSingingCanvas({
         speakTony(TONY_QUIPS.audienceTwist(kind, from), kind === 'hype' ? 'cheer' : 'sass');
       }
       if (kind === 'golden-rush') {
-        settleGoldenRush();
-        const snap: Record<string, number> = {};
-        for (const sc of scorerRef.current?.getLiveScores() ?? []) snap[sc.playerId] = sc.total;
-        rushStartRef.current = snap;
-        window.setTimeout(settleGoldenRush, dur);
+        triggerGoldenRush(dur);
       }
       if (kind === 'lyrics-vanish') {
         twistLyricsUntilRef.current = endsAt;
@@ -399,7 +406,7 @@ export function StageSingingCanvas({
       sock.off('stage:react', onReact);
       sock.off('stage:twist', onTwist);
     };
-  }, [chart?.videoGapS, finishOnce, settleGoldenRush]);
+  }, [chart?.videoGapS, finishOnce, settleGoldenRush, triggerGoldenRush]);
 
   // Keep audio & video play/pause synchronized with `paused`
   useEffect(() => {
@@ -422,6 +429,7 @@ export function StageSingingCanvas({
     if (!chart) return;
     let raf = 0;
     let lastUiAt = 0;
+    let lastMedleyUiAt = 0;
     let lastEmitAt = 0;
     let lastAudioT = -1;
     let stallSince = 0;
@@ -784,10 +792,21 @@ export function StageSingingCanvas({
             medleyLastTickRef.current = null;
           }
           const rem = Math.max(0, medley.sliceSec - medleyPlayedSRef.current);
-          if (nowPerf - lastUiAt > 120) setMedleyRemS(Math.ceil(rem));
+          if (nowPerf - lastMedleyUiAt > 250) {
+            lastMedleyUiAt = nowPerf;
+            setMedleyRemS(Math.ceil(rem));
+          }
           if (medleyPlayedSRef.current >= medley.sliceSec) {
-            finishOnce();
-            return;
+            // Time's up — let the current lyric line land instead of cutting it mid-sentence
+            const phs = tracksRef.current.track1.phrases;
+            const cur = phs.find(p => evalT >= p.startS - 0.1 && evalT < p.endS + 0.15);
+            const over = medleyPlayedSRef.current - medley.sliceSec;
+            if (cur && over < 8) {
+              setMedleyEnding(true);
+            } else {
+              finishOnce();
+              return;
+            }
           }
         }
 
@@ -860,6 +879,53 @@ export function StageSingingCanvas({
         }
 
         const liveScores = scorerRef.current.tick(evalT, pitchMap);
+
+        // Auto Golden Rush: a singer on a hot streak, or the song's finale — not random mid-song
+        if (!goldenAutoFiredRef.current && !rushStartRef.current && chartEnd > 30) {
+          const hotStreak = liveScores.some(sc => (sc.streak ?? 0) >= 10);
+          const finale = evalT > chartEnd - 18 && evalT > chartEnd * 0.55;
+          if (hotStreak || finale) {
+            goldenAutoFiredRef.current = true;
+            const dur = hotStreak
+              ? 9000
+              : Math.max(4000, Math.min(14000, (chartEnd - evalT + 1.5) * 1000));
+            const endsAt = Date.now() + dur;
+            setActiveTwist({ kind: 'golden-rush', from: hotStreak ? 'ON FIRE!' : 'GRAND FINALE', endsAt, surprise: true });
+            playTwistAlert('golden-rush');
+            speakTony(TONY_QUIPS.surprise('golden-rush'), 'cheer');
+            triggerGoldenRush(dur);
+            const emojis = ['🪙', '✨', '💰', '⭐', '🌟', '🏆'];
+            for (let i = 0; i < 10; i++) {
+              const id = Date.now() + Math.random() + i;
+              const em = emojis[i % emojis.length];
+              window.setTimeout(() => {
+                setReactions(prev => [...prev.slice(-24), { id, emoji: em, x: 8 + Math.random() * 84 }]);
+                window.setTimeout(() => setReactions(prev => prev.filter(item => item.id !== id)), 3200);
+              }, i * 110);
+            }
+            window.setTimeout(() => {
+              setActiveTwist(cur => (cur && cur.endsAt === endsAt ? null : cur));
+            }, dur);
+          }
+        }
+
+        // Glitter fountain while a Golden Rush window is open
+        if (rushStartRef.current && particlesRef.current.length < 130) {
+          const palette = ['#ffffff', '#fef9c3', '#fef08a', '#facc15', '#fbbf24'];
+          const { w: cw, h: ch } = canvasSizeRef.current;
+          for (let k = 0; k < 2; k++) {
+            particlesRef.current.push({
+              x: Math.random() * cw,
+              y: ch + 8,
+              vx: (Math.random() - 0.5) * 1.6,
+              vy: -(2.4 + Math.random() * 3.4),
+              life: 1.3,
+              color: palette[Math.floor(Math.random() * palette.length)],
+              size: 2.5 + Math.random() * 4,
+              star: Math.random() < 0.8,
+            });
+          }
+        }
 
         // Tony calls out comebacks: a new leader after trailing by 1,000+
         if (liveScores.length > 1 && evalT > 20) {
@@ -974,7 +1040,7 @@ export function StageSingingCanvas({
 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [chart, singers, song.id, localMicRef, finishOnce, isDuet, isHeadToHead]);
+  }, [chart, singers, song.id, localMicRef, finishOnce, isDuet, isHeadToHead, triggerGoldenRush]);
 
   // Active & next lyric phrases (supports split P1/P2/Both duets), instrumental interval countdown, and Duet "Up Next" turn alert
   const { activeLyricRows, nextPhrase, instrumentalBreak, turnAlert } = useMemo(() => {
@@ -1364,9 +1430,18 @@ export function StageSingingCanvas({
 
         {/* Medley Blitz HUD Pill */}
         {miniGame === 'medley' && medley && !paused && !autoplayBlocked && (
-          <div className="stage-minigame-pill medley">
-            ⚡ <strong>MEDLEY BLITZ {medley.index + 1}/{medley.total}</strong>
-            {medleyRemS !== null && <> · <span>{medleyRemS}s left</span></>}
+          <div className={`stage-minigame-pill medley${medleyEnding ? ' ending' : medleyRemS !== null && medleyRemS <= 5 ? ' hot' : ''}`}>
+            ⚡ <strong>MEDLEY {medley.index + 1}/{medley.total}</strong>
+            {medleyEnding
+              ? <> · <span>Wrap it up! Handing the mic over…</span></>
+              : medleyRemS !== null && (
+                <>
+                  <span className="stage-medley-clock">{medleyRemS}</span>
+                  <span className="stage-medley-bar">
+                    <span style={{ width: `${Math.min(100, (medleyRemS / medley.sliceSec) * 100)}%` }} />
+                  </span>
+                </>
+              )}
           </div>
         )}
 
@@ -1438,7 +1513,7 @@ export function StageSingingCanvas({
       </div>
 
       {/* Bottom Karaoke Word-by-Word Lyrics Bar */}
-      <footer className={`stage-lyrics-stage${lyricsHidden ? ' finish-lyric-blank' : ''}`}>
+      <footer className={`stage-lyrics-stage${lyricsHidden ? ' finish-lyric-blank' : ''}${activeTwist?.kind === 'golden-rush' ? ' golden-rush' : ''}`}>
         {instrumentalBreak ? (
           <div className="stage-lyric-next stage-lyric-inst">
             🎵 No vocals right now — enjoy the instrumental! Up next: <em>{activeLyricRows[0]?.phrase.text || '…'}</em>

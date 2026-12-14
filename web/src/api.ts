@@ -431,10 +431,10 @@ export interface StageTriviaState {
 export type StageTriviaFormat = 'audio' | 'truefalse' | 'cover' | 'video' | 'spotle' | 'year';
 
 export interface StageModeOptions {
-  trivia: { rounds: number; secondsPerQuestion: number; formats: StageTriviaFormat[]; closeMissClip: boolean };
+  trivia: { rounds: number; secondsPerQuestion: number; formats: StageTriviaFormat[]; closeMissClip: boolean; backwardsAudio: boolean };
   passTheMic: { intervalSec: number; order: 'fixed' | 'random' };
   medley: { songs: number; sliceSec: number; filter: string };
-  finishLyric: { everyNth: number; vocals: 'mute' | 'faint' };
+  finishLyric: { everyNth: number; vocals: 'mute' | 'faint'; songs: number };
   blindBars: { difficulty: 'mild' | 'standard' | 'hardcore' };
   battle: { voteSecs: number; optionsPerVote: number; bracketSize: number };
   singing: { difficulty: StageDifficulty; autoRotate: boolean; noFail: boolean };
@@ -653,6 +653,7 @@ export interface StageState {
   trivia?: StageTriviaState | null;
   awards?: StageAwardsState | null;
   medley?: StageMedleyState | null;
+  finishLyric?: StageMedleyState | null;
   songRecord?: StageSongRecordHint | null;
   sessionSongCount?: number;
   effectiveMaxPlayers?: number;
@@ -1201,6 +1202,10 @@ export const api = {
     req<StageState>('POST', '/api/stage/minigame/select', { kind, count, seconds }),
   stageMedleyNext: (entries: StageResultEntry[]) =>
     req<{ done: boolean; state: StageState }>('POST', '/api/stage/medley/next', { entries }),
+  stageFinishLyricStart: (songIds?: string[], count?: number) =>
+    req<StageState>('POST', '/api/stage/finish-lyric/start', { songIds, count }),
+  stageFinishLyricNext: (entries: StageResultEntry[]) =>
+    req<{ done: boolean; state: StageState }>('POST', '/api/stage/finish-lyric/next', { entries }),
   stageAwardsStart: () => req<StageState>('POST', '/api/stage/awards', {}),
   stageAwardsNext: () => req<StageState>('POST', '/api/stage/awards/next', {}),
   stageCareer: (name: string) =>

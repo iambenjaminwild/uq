@@ -110,10 +110,10 @@ export type StageTriviaFormat = 'audio' | 'truefalse' | 'cover' | 'video' | 'spo
 
 /** Per-game-mode quick options (Mode Options drawer). */
 export interface StageModeOptions {
-  trivia: { rounds: number; secondsPerQuestion: number; formats: StageTriviaFormat[]; closeMissClip: boolean };
+  trivia: { rounds: number; secondsPerQuestion: number; formats: StageTriviaFormat[]; closeMissClip: boolean; backwardsAudio: boolean };
   passTheMic: { intervalSec: number; order: 'fixed' | 'random' }; // intervalSec 0 = Random Chaos 8-20s
   medley: { songs: number; sliceSec: number; filter: string };
-  finishLyric: { everyNth: number; vocals: 'mute' | 'faint' };
+  finishLyric: { everyNth: number; vocals: 'mute' | 'faint'; songs: number };
   blindBars: { difficulty: 'mild' | 'standard' | 'hardcore' };
   battle: { voteSecs: number; optionsPerVote: number; bracketSize: number };
   singing: { difficulty: 'easy' | 'medium' | 'hard'; autoRotate: boolean; noFail: boolean };
@@ -344,6 +344,7 @@ export interface StageState {
   trivia: StageTriviaState | null;
   awards: StageAwardsState | null;
   medley: StageMedleyState | null;
+  finishLyric: StageMedleyState | null;
   songRecord: StageSongRecordHint | null;
   sessionSongCount: number;
   effectiveMaxPlayers: number;
@@ -380,10 +381,10 @@ const ALL_TRIVIA_FORMATS: StageTriviaFormat[] = ['audio', 'truefalse', 'cover', 
 
 export function defaultModeOptions(): StageModeOptions {
   return {
-    trivia: { rounds: 8, secondsPerQuestion: 22, formats: [...ALL_TRIVIA_FORMATS], closeMissClip: true },
+    trivia: { rounds: 8, secondsPerQuestion: 22, formats: [...ALL_TRIVIA_FORMATS], closeMissClip: true, backwardsAudio: false },
     passTheMic: { intervalSec: 16, order: 'fixed' },
     medley: { songs: 4, sliceSec: 40, filter: 'all' },
-    finishLyric: { everyNth: 4, vocals: 'mute' },
+    finishLyric: { everyNth: 4, vocals: 'mute', songs: 3 },
     blindBars: { difficulty: 'standard' },
     battle: { voteSecs: 15, optionsPerVote: 2, bracketSize: 8 },
     singing: { difficulty: 'medium', autoRotate: false, noFail: false },
@@ -405,6 +406,7 @@ export function mergeModeOptions(cur: StageModeOptions, patch: any): StageModeOp
       if (f.length) o.trivia.formats = Array.from(new Set(f)) as StageTriviaFormat[];
     }
     if (t.closeMissClip !== undefined) o.trivia.closeMissClip = !!t.closeMissClip;
+    if (t.backwardsAudio !== undefined) o.trivia.backwardsAudio = !!t.backwardsAudio;
   }
   const pm = patch.passTheMic;
   if (pm) {
@@ -421,6 +423,7 @@ export function mergeModeOptions(cur: StageModeOptions, patch: any): StageModeOp
   if (fl) {
     o.finishLyric.everyNth = pickNum(fl.everyNth, [3, 4, 5], o.finishLyric.everyNth);
     if (fl.vocals === 'mute' || fl.vocals === 'faint') o.finishLyric.vocals = fl.vocals;
+    o.finishLyric.songs = pickNum(fl.songs, [2, 3, 4, 5, 6], o.finishLyric.songs);
   }
   const bb = patch.blindBars;
   if (bb && ['mild', 'standard', 'hardcore'].includes(bb.difficulty)) o.blindBars.difficulty = bb.difficulty;
@@ -579,6 +582,7 @@ export class StageRoom {
       trivia: null,
       awards: null,
       medley: null,
+      finishLyric: null,
       songRecord: null,
       sessionSongCount: 0,
       effectiveMaxPlayers: keepSettings?.maxPlayers ?? DEFAULT_STAGE_SETTINGS.maxPlayers,
@@ -842,6 +846,15 @@ export class StageRoom {
             songIds: [...this.state.medley.songIds],
             scores: Object.fromEntries(
               Object.entries(this.state.medley.scores).map(([k, v]) => [k, { ...v }]),
+            ),
+          }
+        : null,
+      finishLyric: this.state.finishLyric
+        ? {
+            ...this.state.finishLyric,
+            songIds: [...this.state.finishLyric.songIds],
+            scores: Object.fromEntries(
+              Object.entries(this.state.finishLyric.scores).map(([k, v]) => [k, { ...v }]),
             ),
           }
         : null,
@@ -2023,6 +2036,7 @@ export class StageRoom {
     this.state.activeMiniGame = kind;
     this.state.trivia = null;
     this.state.medley = null;
+    this.state.finishLyric = null;
     if (kind === 'pass-the-mic' || kind === 'blind-bars' || kind === 'finish-lyric') {
       this.state.phase = 'select';
     } else if (kind === null) {
@@ -2126,6 +2140,93 @@ export class StageRoom {
       songId: med.songIds[med.songIds.length - 1],
       title: `Medley Blitz (${med.total} Songs)`,
       artist: 'UQ Stage Mashup',
+      entries: combinedEntries,
+    });
+    return { done: true, state: st };
+  }
+
+  /** Finish the Lyric run: a queued set of full songs, back-to-back, scores combined at the end. */
+  startFinishLyricRun(songIds: string[], songRecord?: StageSongRecordHint | null): StageState {
+    if (!songIds.length) throw new Error('Need at least 1 song for Finish the Lyric.');
+    this.clearCountdown();
+    this.clearBattleTimers();
+    this.state.active = true;
+    this.state.mode = 'minigames';
+    this.state.activeMiniGame = 'finish-lyric';
+    this.state.trivia = null;
+    this.state.medley = null;
+    this.state.finishLyric = {
+      songIds: songIds.slice(0, 8),
+      index: 0,
+      total: Math.min(8, songIds.length),
+      sliceSec: 0,
+      scores: {},
+    };
+    const singer = this.pickMedleySinger(0);
+    return this.startSong({
+      songId: this.state.finishLyric.songIds[0],
+      singers: [singer],
+      countdownMs: 3600,
+      songRecord: songRecord ?? null,
+    });
+  }
+
+  advanceFinishLyric(entries: StageResultEntry[], nextSongRecord?: StageSongRecordHint | null): { done: boolean; state: StageState } {
+    const run = this.state.finishLyric;
+    if (!run) return { done: true, state: this.snapshot() };
+
+    for (const e of entries) {
+      const key = e.playerId || e.name;
+      const cur = run.scores[key] ?? {
+        name: e.name,
+        color: e.color,
+        avatar: e.avatar,
+        avatarUrl: e.avatarUrl,
+        avatarFrame: e.avatarFrame,
+        total: 0,
+      };
+      cur.total += Math.round(e.total);
+      run.scores[key] = cur;
+    }
+
+    if (run.index + 1 < run.songIds.length) {
+      run.index += 1;
+      const nextId = run.songIds[run.index];
+      const singer = this.pickMedleySinger(run.index);
+      const st = this.startSong({
+        songId: nextId,
+        singers: [singer],
+        countdownMs: 2800,
+        songRecord: nextSongRecord ?? null,
+      });
+      return { done: false, state: st };
+    }
+
+    const combinedEntries: StageResultEntry[] = Object.entries(run.scores)
+      .sort((a, b) => b[1].total - a[1].total)
+      .map(([pid, sc], idx) => ({
+        playerId: pid,
+        name: sc.name,
+        color: sc.color,
+        avatar: sc.avatar,
+        avatarUrl: sc.avatarUrl,
+        avatarFrame: sc.avatarFrame,
+        part: (idx === 1 ? 2 : 1) as 1 | 2,
+        noteScore: sc.total,
+        goldenScore: 0,
+        lineBonus: 0,
+        total: sc.total,
+        accuracy: 0,
+        maxStreak: 0,
+        rating: sc.total >= 20000 ? 'Lyric Legend' : sc.total >= 12000 ? 'Fill-In Star' : 'Word Warrior',
+      }));
+
+    this.state.finishLyric = null;
+    this.state.activeMiniGame = null;
+    const st = this.finishSong({
+      songId: run.songIds[run.songIds.length - 1],
+      title: `Finish the Lyric (${run.total} Songs)`,
+      artist: 'UQ Stage',
       entries: combinedEntries,
     });
     return { done: true, state: st };
@@ -2258,6 +2359,10 @@ export class StageRoom {
     const active = this.activePlayers();
     if (active.length > 0 && active.every(p => !!trv.answers[p.id])) {
       this.revealTrivia();
+    } else if (correct && Object.values(trv.answers).filter(a => a.correct).length === 1) {
+      // First correct buzz — reward speed: reveal the track + art shortly after
+      // instead of running the full clock.
+      this.scheduleTriviaReveal(3200);
     }
     return this.snapshot();
   }

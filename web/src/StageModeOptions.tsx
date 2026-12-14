@@ -125,6 +125,10 @@ export function ModeOptionsDrawer({
                 <Chip on={!mo.trivia.closeMissClip} disabled={!canEdit} onClick={() => set('trivia', { closeMissClip: false })}>Off</Chip>
                 <Chip on={mo.trivia.closeMissClip} disabled={!canEdit} onClick={() => set('trivia', { closeMissClip: true })}>On</Chip>
               </Row>
+              <Row title="Name That Tune clips" hint="Backwards plays the ~9s clip reversed — guess the backwards song">
+                <Chip on={!mo.trivia.backwardsAudio} disabled={!canEdit} onClick={() => set('trivia', { backwardsAudio: false })}>Forward</Chip>
+                <Chip on={mo.trivia.backwardsAudio} disabled={!canEdit} onClick={() => set('trivia', { backwardsAudio: true })}>Backwards</Chip>
+              </Row>
             </>
           )}
           {tab === 'pass-the-mic' && (
@@ -160,6 +164,9 @@ export function ModeOptionsDrawer({
               <Row title="Vocals during the blank">
                 <Chip on={mo.finishLyric.vocals === 'mute'} disabled={!canEdit} onClick={() => set('finishLyric', { vocals: 'mute' })}>Mute completely</Chip>
                 <Chip on={mo.finishLyric.vocals === 'faint'} disabled={!canEdit} onClick={() => set('finishLyric', { vocals: 'faint' })}>Faint guide</Chip>
+              </Row>
+              <Row title="Tony's queue" hint="Songs per run when Tony builds the queue">
+                {[2, 3, 4, 5].map(n => <Chip key={n} on={mo.finishLyric.songs === n} disabled={!canEdit} onClick={() => set('finishLyric', { songs: n })}>{n} songs</Chip>)}
               </Row>
             </>
           )}

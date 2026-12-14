@@ -5567,6 +5567,34 @@ app.post('/api/stage/minigame/select', (req, res) => {
   res.json(stageRoom.selectMiniGame(kind));
 });
 
+app.post('/api/stage/finish-lyric/start', (req, res) => {
+  const mo = stageRoom.snapshot().settings.modeOptions.finishLyric;
+  let ids: string[] = Array.isArray(req.body?.songIds)
+    ? req.body.songIds.map((x: unknown) => String(x)).filter((id: string) => {
+        const s = library.song(id);
+        return !!s && s.hasAudio;
+      }).slice(0, 8)
+    : pickStageRandomSongs(mo.songs, typeof req.body?.filter === 'string' ? req.body.filter : undefined).map(s => s.id);
+  if (!ids.length) return res.status(400).json({ error: 'Need at least 1 playable song for Finish the Lyric.' });
+  const firstRec = stageCareers.getSongRecord(ids[0]);
+  return res.json(stageRoom.startFinishLyricRun(
+    ids,
+    firstRec ? { score: firstRec.score, playerName: firstRec.playerName } : null,
+  ));
+});
+
+app.post('/api/stage/finish-lyric/next', (req, res) => {
+  const entries: StageResultEntry[] = Array.isArray(req.body?.entries) ? req.body.entries : [];
+  const snap = stageRoom.snapshot();
+  const nextSongId = snap.finishLyric ? snap.finishLyric.songIds[snap.finishLyric.index + 1] : undefined;
+  const nextRec = nextSongId ? stageCareers.getSongRecord(nextSongId) : null;
+  const result = stageRoom.advanceFinishLyric(
+    entries,
+    nextRec ? { score: nextRec.score, playerName: nextRec.playerName } : null,
+  );
+  res.json(result);
+});
+
 app.post('/api/stage/medley/next', (req, res) => {
   const entries: StageResultEntry[] = Array.isArray(req.body?.entries) ? req.body.entries : [];
   const snap = stageRoom.snapshot();

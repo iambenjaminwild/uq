@@ -127,7 +127,7 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
   const audioTag = tags['MP3'] || tags['AUDIO'] || tags['INSTRUMENTAL'] || tags['VOCALS'];
   const audioTagged = !!audioTag?.trim();
   const audioPath = firstExisting(songDir, [audioTag]) ??
-    findByPattern(songDir, /\.(mp3|ogg|wav|flac)$/i, AUDIO_EXTENSIONS);
+    findByPattern(songDir, /\.(mp3|ogg|oga|wav|flac|m4a|aac|opus|wma)$/i, AUDIO_EXTENSIONS);
   const audioFile = audioPath ? path.basename(audioPath) : null;
 
   let cover = firstExisting(songDir, [tags['COVER']]);

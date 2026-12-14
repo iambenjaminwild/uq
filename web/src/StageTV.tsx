@@ -37,6 +37,7 @@ import {
 import { playAwardFanfare, playCalibrationClick, playCountdownTick, playResultsFanfare, playTriviaReveal } from './stageSfx';
 import { StageSingingCanvas } from './StageSingingCanvas';
 import { ModeOptionsDrawer, type ModeOptionsTab } from './StageModeOptions';
+import { dedupeSongs, songPlayable } from './stageSongs';
 
 interface ModeCardDef {
   id: StageMode;
@@ -243,6 +244,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const localMicRef = useRef<[PitchReading, PitchReading]>([EMPTY_PITCH, EMPTY_PITCH]);
   const micHandlesRef = useRef<MicCaptureHandle[]>([]);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const carouselVideoRef = useRef<HTMLVideoElement | null>(null);
   const lastCountdownSpokenRef = useRef<number | null>(null);
   const lastSongIntroRef = useRef<number>(-1);
   const lastResultsSpokenRef = useRef<number | null>(null);
@@ -436,7 +438,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   }, [stage?.phase]);
 
   // Phase 4 Music Trivia Blitz: audio clip playback + Tony Treble Q&A narration + SFX
+  const TRIVIA_CLIP_S = 9;
   const triviaAudioRef = useRef<HTMLAudioElement | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const revStopRef = useRef<(() => void) | null>(null);
   const lastTriviaKeyRef = useRef('');
   useEffect(() => {
     const trv = stage?.trivia;
@@ -463,34 +468,84 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       return;
     }
 
-    const playTriviaClip = (songId: string, vol: number) => {
+    const playTriviaClip = (songId: string, vol: number, onDone?: () => void) => {
       const a = triviaAudioRef.current;
-      if (!a) return;
+      if (!a) { onDone?.(); return; }
       setTriviaAudioBlocked(false);
+      revStopRef.current?.(); revStopRef.current = null;
       a.pause();
       a.src = mediaUrl(songId, 'audio');
       a.volume = vol;
       let sought = false;
+      let clipStart = 0;
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        a.ontimeupdate = null; a.onended = null;
+        onDone?.();
+      };
       const tryPlay = () => {
         if (!sought && Number.isFinite(a.duration) && a.duration > 35) {
           sought = true;
-          try { a.currentTime = Math.min(50, a.duration * 0.28); } catch { /* ignore */ }
+          clipStart = Math.min(50, a.duration * 0.28);
+          try { a.currentTime = clipStart; } catch { /* ignore */ }
         }
         void a.play().then(() => setTriviaAudioBlocked(false)).catch(() => setTriviaAudioBlocked(true));
       };
+      // Name-That-Tune is a short ~9s clip, not the whole verse
+      a.ontimeupdate = () => { if (a.currentTime >= clipStart + TRIVIA_CLIP_S) { a.pause(); finish(); } };
+      a.onended = finish;
       a.onloadedmetadata = tryPlay;
       a.oncanplay = () => { if (a.paused) tryPlay(); };
       a.load();
       void a.play().then(() => setTriviaAudioBlocked(false)).catch(() => setTriviaAudioBlocked(true));
     };
 
+    // "Backwards clip" mode: decode a middle slice, reverse it, play via WebAudio
+    const playReversedClip = async (songId: string, onDone?: () => void) => {
+      try {
+        revStopRef.current?.();
+        const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!AC) { setTriviaAudioBlocked(true); onDone?.(); return; }
+        const ctx = (audioCtxRef.current ??= new AC());
+        if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+        const raw = await fetch(mediaUrl(songId, 'audio')).then(r => r.arrayBuffer());
+        const audio = await ctx.decodeAudioData(raw.slice(0));
+        const lenS = Math.min(TRIVIA_CLIP_S, Math.max(4, audio.duration - 2));
+        const startS = Math.min(Math.max(0, audio.duration * 0.3), Math.max(0, audio.duration - lenS));
+        const off = Math.floor(startS * audio.sampleRate);
+        const frames = Math.floor(lenS * audio.sampleRate);
+        const seg = ctx.createBuffer(audio.numberOfChannels, frames, audio.sampleRate);
+        for (let ch = 0; ch < audio.numberOfChannels; ch++) {
+          const src = audio.getChannelData(ch), dst = seg.getChannelData(ch);
+          for (let i = 0; i < frames; i++) dst[i] = src[off + frames - 1 - i];
+        }
+        const node = ctx.createBufferSource();
+        node.buffer = seg;
+        node.connect(ctx.destination);
+        node.onended = () => { revStopRef.current = null; onDone?.(); };
+        revStopRef.current = () => { try { node.stop(); } catch { /* ignore */ } };
+        node.start();
+        setTriviaAudioBlocked(false);
+      } catch { setTriviaAudioBlocked(true); onDone?.(); }
+    };
+
     if (!trv.revealed) {
       setTriviaCloseMissClip(null);
-      speakTony(TONY_QUIPS.triviaPrompt(q.kind, q.prompt, trv.index + 1), 'hype');
       if (q.kind === 'audio' && q.hasAudio) {
-        playTriviaClip(q.songId, 0.78);
-      } else {
+        // Clip FIRST, Tony reads the question after — never talk over the tune.
+        const ask = () => speakTony(TONY_QUIPS.triviaPrompt(q.kind, q.prompt, trv.index + 1), 'hype');
         triviaAudioRef.current?.pause();
+        if (stage?.settings.modeOptions?.trivia.backwardsAudio) {
+          void playReversedClip(q.songId, ask);
+        } else {
+          playTriviaClip(q.songId, 0.78, ask);
+        }
+      } else {
+        speakTony(TONY_QUIPS.triviaPrompt(q.kind, q.prompt, trv.index + 1), 'hype');
+        triviaAudioRef.current?.pause();
+        revStopRef.current?.(); revStopRef.current = null;
       }
     } else {
       const answers = Object.values(trv.answers);
@@ -762,12 +817,12 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
   // Filtered playable library for the TV 3D Carousel
   const playableSongs = useMemo(() => {
-    const base = songs.filter(s => s.hasAudio);
+    const base = dedupeSongs(songs.filter(songPlayable));
     if (!stage) return base;
     const f = stage.carousel.filter;
     const q = stage.carousel.query.trim().toLowerCase();
     return base.filter(s => {
-      if (f === 'duets' && !s.duet) return false;
+      if (f === 'duets' && !s.duetAvailable) return false;
       if (f === 'imported' && !s.tags.some(t => t.toLowerCase() === 'imported')) return false;
       if (q) {
         const hay = `${s.title} ${s.artist} ${s.album} ${s.genre}`.toLowerCase();
@@ -781,7 +836,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     if (!playableSongs.length) return 0;
     const targetId = stage?.carousel.songId;
     if (!targetId) return 0;
-    const idx = playableSongs.findIndex(s => s.id === targetId);
+    const idx = playableSongs.findIndex(s => s.id === targetId || s.variantIds.includes(targetId));
     return idx >= 0 ? idx : 0;
   }, [playableSongs, stage?.carousel.songId]);
 
@@ -824,11 +879,25 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       }
     }, 380);
 
+    // keep the muted video card preview in time with the audio preview
+    const v = carouselVideoRef.current;
+    let syncIv: number | undefined;
+    if (v) {
+      const syncVid = () => {
+        if (Math.abs(v.currentTime - a.currentTime) > 1.2) {
+          try { v.currentTime = a.currentTime; } catch { /* ignore */ }
+        }
+      };
+      v.addEventListener('loadedmetadata', syncVid);
+      syncIv = window.setInterval(syncVid, 1000);
+    }
+
     return () => {
       window.clearTimeout(timer);
+      if (syncIv !== undefined) window.clearInterval(syncIv);
       a.pause();
     };
-  }, [stage?.phase, frontSong?.id, stage?.settings?.songPreviewEnabled, previewMuted]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stage?.phase, frontSong?.id, stage?.settings?.songPreviewEnabled, previewMuted, carouselVidCompat, carouselVidErr]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const activeTournamentMatch = useMemo(() => {
     const trn = stage?.tournament;
@@ -994,12 +1063,32 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     return () => window.clearTimeout(t);
   }, [stage?.phase, showUpNextScreen, queueAutoSecs, queueAutoPaused, nextQueued, launchNextQueuedSong]);
 
+  const [tonyPickSpinning, setTonyPickSpinning] = useState(false);
   const narratorPickSong = () => {
-    if (!playableSongs.length) return;
+    if (!playableSongs.length || tonyPickSpinning) return;
+    setTonyPickSpinning(true);
     const pick = playableSongs[Math.floor(Math.random() * playableSongs.length)];
-    getSocket().emit('stage:carousel', { songId: pick.id, controlledBy: 'Tony Treble' });
-    speakTony(TONY_QUIPS.narratorPick(pick.title, pick.artist), 'hype', { here: true });
-    window.setTimeout(() => launchSelectedSong(pick.id), 4200);
+    // Slot-machine scroll: march forward through cards, easing slower, then land on the pick
+    const steps = 9 + Math.floor(Math.random() * 4);
+    const delays = [80, 80, 95, 110, 140, 180, 240, 320, 430, 580, 760, 980, 1200];
+    let t = 0;
+    for (let i = 0; i < steps; i++) {
+      t += delays[Math.min(i, delays.length - 1)];
+      const mid = playableSongs[(carouselIdx + i + 1) % playableSongs.length];
+      const target = i === steps - 1 ? pick : mid;
+      window.setTimeout(
+        () => getSocket().emit('stage:carousel', { songId: target.id, controlledBy: 'Tony Treble' }),
+        t,
+      );
+    }
+    // Brief Tony line as the card lands, then play it
+    window.setTimeout(() => {
+      speakTony(TONY_QUIPS.narratorPick(pick.title, pick.artist), 'hype', { here: true });
+    }, t + 200);
+    window.setTimeout(() => {
+      launchSelectedSong(pick.id);
+      setTonyPickSpinning(false);
+    }, t + 2000);
   };
 
   // Keyboard fallback on the TV (ArrowLeft / ArrowRight / Enter in Song Select)
@@ -1156,7 +1245,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       <>
       <TonyCaptionBar singing />
       <StageSingingCanvas
-        key={`${playingSong.id}:${stage.medley?.index ?? 0}`}
+        key={`${playingSong.id}:${stage.medley?.index ?? stage.finishLyric?.index ?? 0}`}
         song={playingSong}
         singers={stage.activeSingers}
         versus={stage.mode === 'duel' || stage.mode === 'battle' || !!stage.tournament}
@@ -1174,6 +1263,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         onFinish={(entries: StageResultEntry[]) => {
           if (stage.activeMiniGame === 'medley' && stage.medley) {
             void api.stageMedleyNext(entries);
+            return;
+          }
+          if (stage.activeMiniGame === 'finish-lyric' && stage.finishLyric) {
+            void api.stageFinishLyricNext(entries);
             return;
           }
           void api.stageFinish({
@@ -1761,7 +1854,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         const msLeft = Math.max(0, trv.endsAt - nowMs);
         const secsLeft = Math.ceil(msLeft / 1000);
         const progress = Math.max(0, Math.min(1, 1 - msLeft / totalMs));
-        const blurPx = trv.revealed ? 0 : Math.max(0, Math.round(22 * (1 - progress)));
         const answerCount = Object.keys(trv.answers).length;
         const sortedScores = Object.values(trv.scores).sort((a, b) => b.score - a.score);
         const optColors = q.kind === 'truefalse'
@@ -1882,15 +1974,15 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                         );
                       })}
                     </div>
-                    {trv.revealed && q.factDetail && (
-                      <div className="stage-trivia-fact">{q.factDetail}</div>
+                    {trv.revealed && (
+                      <div className="stage-spotle-artist-reveal">
+                        <ArtistPhoto name={q.options[q.correctIdx]} />
+                        {q.factDetail && <div className="stage-trivia-fact">{q.factDetail}</div>}
+                      </div>
                     )}
                   </div>
                 ) : q.kind === 'truefalse' ? (
                   <div className="stage-trivia-tf-box">
-                    {q.hasCover && (
-                      <img src={mediaUrl(q.songId, 'cover')} alt="" className="stage-trivia-tf-thumb" />
-                    )}
                     <div className="stage-trivia-tf-badge">TRUE OR FALSE?</div>
                     {trv.revealed && q.factDetail && (
                       <div className="stage-trivia-fact">{q.factDetail}</div>
@@ -1898,9 +1990,13 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   </div>
                 ) : q.kind === 'audio' ? (
                   <div className="stage-trivia-audio-viz">
-                    <div className="stage-trivia-bars">
-                      <span /><span /><span /><span /><span />
-                    </div>
+                    {trv.revealed && q.hasCover ? (
+                      <img src={mediaUrl(q.songId, 'cover')} alt="" className="stage-trivia-reveal-art" />
+                    ) : (
+                      <div className="stage-trivia-bars">
+                        <span /><span /><span /><span /><span />
+                      </div>
+                    )}
                     <strong>{trv.revealed ? `${q.title} — ${q.artist}` : 'Listen closely to the clip!'}</strong>
                     {q.hasAudio && (
                       <button
@@ -1920,11 +2016,11 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   </div>
                 ) : q.hasCover ? (
                   <div className="stage-trivia-cover-box">
-                    <img
-                      src={mediaUrl(q.songId, 'cover')}
-                      alt=""
-                      style={{ filter: q.kind === 'cover' ? `blur(${blurPx}px)` : 'none', transition: 'filter 0.25s linear' }}
-                    />
+                    {q.kind === 'cover' ? (
+                      <PixelatedCover src={mediaUrl(q.songId, 'cover')} progress={progress} revealed={trv.revealed} />
+                    ) : (
+                      <img src={mediaUrl(q.songId, 'cover')} alt="" />
+                    )}
                     {trv.revealed && <div className="stage-trivia-cover-cap">{q.title} — {q.artist}{q.year ? ` (${q.year})` : ''}</div>}
                   </div>
                 ) : (
@@ -1938,9 +2034,26 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               {q.kind === 'spotle' ? (
                 <div className="stage-spotle-guesses">
                   {!trv.revealed ? (
-                    <div className="stage-spotle-typehint">
-                      <i className="bi bi-keyboard" /> Type your guess on your phone · {answerCount} locked in
-                    </div>
+                    <>
+                      <div className="stage-spotle-typehint">
+                        <i className="bi bi-keyboard" /> Type your guess on your phone · {answerCount} locked in
+                      </div>
+                      {(() => {
+                        const guesses = Object.entries(trv.answers)
+                          .filter(([, a]) => a.guess)
+                          .sort(([, a], [, b]) => a.at - b.at);
+                        return guesses.length > 0 ? (
+                          <div className="stage-spotle-guess-list live">
+                            {guesses.map(([pid, a]) => (
+                              <span key={pid} className="stage-spotle-guess-chip">
+                                <strong>{trv.scores[pid]?.name ?? 'Player'}</strong>
+                                <span>{a.guess}</span>
+                              </span>
+                            ))}
+                          </div>
+                        ) : null;
+                      })()}
+                    </>
                   ) : (
                     <>
                       <div className="stage-spotle-answer">✓ {q.options[q.correctIdx]}</div>
@@ -2049,7 +2162,20 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
       {/* PHASE 2B: PHONE-MIRRORED 3D CAROUSEL SONG SELECT */}
       {stage.phase === 'select' && (
-        <main className="stage-select-stage">
+        <main className={`stage-select-stage${stage.activeMiniGame === 'finish-lyric' ? ' finish-lyric-theme' : ''}`}>
+          {stage.activeMiniGame === 'finish-lyric' && (
+            <div className="stage-finishlyric-banner">
+              <strong>🎶 FINISH THE LYRIC</strong> — the words vanish, the singers keep going!{' '}
+              <button
+                type="button"
+                className="btn small"
+                disabled={playableSongs.length === 0}
+                onClick={() => void api.stageFinishLyricStart()}
+              >
+                🎲 Let Tony build a queue
+              </button>
+            </div>
+          )}
           <div className="stage-select-top">
             <div className="stage-mode-banner">
               <button
@@ -2098,10 +2224,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 type="button"
                 className="stage-hdr-btn"
                 title="Let Tony Treble pick a random song!"
-                disabled={playableSongs.length === 0}
+                disabled={playableSongs.length === 0 || tonyPickSpinning}
                 onClick={narratorPickSong}
               >
-                🎙️ Tony&apos;s Pick
+                {tonyPickSpinning ? '🎙️ Picking…' : '🎙️ Tony\'s Pick'}
               </button>
               <div className="stage-phone-ctrl-badge">
                 <i className="bi bi-phone-vibrate" />
@@ -2154,6 +2280,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       {showVid && (
                         <video
                           key={vidSrc}
+                          ref={carouselVideoRef}
                           className="stage-c-video"
                           src={vidSrc}
                           autoPlay
@@ -2166,7 +2293,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                           }}
                         />
                       )}
-                      {s.duet && <span className="stage-c-duet-pill">DUET</span>}
+                      {s.duetAvailable && <span className="stage-c-duet-pill">DUET</span>}
                     </div>
                   );
                 })}
@@ -2548,10 +2675,12 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             {playingSong.hasCover && (
               <div className="stage-countdown-bg" style={{ backgroundImage: `url("${mediaUrl(playingSong.id, 'cover')}")` }} />
             )}
-            <div className={`stage-countdown-card${isIntroStage ? ' intro-stage' : ''}`}>
+            <div className={`stage-countdown-card${isIntroStage ? ' intro-stage' : ''}${stage.activeMiniGame === 'medley' ? ' medley-swap' : ''}`}>
               <div className="stage-eyebrow">
                 {stage.activeMiniGame === 'medley' && stage.medley
                   ? `⚡ MEDLEY BLITZ · TRACK ${stage.medley.index + 1} OF ${stage.medley.total}`
+                  : stage.activeMiniGame === 'finish-lyric' && stage.finishLyric
+                    ? `🎶 FINISH THE LYRIC · SONG ${stage.finishLyric.index + 1} OF ${stage.finishLyric.total}`
                   : isIntroStage
                     ? (isVs ? '⚔️ HEAD-TO-HEAD SHOWDOWN' : isSplit ? '👥 DUET SPOTLIGHT' : '🎤 NOW TAKING THE STAGE')
                     : 'GET READY TO SING'}
@@ -3457,4 +3586,55 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       )}
     </div>
   );
+}
+
+
+/** Album-art-guess cover: pixelated blocks that shrink as the clock runs, sharp on reveal. */
+function PixelatedCover({ src, progress, revealed }: { src: string; progress: number; revealed: boolean }) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [loaded, setLoaded] = useState(0);
+  useEffect(() => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = src;
+    img.onload = () => { imgRef.current = img; setLoaded(v => v + 1); };
+    return () => { imgRef.current = null; };
+  }, [src]);
+  useEffect(() => {
+    const cv = ref.current, img = imgRef.current;
+    if (!cv || !img) return;
+    const W = cv.width, H = cv.height;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    const px = revealed ? 1 : Math.max(2, Math.round(42 * (1 - Math.min(1, progress))));
+    const scale = Math.max(W / img.width, H / img.height);
+    const w = img.width * scale, h = img.height * scale;
+    const sw = Math.max(1, Math.round(W / px)), sh = Math.max(1, Math.round(H / px));
+    const tmp = document.createElement('canvas');
+    tmp.width = sw; tmp.height = sh;
+    const tc = tmp.getContext('2d');
+    if (!tc) return;
+    tc.imageSmoothingEnabled = true;
+    tc.drawImage(img, (W - w) / 2 / px, (H - h) / 2 / px, w / px, h / px);
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(tmp, 0, 0, W, H);
+  }, [src, progress, revealed, loaded]);
+  return <canvas ref={ref} width={380} height={380} className="stage-pixel-cover" />;
+}
+
+/** Artist portrait for the Spotle reveal — Wikipedia/Deezer via /api/artist-image. */
+function ArtistPhoto({ name }: { name: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setSrc(null);
+    api.artistImage(name)
+      .then(r => { if (alive && r.image) setSrc(r.image); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [name]);
+  if (!src) return null;
+  return <img src={src} alt={name} className="stage-spotle-artist-img" />;
 }

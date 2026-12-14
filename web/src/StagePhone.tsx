@@ -18,6 +18,7 @@ import {
 } from './api';
 import { getSocket } from './useParty';
 import { ModeOptionsDrawer, type ModeOptionsTab } from './StageModeOptions';
+import { dedupeSongs, songPlayable, type SelectSong } from './stageSongs';
 import { playerId as storedPlayerId, setPlayerId as storeUqPlayerId, voterId, voterName } from './voter';
 import {
   isIOSDevice,
@@ -130,6 +131,8 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   const micLatencyRef = useRef(micLatency);
   micLatencyRef.current = micLatency;
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const camRef = useRef<HTMLInputElement | null>(null);
+  const [drawingAvatar, setDrawingAvatar] = useState(false);
 
   // Screen Wake Lock while connected so phone mic stays alive
   useEffect(() => {
@@ -357,7 +360,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     }
   };
 
-  const allPlayableSongs = useMemo(() => songs.filter(s => s.hasAudio), [songs]);
+  const allPlayableSongs = useMemo(() => dedupeSongs(songs.filter(songPlayable)), [songs]);
 
   const filterOptions = useMemo(() => {
     const genres = new Set<string>();
@@ -391,8 +394,8 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   const playableSongs = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = allPlayableSongs.filter(s => {
-      if (filter === 'duets' && !s.duet) return false;
-      if (filter === 'solos' && s.duet) return false;
+      if (filter === 'duets' && !s.duetAvailable) return false;
+      if (filter === 'solos' && s.duetAvailable) return false;
       if (filter === 'video' && !s.hasVideo) return false;
       if (filter === 'imported' && !s.tags.some(t => t.toLowerCase() === 'imported')) return false;
       if (genreFilter && !(s.genre || '').toLowerCase().includes(genreFilter.toLowerCase())) return false;
@@ -433,16 +436,18 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
 
   const focusedSong = useMemo(() => {
     const id = stage?.carousel.songId;
-    return (id ? playableSongs.find(s => s.id === id) ?? allPlayableSongs.find(s => s.id === id) : null) ?? playableSongs[0] ?? null;
+    const byId = (list: SelectSong[]) => list.find(s => s.id === id || s.variantIds.includes(id ?? ''));
+    return (id ? byId(playableSongs) ?? byId(allPlayableSongs) : null) ?? playableSongs[0] ?? null;
   }, [playableSongs, allPlayableSongs, stage?.carousel.songId]);
 
   // Smart default for Solo vs Duet whenever focused song or game mode changes (always user-toggleable)
   useEffect(() => {
     const hasTwoPlayers = (stage?.players.length ?? 0) > 1;
     const modeWantsTwo = stage?.mode === 'duets' || stage?.mode === 'duel' || stage?.mode === 'battle';
-    const songIsDuet = !!focusedSong?.duet;
-    setPlayFormat(hasTwoPlayers && (modeWantsTwo || songIsDuet) ? 'duet' : 'solo');
-  }, [focusedSong?.id, focusedSong?.duet, stage?.mode, stage?.players.length]);
+    const songIsDuet = !!focusedSong?.duetAvailable;
+    const duetAllowed = stage?.mode !== 'karaoke';
+    setPlayFormat(duetAllowed && hasTwoPlayers && (modeWantsTwo || songIsDuet) ? 'duet' : 'solo');
+  }, [focusedSong?.id, focusedSong?.duetAvailable, stage?.mode, stage?.players.length]);
 
   const mirrorToTv = (patch: { songId?: string | null; query?: string; filter?: 'all' | 'duets' | 'imported' }) => {
     getSocket().emit('stage:carousel', {
@@ -478,7 +483,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     return null;
   }, [stage?.tournament]);
 
-  const launchSelectedSong = (songOverride?: Song, formatOverride?: 'solo' | 'duet') => {
+  const launchSelectedSong = (songOverride?: SelectSong, formatOverride?: 'solo' | 'duet') => {
     const target = songOverride ?? focusedSong;
     if (!target || !stage) return;
     if (activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2) {
@@ -486,6 +491,8 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       return;
     }
     const fmt = formatOverride ?? playFormat;
+    // When a merged song is launched as a duet, use the real duet-chart variant if one exists
+    const launchId = fmt === 'duet' && target.duetVariantId ? target.duetVariantId : target.id;
     const wantTwo = fmt === 'duet' && stage.players.length > 1;
     const p1 = stage.players.find(p => p.id === singer1Id) ?? me ?? stage.players[0];
     const p2 = wantTwo
@@ -496,7 +503,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       ...(p1 ? [{ playerId: p1.id, name: p1.name, color: p1.color, avatar: p1.avatar, avatarUrl: p1.avatarUrl, part: 1 as const, micMode: p1.micMode }] : []),
       ...(p2 ? [{ playerId: p2.id, name: p2.name, color: p2.color, avatar: p2.avatar, avatarUrl: p2.avatarUrl, part: 2 as const, micMode: p2.micMode }] : []),
     ];
-    void api.stageStart({ songId: target.id, singers, difficulty: stage.difficulty });
+    void api.stageStart({ songId: launchId, singers, difficulty: stage.difficulty });
   };
 
   const launchQueuedItem = async (item: QueueItem) => {
@@ -568,6 +575,26 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
         style={{ display: 'none' }}
         onChange={e => handlePhotoUpload(e.target.files?.[0], joined)}
       />
+      <input
+        ref={camRef}
+        type="file"
+        accept="image/*"
+        capture="user"
+        style={{ display: 'none' }}
+        onChange={e => handlePhotoUpload(e.target.files?.[0], joined)}
+      />
+      {drawingAvatar && (
+        <AvatarDrawModal
+          color={color}
+          onClose={() => setDrawingAvatar(false)}
+          onDone={url => {
+            setDrawingAvatar(false);
+            setAvatarUrl(url);
+            try { localStorage.setItem('uq-stage-avatar-url', url); } catch { /* quota */ }
+            if (joined && me) void api.stagePlayer(me.id, { avatarUrl: url });
+          }}
+        />
+      )}
 
       {/* NOT JOINED YET — JACKBOX ROOM CODE + UNIFIED AVATAR PICKER */}
       {!joined || !me ? (
@@ -595,11 +622,19 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
 
           {/* Uniform Profile Photo Upload + Avatar Emoji Picker */}
           <div className="field">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <span>Your avatar</span>
-              <button type="button" className="btn small" onClick={() => fileRef.current?.click()}>
-                <i className="bi bi-camera-fill" /> {avatarUrl ? 'Change photo' : 'Upload photo'}
-              </button>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="button" className="btn small" title="Take a selfie" onClick={() => camRef.current?.click()}>
+                  <i className="bi bi-camera-fill" /> Photo
+                </button>
+                <button type="button" className="btn small" title="Upload an image" onClick={() => fileRef.current?.click()}>
+                  <i className="bi bi-image" /> Upload
+                </button>
+                <button type="button" className="btn small" title="Draw yourself" onClick={() => setDrawingAvatar(true)}>
+                  <i className="bi bi-brush-fill" /> Draw
+                </button>
+              </div>
             </div>
             <div className="stage-avatar-strip">
               {avatarUrl && (
@@ -1087,9 +1122,14 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               <div className="stage-eyebrow">PARTY MINI-GAMES · 5 MODES</div>
               <h3 style={{ margin: 0 }}>{isVip ? 'Choose a Party Mini-Game' : 'Waiting for VIP to pick a Mini-Game…'}</h3>
             </div>
-            <button type="button" className="btn small" onClick={() => setModeOpts('trivia')}>
-              <i className="bi bi-sliders" /> Options
-            </button>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button type="button" className="btn small" onClick={() => void api.stagePhase('mode-select')}>
+                <i className="bi bi-arrow-left" /> Modes
+              </button>
+              <button type="button" className="btn small" onClick={() => setModeOpts('trivia')}>
+                <i className="bi bi-sliders" /> Options
+              </button>
+            </div>
           </div>
           <div className="stage-phone-vote-cards">
             {([
@@ -1198,20 +1238,33 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
 
             {q.kind === 'spotle' && q.clues && (
               <div className="settings-card" style={{ padding: 10 }}>
-                <div className="muted small" style={{ marginBottom: 6 }}>🕵️ Watch the TV as Spotle clues unlock!</div>
+                <div className="muted small" style={{ marginBottom: 6 }}>🕵️ Spotle clues unlock as the clock runs!</div>
                 <div className="stage-spotle-mini">
-                  {q.clues.slice(0, trv.revealed ? q.clues.length : 3).map(c => (
-                    <span key={c.label} className="stage-chip"><strong>{c.label}:</strong> {c.value}</span>
-                  ))}
+                  {(() => {
+                    const totalMs = Math.max(1000, trv.endsAt - trv.questionStartedAt);
+                    const prog = Math.max(0, Math.min(1, 1 - (trv.endsAt - voteNowMs) / totalMs));
+                    const shown = trv.revealed ? q.clues.length : Math.min(q.clues.length, 2 + Math.floor(prog * 3.5));
+                    return q.clues.map((c, ci) => (
+                      <span key={c.label} className={`stage-chip${ci < shown ? '' : ' locked'}`}>
+                        <strong>{c.label}:</strong> {ci < shown ? c.value : '???'}
+                      </span>
+                    ));
+                  })()}
                 </div>
               </div>
             )}
 
-            {myAns && !trv.revealed && (
-              <div className="stage-phone-match-pill hot" style={{ textAlign: 'center' }}>
-                ✓ {myAns.guess ? `Locked in: ${myAns.guess}` : 'Answer locked in!'} Eyes on the TV…
-              </div>
-            )}
+            {myAns && !trv.revealed && (() => {
+              const art = myAns.guess
+                ? songs.find(sg => sg.artist.trim().toLowerCase() === myAns.guess!.toLowerCase() && sg.hasCover)
+                : undefined;
+              return (
+                <div className="stage-phone-match-pill hot" style={{ textAlign: 'center' }}>
+                  {art && <img src={mediaUrl(art.id, 'cover')} alt="" className="stage-spotle-art" />}
+                  ✓ {myAns.guess ? `Locked in: ${myAns.guess}` : 'Answer locked in!'} Eyes on the TV…
+                </div>
+              );
+            })()}
 
             {trv.revealed && (
               <div className={`stage-phone-match-pill ${myAns?.correct ? 'win' : ''}`} style={{ textAlign: 'center' }}>
@@ -1475,7 +1528,22 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
         );
       })() : stage?.phase === 'select' ? (
         /* PHONE SONG SELECT + INTEGRATED UQ QUEUE */
-        <main className="stage-phone-select">
+        <main className={`stage-phone-select${stage.activeMiniGame === 'finish-lyric' ? ' finish-lyric-theme' : ''}`}>
+          {stage.activeMiniGame === 'finish-lyric' && (
+            <div className="stage-finishlyric-banner">
+              <strong>🎶 FINISH THE LYRIC</strong> — pick a track, the words vanish mid-song!
+              {isVip && (
+                <button
+                  type="button"
+                  className="btn small"
+                  disabled={!allPlayableSongs.length}
+                  onClick={() => void api.stageFinishLyricStart()}
+                >
+                  🎲 Tony&rsquo;s queue
+                </button>
+              )}
+            </div>
+          )}
           {activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2 && (
             <div className="stage-phone-match-pill hot" style={{ marginBottom: 8 }}>
               🏆 Pick song for <strong>{activeTournamentMatch.p1.name}</strong> vs <strong>{activeTournamentMatch.p2.name}</strong>
@@ -1713,10 +1781,10 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                             <span className="stage-phone-song-thumb ph"><i className="bi bi-music-note" /></span>
                           )}
                           <span className="grow">
-                            <strong>{s.title}</strong>
+                            <strong>{s.selectTitle}</strong>
                             <span className="muted small">{s.artist}{s.year ? ` · ${s.year}` : ''}</span>
                           </span>
-                          {s.duet && <span className="badge duet">DUET</span>}
+                          {s.duetAvailable && <span className="badge duet">DUET</span>}
                           {active && <span className="stage-on-tv-tag">ON TV</span>}
                           <button
                             type="button"
@@ -1757,7 +1825,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             <div className="stage-phone-launch-bar">
               {!activeTournamentMatch && (
                 <>
-                  {stage.players.length > 1 && (
+                  {stage.players.length > 1 && stage.mode !== 'karaoke' && (
                     <div className="stage-format-toggle compact" role="group" aria-label="Solo or Duet">
                       <button
                         type="button"
@@ -1773,7 +1841,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                       >
                         {isVersusMode
                           ? <><i className="bi bi-lightning-charge-fill" /> 1v1 Head-to-Head</>
-                          : <><i className="bi bi-people-fill" /> {focusedSong.duet ? 'Duet (P1/P2)' : '2 Players'}</>}
+                          : <><i className="bi bi-people-fill" /> {focusedSong.duetAvailable ? 'Duet (P1/P2)' : '2 Players'}</>}
                       </button>
                     </div>
                   )}
@@ -1805,10 +1873,10 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               >
                 <i className="bi bi-mic-fill" />{' '}
                 {activeTournamentMatch
-                  ? `Duel on “${focusedSong.title}”!`
+                  ? `Duel on “${focusedSong.selectTitle}”!`
                   : playFormat === 'duet' && stage.players.length > 1
-                    ? `${isVersusMode ? 'Start 1v1' : focusedSong.duet ? 'Sing Duet' : 'Sing Together'}: “${focusedSong.title}”`
-                    : `Sing Solo: “${focusedSong.title}”`}
+                    ? `${isVersusMode ? 'Start 1v1' : focusedSong.duetAvailable ? 'Sing Duet' : 'Sing Together'}: “${focusedSong.selectTitle}”`
+                    : `Sing Solo: “${focusedSong.selectTitle}”`}
               </button>
             </div>
           )}
@@ -2257,12 +2325,121 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
 }
 
 /** Spotle: type an artist, with suggestions from the UQ library */
+
+/** Draw-your-own avatar: simple finger/mouse canvas, saved as a data URL. */
+function AvatarDrawModal({ color, onDone, onClose }: { color: string; onDone: (url: string) => void; onClose: () => void }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const drawing = useRef(false);
+  const lastPt = useRef<{ x: number; y: number } | null>(null);
+  const [brush, setBrush] = useState(color || '#ffffff');
+  const [thick, setThick] = useState(true);
+  const PALETTE = [color || '#ec4899', '#ffffff', '#111118', '#ef4444', '#f59e0b', '#facc15', '#22c55e', '#38bdf8', '#a855f7'];
+
+  useEffect(() => {
+    const c = canvasRef.current;
+    if (!c) return;
+    c.width = 320;
+    c.height = 320;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#14141d';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+  }, []);
+
+  const pt = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const c = canvasRef.current!;
+    const r = c.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * c.width, y: ((e.clientY - r.top) / r.height) * c.height };
+  };
+  const stroke = (to: { x: number; y: number }) => {
+    const ctx = canvasRef.current?.getContext('2d');
+    if (!ctx || !lastPt.current) return;
+    ctx.strokeStyle = brush;
+    ctx.lineWidth = thick ? 14 : 5;
+    ctx.beginPath();
+    ctx.moveTo(lastPt.current.x, lastPt.current.y);
+    ctx.lineTo(to.x, to.y);
+    ctx.stroke();
+    lastPt.current = to;
+  };
+
+  return (
+    <div className="stage-draw-backdrop" onClick={onClose}>
+      <div className="stage-draw-modal" onClick={e => e.stopPropagation()}>
+        <div className="stage-eyebrow">🎨 Draw your avatar</div>
+        <canvas
+          ref={canvasRef}
+          className="stage-draw-canvas"
+          onPointerDown={e => {
+            drawing.current = true;
+            lastPt.current = pt(e);
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={e => { if (drawing.current) stroke(pt(e)); }}
+          onPointerUp={() => { drawing.current = false; lastPt.current = null; }}
+          onPointerCancel={() => { drawing.current = false; lastPt.current = null; }}
+        />
+        <div className="stage-draw-palette">
+          {PALETTE.map((c, i) => (
+            <button
+              key={`${c}-${i}`}
+              type="button"
+              className={`color-swatch${brush === c ? ' selected' : ''}`}
+              style={{ background: c }}
+              onClick={() => setBrush(c)}
+            />
+          ))}
+        </div>
+        <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+          <button type="button" className="btn small" onClick={() => setThick(v => !v)}>
+            <i className="bi bi-brush" /> {thick ? 'Thick' : 'Thin'}
+          </button>
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => {
+              const c = canvasRef.current;
+              const ctx = c?.getContext('2d');
+              if (c && ctx) { ctx.fillStyle = '#14141d'; ctx.fillRect(0, 0, c.width, c.height); }
+            }}
+          >
+            <i className="bi bi-eraser" /> Clear
+          </button>
+          <span className="grow" />
+          <button type="button" className="btn small" onClick={onClose}>Cancel</button>
+          <button
+            type="button"
+            className="btn small primary"
+            onClick={() => {
+              const url = canvasRef.current?.toDataURL('image/png');
+              if (url) onDone(url);
+            }}
+          >
+            <i className="bi bi-check2" /> Use it
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function SpotleGuess({ songs, onGuess }: { songs: Song[]; onGuess: (guess: string) => void }) {
   const [text, setText] = useState('');
   const artists = useMemo(
     () => [...new Set(songs.map(s => s.artist.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
     [songs],
   );
+  // artist -> a cover we can show next to their name
+  const artFor = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const s of songs) {
+      const a = s.artist.trim();
+      if (a && s.hasCover && !m.has(a.toLowerCase())) m.set(a.toLowerCase(), mediaUrl(s.id, 'cover'));
+    }
+    return m;
+  }, [songs]);
   const term = text.trim().toLowerCase();
   const matches = useMemo(() => {
     if (!term) return [];
@@ -2290,11 +2467,15 @@ function SpotleGuess({ songs, onGuess }: { songs: Song[]; onGuess: (guess: strin
       />
       {matches.length > 0 && !exact && (
         <div className="stage-spotle-suggest" role="listbox">
-          {matches.map(a => (
-            <button type="button" role="option" aria-selected={false} key={a} onClick={() => setText(a)}>
-              {a}
-            </button>
-          ))}
+          {matches.map(a => {
+            const art = artFor.get(a.toLowerCase());
+            return (
+              <button type="button" role="option" aria-selected={false} key={a} onClick={() => setText(a)}>
+                {art ? <img src={art} alt="" className="stage-spotle-art" /> : <span className="stage-spotle-art ph"><i className="bi bi-person" /></span>}
+                {a}
+              </button>
+            );
+          })}
         </div>
       )}
       <button type="submit" className="stage-big-btn" disabled={!text.trim()}>
