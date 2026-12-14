@@ -75,6 +75,8 @@ Party points are shown alongside the score and count towards the Party MVP award
 
 Tony also calls out **comebacks** (a new leader after trailing by 1,000+) and **photo finishes** (winning by 250 points or less).
 
+A **🔥 Crowd Hype** meter on the TV fills with every audience reaction and slowly drains. Max it out and the TV erupts in confetti while Tony hypes the room (at most once every 30 seconds).
+
 ---
 
 ## End-of-Night "Party Awards & Recap" Ceremony

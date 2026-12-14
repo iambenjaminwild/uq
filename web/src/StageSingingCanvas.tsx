@@ -184,6 +184,17 @@ export function StageSingingCanvas({
   const twistBlindUntilRef = useRef(0);
   const twistLyricsUntilRef = useRef(0);
   const leadRef = useRef({ id: '', maxGap: 0, quipAt: 0 });
+  const hypeRef = useRef({ value: 0, maxedAt: 0 });
+  const [hype, setHype] = useState(0);
+  useEffect(() => {
+    const iv = window.setInterval(() => {
+      const h = hypeRef.current;
+      if (h.value <= 0) return;
+      h.value = Math.max(0, h.value - 1);
+      setHype(Math.round(h.value));
+    }, 250);
+    return () => window.clearInterval(iv);
+  }, []);
   const twistSpeedUntilRef = useRef(0);
   const medleyPlayedSRef = useRef(0);
   const medleyLastTickRef = useRef<number | null>(null);
@@ -317,6 +328,22 @@ export function StageSingingCanvas({
       const id = Date.now() + Math.random();
       setReactions(prev => [...prev.slice(-24), { id, emoji: r.emoji!, x: 10 + Math.random() * 80 }]);
       window.setTimeout(() => setReactions(prev => prev.filter(item => item.id !== id)), 3200);
+      // Crowd hype meter: reactions fill it, it drains ~4%/s; maxing it out sets off a shower
+      const h = hypeRef.current;
+      h.value = Math.min(100, h.value + 7);
+      setHype(Math.round(h.value));
+      if (h.value >= 100 && Date.now() - h.maxedAt > 30_000) {
+        h.maxedAt = Date.now();
+        h.value = 35;
+        speakTony(TONY_QUIPS.crowdHype(), 'hype');
+        ['🔥', '🎉', '🙌', '✨', '🔥', '🎊', '👑', '🔥', '⭐', '🙌'].forEach((em, i) => {
+          const cid = Date.now() + Math.random() + i;
+          window.setTimeout(() => {
+            setReactions(prev => [...prev.slice(-24), { id: cid, emoji: em, x: 8 + Math.random() * 84 }]);
+            window.setTimeout(() => setReactions(prev => prev.filter(item => item.id !== cid)), 3200);
+          }, i * 110);
+        });
+      }
     };
     const onTwist = (tw: StageTwistEvent) => {
       if (!tw?.kind) return;
@@ -1460,6 +1487,12 @@ export function StageSingingCanvas({
       </footer>
 
       {/* Floating audience reactions */}
+      {hype > 0 && (
+        <div className={`stage-hype-meter${hype >= 80 ? ' hot' : ''}`} style={{ '--hype': `${hype}%` } as React.CSSProperties} aria-hidden="true">
+          <span>🔥 CROWD HYPE</span>
+          <div className="stage-hype-bar"><i /></div>
+        </div>
+      )}
       <div className="stage-reactions" aria-hidden="true">
         {reactions.map(r => (
           <span key={r.id} className="stage-react-float" style={{ left: `${r.x}%` }}>
