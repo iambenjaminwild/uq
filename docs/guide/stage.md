@@ -158,6 +158,13 @@ Every player's performances persist across party nights in **My Career & Avatar 
 
 ---
 
+## Song Select: Deduplicated List, Duet Options & Phone-Mirrored Carousel
+
+- **One row per song** — solo and duet chart variants of the same track merge into a single entry with a **DUET** badge; picking **Duet** at launch uses the real duet chart. The format toggle is hidden entirely in **One at a Time** mode.
+- **Nothing silently missing** — songs with `.m4a/.aac/.opus/.wma/.oga` audio (or only a music video) are playable and appear in the list.
+- **Synced previews** — the muted video card preview on the carousel stays in time with the audio preview's position.
+- **Tony's Pick** — the carousel does a slot-machine scroll, easing to a stop while Tony drops a one-liner, then the song starts.
+
 ## Phone-Mirrored 3D Carousel, Audio Previews & Dedicated Queue Flow
 
 - Highlighting a song on the TV carousel plays a snippet preview (toggleable in Settings or via the Preview button).
@@ -172,9 +179,14 @@ Every player's performances persist across party nights in **My Career & Avatar 
 
 ---
 
-## Singing HUD, Golden Glitter, Intervals & Scoring
+## Singing HUD, Streaks, Lead-ins & Scoring
 
-- **Zero-lag 60fps Canvas**: Layered **Golden Note** bars with glitter shimmer, twinkling star sparkles, and crystalline chime SFX on hit; tasteful milestone-only streak callouts (`3×`, `5×`, `8×`, `12×`).
-- **Instrumental / Non-Sung Intervals**: Gaps longer than 4 seconds show a clear **"INSTRUMENTAL · LISTEN — Next vocals in Xs"** banner and countdown bar.
+- **Zero-lag 60fps Canvas**: Layered **Golden Note** bars with glitter shimmer, twinkling star sparkles, and crystalline chime SFX on hit.
+- **Judgement pops**: every scored line flashes **PERFECT / GREAT / GOOD / MISS** inside the singer's pitch lane with a quick scale-pop — tallied onto the results card as judgement counts.
+- **Streaks**: hidden until **3×**, then a bold italic **flame badge** rides the score pill and grows fiercer at 5×, 8× and 10× (flame animation at the top tier). A break shows a gentle *streak lost* pop — no harsh reset theatre — and the next good line starts a new streak immediately.
+- **Lead-in dots**: during the last ~3.5 seconds of an instrumental gap, three dots light up in sequence so singers know exactly when to come in; the **Instrumental** notice sits pinned at the bottom of the lyric stage.
+- **Golden Rush**: fires automatically when a singer is **on a 10+ streak** or during the **finale** (last ~18s), not at random — gold-tinted lyrics plus a glitter fountain for the window, and every point earned is paid out again as party bonus.
+- **Thin song-progress bar** under the HUD shows elapsed time at a glance.
 - **Guaranteed Finish**: Songs transition cleanly to Results upon completion with unified UQ leaderboard and career persistence.
+- **Results, staged**: the score **counts up**, then **stars + rating** pop in, then **fun-award chips** land — 🔥 Longest Streak, ✨ Golden Touch, 🎯 Sharpshooter, 🎉 Crowd Favourite — with **#1…#n** rank badges and a glowing winner podium card. Prominent score, accuracy, best streak and per-judgement counts on every card. Phones get **Share my score** (Web Share / clipboard), **Sing again** and **Pick next song**.
 - **Lyrics Timing Fix**: Open **Edit song & lyrics** in UltraQueue to use **Smart Timing Fix** (text-matched tempo & gap solver), **2-Point Anchor Sync**, one-tap **Resync from LRCLIB**, or inline **Change Music Video**.

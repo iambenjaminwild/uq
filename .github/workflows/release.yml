@@ -18,12 +18,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || '' }}
+          fetch-depth: 0
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
-          gh release create "$TAG" --generate-notes --title "$TAG" || gh release view "$TAG"
+          # Release notes = the tag commit's message body (bullets), plus a compare link
+          git log -1 --format=%B "$TAG" | tail -n +2 | sed '/Generated with \[Devin\]/,$d' > notes.md
+          PREV=$(git tag --sort=-creatordate | grep -v "^${TAG}$" | head -1 || true)
+          if [ -n "$PREV" ]; then
+            printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "${GITHUB_REPOSITORY}" "$PREV" "$TAG" >> notes.md
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file notes.md --latest
+          fi
           # releases made by GITHUB_TOKEN don't cascade release:published —
           # dispatch the asset builders explicitly so APK + patched USDX attach
           gh workflow run android.yml -f tag="$TAG" || true
