@@ -993,7 +993,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     if (!playableSongs.length) return;
     const pick = playableSongs[Math.floor(Math.random() * playableSongs.length)];
     getSocket().emit('stage:carousel', { songId: pick.id, controlledBy: 'Tony Treble' });
-    speakTony(TONY_QUIPS.narratorPick(pick.title, pick.artist), 'hype');
+    speakTony(TONY_QUIPS.narratorPick(pick.title, pick.artist), 'hype', { here: true });
     window.setTimeout(() => launchSelectedSong(pick.id), 4200);
   };
 
