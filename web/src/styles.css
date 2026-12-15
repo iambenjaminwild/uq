@@ -9071,3 +9071,6 @@ html.a11y-contrast .stage-mo-label span {
   background: #260a3d; border-color: #260a3d; color: #fff;
   clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); border-radius: 0;
 }
+
+/* Facts row (stars, length, duet, best) centers under the title */
+.stage-front-facts { justify-content: center; }
