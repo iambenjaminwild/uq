@@ -258,6 +258,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [nowMs, setNowMs] = useState(Date.now());
   const [uqLaunchOpen, setUqLaunchOpen] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [songFilterOpen, setSongFilterOpen] = useState(false);
 
   // Jackbox moment — pop + bounce whenever somebody joins
   const prevPlayerCount = useRef<number | null>(null);
@@ -1680,7 +1681,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         })()}
 
         <div className="stage-tv-actions">
-          {stage.settings.partyAwardsEnabled && (stage.sessionSongCount ?? 0) > 0 && stage.phase !== 'awards' && stage.phase !== 'menu' && (
+          {stage.phase === 'select' ? null : stage.settings.partyAwardsEnabled && (stage.sessionSongCount ?? 0) > 0 && stage.phase !== 'awards' && stage.phase !== 'menu' && (
             <button
               type="button"
               className="stage-hdr-btn awards-btn"
@@ -1690,6 +1691,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               <i className="bi bi-trophy-fill" /> Party Awards
             </button>
           )}
+          {stage.phase !== 'select' && (
           <button
             type="button"
             className="stage-hdr-btn"
@@ -1698,11 +1700,13 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
           >
             <i className="bi bi-sliders" /> Settings
           </button>
-          {stage.tournament && stage.phase !== 'bracket' && (
+          )}
+          {stage.phase !== 'select' && stage.tournament && stage.phase !== 'bracket' && (
             <button type="button" className="stage-hdr-btn active" onClick={() => void api.stagePhase('bracket')}>
               <i className="bi bi-trophy-fill" /> Bracket
             </button>
           )}
+          {stage.phase !== 'select' && (
           <button
             type="button"
             className={`stage-hdr-btn${isFullscreen ? ' active' : ''}`}
@@ -1712,6 +1716,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             <i className={`bi ${isFullscreen ? 'bi-fullscreen-exit' : 'bi-fullscreen'}`} />
             {isFullscreen ? 'Exit Full' : 'Fullscreen'}
           </button>
+          )}
           <div className="stage-hdr-more-wrap">
             <button
               type="button"
@@ -1724,6 +1729,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             </button>
             {headerMenuOpen && (
               <div className="stage-hdr-menu" onMouseLeave={() => setHeaderMenuOpen(false)}>
+                {stage.phase === 'select' && (
+                  <>
+                    <button type="button" onClick={() => { setHeaderMenuOpen(false); setShowSettingsModal(true); }}>
+                      <i className="bi bi-sliders" /> Settings
+                    </button>
+                    <button type="button" onClick={() => { setHeaderMenuOpen(false); toggleFullscreen(); }}>
+                      <i className={`bi ${isFullscreen ? 'bi-fullscreen-exit' : 'bi-fullscreen'}`} /> Fullscreen
+                    </button>
+                  </>
+                )}
                 <button type="button" className={micActive ? 'on' : ''} onClick={() => { setHeaderMenuOpen(false); setShowMicSetup(v => !v); }}>
                   <i className={`bi ${micActive ? 'bi-mic-fill' : 'bi-mic'}`} /> {micActive ? 'USB Mics On' : 'USB Mics'}
                 </button>
@@ -1897,6 +1912,18 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                         <span className="stage-count-badge aud">+{audienceRoster.length} Audience</span>
                       )}
                     </h2>
+                    <div className="stage-diff-pills">
+                      {(['easy', 'medium', 'hard'] as StageDifficulty[]).map(d => (
+                        <button
+                          key={d}
+                          type="button"
+                          className={`stage-chip${stage.difficulty === d ? ' active' : ''}`}
+                          onClick={() => void api.stageMode(stage.mode, d)}
+                        >
+                          {d[0].toUpperCase() + d.slice(1)}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   {activeRoster.length === 0 && audienceRoster.length === 0 ? (
@@ -2629,27 +2656,14 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               </button>
               <button
                 type="button"
-                className="stage-chip active"
-                title="Change game mode"
+                className="stage-chip active stage-mode-diff-chip"
+                title="Change game mode & difficulty"
                 onClick={() => void api.stagePhase('mode-select')}
               >
-                {MODE_CARDS.find(m => m.id === stage.mode)?.name ?? 'One at a Time (Solos)'} ▾
+                {MODE_CARDS.find(m => m.id === stage.mode)?.name ?? 'One at a Time (Solos)'}
+                <span className="stage-mode-diff-sep">·</span>
+                {stage.difficulty[0].toUpperCase() + stage.difficulty.slice(1)} ▾
               </button>
-              <span className="stage-steps muted" aria-hidden="true">
-                Lobby <i className="bi bi-chevron-right" /> Mode <i className="bi bi-chevron-right" /> <strong>Song</strong> <i className="bi bi-chevron-right" /> Sing
-              </span>
-              <label className="stage-chip stage-diff-labeled" title="Song difficulty">
-                <span className="stage-diff-chip-label">Difficulty</span>
-                <select
-                  className="stage-diff-select"
-                  value={stage.difficulty}
-                  onChange={e => void api.stageMode(stage.mode, e.target.value as StageDifficulty)}
-                >
-                  <option value="easy">Easy</option>
-                  <option value="medium">Medium</option>
-                  <option value="hard">Hard</option>
-                </select>
-              </label>
               {activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2 && (
                 <span className="stage-chip active" style={{ background: 'linear-gradient(135deg,#f59e0b,#ec4899)', color: '#fff', border: 'none' }}>
                   🏆 Match: {activeTournamentMatch.p1.name} vs {activeTournamentMatch.p2.name}
@@ -2683,7 +2697,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               <input
                 type="search"
                 className="stage-select-search"
-                placeholder="Search for a song, artist, or album…"
+                placeholder={`Search on your phone · ${stage.code}`}
                 defaultValue={stage.carousel.query}
                 onChange={e => {
                   const v = e.target.value;
@@ -2709,40 +2723,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
           </div>
 
           <div className="stage-select-head">
-            <div>
-              <div className="stage-eyebrow">PICK A SONG</div>
-              <h1 className="stage-select-title">Find a <em>Song</em></h1>
-            </div>
+            <h1 className="stage-select-title">Find a <em>Song</em></h1>
           </div>
 
           <div className="stage-shelf-row" role="toolbar" aria-label="Quick shelves">
-            <button
-              type="button"
-              className={`stage-shelf-chip primary${stage.carousel.filter === 'all' && !stage.carousel.genre && !stage.carousel.decade ? ' active' : ''}`}
-              title="Show the whole library"
-              onClick={() => void api.stageCarousel({ filter: 'all', genre: '', decade: '', query: '' })}
-            >
-              <i className="bi bi-music-note-list" /> All Songs
-            </button>
-            <select
-              className="stage-shelf-chip stage-shelf-select"
-              value={stage.carousel.genre}
-              onChange={e => void api.stageCarousel({ genre: e.target.value })}
-              aria-label="Filter by genre"
-            >
-              <option value="">All Genres</option>
-              {[...new Set(playableSongs.map(sg => sg.genre).filter(Boolean))].sort().map(g => <option key={g} value={g}>{g}</option>)}
-            </select>
-            <select
-              className="stage-shelf-chip stage-shelf-select"
-              value={stage.carousel.decade}
-              onChange={e => void api.stageCarousel({ decade: e.target.value })}
-              aria-label="Filter by decade"
-            >
-              <option value="">All Decades</option>
-              {[...new Set(playableSongs.map(sg => parseInt(sg.year || '', 10)).filter(y => Number.isFinite(y)).map(y => `${Math.floor(y / 10) * 10}s`))].sort().map(d => <option key={d} value={d}>{d}</option>)}
-            </select>
-            <span className="stage-shelf-sep" aria-hidden="true" />
             <button
               type="button"
               className={`stage-shelf-chip${stage.carousel.filter === 'favorites' ? ' active' : ''}`}
@@ -2766,15 +2750,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             </button>
             <button
               type="button"
-              className="stage-shelf-chip"
-              disabled={playableSongs.length === 0 || tonyPickSpinning}
-              title="Tony spins through the library and picks a surprise song"
-              onClick={narratorPickSong}
-            >
-              🎙️ Tony&apos;s Pick
-            </button>
-            <button
-              type="button"
               className={`stage-shelf-chip${stage.carousel.filter === 'duets' ? ' active' : ''}`}
               title="Show only songs with a duet chart"
               onClick={() => void api.stageCarousel({ filter: stage.carousel.filter === 'duets' ? 'all' : 'duets' })}
@@ -2790,6 +2765,53 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             >
               <i className="bi bi-shuffle" /> Surprise Me
             </button>
+            <span className="stage-shelf-sep" aria-hidden="true" />
+            <div className="stage-hdr-more-wrap">
+              <button
+                type="button"
+                className={`stage-shelf-chip${songFilterOpen || stage.carousel.genre || stage.carousel.decade ? ' active' : ''}`}
+                title="Genre, decade & more"
+                onClick={() => setSongFilterOpen(v => !v)}
+              >
+                <i className="bi bi-funnel-fill" /> Filter
+                {(stage.carousel.genre || stage.carousel.decade) ? <span className="stage-filter-dot" /> : null}
+              </button>
+              {songFilterOpen && (
+                <div className="stage-hdr-menu stage-filter-pop" onMouseLeave={() => setSongFilterOpen(false)}>
+                  <label>
+                    Genre
+                    <select
+                      className="stage-select-filter"
+                      value={stage.carousel.genre}
+                      onChange={e => void api.stageCarousel({ genre: e.target.value })}
+                    >
+                      <option value="">All Genres</option>
+                      {[...new Set(playableSongs.map(sg => sg.genre).filter(Boolean))].sort().map(g => <option key={g} value={g}>{g}</option>)}
+                    </select>
+                  </label>
+                  <label>
+                    Decade
+                    <select
+                      className="stage-select-filter"
+                      value={stage.carousel.decade}
+                      onChange={e => void api.stageCarousel({ decade: e.target.value })}
+                    >
+                      <option value="">All Decades</option>
+                      {[...new Set(playableSongs.map(sg => parseInt(sg.year || '', 10)).filter(y => Number.isFinite(y)).map(y => `${Math.floor(y / 10) * 10}s`))].sort().map(d => <option key={d} value={d}>{d}</option>)}
+                    </select>
+                  </label>
+                  <button type="button" disabled={playableSongs.length === 0 || tonyPickSpinning}
+                    onClick={() => { setSongFilterOpen(false); narratorPickSong(); }}>
+                    🎙️ Tony&apos;s Pick
+                  </button>
+                  {(stage.carousel.genre || stage.carousel.decade) ? (
+                    <button type="button" onClick={() => void api.stageCarousel({ genre: '', decade: '' })}>
+                      <i className="bi bi-x-circle" /> Clear filters
+                    </button>
+                  ) : null}
+                </div>
+              )}
+            </div>
           </div>
 
           {playableSongs.length === 0 ? (
@@ -2927,17 +2949,15 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   )}
 
                   <div className="stage-front-actions">
-                    <button
-                      type="button"
-                      className="stage-ctrl-btn"
-                      title="Previous — hold to scan faster"
-                      onPointerDown={() => startHoldStep(-1)}
-                      onPointerUp={stopHoldStep}
-                      onPointerLeave={stopHoldStep}
-                      onPointerCancel={stopHoldStep}
-                    >
-                      <i className="bi bi-chevron-left" />
-                    </button>
+                    {(() => {
+                      const nextSinger = stage.players.find(p => p.id === tvSinger1Id);
+                      return nextSinger ? (
+                        <span className="stage-next-singer" title="Next singer">
+                          <StageAvatar name={nextSinger.name} avatar={nextSinger.avatar} avatarUrl={nextSinger.avatarUrl} avatarFrame={nextSinger.avatarFrame} size="sm" />
+                          <span className="stage-next-singer-name">{nextSinger.name}</span>
+                        </span>
+                      ) : null;
+                    })()}
                     <button
                       type="button"
                       className="stage-big-btn"
@@ -2959,17 +2979,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                         <i className="bi bi-dice-5-fill" /> Crowd Vote
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="stage-ctrl-btn"
-                      title="Next — hold to scan faster"
-                      onPointerDown={() => startHoldStep(1)}
-                      onPointerUp={stopHoldStep}
-                      onPointerLeave={stopHoldStep}
-                      onPointerCancel={stopHoldStep}
-                    >
-                      <i className="bi bi-chevron-right" />
-                    </button>
                   </div>
 
                   {/* Compact single-row setup: format + who's singing */}
@@ -3017,17 +3026,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     </div>
                   )}
 
-                  <div className="stage-carousel-scrub" role="slider" aria-label="Song position"
-                    aria-valuemin={1} aria-valuemax={playableSongs.length} aria-valuenow={carouselIdx + 1}
-                    tabIndex={0}
-                    onClick={e => {
-                      const r = e.currentTarget.getBoundingClientRect();
-                      const ratio = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
-                      const i = Math.round(ratio * (playableSongs.length - 1));
-                      const sg = playableSongs[i];
-                      if (sg) getSocket().emit('stage:carousel', { songId: sg.id, controlledBy: 'TV' });
-                    }}
-                    onKeyDown={e => { if (e.key === 'ArrowLeft') stepCarousel(-1); if (e.key === 'ArrowRight') stepCarousel(1); }}>
+                  <div className="stage-carousel-scrub" aria-hidden="true">
                     <div className="stage-scrub-track">
                       <div className="stage-scrub-fill" style={{ left: `${(carouselIdx / Math.max(1, playableSongs.length - 1)) * 100}%` }} />
                     </div>
