@@ -3548,22 +3548,22 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
 }
 .stage-carousel-track {
-  position: relative; width: 100%; height: min(360px, 46vh);
+  position: relative; width: 100%; height: min(340px, 44vh);
   display: flex; align-items: center; justify-content: center;
   perspective: 1100px;
 }
 .stage-c-card {
   position: absolute;
-  width: min(320px, 42vh); height: min(320px, 42vh);
+  width: min(272px, 38vh); height: min(272px, 38vh);
   border-radius: 22px; overflow: hidden;
   background: #1b1335; border: 2px solid rgba(255,255,255,.16);
   box-shadow: 0 24px 60px rgba(0,0,0,.6);
   cursor: pointer;
   transform:
-    translateX(calc(var(--o) * 210px))
-    scale(calc(1 - var(--a) * 0.16))
+    translateX(calc(var(--o) * 252px))
+    scale(calc(1 - var(--a) * 0.14))
     rotateY(calc(var(--o) * -14deg));
-  opacity: calc(1 - var(--a) * 0.22);
+  opacity: calc(1 - var(--a) * 0.16);
   transition: transform .36s cubic-bezier(.22, 1, .36, 1), opacity .3s ease, border-color .2s;
 }
 .stage-c-card.front {
@@ -8839,4 +8839,77 @@ html.a11y-contrast .stage-mo-label span {
 .stage-phone-score-row::after {
   content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
   background: linear-gradient(90deg, #ed29b5, #7100e8) 0 0 / var(--acc, 0%) 100% no-repeat;
+}
+
+/* ================= Minigames → new identity (dark, deep-purple + gradient) ================= */
+.stage-fact-stars { color: #8b5cf6; }
+.stage-fact-stars .bi { opacity: 1; }
+
+/* Trivia: angled panels + signature violet/magenta accents */
+.stage-trivia-audio-viz {
+  background: linear-gradient(145deg, rgba(237,41,181,.22), rgba(113,0,232,.36));
+  border: 2px solid rgba(169,0,232,.55);
+  clip-path: polygon(20px 0, 100% 0, calc(100% - 20px) 100%, 0 100%);
+  border-radius: 0;
+}
+.stage-trivia-bars span { background: #ed29b5; }
+.stage-trivia-bars span:nth-child(2) { background: #a900e8; }
+.stage-trivia-bars span:nth-child(3) { background: #7100e8; }
+.stage-trivia-bars span:nth-child(4) { background: #ed29b5; }
+.stage-trivia-bars span:nth-child(5) { background: #a900e8; }
+
+.stage-trivia-opt {
+  background: rgba(38, 10, 61, .55);
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  border-radius: 0;
+}
+.stage-trivia-letter {
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  border-radius: 0;
+}
+.stage-trivia-opt.correct {
+  background: rgba(16, 185, 129, .24);
+}
+.stage-trivia-score-chip {
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  border-radius: 0;
+}
+.stage-trivia-cover-box {
+  border-radius: 0; border-color: rgba(169,0,232,.55);
+}
+.stage-trivia-cover-cap { background: rgba(38, 10, 61, .92); }
+.stage-trivia-tf-box {
+  background: rgba(38, 10, 61, .62);
+  border-color: rgba(169,0,232,.4);
+  clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+  border-radius: 0;
+}
+.stage-trivia-video-box {
+  clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+  border-radius: 0;
+}
+.stage-battle-clock {
+  background: rgba(38, 10, 61, .8);
+  border-color: rgba(169,0,232,.5);
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  border-radius: 0;
+}
+.stage-battle-locked {
+  background: var(--uq-grad);
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  border-radius: 0;
+}
+.stage-minigame-pill {
+  background: rgba(38, 10, 61, .92);
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  border-radius: 0;
+}
+.stage-battle-foot .stage-hdr-btn.lg {
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  border-radius: 0;
+}
+.stage-trivia-prompt { font-style: italic; letter-spacing: -0.5px; }
+.stage-finishlyric-banner {
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  border-radius: 0;
 }

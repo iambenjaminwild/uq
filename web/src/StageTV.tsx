@@ -2928,7 +2928,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       <span><i className="bi bi-clock" /> {Math.floor(frontSong.lengthMs / 60000)}:{String(Math.round((frontSong.lengthMs % 60000) / 1000)).padStart(2, '0')}</span>
                     )}
                     {frontSong.difficulty != null && (
-                      <span title="Chart difficulty"><i className="bi bi-speedometer2" /> {'★'.repeat(Math.max(1, Math.min(5, Math.round(frontSong.difficulty))))}</span>
+                      <span className="stage-fact-stars" title="Chart difficulty"><i className="bi bi-speedometer2" /> {'★'.repeat(Math.max(1, Math.min(5, Math.round(frontSong.difficulty))))}</span>
                     )}
                     {frontSong.duetAvailable && <span className="stage-fact-duet"><i className="bi bi-people-fill" /> Duet</span>}
                     {frontHist && frontHist.best > 0 && (
