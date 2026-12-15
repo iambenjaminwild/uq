@@ -36,6 +36,7 @@ import {
 } from './stageNarrator';
 import { playAwardFanfare, playCalibrationClick, playCountdownTick, playResultsFanfare, playTriviaReveal } from './stageSfx';
 import { StageSingingCanvas } from './StageSingingCanvas';
+import { StageUqLive } from './StageUqLive';
 import { ModeOptionsDrawer, type ModeOptionsTab } from './StageModeOptions';
 import { dedupeSongs, songPlayable } from './stageSongs';
 
@@ -54,10 +55,26 @@ const MODE_CARDS: ModeCardDef[] = [
   { id: 'duel', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes on any song — crown the winner', playersLabel: '2–8 Players · + Audience', accent: '#f59e0b' },
   { id: 'battle', name: 'Song Battles', desc: 'Audience Song Vote showdowns & elimination Tournament Brackets', playersLabel: '2–8 Players · + Audience', accent: '#a855f7' },
   { id: 'minigames', name: 'Party Mini-Games', desc: 'Trivia Blitz, Finish the Lyric, Medley Blitz, Pass-the-Mic & Blind Bars!', playersLabel: '1–12 Players · + Audience', accent: '#10b981' },
+  { id: 'uqlive', name: 'UQ LIVE!', desc: 'The game show! Spin the wheel, buzz in, use lifelines & Sing for the Jackpot', playersLabel: '2–8 Contestants · + Audience', accent: '#f59e0b' },
 ];
 
 /** Simple animated clipart-style SVG icon rendered on top of each Game Mode card. */
 function ModeClipart({ id }: { id: StageMode }) {
+  if (id === 'uqlive') {
+    return (
+      <svg className="stage-clipart anim-bob" viewBox="0 0 80 80" aria-hidden="true">
+        <circle cx="40" cy="40" r="34" fill="rgba(245,158,11,0.16)" />
+        <circle cx="40" cy="40" r="24" fill="#1b1230" stroke="#fde047" strokeWidth="3" />
+        {Array.from({ length: 8 }, (_, i) => {
+          const a = (i / 8) * Math.PI * 2;
+          return <line key={i} x1={40 + Math.cos(a) * 8} y1={40 + Math.sin(a) * 8} x2={40 + Math.cos(a) * 21} y2={40 + Math.sin(a) * 21} stroke={i % 2 ? '#ec4899' : '#38bdf8'} strokeWidth="4" />;
+        })}
+        <circle cx="40" cy="40" r="7" fill="#fde047" />
+        <path d="M40 6l4 8-8 0z" fill="#fde047" />
+        <text x="60" y="20" fontSize="13" fill="#fde047">★</text>
+      </svg>
+    );
+  }
   if (id === 'karaoke') {
     return (
       <svg className="stage-clipart anim-bob" viewBox="0 0 80 80" aria-hidden="true">
@@ -200,6 +217,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [engineOverride, setEngineOverride] = useState<Record<string, StageEngine>>({});
   const [engineErr, setEngineErr] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
+  const [uqLaunchOpen, setUqLaunchOpen] = useState(false);
+  const [uqLen, setUqLen] = useState<'short' | 'standard' | 'extended'>('standard');
   const [showMicSetup, setShowMicSetup] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showCalibration, setShowCalibration] = useState(false);
@@ -705,6 +724,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       sock.off('stage:pitch', onPhonePitch);
     };
   }, [calRunning, calSource]);
+
+  // UQ LIVE! — Tony narrates every show beat (lastEvent ticker is written in his voice)
+  const lastUqEventRef = useRef(0);
+  useEffect(() => {
+    const ev = stage?.uqLive?.lastEvent;
+    if (!ev || ev.id === lastUqEventRef.current) return;
+    lastUqEventRef.current = ev.id;
+    const clean = ev.text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}⚡✌️❔📺🎡👑🎯💸🥷🎙️🎶⚔️❓🔥🔔⏰📞🗳️✅❌💰😬🏆🥈❔]+/gu, '').trim();
+    if (clean) speakTony(clean, ev.tone === 'bad' ? 'sass' : ev.tone === 'gold' ? 'cheer' : 'hype');
+  }, [stage?.uqLive?.lastEvent]);
 
   // Tony Treble: Lobby welcome + periodic comedic idle quips
   useEffect(() => {
@@ -1296,6 +1325,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   };
 
   const enterMode = (mode: StageMode) => {
+    if (mode === 'uqlive') {
+      setUqLaunchOpen(v => !v);
+      return;
+    }
     void api.stageMode(mode, stage?.difficulty ?? 'medium');
     if (mode === 'minigames') {
       void api.stagePhase('minigame-pick');
@@ -1323,13 +1356,14 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         key={`${playingSong.id}:${stage.medley?.index ?? stage.finishLyric?.index ?? 0}`}
         song={playingSong}
         singers={stage.activeSingers}
-        versus={stage.mode === 'duel' || stage.mode === 'battle' || !!stage.tournament}
+        versus={stage.mode === 'duel' || stage.mode === 'battle' || !!stage.tournament || stage.uqLive?.challenge?.kind === 'duel'}
         difficulty={stage.difficulty}
         paused={stage.paused}
         miniGame={stage.activeMiniGame ?? null}
         modeOptions={stage.settings.modeOptions}
         medley={stage.medley ?? null}
         songRecord={stage.songRecord ?? null}
+        hidePitch={!!(stage.uqLive?.active && stage.uqLive.finale && !stage.uqLive.finale.result && stage.uqLive.finale.songId === playingSong.id)}
         startedAt={stage.startedAt ?? null}
         allPlayers={stage.players}
         localMicRef={localMicRef}
@@ -1352,7 +1386,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             entries,
           });
         }}
-        onExit={() => void api.stagePhase(stage.tournament ? 'bracket' : stage.mode === 'minigames' ? 'minigame-pick' : 'select')}
+        onExit={() => void api.stagePhase(stage.uqLive?.active ? 'uqlive' : stage.tournament ? 'bracket' : stage.mode === 'minigames' ? 'minigame-pick' : 'select')}
       />
       </>
     );
@@ -1807,6 +1841,28 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 </button>
               ) : (
                 <>
+                  {uqLaunchOpen && (
+                    <div className="uqlive-launch-strip">
+                      <span className="uqlive-launch-title">🎬 UQ LIVE!</span>
+                      {(['short', 'standard', 'extended'] as const).map(l => (
+                        <button
+                          key={l}
+                          type="button"
+                          className={`stage-chip${uqLen === l ? ' active' : ''}`}
+                          onClick={() => setUqLen(l)}
+                        >
+                          {l === 'short' ? 'Short · 4 spins' : l === 'standard' ? 'Standard · 8 spins' : 'Extended · 12 spins'}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className="stage-big-btn gold"
+                        onClick={() => { setUqLaunchOpen(false); void api.stageUqLive('start', { config: { length: uqLen } }); }}
+                      >
+                        <i className="bi bi-stars" /> Start the Show
+                      </button>
+                    </div>
+                  )}
                   {stage.mode === 'battle' && (
                     <>
                       <button
@@ -3743,6 +3799,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
           </div>
         </div>
       )}
+
+      {/* UQ LIVE! game show layer — full-screen show scenes + in-challenge scoreboard ribbon */}
+      <StageUqLive stage={stage} nowMs={nowMs} />
     </div>
   );
 }

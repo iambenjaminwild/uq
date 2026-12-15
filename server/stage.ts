@@ -7,9 +7,11 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { UqLiveDirector } from './uqlive.js';
+import type { UqLiveState, UqLiveDeps, UqLiveConfig } from './uqlive.js';
 
-export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards';
-export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames';
+export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards' | 'uqlive';
+export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames' | 'uqlive';
 export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars' | 'finish-lyric' | 'medley';
 export type StagePlayStyle = 'party' | 'manual';
 export type StageDifficulty = 'easy' | 'medium' | 'hard';
@@ -347,6 +349,7 @@ export interface StageState {
   awards: StageAwardsState | null;
   medley: StageMedleyState | null;
   finishLyric: StageMedleyState | null;
+  uqLive: UqLiveState | null;
   songRecord: StageSongRecordHint | null;
   sessionSongCount: number;
   effectiveMaxPlayers: number;
@@ -535,7 +538,7 @@ export function artistGuessMatches(guess: string, answer: string): boolean {
 }
 
 export class StageRoom {
-  private state: StageState;
+  state: StageState;
   private onChange: (s: StageState) => void;
   private countdownTimer: ReturnType<typeof setTimeout> | null = null;
   private battleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -547,8 +550,12 @@ export class StageRoom {
   /** Fired when a scheduled mid-song surprise goes off (wired to Socket.IO by the server). */
   onSurprise: ((kind: StageSurpriseKind, durationMs: number, crowdPicked: boolean) => void) | null = null;
 
-  constructor(onChange: (s: StageState) => void) {
+  private uqLiveDir: UqLiveDirector | null = null;
+  private uqLiveDeps: UqLiveDeps | null = null;
+
+  constructor(onChange: (s: StageState) => void, uqLiveDeps?: UqLiveDeps) {
     this.onChange = onChange;
+    this.uqLiveDeps = uqLiveDeps ?? null;
     this.state = this.makeFreshState();
   }
 
@@ -586,6 +593,7 @@ export class StageRoom {
       awards: null,
       medley: null,
       finishLyric: null,
+      uqLive: null,
       songRecord: null,
       sessionSongCount: 0,
       effectiveMaxPlayers: keepSettings?.maxPlayers ?? DEFAULT_STAGE_SETTINGS.maxPlayers,
@@ -623,7 +631,7 @@ export class StageRoom {
     }
   }
 
-  private emit() {
+  emit() {
     this.onChange(this.snapshot());
   }
 
@@ -843,6 +851,7 @@ export class StageRoom {
       awards: this.state.awards
         ? { ...this.state.awards, awards: this.state.awards.awards.map(a => ({ ...a })) }
         : null,
+      uqLive: this.state.uqLive ? JSON.parse(JSON.stringify(this.state.uqLive)) : null,
       medley: this.state.medley
         ? {
             ...this.state.medley,
@@ -1640,10 +1649,17 @@ export class StageRoom {
     this.state.battleVote = null;
     if (opts.difficulty) this.state.difficulty = opts.difficulty;
 
+    // During UQ LIVE! a song challenge must seat the show's contestants, not the lobby order
+    const uqCh = this.uqLiveDir?.state.active ? this.uqLiveDir.state.challenge : null;
     const resolvedSingers: StageActiveSinger[] = [];
     const reqList = opts.singers?.length
       ? opts.singers
-      : this.activePlayers()
+      : uqCh && uqCh.contestants.length && (uqCh.kind === 'sing-off' || uqCh.kind === 'duel' || uqCh.kind === 'duet')
+        ? uqCh.contestants.slice(0, uqCh.kind === 'sing-off' ? 1 : 2).map((id, i) => {
+            const p = this.state.players.find(x => x.id === id);
+            return { playerId: id, name: p?.name ?? `Star ${i + 1}`, color: p?.color, avatar: p?.avatar, avatarUrl: p?.avatarUrl, avatarFrame: p?.avatarFrame, part: (i === 1 ? 2 : 1) as 1 | 2, micMode: p?.micMode };
+          })
+        : this.activePlayers()
           .slice(0, this.state.mode === 'duets' || this.state.mode === 'duel' || this.state.mode === 'battle' ? 2 : 1)
           .map((p, i) => ({ playerId: p.id, name: p.name, color: p.color, avatar: p.avatar, avatarUrl: p.avatarUrl, avatarFrame: p.avatarFrame, part: (i === 1 ? 2 : 1) as 1 | 2, micMode: p.micMode }));
 
@@ -1887,6 +1903,7 @@ export class StageRoom {
     };
     this.state.phase = 'results';
     this.state.paused = false;
+    this.uqLiveDir?.onSongResults(enrichedEntries);
     this.emit();
     return this.snapshot();
   }
@@ -2423,6 +2440,7 @@ export class StageRoom {
     if (trv.index + 1 >= trv.questions.length) {
       trv.finished = true;
       trv.revealed = true;
+      this.uqLiveDir?.onTriviaFinished();
       this.emit();
       return this.snapshot();
     }
@@ -2443,7 +2461,36 @@ export class StageRoom {
     this.clearBattleTimers();
     this.state.trivia = null;
     this.state.activeMiniGame = null;
-    this.state.phase = 'minigame-pick';
+    this.state.phase = this.uqLiveDir?.state.active ? 'uqlive' : 'minigame-pick';
+    this.emit();
+    return this.snapshot();
+  }
+
+  // ---------- UQ LIVE! game show ----------
+
+  get uqLive(): UqLiveDirector | null {
+    return this.uqLiveDir;
+  }
+
+  startUqLive(config?: Partial<UqLiveConfig>): { ok: true } | { ok: false; error: string } {
+    if (!this.uqLiveDeps) return { ok: false, error: 'UQ LIVE! is not available on this server.' };
+    if (this.uqLiveDir?.state.active) return { ok: false, error: 'A show is already running.' };
+    const players = this.state.players.filter(p => p.role === 'player');
+    if (!players.length) return { ok: false, error: 'Need at least one contestant on stage.' };
+    this.uqLiveDir = new UqLiveDirector(this, this.uqLiveDeps, config);
+    const r = this.uqLiveDir.open(players);
+    if ('error' in r) {
+      this.uqLiveDir = null;
+      return r;
+    }
+    this.emit();
+    return { ok: true };
+  }
+
+  /** When the show ends the director detaches itself; keep the pointer cleared too. */
+  endUqLive(): StageState {
+    this.uqLiveDir?.endShow();
+    this.uqLiveDir = null;
     this.emit();
     return this.snapshot();
   }

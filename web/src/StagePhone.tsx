@@ -17,6 +17,7 @@ import {
   type StageMission,
 } from './api';
 import { getSocket } from './useParty';
+import { StageUqLivePhone } from './StageUqLivePhone';
 import { ModeOptionsDrawer, type ModeOptionsTab } from './StageModeOptions';
 import { dedupeSongs, songPlayable, type SelectSong } from './stageSongs';
 import { playerId as storedPlayerId, setPlayerId as storeUqPlayerId, voterId, voterName } from './voter';
@@ -2328,7 +2329,10 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             )}
           </main>
         );
-      })() : (
+      })() : stage?.phase === 'uqlive' ? (
+        /* UQ LIVE! GAME SHOW CONTROLLER */
+        <StageUqLivePhone stage={stage} me={me} myId={myId} />
+      ) : (
         /* RESULTS CONTROLLER */
         <main className="stage-phone-body">
           {stage?.results && (

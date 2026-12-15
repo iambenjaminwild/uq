@@ -54,6 +54,8 @@ interface StageSingingCanvasProps {
   medley?: StageMedleyState | null;
   /** Optional all-time Stage song record to beat */
   songRecord?: StageSongRecordHint | null;
+  /** UQ LIVE! jackpot — pitch lanes + scores hidden until the dramatic reveal */
+  hidePitch?: boolean;
   /** Server timestamp when this song started — lets a refreshed TV tab resume mid-song */
   startedAt?: number | null;
   /** All room players for Pass-the-Mic relay */
@@ -120,6 +122,7 @@ export function StageSingingCanvas({
   modeOptions,
   medley,
   songRecord,
+  hidePitch = false,
   startedAt,
   allPlayers,
   localMicRef,
@@ -987,7 +990,7 @@ export function StageSingingCanvas({
             const gap = 14;
             const laneH = (H - gap * (nSingers - 1)) / nSingers;
 
-            singers.forEach((singer, idx) => {
+            if (!hidePitch) singers.forEach((singer, idx) => {
               const displaySinger = activeRelay && idx === 0
                 ? { ...singer, name: activeRelay.name, color: activeRelay.color, avatar: activeRelay.avatar }
                 : singer;
@@ -1352,6 +1355,7 @@ export function StageSingingCanvas({
           </div>
         </div>
 
+        {!hidePitch && (
         <div className="stage-sing-scores">
           {scores.map(sc => {
             const singer = singers.find(x => x.playerId === sc.playerId);
@@ -1395,6 +1399,7 @@ export function StageSingingCanvas({
             );
           })}
         </div>
+        )}
 
         <div className="stage-sing-ctrls">
           <button
@@ -1475,7 +1480,18 @@ export function StageSingingCanvas({
             <span className="spinner" /> Loading stage chart…
           </div>
         ) : (
-          <canvas ref={canvasRef} className="stage-pitch-canvas" />
+          <>
+            <canvas ref={canvasRef} className="stage-pitch-canvas" />
+            {hidePitch && (
+              <div className="stage-jackpot-veil">
+                <div className="stage-jackpot-veil-inner">
+                  <span className="stage-jackpot-veil-icon">🎯</span>
+                  <strong>SING FOR THE JACKPOT</strong>
+                  <span className="stage-jackpot-veil-sub">accuracy hidden until the big reveal…</span>
+                </div>
+              </div>
+            )}
+          </>
         )}
 
         {/* Instrumental / Non-sung interval banner */}

@@ -5108,6 +5108,13 @@ app.get('/media/video/:id', mediaHandler('video'));
 let stageIo: Server | null = null;
 const stageRoom = new StageRoom(st => {
   stageIo?.emit('stage:state', st);
+}, {
+  pickSongIds: (n: number) => pickStageRandomSongs(n).map(s => s.id),
+  makeTrivia: (n: number) => buildTriviaQuestions(n),
+  makeQuickfire: () => {
+    const q = buildTriviaQuestions(1, ['mc', 'truefalse'])[0];
+    return q ? { prompt: q.prompt, options: q.options, correctIdx: q.correctIdx } : null;
+  },
 });
 const stageCareers = new StageCareerStore(path.join(path.dirname(settingsPath), '.ultraqueue-stage-careers.json'));
 let lastStageTwistAt = 0;
@@ -5684,6 +5691,36 @@ app.post('/api/stage/trivia/next', (req, res) => {
 
 app.post('/api/stage/minigame/end', (_req, res) => {
   res.json(stageRoom.endMiniGame());
+});
+
+// ---------- UQ LIVE! game show ----------
+app.post('/api/stage/uqlive/:action', (req, res) => {
+  const b = req.body ?? {};
+  const pid = String(b.playerId ?? '');
+  const dir = stageRoom.uqLive;
+  const action = req.params.action;
+  let r: unknown;
+  switch (action) {
+    case 'start':
+      r = stageRoom.startUqLive(b.config);
+      break;
+    case 'end':
+      stageRoom.endUqLive();
+      r = { ok: true };
+      break;
+    case 'config': r = dir?.configure(b.config ?? b); break;
+    case 'spin': r = dir?.spin(pid, Number(b.power ?? 0.5)); break;
+    case 'target': r = dir?.pickTarget(pid, String(b.targetId ?? '')); break;
+    case 'buzz': r = dir?.buzz(pid); break;
+    case 'answer': r = dir?.quickfireAnswer(pid, Number(b.idx ?? -1)); break;
+    case 'lifeline': r = dir?.useLifeline(pid, b.lifeline, b.targetId ? String(b.targetId) : undefined); break;
+    case 'audience-vote': r = dir?.audienceVote(pid, Number(b.idx ?? -1)); break;
+    case 'jackpot-vote': r = dir?.finaleVote(pid, String(b.level ?? '')); break;
+    case 'award': r = dir?.awardPoints(pid, String(b.targetId ?? ''), Number(b.points ?? 0), String(b.text ?? '')); break;
+    default: return res.status(404).json({ error: 'unknown uqlive action' });
+  }
+  if (r == null) return res.status(409).json({ error: 'No UQ LIVE! show is running.' });
+  res.json(r);
 });
 
 app.post('/api/stage/carousel', (req, res) => {

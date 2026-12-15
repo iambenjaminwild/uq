@@ -291,8 +291,8 @@ export interface EditableSongChart {
   rawTxt: string;
 }
 
-export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards';
-export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames';
+export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards' | 'uqlive';
+export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames' | 'uqlive';
 export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars' | 'finish-lyric' | 'medley';
 export type StageDifficulty = 'easy' | 'medium' | 'hard';
 export type StageMicMode = 'phone' | 'tv-1' | 'tv-2' | 'none';
@@ -663,7 +663,83 @@ export interface StageState {
   missions?: StageMission[] | null;
   predictions?: StagePredictions | null;
   surpriseVotes?: Record<string, StageSurpriseKind>;
-  surprisesLeft?: number;
+  surprisesLeft?: number;  uqLive: UqLiveState | null;
+}
+export type UqLiveScene = 'intro' | 'podiums' | 'wheel' | 'pick-song' | 'challenge' | 'finale-vote' | 'finale-sing' | 'finale-reveal' | 'champion' | 'ended';
+export type UqLiveJackpotLevel = 'easy' | 'medium' | 'hard' | 'impossible';
+export interface UqLiveConfig {
+  length: 'short' | 'standard' | 'extended';
+  startingPoints: number;
+  lifelinesEnabled: boolean;
+  audienceParticipation: boolean;
+  jackpotChoice: 'crowd' | UqLiveJackpotLevel;
+}
+export interface UqLiveContestant {
+  playerId: string;
+  name: string;
+  color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
+  points: number;
+  turnPoints: number;
+  doubled: boolean;
+  lifelines: { audience: boolean; friend: boolean; fifty: boolean };
+}
+export interface UqLiveSegment { id: string; label: string; icon: string; color: string; weight: number }
+export interface UqLiveWheel {
+  state: 'idle' | 'armed' | 'spinning' | 'landed';
+  spinnerId: string | null;
+  segIdx: number;
+  landAngle: number;
+  power: number;
+  spinEndsAt: number | null;
+  lastLabel: string | null;
+}
+export interface UqLiveChallenge {
+  kind: 'sing-off' | 'duel' | 'duet' | 'trivia' | 'minigame' | 'quickfire';
+  contestants: string[];
+  label: string;
+}
+export interface UqLiveQuickfire {
+  id: string;
+  prompt: string;
+  options: string[];
+  correctIdx: number;
+  buzzerId: string | null;
+  buzzerName: string | null;
+  answerEndsAt: number | null;
+  done: boolean;
+  correct: boolean | null;
+  hiddenIdxs: number[];
+  audienceVotes: Record<string, number>;
+  audienceHintIdx: number | null;
+  friendId: string | null;
+  friendEndsAt: number | null;
+}
+export interface UqLiveFinale {
+  leaderId: string;
+  votes: Record<string, UqLiveJackpotLevel>;
+  voteEndsAt: number;
+  target: { level: UqLiveJackpotLevel; acc: number; pts: number } | null;
+  songId: string | null;
+  result: 'won' | 'missed' | null;
+  accuracy: number | null;
+}
+export interface UqLiveState {
+  active: boolean;
+  scene: UqLiveScene;
+  config: UqLiveConfig;
+  contestants: UqLiveContestant[];
+  turnIndex: number;
+  spinsLeft: number;
+  wheel: UqLiveWheel;
+  segments: UqLiveSegment[];
+  pendingPick: { kind: 'steal' | 'duel-target' | 'duet-partner'; chooserId: string } | null;
+  challenge: UqLiveChallenge | null;
+  quickfire: UqLiveQuickfire | null;
+  finale: UqLiveFinale | null;
+  championId: string | null;
+  lastEvent: { id: number; text: string; tone: 'good' | 'bad' | 'neutral' | 'gold' } | null;
 }
 
 export interface GeneratedChart {
@@ -1172,6 +1248,8 @@ export const api = {
   stageMode: (mode: StageMode, difficulty?: StageDifficulty) =>
     req<StageState>('POST', '/api/stage/mode', { mode, difficulty }),
   stagePhase: (phase: StagePhase) => req<StageState>('POST', '/api/stage/phase', { phase }),
+  stageUqLive: (action: string, body: Record<string, unknown> = {}) =>
+    req<{ ok?: boolean; error?: string; first?: boolean; correct?: boolean }>('POST', `/api/stage/uqlive/${action}`, body),
   stageCarousel: (patch: Partial<StageCarouselState>) =>
     req<StageState>('POST', '/api/stage/carousel', patch),
   stageStart: (body: {
