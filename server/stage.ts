@@ -329,6 +329,7 @@ export interface StageState {
   active: boolean;
   playStyle: StagePlayStyle;
   phase: StagePhase;
+  introSeen: boolean;
   mode: StageMode;
   difficulty: StageDifficulty;
   settings: StageSettings;
@@ -565,6 +566,7 @@ export class StageRoom {
       active: false,
       playStyle: 'party',
       phase: 'menu',
+      introSeen: false,
       mode: 'karaoke',
       difficulty: 'medium',
       settings: keepSettings
@@ -1075,6 +1077,7 @@ export class StageRoom {
     if (idx === -1) return this.snapshot();
     this.state.players.splice(idx, 1);
     this.ensureVip();
+    this.uqLiveDir?.onRosterChanged();
     this.emit();
     return this.snapshot();
   }
@@ -1096,6 +1099,7 @@ export class StageRoom {
     } else {
       p.role = 'audience';
       p.micMode = 'none';
+      this.uqLiveDir?.onRosterChanged();
       p.ready = true;
       p.vip = false;
     }
@@ -1179,6 +1183,7 @@ export class StageRoom {
   setPhase(phase: StagePhase): StageState {
     this.clearCountdown();
     this.clearBattleTimers();
+    if (phase === 'intro') this.state.introSeen = true;
     this.state.phase = phase;
     if (phase !== 'battle-vote') {
       this.state.battleVote = null;
@@ -1226,7 +1231,7 @@ export class StageRoom {
   castModeVote(voterId: string, voterName: string, mode: StageMode): StageState {
     const mv = this.state.modeVote;
     if (this.state.phase !== 'mode-select' || !mv || mv.winnerMode) return this.snapshot();
-    if (!['karaoke', 'duets', 'duel', 'battle'].includes(mode)) return this.snapshot();
+    if (!['karaoke', 'duets', 'duel', 'battle', 'minigames', 'uqlive'].includes(mode)) return this.snapshot();
     const cleanId = String(voterId || '').trim() || `anon-${Math.random().toString(36).slice(2, 6)}`;
     mv.votes[cleanId] = mode;
     mv.voterNames[cleanId] = String(voterName || 'Player').trim().slice(0, 40);
@@ -1250,7 +1255,7 @@ export class StageRoom {
     const mv = this.state.modeVote;
     if (!mv || mv.winnerMode) return this.snapshot();
     this.clearBattleTimers();
-    const candidates: StageMode[] = ['karaoke', 'duets', 'duel', 'battle'];
+    const candidates: StageMode[] = ['karaoke', 'duets', 'duel', 'battle', 'minigames', 'uqlive'];
     const counts = new Map<StageMode, number>(candidates.map(m => [m, 0]));
     for (const m of Object.values(mv.votes)) {
       if (counts.has(m)) counts.set(m, (counts.get(m) ?? 0) + 1);

@@ -280,6 +280,36 @@ export class UqLiveDirector {
     return this.state.contestants[this.state.turnIndex % this.state.contestants.length] ?? null;
   }
 
+  /** Drop contestants who left the room or stepped to the audience; unstick anything waiting on them. */
+  onRosterChanged(): void {
+    if (!this.state.active) return;
+    const liveIds = new Set(this.room.state.players.filter(p => p.role === 'player').map(p => p.id));
+    const before = this.state.contestants.length;
+    this.state.contestants = this.state.contestants.filter(c => liveIds.has(c.playerId));
+    if (this.state.contestants.length === before) return;
+    if (!this.state.contestants.length) { this.endShow(); return; }
+    this.state.turnIndex %= this.state.contestants.length;
+    this.event('👋 A contestant has left the stage — the show must go on!', 'neutral', 'contestant-left');
+    // Last one standing goes straight to the jackpot sing
+    if (this.state.contestants.length === 1 && this.state.scene !== 'finale-vote' && this.state.scene !== 'finale-reveal') {
+      this.startFinale();
+      return;
+    }
+    // If the show was waiting on the player who left, move it along
+    if (this.state.pendingPick && !liveIds.has(this.state.pendingPick.chooserId)) {
+      this.state.pendingPick = null;
+      this.turnDone();
+      return;
+    }
+    const spinner = this.currentSpinner();
+    if (this.state.wheel.state === 'armed' && (!spinner || !liveIds.has(spinner.playerId))) {
+      this.state.turnIndex += 1;
+      this.armNextTurn();
+      return;
+    }
+    this.room.emit();
+  }
+
   private armNextTurn(): void {
     if (this.state.spinsLeft <= 0) { this.startFinale(); return; }
     const spinner = this.currentSpinner();
@@ -791,6 +821,7 @@ export class UqLiveDirector {
     this.state.active = false;
     this.room.state.uqLive = null;
     this.room.state.phase = 'mode-select';
+    this.room.state.mode = 'karaoke';
     this.room.state.activeMiniGame = null;
     this.room.emit();
   }

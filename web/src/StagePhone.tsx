@@ -40,6 +40,7 @@ const MODE_OPTIONS: { id: StageMode; icon: string; name: string; desc: string; p
   { id: 'duel', icon: 'bi-lightning-charge-fill', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes', playersLabel: '2–8 Players · + Audience' },
   { id: 'battle', icon: 'bi-trophy-fill', name: 'Song Battles', desc: 'Crowd vote & brackets', playersLabel: '2–8 Players · + Audience' },
   { id: 'minigames', icon: 'bi-controller', name: 'Party Mini-Games', desc: 'Trivia, Finish the Lyric, Medley & more', playersLabel: '1–12 Players · + Audience' },
+  { id: 'uqlive', icon: 'bi-stars', name: 'UQ LIVE!', desc: 'Game show night — spin the wheel, win the jackpot', playersLabel: '2–6 Contestants · + Audience' },
 ];
 
 function codeFromHash(): string {
@@ -197,6 +198,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   const micLatencyRef = useRef(micLatency);
   micLatencyRef.current = micLatency;
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const queryMirrorTimer = useRef<number | null>(null);
   const camRef = useRef<HTMLInputElement | null>(null);
   const [drawingAvatar, setDrawingAvatar] = useState(false);
 
@@ -337,17 +339,38 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     }
   }, [me?.name, stage?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Players who can hold a mic — audience + "no mic" users are excluded from singer pickers
+  const singerPool = useMemo(() => {
+    const all = stage?.players ?? [];
+    const eligible = all.filter(p => p.role !== 'audience' && p.micMode !== 'none');
+    return eligible.length ? eligible : all;
+  }, [stage?.players]);
+
   useEffect(() => {
-    if (!stage?.players.length) return;
-    if (!singer1Id || !stage.players.some(p => p.id === singer1Id)) {
-      setSinger1Id(me?.id || stage.players[0].id);
+    if (!singerPool.length) return;
+    if (!singer1Id || !singerPool.some(p => p.id === singer1Id)) {
+      const meEligible = me && singerPool.some(p => p.id === me.id) ? me.id : undefined;
+      setSinger1Id(meEligible || singerPool[0].id);
     }
-    const wantTwo = stage.mode === 'duets' || stage.mode === 'duel';
-    if (wantTwo && (!singer2Id || !stage.players.some(p => p.id === singer2Id))) {
-      const other = stage.players.find(p => p.id !== (singer1Id || me?.id));
+    const wantTwo = stage?.mode === 'duets' || stage?.mode === 'duel';
+    if (wantTwo && (!singer2Id || !singerPool.some(p => p.id === singer2Id))) {
+      const other = singerPool.find(p => p.id !== (singer1Id || me?.id));
       setSinger2Id(other?.id ?? '');
     }
-  }, [stage?.players, stage?.mode, me?.id, singer1Id, singer2Id]);
+  }, [singerPool, stage?.mode, me?.id, singer1Id, singer2Id]);
+
+  // Auto-rotate singers after each song — keeps the phone in step with the TV's rotation
+  useEffect(() => {
+    if (stage?.phase !== 'results' || !stage.settings.modeOptions?.singing.autoRotate) return;
+    if (stage.tournament || stage.activeMiniGame) return;
+    const pls = stage.players.filter(p => p.role !== 'audience' && p.micMode !== 'none');
+    if (pls.length < 2) return;
+    const cur = pls.findIndex(p => p.id === singer1Id);
+    const next = pls[(cur + 1) % pls.length];
+    setSinger1Id(next.id);
+    const wantTwo = stage.mode === 'duets' || stage.mode === 'duel' || playFormat === 'duet';
+    if (wantTwo) setSinger2Id(pls[(cur + 2) % pls.length].id);
+  }, [stage?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Apply live mic gain / gate adjustments immediately
   useEffect(() => {
@@ -1118,7 +1141,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               type="button"
               className="stage-big-btn"
               style={{ width: '100%', justifyContent: 'center' }}
-              onClick={() => void api.stagePhase(stage.settings.showIntroTutorial ? 'intro' : 'mode-select')}
+              onClick={() => void api.stagePhase(stage.settings.showIntroTutorial && !stage.introSeen ? 'intro' : 'mode-select')}
             >
               <i className="bi bi-play-circle-fill" /> Everybody&apos;s In — Choose Mode →
             </button>
@@ -1191,6 +1214,10 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                       if (mv) {
                         void api.stageModeVoteCast(me.id, me.name, m.id);
                       } else if (isVip) {
+                        if (m.id === 'uqlive') {
+                          void api.stageUqLive('start');
+                          return;
+                        }
                         void api.stageMode(m.id, stage.difficulty);
                         if (m.id === 'minigames') {
                           void api.stagePhase('minigame-pick');
@@ -1759,7 +1786,8 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                     onChange={e => {
                       const next = e.target.value;
                       setQuery(next);
-                      mirrorToTv({ query: next });
+                      if (queryMirrorTimer.current != null) window.clearTimeout(queryMirrorTimer.current);
+                      queryMirrorTimer.current = window.setTimeout(() => mirrorToTv({ query: next }), 350);
                     }}
                   />
                   <button
@@ -1857,6 +1885,11 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                   </div>
                 )}
 
+                {(filter === 'solos' || filter === 'video') && (
+                  <div className="stage-phone-count-row muted small">
+                    <span><i className="bi bi-phone" /> {filter === 'solos' ? 'Solo' : 'Video'} filter applies on your phone only — the TV still shows all songs</span>
+                  </div>
+                )}
                 <div className="stage-phone-count-row muted small">
                   <span>
                     Showing <strong>{Math.min(visibleCount, playableSongs.length).toLocaleString()}</strong> of{' '}
@@ -1984,14 +2017,14 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                     <label>
                       <span>{playFormat === 'duet' && stage.players.length > 1 ? (isVersusMode ? 'Player 1' : 'Singer 1 (P1)') : 'Singer'}</span>
                       <select value={singer1Id} onChange={e => setSinger1Id(e.target.value)}>
-                        {stage.players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        {singerPool.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                       </select>
                     </label>
                     {playFormat === 'duet' && stage.players.length > 1 && (
                       <label>
                         <span>{isVersusMode ? 'Player 2 (VS)' : 'Singer 2 (P2)'}</span>
                         <select value={singer2Id} onChange={e => setSinger2Id(e.target.value)}>
-                          {stage.players.filter(p => p.id !== singer1Id).map(p => (
+                          {singerPool.filter(p => p.id !== singer1Id).map(p => (
                             <option key={p.id} value={p.id}>{p.name}</option>
                           ))}
                         </select>

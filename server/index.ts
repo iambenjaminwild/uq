@@ -5280,7 +5280,7 @@ app.post('/api/stage/mode-vote/start', (req, res) => {
 
 app.post('/api/stage/mode-vote/cast', (req, res) => {
   const b = req.body ?? {};
-  const mode = ['karaoke', 'duets', 'duel', 'battle'].includes(b.mode) ? b.mode : 'karaoke';
+  const mode = ['karaoke', 'duets', 'duel', 'battle', 'minigames', 'uqlive'].includes(b.mode) ? b.mode : 'karaoke';
   res.json(stageRoom.castModeVote(String(b.voterId ?? ''), String(b.name ?? 'Player'), mode));
 });
 
@@ -5363,13 +5363,13 @@ app.patch('/api/stage/players/:id', (req, res) => {
 
 app.post('/api/stage/mode', (req, res) => {
   const b = req.body ?? {};
-  const mode = ['karaoke', 'duets', 'duel', 'battle', 'minigames'].includes(b.mode) ? b.mode : 'karaoke';
+  const mode = ['karaoke', 'duets', 'duel', 'battle', 'minigames', 'uqlive'].includes(b.mode) ? b.mode : 'karaoke';
   const diff = ['easy', 'medium', 'hard'].includes(b.difficulty) ? b.difficulty : undefined;
   res.json(stageRoom.setMode(mode, diff));
 });
 
 app.post('/api/stage/phase', (req, res) => {
-  const phase = ['menu', 'lobby', 'intro', 'mode-select', 'minigame-pick', 'trivia', 'select', 'battle-vote', 'bracket', 'countdown', 'singing', 'results', 'awards'].includes(req.body?.phase)
+  const phase = ['menu', 'lobby', 'intro', 'mode-select', 'minigame-pick', 'trivia', 'select', 'battle-vote', 'bracket', 'countdown', 'singing', 'results', 'awards', 'uqlive'].includes(req.body?.phase)
     ? req.body.phase : 'lobby';
   res.json(stageRoom.setPhase(phase));
 });

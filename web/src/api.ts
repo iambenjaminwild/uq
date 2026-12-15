@@ -637,6 +637,7 @@ export interface StageState {
   active: boolean;
   playStyle: StagePlayStyle;
   phase: StagePhase;
+  introSeen: boolean;
   mode: StageMode;
   difficulty: StageDifficulty;
   settings: StageSettings;

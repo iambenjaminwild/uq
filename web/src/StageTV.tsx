@@ -219,6 +219,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [engineErr, setEngineErr] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
   const [uqLaunchOpen, setUqLaunchOpen] = useState(false);
+  useEffect(() => {
+    if (stage?.phase !== 'mode-select') setUqLaunchOpen(false);
+  }, [stage?.phase]);
   const [uqLen, setUqLen] = useState<'short' | 'standard' | 'extended'>('standard');
   const [showMicSetup, setShowMicSetup] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -255,7 +258,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [resultsRevealT, setResultsRevealT] = useState(1); // 0→1 count-up for the results screen
   const [previewMuted, setPreviewMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [introSeen, setIntroSeen] = useState(false);
+  const introSeen = !!stage?.introSeen;
 
   const [party, setParty] = useState<PartyState | null>(null);
   const [playFormat, setPlayFormat] = useState<'solo' | 'duet'>('solo');
@@ -897,12 +900,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     });
   }, [songs, stage?.carousel.filter, stage?.carousel.query]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const lastCarouselIdxRef = useRef(0);
   const carouselIdx = useMemo(() => {
     if (!playableSongs.length) return 0;
     const targetId = stage?.carousel.songId;
-    if (!targetId) return 0;
+    if (!targetId) return lastCarouselIdxRef.current;
     const idx = playableSongs.findIndex(s => s.id === targetId || s.variantIds.includes(targetId));
-    return idx >= 0 ? idx : 0;
+    // If the focused song is filtered out, hold position instead of teleporting to card 0
+    const clamped = idx >= 0 ? idx : Math.min(lastCarouselIdxRef.current, playableSongs.length - 1);
+    lastCarouselIdxRef.current = clamped;
+    return clamped;
   }, [playableSongs, stage?.carousel.songId]);
 
   const frontSong = playableSongs[carouselIdx] ?? null;
@@ -985,9 +992,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     setPlayFormat(wantTwo && stage.players.length >= 2 ? 'duet' : 'solo');
   }, [frontSong?.id, frontSong?.duet, stage?.mode, stage?.players.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Players who can actually hold a mic — audience members and "no mic" users are excluded
+  const singerPool = useMemo(() => {
+    const all = stage?.players ?? [];
+    const eligible = all.filter(p => p.role !== 'audience' && p.micMode !== 'none');
+    return eligible.length ? eligible : all;
+  }, [stage?.players]);
+
   // Keep TV singer dropdowns synced with room players
   useEffect(() => {
-    const pls = stage?.players ?? [];
+    const pls = singerPool;
     if (!pls.length) return;
     if (!tvSinger1Id || !pls.some(p => p.id === tvSinger1Id)) setTvSinger1Id(pls[0].id);
     if ((!tvSinger2Id || !pls.some(p => p.id === tvSinger2Id) || tvSinger2Id === tvSinger1Id) && pls.length >= 2) {
@@ -1012,7 +1026,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       return;
     }
     const fmt = overrideFormat ?? playFormat;
-    const pls = stage?.players ?? [];
+    const pls = singerPool;
     const p1 = pls.find(p => p.id === tvSinger1Id) ?? pls[0];
     const p2 = fmt === 'duet'
       ? (pls.find(p => p.id === tvSinger2Id && p.id !== p1?.id) ?? pls.find(p => p.id !== p1?.id))
@@ -1022,7 +1036,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       ...(p2 ? [{ playerId: p2.id, name: p2.name, color: p2.color, avatar: p2.avatar, avatarUrl: p2.avatarUrl, part: 2 as const, micMode: p2.micMode }] : []),
     ];
     void api.stageStart({ songId, singers: singers.length ? singers : undefined });
-  }, [activeTournamentMatch, playFormat, stage?.players, tvSinger1Id, tvSinger2Id]);
+  }, [activeTournamentMatch, playFormat, singerPool, tvSinger1Id, tvSinger2Id]);
 
   const queueEngine = stage?.settings.queueEngine ?? 'auto';
   // USDX only honours remote Start while its song browser is up
@@ -1211,7 +1225,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
   const changeLatency = (delta: number) => {
     setLatencyMs(cur => {
-      const next = Math.max(-250, Math.min(350, cur + delta));
+      const next = Math.max(-200, Math.min(500, cur + delta));
       localStorage.setItem('uq-stage-latency', String(next));
       return next;
     });
@@ -1255,7 +1269,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     return () => window.clearInterval(t);
   }, [stage?.phase]);
   const finishIntro = () => {
-    setIntroSeen(true);
     stopNarrator();
     // Crossfade: keep the video mounted fading out while mode-select fades in beneath it
     setIntroFading(true);
@@ -1336,7 +1349,14 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       void api.stagePhase('minigame-pick');
       return;
     }
-    const firstId = stage?.carousel.songId ?? playableSongs[0]?.id ?? null;
+    // Keep the current focus only if it survives the new mode's filter —
+    // e.g. entering Duets while a solo-only song is highlighted
+    const basePool = dedupeSongs(songs.filter(songPlayable));
+    const poolFor = mode === 'duets' ? basePool.filter(sg => sg.duetAvailable) : basePool;
+    const cur = stage?.carousel.songId;
+    const firstId = (cur && poolFor.some(sg => sg.id === cur || (sg.variantIds ?? []).includes(cur)))
+      ? cur
+      : (poolFor[0]?.id ?? null);
     if (firstId) void api.stageCarousel({ songId: firstId });
     void api.stagePhase('select');
   };
@@ -1732,6 +1752,14 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               >
                 <i className="bi bi-play-circle-fill" /> Everybody&apos;s In — Choose Game Mode →
               </button>
+              {stage.players.filter(p => p.role !== 'audience' && !p.ready).length > 0 && (
+                <span className="stage-lobby-notready muted small">
+                  <i className="bi bi-hourglass-split" />{' '}
+                  {stage.players.filter(p => p.role !== 'audience' && !p.ready).length} singer
+                  {stage.players.filter(p => p.role !== 'audience' && !p.ready).length === 1 ? ' is' : 's are'} still
+                  setting up — you can start anyway
+                </span>
+              )}
               <span className="muted small">
                 {playableSongs.length} playable songs ready · Or tap <strong>Manual Mode</strong> in Menu for USB-only play
               </span>
@@ -1859,7 +1887,17 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       <button
                         type="button"
                         className="stage-big-btn gold"
-                        onClick={() => { setUqLaunchOpen(false); void api.stageUqLive('start', { config: { length: uqLen } }); }}
+                        onClick={async () => {
+                          setUqLaunchOpen(false);
+                          try {
+                            const r = await api.stageUqLive('start', { config: { length: uqLen } });
+                            setMicToast(r?.error ? `UQ LIVE! — ${r.error}` : '');
+                            if (r?.error) window.setTimeout(() => setMicToast(''), 5000);
+                          } catch {
+                            setMicToast('UQ LIVE! failed to start — check the server.');
+                            window.setTimeout(() => setMicToast(''), 5000);
+                          }
+                        }}
                       >
                         <i className="bi bi-stars" /> Start the Show
                       </button>
@@ -2542,7 +2580,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       )}
                       <div className="stage-tv-singer-picks">
                         <select value={tvSinger1Id} onChange={e => setTvSinger1Id(e.target.value)} aria-label="Singer 1">
-                          {stage.players.map(p => (
+                          {singerPool.map(p => (
                             <option key={p.id} value={p.id}>{p.avatar || '🎤'} {p.name}</option>
                           ))}
                         </select>
@@ -2550,7 +2588,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                           <>
                             <span className="stage-vs-sep">{isVersusMode ? 'VS' : '&'}</span>
                             <select value={tvSinger2Id} onChange={e => setTvSinger2Id(e.target.value)} aria-label="Singer 2">
-                              {stage.players.filter(p => p.id !== tvSinger1Id).map(p => (
+                              {singerPool.filter(p => p.id !== tvSinger1Id).map(p => (
                                 <option key={p.id} value={p.id}>{p.avatar || '🎤'} {p.name}</option>
                               ))}
                             </select>
