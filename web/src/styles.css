@@ -9011,3 +9011,17 @@ html.a11y-contrast .stage-mo-label span {
 /* Header band: ~1% tonal shift so it reads as a band, not a border */
 .stage-tv-header { background: rgba(255, 255, 255, .03); }
 .stage-light .stage-tv-header { background: rgba(121, 0, 232, .035); }
+
+/* ---- Mode select: tighten vertical rhythm like the mock ---- */
+.stage-modesel-grid {
+  flex: 0 0 auto;
+  margin-block: auto;
+  gap: 16px;
+}
+.stage-modesel-wrap { gap: 6px; }
+/* readable gradient even for pale accents (gold/amber) */
+.stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) {
+  background: linear-gradient(115deg,
+    var(--mcol, #7900e8),
+    color-mix(in srgb, var(--mcol, #7900e8) 62%, #260a3d));
+}
