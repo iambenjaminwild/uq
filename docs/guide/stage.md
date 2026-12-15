@@ -23,10 +23,11 @@ Guests scan the TV's QR code or open `/#play` and enter the room code. The phone
   <img src="../../screenshots/stage-phone-spotle.jpg" alt="Typing a Spotle artist guess with library suggestions" width="150">
 </p>
 
-- **Join** — room code, name, avatar or photo, colour, and how you'll sing (Phone Mic, TV Mic 1/2, or Audience).
+- **Join** — room code, name, avatar or photo, colour, and how you'll sing (Phone Mic, TV Mic 1/2, or Audience). Joining mid-song drops you into the Audience until a seat opens.
 - **Lobby** — tap when ready, move between seats and the audience, check your career stats, and test your phone mic.
+- **On stage** — while you're singing, your phone shows a big mic badge that fills and bounces with your voice, your private streak flame, vibration buzzes when you hit a new streak tier or a golden note, and a "you're on fire" toast nobody else sees.
 - **Singing** — singers see their private secret mission and the live wireless mic; the audience gets cheers, **Call It** picks and party twists.
-- **Results** — scores, mission rewards, and the next-song, Sing Again and Party Awards buttons.
+- **Results** — scores, mission rewards, and the next-song, Sing Again and Party Awards buttons. **Share my score** generates a podium scorecard PNG (rank, points, streak, song + date) that shares straight to photos/apps or downloads as a fallback. While results play, the next queued song's audio and chart preload in the background so the countdown doesn't stall.
 - **Mini-games** — answer trivia, type Spotle guesses with suggestions from your library, and vote.
 
 ---
@@ -172,6 +173,7 @@ Every player's performances persist across party nights in **My Career & Avatar 
 - Highlighting a song on the TV carousel plays a snippet preview (toggleable in Settings or via the Preview button).
 - On mobile, Stage Song Select shows the **full library** with search, genre/language/decade/format filters, **+ Queue** buttons, and a live **UQ Queue** tab with one-tap **Start Play Queue**.
 - After Results, if songs are waiting in the queue, UQ Stage transitions to a dedicated full-screen **"Up Next from the Queue"** screen with a 15-second countdown (Play Now, Pause, Skip, or Back to Results).
+- **If the TV tab reloads mid-song**, playback resumes at the room's position instead of dying — the score for that song restarts (the scorer lives in the tab) and a "resumed" banner explains it. A phone mic that stops talking gets a 📵 badge on its TV score pill, and singers having a rough night see softened *"ALMOST!"* pops plus a **💪 BIG COMEBACK** celebration when they land a line again rather than a wall of red MISS.
 
 ## One Party Across UQ, Stage & USDX
 

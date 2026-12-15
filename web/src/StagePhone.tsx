@@ -66,6 +66,70 @@ function resizeAvatarFile(file: File, cb: (dataUrl: string) => void) {
   reader.readAsDataURL(file);
 }
 
+/** Renders a square winner-card PNG (podium rank, score, stats, song + date) for sharing. */
+function buildShareCardBlob(opts: {
+  name: string; avatar?: string; score: number; accuracy: number; streak: number;
+  rating: string; rank: number; of: number; song: string; artist: string;
+}): Promise<Blob | null> {
+  const W = 1080, H = 1080;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  if (!x) return Promise.resolve(null);
+
+  const g = x.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#2a1257');
+  g.addColorStop(0.55, '#141132');
+  g.addColorStop(1, '#0a1a2f');
+  x.fillStyle = g;
+  x.fillRect(0, 0, W, H);
+  for (let i = 0; i < 90; i++) {
+    x.fillStyle = `hsla(${Math.random() * 360},85%,65%,${0.10 + Math.random() * 0.22})`;
+    x.beginPath();
+    x.arc(Math.random() * W, Math.random() * H, 2 + Math.random() * 6, 0, Math.PI * 2);
+    x.fill();
+  }
+  x.textAlign = 'center';
+  x.fillStyle = '#a78bfa';
+  x.font = '800 46px system-ui, sans-serif';
+  x.fillText('🎤  U Q   S T A G E', W / 2, 110);
+
+  x.font = '800 88px system-ui, sans-serif';
+  x.fillStyle = opts.rank === 1 ? '#fbbf24' : '#e2e8f0';
+  x.fillText(opts.rank === 1 ? '👑 WINNER' : `#${opts.rank} of ${opts.of}`, W / 2, 230);
+
+  x.font = '110px system-ui, sans-serif';
+  x.fillText(opts.avatar || '🎤', W / 2, 380);
+  x.font = '700 64px system-ui, sans-serif';
+  x.fillStyle = '#fff';
+  x.fillText(opts.name, W / 2, 470);
+
+  const sg = x.createLinearGradient(W / 2 - 260, 0, W / 2 + 260, 0);
+  sg.addColorStop(0, '#fbbf24');
+  sg.addColorStop(1, '#f472b6');
+  x.fillStyle = sg;
+  x.font = '800 170px system-ui, sans-serif';
+  x.fillText(opts.score.toLocaleString(), W / 2, 660);
+  x.fillStyle = '#94a3b8';
+  x.font = '700 40px system-ui, sans-serif';
+  x.fillText('P O I N T S', W / 2, 715);
+
+  x.font = '600 44px system-ui, sans-serif';
+  x.fillStyle = '#e2e8f0';
+  x.fillText(`${opts.accuracy}%  ·  🔥 ${opts.streak}× streak  ·  ${opts.rating}`, W / 2, 800);
+
+  x.font = 'italic 600 44px system-ui, sans-serif';
+  x.fillStyle = '#cbd5e1';
+  const songLine = `“${opts.song}” — ${opts.artist}`;
+  x.fillText(songLine.length > 52 ? `${songLine.slice(0, 50)}…` : songLine, W / 2, 885);
+
+  x.font = '500 34px system-ui, sans-serif';
+  x.fillStyle = '#64748b';
+  x.fillText(new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) + '  ·  phone-mic karaoke', W / 2, 1000);
+
+  return new Promise(res => c.toBlob(b => res(b), 'image/png'));
+}
+
 export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => void }) {
   const ios = useMemo(() => isIOSDevice(), []);
   const [stage, setStage] = useState<StageState | null>(null);
@@ -123,7 +187,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     passToPlayerId?: string | null;
     passToName?: string | null;
     blindBars?: boolean;
-    scores: { playerId: string; name: string; total: number; accuracy: number; streak: number; hitting: boolean }[];
+    scores: { playerId: string; name: string; total: number; accuracy: number; streak: number; hitting: boolean; vol?: number; golden?: boolean; micLost?: boolean }[];
   } | null>(null);
 
   const micHandleRef = useRef<MicCaptureHandle | null>(null);
@@ -239,6 +303,30 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       || (stage.activeMiniGame === 'pass-the-mic' && liveTel?.passToPlayerId === me.id))
   );
   const amSingingWithPhone = !!(amSinging && me?.micMode === 'phone');
+
+  // Private praise for the singer's own phone: streak tier-ups vibrate + toast,
+  // golden-note hits buzz — feels personal instead of just a TV scoreboard
+  const myLive = liveTel?.scores.find(sc => sc.playerId === me?.id) ?? null;
+  const prevTierRef = useRef(0);
+  const prevGoldenRef = useRef(false);
+  const [fireToast, setFireToast] = useState<string | null>(null);
+  const fireToastTimer = useRef<number | null>(null);
+  useEffect(() => {
+    if (!myLive) { prevTierRef.current = 0; prevGoldenRef.current = false; return; }
+    const st = myLive.streak ?? 0;
+    const tier = st >= 10 ? 4 : st >= 8 ? 3 : st >= 5 ? 2 : st >= 3 ? 1 : 0;
+    if (tier > prevTierRef.current && amSinging) {
+      try { navigator.vibrate?.([50, 40, 80]); } catch { /* unsupported */ }
+      setFireToast(st >= 10 ? `👑 ${st}× — LEGENDARY!` : st >= 8 ? `🌟 ${st}× — UNSTOPPABLE!` : `🔥 ${st}× streak — you're on fire!`);
+      if (fireToastTimer.current) window.clearTimeout(fireToastTimer.current);
+      fireToastTimer.current = window.setTimeout(() => setFireToast(null), 2800);
+    }
+    prevTierRef.current = tier;
+    if (myLive.golden && !prevGoldenRef.current) {
+      try { navigator.vibrate?.(70); } catch { /* unsupported */ }
+    }
+    prevGoldenRef.current = !!myLive.golden;
+  }, [myLive?.streak, myLive?.golden, amSinging]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-load & refresh lifetime career stats, badges & avatar frames
   useEffect(() => {
@@ -1932,6 +2020,31 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               🙈 BLIND BARS ACTIVE — Pitch guides hidden on TV!
             </div>
           )}
+
+          {/* On-stage hero: a mic that fills & bounces with YOUR voice — works for phone
+              and USB singers alike (volume comes back through live telemetry) */}
+          {amSinging && (() => {
+            const rawVol = amSingingWithPhone ? pitch.rms : (myLive?.vol ?? 0);
+            const vol = Math.max(0, Math.min(1, rawVol * 4.2));
+            const streak = myLive?.streak ?? 0;
+            return (
+              <div className={`stage-vox-card${streak >= 3 ? ' on-fire' : ''}${micMuted && amSingingWithPhone ? ' muted' : ''}`}>
+                <div
+                  className="stage-vox-micwrap"
+                  style={{ '--vol': vol, '--bob': `${(vol * 10).toFixed(1)}px` } as React.CSSProperties}
+                >
+                  <div className="stage-vox-fill" />
+                  <i className="bi bi-mic-fill" />
+                </div>
+                {fireToast ? (
+                  <div className="stage-vox-toast">{fireToast}</div>
+                ) : streak >= 3 ? (
+                  <div className="stage-vox-streak">🔥×{streak}</div>
+                ) : null}
+              </div>
+            );
+          })()}
+
           {amSingingWithPhone && (
             <div className="stage-phone-mic-hero" style={{ '--pcol': me.color } as React.CSSProperties}>
               <div className="stage-eyebrow">LIVE WIRELESS MIC {ios ? '· iOS BOOST' : ''}</div>
@@ -2252,15 +2365,50 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                 style={{ marginBottom: 10 }}
                 onClick={() => {
                   const r = stage.results!;
-                  const mine = [...r.entries].sort((a, b) => b.total - a.total).find(e => e.playerId === me?.id);
+                  const ranked = [...r.entries].sort((a, b) => b.total - a.total);
+                  const rank = ranked.findIndex(e => e.playerId === me?.id) + 1;
+                  const mine = ranked[rank - 1];
                   const text = `🎤 UQ Stage: ${r.title} — ${r.artist}\n` +
                     (mine ? `I scored ${mine.total.toLocaleString()} pts (${mine.accuracy}%, best streak ${mine.maxStreak}×)${mine.rating ? ` — ${mine.rating}` : ''}!` : 'Come play!');
-                  if (navigator.share) {
-                    void navigator.share({ title: 'UQ Stage', text }).catch(() => {});
+                  const shareText = () => {
+                    if (navigator.share) void navigator.share({ title: 'UQ Stage', text }).catch(() => {});
+                    else {
+                      void navigator.clipboard?.writeText(text);
+                      setQueuedNotice('Score copied — paste it anywhere!');
+                      window.setTimeout(() => setQueuedNotice(''), 2500);
+                    }
+                  };
+                  if (mine) {
+                    void buildShareCardBlob({
+                      name: mine.name,
+                      avatar: me?.avatar,
+                      score: mine.total,
+                      accuracy: mine.accuracy,
+                      streak: mine.maxStreak,
+                      rating: mine.rating ?? '',
+                      rank,
+                      of: ranked.length,
+                      song: r.title,
+                      artist: r.artist,
+                    }).then(blob => {
+                      const file = blob ? new File([blob], 'uq-stage-score.png', { type: 'image/png' }) : null;
+                      if (file && navigator.canShare?.({ files: [file] })) {
+                        void navigator.share({ title: 'UQ Stage', text, files: [file] }).catch(() => {});
+                      } else if (blob) {
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = 'uq-stage-score.png';
+                        a.click();
+                        window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+                        setQueuedNotice('Score card saved to your photos!');
+                        window.setTimeout(() => setQueuedNotice(''), 2500);
+                      } else {
+                        shareText();
+                      }
+                    }).catch(shareText);
                   } else {
-                    void navigator.clipboard?.writeText(text);
-                    setQueuedNotice('Score copied — paste it anywhere!');
-                    window.setTimeout(() => setQueuedNotice(''), 2500);
+                    shareText();
                   }
                 }}
               >

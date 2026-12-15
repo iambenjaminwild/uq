@@ -172,6 +172,13 @@ function TonyCaptionBar({ singing = false }: { singing?: boolean }) {
   );
 }
 
+const LOBBY_HOWTO = [
+  { icon: 'bi-qr-code-scan', t: 'Scan & Join', d: 'Point your phone camera at the QR — pick a name, avatar, and your mic.' },
+  { icon: 'bi-hand-index-thumb-fill', t: 'Vote & Pick', d: 'Phones vote on game modes and pick the songs everyone sings.' },
+  { icon: 'bi-mic-fill', t: 'Sing It', d: 'Your phone IS the microphone — hold it close and give it everything you\u2019ve got.' },
+  { icon: 'bi-trophy-fill', t: 'Score & Awards', d: 'Perfect lines, streaks & golden notes build your score — then the podium.' },
+];
+
 export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, renderUsdxLive }: {
   songs: Song[];
   onClose: () => void;
@@ -1074,6 +1081,19 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     return () => window.clearTimeout(toUpNext);
   }, [stage?.phase, nextQueuedId, stage?.tournament]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Dead-air killer: while the results podium plays, warm the next queued song's audio
+  // stream + chart parse so the countdown→singing handoff doesn't stall on disk latency
+  const nextSongPreloadRef = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => {
+    if (stage?.phase !== 'results' || !nextQueuedId) return;
+    const a = new Audio();
+    a.preload = 'auto';
+    a.src = mediaUrl(nextQueuedId, 'audio');
+    try { a.load(); } catch { /* ignore */ }
+    nextSongPreloadRef.current = a;
+    void api.songChart(nextQueuedId).catch(() => {});
+  }, [stage?.phase, nextQueuedId]);
+
   // Announce the upcoming queued song right when the dedicated Up Next screen appears
   useEffect(() => {
     if (stage?.phase !== 'results' || !showUpNextScreen || !nextQueued) return;
@@ -1195,9 +1215,20 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   introSoundRef.current = stage?.settings?.introSound ?? 'video';
   const songsRef = useRef(songs);
   songsRef.current = songs;
+  const [introFading, setIntroFading] = useState(false);
+  const [howtoIdx, setHowtoIdx] = useState(0);
+  const [howtoDismissed, setHowtoDismissed] = useState(false);
+  useEffect(() => {
+    if (stage?.phase !== 'lobby') return;
+    const t = window.setInterval(() => setHowtoIdx(i => (i + 1) % LOBBY_HOWTO.length), 4200);
+    return () => window.clearInterval(t);
+  }, [stage?.phase]);
   const finishIntro = () => {
     setIntroSeen(true);
     stopNarrator();
+    // Crossfade: keep the video mounted fading out while mode-select fades in beneath it
+    setIntroFading(true);
+    window.setTimeout(() => setIntroFading(false), 800);
     if (stage?.phase === 'intro') void api.stagePhase('mode-select');
   };
   const finishIntroRef = useRef(finishIntro);
@@ -1299,6 +1330,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         modeOptions={stage.settings.modeOptions}
         medley={stage.medley ?? null}
         songRecord={stage.songRecord ?? null}
+        startedAt={stage.startedAt ?? null}
         allPlayers={stage.players}
         localMicRef={localMicRef}
         latencyMs={latencyMs}
@@ -1533,6 +1565,22 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
           </section>
 
           <section className="stage-lobby-main">
+            {stage.settings.lobbyHowToEnabled !== false && !howtoDismissed && (
+              <div className="stage-howto-card" key={howtoIdx}>
+                <div className="stage-howto-ic"><i className={`bi ${LOBBY_HOWTO[howtoIdx].icon}`} /></div>
+                <div className="stage-howto-body">
+                  <div className="stage-eyebrow">HOW IT WORKS · {howtoIdx + 1}/{LOBBY_HOWTO.length}</div>
+                  <strong>{LOBBY_HOWTO[howtoIdx].t}</strong>
+                  <span className="muted small">{LOBBY_HOWTO[howtoIdx].d}</span>
+                </div>
+                <div className="stage-howto-dots">
+                  {LOBBY_HOWTO.map((_, i) => <span key={i} className={i === howtoIdx ? 'on' : ''} />)}
+                </div>
+                <button type="button" className="icon-btn stage-howto-x" title="Hide these tips" onClick={() => setHowtoDismissed(true)}>
+                  <i className="bi bi-x-lg" />
+                </button>
+              </div>
+            )}
             {(() => {
               const activeRoster = stage.players.filter(p => p.role !== 'audience');
               const audienceRoster = stage.players.filter(p => p.role === 'audience');
@@ -1657,8 +1705,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       )}
 
       {/* PHASE 1B: OPENING INTRO VIDEO WITH TONY'S VOICEOVER */}
-      {stage.phase === 'intro' && (
-        <main className="stage-intro-video-wrap">
+      {(stage.phase === 'intro' || introFading) && (
+        <main className={`stage-intro-video-wrap${introFading ? ' fading' : ''}`}>
           <video
             className="stage-intro-video"
             src="/stage/intro.mp4"
@@ -1668,9 +1716,11 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             onEnded={finishIntro}
             onError={finishIntro}
           />
-          <button type="button" className="stage-hdr-btn lg stage-intro-skip" onClick={finishIntro}>
-            Skip intro <i className="bi bi-skip-forward-fill" />
-          </button>
+          {!introFading && (
+            <button type="button" className="stage-hdr-btn lg stage-intro-skip" onClick={finishIntro}>
+              Skip intro <i className="bi bi-skip-forward-fill" />
+            </button>
+          )}
         </main>
       )}
 
@@ -1717,7 +1767,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             </div>
 
             <div className="stage-modesel-strip">
-              {MODE_CARDS.map(m => {
+              {MODE_CARDS.map((m, idx) => {
                 const modeVotes = mv ? Object.values(mv.votes).filter(v => v === m.id).length : 0;
                 const pct = totalVotes > 0 ? Math.round((modeVotes / totalVotes) * 100) : 0;
                 const isWinner = mv?.winnerMode === m.id;
@@ -1727,7 +1777,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     type="button"
                     disabled={m.soon}
                     className={`stage-mode-bigcard${stage.mode === m.id ? ' active' : ''}${isWinner ? ' winner' : ''}${m.soon ? ' soon' : ''}`}
-                    style={{ '--mcol': m.accent } as React.CSSProperties}
+                    style={{ '--mcol': m.accent, '--i': idx } as React.CSSProperties}
                     onClick={() => enterMode(m.id)}
                   >
                     <div className="stage-mode-art-top">
@@ -3398,6 +3448,19 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     disabled={inPlay}
                     checked={stage.settings.showIntroTutorial}
                     onChange={e => void api.stageSettings({ showIntroTutorial: e.target.checked })}
+                  />
+                </label>
+
+                <label className={`setting-row toggle${inPlay ? ' setting-locked' : ''}`}>
+                  <div>
+                    <strong>Lobby How-To Card</strong>
+                    <div className="muted small">Cycle a 4-step &quot;how it works&quot; explainer on the TV while players join</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    disabled={inPlay}
+                    checked={stage.settings.lobbyHowToEnabled !== false}
+                    onChange={e => void api.stageSettings({ lobbyHowToEnabled: e.target.checked })}
                   />
                 </label>
 

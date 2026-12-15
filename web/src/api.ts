@@ -449,6 +449,8 @@ export interface StageSettings {
   /** What plays under Tony in the intro video */
   introSound?: 'video' | 'muted' | 'library';
   showIntroTutorial: boolean;
+  /** Cycle a "how it works" card in the lobby while players join */
+  lobbyHowToEnabled?: boolean;
   modeVotingEnabled: boolean;
   micMonitorEnabled: boolean;
   micMonitorVolume: number;

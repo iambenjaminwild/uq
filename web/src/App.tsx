@@ -448,23 +448,27 @@ export default function App() {
   const usdxSong = usdxNow?.state === 'playing' && usdxNow.songId
     ? songs.find(s => s.id === usdxNow.songId) ?? null
     : null;
+  // A live UQ Stage song is the primary karaoke path — it wins the pill over the USDX bridge
+  const stageSong = stageLive?.active && stageLive.phase === 'singing' && stageLive.playingSongId
+    ? songs.find(s => s.id === stageLive.playingSongId) ?? null
+    : null;
   const npDisplay = usdxNow?.state === 'playing'
     ? { title: usdxNow.title || usdxSong?.title || 'Unknown', artist: usdxNow.artist || usdxSong?.artist || '', song: usdxSong }
     : null;
-  const nowSong = npDisplay?.song ?? (party?.nowPlaying
+  const nowSong = stageSong ?? npDisplay?.song ?? (party?.nowPlaying
     ? songs.find(s => s.id === party.nowPlaying)
       ?? party.queue.find(q => q.songId === party.nowPlaying)?.song
       ?? null
     : null);
 
-  const npPill = (npDisplay || nowSong) ? (
+  const npPill = (stageSong || npDisplay || nowSong) ? (
     <button className="np-pill" title="Now playing"
       onClick={() => setShowNowPlaying(true)}>
       <span className="eq"><i /><i /><i /></span>
       <span className="np-text">
-        <span className="np-label">Now playing</span>
+        <span className="np-label">{stageSong ? '🎤 On Stage' : 'Now playing'}</span>
         <span className="np-title">
-          {npDisplay ? `${npDisplay.title} — ${npDisplay.artist}` : `${nowSong!.title} — ${nowSong!.artist}`}
+          {stageSong ? `${stageSong.title} — ${stageSong.artist}` : npDisplay ? `${npDisplay.title} — ${npDisplay.artist}` : `${nowSong!.title} — ${nowSong!.artist}`}
         </span>
       </span>
     </button>
@@ -10795,10 +10799,31 @@ function MicPage() {
 
   useEffect(() => () => stop(), []);
 
+  // If a UQ Stage room is live, the phone-mic path guests actually want is the
+  // Stage controller (voice + lyrics + scores), not the raw USDX bridge stream.
+  const [stageCode, setStageCode] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api.stageState().then(s => { if (alive) setStageCode(s?.active ? s.code : null); }).catch(() => {});
+    const on = (s: StageState) => setStageCode(s?.active ? s.code : null);
+    getSocket().on('stage:state', on);
+    return () => { alive = false; getSocket().off('stage:state', on); };
+  }, []);
+
   return (
     <div className="mic-page">
       <div className="logo" style={{ fontSize: '1.875rem' }}>U<span>Q</span></div>
       <h2>Phone mic</h2>
+      {stageCode && (
+        <a
+          className="notice"
+          style={{ display: 'block', textDecoration: 'none' }}
+          href={`${location.origin}${location.pathname}#play?code=${stageCode}`}
+        >
+          🎤 <strong>A UQ Stage room is live</strong> (code {stageCode}) — tap here to sing with
+          lyrics, scores and voting instead of the raw bridge mic.
+        </a>
+      )}
       {!secure ? (
         <>
           <p className="mic-status">Microphone access needs a secure connection.</p>

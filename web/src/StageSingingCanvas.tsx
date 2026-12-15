@@ -54,6 +54,8 @@ interface StageSingingCanvasProps {
   medley?: StageMedleyState | null;
   /** Optional all-time Stage song record to beat */
   songRecord?: StageSongRecordHint | null;
+  /** Server timestamp when this song started — lets a refreshed TV tab resume mid-song */
+  startedAt?: number | null;
   /** All room players for Pass-the-Mic relay */
   allPlayers?: StagePlayer[];
   /** Latest local TV mic readings [mic1, mic2] */
@@ -118,6 +120,7 @@ export function StageSingingCanvas({
   modeOptions,
   medley,
   songRecord,
+  startedAt,
   allPlayers,
   localMicRef,
   latencyMs,
@@ -174,6 +177,7 @@ export function StageSingingCanvas({
   const scorerRef = useRef<StageScorer | null>(null);
   const tracksRef = useRef<{ track1: StageTrack; track2: StageTrack; endS: number } | null>(null);
   const phonePitchRef = useRef<Map<string, { midi: number | null; rms: number; latencyMs: number; at: number }>>(new Map());
+  const micMetaRef = useRef<Map<string, { vol: number; lost: boolean }>>(new Map());
   const trailRef = useRef<Map<string, { x: number; y: number; hit: boolean; t: number }[]>>(new Map());
   const particlesRef = useRef<Particle[]>([]);
   const finishedRef = useRef(false);
@@ -871,16 +875,23 @@ export function StageSingingCanvas({
         for (const s of singers) {
           const micSrc = activeRelay && s.part === 1 ? activeRelay : s;
           const pid = activeRelay && s.part === 1 ? activeRelay.id : s.playerId;
+          let vol = 0;
+          let lost = false;
           if (micSrc.micMode === 'tv-1') {
             pitchMap.set(s.playerId, localMicRef.current[0]?.midi ?? null);
+            vol = localMicRef.current[0]?.rms ?? 0;
           } else if (micSrc.micMode === 'tv-2') {
             pitchMap.set(s.playerId, localMicRef.current[1]?.midi ?? null);
+            vol = localMicRef.current[1]?.rms ?? 0;
           } else if (micSrc.micMode === 'phone') {
             const pm = phonePitchRef.current.get(pid);
             pitchMap.set(s.playerId, pm && nowPerf - pm.at < 280 ? pm.midi : null);
+            vol = pm && nowPerf - pm.at < 1200 ? pm.rms : 0;
+            lost = !pm || nowPerf - pm.at > 1500;
           } else {
             pitchMap.set(s.playerId, null);
           }
+          micMetaRef.current.set(s.playerId, { vol: Math.max(0, Math.min(1, vol)), lost });
         }
 
         // Per-singer mic lag: a phone's own capture+network offset (reported with each pitch
@@ -1059,7 +1070,10 @@ export function StageSingingCanvas({
         if (nowPerf - lastUiAt > 95) {
           lastUiAt = nowPerf;
           setPosS(evalT);
-          setScores(liveScores);
+          setScores(liveScores.map(sc => {
+            const meta = micMetaRef.current.get(sc.playerId);
+            return meta?.lost ? { ...sc, micLost: true } : sc;
+          }));
         }
 
         // Broadcast lightweight live telemetry to phones at ~8Hz
@@ -1076,14 +1090,20 @@ export function StageSingingCanvas({
             passToPlayerId: activeRelay?.id ?? null,
             passToName: activeRelay?.name ?? null,
             blindBars: blindActiveRef.current,
-            scores: liveScores.map(sc => ({
-              playerId: sc.playerId,
-              name: sc.name,
-              total: sc.total,
-              accuracy: sc.accuracy,
-              streak: sc.streak,
-              hitting: sc.hitting,
-            })),
+            scores: liveScores.map(sc => {
+              const meta = micMetaRef.current.get(sc.playerId);
+              return {
+                playerId: sc.playerId,
+                name: sc.name,
+                total: sc.total,
+                accuracy: sc.accuracy,
+                streak: sc.streak,
+                hitting: sc.hitting,
+                golden: sc.hittingGolden,
+                vol: meta?.vol ?? 0,
+                micLost: !!meta?.lost,
+              };
+            }),
           });
         }
       }
@@ -1287,6 +1307,18 @@ export function StageSingingCanvas({
             const d = el.duration;
             if (Number.isFinite(d) && d > 0) {
               setDurS(d);
+              // TV tab refreshed mid-song: resume where the room thinks the track is.
+              // Scoring restarts from here (the scorer state lives in this tab), but the
+              // song itself — the part the party actually needs — picks up seamlessly.
+              if (!medley && startedAt) {
+                const resumeS = (Date.now() - startedAt) / 1000 - latencyRef.current / 1000;
+                if (resumeS > 2 && resumeS < d - 5) {
+                  try { el.currentTime = resumeS; } catch { /* ignore */ }
+                  setVerdict({ id: Date.now(), text: '⏩ Resumed after TV reload — fresh score', cls: 'meh', kind: 'callout' });
+                  window.setTimeout(() => setVerdict(cur => (cur?.text.startsWith('⏩') ? null : cur)), 3200);
+                  return;
+                }
+              }
               if (miniGame === 'medley' && d > 50 && el.currentTime < 2) {
                 const startAt = Math.max(12, Math.min(d - (medley?.sliceSec ?? 30) - 4, d * 0.28));
                 try {
@@ -1346,6 +1378,11 @@ export function StageSingingCanvas({
                   </span>
                 </div>
                 <strong className="stage-score-num">{sc.total.toLocaleString()}</strong>
+                {(sc as { micLost?: boolean }).micLost && (
+                  <span className="stage-mic-lost" title="Phone mic signal lost — check the phone">
+                    📵
+                  </span>
+                )}
                 {sc.streak >= 3 && (
                   <span
                     className={`stage-streak-badge${sc.streak >= 10 ? ' t4' : sc.streak >= 8 ? ' t3' : sc.streak >= 5 ? ' t2' : ' t1'}`}

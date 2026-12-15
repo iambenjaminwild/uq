@@ -227,6 +227,7 @@ interface PlayerScorerState {
   hitting: boolean;
   hittingGolden: boolean;
   lastEvalS: number;
+  missRun: number;
   judges: { perfect: number; great: number; good: number; miss: number };
 }
 
@@ -267,6 +268,7 @@ export class StageScorer {
       hitting: false,
       hittingGolden: false,
       lastEvalS: -1,
+      missRun: 0,
       judges: { perfect: 0, great: 0, good: 0, miss: 0 },
     }));
   }
@@ -370,28 +372,50 @@ export class StageScorer {
         }
 
         if (phTicks > 0) {
+          const wasMissRun = st.missRun;
           if (acc >= 0.7) {
             st.streak++;
             if (st.streak > st.maxStreak) st.maxStreak = st.streak;
+            st.missRun = 0;
+            // Mercy callout: climbing back after a long run of missed lines is a moment
+            if (wasMissRun >= 4) {
+              const multi = this.states.length > 1;
+              this.onVerdict?.({
+                id: Date.now() + ph.index + 5,
+                text: `💪 ${multi ? `${st.singer.name} · ` : ''}BIG COMEBACK!`,
+                cls: 'gold',
+                kind: 'judge',
+              });
+            }
           } else {
             if (st.streak >= 3) {
               this.onVerdict?.({ id: Date.now() + ph.index + 7, text: 'streak lost', cls: 'meh', kind: 'judge', playerId: st.singer.playerId, tier: 'break' });
             }
             st.streak = 0;
+            st.missRun++;
           }
           const tier: NonNullable<StageVerdict['tier']> = acc >= 0.94 ? 'perfect' : acc >= 0.82 ? 'great' : acc >= 0.7 ? 'good' : 'miss';
           if (tier === 'perfect') st.judges.perfect++;
           else if (tier === 'great') st.judges.great++;
           else if (tier === 'good') st.judges.good++;
           else st.judges.miss++;
-          this.onVerdict?.({
-            id: Date.now() + ph.index,
-            text: tier === 'perfect' ? 'PERFECT' : tier === 'great' ? 'GREAT' : tier === 'good' ? 'GOOD' : 'MISS',
-            cls: 'ok',
-            kind: 'judge',
-            playerId: st.singer.playerId,
-            tier,
-          });
+          // Party-kind judgements: a singer whose overall accuracy is collapsing sees
+          // gentle encouragement on alternate misses instead of a wall of red MISS pops.
+          const overallAcc = st.totalTicks > 0 ? st.totalHits / st.totalTicks : 1;
+          const struggling = tier === 'miss' && overallAcc < 0.55;
+          const suppressMiss = struggling && st.missRun % 2 === 0;
+          if (!suppressMiss) {
+            const softText = st.missRun % 4 === 1 ? 'ALMOST!' : 'KEEP GOING!';
+            this.onVerdict?.({
+              id: Date.now() + ph.index,
+              text: tier === 'perfect' ? 'PERFECT' : tier === 'great' ? 'GREAT' : tier === 'good' ? 'GOOD'
+                : struggling ? softText : 'MISS',
+              cls: 'ok',
+              kind: 'judge',
+              playerId: st.singer.playerId,
+              tier,
+            });
+          }
         }
 
         this.lastPhraseAccByPlayer.set(st.singer.playerId, { idx: ph.index, acc, golden: goldenHit });

@@ -131,6 +131,8 @@ export interface StageSettings {
   /** What plays under Tony in the intro video: its own soundtrack, nothing, or a random library song */
   introSound: 'video' | 'muted' | 'library';
   showIntroTutorial: boolean;
+  /** Cycle a "how it works" card in the lobby while players join (skippable on TV) */
+  lobbyHowToEnabled: boolean;
   modeVotingEnabled: boolean;
   micMonitorEnabled: boolean;
   micMonitorVolume: number;
@@ -450,6 +452,7 @@ const DEFAULT_STAGE_SETTINGS: StageSettings = {
   narratorSpeed: 1,
   introSound: 'video',
   showIntroTutorial: true,
+  lobbyHowToEnabled: true,
   modeVotingEnabled: false,
   micMonitorEnabled: false,
   micMonitorVolume: 0.65,
@@ -943,6 +946,7 @@ export class StageRoom {
     // These two affect pre-song flow so they are locked while actively singing
     if (!inPlay) {
       if (patch.showIntroTutorial !== undefined) this.state.settings.showIntroTutorial = !!patch.showIntroTutorial;
+      if (patch.lobbyHowToEnabled !== undefined) this.state.settings.lobbyHowToEnabled = !!patch.lobbyHowToEnabled;
       if (patch.modeVotingEnabled !== undefined) this.state.settings.modeVotingEnabled = !!patch.modeVotingEnabled;
     }
     this.emit();

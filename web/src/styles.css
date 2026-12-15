@@ -3903,6 +3903,81 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   background: color-mix(in srgb, var(--pcol, var(--accent)) 14%, var(--bg2));
   border: 2px solid var(--pcol, var(--accent));
 }
+
+/* Singer's on-stage voice meter — big mic badge that fills & bounces with volume */
+.stage-vox-card {
+  position: relative;
+  display: flex; align-items: center; justify-content: center; gap: 14px;
+  padding: 20px 18px; border-radius: 20px;
+  background: var(--bg2); border: 1px solid var(--border);
+  overflow: hidden;
+}
+.stage-vox-card.on-fire {
+  border-color: color-mix(in srgb, #fb923c 65%, transparent);
+  background: linear-gradient(160deg, color-mix(in srgb, #fb923c 14%, var(--bg2)), var(--bg2));
+}
+.stage-vox-card.muted { opacity: .55; }
+.stage-vox-micwrap {
+  position: relative;
+  width: 96px; height: 96px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg);
+  border: 3px solid var(--border);
+  overflow: hidden;
+  transform: translateY(calc(var(--bob, 0px) * -1)) scale(calc(1 + var(--vol, 0) * 0.08));
+  transition: transform .09s ease-out;
+}
+.stage-vox-fill {
+  position: absolute; inset: 0; top: auto;
+  height: calc(var(--vol, 0) * 100%);
+  background: linear-gradient(180deg, #f472b6, #a855f7);
+  transition: height .08s linear;
+}
+.stage-vox-card.on-fire .stage-vox-fill { background: linear-gradient(180deg, #fbbf24, #f97316); }
+.stage-vox-micwrap > i {
+  position: relative; font-size: 2.5rem; color: #fff;
+  text-shadow: 0 2px 8px rgba(0,0,0,.5);
+}
+.stage-vox-toast {
+  font-weight: 900; font-size: 1.25rem; color: #fdba74;
+  animation: stageVoxToast .28s cubic-bezier(.2,.9,.3,1.3) both;
+}
+.stage-vox-streak {
+  font-weight: 900; font-size: 1.5rem; font-style: italic; color: #fdba74;
+}
+@keyframes stageVoxToast {
+  from { opacity: 0; transform: scale(.7) translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.stage-mic-lost {
+  font-size: 1rem; filter: grayscale(.2);
+  animation: stageMicLostPulse 1.4s ease-in-out infinite;
+}
+@keyframes stageMicLostPulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+
+/* Lobby "how it works" card — cycles while players join */
+.stage-howto-card {
+  position: relative;
+  display: flex; align-items: center; gap: 16px;
+  padding: 14px 46px 14px 18px; border-radius: 18px;
+  background: linear-gradient(160deg, rgba(139, 92, 246, .16), rgba(255,255,255,.04));
+  border: 1.5px solid rgba(167, 139, 250, .4);
+  animation: stageCardIn .45s cubic-bezier(.2,.9,.3,1.2) backwards;
+}
+.stage-howto-ic {
+  flex: 0 0 54px; height: 54px; border-radius: 14px;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(167, 139, 250, .2); font-size: 1.625rem; color: #c4b5fd;
+}
+.stage-howto-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stage-howto-body strong { font-size: 1.0625rem; }
+.stage-howto-dots { display: flex; gap: 5px; margin-left: auto; }
+.stage-howto-dots span {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: rgba(255,255,255,.22); transition: background .25s;
+}
+.stage-howto-dots span.on { background: #a78bfa; }
+.stage-howto-x { position: absolute; top: 8px; right: 8px; opacity: .7; }
 .stage-phone-tuner-note { font-size: 2.875rem; font-weight: 900; margin: 4px 0 8px; letter-spacing: .04em; }
 .stage-phone-lyric-card {
   padding: 14px 16px; border-radius: 14px; text-align: center;
@@ -4633,8 +4708,23 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   justify-content: center;
 }
 .stage-intro-video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.stage-intro-video-wrap.fading {
+  opacity: 0;
+  transform: scale(1.04);
+  transition: opacity 0.75s ease, transform 0.8s ease;
+  pointer-events: none;
+}
 .stage-intro-skip { position: absolute; right: 32px; bottom: 32px; opacity: 0.85; }
 .stage-intro-skip:hover { opacity: 1; }
+
+@keyframes stageModeselIn {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes stageCardIn {
+  from { opacity: 0; transform: translateY(26px) scale(0.92); }
+  to { opacity: 1; transform: none; }
+}
 
 /* Game Mode Select (Scrollable Animated Clipart Cards) */
 .stage-modesel-wrap {
@@ -4646,6 +4736,11 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   max-width: 1320px;
   width: 100%;
   margin: 0 auto;
+  animation: stageModeselIn 0.55s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+.stage-mode-bigcard {
+  animation: stageCardIn 0.5s cubic-bezier(0.18, 0.9, 0.3, 1.2) backwards;
+  animation-delay: calc(var(--i, 0) * 70ms + 120ms);
 }
 .stage-modesel-head {
   display: flex;
