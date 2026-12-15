@@ -2972,15 +2972,14 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               </button>
               {frontSong && (
                 <div className="stage-front-meta">
-                  <h2>
-                    {frontSong.title}
-                    {frontSong.duet && <span className="stage-duet-tag">DUET</span>}
-                  </h2>
-                  <div className="stage-front-artist">
-                    {frontSong.artist}
-                    {[frontSong.year, frontSong.genre].filter(Boolean).length > 0 && (
-                      <span> · {[frontSong.year, frontSong.genre].filter(Boolean).join(' · ')}</span>
-                    )}
+                  <div className="stage-front-titles">
+                    <h2>{frontSong.title}</h2>
+                    <div className="stage-front-artist">
+                      {frontSong.artist}
+                      {[frontSong.year, frontSong.genre].filter(Boolean).length > 0 && (
+                        <span> · {[frontSong.year, frontSong.genre].filter(Boolean).join(' · ')}</span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="stage-front-facts">
@@ -2990,7 +2989,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     {frontSong.difficulty != null && (
                       <span className="stage-fact-stars" title="Chart difficulty"><i className="bi bi-speedometer2" /> {'★'.repeat(Math.max(1, Math.min(5, Math.round(frontSong.difficulty))))}</span>
                     )}
-                    {frontSong.duetAvailable && <span className="stage-fact-duet"><i className="bi bi-people-fill" /> Duet</span>}
+                    {(frontSong.duet || frontSong.duetAvailable) && <span className="stage-fact-duet"><i className="bi bi-people-fill" /> Duet</span>}
                     {frontHist && frontHist.best > 0 && (
                       <span title={`Best score: ${frontHist.bestBy}`}><i className="bi bi-trophy-fill" /> {frontHist.best.toLocaleString()} · {frontHist.bestBy}</span>
                     )}

@@ -9112,3 +9112,20 @@ html.a11y-contrast .stage-mo-label span {
 }
 .stage-tv-root .stage-settings-tab { transition: background .2s ease, color .2s ease; }
 .stage-tv-root input[type="range"] { accent-color: #7900e8; }
+
+/* Front-meta: artist always directly under the title (block keeps fixed height) */
+.stage-front-meta h2 { min-height: 0; }
+.stage-front-meta {
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+  min-height: calc(2.4em + 1.7rem);
+}
+.stage-front-artist { font-size: 1.1rem; font-weight: 600; }
+.stage-light .stage-front-artist { color: #584d78; }
+
+/* Title+artist block reserves space ABOVE the title, so the artist
+   always sits directly under it and the layout never shifts */
+.stage-front-meta { min-height: 0; display: block; }
+.stage-front-titles {
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+  min-height: calc(2.4em + 1.7rem);
+}
