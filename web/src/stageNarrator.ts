@@ -612,3 +612,172 @@ export const TONY_QUIPS = {
       ]),
 };
 
+
+/* ---------- UQ LIVE! game-show dialogue ----------
+ * Keyed by server event kind. `v` carries the slots the server filled
+ * (name, pts, label, acc, target, answer, friend…). Each kind keeps a pool
+ * of prepared lines — pickFresh avoids repeats within a session. */
+export type UqLiveVars = Record<string, string | number>;
+export const TONY_LIVE_QUIPS: Record<string, (v: UqLiveVars) => string> = {
+  welcome: () => pickFresh('uql-welcome', [
+    "Welcome, everybody, to UQ LIVE! The lights are on, the microphones are ready, and tonight somebody becomes a legend!",
+    "Good evening and welcome to UQ LIVE! I'm Tony Treble, and we have a spectacular show for you tonight!",
+    "It's live, it's loud, it's UQ LIVE! Phones at the ready — tonight we crown a champion!",
+  ]),
+  podiums: () => pickFresh('uql-podiums', [
+    "Let's meet tonight's contestants! Give it up for our brave performers!",
+    "Here they are — the hopefuls, the dreamers, the slightly overconfident — tonight's contestants!",
+    "Please put your hands together for tonight's lineup! Only one of them leaves a champion!",
+  ]),
+  'spin-armed': (v) => pickFresh('uql-spin', [
+    `${v.name}, step right up! Let's see what fate has in store for you!`,
+    `${v.name} to the wheel! Give it a good hard swipe — we want drama!`,
+    `The wheel awaits, ${v.name}! Swipe up on your phone and let's go!`,
+    `${v.name}, the wheel is yours! Fortune favours the bold — and the slightly lucky!`,
+  ]),
+  'landed-sing-off': (v) => pickFresh('uql-land-sing', [
+    `SING-OFF! ${v.name}, the stage is yours — pick a song and make it count!`,
+    `It's a SING-OFF! Time to find out if ${v.name} can actually sing!`,
+  ]),
+  'landed-duel': (v) => pickFresh('uql-land-duel', [
+    `A DUEL! ${v.name} gets to pick a victim — I mean, an opponent!`,
+    `DUEL on the wheel! ${v.name}, choose who you're taking down!`,
+  ]),
+  'landed-duet': (v) => pickFresh('uql-land-duet', [
+    `DUET! ${v.name} needs a partner — choose wisely, it's worth double!`,
+    `Two voices, one song! ${v.name}, pick your duet partner!`,
+  ]),
+  'landed-trivia': () => pickFresh('uql-land-trivia', [
+    "TRIVIA! Everyone plays — phones out, brains in gear!",
+    "It's trivia time! Every contestant answers — no lifelines, no mercy!",
+  ]),
+  'landed-minigame': () => pickFresh('uql-land-mini', [
+    "MINI-GAME! Everybody's playing this one — get ready!",
+    "The wheel demands a mini-game! All hands on deck!",
+  ]),
+  'landed-quickfire': () => pickFresh('uql-land-qf', [
+    "QUICK FIRE! Phones become buzzers — fastest finger gets the points!",
+    "QUICK FIRE round! When that question drops, hit your buzzer like it owes you money!",
+  ]),
+  'landed-double': (v) => pickFresh('uql-land-double', [
+    `DOUBLE POINTS! Whatever ${v.name} wins next gets doubled — no pressure!`,
+    `Ooh, DOUBLE POINTS for ${v.name}! The next challenge is worth twice as much!`,
+  ]),
+  'landed-bankrupt': (v) => pickFresh('uql-land-bankrupt', [
+    "Ohhh! BANKRUPT! That's going to hurt! Back to the drawing board!",
+    `BANKRUPT for ${v.name}! The wheel giveth, and the wheel taketh away!`,
+    "BANKRUPT! I almost don't want to look… almost.",
+  ]),
+  'landed-steal': (v) => pickFresh('uql-land-steal', [
+    `STEAL! Well, well, well… looks like somebody's getting robbed tonight! ${v.name}, pick your victim!`,
+    `It's a STEAL! ${v.name} can take points straight off a rival — choose carefully!`,
+  ]),
+  'landed-tony': () => pickFresh('uql-land-tony', [
+    "TONY'S CHOICE! That's me! Let me think of something suitably devious…",
+    "My turn to pick! Oh, this is going to be fun…",
+  ]),
+  'landed-jackpot': () => pickFresh('uql-land-jackpot', [
+    "STOP EVERYTHING! We've got a JACKPOT opportunity!",
+    "JACKPOT on the wheel! Free points, courtesy of the show!",
+  ]),
+  'landed-mystery': () => pickFresh('uql-land-mystery', [
+    "MYSTERY! Could be glory, could be disaster — let's find out!",
+    "The MYSTERY segment! I genuinely don't know what's behind it. Thrilling!",
+  ]),
+  'steal-done': (v) => pickFresh('uql-steal-done', [
+    `And ${v.name} walks away with ${v.pts} stolen points! Ruthless!`,
+    `${v.pts} points, straight into ${v.name}'s pocket! Somebody call security!`,
+  ]),
+  'duel-win': (v) => pickFresh('uql-duel-win', [
+    `${v.name} wins the duel! +${v.pts} points and bragging rights!`,
+    `Victory for ${v.name}! The duel is settled — ${v.pts} points richer!`,
+  ]),
+  'sing-win': (v) => pickFresh('uql-sing-win', [
+    `${v.name} takes the sing-off! +${v.pts} points!`,
+    `What a performance! ${v.name} wins +${v.pts} points!`,
+  ]),
+  'trivia-win': (v) => pickFresh('uql-trivia-win', [
+    `${v.name} dominated trivia! +${v.pts} bonus points for the biggest brain!`,
+    `Trivia champion: ${v.name}! +${v.pts} bonus!`,
+  ]),
+  jackpot: (v) => pickFresh('uql-jackpot', [
+    `JACKPOT! +${v.pts} points for ${v.name}, just like that!`,
+    `The wheel showers ${v.name} with ${v.pts} jackpot points!`,
+  ]),
+  'mystery-bonus': (v) => pickFresh('uql-mystery-bonus', [
+    `Mystery pays out! +${v.pts} for ${v.name}!`,
+    `A lucky mystery! ${v.name} pockets ${v.pts} points!`,
+  ]),
+  'mystery-trap': (v) => pickFresh('uql-mystery-trap', [
+    `Oh no — the mystery was a TRAP! ${v.name} loses ${v.lost} points!`,
+    `It's a trap! ${v.name} drops ${v.lost} points! Ouch!`,
+  ]),
+  'quickfire-start': () => pickFresh('uql-qf-start', [
+    "Fingers on buzzers, contestants! First to buzz gets the question!",
+    "Here comes a quick-fire question — buzz fast, answer faster!",
+  ]),
+  buzz: (v) => pickFresh('uql-buzz', [
+    `${v.name} buzzed first! The clock is ticking — answer!`,
+    `${v.name} is quickest on the draw! Nine seconds to answer!`,
+  ]),
+  'answer-right': (v) => pickFresh('uql-right', [
+    `Correct! ${v.name} nails it for +${v.pts} points!`,
+    `Bang on! ${v.name} gets ${v.pts} points!`,
+  ]),
+  'answer-wrong': (v) => pickFresh('uql-wrong', [
+    `Oh dear — the answer was ${v.answer}!`,
+    `Wrong! It was ${v.answer}. Better luck next buzz!`,
+  ]),
+  'answer-timeout': (v) => pickFresh('uql-timeout', [
+    `Too slow, ${v.name}! The answer was ${v.answer}!`,
+    `Time's up! ${v.name} froze under the spotlight — it was ${v.answer}!`,
+  ]),
+  'lifeline-fifty': (v) => pickFresh('uql-fifty', [
+    `${v.name} uses a lifeline — 50:50! Two wrong answers, be gone!`,
+    `50:50 for ${v.name}! We've removed half the bad options!`,
+  ]),
+  'lifeline-audience': (v) => pickFresh('uql-audience', [
+    `${v.name} asks the audience! Audience — vote NOW on your phones!`,
+    `Ask the Audience! Help ${v.name} out — vote on your phones right now!`,
+  ]),
+  'lifeline-friend': (v) => pickFresh('uql-friend', [
+    `${v.name} phones a friend — ${v.friend}, you've got ten seconds to save them!`,
+    `Phone a Friend! ${v.friend}, it's all on you — ten seconds!`,
+  ]),
+  'audience-hint': (v) => pickFresh('uql-aud-hint', v.answer ? [
+    `The audience reckons it's "${v.answer}". Trust the crowd? Your call!`,
+    `Crowd verdict: "${v.answer}". Take it or leave it!`,
+  ] : [
+    "The audience stayed silent… you're on your own, I'm afraid!",
+  ]),
+  'finale-intro': (v) => pickFresh('uql-finale', [
+    `This is it! ${v.name} leads the board — it's time to SING FOR THE JACKPOT!`,
+    `One player stands between glory and the jackpot — ${v.name}! It's time!`,
+  ]),
+  'finale-target': (v) => pickFresh('uql-target', [
+    `The crowd has spoken! ${v.name} needs ${v.acc} percent accuracy for ${v.pts} points!`,
+    `${v.acc} percent — that's the bar! Hit it and ${v.name} takes home ${v.pts} points!`,
+  ]),
+  'jackpot-won': (v) => pickFresh('uql-jackpot-won', [
+    `THEY DID IT! ${v.name} hit ${v.acc} percent — JACKPOT! ${v.pts} points!`,
+    `JACKPOT! ${v.name} is on fire tonight — ${v.pts} points!`,
+  ]),
+  'jackpot-missed': (v) => pickFresh('uql-jackpot-missed', [
+    `So close! ${v.acc} percent against ${v.target} needed — the jackpot slips away!`,
+    `Oh, the agony! ${v.acc} percent — just short of the ${v.target} percent target!`,
+  ]),
+  champion: (v) => pickFresh('uql-champion', [
+    `Make some noise! ${v.name} is our UQ LIVE champion with ${v.pts} points!`,
+    `Ladies and gentlemen — your UQ LIVE champion, ${v.name}! What a show!`,
+  ]),
+  'fallback-sing': () => pickFresh('uql-fallback', [
+    "Change of plan! We're doing a sing-off instead — much more fun anyway!",
+    "Technical wobble — so we're doing it the old-fashioned way: SING-OFF!",
+  ]),
+};
+
+/** Pick the Tony line for a show event; falls back to the ticker's own text. */
+export function uqLiveTonyLine(kind: string | undefined, vars: UqLiveVars | undefined, fallback: string): string {
+  const gen = kind ? TONY_LIVE_QUIPS[kind] : undefined;
+  return gen ? gen(vars ?? {}) : fallback;
+}

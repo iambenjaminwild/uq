@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { StageState, UqLiveState, UqLiveContestant } from './api';
 
 /**
@@ -323,6 +323,49 @@ function ChampionPanel({ uq }: { uq: UqLiveState }) {
 
 export function StageUqLive({ stage, nowMs }: { stage: StageState; nowMs: number }) {
   const uq = stage.uqLive;
+  const [bumpers, setBumpers] = useState<Record<string, string> | null>(null);
+  const [bumperSrc, setBumperSrc] = useState<string | null>(null);
+  const [sting, setSting] = useState<{ id: number; label: string; icon: string; color: string } | null>(null);
+  const lastEvRef = useRef(0);
+  const stingTimer = useRef<number>(0);
+
+  // Which cinematic bumpers exist on disk? (host drops mp4s into <data>/uqlive-bumpers/)
+  useEffect(() => {
+    if (!uq?.active || bumpers !== null) return;
+    let alive = true;
+    void fetch('/api/stage/uqlive/bumpers')
+      .then(r => r.json())
+      .then(d => { if (alive) setBumpers(d.bumpers ?? {}); })
+      .catch(() => { if (alive) setBumpers({}); });
+    return () => { alive = false; };
+  }, [uq?.active, bumpers]);
+
+  // Big beats → video bumper if the clip exists, else a CSS sting card
+  useEffect(() => {
+    const ev = uq?.lastEvent;
+    if (!uq?.active || !ev || ev.id === lastEvRef.current) return;
+    lastEvRef.current = ev.id;
+    const url = bumpers?.[ev.kind ?? ''];
+    if (url) {
+      setBumperSrc(url);
+      return;
+    }
+    // CSS sting for wheel landings + big show beats
+    const segId = ev.kind?.startsWith('landed-') ? ev.kind.slice(7) : null;
+    const seg = segId ? uq.segments.find(x => x.id === segId) : null;
+    const big = seg || ev.kind === 'champion' || ev.kind === 'jackpot-won' || ev.kind === 'jackpot-missed' || ev.kind === 'welcome';
+    if (big) {
+      setSting({
+        id: ev.id,
+        label: seg?.label ?? (ev.kind === 'champion' ? 'CHAMPION!' : ev.kind === 'jackpot-won' ? 'JACKPOT!' : ev.kind === 'jackpot-missed' ? 'SO CLOSE!' : 'UQ LIVE!'),
+        icon: seg?.icon ?? (ev.kind === 'champion' ? '👑' : ev.kind === 'jackpot-won' ? '💰' : ev.kind === 'jackpot-missed' ? '😬' : '📺'),
+        color: seg?.color ?? '#facc15',
+      });
+      window.clearTimeout(stingTimer.current);
+      stingTimer.current = window.setTimeout(() => setSting(null), 2000);
+    }
+  }, [uq?.active, uq?.lastEvent, uq?.segments, bumpers]);
+
   if (!uq || !uq.active) return null;
 
   // In-game ribbon during challenge phases
@@ -428,6 +471,26 @@ export function StageUqLive({ stage, nowMs }: { stage: StageState; nowMs: number
       {uq.scene === 'champion' && <div className="uqlive-scene"><ChampionPanel uq={uq} /></div>}
 
       <EventTicker uq={uq} />
+
+      {/* cinematic bumper clip — dropped by the host into <data>/uqlive-bumpers/ */}
+      {bumperSrc && (
+        <video
+          key={bumperSrc}
+          className="uqlive-bumper"
+          src={bumperSrc}
+          autoPlay
+          onEnded={() => setBumperSrc(null)}
+          onError={() => setBumperSrc(null)}
+        />
+      )}
+
+      {/* CSS sting fallback when no bumper clip exists */}
+      {sting && !bumperSrc && (
+        <div key={sting.id} className="uqlive-sting" style={{ '--scol': sting.color } as React.CSSProperties}>
+          <span className="uqlive-sting-icon">{sting.icon}</span>
+          <strong className="uqlive-sting-label">{sting.label}</strong>
+        </div>
+      )}
     </main>
   );
 }

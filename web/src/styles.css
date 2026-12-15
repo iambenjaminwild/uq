@@ -7877,3 +7877,51 @@ html.a11y-contrast .stage-mo-label span {
   animation: uqlive-fade-up .3s backwards;
 }
 .uqlive-launch-title { font-weight: 950; font-style: italic; font-size: 18px; color: #fde047; }
+
+/* UQ LIVE! phone — role screens */
+.uqlive-phone-role { font-size: 11px; font-weight: 900; letter-spacing: 2px; color: #a78bfa; }
+.uqlive-progress { display: flex; align-items: center; gap: 10px; }
+.uqlive-progress-track { flex: 1; height: 8px; border-radius: 6px; background: rgba(255,255,255,.12); overflow: hidden; }
+.uqlive-progress-fill { height: 100%; border-radius: 6px; background: linear-gradient(90deg, #a855f7, #fde047); transition: width .5s; }
+.uqlive-phone-subhead { font-size: 11px; font-weight: 900; letter-spacing: 2px; color: rgba(255,255,255,.5); margin-top: 4px; }
+
+.uqlive-scoreboard { display: flex; flex-direction: column; gap: 6px; }
+.uqlive-score-row {
+  display: flex; align-items: center; gap: 10px;
+  background: rgba(255,255,255,.05); border-radius: 12px; padding: 8px 12px;
+  border-left: 3px solid var(--pcol, #8b5cf6);
+}
+.uqlive-score-row.me { background: rgba(253,224,71,.10); border-left-color: #fde047; }
+.uqlive-score-row.on-wheel { box-shadow: 0 0 0 1px var(--pcol, #8b5cf6), 0 0 14px color-mix(in srgb, var(--pcol) 40%, transparent); }
+.uqlive-score-rank { font-size: 11px; font-weight: 900; color: rgba(255,255,255,.45); width: 24px; }
+.uqlive-score-avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--pcol, #8b5cf6); display: flex; align-items: center; justify-content: center; font-size: 16px; overflow: hidden; flex-shrink: 0; }
+.uqlive-score-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.uqlive-score-name { flex: 1; font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uqlive-score-pts { color: #fde047; font-size: 15px; }
+.uqlive-delta { font-size: 12px; font-weight: 900; }
+.uqlive-delta.up { color: #4ade80; }
+.uqlive-delta.down { color: #f87171; }
+.uqlive-delta.big { font-size: 16px; margin-top: 4px; }
+.uqlive-upnext { font-size: 13px; font-weight: 800; color: #a78bfa; margin-top: 4px; }
+
+/* UQ LIVE! bumper clip + CSS sting */
+.uqlive-bumper {
+  position: fixed; inset: 0; z-index: 60;
+  width: 100vw; height: 100vh; object-fit: cover;
+  background: #000;
+  animation: uqlive-bumper-in .3s;
+}
+@keyframes uqlive-bumper-in { from { opacity: 0; } }
+.uqlive-sting {
+  position: fixed; inset: 0; z-index: 55;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  background: radial-gradient(800px 400px at 50% 50%, color-mix(in srgb, var(--scol, #facc15) 35%, transparent), rgba(8,5,18,.92) 75%);
+  animation: uqlive-sting-in .45s cubic-bezier(.2,1.5,.4,1) backwards;
+  pointer-events: none;
+}
+.uqlive-sting-icon { font-size: clamp(60px, 9vw, 130px); filter: drop-shadow(0 0 40px var(--scol, #facc15)); }
+.uqlive-sting-label {
+  font-size: clamp(40px, 6.5vw, 96px); font-weight: 950; font-style: italic; letter-spacing: -1px;
+  color: #fff; text-shadow: 0 0 50px var(--scol, #facc15), 0 4px 0 rgba(0,0,0,.4);
+}
+@keyframes uqlive-sting-in { from { transform: scale(1.25); opacity: 0; } }

@@ -22,6 +22,7 @@ import { checkUpdates, installUpdate, updateJob, REPO_URL } from './updates.js';
 import { updateUltTags, setTxtBackupDir, timedLyrics, backupOriginal, type TimedLyrics } from './ult.js';
 import { decodeUlt } from './encoding.js';
 import { StageRoom, normArtist, type StageResultEntry } from './stage.js';
+import { UQ_LIVE_BUMPERS } from './uqlive.js';
 import { StageCareerStore, ALL_CAREER_BADGES, ALL_AVATAR_FRAMES, type AvatarFrameId } from './stageCareer.js';
 
 import { Players, AVATAR_PRESET_URLS } from './players.js';
@@ -5721,6 +5722,30 @@ app.post('/api/stage/uqlive/:action', (req, res) => {
   }
   if (r == null) return res.status(409).json({ error: 'No UQ LIVE! show is running.' });
   res.json(r);
+});
+
+// UQ LIVE! bumper clips — drop mp4s into <data>/uqlive-bumpers/ (or bundle under web/public/stage/uqlive/)
+const UQL_BUMPER_DIR = path.join(path.dirname(settingsPath), 'uqlive-bumpers');
+const UQL_BUNDLED_DIR = path.join(ROOT, 'web', 'dist', 'stage', 'uqlive');
+function uqlBumperPath(file: string): string | null {
+  const loose = path.join(UQL_BUMPER_DIR, file);
+  if (fs.existsSync(loose)) return loose;
+  const bundled = path.join(UQL_BUNDLED_DIR, file);
+  return fs.existsSync(bundled) ? bundled : null;
+}
+app.get('/api/stage/uqlive/bumpers', (_req, res) => {
+  const out: Record<string, string> = {};
+  for (const [kind, b] of Object.entries(UQ_LIVE_BUMPERS)) {
+    if (uqlBumperPath(b.file)) out[kind] = `/api/stage/uqlive/bumper/${encodeURIComponent(b.file)}`;
+  }
+  res.json({ bumpers: out });
+});
+app.get('/api/stage/uqlive/bumper/:file', (req, res) => {
+  const file = path.basename(req.params.file);
+  if (!Object.values(UQ_LIVE_BUMPERS).some(b => b.file === file)) return res.status(404).json({ error: 'unknown bumper' });
+  const p = uqlBumperPath(file);
+  if (!p) return res.status(404).json({ error: 'bumper not found' });
+  res.sendFile(p);
 });
 
 app.post('/api/stage/carousel', (req, res) => {

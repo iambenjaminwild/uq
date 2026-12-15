@@ -49,6 +49,8 @@ export interface UqLiveContestant {
   /** points earned during the CURRENT turn — what BANKRUPT actually burns */
   turnPoints: number;
   doubled: boolean;
+  /** Points gained/lost since the current turn started — drives the phone's results card */
+  lastDelta: number;
   lifelines: { audience: boolean; friend: boolean; fifty: boolean };
 }
 
@@ -142,6 +144,7 @@ export interface UqLiveState {
   contestants: UqLiveContestant[];
   turnIndex: number;
   spinsLeft: number;
+  spinsTotal: number;
   wheel: UqLiveWheel;
   segments: UqLiveSegment[];
   pendingPick: { kind: 'steal' | 'duel-target' | 'duet-partner'; chooserId: string } | null;
@@ -149,7 +152,7 @@ export interface UqLiveState {
   quickfire: UqLiveQuickfire | null;
   finale: UqLiveFinale | null;
   championId: string | null;
-  lastEvent: { id: number; text: string; tone: 'good' | 'bad' | 'neutral' | 'gold' } | null;
+  lastEvent: { id: number; text: string; tone: 'good' | 'bad' | 'neutral' | 'gold'; kind?: string; vars?: Record<string, string | number> } | null;
 }
 
 /** The slice of StageRoom the director is allowed to touch. */
@@ -216,6 +219,7 @@ export class UqLiveDirector {
       contestants: [],
       turnIndex: 0,
       spinsLeft: UQ_LIVE_TURNS[config?.length ?? 'standard'],
+      spinsTotal: UQ_LIVE_TURNS[config?.length ?? 'standard'],
       wheel: { state: 'idle', spinnerId: null, segIdx: -1, landAngle: 0, power: 0, spinEndsAt: null, lastLabel: null },
       segments: UQ_LIVE_SEGMENTS,
       pendingPick: null,
@@ -239,14 +243,15 @@ export class UqLiveDirector {
       avatarUrl: p.avatarUrl,
       points: this.state.config.startingPoints,
       turnPoints: 0,
+      lastDelta: 0,
       doubled: false,
       lifelines: { audience: true, friend: true, fifty: true },
     }));
     this.room.state.uqLive = this.state;
     this.room.state.phase = 'uqlive';
     this.room.state.mode = 'uqlive';
-    this.event('📺 Welcome to UQ LIVE! Here are tonight\'s contestants…', 'gold');
-    this.after(9000, () => this.toScene('podiums'));
+    this.event('📺 Welcome to UQ LIVE! Here are tonight\'s contestants…', 'gold', 'welcome');
+    this.after(9000, () => { this.toScene('podiums'); this.event('🎬 And here they are — tonight\'s contestants!', 'neutral', 'podiums'); this.room.emit(); });
     this.after(13500, () => this.armNextTurn());
     this.room.emit();
     return { ok: true };
@@ -256,7 +261,7 @@ export class UqLiveDirector {
   configure(patch: Partial<UqLiveConfig>): { ok: true } | { ok: false; error: string } {
     if (this.state.scene !== 'intro' && this.state.scene !== 'podiums') return { ok: false, error: 'Config is locked once the wheel is live.' };
     const cfg = this.state.config;
-    if (patch.length && patch.length in UQ_LIVE_TURNS) { cfg.length = patch.length; this.state.spinsLeft = UQ_LIVE_TURNS[cfg.length]; }
+    if (patch.length && patch.length in UQ_LIVE_TURNS) { cfg.length = patch.length; this.state.spinsLeft = UQ_LIVE_TURNS[cfg.length]; this.state.spinsTotal = UQ_LIVE_TURNS[cfg.length]; }
     if (typeof patch.startingPoints === 'number') {
       const delta = Math.round(patch.startingPoints) - cfg.startingPoints;
       cfg.startingPoints += delta;
@@ -279,6 +284,7 @@ export class UqLiveDirector {
     if (this.state.spinsLeft <= 0) { this.startFinale(); return; }
     const spinner = this.currentSpinner();
     if (!spinner) { this.endShow(); return; }
+    for (const c of this.state.contestants) c.lastDelta = 0;
     spinner.turnPoints = 0;
     this.state.wheel = {
       state: 'armed', spinnerId: spinner.playerId,
@@ -287,7 +293,7 @@ export class UqLiveDirector {
     this.state.scene = 'wheel';
     this.room.state.phase = 'uqlive';
     this.room.state.activeMiniGame = null;
-    this.event(`🎯 ${spinner.name}, step up — it's YOUR spin!`, 'neutral');
+    this.event(`🎯 ${spinner.name}, step up — it's YOUR spin!`, 'neutral', 'spin-armed', { name: spinner.name });
     this.room.emit();
   }
 
@@ -340,7 +346,7 @@ export class UqLiveDirector {
     w.lastLabel = seg.label;
     const spinner = this.currentSpinner();
     this.state.spinsLeft -= 1;
-    this.event(`${seg.icon} ${seg.label}!`, seg.id === 'bankrupt' ? 'bad' : seg.id === 'jackpot' ? 'gold' : 'neutral');
+    this.event(`${seg.icon} ${seg.label}!`, seg.id === 'bankrupt' ? 'bad' : seg.id === 'jackpot' ? 'gold' : 'neutral', `landed-${seg.id}`, { seg: seg.id, label: seg.label, name: spinner?.name ?? '' });
     this.room.emit();
     this.after(1800, () => { if (spinner) this.resolveSegment(seg, spinner); });
   }
@@ -350,45 +356,46 @@ export class UqLiveDirector {
     switch (seg.id) {
       case 'double': {
         c.doubled = true;
-        this.event(`✌️ ${c.name}'s next challenge pays DOUBLE!`, 'good');
+        this.event(`✌️ ${c.name}'s next challenge pays DOUBLE!`, 'good', 'double', { name: c.name });
         return this.turnDone();
       }
       case 'bankrupt': {
         const lost = Math.min(c.turnPoints, c.points);
         c.points -= lost;
+        c.lastDelta -= lost;
         c.turnPoints = 0;
-        this.event(lost > 0 ? `💸 BANKRUPT — ${c.name} loses ${lost} pts this turn!` : `💸 BANKRUPT… lucky escape, ${c.name} had nothing to lose!`, 'bad');
+        this.event(lost > 0 ? `💸 BANKRUPT — ${c.name} loses ${lost} pts this turn!` : `💸 BANKRUPT… lucky escape, ${c.name} had nothing to lose!`, 'bad', 'bankrupt', { name: c.name, lost });
         return this.turnDone();
       }
       case 'steal': {
         this.state.pendingPick = { kind: 'steal', chooserId: c.playerId };
-        this.event(`🥷 ${c.name} — pick someone to STEAL up to ${PTS.stealCap} pts from!`, 'neutral');
+        this.event(`🥷 ${c.name} — pick someone to STEAL up to ${PTS.stealCap} pts from!`, 'neutral', 'steal-pick', { name: c.name, cap: PTS.stealCap });
         this.room.emit();
         return;
       }
       case 'jackpot': {
-        this.award(c, PTS.jackpot, `💰 JACKPOT — +${PTS.jackpot} pts for ${c.name}!`);
+        this.award(c, PTS.jackpot, `💰 JACKPOT — +${PTS.jackpot} pts for ${c.name}!`, false, 'jackpot');
         return this.turnDone();
       }
       case 'tony': {
         const pick: UqLiveSegmentId[] = ['trivia', 'sing-off', 'quickfire', 'minigame'];
         const segId = pick[Math.floor(Math.random() * pick.length)];
-        this.event(`🎙️ Tony's Choice… and Tony chooses ${UQ_LIVE_SEGMENTS.find(s => s.id === segId)!.label}!`, 'neutral');
+        this.event(`🎙️ Tony's Choice… and Tony chooses ${UQ_LIVE_SEGMENTS.find(s => s.id === segId)!.label}!`, 'neutral', 'tony-choice', { name: c.name, label: UQ_LIVE_SEGMENTS.find(s => s.id === segId)!.label });
         return this.resolveSegment(UQ_LIVE_SEGMENTS.find(s => s.id === segId)!, c);
       }
       case 'mystery': {
         const roll = Math.random();
-        if (roll < 0.35) { this.award(c, 250, `❔ MYSTERY — surprise +250 pts for ${c.name}!`); }
-        else if (roll < 0.6) { const loss = Math.min(150, Math.max(0, c.points - this.state.config.startingPoints)); c.points -= loss; this.event(`❔ MYSTERY… it's a trap! −${loss} pts`, 'bad'); }
-        else if (roll < 0.8) { c.doubled = true; this.event(`❔ MYSTERY — ${c.name} wins DOUBLE POINTS on the next challenge!`, 'good'); }
-        else { this.state.pendingPick = { kind: 'steal', chooserId: c.playerId }; this.event(`❔ MYSTERY — it's a STEAL! Pick your victim, ${c.name}!`, 'neutral'); this.room.emit(); return; }
+        if (roll < 0.35) { this.award(c, 250, `❔ MYSTERY — surprise +250 pts for ${c.name}!`, false, 'mystery-bonus'); }
+        else if (roll < 0.6) { const loss = Math.min(150, Math.max(0, c.points - this.state.config.startingPoints)); c.points -= loss; c.lastDelta -= loss; this.event(`❔ MYSTERY… it's a trap! −${loss} pts`, 'bad', 'mystery-trap', { name: c.name, lost: loss }); }
+        else if (roll < 0.8) { c.doubled = true; this.event(`❔ MYSTERY — ${c.name} wins DOUBLE POINTS on the next challenge!`, 'good', 'mystery-double', { name: c.name }); }
+        else { this.state.pendingPick = { kind: 'steal', chooserId: c.playerId }; this.event(`❔ MYSTERY — it's a STEAL! Pick your victim, ${c.name}!`, 'neutral', 'mystery-steal', { name: c.name }); this.room.emit(); return; }
         return this.turnDone();
       }
       case 'duel': {
         const others = this.state.contestants.filter(x => x.playerId !== c.playerId);
         if (!others.length) return this.turnDone();
         this.state.pendingPick = { kind: 'duel-target', chooserId: c.playerId };
-        this.event(`⚔️ ${c.name} — choose your duelling partner!`, 'neutral');
+        this.event(`⚔️ ${c.name} — choose your duelling partner!`, 'neutral', 'duel-pick', { name: c.name });
         this.room.emit();
         return;
       }
@@ -396,7 +403,7 @@ export class UqLiveDirector {
         const others = this.state.contestants.filter(x => x.playerId !== c.playerId);
         if (!others.length) return this.turnDone();
         this.state.pendingPick = { kind: 'duet-partner', chooserId: c.playerId };
-        this.event(`🎶 ${c.name} — pick a duet partner!`, 'neutral');
+        this.event(`🎶 ${c.name} — pick a duet partner!`, 'neutral', 'duet-pick', { name: c.name });
         this.room.emit();
         return;
       }
@@ -423,7 +430,8 @@ export class UqLiveDirector {
     if (pk.kind === 'steal') {
       const amt = Math.min(PTS.stealCap, Math.max(0, target.points - this.state.config.startingPoints));
       target.points -= amt;
-      this.award(chooser, amt, `🥷 ${chooser.name} STEALS ${amt} pts from ${target.name}!`);
+      target.lastDelta -= amt;
+      this.award(chooser, amt, `🥷 ${chooser.name} STEALS ${amt} pts from ${target.name}!`, false, 'steal-done');
       this.turnDone();
       return { ok: true };
     }
@@ -443,14 +451,14 @@ export class UqLiveDirector {
     this.room.state.phase = 'select';
     const names = contestants.map(id => this.state.contestants.find(x => x.playerId === id)?.name ?? 'Star');
     this.room.state.carousel.controlledBy = names[0] ?? 'TV';
-    this.event(label, 'neutral');
+    this.event(label, 'neutral', `challenge-${kind}`, { label });
     this.room.emit();
   }
 
   private launchTriviaChallenge(spinner: UqLiveContestant): void {
     const qs = this.deps.makeTrivia(4);
     if (!qs.length) {
-      this.event('📚 Trivia needs a bigger library — SING-OFF instead!', 'bad');
+      this.event('📚 Trivia needs a bigger library — SING-OFF instead!', 'bad', 'fallback-sing');
       this.launchSongChallenge('sing-off', [spinner.playerId], `🎤 SING-OFF — ${spinner.name} takes the stage!`);
       return;
     }
@@ -475,7 +483,7 @@ export class UqLiveDirector {
   private launchQuickfire(spinner: UqLiveContestant): void {
     const q = this.deps.makeQuickfire();
     if (!q) {
-      this.event('🔥 No quick-fire material — DOUBLE POINTS instead!', 'bad');
+      this.event('🔥 No quick-fire material — DOUBLE POINTS instead!', 'bad', 'fallback-sing');
       spinner.doubled = true;
       this.turnDone();
       return;
@@ -497,7 +505,7 @@ export class UqLiveDirector {
       friendId: null,
       friendEndsAt: null,
     };
-    this.event('🔥 QUICK FIRE — fingers on buzzers!', 'neutral');
+    this.event('🔥 QUICK FIRE — fingers on buzzers!', 'neutral', 'quickfire-start');
     this.room.emit();
   }
 
@@ -510,13 +518,13 @@ export class UqLiveDirector {
     qf.buzzerId = playerId;
     qf.buzzerName = c.name;
     qf.answerEndsAt = Date.now() + QUICKFIRE_ANSWER_MS;
-    this.event(`🔔 ${c.name} buzzed first! ${Math.round(QUICKFIRE_ANSWER_MS / 1000)}s to answer…`, 'neutral');
+    this.event(`🔔 ${c.name} buzzed first! ${Math.round(QUICKFIRE_ANSWER_MS / 1000)}s to answer…`, 'neutral', 'buzz', { name: c.name });
     this.room.emit();
     this.after(QUICKFIRE_ANSWER_MS, () => {
       if (this.state.quickfire === qf && !qf.done) {
         qf.done = true;
         qf.correct = false;
-        this.event(`⏰ ${c.name} ran out of time! Answer: ${qf.options[qf.correctIdx]}`, 'bad');
+        this.event(`⏰ ${c.name} ran out of time! Answer: ${qf.options[qf.correctIdx]}`, 'bad', 'answer-timeout', { name: c.name, answer: qf.options[qf.correctIdx] });
         this.turnDone(2200);
       }
     });
@@ -531,11 +539,12 @@ export class UqLiveDirector {
     qf.correct = idx === qf.correctIdx;
     const c = this.state.contestants.find(x => x.playerId === playerId)!;
     if (qf.correct) {
-      this.award(c, PTS.quickfire, `✅ ${c.name} nails it! +${PTS.quickfire} pts`);
+      this.award(c, PTS.quickfire, `✅ ${c.name} nails it! +${PTS.quickfire} pts`, false, 'answer-right');
     } else {
       const loss = Math.min(-PTS.quickfireWrong, Math.max(0, c.points - this.state.config.startingPoints));
       c.points -= loss;
-      this.event(`❌ Wrong! The answer was ${qf.options[qf.correctIdx]}${loss ? ` — ${c.name} drops ${loss} pts` : ''}`, 'bad');
+      c.lastDelta -= loss;
+      this.event(`❌ Wrong! The answer was ${qf.options[qf.correctIdx]}${loss ? ` — ${c.name} drops ${loss} pts` : ''}`, 'bad', 'answer-wrong', { name: c.name, answer: qf.options[qf.correctIdx], lost: loss });
     }
     this.turnDone(2400);
     return { ok: true, correct: qf.correct };
@@ -556,23 +565,23 @@ export class UqLiveDirector {
         const i = Math.floor(Math.random() * wrong.length);
         qf.hiddenIdxs.push(wrong.splice(i, 1)[0]);
       }
-      this.event('⚖️ 50:50 — two wrong answers vanish!', 'good');
+      this.event('⚖️ 50:50 — two wrong answers vanish!', 'good', 'lifeline-fifty', { name: c.name });
     } else if (kind === 'friend') {
       const friends = this.state.contestants.filter(x => x.playerId !== playerId);
       const f = targetId ? friends.find(x => x.playerId === targetId) : friends[Math.floor(Math.random() * friends.length)];
       if (!f) { c.lifelines.friend = true; return { ok: false, error: 'No friend available.' }; }
       qf.friendId = f.playerId;
       qf.friendEndsAt = Date.now() + FRIEND_HELP_MS;
-      this.event(`📞 ${c.name} phones ${f.name} — ${FRIEND_HELP_MS / 1000}s to advise!`, 'neutral');
+      this.event(`📞 ${c.name} phones ${f.name} — ${FRIEND_HELP_MS / 1000}s to advise!`, 'neutral', 'lifeline-friend', { name: c.name, friend: f.name });
     } else {
       qf.audienceVotes = {};
-      this.event('🗳️ Asking the audience — vote NOW on your phones!', 'neutral');
+      this.event('🗳️ Asking the audience — vote NOW on your phones!', 'neutral', 'lifeline-audience', { name: c.name });
       this.after(5000, () => {
         const counts = new Map<number, number>();
         for (const v of Object.values(qf.audienceVotes)) counts.set(v, (counts.get(v) ?? 0) + 1);
         const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
         qf.audienceHintIdx = best?.[0] ?? null;
-        this.event(qf.audienceHintIdx !== null ? `🗳️ The audience reckons: “${qf.options[qf.audienceHintIdx]}”` : '🗳️ The audience stayed silent…', 'neutral');
+        this.event(qf.audienceHintIdx !== null ? `🗳️ The audience reckons: “${qf.options[qf.audienceHintIdx]}”` : '🗳️ The audience stayed silent…', 'neutral', 'audience-hint', { answer: qf.audienceHintIdx !== null ? qf.options[qf.audienceHintIdx] : '' });
         this.room.emit();
       });
     }
@@ -605,10 +614,10 @@ export class UqLiveDirector {
       const leader = this.state.contestants.find(x => x.playerId === f.leaderId);
       if (f.target && f.accuracy >= f.target.acc) {
         f.result = 'won';
-        if (leader) { leader.points += f.target.pts; this.event(`💰 JACKPOT! ${leader.name} hit ${f.accuracy}% — +${f.target.pts} pts!`, 'gold'); }
+        if (leader) { leader.points += f.target.pts; leader.lastDelta += f.target.pts; this.event(`💰 JACKPOT! ${leader.name} hit ${f.accuracy}% — +${f.target.pts} pts!`, 'gold', 'jackpot-won', { name: leader.name, acc: f.accuracy, pts: f.target.pts }); }
       } else {
         f.result = 'missed';
-        this.event(`😬 So close! ${f.accuracy}% vs the ${f.target?.acc}% target — no jackpot tonight.`, 'bad');
+        this.event(`😬 So close! ${f.accuracy}% vs the ${f.target?.acc}% target — no jackpot tonight.`, 'bad', 'jackpot-missed', { acc: f.accuracy ?? 0, target: f.target?.acc ?? 0 });
       }
       this.state.challenge = null;
       this.state.scene = 'finale-reveal';
@@ -629,7 +638,7 @@ export class UqLiveDirector {
       for (const c of contestants) this.award(c, PTS.duetEach, `🎶 ${c.name} +${PTS.duetEach} pts for the duet!`, true);
     } else if (wc) {
       const winPts = ch.kind === 'duel' ? 600 : PTS.singWin;
-      this.award(wc, winPts, `🏆 ${wc.name} wins the ${ch.kind === 'duel' ? 'DUEL' : 'SING-OFF'}! +${winPts} pts`);
+      this.award(wc, winPts, `🏆 ${wc.name} wins the ${ch.kind === 'duel' ? 'DUEL' : 'SING-OFF'}! +${winPts} pts`, false, ch.kind === 'duel' ? 'duel-win' : 'sing-win');
       if (rc) this.award(rc, PTS.singRunnerUp, `🥈 ${rc.name} runner-up +${PTS.singRunnerUp} pts`, true);
     }
     this.state.challenge = null;
@@ -650,7 +659,7 @@ export class UqLiveDirector {
       }
       if (top && top.n > 0) {
         const wc = this.state.contestants.find(x => x.playerId === top!.id)!;
-        this.award(wc, PTS.triviaWinnerBonus, `❓ ${wc.name} tops TRIVIA (${top.n} right) — +${PTS.triviaWinnerBonus} bonus!`);
+        this.award(wc, PTS.triviaWinnerBonus, `❓ ${wc.name} tops TRIVIA (${top.n} right) — +${PTS.triviaWinnerBonus} bonus!`, false, 'trivia-win');
       }
       this.state.challenge = null;
       this.after(3500, () => {
@@ -679,7 +688,7 @@ export class UqLiveDirector {
       accuracy: null,
     };
     this.state.scene = 'finale-vote';
-    this.event(`🏆 ${leader.name} leads the board — it's time to SING FOR THE JACKPOT!`, 'gold');
+    this.event(`🏆 ${leader.name} leads the board — it's time to SING FOR THE JACKPOT!`, 'gold', 'finale-intro', { name: leader.name, pts: leader.points });
     this.room.emit();
     this.after(FINALE_VOTE_MS, () => this.resolveFinaleVote());
   }
@@ -710,7 +719,7 @@ export class UqLiveDirector {
     const t = UQ_LIVE_JACKPOT[level];
     f.target = { level, acc: t.acc, pts: t.pts };
     const leader = this.state.contestants.find(x => x.playerId === f.leaderId);
-    this.event(`🎯 The crowd sets the bar: ${level.toUpperCase()} — ${leader?.name} needs ${t.acc}% accuracy for ${t.pts} pts!`, 'gold');
+    this.event(`🎯 The crowd sets the bar: ${level.toUpperCase()} — ${leader?.name} needs ${t.acc}% accuracy for ${t.pts} pts!`, 'gold', 'finale-target', { name: leader?.name ?? '', level, acc: t.acc, pts: t.pts });
     this.room.emit();
     this.after(3500, () => this.startFinaleSing());
   }
@@ -721,7 +730,7 @@ export class UqLiveDirector {
     if (!f || !leader) return this.endShow();
     const [songId] = this.deps.pickSongIds(1);
     if (!songId) {
-      this.event('🎵 No playable songs for the finale — crowning our champion!', 'bad');
+      this.event('🎵 No playable songs for the finale — crowning our champion!', 'bad', 'finale-nosong');
       return this.toScene('champion');
     }
     f.songId = songId;
@@ -742,14 +751,15 @@ export class UqLiveDirector {
     return { ok: true };
   }
 
-  private award(c: UqLiveContestant, pts: number, text: string | null, quiet = false): void {
+  private award(c: UqLiveContestant, pts: number, text: string | null, quiet = false, kind = 'award'): void {
     const wasDoubled = c.doubled && pts > 0;
     const final = wasDoubled ? pts * 2 : pts;
     if (wasDoubled) c.doubled = false;
     c.points += final;
     c.turnPoints += final;
-    if (text) this.event(`${text}${wasDoubled ? ` ⚡DOUBLED → +${final} pts!` : ''}`, 'good');
-    else if (!quiet && final !== 0) this.event(`+${final} pts for ${c.name}`, 'good');
+    c.lastDelta += final;
+    if (text) this.event(`${text}${wasDoubled ? ` ⚡DOUBLED → +${final} pts!` : ''}`, 'good', kind, { name: c.name, pts: final });
+    else if (!quiet && final !== 0) this.event(`+${final} pts for ${c.name}`, 'good', kind, { name: c.name, pts: final });
     this.room.emit();
   }
 
@@ -766,7 +776,7 @@ export class UqLiveDirector {
       const ranked = [...this.state.contestants].sort((a, b) => b.points - a.points);
       this.state.championId = this.state.championId ?? ranked[0]?.playerId ?? null;
       const champ = this.state.contestants.find(x => x.playerId === this.state.championId);
-      if (champ) this.event(`👑 ${champ.name} is tonight's UQ LIVE! CHAMPION — ${champ.points} pts!`, 'gold');
+      if (champ) this.event(`👑 ${champ.name} is tonight's UQ LIVE! CHAMPION — ${champ.points} pts!`, 'gold', 'champion', { name: champ.name, pts: champ.points });
       this.room.emit();
       this.after(9000, () => this.endShow());
       return;
@@ -785,8 +795,8 @@ export class UqLiveDirector {
     this.room.emit();
   }
 
-  private event(text: string, tone: 'good' | 'bad' | 'neutral' | 'gold'): void {
-    this.state.lastEvent = { id: ++this.eventSeq, text, tone };
+  private event(text: string, tone: 'good' | 'bad' | 'neutral' | 'gold', kind?: string, vars?: Record<string, string | number>): void {
+    this.state.lastEvent = { id: ++this.eventSeq, text, tone, kind, vars };
   }
 
   private after(ms: number, fn: () => void): void {
@@ -794,3 +804,32 @@ export class UqLiveDirector {
     this.timers.push(t);
   }
 }
+
+/* ---------- UQ LIVE! bumper manifest ----------
+ * Cinematic clips the host can drop into <data>/uqlive-bumpers/ (or the bundled
+ * web/public/stage/uqlive/). Keyed by show event kind — the TV plays the clip
+ * full-screen when it exists, a CSS sting when it doesn't. */
+export const UQ_LIVE_BUMPERS: Record<string, { file: string; label: string; secs: number }> = {
+  'welcome':           { file: 'show-open.mp4',        label: 'Show opening title sting',                secs: 8 },
+  'podiums':           { file: 'contestants.mp4',      label: 'Contestant introduction bumper',          secs: 6 },
+  'spin-armed':        { file: 'wheel-approach.mp4',   label: 'Contestant steps up to the wheel',        secs: 4 },
+  'landed-sing-off':   { file: 'land-singoff.mp4',     label: 'Wheel lands: SING-OFF',                   secs: 4 },
+  'landed-duel':       { file: 'land-duel.mp4',        label: 'Wheel lands: DUEL',                       secs: 4 },
+  'landed-duet':       { file: 'land-duet.mp4',        label: 'Wheel lands: DUET',                       secs: 4 },
+  'landed-trivia':     { file: 'land-trivia.mp4',      label: 'Wheel lands: TRIVIA',                     secs: 4 },
+  'landed-minigame':   { file: 'land-minigame.mp4',    label: 'Wheel lands: MINI-GAME',                  secs: 4 },
+  'landed-quickfire':  { file: 'land-quickfire.mp4',   label: 'Wheel lands: QUICK FIRE',                 secs: 4 },
+  'landed-double':     { file: 'land-double.mp4',      label: 'Wheel lands: DOUBLE POINTS',              secs: 4 },
+  'landed-bankrupt':   { file: 'bankrupt.mp4',         label: 'Wheel lands: BANKRUPT',                   secs: 5 },
+  'landed-steal':      { file: 'land-steal.mp4',       label: 'Wheel lands: STEAL',                      secs: 4 },
+  'landed-tony':       { file: 'land-tony.mp4',        label: "Wheel lands: TONY'S CHOICE",              secs: 4 },
+  'landed-jackpot':    { file: 'land-jackpot.mp4',     label: 'Wheel lands: JACKPOT',                    secs: 5 },
+  'landed-mystery':    { file: 'land-mystery.mp4',     label: 'Wheel lands: MYSTERY',                    secs: 4 },
+  'lifeline-fifty':    { file: 'lifeline-5050.mp4',    label: 'Lifeline: 50:50',                         secs: 3 },
+  'lifeline-audience': { file: 'lifeline-audience.mp4',label: 'Lifeline: Ask the Audience',              secs: 4 },
+  'lifeline-friend':   { file: 'lifeline-friend.mp4',  label: 'Lifeline: Phone a Friend',                secs: 4 },
+  'finale-intro':      { file: 'finale-intro.mp4',     label: 'Sing for the Jackpot — finale intro',     secs: 8 },
+  'jackpot-won':       { file: 'jackpot-won.mp4',      label: 'Jackpot WON — gold confetti sting',       secs: 6 },
+  'jackpot-missed':    { file: 'jackpot-missed.mp4',   label: 'Jackpot missed — dramatic sting',         secs: 5 },
+  'champion':          { file: 'champion.mp4',         label: 'Champion ceremony sting',                 secs: 8 },
+};

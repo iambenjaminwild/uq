@@ -1633,7 +1633,30 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             </div>
           </main>
         );
-      })() : stage?.phase === 'select' ? (
+      })() : stage?.phase === 'select' && stage.uqLive?.active && stage.uqLive.challenge && !stage.uqLive.challenge.contestants.includes(myId) ? (
+        /* UQ LIVE! SPECTATOR — this challenge belongs to someone else */
+        <main className="stage-phone-body uqlive-phone">
+          <div className="uqlive-phone-head">
+            <span className="uqlive-logo sm">UQ <em>LIVE!</em></span>
+            <span className="uqlive-phone-role">{stage.uqLive.contestants.some(c => c.playerId === myId) ? 'CONTESTANT' : 'AUDIENCE'}</span>
+          </div>
+          <div className="uqlive-wait-card">
+            <span className="uqlive-wait-icon">👀</span>
+            <strong>{stage.uqLive.challenge.label}</strong>
+            <span className="muted small">Not your challenge — get ready to cheer them on!</span>
+          </div>
+          <div className="uqlive-scoreboard">
+            {[...stage.uqLive.contestants].sort((a, b) => b.points - a.points).map((c, i) => (
+              <div key={c.playerId} className={`uqlive-score-row${c.playerId === myId ? ' me' : ''}${stage.uqLive!.challenge!.contestants.includes(c.playerId) ? ' on-wheel' : ''}`} style={{ '--pcol': c.color } as React.CSSProperties}>
+                <span className="uqlive-score-rank">#{i + 1}</span>
+                <span className="uqlive-score-avatar">{c.avatarUrl ? <img src={c.avatarUrl} alt="" /> : c.avatar || '🎤'}</span>
+                <span className="uqlive-score-name">{c.name}{stage.uqLive!.challenge!.contestants.includes(c.playerId) ? ' 🎤' : ''}</span>
+                <strong className="uqlive-score-pts">{c.points.toLocaleString()}</strong>
+              </div>
+            ))}
+          </div>
+        </main>
+      ) : stage?.phase === 'select' ? (
         /* PHONE SONG SELECT + INTEGRATED UQ QUEUE */
         <main className={`stage-phone-select${stage.activeMiniGame === 'finish-lyric' ? ' finish-lyric-theme' : ''}`}>
           {stage.activeMiniGame === 'finish-lyric' && (
@@ -1649,6 +1672,11 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                   🎲 Tony&rsquo;s queue
                 </button>
               )}
+            </div>
+          )}
+          {stage.uqLive?.active && stage.uqLive.challenge && stage.uqLive.challenge.contestants.includes(myId) && (
+            <div className="stage-phone-match-pill hot" style={{ marginBottom: 8 }}>
+              🎬 <strong>{stage.uqLive.challenge.label}</strong> — pick a song and hit SING!
             </div>
           )}
           {activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2 && (

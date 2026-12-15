@@ -33,6 +33,7 @@ import {
   prefetchTony,
   INTRO_VIDEO_LINES,
   TONY_QUIPS,
+  uqLiveTonyLine,
 } from './stageNarrator';
 import { playAwardFanfare, playCalibrationClick, playCountdownTick, playResultsFanfare, playTriviaReveal } from './stageSfx';
 import { StageSingingCanvas } from './StageSingingCanvas';
@@ -732,7 +733,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     if (!ev || ev.id === lastUqEventRef.current) return;
     lastUqEventRef.current = ev.id;
     const clean = ev.text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}⚡✌️❔📺🎡👑🎯💸🥷🎙️🎶⚔️❓🔥🔔⏰📞🗳️✅❌💰😬🏆🥈❔]+/gu, '').trim();
-    if (clean) speakTony(clean, ev.tone === 'bad' ? 'sass' : ev.tone === 'gold' ? 'cheer' : 'hype');
+    const line = uqLiveTonyLine(ev.kind, ev.vars, clean);
+    if (line) speakTony(line, ev.tone === 'bad' ? 'sass' : ev.tone === 'gold' ? 'cheer' : 'hype');
   }, [stage?.uqLive?.lastEvent]);
 
   // Tony Treble: Lobby welcome + periodic comedic idle quips

@@ -683,6 +683,7 @@ export interface UqLiveContestant {
   points: number;
   turnPoints: number;
   doubled: boolean;
+  lastDelta: number;
   lifelines: { audience: boolean; friend: boolean; fifty: boolean };
 }
 export interface UqLiveSegment { id: string; label: string; icon: string; color: string; weight: number }
@@ -732,6 +733,7 @@ export interface UqLiveState {
   contestants: UqLiveContestant[];
   turnIndex: number;
   spinsLeft: number;
+  spinsTotal: number;
   wheel: UqLiveWheel;
   segments: UqLiveSegment[];
   pendingPick: { kind: 'steal' | 'duel-target' | 'duet-partner'; chooserId: string } | null;
@@ -739,7 +741,7 @@ export interface UqLiveState {
   quickfire: UqLiveQuickfire | null;
   finale: UqLiveFinale | null;
   championId: string | null;
-  lastEvent: { id: number; text: string; tone: 'good' | 'bad' | 'neutral' | 'gold' } | null;
+  lastEvent: { id: number; text: string; tone: 'good' | 'bad' | 'neutral' | 'gold'; kind?: string; vars?: Record<string, string | number> } | null;
 }
 
 export interface GeneratedChart {

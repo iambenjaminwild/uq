@@ -2,8 +2,12 @@ import { useMemo, useRef, useState } from 'react';
 import { api, type StagePlayer, type StageState } from './api';
 
 /**
- * UQ LIVE! phone controller — swipe-to-spin pad, target picking,
- * quick-fire buzzer + answers + lifelines, audience votes, jackpot vote.
+ * UQ LIVE! phone controller — the screen changes with your ROLE, never a shared dashboard:
+ *   contestant waiting  → spinner spotlight + full scoreboard + show progress + your delta
+ *   contestant active   → swipe-to-spin pad / target picker
+ *   quick-fire          → giant buzzer → answer grid + lifelines
+ *   audience            → vote cards when asked, spectator board otherwise
+ *   finale              → jackpot target vote (everyone but the finalist)
  */
 
 const TIERS = [
@@ -36,8 +40,27 @@ export function StageUqLivePhone({ stage, me, myId }: { stage: StageState; me: S
 
   if (!uq || !uq.active) return null;
 
-  // ---------- swipe-to-spin ----------
+  // ---------- role + screen resolution ----------
+  const spinner = uq.contestants.find(c => c.playerId === uq.wheel.spinnerId);
   const mySpin = uq.wheel.state === 'armed' && uq.wheel.spinnerId === myId;
+  const pk = uq.pendingPick;
+  const myPick = pk && pk.chooserId === myId;
+  const amBuzzer = qf && qf.buzzerId === myId && !qf.done;
+  const canBuzz = qf && !qf.done && !qf.buzzerId && isContestant;
+  const waitingBuzz = qf && !qf.done && qf.buzzerId && qf.buzzerId !== myId && isContestant;
+  const amFriend = qf && qf.friendId === myId && qf.friendEndsAt && qf.friendEndsAt > Date.now();
+  const canAudienceVote = qf && !qf.done && qf.buzzerId && !isContestant && qf.audienceVotes[myId] === undefined;
+  const finaleVote = uq.scene === 'finale-vote' && uq.finale && uq.finale.leaderId !== myId;
+  const amFinalist = uq.scene === 'finale-vote' && uq.finale?.leaderId === myId;
+
+  // show progress + turn order
+  const spinsDone = uq.spinsTotal - uq.spinsLeft;
+  const n = uq.contestants.length || 1;
+  const turnsUntilMe = isContestant
+    ? (() => { for (let k = 0; k < n; k++) if (uq.contestants[(uq.turnIndex + k) % n].playerId === myId) return k; return 0; })()
+    : -1;
+
+  // ---------- swipe-to-spin ----------
   const onTouchStart = (e: React.TouchEvent) => {
     const t = e.touches[0];
     touchRef.current = { y: t.clientY, t: Date.now() };
@@ -46,45 +69,62 @@ export function StageUqLivePhone({ stage, me, myId }: { stage: StageState; me: S
   const onTouchMove = (e: React.TouchEvent) => {
     const s = touchRef.current;
     if (!s) return;
-    const dy = s.y - e.touches[0].clientY; // upward = positive
+    const dy = s.y - e.touches[0].clientY;
     const dt = Math.max(1, Date.now() - s.t);
-    const vel = dy / dt; // px/ms
-    const power = Math.max(0, Math.min(1, vel / 1.1 + Math.max(0, dy) / 600));
+    const power = Math.max(0, Math.min(1, dy / dt / 1.1 + Math.max(0, dy) / 600));
     setSwipePct(power);
   };
   const onTouchEnd = () => {
     const power = swipePct;
     touchRef.current = null;
     setSwipePct(0);
-    if (power > 0.08) {
-      buzz(60);
-      void act('spin', { power });
-    }
+    if (power > 0.08) { buzz(60); void act('spin', { power }); }
   };
 
-  // ---------- scenes ----------
-  const pk = uq.pendingPick;
-  const myPick = pk && pk.chooserId === myId;
-  const amBuzzer = qf && qf.buzzerId === myId && !qf.done;
-  const canBuzz = qf && !qf.done && !qf.buzzerId && isContestant;
-  const amFriend = qf && qf.friendId === myId && qf.friendEndsAt && qf.friendEndsAt > Date.now();
-  const canAudienceVote = qf && !qf.done && qf.buzzerId && !isContestant && qf.audienceVotes[myId] === undefined;
-  const finaleVote = uq.scene === 'finale-vote' && uq.finale && uq.finale.leaderId !== myId;
+  const header = (
+    <div className="uqlive-phone-head">
+      <span className="uqlive-logo sm">UQ <em>LIVE!</em></span>
+      <span className="uqlive-phone-role">{isContestant ? 'CONTESTANT' : 'AUDIENCE'}</span>
+      {myC && (
+        <span className="uqlive-phone-pts" style={{ '--pcol': myC.color } as React.CSSProperties}>
+          {myC.points.toLocaleString()} pts{myC.doubled ? ' · ×2' : ''}
+        </span>
+      )}
+    </div>
+  );
 
-  return (
-    <main className="stage-phone-body uqlive-phone">
-      <div className="uqlive-phone-head">
-        <span className="uqlive-logo sm">UQ <em>LIVE!</em></span>
-        {myC && (
-          <span className="uqlive-phone-pts" style={{ '--pcol': myC.color } as React.CSSProperties}>
-            {myC.points.toLocaleString()} pts{myC.doubled ? ' · ×2 next' : ''}
-          </span>
-        )}
+  const progressBar = (
+    <div className="uqlive-progress">
+      <div className="uqlive-progress-track">
+        <div className="uqlive-progress-fill" style={{ width: `${(spinsDone / Math.max(1, uq.spinsTotal)) * 100}%` }} />
       </div>
+      <span className="muted small">{spinsDone}/{uq.spinsTotal} spins{uq.spinsLeft <= 1 ? ' · finale soon!' : ''}</span>
+    </div>
+  );
 
-      {err && <div className="notice error">{err}</div>}
+  const scoreboard = (
+    <div className="uqlive-scoreboard">
+      {uq.contestants.map((c, i) => {
+        const rank = [...uq.contestants].sort((a, b) => b.points - a.points).findIndex(x => x.playerId === c.playerId) + 1;
+        return (
+          <div key={c.playerId} className={`uqlive-score-row${c.playerId === myId ? ' me' : ''}${c.playerId === uq.wheel.spinnerId ? ' on-wheel' : ''}`} style={{ '--pcol': c.color } as React.CSSProperties}>
+            <span className="uqlive-score-rank">#{rank}</span>
+            <span className="uqlive-score-avatar">{c.avatarUrl ? <img src={c.avatarUrl} alt="" /> : c.avatar || '🎤'}</span>
+            <span className="uqlive-score-name">{c.name}{c.playerId === uq.wheel.spinnerId ? ' 🎡' : ''}</span>
+            {c.lastDelta !== 0 && <span className={`uqlive-delta ${c.lastDelta > 0 ? 'up' : 'down'}`}>{c.lastDelta > 0 ? '+' : ''}{c.lastDelta}</span>}
+            <strong className="uqlive-score-pts">{c.points.toLocaleString()}</strong>
+          </div>
+        );
+      })}
+    </div>
+  );
 
-      {mySpin && (
+  // ---------- ACTIVE TURN: swipe pad ----------
+  if (mySpin) {
+    return (
+      <main className="stage-phone-body uqlive-phone">
+        {header}
+        {err && <div className="notice error">{err}</div>}
         <div
           className="uqlive-swipepad"
           onTouchStart={onTouchStart}
@@ -94,29 +134,24 @@ export function StageUqLivePhone({ stage, me, myId }: { stage: StageState; me: S
           <div className="uqlive-swipe-fill" style={{ height: `${Math.round(swipePct * 100)}%` }} />
           <div className="uqlive-swipe-content">
             <span className="uqlive-swipe-arrow">👆</span>
-            <strong>SWIPE UP TO SPIN!</strong>
+            <strong>YOUR TURN — SWIPE UP TO SPIN!</strong>
             <span className="muted small">harder swipe = longer spin</span>
             <div className="uqlive-power-bar"><div style={{ width: `${Math.round(swipePct * 100)}%` }} /></div>
           </div>
         </div>
-      )}
+      </main>
+    );
+  }
 
-      {!mySpin && uq.scene === 'wheel' && !pk && !qf && (
-        <div className="uqlive-wait-card">
-          <span className="uqlive-wait-icon">🎡</span>
-          <strong>
-            {uq.wheel.state === 'spinning' ? 'The wheel is spinning…' :
-             uq.wheel.state === 'landed' ? `It landed on ${uq.wheel.lastLabel}!` :
-             `${uq.contestants.find(c => c.playerId === uq.wheel.spinnerId)?.name ?? 'Someone'} is up to spin`}
-          </strong>
-          <span className="muted small">{uq.spinsLeft} spins left in the show</span>
-        </div>
-      )}
-
-      {myPick && (
+  // ---------- ACTIVE TURN: pick a target (steal / duel / duet) ----------
+  if (myPick) {
+    return (
+      <main className="stage-phone-body uqlive-phone">
+        {header}
+        {err && <div className="notice error">{err}</div>}
         <div className="uqlive-pick-panel">
           <strong className="uqlive-phone-title">
-            {pk.kind === 'steal' ? '🥷 Pick someone to STEAL from' : pk.kind === 'duel-target' ? '⚔️ Choose your duelling partner' : '🎶 Pick your duet partner'}
+            {pk!.kind === 'steal' ? '🥷 Pick someone to STEAL from' : pk!.kind === 'duel-target' ? '⚔️ Choose your duelling partner' : '🎶 Pick your duet partner'}
           </strong>
           <div className="uqlive-pick-grid">
             {uq.contestants.filter(c => c.playerId !== myId).map(c => (
@@ -134,37 +169,54 @@ export function StageUqLivePhone({ stage, me, myId }: { stage: StageState; me: S
             ))}
           </div>
         </div>
-      )}
+      </main>
+    );
+  }
 
-      {canBuzz && (
+  // ---------- QUICK FIRE: the buzzer ----------
+  if (canBuzz) {
+    return (
+      <main className="stage-phone-body uqlive-phone">
+        {header}
+        {err && <div className="notice error">{err}</div>}
         <button type="button" className="uqlive-buzz-btn" onClick={() => { buzz(80); void act('buzz'); }}>
           <strong>BUZZ!</strong>
-          <span className="muted">first to buzz answers</span>
+          <span className="muted">first to buzz answers the question</span>
         </button>
-      )}
+      </main>
+    );
+  }
 
-      {amBuzzer && (
+  // ---------- QUICK FIRE: I'm answering + lifelines ----------
+  if (amBuzzer) {
+    return (
+      <main className="stage-phone-body uqlive-phone">
+        {header}
+        {err && <div className="notice error">{err}</div>}
         <div className="uqlive-answer-panel">
           <strong className="uqlive-phone-title">🔔 You buzzed! Pick your answer:</strong>
           <div className="uqlive-answer-grid">
-            {qf.options.map((o, i) => !qf.hiddenIdxs.includes(i) && (
+            {qf!.options.map((o, i) => !qf!.hiddenIdxs.includes(i) && (
               <button key={i} type="button" className="uqlive-answer-btn" onClick={() => { buzz(30); void act('answer', { idx: i }); }}>
                 {o}
               </button>
             ))}
           </div>
           {myC && uq.config.lifelinesEnabled && (
-            <div className="uqlive-lifelines">
-              <button type="button" disabled={!myC.lifelines.fifty} onClick={() => { buzz(30); void act('lifeline', { lifeline: 'fifty' }); }}>
-                ⚖️ 50:50
-              </button>
-              <button type="button" disabled={!myC.lifelines.audience || !uq.config.audienceParticipation} onClick={() => { buzz(30); void act('lifeline', { lifeline: 'audience' }); }}>
-                🗳️ Audience
-              </button>
-              <button type="button" disabled={!myC.lifelines.friend} onClick={() => setFriendPick(v => !v)}>
-                📞 Friend
-              </button>
-            </div>
+            <>
+              <span className="muted small" style={{ textAlign: 'center' }}>Lifelines — one use each per show</span>
+              <div className="uqlive-lifelines">
+                <button type="button" disabled={!myC.lifelines.fifty} onClick={() => { buzz(30); void act('lifeline', { lifeline: 'fifty' }); }}>
+                  ⚖️ 50:50
+                </button>
+                <button type="button" disabled={!myC.lifelines.audience || !uq.config.audienceParticipation} onClick={() => { buzz(30); void act('lifeline', { lifeline: 'audience' }); }}>
+                  🗳️ Audience
+                </button>
+                <button type="button" disabled={!myC.lifelines.friend} onClick={() => setFriendPick(v => !v)}>
+                  📞 Friend
+                </button>
+              </div>
+            </>
           )}
           {friendPick && (
             <div className="uqlive-pick-grid">
@@ -182,40 +234,53 @@ export function StageUqLivePhone({ stage, me, myId }: { stage: StageState; me: S
             </div>
           )}
         </div>
-      )}
+      </main>
+    );
+  }
 
-      {amFriend && (
+  // ---------- QUICK FIRE: I'm the phoned friend ----------
+  if (amFriend) {
+    return (
+      <main className="stage-phone-body uqlive-phone">
+        {header}
         <div className="uqlive-wait-card friend">
           <span className="uqlive-wait-icon">📞</span>
-          <strong>{uq.contestants.find(c => c.playerId === qf.buzzerId)?.name} is phoning YOU!</strong>
-          <span className="muted small">Shout them the answer — you have {Math.max(0, Math.ceil((qf.friendEndsAt! - Date.now()) / 1000))}s</span>
+          <strong>{uq.contestants.find(c => c.playerId === qf!.buzzerId)?.name} is phoning YOU!</strong>
+          <span className="muted small">Shout them the answer — {Math.max(0, Math.ceil((qf!.friendEndsAt! - Date.now()) / 1000))}s left</span>
           <div className="uqlive-answer-grid readonly">
-            {qf.options.map((o, i) => !qf.hiddenIdxs.includes(i) && <div key={i} className="uqlive-answer-btn ro">{o}</div>)}
+            {qf!.options.map((o, i) => !qf!.hiddenIdxs.includes(i) && <div key={i} className="uqlive-answer-btn ro">{o}</div>)}
           </div>
         </div>
-      )}
+      </main>
+    );
+  }
 
-      {canAudienceVote && (
+  // ---------- AUDIENCE: vote ----------
+  if (canAudienceVote) {
+    return (
+      <main className="stage-phone-body uqlive-phone">
+        {header}
+        {err && <div className="notice error">{err}</div>}
         <div className="uqlive-answer-panel">
-          <strong className="uqlive-phone-title">🗳️ Audience vote — help {qf.buzzerName}!</strong>
+          <strong className="uqlive-phone-title">🗳️ {qf!.buzzerName} asked the audience — your vote!</strong>
           <div className="uqlive-answer-grid">
-            {qf.options.map((o, i) => !qf.hiddenIdxs.includes(i) && (
+            {qf!.options.map((o, i) => !qf!.hiddenIdxs.includes(i) && (
               <button key={i} type="button" className="uqlive-answer-btn" onClick={() => { buzz(30); void act('audience-vote', { idx: i }); }}>
                 {o}
               </button>
             ))}
           </div>
         </div>
-      )}
+      </main>
+    );
+  }
 
-      {qf && qf.done && (
-        <div className={`uqlive-wait-card ${qf.correct ? 'good' : 'bad'}`}>
-          <span className="uqlive-wait-icon">{qf.correct ? '✅' : '❌'}</span>
-          <strong>{qf.correct ? `${qf.buzzerName} got it right!` : `Wrong — it was “${qf.options[qf.correctIdx]}”`}</strong>
-        </div>
-      )}
-
-      {finaleVote && (
+  // ---------- FINALE: crowd sets the target ----------
+  if (finaleVote) {
+    return (
+      <main className="stage-phone-body uqlive-phone">
+        {header}
+        {err && <div className="notice error">{err}</div>}
         <div className="uqlive-answer-panel">
           <strong className="uqlive-phone-title">👑 Set {uq.contestants.find(c => c.playerId === uq.finale!.leaderId)?.name}'s jackpot target!</strong>
           <div className="uqlive-tier-grid">
@@ -234,50 +299,76 @@ export function StageUqLivePhone({ stage, me, myId }: { stage: StageState; me: S
               );
             })}
           </div>
-          {uq.finale!.votes[myId] && <div className="muted small" style={{ textAlign: 'center' }}>Vote locked in — tap another to change</div>}
+          {uq.finale!.votes[myId] && <div className="muted small" style={{ textAlign: 'center' }}>Vote locked — tap another to change</div>}
         </div>
-      )}
+      </main>
+    );
+  }
 
-      {uq.scene === 'intro' && (
-        <div className="uqlive-wait-card">
-          <span className="uqlive-wait-icon">📺</span>
-          <strong>Welcome to UQ LIVE!</strong>
-          <span className="muted small">{isContestant ? "You're a contestant — get ready to spin!" : 'You\'re in the audience — votes & cheers coming your way!'}</span>
-        </div>
-      )}
-
-      {uq.scene === 'podiums' && (
-        <div className="uqlive-wait-card">
-          <span className="uqlive-wait-icon">🎬</span>
-          <strong>Meet the contestants…</strong>
-        </div>
-      )}
-
-      {uq.scene === 'finale-sing' && (
-        <div className="uqlive-wait-card gold">
-          <span className="uqlive-wait-icon">👑</span>
-          <strong>{uq.contestants.find(c => c.playerId === uq.finale?.leaderId)?.name} sings for the jackpot!</strong>
-          <span className="muted small">Target: {uq.finale?.target?.acc}% accuracy — pitch bars are hidden!</span>
-        </div>
-      )}
-
-      {(uq.scene === 'finale-reveal' || uq.scene === 'champion') && (
-        <div className={`uqlive-wait-card ${uq.scene === 'champion' ? 'gold' : ''}`}>
-          <span className="uqlive-wait-icon">{uq.finale?.result === 'won' ? '💰' : '👑'}</span>
+  // ---------- CHAMPION / finale-reveal / result screens ----------
+  if (uq.scene === 'champion' || uq.scene === 'finale-reveal') {
+    const champ = uq.contestants.find(c => c.playerId === uq.championId);
+    const iWon = uq.championId === myId;
+    return (
+      <main className="stage-phone-body uqlive-phone">
+        {header}
+        <div className={`uqlive-wait-card ${uq.scene === 'champion' ? 'gold' : uq.finale?.result === 'won' ? 'good' : ''}`}>
+          <span className="uqlive-wait-icon">{uq.scene === 'champion' ? (iWon ? '👑' : '🏆') : uq.finale?.result === 'won' ? '💰' : '😬'}</span>
           {uq.scene === 'champion' ? (
             <>
-              <strong>{uq.contestants.find(c => c.playerId === uq.championId)?.name} is tonight's CHAMPION!</strong>
+              <strong>{iWon ? "YOU are tonight's UQ LIVE! CHAMPION!" : `${champ?.name} is tonight's CHAMPION!`}</strong>
               {myC && <span className="muted small">You finished with {myC.points.toLocaleString()} pts</span>}
             </>
           ) : (
-            <strong>{uq.finale?.result === 'won' ? `JACKPOT — +${uq.finale.target?.pts.toLocaleString()} pts!` : `Missed it — ${uq.finale?.accuracy}% vs ${uq.finale?.target?.acc}%`}</strong>
+            <strong>{uq.finale?.result === 'won' ? `JACKPOT! +${uq.finale.target?.pts.toLocaleString()} pts!` : `Missed it — ${uq.finale?.accuracy}% vs ${uq.finale?.target?.acc}%`}</strong>
           )}
         </div>
-      )}
+        {scoreboard}
+      </main>
+    );
+  }
 
-      {uq.challenge && uq.scene !== 'wheel' && !qf && (
-        <div className="uqlive-challenge-pill">{uq.challenge.label}</div>
-      )}
+  // ---------- WAITING: spotlight + scoreboard + progress ----------
+  let waitTitle = 'Welcome to UQ LIVE!';
+  let waitIcon = '📺';
+  let waitSub = isContestant ? "You're a contestant — get ready to spin!" : "You're in the audience — votes & cheers coming your way!";
+  if (uq.scene === 'podiums') { waitTitle = 'Meet the contestants…'; waitIcon = '🎬'; }
+  else if (uq.scene === 'wheel') {
+    if (waitingBuzz) { waitTitle = `${qf!.buzzerName} is answering…`; waitIcon = '🔔'; }
+    else if (uq.wheel.state === 'spinning') { waitTitle = 'The wheel is spinning…'; waitIcon = '🎡'; }
+    else if (uq.wheel.state === 'landed') { waitTitle = `It landed on ${uq.wheel.lastLabel}!`; waitIcon = '🎡'; }
+    else if (pk) { waitTitle = `${spinner?.name ?? 'Someone'} is making a pick…`; waitIcon = '🤔'; }
+    else if (spinner) { waitTitle = `${spinner.name} is up to spin`; waitIcon = '🎡'; }
+  } else if (amFinalist) {
+    waitTitle = '👑 The crowd is setting YOUR jackpot target…'; waitIcon = '👑';
+    waitSub = 'Brace yourself — no pitch bars, no safety net!';
+  } else if (uq.scene === 'finale-sing') {
+    waitTitle = `${uq.contestants.find(c => c.playerId === uq.finale?.leaderId)?.name} sings for the jackpot!`; waitIcon = '👑';
+    waitSub = `Target: ${uq.finale?.target?.acc}% — pitch bars hidden!`;
+  } else if (uq.challenge) {
+    waitTitle = uq.challenge.label; waitIcon = '🎮';
+  }
+
+  return (
+    <main className="stage-phone-body uqlive-phone">
+      {header}
+      {err && <div className="notice error">{err}</div>}
+      <div className="uqlive-wait-card">
+        <span className="uqlive-wait-icon">{waitIcon}</span>
+        <strong>{waitTitle}</strong>
+        <span className="muted small">{waitSub}</span>
+        {myC?.lastDelta !== undefined && myC.lastDelta !== 0 && (
+          <span className={`uqlive-delta big ${myC.lastDelta > 0 ? 'up' : 'down'}`}>
+            {myC.lastDelta > 0 ? `+${myC.lastDelta}` : myC.lastDelta} pts this turn
+          </span>
+        )}
+        {isContestant && turnsUntilMe > 0 && uq.scene === 'wheel' && (
+          <span className="uqlive-upnext">⏳ You're up in {turnsUntilMe} turn{turnsUntilMe === 1 ? '' : 's'}!</span>
+        )}
+      </div>
+      {progressBar}
+      <div className="uqlive-phone-subhead">SCOREBOARD</div>
+      {scoreboard}
     </main>
   );
 }
