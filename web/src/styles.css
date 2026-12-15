@@ -9074,3 +9074,18 @@ html.a11y-contrast .stage-mo-label span {
 
 /* Facts row (stars, length, duet, best) centers under the title */
 .stage-front-facts { justify-content: center; }
+
+/* ---- Mode select polish ---- */
+.stage-modesel-title em { color: #7900e8; font-style: italic; }
+/* Active card also reacts on hover/remote-focus */
+.stage-mode-bigcard.active:is(:hover, .rfocus, :focus-visible) {
+  transform: translateY(-4px) scale(1.02);
+  background: linear-gradient(115deg, #ed29b5, #7900e8);
+  box-shadow: 0 18px 44px rgba(196,72,168,.4);
+}
+/* Deepen accent gradients so pale accents (gold) keep white text readable */
+.stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) {
+  background: linear-gradient(115deg,
+    color-mix(in srgb, var(--mcol, #7900e8) 78%, #260a3d),
+    color-mix(in srgb, var(--mcol, #7900e8) 52%, #260a3d));
+}

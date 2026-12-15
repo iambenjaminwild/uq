@@ -2150,7 +2150,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   {mv ? `VOTE ON YOUR PHONE · ${voteSecs}s LEFT` : 'CHOOSE HOW YOU WANT TO PLAY'}
                 </div>
                 <h1 className="stage-modesel-title">
-                  {mv?.winnerMode ? `🏆 ${MODE_CARDS.find(m => m.id === mv.winnerMode)?.name}!` : 'Select Game Mode'}
+                  {mv?.winnerMode ? `🏆 ${MODE_CARDS.find(m => m.id === mv.winnerMode)?.name}!` : <>Select <em>Game Mode</em></>}
                 </h1>
               </div>
               <div className="stage-diff-pills">
