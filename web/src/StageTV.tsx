@@ -49,17 +49,18 @@ interface ModeCardDef {
   tagline: string;
   playersLabel: string;
   accent: string;
+  icon: string;
   badge?: string;
   soon?: boolean;
 }
 
 const MODE_CARDS: ModeCardDef[] = [
-  { id: 'karaoke', name: 'One at a Time (Solos)', desc: 'Classic solo spotlight with live pitch bars & audience reactions', tagline: 'Everyone sings, crowd cheers', playersLabel: '1–8 Players · + Audience', accent: '#ec4899', badge: 'Popular' },
-  { id: 'duets', name: 'Duets Only', desc: 'Split P1 / P2 / Both vocal lanes with turn alerts', tagline: 'Share the mic, split the parts', playersLabel: '2–8 Players · + Audience', accent: '#38bdf8', badge: 'Great for couples' },
-  { id: 'duel', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes on any song — crown the winner', tagline: 'Two singers, one winner', playersLabel: '2–8 Players · + Audience', accent: '#f59e0b', badge: 'Competitive' },
-  { id: 'battle', name: 'Song Battles', desc: 'Audience Song Vote showdowns & elimination Tournament Brackets', tagline: 'Crowd votes, brackets decide', playersLabel: '2–8 Players · + Audience', accent: '#a855f7', badge: 'Great for 4+' },
-  { id: 'minigames', name: 'Party Mini-Games', desc: 'Trivia Blitz, Finish the Lyric, Medley Blitz, Pass-the-Mic & Blind Bars!', tagline: 'Trivia, lyrics & party chaos', playersLabel: '1–12 Players · + Audience', accent: '#10b981', badge: 'Great for 4+' },
-  { id: 'uqlive', name: 'UQ LIVE!', desc: 'The game show! Spin the wheel, buzz in, use lifelines & Sing for the Jackpot', tagline: 'Tony hosts the full TV game show', playersLabel: '2–8 Contestants · + Audience', accent: '#fbbf24', badge: '★ Signature Show' },
+  { id: 'karaoke', name: 'One at a Time (Solos)', desc: 'Classic solo spotlight with live pitch bars & audience reactions', tagline: 'Everyone sings, crowd cheers', playersLabel: '1–8 Players · + Audience', icon: 'bi-mic-fill', accent: '#ec4899', badge: 'Popular' },
+  { id: 'duets', name: 'Duets Only', desc: 'Split P1 / P2 / Both vocal lanes with turn alerts', tagline: 'Share the mic, split the parts', playersLabel: '2–8 Players · + Audience', icon: 'bi-people-fill', accent: '#38bdf8', badge: 'Great for couples' },
+  { id: 'duel', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes on any song — crown the winner', tagline: 'Two singers, one winner', playersLabel: '2–8 Players · + Audience', icon: 'bi-lightning-charge-fill', accent: '#f59e0b', badge: 'Competitive' },
+  { id: 'battle', name: 'Song Battles', desc: 'Audience Song Vote showdowns & elimination Tournament Brackets', tagline: 'Crowd votes, brackets decide', playersLabel: '2–8 Players · + Audience', icon: 'bi-trophy-fill', accent: '#a855f7', badge: 'Great for 4+' },
+  { id: 'minigames', name: 'Party Mini-Games', desc: 'Trivia Blitz, Finish the Lyric, Medley Blitz, Pass-the-Mic & Blind Bars!', tagline: 'Trivia, lyrics & party chaos', playersLabel: '1–12 Players · + Audience', icon: 'bi-controller', accent: '#10b981', badge: 'Great for 4+' },
+  { id: 'uqlive', name: 'UQ LIVE!', desc: 'The game show! Spin the wheel, buzz in, use lifelines & Sing for the Jackpot', tagline: 'Tony hosts the full TV game show', playersLabel: '2–8 Contestants · + Audience', icon: 'bi-star-fill', accent: '#fbbf24', badge: '★ Signature Show' },
 ];
 
 /** Simple animated clipart-style SVG icon rendered on top of each Game Mode card. */
@@ -2125,23 +2126,23 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     onClick={() => { setModeFocusIdx(idx); enterMode(m.id); }}
                     onMouseEnter={() => setModeFocusIdx(idx)}
                   >
-                    <div className="stage-mode-art-top">
-                      <ModeClipart id={m.id} />
+                    <span className="stage-mode-ic"><i className={`bi ${m.icon}`} /></span>
+                    <div className="stage-mode-txt">
                       {m.soon && <span className="stage-soon-pill">Coming Next</span>}
                       {m.badge && <span className={`stage-mode-badge${m.id === 'uqlive' ? ' gold' : ''}`}>{m.badge}</span>}
+                      <h3>{m.name}</h3>
+                      <span className="stage-mode-tagline">{m.tagline}</span>
+                      <p>{m.desc}</p>
+                      <span className="stage-mode-cap-pill">
+                        <i className="bi bi-people-fill" /> {m.playersLabel}
+                      </span>
+                      {mv && !m.soon && (
+                        <div className="stage-mode-vote-bar">
+                          <div className="stage-mode-vote-fill" style={{ width: `${pct}%` }} />
+                          <span>{modeVotes} vote{modeVotes === 1 ? '' : 's'} ({pct}%)</span>
+                        </div>
+                      )}
                     </div>
-                    <h3>{m.name}</h3>
-                    <span className="stage-mode-tagline">{m.tagline}</span>
-                    <p>{m.desc}</p>
-                    <span className="stage-mode-cap-pill">
-                      <i className="bi bi-people-fill" /> {m.playersLabel}
-                    </span>
-                    {mv && !m.soon && (
-                      <div className="stage-mode-vote-bar">
-                        <div className="stage-mode-vote-fill" style={{ width: `${pct}%` }} />
-                        <span>{modeVotes} vote{modeVotes === 1 ? '' : 's'} ({pct}%)</span>
-                      </div>
-                    )}
                   </button>
                 );
               })}

@@ -8667,3 +8667,31 @@ html.a11y-contrast .stage-mo-label span {
 .stage-mode-bigcard.rfocus {
   box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--mcol, #f472b6) 70%, transparent), 0 14px 34px rgba(0,0,0,.35);
 }
+
+/* v0.2.5b: flat-icon mode cards (mockup) */
+.stage-mode-bigcard {
+  display: flex; align-items: center; gap: 20px;
+  padding: 24px 28px; text-align: left;
+}
+.stage-mode-bigcard .stage-mode-art-top { display: none; }
+.stage-mode-ic {
+  flex-shrink: 0; width: 58px; height: 58px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 1.65rem; color: var(--mcol, #7900e8);
+  background: color-mix(in srgb, var(--mcol, #7900e8) 14%, transparent);
+  clip-path: polygon(10% 0, 100% 0, 90% 100%, 0 100%);
+}
+.stage-mode-bigcard.active .stage-mode-ic { background: rgba(255,255,255,.18); color: #fff; }
+.stage-mode-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.stage-mode-txt h3 { margin: 0; }
+.stage-mode-txt .stage-mode-badge, .stage-mode-txt .stage-soon-pill { align-self: flex-start; margin-bottom: 2px; }
+.stage-mode-txt .stage-mode-badge {
+  position: static; font-size: .62rem; font-weight: 800; letter-spacing: .08em;
+  padding: 3px 9px; background: color-mix(in srgb, var(--mcol,#7900e8) 16%, transparent);
+  color: var(--mcol, #7900e8); border-radius: 999px; text-transform: uppercase;
+}
+.stage-mode-txt .stage-mode-badge.gold { background: rgba(217,119,6,.16); color: #b45309; }
+.stage-mode-bigcard.active .stage-mode-badge { background: rgba(255,255,255,.2); color: #fff; }
+/* Soften the gold wash — a hint, not a wall */
+.stage-mode-bigcard.gold:not(.active) { background: rgba(251,191,36,.10); }
+.stage-light .stage-mode-bigcard.gold:not(.active) { background: #faf4e2; border-color: rgba(217,119,6,.4); }
