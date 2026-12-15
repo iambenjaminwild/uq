@@ -145,6 +145,8 @@ export interface StageSettings {
   missionsEnabled: boolean;
   /** Audience predictions & crowd-voted surprises */
   crowdGamesEnabled: boolean;
+  /** Short UI sounds on the TV for carousel moves, selections and errors */
+  uiSfxEnabled: boolean;
   /** Which engine plays songs from the shared queue: browser Stage, patched USDX, or auto */
   queueEngine: 'auto' | 'stage' | 'usdx';
   maxPlayers: number;
@@ -266,6 +268,8 @@ export interface StageCarouselState {
   songId: string | null;
   query: string;
   filter: 'all' | 'duets' | 'imported' | 'favorites';
+  genre: string;
+  decade: string;
   controlledBy: string | null;
   updatedAt: number;
 }
@@ -461,6 +465,7 @@ const DEFAULT_STAGE_SETTINGS: StageSettings = {
   micMonitorEnabled: false,
   micMonitorVolume: 0.65,
   songPreviewEnabled: true,
+  uiSfxEnabled: true,
   partyAwardsEnabled: true,
   audienceTwistsEnabled: true,
   surprisesEnabled: true,
@@ -578,6 +583,8 @@ export class StageRoom {
         songId: null,
         query: '',
         filter: 'all',
+        genre: '',
+        decade: '',
         controlledBy: null,
         updatedAt: Date.now(),
       },
@@ -939,6 +946,7 @@ export class StageRoom {
       this.state.settings.micMonitorVolume = Math.max(0, Math.min(1, patch.micMonitorVolume));
     }
     if (patch.songPreviewEnabled !== undefined) this.state.settings.songPreviewEnabled = !!patch.songPreviewEnabled;
+    if (patch.uiSfxEnabled !== undefined) this.state.settings.uiSfxEnabled = !!patch.uiSfxEnabled;
     if (patch.partyAwardsEnabled !== undefined) this.state.settings.partyAwardsEnabled = !!patch.partyAwardsEnabled;
     if (patch.audienceTwistsEnabled !== undefined) this.state.settings.audienceTwistsEnabled = !!patch.audienceTwistsEnabled;
     if (patch.surprisesEnabled !== undefined) this.state.settings.surprisesEnabled = !!patch.surprisesEnabled;

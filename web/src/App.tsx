@@ -4213,12 +4213,40 @@ function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) 
   const hasUpdate = !!(u && !u.upToDate && u.latest);
   const canInstall = hasUpdate && job?.state !== 'running' && job?.state !== 'needs-restart';
   const lockedByPin = pinSet && !isHost;
+  const [installClicked, setInstallClicked] = useState(false);
+  useEffect(() => {
+    if (installClicked && (u?.job || u?.error)) setInstallClicked(false);
+  }, [installClicked, u?.job, u?.error]); // eslint-disable-line react-hooks/exhaustive-deps
   const install = () => {
     setMsg('');
+    setInstallClicked(true);
     void api.installUpdate()
-      .then(r => { if (r.error && r.error !== 'already-running') setMsg(`Error: ${r.error}`); void load(true); })
-      .catch(e => setMsg(`Error: ${(e as Error).message}`));
+      .then(r => { if (r.error && r.error !== 'already-running') { setMsg(`Error: ${r.error}`); setInstallClicked(false); } void load(true); })
+      .catch(e => { setMsg(`Error: ${(e as Error).message}`); setInstallClicked(false); });
   };
+
+  if (installClicked || job?.state === 'running') {
+    return (
+      <div className="upd-panel">
+        <div className="upd-card upd-installing">
+          <div className="upd-icon"><i className="bi bi-arrow-repeat" /></div>
+          <div className="grow">
+            <strong>Installing {job?.version ?? u?.latest?.tag ?? 'update'}…</strong>
+            <span className="muted small">{job?.step || 'starting'}</span>
+            <div className="upd-bar"><div className="upd-bar-fill" style={{ width: `${jobPct}%` }} /></div>
+          </div>
+          <button type="button" className="btn small" onClick={() => setShowLog(v => !v)}>
+            <i className={`bi bi-chevron-${showLog ? 'up' : 'down'}`} /> Log
+          </button>
+        </div>
+        {showLog && job && job.log.length > 0 && (
+          <div ref={logRef} className="upd-log">
+            {job.log.join('\n')}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="upd-panel">
@@ -4288,18 +4316,8 @@ function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) 
         </div>
       )}
 
-      {job && (job.state === 'running' || job.state === 'needs-restart' || job.state === 'error') && (
+      {job && (job.state === 'needs-restart' || job.state === 'error') && (
         <div className="upd-card">
-          {job.state === 'running' && (
-            <>
-              <div className="upd-icon"><i className="bi bi-arrow-repeat" /></div>
-              <div className="grow">
-                <strong>Installing {job.version ?? u?.latest?.tag ?? 'update'}…</strong>
-                <span className="muted small">{job.step || 'starting'}</span>
-                <div className="upd-bar"><div className="upd-bar-fill" style={{ width: `${jobPct}%` }} /></div>
-              </div>
-            </>
-          )}
           {job.state === 'needs-restart' && (
             <>
               <div className="upd-icon ok"><i className="bi bi-check-lg" /></div>

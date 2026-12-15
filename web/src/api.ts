@@ -455,6 +455,7 @@ export interface StageSettings {
   micMonitorEnabled: boolean;
   micMonitorVolume: number;
   songPreviewEnabled: boolean;
+  uiSfxEnabled?: boolean;
   partyAwardsEnabled: boolean;
   audienceTwistsEnabled: boolean;
   surprisesEnabled: boolean;
@@ -577,6 +578,8 @@ export interface StageCarouselState {
   songId: string | null;
   query: string;
   filter: 'all' | 'duets' | 'imported' | 'favorites';
+  genre: string;
+  decade: string;
   controlledBy: string | null;
   updatedAt: number;
 }

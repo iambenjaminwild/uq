@@ -5762,6 +5762,8 @@ app.post('/api/stage/carousel', (req, res) => {
     ...(b.songId !== undefined ? { songId: b.songId ? String(b.songId) : null } : {}),
     ...(typeof b.query === 'string' ? { query: b.query.slice(0, 80) } : {}),
     ...(['all', 'duets', 'imported', 'favorites'].includes(b.filter) ? { filter: b.filter } : {}),
+    ...(typeof b.genre === 'string' ? { genre: b.genre.slice(0, 40) } : {}),
+    ...(typeof b.decade === 'string' ? { decade: b.decade.slice(0, 10) } : {}),
     ...(b.controlledBy !== undefined ? { controlledBy: b.controlledBy ? String(b.controlledBy).slice(0, 30) : null } : {}),
   }));
 });
@@ -6085,12 +6087,14 @@ io.on('connection', socket => {
   });
 
   // UQ Stage: live carousel glide from phone to TV without HTTP roundtrip lag
-  socket.on('stage:carousel', (patch: { songId?: string | null; query?: string; filter?: 'all' | 'duets' | 'imported' | 'favorites'; controlledBy?: string | null }) => {
+  socket.on('stage:carousel', (patch: { songId?: string | null; query?: string; filter?: 'all' | 'duets' | 'imported' | 'favorites'; genre?: string; decade?: string; controlledBy?: string | null }) => {
     if (!patch || typeof patch !== 'object') return;
     stageRoom.updateCarousel({
       ...(patch.songId !== undefined ? { songId: patch.songId ? String(patch.songId) : null } : {}),
       ...(typeof patch.query === 'string' ? { query: patch.query.slice(0, 80) } : {}),
       ...(['all', 'duets', 'imported', 'favorites'].includes(String(patch.filter)) ? { filter: patch.filter } : {}),
+      ...(typeof patch.genre === 'string' ? { genre: patch.genre.slice(0, 40) } : {}),
+      ...(typeof patch.decade === 'string' ? { decade: patch.decade.slice(0, 10) } : {}),
       ...(patch.controlledBy !== undefined ? { controlledBy: patch.controlledBy ? String(patch.controlledBy).slice(0, 30) : null } : {}),
     });
   });

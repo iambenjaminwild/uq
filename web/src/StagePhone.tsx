@@ -359,6 +359,15 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     }
   }, [singerPool, stage?.mode, me?.id, singer1Id, singer2Id]);
 
+  // "Your turn!" buzz when the singer rotation lands on me during song select
+  const yourTurnBuzzed = useRef<string | null>(null);
+  useEffect(() => {
+    if (stage?.phase !== 'select' || !me?.id || singer1Id !== me.id) return;
+    if (yourTurnBuzzed.current === me.id) return;
+    yourTurnBuzzed.current = me.id;
+    try { navigator.vibrate?.([120, 60, 120]); } catch { /* ignore */ }
+  }, [stage?.phase, singer1Id, me?.id]);
+
   // Auto-rotate singers after each song — keeps the phone in step with the TV's rotation
   useEffect(() => {
     if (stage?.phase !== 'results' || !stage.settings.modeOptions?.singing.autoRotate) return;

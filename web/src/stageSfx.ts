@@ -40,6 +40,17 @@ function tone(
 }
 
 /** Cheerful two-note pop when a player joins the lobby — the fun Jackbox moment. */
+/** Tiny UI tick — carousel move / confirm / error. Distinct short tones, quiet by design. */
+export function playUiTick(kind: 'move' | 'select' | 'error' | 'back') {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  if (kind === 'move') tone(ctx, 880, t, 0.05, 0.06, 'square');
+  else if (kind === 'select') { tone(ctx, 659.25, t, 0.1, 0.1, 'triangle'); tone(ctx, 987.77, t + 0.05, 0.14, 0.09, 'triangle'); }
+  else if (kind === 'back') tone(ctx, 523.25, t, 0.08, 0.07, 'triangle');
+  else { tone(ctx, 196, t, 0.16, 0.1, 'sawtooth'); tone(ctx, 155.56, t + 0.05, 0.2, 0.08, 'sawtooth'); }
+}
+
 export function playJoinPop() {
   const ctx = getCtx();
   if (!ctx) return;

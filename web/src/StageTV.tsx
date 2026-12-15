@@ -35,7 +35,7 @@ import {
   TONY_QUIPS,
   uqLiveTonyLine,
 } from './stageNarrator';
-import { playAwardFanfare, playCalibrationClick, playCountdownTick, playJoinPop, playResultsFanfare, playTriviaReveal } from './stageSfx';
+import { playAwardFanfare, playCalibrationClick, playCountdownTick, playJoinPop, playResultsFanfare, playTriviaReveal, playUiTick } from './stageSfx';
 import { StageSingingCanvas } from './StageSingingCanvas';
 import { StageUqLive } from './StageUqLive';
 import QRCode from 'qrcode';
@@ -317,6 +317,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [carouselVidErr, setCarouselVidErr] = useState(false);
   const [resultsRevealT, setResultsRevealT] = useState(1); // 0→1 count-up for the results screen
   const [previewMuted, setPreviewMuted] = useState(false);
+  const tvSearchTimer = useRef<number | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const introSeen = !!stage?.introSeen;
 
@@ -944,22 +945,30 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     return () => window.clearInterval(t);
   }, [showMicSetup, micActive]);
 
-  // Filtered playable library for the TV 3D Carousel
+  // Filtered playable library for the TV 3D Carousel — A–Z sorted so the rail & position mean something
   const playableSongs = useMemo(() => {
     const base = dedupeSongs(songs.filter(songPlayable));
+    base.sort((a, b) => cleanName(a.selectTitle).localeCompare(cleanName(b.selectTitle)) || cleanName(a.artist).localeCompare(cleanName(b.artist)));
     if (!stage) return base;
     const f = stage.carousel.filter;
     const q = stage.carousel.query.trim().toLowerCase();
+    const g = stage.carousel.genre ?? '';
+    const dec = stage.carousel.decade ?? '';
     return base.filter(s => {
       if (f === 'duets' && !s.duetAvailable) return false;
       if (f === 'imported' && !s.tags.some(t => t.toLowerCase() === 'imported')) return false;
+      if (g && s.genre !== g) return false;
+      if (dec) {
+        const y = parseInt(s.year || '', 10);
+        if (!Number.isFinite(y) || `${Math.floor(y / 10) * 10}s` !== dec) return false;
+      }
       if (q) {
         const hay = `${s.title} ${s.artist} ${s.album} ${s.genre}`.toLowerCase();
         if (!q.split(/\s+/).every(term => hay.includes(term))) return false;
       }
       return true;
     });
-  }, [songs, stage?.carousel.filter, stage?.carousel.query]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [songs, stage?.carousel.filter, stage?.carousel.query, stage?.carousel.genre, stage?.carousel.decade]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lastCarouselIdxRef = useRef(0);
   const carouselIdx = useMemo(() => {
@@ -974,6 +983,97 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   }, [playableSongs, stage?.carousel.songId]);
 
   const frontSong = playableSongs[carouselIdx] ?? null;
+
+  // Recently-sung / best-score stats per song for the select screen
+  const [songHistory, setSongHistory] = useState<Map<string, { best: number; bestBy: string; lastBy: string; plays: number }>>(new Map());
+  useEffect(() => {
+    void api.history().then(r => {
+      const m = new Map<string, { best: number; bestBy: string; lastBy: string; plays: number }>();
+      for (const e of r.entries) {
+        if (!e.songId) continue;
+        const cur = m.get(e.songId) ?? { best: 0, bestBy: '', lastBy: '', plays: 0 };
+        cur.plays += 1;
+        if ((e.score ?? 0) > cur.best) { cur.best = e.score ?? 0; cur.bestBy = e.singer; }
+        if (e.singer) cur.lastBy = e.singer;
+        m.set(e.songId, cur);
+      }
+      setSongHistory(m);
+    }).catch(() => {});
+  }, []);
+
+  const frontHist = frontSong
+    ? (frontSong.variantIds.map(v => songHistory.get(v)).find(Boolean) ?? null)
+    : null;
+
+  // A–Z jump rail — first index per leading letter of the sorted list
+  const azRail = useMemo(() => {
+    const m = new Map<string, number>();
+    playableSongs.forEach((sg, i) => {
+      const ch = (sg.selectTitle[0] ?? '#').toUpperCase();
+      const key = /[A-Z]/.test(ch) ? ch : '#';
+      if (!m.has(key)) m.set(key, i);
+    });
+    return m;
+  }, [playableSongs]);
+
+  // Song preview playback state for the progress bar + pulsing cover
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [previewProg, setPreviewProg] = useState(0);
+  useEffect(() => {
+    const a = previewAudioRef.current;
+    if (!a) return;
+    const onPlay = () => setPreviewPlaying(true);
+    const onPause = () => { setPreviewPlaying(false); setPreviewProg(0); };
+    const onTime = () => setPreviewProg(a.duration ? a.currentTime / a.duration : 0);
+    a.addEventListener('play', onPlay);
+    a.addEventListener('pause', onPause);
+    a.addEventListener('timeupdate', onTime);
+    return () => { a.removeEventListener('play', onPlay); a.removeEventListener('pause', onPause); a.removeEventListener('timeupdate', onTime); };
+  }, []);
+
+  // Short UI sfx — carousel move tick (skipped for the first focus) gated by setting
+  const uiSfxOn = stage?.settings?.uiSfxEnabled !== false;
+  const lastTickIdx = useRef(-1);
+  useEffect(() => {
+    if (!uiSfxOn || stage?.phase !== 'select') { lastTickIdx.current = carouselIdx; return; }
+    if (lastTickIdx.current !== -1 && lastTickIdx.current !== carouselIdx) playUiTick('move');
+    lastTickIdx.current = carouselIdx;
+  }, [carouselIdx, stage?.phase, uiSfxOn]);
+
+  // Hold-to-accelerate carousel stepping (press-and-hold the arrows or a remote)
+  const holdTimer = useRef<number | null>(null);
+  const stopHoldStep = () => { if (holdTimer.current != null) { window.clearTimeout(holdTimer.current); holdTimer.current = null; } };
+  const stepCarousel = useCallback((dir: 1 | -1) => {
+    if (!playableSongs.length) return;
+    const next = playableSongs[(carouselIdx + dir + playableSongs.length) % playableSongs.length];
+    if (next) getSocket().emit('stage:carousel', { songId: next.id, controlledBy: 'TV' });
+  }, [playableSongs, carouselIdx]);
+  const startHoldStep = useCallback((dir: 1 | -1) => {
+    stopHoldStep();
+    stepCarousel(dir);
+    let n = 0;
+    const tick = () => {
+      n += 1;
+      stepCarousel(dir);
+      // Accelerate: 320ms → 90ms as you hold
+      holdTimer.current = window.setTimeout(tick, Math.max(90, 320 - n * 40));
+    };
+    holdTimer.current = window.setTimeout(tick, 380);
+  }, [stepCarousel]);
+
+  const jumpToLetter = (letter: string) => {
+    const idx = azRail.get(letter);
+    if (idx === undefined) return;
+    const sg = playableSongs[idx];
+    if (sg) getSocket().emit('stage:carousel', { songId: sg.id, controlledBy: 'TV' });
+  };
+
+  const surprisePick = () => {
+    if (!playableSongs.length) return;
+    const sg = playableSongs[Math.floor(Math.random() * playableSongs.length)];
+    getSocket().emit('stage:carousel', { songId: sg.id, controlledBy: 'TV' });
+    playUiTick('select');
+  };
 
   useEffect(() => {
     setCarouselVidCompat(false);
@@ -1321,6 +1421,27 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   };
 
   const [modeOpts, setModeOpts] = useState<ModeOptionsTab | null>(null);
+
+  // Esc / remote-BACK: close overlays first, then step back through the flow
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showSettingsModal) { setShowSettingsModal(false); return; }
+      if (showMicSetup) { setShowMicSetup(false); return; }
+      if (modeOpts) { setModeOpts(null); return; }
+      if (headerMenuOpen) { setHeaderMenuOpen(false); return; }
+      if (showCalibration) { setCalRunning(false); setShowCalibration(false); return; }
+      if (!stage) return;
+      if (stage.phase === 'select') { void api.stagePhase('mode-select'); playUiTick('back'); }
+      else if (stage.phase === 'mode-select' || stage.phase === 'minigame-pick') {
+        void api.stagePhase(stage.playStyle === 'manual' ? 'menu' : 'lobby');
+        playUiTick('back');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [stage?.phase, stage?.playStyle, showSettingsModal, showMicSetup, modeOpts, headerMenuOpen, showCalibration]); // eslint-disable-line react-hooks/exhaustive-deps
+
 
   // Auto-rotate singers: line up the next active player after each song's results
   useEffect(() => {
@@ -2496,13 +2617,26 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             <div className="stage-mode-banner">
               <button
                 type="button"
+                className="stage-hdr-btn"
+                title="Back to game modes"
+                onClick={() => void api.stagePhase('mode-select')}
+              >
+                <i className="bi bi-arrow-left" /> Back
+              </button>
+              <span className="stage-steps muted" aria-hidden="true">
+                Lobby <i className="bi bi-chevron-right" /> Mode <i className="bi bi-chevron-right" /> <strong>Song</strong> <i className="bi bi-chevron-right" /> Sing
+              </span>
+              <button
+                type="button"
                 className="stage-chip active"
                 title="Change game mode"
                 onClick={() => void api.stagePhase('mode-select')}
               >
                 {MODE_CARDS.find(m => m.id === stage.mode)?.name ?? 'One at a Time (Solos)'} ▾
               </button>
-              <span className="stage-chip">{stage.difficulty.toUpperCase()}</span>
+              <span className="stage-chip stage-diff-labeled">
+                <span className="stage-diff-chip-label">Difficulty</span> {stage.difficulty[0].toUpperCase() + stage.difficulty.slice(1)}
+              </span>
               {activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2 && (
                 <span className="stage-chip active" style={{ background: 'linear-gradient(135deg,#f59e0b,#ec4899)', color: '#fff', border: 'none' }}>
                   🏆 Match: {activeTournamentMatch.p1.name} vs {activeTournamentMatch.p2.name}
@@ -2510,6 +2644,12 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               )}
               {stage.carousel.filter !== 'all' && (
                 <span className="stage-chip active">Filter: {stage.carousel.filter}</span>
+              )}
+              {!!stage.carousel.genre && (
+                <span className="stage-chip active">Genre: {stage.carousel.genre}</span>
+              )}
+              {!!stage.carousel.decade && (
+                <span className="stage-chip active">Decade: {stage.carousel.decade}</span>
               )}
               {stage.carousel.query && (
                 <span className="stage-chip active">Search: “{stage.carousel.query}”</span>
@@ -2527,6 +2667,35 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               )}
             </div>
             <div className="stage-select-right-ctrls">
+              <input
+                type="search"
+                className="stage-select-search"
+                placeholder="Search on TV…"
+                defaultValue={stage.carousel.query}
+                onChange={e => {
+                  const v = e.target.value;
+                  if (tvSearchTimer.current != null) window.clearTimeout(tvSearchTimer.current);
+                  tvSearchTimer.current = window.setTimeout(() => void api.stageCarousel({ query: v }), 400);
+                }}
+              />
+              <select
+                className="stage-select-filter"
+                value={stage.carousel.genre}
+                onChange={e => void api.stageCarousel({ genre: e.target.value })}
+                aria-label="Filter by genre"
+              >
+                <option value="">All genres</option>
+                {[...new Set(playableSongs.map(sg => sg.genre).filter(Boolean))].sort().map(g => <option key={g} value={g}>{g}</option>)}
+              </select>
+              <select
+                className="stage-select-filter"
+                value={stage.carousel.decade}
+                onChange={e => void api.stageCarousel({ decade: e.target.value })}
+                aria-label="Filter by decade"
+              >
+                <option value="">All decades</option>
+                {[...new Set(playableSongs.map(sg => parseInt(sg.year || '', 10)).filter(y => Number.isFinite(y)).map(y => `${Math.floor(y / 10) * 10}s`))].sort().map(d => <option key={d} value={d}>{d}</option>)}
+              </select>
               <button
                 type="button"
                 className={`stage-hdr-btn${!previewMuted && stage.settings.songPreviewEnabled ? ' active' : ''}`}
@@ -2535,6 +2704,15 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               >
                 <i className={`bi ${previewMuted || !stage.settings.songPreviewEnabled ? 'bi-volume-mute-fill' : 'bi-volume-up-fill'}`} />
                 Preview
+              </button>
+              <button
+                type="button"
+                className="stage-hdr-btn"
+                title="Jump to a random song"
+                disabled={playableSongs.length === 0}
+                onClick={surprisePick}
+              >
+                <i className="bi bi-shuffle" />
               </button>
               <button
                 type="button"
@@ -2551,9 +2729,66 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   ? <>Controlled by <strong>{stage.carousel.controlledBy}</strong></>
                   : stage.playStyle === 'manual'
                     ? <>Use arrows or click a card</>
-                    : <>Browse on phone · Room <strong>{stage.code}</strong></>}
+                    : <>Browse on phone</>}
               </div>
             </div>
+          </div>
+
+          <div className="stage-shelf-row" role="toolbar" aria-label="Quick shelves">
+            <button
+              type="button"
+              className="stage-shelf-chip"
+              disabled={songHistory.size === 0}
+              title="Jump to the last song sung tonight"
+              onClick={() => {
+                const recent = playableSongs.find(sg => sg.variantIds.some(v => songHistory.has(v)));
+                if (recent) getSocket().emit('stage:carousel', { songId: recent.id, controlledBy: 'TV' });
+              }}
+            >
+              <i className="bi bi-clock-history" /> Recently Sung
+            </button>
+            <button
+              type="button"
+              className="stage-shelf-chip"
+              disabled={songHistory.size === 0}
+              title="Jump to the crowd's most-played song"
+              onClick={() => {
+                let best: { id: string; plays: number } | null = null;
+                for (const sg of playableSongs) {
+                  const plays = sg.variantIds.reduce((n, v) => n + (songHistory.get(v)?.plays ?? 0), 0);
+                  if (plays > (best?.plays ?? 0)) best = { id: sg.id, plays };
+                }
+                if (best) getSocket().emit('stage:carousel', { songId: best.id, controlledBy: 'TV' });
+              }}
+            >
+              <i className="bi bi-heart-fill" /> Crowd Favourite
+            </button>
+            <button
+              type="button"
+              className="stage-shelf-chip"
+              disabled={playableSongs.length === 0 || tonyPickSpinning}
+              title="Tony spins through the library and picks a surprise song"
+              onClick={narratorPickSong}
+            >
+              🎙️ Tony&apos;s Pick
+            </button>
+            <button
+              type="button"
+              className={`stage-shelf-chip${stage.carousel.filter === 'duets' ? ' active' : ''}`}
+              title="Show only songs with a duet chart"
+              onClick={() => void api.stageCarousel({ filter: stage.carousel.filter === 'duets' ? 'all' : 'duets' })}
+            >
+              <i className="bi bi-people-fill" /> Duets
+            </button>
+            <button
+              type="button"
+              className="stage-shelf-chip"
+              disabled={playableSongs.length === 0}
+              title="Jump to a random song"
+              onClick={surprisePick}
+            >
+              <i className="bi bi-shuffle" /> Surprise Me
+            </button>
           </div>
 
           {playableSongs.length === 0 ? (
@@ -2566,7 +2801,13 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             <div className="stage-carousel-wrap">
               <div className="stage-carousel-track">
                 {playableSongs.map((s, idx) => {
-                  const offset = idx - carouselIdx;
+                  const n = playableSongs.length;
+                  let offset = idx - carouselIdx;
+                  // Wrap-around: at the ends, the far side folds in so it feels infinite
+                  if (n > 9) {
+                    const half = Math.floor(n / 2);
+                    offset = ((offset % n) + n + half) % n - half;
+                  }
                   if (Math.abs(offset) > 4) return null;
                   const cov = s.hasCover ? mediaUrl(s.id, 'cover') : null;
                   const isFront = offset === 0;
@@ -2575,7 +2816,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   return (
                     <div
                       key={s.id}
-                      className={`stage-c-card${isFront ? ' front' : ''}`}
+                      className={`stage-c-card${isFront ? ' front' : ''}${isFront && previewPlaying ? ' previewing' : ''}`}
                       style={{
                         '--o': offset,
                         '--a': Math.abs(offset),
@@ -2615,6 +2856,27 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 })}
               </div>
 
+              {azRail.size > 2 && (
+                <div className="stage-az-rail" role="navigation" aria-label="Jump by letter">
+                  {[...azRail.keys()].map(ch => {
+                    const idx = azRail.get(ch) ?? 0;
+                    const sg = playableSongs[idx];
+                    const on = sg && carouselIdx === idx;
+                    return (
+                      <button
+                        key={ch}
+                        type="button"
+                        className={on ? 'on' : ''}
+                        title={`Jump to “${ch}”`}
+                        onClick={() => jumpToLetter(ch)}
+                      >
+                        {ch}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               {frontSong && (
                 <div className="stage-front-meta">
                   <h2>
@@ -2628,14 +2890,42 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     )}
                   </div>
 
+                  <div className="stage-front-facts">
+                    {frontSong.lengthMs != null && frontSong.lengthMs > 0 && (
+                      <span><i className="bi bi-clock" /> {Math.floor(frontSong.lengthMs / 60000)}:{String(Math.round((frontSong.lengthMs % 60000) / 1000)).padStart(2, '0')}</span>
+                    )}
+                    {frontSong.difficulty != null && (
+                      <span title="Chart difficulty"><i className="bi bi-speedometer2" /> {'★'.repeat(Math.max(1, Math.min(5, Math.round(frontSong.difficulty))))}</span>
+                    )}
+                    {frontSong.duetAvailable && <span className="stage-fact-duet"><i className="bi bi-people-fill" /> Duet</span>}
+                    {frontHist && frontHist.best > 0 && (
+                      <span title={`Best score: ${frontHist.bestBy}`}><i className="bi bi-trophy-fill" /> {frontHist.best.toLocaleString()} · {frontHist.bestBy}</span>
+                    )}
+                    {frontHist?.lastBy && frontHist.lastBy !== frontHist.bestBy && (
+                      <span className="muted"><i className="bi bi-person" /> last: {frontHist.lastBy}</span>
+                    )}
+                  </div>
+
+                  {previewPlaying && (
+                    <div className="stage-preview-bar" role="button" tabIndex={0}
+                      title="Stop the preview"
+                      onClick={() => { previewAudioRef.current?.pause(); }}
+                      onKeyDown={e => { if (e.key === 'Enter') previewAudioRef.current?.pause(); }}>
+                      <i className="bi bi-stop-fill" />
+                      <div className="stage-preview-track"><div className="stage-preview-fill" style={{ width: `${previewProg * 100}%` }} /></div>
+                      <span>Previewing</span>
+                    </div>
+                  )}
+
                   <div className="stage-front-actions">
                     <button
                       type="button"
                       className="stage-ctrl-btn"
-                      onClick={() => {
-                        const prev = playableSongs[(carouselIdx - 1 + playableSongs.length) % playableSongs.length];
-                        if (prev) getSocket().emit('stage:carousel', { songId: prev.id, controlledBy: 'TV' });
-                      }}
+                      title="Previous — hold to scan faster"
+                      onPointerDown={() => startHoldStep(-1)}
+                      onPointerUp={stopHoldStep}
+                      onPointerLeave={stopHoldStep}
+                      onPointerCancel={stopHoldStep}
                     >
                       <i className="bi bi-chevron-left" />
                     </button>
@@ -2663,10 +2953,11 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     <button
                       type="button"
                       className="stage-ctrl-btn"
-                      onClick={() => {
-                        const next = playableSongs[(carouselIdx + 1) % playableSongs.length];
-                        if (next) getSocket().emit('stage:carousel', { songId: next.id, controlledBy: 'TV' });
-                      }}
+                      title="Next — hold to scan faster"
+                      onPointerDown={() => startHoldStep(1)}
+                      onPointerUp={stopHoldStep}
+                      onPointerLeave={stopHoldStep}
+                      onPointerCancel={stopHoldStep}
                     >
                       <i className="bi bi-chevron-right" />
                     </button>
@@ -2717,8 +3008,24 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     </div>
                   )}
 
-                  <div className="muted small" style={{ marginTop: 6 }}>
-                    {carouselIdx + 1} / {playableSongs.length} · Tap on phone or TV to sing
+                  <div className="stage-carousel-scrub" role="slider" aria-label="Song position"
+                    aria-valuemin={1} aria-valuemax={playableSongs.length} aria-valuenow={carouselIdx + 1}
+                    tabIndex={0}
+                    onClick={e => {
+                      const r = e.currentTarget.getBoundingClientRect();
+                      const ratio = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+                      const i = Math.round(ratio * (playableSongs.length - 1));
+                      const sg = playableSongs[i];
+                      if (sg) getSocket().emit('stage:carousel', { songId: sg.id, controlledBy: 'TV' });
+                    }}
+                    onKeyDown={e => { if (e.key === 'ArrowLeft') stepCarousel(-1); if (e.key === 'ArrowRight') stepCarousel(1); }}>
+                    <div className="stage-scrub-track">
+                      <div className="stage-scrub-fill" style={{ left: `${(carouselIdx / Math.max(1, playableSongs.length - 1)) * 100}%` }} />
+                    </div>
+                    <span className="stage-scrub-label">{carouselIdx + 1} / {playableSongs.length}</span>
+                  </div>
+                  <div className="muted small" style={{ marginTop: 4 }}>
+                    Tap on phone or TV to sing · 🎙️ Tony&apos;s Pick lets the host surprise you
                   </div>
                 </div>
               )}
@@ -3913,6 +4220,18 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       type="checkbox"
                       checked={stage.settings.songPreviewEnabled}
                       onChange={e => void api.stageSettings({ songPreviewEnabled: e.target.checked })}
+                    />
+                  </label>
+
+                  <label className="setting-row toggle">
+                    <div>
+                      <strong>TV Interface Sounds</strong>
+                      <div className="muted small">Short ticks for carousel moves, selections and errors</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={stage.settings.uiSfxEnabled !== false}
+                      onChange={e => void api.stageSettings({ uiSfxEnabled: e.target.checked })}
                     />
                   </label>
                 </div>
