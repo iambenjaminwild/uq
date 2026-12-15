@@ -2177,7 +2177,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     onClick={() => void api.stageModeVoteStart(15)}
                     title="Everyone picks a mode on their phone — majority wins"
                   >
-                    <i className="bi bi-ballot-fill" /> Let Phones Vote
+                    <i className="bi bi-ballot-fill" /> Let Phones Vote <i className="bi bi-arrow-right" />
                   </button>
                 )}
               </div>
