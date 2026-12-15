@@ -258,6 +258,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [engineErr, setEngineErr] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
   const [uqLaunchOpen, setUqLaunchOpen] = useState(false);
+  const countdownStartRef = useRef<number | null>(null);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [songFilterOpen, setSongFilterOpen] = useState(false);
 
@@ -820,6 +821,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
 
   // 2-Stage Song Start: Animated Spotlight Intro (Tony Treble speaks uninterrupted) -> 3-2-1 Countdown SFX
+  if (stage?.phase !== 'countdown') countdownStartRef.current = null;
   const countdownNum = stage?.countdownEndsAt
     ? Math.max(1, Math.ceil((stage.countdownEndsAt - nowMs) / 1000))
     : 3;
@@ -3301,66 +3303,90 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         const isIntroStage = countdownNum > 3;
         const isVs = stage.mode === 'duel' || stage.mode === 'battle' || !!stage.tournament;
         const isSplit = !isVs && !!playingSong.duet && stage.activeSingers.length > 1;
+        if (stage.countdownEndsAt && countdownStartRef.current == null) {
+          countdownStartRef.current = stage.countdownEndsAt - nowMs;
+        }
+        const countTotal = countdownStartRef.current ?? 1;
+        const countFrac = stage.countdownEndsAt
+          ? Math.max(0, Math.min(1, (stage.countdownEndsAt - nowMs) / countTotal))
+          : 0;
         return (
           <main className="stage-countdown-wrap">
             {playingSong.hasCover && (
               <div className="stage-countdown-bg" style={{ backgroundImage: `url("${mediaUrl(playingSong.id, 'cover')}")` }} />
             )}
             <div className={`stage-countdown-card${isIntroStage ? ' intro-stage' : ''}${stage.activeMiniGame === 'medley' ? ' medley-swap' : ''}`}>
-              <div className="stage-eyebrow">
-                {stage.activeMiniGame === 'medley' && stage.medley
-                  ? `⚡ MEDLEY BLITZ · TRACK ${stage.medley.index + 1} OF ${stage.medley.total}`
-                  : stage.activeMiniGame === 'finish-lyric' && stage.finishLyric
-                    ? `🎶 FINISH THE LYRIC · SONG ${stage.finishLyric.index + 1} OF ${stage.finishLyric.total}`
-                  : isIntroStage
-                    ? (isVs ? '⚔️ HEAD-TO-HEAD SHOWDOWN' : isSplit ? '👥 DUET SPOTLIGHT' : '🎤 NOW TAKING THE STAGE')
-                    : 'GET READY TO SING'}
+              <div className="stage-countdown-left">
+                {playingSong.hasCover && (
+                  <img src={mediaUrl(playingSong.id, 'cover')} alt="" className="stage-countdown-cover" />
+                )}
+                <div className="stage-countdown-info">
+                  <div className="stage-eyebrow">UP NEXT</div>
+                  <h1>{playingSong.title}</h1>
+                  <div className="stage-countdown-artist">
+                    {playingSong.artist}
+                    {[playingSong.year, playingSong.genre].filter(Boolean).length > 0 && (
+                      <span> · {[playingSong.year, playingSong.genre].filter(Boolean).join(' · ')}</span>
+                    )}
+                  </div>
+                  <div className="stage-eyebrow stage-countdown-context">
+                    {stage.activeMiniGame === 'medley' && stage.medley
+                      ? `⚡ MEDLEY BLITZ · TRACK ${stage.medley.index + 1} OF ${stage.medley.total}`
+                      : stage.activeMiniGame === 'finish-lyric' && stage.finishLyric
+                        ? `🎶 FINISH THE LYRIC · SONG ${stage.finishLyric.index + 1} OF ${stage.finishLyric.total}`
+                      : isIntroStage
+                        ? (isVs ? '⚔️ HEAD-TO-HEAD SHOWDOWN' : isSplit ? '👥 DUET SPOTLIGHT' : '🎤 NOW TAKING THE STAGE')
+                        : 'GET READY TO SING'}
+                  </div>
+                  {stage.songRecord && (
+                    <div className="stage-record-callout">
+                      🏆 Beat <strong>{stage.songRecord.playerName}&apos;s</strong> Stage Record:{' '}
+                      <span>{stage.songRecord.score.toLocaleString()}</span>!
+                    </div>
+                  )}
+                  <div className="stage-countdown-singers">
+                    {stage.activeSingers.map((s, i) => (
+                      <span key={s.playerId} style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                        {i === 1 && isVs && <span className="stage-countdown-vs">VS</span>}
+                        <span className="stage-singer-chip" style={{ '--pcol': s.color } as React.CSSProperties}>
+                          <StageAvatar name={s.name} avatar={s.avatar} avatarUrl={s.avatarUrl} avatarFrame={s.avatarFrame} size="sm" />
+                          {s.name}
+                          {isSplit && <em>P{s.part}</em>}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                  {stage.predictions && (
+                    <div className="stage-mission-tease predict">
+                      🔮 Crowd: {stage.predictions.kind === 'winner' ? 'who wins?' : `over or under ${stage.predictions.line.toLocaleString()}?`} Call it on your phones · {stage.predictions.picks.length} in
+                    </div>
+                  )}
+                  {!!stage.missions?.length && (
+                    <div className="stage-mission-tease">
+                      🤫 Secret missions sent to {stage.missions.length === 1 ? '1 phone' : `${stage.missions.length} phones`} — revealed after the song!
+                    </div>
+                  )}
+                </div>
               </div>
-              {playingSong.hasCover && (
-                <img src={mediaUrl(playingSong.id, 'cover')} alt="" className="stage-countdown-cover" />
-              )}
-              <h1>{playingSong.title}</h1>
-              <div className="stage-countdown-artist">{playingSong.artist}</div>
-              {stage.songRecord && (
-                <div className="stage-record-callout">
-                  🏆 Beat <strong>{stage.songRecord.playerName}&apos;s</strong> Stage Record:{' '}
-                  <span>{stage.songRecord.score.toLocaleString()}</span>!
-                </div>
-              )}
-              <div className="stage-countdown-singers">
-                {stage.activeSingers.map((s, i) => (
-                  <span key={s.playerId} style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-                    {i === 1 && isVs && <span className="stage-countdown-vs">VS</span>}
-                    <span className="stage-singer-chip" style={{ '--pcol': s.color } as React.CSSProperties}>
-                      <StageAvatar name={s.name} avatar={s.avatar} avatarUrl={s.avatarUrl} avatarFrame={s.avatarFrame} size="sm" />
-                      {s.name}
-                      {isSplit && <em>P{s.part}</em>}
-                    </span>
-                  </span>
-                ))}
-              </div>
-              {stage.predictions && (
-                <div className="stage-mission-tease predict">
-                  🔮 Crowd: {stage.predictions.kind === 'winner' ? 'who wins?' : `over or under ${stage.predictions.line.toLocaleString()}?`} Call it on your phones · {stage.predictions.picks.length} in
-                </div>
-              )}
-              {!!stage.missions?.length && (
-                <div className="stage-mission-tease">
-                  🤫 Secret missions sent to {stage.missions.length === 1 ? '1 phone' : `${stage.missions.length} phones`} — revealed after the song!
-                </div>
-              )}
-              {isIntroStage ? (
+              <div className="stage-countdown-divider" aria-hidden="true" />
+              <div className="stage-countdown-right">
+                <div className="stage-eyebrow">SONG STARTS IN</div>
+                {isIntroStage ? (
+                  <div className="stage-countdown-ring" style={{ '--f': `${countFrac * 100}%` } as React.CSSProperties}>
+                    <div key={countdownNum} className="stage-countdown-num animated">{countdownNum}</div>
+                  </div>
+                ) : (
+                  <div className="stage-countdown-ring" style={{ '--f': `${countFrac * 100}%` } as React.CSSProperties}>
+                    <div key={countdownNum} className="stage-countdown-num animated">{countdownNum}</div>
+                  </div>
+                )}
                 <div className="stage-intro-spotlight-bar">
                   <div className="stage-intro-eq" aria-hidden="true">
                     <span /><span /><span /><span /><span />
                   </div>
-                  <span>Grab your mic — starting in {countdownNum}s</span>
+                  <span>Grab your mic!</span>
                 </div>
-              ) : (
-                <div className="stage-countdown-ring">
-                  <div key={countdownNum} className="stage-countdown-num animated">{countdownNum}</div>
-                </div>
-              )}
+              </div>
             </div>
           </main>
         );
