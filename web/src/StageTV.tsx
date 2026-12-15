@@ -35,9 +35,10 @@ import {
   TONY_QUIPS,
   uqLiveTonyLine,
 } from './stageNarrator';
-import { playAwardFanfare, playCalibrationClick, playCountdownTick, playResultsFanfare, playTriviaReveal } from './stageSfx';
+import { playAwardFanfare, playCalibrationClick, playCountdownTick, playJoinPop, playResultsFanfare, playTriviaReveal } from './stageSfx';
 import { StageSingingCanvas } from './StageSingingCanvas';
 import { StageUqLive } from './StageUqLive';
+import QRCode from 'qrcode';
 import { ModeOptionsDrawer, type ModeOptionsTab } from './StageModeOptions';
 import { dedupeSongs, songPlayable } from './stageSongs';
 
@@ -45,18 +46,20 @@ interface ModeCardDef {
   id: StageMode;
   name: string;
   desc: string;
+  tagline: string;
   playersLabel: string;
   accent: string;
+  badge?: string;
   soon?: boolean;
 }
 
 const MODE_CARDS: ModeCardDef[] = [
-  { id: 'karaoke', name: 'One at a Time (Solos)', desc: 'Classic solo spotlight with live pitch bars & audience reactions', playersLabel: '1–8 Players · + Audience', accent: '#ec4899' },
-  { id: 'duets', name: 'Duets Only', desc: 'Split P1 / P2 / Both vocal lanes with turn alerts', playersLabel: '2–8 Players · + Audience', accent: '#38bdf8' },
-  { id: 'duel', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes on any song — crown the winner', playersLabel: '2–8 Players · + Audience', accent: '#f59e0b' },
-  { id: 'battle', name: 'Song Battles', desc: 'Audience Song Vote showdowns & elimination Tournament Brackets', playersLabel: '2–8 Players · + Audience', accent: '#a855f7' },
-  { id: 'minigames', name: 'Party Mini-Games', desc: 'Trivia Blitz, Finish the Lyric, Medley Blitz, Pass-the-Mic & Blind Bars!', playersLabel: '1–12 Players · + Audience', accent: '#10b981' },
-  { id: 'uqlive', name: 'UQ LIVE!', desc: 'The game show! Spin the wheel, buzz in, use lifelines & Sing for the Jackpot', playersLabel: '2–8 Contestants · + Audience', accent: '#f59e0b' },
+  { id: 'karaoke', name: 'One at a Time (Solos)', desc: 'Classic solo spotlight with live pitch bars & audience reactions', tagline: 'Everyone sings, crowd cheers', playersLabel: '1–8 Players · + Audience', accent: '#ec4899', badge: 'Popular' },
+  { id: 'duets', name: 'Duets Only', desc: 'Split P1 / P2 / Both vocal lanes with turn alerts', tagline: 'Share the mic, split the parts', playersLabel: '2–8 Players · + Audience', accent: '#38bdf8', badge: 'Great for couples' },
+  { id: 'duel', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes on any song — crown the winner', tagline: 'Two singers, one winner', playersLabel: '2–8 Players · + Audience', accent: '#f59e0b', badge: 'Competitive' },
+  { id: 'battle', name: 'Song Battles', desc: 'Audience Song Vote showdowns & elimination Tournament Brackets', tagline: 'Crowd votes, brackets decide', playersLabel: '2–8 Players · + Audience', accent: '#a855f7', badge: 'Great for 4+' },
+  { id: 'minigames', name: 'Party Mini-Games', desc: 'Trivia Blitz, Finish the Lyric, Medley Blitz, Pass-the-Mic & Blind Bars!', tagline: 'Trivia, lyrics & party chaos', playersLabel: '1–12 Players · + Audience', accent: '#10b981', badge: 'Great for 4+' },
+  { id: 'uqlive', name: 'UQ LIVE!', desc: 'The game show! Spin the wheel, buzz in, use lifelines & Sing for the Jackpot', tagline: 'Tony hosts the full TV game show', playersLabel: '2–8 Contestants · + Audience', accent: '#fbbf24', badge: '★ Signature Show' },
 ];
 
 /** Simple animated clipart-style SVG icon rendered on top of each Game Mode card. */
@@ -190,6 +193,37 @@ function TonyCaptionBar({ singing = false }: { singing?: boolean }) {
   );
 }
 
+function StageQr({ code }: { code: string }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const info = await api.stageJoinInfo();
+        const dataUrl = await QRCode.toDataURL(info.joinUrl, {
+          width: 340,
+          margin: 1,
+          color: { dark: '#1a0b2e', light: '#ffffff' },
+        });
+        if (alive) setSrc(dataUrl);
+      } catch {
+        if (alive) setSrc(api.stageQrUrl(code));
+      }
+    })();
+    return () => { alive = false; };
+  }, [code]);
+  if (!src) return <div className="stage-qr-frame loading"><i className="bi bi-qr-code-scan" /><span>Loading QR…</span></div>;
+  return (
+    <div className="stage-qr-frame">
+      <img src={src} alt={`Scan to join room ${code}`} onError={e => {
+        const img = e.currentTarget;
+        if (!img.dataset.retried) { img.dataset.retried = '1'; img.src = api.stageQrUrl(code); }
+      }} />
+      <span>Scan to pick your avatar &amp; join</span>
+    </div>
+  );
+}
+
 const LOBBY_HOWTO = [
   { icon: 'bi-qr-code-scan', t: 'Scan & Join', d: 'Point your phone camera at the QR — pick a name, avatar, and your mic.' },
   { icon: 'bi-hand-index-thumb-fill', t: 'Vote & Pick', d: 'Phones vote on game modes and pick the songs everyone sings.' },
@@ -219,12 +253,38 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [engineErr, setEngineErr] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
   const [uqLaunchOpen, setUqLaunchOpen] = useState(false);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+
+  // Jackbox moment — pop + bounce whenever somebody joins
+  const prevPlayerCount = useRef<number | null>(null);
+  useEffect(() => {
+    const n = stage?.players.length ?? 0;
+    if (prevPlayerCount.current !== null && n > prevPlayerCount.current) playJoinPop();
+    prevPlayerCount.current = n;
+  }, [stage?.players.length]);
   useEffect(() => {
     if (stage?.phase !== 'mode-select') setUqLaunchOpen(false);
   }, [stage?.phase]);
   const [uqLen, setUqLen] = useState<'short' | 'standard' | 'extended'>('standard');
+  const [modeFocusIdx, setModeFocusIdx] = useState(0);
   const [showMicSetup, setShowMicSetup] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'host' | 'party' | 'display' | 'audio' | 'advanced'>('host');
+  const applyStagePreset = (preset: 'family' | 'party' | 'competitive') => {
+    const base = {
+      narratorEnabled: true,
+      narratorCaptions: true,
+      showIntroTutorial: preset !== 'competitive',
+      lobbyHowToEnabled: preset !== 'competitive',
+      partyAwardsEnabled: true,
+      crowdGamesEnabled: preset !== 'competitive',
+      missionsEnabled: preset !== 'competitive',
+      surprisesEnabled: preset === 'party',
+      audienceTwistsEnabled: preset === 'party',
+      modeVotingEnabled: preset !== 'competitive',
+    };
+    void api.stageSettings({ ...base, modeOptions: { singing: { noFail: preset !== 'competitive' } } });
+  };
   const [showCalibration, setShowCalibration] = useState(false);
   const [calRunning, setCalRunning] = useState(false);
   const [calBeat, setCalBeat] = useState(0);
@@ -707,6 +767,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             } else {
               setLatencyMs(clamped);
               localStorage.setItem('uq-stage-latency', String(clamped));
+              try { localStorage.setItem('uq-stage-cal-devs', audioInputs.map(d => d.label).join('|')); } catch { /* ignore */ }
             }
           } else {
             setCalResultMs(-1);
@@ -1200,6 +1261,26 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     }, t + 2000);
   };
 
+  // TV-remote navigation on Game Mode select — arrows move focus, OK launches
+  useEffect(() => {
+    if (stage?.phase !== 'mode-select') return;
+    const onKey = (e: KeyboardEvent) => {
+      const cols = 3;
+      const last = MODE_CARDS.length - 1;
+      if (e.key === 'ArrowRight') setModeFocusIdx(i => Math.min(last, i + 1));
+      else if (e.key === 'ArrowLeft') setModeFocusIdx(i => Math.max(0, i - 1));
+      else if (e.key === 'ArrowDown') setModeFocusIdx(i => Math.min(last, i + cols));
+      else if (e.key === 'ArrowUp') setModeFocusIdx(i => Math.max(0, i - cols));
+      else if (e.key === 'Enter') {
+        const m = MODE_CARDS[modeFocusIdx];
+        if (m && !m.soon) enterMode(m.id);
+      } else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [stage?.phase, modeFocusIdx]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Keyboard fallback on the TV (ArrowLeft / ArrowRight / Enter in Song Select)
   useEffect(() => {
     if (stage?.phase !== 'select' || !playableSongs.length) return;
@@ -1438,7 +1519,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
           <div>
             <div className="stage-brand-title">STAGE</div>
             <div className="stage-brand-sub">
-              {stage.playStyle === 'manual' ? 'Manual USB Mic Mode' : 'Jackbox-style Karaoke Engine'}
+              {stage.playStyle === 'manual' ? 'Manual USB Mic Mode' : 'Your phone runs the show'}
             </div>
           </div>
         </div>
@@ -1449,9 +1530,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
           const maxP = stage.effectiveMaxPlayers ?? stage.settings.maxPlayers ?? 8;
           return (
             <div className="stage-tv-room-pill">
-              <span className="muted">ROOM</span>
-              <strong>{stage.code}</strong>
-              <span className="stage-pill-sep">·</span>
               <span><i className="bi bi-people-fill" /> {activeCnt}/{maxP}</span>
               {audCnt > 0 && (
                 <>
@@ -1476,14 +1554,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
           )}
           <button
             type="button"
-            className={`stage-hdr-btn${micActive ? ' active' : ''}`}
-            onClick={() => setShowMicSetup(v => !v)}
-          >
-            <i className={`bi ${micActive ? 'bi-mic-fill' : 'bi-mic'}`} />
-            {micActive ? 'USB Mics On' : 'USB Mics'}
-          </button>
-          <button
-            type="button"
             className="stage-hdr-btn"
             title="UQ Stage Settings & Calibration"
             onClick={() => setShowSettingsModal(true)}
@@ -1495,11 +1565,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               <i className="bi bi-trophy-fill" /> Bracket
             </button>
           )}
-          {stage.phase !== 'menu' && (
-            <button type="button" className="stage-hdr-btn" onClick={() => void api.stagePhase('menu')}>
-              <i className="bi bi-grid-fill" /> Menu
-            </button>
-          )}
           <button
             type="button"
             className={`stage-hdr-btn${isFullscreen ? ' active' : ''}`}
@@ -1509,17 +1574,35 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             <i className={`bi ${isFullscreen ? 'bi-fullscreen-exit' : 'bi-fullscreen'}`} />
             {isFullscreen ? 'Exit Full' : 'Fullscreen'}
           </button>
-          <button
-            type="button"
-            className="stage-hdr-btn"
-            title="Open UQ Stage in a dedicated TV window"
-            onClick={() => window.open(`${location.origin}/#stage`, 'uq-stage-tv', 'noopener')}
-          >
-            <i className="bi bi-box-arrow-up-right" />
-          </button>
-          <button type="button" className="stage-hdr-btn" onClick={leaveStage} title="Leave UQ Stage">
-            <i className="bi bi-x-lg" />
-          </button>
+          <div className="stage-hdr-more-wrap">
+            <button
+              type="button"
+              className={`stage-hdr-btn${headerMenuOpen ? ' active' : ''}`}
+              title="More actions — USB mics, menu, TV window, leave"
+              aria-label="More actions"
+              onClick={() => setHeaderMenuOpen(v => !v)}
+            >
+              <i className="bi bi-three-dots" />
+            </button>
+            {headerMenuOpen && (
+              <div className="stage-hdr-menu" onMouseLeave={() => setHeaderMenuOpen(false)}>
+                <button type="button" className={micActive ? 'on' : ''} onClick={() => { setHeaderMenuOpen(false); setShowMicSetup(v => !v); }}>
+                  <i className={`bi ${micActive ? 'bi-mic-fill' : 'bi-mic'}`} /> {micActive ? 'USB Mics On' : 'USB Mics'}
+                </button>
+                {stage.phase !== 'menu' && (
+                  <button type="button" onClick={() => { setHeaderMenuOpen(false); void api.stagePhase('menu'); }}>
+                    <i className="bi bi-grid-fill" /> Game Menu
+                  </button>
+                )}
+                <button type="button" onClick={() => window.open(`${location.origin}/#stage`, 'uq-stage-tv', 'noopener')} title="Open UQ Stage in a dedicated TV window">
+                  <i className="bi bi-box-arrow-up-right" /> TV Window
+                </button>
+                <button type="button" className="danger" onClick={() => { setHeaderMenuOpen(false); leaveStage(); }}>
+                  <i className="bi bi-x-lg" /> Leave UQ Stage
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
@@ -1536,7 +1619,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             <div className="stage-eyebrow">WELCOME TO THE SHOW</div>
             <h1 className="stage-menu-title">U<span>Q</span> STAGE</h1>
             <p className="stage-menu-sub">
-              Pick how you want to sing tonight — connect phones for the full Jackbox party or plug in USB mics for instant couch karaoke.
+              Pick how you want to sing tonight — connect phones for the full party experience or plug in USB mics for instant couch karaoke.
             </p>
           </div>
 
@@ -1582,18 +1665,11 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               </div>
             </button>
 
-            <button
-              type="button"
-              className="stage-menu-card exit"
-              onClick={leaveStage}
-            >
-              <div className="stage-menu-icon"><i className="bi bi-door-open-fill" /></div>
-              <div className="stage-menu-body">
-                <h2>Leave the Stage</h2>
-                <p>Close this Stage session and return to your UltraQueue library.</p>
-              </div>
-            </button>
           </div>
+
+          <button type="button" className="stage-menu-leave" onClick={leaveStage}>
+            <i className="bi bi-door-open" /> Leave the Stage
+          </button>
         </main>
       )}
 
@@ -1611,10 +1687,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 ))}
               </div>
             </div>
-            <div className="stage-qr-frame">
-              <img src={api.stageQrUrl(stage.code)} alt={`Scan to join room ${stage.code}`} />
-              <span>Scan to pick your avatar &amp; join</span>
-            </div>
+            <StageQr code={stage.code} />
             <div className="stage-join-tip">
               <i className="bi bi-phone-fill" /> Use your phone as a <strong>wireless mic</strong> or control <strong>USB mics</strong>!
             </div>
@@ -1683,11 +1756,11 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                             className={`stage-player-card${p.ready ? ' ready' : ''}`}
                             style={{ '--pcol': p.color } as React.CSSProperties}
                           >
-                            <StageAvatar name={p.name} avatar={p.avatar} avatarUrl={p.avatarUrl} avatarFrame={p.avatarFrame} />
+                            <StageAvatar name={p.name} avatar={p.avatar} avatarUrl={p.avatarUrl} avatarFrame={p.avatarFrame} size="lg" />
                             <div className="stage-player-info">
                               <div className="stage-player-name">
                                 {p.name}
-                                {p.vip && <span className="stage-vip-pill">👑 VIP</span>}
+                                {p.vip && <span className="stage-vip-pill" title="The VIP controls the game">👑 VIP · host</span>}
                               </div>
                               <div className="stage-player-mic">
                                 {p.micMode === 'phone' && <><i className="bi bi-phone" /> Phone Mic</>}
@@ -1697,7 +1770,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                             </div>
                             <div className="stage-seat-col">
                               <span className={`stage-ready-tag${p.ready ? ' on' : ''}`}>
-                                {p.ready ? <><i className="bi bi-check-lg" /> READY</> : 'Customising…'}
+                                {p.ready ? <><i className="bi bi-check-lg" /> READY</> : 'Picking avatar…'}
                               </span>
                               <button
                                 type="button"
@@ -1744,25 +1817,42 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             })()}
 
             <div className="stage-lobby-foot">
-              <button
-                type="button"
-                className="stage-big-btn"
-                disabled={playableSongs.length === 0}
-                onClick={proceedFromLobby}
-              >
-                <i className="bi bi-play-circle-fill" /> Everybody&apos;s In — Choose Game Mode →
-              </button>
-              {stage.players.filter(p => p.role !== 'audience' && !p.ready).length > 0 && (
-                <span className="stage-lobby-notready muted small">
-                  <i className="bi bi-hourglass-split" />{' '}
-                  {stage.players.filter(p => p.role !== 'audience' && !p.ready).length} singer
-                  {stage.players.filter(p => p.role !== 'audience' && !p.ready).length === 1 ? ' is' : 's are'} still
-                  setting up — you can start anyway
-                </span>
-              )}
-              <span className="muted small">
-                {playableSongs.length} playable songs ready · Or tap <strong>Manual Mode</strong> in Menu for USB-only play
-              </span>
+              {(() => {
+                const singers = stage.players.filter(p => p.role !== 'audience');
+                const readyCnt = singers.filter(p => p.ready).length;
+                const notReady = singers.length - readyCnt;
+                const waiting = singers.length > 0 && readyCnt === 0;
+                return (
+                  <>
+                    <button
+                      type="button"
+                      className="stage-big-btn"
+                      disabled={playableSongs.length === 0 || waiting}
+                      onClick={proceedFromLobby}
+                    >
+                      <i className="bi bi-play-circle-fill" /> Everybody&apos;s In — Choose Game Mode →
+                    </button>
+                    <span className="stage-lobby-status muted small">
+                      {singers.length === 0 ? (
+                        <><i className="bi bi-hourglass-split" /> Waiting for players to join — scan the QR to sing</>
+                      ) : waiting ? (
+                        <><i className="bi bi-hourglass-split" /> Waiting for {singers.length === 1 ? 'the singer' : `${singers.length} singers`} to tap Ready…</>
+                      ) : notReady > 0 ? (
+                        <><i className="bi bi-hourglass-split" /> {notReady} singer{notReady === 1 ? ' is' : 's are'} still setting up — you can start anyway</>
+                      ) : (
+                        <><i className="bi bi-check-circle-fill" /> Everyone&apos;s ready!</>
+                      )}
+                    </span>
+                    <span className="muted small">
+                      {playableSongs.length} playable songs
+                      {playableSongs.length > 0 && playableSongs.length < 20 && (
+                        <> — that&apos;s a small library, <a href="/" target="_blank" rel="noopener">add more songs</a></>
+                      )}
+                      {' '}· Or tap <strong>Manual Mode</strong> in Menu for USB-only play
+                    </span>
+                  </>
+                );
+              })()}
             </div>
           </section>
         </main>
@@ -1805,24 +1895,28 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 </h1>
               </div>
               <div className="stage-diff-pills">
-                {(['easy', 'medium', 'hard'] as StageDifficulty[]).map(d => (
-                  <button
-                    key={d}
-                    type="button"
-                    className={`stage-chip${stage.difficulty === d ? ' active' : ''}`}
-                    onClick={() => void api.stageMode(stage.mode, d)}
-                  >
-                    {d[0].toUpperCase() + d.slice(1)}
-                  </button>
-                ))}
-                <button type="button" className="stage-hdr-btn stage-mo-launch" onClick={() => setModeOpts(stage.mode === 'battle' ? 'battle' : 'singing')}>
+                <div className="stage-diff-seg" role="group" aria-label="Difficulty">
+                  <span className="stage-diff-seg-label">Difficulty</span>
+                  {(['easy', 'medium', 'hard'] as StageDifficulty[]).map(d => (
+                    <button
+                      key={d}
+                      type="button"
+                      className={`stage-chip${stage.difficulty === d ? ' active' : ''}`}
+                      onClick={() => void api.stageMode(stage.mode, d)}
+                    >
+                      {d[0].toUpperCase() + d.slice(1)}
+                    </button>
+                  ))}
+                </div>
+                <button type="button" className="stage-hdr-btn stage-mo-launch" onClick={() => setModeOpts(stage.mode === 'battle' ? 'battle' : 'singing')} title="Per-mode rules & options">
                   <i className="bi bi-sliders" /> Mode Options
                 </button>
                 {!mv && stage.playStyle === 'party' && (
                   <button
                     type="button"
-                    className="stage-hdr-btn"
+                    className="stage-big-btn vote-launch"
                     onClick={() => void api.stageModeVoteStart(15)}
+                    title="Everyone picks a mode on their phone — majority wins"
                   >
                     <i className="bi bi-ballot-fill" /> Let Phones Vote
                   </button>
@@ -1830,25 +1924,29 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               </div>
             </div>
 
-            <div className="stage-modesel-strip">
+            <div className="stage-modesel-grid">
               {MODE_CARDS.map((m, idx) => {
                 const modeVotes = mv ? Object.values(mv.votes).filter(v => v === m.id).length : 0;
                 const pct = totalVotes > 0 ? Math.round((modeVotes / totalVotes) * 100) : 0;
                 const isWinner = mv?.winnerMode === m.id;
+                const rfocus = idx === modeFocusIdx;
                 return (
                   <button
                     key={m.id}
                     type="button"
                     disabled={m.soon}
-                    className={`stage-mode-bigcard${stage.mode === m.id ? ' active' : ''}${isWinner ? ' winner' : ''}${m.soon ? ' soon' : ''}`}
+                    className={`stage-mode-bigcard${stage.mode === m.id ? ' active' : ''}${isWinner ? ' winner' : ''}${m.soon ? ' soon' : ''}${m.id === 'uqlive' ? ' gold' : ''}${rfocus ? ' rfocus' : ''}`}
                     style={{ '--mcol': m.accent, '--i': idx } as React.CSSProperties}
-                    onClick={() => enterMode(m.id)}
+                    onClick={() => { setModeFocusIdx(idx); enterMode(m.id); }}
+                    onMouseEnter={() => setModeFocusIdx(idx)}
                   >
                     <div className="stage-mode-art-top">
                       <ModeClipart id={m.id} />
                       {m.soon && <span className="stage-soon-pill">Coming Next</span>}
+                      {m.badge && <span className={`stage-mode-badge${m.id === 'uqlive' ? ' gold' : ''}`}>{m.badge}</span>}
                     </div>
                     <h3>{m.name}</h3>
+                    <span className="stage-mode-tagline">{m.tagline}</span>
                     <p>{m.desc}</p>
                     <span className="stage-mode-cap-pill">
                       <i className="bi bi-people-fill" /> {m.playersLabel}
@@ -1864,6 +1962,18 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               })}
             </div>
 
+            <div className="stage-modesel-dots" aria-hidden="true">
+              {MODE_CARDS.map((m, i) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={i === modeFocusIdx ? 'on' : ''}
+                  aria-label={`Focus ${m.name}`}
+                  onClick={() => setModeFocusIdx(i)}
+                />
+              ))}
+            </div>
+
             <div className="stage-modesel-foot">
               {mv && !mv.winnerMode ? (
                 <button type="button" className="stage-big-btn" onClick={() => void api.stageModeVoteResolve()}>
@@ -1871,6 +1981,15 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 </button>
               ) : (
                 <>
+                  {!uqLaunchOpen && MODE_CARDS[modeFocusIdx] && !MODE_CARDS[modeFocusIdx].soon && (
+                    <button
+                      type="button"
+                      className={`stage-big-btn${MODE_CARDS[modeFocusIdx].id === 'uqlive' ? ' gold' : ''}`}
+                      onClick={() => enterMode(MODE_CARDS[modeFocusIdx].id)}
+                    >
+                      <i className="bi bi-play-fill" /> Start {MODE_CARDS[modeFocusIdx].name} →
+                    </button>
+                  )}
                   {uqLaunchOpen && (
                     <div className="uqlive-launch-strip">
                       <span className="uqlive-launch-title">🎬 UQ LIVE!</span>
@@ -3444,318 +3563,391 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               </button>
             </div>
             <div className="body stage-settings-body">
-              <div className="stage-settings-group">
-                <div className="stage-settings-group-title"><i className="bi bi-stars" /> Show &amp; Host</div>
-                <label className="setting-row toggle">
-                  <div>
-                    <strong>Narrator — Tony Treble</strong>
-                    <div className="muted small">Comedic voiceover, trivia hosting, awards &amp; post-song roasts</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={stage.settings.narratorEnabled}
-                    onChange={e => void api.stageSettings({ narratorEnabled: e.target.checked })}
-                  />
-                </label>
-
-                <label className="setting-row toggle">
-                  <div>
-                    <strong>Tony Captions</strong>
-                    <div className="muted small">Show Tony's lines as subtitles — works even with his voice off</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={!!stage.settings.narratorCaptions}
-                    onChange={e => void api.stageSettings({ narratorCaptions: e.target.checked })}
-                  />
-                </label>
-
-                <div className="setting-row">
-                  <div>
-                    <strong>Tony Voice Volume ({Math.round((stage.settings.narratorVolume ?? 1) * 100)}%)</strong>
-                    <div className="muted small">Separate from the music · 0% mutes Tony but keeps captions</div>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={Math.round((stage.settings.narratorVolume ?? 1) * 100)}
-                    onChange={e => void api.stageSettings({ narratorVolume: Number(e.target.value) / 100 })}
-                  />
-                </div>
-
-                <div className="setting-row">
-                  <div>
-                    <strong>Tony Speed</strong>
-                    <div className="muted small">How fast Tony talks</div>
-                  </div>
-                  <div className="chip-row">
-                    {TONY_SPEEDS.map(([v, l]) => (
-                      <button
-                        key={v}
-                        type="button"
-                        className={`chip${(stage.settings.narratorSpeed ?? 1) === v ? ' active' : ''}`}
-                        onClick={() => void api.stageSettings({ narratorSpeed: v })}
-                      >
-                        {l}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <label className="setting-row toggle">
-                  <div>
-                    <strong>Song Select Audio Preview</strong>
-                    <div className="muted small">Auto-play a clip of the highlighted carousel song</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={stage.settings.songPreviewEnabled}
-                    onChange={e => void api.stageSettings({ songPreviewEnabled: e.target.checked })}
-                  />
-                </label>
-
-                <div className="setting-row">
-                  <div>
-                    <strong>Intro Sound</strong>
-                    <div className="muted small">What plays under Tony during the intro video</div>
-                  </div>
-                  <div className="chip-row">
-                    {INTRO_SOUNDS.map(([v, l]) => (
-                      <button
-                        key={v}
-                        type="button"
-                        className={`chip${(stage.settings.introSound ?? 'video') === v ? ' active' : ''}`}
-                        onClick={() => void api.stageSettings({ introSound: v })}
-                      >
-                        {l}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <label className={`setting-row toggle${inPlay ? ' setting-locked' : ''}`}>
-                  <div>
-                    <strong>Opening Intro Video</strong>
-                    <div className="muted small">Plays the UQ Stage intro video with Tony&apos;s voiceover before game mode select</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    disabled={inPlay}
-                    checked={stage.settings.showIntroTutorial}
-                    onChange={e => void api.stageSettings({ showIntroTutorial: e.target.checked })}
-                  />
-                </label>
-
-                <label className={`setting-row toggle${inPlay ? ' setting-locked' : ''}`}>
-                  <div>
-                    <strong>Lobby How-To Card</strong>
-                    <div className="muted small">Cycle a 4-step &quot;how it works&quot; explainer on the TV while players join</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    disabled={inPlay}
-                    checked={stage.settings.lobbyHowToEnabled !== false}
-                    onChange={e => void api.stageSettings({ lobbyHowToEnabled: e.target.checked })}
-                  />
-                </label>
-
-                <label className={`setting-row toggle${inPlay ? ' setting-locked' : ''}`}>
-                  <div>
-                    <strong>Game Mode Voting</strong>
-                    <div className="muted small">Let phones vote on the game mode instead of scrolling</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    disabled={inPlay}
-                    checked={stage.settings.modeVotingEnabled}
-                    onChange={e => void api.stageSettings({ modeVotingEnabled: e.target.checked })}
-                  />
-                </label>
+              <div className="stage-preset-row">
+                <span className="stage-preset-label">Quick presets</span>
+                {([
+                  ['family', 'Family', 'Gentle — Tony on, no surprises, forgiving scoring'],
+                  ['party', 'Party Night', 'Everything on — twists, surprises, missions'],
+                  ['competitive', 'Competitive', 'Strict scoring — no twists, no mercy'],
+                ] as const).map(([id, label, tip]) => (
+                  <button key={id} type="button" className="stage-chip stage-preset-chip" title={tip}
+                    onClick={() => applyStagePreset(id)}>
+                    {label}
+                  </button>
+                ))}
               </div>
 
-              <div className="stage-settings-group">
-                <div className="stage-settings-group-title"><i className="bi bi-trophy" /> Party Features &amp; Audience Twists</div>
-                <label className="setting-row toggle">
-                  <div>
-                    <strong>End-of-Night Party Awards</strong>
-                    <div className="muted small">Track session stats for Jackbox-style awards &amp; Party MVP recap</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={stage.settings.partyAwardsEnabled}
-                    onChange={e => void api.stageSettings({ partyAwardsEnabled: e.target.checked })}
-                  />
-                </label>
+              <div className="stage-settings-tabs" role="tablist">
+                {([
+                  ['host', 'bi-stars', 'Host'],
+                  ['party', 'bi-trophy', 'Party'],
+                  ['display', 'bi-display', 'Display'],
+                  ['audio', 'bi-mic-fill', 'Audio'],
+                  ['advanced', 'bi-wrench-adjustable', 'Advanced'],
+                ] as const).map(([id, icon, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={settingsTab === id}
+                    className={`stage-settings-tab${settingsTab === id ? ' active' : ''}`}
+                    onClick={() => setSettingsTab(id)}
+                  >
+                    <i className={`bi ${icon}`} /> {label}
+                  </button>
+                ))}
+              </div>
 
-                <label className="setting-row toggle">
-                  <div>
-                    <strong>Live Audience Twists (Secret Sabotage)</strong>
-                    <div className="muted small">Let non-singing phones trigger 10s Blind Bars, Speed-Up, or Confetti Hype</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={stage.settings.audienceTwistsEnabled}
-                    onChange={e => void api.stageSettings({ audienceTwistsEnabled: e.target.checked })}
-                  />
-                </label>
+              {settingsTab === 'host' && (
+                <div className="stage-settings-group">
+                  <div className="stage-settings-group-title"><i className="bi bi-stars" /> Tony Treble — Your Host</div>
+                  <div className="stage-tony-card">
+                    <label className="setting-row toggle">
+                      <div>
+                        <strong>Narrator — Tony Treble</strong>
+                        <div className="muted small">Comedic voiceover, trivia hosting, awards &amp; post-song roasts</div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={stage.settings.narratorEnabled}
+                        onChange={e => void api.stageSettings({ narratorEnabled: e.target.checked })}
+                      />
+                    </label>
 
-                <label className="setting-row toggle">
-                  <div>
-                    <strong>Mid-Song Surprises</strong>
-                    <div className="muted small">Tony drops 1–2 random events per song: Golden Rush, Lyrics Vanish, Blind Bars or Speed-Up</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={stage.settings.surprisesEnabled ?? true}
-                    onChange={e => void api.stageSettings({ surprisesEnabled: e.target.checked })}
-                  />
-                </label>
+                    <label className="setting-row toggle">
+                      <div>
+                        <strong>Tony Captions</strong>
+                        <div className="muted small">Show Tony's lines as subtitles — works even with his voice off</div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={!!stage.settings.narratorCaptions}
+                        onChange={e => void api.stageSettings({ narratorCaptions: e.target.checked })}
+                      />
+                    </label>
 
-                <label className="setting-row toggle">
-                  <div>
-                    <strong>Secret Missions</strong>
-                    <div className="muted small">Each singer gets a private goal on their phone, revealed after the song for bonus party points</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={stage.settings.missionsEnabled ?? true}
-                    onChange={e => void api.stageSettings({ missionsEnabled: e.target.checked })}
-                  />
-                </label>
+                    {stage.settings.narratorEnabled && (
+                      <>
+                        <div className="setting-row">
+                          <div>
+                            <strong>Tony Voice Volume ({Math.round((stage.settings.narratorVolume ?? 1) * 100)}%)</strong>
+                            <div className="muted small">Separate from the music · 0% mutes Tony but keeps captions</div>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            value={Math.round((stage.settings.narratorVolume ?? 1) * 100)}
+                            onChange={e => void api.stageSettings({ narratorVolume: Number(e.target.value) / 100 })}
+                          />
+                        </div>
 
-                <div className="setting-row">
-                  <div>
-                    <strong>TV Text Size</strong>
-                    <div className="muted small">Scales text on this screen only (saved on this TV)</div>
+                        <div className="setting-row">
+                          <div>
+                            <strong>Tony Speed</strong>
+                            <div className="muted small">How fast Tony talks</div>
+                          </div>
+                          <div className="chip-row">
+                            {TONY_SPEEDS.map(([v, l]) => (
+                              <button
+                                key={v}
+                                type="button"
+                                className={`chip${(stage.settings.narratorSpeed ?? 1) === v ? ' active' : ''}`}
+                                onClick={() => void api.stageSettings({ narratorSpeed: v })}
+                              >
+                                {l}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </>
+                    )}
                   </div>
-                  <div className="chip-row" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                    {TEXT_SCALES.map(([v, l]) => (
-                      <button
-                        key={v}
-                        type="button"
-                        className={`chip${tvScale === v ? ' active' : ''}`}
-                        onClick={() => { setTvScale(v); saveTvDisplay(v, tvContrast); }}
-                      >
-                        {l}
-                      </button>
-                    ))}
-                  </div>
-                </div>
 
-                <label className="setting-row toggle">
-                  <div>
-                    <strong>High Contrast</strong>
-                    <div className="muted small">White text and stronger borders on this screen</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={tvContrast}
-                    onChange={e => { setTvContrast(e.target.checked); saveTvDisplay(tvScale, e.target.checked); }}
-                  />
-                </label>
-
-                <label className="setting-row toggle">
-                  <div>
-                    <strong>Crowd Games</strong>
-                    <div className="muted small">Audience phones call the winner (or over/under) before each song and vote on Tony&apos;s next surprise</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={stage.settings.crowdGamesEnabled ?? true}
-                    onChange={e => void api.stageSettings({ crowdGamesEnabled: e.target.checked })}
-                  />
-                </label>
-
-                <div className="setting-row">
-                  <div>
-                    <strong>Queue Engine</strong>
-                    <div className="muted small">
-                      Where songs from the shared queue play. Auto uses USDX when the patched bridge is connected and idle, otherwise UQ Stage.
-                      {!usdxRemote && ' Turn on USDX Remote in Settings → Labs to use USDX.'}
+                  <div className="stage-settings-group-title"><i className="bi bi-film" /> The Show</div>
+                  <div className="setting-row">
+                    <div>
+                      <strong>Intro Sound</strong>
+                      <div className="muted small">What plays under Tony during the intro video</div>
+                    </div>
+                    <div className="chip-row">
+                      {INTRO_SOUNDS.map(([v, l]) => (
+                        <button
+                          key={v}
+                          type="button"
+                          className={`chip${(stage.settings.introSound ?? 'video') === v ? ' active' : ''}`}
+                          onClick={() => void api.stageSettings({ introSound: v })}
+                        >
+                          {l}
+                        </button>
+                      ))}
                     </div>
                   </div>
-                  <div className="stage-cap-stepper">
-                    {(['auto', 'stage', 'usdx'] as const).map(e => (
-                      <button
-                        key={e}
-                        type="button"
-                        className={`stage-chip${(stage.settings.queueEngine ?? 'auto') === e ? ' active' : ''}`}
-                        disabled={e === 'usdx' && !usdxRemote}
-                        onClick={() => void api.stageSettings({ queueEngine: e })}
-                      >
-                        {e === 'auto' ? 'Auto' : e === 'stage' ? 'Stage' : 'USDX'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
 
-                <div className="setting-row">
-                  <div>
-                    <strong>Max Active Players ({stage.settings.maxPlayers ?? 8})</strong>
-                    <div className="muted small">Extra joiners automatically overflow into Audience</div>
-                  </div>
-                  <div className="stage-cap-stepper">
-                    {[4, 6, 8, 10, 12].map(n => (
-                      <button
-                        key={n}
-                        type="button"
-                        className={`stage-chip${(stage.settings.maxPlayers ?? 8) === n ? ' active' : ''}`}
-                        onClick={() => void api.stageSettings({ maxPlayers: n })}
-                      >
-                        {n}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div className="stage-settings-group">
-                <div className="stage-settings-group-title"><i className="bi bi-mic-fill" /> Audio &amp; Mic Sync</div>
-                <div className="stage-cal-banner">
-                  <div>
-                    <strong>TV Audio/Mic Calibration</strong>
-                    <div className="muted small">Current offset: <strong>{latencyMs}ms</strong> — run the 5-second clap test for exact sync</div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn primary sm"
-                    onClick={() => {
-                      setShowSettingsModal(false);
-                      setCalResultMs(null);
-                      setCalSamples([]);
-                      setShowCalibration(true);
-                    }}
-                  >
-                    <i className="bi bi-stopwatch" /> Calibrate (5s)
-                  </button>
-                </div>
-
-                <label className="setting-row toggle">
-                  <div>
-                    <strong>Stage Mic Monitoring</strong>
-                    <div className="muted small">Hear USB microphones through TV speakers</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={stage.settings.micMonitorEnabled}
-                    onChange={e => void api.stageSettings({ micMonitorEnabled: e.target.checked })}
-                  />
-                </label>
-
-                {stage.settings.micMonitorEnabled && (
-                  <label className="field">
-                    <span>Monitor Volume ({Math.round(stage.settings.micMonitorVolume * 100)}%)</span>
+                  <label className={`setting-row toggle${inPlay ? ' setting-locked' : ''}`}>
+                    <div>
+                      <strong>Opening Intro Video</strong>
+                      <div className="muted small">Plays the UQ Stage intro video with Tony&apos;s voiceover before game mode select</div>
+                    </div>
                     <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={Math.round(stage.settings.micMonitorVolume * 100)}
-                      onChange={e => void api.stageSettings({ micMonitorVolume: Number(e.target.value) / 100 })}
+                      type="checkbox"
+                      disabled={inPlay}
+                      checked={stage.settings.showIntroTutorial}
+                      onChange={e => void api.stageSettings({ showIntroTutorial: e.target.checked })}
                     />
                   </label>
-                )}
-              </div>
+
+                  <label className={`setting-row toggle${inPlay ? ' setting-locked' : ''}`}>
+                    <div>
+                      <strong>Lobby How-To Card</strong>
+                      <div className="muted small">Cycle a 4-step &quot;how it works&quot; explainer on the TV while players join</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      disabled={inPlay}
+                      checked={stage.settings.lobbyHowToEnabled !== false}
+                      onChange={e => void api.stageSettings({ lobbyHowToEnabled: e.target.checked })}
+                    />
+                  </label>
+                </div>
+              )}
+
+              {settingsTab === 'party' && (
+                <div className="stage-settings-group">
+                  <div className="stage-settings-group-title"><i className="bi bi-trophy" /> Party Features &amp; Audience Twists</div>
+                  <label className="setting-row toggle">
+                    <div>
+                      <strong>End-of-Night Party Awards</strong>
+                      <div className="muted small">Track session stats for Jackbox-style awards &amp; Party MVP recap</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={stage.settings.partyAwardsEnabled}
+                      onChange={e => void api.stageSettings({ partyAwardsEnabled: e.target.checked })}
+                    />
+                  </label>
+
+                  <label className="setting-row toggle">
+                    <div>
+                      <strong>Live Audience Twists (Secret Sabotage)</strong>
+                      <div className="muted small">Let non-singing phones trigger 10s Blind Bars, Speed-Up, or Confetti Hype</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={stage.settings.audienceTwistsEnabled}
+                      onChange={e => void api.stageSettings({ audienceTwistsEnabled: e.target.checked })}
+                    />
+                  </label>
+
+                  <label className="setting-row toggle">
+                    <div>
+                      <strong>Mid-Song Surprises</strong>
+                      <div className="muted small">Tony drops 1–2 random events per song: Golden Rush, Lyrics Vanish, Blind Bars or Speed-Up</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={stage.settings.surprisesEnabled ?? true}
+                      onChange={e => void api.stageSettings({ surprisesEnabled: e.target.checked })}
+                    />
+                  </label>
+
+                  <label className="setting-row toggle">
+                    <div>
+                      <strong>Secret Missions</strong>
+                      <div className="muted small">Each singer gets a private goal on their phone, revealed after the song for bonus party points</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={stage.settings.missionsEnabled ?? true}
+                      onChange={e => void api.stageSettings({ missionsEnabled: e.target.checked })}
+                    />
+                  </label>
+
+                  <label className="setting-row toggle">
+                    <div>
+                      <strong>Crowd Games</strong>
+                      <div className="muted small">Audience phones call the winner (or over/under) before each song and vote on Tony&apos;s next surprise</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={stage.settings.crowdGamesEnabled ?? true}
+                      onChange={e => void api.stageSettings({ crowdGamesEnabled: e.target.checked })}
+                    />
+                  </label>
+
+                  <label className={`setting-row toggle${inPlay ? ' setting-locked' : ''}`}>
+                    <div>
+                      <strong>Game Mode Voting</strong>
+                      <div className="muted small">Let phones vote on the game mode instead of scrolling</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      disabled={inPlay}
+                      checked={stage.settings.modeVotingEnabled}
+                      onChange={e => void api.stageSettings({ modeVotingEnabled: e.target.checked })}
+                    />
+                  </label>
+
+                  <div className="setting-row">
+                    <div>
+                      <strong>Max Active Players ({stage.settings.maxPlayers ?? 8})</strong>
+                      <div className="muted small">Extra joiners automatically overflow into Audience</div>
+                    </div>
+                    <div className="stage-cap-stepper">
+                      {[4, 6, 8, 10, 12].map(n => (
+                        <button
+                          key={n}
+                          type="button"
+                          className={`stage-chip${(stage.settings.maxPlayers ?? 8) === n ? ' active' : ''}`}
+                          onClick={() => void api.stageSettings({ maxPlayers: n })}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {settingsTab === 'display' && (
+                <div className="stage-settings-group">
+                  <div className="stage-settings-group-title"><i className="bi bi-universal-access" /> Accessibility</div>
+                  <div className="setting-row">
+                    <div>
+                      <strong>TV Text Size</strong>
+                      <div className="muted small">Scales text on this screen only — applies instantly (saved on this TV)</div>
+                    </div>
+                    <div className="chip-row" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      {TEXT_SCALES.map(([v, l]) => (
+                        <button
+                          key={v}
+                          type="button"
+                          className={`chip${tvScale === v ? ' active' : ''}`}
+                          onClick={() => { setTvScale(v); saveTvDisplay(v, tvContrast); }}
+                        >
+                          {l}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <label className="setting-row toggle">
+                    <div>
+                      <strong>High Contrast</strong>
+                      <div className="muted small">White text and stronger borders on this screen</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={tvContrast}
+                      onChange={e => { setTvContrast(e.target.checked); saveTvDisplay(tvScale, e.target.checked); }}
+                    />
+                  </label>
+                </div>
+              )}
+
+              {settingsTab === 'audio' && (
+                <div className="stage-settings-group">
+                  <div className="stage-settings-group-title"><i className="bi bi-mic-fill" /> Audio &amp; Mic Sync</div>
+                  <div className="stage-cal-banner">
+                    <div>
+                      <strong>TV Audio/Mic Calibration</strong>
+                      <div className="muted small">
+                        Current offset: <strong>{latencyMs}ms</strong>
+                        {' '}{Math.abs(latencyMs) <= 120 ? '· good ✓' : '· worth recalibrating'}
+                        {(() => {
+                          try {
+                            const saved = localStorage.getItem('uq-stage-cal-devs');
+                            if (saved && saved !== audioInputs.map(d => d.label).join('|')) {
+                              return <div className="stage-cal-device-note"><i className="bi bi-exclamation-triangle" /> Audio devices changed since calibration — re-run the test?</div>;
+                            }
+                          } catch { /* ignore */ }
+                          return null;
+                        })()}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn primary sm"
+                      onClick={() => {
+                        setShowSettingsModal(false);
+                        setCalResultMs(null);
+                        setCalSamples([]);
+                        setShowCalibration(true);
+                      }}
+                    >
+                      <i className="bi bi-stopwatch" /> Calibrate (5s)
+                    </button>
+                  </div>
+
+                  <label className="setting-row toggle">
+                    <div>
+                      <strong>Stage Mic Monitoring</strong>
+                      <div className="muted small">Hear USB microphones through TV speakers</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={stage.settings.micMonitorEnabled}
+                      onChange={e => void api.stageSettings({ micMonitorEnabled: e.target.checked })}
+                    />
+                  </label>
+
+                  {stage.settings.micMonitorEnabled && (
+                    <label className="field">
+                      <span>Monitor Volume ({Math.round(stage.settings.micMonitorVolume * 100)}%)</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={Math.round(stage.settings.micMonitorVolume * 100)}
+                        onChange={e => void api.stageSettings({ micMonitorVolume: Number(e.target.value) / 100 })}
+                      />
+                    </label>
+                  )}
+
+                  <label className="setting-row toggle">
+                    <div>
+                      <strong>Song Select Audio Preview</strong>
+                      <div className="muted small">Auto-play a clip of the highlighted carousel song</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={stage.settings.songPreviewEnabled}
+                      onChange={e => void api.stageSettings({ songPreviewEnabled: e.target.checked })}
+                    />
+                  </label>
+                </div>
+              )}
+
+              {settingsTab === 'advanced' && (
+                <div className="stage-settings-group">
+                  <div className="stage-settings-group-title"><i className="bi bi-wrench-adjustable" /> Advanced</div>
+                  {usdxRemote ? (
+                    <div className="setting-row">
+                      <div>
+                        <strong>Queue Engine</strong>
+                        <div className="muted small">
+                          Where songs from the shared queue play. Auto uses USDX when the patched bridge is connected and idle, otherwise UQ Stage.
+                        </div>
+                      </div>
+                      <div className="stage-cap-stepper">
+                        {(['auto', 'stage', 'usdx'] as const).map(e => (
+                          <button
+                            key={e}
+                            type="button"
+                            className={`stage-chip${(stage.settings.queueEngine ?? 'auto') === e ? ' active' : ''}`}
+                            disabled={e === 'usdx' && !usdxRemote}
+                            onClick={() => void api.stageSettings({ queueEngine: e })}
+                          >
+                            {e === 'auto' ? 'Auto' : e === 'stage' ? 'Stage' : 'USDX'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="notice">No bridge-connected engines detected — nothing advanced to configure right now.</div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>

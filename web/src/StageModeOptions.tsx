@@ -35,6 +35,21 @@ function Row({ title, hint, children }: { title: string; hint?: string; children
   );
 }
 
+function Toggle({ on, disabled, onClick }: { on: boolean; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      disabled={disabled}
+      className={`mo-switch${on ? ' on' : ''}`}
+      onClick={onClick}
+    >
+      <span className="mo-switch-knob" />
+    </button>
+  );
+}
+
 function Chip({ on, disabled, onClick, children }: { on: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button type="button" disabled={disabled} className={`stage-chip${on ? ' active' : ''}`} onClick={onClick}>
@@ -88,12 +103,10 @@ export function ModeOptionsDrawer({
                 ))}
               </Row>
               <Row title="Auto-rotate singers" hint="Next player is lined up after each song">
-                <Chip on={!mo.singing.autoRotate} disabled={!canEdit} onClick={() => set('singing', { autoRotate: false })}>Off</Chip>
-                <Chip on={mo.singing.autoRotate} disabled={!canEdit} onClick={() => set('singing', { autoRotate: true })}>On</Chip>
+                <Toggle on={mo.singing.autoRotate} disabled={!canEdit} onClick={() => set('singing', { autoRotate: !mo.singing.autoRotate })} />
               </Row>
               <Row title="No-Fail / Party Scoring" hint="Forgiving pitch window so everyone gets a big score">
-                <Chip on={!mo.singing.noFail} disabled={!canEdit} onClick={() => set('singing', { noFail: false })}>Off</Chip>
-                <Chip on={mo.singing.noFail} disabled={!canEdit} onClick={() => set('singing', { noFail: true })}>On</Chip>
+                <Toggle on={mo.singing.noFail} disabled={!canEdit} onClick={() => set('singing', { noFail: !mo.singing.noFail })} />
               </Row>
             </>
           )}
@@ -122,8 +135,7 @@ export function ModeOptionsDrawer({
                 {FORMATS.map(f => <Chip key={f.id} on={mo.trivia.formats.includes(f.id)} disabled={!canEdit} onClick={() => toggleFormat(f.id)}>{f.label}</Chip>)}
               </Row>
               <Row title="Tony's close-miss clip" hint="Plays full screen when a Spotle guess has the same genre and era as the answer">
-                <Chip on={!mo.trivia.closeMissClip} disabled={!canEdit} onClick={() => set('trivia', { closeMissClip: false })}>Off</Chip>
-                <Chip on={mo.trivia.closeMissClip} disabled={!canEdit} onClick={() => set('trivia', { closeMissClip: true })}>On</Chip>
+                <Toggle on={mo.trivia.closeMissClip} disabled={!canEdit} onClick={() => set('trivia', { closeMissClip: !mo.trivia.closeMissClip })} />
               </Row>
               <Row title="Name That Tune clips" hint="Backwards plays the ~9s clip reversed — guess the backwards song">
                 <Chip on={!mo.trivia.backwardsAudio} disabled={!canEdit} onClick={() => set('trivia', { backwardsAudio: false })}>Forward</Chip>

@@ -5292,6 +5292,12 @@ app.post('/api/stage/reset', (req, res) => {
   res.json(stageRoom.reset(!!req.body?.keepPlayers));
 });
 
+app.get('/api/stage/join-info', (req, res) => {
+  const code = stageRoom.snapshot().code;
+  const base = (publicUrl || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+  res.json({ code, joinUrl: `${base}/#play?code=${encodeURIComponent(code)}` });
+});
+
 app.get('/api/stage/qr.png', async (req, res) => {
   const code = String(req.query.code ?? stageRoom.snapshot().code).trim().toUpperCase();
   const base = (publicUrl || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
@@ -5311,7 +5317,9 @@ app.post('/api/stage/join', (req, res) => {
   const joinName = String(b.name ?? '');
   const career = joinName.trim() ? stageCareers.getCareer(joinName) : null;
   const role = b.role === 'audience' || b.role === 'player' ? b.role : undefined;
-  const codeOk = !!b.bypassCode || String(b.code ?? '').trim().toUpperCase() === stageRoom.snapshot().code;
+  // Normalise easily-confused glyphs guests may type (0→O, 1→I) — the charset excludes them
+  const typedCode = String(b.code ?? '').trim().toUpperCase().replace(/0/g, 'O').replace(/1/g, 'I');
+  const codeOk = !!b.bypassCode || typedCode === stageRoom.snapshot().code;
   const uq = codeOk ? linkStagePlayer({
     uqPlayerId: b.uqPlayerId,
     name: joinName,

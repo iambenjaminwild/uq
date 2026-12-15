@@ -1308,6 +1308,7 @@ export const api = {
   stageTriviaNext: (seconds = 14) => req<StageState>('POST', '/api/stage/trivia/next', { seconds }),
   stageMiniGameEnd: () => req<StageState>('POST', '/api/stage/minigame/end', {}),
   stageQrUrl: (code: string) => `/api/stage/qr.png?code=${encodeURIComponent(code)}`,
+  stageJoinInfo: () => req<{ code: string; joinUrl: string }>('GET', '/api/stage/join-info'),
 
   songAutoGap: (songId: string) =>
     req<{

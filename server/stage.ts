@@ -393,7 +393,7 @@ export function defaultModeOptions(): StageModeOptions {
     finishLyric: { everyNth: 4, vocals: 'mute', songs: 3 },
     blindBars: { difficulty: 'standard' },
     battle: { voteSecs: 15, optionsPerVote: 2, bracketSize: 8 },
-    singing: { difficulty: 'medium', autoRotate: false, noFail: false },
+    singing: { difficulty: 'medium', autoRotate: false, noFail: true },
   };
 }
 

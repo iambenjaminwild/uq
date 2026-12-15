@@ -39,6 +39,16 @@ function tone(
   osc.stop(startAt + dur + 0.02);
 }
 
+/** Cheerful two-note pop when a player joins the lobby — the fun Jackbox moment. */
+export function playJoinPop() {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  tone(ctx, 659.25, t, 0.14, 0.16, 'triangle');
+  tone(ctx, 987.77, t + 0.07, 0.22, 0.15, 'triangle');
+  tone(ctx, 1318.5, t + 0.12, 0.28, 0.08, 'sine');
+}
+
 export function playCountdownTick(step: number) {
   const ctx = getCtx();
   if (!ctx) return;
