@@ -9025,3 +9025,49 @@ html.a11y-contrast .stage-mo-label span {
     var(--mcol, #7900e8),
     color-mix(in srgb, var(--mcol, #7900e8) 62%, #260a3d));
 }
+
+/* ---- Mode select sizing pass ---- */
+.stage-modesel-title { font-size: calc(clamp(40px, 4.6vw, 58px) * var(--uq-text-scale, 1)); }
+.stage-mode-bigcard { padding: 20px 32px; }
+.stage-mode-bigcard .stage-mode-txt h3 { font-size: 1.45rem; }
+.stage-mode-bigcard .stage-mode-tagline { font-size: .95rem; }
+.stage-mode-ic { font-size: 2.1rem; }
+/* UQ LIVE gets a proper gold identity, not a faint wash */
+.stage-mode-bigcard.gold:not(.active) {
+  background: linear-gradient(115deg, rgba(251,191,36,.5), rgba(217,119,6,.35));
+  border-color: rgba(217,119,6,.6);
+}
+.stage-mode-bigcard.gold:not(.active) .stage-mode-ic { color: #b45309; border-right-color: rgba(180,83,9,.4); }
+.stage-mode-bigcard.gold:not(.active) .stage-mode-tagline { color: #92600a; }
+
+/* ---- Stage settings modal → new identity ---- */
+.stage-settings-modal .modal-head {
+  background: #f3ecfa; border-bottom: 1px solid rgba(38,10,61,.14);
+}
+.stage-settings-modal .modal-head h3 { color: #260a3d; font-style: italic; font-weight: 900; }
+.stage-settings-modal .modal-head .icon-btn { color: #260a3d; }
+.stage-tv-root .stage-settings-modal { border-radius: 0; }
+.stage-tv-root .stage-settings-group {
+  background: #f3ecfa; border: 1px solid rgba(38,10,61,.12); border-radius: 0;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+.stage-tv-root .stage-settings-group-title { color: #7900e8; }
+.stage-tv-root .stage-preset-row {
+  background: rgba(121,0,232,.06); border: 1px dashed rgba(121,0,232,.4); border-radius: 0;
+}
+.stage-tv-root .stage-preset-label { color: #7900e8; }
+.stage-tv-root .stage-settings-tabs { background: #f3ecfa; border-radius: 0; }
+.stage-tv-root .stage-settings-tab { color: #806d91; border-radius: 0; }
+.stage-tv-root .stage-settings-tab.active {
+  background: #260a3d; color: #fff;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+.stage-tv-root .stage-tony-card { border-color: rgba(121,0,232,.3); background: rgba(121,0,232,.05); border-radius: 0; }
+.stage-tv-root .setting-row.toggle input[type="checkbox"]:checked { background: #7900e8; border-color: #7900e8; }
+.stage-tv-root .stage-settings-body::-webkit-scrollbar-thumb { background: rgba(38,10,61,.25); }
+.stage-tv-root .stage-settings-body::-webkit-scrollbar-track { background: rgba(38,10,61,.05); }
+.stage-tv-root .stage-settings-body { scrollbar-color: rgba(38,10,61,.35) transparent; }
+.stage-tv-root .stage-settings-modal .chip.active {
+  background: #260a3d; border-color: #260a3d; color: #fff;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); border-radius: 0;
+}
