@@ -69,7 +69,7 @@ const TV_THEME = 'uq-tv-theme';
 
 export function tvTheme(): StageThemePref {
   const v = localStorage.getItem(TV_THEME);
-  return v === 'light' || v === 'auto' ? v : 'dark';
+  return v === 'dark' || v === 'auto' ? v : 'light';
 }
 
 export function saveTvTheme(t: StageThemePref) {

@@ -258,7 +258,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [nowMs, setNowMs] = useState(Date.now());
   const [uqLaunchOpen, setUqLaunchOpen] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
-  const [songFilterOpen, setSongFilterOpen] = useState(false);
 
   // Jackbox moment — pop + bounce whenever somebody joins
   const prevPlayerCount = useRef<number | null>(null);
@@ -950,6 +949,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     return () => window.clearInterval(t);
   }, [showMicSetup, micActive]);
 
+  // Favourite-song ids across every UQ player — powers the TV "Favourites" shelf
+  const [favIds, setFavIds] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    void api.players().then(r => {
+      const f = new Set<string>();
+      for (const pl of r.players) for (const id of pl.favorites ?? []) f.add(id);
+      setFavIds(f);
+    }).catch(() => {});
+  }, []);
+
   // Filtered playable library for the TV 3D Carousel — A–Z sorted so the rail & position mean something
   const playableSongs = useMemo(() => {
     const base = dedupeSongs(songs.filter(songPlayable));
@@ -962,6 +971,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     return base.filter(s => {
       if (f === 'duets' && !s.duetAvailable) return false;
       if (f === 'imported' && !s.tags.some(t => t.toLowerCase() === 'imported')) return false;
+      if (f === 'favorites' && !s.variantIds.some(v => favIds.has(v)) && !favIds.has(s.id)) return false;
       if (g && s.genre !== g) return false;
       if (dec) {
         const y = parseInt(s.year || '', 10);
@@ -973,7 +983,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       }
       return true;
     });
-  }, [songs, stage?.carousel.filter, stage?.carousel.query, stage?.carousel.genre, stage?.carousel.decade]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [songs, stage?.carousel.filter, stage?.carousel.query, stage?.carousel.genre, stage?.carousel.decade, favIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lastCarouselIdxRef = useRef(0);
   const carouselIdx = useMemo(() => {
@@ -2027,7 +2037,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       )}
 
       {/* PHASE 2A: GAME MODE SELECT (SCROLLABLE ANIMATED CLIPART CARDS OR LIVE VOTING) */}
-      {stage.phase === 'mode-select' && (() => {
+      {(stage.phase === 'mode-select' || stage.phase === 'minigame-pick') && (() => {
         const mv = stage.modeVote;
         const voteSecs = mv ? Math.max(0, Math.ceil((mv.endsAt - nowMs) / 1000)) : 0;
         const totalVotes = mv ? Object.keys(mv.votes).length : 0;
@@ -2206,96 +2216,63 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
       {/* PARTY MINI-GAMES HUB */}
       {stage.phase === 'minigame-pick' && (
-        <main className="stage-modesel-wrap">
-          <div className="stage-modesel-head">
-            <div>
-              <div className="stage-eyebrow">PARTY MINI-GAMES · 5 MODES</div>
-              <h1 className="stage-modesel-title">Pick a Party Twist!</h1>
+        <div className="stage-mgpick-dim" onClick={() => void api.stagePhase('mode-select')}>
+          <div className="stage-mgpick-pop" onClick={e => e.stopPropagation()}>
+            <div className="stage-mgpick-head">
+              <div>
+                <div className="stage-eyebrow">PARTY MINI-GAMES · 5 MODES</div>
+                <h1 className="stage-modesel-title">Pick a Party Twist!</h1>
+              </div>
+              <div className="stage-mgpick-head-btns">
+                <button type="button" className="stage-hdr-btn" onClick={() => setModeOpts('trivia')} title="Per-mode rules & options">
+                  <i className="bi bi-sliders" />
+                </button>
+                <button
+                  type="button"
+                  className="stage-hdr-btn"
+                  title="Spin a random mini-game"
+                  onClick={() => {
+                    const kinds = ['trivia', 'finish-lyric', 'medley', 'pass-the-mic', 'blind-bars'] as const;
+                    void api.stageMiniGameSelect(kinds[Math.floor(Math.random() * kinds.length)]);
+                  }}
+                >
+                  <i className="bi bi-dice-5-fill" />
+                </button>
+                <button type="button" className="stage-mgpick-x" title="Back to game modes" onClick={() => void api.stagePhase('mode-select')}>
+                  <i className="bi bi-x-lg" />
+                </button>
+              </div>
             </div>
-            <button type="button" className="stage-hdr-btn stage-mo-launch" onClick={() => setModeOpts('trivia')}>
-              <i className="bi bi-sliders" /> Mode Options
-            </button>
-            <button
-              type="button"
-              className="stage-big-btn"
-              onClick={() => {
-                const kinds = ['trivia', 'finish-lyric', 'medley', 'pass-the-mic', 'blind-bars'] as const;
-                const pick = kinds[Math.floor(Math.random() * kinds.length)];
-                void api.stageMiniGameSelect(pick);
-              }}
-            >
-              <i className="bi bi-dice-5-fill" /> Spin Random Mini-Game
-            </button>
+
+            <div className="stage-mgpick-rows">
+              {([
+                ['trivia', '🎵', 'Music Trivia Blitz', '6 mixed rounds hosted by Tony: Audio clips, True/False, Album Art, Silent Music Videos & Spotle!', '#10b981', true],
+                ['finish-lyric', '🎤', 'Finish the Lyric', 'The backing track cuts and the lyrics turn to … keep singing!', '#ec4899', false],
+                ['medley', '⚡', 'Medley Blitz', '30-second chorus mashup of 4 random songs back-to-back!', '#38bdf8', false],
+                ['pass-the-mic', '🔥', 'Hot Potato: Pass the Mic', 'Every 16 seconds, Tony Treble shouts PASS THE MIC!', '#f97316', false],
+                ['blind-bars', '🙈', 'Blind Bars', 'Pitch bars fade out mid-song — keep singing from memory!', '#a855f7', false],
+              ] as const).map(([kind, emoji, name, desc, col, first]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className={`stage-mgpick-row${first ? ' primary' : ''}`}
+                  style={{ '--mcol': col } as React.CSSProperties}
+                  onClick={() => void api.stageMiniGameSelect(kind)}
+                >
+                  <span className="stage-mgpick-ic">{emoji}</span>
+                  <span className="stage-mgpick-body">
+                    <strong>{name}</strong>
+                    <span>{desc}</span>
+                  </span>
+                  <span className="stage-mgpick-arrow"><i className="bi bi-arrow-right" /></span>
+                </button>
+              ))}
+            </div>
           </div>
+        </div>
+      )}
 
-          <div className="stage-minigame-grid five">
-            <button
-              type="button"
-              className="stage-mode-bigcard active"
-              style={{ '--mcol': '#10b981' } as React.CSSProperties}
-              onClick={() => void api.stageMiniGameSelect('trivia')}
-            >
-              <div className="stage-minigame-emoji">🎵</div>
-              <h3>Music Trivia Blitz</h3>
-              <p>6 mixed rounds hosted by Tony: Audio clips, True/False, Album Art, Silent Music Videos &amp; Spotle "What Artist Am I?"!</p>
-              <span className="stage-mode-cap-pill"><i className="bi bi-people-fill" /> 1–12 Players · + Audience</span>
-              <span className="stage-chip active">All Phones Play · 6 Formats</span>
-            </button>
-
-            <button
-              type="button"
-              className="stage-mode-bigcard"
-              style={{ '--mcol': '#ec4899' } as React.CSSProperties}
-              onClick={() => void api.stageMiniGameSelect('finish-lyric')}
-            >
-              <div className="stage-minigame-emoji">🎤</div>
-              <h3>Finish the Lyric</h3>
-              <p>The backing track suddenly cuts out and the lyrics turn to ••• — keep singing the missing line from pure memory!</p>
-              <span className="stage-mode-cap-pill"><i className="bi bi-people-fill" /> 1–8 Players · + Audience</span>
-              <span className="stage-chip">Audio Drop-Out Challenge</span>
-            </button>
-
-            <button
-              type="button"
-              className="stage-mode-bigcard"
-              style={{ '--mcol': '#38bdf8' } as React.CSSProperties}
-              onClick={() => void api.stageMiniGameSelect('medley')}
-            >
-              <div className="stage-minigame-emoji">⚡</div>
-              <h3>Medley Blitz</h3>
-              <p>30-second chorus mashup of 4 random songs back-to-back with rapid-fire singer swaps every track!</p>
-              <span className="stage-mode-cap-pill"><i className="bi bi-people-fill" /> 2–8 Players · + Audience</span>
-              <span className="stage-chip">4-Song Mashup · Instant Start</span>
-            </button>
-
-            <button
-              type="button"
-              className="stage-mode-bigcard"
-              style={{ '--mcol': '#f97316' } as React.CSSProperties}
-              onClick={() => void api.stageMiniGameSelect('pass-the-mic')}
-            >
-              <div className="stage-minigame-emoji">🔥</div>
-              <h3>Hot Potato: Pass the Mic</h3>
-              <p>Every 16 seconds, Tony Treble shouts PASS THE MIC and switches the spotlight to the next player mid-song!</p>
-              <span className="stage-mode-cap-pill"><i className="bi bi-people-fill" /> 2–8 Players · + Audience</span>
-              <span className="stage-chip">Vocal Relay</span>
-            </button>
-
-            <button
-              type="button"
-              className="stage-mode-bigcard"
-              style={{ '--mcol': '#a855f7' } as React.CSSProperties}
-              onClick={() => void api.stageMiniGameSelect('blind-bars')}
-            >
-              <div className="stage-minigame-emoji">🙈</div>
-              <h3>Blind Bars</h3>
-              <p>Pitch bars periodically fade out mid-song — keep singing from memory while Tony Treble tests your ears!</p>
-              <span className="stage-mode-cap-pill"><i className="bi bi-people-fill" /> 1–8 Players · + Audience</span>
-              <span className="stage-chip">Pitch Memory</span>
-            </button>
-          </div>
-
-          <div className="stage-modesel-foot">
+      {/* MUSIC TRIVIA BLITZ          <div className="stage-modesel-foot">
             <button type="button" className="stage-hdr-btn lg" onClick={() => void api.stagePhase('mode-select')}>
               <i className="bi bi-arrow-left" /> Back to Game Modes
             </button>
@@ -2658,9 +2635,21 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               >
                 {MODE_CARDS.find(m => m.id === stage.mode)?.name ?? 'One at a Time (Solos)'} ▾
               </button>
-              <span className="stage-chip stage-diff-labeled">
-                <span className="stage-diff-chip-label">Difficulty</span> {stage.difficulty[0].toUpperCase() + stage.difficulty.slice(1)}
+              <span className="stage-steps muted" aria-hidden="true">
+                Lobby <i className="bi bi-chevron-right" /> Mode <i className="bi bi-chevron-right" /> <strong>Song</strong> <i className="bi bi-chevron-right" /> Sing
               </span>
+              <label className="stage-chip stage-diff-labeled" title="Song difficulty">
+                <span className="stage-diff-chip-label">Difficulty</span>
+                <select
+                  className="stage-diff-select"
+                  value={stage.difficulty}
+                  onChange={e => void api.stageMode(stage.mode, e.target.value as StageDifficulty)}
+                >
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="hard">Hard</option>
+                </select>
+              </label>
               {activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2 && (
                 <span className="stage-chip active" style={{ background: 'linear-gradient(135deg,#f59e0b,#ec4899)', color: '#fff', border: 'none' }}>
                   🏆 Match: {activeTournamentMatch.p1.name} vs {activeTournamentMatch.p2.name}
@@ -2694,7 +2683,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               <input
                 type="search"
                 className="stage-select-search"
-                placeholder="Search on TV…"
+                placeholder="Search for a song, artist, or album…"
                 defaultValue={stage.carousel.query}
                 onChange={e => {
                   const v = e.target.value;
@@ -2702,87 +2691,67 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   tvSearchTimer.current = window.setTimeout(() => void api.stageCarousel({ query: v }), 400);
                 }}
               />
-              <div className="stage-hdr-more-wrap">
-                <button
-                  type="button"
-                  className={`stage-hdr-btn${songFilterOpen || stage.carousel.genre || stage.carousel.decade ? ' active' : ''}`}
-                  title="Filter by genre & decade"
-                  onClick={() => setSongFilterOpen(v => !v)}
-                >
-                  <i className="bi bi-funnel-fill" /> Filter
-                  {(stage.carousel.genre || stage.carousel.decade) ? <span className="stage-filter-dot" /> : null}
-                </button>
-                {songFilterOpen && (
-                  <div className="stage-hdr-menu stage-filter-pop" onMouseLeave={() => setSongFilterOpen(false)}>
-                    <label>
-                      Genre
-                      <select
-                        className="stage-select-filter"
-                        value={stage.carousel.genre}
-                        onChange={e => void api.stageCarousel({ genre: e.target.value })}
-                      >
-                        <option value="">All genres</option>
-                        {[...new Set(playableSongs.map(sg => sg.genre).filter(Boolean))].sort().map(g => <option key={g} value={g}>{g}</option>)}
-                      </select>
-                    </label>
-                    <label>
-                      Decade
-                      <select
-                        className="stage-select-filter"
-                        value={stage.carousel.decade}
-                        onChange={e => void api.stageCarousel({ decade: e.target.value })}
-                      >
-                        <option value="">All decades</option>
-                        {[...new Set(playableSongs.map(sg => parseInt(sg.year || '', 10)).filter(y => Number.isFinite(y)).map(y => `${Math.floor(y / 10) * 10}s`))].sort().map(d => <option key={d} value={d}>{d}</option>)}
-                      </select>
-                    </label>
-                    {(stage.carousel.genre || stage.carousel.decade) ? (
-                      <button type="button" onClick={() => void api.stageCarousel({ genre: '', decade: '' })}>
-                        <i className="bi bi-x-circle" /> Clear filters
-                      </button>
-                    ) : null}
-                  </div>
-                )}
-              </div>
               <button
                 type="button"
-                className={`stage-hdr-btn${!previewMuted && stage.settings.songPreviewEnabled ? ' active' : ''}`}
+                className={`stage-hdr-btn icon${!previewMuted && stage.settings.songPreviewEnabled ? ' active' : ''}`}
                 title="Toggle song audio preview"
                 onClick={() => setPreviewMuted(v => !v)}
               >
                 <i className={`bi ${previewMuted || !stage.settings.songPreviewEnabled ? 'bi-volume-mute-fill' : 'bi-volume-up-fill'}`} />
-                Preview
               </button>
-              <button
-                type="button"
-                className="stage-hdr-btn"
-                title="Jump to a random song"
-                disabled={playableSongs.length === 0}
-                onClick={surprisePick}
-              >
-                <i className="bi bi-shuffle" />
-              </button>
-              <button
-                type="button"
-                className="stage-hdr-btn"
-                title="Let Tony Treble pick a random song!"
-                disabled={playableSongs.length === 0 || tonyPickSpinning}
-                onClick={narratorPickSong}
-              >
-                {tonyPickSpinning ? '🎙️ Picking…' : '🎙️ Tony\'s Pick'}
-              </button>
-              <div className="stage-phone-ctrl-badge">
-                <i className="bi bi-phone-vibrate" />
-                {stage.carousel.controlledBy
-                  ? <>Controlled by <strong>{stage.carousel.controlledBy}</strong></>
-                  : stage.playStyle === 'manual'
-                    ? <>Use arrows or click a card</>
-                    : <>Browse on phone</>}
-              </div>
+              {stage.carousel.controlledBy && (
+                <div className="stage-phone-ctrl-badge">
+                  <i className="bi bi-phone-vibrate" />
+                  <>Controlled by <strong>{stage.carousel.controlledBy}</strong></>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="stage-select-head">
+            <div>
+              <div className="stage-eyebrow">PICK A SONG</div>
+              <h1 className="stage-select-title">Find a <em>Song</em></h1>
             </div>
           </div>
 
           <div className="stage-shelf-row" role="toolbar" aria-label="Quick shelves">
+            <button
+              type="button"
+              className={`stage-shelf-chip primary${stage.carousel.filter === 'all' && !stage.carousel.genre && !stage.carousel.decade ? ' active' : ''}`}
+              title="Show the whole library"
+              onClick={() => void api.stageCarousel({ filter: 'all', genre: '', decade: '', query: '' })}
+            >
+              <i className="bi bi-music-note-list" /> All Songs
+            </button>
+            <select
+              className="stage-shelf-chip stage-shelf-select"
+              value={stage.carousel.genre}
+              onChange={e => void api.stageCarousel({ genre: e.target.value })}
+              aria-label="Filter by genre"
+            >
+              <option value="">All Genres</option>
+              {[...new Set(playableSongs.map(sg => sg.genre).filter(Boolean))].sort().map(g => <option key={g} value={g}>{g}</option>)}
+            </select>
+            <select
+              className="stage-shelf-chip stage-shelf-select"
+              value={stage.carousel.decade}
+              onChange={e => void api.stageCarousel({ decade: e.target.value })}
+              aria-label="Filter by decade"
+            >
+              <option value="">All Decades</option>
+              {[...new Set(playableSongs.map(sg => parseInt(sg.year || '', 10)).filter(y => Number.isFinite(y)).map(y => `${Math.floor(y / 10) * 10}s`))].sort().map(d => <option key={d} value={d}>{d}</option>)}
+            </select>
+            <span className="stage-shelf-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className={`stage-shelf-chip${stage.carousel.filter === 'favorites' ? ' active' : ''}`}
+              disabled={favIds.size === 0}
+              title="Songs favourited by your UQ players"
+              onClick={() => void api.stageCarousel({ filter: stage.carousel.filter === 'favorites' ? 'all' : 'favorites' })}
+            >
+              <i className="bi bi-star-fill" /> Favourites
+            </button>
             <button
               type="button"
               className="stage-shelf-chip"
@@ -2794,22 +2763,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               }}
             >
               <i className="bi bi-clock-history" /> Recently Sung
-            </button>
-            <button
-              type="button"
-              className="stage-shelf-chip"
-              disabled={songHistory.size === 0}
-              title="Jump to the crowd's most-played song"
-              onClick={() => {
-                let best: { id: string; plays: number } | null = null;
-                for (const sg of playableSongs) {
-                  const plays = sg.variantIds.reduce((n, v) => n + (songHistory.get(v)?.plays ?? 0), 0);
-                  if (plays > (best?.plays ?? 0)) best = { id: sg.id, plays };
-                }
-                if (best) getSocket().emit('stage:carousel', { songId: best.id, controlledBy: 'TV' });
-              }}
-            >
-              <i className="bi bi-heart-fill" /> Crowd Favourite
             </button>
             <button
               type="button"
@@ -2847,6 +2800,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             </div>
           ) : (
             <div className="stage-carousel-wrap">
+              <button type="button" className="stage-car-edge left" title="Previous songs" aria-label="Previous songs"
+                onPointerDown={() => startHoldStep(-1)} onPointerUp={stopHoldStep} onPointerLeave={stopHoldStep} onPointerCancel={stopHoldStep}>
+                <i className="bi bi-chevron-left" />
+              </button>
               <div className="stage-carousel-track">
                 {playableSongs.map((s, idx) => {
                   const n = playableSongs.length;
@@ -2925,6 +2882,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 </div>
               )}
 
+              <button type="button" className="stage-car-edge right" title="Next songs" aria-label="Next songs"
+                onPointerDown={() => startHoldStep(1)} onPointerUp={stopHoldStep} onPointerLeave={stopHoldStep} onPointerCancel={stopHoldStep}>
+                <i className="bi bi-chevron-right" />
+              </button>
               {frontSong && (
                 <div className="stage-front-meta">
                   <h2>
