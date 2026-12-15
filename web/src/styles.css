@@ -8921,3 +8921,14 @@ html.a11y-contrast .stage-mo-label span {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--uq-magenta, #ed29b5) 55%, transparent), 0 18px 44px rgba(0,0,0,.5);
 }
 .stage-mode-bigcard.active .stage-mode-ic { background: rgba(255,255,255,.18); color: #fff; }
+
+/* ---- Header: blend in + text wordmark ---- */
+.stage-tv-header { border-bottom-color: transparent; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.stage-light .stage-tv-header { background: transparent; }
+.stage-wordmark {
+  font-size: 1.5rem; font-weight: 950; font-style: italic; letter-spacing: -1px; line-height: 1;
+  color: #fff;
+}
+.stage-wordmark em { font-style: italic; color: #a855f7; }
+.stage-light .stage-wordmark { color: var(--st-text, #260a3d); }
+.stage-light .stage-wordmark em { color: #7900e8; }

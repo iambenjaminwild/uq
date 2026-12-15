@@ -1726,15 +1726,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       {/* Top TV header bar — menu screens only; hidden while the song/show runs */}
       {!CHROMELESS_PHASES.includes(stage.phase) && (
       <header className="stage-tv-header">
+        {stage.phase !== 'menu' && (
         <div className="stage-tv-brand" onClick={() => void api.stagePhase('menu')} style={{ cursor: 'pointer' }}>
-          <span className="stage-logo-mark">U<span>Q</span></span>
           <div>
-            <div className="stage-brand-title">STAGE</div>
+            <div className="stage-wordmark">U<em>Q</em> STAGE</div>
             <div className="stage-brand-sub">
               {stage.playStyle === 'manual' ? 'Manual USB Mic Mode' : 'Your phone runs the show'}
             </div>
           </div>
         </div>
+        )}
 
         {stage.phase !== 'menu' && (() => {
           const activeCnt = stage.players.filter(p => p.role !== 'audience').length;
