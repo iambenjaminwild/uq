@@ -8913,3 +8913,11 @@ html.a11y-contrast .stage-mo-label span {
   clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
   border-radius: 0;
 }
+
+/* ---- Mode select: uniform rows + violet focus + no leftover dots ---- */
+.stage-modesel-grid { grid-auto-rows: 1fr; align-items: stretch; }
+.stage-mode-bigcard.rfocus {
+  border-color: var(--uq-magenta, #ed29b5);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--uq-magenta, #ed29b5) 55%, transparent), 0 18px 44px rgba(0,0,0,.5);
+}
+.stage-mode-bigcard.active .stage-mode-ic { background: rgba(255,255,255,.18); color: #fff; }

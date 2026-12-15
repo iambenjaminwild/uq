@@ -131,7 +131,7 @@ export interface StageSettings {
   /** Tony's speaking speed multiplier (0.75–1.4) */
   narratorSpeed: number;
   /** What plays under Tony in the intro video: its own soundtrack, nothing, or a random library song */
-  introSound: 'video' | 'muted' | 'library';
+  introSound: 'bgm' | 'video' | 'muted' | 'library';
   showIntroTutorial: boolean;
   /** Cycle a "how it works" card in the lobby while players join (skippable on TV) */
   lobbyHowToEnabled: boolean;
@@ -458,7 +458,7 @@ const DEFAULT_STAGE_SETTINGS: StageSettings = {
   narratorCaptions: false,
   narratorVolume: 1,
   narratorSpeed: 1,
-  introSound: 'video',
+  introSound: 'bgm',
   showIntroTutorial: true,
   lobbyHowToEnabled: true,
   modeVotingEnabled: false,

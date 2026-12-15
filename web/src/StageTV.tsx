@@ -169,7 +169,7 @@ function StageAvatar({ name, avatar, avatarUrl, avatarFrame, size = 'md' }: {
 type StageEngine = 'stage' | 'usdx';
 
 const TONY_SPEEDS: [number, string][] = [[0.85, 'Slow'], [1, 'Normal'], [1.15, 'Fast']];
-const INTRO_SOUNDS = [['video', 'Video soundtrack'], ['library', 'Song from library'], ['muted', 'Tony only']] as const;
+const INTRO_SOUNDS = [['bgm', 'Royalty-free music'], ['video', 'Video soundtrack'], ['library', 'Song from library'], ['muted', 'Tony only']] as const;
 
 /** Subtitles for Tony's lines (Stage Settings → Tony Captions). */
 function TonyCaptionBar({ singing = false }: { singing?: boolean }) {
@@ -1451,6 +1451,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       if (headerMenuOpen) { setHeaderMenuOpen(false); return; }
       if (showCalibration) { setCalRunning(false); setShowCalibration(false); return; }
       if (!stage) return;
+      if (stage.phase === 'intro') { finishIntro(); return; }
       if (stage.phase === 'select') { void api.stagePhase('mode-select'); playUiTick('back'); }
       else if (stage.phase === 'mode-select' || stage.phase === 'minigame-pick') {
         void api.stagePhase(stage.playStyle === 'manual' ? 'menu' : 'lobby');
@@ -1477,8 +1478,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const introSpoken = useRef(new Set<number>());
   const introVideoRef = useRef<HTMLVideoElement | null>(null);
   const introMusicRef = useRef<HTMLAudioElement | null>(null);
-  const introSoundRef = useRef<'video' | 'muted' | 'library'>('video');
-  introSoundRef.current = stage?.settings?.introSound ?? 'video';
+  const introSoundRef = useRef<'bgm' | 'video' | 'muted' | 'library'>('bgm');
+  introSoundRef.current = stage?.settings?.introSound ?? 'bgm';
   const songsRef = useRef(songs);
   songsRef.current = songs;
   const [introFading, setIntroFading] = useState(false);
@@ -1498,11 +1499,76 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   };
   const finishIntroRef = useRef(finishIntro);
   finishIntroRef.current = finishIntro;
+  // Royalty-free intro music — a generative WebAudio loop (pads + bass + hats),
+  // so no copyrighted song/video audio ever plays under the intro.
+  const introBgmRef = useRef<{ ctx: AudioContext; gain: GainNode; timer: number } | null>(null);
+  const stopIntroBgm = useCallback(() => {
+    const b = introBgmRef.current;
+    introBgmRef.current = null;
+    if (!b) return;
+    window.clearInterval(b.timer);
+    try { b.gain.gain.setTargetAtTime(0, b.ctx.currentTime, 0.15); } catch { /* ignore */ }
+    window.setTimeout(() => void b.ctx.close().catch(() => {}), 800);
+  }, []);
+  const startIntroBgm = useCallback(() => {
+    stopIntroBgm();
+    try {
+      const ctx = new AudioContext();
+      const gain = ctx.createGain();
+      gain.gain.value = 0.55;
+      gain.connect(ctx.destination);
+      // Am7 – Fmaj7 – Cmaj7 – G, one chord per 2s bar
+      const chords = [
+        [110.0, 220.0, 261.63, 329.63],
+        [87.31, 174.61, 220.0, 329.63],
+        [65.41, 196.0, 261.63, 329.63],
+        [98.0, 196.0, 246.94, 293.66],
+      ];
+      let bar = 0;
+      const hat = () => {
+        const src = ctx.createBufferSource();
+        const len = ctx.sampleRate * 0.05;
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        src.buffer = buf;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass'; hp.frequency.value = 7000;
+        const hg = ctx.createGain(); hg.gain.value = 0.12;
+        src.connect(hp); hp.connect(hg); hg.connect(gain);
+        src.start();
+      };
+      const playBar = () => {
+        const t = ctx.currentTime;
+        const notes = chords[bar % chords.length];
+        notes.forEach((f, i) => {
+          const o = ctx.createOscillator();
+          o.type = i === 0 ? 'sine' : 'triangle';
+          o.frequency.value = f;
+          o.detune.value = i === 0 ? 0 : (i % 2 ? 6 : -5);
+          const g = ctx.createGain();
+          const peak = i === 0 ? 0.32 : 0.1;
+          g.gain.setValueAtTime(0, t);
+          g.gain.linearRampToValueAtTime(peak, t + 0.35);
+          g.gain.setTargetAtTime(0, t + 1.55, 0.3);
+          o.connect(g); g.connect(gain);
+          o.start(t); o.stop(t + 2.2);
+        });
+        for (let h = 0; h < 8; h++) window.setTimeout(hat, h * 250);
+        bar++;
+      };
+      playBar();
+      const timer = window.setInterval(playBar, 2000);
+      introBgmRef.current = { ctx, gain, timer };
+    } catch { /* no WebAudio */ }
+  }, [stopIntroBgm]);
+
   const startIntroVideo = useCallback((v: HTMLVideoElement | null) => {
     if (!v) {
       introMusicRef.current?.pause();
       introMusicRef.current = null;
       introVideoRef.current = null;
+      stopIntroBgm();
       return;
     }
     introVideoRef.current = v;
@@ -1513,6 +1579,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     const owner = isNarratorVoiceOwner();
     const sound = introSoundRef.current;
     v.muted = !owner || sound !== 'video';
+    if (owner && sound === 'bgm') startIntroBgm();
     if (owner && sound === 'library') {
       const pool = songsRef.current.filter(s => s.hasAudio);
       const pick = pool[Math.floor(Math.random() * pool.length)];
@@ -1545,6 +1612,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     const tonyOn = !!stage?.settings.narratorEnabled && (stage?.settings.narratorVolume ?? 1) > 0;
     const vol = tonyOn && (isTonySpeaking() || INTRO_VIDEO_LINES.some(l => t >= l.at && t < l.until)) ? 0.3 : 0.9;
     v.volume = vol;
+    if (introBgmRef.current) {
+      try { introBgmRef.current.gain.gain.setTargetAtTime(vol * 0.55, introBgmRef.current.ctx.currentTime, 0.1); } catch { /* ignore */ }
+    }
     if (introMusicRef.current) {
       introMusicRef.current.volume = vol;
       // fade the song out with the video's outro
@@ -2149,17 +2219,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               })}
             </div>
 
-            <div className="stage-modesel-dots" aria-hidden="true">
-              {MODE_CARDS.map((m, i) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  className={i === modeFocusIdx ? 'on' : ''}
-                  aria-label={`Focus ${m.name}`}
-                  onClick={() => setModeFocusIdx(i)}
-                />
-              ))}
-            </div>
 
             <div className="stage-modesel-foot">
               {mv && !mv.winnerMode ? (
@@ -4016,7 +4075,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                         <button
                           key={v}
                           type="button"
-                          className={`chip${(stage.settings.introSound ?? 'video') === v ? ' active' : ''}`}
+                          className={`chip${(stage.settings.introSound ?? 'bgm') === v ? ' active' : ''}`}
                           onClick={() => void api.stageSettings({ introSound: v })}
                         >
                           {l}

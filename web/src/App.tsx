@@ -3809,7 +3809,7 @@ function SettingsStagePanel() {
     narratorCaptions: false,
     narratorVolume: 1,
     narratorSpeed: 1,
-    introSound: 'video',
+    introSound: 'bgm',
     showIntroTutorial: true,
     modeVotingEnabled: false,
     micMonitorEnabled: false,
@@ -3886,8 +3886,8 @@ function SettingsStagePanel() {
             <div className="muted small">What plays under Tony during the intro video</div>
           </div>
           <div className="chip-row">
-            {([['video', 'Video soundtrack'], ['library', 'Song from library'], ['muted', 'Tony only']] as const).map(([v, l]) => (
-              <button key={v} type="button" className={`chip${(cfg.introSound ?? 'video') === v ? ' active' : ''}`} disabled={saving} onClick={() => patch({ introSound: v })}>{l}</button>
+            {([['bgm', 'Royalty-free music'], ['video', 'Video soundtrack'], ['library', 'Song from library'], ['muted', 'Tony only']] as const).map(([v, l]) => (
+              <button key={v} type="button" className={`chip${(cfg.introSound ?? 'bgm') === v ? ' active' : ''}`} disabled={saving} onClick={() => patch({ introSound: v })}>{l}</button>
             ))}
           </div>
         </div>
