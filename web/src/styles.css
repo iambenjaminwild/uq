@@ -3554,13 +3554,13 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 }
 .stage-c-card {
   position: absolute;
-  width: min(272px, 38vh); height: min(272px, 38vh);
+  width: min(296px, 41vh); height: min(296px, 41vh);
   border-radius: 22px; overflow: hidden;
   background: #1b1335; border: 2px solid rgba(255,255,255,.16);
   box-shadow: 0 24px 60px rgba(0,0,0,.6);
   cursor: pointer;
   transform:
-    translateX(calc(var(--o) * 252px))
+    translateX(calc(var(--o) * 268px))
     scale(calc(1 - var(--a) * 0.14))
     rotateY(calc(var(--o) * -14deg));
   opacity: calc(1 - var(--a) * 0.16);
@@ -9088,4 +9088,11 @@ html.a11y-contrast .stage-mo-label span {
   background: linear-gradient(115deg,
     color-mix(in srgb, var(--mcol, #7900e8) 78%, #260a3d),
     color-mix(in srgb, var(--mcol, #7900e8) 52%, #260a3d));
+}
+
+/* Front-song meta: stable height — long titles never shift the carousel */
+.stage-front-meta h2 {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-height: 2.4em; line-height: 1.2;
 }
