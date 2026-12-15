@@ -9007,3 +9007,7 @@ html.a11y-contrast .stage-mo-label span {
 /* Scrub track is click-to-seek */
 .stage-carousel-scrub { cursor: pointer; }
 .stage-scrub-track { pointer-events: none; }
+
+/* Header band: ~1% tonal shift so it reads as a band, not a border */
+.stage-tv-header { background: rgba(255, 255, 255, .03); }
+.stage-light .stage-tv-header { background: rgba(121, 0, 232, .035); }
