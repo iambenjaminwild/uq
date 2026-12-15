@@ -8915,7 +8915,7 @@ html.a11y-contrast .stage-mo-label span {
 }
 
 /* ---- Mode select: uniform rows + violet focus + no leftover dots ---- */
-.stage-modesel-grid { grid-auto-rows: 1fr; align-items: stretch; }
+.stage-modesel-grid { align-items: stretch; }
 .stage-mode-bigcard.rfocus {
   border-color: var(--uq-magenta, #ed29b5);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--uq-magenta, #ed29b5) 55%, transparent), 0 18px 44px rgba(0,0,0,.5);
@@ -8960,3 +8960,46 @@ html.a11y-contrast .stage-mo-label span {
   padding: 20px 38px;
   clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
 }
+
+/* ---- Mode cards: thinner slabs + accent-gradient fill on hover/focus ---- */
+.stage-mode-bigcard { padding: 14px 22px; }
+.stage-mode-ic { font-size: 1.7rem; padding: 4px 18px 4px 0; }
+.stage-mode-bigcard .stage-mode-txt { padding-left: 18px; }
+.stage-mode-bigcard .stage-mode-txt h3 { font-size: 1.125rem; }
+.stage-mode-bigcard .stage-mode-tagline { font-size: .875rem; }
+.stage-mode-bigcard p { font-size: .85rem; }
+
+/* Hover / remote-focus = fill with the mode's own accent gradient */
+.stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) {
+  background: linear-gradient(115deg,
+    color-mix(in srgb, var(--mcol, #7900e8) 72%, #ffffff),
+    var(--mcol, #7900e8));
+  border-color: transparent;
+  color: #fff;
+}
+.stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) .stage-mode-ic {
+  color: #fff; border-right-color: rgba(255,255,255,.45);
+}
+.stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) .stage-mode-tagline,
+.stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) p {
+  color: rgba(255,255,255,.9);
+}
+.stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) .stage-mode-cap-pill {
+  background: rgba(255,255,255,.18); color: #fff; border-color: rgba(255,255,255,.35);
+}
+.stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) .stage-mode-txt .stage-mode-badge {
+  background: rgba(255,255,255,.2); color: #fff;
+}
+.stage-mode-bigcard.rfocus { box-shadow: 0 14px 36px rgba(38,10,61,.25); }
+
+/* ---- Mode cards → mock: always thin, signature slant + gradient ---- */
+.stage-mode-bigcard {
+  clip-path: polygon(3% 0, 100% 0, 97% 100%, 0 100%);
+  padding: 18px 30px;
+}
+/* mock shows title+tagline only — no desc/pill expansion */
+.stage-mode-bigcard p, .stage-mode-bigcard .stage-mode-cap-pill { display: none !important; }
+.stage-mode-bigcard .stage-mode-txt h3 { font-size: 1.3rem; font-weight: 900; font-style: italic; letter-spacing: -.3px; }
+.stage-mode-ic { font-size: 1.9rem; color: #7d6f96; }
+.stage-mode-bigcard.active { background: var(--uq-grad); }
+.stage-mode-bigcard.active .stage-mode-ic { color: #fff; }
