@@ -9096,3 +9096,19 @@ html.a11y-contrast .stage-mo-label span {
   overflow: hidden;
   min-height: 2.4em; line-height: 1.2;
 }
+
+/* ---- Settings modal: stable height + smooth tab transitions ---- */
+.stage-tv-root .stage-settings-body { height: min(72vh, 620px); }
+.stage-tv-root .stage-settings-group,
+.stage-tv-root .stage-settings-body > .setting-row,
+.stage-tv-root .stage-settings-body > .stage-tony-card {
+  animation: settingsIn .28s cubic-bezier(.2,.8,.3,1) both;
+}
+.stage-tv-root .stage-settings-group:nth-of-type(2) { animation-delay: .05s; }
+.stage-tv-root .stage-settings-group:nth-of-type(3) { animation-delay: .1s; }
+@keyframes settingsIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.stage-tv-root .stage-settings-tab { transition: background .2s ease, color .2s ease; }
+.stage-tv-root input[type="range"] { accent-color: #7900e8; }
