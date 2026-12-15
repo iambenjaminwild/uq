@@ -60,3 +60,28 @@ export function restoreDeviceDisplay() {
   applyTextScale(textScale(), false);
   applyHighContrast(highContrast(), false);
 }
+
+/* Stage TV colour theme — device-local, like TV Text Size.
+   'auto' follows the OS light/dark preference, falling back to time-of-day
+   (light 07:00–19:00) on devices without prefers-color-scheme support. */
+export type StageThemePref = 'dark' | 'light' | 'auto';
+const TV_THEME = 'uq-tv-theme';
+
+export function tvTheme(): StageThemePref {
+  const v = localStorage.getItem(TV_THEME);
+  return v === 'light' || v === 'auto' ? v : 'dark';
+}
+
+export function saveTvTheme(t: StageThemePref) {
+  localStorage.setItem(TV_THEME, t);
+}
+
+export function resolveTvTheme(t: StageThemePref): 'dark' | 'light' {
+  if (t !== 'auto') return t;
+  try {
+    if (window.matchMedia?.('(prefers-color-scheme: light)').matches) return 'light';
+    if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) return 'dark';
+  } catch { /* ignore */ }
+  const h = new Date().getHours();
+  return h >= 7 && h < 19 ? 'light' : 'dark';
+}
