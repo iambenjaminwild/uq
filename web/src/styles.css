@@ -7241,8 +7241,7 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 }
 
 /* Stage screens are designed dark: keep them dark when UQ is in Light mode */
-[data-theme="light"] .stage-tv-root,
-[data-theme="light"] .stage-phone-root {
+[data-theme="light"] .stage-tv-root {
   --bg: #0d0f14;
   --bg2: #14171f;
   --bg3: #1c2029;
@@ -7251,8 +7250,7 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   --muted: #b4bacb;
   color-scheme: dark;
 }
-html.a11y-contrast[data-theme="light"] .stage-tv-root,
-html.a11y-contrast[data-theme="light"] .stage-phone-root { --text: #ffffff; --muted: #d3d7e3; --border: #586078; }
+html.a11y-contrast[data-theme="light"] .stage-tv-root { --text: #ffffff; --muted: #d3d7e3; --border: #586078; }
 /* High contrast: lift faint white text (Stage screens) */
 html.a11y-contrast .ambient-sub,
 html.a11y-contrast .stage-brand-sub,
@@ -8757,4 +8755,88 @@ html.a11y-contrast .stage-mo-label span {
   .stage-countdown-info { align-items: center; }
   .stage-countdown-singers { justify-content: center; }
   .stage-countdown-divider { display: none; }
+}
+
+/* ================= Phone controller → mockup light skin =================
+   The controller is always light — the mockup identity is white/lavender. */
+:root { --uq-grad: linear-gradient(110deg, #ed29b5 0%, #a900e8 55%, #7100e8 100%); }
+.stage-phone-root {
+  --bg: #faf9fd; --bg2: #ffffff; --bg3: #f3ecfa;
+  --border: rgba(38, 10, 61, .14);
+  --text: #260a3d; --muted: #806d91;
+  --accent: #7900e8;
+  background:
+    radial-gradient(circle at 10% 0%, rgba(237,41,181,.06), transparent 40%),
+    radial-gradient(circle at 95% 8%, rgba(121,0,232,.06), transparent 44%),
+    #faf9fd;
+  color: #260a3d;
+}
+.stage-phone-head { background: rgba(255,255,255,.8); border-bottom-color: var(--border); backdrop-filter: blur(10px); }
+.stage-phone-head .stage-chip.active {
+  background: var(--uq-grad); border: none; color: #fff; font-weight: 900; letter-spacing: .12em;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); border-radius: 0;
+}
+.stage-phone-root .stage-eyebrow { color: #7900e8; }
+
+/* Join screen */
+.stage-code-input {
+  background: #fff; border: 2px solid #7900e8; color: #260a3d;
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); border-radius: 0;
+}
+.stage-code-input::placeholder { color: #b7a9cf; }
+.stage-phone-root .field input, .stage-phone-root .field select,
+.stage-phone-root input[type="text"], .stage-phone-root input[type="search"] {
+  background: #f3ecfa; border: 1.5px solid transparent; color: #260a3d;
+}
+.stage-phone-root .field input:focus, .stage-phone-root .field select:focus { border-color: #7900e8; outline: none; }
+.stage-phone-root .field span { color: #806d91; font-weight: 700; }
+.stage-av-btn { background: #fff; border: 2px solid var(--border); }
+.stage-av-btn.active { border-color: #7900e8; box-shadow: 0 0 0 3px rgba(121,0,232,.18); }
+.stage-mic-choice { background: #f3ecfa; border-color: transparent; color: #260a3d; }
+.stage-mic-choice i { color: #7900e8; }
+.stage-mic-choice.active {
+  background: var(--uq-grad); border-color: transparent; color: #fff;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); border-radius: 0;
+}
+.stage-mic-choice.active i, .stage-mic-choice.active span { color: rgba(255,255,255,.9); }
+
+/* Lobby / shared cards */
+.stage-phone-me-card { background: #f3ecfa; border-color: rgba(121,0,232,.35); color: #260a3d; }
+.stage-phone-me-card .muted { color: #806d91; }
+.stage-vip-pill { background: linear-gradient(120deg,#f59e0b,#fbbf24); color: #3b2704; }
+.stage-ready-big {
+  background: var(--uq-grad); border: none; color: #fff;
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); border-radius: 0;
+}
+.stage-ready-big.on { background: linear-gradient(135deg, #16a34a, #22c55e); }
+.stage-phone-root .stage-chip { background: #f3ecfa; border-color: var(--border); color: #260a3d; }
+.stage-phone-root .stage-chip.active { background: #260a3d; border-color: #260a3d; color: #fff; }
+.stage-phone-root .btn.small { background: #f3ecfa; border: 1px solid var(--border); color: #260a3d; }
+
+/* Song list + scores */
+.stage-phone-search { background: rgba(255,255,255,.8); border-bottom-color: var(--border); }
+.stage-phone-search input { background: #f3ecfa; border-color: transparent; color: #260a3d; }
+.stage-phone-song-row { background: #fff; border-color: var(--border); color: #260a3d; }
+.stage-phone-song-row.active { background: #f3ecfa; border-color: #7900e8; }
+.stage-phone-song-thumb.ph { background: #f3ecfa; color: #806d91; }
+.stage-phone-score-row { background: #f3ecfa; border: 1.5px solid var(--border); color: #260a3d; }
+.stage-phone-score-row.hitting { border-color: #7900e8; }
+.stage-phone-pts { color: #7900e8; }
+.stage-phone-lyric-card { background: #f3ecfa; border-color: var(--border); color: #260a3d; }
+.stage-phone-launch-bar { background: rgba(255,255,255,.85); border-top-color: var(--border); }
+.stage-phone-launch-singers select { background: #f3ecfa; border-color: var(--border); color: #260a3d; }
+.stage-phone-mic-hero { background: #f3ecfa; border-color: rgba(121,0,232,.35); color: #260a3d; }
+.stage-phone-mode-list .stage-chip { font-size: .9rem; }
+.stage-phone-vote-card { background: #f3ecfa; border-color: var(--border); color: #260a3d; }
+.stage-phone-vote-card.picked { border-color: #7900e8; background: color-mix(in srgb, #7900e8 10%, #f3ecfa); }
+.stage-phone-root .muted { color: #806d91; }
+.stage-phone-root .notice { background: #f3ecfa; border-color: var(--border); color: #260a3d; }
+.stage-phone-root .icon-btn { color: #260a3d; }
+.stage-phone-root .color-swatch.selected { outline-color: #7900e8; }
+
+/* Score rows get the mockup's purple fill line */
+.stage-phone-score-row { position: relative; overflow: hidden; }
+.stage-phone-score-row::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+  background: linear-gradient(90deg, #ed29b5, #7100e8) 0 0 / var(--acc, 0%) 100% no-repeat;
 }

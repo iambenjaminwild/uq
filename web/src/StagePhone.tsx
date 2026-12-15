@@ -2180,7 +2180,8 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
           {liveTel && liveTel.scores.length > 0 && (
             <div className="stage-phone-scores">
               {liveTel.scores.map(sc => (
-                <div key={sc.playerId} className={`stage-phone-score-row${sc.hitting ? ' hitting' : ''}`}>
+                <div key={sc.playerId} className={`stage-phone-score-row${sc.hitting ? ' hitting' : ''}`}
+                  style={{ '--acc': `${Math.max(2, Math.min(100, sc.accuracy ?? 0))}%` } as React.CSSProperties}>
                   <strong>{sc.name}</strong>
                   <span className="muted small">{sc.accuracy}%{sc.streak >= 2 ? ` · 🔥${sc.streak}` : ''}</span>
                   <span className="stage-phone-pts">{sc.total.toLocaleString()}</span>
