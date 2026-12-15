@@ -9003,3 +9003,7 @@ html.a11y-contrast .stage-mo-label span {
 .stage-mode-ic { font-size: 1.9rem; color: #7d6f96; }
 .stage-mode-bigcard.active { background: var(--uq-grad); }
 .stage-mode-bigcard.active .stage-mode-ic { color: #fff; }
+
+/* Scrub track is click-to-seek */
+.stage-carousel-scrub { cursor: pointer; }
+.stage-scrub-track { pointer-events: none; }

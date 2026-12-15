@@ -3088,7 +3088,23 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     </div>
                   )}
 
-                  <div className="stage-carousel-scrub" aria-hidden="true">
+                  <div
+                    className="stage-carousel-scrub"
+                    role="slider"
+                    aria-label="Song position"
+                    aria-valuemin={1}
+                    aria-valuemax={playableSongs.length}
+                    aria-valuenow={carouselIdx + 1}
+                    onClick={e => {
+                      const track = e.currentTarget.querySelector('.stage-scrub-track');
+                      if (!track || playableSongs.length < 2) return;
+                      const r = track.getBoundingClientRect();
+                      const frac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+                      const idx = Math.round(frac * (playableSongs.length - 1));
+                      const target = playableSongs[idx];
+                      if (target) getSocket().emit('stage:carousel', { songId: target.id, controlledBy: 'TV' });
+                    }}
+                  >
                     <div className="stage-scrub-track">
                       <div className="stage-scrub-fill" style={{ left: `${(carouselIdx / Math.max(1, playableSongs.length - 1)) * 100}%` }} />
                     </div>
