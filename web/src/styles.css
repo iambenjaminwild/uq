@@ -9129,3 +9129,91 @@ html.a11y-contrast .stage-mo-label span {
   display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
   min-height: calc(2.4em + 1.7rem);
 }
+
+/* ---- Mic setup modal → confirm-style, on-theme ---- */
+.stage-tv-root .stage-micmodal { border-radius: 0; }
+.stage-tv-root .stage-micmodal .modal-head {
+  background: #f3ecfa; border-bottom: 1px solid rgba(38,10,61,.14);
+}
+.stage-tv-root .stage-micmodal .modal-head h3 { color: #260a3d; font-style: italic; font-weight: 900; }
+.stage-tv-root .stage-micmodal .modal-head .icon-btn { color: #260a3d; }
+.stage-tv-root .stage-micmodal .body { background: #faf9fd; color: #260a3d; }
+.stage-tv-root .stage-micmodal .muted { color: #806d91; }
+.stage-tv-root .stage-micmodal .field span { color: #806d91; font-weight: 700; }
+.stage-tv-root .stage-micmodal .field select,
+.stage-tv-root .stage-micmodal .field input[type="range"] {
+  background: #f3ecfa; border: 1.5px solid rgba(38,10,61,.14); color: #260a3d; border-radius: 0;
+}
+.stage-tv-root .stage-micmodal .wizard-check {
+  background: #f3ecfa; border: 1.5px solid rgba(38,10,61,.12); border-radius: 0;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+  color: #260a3d;
+}
+.stage-tv-root .stage-micmodal .wizard-check input[type="checkbox"] { accent-color: #7900e8; }
+.stage-tv-root .stage-micmodal .btn { border-radius: 0; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+.stage-tv-root .stage-micmodal .btn.primary { background: var(--uq-grad); border: none; color: #fff; }
+.stage-tv-root .stage-micmodal-done { margin-left: auto; }
+.stage-tv-root .stage-micmodal .stage-mic-meter-row { color: #260a3d; }
+.stage-tv-root .stage-micmodal .stage-mic-bar { background: rgba(38,10,61,.12); }
+.stage-tv-root .stage-micmodal .stage-mic-bar > div { background: linear-gradient(90deg, #ed29b5, #7900e8); }
+
+/* ---- Mode Options drawer → on-theme ---- */
+.stage-tv-root .stage-mo-drawer {
+  border-radius: 0; border-color: rgba(38,10,61,.16);
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+.stage-light .stage-mo-drawer {
+  background: #ffffff; color: var(--st-text, #260a3d);
+}
+.stage-light .stage-mo-head { border-bottom-color: rgba(38,10,61,.12); }
+.stage-light .stage-mo-head strong { color: #260a3d; font-style: italic; }
+.stage-light .stage-mo-tabs { border-bottom-color: rgba(38,10,61,.1); }
+.stage-light .stage-mo-tab { background: #f3ecfa; border-color: rgba(38,10,61,.14); color: #584d78; border-radius: 0; clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%); }
+.stage-light .stage-mo-tab.active { background: #260a3d; color: #fff; }
+.stage-light .stage-mo-label strong { color: #260a3d; }
+.stage-light .stage-mo-label span { color: #806d91; }
+.stage-light .stage-mo-body::-webkit-scrollbar-thumb { background: rgba(38,10,61,.25); }
+
+/* ---- Mode page: tighten gap under the header row ---- */
+.stage-modesel-grid { margin-top: clamp(10px, 3vh, 40px); margin-bottom: auto; }
+.stage-modesel-wrap > div:first-child { margin-top: 10px; }
+
+/* ---- Minigame preview panel ---- */
+.stage-mgpreview { text-align: center; padding: 10px 8px 4px; animation: mgPopIn .25s cubic-bezier(.2,1.2,.4,1); }
+.stage-mgpreview-ic {
+  width: 88px; height: 88px; margin: 0 auto 14px;
+  display: flex; align-items: center; justify-content: center; font-size: 2.9rem;
+  background: color-mix(in srgb, var(--mcol, #7900e8) 18%, transparent);
+  clip-path: polygon(12% 0, 100% 0, 88% 100%, 0 100%);
+}
+.stage-mgpreview-title { margin: 6px 0 14px; font-size: 2rem; font-weight: 900; font-style: italic; letter-spacing: -.5px; }
+.stage-mgpreview-how {
+  display: flex; flex-direction: column; gap: 8px; text-align: left;
+  max-width: 440px; margin: 0 auto 20px; font-size: 1rem; color: var(--st-muted, rgba(255,255,255,.8));
+}
+.stage-light .stage-mgpreview-how { color: #584d78; }
+.stage-mgpreview-how i { color: var(--mcol, #7900e8); font-weight: 900; margin-right: 6px; }
+.stage-mgpreview-foot { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; }
+
+/* ---- Mode cards: smooth hover transitions + UQ LIVE gold glitter ---- */
+.stage-mode-bigcard { transition: background .25s ease, transform .2s ease, box-shadow .25s ease, border-color .2s; }
+.stage-mode-bigcard { position: relative; overflow: hidden; }
+.stage-mode-bigcard.gold:is(:hover, .rfocus, :focus-visible)::after {
+  content: ''; position: absolute; inset: -20%; pointer-events: none;
+  background:
+    linear-gradient(115deg, transparent 42%, rgba(255,255,255,.5) 50%, transparent 58%),
+    radial-gradient(2px 2px at 20% 30%, rgba(255,255,255,.95) 50%, transparent 52%),
+    radial-gradient(2px 2px at 66% 22%, rgba(255,255,255,.85) 50%, transparent 52%),
+    radial-gradient(3px 3px at 44% 74%, rgba(255,244,200,.9) 50%, transparent 52%),
+    radial-gradient(2px 2px at 82% 66%, rgba(255,255,255,.85) 50%, transparent 52%),
+    radial-gradient(2px 2px at 30% 88%, rgba(255,240,180,.9) 50%, transparent 52%);
+  animation: uqGoldGlitter 1.4s linear infinite;
+}
+@keyframes uqGoldGlitter {
+  0% { transform: translateX(-12%); opacity: .4; }
+  45% { opacity: 1; }
+  100% { transform: translateX(12%); opacity: .4; }
+}
+
+.stage-seat-remove { color: #f87171; }
+.stage-seat-remove:hover { background: rgba(239,68,68,.15); }

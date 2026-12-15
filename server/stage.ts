@@ -913,17 +913,24 @@ export class StageRoom {
     this.state.active = true;
     this.state.playStyle = playStyle;
     if (playStyle === 'manual') {
-      // Manual USB-mic mode: seed 2 local couch singers if empty and jump straight to mode/song select
-      if (this.state.players.length === 0) {
-        const now = Date.now();
-        this.state.players = [
-          { id: 'tv-p1', name: 'Mic 1', color: PLAYER_COLORS[0], avatar: '🎤', avatarUrl: null, avatarFrame: 'none', role: 'player', vip: true, ready: true, micMode: 'tv-1', joinedAt: now, lastSeen: now },
-          { id: 'tv-p2', name: 'Mic 2', color: PLAYER_COLORS[1], avatar: '🎸', avatarUrl: null, avatarFrame: 'none', role: 'player', vip: false, ready: true, micMode: 'tv-2', joinedAt: now, lastSeen: now },
-        ];
-      }
       this.state.phase = 'mode-select';
     } else {
       this.state.phase = 'lobby';
+    }
+    this.emit();
+    return this.snapshot();
+  }
+
+  /** Manual USB-mic mode: seed the 2 couch mic singers once the host confirms setup */
+  ensureLocalSingers(): StageState {
+    if (this.state.playStyle !== 'manual') return this.snapshot();
+    const now = Date.now();
+    const seeds = [
+      { id: 'tv-p1', name: 'Mic 1', color: PLAYER_COLORS[0], avatar: '🎤', avatarUrl: null, avatarFrame: 'none' as const, role: 'player' as const, vip: true, ready: true, micMode: 'tv-1' as const, joinedAt: now, lastSeen: now },
+      { id: 'tv-p2', name: 'Mic 2', color: PLAYER_COLORS[1], avatar: '🎸', avatarUrl: null, avatarFrame: 'none' as const, role: 'player' as const, vip: false, ready: true, micMode: 'tv-2' as const, joinedAt: now, lastSeen: now },
+    ];
+    for (const seed of seeds) {
+      if (!this.state.players.some(p => p.id === seed.id)) this.state.players.push(seed);
     }
     this.emit();
     return this.snapshot();
@@ -940,7 +947,7 @@ export class StageRoom {
     if (typeof patch.narratorSpeed === 'number' && Number.isFinite(patch.narratorSpeed)) {
       this.state.settings.narratorSpeed = Math.max(0.75, Math.min(1.4, patch.narratorSpeed));
     }
-    if (patch.introSound === 'video' || patch.introSound === 'muted' || patch.introSound === 'library') this.state.settings.introSound = patch.introSound;
+    if (['bgm', 'video', 'muted', 'library'].includes(patch.introSound)) this.state.settings.introSound = patch.introSound;
     if (patch.micMonitorEnabled !== undefined) this.state.settings.micMonitorEnabled = !!patch.micMonitorEnabled;
     if (typeof patch.micMonitorVolume === 'number' && Number.isFinite(patch.micMonitorVolume)) {
       this.state.settings.micMonitorVolume = Math.max(0, Math.min(1, patch.micMonitorVolume));

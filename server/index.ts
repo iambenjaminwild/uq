@@ -5345,6 +5345,10 @@ app.post('/api/stage/join', (req, res) => {
   res.json({ ...r, uqPlayer: uq ?? null });
 });
 
+app.post('/api/stage/ensure-singers', (req, res) => {
+  res.json(stageRoom.ensureLocalSingers());
+});
+
 app.post('/api/stage/leave', (req, res) => {
   res.json(stageRoom.leave(String(req.body?.playerId ?? '')));
 });

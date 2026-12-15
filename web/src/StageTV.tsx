@@ -8,6 +8,7 @@ import {
   type QueueItem,
   type Song,
   type StageDifficulty,
+  type StageMiniGameKind,
   type StageMode,
   type StageResultEntry,
   type StageState,
@@ -169,6 +170,19 @@ function StageAvatar({ name, avatar, avatarUrl, avatarFrame, size = 'md' }: {
 type StageEngine = 'stage' | 'usdx';
 
 const TONY_SPEEDS: [number, string][] = [[0.85, 'Slow'], [1, 'Normal'], [1.15, 'Fast']];
+const MG_GAMES: { kind: StageMiniGameKind; emoji: string; name: string; desc: string; col: string; howto: string[] }[] = [
+  { kind: 'trivia', emoji: '🎵', name: 'Music Trivia Blitz', desc: '6 mixed rounds hosted by Tony: Audio clips, True/False, Album Art, Silent Music Videos & Spotle!', col: '#10b981',
+    howto: ['Tony asks 6 mixed questions — answer on your phone', 'Fastest correct answer scores the most points', 'Watch the TV: audio clips, album art & silent videos'] },
+  { kind: 'finish-lyric', emoji: '🎤', name: 'Finish the Lyric', desc: 'The backing track cuts and the lyrics turn to … keep singing!', col: '#ec4899',
+    howto: ['Sing along normally until the words cut to …', 'Keep singing the right words to hold your score', 'Tony picks the songs — nowhere to hide'] },
+  { kind: 'medley', emoji: '⚡', name: 'Medley Blitz', desc: '30-second chorus mashup of 4 random songs back-to-back!', col: '#38bdf8',
+    howto: ['4 random choruses, 30 seconds each, no breaks', 'Stay on pitch through every song switch', 'Singers rotate between tracks — be ready'] },
+  { kind: 'pass-the-mic', emoji: '🔥', name: 'Hot Potato: Pass the Mic', desc: 'Every 16 seconds, Tony Treble shouts PASS THE MIC!', col: '#f97316',
+    howto: ['Sing until Tony shouts PASS THE MIC!', 'Hand the mic over fast — hesitation costs points', '16-second turns keep everyone in the game'] },
+  { kind: 'blind-bars', emoji: '🙈', name: 'Blind Bars', desc: 'Pitch bars fade out mid-song — keep singing from memory!', col: '#a855f7',
+    howto: ['Pitch bars fade out mid-song — sing from memory', 'Hold the melody while the guide is gone', 'Bars return before the end — recover fast'] },
+];
+
 const INTRO_SOUNDS = [['bgm', 'Royalty-free music'], ['video', 'Video soundtrack'], ['library', 'Song from library'], ['muted', 'Tony only']] as const;
 
 /** Subtitles for Tony's lines (Stage Settings → Tony Captions). */
@@ -274,6 +288,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   }, [stage?.phase]);
   const [uqLen, setUqLen] = useState<'short' | 'standard' | 'extended'>('standard');
   const [modeFocusIdx, setModeFocusIdx] = useState(0);
+  const [mgPreview, setMgPreview] = useState<StageMiniGameKind | null>(null);
   const [showMicSetup, setShowMicSetup] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'host' | 'party' | 'display' | 'audio' | 'advanced'>('host');
@@ -1386,13 +1401,13 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     const onKey = (e: KeyboardEvent) => {
       const cols = 3;
       const last = MODE_CARDS.length - 1;
-      if (e.key === 'ArrowRight') setModeFocusIdx(i => Math.min(last, i + 1));
-      else if (e.key === 'ArrowLeft') setModeFocusIdx(i => Math.max(0, i - 1));
-      else if (e.key === 'ArrowDown') setModeFocusIdx(i => Math.min(last, i + cols));
-      else if (e.key === 'ArrowUp') setModeFocusIdx(i => Math.max(0, i - cols));
+      if (e.key === 'ArrowRight') { setModeFocusIdx(i => Math.min(last, i + 1)); playUiTick('move'); }
+      else if (e.key === 'ArrowLeft') { setModeFocusIdx(i => Math.max(0, i - 1)); playUiTick('move'); }
+      else if (e.key === 'ArrowDown') { setModeFocusIdx(i => Math.min(last, i + cols)); playUiTick('move'); }
+      else if (e.key === 'ArrowUp') { setModeFocusIdx(i => Math.max(0, i - cols)); playUiTick('move'); }
       else if (e.key === 'Enter') {
         const m = MODE_CARDS[modeFocusIdx];
-        if (m && !m.soon) enterMode(m.id);
+        if (m && !m.soon) { playUiTick('select'); enterMode(m.id); }
       } else return;
       e.preventDefault();
     };
@@ -1621,6 +1636,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       if (Number.isFinite(v.duration) && v.duration - t < 4) introMusicRef.current.volume = vol * Math.max(0, (v.duration - t) / 4);
     }
   };
+
+  useEffect(() => {
+    if (stage?.phase !== 'minigame-pick') setMgPreview(null);
+  }, [stage?.phase]);
 
   const proceedFromLobby = () => {
     if (stage?.settings?.showIntroTutorial && !introSeen) {
@@ -2039,6 +2058,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                               >
                                 <i className="bi bi-eye" /> Audience
                               </button>
+                              {(p.micMode === 'tv-1' || p.micMode === 'tv-2' || p.id.startsWith('tv-p')) && (
+                                <button
+                                  type="button"
+                                  className="stage-seat-btn stage-seat-remove"
+                                  title="Remove this mic slot"
+                                  onClick={() => void api.stageLeave(p.id).catch(() => {})}
+                                >
+                                  <i className="bi bi-x-lg" /> Remove
+                                </button>
+                              )}
                             </div>
                           </div>
                         ))}
@@ -2321,8 +2350,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   className="stage-hdr-btn"
                   title="Spin a random mini-game"
                   onClick={() => {
-                    const kinds = ['trivia', 'finish-lyric', 'medley', 'pass-the-mic', 'blind-bars'] as const;
-                    void api.stageMiniGameSelect(kinds[Math.floor(Math.random() * kinds.length)]);
+                    const g = MG_GAMES[Math.floor(Math.random() * MG_GAMES.length)];
+                    setMgPreview(g.kind);
+                    playUiTick('select');
                   }}
                 >
                   <i className="bi bi-dice-5-fill" />
@@ -2333,30 +2363,46 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               </div>
             </div>
 
+            {mgPreview ? (() => {
+              const g = MG_GAMES.find(x => x.kind === mgPreview)!;
+              return (
+                <div className="stage-mgpreview" style={{ '--mcol': g.col } as React.CSSProperties}>
+                  <div className="stage-mgpreview-ic">{g.emoji}</div>
+                  <div className="stage-eyebrow">GET READY TO PLAY</div>
+                  <h2 className="stage-mgpreview-title">{g.name}</h2>
+                  <div className="stage-mgpreview-how">
+                    {g.howto.map(h => <div key={h}><i className="bi bi-check2" /> {h}</div>)}
+                  </div>
+                  <div className="stage-mgpreview-foot">
+                    <button type="button" className="stage-big-btn" onClick={() => { playUiTick('select'); void api.stageMiniGameSelect(g.kind); }}>
+                      <i className="bi bi-play-fill" /> Start {g.name}!
+                    </button>
+                    <button type="button" className="stage-hdr-btn lg" onClick={() => { setMgPreview(null); playUiTick('back'); }}>
+                      <i className="bi bi-arrow-left" /> Pick another
+                    </button>
+                  </div>
+                </div>
+              );
+            })() : (
             <div className="stage-mgpick-rows">
-              {([
-                ['trivia', '🎵', 'Music Trivia Blitz', '6 mixed rounds hosted by Tony: Audio clips, True/False, Album Art, Silent Music Videos & Spotle!', '#10b981', true],
-                ['finish-lyric', '🎤', 'Finish the Lyric', 'The backing track cuts and the lyrics turn to … keep singing!', '#ec4899', false],
-                ['medley', '⚡', 'Medley Blitz', '30-second chorus mashup of 4 random songs back-to-back!', '#38bdf8', false],
-                ['pass-the-mic', '🔥', 'Hot Potato: Pass the Mic', 'Every 16 seconds, Tony Treble shouts PASS THE MIC!', '#f97316', false],
-                ['blind-bars', '🙈', 'Blind Bars', 'Pitch bars fade out mid-song — keep singing from memory!', '#a855f7', false],
-              ] as const).map(([kind, emoji, name, desc, col, first]) => (
+              {MG_GAMES.map((g, gi) => (
                 <button
-                  key={kind}
+                  key={g.kind}
                   type="button"
-                  className={`stage-mgpick-row${first ? ' primary' : ''}`}
-                  style={{ '--mcol': col } as React.CSSProperties}
-                  onClick={() => void api.stageMiniGameSelect(kind)}
+                  className={`stage-mgpick-row${gi === 0 ? ' primary' : ''}`}
+                  style={{ '--mcol': g.col } as React.CSSProperties}
+                  onClick={() => { setMgPreview(g.kind); playUiTick('move'); }}
                 >
-                  <span className="stage-mgpick-ic">{emoji}</span>
+                  <span className="stage-mgpick-ic">{g.emoji}</span>
                   <span className="stage-mgpick-body">
-                    <strong>{name}</strong>
-                    <span>{desc}</span>
+                    <strong>{g.name}</strong>
+                    <span>{g.desc}</span>
                   </span>
                   <span className="stage-mgpick-arrow"><i className="bi bi-arrow-right" /></span>
                 </button>
               ))}
             </div>
+            )}
           </div>
         </div>
       )}
@@ -3848,9 +3894,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       {/* Local TV USB / SingStar Mic Setup Drawer */}
       {showMicSetup && (
         <div className="modal-backdrop" style={{ zIndex: 90 }} onClick={() => setShowMicSetup(false)}>
-          <div className="modal" style={{ maxWidth: 540 }} onClick={e => e.stopPropagation()}>
+          <div className="modal stage-micmodal" style={{ maxWidth: 540 }} onClick={e => e.stopPropagation()}>
             <div className="modal-head">
-              <h3><i className="bi bi-mic-fill" /> USB &amp; Stage Microphone Setup</h3>
+              <h3><i className="bi bi-mic-fill" /> Plug In Your Mics</h3>
               <button type="button" className="icon-btn" onClick={() => setShowMicSetup(false)}>
                 <i className="bi bi-x-lg" />
               </button>
@@ -3962,6 +4008,13 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     <button type="button" className="btn danger" onClick={stopLocalMics}>Stop Mics</button>
                   </>
                 )}
+                <button
+                  type="button"
+                  className="stage-big-btn stage-micmodal-done"
+                  onClick={() => { void api.stageEnsureSingers(); setShowMicSetup(false); }}
+                >
+                  <i className="bi bi-check2" /> All set — Continue
+                </button>
               </div>
             </div>
           </div>
