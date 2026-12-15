@@ -2129,7 +2129,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     <span className="stage-mode-ic"><i className={`bi ${m.icon}`} /></span>
                     <div className="stage-mode-txt">
                       {m.soon && <span className="stage-soon-pill">Coming Next</span>}
-                      {m.badge && <span className={`stage-mode-badge${m.id === 'uqlive' ? ' gold' : ''}`}>{m.badge}</span>}
                       <h3>{m.name}</h3>
                       <span className="stage-mode-tagline">{m.tagline}</span>
                       <p>{m.desc}</p>

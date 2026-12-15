@@ -8695,3 +8695,18 @@ html.a11y-contrast .stage-mo-label span {
 /* Soften the gold wash — a hint, not a wall */
 .stage-mode-bigcard.gold:not(.active) { background: rgba(251,191,36,.10); }
 .stage-light .stage-mode-bigcard.gold:not(.active) { background: #faf4e2; border-color: rgba(217,119,6,.4); }
+
+/* v0.2.5c: thin horizontal mode cards like the mockup */
+.stage-modesel-grid { grid-auto-rows: min-content; align-content: space-evenly; }
+.stage-mode-bigcard {
+  flex-direction: row; min-height: 0;
+  padding: 20px 28px;
+  clip-path: polygon(3.2% 0, 100% 0, 96.8% 100%, 0 100%);
+}
+.stage-mode-ic { width: 52px; height: 52px; font-size: 1.45rem; }
+.stage-mode-bigcard h3 { font-size: 1.35rem; }
+.stage-mode-bigcard .stage-mode-tagline { font-size: .95rem; }
+.stage-mode-bigcard p { font-size: .85rem; }
+
+/* Mockup header has no bottom rule */
+.stage-light .stage-tv-header { border-bottom-color: transparent; }
