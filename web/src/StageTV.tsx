@@ -1165,6 +1165,12 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     void api.stageSettings(patch);
   }, [uiSfxOn]);
 
+  // Manual (USB mic) mode: games that need a phone can't run unless someone actually joined on one
+  const manualMode = stage?.playStyle === 'manual';
+  const hasPhones = (stage?.players ?? []).some(p => p.micMode !== 'tv-1' && p.micMode !== 'tv-2');
+  const phoneLocked = (id: StageMode) => manualMode && !hasPhones && (id === 'battle' || id === 'uqlive');
+  const mgPhoneLocked = (kind: StageMiniGameKind) => manualMode && !hasPhones && kind === 'trivia';
+
   // Mode-select ambience — royalty-free loop, quiet under the card grid
   const modeselBgmRef = useRef<HTMLAudioElement | null>(null);
   useEffect(() => {
@@ -1528,7 +1534,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       else if (e.key === 'ArrowUp') { setModeFocusIdx(i => Math.max(0, i - cols)); playUiTick('move'); }
       else if (e.key === 'Enter') {
         const m = MODE_CARDS[modeFocusIdx];
-        if (m && !m.soon) { playConfirmClick(); enterMode(m.id); }
+        if (m && !m.soon && !phoneLocked(m.id)) { playConfirmClick(); enterMode(m.id); }
       } else return;
       e.preventDefault();
     };
@@ -1771,6 +1777,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   };
 
   const enterMode = (mode: StageMode) => {
+    if (phoneLocked(mode)) return;
     if (mode === 'uqlive') {
       setUqLaunchOpen(v => !v);
       return;
@@ -2076,20 +2083,37 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       {stage.phase === 'lobby' && (
         <main className="stage-lobby-grid">
           <section className="stage-join-panel">
-            <div className="stage-eyebrow">JOIN ON YOUR PHONE</div>
-            <div className="stage-join-url">{joinHost}/#play</div>
-            <div className="stage-code-card">
-              <span className="stage-code-label">ROOM CODE</span>
-              <div className="stage-code-letters">
-                {stage.code.split('').map((ch, idx) => (
-                  <span key={idx} className="stage-code-char">{ch}</span>
-                ))}
-              </div>
-            </div>
-            <StageQr code={stage.code} />
-            <div className="stage-join-tip">
-              <i className="bi bi-phone-fill" /> Use your phone as a <strong>wireless mic</strong> or control <strong>USB mics</strong>!
-            </div>
+            {stage.playStyle === 'manual' ? (
+              <>
+                <div className="stage-eyebrow">USB MIC MODE</div>
+                <div className="stage-join-tip" style={{ marginTop: 14 }}>
+                  <i className="bi bi-mic-fill" /> This room is running on <strong>USB microphones</strong> — no phones needed to sing!
+                </div>
+                {hasPhones && (
+                  <>
+                    <div className="stage-join-url">{joinHost}/#play</div>
+                    <StageQr code={stage.code} />
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="stage-eyebrow">JOIN ON YOUR PHONE</div>
+                <div className="stage-join-url">{joinHost}/#play</div>
+                <div className="stage-code-card">
+                  <span className="stage-code-label">ROOM CODE</span>
+                  <div className="stage-code-letters">
+                    {stage.code.split('').map((ch, idx) => (
+                      <span key={idx} className="stage-code-char">{ch}</span>
+                    ))}
+                  </div>
+                </div>
+                <StageQr code={stage.code} />
+                <div className="stage-join-tip">
+                  <i className="bi bi-phone-fill" /> Use your phone as a <strong>wireless mic</strong> or control <strong>USB mics</strong>!
+                </div>
+              </>
+            )}
           </section>
 
           <section className="stage-lobby-main">
@@ -2339,19 +2363,21 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 const pct = totalVotes > 0 ? Math.round((modeVotes / totalVotes) * 100) : 0;
                 const isWinner = mv?.winnerMode === m.id;
                 const rfocus = idx === modeFocusIdx;
+                const locked = phoneLocked(m.id);
                 return (
                   <button
                     key={m.id}
                     type="button"
-                    disabled={m.soon}
-                    className={`stage-mode-bigcard${stage.mode === m.id ? ' active' : ''}${isWinner ? ' winner' : ''}${m.soon ? ' soon' : ''}${m.id === 'uqlive' ? ' gold' : ''}${rfocus ? ' rfocus' : ''}`}
+                    disabled={m.soon || locked}
+                    className={`stage-mode-bigcard${stage.mode === m.id ? ' active' : ''}${isWinner ? ' winner' : ''}${m.soon ? ' soon' : ''}${m.id === 'uqlive' ? ' gold' : ''}${locked ? ' locked' : ''}${rfocus ? ' rfocus' : ''}`}
                     style={{ '--mcol': m.accent, '--i': idx } as React.CSSProperties}
-                    onClick={() => { setModeFocusIdx(idx); playConfirmClick(); enterMode(m.id); }}
+                    onClick={() => { setModeFocusIdx(idx); if (!locked) { playConfirmClick(); enterMode(m.id); } }}
                     onMouseEnter={() => setModeFocusIdx(idx)}
                   >
                     <span className="stage-mode-ic"><i className={`bi ${m.icon}`} /></span>
                     <div className="stage-mode-txt">
                       {m.soon && <span className="stage-soon-pill">Coming Next</span>}
+                      {locked && <span className="stage-mode-lockpill"><i className="bi bi-phone-fill" /> Needs a phone in the room</span>}
                       <h3>{m.name}</h3>
                       <span className="stage-mode-tagline">{m.tagline}</span>
                       <p>{m.desc}</p>
@@ -2378,7 +2404,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 </button>
               ) : (
                 <>
-                  {!uqLaunchOpen && MODE_CARDS[modeFocusIdx] && !MODE_CARDS[modeFocusIdx].soon && (
+                  {!uqLaunchOpen && MODE_CARDS[modeFocusIdx] && !MODE_CARDS[modeFocusIdx].soon && !phoneLocked(MODE_CARDS[modeFocusIdx].id) && (
                     <button
                       type="button"
                       className={`stage-big-btn${MODE_CARDS[modeFocusIdx].id === 'uqlive' ? ' gold' : ''}`}
@@ -2508,9 +2534,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   className="stage-hdr-btn"
                   title="Spin a random mini-game"
                   onClick={() => {
-                    const g = MG_GAMES[Math.floor(Math.random() * MG_GAMES.length)];
-                    setMgPreview(g.kind);
-                    playUiTick('select');
+                    const pool = MG_GAMES.filter(g => !mgPhoneLocked(g.kind));
+                    const g = pool[Math.floor(Math.random() * pool.length)];
+                    if (g) { setMgPreview(g.kind); playUiTick('select'); }
                   }}
                 >
                   <i className="bi bi-dice-5-fill" />
@@ -2543,22 +2569,26 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               );
             })() : (
             <div className="stage-mgpick-rows">
-              {MG_GAMES.map((g, gi) => (
+              {MG_GAMES.map((g, gi) => {
+                const locked = mgPhoneLocked(g.kind);
+                return (
                 <button
                   key={g.kind}
                   type="button"
-                  className={`stage-mgpick-row${gi === 0 ? ' primary' : ''}`}
+                  disabled={locked}
+                  className={`stage-mgpick-row${gi === 0 ? ' primary' : ''}${locked ? ' locked' : ''}`}
                   style={{ '--mcol': g.col } as React.CSSProperties}
                   onClick={() => { setMgPreview(g.kind); playUiTick('move'); }}
                 >
                   <span className="stage-mgpick-ic">{g.emoji}</span>
                   <span className="stage-mgpick-body">
                     <strong>{g.name}</strong>
-                    <span>{g.desc}</span>
+                    <span>{locked ? 'Needs a phone in the room — players answer on their phones' : g.desc}</span>
                   </span>
-                  <span className="stage-mgpick-arrow"><i className="bi bi-arrow-right" /></span>
+                  <span className="stage-mgpick-arrow"><i className={`bi ${locked ? 'bi-lock-fill' : 'bi-arrow-right'}`} /></span>
                 </button>
-              ))}
+                );
+              })}
             </div>
             )}
           </div>
@@ -2995,7 +3025,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               <input
                 type="search"
                 className="stage-select-search"
-                placeholder={`Search on your phone · ${stage.code}`}
+                placeholder={manualMode && !hasPhones ? 'Search songs…' : `Search on your phone · ${stage.code}`}
                 defaultValue={stage.carousel.query}
                 onChange={e => {
                   const v = e.target.value;

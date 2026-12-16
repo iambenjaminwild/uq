@@ -731,6 +731,17 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
 
       {/* NOT JOINED YET — JACKBOX ROOM CODE + UNIFIED AVATAR PICKER */}
       {!joined || !me ? (
+        stage?.playStyle === 'manual' ? (
+          <main className="stage-phone-body stage-phone-join">
+            <div className="settings-card" style={{ textAlign: 'center', marginTop: 40 }}>
+              <i className="bi bi-mic-fill" style={{ fontSize: '2.4rem', color: '#7900e8' }} />
+              <h3 style={{ margin: '12px 0 8px' }}>USB Mic Session</h3>
+              <p className="muted" style={{ margin: 0 }}>
+                This room is running Manual Mode — singing happens on the USB mics plugged into the TV. No phones needed!
+              </p>
+            </div>
+          </main>
+        ) : (
         <main className="stage-phone-body stage-phone-join">
           <div className="stage-eyebrow" style={{ textAlign: 'center' }}>ENTER THE ROOM CODE ON THE TV</div>
           <input
@@ -846,6 +857,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             {busy ? <><span className="spinner" /> Joining…</> : <><i className="bi bi-door-open-fill" /> JOIN STAGE</>}
           </button>
         </main>
+        )
       ) : stage?.phase === 'menu' || stage?.phase === 'lobby' ? (
         /* LOBBY CONTROLLER (PLAYER CUSTOMISATION + CAREER + MIC SETUP) */
         <main className="stage-phone-body">

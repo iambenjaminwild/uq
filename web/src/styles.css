@@ -9824,3 +9824,21 @@ html.a11y-contrast .stage-mo-label span {
 .uqselect-opt.active { background: rgba(121,0,232,.1); color: #7900e8; }
 .uqselect-opt > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .uqselect-opt > i { color: #7900e8; flex: none; }
+
+/* ---- Manual-mode phone locks ---- */
+.stage-mode-bigcard.locked {
+  opacity: .45; filter: saturate(.5); cursor: not-allowed;
+}
+.stage-mode-bigcard.locked:hover, .stage-mode-bigcard.locked.rfocus {
+  transform: none; box-shadow: none; background: var(--bg2);
+}
+.stage-mode-lockpill {
+  display: inline-flex; align-items: center; gap: 7px;
+  margin-top: 4px; padding: 4px 11px; border-radius: 999px;
+  background: rgba(38,10,61,.08); border: 1px solid rgba(38,10,61,.14);
+  color: #806d91; font-size: .6875rem; font-weight: 800;
+  text-transform: uppercase; letter-spacing: .06em;
+}
+.stage-mgpick-row.locked { opacity: .45; filter: saturate(.5); cursor: not-allowed; }
+.stage-mgpick-row.locked:hover { transform: none; }
+.stage-mgpick-row.locked .stage-mgpick-arrow { color: #806d91; }
