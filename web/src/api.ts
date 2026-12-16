@@ -1247,7 +1247,7 @@ export const api = {
   stageJoin: (body: { code?: string; playerId?: string; name: string; color?: string; avatar?: string; avatarUrl?: string | null; micMode?: StageMicMode; role?: StagePlayerRole; bypassCode?: boolean; uqPlayerId?: string | null }) =>
     req<{ ok: boolean; player: StagePlayer; seatKey?: string; overflowReason?: 'full' | 'in-progress' | null; state: StageState; uqPlayer?: Player | null }>('POST', '/api/stage/join', body),
   stageLeave: (playerId: string) => req<StageState>('POST', '/api/stage/leave', { playerId }),
-  stageEnsureSingers: () => req<StageState>('POST', '/api/stage/ensure-singers', {}),
+  stageEnsureSingers: (opts?: { mic2?: boolean }) => req<StageState>('POST', '/api/stage/ensure-singers', { mic2: opts?.mic2 !== false }),
   stagePlayerRole: (playerId: string, role: StagePlayerRole) =>
     req<StageState>('POST', `/api/stage/players/${encodeURIComponent(playerId)}/role`, { role }),
   stagePlayer: (playerId: string, patch: { ready?: boolean; micMode?: StageMicMode; color?: string; avatar?: string; avatarUrl?: string | null; vip?: boolean }) =>

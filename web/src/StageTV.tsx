@@ -991,6 +991,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     if (bgm) { bgm.pause(); bgm.src = ''; modeselBgmRef.current = null; }
     previewAudioRef.current?.pause();
     stopIntroBgm();
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const stopLocalMics = useCallback(() => {
@@ -4278,7 +4279,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 <button
                   type="button"
                   className="micsetup-continue"
-                  onClick={() => { void api.stageEnsureSingers(); setShowMicSetup(false); }}
+                  onClick={() => { void api.stageEnsureSingers({ mic2: stereoSplit || !!mic2Device }); setShowMicSetup(false); }}
                 >
                   <i className="bi bi-check-lg" /> Mics Ready – Continue →
                 </button>

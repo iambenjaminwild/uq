@@ -5346,7 +5346,7 @@ app.post('/api/stage/join', (req, res) => {
 });
 
 app.post('/api/stage/ensure-singers', (req, res) => {
-  res.json(stageRoom.ensureLocalSingers());
+  res.json(stageRoom.ensureLocalSingers(req.body?.mic2 !== false));
 });
 
 app.post('/api/stage/leave', (req, res) => {

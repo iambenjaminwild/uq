@@ -915,23 +915,27 @@ export class StageRoom {
     if (playStyle === 'manual') {
       this.state.phase = 'mode-select';
     } else {
+      // Leaving manual mode — drop the seeded USB-mic slots so the lobby doesn't keep phantom singers
+      this.state.players = this.state.players.filter(p => p.micMode !== 'tv-1' && p.micMode !== 'tv-2');
       this.state.phase = 'lobby';
     }
     this.emit();
     return this.snapshot();
   }
 
-  /** Manual USB-mic mode: seed the 2 couch mic singers once the host confirms setup */
-  ensureLocalSingers(): StageState {
+  /** Manual USB-mic mode: seed the couch mic singers once the host confirms setup */
+  ensureLocalSingers(withMic2 = true): StageState {
     if (this.state.playStyle !== 'manual') return this.snapshot();
     const now = Date.now();
     const seeds = [
       { id: 'tv-p1', name: 'Mic 1', color: PLAYER_COLORS[0], avatar: '🎤', avatarUrl: null, avatarFrame: 'none' as const, role: 'player' as const, vip: true, ready: true, micMode: 'tv-1' as const, joinedAt: now, lastSeen: now },
-      { id: 'tv-p2', name: 'Mic 2', color: PLAYER_COLORS[1], avatar: '🎸', avatarUrl: null, avatarFrame: 'none' as const, role: 'player' as const, vip: false, ready: true, micMode: 'tv-2' as const, joinedAt: now, lastSeen: now },
+      ...(withMic2 ? [{ id: 'tv-p2', name: 'Mic 2', color: PLAYER_COLORS[1], avatar: '🎸', avatarUrl: null, avatarFrame: 'none' as const, role: 'player' as const, vip: false, ready: true, micMode: 'tv-2' as const, joinedAt: now, lastSeen: now }] : []),
     ];
     for (const seed of seeds) {
       if (!this.state.players.some(p => p.id === seed.id)) this.state.players.push(seed);
     }
+    // Single-mic setup — make sure a stale Mic 2 slot isn't lingering in the lobby
+    if (!withMic2) this.state.players = this.state.players.filter(p => p.id !== 'tv-p2');
     this.emit();
     return this.snapshot();
   }

@@ -1018,7 +1018,7 @@ export function StageSingingCanvas({
                   const scale = 0.55 + 0.6 * (1 - Math.pow(1 - t, 3)); // overshoot then settle
                   const alpha = age > 700 ? Math.max(0, 1 - (age - 700) / 250) : 1;
                   const jy = idx * (laneH + gap) + laneH / 2;
-                  const jfont = Math.max(22, laneH * 0.24);
+                  const jfont = Math.max(18, Math.min(52, laneH * 0.15));
                   ctx.font = `italic 900 ${jfont}px system-ui, sans-serif`;
                   const jtxt = jp.tier === 'break' ? '💔 streak lost' : jp.text;
                   const jtw = ctx.measureText(jtxt).width;
