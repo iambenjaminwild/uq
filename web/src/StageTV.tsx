@@ -4040,31 +4040,109 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
       {/* Local TV USB / SingStar Mic Setup Drawer */}
       {showMicSetup && (
-        <div className="modal-backdrop" style={{ zIndex: 90 }} onClick={() => setShowMicSetup(false)}>
-          <div className="modal stage-micmodal" style={{ maxWidth: 540 }} onClick={e => e.stopPropagation()}>
-            <div className="modal-head">
-              <h3><i className="bi bi-mic-fill" /> Plug In Your Mics</h3>
-              <button type="button" className="icon-btn" onClick={() => setShowMicSetup(false)}>
-                <i className="bi bi-x-lg" />
-              </button>
-            </div>
-            <div className="body" style={{ paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <p className="muted small" style={{ margin: 0 }}>
-                Plug in USB microphones or a SingStar stereo adapter to this device — or use <strong>Phone Mic</strong> mode on phones.
-              </p>
+        <div className="micsetup-screen" role="dialog" aria-label="Mic setup and assignment">
+          <header className="micsetup-top">
+            <button type="button" className="micsetup-back" onClick={() => setShowMicSetup(false)}>
+              <i className="bi bi-arrow-left" /> Back
+            </button>
+            <button type="button" className="micsetup-close" onClick={() => setShowMicSetup(false)} aria-label="Close mic setup">
+              <i className="bi bi-x-lg" />
+            </button>
+          </header>
 
-              <label className="field">
-                <span>TV Mic 1 input</span>
-                <select
-                  value={mic1Device}
-                  onChange={e => { setMic1Device(e.target.value); localStorage.setItem('uq-stage-mic1', e.target.value); }}
-                >
-                  <option value="default">System default microphone</option>
-                  {audioInputs.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}
-                </select>
-              </label>
+          <div className="micsetup-head">
+            <div className="stage-eyebrow">MANUAL MODE</div>
+            <h1>Mic <em>Setup &amp; Assignment</em></h1>
+            <p>Use USB microphones only. Plug in your mics, assign them to singers, and check the live levels.</p>
+          </div>
 
-              <label className="wizard-check">
+          <div className="micsetup-grid">
+            <aside className="micsetup-side">
+              <div className="micsetup-hero">
+                <i className="bi bi-mic-fill" />
+                <span className="micsetup-hero-plug"><i className="bi bi-usb-symbol" /></span>
+              </div>
+              <div className="micsetup-steps">
+                <div className="micsetup-step">
+                  <span className="micsetup-step-n">1</span>
+                  <div>
+                    <strong>Plug in your mics</strong>
+                    <span>Connect USB microphones for Manual Mode — or a SingStar stereo adapter.</span>
+                  </div>
+                </div>
+                <div className="micsetup-step">
+                  <span className="micsetup-step-n">2</span>
+                  <div>
+                    <strong>Assign each mic</strong>
+                    <span>Choose a mic input for each singer and check the live volume.</span>
+                  </div>
+                </div>
+                <div className="micsetup-step">
+                  <span className="micsetup-step-n">3</span>
+                  <div>
+                    <strong>You're on air</strong>
+                    <span>Phones not needed — or use Phone Mic mode to sing wirelessly.</span>
+                  </div>
+                </div>
+              </div>
+            </aside>
+
+            <section className="micsetup-card">
+              <h3>Assign <em>Microphones</em></h3>
+
+              <div className="micsetup-rows">
+                {([0, 1] as const).map(idx => {
+                  const r = micMeters[idx];
+                  const lvl = Math.min(100, Math.round((r?.rms ?? 0) * 420));
+                  const lit = Math.round((lvl / 100) * 8);
+                  const live = micActive && lit > 0;
+                  return (
+                    <div key={idx} className="micsetup-assign-row">
+                      <span className={`micsetup-singer${idx === 1 ? ' alt' : ''}`}>
+                        <i className="bi bi-person-fill" /> Singer {idx + 1}
+                      </span>
+                      <label className="micsetup-field">
+                        <span>Mic Input</span>
+                        {idx === 0 ? (
+                          <select
+                            value={mic1Device}
+                            onChange={e => { setMic1Device(e.target.value); localStorage.setItem('uq-stage-mic1', e.target.value); }}
+                          >
+                            <option value="default">System default microphone</option>
+                            {audioInputs.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}
+                          </select>
+                        ) : stereoSplit ? (
+                          <select disabled value="">
+                            <option value="">Right channel (stereo split)</option>
+                          </select>
+                        ) : (
+                          <select
+                            value={mic2Device}
+                            onChange={e => { setMic2Device(e.target.value); localStorage.setItem('uq-stage-mic2', e.target.value); }}
+                          >
+                            <option value="">None (single TV mic)</option>
+                            {audioInputs.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}
+                          </select>
+                        )}
+                      </label>
+                      <div className="micsetup-level">
+                        <span>Live Volume{r?.midi ? ` · ${midiToNoteName(r.midi)}` : ''}</span>
+                        <div className="micsetup-segs">
+                          {Array.from({ length: 8 }).map((_, i) => (
+                            <i key={i} className={i < lit ? 'on' : ''} />
+                          ))}
+                        </div>
+                      </div>
+                      <span className={`micsetup-status${live ? ' on' : ''}`}>
+                        <i className={`bi ${live ? 'bi-check-circle-fill' : 'bi-dash-circle'}`} />
+                        {live ? 'Active' : 'Inactive'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <label className="wizard-check micsetup-split">
                 <input
                   type="checkbox"
                   checked={stereoSplit}
@@ -4072,98 +4150,70 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 />
                 <span>
                   <strong>SingStar / Stereo L+R split</strong>
-                  <span className="muted small">Left channel = TV Mic 1, Right channel = TV Mic 2</span>
+                  <span className="muted small">Left channel = Singer 1, Right channel = Singer 2</span>
                 </span>
-              </label>
-
-              {!stereoSplit && (
-                <label className="field">
-                  <span>TV Mic 2 input (optional)</span>
-                  <select
-                    value={mic2Device}
-                    onChange={e => { setMic2Device(e.target.value); localStorage.setItem('uq-stage-mic2', e.target.value); }}
-                  >
-                    <option value="">None (single TV mic)</option>
-                    {audioInputs.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}
-                  </select>
-                </label>
-              )}
-
-              <label className="wizard-check">
-                <input
-                  type="checkbox"
-                  checked={stage.settings.micMonitorEnabled}
-                  onChange={e => confirmSetting({ micMonitorEnabled: e.target.checked })}
-                />
-                <span>
-                  <strong>Hear microphones on stage (Live Monitor)</strong>
-                  <span className="muted small">Route USB mic vocals to TV speakers during singing</span>
-                </span>
-              </label>
-
-              <label className="field">
-                <span>Mic Latency Compensation ({latencyMs} ms)</span>
-                <input
-                  type="range"
-                  min={-200}
-                  max={500}
-                  step={10}
-                  value={latencyMs}
-                  onChange={e => {
-                    const v = Number(e.target.value);
-                    setLatencyMs(v);
-                    localStorage.setItem('uq-stage-latency', String(v));
-                  }}
-                />
-                <span className="muted small">Vocals scoring late? Increase. Lyrics feeling early? Decrease. Shifts scoring AND lyric timing together — run the clap test below to auto-set it.</span>
               </label>
 
               {micErr && <div className="notice error">{micErr}</div>}
 
-              {micActive && (
-                <div className="stage-mic-meters">
-                  {[0, 1].map(idx => {
-                    const r = micMeters[idx];
-                    const lvl = Math.min(100, Math.round(r.rms * 420));
-                    return (
-                      <div key={idx} className="stage-mic-meter-row">
-                        <span>TV Mic {idx + 1}</span>
-                        <div className="stage-mic-bar"><div style={{ width: `${lvl}%` }} /></div>
-                        <strong>{midiToNoteName(r.midi)}</strong>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              <div className="micsetup-advanced">
+                <label className="wizard-check">
+                  <input
+                    type="checkbox"
+                    checked={stage.settings.micMonitorEnabled}
+                    onChange={e => confirmSetting({ micMonitorEnabled: e.target.checked })}
+                  />
+                  <span>
+                    <strong>Live Monitor</strong>
+                    <span className="muted small">Route USB mic vocals to TV speakers during singing</span>
+                  </span>
+                </label>
+                <label className="field micsetup-latency">
+                  <span>Mic Latency Compensation ({latencyMs} ms)</span>
+                  <input
+                    type="range"
+                    min={-200}
+                    max={500}
+                    step={10}
+                    value={latencyMs}
+                    onChange={e => {
+                      const v = Number(e.target.value);
+                      setLatencyMs(v);
+                      localStorage.setItem('uq-stage-latency', String(v));
+                    }}
+                  />
+                  <span className="muted small">Vocals scoring late? Increase. Lyrics early? Decrease — or run the clap test in Settings to auto-set it.</span>
+                </label>
+              </div>
 
-              <div className="actions" style={{ margin: '6px 0 0', flexWrap: 'wrap' }}>
+              <div className="micsetup-foot">
                 {!micActive ? (
-                  <button type="button" className="btn primary" onClick={() => void enableLocalMics()}>
+                  <button type="button" className="micsetup-testbtn" onClick={() => void enableLocalMics()}>
                     <i className="bi bi-mic-fill" /> Enable &amp; Test USB Mics
                   </button>
                 ) : (
-                  <>
+                  <div className="micsetup-tools">
                     <button
                       type="button"
-                      className={`btn ${testFeedback ? 'primary' : ''}`}
+                      className="micsetup-testbtn"
                       onClick={() => setTestFeedback(v => !v)}
                     >
-                      <i className={`bi ${testFeedback ? 'bi-volume-up-fill' : 'bi-soundwave'}`} />{' '}
-                      {testFeedback ? 'Stop Test Feedback' : 'Play Test Feedback'}
+                      <i className={`bi ${testFeedback ? 'bi-stop-fill' : 'bi-play-fill'}`} />
+                      {testFeedback ? 'Stop Test Audio' : 'Test Audio'}
                     </button>
-                    <button type="button" className="btn" onClick={() => void enableLocalMics()}>Reconnect</button>
-                    <button type="button" className="btn danger" onClick={stopLocalMics}>Stop Mics</button>
-                  </>
+                    <button type="button" className="micsetup-mini" onClick={() => void enableLocalMics()}>Reconnect</button>
+                    <button type="button" className="micsetup-mini danger" onClick={stopLocalMics}>Stop Mics</button>
+                  </div>
                 )}
                 <button
                   type="button"
-                  className="stage-big-btn stage-micmodal-done"
+                  className="micsetup-continue"
                   onClick={() => { void api.stageEnsureSingers(); setShowMicSetup(false); }}
                 >
-                  <i className="bi bi-check2" /> All set — Continue
+                  <i className="bi bi-check-lg" /> Mics Ready – Continue →
                 </button>
               </div>
-            </div>
+            </section>
           </div>
         </div>
       )}

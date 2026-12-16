@@ -9614,3 +9614,182 @@ html.a11y-contrast .stage-mo-label span {
 
 /* Phone: cap pill was styled for the dark TV theme (pink-on-pink) — use the light violet variant */
 .stage-phone-root .stage-mode-cap-pill { background: rgba(124,58,237,.10); color: #5b21b6; border-color: rgba(124,58,237,.28); }
+
+/* ---- Manual Mode: full-screen Mic Setup & Assignment ---- */
+.micsetup-screen {
+  position: fixed; inset: 0; z-index: 210;
+  background: #faf9fd; color: #260a3d;
+  display: flex; flex-direction: column;
+  padding: clamp(14px, 2.4vh, 34px) clamp(20px, 4vw, 68px);
+  overflow-y: auto;
+  animation: settingsIn .22s ease both;
+}
+.micsetup-top { display: flex; align-items: center; justify-content: space-between; }
+.micsetup-back {
+  display: inline-flex; align-items: center; gap: 9px;
+  padding: 12px 22px; border-radius: 999px;
+  border: 1.5px solid rgba(38,10,61,.16); background: #fff;
+  color: #260a3d; font-weight: 800; font-size: .95rem; cursor: pointer;
+  transition: border-color .15s ease, transform .15s ease;
+}
+.micsetup-back:hover { border-color: #7900e8; transform: translateX(-2px); }
+.micsetup-close {
+  width: 42px; height: 42px; border-radius: 50%;
+  border: none; background: #260a3d; color: #fff; font-size: 1rem; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: background .15s ease, transform .15s ease;
+}
+.micsetup-close:hover { background: #7900e8; transform: scale(1.06); }
+.micsetup-head { text-align: center; margin: clamp(6px, 1.6vh, 20px) 0 clamp(16px, 3vh, 34px); }
+.micsetup-head .stage-eyebrow { color: #7900e8; }
+.micsetup-head h1 {
+  margin: 4px 0 8px; font-size: calc(clamp(38px, 4.6vw, 64px) * var(--uq-text-scale, 1));
+  font-weight: 900; font-style: italic; letter-spacing: -.02em; line-height: 1;
+}
+.micsetup-head h1 em { color: #7900e8; }
+.micsetup-head p { margin: 0; color: #584d78; font-weight: 600; font-size: 1.0625rem; }
+.micsetup-grid {
+  display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr);
+  gap: clamp(20px, 3vw, 52px); width: min(1240px, 100%); margin: 0 auto; align-items: start;
+}
+.micsetup-hero {
+  position: relative; height: clamp(180px, 30vh, 300px);
+  background: var(--uq-grad);
+  clip-path: polygon(0 0, 100% 0, 100% 88%, 88% 100%, 0 100%);
+  display: grid; place-items: center;
+  color: rgba(255,255,255,.92); font-size: clamp(80px, 9vw, 130px);
+  box-shadow: 0 24px 60px rgba(121,0,232,.35);
+}
+.micsetup-hero > i { text-shadow: 0 12px 40px rgba(0,0,0,.3); }
+.micsetup-hero-plug {
+  position: absolute; bottom: 14px; right: 18px;
+  width: 46px; height: 46px; border-radius: 13px;
+  background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.35);
+  display: grid; place-items: center; font-size: 1.35rem;
+}
+.micsetup-steps { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
+.micsetup-step { display: flex; align-items: flex-start; gap: 14px; }
+.micsetup-step-n {
+  width: 34px; height: 34px; flex: none; border-radius: 50%;
+  background: #f3ecfa; color: #7900e8;
+  font-weight: 900; font-size: 1rem;
+  display: grid; place-items: center;
+}
+.micsetup-step strong { display: block; font-size: 1.0625rem; font-weight: 800; font-style: italic; }
+.micsetup-step span:not(.micsetup-step-n) { font-size: .9375rem; color: #806d91; font-weight: 600; line-height: 1.4; }
+.micsetup-card {
+  background: #fff; border: 1px solid rgba(38,10,61,.09); border-radius: 24px;
+  padding: clamp(20px, 2.6vh, 34px) clamp(20px, 2.6vw, 38px);
+  box-shadow: 0 20px 60px rgba(38,10,61,.09);
+  display: flex; flex-direction: column; gap: 14px;
+}
+.micsetup-card > h3 {
+  margin: 0 0 2px; font-size: calc(clamp(22px, 2vw, 30px) * var(--uq-text-scale, 1));
+  font-weight: 900; font-style: italic; letter-spacing: -.01em;
+}
+.micsetup-card > h3 em { color: #7900e8; }
+.micsetup-rows { display: flex; flex-direction: column; gap: 12px; }
+.micsetup-assign-row {
+  display: grid; grid-template-columns: auto minmax(170px, 1fr) auto auto;
+  align-items: end; gap: clamp(12px, 1.4vw, 24px);
+  padding: 14px 16px; border-radius: 16px;
+  background: #faf9fd; border: 1px solid rgba(38,10,61,.08);
+}
+.micsetup-singer {
+  align-self: center;
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 11px 18px; border-radius: 999px;
+  background: var(--uq-grad); color: #fff;
+  font-weight: 800; font-size: .95rem; white-space: nowrap;
+}
+.micsetup-singer.alt { background: #f3ecfa; color: #260a3d; }
+.micsetup-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.micsetup-field > span, .micsetup-level > span {
+  font-size: .72rem; font-weight: 800; text-transform: uppercase;
+  letter-spacing: .09em; color: #806d91;
+}
+.micsetup-field select {
+  width: 100%; padding: 12px 14px; border-radius: 12px;
+  border: 1.5px solid rgba(38,10,61,.14); background: #fff;
+  color: #260a3d; font-weight: 700; font-size: .9375rem;
+}
+.micsetup-field select:focus { outline: none; border-color: #7900e8; }
+.micsetup-field select:disabled { opacity: .55; }
+.micsetup-level { display: flex; flex-direction: column; gap: 6px; }
+.micsetup-segs { display: flex; gap: 4px; height: 22px; align-items: flex-end; }
+.micsetup-segs i {
+  width: 12px; height: 100%; border-radius: 4px;
+  background: rgba(38,10,61,.09);
+  transition: background .1s ease;
+}
+.micsetup-segs i.on { background: #22c55e; }
+.micsetup-segs i.on:nth-child(n+7) { background: #f59e0b; }
+.micsetup-status {
+  align-self: center;
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 9px 15px; border-radius: 999px;
+  background: #f3ecfa; color: #806d91;
+  font-weight: 800; font-size: .875rem; white-space: nowrap;
+}
+.micsetup-status i { color: #a9a1bd; }
+.micsetup-status.on { background: rgba(34,197,94,.12); color: #15803d; }
+.micsetup-status.on i { color: #22c55e; }
+.micsetup-split { padding: 4px 6px; }
+.micsetup-advanced {
+  display: flex; flex-direction: column; gap: 10px;
+  padding-top: 12px; border-top: 1px dashed rgba(38,10,61,.12);
+}
+.micsetup-latency { gap: 6px; }
+.micsetup-latency input[type="range"] { accent-color: #7900e8; width: 100%; }
+.micsetup-foot {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 14px; flex-wrap: wrap; margin-top: 4px;
+}
+.micsetup-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.micsetup-testbtn {
+  display: inline-flex; align-items: center; gap: 9px;
+  padding: 15px 24px; border-radius: 999px;
+  border: 1.5px solid rgba(38,10,61,.16); background: #fff;
+  color: #260a3d; font-weight: 800; font-size: .9375rem; cursor: pointer;
+  transition: border-color .15s ease, transform .15s ease;
+}
+.micsetup-testbtn:hover { border-color: #7900e8; transform: translateY(-1px); }
+.micsetup-mini {
+  padding: 10px 16px; border-radius: 999px;
+  border: 1.5px solid rgba(38,10,61,.12); background: #fff;
+  color: #584d78; font-weight: 700; font-size: .8125rem; cursor: pointer;
+}
+.micsetup-mini:hover { border-color: #7900e8; color: #260a3d; }
+.micsetup-mini.danger:hover { border-color: #ef4444; color: #b91c1c; }
+.micsetup-continue {
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 18px 34px; border: none; cursor: pointer;
+  background: var(--uq-grad); color: #fff;
+  font-size: calc(clamp(16px, 1.4vw, 21px) * var(--uq-text-scale, 1));
+  font-weight: 900; font-style: italic; letter-spacing: .02em;
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  box-shadow: 0 14px 34px rgba(237,41,181,.4);
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.micsetup-continue:hover { transform: translateY(-2px); box-shadow: 0 18px 40px rgba(237,41,181,.5); }
+@media (max-width: 980px) {
+  .micsetup-grid { grid-template-columns: 1fr; }
+  .micsetup-hero { height: 160px; }
+}
+@media (max-width: 640px) {
+  .micsetup-assign-row { grid-template-columns: 1fr auto; }
+  .micsetup-level { grid-column: 1 / -1; }
+}
+
+/* wizard-check rows are dark-themed — restyle inside the light mic setup screen */
+.micsetup-screen .wizard-check {
+  display: flex; align-items: flex-start; gap: 13px;
+  padding: 15px 18px; border-radius: 16px;
+  background: #faf9fd; border: 1px solid rgba(38,10,61,.08); color: #260a3d;
+  cursor: pointer;
+}
+.micsetup-screen .wizard-check input[type="checkbox"] {
+  width: 20px; height: 20px; margin-top: 2px; accent-color: #7900e8; flex: none;
+}
+.micsetup-screen .wizard-check strong { display: block; font-size: 1rem; font-weight: 800; }
+.micsetup-screen .wizard-check .muted.small { color: #806d91; }
