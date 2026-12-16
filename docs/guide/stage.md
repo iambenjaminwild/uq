@@ -8,7 +8,7 @@
   <img src="../../screenshots/stage-tv-singing.jpg" alt="1v1 Pitch Duel while singing" width="420">
 </p>
 
-Stage screens always use their dark party colours, even when UQ itself is in Light mode, so text on the TV and on phones stays readable.
+UQ Stage has its own white/lavender theme with deep-purple text, angled surfaces and a signature magenta→violet gradient reserved for primary actions and selected states — on the TV *and* the phone controller, regardless of UQ's Light/Dark mode. Countdown, singing and results stay dark so lyrics and pitch bars keep maximum contrast.
 
 ## Phone Companion (`/#play`)
 
@@ -37,12 +37,12 @@ Guests scan the TV's QR code or open `/#play` and enter the room code. The phone
 1. **Open the TV Stage** — On a TV, tablet, or desktop, tap the **TV icon** in the UltraQueue top bar (hidden on phones), open **Settings → UQ Stage → Open in New Window**, or navigate to `http://<your-host>:8484/#stage`. Screen Wake Lock automatically keeps the display awake while singing.
 2. **Choose Play Style**:
    - **Sing Now** — Full UQ Stage party experience with phones joining via QR code / room code for wireless mics, song browsing, UQ Queue access, voting, and audience twists.
-   - **Manual Mode** — Plugged-in USB microphones only, no phones required! Jumps straight into Mode & Song Select with Mic 1 and Mic 2 ready.
+   - **Manual Mode** — Plugged-in USB microphones only, no phones required! Opens a confirm-setup screen where you assign Mic 1 / Mic 2 (or remove empty mic slots), then jumps straight into Mode & Song Select.
    - **Stage Settings** — Clean grouped modal (**Show & Host**, **Party Features & Audience Twists**, **Audio & Mic Sync**) to configure Tony Treble, Opening Intro Video, Game Mode Voting, Party Awards, Audience Twists, USB Mic Monitoring, Song Select Audio Previews, and the **5-Second TV Calibration Wizard**.
    - **Leave the Stage** — Closes the active stage session and returns to UltraQueue.
 3. **Join from Phones** — Guests scan the QR code on the TV or tap the prominent **LIVE STAGE** banner in UltraQueue, pick their name, colour, **emoji avatar or uploaded photo**, and microphone mode:
    - **Phone Mic** — Sing directly into your phone! Includes an iOS-boosted vocal conditioning chain (High-Pass filter + Gain boost + Compressor), live Mic Boost / Noise Gate / Latency sliders, and a live Flat / On-Pitch / Sharp guide.
-   - **TV Mic 1 / TV Mic 2** — Use USB microphones or a **SingStar stereo L+R adapter** plugged into the TV/PC. Plugging in a USB mic automatically surfaces the setup drawer, with **Live Monitor** and **Play Test Feedback** (also triggerable right from a player's phone).
+   - **TV Mic 1 / TV Mic 2** — Use USB microphones or a **SingStar stereo L+R adapter** plugged into the TV/PC. Plugging in a USB mic automatically surfaces the setup drawer, with **Live Monitor** and **Play Test Feedback** (also triggerable right from a player's phone). USB mic slots only appear in the lobby once a mic is set up, and each slot can be removed straight from its lobby card.
    - **Audience** — Join without a microphone to vote in Mode/Song Battles, cheer with floating emoji reactions, trigger optional **Live Audience Party Twists**, and follow synced lyrics and scores live.
 
 ---
@@ -60,13 +60,13 @@ Open **Stage Settings → Audio & Mic Sync → Calibrate (5s)** to run an intera
 ## Flow, Game Modes & 5 Party Mini-Games
 
 1. **Lobby** — Dedicated to player joining, avatar customisation, **My Career & Avatar Frames**, and mic checks.
-2. **Opening Intro Video** *(toggleable)* — A one-minute full-screen UQ Stage intro video, with **Tony Treble** voicing over the quiet parts of the soundtrack (the music dips while he talks). It plays on the TV after the lobby and moves on to Mode Select when it ends; **Skip intro** jumps straight there. Only the window with Tony's voice plays the sound, so pop-out windows don't echo. **Intro Sound** (Stage Settings and UQ Settings → Stage) picks what plays under Tony: the **Video soundtrack**, a random **Song from library**, or **Tony only** (video muted).
-3. **Game Mode Select** — Browse animated clipart mode cards horizontally, or turn on **Game Mode Voting** in Settings so phones vote together:
+2. **Opening Intro Video** *(toggleable)* — A one-minute full-screen UQ Stage intro video, with **Tony Treble** voicing over the quiet parts of the soundtrack (the music dips while he talks). It plays on the TV after the lobby and moves on to Mode Select when it ends; **Skip intro** (button or remote Back) jumps straight there. Only the window with Tony's voice plays the sound, so pop-out windows don't echo. **Intro Sound** (Stage Settings and UQ Settings → Stage) picks what plays under Tony: **Royalty-free music** (default — a generative WebAudio lounge loop, so nothing copyrighted ever plays), the **Video soundtrack**, a random **Song from library**, or **Tony only** (video muted).
+3. **Game Mode Select** — Pick from six angled mode cards; hover or remote-focus floods each card with its own accent gradient and the selected mode carries the signature gradient. Turn on **Game Mode Voting** in Settings and the big **Let Phones Vote →** button lets phones decide together:
    - **One at a Time (Solos)** — Classic solo spotlight with live pitch bars, golden notes & audience reactions.
    - **Duets Only** — Split **P1 / P2 / Both** vocal lanes with dimmed resting lanes and animated **"GET READY [Name] — Your turn in 3…2…1!"** callouts before a singer's line enters.
    - **1v1 Pitch Duel** — Turns any song into a head-to-head showdown where both singers compete on the same lyrics with live phrase verdicts and a winner crown.
    - **Song Battles** — Includes both **Song Vote Showdown** (2–3 songs voted live on phones) and **Elimination Tournament Brackets** for 2–8 players with automatic BYEs.
-   - **Party Mini-Games (5 Modes)** — Pick a mode or spin randomly:
+   - **Party Mini-Games (5 Modes)** — Pick a mode or spin randomly; each game opens with a "coming next" preview card explaining how it plays before it launches:
      - **🎵 Music Trivia Blitz (6 Mixed Formats)** — 6-round multiplayer quiz auto-generated from your own library and presented by Tony Treble: **Name That Tune (Audio)**, **True or False**, **Album Art Guess** (unblurring cover), **Silent Music Video ("Who's music video is this?")**, **Spotle-style "What Artist Am I?"** progressive clue cards, and **Release Year** — complete with speed bonuses. In the Spotle round there are no multiple-choice answers: players type the artist on their phone, with suggestions from your library as they type. A guess whose artist shares a genre with the answer and released within 5 years of it counts as a near miss and plays Tony's close-miss clip full screen on the TV (UQ downloads the 7-second clip once and plays it from disk; it is never streamed) (switch it off under the Trivia options).
      - **🎤 Finish the Lyric** — Periodically cuts the backing track audio and masks the lyrics with `•••` so singers must finish the missing line from pure memory.
      - **⚡ Medley Blitz** — Instant 4-song, 30-second-per-chorus mashup back-to-back with rapid-fire singer swaps every track.
@@ -77,6 +77,7 @@ Open **Stage Settings → Audio & Mic Sync → Calibrate (5s)** to run an intera
 <p align="center">
   <img src="../../screenshots/stage-tv-modes.jpg" alt="Game mode select: Solos, Duets, 1v1 Pitch Duel, Song Battles and Party Mini-Games" width="420">
   <img src="../../screenshots/stage-tv-minigames.jpg" alt="Party mini-game picker" width="420">
+  <img src="../../screenshots/stage-tv-countdown.jpg" alt="Countdown: UP NEXT card and progress ring" width="420">
   <img src="../../screenshots/stage-tv-spotle.jpg" alt="Spotle round: clues on the TV, guesses typed on phones" width="420">
   <img src="../../screenshots/stage-tv-spotle-reveal.jpg" alt="Spotle reveal with every guess marked right or wrong" width="420">
   <img src="../../screenshots/stage-phone-spotle.jpg" alt="Typing an artist guess with library suggestions" width="140">
