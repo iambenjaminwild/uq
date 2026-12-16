@@ -1863,6 +1863,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     }, 1500);
   };
 
+  // Warm the character videos as soon as the UQ LIVE preview opens so the
+  // cast screen's hero swaps instantly instead of buffering per character
+  useEffect(() => {
+    if (!uqLaunchOpen && !uqCastOpen) return;
+    for (const c of UQ_CHARACTERS) {
+      const v = document.createElement('video');
+      v.preload = 'auto'; v.muted = true; v.src = c.video; v.load();
+    }
+  }, [uqLaunchOpen, uqCastOpen]);
+
   // Tony introduces the highlighted character
   const lastCastIntroRef = useRef(-1);
   useEffect(() => {

@@ -9896,6 +9896,13 @@ html.a11y-contrast .stage-mo-label span {
 .uqcast-hero video {
   height: 100%; max-height: 100%; width: auto; max-width: 100%;
   object-fit: contain; object-position: bottom center;
+  /* dissolve the video's frame edges into the stage backdrop */
+  -webkit-mask-image: radial-gradient(ellipse 58% 72% at 50% 46%, #000 58%, transparent 82%);
+  mask-image: radial-gradient(ellipse 58% 72% at 50% 46%, #000 58%, transparent 82%);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
   filter: drop-shadow(0 30px 60px rgba(38,10,61,.35));
   animation: uqcastHeroIn .3s cubic-bezier(.2,.9,.3,1.2) both;
 }
