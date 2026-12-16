@@ -2429,16 +2429,32 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
           ? ['#22c55e', '#ef4444']
           : ['#ec4899', '#38bdf8', '#f59e0b', '#10b981'];
         const optLetters = q.kind === 'truefalse' ? ['T', 'F'] : ['A', 'B', 'C', 'D'];
-        const kindBadge = q.kind === 'video' ? '🎬 SILENT MUSIC VIDEO'
-          : q.kind === 'spotle' ? '🕵️ WHAT ARTIST AM I? (SPOTLE)'
-          : q.kind === 'truefalse' ? '⚖️ TRUE OR FALSE'
-          : q.kind === 'cover' ? '🖼️ ALBUM ART GUESS'
-          : q.kind === 'audio' ? '🎧 NAME THAT TUNE'
-          : '📅 RELEASE YEAR';
+        const kindBadge = q.kind === 'video' ? 'SILENT MUSIC VIDEO'
+          : q.kind === 'spotle' ? 'WHAT ARTIST AM I? (SPOTLE)'
+          : q.kind === 'truefalse' ? 'TRUE OR FALSE'
+          : q.kind === 'cover' ? 'ALBUM ART GUESS'
+          : q.kind === 'audio' ? 'NAME THAT TUNE'
+          : 'RELEASE YEAR';
         // Reveal Spotle clues progressively (2 immediately, then +1 every ~20% of the clock, all on reveal)
         const visibleClues = q.clues
           ? (trv.revealed ? q.clues.length : Math.min(q.clues.length, 2 + Math.floor(progress * 3.5)))
           : 0;
+        const typedGuessKind = q.kind === 'spotle' || q.kind === 'cover' || q.kind === 'year';
+        const clueIcon = (l: string) => {
+          const s = l.toLowerCase();
+          return /era|year|decade/.test(s) ? 'bi-calendar3'
+            : /genre/.test(s) ? 'bi-music-note-beamed'
+            : /lang/.test(s) ? 'bi-globe2'
+            : /name|word|letter/.test(s) ? 'bi-fonts'
+            : /track|song|library|title/.test(s) ? 'bi-vinyl-fill'
+            : 'bi-lightbulb-fill';
+        };
+        const CONFETTI: [number, number, number][] = [
+          [7, 30, -35], [11, 62, 22], [17, 44, -18], [13, 18, 30],
+          [83, 22, -28], [90, 40, 24], [94, 64, -32], [86, 70, 18],
+          [44, 8, -25], [56, 10, 28],
+        ];
+        const answerText = q.kind === 'cover' ? `${q.artist} — ${q.title}` : q.options[q.correctIdx];
 
         if (trv.finished) {
           const champ = sortedScores[0];
@@ -2484,26 +2500,19 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
         return (
           <main className="stage-trivia-wrap">
-            <div className="stage-trivia-head">
-              <div>
-                <div className="stage-eyebrow">
-                  {kindBadge} · QUESTION {trv.index + 1} OF {trv.questions.length}
-                </div>
-                <h1 className="stage-trivia-prompt">{q.prompt}</h1>
-              </div>
-              <div className="stage-battle-clock-box">
-                {trv.revealed ? (
-                  <span className="stage-battle-locked">ANSWER REVEALED</span>
-                ) : (
-                  <>
-                    <div className={`stage-battle-clock${secsLeft <= 4 ? ' urgent' : ''}`}>{secsLeft}s</div>
-                    <span className="muted small">
-                      {answerCount}{stage.players.length > 0 ? ` / ${stage.players.length}` : ''} answered
-                    </span>
-                  </>
-                )}
-              </div>
+            <div className="stage-trivia-brand">
+              <span className="stage-trivia-mark">U<em>Q</em></span>
+              <span className="stage-trivia-brandtxt">
+                <strong>STAGE</strong>
+                <em>The Karaoke Party Game</em>
+              </span>
             </div>
+            <div className="stage-trivia-kind">{kindBadge}</div>
+
+            <header className="stage-trivia-head">
+              <div className="stage-eyebrow">QUESTION {trv.index + 1} OF {trv.questions.length}</div>
+              <h1 className="stage-trivia-prompt">{q.prompt}</h1>
+            </header>
 
             <div className="stage-trivia-stage">
               <div className="stage-trivia-clue">
@@ -2529,26 +2538,30 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 ) : q.kind === 'spotle' && q.clues?.length ? (
                   <div className="stage-spotle-board">
                     <div className="stage-spotle-head">
-                      <span>🕵️ MYSTERY ARTIST CLUES</span>
+                      <span>MYSTERY ARTIST CLUES</span>
                       <em>{visibleClues} / {q.clues.length}</em>
                     </div>
-                    <div className="stage-spotle-grid">
-                      {q.clues.map((c, ci) => {
-                        const shown = ci < visibleClues;
-                        return (
-                          <div key={c.label} className={`stage-spotle-tile${shown ? ' revealed' : ' locked'}`}>
+                    <div className="stage-spotle-rows">
+                      {q.clues.slice(0, visibleClues).map(c => (
+                        <div key={c.label} className="stage-spotle-row">
+                          <i className={`bi ${clueIcon(c.label)}`} />
+                          <span className="stage-spotle-vdiv" />
+                          <div className="stage-spotle-cell">
                             <span className="stage-spotle-lbl">{c.label}</span>
-                            <strong>{shown ? c.value : '???'}</strong>
+                            <strong>{c.value}</strong>
                           </div>
-                        );
-                      })}
+                        </div>
+                      ))}
+                      {visibleClues < q.clues.length && (
+                        <div className="stage-spotle-row locked">
+                          <i className="bi bi-lock-fill" />
+                          <span className="stage-spotle-vdiv" />
+                          <div className="stage-spotle-cell">
+                            <span className="stage-spotle-lbl">Next clue unlocks soon</span>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    {trv.revealed && (
-                      <div className="stage-spotle-artist-reveal">
-                        <ArtistPhoto name={q.options[q.correctIdx]} />
-                        {q.factDetail && <div className="stage-trivia-fact">{q.factDetail}</div>}
-                      </div>
-                    )}
                   </div>
                 ) : q.kind === 'truefalse' ? (
                   <div className="stage-trivia-tf-box">
@@ -2570,7 +2583,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     {q.hasAudio && (
                       <button
                         type="button"
-                        className="stage-hdr-btn"
+                        className="stage-trivia-ghost"
                         style={{ marginTop: 10 }}
                         onClick={() => {
                           const a = triviaAudioRef.current;
@@ -2600,112 +2613,131 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 )}
               </div>
 
-              {q.kind === 'spotle' || q.kind === 'cover' || q.kind === 'year' ? (
-                <div className="stage-spotle-guesses">
-                  {!trv.revealed ? (
-                    <>
-                      <div className="stage-spotle-typehint">
-                        <i className="bi bi-keyboard" />{' '}
-                        {q.kind === 'year' ? 'Slide to a year on your phone' : 'Type your guess on your phone'} · {answerCount} locked in
-                      </div>
-                      {(() => {
-                        const guesses = Object.entries(trv.answers)
-                          .filter(([, a]) => a.guess)
-                          .sort(([, a], [, b]) => a.at - b.at);
-                        return guesses.length > 0 ? (
-                          <div className="stage-spotle-guess-list live">
-                            {guesses.map(([pid, a]) => (
-                              <span key={pid} className="stage-spotle-guess-chip">
-                                <strong>{trv.scores[pid]?.name ?? 'Player'}</strong>
-                                <span>{a.guess}</span>
-                              </span>
-                            ))}
-                          </div>
-                        ) : null;
-                      })()}
-                    </>
-                  ) : (
-                    <>
-                      <div className="stage-spotle-answer">
-                        ✓ {q.kind === 'year' ? q.options[q.correctIdx] : q.kind === 'cover' ? `${q.artist} — ${q.title}` : q.options[q.correctIdx]}
-                      </div>
-                      <div className="stage-spotle-guess-list">
-                        {Object.entries(trv.answers).map(([pid, a]) => (
-                          <span key={pid} className={`stage-spotle-guess-chip${a.correct ? ' correct' : a.close ? ' close' : ''}`}>
-                            <strong>{trv.scores[pid]?.name ?? 'Player'}</strong>
-                            <span>{a.guess ?? '—'}</span>
-                            <span>{a.correct ? '✓' : a.close ? '🔥 close' : '✗'}</span>
-                          </span>
+              <div className="stage-trivia-main">
+                {typedGuessKind ? (
+                  <div className="stage-trivia-anscard">
+                    {!trv.revealed ? (
+                      <>
+                        <span className="stage-trivia-ansicon"><i className="bi bi-phone" /></span>
+                        <h2>Players are answering on their phones…</h2>
+                        <p>{q.kind === 'year' ? 'Slide to a year on your phone' : 'Enter your guess on your phone'}</p>
+                      </>
+                    ) : (
+                      <div className="stage-trivia-answer-hero">
+                        {CONFETTI.map(([l, t, r], i) => (
+                          <i key={i} className="stage-trivia-cf" style={{ left: `${l}%`, top: `${t}%`, transform: `rotate(${r}deg)` }} />
                         ))}
+                        <div className="stage-eyebrow">THE ANSWER IS…</div>
+                        <div className="stage-trivia-answer-name">
+                          <span className="stage-trivia-crown">👑</span>
+                          {answerText}
+                        </div>
+                        {q.kind === 'spotle' && <ArtistPhoto name={q.options[q.correctIdx]} />}
+                        {q.factDetail && <div className="stage-trivia-fact">{q.factDetail}</div>}
                       </div>
-                    </>
-                  )}
-                </div>
-              ) : q.kind === 'video' && !trv.revealed && progress < 0.25 ? (
-                <div className="stage-trivia-video-watch">
-                  🎬 Watch the clip — answer options incoming…
-                </div>
-              ) : (
-                <div className={`stage-trivia-options${q.kind === 'truefalse' ? ' tf-grid' : ''}`}>
-                  {q.options.map((opt, idx) => {
-                    const picks = Object.values(trv.answers).filter(a => a.optionIdx === idx).length;
-                    const isCorrect = trv.revealed && idx === q.correctIdx;
-                    const isWrong = trv.revealed && idx !== q.correctIdx;
-                    return (
-                      <div
-                        key={idx}
-                        className={`stage-trivia-opt${isCorrect ? ' correct' : ''}${isWrong ? ' dimmed' : ''}`}
-                        style={{ '--ocol': optColors[idx % optColors.length] } as React.CSSProperties}
-                      >
-                        <span className="stage-trivia-letter">{optLetters[idx]}</span>
-                        <span className="stage-trivia-opt-txt">{opt}</span>
-                        {trv.revealed && (isCorrect || picks > 0) && (
-                          <span className="stage-trivia-tally">
-                            {isCorrect && '✓ '}
-                            {picks > 0 ? picks : ''}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {sortedScores.length > 0 && (
-              <div className="stage-trivia-scores">
-                {sortedScores.slice(0, 6).map(sc => {
-                  const ans = trv.answers[sc.playerId];
-                  return (
-                    <div
-                      key={sc.playerId}
-                      className={`stage-trivia-score-chip${trv.revealed && ans?.correct ? ' hit' : ''}`}
-                      style={{ '--pcol': sc.color } as React.CSSProperties}
-                    >
-                      <span>{sc.avatar || '🎤'} {sc.name}</span>
-                      <strong>{sc.score.toLocaleString()}</strong>
-                      {trv.revealed && ans?.points ? <em>+{ans.points}</em> : null}
+                    )}
+                  </div>
+                ) : q.kind === 'video' && !trv.revealed && progress < 0.25 ? (
+                  <div className="stage-trivia-anscard">
+                    <div className="stage-trivia-video-watch">
+                      🎬 Watch the clip — answer options incoming…
                     </div>
-                  );
-                })}
-              </div>
-            )}
+                  </div>
+                ) : (
+                  <div className={`stage-trivia-options${q.kind === 'truefalse' ? ' tf-grid' : ''}`}>
+                    {q.options.map((opt, idx) => {
+                      const picks = Object.values(trv.answers).filter(a => a.optionIdx === idx).length;
+                      const isCorrect = trv.revealed && idx === q.correctIdx;
+                      const isWrong = trv.revealed && idx !== q.correctIdx;
+                      return (
+                        <div
+                          key={idx}
+                          className={`stage-trivia-opt${isCorrect ? ' correct' : ''}${isWrong ? ' dimmed' : ''}`}
+                          style={{ '--ocol': optColors[idx % optColors.length] } as React.CSSProperties}
+                        >
+                          <span className="stage-trivia-letter">{optLetters[idx]}</span>
+                          <span className="stage-trivia-opt-txt">{opt}</span>
+                          {trv.revealed && (isCorrect || picks > 0) && (
+                            <span className="stage-trivia-tally">
+                              {isCorrect && '✓ '}
+                              {picks > 0 ? picks : ''}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
 
-            <div className="stage-battle-foot">
-              {!trv.revealed ? (
-                <button type="button" className="stage-big-btn" onClick={() => void api.stageTriviaReveal()}>
-                  <i className="bi bi-eye-fill" /> Reveal Answer Now
-                </button>
-              ) : (
-                <button type="button" className="stage-big-btn" onClick={() => { setTriviaCloseMissClip(null); void api.stageTriviaNext(); }}>
-                  <i className="bi bi-arrow-right-circle-fill" />{' '}
-                  {trv.index + 1 >= trv.questions.length ? 'Show Final Podium' : 'Next Question →'}
-                </button>
-              )}
-              <button type="button" className="stage-hdr-btn lg" onClick={() => { setTriviaCloseMissClip(null); void api.stageMiniGameEnd(); }}>
-                Exit Trivia
-              </button>
+                {sortedScores.length > 0 && (
+                  <div className="stage-trivia-players">
+                    {sortedScores.slice(0, 6).map(sc => {
+                      const ans = trv.answers[sc.playerId];
+                      const hasAns = typedGuessKind ? !!ans?.guess : ans?.optionIdx != null;
+                      return (
+                        <div key={sc.playerId} className="stage-trivia-pchip">
+                          <span className="stage-trivia-pavatar" style={{ background: sc.color || '#7900e8' }}>
+                            {sc.avatar || '🎤'}
+                          </span>
+                          <span className="stage-trivia-pname">
+                            {sc.name}
+                            <em>{sc.score.toLocaleString()}</em>
+                          </span>
+                          {!trv.revealed ? (
+                            <span className={`stage-trivia-pstatus${hasAns ? ' sent' : ''}`}>
+                              {hasAns ? 'Answer sent ✓' : 'Typing…'}
+                            </span>
+                          ) : (
+                            <span
+                              className={`stage-trivia-pstatus${ans?.correct ? ' ok' : ans?.close ? ' close' : ' miss'}`}
+                              title={ans?.guess ?? undefined}
+                            >
+                              {ans?.correct ? '✓' : ans?.close ? '🔥' : ans ? '✗' : '—'}
+                              {ans?.points ? ` +${ans.points}` : ''}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
+
+            <footer className="stage-trivia-foot">
+              <div className="stage-trivia-progress">
+                <div
+                  className="stage-trivia-progress-fill"
+                  style={{ width: `${Math.min(1, (trv.index + (trv.revealed ? 1 : 0.4)) / trv.questions.length) * 100}%` }}
+                />
+              </div>
+              <span className="stage-trivia-qcount">{trv.index + 1} of {trv.questions.length} questions</span>
+              <span className="stage-trivia-vdiv" />
+              {!trv.revealed ? (
+                <>
+                  <button type="button" className="stage-trivia-ghost" onClick={() => void api.stageTriviaReveal()}>
+                    <i className="bi bi-eye-fill" /> Reveal now · {answerCount} in
+                  </button>
+                  <div className={`stage-trivia-timer${secsLeft <= 4 ? ' urgent' : ''}`}>
+                    <span>TIME LEFT</span>
+                    <strong>00:{String(secsLeft).padStart(2, '0')}</strong>
+                    <i
+                      className="stage-trivia-timer-ring"
+                      style={{ background: `conic-gradient(#ed29b5 ${(msLeft / totalMs) * 360}deg, rgba(38,10,61,.12) 0)` }}
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="stage-trivia-ghost" onClick={() => { setTriviaCloseMissClip(null); void api.stageMiniGameEnd(); }}>
+                    Exit Trivia
+                  </button>
+                  <button type="button" className="stage-trivia-next" onClick={() => { setTriviaCloseMissClip(null); void api.stageTriviaNext(); }}>
+                    {trv.index + 1 >= trv.questions.length ? 'Show Final Podium →' : 'Next Question →'}
+                  </button>
+                </>
+              )}
+            </footer>
 
             {triviaCloseMissClip && (
               <div className="stage-closemiss-overlay" onClick={() => setTriviaCloseMissClip(null)}>
