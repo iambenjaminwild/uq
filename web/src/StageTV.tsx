@@ -246,6 +246,63 @@ const LOBBY_HOWTO = [
   { icon: 'bi-trophy-fill', t: 'Score & Awards', d: 'Perfect lines, streaks & golden notes build your score — then the podium.' },
 ];
 
+/** UQ-themed dropdown — replaces native <select> inside the Stage screens */
+function UqSelect({ value, options, disabled, placeholder, onChange }: {
+  value: string;
+  options: { value: string; label: string }[];
+  disabled?: boolean;
+  placeholder?: string;
+  onChange: (v: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+  const cur = options.find(o => o.value === value);
+  return (
+    <div className={`uqselect${open ? ' open' : ''}${disabled ? ' disabled' : ''}`} ref={ref}>
+      <button type="button" className="uqselect-btn" disabled={disabled} onClick={() => setOpen(o => !o)}>
+        <span className="uqselect-value">{cur?.label ?? placeholder ?? 'Select…'}</span>
+        <i className={`bi bi-chevron-${open ? 'up' : 'down'}`} />
+      </button>
+      {open && (
+        <div className="uqselect-menu" role="listbox">
+          {options.map(o => (
+            <button
+              key={o.value}
+              type="button"
+              role="option"
+              aria-selected={o.value === value}
+              className={`uqselect-opt${o.value === value ? ' active' : ''}`}
+              onClick={() => { onChange(o.value); setOpen(false); }}
+            >
+              <span>{o.label}</span>
+              {o.value === value && <i className="bi bi-check-lg" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Re-enter fullscreen after a browser mic-permission prompt kicks the TV out of it */
+function restoreFullscreen() {
+  if (document.fullscreenElement) return;
+  const el = document.documentElement;
+  void el.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {
+    const retry = () => { void el.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}); };
+    window.addEventListener('pointerdown', retry, { once: true });
+    window.addEventListener('keydown', retry, { once: true });
+  });
+}
+
 export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, renderUsdxLive }: {
   songs: Song[];
   onClose: () => void;
@@ -926,11 +983,15 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     }
   }, [stage?.phase, stage?.results]);
 
-  // Stop local mics on unmount
+  // Stop local mics + any Stage audio on unmount
   useEffect(() => () => {
     micHandlesRef.current.forEach(h => h.stop());
     micHandlesRef.current = [];
-  }, []);
+    const bgm = modeselBgmRef.current;
+    if (bgm) { bgm.pause(); bgm.src = ''; modeselBgmRef.current = null; }
+    previewAudioRef.current?.pause();
+    stopIntroBgm();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const stopLocalMics = useCallback(() => {
     micHandlesRef.current.forEach(h => h.stop());
@@ -944,6 +1005,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const enableLocalMics = async () => {
     stopLocalMics();
     setMicErr('');
+    const wasFullscreen = !!document.fullscreenElement;
     try {
       const monOn = testFeedback || !!stage?.settings?.micMonitorEnabled;
       const monVol = testFeedback ? 0.65 : (stage?.settings?.micMonitorVolume ?? 0.45);
@@ -973,6 +1035,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       setAudioInputs(devs);
     } catch (e) {
       setMicErr((e as Error).message || 'Could not access microphone');
+    } finally {
+      // The OS/browser permission prompt can kick the TV out of fullscreen — restore it
+      if (wasFullscreen) restoreFullscreen();
     }
   };
 
@@ -4104,25 +4169,30 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       <label className="micsetup-field">
                         <span>Mic Input</span>
                         {idx === 0 ? (
-                          <select
+                          <UqSelect
                             value={mic1Device}
-                            onChange={e => { setMic1Device(e.target.value); localStorage.setItem('uq-stage-mic1', e.target.value); }}
-                          >
-                            <option value="default">System default microphone</option>
-                            {audioInputs.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}
-                          </select>
+                            onChange={v => { setMic1Device(v); localStorage.setItem('uq-stage-mic1', v); }}
+                            options={[
+                              { value: 'default', label: 'System default microphone' },
+                              ...audioInputs.map(d => ({ value: d.deviceId, label: d.label || 'USB Microphone' })),
+                            ]}
+                          />
                         ) : stereoSplit ? (
-                          <select disabled value="">
-                            <option value="">Right channel (stereo split)</option>
-                          </select>
+                          <UqSelect
+                            disabled
+                            value=""
+                            onChange={() => {}}
+                            options={[{ value: '', label: 'Right channel (stereo split)' }]}
+                          />
                         ) : (
-                          <select
+                          <UqSelect
                             value={mic2Device}
-                            onChange={e => { setMic2Device(e.target.value); localStorage.setItem('uq-stage-mic2', e.target.value); }}
-                          >
-                            <option value="">None (single TV mic)</option>
-                            {audioInputs.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}
-                          </select>
+                            onChange={v => { setMic2Device(v); localStorage.setItem('uq-stage-mic2', v); }}
+                            options={[
+                              { value: '', label: 'None (single TV mic)' },
+                              ...audioInputs.map(d => ({ value: d.deviceId, label: d.label || 'USB Microphone' })),
+                            ]}
+                          />
                         )}
                       </label>
                       <div className="micsetup-level">
