@@ -9474,6 +9474,27 @@ html.a11y-contrast .stage-mo-label span {
 /* ---- Mode cards: smooth hover transitions + UQ LIVE gold glitter ---- */
 .stage-mode-bigcard { transition: background .25s ease, transform .2s ease, box-shadow .25s ease, border-color .2s; }
 .stage-mode-bigcard { position: relative; overflow: hidden; }
+/* UQ LIVE hover/focus: whole card becomes an animated gold shimmer */
+.stage-mode-bigcard.gold:not(.active):is(:hover, .rfocus, :focus-visible) {
+  background: linear-gradient(115deg, #92600a 0%, #f59e0b 28%, #ffe9a8 50%, #f59e0b 72%, #92600a 100%);
+  background-size: 240% 100%;
+  border-color: #fde047;
+  animation: uqGoldShimmer 2.1s linear infinite;
+}
+.stage-mode-bigcard.gold:not(.active):is(:hover, .rfocus, :focus-visible) .stage-mode-ic,
+.stage-mode-bigcard.gold:not(.active):is(:hover, .rfocus, :focus-visible) .stage-mode-tagline,
+.stage-mode-bigcard.gold:not(.active):is(:hover, .rfocus, :focus-visible) .stage-mode-txt h3,
+.stage-mode-bigcard.gold:not(.active):is(:hover, .rfocus, :focus-visible) .stage-mode-cap-pill {
+  color: #fff;
+  text-shadow: 0 1px 6px rgba(90, 50, 0, .75);
+}
+.stage-mode-bigcard.gold:not(.active):is(:hover, .rfocus, :focus-visible) .stage-mode-ic {
+  border-right-color: rgba(255, 255, 255, .45);
+}
+@keyframes uqGoldShimmer {
+  from { background-position: 0% 0; }
+  to { background-position: -240% 0; }
+}
 .stage-mode-bigcard.gold:is(:hover, .rfocus, :focus-visible)::after {
   content: ''; position: absolute; inset: -20%; pointer-events: none;
   background:
@@ -9493,3 +9514,100 @@ html.a11y-contrast .stage-mo-label span {
 
 .stage-seat-remove { color: #f87171; }
 .stage-seat-remove:hover { background: rgba(239,68,68,.15); }
+
+/* ---- UQ LIVE! game preview modal ---- */
+.uqpreview-overlay {
+  position: fixed; inset: 0; z-index: 200;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(24, 8, 42, .55);
+  backdrop-filter: blur(6px);
+  animation: settingsIn .2s ease both;
+}
+.uqpreview {
+  position: relative;
+  display: flex;
+  width: min(1080px, 92vw);
+  max-height: min(640px, 88vh);
+  background: #fff;
+  border-radius: 28px;
+  overflow: hidden;
+  box-shadow: 0 40px 100px rgba(20, 6, 40, .5);
+  animation: mgPopIn .28s cubic-bezier(.2,1.2,.4,1) both;
+}
+.uqpreview-close {
+  position: absolute; top: 18px; right: 18px; z-index: 3;
+  width: 44px; height: 44px; border-radius: 50%;
+  border: none; background: #260a3d; color: #fff;
+  font-size: 1.1rem; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: transform .15s ease, background .15s ease;
+}
+.uqpreview-close:hover { background: #7900e8; transform: scale(1.06); }
+.uqpreview-art {
+  flex: 0 0 42%;
+  clip-path: polygon(0 0, 88% 0, 100% 100%, 0 100%);
+  background: #260a3d;
+}
+.uqpreview-art img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+}
+.uqpreview-body {
+  flex: 1;
+  padding: clamp(26px, 3.4vh, 44px) clamp(28px, 3vw, 48px);
+  display: flex; flex-direction: column; gap: 12px;
+  color: #260a3d; overflow-y: auto;
+}
+.uqpreview-body .stage-eyebrow { color: #7900e8; letter-spacing: .18em; }
+.uqpreview-title {
+  margin: 0; font-size: calc(clamp(40px, 4.4vw, 58px) * var(--uq-text-scale, 1));
+  font-weight: 900; font-style: italic; letter-spacing: -.02em; line-height: 1;
+}
+.uqpreview-title em { color: #7900e8; }
+.uqpreview-desc { margin: 0; font-size: 1.0625rem; font-weight: 600; color: #584d78; line-height: 1.45; }
+.uqpreview-pills { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0; }
+.uqpreview-pills span {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 9px 16px; border-radius: 999px;
+  background: #f3ecfa; color: #260a3d;
+  font-size: .9rem; font-weight: 700;
+}
+.uqpreview-pills i { color: #7900e8; }
+.uqpreview-rows { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 8px; }
+.uqpreview-row { display: flex; align-items: flex-start; gap: 14px; }
+.uqpreview-row > i {
+  width: 40px; height: 40px; flex-shrink: 0;
+  border-radius: 11px; background: #f3ecfa; color: #7900e8;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 1.15rem;
+}
+.uqpreview-row strong { display: block; font-size: 1rem; font-weight: 800; }
+.uqpreview-row span { font-size: .9375rem; color: #806d91; font-weight: 600; }
+.uqpreview-lens { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.uqpreview-len {
+  display: flex; flex-direction: column; gap: 4px; align-items: flex-start;
+  padding: 14px 18px; border-radius: 16px;
+  border: 1.5px solid rgba(38,10,61,.14); background: #faf9fd;
+  cursor: pointer; text-align: left;
+  transition: border-color .15s ease, background .2s ease, transform .15s ease;
+}
+.uqpreview-len strong { font-size: 1.125rem; font-weight: 900; color: #260a3d; }
+.uqpreview-len span { font-size: .8125rem; font-weight: 600; color: #806d91; }
+.uqpreview-len:hover { border-color: #7900e8; transform: translateY(-1px); }
+.uqpreview-len.active {
+  background: var(--uq-grad); border-color: transparent;
+}
+.uqpreview-len.active strong, .uqpreview-len.active span { color: #fff; }
+.uqpreview-start {
+  margin-top: 6px; padding: 20px;
+  border: none; cursor: pointer;
+  background: var(--uq-grad); color: #fff;
+  font-size: calc(clamp(19px, 1.9vw, 26px) * var(--uq-text-scale, 1));
+  font-weight: 900; font-style: italic; letter-spacing: .02em;
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  box-shadow: 0 16px 38px rgba(237,41,181,.4);
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.uqpreview-start:hover { transform: translateY(-2px); box-shadow: 0 20px 44px rgba(237,41,181,.5); }
+@media (max-width: 760px) {
+  .uqpreview { flex-direction: column; max-height: 92vh; }
+  .uqpreview-art { flex: 0 0 200px; clip-path: polygon(0 0, 100% 0, 100% 82%, 0 100%); }
+}

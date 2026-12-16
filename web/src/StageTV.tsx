@@ -2267,35 +2267,72 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     </button>
                   )}
                   {uqLaunchOpen && (
-                    <div className="uqlive-launch-strip">
-                      <span className="uqlive-launch-title">🎬 UQ LIVE!</span>
-                      {(['short', 'standard', 'extended'] as const).map(l => (
-                        <button
-                          key={l}
-                          type="button"
-                          className={`stage-chip${uqLen === l ? ' active' : ''}`}
-                          onClick={() => setUqLen(l)}
-                        >
-                          {l === 'short' ? 'Short · 4 spins' : l === 'standard' ? 'Standard · 8 spins' : 'Extended · 12 spins'}
+                    <div className="uqpreview-overlay" onClick={() => setUqLaunchOpen(false)}>
+                      <div className="uqpreview" role="dialog" aria-label="UQ LIVE! game preview" onClick={e => e.stopPropagation()}>
+                        <button type="button" className="uqpreview-close" onClick={() => setUqLaunchOpen(false)} aria-label="Close preview">
+                          <i className="bi bi-x-lg" />
                         </button>
-                      ))}
-                      <button
-                        type="button"
-                        className="stage-big-btn gold"
-                        onClick={async () => {
-                          setUqLaunchOpen(false);
-                          try {
-                            const r = await api.stageUqLive('start', { config: { length: uqLen } });
-                            setMicToast(r?.error ? `UQ LIVE! — ${r.error}` : '');
-                            if (r?.error) window.setTimeout(() => setMicToast(''), 5000);
-                          } catch {
-                            setMicToast('UQ LIVE! failed to start — check the server.');
-                            window.setTimeout(() => setMicToast(''), 5000);
-                          }
-                        }}
-                      >
-                        <i className="bi bi-stars" /> Start the Show
-                      </button>
+                        <div className="uqpreview-art">
+                          <img src="/stage/uqlive-hero.jpg" alt="UQ LIVE! game show stage" />
+                        </div>
+                        <div className="uqpreview-body">
+                          <div className="stage-eyebrow">GAME PREVIEW</div>
+                          <h2 className="uqpreview-title">UQ <em>Live!</em></h2>
+                          <p className="uqpreview-desc">
+                            Tony hosts the full TV game show — a mix of singing, trivia and party challenges for the whole room.
+                          </p>
+                          <div className="uqpreview-pills">
+                            <span><i className="bi bi-clock" /> ≈ 45–60 min</span>
+                            <span><i className="bi bi-people-fill" /> 4–20 players</span>
+                            <span><i className="bi bi-tv" /> TV show format</span>
+                          </div>
+                          <div className="uqpreview-rows">
+                            <div className="uqpreview-row">
+                              <i className="bi bi-star-fill" />
+                              <div><strong>What to Expect</strong><span>Multiple rounds, crowd interaction and a big final showdown.</span></div>
+                            </div>
+                            <div className="uqpreview-row">
+                              <i className="bi bi-controller" />
+                              <div><strong>Game Types</strong><span>Singing • Trivia • Mini-Games</span></div>
+                            </div>
+                            <div className="uqpreview-row">
+                              <i className="bi bi-people-fill" />
+                              <div><strong>Best For</strong><span>Larger groups and full party energy.</span></div>
+                            </div>
+                          </div>
+                          <div className="stage-eyebrow">CHOOSE A SHOW LENGTH</div>
+                          <div className="uqpreview-lens">
+                            {(['short', 'standard', 'extended'] as const).map(l => (
+                              <button
+                                key={l}
+                                type="button"
+                                className={`uqpreview-len${uqLen === l ? ' active' : ''}`}
+                                onClick={() => setUqLen(l)}
+                              >
+                                <strong>{l === 'short' ? 'Short' : l === 'standard' ? 'Standard' : 'Extended'}</strong>
+                                <span>{l === 'short' ? '4 spins · quick hit' : l === 'standard' ? '8 spins · a great balance' : '12 spins · the full show'}</span>
+                              </button>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            className="uqpreview-start"
+                            onClick={async () => {
+                              setUqLaunchOpen(false);
+                              try {
+                                const r = await api.stageUqLive('start', { config: { length: uqLen } });
+                                setMicToast(r?.error ? `UQ LIVE! — ${r.error}` : '');
+                                if (r?.error) window.setTimeout(() => setMicToast(''), 5000);
+                              } catch {
+                                setMicToast('UQ LIVE! failed to start — check the server.');
+                                window.setTimeout(() => setMicToast(''), 5000);
+                              }
+                            }}
+                          >
+                            <i className="bi bi-play-circle-fill" /> Start UQ Live! →
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   )}
                   {stage.mode === 'battle' && (
@@ -3172,14 +3209,37 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     aria-valuemin={1}
                     aria-valuemax={playableSongs.length}
                     aria-valuenow={carouselIdx + 1}
-                    onClick={e => {
+                    tabIndex={0}
+                    onPointerDown={e => {
+                      if (playableSongs.length < 2) return;
+                      e.preventDefault();
+                      e.currentTarget.setPointerCapture(e.pointerId);
                       const track = e.currentTarget.querySelector('.stage-scrub-track');
-                      if (!track || playableSongs.length < 2) return;
+                      if (!track) return;
                       const r = track.getBoundingClientRect();
                       const frac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
                       const idx = Math.round(frac * (playableSongs.length - 1));
                       const target = playableSongs[idx];
-                      if (target) getSocket().emit('stage:carousel', { songId: target.id, controlledBy: 'TV' });
+                      if (target && idx !== carouselIdx) getSocket().emit('stage:carousel', { songId: target.id, controlledBy: 'TV' });
+                    }}
+                    onPointerMove={e => {
+                      if (!(e.buttons & 1) || playableSongs.length < 2) return;
+                      const track = e.currentTarget.querySelector('.stage-scrub-track');
+                      if (!track) return;
+                      const r = track.getBoundingClientRect();
+                      const frac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+                      const idx = Math.round(frac * (playableSongs.length - 1));
+                      const target = playableSongs[idx];
+                      if (target && idx !== carouselIdx) getSocket().emit('stage:carousel', { songId: target.id, controlledBy: 'TV' });
+                    }}
+                    onPointerUp={e => {
+                      try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+                    }}
+                    onKeyDown={e => {
+                      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                      const idx = carouselIdx + (e.key === 'ArrowRight' ? 1 : -1);
+                      const target = playableSongs[Math.max(0, Math.min(playableSongs.length - 1, idx))];
+                      if (target && target.id !== playableSongs[carouselIdx]?.id) getSocket().emit('stage:carousel', { songId: target.id, controlledBy: 'TV' });
                     }}
                   >
                     <div className="stage-scrub-track">
