@@ -834,6 +834,25 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     return () => window.clearInterval(idleTimer);
   }, [stage?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Tony reacts when a player taps Ready in the lobby (skips TV mics & auto-ready audience seats)
+  const prevReadyRef = useRef<Map<string, boolean>>(new Map());
+  const lastReadyQuipRef = useRef(0);
+  useEffect(() => {
+    const players = stage?.players ?? [];
+    if (stage?.phase !== 'lobby') {
+      prevReadyRef.current = new Map(players.map(p => [p.id, p.ready]));
+      return;
+    }
+    const prev = prevReadyRef.current;
+    prevReadyRef.current = new Map(players.map(p => [p.id, p.ready]));
+    const newlyReady = players.find(p =>
+      p.ready && prev.get(p.id) === false && p.role === 'player' && !p.micMode?.startsWith('tv-'));
+    if (newlyReady && Date.now() - lastReadyQuipRef.current > 4000) {
+      lastReadyQuipRef.current = Date.now();
+      speakTony(TONY_QUIPS.playerReady(newlyReady.name), 'cheer');
+    }
+  }, [stage?.players, stage?.phase]);
+
 
   // 2-Stage Song Start: Animated Spotlight Intro (Tony Treble speaks uninterrupted) -> 3-2-1 Countdown SFX
   if (stage?.phase !== 'countdown') countdownStartRef.current = null;

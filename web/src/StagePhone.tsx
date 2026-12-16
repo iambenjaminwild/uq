@@ -1256,12 +1256,12 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       })() : stage?.phase === 'minigame-pick' ? (
         /* PHONE PARTY MINI-GAMES HUB (5 MODES) */
         <main className="stage-phone-body">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 }}>
-            <div>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+            <div style={{ minWidth: 0, flex: '1 1 60%' }}>
               <div className="stage-eyebrow">PARTY MINI-GAMES · 5 MODES</div>
-              <h3 style={{ margin: 0 }}>{isVip ? 'Choose a Party Mini-Game' : 'Waiting for VIP to pick a Mini-Game…'}</h3>
+              <h3 style={{ margin: 0, fontSize: '1.3rem', lineHeight: 1.15 }}>{isVip ? 'Choose a Party Mini-Game' : 'Waiting for VIP to pick a Mini-Game…'}</h3>
             </div>
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 6, flex: 'none' }}>
               <button type="button" className="btn small" onClick={() => void api.stagePhase('mode-select')}>
                 <i className="bi bi-arrow-left" /> Modes
               </button>

@@ -259,6 +259,17 @@ export const TONY_QUIPS = {
         "My pitch meter is warmed up and hungry — tap Ready when you want to kick off the show!",
       ]),
 
+  playerReady: (name: string) => pickFresh('playerReady', [
+    `${name} is locked in and ready to go!`,
+    `${name} just hit Ready — confidence detected!`,
+    `${name} is warmed up and waiting for the spotlight!`,
+    `Ready check: ${name} says bring it on!`,
+    `${name} is in! Who's next?`,
+    `That's ${name}, officially ready to make some noise!`,
+    `${name} tapped Ready — the competition should be worried.`,
+    `${name} is good to go! Any more brave souls?`,
+  ]),
+
 
   songIntro: (title: string, artist: string, names: string[], isVersus: boolean, isDuet: boolean) => {
     const who = names.length >= 2 ? `${names[0]} and ${names[1]}` : (names[0] || 'our next star');

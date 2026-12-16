@@ -9611,3 +9611,6 @@ html.a11y-contrast .stage-mo-label span {
   .uqpreview { flex-direction: column; max-height: 92vh; }
   .uqpreview-art { flex: 0 0 200px; clip-path: polygon(0 0, 100% 0, 100% 82%, 0 100%); }
 }
+
+/* Phone: cap pill was styled for the dark TV theme (pink-on-pink) — use the light violet variant */
+.stage-phone-root .stage-mode-cap-pill { background: rgba(124,58,237,.10); color: #5b21b6; border-color: rgba(124,58,237,.28); }
