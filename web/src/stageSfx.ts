@@ -230,3 +230,24 @@ export function playTwistAlert(kind: 'blind' | 'speedup' | 'hype' | 'golden-rush
 }
 
 
+
+/** File-based SFX (shipped in /public/stage) — cached <audio> elements, re-triggered from t=0. */
+const fileSfxCache = new Map<string, HTMLAudioElement>();
+export function playFileSfx(src: string, vol = 0.6) {
+  try {
+    let a = fileSfxCache.get(src);
+    if (!a) {
+      a = new Audio(src);
+      a.preload = 'auto';
+      fileSfxCache.set(src, a);
+    }
+    a.volume = vol;
+    a.currentTime = 0;
+    void a.play().catch(() => {});
+  } catch { /* ignore */ }
+}
+
+/** Mode-card / settings confirmation click. */
+export const playConfirmClick = () => playFileSfx('/stage/confirm-click.mp3', 0.65);
+/** Song picked & confirmed on the song-select carousel. */
+export const playSongSelect = () => playFileSfx('/stage/song-select.mp3', 0.7);

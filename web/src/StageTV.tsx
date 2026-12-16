@@ -36,7 +36,7 @@ import {
   TONY_QUIPS,
   uqLiveTonyLine,
 } from './stageNarrator';
-import { playAwardFanfare, playCalibrationClick, playCountdownTick, playJoinPop, playResultsFanfare, playTriviaReveal, playUiTick } from './stageSfx';
+import { playAwardFanfare, playCalibrationClick, playConfirmClick, playCountdownTick, playJoinPop, playResultsFanfare, playSongSelect, playTriviaReveal, playUiTick } from './stageSfx';
 import { StageSingingCanvas } from './StageSingingCanvas';
 import { StageUqLive } from './StageUqLive';
 import QRCode from 'qrcode';
@@ -305,7 +305,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       audienceTwistsEnabled: preset === 'party',
       modeVotingEnabled: preset !== 'competitive',
     };
-    void api.stageSettings({ ...base, modeOptions: { singing: { noFail: preset !== 'competitive' } } });
+    confirmSetting({ ...base, modeOptions: { singing: { noFail: preset !== 'competitive' } } });
   };
   const [showCalibration, setShowCalibration] = useState(false);
   const [calRunning, setCalRunning] = useState(false);
@@ -1074,6 +1074,40 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     lastTickIdx.current = carouselIdx;
   }, [carouselIdx, stage?.phase, uiSfxOn]);
 
+  // Discrete settings changes play the confirm click; continuous sliders call api directly
+  const confirmSetting = useCallback((patch: Parameters<typeof api.stageSettings>[0]) => {
+    if (uiSfxOn) playConfirmClick();
+    void api.stageSettings(patch);
+  }, [uiSfxOn]);
+
+  // Mode-select ambience — royalty-free loop, quiet under the card grid
+  const modeselBgmRef = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => {
+    const el = modeselBgmRef.current;
+    if (stage?.phase !== 'mode-select') {
+      if (el && !el.paused) { el.pause(); el.currentTime = 0; }
+      return;
+    }
+    let bgm = el;
+    if (!bgm) {
+      bgm = new Audio('/stage/gamemode-music.mp3');
+      bgm.loop = true;
+      bgm.volume = 0.16;
+      bgm.preload = 'auto';
+      modeselBgmRef.current = bgm;
+    }
+    const track = bgm;
+    const tryPlay = () => { void track.play().catch(() => {}); };
+    tryPlay();
+    // Autoplay may be blocked until the first gesture — retry on it
+    window.addEventListener('pointerdown', tryPlay);
+    window.addEventListener('keydown', tryPlay);
+    return () => {
+      window.removeEventListener('pointerdown', tryPlay);
+      window.removeEventListener('keydown', tryPlay);
+    };
+  }, [stage?.phase]);
+
   // Hold-to-accelerate carousel stepping (press-and-hold the arrows or a remote)
   const holdTimer = useRef<number | null>(null);
   const stopHoldStep = () => { if (holdTimer.current != null) { window.clearTimeout(holdTimer.current); holdTimer.current = null; } };
@@ -1216,6 +1250,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
   const launchSelectedSong = useCallback((songId: string, overrideFormat?: 'solo' | 'duet') => {
     previewAudioRef.current?.pause();
+    playSongSelect();
     if (activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2) {
       void api.stageTournamentStartMatch({ matchId: activeTournamentMatch.id, songId });
       return;
@@ -1277,6 +1312,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       ...(p1 ? [{ playerId: p1.id, name: p1.name, color: p1.color, avatar: p1.avatar, avatarUrl: p1.avatarUrl, part: 1 as const, micMode: p1.micMode }] : []),
       ...(p2 ? [{ playerId: p2.id, name: p2.name, color: p2.color, avatar: p2.avatar, avatarUrl: p2.avatarUrl, part: 2 as const, micMode: p2.micMode }] : []),
     ];
+    playSongSelect();
     void api.stageStart({ songId: song.id, singers: singers.length ? singers : undefined });
   }, [nextQueued, stage?.players, stage?.mode, engineFor, usdxReady]);
 
@@ -1407,7 +1443,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       else if (e.key === 'ArrowUp') { setModeFocusIdx(i => Math.max(0, i - cols)); playUiTick('move'); }
       else if (e.key === 'Enter') {
         const m = MODE_CARDS[modeFocusIdx];
-        if (m && !m.soon) { playUiTick('select'); enterMode(m.id); }
+        if (m && !m.soon) { playConfirmClick(); enterMode(m.id); }
       } else return;
       e.preventDefault();
     };
@@ -2225,7 +2261,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     disabled={m.soon}
                     className={`stage-mode-bigcard${stage.mode === m.id ? ' active' : ''}${isWinner ? ' winner' : ''}${m.soon ? ' soon' : ''}${m.id === 'uqlive' ? ' gold' : ''}${rfocus ? ' rfocus' : ''}`}
                     style={{ '--mcol': m.accent, '--i': idx } as React.CSSProperties}
-                    onClick={() => { setModeFocusIdx(idx); enterMode(m.id); }}
+                    onClick={() => { setModeFocusIdx(idx); playConfirmClick(); enterMode(m.id); }}
                     onMouseEnter={() => setModeFocusIdx(idx)}
                   >
                     <span className="stage-mode-ic"><i className={`bi ${m.icon}`} /></span>
@@ -2261,7 +2297,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     <button
                       type="button"
                       className={`stage-big-btn${MODE_CARDS[modeFocusIdx].id === 'uqlive' ? ' gold' : ''}`}
-                      onClick={() => enterMode(MODE_CARDS[modeFocusIdx].id)}
+                      onClick={() => { playConfirmClick(); enterMode(MODE_CARDS[modeFocusIdx].id); }}
                     >
                       <i className="bi bi-play-fill" /> Start {MODE_CARDS[modeFocusIdx].name} →
                     </button>
@@ -2411,7 +2447,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     {g.howto.map(h => <div key={h}><i className="bi bi-check2" /> {h}</div>)}
                   </div>
                   <div className="stage-mgpreview-foot">
-                    <button type="button" className="stage-big-btn" onClick={() => { playUiTick('select'); void api.stageMiniGameSelect(g.kind); }}>
+                    <button type="button" className="stage-big-btn" onClick={() => { playConfirmClick(); void api.stageMiniGameSelect(g.kind); }}>
                       <i className="bi bi-play-fill" /> Start {g.name}!
                     </button>
                     <button type="button" className="stage-hdr-btn lg" onClick={() => { setMgPreview(null); playUiTick('back'); }}>
@@ -3882,7 +3918,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               <button
                 type="button"
                 className="stage-hdr-btn lg"
-                onClick={() => void api.stageStart({ songId: stage.results!.songId, singers: stage.activeSingers })}
+                onClick={() => { playSongSelect(); void api.stageStart({ songId: stage.results!.songId, singers: stage.activeSingers }); }}
               >
                 <i className="bi bi-arrow-repeat" /> Sing Again
               </button>
@@ -4038,7 +4074,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 <input
                   type="checkbox"
                   checked={stage.settings.micMonitorEnabled}
-                  onChange={e => void api.stageSettings({ micMonitorEnabled: e.target.checked })}
+                  onChange={e => confirmSetting({ micMonitorEnabled: e.target.checked })}
                 />
                 <span>
                   <strong>Hear microphones on stage (Live Monitor)</strong>
@@ -4171,7 +4207,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       <input
                         type="checkbox"
                         checked={stage.settings.narratorEnabled}
-                        onChange={e => void api.stageSettings({ narratorEnabled: e.target.checked })}
+                        onChange={e => confirmSetting({ narratorEnabled: e.target.checked })}
                       />
                     </label>
 
@@ -4183,7 +4219,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       <input
                         type="checkbox"
                         checked={!!stage.settings.narratorCaptions}
-                        onChange={e => void api.stageSettings({ narratorCaptions: e.target.checked })}
+                        onChange={e => confirmSetting({ narratorCaptions: e.target.checked })}
                       />
                     </label>
 
@@ -4214,7 +4250,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                                 key={v}
                                 type="button"
                                 className={`chip${(stage.settings.narratorSpeed ?? 1) === v ? ' active' : ''}`}
-                                onClick={() => void api.stageSettings({ narratorSpeed: v })}
+                                onClick={() => confirmSetting({ narratorSpeed: v })}
                               >
                                 {l}
                               </button>
@@ -4237,7 +4273,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                           key={v}
                           type="button"
                           className={`chip${(stage.settings.introSound ?? 'bgm') === v ? ' active' : ''}`}
-                          onClick={() => void api.stageSettings({ introSound: v })}
+                          onClick={() => confirmSetting({ introSound: v })}
                         >
                           {l}
                         </button>
@@ -4254,7 +4290,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       type="checkbox"
                       disabled={inPlay}
                       checked={stage.settings.showIntroTutorial}
-                      onChange={e => void api.stageSettings({ showIntroTutorial: e.target.checked })}
+                      onChange={e => confirmSetting({ showIntroTutorial: e.target.checked })}
                     />
                   </label>
 
@@ -4267,7 +4303,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       type="checkbox"
                       disabled={inPlay}
                       checked={stage.settings.lobbyHowToEnabled !== false}
-                      onChange={e => void api.stageSettings({ lobbyHowToEnabled: e.target.checked })}
+                      onChange={e => confirmSetting({ lobbyHowToEnabled: e.target.checked })}
                     />
                   </label>
                 </div>
@@ -4284,7 +4320,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     <input
                       type="checkbox"
                       checked={stage.settings.partyAwardsEnabled}
-                      onChange={e => void api.stageSettings({ partyAwardsEnabled: e.target.checked })}
+                      onChange={e => confirmSetting({ partyAwardsEnabled: e.target.checked })}
                     />
                   </label>
 
@@ -4296,7 +4332,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     <input
                       type="checkbox"
                       checked={stage.settings.audienceTwistsEnabled}
-                      onChange={e => void api.stageSettings({ audienceTwistsEnabled: e.target.checked })}
+                      onChange={e => confirmSetting({ audienceTwistsEnabled: e.target.checked })}
                     />
                   </label>
 
@@ -4308,7 +4344,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     <input
                       type="checkbox"
                       checked={stage.settings.surprisesEnabled ?? true}
-                      onChange={e => void api.stageSettings({ surprisesEnabled: e.target.checked })}
+                      onChange={e => confirmSetting({ surprisesEnabled: e.target.checked })}
                     />
                   </label>
 
@@ -4320,7 +4356,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     <input
                       type="checkbox"
                       checked={stage.settings.missionsEnabled ?? true}
-                      onChange={e => void api.stageSettings({ missionsEnabled: e.target.checked })}
+                      onChange={e => confirmSetting({ missionsEnabled: e.target.checked })}
                     />
                   </label>
 
@@ -4332,7 +4368,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     <input
                       type="checkbox"
                       checked={stage.settings.crowdGamesEnabled ?? true}
-                      onChange={e => void api.stageSettings({ crowdGamesEnabled: e.target.checked })}
+                      onChange={e => confirmSetting({ crowdGamesEnabled: e.target.checked })}
                     />
                   </label>
 
@@ -4345,7 +4381,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       type="checkbox"
                       disabled={inPlay}
                       checked={stage.settings.modeVotingEnabled}
-                      onChange={e => void api.stageSettings({ modeVotingEnabled: e.target.checked })}
+                      onChange={e => confirmSetting({ modeVotingEnabled: e.target.checked })}
                     />
                   </label>
 
@@ -4360,7 +4396,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                           key={n}
                           type="button"
                           className={`stage-chip${(stage.settings.maxPlayers ?? 8) === n ? ' active' : ''}`}
-                          onClick={() => void api.stageSettings({ maxPlayers: n })}
+                          onClick={() => confirmSetting({ maxPlayers: n })}
                         >
                           {n}
                         </button>
@@ -4467,7 +4503,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     <input
                       type="checkbox"
                       checked={stage.settings.micMonitorEnabled}
-                      onChange={e => void api.stageSettings({ micMonitorEnabled: e.target.checked })}
+                      onChange={e => confirmSetting({ micMonitorEnabled: e.target.checked })}
                     />
                   </label>
 
@@ -4492,7 +4528,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     <input
                       type="checkbox"
                       checked={stage.settings.songPreviewEnabled}
-                      onChange={e => void api.stageSettings({ songPreviewEnabled: e.target.checked })}
+                      onChange={e => confirmSetting({ songPreviewEnabled: e.target.checked })}
                     />
                   </label>
 
@@ -4504,7 +4540,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     <input
                       type="checkbox"
                       checked={stage.settings.uiSfxEnabled !== false}
-                      onChange={e => void api.stageSettings({ uiSfxEnabled: e.target.checked })}
+                      onChange={e => confirmSetting({ uiSfxEnabled: e.target.checked })}
                     />
                   </label>
                 </div>
@@ -4528,7 +4564,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                             type="button"
                             className={`stage-chip${(stage.settings.queueEngine ?? 'auto') === e ? ' active' : ''}`}
                             disabled={e === 'usdx' && !usdxRemote}
-                            onClick={() => void api.stageSettings({ queueEngine: e })}
+                            onClick={() => confirmSetting({ queueEngine: e })}
                           >
                             {e === 'auto' ? 'Auto' : e === 'stage' ? 'Stage' : 'USDX'}
                           </button>
