@@ -42,6 +42,7 @@ import { StageUqLive } from './StageUqLive';
 import QRCode from 'qrcode';
 import { ModeOptionsDrawer, type ModeOptionsTab } from './StageModeOptions';
 import { dedupeSongs, songPlayable } from './stageSongs';
+import { UQ_CHARACTERS } from './uqCharacters';
 
 interface ModeCardDef {
   id: StageMode;
@@ -329,6 +330,13 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [engineErr, setEngineErr] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
   const [uqLaunchOpen, setUqLaunchOpen] = useState(false);
+  // UQ LIVE! cast call — each player picks a show character before the show starts
+  const [uqCastOpen, setUqCastOpen] = useState(false);
+  const [uqCastFocus, setUqCastFocus] = useState(0);
+  const [uqCastStep, setUqCastStep] = useState(0);
+  const [uqCastPicks, setUqCastPicks] = useState<Map<string, string>>(new Map());
+  const [uqCastCheer, setUqCastCheer] = useState<{ charId: string } | null>(null);
+  const uqCastPatchRef = useRef<Promise<unknown>[]>([]);
   const countdownStartRef = useRef<number | null>(null);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [songFilterOpen, setSongFilterOpen] = useState(false);
@@ -1776,6 +1784,104 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     }
   };
 
+  // ---- UQ LIVE! cast call (character selection before the show starts) ----
+  const launchUqShow = async () => {
+    try {
+      const r = await api.stageUqLive('start', { config: { length: uqLen } });
+      setMicToast(r?.error ? `UQ LIVE! — ${r.error}` : '');
+      if (r?.error) window.setTimeout(() => setMicToast(''), 5000);
+    } catch {
+      setMicToast('UQ LIVE! failed to start — check the server.');
+      window.setTimeout(() => setMicToast(''), 5000);
+    }
+  };
+  const uqCastQueue = (stage?.players ?? []).filter(p => p.role !== 'audience');
+  const uqCastTaken = new Set(uqCastPicks.values());
+  const uqCastPlayer = uqCastQueue[uqCastStep] ?? null;
+
+  const openUqCast = () => {
+    setUqLaunchOpen(false);
+    if (uqCastQueue.length === 0) { void launchUqShow(); return; }
+    setUqCastStep(0);
+    setUqCastFocus(0);
+    setUqCastPicks(new Map());
+    setUqCastCheer(null);
+    uqCastPatchRef.current = [];
+    setUqCastOpen(true);
+    const first = uqCastQueue[0];
+    speakTony(
+      `Welcome to UQ LIVE casting! ${first?.name ?? 'Contestant'}, step up and choose your character!`,
+      'hype',
+    );
+  };
+
+  const finishUqCast = () => {
+    setUqCastOpen(false);
+    void Promise.allSettled(uqCastPatchRef.current).then(() => void launchUqShow());
+  };
+
+  const confirmUqCast = () => {
+    if (!uqCastOpen || !uqCastPlayer || uqCastCheer) return;
+    const avail = UQ_CHARACTERS.filter(c => !uqCastTaken.has(c.id));
+    const pick = uqCastFocus < UQ_CHARACTERS.length
+      ? UQ_CHARACTERS[uqCastFocus]
+      : (avail.length ? avail[Math.floor(Math.random() * avail.length)] : UQ_CHARACTERS[Math.floor(Math.random() * UQ_CHARACTERS.length)]);
+    if (uqCastTaken.has(pick.id)) return;
+    setUqCastPicks(m => new Map(m).set(uqCastPlayer.id, pick.id));
+    setUqCastCheer({ charId: pick.id });
+    speakTony(`${uqCastPlayer.name} — ${pick.confirm}`, 'cheer');
+    playConfirmClick();
+    // The character's poster becomes the player's podium avatar for the whole show
+    uqCastPatchRef.current.push(api.stagePlayer(uqCastPlayer.id, { avatarUrl: pick.poster, avatar: pick.emoji }));
+    window.setTimeout(() => {
+      setUqCastCheer(null);
+      const nextStep = uqCastStep + 1;
+      if (nextStep >= uqCastQueue.length) { finishUqCast(); return; }
+      setUqCastStep(nextStep);
+      const nextTaken = new Set([...uqCastPicks.values(), pick.id]);
+      const firstFree = UQ_CHARACTERS.findIndex(c => !nextTaken.has(c.id));
+      setUqCastFocus(firstFree >= 0 ? firstFree : UQ_CHARACTERS.length);
+      speakTony(`${uqCastQueue[nextStep]?.name ?? 'Next'}, your turn — choose your character!`, 'hype');
+    }, 1500);
+  };
+
+  // Tony introduces the highlighted character
+  const lastCastIntroRef = useRef(-1);
+  useEffect(() => {
+    if (!uqCastOpen || uqCastCheer) return;
+    if (uqCastFocus >= UQ_CHARACTERS.length) return;
+    if (lastCastIntroRef.current === uqCastFocus) return;
+    lastCastIntroRef.current = uqCastFocus;
+    speakTony(UQ_CHARACTERS[uqCastFocus].intro, 'hype');
+  }, [uqCastFocus, uqCastOpen, uqCastCheer]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Remote/keyboard nav for the cast carousel
+  useEffect(() => {
+    if (!uqCastOpen) return;
+    const total = UQ_CHARACTERS.length + 1; // + random card
+    const step = (dir: 1 | -1) => setUqCastFocus(i => {
+      const taken = new Set(uqCastPicks.values());
+      let n = i;
+      for (let k = 0; k < total; k++) {
+        n = (n + dir + total) % total;
+        if (n >= UQ_CHARACTERS.length || !taken.has(UQ_CHARACTERS[n].id)) return n;
+      }
+      return i;
+    });
+    const onKey = (e: KeyboardEvent) => {
+      if (uqCastCheer) { e.preventDefault(); return; }
+      if (e.key === 'ArrowRight') { step(1); playUiTick('move'); }
+      else if (e.key === 'ArrowLeft') { step(-1); playUiTick('move'); }
+      else if (e.key === 'Enter') confirmUqCast();
+      else if (e.key === 'Escape') finishUqCast();
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [uqCastOpen, uqCastCheer, uqCastPicks, uqCastPlayer, uqCastFocus, uqCastStep]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const enterMode = (mode: StageMode) => {
     if (phoneLocked(mode)) return;
     if (mode === 'uqlive') {
@@ -2464,22 +2570,109 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                           <button
                             type="button"
                             className="uqpreview-start"
-                            onClick={async () => {
-                              setUqLaunchOpen(false);
-                              try {
-                                const r = await api.stageUqLive('start', { config: { length: uqLen } });
-                                setMicToast(r?.error ? `UQ LIVE! — ${r.error}` : '');
-                                if (r?.error) window.setTimeout(() => setMicToast(''), 5000);
-                              } catch {
-                                setMicToast('UQ LIVE! failed to start — check the server.');
-                                window.setTimeout(() => setMicToast(''), 5000);
-                              }
-                            }}
+                            onClick={() => openUqCast()}
                           >
                             <i className="bi bi-play-circle-fill" /> Start UQ Live! →
                           </button>
                         </div>
                       </div>
+                    </div>
+                  )}
+                  {uqCastOpen && (
+                    <div className="uqcast-screen" role="dialog" aria-label="UQ LIVE character selection">
+                      <header className="uqcast-top">
+                        <div className="uqcast-brand">UQ <em>LIVE!</em> CASTING CALL</div>
+                        <button type="button" className="uqcast-skip" onClick={finishUqCast}>
+                          Skip casting — start the show <i className="bi bi-skip-forward-fill" />
+                        </button>
+                      </header>
+
+                      <div className="uqcast-head">
+                        <div className="stage-eyebrow">
+                          CONTESTANT {Math.min(uqCastStep + 1, uqCastQueue.length)} OF {uqCastQueue.length}
+                        </div>
+                        <h1><em>{uqCastPlayer?.name}</em>, choose your character!</h1>
+                        <div className="uqcast-roster">
+                          {uqCastQueue.map((p, i) => {
+                            const cid = uqCastPicks.get(p.id);
+                            const ch = cid ? UQ_CHARACTERS.find(c => c.id === cid) : null;
+                            return (
+                              <span key={p.id} className={`uqcast-pick${i === uqCastStep ? ' choosing' : ''}${ch ? ' done' : ''}`}>
+                                {ch ? <img src={ch.poster} alt="" /> : <i className="bi bi-person-fill" />}
+                                {p.name}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="uqcast-carousel">
+                        {[...UQ_CHARACTERS, null].map((ch, i) => {
+                          const focused = i === uqCastFocus;
+                          const taken = ch ? uqCastTaken.has(ch.id) : false;
+                          const taker = ch ? uqCastQueue.find(p => uqCastPicks.get(p.id) === ch.id)?.name : null;
+                          return (
+                            <button
+                              key={ch ? ch.id : 'random'}
+                              type="button"
+                              disabled={taken}
+                              className={`uqcast-card${focused ? ' focus' : ''}${taken ? ' taken' : ''}${!ch ? ' random' : ''}`}
+                              style={{ '--mcol': ch?.accent ?? '#7900e8' } as React.CSSProperties}
+                              onMouseEnter={() => { if (!uqCastCheer) setUqCastFocus(i); }}
+                              onClick={() => { setUqCastFocus(i); if (!taken) confirmUqCast(); }}
+                            >
+                              {ch ? (
+                                <>
+                                  <video src={ch.video} poster={ch.poster} muted loop autoPlay playsInline />
+                                  <span className="uqcast-card-name">{ch.name} <em>{ch.species}</em></span>
+                                  <span className="uqcast-card-title">{ch.title}</span>
+                                  {ch.id === 'tony' && <span className="uqcast-host-pill">⭐ HOST</span>}
+                                  {taken && <span className="uqcast-taken-pill">Taken{taker ? ` · ${taker}` : ''}</span>}
+                                </>
+                              ) : (
+                                <>
+                                  <span className="uqcast-random-ic"><i className="bi bi-dice-5-fill" /></span>
+                                  <span className="uqcast-card-name">Random</span>
+                                  <span className="uqcast-card-title">Let fate decide</span>
+                                </>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="uqcast-bio">
+                        {uqCastFocus < UQ_CHARACTERS.length ? (() => {
+                          const ch = UQ_CHARACTERS[uqCastFocus];
+                          return (
+                            <>
+                              <strong>{ch.name} <em>{ch.species}</em> — {ch.title}</strong>
+                              <span className="uqcast-bio-pers">“{ch.personality}”</span>
+                              <span className="uqcast-bio-role"><i className="bi bi-stars" /> {ch.role}</span>
+                            </>
+                          );
+                        })() : (
+                          <>
+                            <strong>Random Character</strong>
+                            <span className="uqcast-bio-pers">“Indecision is a personality too.”</span>
+                            <span className="uqcast-bio-role"><i className="bi bi-stars" /> Spins the wheel across the untaken cast.</span>
+                          </>
+                        )}
+                      </div>
+
+                      {uqCastCheer && (() => {
+                        const ch = UQ_CHARACTERS.find(c => c.id === uqCastCheer.charId);
+                        if (!ch) return null;
+                        return (
+                          <div className="uqcast-cheer" style={{ '--mcol': ch.accent } as React.CSSProperties}>
+                            <video src={ch.video} poster={ch.poster} muted autoPlay playsInline />
+                            <div className="uqcast-cheer-txt">
+                              <span className="stage-eyebrow">SIGNATURE MOVE!</span>
+                              <h2>{uqCastPlayer?.name} is {ch.name} <em>{ch.species}!</em></h2>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                   {stage.mode === 'battle' && (
