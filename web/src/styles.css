@@ -5043,6 +5043,20 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   align-items: center;
   gap: 8px;
 }
+.stage-mic-toast.warn {
+  background: rgba(251, 191, 36, 0.18);
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+.stage-c-warn-pill {
+  position: absolute; top: 10px; left: 10px; z-index: 3;
+  width: 26px; height: 26px; display: grid; place-items: center;
+  border-radius: 50%;
+  background: rgba(251, 191, 36, 0.25);
+  border: 1px solid rgba(251, 191, 36, 0.7);
+  color: #fde68a; font-size: 0.8rem;
+  backdrop-filter: blur(4px);
+}
 
 /* Stage Phone: Avatar Strip, Mic Tweaks, Pitch Guide, Integrated UQ Queue */
 .stage-avatar-strip {

@@ -14,8 +14,9 @@ export type SelectSong = Song & {
   variantIds: string[];
 };
 
-/** Stage can play a song when it has an audio file, or a video we can pull audio from. */
-export const songPlayable = (s: Song) => s.hasAudio || s.hasVideo;
+/** Stage can play a song when it has an audio file (or a video to pull audio
+  from) and a chart with actual lyrics — a no-lyrics chart can't be sung. */
+export const songPlayable = (s: Song) => (s.hasAudio || s.hasVideo) && !s.health?.includes('no-lyrics');
 
 export function dedupeSongs(songs: Song[]): SelectSong[] {
   const norm = (t: string) => t.replace(DUET_MARKER, '').replace(/\s+/g, ' ').trim().toLowerCase();

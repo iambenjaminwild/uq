@@ -92,6 +92,28 @@ hidden per song / all at once. Automatic fetching of audio / backgrounds /
 videos is opt-in under Settings → Store & Integrations; progress shows as
 media jobs in Settings → Library & Backup.
 
+## Song health
+
+After every library scan UQ checks each song's files in the background and
+reports problems under **Settings → Library & Backup → Song health**:
+
+- **Short file** — the audio file is much shorter than the chart expects
+  (`#LENGTH`, `#END`, or the last lyric line). The song would cut off
+  mid-lyric, so it's kept out of random picks, mystery songs, roulette and
+  UQ LIVE! draws, and flagged **SHORT FILE** on song cards and ⚠ on the
+  Stage carousel with a warning when it's launched anyway.
+- **No lyrics** — the `.txt` has no notes at all; nothing to sing. Hidden
+  from Stage pick lists entirely.
+- **Video missing** — `#VIDEO` names a file that isn't in the song folder.
+- **Timing unchecked** — lyrics that have never been opened in the timing
+  editor. Open the editor, play a verse to check sync, and save once to
+  mark it reviewed (or tap **Reviewed** in the list).
+- **Orphan folders** — folders under your songs directory holding media
+  files but no `.txt` chart — a song that never made it into the library.
+
+Launches are never blocked — broken songs get a warning so the host can
+swap them out before the room notices.
+
 ## Keyboard shortcuts (desktop)
 
 `/` focuses search, arrow keys walk the list, `Enter` opens the focused

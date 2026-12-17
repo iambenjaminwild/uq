@@ -1,0 +1,281 @@
+/**
+ * Song health — flags chart/file problems before they ruin a party:
+ *
+ *  - `no-audio`        chart exists but its audio file is missing
+ *  - `audio-short`     audio file is much shorter than the chart expects
+ *                      (wrong/truncated file, or notes running past the end)
+ *  - `no-lyrics`       chart has no notes at all
+ *  - `video-missing`   #VIDEO names a file that isn't in the folder
+ *  - `unverified`      lyric timing has never been reviewed in the editor
+ *
+ * Cheap checks (no I/O) are computed live from the Song record. Audio
+ * durations need ffprobe, so they're measured in a background queue after
+ * each library scan and cached in `.ultraqueue-health.json` (keyed by file
+ * size+mtime, so rescans don't reprobe). Chart end-times are parsed lazily
+ * in the same pass and cached the same way.
+ *
+ * Orphan folders — directories with media files but no .txt/.ult chart —
+ * are reported separately so the user knows a song never made it into the
+ * library at all.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { timedLyrics } from './ult.js';
+import type { Song } from './types.js';
+import type { Library } from './library.js';
+
+export type SongIssueId = 'no-audio' | 'audio-short' | 'no-lyrics' | 'video-missing' | 'unverified';
+
+export interface SongHealthDetail {
+  issues: SongIssueId[];
+  /** probed audio length (null until probed / probe failed) */
+  audioMs: number | null;
+  /** what the chart expects the song to run to (LENGTH, END or last note + outro margin) */
+  expectedMs: number | null;
+  timingReviewed: boolean;
+}
+
+interface ProbeRec { ms: number; size: number; mtime: number }
+interface ChartEndRec { ms: number; mtime: number }
+interface ReviewRec { at: number; mtime: number }
+interface HealthCache {
+  probes: Record<string, ProbeRec>;
+  chartEnds: Record<string, ChartEndRec>;
+  reviewed: Record<string, ReviewRec>;
+}
+
+const MEDIA_EXTS = new Set(['.mp3', '.ogg', '.oga', '.wav', '.flac', '.m4a', '.aac', '.opus', '.wma', '.mp4', '.webm', '.mkv', '.avi', '.mpg', '.mpeg', '.flv', '.ts']);
+const CHART_EXTS = new Set(['.txt', '.ult']);
+const AUDIO_EXTS = new Set(['.mp3', '.ogg', '.oga', '.wav', '.flac', '.m4a', '.aac', '.opus', '.wma']);
+const SHORT_TOLERANCE_MS = 10_000;
+const OUTRO_MARGIN_MS = 8_000;
+const MIN_SONG_MS = 30_000;
+
+export interface OrphanDir { dir: string; files: string[] }
+
+export class SongHealth {
+  private songsDir: string;
+  private file: string;
+  private cache: HealthCache = { probes: {}, chartEnds: {}, reviewed: {} };
+  private saveTimer: NodeJS.Timeout | null = null;
+  private probeQueue: Song[] = [];
+  private probeRunning = false;
+  probing = { done: 0, total: 0 };
+  orphans: OrphanDir[] = [];
+
+  constructor(songsDir: string, dataDir: string) {
+    this.songsDir = songsDir;
+    this.file = path.join(dataDir, '.ultraqueue-health.json');
+    try {
+      const raw = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Partial<HealthCache>;
+      this.cache = {
+        probes: raw.probes ?? {},
+        chartEnds: raw.chartEnds ?? {},
+        reviewed: raw.reviewed ?? {},
+      };
+    } catch { /* first run */ }
+  }
+
+  private scheduleSave(): void {
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      try { fs.writeFileSync(this.file, JSON.stringify(this.cache)); } catch { /* non-fatal */ }
+    }, 1500);
+  }
+
+  private songUltPath(song: Song): string {
+    return path.join(this.songsDir, song.id);
+  }
+
+  private audioPath(song: Song): string | null {
+    if (!song.audio) return null;
+    return path.join(path.dirname(this.songUltPath(song)), song.audio);
+  }
+
+  /** Per-song health — cheap issues are live, probed data comes from the cache. */
+  detail(song: Song): SongHealthDetail {
+    const issues: SongIssueId[] = [];
+    if (!song.hasAudio) issues.push('no-audio');
+    if ((song.noteCount ?? 0) === 0) issues.push('no-lyrics');
+    if (song.videoRef && !song.hasVideo) issues.push('video-missing');
+    if (!this.timingReviewed(song)) issues.push('unverified');
+
+    let audioMs: number | null = null;
+    const ap = this.audioPath(song);
+    if (ap) {
+      try {
+        const st = fs.statSync(ap);
+        const rec = this.cache.probes[song.id];
+        if (rec && rec.size === st.size && rec.mtime === st.mtimeMs) audioMs = rec.ms;
+      } catch { /* file vanished */ }
+    }
+
+    let chartEnd: number | null = null;
+    try {
+      const st = fs.statSync(this.songUltPath(song));
+      const ce = this.cache.chartEnds[song.id];
+      if (ce && ce.mtime === st.mtimeMs) chartEnd = ce.ms;
+    } catch { /* ignore */ }
+
+    const expectedMs = song.lengthMs ?? song.endMs ?? (chartEnd != null ? chartEnd + OUTRO_MARGIN_MS : null);
+    if (audioMs != null && expectedMs != null && expectedMs > MIN_SONG_MS && expectedMs - audioMs > SHORT_TOLERANCE_MS) {
+      issues.push('audio-short');
+    }
+    return { issues, audioMs, expectedMs, timingReviewed: this.timingReviewed(song) };
+  }
+
+  /** Just the flag list — cheap, for embedding in the library payload. */
+  issues(song: Song): SongIssueId[] {
+    return this.detail(song).issues;
+  }
+
+  /** True when a pickable song is healthy enough to hand to a random selector. */
+  pickable(song: Song): boolean {
+    if (!song.hasAudio) return false;
+    const d = this.detail(song);
+    return !d.issues.includes('audio-short') && !d.issues.includes('no-lyrics');
+  }
+
+  timingReviewed(song: Song): boolean {
+    const rec = this.cache.reviewed[song.id];
+    if (!rec) return false;
+    try { return rec.mtime === fs.statSync(this.songUltPath(song)).mtimeMs; } catch { return false; }
+  }
+
+  markReviewed(songId: string, reviewed = true): void {
+    const ult = path.join(this.songsDir, songId);
+    try {
+      const mtime = fs.statSync(ult).mtimeMs;
+      if (reviewed) this.cache.reviewed[songId] = { at: Date.now(), mtime };
+      else delete this.cache.reviewed[songId];
+      this.scheduleSave();
+    } catch { /* ignore */ }
+  }
+
+  /** Call after every library scan: refresh orphans and queue unprobed files. */
+  onScan(lib: Library): void {
+    this.scanOrphans(lib);
+    const seen = new Set(lib.songs.map(s => s.id));
+    // Drop cache rows for songs that no longer exist
+    for (const k of Object.keys(this.cache.probes)) if (!seen.has(k)) delete this.cache.probes[k];
+    for (const k of Object.keys(this.cache.chartEnds)) if (!seen.has(k)) delete this.cache.chartEnds[k];
+    for (const k of Object.keys(this.cache.reviewed)) if (!seen.has(k)) delete this.cache.reviewed[k];
+
+    this.probeQueue = lib.songs.filter(s => {
+      if (this.needsProbe(s)) return true;
+      if (this.needsChartEnd(s)) return true;
+      return false;
+    });
+    this.probing = { done: 0, total: this.probeQueue.length };
+    if (this.probeQueue.length) void this.runProbes();
+  }
+
+  private needsProbe(s: Song): boolean {
+    const ap = this.audioPath(s);
+    if (!ap) return false;
+    try {
+      const st = fs.statSync(ap);
+      const rec = this.cache.probes[s.id];
+      return !rec || rec.size !== st.size || rec.mtime !== st.mtimeMs;
+    } catch { return false; }
+  }
+
+  private needsChartEnd(s: Song): boolean {
+    if ((s.noteCount ?? 0) === 0 || s.lengthMs != null || s.endMs != null) return false;
+    try {
+      const st = fs.statSync(this.songUltPath(s));
+      const ce = this.cache.chartEnds[s.id];
+      return !ce || ce.mtime !== st.mtimeMs;
+    } catch { return false; }
+  }
+
+  private async runProbes(): Promise<void> {
+    if (this.probeRunning) return;
+    this.probeRunning = true;
+    try {
+      const workers = Array.from({ length: 3 }, async () => {
+        for (;;) {
+          const s = this.probeQueue.shift();
+          if (!s) return;
+          try {
+            const ap = this.audioPath(s);
+            if (ap) {
+              const st = fs.statSync(ap);
+              const ms = await probeMs(ap);
+              if (ms != null) this.cache.probes[s.id] = { ms, size: st.size, mtime: st.mtimeMs };
+            }
+            if (this.needsChartEnd(s)) {
+              const st = fs.statSync(this.songUltPath(s));
+              const tl = timedLyrics(this.songUltPath(s));
+              const end = tl.lines.reduce((m, l) => Math.max(m, l.endT ?? 0), 0);
+              if (end > 0) this.cache.chartEnds[s.id] = { ms: Math.round(end * 1000), mtime: st.mtimeMs };
+            }
+          } catch { /* probe failure is fine — song just stays unflagged */ }
+          this.probing.done++;
+          this.scheduleSave();
+        }
+      });
+      await Promise.all(workers);
+    } finally {
+      this.probeRunning = false;
+      this.scheduleSave();
+    }
+  }
+
+  /** Find folders holding media files but no chart — songs that never got scanned. */
+  private scanOrphans(lib: Library): void {
+    const out: OrphanDir[] = [];
+    const walk = (dir: string, depth: number) => {
+      if (depth > 5 || out.length >= 200) return;
+      let entries: fs.Dirent[];
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      const files = entries.filter(e => e.isFile()).map(e => e.name);
+      const hasChart = files.some(f => CHART_EXTS.has(path.extname(f).toLowerCase()));
+      const media = files.filter(f => MEDIA_EXTS.has(path.extname(f).toLowerCase()));
+      if (!hasChart && media.length) {
+        out.push({ dir: path.relative(this.songsDir, dir) || path.basename(dir), files: media.slice(0, 4) });
+      }
+      for (const e of entries) {
+        if (e.isDirectory() && !e.name.startsWith('.')) walk(path.join(dir, e.name), depth + 1);
+      }
+    };
+    try { walk(this.songsDir, 1); } catch { /* no songs dir */ }
+    // A folder whose only problem is a chart sitting beside it isn't an orphan —
+    // those are already songs; true orphans have media but nothing for USDX to load.
+    this.orphans = out.filter(o => !lib.songs.some(s => s.path === `/${o.dir}` || s.path === o.dir));
+  }
+
+  summary(lib: Library) {
+    const rows = lib.songs.map(s => ({ s, d: this.detail(s) })).filter(x => x.d.issues.length);
+    const counts = {} as Record<SongIssueId, number>;
+    for (const x of rows) for (const i of x.d.issues) counts[i] = (counts[i] ?? 0) + 1;
+    return {
+      probing: this.probing,
+      counts,
+      issues: rows.slice(0, 500).map(x => ({
+        id: x.s.id, artist: x.s.artist, title: x.s.title,
+        issues: x.d.issues, audioMs: x.d.audioMs, expectedMs: x.d.expectedMs, timingReviewed: x.d.timingReviewed,
+      })),
+      orphans: this.orphans,
+    };
+  }
+}
+
+function probeMs(filePath: string): Promise<number | null> {
+  return new Promise(resolve => {
+    const child = spawn('ffprobe', ['-v', 'quiet', '-show_entries', 'format=duration', '-of', 'csv=p=0', filePath]);
+    let out = '';
+    child.stdout.on('data', d => { out += d; });
+    child.on('error', () => resolve(null));
+    child.on('close', () => {
+      const v = Number.parseFloat(out.trim());
+      resolve(Number.isFinite(v) && v > 0 ? Math.round(v * 1000) : null);
+    });
+    setTimeout(() => { try { child.kill(); } catch { /* done */ } resolve(null); }, 15_000).unref();
+  });
+}
+
+export { AUDIO_EXTS as HEALTH_AUDIO_EXTS };

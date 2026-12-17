@@ -414,6 +414,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [micActive, setMicActive] = useState(false);
   const [testFeedback, setTestFeedback] = useState(false);
   const [micToast, setMicToast] = useState('');
+  const [songWarn, setSongWarn] = useState('');
   const [micErr, setMicErr] = useState('');
   const [micMeters, setMicMeters] = useState<PitchReading[]>([EMPTY_PITCH, EMPTY_PITCH, EMPTY_PITCH, EMPTY_PITCH]);
   const [latencyMs, setLatencyMs] = useState(() => Number(localStorage.getItem('uq-stage-latency') ?? 80) || 80);
@@ -1395,9 +1396,23 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
   const nextQueued = partyQueue[0] ?? null;
 
+  // Warn before playing a song whose files look broken — never block, just inform
+  const warnForSong = useCallback((song: Song | null | undefined) => {
+    const h = song?.health;
+    if (!song || !h?.length) return;
+    const msg = h.includes('no-audio') ? `“${song.title}” has no audio file — it may not play.`
+      : h.includes('audio-short') ? `“${song.title}” — audio is shorter than the song; it may cut off early.`
+      : h.includes('no-lyrics') ? `“${song.title}” has no lyrics in its chart — nothing to sing.`
+      : '';
+    if (!msg) return;
+    setSongWarn(msg);
+    window.setTimeout(() => setSongWarn(w => (w === msg ? '' : w)), 9000);
+  }, []);
+
   const launchSelectedSong = useCallback((songId: string, overrideFormat?: 'solo' | 'duet') => {
     previewAudioRef.current?.pause();
     playSongSelect();
+    warnForSong(songs.find(x => x.id === songId));
     if (activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2) {
       void api.stageTournamentStartMatch({ matchId: activeTournamentMatch.id, songId });
       return;
@@ -1413,7 +1428,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       ...(p2 ? [{ playerId: p2.id, name: p2.name, color: p2.color, avatar: p2.avatar, avatarUrl: p2.avatarUrl, part: 2 as const, micMode: p2.micMode }] : []),
     ];
     void api.stageStart({ songId, singers: singers.length ? singers : undefined });
-  }, [activeTournamentMatch, playFormat, singerPool, tvSinger1Id, tvSinger2Id]);
+  }, [activeTournamentMatch, playFormat, singerPool, tvSinger1Id, tvSinger2Id, songs, warnForSong]);
 
   const queueEngine = stage?.settings.queueEngine ?? 'auto';
   // USDX only honours remote Start while its song browser is up
@@ -1429,6 +1444,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     setQueueAutoSecs(null);
     previewAudioRef.current?.pause();
     const { item, song } = nextQueued;
+    warnForSong(song);
     if (engineFor(song.id) === 'usdx' && !usdxReady) {
       setEngineErr("USDX isn't on its song browser — playing on Stage instead.");
     } else if (engineFor(song.id) === 'usdx') {
@@ -1620,6 +1636,15 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     () => (stage?.playingSongId ? songs.find(s => s.id === stage.playingSongId) ?? null : null),
     [songs, stage?.playingSongId],
   );
+
+  // Whatever launched the song (TV, phone, queue, battle) — warn once if its files look broken
+  const warnedSongRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!playingSong || (stage?.phase !== 'countdown' && stage?.phase !== 'singing')) return;
+    if (warnedSongRef.current === playingSong.id) return;
+    warnedSongRef.current = playingSong.id;
+    warnForSong(playingSong);
+  }, [playingSong, stage?.phase, warnForSong]);
 
   const changeLatency = (delta: number) => {
     setLatencyMs(cur => {
@@ -2224,6 +2249,11 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       {micToast && (
         <div className="stage-mic-toast" onClick={() => setShowMicSetup(true)}>
           <i className="bi bi-usb-symbol" /> {micToast}
+        </div>
+      )}
+      {songWarn && (
+        <div className="stage-mic-toast warn" onClick={() => setSongWarn('')}>
+          <i className="bi bi-exclamation-triangle-fill" /> {songWarn}
         </div>
       )}
 
@@ -3590,6 +3620,11 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                         />
                       )}
                       {s.duetAvailable && <span className="stage-c-duet-pill">DUET</span>}
+                      {(s.health?.includes('audio-short') || s.health?.includes('no-audio')) && (
+                        <span className="stage-c-warn-pill" title={s.health.includes('no-audio')
+                          ? 'No audio file — may not play'
+                          : 'Audio is shorter than the song — may cut off early'}><i className="bi bi-exclamation-triangle-fill" /></span>
+                      )}
                     </div>
                   );
                 })}

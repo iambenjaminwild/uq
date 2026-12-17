@@ -22,6 +22,7 @@ import { checkUpdates, installUpdate, updateJob, REPO_URL } from './updates.js';
 import { updateUltTags, setTxtBackupDir, timedLyrics, backupOriginal, type TimedLyrics } from './ult.js';
 import { decodeUlt } from './encoding.js';
 import { StageRoom, normArtist, type StageResultEntry } from './stage.js';
+import { SongHealth } from './health.js';
 import { UQ_LIVE_BUMPERS } from './uqlive.js';
 import { StageCareerStore, ALL_CAREER_BADGES, ALL_AVATAR_FRAMES, type AvatarFrameId } from './stageCareer.js';
 
@@ -196,6 +197,16 @@ if (!config.playlistsDir) {
 
 const library = new Library(config);
 library.setManualLinks(savedVariantLinks);
+const songHealth = new SongHealth(path.resolve(config.songsDir), UQ_DATA_DIR);
+// wrap scan() so every rescan refreshes orphans + queues audio probes
+{
+  const baseScan = library.scan.bind(library);
+  library.scan = () => {
+    const r = baseScan();
+    try { songHealth.onScan(library); } catch { /* non-fatal */ }
+    return r;
+  };
+}
 const party = new Party();
 party.fairness = savedQueueFairness;
 const players = new Players(config.songsDir);
@@ -278,8 +289,10 @@ function publicSong(s: ReturnType<Library['song']> | null) {
     .filter(p => p.includes(s.id))
     .map(p => p.find(x => x !== s.id)!);
   const best = bestBySong.get(`${s.artist.trim().toLowerCase()}::${s.title.trim().toLowerCase()}`) ?? null;
+  const issues = songHealth.issues(s);
   return { ...rest, difficulty: noteCount ? Math.min(5, Math.round(noteCount / 120)) : null,
-    videoSpec: videoSpecs.get(s.id) ?? null, manualVariantIds, best };
+    videoSpec: videoSpecs.get(s.id) ?? null, manualVariantIds, best,
+    ...(issues.length ? { health: issues } : {}) };
 }
 
 /** Playlist payload with embedded songs stripped of lyrics (they're big). */
@@ -849,6 +862,7 @@ app.put('/api/library/:id/chart', (req, res) => {
     }
 
     fs.writeFileSync(ultPath, (hadBom ? '\uFEFF' : '') + nextTxt, 'utf8');
+    songHealth.markReviewed(req.params.id);
     lyricsCache.delete(String(req.params.id));
     library.scan();
     broadcastParty();
@@ -1551,6 +1565,20 @@ app.get('/api/library-audio', (_req, res) => {
     missing: library.songs.filter(s => !s.hasAudio).map(s => ({ id: s.id, artist: s.artist, title: s.title })),
     jobs: [...audioJobs.values()],
   });
+});
+
+/** Song-file health report: probe progress, per-issue lists, orphan folders. */
+app.get('/api/library-health', (_req, res) => {
+  res.json(songHealth.summary(library));
+});
+
+/** Flag a chart's timing as reviewed (or un-flag it). Editor saves do this automatically. */
+app.post('/api/library/:id/timing-review', (req, res) => {
+  const song = library.song(req.params.id);
+  if (!song) return res.status(404).json({ error: 'not found' });
+  const reviewed = req.body?.reviewed !== false;
+  songHealth.markReviewed(song.id, reviewed);
+  res.json({ ok: true, health: songHealth.detail(song) });
 });
 
 app.post('/api/library-audio/fetch', requirePin, (req, res) => {
@@ -2728,7 +2756,7 @@ const roulettePick = (name: string, exclude: Set<string>, duetOnly = false) => {
       for (const v of s?.variantIds ?? []) blocked.add(v);
     }
   }
-  const candidates = library.songs.filter(s => s.hasAudio && !blocked.has(s.id)
+  const candidates = library.songs.filter(s => songHealth.pickable(s) && !blocked.has(s.id)
     && (!duetOnly || s.duet));
   if (!candidates.length) return null;
 
@@ -3999,7 +4027,7 @@ app.post('/api/party/queue', (req, res) => {
   only sees the real title in the queue). Reveals when it starts. */
 app.post('/api/party/queue/mystery', (req, res) => {
   const queued = new Set(party.state.queue.map(q => q.songId));
-  const pool = library.songs.filter(s => s.hasAudio && !queued.has(s.id));
+  const pool = library.songs.filter(s => songHealth.pickable(s) && !queued.has(s.id));
   if (!pool.length) return res.status(400).json({ error: 'no unqueued songs with audio' });
   const song = pool[Math.floor(Math.random() * pool.length)];
   party.queueAdd(song, '🎲 Mystery');
@@ -4012,7 +4040,7 @@ app.post('/api/party/queue/mystery', (req, res) => {
 app.post('/api/party/queue/mystery-duet', (req, res) => {
   const { playerId, name } = req.body ?? {};
   const queued = new Set(party.state.queue.map(q => q.songId));
-  const pool = library.songs.filter(s => s.hasAudio && s.duet && !queued.has(s.id));
+  const pool = library.songs.filter(s => songHealth.pickable(s) && s.duet && !queued.has(s.id));
   if (!pool.length) return res.status(400).json({ error: 'no unqueued duets with audio' });
   const singer = String(name || '').slice(0, 40);
   const others = players.list().filter(p => !p.pending && p.name !== singer);
@@ -5782,7 +5810,7 @@ app.post('/api/stage/carousel', (req, res) => {
 
 /** Pick N distinct random playable songs from the library for Song Battle showdowns. */
 function pickStageRandomSongs(count = 2, filter?: string) {
-  let pool = library.songs.filter(s => s.hasAudio);
+  let pool = library.songs.filter(s => songHealth.pickable(s));
   if (filter === 'duets') {
     const d = pool.filter(s => s.duet);
     if (d.length >= count) pool = d;

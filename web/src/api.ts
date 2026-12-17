@@ -44,6 +44,24 @@ export interface Song {
   duet?: boolean;
   variantIds?: string[];
   manualVariantIds?: string[];
+  /** file-health flags — absent when the song is clean */
+  health?: SongIssueId[];
+}
+
+export type SongIssueId = 'no-audio' | 'audio-short' | 'no-lyrics' | 'video-missing' | 'unverified';
+
+export interface SongHealthRow {
+  id: string; artist: string; title: string;
+  issues: SongIssueId[];
+  audioMs: number | null;
+  expectedMs: number | null;
+  timingReviewed: boolean;
+}
+export interface SongHealthReport {
+  probing: { done: number; total: number };
+  counts: Partial<Record<SongIssueId, number>>;
+  issues: SongHealthRow[];
+  orphans: { dir: string; files: string[] }[];
 }
 
 export interface PlaylistEntry { artist: string; title: string }
@@ -1057,6 +1075,10 @@ export const api = {
   setAllVideos: (enabled: boolean) =>
     req<{ ok: boolean; changed: number }>('POST', '/api/library-videos/enabled', { enabled }),
   libraryAudio: () => req<AudioStatus>('GET', '/api/library-audio'),
+  libraryHealth: () => req<SongHealthReport>('GET', '/api/library-health'),
+  setTimingReviewed: (id: string, reviewed: boolean) =>
+    req<{ ok: boolean; health: { issues: SongIssueId[] } }>(
+      'POST', `/api/library/${encodeURIComponent(id)}/timing-review`, { reviewed }),
   fetchAudio: (ids?: string[]) =>
     req<{ ok: boolean; queued: number }>('POST', '/api/library-audio/fetch', { ids }),
   libraryBackgrounds: () => req<BackgroundStatus>('GET', '/api/library-backgrounds'),

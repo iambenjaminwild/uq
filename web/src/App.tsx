@@ -2,7 +2,7 @@ import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, type 
 import { createPortal } from 'react-dom';
 import { TEXT_SCALES, applyHighContrast, applyTextScale, migrateLegacyTextToggle, textScale as savedTextScale } from './a11y';
 import { io } from 'socket.io-client';
-import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerCareer, type CareerBadge, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters } from './api';
+import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerCareer, type CareerBadge, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type SongHealthReport, type SongIssueId, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters } from './api';
 import { ImportWizard } from './ImportWizard';
 import { SongEditorModal } from './SongEditorModal';
 import { StageTV } from './StageTV';
@@ -4372,6 +4372,8 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
   const [videos, setVideos] = useState<VideoStatus | null>(null);
   const [audioSt, setAudioSt] = useState<AudioStatus | null>(null);
   const [bgSt, setBgSt] = useState<BackgroundStatus | null>(null);
+  const [health, setHealth] = useState<SongHealthReport | null>(null);
+  const [healthOpen, setHealthOpen] = useState<string | null>(null);
   const [integ, setInteg] = useState<Settings['integrations'] | null>(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -4382,6 +4384,7 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
   const loadMedia = () => {
     api.libraryAudio().then(setAudioSt).catch(() => {});
     api.libraryBackgrounds().then(setBgSt).catch(() => {});
+    api.libraryHealth().then(setHealth).catch(() => {});
   };
   useEffect(() => {
     load();
@@ -4399,6 +4402,14 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
     const t = setInterval(() => { loadMedia(); onChanged?.(); }, 3000);
     return () => clearInterval(t);
   }, [audioRunning, bgRunning]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // poll while the server probes audio durations / chart ends
+  const probing = health ? health.probing.done < health.probing.total : false;
+  useEffect(() => {
+    if (!probing) return;
+    const t = setInterval(() => api.libraryHealth().then(setHealth).catch(() => {}), 2500);
+    return () => clearInterval(t);
+  }, [probing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fail = (e: unknown) => setMsg(`Error: ${(e as Error).message}`);
   const toggleInteg = (k: 'autoAudio' | 'autoVideo' | 'autoBackground') => {
@@ -4515,6 +4526,74 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
           </div>
         )}
       </div>
+      {health && (() => {
+        const groups: { id: SongIssueId; icon: string; label: string; tone: 'bad' | 'warn' | 'muted'; hint: string }[] = [
+          { id: 'audio-short', icon: 'bi-scissors', label: 'audio file shorter than the song', tone: 'bad',
+            hint: 'File looks wrong or truncated — the song would cut off mid-lyric. Kept out of random picks.' },
+          { id: 'no-lyrics', icon: 'bi-mic-mute', label: 'chart with no lyrics', tone: 'bad',
+            hint: 'The .txt has no notes — it loads but nothing can be sung. Kept out of random picks.' },
+          { id: 'video-missing', icon: 'bi-camera-video-off', label: 'video named but missing', tone: 'warn',
+            hint: '#VIDEO points at a file that isn\'t in the song folder — the background shows instead.' },
+          { id: 'unverified', icon: 'bi-hourglass-split', label: 'lyrics never timing-checked', tone: 'muted',
+            hint: 'Open the song in the timing editor and save once to mark it reviewed.' },
+        ];
+        const active = groups.filter(g => (health.counts[g.id] ?? 0) > 0);
+        const rowsFor = (id: SongIssueId) => health.issues.filter(r => r.issues.includes(id));
+        return (
+          <>
+            <h3 className="muted" style={{ fontSize: '0.875rem', margin: '0 0 6px' }}>Song health</h3>
+            {probing && (
+              <p className="muted" style={{ fontSize: '0.8125rem', margin: '0 0 6px' }}>
+                <i className="bi bi-arrow-repeat spinning" /> Checking audio files… {health.probing.done}/{health.probing.total}
+              </p>
+            )}
+            <div className="file-checks" style={{ marginBottom: 14 }}>
+              {active.length === 0 && health.orphans.length === 0 && !probing && (
+                <div className="file-check ok"><i className="bi bi-check-circle-fill" /><span>Song files all check out</span></div>
+              )}
+              {active.map(g => {
+                const rows = rowsFor(g.id);
+                const open = healthOpen === g.id;
+                return (
+                  <div key={g.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div className={`file-check ${g.tone}`} role="button" style={{ cursor: 'pointer' }}
+                      onClick={() => setHealthOpen(open ? null : g.id)} title={g.hint}>
+                      <i className={`bi ${g.icon}`} />
+                      <span><strong>{rows.length}</strong> {rows.length === 1 ? g.label.replace(/s\b/, '') : `${g.label}s`}</span>
+                      <i className={`bi ${open ? 'bi-chevron-up' : 'bi-chevron-down'}`} style={{ marginLeft: 'auto' }} />
+                    </div>
+                    {open && (
+                      <div style={{ padding: '0 4px' }}>
+                        <p className="muted small" style={{ margin: '2px 0 6px' }}>{g.hint}</p>
+                        {rows.slice(0, 12).map(r => (
+                          <div className="mini-song" key={r.id}>
+                            <div className="grow">
+                              <div className="t">{r.artist} – {r.title}</div>
+                              {g.id === 'audio-short' && r.audioMs != null && r.expectedMs != null && (
+                                <div className="s">file {fmtTime(Math.round(r.audioMs / 1000))} · song expects ~{fmtTime(Math.round(r.expectedMs / 1000))}</div>
+                              )}
+                            </div>
+                            {g.id === 'unverified'
+                              ? <button className="btn small" onClick={() => api.setTimingReviewed(r.id, true).then(loadMedia).catch(fail)} title="Mark as reviewed">Reviewed</button>
+                              : null}
+                          </div>
+                        ))}
+                        {rows.length > 12 && <p className="muted small">…and {rows.length - 12} more</p>}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {health.orphans.map(o => (
+                <div className="file-check warn" key={o.dir}>
+                  <i className="bi bi-folder2-open" />
+                  <span><strong>{o.dir}</strong> has media ({o.files.join(', ')}) but no .txt chart — the song isn't in the library</span>
+                </div>
+              ))}
+            </div>
+          </>
+        );
+      })()}
       {mediaJobs.length > 0 && (
         <div className="list" style={{ marginBottom: 10 }}>
           {mediaJobs.map(j => (
@@ -5624,7 +5703,8 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
   // is performing; dips briefly when a reaction floats in
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const duckTimer = useRef<number | undefined>(undefined);
-  const musicPool = useMemo(() => songs.filter(s => s.hasAudio), [songs]);
+  const musicPool = useMemo(() => songs.filter(s => s.hasAudio
+    && !s.health?.includes('audio-short') && !s.health?.includes('no-lyrics')), [songs]);
   const musicOn = cfg.music === true && !np;
   const musicLevel = () => Math.min(1, Math.max(0, (jumboCfg().musicVol ?? 25) / 100));
   const nextTrack = () => {
@@ -6945,6 +7025,8 @@ function SongCard({ song, hasDuet, votes, queued, sung, fav, selectMode, checked
           {song.duet && <span className="badge duet"><i className="bi bi-people-fill" /> DUET</span>}
           {!song.duet && hasDuet && <span className="badge duet alt" title="A duet version is also available"><i className="bi bi-people" /> + DUET</span>}
           {!song.hasAudio && <span className="badge noaudio" title="No audio file — open the song to find it"><i className="bi bi-volume-mute" /> NO AUDIO</span>}
+          {song.health?.includes('audio-short') && <span className="badge noaudio" title="Audio file is much shorter than the chart expects — song may cut off early"><i className="bi bi-scissors" /> SHORT FILE</span>}
+          {song.health?.includes('no-lyrics') && <span className="badge noaudio" title="Chart has no lyrics/notes — can't be sung"><i className="bi bi-mic-mute" /> NO LYRICS</span>}
           {song.explicit && <span className="badge explicit">EXPLICIT</span>}
           {votes > 0 && <span className="badge vote"><i className="bi bi-hand-thumbs-up" /> {votes}</span>}
           {queued && <span className="badge queued">queued</span>}

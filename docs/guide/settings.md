@@ -48,8 +48,10 @@ persistent sidebar on desktop and a smooth drill-down menu on mobile:
 ## Library & Backup
 
 - Library rescan, media health jobs (missing audio, backgrounds, music
-  videos), per-song and bulk video show/hide, featuring-artist scanner,
-  30-day song trash restore, and settings/player/history backups & export.
+  videos), **Song health** report (short audio files, empty charts, missing
+  videos, unchecked lyric timing, orphan folders), per-song and bulk video
+  show/hide, featuring-artist scanner, 30-day song trash restore, and
+  settings/player/history backups & export.
 
 <p class="shot-row">
   <img src="../../screenshots/desktop-settings-media.jpg" alt="Library and backup settings with media jobs" width="420">

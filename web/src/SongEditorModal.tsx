@@ -941,6 +941,13 @@ export function SongEditorModal({
             {notice && <div className="notice"><i className="bi bi-check-circle" /> {notice}</div>}
           </div>
         )}
+        {song.health?.includes('unverified') && (
+          <div className="wizard-alerts">
+            <div className="notice" style={{ marginBottom: 0 }}>
+              <i className="bi bi-hourglass-split" /> Lyrics timing hasn't been reviewed yet — play a verse, check the words land on the music, and save once to mark it checked.
+            </div>
+          </div>
+        )}
 
         <div className="wizard-body wizard-chart-body">
           {loading ? (
