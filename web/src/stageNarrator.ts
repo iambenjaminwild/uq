@@ -174,17 +174,26 @@ async function fetchElevenLabsAudio(text: string): Promise<string | null> {
   if (Date.now() < elevenLabsUnavailableUntil) return null;
 
   try {
-    const res = await fetch('/api/stage/narrator-tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: key }),
-    });
+    // Two attempts: results/awards bursts can hit transient 429s, and the
+    // browser-voice fallback is jarring mid-show.
+    let res: Response | null = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      res = await fetch('/api/stage/narrator-tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: key }),
+      });
+      if (res.ok || res.status === 503) break;
+      if (attempt === 0) await new Promise(ok => setTimeout(ok, 800));
+    }
+    if (!res) return null;
     if (res.status === 503) {
       // No key configured yet — back off for 60s before re-checking
       elevenLabsUnavailableUntil = Date.now() + 60_000;
       return null;
     }
     if (!res.ok) {
+      console.warn('[Tony] ElevenLabs TTS failed (%s) — browser voice for this line', res.status);
       elevenLabsUnavailableUntil = Date.now() + 15_000;
       return null;
     }

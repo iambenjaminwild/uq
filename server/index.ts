@@ -5274,28 +5274,40 @@ app.post('/api/stage/narrator-tts', async (req, res) => {
       return res.send(fs.readFileSync(cacheFile));
     }
 
-    const r = await fetch(
-      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`,
-      {
-        method: 'POST',
-        headers: {
-          'xi-api-key': apiKey,
-          'Content-Type': 'application/json',
-          Accept: 'audio/mpeg',
-        },
-        body: JSON.stringify({
-          text,
-          model_id: 'eleven_turbo_v2_5',
-          voice_settings: {
-            stability: 0.45,
-            similarity_boost: 0.78,
-            style: 0.35,
-            use_speaker_boost: true,
-          },
-        }),
-        signal: AbortSignal.timeout(12_000),
+    const ttsBody = JSON.stringify({
+      text,
+      model_id: 'eleven_turbo_v2_5',
+      voice_settings: {
+        stability: 0.45,
+        similarity_boost: 0.78,
+        style: 0.35,
+        use_speaker_boost: true,
       },
-    );
+    });
+    const ttsUrl = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`;
+    // One retry for transient ElevenLabs flakes (429 / 5xx / timeout) — the
+    // client falls back to browser speech on 502 and results/awards bursts hit
+    // the rate limit easily, so absorb the first failure here.
+    let r: Response | null = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        r = await fetch(ttsUrl, {
+          method: 'POST',
+          headers: {
+            'xi-api-key': apiKey,
+            'Content-Type': 'application/json',
+            Accept: 'audio/mpeg',
+          },
+          body: ttsBody,
+          signal: AbortSignal.timeout(12_000),
+        });
+        if (r.ok || [400, 401, 403, 404].includes(r.status)) break;
+      } catch (e) {
+        if (attempt === 1) throw e;
+      }
+      if (attempt === 0) await new Promise(ok => setTimeout(ok, 700));
+    }
+    if (!r) return res.status(502).json({ error: 'ElevenLabs unreachable' });
     if (!r.ok) {
       return res.status(502).json({ error: `ElevenLabs HTTP ${r.status}` });
     }
