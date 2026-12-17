@@ -15,7 +15,7 @@ export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames' | 
 export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars' | 'finish-lyric' | 'medley';
 export type StagePlayStyle = 'party' | 'manual';
 export type StageDifficulty = 'easy' | 'medium' | 'hard';
-export type StageMicMode = 'phone' | 'tv-1' | 'tv-2' | 'none';
+export type StageMicMode = 'phone' | 'tv-1' | 'tv-2' | 'tv-3' | 'tv-4' | 'none';
 export type StagePlayerRole = 'player' | 'audience';
 
 export interface StageSongRecordHint {
@@ -916,26 +916,34 @@ export class StageRoom {
       this.state.phase = 'mode-select';
     } else {
       // Leaving manual mode — drop the seeded USB-mic slots so the lobby doesn't keep phantom singers
-      this.state.players = this.state.players.filter(p => p.micMode !== 'tv-1' && p.micMode !== 'tv-2');
+      this.state.players = this.state.players.filter(p => !p.micMode.startsWith('tv-'));
       this.state.phase = 'lobby';
     }
     this.emit();
     return this.snapshot();
   }
 
-  /** Manual USB-mic mode: seed the couch mic singers once the host confirms setup */
-  ensureLocalSingers(withMic2 = true): StageState {
+  /** Manual USB-mic mode: seed the couch mic singers once the host confirms setup (1–4 mics) */
+  ensureLocalSingers(micCount = 2): StageState {
     if (this.state.playStyle !== 'manual') return this.snapshot();
     const now = Date.now();
-    const seeds = [
-      { id: 'tv-p1', name: 'Mic 1', color: PLAYER_COLORS[0], avatar: '🎤', avatarUrl: null, avatarFrame: 'none' as const, role: 'player' as const, vip: true, ready: true, micMode: 'tv-1' as const, joinedAt: now, lastSeen: now },
-      ...(withMic2 ? [{ id: 'tv-p2', name: 'Mic 2', color: PLAYER_COLORS[1], avatar: '🎸', avatarUrl: null, avatarFrame: 'none' as const, role: 'player' as const, vip: false, ready: true, micMode: 'tv-2' as const, joinedAt: now, lastSeen: now }] : []),
-    ];
-    for (const seed of seeds) {
-      if (!this.state.players.some(p => p.id === seed.id)) this.state.players.push(seed);
+    const count = Math.max(1, Math.min(4, Math.round(micCount)));
+    const seedAvatars = ['🎤', '🎸', '🎹', '🥁'];
+    const keep = new Set<string>();
+    for (let i = 1; i <= count; i++) {
+      const id = `tv-p${i}`;
+      keep.add(id);
+      if (!this.state.players.some(p => p.id === id)) {
+        this.state.players.push({
+          id, name: `Mic ${i}`, color: PLAYER_COLORS[(i - 1) % PLAYER_COLORS.length],
+          avatar: seedAvatars[(i - 1) % seedAvatars.length], avatarUrl: null, avatarFrame: 'none' as const,
+          role: 'player' as const, vip: i === 1, ready: true,
+          micMode: `tv-${i}` as StageMicMode, joinedAt: now, lastSeen: now,
+        });
+      }
     }
-    // Single-mic setup — make sure a stale Mic 2 slot isn't lingering in the lobby
-    if (!withMic2) this.state.players = this.state.players.filter(p => p.id !== 'tv-p2');
+    // Drop seeded slots beyond the configured mic count so they don't haunt the lobby
+    this.state.players = this.state.players.filter(p => !p.id.startsWith('tv-p') || keep.has(p.id));
     this.emit();
     return this.snapshot();
   }
@@ -1128,7 +1136,7 @@ export class StageRoom {
     return { ok: true, state: this.snapshot() };
   }
 
-  updatePlayer(playerId: string, patch: { ready?: boolean; micMode?: StageMicMode; color?: string; avatar?: string; avatarUrl?: string | null; avatarFrame?: string; vip?: boolean }): StageState {
+  updatePlayer(playerId: string, patch: { ready?: boolean; micMode?: StageMicMode; color?: string; avatar?: string; avatarUrl?: string | null; avatarFrame?: string; vip?: boolean; name?: string }): StageState {
     const p = this.state.players.find(x => x.id === playerId);
     if (!p) return this.snapshot();
     if (patch.ready !== undefined) p.ready = !!patch.ready;
@@ -1149,6 +1157,7 @@ export class StageRoom {
       }
     }
     if (patch.color) p.color = patch.color;
+    if (patch.name !== undefined && patch.name.trim()) p.name = patch.name.trim().slice(0, 40);
     if (patch.avatar) p.avatar = patch.avatar.slice(0, 8);
     if (patch.avatarUrl !== undefined) p.avatarUrl = patch.avatarUrl;
     if (patch.avatarFrame !== undefined) p.avatarFrame = patch.avatarFrame;

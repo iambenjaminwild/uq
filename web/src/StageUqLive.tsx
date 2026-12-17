@@ -14,6 +14,11 @@ function easeOutQuint(t: number) {
   return 1 - Math.pow(1 - t, 5);
 }
 
+function AvatarMedia({ url, fallback }: { url?: string | null; fallback: React.ReactNode }) {
+  if (url && /\.mp4($|\?)/i.test(url)) return <video src={url} muted loop autoPlay playsInline />;
+  return url ? <img src={url} alt="" /> : <>{fallback}</>;
+}
+
 function sortedContestants(uq: UqLiveState): UqLiveContestant[] {
   return [...uq.contestants].sort((a, b) => b.points - a.points);
 }
@@ -22,7 +27,7 @@ function ContestantChip({ c, spotlight }: { c: UqLiveContestant; spotlight?: boo
   return (
     <div className={`uqlive-chip${spotlight ? ' spotlight' : ''}${c.doubled ? ' doubled' : ''}`} style={{ '--pcol': c.color } as React.CSSProperties}>
       <span className="uqlive-chip-avatar">
-        {c.avatarUrl ? <img src={c.avatarUrl} alt="" /> : c.avatar || '🎤'}
+        <AvatarMedia url={c.avatarUrl} fallback={c.avatar || '🎤'} />
       </span>
       <span className="uqlive-chip-name">{c.name}</span>
       <strong className="uqlive-chip-pts">{c.points.toLocaleString()}</strong>
@@ -38,7 +43,7 @@ function PodiumStrip({ uq }: { uq: UqLiveState }) {
       {sortedContestants(uq).map((c, i) => (
         <div key={c.playerId} className={`uqlive-podium${c.playerId === spinnerId ? ' spinning' : ''}`} style={{ '--pcol': c.color } as React.CSSProperties}>
           <span className="uqlive-podium-rank">#{i + 1}</span>
-          <span className="uqlive-podium-avatar">{c.avatarUrl ? <img src={c.avatarUrl} alt="" /> : c.avatar || '🎤'}</span>
+          <span className="uqlive-podium-avatar"><AvatarMedia url={c.avatarUrl} fallback={c.avatar || '🎤'} /></span>
           <span className="uqlive-podium-name">{c.name}</span>
           <strong className="uqlive-podium-pts">{c.points.toLocaleString()}</strong>
           {c.doubled && <span className="uqlive-chip-x2">NEXT ×2</span>}
@@ -310,7 +315,7 @@ function ChampionPanel({ uq }: { uq: UqLiveState }) {
       </div>
       <div className="uqlive-scene-eyebrow">TONIGHT'S CHAMPION</div>
       <div className="uqlive-champ-avatar" style={{ '--pcol': champ.color } as React.CSSProperties}>
-        {champ.avatarUrl ? <img src={champ.avatarUrl} alt="" /> : champ.avatar || '🎤'}
+        <AvatarMedia url={champ.avatarUrl} fallback={champ.avatar || '🎤'} />
       </div>
       <h1 className="uqlive-champ-name">{champ.name}</h1>
       <div className="uqlive-champ-pts">{champ.points.toLocaleString()} PTS</div>
@@ -421,7 +426,7 @@ export function StageUqLive({ stage, nowMs }: { stage: StageState; nowMs: number
           <div className="uqlive-side">
             {spinner && (
               <div className={`uqlive-spinner-card${wheelSpinning(uq) ? ' spinning' : ''}`} style={{ '--pcol': spinner.color } as React.CSSProperties}>
-                <span className="uqlive-spinner-avatar">{spinner.avatarUrl ? <img src={spinner.avatarUrl} alt="" /> : spinner.avatar || '🎤'}</span>
+                <span className="uqlive-spinner-avatar"><AvatarMedia url={spinner.avatarUrl} fallback={spinner.avatar || '🎤'} /></span>
                 <div className="uqlive-spinner-meta">
                   <span className="uqlive-scene-eyebrow">ON THE WHEEL</span>
                   <strong>{spinner.name}</strong>

@@ -295,7 +295,7 @@ export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-
 export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames' | 'uqlive';
 export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars' | 'finish-lyric' | 'medley';
 export type StageDifficulty = 'easy' | 'medium' | 'hard';
-export type StageMicMode = 'phone' | 'tv-1' | 'tv-2' | 'none';
+export type StageMicMode = 'phone' | 'tv-1' | 'tv-2' | 'tv-3' | 'tv-4' | 'none';
 export type StagePlayStyle = 'party' | 'manual';
 export type StagePlayerRole = 'player' | 'audience';
 
@@ -1247,10 +1247,10 @@ export const api = {
   stageJoin: (body: { code?: string; playerId?: string; name: string; color?: string; avatar?: string; avatarUrl?: string | null; micMode?: StageMicMode; role?: StagePlayerRole; bypassCode?: boolean; uqPlayerId?: string | null }) =>
     req<{ ok: boolean; player: StagePlayer; seatKey?: string; overflowReason?: 'full' | 'in-progress' | null; state: StageState; uqPlayer?: Player | null }>('POST', '/api/stage/join', body),
   stageLeave: (playerId: string) => req<StageState>('POST', '/api/stage/leave', { playerId }),
-  stageEnsureSingers: (opts?: { mic2?: boolean }) => req<StageState>('POST', '/api/stage/ensure-singers', { mic2: opts?.mic2 !== false }),
+  stageEnsureSingers: (opts?: { mics?: number }) => req<StageState>('POST', '/api/stage/ensure-singers', { mics: opts?.mics ?? 2 }),
   stagePlayerRole: (playerId: string, role: StagePlayerRole) =>
     req<StageState>('POST', `/api/stage/players/${encodeURIComponent(playerId)}/role`, { role }),
-  stagePlayer: (playerId: string, patch: { ready?: boolean; micMode?: StageMicMode; color?: string; avatar?: string; avatarUrl?: string | null; vip?: boolean }) =>
+  stagePlayer: (playerId: string, patch: { ready?: boolean; micMode?: StageMicMode; color?: string; avatar?: string; avatarUrl?: string | null; vip?: boolean; name?: string; avatarFrame?: string }) =>
     req<StageState>('PATCH', `/api/stage/players/${encodeURIComponent(playerId)}`, patch),
   stageMode: (mode: StageMode, difficulty?: StageDifficulty) =>
     req<StageState>('POST', '/api/stage/mode', { mode, difficulty }),

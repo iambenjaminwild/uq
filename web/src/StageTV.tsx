@@ -31,6 +31,7 @@ import {
   stopNarrator,
   isNarratorVoiceOwner,
   isTonySpeaking,
+  onTonySpeaking,
   prefetchTony,
   INTRO_VIDEO_LINES,
   TONY_QUIPS,
@@ -161,9 +162,12 @@ function StageAvatar({ name, avatar, avatarUrl, avatarFrame, size = 'md' }: {
   size?: 'sm' | 'md' | 'lg';
 }) {
   const frameCls = avatarFrame && avatarFrame !== 'none' ? ` avatar-frame-${avatarFrame}` : '';
+  const isVideo = !!avatarUrl && /\.mp4($|\?)/i.test(avatarUrl);
   return (
     <div className={`stage-avatar ${size}${frameCls}`}>
-      {avatarUrl ? <img src={avatarUrl} alt={name} /> : <span>{avatar || name.slice(0, 2).toUpperCase()}</span>}
+      {isVideo
+        ? <video src={avatarUrl!} muted loop autoPlay playsInline />
+        : avatarUrl ? <img src={avatarUrl} alt={name} /> : <span>{avatar || name.slice(0, 2).toUpperCase()}</span>}
     </div>
   );
 }
@@ -392,14 +396,24 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   }, [stage?.phase]);
   const [triviaAudioBlocked, setTriviaAudioBlocked] = useState(false);
   const [audioInputs, setAudioInputs] = useState<AudioInputInfo[]>([]);
-  const [mic1Device, setMic1Device] = useState(() => localStorage.getItem('uq-stage-mic1') ?? 'default');
-  const [mic2Device, setMic2Device] = useState(() => localStorage.getItem('uq-stage-mic2') ?? '');
+  const [micDevs, setMicDevs] = useState<string[]>(() => [
+    localStorage.getItem('uq-stage-mic1') ?? 'default',
+    localStorage.getItem('uq-stage-mic2') ?? '',
+    localStorage.getItem('uq-stage-mic3') ?? '',
+    localStorage.getItem('uq-stage-mic4') ?? '',
+  ]);
+  const [micCount, setMicCount] = useState(() =>
+    Math.max(1, Math.min(4, Number(localStorage.getItem('uq-stage-miccount')) || (localStorage.getItem('uq-stage-mic2') ? 2 : 1))));
+  const setMicDev = (idx: number, v: string) => {
+    setMicDevs(d => { const n = [...d]; n[idx] = v; return n; });
+    localStorage.setItem(`uq-stage-mic${idx + 1}`, v);
+  };
   const [stereoSplit, setStereoSplit] = useState(() => localStorage.getItem('uq-stage-stereo') === '1');
   const [micActive, setMicActive] = useState(false);
   const [testFeedback, setTestFeedback] = useState(false);
   const [micToast, setMicToast] = useState('');
   const [micErr, setMicErr] = useState('');
-  const [micMeters, setMicMeters] = useState<[PitchReading, PitchReading]>([EMPTY_PITCH, EMPTY_PITCH]);
+  const [micMeters, setMicMeters] = useState<PitchReading[]>([EMPTY_PITCH, EMPTY_PITCH, EMPTY_PITCH, EMPTY_PITCH]);
   const [latencyMs, setLatencyMs] = useState(() => Number(localStorage.getItem('uq-stage-latency') ?? 80) || 80);
   const [carouselVidCompat, setCarouselVidCompat] = useState(false);
   const [carouselVidErr, setCarouselVidErr] = useState(false);
@@ -425,7 +439,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [queueAutoPaused, setQueueAutoPaused] = useState(false);
   const [showUpNextScreen, setShowUpNextScreen] = useState(false);
 
-  const localMicRef = useRef<[PitchReading, PitchReading]>([EMPTY_PITCH, EMPTY_PITCH]);
+  const localMicRef = useRef<PitchReading[]>([EMPTY_PITCH, EMPTY_PITCH, EMPTY_PITCH, EMPTY_PITCH]);
   const micHandlesRef = useRef<MicCaptureHandle[]>([]);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const carouselVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -555,7 +569,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     const sock = getSocket();
     const onState = (st: StageState) => setStage(st);
     const onParty = (p: PartyState) => setParty(p);
-    const onRemoteMicTest = (msg: { slot?: 1 | 2; enabled?: boolean; from?: string }) => {
+    const onRemoteMicTest = (msg: { slot?: number; enabled?: boolean; from?: string }) => {
       setTestFeedback(!!msg.enabled);
       if (msg.enabled) {
         setMicToast(`${msg.from || 'Phone'} is testing TV Mic ${msg.slot || 1} — speak into the mic!`);
@@ -564,15 +578,43 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         setMicToast('');
       }
     };
+    // A phone picked "TV USB Mic" — pause the stage and open the assignment screen
+    const onMicRequest = (msg: { name?: string; slot?: number }) => {
+      setMicToast(`${msg?.name || 'A player'} wants to sing on a TV USB mic — assign an input below.`);
+      setShowMicSetup(true);
+      if (msg?.slot) setMicCount(c => Math.min(4, Math.max(c, msg.slot!)));
+      void api.stageState().then(st => {
+        if (st.phase === 'singing' || st.phase === 'countdown') void api.stagePause(true);
+      }).catch(() => {});
+      window.setTimeout(() => setMicToast(''), 8000);
+    };
     sock.on('stage:state', onState);
     sock.on('party', onParty);
     sock.on('stage:test-mic', onRemoteMicTest);
+    sock.on('stage:mic-request', onMicRequest);
     return () => {
       sock.off('stage:state', onState);
       sock.off('party', onParty);
       sock.off('stage:test-mic', onRemoteMicTest);
+      sock.off('stage:mic-request', onMicRequest);
       stopNarrator();
     };
+  }, []);
+
+  // Duck stage audio (BGM, previews, trivia clips, intro music) while Tony is talking
+  useEffect(() => {
+    const ducked = new Map<HTMLAudioElement, number>();
+    return onTonySpeaking(speaking => {
+      const els = [modeselBgmRef.current, previewAudioRef.current, triviaAudioRef.current, introMusicRef.current];
+      if (speaking) {
+        for (const el of els) {
+          if (el && !el.paused && !ducked.has(el)) { ducked.set(el, el.volume); el.volume = Math.min(el.volume, el.volume * 0.22); }
+        }
+      } else {
+        for (const [el, vol] of ducked) el.volume = vol;
+        ducked.clear();
+      }
+    });
   }, []);
 
   // USB Microphone hot-plug detection (devicechange)
@@ -1006,8 +1048,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const stopLocalMics = useCallback(() => {
     micHandlesRef.current.forEach(h => h.stop());
     micHandlesRef.current = [];
-    localMicRef.current = [EMPTY_PITCH, EMPTY_PITCH];
-    setMicMeters([EMPTY_PITCH, EMPTY_PITCH]);
+    localMicRef.current = [EMPTY_PITCH, EMPTY_PITCH, EMPTY_PITCH, EMPTY_PITCH];
+    setMicMeters([EMPTY_PITCH, EMPTY_PITCH, EMPTY_PITCH, EMPTY_PITCH]);
     setMicActive(false);
     setTestFeedback(false);
   }, []);
@@ -1020,7 +1062,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       const monOn = testFeedback || !!stage?.settings?.micMonitorEnabled;
       const monVol = testFeedback ? 0.65 : (stage?.settings?.micMonitorVolume ?? 0.45);
       const h1 = await startMicCapture({
-        deviceId: mic1Device,
+        deviceId: micDevs[0],
         stereoSplit,
         monitor: monOn,
         monitorVolume: monVol,
@@ -1030,15 +1072,18 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         },
       });
       micHandlesRef.current.push(h1);
-      if (!stereoSplit && mic2Device) {
-        const h2 = await startMicCapture({
-          deviceId: mic2Device,
+      // Extra slots each open their own USB input (slot 1 is fed by the stereo right channel when split is on)
+      for (let i = stereoSplit ? 2 : 1; i < micCount; i++) {
+        const devId = micDevs[i];
+        if (!devId) continue;
+        const h = await startMicCapture({
+          deviceId: devId,
           stereoSplit: false,
           monitor: monOn,
           monitorVolume: monVol,
-          onReading: r => { localMicRef.current[1] = r; },
+          onReading: r => { localMicRef.current[i] = r; },
         });
-        micHandlesRef.current.push(h2);
+        micHandlesRef.current.push(h);
       }
       setMicActive(true);
       const devs = await listAudioInputs();
@@ -1057,7 +1102,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     void listAudioInputs().then(setAudioInputs);
     if (!micActive) return;
     const t = window.setInterval(() => {
-      setMicMeters([{ ...localMicRef.current[0] }, { ...localMicRef.current[1] }]);
+      setMicMeters(localMicRef.current.map(r => ({ ...r })));
     }, 80);
     return () => window.clearInterval(t);
   }, [showMicSetup, micActive]);
@@ -1176,7 +1221,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
   // Manual (USB mic) mode: games that need a phone can't run unless someone actually joined on one
   const manualMode = stage?.playStyle === 'manual';
-  const hasPhones = (stage?.players ?? []).some(p => p.micMode !== 'tv-1' && p.micMode !== 'tv-2');
+  const hasPhones = (stage?.players ?? []).some(p => !p.id.startsWith('tv-p'));
   const phoneLocked = (id: StageMode) => manualMode && !hasPhones && (id === 'battle' || id === 'uqlive');
   const mgPhoneLocked = (kind: StageMiniGameKind) => manualMode && !hasPhones && kind === 'trivia';
 
@@ -1849,8 +1894,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     setUqCastCheer({ charId: pick.id });
     speakTony(`${uqCastPlayer.name} — ${pick.confirm}`, 'cheer');
     playConfirmClick();
-    // The character's poster becomes the player's podium avatar for the whole show
-    uqCastPatchRef.current.push(api.stagePlayer(uqCastPlayer.id, { avatarUrl: pick.poster, avatar: pick.emoji }));
+    // The character's idle loop becomes the player's animated podium avatar for the whole show
+    uqCastPatchRef.current.push(api.stagePlayer(uqCastPlayer.id, { avatarUrl: pick.video, avatar: pick.emoji }));
     window.setTimeout(() => {
       setUqCastCheer(null);
       const nextStep = uqCastStep + 1;
@@ -2321,8 +2366,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                               </div>
                               <div className="stage-player-mic">
                                 {p.micMode === 'phone' && <><i className="bi bi-phone" /> Phone Mic</>}
-                                {p.micMode === 'tv-1' && <><i className="bi bi-mic-fill" /> TV Mic 1</>}
-                                {p.micMode === 'tv-2' && <><i className="bi bi-mic-fill" /> TV Mic 2</>}
+                                {p.micMode?.startsWith('tv-') && <><i className="bi bi-mic-fill" /> TV Mic {p.micMode.slice(3)}</>}
                               </div>
                             </div>
                             <div className="stage-seat-col">
@@ -2337,7 +2381,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                               >
                                 <i className="bi bi-eye" /> Audience
                               </button>
-                              {(p.micMode === 'tv-1' || p.micMode === 'tv-2' || p.id.startsWith('tv-p')) && (
+                              {(p.micMode?.startsWith('tv-') || p.id.startsWith('tv-p')) && (
                                 <button
                                   type="button"
                                   className="stage-seat-btn stage-seat-remove"
@@ -3958,11 +4002,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       🔮 Crowd: {stage.predictions.kind === 'winner' ? 'who wins?' : `over or under ${stage.predictions.line.toLocaleString()}?`} Call it on your phones · {stage.predictions.picks.length} in
                     </div>
                   )}
-                  {!!stage.missions?.length && (
-                    <div className="stage-mission-tease">
-                      🤫 Secret missions sent to {stage.missions.length === 1 ? '1 phone' : `${stage.missions.length} phones`} — revealed after the song!
-                    </div>
-                  )}
+                  {/* Secret missions stay private to the phones that got them — no TV tease */}
                 </div>
               </div>
               <div className="stage-countdown-divider" aria-hidden="true" />
@@ -4419,29 +4459,46 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             <section className="micsetup-card">
               <h3>Assign <em>Microphones</em></h3>
 
+              {(() => {
+                // Warn only when we're confident there's no USB mic: no inputs at all, or
+                // every labelled input is a built-in (labels stay empty until permission is granted)
+                const builtinRe = /macbook|built-?in|internal|facetime|imac|display audio|webcam|iphone|ipad|airpods|earpods/i;
+                const noUsb = audioInputs.length === 0 || audioInputs.every(d => d.label && builtinRe.test(d.label));
+                return noUsb;
+              })() && (
+                <div className="micsetup-nomic">
+                  <i className="bi bi-usb-symbol" />
+                  <div>
+                    <strong>No USB microphone detected</strong>
+                    <span>Plug one in — it will show up here automatically.</span>
+                  </div>
+                  <span className="micsetup-nomic-pulse" aria-hidden="true" />
+                </div>
+              )}
+
               <div className="micsetup-rows">
-                {([0, 1] as const).map(idx => {
+                {Array.from({ length: micCount }).map((_, idx) => {
                   const r = micMeters[idx];
                   const lvl = Math.min(100, Math.round((r?.rms ?? 0) * 420));
                   const lit = Math.round((lvl / 100) * 8);
                   const live = micActive && lit > 0;
                   return (
                     <div key={idx} className="micsetup-assign-row">
-                      <span className={`micsetup-singer${idx === 1 ? ' alt' : ''}`}>
+                      <span className={`micsetup-singer${idx > 0 ? ` alt${Math.min(idx, 3)}` : ''}`}>
                         <i className="bi bi-person-fill" /> Singer {idx + 1}
                       </span>
                       <label className="micsetup-field">
                         <span>Mic Input</span>
                         {idx === 0 ? (
                           <UqSelect
-                            value={mic1Device}
-                            onChange={v => { setMic1Device(v); localStorage.setItem('uq-stage-mic1', v); }}
+                            value={micDevs[0]}
+                            onChange={v => setMicDev(0, v)}
                             options={[
                               { value: 'default', label: 'System default microphone' },
                               ...audioInputs.map(d => ({ value: d.deviceId, label: d.label || 'USB Microphone' })),
                             ]}
                           />
-                        ) : stereoSplit ? (
+                        ) : idx === 1 && stereoSplit ? (
                           <UqSelect
                             disabled
                             value=""
@@ -4450,10 +4507,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                           />
                         ) : (
                           <UqSelect
-                            value={mic2Device}
-                            onChange={v => { setMic2Device(v); localStorage.setItem('uq-stage-mic2', v); }}
+                            value={micDevs[idx]}
+                            onChange={v => setMicDev(idx, v)}
                             options={[
-                              { value: '', label: 'None (single TV mic)' },
+                              { value: '', label: 'None (skip this singer)' },
                               ...audioInputs.map(d => ({ value: d.deviceId, label: d.label || 'USB Microphone' })),
                             ]}
                           />
@@ -4474,6 +4531,29 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     </div>
                   );
                 })}
+              </div>
+
+              <div className="micsetup-addrow">
+                {micCount < 4 ? (
+                  <button
+                    type="button"
+                    className="micsetup-addbtn"
+                    onClick={() => { const n = micCount + 1; setMicCount(n); localStorage.setItem('uq-stage-miccount', String(n)); }}
+                  >
+                    <i className="bi bi-plus-lg" /> Add another singer ({micCount}/4)
+                  </button>
+                ) : (
+                  <span className="muted small">Maximum of 4 USB mics</span>
+                )}
+                {micCount > 1 && (
+                  <button
+                    type="button"
+                    className="micsetup-addbtn remove"
+                    onClick={() => { const n = micCount - 1; setMicCount(n); localStorage.setItem('uq-stage-miccount', String(n)); }}
+                  >
+                    <i className="bi bi-dash-lg" /> Remove Singer {micCount}
+                  </button>
+                )}
               </div>
 
               <label className="wizard-check micsetup-split">
@@ -4542,7 +4622,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 <button
                   type="button"
                   className="micsetup-continue"
-                  onClick={() => { void api.stageEnsureSingers({ mic2: stereoSplit || !!mic2Device }); setShowMicSetup(false); }}
+                  onClick={() => { void api.stageEnsureSingers({ mics: micCount }); setShowMicSetup(false); }}
                 >
                   <i className="bi bi-check-lg" /> Mics Ready – Continue →
                 </button>

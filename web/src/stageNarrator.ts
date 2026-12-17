@@ -82,6 +82,20 @@ export function isTonySpeaking() {
   return typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking;
 }
 
+/* --- Speaking-state listeners: stage audio ducks under Tony's voice --- */
+type DuckListener = (speaking: boolean) => void;
+const duckListeners = new Set<DuckListener>();
+let tonySpeakingFlag = false;
+export function onTonySpeaking(fn: DuckListener): () => void {
+  duckListeners.add(fn);
+  return () => { duckListeners.delete(fn); };
+}
+function setTonySpeaking(v: boolean) {
+  if (tonySpeakingFlag === v) return;
+  tonySpeakingFlag = v;
+  duckListeners.forEach(f => { try { f(v); } catch { /* listener must not break narration */ } });
+}
+
 /** Warm the voice cache so a timed line starts on cue */
 export function prefetchTony(text: string) {
   if (enabled && voiceOwner && voiceVolume > 0) void fetchElevenLabsAudio(text);
@@ -89,6 +103,7 @@ export function prefetchTony(text: string) {
 
 export function stopNarrator() {
   speakSeq++;
+  setTonySpeaking(false);
   emitCaption(null);
   if (activeAudio) {
     try {
@@ -125,6 +140,8 @@ function speakBrowserFallback(text: string, mood: NarratorMood, opts: { rate?: n
     u.rate = (opts.rate ?? (mood === 'countdown' ? 1.12 : 1.0)) * voiceSpeed;
     u.pitch = opts.pitch ?? (mood === 'countdown' ? 1.0 : 0.92);
     u.volume = 0.95 * voiceVolume;
+    u.onstart = () => setTonySpeaking(true);
+    u.onend = u.onerror = () => setTonySpeaking(false);
     window.speechSynthesis.speak(u);
   } catch { /* speechSynthesis optional */ }
 }
@@ -200,6 +217,7 @@ export function speakTony(
       try { activeAudio.pause(); } catch { /* ignore */ }
       activeAudio = null;
     }
+    setTonySpeaking(false);
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
     }
@@ -212,8 +230,8 @@ export function speakTony(
       a.volume = 0.96 * voiceVolume;
       a.playbackRate = voiceSpeed;
       activeAudio = a;
-      a.onended = () => { if (activeAudio === a) activeAudio = null; };
-      a.play().catch(() => {
+      a.onended = () => { if (activeAudio === a) activeAudio = null; setTonySpeaking(false); };
+      a.play().then(() => setTonySpeaking(true)).catch(() => {
         if (seq === speakSeq) speakBrowserFallback(text, mood, opts);
       });
     } else {

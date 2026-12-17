@@ -976,7 +976,7 @@ export default function App() {
         </nav>
       </header>
 
-      {stageLive?.active && !showStage && !showPlay && (
+      {stageLive?.active && stageLive.phase !== 'menu' && !showStage && !showPlay && (
         <div className="stage-live-banner">
           <div className="stage-live-info">
             <span className="stage-live-pill"><span className="stage-live-dot" /> LIVE STAGE</span>

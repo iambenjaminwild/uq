@@ -61,7 +61,7 @@ interface StageSingingCanvasProps {
   /** All room players for Pass-the-Mic relay */
   allPlayers?: StagePlayer[];
   /** Latest local TV mic readings [mic1, mic2] */
-  localMicRef: React.MutableRefObject<[PitchReading, PitchReading]>;
+  localMicRef: React.MutableRefObject<PitchReading[]>;
   /** User-calibrated audio/mic latency offset in ms */
   latencyMs: number;
   onChangeLatency: (deltaMs: number) => void;
@@ -880,12 +880,10 @@ export function StageSingingCanvas({
           const pid = activeRelay && s.part === 1 ? activeRelay.id : s.playerId;
           let vol = 0;
           let lost = false;
-          if (micSrc.micMode === 'tv-1') {
-            pitchMap.set(s.playerId, localMicRef.current[0]?.midi ?? null);
-            vol = localMicRef.current[0]?.rms ?? 0;
-          } else if (micSrc.micMode === 'tv-2') {
-            pitchMap.set(s.playerId, localMicRef.current[1]?.midi ?? null);
-            vol = localMicRef.current[1]?.rms ?? 0;
+          if (micSrc.micMode?.startsWith('tv-')) {
+            const ch = Math.max(0, Math.min(3, Number(micSrc.micMode.slice(3)) - 1));
+            pitchMap.set(s.playerId, localMicRef.current[ch]?.midi ?? null);
+            vol = localMicRef.current[ch]?.rms ?? 0;
           } else if (micSrc.micMode === 'phone') {
             const pm = phonePitchRef.current.get(pid);
             pitchMap.set(s.playerId, pm && nowPerf - pm.at < 280 ? pm.midi : null);
@@ -988,19 +986,28 @@ export function StageSingingCanvas({
 
             const nSingers = Math.max(1, singers.length);
             const gap = 14;
-            const laneH = (H - gap * (nSingers - 1)) / nSingers;
+            // Four singers get a 2×2 grid so the timelines aren't squished
+            const grid = nSingers === 4;
+            const cols = grid ? 2 : 1;
+            const rows = grid ? 2 : nSingers;
+            const laneW = (W - gap * (cols - 1)) / cols;
+            const laneH = (H - gap * (rows - 1)) / rows;
+            const laneRect = (idx: number) => grid
+              ? { x: (idx % 2) * (laneW + gap), y: Math.floor(idx / 2) * (laneH + gap), w: laneW, h: laneH }
+              : { x: 0, y: idx * (laneH + gap), w: W, h: laneH };
 
             if (!hidePitch) singers.forEach((singer, idx) => {
               const displaySinger = activeRelay && idx === 0
                 ? { ...singer, name: activeRelay.name, color: activeRelay.color, avatar: activeRelay.avatar }
                 : singer;
               const track = singer.part === 2 ? tracksRef.current!.track2 : tracksRef.current!.track1;
+              const rect = laneRect(idx);
               drawLane(
                 ctx,
-                0,
-                idx * (laneH + gap),
-                W,
-                laneH,
+                rect.x,
+                rect.y,
+                rect.w,
+                rect.h,
                 displaySinger,
                 liveScores[idx],
                 track,
@@ -1017,12 +1024,12 @@ export function StageSingingCanvas({
                   const t = Math.min(1, age / 240);
                   const scale = 0.55 + 0.6 * (1 - Math.pow(1 - t, 3)); // overshoot then settle
                   const alpha = age > 700 ? Math.max(0, 1 - (age - 700) / 250) : 1;
-                  const jy = idx * (laneH + gap) + laneH / 2;
+                  const jy = rect.y + rect.h / 2;
                   const jfont = Math.max(18, Math.min(52, laneH * 0.15));
                   ctx.font = `italic 900 ${jfont}px system-ui, sans-serif`;
                   const jtxt = jp.tier === 'break' ? '💔 streak lost' : jp.text;
                   const jtw = ctx.measureText(jtxt).width;
-                  const jx = Math.max(jtw / 2 + 16, Math.min(W * 0.86, W - jtw / 2 - 18));
+                  const jx = Math.max(rect.x + jtw / 2 + 16, Math.min(rect.x + rect.w * 0.86, rect.x + rect.w - jtw / 2 - 18));
                   const col = jp.tier === 'perfect' ? '#facc15'
                     : jp.tier === 'great' ? '#4ade80'
                     : jp.tier === 'good' ? '#38bdf8'

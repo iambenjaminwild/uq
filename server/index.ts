@@ -5336,7 +5336,7 @@ app.post('/api/stage/join', (req, res) => {
     avatar: typeof b.avatar === 'string' ? b.avatar : undefined,
     avatarUrl: typeof b.avatarUrl === 'string' ? b.avatarUrl : (uqAvatar ?? (b.avatarUrl === null ? null : undefined)),
     avatarFrame: career?.avatarFrame ?? 'none',
-    micMode: ['phone', 'tv-1', 'tv-2', 'none'].includes(b.micMode) ? b.micMode : undefined,
+    micMode: ['phone', 'tv-1', 'tv-2', 'tv-3', 'tv-4', 'none'].includes(b.micMode) ? b.micMode : undefined,
     role,
     bypassCode: !!b.bypassCode,
     uqPlayerId: uq?.id ?? null,
@@ -5346,7 +5346,10 @@ app.post('/api/stage/join', (req, res) => {
 });
 
 app.post('/api/stage/ensure-singers', (req, res) => {
-  res.json(stageRoom.ensureLocalSingers(req.body?.mic2 !== false));
+  const mics = typeof req.body?.mics === 'number'
+    ? req.body.mics
+    : (req.body?.mic2 !== false ? 2 : 1);
+  res.json(stageRoom.ensureLocalSingers(mics));
 });
 
 app.post('/api/stage/leave', (req, res) => {
@@ -5364,7 +5367,8 @@ app.patch('/api/stage/players/:id', (req, res) => {
   const b = req.body ?? {};
   res.json(stageRoom.updatePlayer(String(req.params.id), {
     ready: b.ready !== undefined ? !!b.ready : undefined,
-    micMode: ['phone', 'tv-1', 'tv-2', 'none'].includes(b.micMode) ? b.micMode : undefined,
+    name: typeof b.name === 'string' ? b.name : undefined,
+    micMode: ['phone', 'tv-1', 'tv-2', 'tv-3', 'tv-4', 'none'].includes(b.micMode) ? b.micMode : undefined,
     color: typeof b.color === 'string' ? b.color : undefined,
     avatar: typeof b.avatar === 'string' ? b.avatar : undefined,
     avatarUrl: typeof b.avatarUrl === 'string' ? b.avatarUrl : (b.avatarUrl === null ? null : undefined),
@@ -6074,11 +6078,21 @@ io.on('connection', socket => {
   });
 
   // UQ Stage: remote TV USB-mic test trigger from phone
-  socket.on('stage:test-mic', (msg: { slot?: 1 | 2; enabled?: boolean; from?: string }) => {
+  socket.on('stage:test-mic', (msg: { slot?: number; enabled?: boolean; from?: string }) => {
     io.emit('stage:test-mic', {
-      slot: msg?.slot === 2 ? 2 : 1,
+      slot: Math.max(1, Math.min(4, Math.round(msg?.slot ?? 1))),
       enabled: !!msg?.enabled,
       from: String(msg?.from ?? '').slice(0, 24),
+      at: Date.now(),
+    });
+  });
+
+  // UQ Stage: phone picked a TV USB mic — ask the TV to open mic assignment
+  socket.on('stage:mic-request', (msg: { playerId?: string; name?: string; slot?: number }) => {
+    io.emit('stage:mic-request', {
+      playerId: String(msg?.playerId ?? '').slice(0, 48),
+      name: String(msg?.name ?? '').slice(0, 40),
+      slot: Math.max(1, Math.min(4, Math.round(msg?.slot ?? 1))),
       at: Date.now(),
     });
   });
