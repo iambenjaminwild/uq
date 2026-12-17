@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { decodeAudioPcm, analyzeTempoAndGap, parseUltToStructured } from './importer';
 
 export interface UsdbConfig {
   baseUrl: string;
@@ -533,8 +534,38 @@ export class Store {
       job.message = 'no audio found — chart only';
     }
 
+    // --- timing sanity: USDB charts are timed to a specific source; if the audio we
+    // actually got starts its first sound after the chart expects vocals to start,
+    // the file lost the intro the chart was timed to — pull #GAP forward to match.
+    let timingNote = '';
+    if (audioFile) {
+      job.message = 'checking timing…';
+      try {
+        const pcm = await decodeAudioPcm(path.join(dir, audioFile));
+        if (pcm) {
+          const a = analyzeTempoAndGap(pcm, 16000);
+          const parsed = parseUltToStructured(txtOut);
+          const firstBeat = Math.min(...parsed.phrases.flatMap(p => p.notes.map(n => n.start)));
+          if (Number.isFinite(firstBeat)) {
+            const spbMs = 60000 / (Math.max(50, Math.min(300, parsed.bpm || 120)) * 16);
+            const firstNoteMs = parsed.gapMs + firstBeat * spbMs;
+            const drift = a.gapMs - firstNoteMs;
+            if (drift > 800 && drift < 30_000) {
+              const newGap = Math.max(0, Math.round(parsed.gapMs + drift));
+              txtOut = /^#GAP:.*$/m.test(txtOut)
+                ? txtOut.replace(/^#GAP:.*$/m, `#GAP:${newGap}`)
+                : `#GAP:${newGap}\n` + txtOut;
+              timingNote = ` · GAP auto-fixed +${Math.round(drift)}ms`;
+            } else if (drift >= 30_000) {
+              timingNote = ' · timing looks off — check in editor';
+            }
+          }
+        }
+      } catch { /* timing check is best-effort */ }
+    }
+
     fs.writeFileSync(txtPath, txtOut, 'utf8');
     job.status = 'done';
-    job.message = audioFile ? `done: ${audioFile}` : 'done (no audio found)';
+    job.message = (audioFile ? `done: ${audioFile}` : 'done (no audio found)') + timingNote;
   }
 }

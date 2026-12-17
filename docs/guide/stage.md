@@ -134,7 +134,9 @@ Two Jackbox-style extras keep every song unpredictable. Both are on by default a
 - **👻 Lyrics Vanish (8s)** — the lyric bar (and phone lyric card) is blanked; sing from memory.
 - **🙈 Blind Bars (10s)** and **⚡ Speed-Up (8s)** — the classic twists, triggered by Tony instead of the crowd.
 
-Phones buzz and show what just happened.
+**Golden Rush is on by default; the three sabotages (Lyrics Vanish, Blind Bars, Speed-Up) are off.** Toggle each kind independently from the **✨ Surprises** menu on the TV song-select screen — Tony and crowd votes both respect the switches. Disabled kinds can't be voted in or triggered.
+
+Phones buzz and show what just happened. Tony never talks over a song — all his speech is muted while singing plays, and only *successful* secret missions are announced on results.
 
 **Secret Missions** — at the start of each song every singer gets a private goal on their phone ("Chain a 7-line streak", "Out-score Alex", …). Targets scale with difficulty. Missions are revealed on the TV results cards and read out by Tony; completing one earns **+500** party points (**+750** for beating a rival).
 

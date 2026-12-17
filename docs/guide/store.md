@@ -50,6 +50,11 @@ that turns any YouTube video into a playable song:
    MusicBrainz to populate Artist, Title, Album, Year, Genre, Language,
    Country/Edition and high-res cover art, with one-tap switching between
    alternative matches.
+   Timing is checked automatically after download — if the audio's first
+   sound lands after where the chart expects the first lyric (the file lost
+   the intro the chart was timed to), `#GAP` is corrected automatically and
+   the job notes `GAP auto-fixed`. Songs that can't be verified cleanly stay
+   flagged under **Settings → Song health** for a manual check.
 3. **Media** — downloads the audio (`#MP3`) and optionally the music video
    (`#VIDEO`, normalized to browser-universal H.264/AAC/`faststart` MP4 so
    it plays cleanly in USDX, on carousel cards, and on mobile browsers).

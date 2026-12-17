@@ -12,6 +12,7 @@ import {
   type StageMode,
   type StageResultEntry,
   type StageState,
+  type StageSurpriseKind,
 } from './api';
 import { getSocket, type UsdxNow } from './useParty';
 import {
@@ -32,6 +33,7 @@ import {
   isNarratorVoiceOwner,
   isTonySpeaking,
   onTonySpeaking,
+  setTonySongActive,
   prefetchTony,
   INTRO_VIDEO_LINES,
   TONY_QUIPS,
@@ -347,6 +349,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const countdownStartRef = useRef<number | null>(null);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [songFilterOpen, setSongFilterOpen] = useState(false);
+  const [surpriseMenuOpen, setSurpriseMenuOpen] = useState(false);
 
   // Jackbox moment — pop + bounce whenever somebody joins
   const prevPlayerCount = useRef<number | null>(null);
@@ -444,6 +447,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
   const localMicRef = useRef<PitchReading[]>([EMPTY_PITCH, EMPTY_PITCH, EMPTY_PITCH, EMPTY_PITCH]);
   const micHandlesRef = useRef<MicCaptureHandle[]>([]);
+  const tvMicWatchRef = useRef<(() => void) | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const carouselVideoRef = useRef<HTMLVideoElement | null>(null);
   const lastCountdownSpokenRef = useRef<number | null>(null);
@@ -530,6 +534,11 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       setNarratorEnabled(stage.settings.narratorEnabled);
     }
   }, [stage?.settings?.narratorEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Tony never talks over a song — silence + cut in-flight speech while singing
+  useEffect(() => {
+    setTonySongActive(stage?.phase === 'singing');
+  }, [stage?.phase]);
 
   // Only the newest TV window speaks as Tony, so pop-outs and second screens don't echo
   useEffect(() => {
@@ -965,6 +974,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   }, [stage?.players, stage?.phase]);
 
 
+  // Countdown failsafe: if the phase never flips to 'singing' (missed socket emit), resync state
+  useEffect(() => {
+    if (stage?.phase !== 'countdown' || !stage.countdownEndsAt) return;
+    const over = stage.countdownEndsAt + 4000 - Date.now();
+    const t = window.setTimeout(() => {
+      api.stageState().then(setStage).catch(() => {});
+    }, Math.max(500, over));
+    return () => window.clearTimeout(t);
+  }, [stage?.phase, stage?.countdownEndsAt]);
+
   // 2-Stage Song Start: Animated Spotlight Intro (Tony Treble speaks uninterrupted) -> 3-2-1 Countdown SFX
   if (stage?.phase !== 'countdown') countdownStartRef.current = null;
   const countdownNum = stage?.countdownEndsAt
@@ -1049,6 +1068,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const stopLocalMics = useCallback(() => {
+    tvMicWatchRef.current?.();
+    tvMicWatchRef.current = null;
     micHandlesRef.current.forEach(h => h.stop());
     micHandlesRef.current = [];
     localMicRef.current = [EMPTY_PITCH, EMPTY_PITCH, EMPTY_PITCH, EMPTY_PITCH];
@@ -1091,6 +1112,24 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       setMicActive(true);
       const devs = await listAudioInputs();
       setAudioInputs(devs);
+      // Keep-alive: resume suspended contexts & restart dead tracks so USB mics don't silently die mid-song
+      const revive = () => {
+        for (const h of micHandlesRef.current) {
+          if (h.ctxState() === 'closed' || h.streamEnded()) { void enableLocalMics(); return; }
+          if (h.ctxState() === 'suspended') h.resume();
+        }
+      };
+      const iv = window.setInterval(revive, 4000);
+      document.addEventListener('visibilitychange', revive);
+      window.addEventListener('focus', revive);
+      const handles = micHandlesRef.current;
+      const cleanup = { iv, revive, handles };
+      tvMicWatchRef.current?.();
+      tvMicWatchRef.current = () => {
+        window.clearInterval(cleanup.iv);
+        document.removeEventListener('visibilitychange', cleanup.revive);
+        window.removeEventListener('focus', cleanup.revive);
+      };
     } catch (e) {
       setMicErr((e as Error).message || 'Could not access microphone');
     } finally {
@@ -1486,7 +1525,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     if (!res || stage?.phase !== 'results' || lastMissionRevealRef.current === res.finishedAt) return;
     lastMissionRevealRef.current = res.finishedAt;
     if (!stage?.settings.narratorEnabled && !stage?.settings.narratorCaptions) return;
-    const reveals = res.entries.filter(e => e.mission).slice(0, 2);
+    const reveals = res.entries.filter(e => e.mission?.done).slice(0, 2);
     const pred = res.prediction;
     const offset = pred ? 4500 : 0;
     const timers = reveals.map((e, i) => window.setTimeout(() => {
@@ -1539,12 +1578,21 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     speakTony(TONY_QUIPS.queueUpNext(nextQueued.song.title, nextQueued.song.artist, nextQueued.item.addedBy), 'hype');
   }, [stage?.phase, showUpNextScreen, nextQueuedId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const queueSpeechWaitRef = useRef(0);
   useEffect(() => {
     if (stage?.phase !== 'results' || !showUpNextScreen || queueAutoSecs === null || queueAutoPaused || !nextQueued) return;
     if (queueAutoSecs <= 0) {
+      // Let Tony finish his line before sweeping into the next song
+      if (isTonySpeaking() && queueSpeechWaitRef.current < 12) {
+        queueSpeechWaitRef.current += 1;
+        const t = window.setTimeout(() => setQueueAutoSecs(0), 750);
+        return () => window.clearTimeout(t);
+      }
+      queueSpeechWaitRef.current = 0;
       void launchNextQueuedSong();
       return;
     }
+    queueSpeechWaitRef.current = 0;
     const t = window.setTimeout(() => setQueueAutoSecs(s => (s !== null ? s - 1 : null)), 1000);
     return () => window.clearTimeout(t);
   }, [stage?.phase, showUpNextScreen, queueAutoSecs, queueAutoPaused, nextQueued, launchNextQueuedSong]);
@@ -2086,20 +2134,23 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         onChangeLatency={changeLatency}
         onPauseToggle={() => void api.stagePause(!stage.paused)}
         onFinish={(entries: StageResultEntry[]) => {
-          if (stage.activeMiniGame === 'medley' && stage.medley) {
-            void api.stageMedleyNext(entries);
-            return;
-          }
-          if (stage.activeMiniGame === 'finish-lyric' && stage.finishLyric) {
-            void api.stageFinishLyricNext(entries);
-            return;
-          }
-          void api.stageFinish({
-            songId: playingSong.id,
-            title: playingSong.title,
-            artist: playingSong.artist,
-            entries,
-          });
+          // Retry the results POST — a dropped call used to leave the TV frozen on the last frame
+          const post = (attempt: number) => {
+            const call = stage.activeMiniGame === 'medley' && stage.medley
+              ? api.stageMedleyNext(entries)
+              : stage.activeMiniGame === 'finish-lyric' && stage.finishLyric
+                ? api.stageFinishLyricNext(entries)
+                : api.stageFinish({
+                    songId: playingSong.id,
+                    title: playingSong.title,
+                    artist: playingSong.artist,
+                    entries,
+                  });
+            void call.catch(() => {
+              if (attempt < 5) window.setTimeout(() => post(attempt + 1), 1500 * (attempt + 1));
+            });
+          };
+          post(0);
         }}
         onExit={() => void api.stagePhase(stage.uqLive?.active ? 'uqlive' : stage.tournament ? 'bracket' : stage.mode === 'minigames' ? 'minigame-pick' : 'select')}
       />
@@ -3554,6 +3605,43 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 </div>
               )}
             </div>
+            <div className="stage-hdr-more-wrap">
+              <button
+                type="button"
+                className={`stage-shelf-chip${surpriseMenuOpen ? ' active' : ''}`}
+                title="Mid-song surprises & sabotages"
+                onClick={() => setSurpriseMenuOpen(v => !v)}
+              >
+                <i className="bi bi-magic" /> Surprises
+              </button>
+              {surpriseMenuOpen && (
+                <div className="stage-hdr-menu stage-filter-pop" onMouseLeave={() => setSurpriseMenuOpen(false)}>
+                  <div className="stage-filter-pop-title">Mid-song surprises</div>
+                  {([
+                    ['golden-rush', '✨ Golden Rush', 'Golden notes worth double for 15s'],
+                    ['lyrics-vanish', '🙈 Lyrics Vanish', 'Sabotage: words hide for 8s'],
+                    ['blind', '🕶️ Blind Bars', 'Sabotage: pitch guides hide 10s'],
+                    ['speedup', '⏩ Speed-Up', 'Sabotage: tempo kicks up 8s'],
+                  ] as const).map(([kind, label, hint]) => {
+                    const on = stage.settings.surpriseKinds?.[kind] !== false;
+                    return (
+                      <button
+                        key={kind}
+                        type="button"
+                        className={`stage-surprise-opt${on ? ' on' : ''}`}
+                        title={hint}
+                        onClick={() => void api.stageSettings({ surpriseKinds: { ...(stage.settings.surpriseKinds ?? {}), [kind]: !on } as Record<StageSurpriseKind, boolean> })}
+                      >
+                        <i className={`bi ${on ? 'bi-toggle-on' : 'bi-toggle-off'}`} /> {label}
+                      </button>
+                    );
+                  })}
+                  {stage.settings.surprisesEnabled === false && (
+                    <div className="stage-filter-pop-note">Master switch off — enable Surprises in Settings.</div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           {playableSongs.length === 0 ? (
@@ -4344,7 +4432,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   <div
                     key={entry.playerId}
                     className={`stage-result-card${winner ? ' winner podium' : ''}`}
-                    style={{ '--pcol': entry.color } as React.CSSProperties}
+                    style={{ '--pcol': entry.color, animationDelay: `${idx * 140}ms` } as React.CSSProperties}
                   >
                     {winner && <div className="stage-winner-crown">👑 WINNER</div>}
                     <div className="stage-result-head">
@@ -4513,8 +4601,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   <p className="muted">Sing at least one song to unlock tonight&apos;s Party Awards!</p>
                 ) : (
                   <div className="stage-awards-grid">
-                    {aw.awards.map(a => (
-                      <div key={a.id} className="stage-award-mini-card" style={{ '--pcol': a.winnerColor } as React.CSSProperties}>
+                    {aw.awards.map((a, ai) => (
+                      <div key={a.id} className="stage-award-mini-card" style={{ '--pcol': a.winnerColor, animationDelay: `${ai * 130 + 250}ms` } as React.CSSProperties}>
                         <div className="stage-award-mini-icon">{a.icon}</div>
                         <div className="stage-award-mini-title">{a.title}</div>
                         <div className="stage-award-mini-winner">

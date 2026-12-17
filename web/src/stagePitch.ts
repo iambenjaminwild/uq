@@ -163,6 +163,10 @@ export interface MicCaptureHandle {
   setGain: (gain: number) => void;
   setNoiseGate: (gate: number) => void;
   setMonitor: (enabled: boolean, volume?: number) => void;
+  /** iOS suspends the AudioContext on lock/background — call to revive the mic */
+  resume: () => void;
+  ctxState: () => AudioContextState;
+  streamEnded: () => boolean;
 }
 
 /**
@@ -289,6 +293,9 @@ export async function startMicCapture(opts: {
       if (volume !== undefined) monitorVol = Math.max(0, Math.min(1, volume));
       monitorGain.gain.setTargetAtTime(monitorOn ? monitorVol : 0, ctx.currentTime, 0.03);
     },
+    resume: () => { void ctx.resume().catch(() => {}); },
+    ctxState: () => ctx.state,
+    streamEnded: () => stream.getTracks().some(t => t.readyState === 'ended'),
     stop: () => {
       window.clearInterval(timer);
       stream.getTracks().forEach(t => t.stop());

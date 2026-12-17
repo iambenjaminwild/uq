@@ -142,6 +142,8 @@ export interface StageSettings {
   partyAwardsEnabled: boolean;
   audienceTwistsEnabled: boolean;
   surprisesEnabled: boolean;
+  /** Per-kind surprise switches — sabotages (vanish/blind/speedup) default off */
+  surpriseKinds: Record<StageSurpriseKind, boolean>;
   missionsEnabled: boolean;
   /** Audience predictions & crowd-voted surprises */
   crowdGamesEnabled: boolean;
@@ -469,6 +471,7 @@ const DEFAULT_STAGE_SETTINGS: StageSettings = {
   partyAwardsEnabled: true,
   audienceTwistsEnabled: true,
   surprisesEnabled: true,
+  surpriseKinds: { 'golden-rush': true, 'lyrics-vanish': false, blind: false, speedup: false },
   missionsEnabled: true,
   crowdGamesEnabled: true,
   queueEngine: 'auto',
@@ -482,21 +485,26 @@ const SURPRISE_DURATIONS: Record<StageSurpriseKind, number> = {
   speedup: 8_000,
 };
 
-function pickSurprise(used: Set<StageSurpriseKind>, multi: boolean): StageSurpriseKind {
+function pickSurprise(
+  used: Set<StageSurpriseKind>,
+  multi: boolean,
+  enabled: Record<StageSurpriseKind, boolean>,
+): StageSurpriseKind | null {
   const weights: [StageSurpriseKind, number][] = [
     ['golden-rush', multi ? 4 : 3],
     ['lyrics-vanish', 3],
     ['blind', 2],
     ['speedup', 2],
   ];
-  const pool = weights.filter(([k]) => !used.has(k));
+  const pool = weights.filter(([k]) => !used.has(k) && enabled[k] !== false);
   const total = pool.reduce((n, [, w]) => n + w, 0);
+  if (!total) return null;
   let r = Math.random() * total;
   for (const [k, w] of pool) {
     r -= w;
     if (r <= 0) return k;
   }
-  return pool[0]?.[0] ?? 'golden-rush';
+  return pool[0]?.[0] ?? null;
 }
 
 const MISSION_TARGETS: Record<Exclude<StageMissionKind, 'beat'>, [number, number, number]> = {
@@ -656,7 +664,9 @@ export class StageRoom {
 
   /** Schedule 1–2 bounded, weighted surprises in the middle of a song (never in mini-games). */
   private scheduleSurprises(songId: string, durationSec: number) {
+    const kinds = this.state.settings.surpriseKinds ?? {};
     if (!this.state.settings.surprisesEnabled || this.state.activeMiniGame || !this.onSurprise) return;
+    if (Object.keys(kinds).length > 0 && !Object.values(kinds).some(Boolean)) return;
     const dur = Math.max(60, Math.min(600, durationSec || 180));
     const count = dur >= 150 ? 2 : 1;
     this.state.surprisesLeft = count;
@@ -674,9 +684,11 @@ export class StageRoom {
         this.state.surprisesLeft = Math.max(0, this.state.surprisesLeft - 1);
         if (!this.state.paused) {
           const voted = this.takeVotedSurprise();
-          const chosen = voted ?? pickSurprise(used, this.state.activeSingers.length > 1);
-          used.add(chosen);
-          this.onSurprise?.(chosen, SURPRISE_DURATIONS[chosen], !!voted);
+          const chosen = voted ?? pickSurprise(used, this.state.activeSingers.length > 1, kinds);
+          if (chosen) {
+            used.add(chosen);
+            this.onSurprise?.(chosen, SURPRISE_DURATIONS[chosen], !!voted);
+          }
         }
         this.emit();
       };
@@ -731,8 +743,12 @@ export class StageRoom {
   }
 
   private takeVotedSurprise(): StageSurpriseKind | null {
+    const kinds = this.state.settings.surpriseKinds ?? {};
     const tally = new Map<StageSurpriseKind, number>();
-    for (const k of Object.values(this.state.surpriseVotes)) tally.set(k, (tally.get(k) ?? 0) + 1);
+    for (const k of Object.values(this.state.surpriseVotes)) {
+      if (kinds[k] === false) continue; // disabled kinds can't be voted in
+      tally.set(k, (tally.get(k) ?? 0) + 1);
+    }
     this.state.surpriseVotes = {};
     if (!tally.size) return null;
     const max = Math.max(...tally.values());
@@ -991,6 +1007,12 @@ export class StageRoom {
     if (patch.partyAwardsEnabled !== undefined) this.state.settings.partyAwardsEnabled = !!patch.partyAwardsEnabled;
     if (patch.audienceTwistsEnabled !== undefined) this.state.settings.audienceTwistsEnabled = !!patch.audienceTwistsEnabled;
     if (patch.surprisesEnabled !== undefined) this.state.settings.surprisesEnabled = !!patch.surprisesEnabled;
+    if (patch.surpriseKinds && typeof patch.surpriseKinds === 'object') {
+      const cur = this.state.settings.surpriseKinds;
+      for (const k of ['golden-rush', 'lyrics-vanish', 'blind', 'speedup'] as StageSurpriseKind[]) {
+        if (patch.surpriseKinds[k] !== undefined) cur[k] = !!patch.surpriseKinds[k];
+      }
+    }
     if (patch.missionsEnabled !== undefined) this.state.settings.missionsEnabled = !!patch.missionsEnabled;
     if (patch.crowdGamesEnabled !== undefined) {
       this.state.settings.crowdGamesEnabled = !!patch.crowdGamesEnabled;

@@ -804,6 +804,7 @@ app.put('/api/library/:id', (req, res) => {
 app.get('/api/library/:id/chart', (req, res) => {
   const ultPath = songUltPath(req.params.id);
   if (!ultPath) return res.status(404).json({ error: 'not found' });
+  res.set('Cache-Control', 'no-cache');
   try {
     const rawTxt = decodeUlt(fs.readFileSync(ultPath));
     const parsed = importer.parseUltToStructured(rawTxt);
@@ -6223,6 +6224,7 @@ io.on('connection', socket => {
     if (!st.settings.audienceTwistsEnabled || st.phase !== 'singing') return;
     const valid = kind === 'blind' || kind === 'speedup' || kind === 'hype' ? kind : null;
     if (!valid) return;
+    if (valid !== 'hype' && st.settings.surpriseKinds?.[valid] === false) return;
     const now = Date.now();
     if (now - lastStageTwistAt < 22_000) return; // 22s global cooldown so it's fun, not spammy
     lastStageTwistAt = now;

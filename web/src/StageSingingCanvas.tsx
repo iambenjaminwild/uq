@@ -139,6 +139,8 @@ export function StageSingingCanvas({
   const [durS, setDurS] = useState(0);
   const [verdict, setVerdict] = useState<StageVerdict | null>(null);
   const judgePopsRef = useRef<Map<string, { text: string; tier: string; at: number }>>(new Map());
+  const pitchWinRef = useRef<Map<string, { min: number; max: number }>>(new Map());
+  const avatarImgsRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const [videoCompat, setVideoCompat] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
   const [reactions, setReactions] = useState<{ id: number; emoji: string; x: number }[]>([]);
@@ -239,8 +241,21 @@ export function StageSingingCanvas({
   const finishOnce = useCallback(() => {
     if (finishedRef.current) return;
     finishedRef.current = true;
-    audioRef.current?.pause();
-    videoRef.current?.pause();
+    // Fade the track out over ~0.7s — a hard pause makes the ending feel abrupt
+    const a = audioRef.current;
+    const v = videoRef.current;
+    if (a && !a.paused) {
+      const v0 = a.volume || 1;
+      const t0 = performance.now();
+      const fade = window.setInterval(() => {
+        const k = Math.min(1, (performance.now() - t0) / 700);
+        a.volume = v0 * (1 - k);
+        if (k >= 1) { window.clearInterval(fade); a.pause(); }
+      }, 60);
+    } else {
+      a?.pause();
+    }
+    v?.pause();
     settleGoldenRush();
     const raw = scorerRef.current?.getResults() ?? [];
     const enriched: StageResultEntry[] = raw.map(e => {
@@ -441,6 +456,7 @@ export function StageSingingCanvas({
     if (!chart) return;
     let raf = 0;
     let lastUiAt = 0;
+    let lastLyricKey = '';
     let lastMedleyUiAt = 0;
     let lastEmitAt = 0;
     let lastAudioT = -1;
@@ -504,8 +520,15 @@ export function StageSingingCanvas({
       const winEnd = Math.max(ph.endS + 0.35, winStart + 3.2);
       const winSpan = Math.max(0.5, winEnd - winStart);
 
-      const minP = ph.minPitch - 2.5;
-      const maxP = Math.max(ph.maxPitch + 2.5, minP + 8);
+      // Smooth the pitch window toward the new phrase's range so lanes don't jump line-to-line
+      const targetMin = ph.minPitch - 2.5;
+      const targetMax = Math.max(ph.maxPitch + 2.5, targetMin + 8);
+      const win = pitchWinRef.current.get(singer.playerId) ?? { min: targetMin, max: targetMax };
+      win.min += (targetMin - win.min) * 0.12;
+      win.max += (targetMax - win.max) * 0.12;
+      pitchWinRef.current.set(singer.playerId, win);
+      const minP = win.min;
+      const maxP = win.max;
       const pitchSpan = Math.max(6, maxP - minP);
       const yForPitch = (p: number) => laneY + padY + (1 - (p - minP) / pitchSpan) * innerH;
       const xForTime = (sec: number) => laneX + padX + ((sec - winStart) / winSpan) * innerW;
@@ -695,15 +718,27 @@ export function StageSingingCanvas({
       // Singer label pill badge inside lane top-left (large & TV-readable)
       ctx.save();
       ctx.font = '800 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      const badgeText = isDuet
-        ? `${singer.avatar || '🎤'} P${singer.part} · ${singer.name}${isResting ? ' (listening…)' : ''}`
+      // Photo avatars: lazy-load into a cache, then draw inside the pill
+      let avImg: HTMLImageElement | null = null;
+      if (singer.avatarUrl) {
+        const cached = avatarImgsRef.current.get(singer.avatarUrl);
+        if (cached) avImg = cached.complete && cached.naturalWidth > 0 ? cached : null;
+        else {
+          const im = new Image();
+          im.src = singer.avatarUrl;
+          avatarImgsRef.current.set(singer.avatarUrl, im);
+        }
+      }
+      const namePart = isDuet
+        ? `P${singer.part} · ${singer.name}${isResting ? ' (listening…)' : ''}`
         : isHeadToHead
-          ? `${singer.avatar || '🎤'} ${singer.name} ⚔️`
-          : `${singer.avatar || '🎤'} ${singer.name}`;
+          ? `${singer.name} ⚔️`
+          : singer.name;
+      const badgeText = avImg ? namePart : `${singer.avatar || '🎤'} ${namePart}`;
       const tw = ctx.measureText(badgeText).width;
       const bx = laneX + 12;
       const by = laneY + 8;
-      const bw = tw + 22;
+      const bw = tw + 22 + (avImg ? 24 : 0);
       const bh = 28;
       drawRoundedRect(ctx, bx, by, bw, bh, 14);
       ctx.fillStyle = isResting ? 'rgba(12, 10, 26, 0.65)' : 'rgba(12, 10, 26, 0.88)';
@@ -711,8 +746,16 @@ export function StageSingingCanvas({
       ctx.strokeStyle = isResting ? 'rgba(255,255,255,0.16)' : singer.color;
       ctx.lineWidth = 1.8;
       ctx.stroke();
+      if (avImg) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(bx + 16, by + bh / 2, 10, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(avImg, bx + 6, by + bh / 2 - 10, 20, 20);
+        ctx.restore();
+      }
       ctx.fillStyle = isResting ? 'rgba(255,255,255,0.55)' : '#ffffff';
-      ctx.fillText(badgeText, bx + 11, by + 20);
+      ctx.fillText(badgeText, bx + 11 + (avImg ? 24 : 0), by + 20);
       ctx.restore();
 
       ctx.restore();
@@ -1091,11 +1134,19 @@ export function StageSingingCanvas({
           lastEmitAt = nowPerf;
           const ph1 = getCurrentPhrase(tracksRef.current.track1, evalT);
           const activeNote1 = ph1?.notes.find(n => evalT >= n.startS && evalT <= n.endS) ?? null;
+          const lyricKey = ph1 ? `${ph1.startS}` : '';
+          const lyricWords = lyricKey !== lastLyricKey && ph1
+            ? ph1.notes.map(n => ({ t: n.text, s: n.startS, e: n.endS }))
+            : undefined;
+          lastLyricKey = lyricKey;
           getSocket().emit('stage:live', {
             songId: song.id,
             posS: evalT,
             durS: audioDur || tracksRef.current.endS,
             lyric: Date.now() < twistLyricsUntilRef.current ? '👻 Lyrics vanished — sing from memory!' : (ph1?.text ?? ''),
+            lyricStart: ph1?.startS ?? null,
+            lyricEnd: ph1?.endS ?? null,
+            lyricWords,
             targetMidi: activeNote1 ? activeNote1.pitch + 48 : null,
             passToPlayerId: activeRelay?.id ?? null,
             passToName: activeRelay?.name ?? null,
@@ -1662,6 +1713,11 @@ export function StageSingingCanvas({
                     {row.label}
                   </span>
                 )}
+                {(row.phrase.notes.some(n => n.type === '*') || activeTwist?.kind === 'golden-rush') && (
+                  <span className="stage-gold-pill" title="Golden notes score double">
+                    ✨ GOLD ×2
+                  </span>
+                )}
                 <div className={`stage-lyric-cur ${row.cls}`}>
                   {row.phrase.notes.map(n => {
                     const isSinging = posS >= n.startS - 0.04 && posS <= n.endS + 0.05;
@@ -1672,10 +1728,11 @@ export function StageSingingCanvas({
                     const displayTxt = lyricsHidden
                       ? n.text.replace(/[A-Za-z0-9]/g, '•')
                       : n.text;
+                    const isGold = n.type === '*' || activeTwist?.kind === 'golden-rush';
                     return (
                       <span
                         key={n.id}
-                        className={`k-word${isSinging ? ' singing' : isSung ? ' sung' : ''}${n.type === '*' ? ' golden' : ''}${lyricsHidden ? ' blanked' : ''}`}
+                        className={`k-word${isSinging ? ' singing' : isSung ? ' sung' : ''}${isGold ? ' golden' : ''}${lyricsHidden ? ' blanked' : ''}`}
                         style={{ '--fill': `${fill}%` } as React.CSSProperties}
                       >
                         {displayTxt}

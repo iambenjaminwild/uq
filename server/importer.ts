@@ -683,7 +683,7 @@ function lineToSyllables(line: string): string[] {
 }
 
 /** Decode staged audio to 16 kHz mono float32 PCM via ffmpeg for BPM & YIN pitch analysis. */
-async function decodeAudioPcm(audioPath: string, sampleRate = 16000): Promise<Float32Array | null> {
+export async function decodeAudioPcm(audioPath: string, sampleRate = 16000): Promise<Float32Array | null> {
   if (!audioPath || !fs.existsSync(audioPath)) return null;
   return new Promise((resolve) => {
     const child = spawn('ffmpeg', [
@@ -711,7 +711,7 @@ async function decodeAudioPcm(audioPath: string, sampleRate = 16000): Promise<Fl
 }
 
 /** Estimate real BPM (70..175) and first audio onset (ms) from mono PCM. */
-function analyzeTempoAndGap(pcm: Float32Array, sr: number): { bpm: number; gapMs: number; durationS: number } {
+export function analyzeTempoAndGap(pcm: Float32Array, sr: number): { bpm: number; gapMs: number; durationS: number } {
   const durationS = pcm.length / sr;
   const hop = Math.round(sr * 0.01); // 10ms frames (100 fps)
   const nFrames = Math.floor(pcm.length / hop);

@@ -477,6 +477,7 @@ export interface StageSettings {
   partyAwardsEnabled: boolean;
   audienceTwistsEnabled: boolean;
   surprisesEnabled: boolean;
+  surpriseKinds?: Record<StageSurpriseKind, boolean>;
   missionsEnabled: boolean;
   queueEngine?: 'auto' | 'stage' | 'usdx';
   crowdGamesEnabled?: boolean;

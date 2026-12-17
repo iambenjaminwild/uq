@@ -195,6 +195,11 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
 
   // Song select remote + UQ Queue integration + rich filters
   const [browseTab, setBrowseTab] = useState<'browse' | 'queue'>('browse');
+  // Phones can keep browsing songs / the queue while the results screen is up
+  const [resultsBrowse, setResultsBrowse] = useState(false);
+  // Drag-to-reorder state for the UQ Queue list
+  const [queueDrag, setQueueDrag] = useState<{ from: number; over: number } | null>(null);
+  const queueRowRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'duets' | 'solos' | 'video' | 'imported'>('all');
   const [genreFilter, setGenreFilter] = useState('');
@@ -222,6 +227,10 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   const [pitch, setPitch] = useState<PitchReading>(EMPTY_PITCH);
   const [liveTel, setLiveTel] = useState<{
     lyric: string;
+    posS: number;
+    lyricStart?: number | null;
+    lyricEnd?: number | null;
+    lyricWords?: { t: string; s: number; e: number }[] | null;
     targetMidi?: number | null;
     passToPlayerId?: string | null;
     passToName?: string | null;
@@ -230,6 +239,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   } | null>(null);
 
   const micHandleRef = useRef<MicCaptureHandle | null>(null);
+  const lastReadingAtRef = useRef(0);
   const micMutedRef = useRef(false);
   micMutedRef.current = micMuted;
   const micLatencyRef = useRef(micLatency);
@@ -290,16 +300,24 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       passToPlayerId?: string | null;
       passToName?: string | null;
       blindBars?: boolean;
+      lyricStart?: number | null;
+      lyricEnd?: number | null;
+      lyricWords?: { t: string; s: number; e: number }[];
+      posS?: number;
       scores?: { playerId: string; name: string; total: number; accuracy: number; streak: number; hitting: boolean }[];
     }) => {
-      setLiveTel({
+      setLiveTel(prev => ({
         lyric: payload.lyric ?? '',
+        posS: payload.posS ?? 0,
+        lyricStart: payload.lyricStart ?? null,
+        lyricEnd: payload.lyricEnd ?? null,
+        lyricWords: Array.isArray(payload.lyricWords) ? payload.lyricWords : (prev?.lyricWords ?? null),
         targetMidi: typeof payload.targetMidi === 'number' ? payload.targetMidi : null,
         passToPlayerId: payload.passToPlayerId ?? null,
         passToName: payload.passToName ?? null,
         blindBars: !!payload.blindBars,
         scores: Array.isArray(payload.scores) ? payload.scores : [],
-      });
+      }));
     };
     sock.on('stage:state', onState);
     sock.on('party', onParty);
@@ -407,6 +425,11 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     prevGoldenRef.current = !!myLive.golden;
   }, [myLive?.streak, myLive?.golden, amSinging]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Leave the results-browser overlay when the game moves on
+  useEffect(() => {
+    if (stage?.phase !== 'results') setResultsBrowse(false);
+  }, [stage?.phase]);
+
   // Auto-load & refresh lifetime career stats, badges & avatar frames
   useEffect(() => {
     if (!me?.name) return;
@@ -486,6 +509,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
         gain: micGain,
         noiseGate: micGate,
         onReading: r => {
+          lastReadingAtRef.current = performance.now();
           setPitch(r);
           if (!streamToTv || !myId) return;
           const now = performance.now();
@@ -516,6 +540,40 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       stopPhoneMic();
     }
   }, [amSingingWithPhone]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Mic keep-alive: iOS suspends the AudioContext on lock/background mid-song —
+  // resume it on any wake signal, restart the whole capture if it flatlined.
+  useEffect(() => {
+    if (!micStreaming) return;
+    const revive = () => {
+      const h = micHandleRef.current;
+      if (!h) return;
+      if (h.ctxState() === 'closed' || h.streamEnded()) { void startPhoneMic(true); return; }
+      h.resume();
+    };
+    const onVis = () => { if (document.visibilityState === 'visible') revive(); };
+    const sock = getSocket();
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', revive);
+    window.addEventListener('pageshow', revive);
+    sock.on('connect', revive);
+    const iv = window.setInterval(() => {
+      const h = micHandleRef.current;
+      if (!h) return;
+      if (h.ctxState() === 'suspended') h.resume();
+      if (h.ctxState() === 'closed' || h.streamEnded()) { void startPhoneMic(true); return; }
+      if (lastReadingAtRef.current && performance.now() - lastReadingAtRef.current > 5000) {
+        void startPhoneMic(true);
+      }
+    }, 4000);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', revive);
+      window.removeEventListener('pageshow', revive);
+      sock.off('connect', revive);
+      window.clearInterval(iv);
+    };
+  }, [micStreaming]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => stopPhoneMic(), []);
 
@@ -1880,9 +1938,19 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             ))}
           </div>
         </main>
-      ) : stage?.phase === 'select' ? (
-        /* PHONE SONG SELECT + INTEGRATED UQ QUEUE */
+      ) : stage?.phase === 'select' || (stage?.phase === 'results' && resultsBrowse) ? (
+        /* PHONE SONG SELECT + INTEGRATED UQ QUEUE (also reachable from the results screen) */
         <main className={`stage-phone-select${stage.activeMiniGame === 'finish-lyric' ? ' finish-lyric-theme' : ''}`}>
+          {stage.phase === 'results' && (
+            <button
+              type="button"
+              className="stage-subtab"
+              style={{ marginBottom: 10 }}
+              onClick={() => setResultsBrowse(false)}
+            >
+              <i className="bi bi-chevron-left" /> Back to Results
+            </button>
+          )}
           {stage.activeMiniGame === 'finish-lyric' && (
             <div className="stage-finishlyric-banner">
               <strong>🎶 FINISH THE LYRIC</strong> — pick a track, the words vanish mid-song!
@@ -1907,10 +1975,6 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             <div className="stage-phone-match-pill hot" style={{ marginBottom: 8 }}>
               🏆 Pick song for <strong>{activeTournamentMatch.p1.name}</strong> vs <strong>{activeTournamentMatch.p2.name}</strong>
             </div>
-          )}
-
-          {browseTab === 'browse' && !activeTournamentMatch && firstPlayableQueued && (
-            <div style={{ marginBottom: 8 }}>{playQueueButton('btn primary')}</div>
           )}
 
           {/* Unified Browse / Queue switcher */}
@@ -1945,30 +2009,75 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                   <div className="notice" style={{ fontSize: '0.75rem', textAlign: 'center', marginBottom: 6 }}>
                     <i className="bi bi-clock-history" /> After each song the next queued track auto-plays on the TV.
                   </div>
-                  {queueItems.map((q, idx) => {
-                    const song = q.song ?? songs.find(s => s.id === q.songId) ?? null;
-                    return (
-                      <div key={`${q.songId}-${q.addedAt}-${idx}`} className="stage-phone-song-row">
-                        <span className="stage-queue-num">{idx + 1}</span>
-                        <span className="grow">
-                          <strong>{q.mystery ? '??? Mystery Song' : (song?.title ?? 'Song')}</strong>
-                          <span className="muted small">
-                            {q.mystery ? 'Hidden until play' : (song?.artist ?? '')} · Added by {q.addedBy}
-                            {q.duetPartner ? ` + ${q.duetPartner}` : ''}
-                          </span>
-                        </span>
-                        {song && (
+                  {(() => {
+                    const displayQueue = queueDrag
+                      ? (() => { const arr = [...queueItems]; const [it] = arr.splice(queueDrag.from, 1); if (it) arr.splice(queueDrag.over, 0, it); return arr; })()
+                      : queueItems;
+                    const startDrag = (idx: number) => (e: React.PointerEvent) => {
+                      e.preventDefault();
+                      setQueueDrag({ from: idx, over: idx });
+                      const onMove = (ev: PointerEvent) => {
+                        let over = 0;
+                        queueRowRefs.current.forEach((el, i) => {
+                          if (el) {
+                            const r = el.getBoundingClientRect();
+                            if (ev.clientY > r.top + r.height / 2) over = i;
+                          }
+                        });
+                        setQueueDrag(d => (d ? { ...d, over } : d));
+                      };
+                      const onUp = () => {
+                        window.removeEventListener('pointermove', onMove);
+                        window.removeEventListener('pointerup', onUp);
+                        setQueueDrag(d => {
+                          if (d && d.over !== d.from) {
+                            const item = displayQueue[d.from];
+                            if (item) void api.queueMove(item.songId, d.over);
+                          }
+                          return null;
+                        });
+                      };
+                      window.addEventListener('pointermove', onMove);
+                      window.addEventListener('pointerup', onUp);
+                    };
+                    return displayQueue.map((q, idx) => {
+                      const song = q.song ?? songs.find(s => s.id === q.songId) ?? null;
+                      const dragging = queueDrag !== null;
+                      return (
+                        <div
+                          key={`${q.songId}-${q.addedAt}-${idx}`}
+                          ref={el => { queueRowRefs.current[idx] = el; }}
+                          className={`stage-phone-song-row${dragging ? ' drag-live' : ''}`}
+                        >
                           <button
                             type="button"
-                            className="btn small primary"
-                            onClick={() => void launchQueuedItem(q)}
+                            className="stage-queue-grip"
+                            aria-label="Drag to reorder"
+                            onPointerDown={startDrag(idx)}
                           >
-                            <i className="bi bi-mic-fill" /> Sing
+                            <i className="bi bi-grip-vertical" />
                           </button>
-                        )}
-                      </div>
-                    );
-                  })}
+                          <span className="stage-queue-num">{idx + 1}</span>
+                          <span className="grow">
+                            <strong>{q.mystery ? '??? Mystery Song' : (song?.title ?? 'Song')}</strong>
+                            <span className="muted small">
+                              {q.mystery ? 'Hidden until play' : (song?.artist ?? '')} · Added by {q.addedBy}
+                              {q.duetPartner ? ` + ${q.duetPartner}` : ''}
+                            </span>
+                          </span>
+                          {song && (
+                            <button
+                              type="button"
+                              className="btn small primary"
+                              onClick={() => void launchQueuedItem(q)}
+                            >
+                              <i className="bi bi-mic-fill" /> Sing
+                            </button>
+                          )}
+                        </div>
+                      );
+                    });
+                  })()}
                 </>
               )}
             </div>
@@ -1998,40 +2107,39 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                   </button>
                 </div>
 
-                <div className="stage-phone-mode-list">
-                  {([
-                    ['all', 'All'],
-                    ['duets', 'Duets'],
-                    ['solos', 'Solos'],
-                    ['video', 'Video'],
-                    ['imported', 'Imported'],
-                  ] as const).map(([f, lbl]) => (
-                    <button
-                      key={f}
-                      type="button"
-                      className={`chip${filter === f ? ' active' : ''}`}
-                      onClick={() => {
-                        setFilter(f);
-                        if (f === 'all' || f === 'duets' || f === 'imported') mirrorToTv({ filter: f });
-                        else mirrorToTv({ filter: 'all' });
-                      }}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                  {isVip && !activeTournamentMatch && playableSongs.length >= 2 && (
-                    <button
-                      type="button"
-                      className="chip"
-                      onClick={() => void api.stageBattleStart({ count: 2, seconds: 15 })}
-                    >
-                      <i className="bi bi-dice-5-fill" /> Crowd Vote
-                    </button>
-                  )}
-                </div>
-
                 {showFilters && (
                   <div className="stage-phone-filters-box">
+                    <div className="stage-phone-mode-list">
+                      {([
+                        ['all', 'All'],
+                        ['duets', 'Duets'],
+                        ['solos', 'Solos'],
+                        ['video', 'Video'],
+                        ['imported', 'Imported'],
+                      ] as const).map(([f, lbl]) => (
+                        <button
+                          key={f}
+                          type="button"
+                          className={`chip${filter === f ? ' active' : ''}`}
+                          onClick={() => {
+                            setFilter(f);
+                            if (f === 'all' || f === 'duets' || f === 'imported') mirrorToTv({ filter: f });
+                            else mirrorToTv({ filter: 'all' });
+                          }}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                      {isVip && !activeTournamentMatch && playableSongs.length >= 2 && (
+                        <button
+                          type="button"
+                          className="chip"
+                          onClick={() => void api.stageBattleStart({ count: 2, seconds: 15 })}
+                        >
+                          <i className="bi bi-dice-5-fill" /> Crowd Vote
+                        </button>
+                      )}
+                    </div>
                     <label>
                       <span>Genre</span>
                       <select value={genreFilter} onChange={e => setGenreFilter(e.target.value)}>
@@ -2249,65 +2357,61 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       ) : stage?.phase === 'countdown' || stage?.phase === 'singing' ? (
         /* LIVE SINGING / AUDIENCE PHONE SCREEN */
         <main className="stage-phone-body">
-          {stage.activeMiniGame === 'pass-the-mic' && liveTel?.passToName && (
-            <div className={`stage-phone-match-pill ${liveTel.passToPlayerId === me.id ? 'hot' : ''}`} style={{ textAlign: 'center' }}>
-              {liveTel.passToPlayerId === me.id
-                ? '🔥 PASS THE MIC — YOUR TURN! SING NOW!'
-                : `🔥 Pass the Mic · Singing now: ${liveTel.passToName}`}
-            </div>
-          )}
-          {(() => {
-            const mission = myMission?.playerId === me.id ? myMission : null;
-            return mission ? (
-              <div className="stage-phone-mission" style={{ '--pcol': me.color } as React.CSSProperties}>
-                <div className="stage-eyebrow">🤫 SECRET MISSION · DON&apos;T TELL ANYONE</div>
-                <strong>{mission.text}</strong>
-                <span>+{mission.bonus} party points if you pull it off</span>
+          {/* Alert slot: fixed height so surprise/turn banners never shift the layout */}
+          <div className="stage-phone-alert-slot">
+            {stage.activeMiniGame === 'pass-the-mic' && liveTel?.passToName && (
+              <div className={`stage-phone-match-pill ${liveTel.passToPlayerId === me.id ? 'hot' : ''}`} style={{ textAlign: 'center' }}>
+                {liveTel.passToPlayerId === me.id
+                  ? '🔥 PASS THE MIC — YOUR TURN! SING NOW!'
+                  : `🔥 Pass the Mic · Singing now: ${liveTel.passToName}`}
               </div>
-            ) : null;
-          })()}
-          {phoneSurprise && (
-            <div className={`stage-phone-surprise ${phoneSurprise.kind}`}>
-              {phoneSurprise.kind === 'golden-rush' && <>🪙 <strong>GOLDEN RUSH!</strong> Points pay double — sing!</>}
-              {phoneSurprise.kind === 'lyrics-vanish' && <>👻 <strong>LYRICS VANISHED!</strong> Sing from memory</>}
-              {phoneSurprise.kind === 'blind' && <>🙈 <strong>BLIND BARS!</strong> Trust your ears</>}
-              {phoneSurprise.kind === 'speedup' && <>⚡ <strong>SPEED-UP!</strong> Keep up!</>}
-            </div>
-          )}
-          {liveTel?.blindBars && (
-            <div className="stage-phone-match-pill" style={{ textAlign: 'center' }}>
-              🙈 BLIND BARS ACTIVE — Pitch guides hidden on TV!
-            </div>
-          )}
+            )}
+            {phoneSurprise && (
+              <div className={`stage-phone-surprise ${phoneSurprise.kind}`}>
+                {phoneSurprise.kind === 'golden-rush' && <>🪙 <strong>GOLDEN RUSH!</strong> Points pay double — sing!</>}
+                {phoneSurprise.kind === 'lyrics-vanish' && <>👻 <strong>LYRICS VANISHED!</strong> Sing from memory</>}
+                {phoneSurprise.kind === 'blind' && <>🙈 <strong>BLIND BARS!</strong> Trust your ears</>}
+                {phoneSurprise.kind === 'speedup' && <>⚡ <strong>SPEED-UP!</strong> Keep up!</>}
+              </div>
+            )}
+            {liveTel?.blindBars && (
+              <div className="stage-phone-match-pill" style={{ textAlign: 'center' }}>
+                🙈 BLIND BARS ACTIVE — Pitch guides hidden on TV!
+              </div>
+            )}
+          </div>
 
-          {/* On-stage hero: a mic that fills & bounces with YOUR voice — works for phone
-              and USB singers alike (volume comes back through live telemetry) */}
+          {/* On-stage hero: one big primary mic that fills & bounces with YOUR voice,
+              small pitch note under it — works for phone and USB singers alike */}
           {amSinging && (() => {
             const rawVol = amSingingWithPhone ? pitch.rms : (myLive?.vol ?? 0);
             const vol = Math.max(0, Math.min(1, rawVol * 4.2));
             const streak = myLive?.streak ?? 0;
             return (
-              <div className={`stage-vox-card${streak >= 3 ? ' on-fire' : ''}${micMuted && amSingingWithPhone ? ' muted' : ''}`}>
+              <div className={`stage-vox-hero${streak >= 3 ? ' on-fire' : ''}${micMuted && amSingingWithPhone ? ' muted' : ''}`}>
                 <div
-                  className="stage-vox-micwrap"
+                  className="stage-vox-micwrap xl"
                   style={{ '--vol': vol, '--bob': `${(vol * 10).toFixed(1)}px` } as React.CSSProperties}
                 >
                   <div className="stage-vox-fill" />
                   <i className="bi bi-mic-fill" />
                 </div>
-                {fireToast ? (
-                  <div className="stage-vox-toast">{fireToast}</div>
-                ) : streak >= 3 ? (
-                  <div className="stage-vox-streak">🔥×{streak}</div>
-                ) : null}
+                <div className="stage-vox-note">
+                  {amSingingWithPhone ? (micMuted ? 'MUTED' : midiToNoteName(pitch.midi)) : 'ON STAGE'}
+                </div>
+                <div className="stage-vox-flag">
+                  {fireToast ? (
+                    <div className="stage-vox-toast">{fireToast}</div>
+                  ) : streak >= 3 ? (
+                    <div className="stage-vox-streak">🔥×{streak}</div>
+                  ) : null}
+                </div>
               </div>
             );
           })()}
 
           {amSingingWithPhone && (
-            <div className="stage-phone-mic-hero" style={{ '--pcol': me.color } as React.CSSProperties}>
-              <div className="stage-eyebrow">LIVE WIRELESS MIC {ios ? '· iOS BOOST' : ''}</div>
-              <div className="stage-phone-tuner-note">{micMuted ? 'MUTED' : midiToNoteName(pitch.midi)}</div>
+            <div className="stage-vox-controls">
               <div className="stage-mic-bar lg">
                 <div style={{ width: `${micMuted ? 0 : Math.min(100, Math.round(pitch.rms * 420))}%` }} />
               </div>
@@ -2361,7 +2465,24 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
           {liveTel?.lyric && (
             <div className="stage-phone-lyric-card">
               <div className="muted small">NOW SINGING</div>
-              <strong>{liveTel.lyric}</strong>
+              {liveTel.lyricWords?.length ? (
+                <div className="stage-phone-lyric-line">
+                  {liveTel.lyricWords.map((w, i) => {
+                    const sung = liveTel.posS > w.e + 0.05;
+                    const singing = !sung && liveTel.posS >= w.s - 0.05;
+                    return (
+                      <span key={i} className={`plw${sung ? ' sung' : singing ? ' singing' : ''}`}>{w.t}</span>
+                    );
+                  })}
+                </div>
+              ) : (
+                <strong>{liveTel.lyric}</strong>
+              )}
+              {liveTel.lyricStart != null && liveTel.lyricEnd != null && liveTel.lyricEnd > liveTel.lyricStart && (
+                <div className="stage-phone-lyric-progress">
+                  <div style={{ width: `${Math.round(Math.max(0, Math.min(1, (liveTel.posS - liveTel.lyricStart) / (liveTel.lyricEnd - liveTel.lyricStart))) * 100)}%` }} />
+                </div>
+              )}
             </div>
           )}
 
@@ -2697,6 +2818,26 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             </div>
           )}
 
+          {/* Keep browsing while the results are up — queue the next song from your seat */}
+          {stage?.results && (
+            <div className="stage-phone-subtabs" style={{ margin: '4px 0 12px' }}>
+              <button
+                type="button"
+                className="stage-subtab"
+                onClick={() => { setBrowseTab('browse'); setResultsBrowse(true); }}
+              >
+                <i className="bi bi-search" /> Browse Songs
+              </button>
+              <button
+                type="button"
+                className="stage-subtab"
+                onClick={() => { setBrowseTab('queue'); setResultsBrowse(true); }}
+              >
+                <i className="bi bi-music-note-list" /> UQ Queue ({queueItems.length})
+              </button>
+            </div>
+          )}
+
           {isVip ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {stage?.tournament ? (
@@ -2768,8 +2909,8 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
           )}
         </main>
       )}
-      {/* Secret-mission bar — sits above the player bar; tap to see all missions */}
-      {joined && me && missionLog.length > 0 && (() => {
+      {/* Secret-mission bar — sits above the player bar; hidden during the countdown screen */}
+      {joined && me && missionLog.length > 0 && stage?.phase !== 'countdown' && (() => {
         const active = missionLog.filter(m => m.done === undefined);
         const shown = (myMission?.playerId === me.id && myMission ? { text: myMission.text, bonus: myMission.bonus } : null)
           ?? active[active.length - 1]

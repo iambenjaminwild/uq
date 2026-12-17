@@ -29,11 +29,14 @@ export function dedupeSongs(songs: Song[]): SelectSong[] {
   }
   const out: SelectSong[] = [];
   for (const group of groups.values()) {
-    // Display row: prefer a non-duet variant, then one that actually has audio.
+    // Display row: prefer a non-duet variant, then one that actually has audio,
+    // then the most recently edited copy (a chart fix in the editor wins)
     const display = [...group].sort(
-      (a, b) => Number(!a.duet) - Number(!b.duet) || Number(!a.hasAudio) - Number(!b.hasAudio),
+      (a, b) => Number(!a.duet) - Number(!b.duet)
+        || Number(!a.hasAudio) - Number(!b.hasAudio)
+        || (b.modified ?? 0) - (a.modified ?? 0),
     )[0];
-    const duetVariant = group.find(g => g.duet);
+    const duetVariant = [...group].filter(g => g.duet).sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0))[0];
     out.push({
       ...display,
       selectTitle: display.title.replace(DUET_MARKER, '').replace(/\s{2,}/g, ' ').trim() || display.title,

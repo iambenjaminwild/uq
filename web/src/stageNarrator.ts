@@ -82,6 +82,24 @@ export function isTonySpeaking() {
   return typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking;
 }
 
+/** While a song is playing Tony stays silent — never talks over a singer. */
+let songActiveFlag = false;
+export function setTonySongActive(on: boolean) {
+  if (songActiveFlag === on) return;
+  songActiveFlag = on;
+  if (!on) return;
+  // Cut any in-flight speech the moment a song starts
+  speakSeq++;
+  if (activeAudio) {
+    try { activeAudio.pause(); } catch { /* ignore */ }
+    activeAudio = null;
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
+  }
+  setTonySpeaking(false);
+}
+
 /* --- Speaking-state listeners: stage audio ducks under Tony's voice --- */
 type DuckListener = (speaking: boolean) => void;
 const duckListeners = new Set<DuckListener>();
@@ -122,9 +140,12 @@ function chooseMaleFallbackVoice(): SpeechSynthesisVoice | null {
   const voices = window.speechSynthesis.getVoices();
   if (!voices.length) return null;
   return (
-    voices.find(v => /en-(GB|US|AU)/i.test(v.lang) && /Daniel|Arthur|Ryan|George|Guy|Oliver|Google UK English Male|Natural/i.test(v.name))
-    ?? voices.find(v => /en-(GB|US|AU)/i.test(v.lang) && /Male/i.test(v.name))
-    ?? voices.find(v => /en-(GB|US|AU)/i.test(v.lang))
+    // Tony is Australian — prefer en-AU voices so the accent never slips
+    voices.find(v => /en-AU/i.test(v.lang) && /Male|Lee|Matilda|Karen|Gordon|Russell/i.test(v.name))
+    ?? voices.find(v => /en-AU/i.test(v.lang))
+    ?? voices.find(v => /en-(GB|US)/i.test(v.lang) && /Daniel|Arthur|Ryan|George|Guy|Oliver|Google UK English Male|Natural/i.test(v.name))
+    ?? voices.find(v => /en-(GB|US)/i.test(v.lang) && /Male/i.test(v.name))
+    ?? voices.find(v => /en-(GB|US)/i.test(v.lang))
     ?? voices.find(v => v.lang.startsWith('en'))
     ?? voices[0]
   );
@@ -204,6 +225,7 @@ export function speakTony(
   } = {},
 ) {
   if (!text.trim()) return;
+  if (songActiveFlag) return; // never talk over a song
   if (captionsOn) {
     const words = text.trim().split(/\s+/).length;
     emitCaption({ text: text.trim(), ms: Math.max(2500, (words * 380) / voiceSpeed + 1200) });
@@ -524,9 +546,9 @@ export const TONY_QUIPS = {
   ]),
 
   awardWinner: (title: string, winnerName: string, statLabel: string) => pickFresh(`award-${title}`, [
-    `The award for ${title} goes to ${winnerName}, with ${statLabel}!`,
-    `Make some noise for ${winnerName}, taking home ${title} — ${statLabel}!`,
-    `And the trophy for ${title} belongs to ${winnerName}! ${statLabel}!`,
+    `The award for ${title} goes to ${winnerName}, achieving ${statLabel}!`,
+    `Make some noise for ${winnerName}, taking home ${title} at ${statLabel}!`,
+    `And the trophy for ${title} belongs to ${winnerName}, achieving ${statLabel}!`,
   ]),
 
   audienceTwist: (kind: 'blind' | 'speedup' | 'hype', from: string) => {
