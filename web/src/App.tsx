@@ -1013,7 +1013,7 @@ export default function App() {
       )}
 
       {turnMsg && (
-        <div className="turn-banner" onClick={() => setTurnMsg('')}>
+        <div className={`turn-banner${showStage || showPlay ? ' in-stage' : ''}`} onClick={() => setTurnMsg('')}>
           <i className="bi bi-mic-fill" /> {turnMsg}
         </div>
       )}

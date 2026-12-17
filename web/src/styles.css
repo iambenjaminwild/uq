@@ -1397,6 +1397,7 @@ html { background: var(--bg); }
   animation: turn-pop .25s ease-out;
 }
 @keyframes turn-pop { from { transform: translate(-50%, -8px); opacity: 0; } }
+.turn-banner.in-stage { top: auto; bottom: calc(var(--topbar-h, 90px) + 18px); }
 
 /* ---------- USDX remote cluster ---------- */
 .remote-cluster {
@@ -5028,7 +5029,7 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   border: 2px solid rgba(255, 255, 255, 0.35);
   transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
-.stage-score-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.stage-score-avatar img, .stage-score-avatar video { width: 100%; height: 100%; object-fit: cover; }
 .stage-score-pill.hitting .stage-score-avatar {
   transform: scale(1.14);
   box-shadow: 0 0 14px var(--pcol, var(--accent));

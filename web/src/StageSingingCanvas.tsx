@@ -725,7 +725,9 @@ export function StageSingingCanvas({
         if (cached) avImg = cached.complete && cached.naturalWidth > 0 ? cached : null;
         else {
           const im = new Image();
-          im.src = singer.avatarUrl;
+          im.src = /\.mp4($|\?)/i.test(singer.avatarUrl)
+            ? singer.avatarUrl.replace(/\.mp4($|\?)/i, '.jpg$1')
+            : singer.avatarUrl;
           avatarImgsRef.current.set(singer.avatarUrl, im);
         }
       }
@@ -1425,7 +1427,9 @@ export function StageSingingCanvas({
                 style={{ '--pcol': sc.color } as React.CSSProperties}
               >
                 <div className={`stage-score-avatar${frameCls}`}>
-                  {singer?.avatarUrl ? (
+                  {singer?.avatarUrl && /\.mp4($|\?)/i.test(singer.avatarUrl) ? (
+                    <video src={singer.avatarUrl} muted autoPlay loop playsInline />
+                  ) : singer?.avatarUrl ? (
                     <img src={singer.avatarUrl} alt={sc.name} />
                   ) : (
                     <span>{singer?.avatar || '🎤'}</span>
