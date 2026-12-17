@@ -90,6 +90,26 @@ export function StageUqLivePhone({ stage, me, myId }: { stage: StageState; me: S
           {myC.points.toLocaleString()} pts{myC.doubled ? ' · ×2' : ''}
         </span>
       )}
+      {me?.vip && (
+        <span className="uqlive-phone-hostctl">
+          <button
+            type="button"
+            className="uqlive-host-btn"
+            title={uq.paused ? 'Resume' : 'Pause'}
+            onClick={() => void act(uq.paused ? 'resume' : 'pause')}
+          >
+            <i className={`bi ${uq.paused ? 'bi-play-fill' : 'bi-pause-fill'}`} />
+          </button>
+          <button
+            type="button"
+            className="uqlive-host-btn"
+            title="End show"
+            onClick={() => void act('end')}
+          >
+            <i className="bi bi-box-arrow-right" />
+          </button>
+        </span>
+      )}
     </div>
   );
 

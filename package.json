@@ -1,6 +1,6 @@
 {
   "name": "usdx-companion",
-  "version": "0.4.24",
+  "version": "0.4.25",
   "private": true,
   "description": "LAN companion app for UltraStar Deluxe: catalog browsing, playlists, voting and party queue",
   "type": "module",

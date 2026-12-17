@@ -396,6 +396,12 @@ export function StageUqLive({ stage, nowMs }: { stage: StageState; nowMs: number
 
   return (
     <main className={`uqlive-root scene-${uq.scene}`}>
+      {uq.paused && (
+        <div className="uqlive-paused">
+          <span className="uqlive-paused-pill">⏸ SHOW PAUSED</span>
+          <span className="uqlive-paused-sub">The host paused the show — it'll resume shortly</span>
+        </div>
+      )}
       {/* show header */}
       <div className="uqlive-brand">
         <span className="uqlive-logo">UQ <em>LIVE!</em></span>

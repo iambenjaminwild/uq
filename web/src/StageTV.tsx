@@ -2236,6 +2236,26 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         })()}
 
         <div className="stage-tv-actions">
+          {stage.phase === 'uqlive' && stage.uqLive?.active && (
+            <>
+              <button
+                type="button"
+                className={`stage-hdr-btn${stage.uqLive.paused ? ' active' : ''}`}
+                title={stage.uqLive.paused ? 'Resume the show' : 'Pause the show'}
+                onClick={() => void api.stageUqLive(stage.uqLive?.paused ? 'resume' : 'pause')}
+              >
+                <i className={`bi ${stage.uqLive.paused ? 'bi-play-fill' : 'bi-pause-fill'}`} /> {stage.uqLive.paused ? 'Resume' : 'Pause'}
+              </button>
+              <button
+                type="button"
+                className="stage-hdr-btn"
+                title="End the show and return to modes"
+                onClick={() => { if (window.confirm('End the UQ LIVE! show and go back to modes?')) void api.stageUqLive('end'); }}
+              >
+                <i className="bi bi-box-arrow-right" /> End Show
+              </button>
+            </>
+          )}
           {stage.phase === 'select' ? null : stage.settings.partyAwardsEnabled && (stage.sessionSongCount ?? 0) > 0 && stage.phase !== 'awards' && stage.phase !== 'menu' && (
             <button
               type="button"

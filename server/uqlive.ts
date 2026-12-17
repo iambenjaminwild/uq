@@ -139,6 +139,10 @@ export interface UqLiveFinale {
 
 export interface UqLiveState {
   active: boolean;
+  /** Host paused the show — timers frozen, deadlines shifted on resume */
+  paused?: boolean;
+  /** epoch ms when paused (for deadline shifting) */
+  pausedAt?: number | null;
   scene: UqLiveScene;
   config: UqLiveConfig;
   contestants: UqLiveContestant[];
@@ -201,7 +205,7 @@ export class UqLiveDirector {
   readonly state: UqLiveState;
   private room: UqLiveRoom;
   private deps: UqLiveDeps;
-  private timers: NodeJS.Timeout[] = [];
+  private timers: { t: NodeJS.Timeout | null; remaining: number; armedAt: number; fn: () => void }[] = [];
   private eventSeq = 0;
   private lastBankruptId: string | null = null;
 
@@ -930,7 +934,7 @@ export class UqLiveDirector {
   }
 
   endShow(): void {
-    this.timers.forEach(t => clearTimeout(t));
+    this.timers.forEach(r => { if (r.t) clearTimeout(r.t); });
     this.timers = [];
     this.state.scene = 'ended';
     this.state.active = false;
@@ -947,9 +951,50 @@ export class UqLiveDirector {
     this.state.lastEvent = { id: ++this.eventSeq, text, tone, kind, vars };
   }
 
+  private armTimer(rec: { t: NodeJS.Timeout | null; remaining: number; armedAt: number; fn: () => void }): void {
+    rec.armedAt = Date.now();
+    rec.t = setTimeout(() => {
+      rec.t = null;
+      if (!this.state.active) { this.timers = this.timers.filter(x => x !== rec); return; }
+      if (this.state.paused) { rec.remaining = 150; return; } // re-armed on resume
+      this.timers = this.timers.filter(x => x !== rec);
+      rec.fn();
+    }, rec.remaining);
+  }
+
   private after(ms: number, fn: () => void): void {
-    const t = setTimeout(() => { if (this.state.active) fn(); }, ms);
-    this.timers.push(t);
+    const rec = { t: null as NodeJS.Timeout | null, remaining: ms, armedAt: 0, fn };
+    this.timers.push(rec);
+    if (!this.state.paused) this.armTimer(rec);
+  }
+
+  /** Freeze the show: pending beats stop, client deadlines shift forward on resume. */
+  setPaused(paused: boolean): UqLiveState {
+    if (!this.state.active || paused === !!this.state.paused) return this.state;
+    const now = Date.now();
+    if (paused) {
+      this.state.paused = true;
+      this.state.pausedAt = now;
+      for (const rec of this.timers) {
+        if (rec.t) {
+          clearTimeout(rec.t);
+          rec.t = null;
+          rec.remaining = Math.max(0, rec.remaining - (now - rec.armedAt));
+        }
+      }
+    } else {
+      const shift = Math.max(0, now - (this.state.pausedAt ?? now));
+      this.state.paused = false;
+      this.state.pausedAt = null;
+      if (this.state.wheel.spinEndsAt) this.state.wheel.spinEndsAt += shift;
+      const qf = this.state.quickfire;
+      if (qf?.answerEndsAt) qf.answerEndsAt += shift;
+      if (qf?.friendEndsAt) qf.friendEndsAt += shift;
+      if (this.state.finale?.voteEndsAt) this.state.finale.voteEndsAt += shift;
+      for (const rec of this.timers) if (!rec.t) this.armTimer(rec);
+    }
+    this.room.emit();
+    return this.state;
   }
 }
 

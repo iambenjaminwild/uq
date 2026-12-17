@@ -10564,3 +10564,23 @@ html.a11y-contrast .stage-mo-label span {
 }
 .stage-qr-toggle:hover { opacity: 1; }
 .stage-qr-alt { font-size: .68rem; opacity: .75; max-width: 240px; }
+
+/* UQ LIVE — paused overlay + host controls */
+.uqlive-paused {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  background: rgba(10, 8, 24, .72); backdrop-filter: blur(6px);
+}
+.uqlive-paused-pill {
+  padding: 12px 34px; border-radius: 999px;
+  background: linear-gradient(135deg, #f59e0b, #ec4899);
+  color: #fff; font-weight: 900; font-size: 1.5rem; letter-spacing: .1em;
+  box-shadow: 0 16px 50px rgba(0,0,0,.5);
+}
+.uqlive-paused-sub { color: rgba(255,255,255,.75); font-weight: 600; }
+.uqlive-phone-hostctl { margin-left: auto; display: inline-flex; gap: 6px; }
+.uqlive-host-btn {
+  width: 30px; height: 30px; border-radius: 8px; border: 1px solid rgba(255,255,255,.25);
+  background: rgba(255,255,255,.12); color: #fff; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}

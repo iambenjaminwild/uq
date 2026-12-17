@@ -5796,6 +5796,8 @@ app.post('/api/stage/uqlive/:action', (req, res) => {
       stageRoom.endUqLive();
       r = { ok: true };
       break;
+    case 'pause': r = dir?.setPaused(true); break;
+    case 'resume': r = dir?.setPaused(false); break;
     case 'config': r = dir?.configure(b.config ?? b); break;
     case 'spin': r = dir?.spin(pid, Number(b.power ?? 0.5)); break;
     case 'target': r = dir?.pickTarget(pid, String(b.targetId ?? '')); break;

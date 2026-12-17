@@ -751,6 +751,7 @@ export interface UqLiveFinale {
 }
 export interface UqLiveState {
   active: boolean;
+  paused?: boolean;
   scene: UqLiveScene;
   config: UqLiveConfig;
   contestants: UqLiveContestant[];
