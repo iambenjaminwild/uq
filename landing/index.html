@@ -51,12 +51,12 @@
     --line: #2d2249;
     --text: #f4f0fd;
     --muted: #a99ecb;
-    --accent: #e0358f;
-    --accent-2: #5b8cff;
+    --accent: #ed29b5;
+    --accent-2: #7100e8;
     --good: #34d399;
     --nav-bg: rgba(12,9,19,.72);
-    --glow: rgba(224,53,143,.15);
-    --glow-2: rgba(91,140,255,.17);
+    --glow: rgba(237,41,181,.16);
+    --glow-2: rgba(122,0,232,.19);
     --shadow: 0 18px 50px rgba(0,0,0,.45);
     --code-bg: #150f20;
     color-scheme: dark;
@@ -70,8 +70,8 @@
     --text: #171021;
     --muted: #5e547d;
     --nav-bg: rgba(250,248,254,.72);
-    --glow: rgba(224,53,143,.08);
-    --glow-2: rgba(91,140,255,.11);
+    --glow: rgba(237,41,181,.09);
+    --glow-2: rgba(122,0,232,.12);
     --shadow: 0 18px 45px rgba(60,30,110,.14);
     --code-bg: #f3eefb;
     color-scheme: light;
@@ -101,7 +101,13 @@
   }
   .site-nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 62px; }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; text-decoration: none; color: var(--text); }
-  .brand img { height: 26px; width: auto; display: block; }
+  .brand .brand-mark {
+    font-weight: 900; font-size: 16px; letter-spacing: .04em; line-height: 1;
+    padding: 7px 12px; color: #fff;
+    background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%);
+    clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
+  }
+  .brand .brand-name { font-weight: 800; letter-spacing: -.01em; }
   .nav-links { display: flex; gap: 18px; align-items: center; }
   .nav-links a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; transition: color .15s; }
   .nav-links a:hover { color: var(--text); }
@@ -158,17 +164,19 @@
   .theme-btn:hover { color: var(--text); border-color: var(--accent); }
 
   .btn {
-    display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; border-radius: 10px;
-    font-weight: 600; font-size: 14px; text-decoration: none;
-    transition: transform .15s, box-shadow .15s, border-color .15s;
+    display: inline-flex; align-items: center; gap: 8px; padding: 11px 22px; border-radius: 0;
+    font-weight: 800; font-size: 13px; letter-spacing: .07em; text-transform: uppercase; text-decoration: none;
+    clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
+    transition: transform .15s, box-shadow .15s, filter .15s;
   }
+  .btn:active { transform: scale(.97); }
   .btn-primary {
-    background: linear-gradient(135deg, var(--accent), var(--accent-2));
-    color: #fff; box-shadow: 0 4px 18px var(--glow);
+    background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%);
+    color: #fff; box-shadow: 0 8px 22px var(--glow);
   }
-  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 8px 26px var(--glow); }
-  .btn-ghost { border: 1px solid var(--line); color: var(--text); }
-  .btn-ghost:hover { border-color: var(--accent); }
+  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 10px 30px var(--glow); filter: brightness(1.06); }
+  .btn-ghost { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--line); }
+  .btn-ghost:hover { box-shadow: inset 0 0 0 1.5px var(--accent); }
 
   /* hero */
   .hero { padding: 88px 0 72px; text-align: center; position: relative; overflow: hidden; }
@@ -180,9 +188,16 @@
     pointer-events: none;
   }
   .hero .wrap { position: relative; }
-  .hero img.logo {
-    height: 108px; width: auto; margin-bottom: 30px;
+  .wordmark { display: flex; flex-direction: column; align-items: center; margin-bottom: 34px; }
+  .wordmark .wm-uq {
+    font-size: clamp(72px, 11vw, 118px); font-weight: 900; letter-spacing: -.03em; line-height: .95;
+    background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
     filter: drop-shadow(0 10px 30px var(--glow));
+  }
+  .wordmark .wm-full {
+    font-size: clamp(11px, 1.6vw, 14px); font-weight: 800; letter-spacing: .46em; text-transform: uppercase;
+    color: var(--muted); margin-top: 10px; padding-left: .46em;
   }
   .hero h1 { font-size: clamp(34px, 5.2vw, 58px); font-weight: 800; letter-spacing: -0.025em; line-height: 1.08; }
   .hero h1 .grad {
@@ -224,9 +239,11 @@
   }
   .card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: var(--shadow), 0 0 0 1px var(--glow-2) inset; }
   .card .icon {
-    width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center;
+    width: 44px; height: 44px; display: grid; place-items: center;
     background: linear-gradient(135deg, var(--glow), var(--glow-2));
-    border: 1px solid var(--line); font-size: 19px; margin-bottom: 16px; color: var(--accent);
+    font-size: 19px; margin-bottom: 16px; color: var(--accent);
+    clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); border-radius: 0;
+    box-shadow: inset 0 0 0 1.5px var(--line);
   }
   [data-theme="light"] .card .icon { color: var(--accent); }
   .card h3 { font-size: 17px; margin-bottom: 8px; }
@@ -272,24 +289,26 @@
   /* quickstart steps */
   .steps { display: grid; gap: 14px; counter-reset: step; }
   .step {
-    display: grid; grid-template-columns: 44px 1fr; gap: 18px; align-items: start;
+    display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 18px; align-items: start;
     border: 1px solid var(--line); border-radius: 16px; padding: 22px;
     background: var(--card);
   }
+  .step > div { min-width: 0; }
   .step .num {
-    width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
-    font-weight: 800; font-size: 17px;
-    background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff;
+    width: 44px; height: 44px; display: grid; place-items: center;
+    font-weight: 900; font-size: 17px;
+    background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%); color: #fff;
+    clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); border-radius: 0;
   }
   .step h3 { font-size: 15.5px; margin-bottom: 4px; }
   .step p { font-size: 13.5px; color: var(--muted); margin-bottom: 10px; }
   .step .sh {
-    display: flex; align-items: center; gap: 10px;
+    display: flex; align-items: center; gap: 10px; min-width: 0;
     background: var(--code-bg); border: 1px solid var(--line); border-radius: 10px;
     padding: 10px 14px; font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 13px;
     overflow-x: auto;
   }
-  .step .sh code { flex: 1; white-space: nowrap; color: var(--text); }
+  .step .sh code { flex: 1; min-width: 0; white-space: nowrap; color: var(--text); }
   .step .sh .copy {
     flex: 0 0 auto; border: none; background: transparent; color: var(--muted);
     font-size: 15px; padding: 2px 6px; border-radius: 6px;
@@ -365,11 +384,14 @@
   @media (max-width: 640px) {
     .nav-links a:not(.btn) { display: none; }
     .hero { padding: 56px 0 44px; }
-    .hero img.logo { height: 84px; }
+    .wordmark { margin-bottom: 26px; }
     section { padding: 48px 0; }
     .shots img { height: 320px; }
-    .step { grid-template-columns: 38px 1fr; padding: 18px; }
+    .step { grid-template-columns: 38px minmax(0, 1fr); padding: 18px; }
     .step .num { width: 38px; height: 38px; }
+    .step .sh { font-size: 12px; padding: 9px 12px; }
+    footer .wrap { flex-direction: column; align-items: flex-start; }
+    footer a { margin-left: 0; margin-right: 14px; }
   }
 </style>
 </head>
@@ -377,7 +399,7 @@
 
 <nav class="site-nav">
   <div class="wrap">
-    <a class="brand" href="/uq/"><img class="logo-img" src="logo.png" alt="UltraQueue" style="height:30px"></a>
+    <a class="brand" href="/uq/"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
     <div class="nav-links">
       <a href="#stage">UQ Stage</a>
       <a href="#usdx-download">Download USDX</a>
@@ -412,7 +434,7 @@
 
 <header class="hero">
   <div class="wrap">
-    <img class="logo logo-img" src="logo.png" alt="UltraQueue">
+    <div class="wordmark" aria-label="UltraQueue"><span class="wm-uq">UQ</span><span class="wm-full">UltraQueue</span></div>
     <h1>Your karaoke party,<br>on <span class="grad">every phone</span>.</h1>
     <p class="sub">
       UltraQueue is a self-hosted karaoke party system and UltraStar Deluxe companion —
@@ -780,10 +802,8 @@
   function apply(theme) {
     if (theme === 'light') {
       root.setAttribute('data-theme', 'light'); icon.className = 'bi bi-sun-fill';
-      document.querySelectorAll('.logo-img').forEach(i => i.src = 'logo-light.png');
     } else {
       root.removeAttribute('data-theme'); icon.className = 'bi bi-moon-fill';
-      document.querySelectorAll('.logo-img').forEach(i => i.src = 'logo.png');
     }
   }
   apply(stored || (prefersDark.matches ? 'dark' : 'light'));

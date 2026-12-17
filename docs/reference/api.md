@@ -67,14 +67,18 @@ PIN-gated routes return `401`/`403` without a valid `x-host-pin` header.
 
 ## UQ Stage (Browser Karaoke Engine)
 
-Socket.IO events: `stage:state`, `stage:pitch` (~35Hz wireless phone mic pitch frames), `stage:live` (synced lyrics & scores), `stage:carousel`, `stage:control`, and `stage:react`.
+Socket.IO events: `stage:state`, `stage:pitch` (~35Hz wireless phone mic pitch frames), `stage:live` (synced lyrics & scores), `stage:carousel`, `stage:control`, `stage:react`, and `stage:mic-request` (phone asks the TV to pause & open USB-mic assignment).
 
 | Route | Notes |
 |---|---|
 | `GET /api/stage` · `POST /api/stage/{open,reset}` | Current room snapshot, open TV session, reset room / new 4-letter code |
 | `GET /api/stage/qr.png` | Dynamic PNG QR pointing straight to `/#play?code=XXXX` |
-| `POST /api/stage/{join,leave}` · `PATCH /api/stage/players/:id` | Join with room code + color + `micMode` (`phone`/`tv-1`/`tv-2`/`none`), Ready toggle, VIP handoff |
-| `POST /api/stage/{mode,phase,carousel}` | Switch mode (`karaoke`/`duets`/`duel`/`battle`) & difficulty, phase transitions, live phone-to-TV carousel mirror |
+| `POST /api/stage/{join,leave}` · `PATCH /api/stage/players/:id` | Join with room code + color + `micMode` (`phone`/`tv-1`…`tv-4`/`none`), Ready toggle, VIP handoff; patch `name`, `avatar`, `avatarUrl` (incl. animated `.mp4`), `avatarFrame`, `color`, `micMode`, `ready`, `vip` |
+| `POST /api/stage/ensure-singers` | Seed Manual-Mode USB-mic pseudo-players — `{ mics: 1–4 }` (legacy `mic2: true` also accepted) |
+| `POST /api/stage/uq-bots` | Seed UQ LIVE! computer contestants — `{ bots: [{ name, avatar, avatarUrl }] }` (replaces existing `bot-*` players; pruned when leaving show phases) |
+| `POST /api/stage/uqlive/{action}` | Game-show director: `start` `{config:{length}}`, `end`, `config`, `spin` `{playerId,power}`, `target`, `buzz`, `answer`, `lifeline`, `audience-vote`, `jackpot-vote`, `award` |
+| `GET /api/stage/uqlive/bumpers` · `GET /api/stage/uqlive/bumper/:file` | Which optional show-bumper clips exist; streams a clip |
+| `POST /api/stage/{mode,phase,carousel}` | Switch mode (`karaoke`/`duets`/`duel`/`battle`/`minigames`/`uqlive`) & difficulty, phase transitions, live phone-to-TV carousel mirror |
 | `POST /api/stage/{start,pause,finish}` | Launch 3-2-1 countdown & singing, pause/resume, finish & persist USDX-scale scores into unified UQ leaderboards |
 | `POST /api/stage/battle/{start,vote,resolve}` | Launch 2–3 song audience vote showdown (auto-picks random playable songs if omitted), cast votes, early lock/resolve |
 | `POST /api/stage/tournament/{create,select-match,start-match,clear}` | Create 2–8 player elimination bracket with automatic BYEs, pick/launch matches, auto-advance winners & crown champion |

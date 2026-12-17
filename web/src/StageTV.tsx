@@ -340,6 +340,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [uqCastStep, setUqCastStep] = useState(0);
   const [uqCastPicks, setUqCastPicks] = useState<Map<string, string>>(new Map());
   const [uqCastCheer, setUqCastCheer] = useState<{ charId: string } | null>(null);
+  const [uqCastReview, setUqCastReview] = useState(false);
+  const [uqCastBots, setUqCastBots] = useState<{ name: string; avatar: string; avatarUrl: string | null }[]>([]);
   const uqCastPatchRef = useRef<Promise<unknown>[]>([]);
   const uqCastOrigRef = useRef<{ id: string; avatar?: string; avatarUrl: string | null }[]>([]);
   const countdownStartRef = useRef<number | null>(null);
@@ -1221,7 +1223,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
   // Manual (USB mic) mode: games that need a phone can't run unless someone actually joined on one
   const manualMode = stage?.playStyle === 'manual';
-  const hasPhones = (stage?.players ?? []).some(p => !p.id.startsWith('tv-p'));
+  const hasPhones = (stage?.players ?? []).some(p => !p.id.startsWith('tv-p') && !p.id.startsWith('bot-'));
   const phoneLocked = (id: StageMode) => manualMode && !hasPhones && (id === 'battle' || id === 'uqlive');
   const mgPhoneLocked = (kind: StageMiniGameKind) => manualMode && !hasPhones && kind === 'trivia';
 
@@ -1843,7 +1845,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       window.setTimeout(() => setMicToast(''), 5000);
     }
   };
-  const uqCastQueue = (stage?.players ?? []).filter(p => p.role !== 'audience');
+  const uqCastQueue = (stage?.players ?? []).filter(p => p.role !== 'audience' && !p.id.startsWith('bot-'));
   const uqCastTaken = new Set(uqCastPicks.values());
   const uqCastPlayer = uqCastQueue[uqCastStep] ?? null;
   // A player who already rocks a UQ LIVE! character avatar gets it pre-focused
@@ -1866,6 +1868,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     setUqCastFocus(castStartFocus(uqCastQueue[0], new Set()));
     setUqCastPicks(new Map());
     setUqCastCheer(null);
+    setUqCastReview(false);
+    setUqCastBots([]);
     uqCastPatchRef.current = [];
     uqCastOrigRef.current = uqCastQueue.map(p => ({ id: p.id, avatar: p.avatar, avatarUrl: p.avatarUrl ?? null }));
     lastCastIntroRef.current = -1;
@@ -1881,14 +1885,35 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   };
 
   const finishUqCast = () => {
+    // Cast confirmed → review screen (meet the cast + optional computer players)
+    setUqCastReview(true);
+    setUqCastBots([]);
+    speakTony('And there you have it — your cast! Add computer players or start the show!', 'hype');
+  };
+
+  const addUqBot = () => {
+    // Picked ids are char ids ('mia'); bot slots store the video URL — normalise both to ids
+    const used = new Set([...uqCastPicks.values(), ...uqCastBots.map(b => UQ_CHARACTERS.find(c => c.video === b.avatarUrl)?.id ?? b.name)]);
+    const free = UQ_CHARACTERS.filter(c => !used.has(c.id));
+    if (!free.length) return;
+    const c = free[Math.floor(Math.random() * free.length)];
+    setUqCastBots(bs => [...bs, { name: c.name, avatar: c.emoji, avatarUrl: c.video }]);
+  };
+  const removeUqBot = (i: number) => setUqCastBots(bs => bs.filter((_, x) => x !== i));
+
+  const launchFromReview = () => {
     setUqCastOpen(false);
-    void Promise.allSettled(uqCastPatchRef.current).then(() => void launchUqShow());
+    setUqCastReview(false);
+    const seeds = uqCastBots.length ? api.stageUqBots(uqCastBots) : Promise.resolve(null);
+    void Promise.allSettled([...uqCastPatchRef.current, seeds]).then(() => void launchUqShow());
   };
 
   // Back out of casting — restores any avatars already claimed and returns to the preview
   const cancelUqCast = () => {
     setUqCastOpen(false);
     setUqCastCheer(null);
+    setUqCastReview(false);
+    setUqCastBots([]);
     const restores = uqCastOrigRef.current
       .filter(o => uqCastPicks.has(o.id))
       .map(o => api.stagePlayer(o.id, { avatarUrl: o.avatarUrl, avatar: o.avatar }));
@@ -1964,6 +1989,11 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     });
     const onKey = (e: KeyboardEvent) => {
       if (uqCastCheer) { e.preventDefault(); return; }
+      if (uqCastReview) {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelUqCast(); }
+        else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); launchFromReview(); }
+        return;
+      }
       if (e.key === 'ArrowRight') { step(1); playUiTick('move'); }
       else if (e.key === 'ArrowLeft') { step(-1); playUiTick('move'); }
       else if (e.key === 'Enter') confirmUqCast();
@@ -1974,7 +2004,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [uqCastOpen, uqCastCheer, uqCastPicks, uqCastPlayer, uqCastFocus, uqCastStep]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [uqCastOpen, uqCastCheer, uqCastPicks, uqCastPlayer, uqCastFocus, uqCastStep, uqCastReview, uqCastBots]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const enterMode = (mode: StageMode) => {
     if (phoneLocked(mode)) return;
@@ -2689,6 +2719,56 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                         </button>
                       </header>
 
+                      {uqCastReview ? (
+                        <div className="uqcast-review">
+                          <div className="uqcast-review-head">
+                            <div className="stage-eyebrow">CASTING COMPLETE</div>
+                            <h1>Meet your <em>cast!</em></h1>
+                            <p>Fill the empty seats with computer players, or start the show.</p>
+                          </div>
+                          <div className="uqcast-review-grid">
+                            {uqCastQueue.map(pl => {
+                              const cid = uqCastPicks.get(pl.id);
+                              const ch = cid ? UQ_CHARACTERS.find(c => c.id === cid) : null;
+                              return (
+                                <div key={pl.id} className="uqcast-review-card" style={{ '--mcol': ch?.accent ?? '#7900e8' } as React.CSSProperties}>
+                                  <div className="uqcast-review-av">
+                                    {ch
+                                      ? <video src={ch.video} poster={ch.poster} muted loop autoPlay playsInline />
+                                      : <StageAvatar name={pl.name} avatar={pl.avatar} avatarUrl={pl.avatarUrl} avatarFrame={pl.avatarFrame} size="lg" />}
+                                  </div>
+                                  <strong>{pl.name}</strong>
+                                  <span>{ch ? `as ${ch.name} ${ch.species}` : 'as themselves'}</span>
+                                </div>
+                              );
+                            })}
+                            {uqCastBots.map((b, i) => {
+                              const ch = UQ_CHARACTERS.find(c => c.video === b.avatarUrl);
+                              return (
+                                <div key={`bot-${i}`} className="uqcast-review-card bot" style={{ '--mcol': ch?.accent ?? '#7900e8' } as React.CSSProperties}>
+                                  <div className="uqcast-review-av">
+                                    {b.avatarUrl ? <video src={b.avatarUrl} muted loop autoPlay playsInline /> : <span className="uqcast-review-botemoji">{b.avatar}</span>}
+                                  </div>
+                                  <strong>{b.name}</strong>
+                                  <span>🤖 COMPUTER</span>
+                                  <button type="button" className="uqcast-bot-x" onClick={() => removeUqBot(i)} title="Remove computer player"><i className="bi bi-x-lg" /></button>
+                                </div>
+                              );
+                            })}
+                            {uqCastQueue.length + uqCastBots.length < 4 && (
+                              <button type="button" className="uqcast-addbot" onClick={addUqBot}>
+                                <i className="bi bi-robot" />
+                                <strong>+ COMPUTER PLAYER</strong>
+                                <span>{4 - uqCastQueue.length - uqCastBots.length} seat{4 - uqCastQueue.length - uqCastBots.length === 1 ? '' : 's'} open</span>
+                              </button>
+                            )}
+                          </div>
+                          <button type="button" className="uqcast-confirm uqcast-start" onClick={launchFromReview}>
+                            <i className="bi bi-play-fill" /> Start the Show — {uqCastQueue.length + uqCastBots.length} contestants!
+                          </button>
+                        </div>
+                      ) : (
+                      <>
                       <div className="uqcast-stage">
                         <div className="uqcast-hero" key={focusCh?.id ?? 'random'}>
                           {focusCh ? (
@@ -2767,6 +2847,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                           );
                         })}
                       </div>
+                      </>
+                      )}
 
                       {uqCastCheer && (() => {
                         const ch = UQ_CHARACTERS.find(c => c.id === uqCastCheer.charId);

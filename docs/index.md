@@ -11,7 +11,7 @@ Think Jackbox-style onboarding for your karaoke nights.
 
 - **UQ Stage — built-in Jackbox karaoke engine** — open `/#stage` on any TV
   and join from phones at `/#play` with a 4-letter room code & QR (or use
-  **Manual USB Mic Mode** with removable mic slots). Hosted by **Tony Treble**
+  **Manual USB Mic Mode** with 1–4 assignable USB mic slots). Hosted by **Tony Treble**
   (ElevenLabs natural voice + Web Speech fallback) over a generative
   **royalty-free intro music** loop, with **wireless phone mics** (iOS boost),
   **TV USB / SingStar L+R mics**, a **5-second TV Calibration Wizard**, 60fps
@@ -19,6 +19,8 @@ Think Jackbox-style onboarding for your karaoke nights.
   crowd-voted
   **Song Battles**, **Tournament Brackets**, **5 Party Mini-Games** (6-format
   Music Trivia Blitz, Finish the Lyric, Medley Blitz, Pass the Mic, Blind Bars),
+  the **UQ LIVE! game show** (Casting Call character select, prize wheel,
+  lifelines, computer contestants & Sing for the Jackpot),
   **Live Audience Party Twists**, and an **End-of-Night Party Awards & Recap**
   ceremony. See [UQ Stage](guide/stage.md).
 - **Song library on every phone** — browse, search and filter your whole USDX

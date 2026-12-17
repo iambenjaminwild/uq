@@ -948,6 +948,25 @@ export class StageRoom {
     return this.snapshot();
   }
 
+  /** UQ LIVE! computer players — seeded from the cast-review screen (replaces any existing bots). */
+  setUqBots(bots: { name?: string; avatar?: string; avatarUrl?: string | null }[] | undefined): StageState {
+    const now = Date.now();
+    this.state.players = this.state.players.filter(p => !p.id.startsWith('bot-'));
+    for (const [i, b] of (Array.isArray(bots) ? bots : []).slice(0, 4).entries()) {
+      this.state.players.push({
+        id: `bot-${i + 1}`,
+        name: (b?.name || `CPU ${i + 1}`).slice(0, 40),
+        color: PLAYER_COLORS[(3 + i) % PLAYER_COLORS.length],
+        avatar: b?.avatar || '🤖', avatarUrl: b?.avatarUrl ?? null, avatarFrame: 'none' as const,
+        role: 'player' as const, vip: false, ready: true,
+        micMode: 'none' as const, joinedAt: now, lastSeen: now,
+      });
+    }
+    this.uqLiveDir?.onRosterChanged();
+    this.emit();
+    return this.snapshot();
+  }
+
   updateSettings(patch: Partial<StageSettings> | any): StageState {
     if (patch.modeOptions) this.state.settings.modeOptions = mergeModeOptions(this.state.settings.modeOptions, patch.modeOptions);
     const inPlay = this.state.phase === 'singing' || this.state.phase === 'countdown';
@@ -1213,6 +1232,10 @@ export class StageRoom {
     this.clearBattleTimers();
     if (phase === 'intro') this.state.introSeen = true;
     this.state.phase = phase;
+    // UQ LIVE! computer players only exist for a show — drop them when we leave show space
+    if (phase === 'menu' || phase === 'lobby' || phase === 'mode-select') {
+      this.state.players = this.state.players.filter(p => !p.id.startsWith('bot-'));
+    }
     if (phase !== 'battle-vote') {
       this.state.battleVote = null;
     }

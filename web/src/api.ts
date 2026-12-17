@@ -1248,6 +1248,8 @@ export const api = {
     req<{ ok: boolean; player: StagePlayer; seatKey?: string; overflowReason?: 'full' | 'in-progress' | null; state: StageState; uqPlayer?: Player | null }>('POST', '/api/stage/join', body),
   stageLeave: (playerId: string) => req<StageState>('POST', '/api/stage/leave', { playerId }),
   stageEnsureSingers: (opts?: { mics?: number }) => req<StageState>('POST', '/api/stage/ensure-singers', { mics: opts?.mics ?? 2 }),
+  stageUqBots: (bots: { name: string; avatar: string; avatarUrl: string | null }[]) =>
+    req<StageState>('POST', '/api/stage/uq-bots', { bots }),
   stagePlayerRole: (playerId: string, role: StagePlayerRole) =>
     req<StageState>('POST', `/api/stage/players/${encodeURIComponent(playerId)}/role`, { role }),
   stagePlayer: (playerId: string, patch: { ready?: boolean; micMode?: StageMicMode; color?: string; avatar?: string; avatarUrl?: string | null; vip?: boolean; name?: string; avatarFrame?: string }) =>

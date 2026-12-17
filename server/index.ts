@@ -5352,6 +5352,10 @@ app.post('/api/stage/ensure-singers', (req, res) => {
   res.json(stageRoom.ensureLocalSingers(mics));
 });
 
+app.post('/api/stage/uq-bots', (req, res) => {
+  res.json(stageRoom.setUqBots(req.body?.bots));
+});
+
 app.post('/api/stage/leave', (req, res) => {
   res.json(stageRoom.leave(String(req.body?.playerId ?? '')));
 });

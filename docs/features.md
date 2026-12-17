@@ -63,6 +63,7 @@ and the **patched build** from `tools/usdx-patch`.
 | UQ Stage — wireless phone mics, TV USB/SingStar mics & 5s Calibration | — | — | Browser YIN pitch streaming, iOS boost, stereo L+R split, 5s clap sync wizard |
 | UQ Stage — Duets, 1v1 Pitch Duels, Song Battles & Brackets | — | — | Crowd song vote showdowns + 2–8 player elimination brackets |
 | UQ Stage — 5 Party Mini-Games | — | — | 6-Format Music Trivia Blitz, Finish the Lyric, Medley Blitz, Pass the Mic, Blind Bars |
+| UQ Stage — UQ LIVE! game show | — | — | Tony-hosted prize wheel, Casting Call character select (7 characters + Random), single-player + computer contestants, lifelines & Sing for the Jackpot finale |
 | UQ Stage — Live Audience Party Twists & End-of-Night Party Awards | — | — | 10s Blind Bars / Speed-Up / Confetti Hype + 6-award Tony Treble ceremony |
 | UQ Stage — Persistent Career Stats, Badges, Avatar Frames & Records | — | — | Lifetime stats, 10 badges, 6 avatar frames, *"Beat Record!"* TV callouts |
 | UQ Stage — Mid-Song Surprises & Secret Missions | — | — | Golden Rush, Lyrics Vanish, Blind Bars, Speed-Up; private phone missions revealed for party points |

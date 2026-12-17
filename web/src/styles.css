@@ -10332,3 +10332,58 @@ html.a11y-contrast .stage-mo-label span {
 @keyframes stageBackdropOut { to { opacity: 0; } }
 .stage-sheet.closing { animation: stageSheetOut .24s ease-in forwards; }
 .stage-sheet-backdrop.closing { animation: stageBackdropOut .24s ease forwards; }
+
+/* ---------- UQ LIVE! cast review + computer players ---------- */
+.uqcast-review {
+  flex: 1; min-height: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 22px; padding: 16px 4vw;
+}
+.uqcast-review-head { text-align: center; }
+.uqcast-review-head h1 {
+  margin: 6px 0 4px; font-size: clamp(1.8rem, 4vw, 3rem); font-weight: 900; color: #260a3d;
+}
+.uqcast-review-head h1 em { font-style: italic; color: #7c3aed; }
+.uqcast-review-head p { margin: 0; color: #584d78; font-size: .95rem; }
+.uqcast-review-grid {
+  display: flex; gap: 16px; flex-wrap: wrap; justify-content: center;
+  max-width: 900px;
+}
+.uqcast-review-card {
+  position: relative; width: 150px;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 14px 10px 12px; border-radius: 20px; text-align: center;
+  background: rgba(255,255,255,.82); backdrop-filter: blur(8px);
+  border: 2px solid var(--mcol, #7900e8);
+  box-shadow: 0 10px 28px rgba(38,10,61,.12);
+}
+.uqcast-review-card.bot { border-style: dashed; }
+.uqcast-review-av {
+  width: 84px; height: 84px; border-radius: 50%; overflow: hidden;
+  background: #f1e6fd; display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mcol, #7900e8) 40%, transparent);
+}
+.uqcast-review-av video { width: 100%; height: 100%; object-fit: cover; object-position: center 10%; transform: scale(1.6); transform-origin: center 10%; }
+.uqcast-review-av img { width: 100%; height: 100%; object-fit: cover; }
+.uqcast-review-botemoji { font-size: 2.2rem; }
+.uqcast-review-card strong { font-size: .95rem; font-weight: 900; color: #260a3d; }
+.uqcast-review-card span { font-size: .7rem; font-weight: 700; color: #806d91; }
+.uqcast-bot-x {
+  position: absolute; top: 8px; right: 8px;
+  width: 24px; height: 24px; border-radius: 50%; border: none; cursor: pointer;
+  background: rgba(38,10,61,.12); color: #584d78; font-size: .65rem;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.uqcast-bot-x:hover { background: #e11d48; color: #fff; }
+.uqcast-addbot {
+  width: 150px; min-height: 160px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  border-radius: 20px; border: 2px dashed rgba(121,0,232,.5);
+  background: rgba(255,255,255,.55); color: #5b21b6;
+  transition: transform .15s ease, border-color .15s ease;
+}
+.uqcast-addbot:hover { transform: translateY(-3px); border-color: #7900e8; background: #fff; }
+.uqcast-addbot i { font-size: 1.8rem; }
+.uqcast-addbot strong { font-size: .78rem; font-weight: 900; letter-spacing: .04em; }
+.uqcast-addbot span { font-size: .68rem; color: #806d91; }
+.uqcast-start { font-size: 1.1rem; padding: 16px 38px; }

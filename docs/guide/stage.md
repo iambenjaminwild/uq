@@ -23,11 +23,14 @@ Guests scan the TV's QR code or open `/#play` and enter the room code. The phone
   <img src="../../screenshots/stage-phone-spotle.jpg" alt="Typing a Spotle artist guess with library suggestions" width="150">
 </p>
 
-- **Join** — room code, name, avatar or photo, colour, and how you'll sing (Phone Mic, TV Mic 1/2, or Audience). Joining mid-song drops you into the Audience until a seat opens.
-- **Lobby** — tap when ready, move between seats and the audience, check your career stats, and test your phone mic.
+- **Join** — a 3-step wizard: room code + name, then **pick your look** (animated UQ LIVE! characters, UQ emoji avatars, Take Photo with the front camera, **Draw Yourself** — a full draw studio with pen-thickness slider, eraser, 16-colour palette & selectable canvas backgrounds — or Upload, or "Skip — pick one for me"), then **mic confirm** (Phone Mic, TV USB Mic 1–4, or Audience). Joining mid-song drops you into the Audience until a seat opens.
+- **Player bar** — once joined, a persistent bar sits at the bottom of the phone: tap it or **swipe up** to slide open **My Profile** (avatar, name, career stats, badges) with a collapsible Edit section — unified avatar carousel, photo/upload/draw pickers, avatar frames and rename. **Swipe down** (or the ✕) to close.
+- **Mission bar** — when a secret mission is dealt, a black bar appears above the player bar showing your active mission (during songs too); tap it for the full mission sheet — active, completed and failed.
+- **Lobby** — tap when ready, move between seats and the audience, and test your phone mic.
 - **On stage** — while you're singing, your phone shows a big mic badge that fills and bounces with your voice, your private streak flame, vibration buzzes when you hit a new streak tier or a golden note, and a "you're on fire" toast nobody else sees.
 - **Singing** — singers see their private secret mission and the live wireless mic; the audience gets cheers, **Call It** picks and party twists.
 - **Results** — scores, mission rewards, and the next-song, Sing Again and Party Awards buttons. **Share my score** generates a podium scorecard PNG (rank, points, streak, song + date) that shares straight to photos/apps or downloads as a fallback. While results play, the next queued song's audio and chart preload in the background so the countdown doesn't stall.
+- **Stage closed?** — if the TV closes the Stage, every joined phone is returned to the join screen with a "stage was closed" notice instead of sitting on a dead controller.
 - **Mini-games** — answer trivia, type Spotle guesses with suggestions from your library, and vote.
 
 ---
@@ -37,12 +40,12 @@ Guests scan the TV's QR code or open `/#play` and enter the room code. The phone
 1. **Open the TV Stage** — On a TV, tablet, or desktop, tap the **TV icon** in the UltraQueue top bar (hidden on phones), open **Settings → UQ Stage → Open in New Window**, or navigate to `http://<your-host>:8484/#stage`. Screen Wake Lock automatically keeps the display awake while singing.
 2. **Choose Play Style**:
    - **Sing Now** — Full UQ Stage party experience with phones joining via QR code / room code for wireless mics, song browsing, UQ Queue access, voting, and audience twists.
-   - **Manual Mode** — Plugged-in USB microphones only, no phones required! Opens a confirm-setup screen where you assign Mic 1 / Mic 2 (or remove empty mic slots), then jumps straight into Mode & Song Select.
+   - **Manual Mode** — Plugged-in USB microphones only, no phones required! Opens a confirm-setup screen starting with **one singer** — tap **Add another singer** to grow up to **4 USB mic slots** (or remove extras). If no USB mic is plugged in a **"No USB microphone detected"** notice shows, and plugging one in hot-detects it instantly. Then jumps straight into Mode & Song Select.
    - **Stage Settings** — Clean grouped modal (**Show & Host**, **Party Features & Audience Twists**, **Audio & Mic Sync**) to configure Tony Treble, Opening Intro Video, Game Mode Voting, Party Awards, Audience Twists, USB Mic Monitoring, Song Select Audio Previews, and the **5-Second TV Calibration Wizard**.
    - **Leave the Stage** — Closes the active stage session and returns to UltraQueue.
 3. **Join from Phones** — Guests scan the QR code on the TV or tap the prominent **LIVE STAGE** banner in UltraQueue, pick their name, colour, **emoji avatar or uploaded photo**, and microphone mode:
    - **Phone Mic** — Sing directly into your phone! Includes an iOS-boosted vocal conditioning chain (High-Pass filter + Gain boost + Compressor), live Mic Boost / Noise Gate / Latency sliders, and a live Flat / On-Pitch / Sharp guide.
-   - **TV Mic 1 / TV Mic 2** — Use USB microphones or a **SingStar stereo L+R adapter** plugged into the TV/PC. Plugging in a USB mic automatically surfaces the setup drawer, with **Live Monitor** and **Play Test Feedback** (also triggerable right from a player's phone). USB mic slots only appear in the lobby once a mic is set up, and each slot can be removed straight from its lobby card.
+   - **TV Mic 1–4** — Use USB microphones or a **SingStar stereo L+R adapter** plugged into the TV/PC. Picking a TV mic slot on your phone **pauses whatever the stage is doing** (even mid-song) and pops the mic-assignment screen on the TV so the host can hand you the right mic. Plugging in a USB mic automatically surfaces the setup drawer, with **Live Monitor** and **Play Test Feedback** (also triggerable right from a player's phone). Each slot can be removed straight from its lobby card.
    - **Audience** — Join without a microphone to vote in Mode/Song Battles, cheer with floating emoji reactions, trigger optional **Live Audience Party Twists**, and follow synced lyrics and scores live.
 
 ---
@@ -72,7 +75,7 @@ Open **Stage Settings → Audio & Mic Sync → Calibrate (5s)** to run an intera
      - **⚡ Medley Blitz** — Instant 4-song, 30-second-per-chorus mashup back-to-back with rapid-fire singer swaps every track.
      - **🔥 Hot Potato: Pass the Mic** — Vocal relay that rotates the spotlight & active mic to the next player every 16 seconds mid-song with live alerts and Tony Treble callouts.
      - **🙈 Blind Bars** — Periodically fades out the pitch guide bars mid-song so singers must rely on pitch memory while lyrics keep scrolling.
-   - **🎬 UQ LIVE!** — A full game show hosted by Tony Treble: contestants take turns **spinning a prize wheel by swiping up on their phone** (a harder swipe = a longer spin). The 12-segment wheel can land on **SING-OFF, DUEL, DUET, TRIVIA, MINI-GAME, QUICK FIRE** (phones become buzzers — first server-stamped buzz answers), plus show events: **DOUBLE POINTS, BANKRUPT, STEAL, TONY'S CHOICE, JACKPOT** and **MYSTERY**. Quick-fire contestants get one-use **lifelines** — **50:50**, **Ask the Audience** (audience phones vote live) and **Phone a Friend** (a teammate gets a 10-second private look). Scores live on a separate show board — Bankrupt can only take points earned that turn and never twice in a row. When the spins run out, the leader faces **SING FOR THE JACKPOT**: the crowd votes a target accuracy (65% → 95%), pitch bars are hidden during the performance, then dramatically revealed — win or lose, the leader stays champion. Pick Short (4 spins), Standard (8) or Extended (12) on the mode card.
+   - **🎬 UQ LIVE!** — A full game show hosted by Tony Treble: contestants take turns **spinning a prize wheel by swiping up on their phone** (a harder swipe = a longer spin). The 12-segment wheel can land on **SING-OFF, DUEL, DUET, TRIVIA, MINI-GAME, QUICK FIRE** (phones become buzzers — first server-stamped buzz answers), plus show events: **DOUBLE POINTS, BANKRUPT, STEAL, TONY'S CHOICE, JACKPOT** and **MYSTERY**. Quick-fire contestants get one-use **lifelines** — **50:50**, **Ask the Audience** (audience phones vote live) and **Phone a Friend** (a teammate gets a 10-second private look). Scores live on a separate show board — Bankrupt can only take points earned that turn and never twice in a row. When the spins run out, the leader faces **SING FOR THE JACKPOT**: the crowd votes a target accuracy (65% → 95%), pitch bars are hidden during the performance, then dramatically revealed — win or lose, the leader stays champion. Pick Short (4 spins), Standard (8) or Extended (12) on the mode card. See [UQ LIVE! — The Game Show](#uq-live-the-game-show) below for the Casting Call, the cast of characters, and playing with computer contestants.
 
 <p align="center">
   <img src="../../screenshots/stage-tv-modes.jpg" alt="Game mode select: Solos, Duets, 1v1 Pitch Duel, Song Battles and Party Mini-Games" width="420">
@@ -82,6 +85,34 @@ Open **Stage Settings → Audio & Mic Sync → Calibrate (5s)** to run an intera
   <img src="../../screenshots/stage-tv-spotle-reveal.jpg" alt="Spotle reveal with every guess marked right or wrong" width="420">
   <img src="../../screenshots/stage-phone-spotle.jpg" alt="Typing an artist guess with library suggestions" width="140">
 </p>
+
+---
+
+## UQ LIVE! — The Game Show
+
+UQ LIVE! opens with the **Casting Call** — a full-screen character-select where every contestant picks the persona that represents them for the whole show:
+
+- All **seven characters** appear in a carousel of looping idle animations over the show's stage backdrop — highlight one and it enlarges while its name, title, personality quote and role slide into the bio panel. Tony introduces each highlighted character with a short voice line.
+- Contestants take turns (`Contestant 2 of 4 — Alex, choose your character!`); picked characters lock with a **TAKEN** tag and are skipped by the arrows. **Random** is always available as a mystery pick.
+- Confirming plays the character's **signature-move celebration**, and their animated idle loop becomes that player's avatar on podiums, contestant chips and the champion screen.
+- **Keep your character** — if a player already rocks a UQ LIVE! character as their avatar, the carousel opens focused on *them* with a **YOUR PICK** badge and a "Keep \<name\>!" confirm; they can lock it in or switch.
+- **Back** / remote-BACK cancels casting and restores any pre-picked avatars; **Skip casting** jumps straight into the show.
+
+After casting, a **contestant review screen** shows the locked-in cast. UQ LIVE! can run **single-player** — the review screen offers **+ COMPUTER PLAYER** slots up to a maximum of four contestants (1 human → up to 3 bots, 2 humans → 2 bots, and so on). Computer contestants each take a free character's identity, appear on the podium like any player, and take their spins — partner-based wheel segments (Duel, Duet, Steal) are skipped automatically when a show is too small to support them.
+
+### Meet the cast
+
+| Character | Role | Personality | Signature move |
+|---|---|---|---|
+| 🦁 **Tony the Lion** | The Show Host | Confident, funny, charismatic — the main presenter and personality of UQ LIVE! | Microphone gesture, confident wave and a cheeky wink |
+| 🐨 **Kiki the Koala** | Game Mixer | Playful, relaxed, mischievous — introduces mini-games and game challenges | Headphone adjustment, peace sign and a playful dance |
+| 🐧 **Pip the Penguin** | Hype Captain | Excitable, enthusiastic, energetic — celebrations, hype moments and bonus rounds | Flapping wings, jumping and cheering |
+| 🦊 **Riley the Fox** | Quiz Genius | Intelligent, curious, clever — trivia, questions and brain-teasing challenges | Adjusts glasses, taps tablet and gives a knowing smile |
+| 🐼 **Bao the Panda** | Team Player | Calm, supportive, confident — team challenges, duets and cooperative games | Crossed arms, nod and thumbs-up |
+| 🐰 **Mia the Rabbit** | Crowd Cheerleader | Bubbly, friendly, encouraging — audience voting, crowd participation and celebrations | Big wave, happy jump and cheering |
+| 🐢 **Toby the Turtle** | Clutch Comeback | Determined, funny, resilient — comebacks, surprise wins and underdog moments | Confident thumbs-up and a little victory fist pump |
+
+Tony carries a special **HOST** designation but is selectable like everyone else. The seven characters are also available as animated avatars in the phone profile editor and join wizard — see [UQ LIVE! assets](uqlive-assets.md) for the optional show bumpers.
 
 ---
 

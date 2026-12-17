@@ -179,8 +179,11 @@ const SPIN_BASE_MS = 3800;
 const SPIN_POWER_MS = 2600;
 const RESULT_HOLD_MS = 4200;
 const QUICKFIRE_ANSWER_MS = 9000;
+const QUICKFIRE_BUZZ_MS = 13000;
 const FRIEND_HELP_MS = 10000;
 const FINALE_VOTE_MS = 15000;
+/** Fallback for a human who goes AFK while the show waits on their pick */
+const HUMAN_PICK_FALLBACK_MS = 20000;
 
 const PTS = {
   singWin: 500,
@@ -234,7 +237,7 @@ export class UqLiveDirector {
   /** Build contestants from the room's active (non-audience) players. */
   open(players: StagePlayer[]): { ok: true } | { ok: false; error: string } {
     const roster = players.filter(p => p.role !== 'audience');
-    if (roster.length < 2) return { ok: false, error: 'UQ LIVE! needs at least 2 contestants — get a friend to join!' };
+    if (roster.length < 1) return { ok: false, error: 'UQ LIVE! needs at least 1 contestant on stage.' };
     this.state.contestants = roster.map(p => ({
       playerId: p.id,
       name: p.name,
@@ -325,6 +328,11 @@ export class UqLiveDirector {
     this.room.state.activeMiniGame = null;
     this.event(`🎯 ${spinner.name}, step up — it's YOUR spin!`, 'neutral', 'spin-armed', { name: spinner.name });
     this.room.emit();
+    // Phone-less contestants spin for themselves after a beat of show-floor drama
+    if (UqLiveDirector.isAuto(spinner.playerId)) {
+      const botId = spinner.playerId;
+      this.after(2600 + Math.random() * 2200, () => this.spin(botId, 0.35 + Math.random() * 0.6));
+    }
   }
 
   spin(playerId: string, power: number): { ok: true } | { ok: false; error: string } {
@@ -354,6 +362,10 @@ export class UqLiveDirector {
 
   private pickSegment(spinner: UqLiveContestant): number {
     let pool = UQ_LIVE_SEGMENTS.map((s, i) => ({ i, w: s.weight }));
+    // Solo show — no partner-needed segments (duel/duet/steal would have nobody to target)
+    if (this.state.contestants.length < 2) {
+      pool = pool.map(x => ['duel', 'duet', 'steal'].includes(UQ_LIVE_SEGMENTS[x.i].id) ? { ...x, w: 0.0001 } : x);
+    }
     // Anti-misery: never hand the same contestant BANKRUPT twice in one show
     if (this.lastBankruptId === spinner.playerId) {
       pool = pool.map(x => UQ_LIVE_SEGMENTS[x.i].id === 'bankrupt' ? { ...x, w: 0.001 } : x);
@@ -398,9 +410,12 @@ export class UqLiveDirector {
         return this.turnDone();
       }
       case 'steal': {
-        this.state.pendingPick = { kind: 'steal', chooserId: c.playerId };
+        if (this.state.contestants.length < 2) {
+          this.award(c, 250, `🥷 STEAL — nobody to rob, so ${c.name} pockets +250 pts!`, false, 'steal-solo');
+          return this.turnDone();
+        }
         this.event(`🥷 ${c.name} — pick someone to STEAL up to ${PTS.stealCap} pts from!`, 'neutral', 'steal-pick', { name: c.name, cap: PTS.stealCap });
-        this.room.emit();
+        this.armPick('steal', c.playerId);
         return;
       }
       case 'jackpot': {
@@ -418,23 +433,22 @@ export class UqLiveDirector {
         if (roll < 0.35) { this.award(c, 250, `❔ MYSTERY — surprise +250 pts for ${c.name}!`, false, 'mystery-bonus'); }
         else if (roll < 0.6) { const loss = Math.min(150, Math.max(0, c.points - this.state.config.startingPoints)); c.points -= loss; c.lastDelta -= loss; this.event(`❔ MYSTERY… it's a trap! −${loss} pts`, 'bad', 'mystery-trap', { name: c.name, lost: loss }); }
         else if (roll < 0.8) { c.doubled = true; this.event(`❔ MYSTERY — ${c.name} wins DOUBLE POINTS on the next challenge!`, 'good', 'mystery-double', { name: c.name }); }
-        else { this.state.pendingPick = { kind: 'steal', chooserId: c.playerId }; this.event(`❔ MYSTERY — it's a STEAL! Pick your victim, ${c.name}!`, 'neutral', 'mystery-steal', { name: c.name }); this.room.emit(); return; }
+        else if (this.state.contestants.length > 1) { this.event(`❔ MYSTERY — it's a STEAL! Pick your victim, ${c.name}!`, 'neutral', 'mystery-steal', { name: c.name }); this.armPick('steal', c.playerId); return; }
+        else { this.award(c, 250, `❔ MYSTERY — surprise +250 pts for ${c.name}!`, false, 'mystery-bonus'); }
         return this.turnDone();
       }
       case 'duel': {
         const others = this.state.contestants.filter(x => x.playerId !== c.playerId);
         if (!others.length) return this.turnDone();
-        this.state.pendingPick = { kind: 'duel-target', chooserId: c.playerId };
         this.event(`⚔️ ${c.name} — choose your duelling partner!`, 'neutral', 'duel-pick', { name: c.name });
-        this.room.emit();
+        this.armPick('duel-target', c.playerId);
         return;
       }
       case 'duet': {
         const others = this.state.contestants.filter(x => x.playerId !== c.playerId);
         if (!others.length) return this.turnDone();
-        this.state.pendingPick = { kind: 'duet-partner', chooserId: c.playerId };
         this.event(`🎶 ${c.name} — pick a duet partner!`, 'neutral', 'duet-pick', { name: c.name });
-        this.room.emit();
+        this.armPick('duet-partner', c.playerId);
         return;
       }
       case 'trivia':
@@ -447,6 +461,38 @@ export class UqLiveDirector {
       default:
         return this.launchSongChallenge('sing-off', [c.playerId], `🎤 SING-OFF — ${c.name} takes the stage!`);
     }
+  }
+
+  /** Computer contestants are `bot-*` pseudo-players seeded from the cast review. */
+  private static isBot(playerId: string | null | undefined): boolean {
+    return !!playerId && playerId.startsWith('bot-');
+  }
+
+  /**
+   * Contestants with no phone controller — computer players (`bot-*`) and
+   * manual-mode USB-mic singers (`tv-p*`). The director drives their show
+   * actions (spin / target pick / buzz / song pick) so their turn can't stall.
+   */
+  private static isAuto(playerId: string | null | undefined): boolean {
+    return !!playerId && (playerId.startsWith('bot-') || playerId.startsWith('tv-p'));
+  }
+
+  /**
+   * Open a steal/duel/duet target pick. Computer choosers pick a random victim
+   * after a short beat; humans get a generous fallback so an AFK phone can't
+   * stall the whole show.
+   */
+  private armPick(kind: 'steal' | 'duel-target' | 'duet-partner', chooserId: string): void {
+    this.state.pendingPick = { kind, chooserId };
+    this.room.emit();
+    const pk = this.state.pendingPick;
+    const wait = UqLiveDirector.isAuto(chooserId) ? 2400 + Math.random() * 2000 : HUMAN_PICK_FALLBACK_MS;
+    this.after(wait, () => {
+      if (this.state.pendingPick !== pk) return;
+      const others = this.state.contestants.filter(x => x.playerId !== chooserId);
+      if (!others.length) { this.state.pendingPick = null; this.turnDone(); return; }
+      this.pickTarget(chooserId, others[Math.floor(Math.random() * others.length)].playerId);
+    });
   }
 
   /** Called when the chooser picks a target for steal/duel/duet. */
@@ -483,6 +529,26 @@ export class UqLiveDirector {
     this.room.state.carousel.controlledBy = names[0] ?? 'TV';
     this.event(label, 'neutral', `challenge-${kind}`, { label });
     this.room.emit();
+    // When a phone-less contestant controls the pick, choose a song for them
+    const pickerId = contestants[0];
+    if (!UqLiveDirector.isAuto(pickerId)) return;
+    const ch = this.state.challenge;
+    this.after(2800 + Math.random() * 2200, () => {
+      if (this.state.challenge !== ch || this.room.state.phase !== 'select') return;
+      const [songId] = this.deps.pickSongIds(1);
+      if (!songId) {
+        this.event('🎵 No playable songs — turn skipped!', 'bad', 'challenge-nosong');
+        this.state.challenge = null;
+        this.turnDone(1800);
+        return;
+      }
+      const singers = ch.contestants.slice(0, ch.kind === 'sing-off' ? 1 : 2).map((id, i) => {
+        const p = this.room.state.players.find(x => x.id === id);
+        return { playerId: id, name: p?.name, color: p?.color, avatar: p?.avatar, avatarUrl: p?.avatarUrl, avatarFrame: p?.avatarFrame, part: (i === 1 ? 2 : 1) as 1 | 2, micMode: p?.micMode };
+      });
+      this.room.startSong({ songId, singers });
+      this.room.emit();
+    });
   }
 
   private launchTriviaChallenge(spinner: UqLiveContestant): void {
@@ -537,6 +603,20 @@ export class UqLiveDirector {
     };
     this.event('🔥 QUICK FIRE — fingers on buzzers!', 'neutral', 'quickfire-start');
     this.room.emit();
+    // Phone-less contestants join the buzzer race at human-ish reaction times
+    for (const c of this.state.contestants) {
+      if (!UqLiveDirector.isAuto(c.playerId)) continue;
+      this.after(1600 + Math.random() * 5200, () => this.buzz(c.playerId));
+    }
+    // Nobody buzzing mustn't stall the show — close the round with a reveal
+    const qfRef = this.state.quickfire;
+    this.after(QUICKFIRE_BUZZ_MS, () => {
+      if (this.state.quickfire === qfRef && !qfRef.buzzerId && !qfRef.done) {
+        qfRef.done = true;
+        this.event(`🔥 Nobody buzzed in time! It was “${qfRef.options[qfRef.correctIdx]}”`, 'bad', 'buzz-timeout', { answer: qfRef.options[qfRef.correctIdx] });
+        this.turnDone(2200);
+      }
+    });
   }
 
   buzz(playerId: string): { ok: true; first?: boolean } | { ok: false; error: string } {
@@ -558,6 +638,17 @@ export class UqLiveDirector {
         this.turnDone(2200);
       }
     });
+    // A phone-less contestant answers for itself — mostly right, occasionally not
+    if (UqLiveDirector.isAuto(playerId)) {
+      this.after(1500 + Math.random() * (QUICKFIRE_ANSWER_MS - 4500), () => {
+        if (this.state.quickfire !== qf || qf.done || qf.buzzerId !== playerId) return;
+        const wrongPool = qf.options.map((_, i) => i).filter(i => i !== qf.correctIdx && !qf.hiddenIdxs.includes(i));
+        const idx = Math.random() < 0.72 || !wrongPool.length
+          ? qf.correctIdx
+          : wrongPool[Math.floor(Math.random() * wrongPool.length)];
+        this.quickfireAnswer(playerId, idx);
+      });
+    }
     return { ok: true, first: true };
   }
 
@@ -636,11 +727,25 @@ export class UqLiveDirector {
     const ch = this.state.challenge;
     if (!ch) return;
 
+    // Computer players can't really sing — their 0-score entries get plausible
+    // simulated marks for the SHOW's point awards only. The real result entries
+    // (and the career leaderboard they were persisted from) stay untouched.
+    const simTotal = new Map<string, number>();
+    const simAcc = new Map<string, number>();
+    for (const e of entries) {
+      if (!UqLiveDirector.isBot(e.playerId)) continue;
+      const t = Math.round(2400 + Math.random() * 5600);
+      simTotal.set(e.playerId, t);
+      simAcc.set(e.playerId, Math.min(96, Math.round(35 + t / 110)));
+    }
+    const totalOf = (e: StageResultEntry) => simTotal.get(e.playerId) ?? e.total;
+    const accOf = (e: StageResultEntry) => simAcc.get(e.playerId) ?? e.accuracy;
+
     // Finale sing — leader's accuracy vs the crowd-set target
     if (this.state.finale && !this.state.finale.result) {
       const f = this.state.finale;
       const mine = entries.find(e => e.playerId === f.leaderId) ?? entries[0];
-      f.accuracy = mine?.accuracy ?? 0;
+      f.accuracy = mine ? accOf(mine) : 0;
       const leader = this.state.contestants.find(x => x.playerId === f.leaderId);
       if (f.target && f.accuracy >= f.target.acc) {
         f.result = 'won';
@@ -658,7 +763,7 @@ export class UqLiveDirector {
     }
 
     const contestants = this.state.contestants.filter(c => ch.contestants.includes(c.playerId));
-    const ranked = [...entries].sort((a, b) => b.total - a.total);
+    const ranked = [...entries].sort((a, b) => totalOf(b) - totalOf(a));
     const winner = ranked[0];
     const runnerUp = ranked[1];
     const wc = contestants.find(c => c.playerId === winner?.playerId);
@@ -681,8 +786,12 @@ export class UqLiveDirector {
     const trv = this.room.state.trivia;
     if (trv?.finished) {
       let top: { id: string; n: number } | null = null;
+      const rounds = trv.questions?.length || 4;
       for (const c of this.state.contestants) {
-        const sc = trv.scores[c.playerId];
+        // Phone-less contestants get a plausible synthesized score — no phone to answer on
+        const sc = trv.scores[c.playerId] ?? (UqLiveDirector.isAuto(c.playerId)
+          ? { correctCount: Math.floor(Math.random() * rounds * 0.75) }
+          : null);
         if (!sc) continue;
         this.award(c, sc.correctCount * PTS.triviaCorrect, null, true);
         if (!top || sc.correctCount > top.n) top = { id: c.playerId, n: sc.correctCount };
@@ -720,6 +829,12 @@ export class UqLiveDirector {
     this.state.scene = 'finale-vote';
     this.event(`🏆 ${leader.name} leads the board — it's time to SING FOR THE JACKPOT!`, 'gold', 'finale-intro', { name: leader.name, pts: leader.points });
     this.room.emit();
+    // Phone-less contestants weigh in on the jackpot bar like the crowd would
+    for (const c of this.state.contestants) {
+      if (c.playerId === leader.playerId || !UqLiveDirector.isAuto(c.playerId)) continue;
+      const lv = (['easy', 'medium', 'hard', 'impossible'] as const)[Math.floor(Math.random() * 4)];
+      this.after(2000 + Math.random() * (FINALE_VOTE_MS - 5000), () => this.finaleVote(c.playerId, lv));
+    }
     this.after(FINALE_VOTE_MS, () => this.resolveFinaleVote());
   }
 
@@ -823,6 +938,8 @@ export class UqLiveDirector {
     this.room.state.phase = 'mode-select';
     this.room.state.mode = 'karaoke';
     this.room.state.activeMiniGame = null;
+    // Computer contestants only exist for the show — they don't linger in the lobby
+    this.room.state.players = this.room.state.players.filter(p => !p.id.startsWith('bot-'));
     this.room.emit();
   }
 

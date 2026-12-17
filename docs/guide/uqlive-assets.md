@@ -64,3 +64,6 @@ Bundled defaults can also ship inside `web/public/stage/uqlive/` — the loose f
 | `GET /api/stage/uqlive/bumper/:file` | Streams the clip (allowlisted to manifest filenames) |
 
 The full key→file manifest lives in `server/uqlive.ts` (`UQ_LIVE_BUMPERS`).
+
+!!! tip "Meet the cast"
+    The seven selectable characters (Tony, Kiki, Pip, Riley, Bao, Mia, Toby) ship as bundled looping idle animations in `web/public/stage/characters/` — they drive the Casting Call screen, podium avatars and the phone avatar picker. For their personalities, roles and signature moves see [UQ Stage — Meet the cast](stage.md#meet-the-cast).
