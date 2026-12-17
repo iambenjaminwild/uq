@@ -9969,6 +9969,10 @@ html.a11y-contrast .stage-mo-label span {
   background: linear-gradient(135deg, #fbbf24, #f59e0b); color: #451a03;
   font-size: .6875rem; font-weight: 900; letter-spacing: .08em;
 }
+.uqcast-host-pill.own {
+  right: auto; left: 18px;
+  background: linear-gradient(135deg, #a78bfa, #7c3aed); color: #fff;
+}
 .uqcast-confirm {
   display: inline-flex; align-items: center; justify-content: center; gap: 10px;
   padding: 18px 26px; border: none; cursor: pointer;
@@ -10031,6 +10035,13 @@ html.a11y-contrast .stage-mo-label span {
   background: rgba(38,10,61,.85); color: #fff;
   font-size: .5625rem; font-weight: 900; letter-spacing: .06em; text-transform: uppercase;
   white-space: nowrap;
+}
+.uqcast-thumb-own {
+  position: absolute; top: -6px; right: -4px;
+  padding: 2px 8px; border-radius: 999px;
+  background: linear-gradient(135deg, #a78bfa, #7c3aed); color: #fff;
+  font-size: .5625rem; font-weight: 900; letter-spacing: .06em;
+  box-shadow: 0 2px 8px rgba(124,58,237,.4);
 }
 
 /* Confirm celebration */

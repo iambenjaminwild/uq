@@ -1846,12 +1846,24 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const uqCastQueue = (stage?.players ?? []).filter(p => p.role !== 'audience');
   const uqCastTaken = new Set(uqCastPicks.values());
   const uqCastPlayer = uqCastQueue[uqCastStep] ?? null;
+  // A player who already rocks a UQ LIVE! character avatar gets it pre-focused
+  // on their turn so they can keep it — otherwise focus the first free pick.
+  const playerOwnChar = (p: { avatarUrl?: string | null } | null | undefined) =>
+    p?.avatarUrl ? UQ_CHARACTERS.find(c => c.video === p.avatarUrl || c.poster === p.avatarUrl) ?? null : null;
+  const castStartFocus = (p: { avatarUrl?: string | null } | null | undefined, taken: Set<string>) => {
+    const own = p?.avatarUrl
+      ? UQ_CHARACTERS.findIndex(c => (c.video === p.avatarUrl || c.poster === p.avatarUrl) && !taken.has(c.id))
+      : -1;
+    if (own >= 0) return own;
+    const firstFree = UQ_CHARACTERS.findIndex(c => !taken.has(c.id));
+    return firstFree >= 0 ? firstFree : UQ_CHARACTERS.length;
+  };
 
   const openUqCast = () => {
     setUqLaunchOpen(false);
     if (uqCastQueue.length === 0) { void launchUqShow(); return; }
     setUqCastStep(0);
-    setUqCastFocus(0);
+    setUqCastFocus(castStartFocus(uqCastQueue[0], new Set()));
     setUqCastPicks(new Map());
     setUqCastCheer(null);
     uqCastPatchRef.current = [];
@@ -1859,8 +1871,11 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     lastCastIntroRef.current = -1;
     setUqCastOpen(true);
     const first = uqCastQueue[0];
+    const own = playerOwnChar(first);
     speakTony(
-      `Welcome to UQ LIVE casting! ${first?.name ?? 'Contestant'}, step up and choose your character!`,
+      own
+        ? `Welcome to UQ LIVE casting! ${first?.name}, you're already ${own.name} — keep them or pick a new character!`
+        : `Welcome to UQ LIVE casting! ${first?.name ?? 'Contestant'}, step up and choose your character!`,
       'hype',
     );
   };
@@ -1902,9 +1917,15 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       if (nextStep >= uqCastQueue.length) { finishUqCast(); return; }
       setUqCastStep(nextStep);
       const nextTaken = new Set([...uqCastPicks.values(), pick.id]);
-      const firstFree = UQ_CHARACTERS.findIndex(c => !nextTaken.has(c.id));
-      setUqCastFocus(firstFree >= 0 ? firstFree : UQ_CHARACTERS.length);
-      speakTony(`${uqCastQueue[nextStep]?.name ?? 'Next'}, your turn — choose your character!`, 'hype');
+      const nextPlayer = uqCastQueue[nextStep];
+      setUqCastFocus(castStartFocus(nextPlayer, nextTaken));
+      const nextOwn = playerOwnChar(nextPlayer);
+      speakTony(
+        nextOwn && !nextTaken.has(nextOwn.id)
+          ? `${nextPlayer?.name}, you're already ${nextOwn.name} — keep them or choose again!`
+          : `${nextPlayer?.name ?? 'Next'}, your turn — choose your character!`,
+        'hype',
+      );
     }, 1500);
   };
 
@@ -2652,6 +2673,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   )}
                   {uqCastOpen && (() => {
                     const focusCh = uqCastFocus < UQ_CHARACTERS.length ? UQ_CHARACTERS[uqCastFocus] : null;
+                    const ownCh = playerOwnChar(uqCastPlayer);
+                    const isOwn = !!(focusCh && ownCh && focusCh.id === ownCh.id);
                     return (
                     <div className="uqcast-screen" role="dialog" aria-label="UQ LIVE character selection">
                       <header className="uqcast-top">
@@ -2686,6 +2709,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                             {focusCh ? (
                               <>
                                 {focusCh.id === 'tony' && <span className="uqcast-host-pill">⭐ HOST</span>}
+                                {isOwn && <span className="uqcast-host-pill own">✨ YOUR PICK</span>}
                                 <strong>{focusCh.name} <em>{focusCh.species}</em></strong>
                                 <span className="uqcast-bio-title">{focusCh.title}</span>
                                 <span className="uqcast-bio-pers">“{focusCh.personality}”</span>
@@ -2702,7 +2726,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                           </div>
 
                           <button type="button" className="uqcast-confirm" onClick={confirmUqCast}>
-                            <i className="bi bi-check-lg" /> Pick {focusCh ? focusCh.name : 'Random'}!
+                            <i className="bi bi-check-lg" /> {isOwn ? `Keep ${focusCh!.name}!` : `Pick ${focusCh ? focusCh.name : 'Random'}!`}
                           </button>
 
                           <div className="uqcast-roster">
@@ -2738,6 +2762,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                               {ch ? <img src={ch.poster} alt={ch.name} /> : <i className="bi bi-dice-5-fill" />}
                               <span>{ch ? ch.name : 'Random'}</span>
                               {taken && <b className="uqcast-thumb-taken">{taker ?? 'Taken'}</b>}
+                              {!taken && ownCh?.id === ch?.id && <b className="uqcast-thumb-own">YOURS</b>}
                             </button>
                           );
                         })}
