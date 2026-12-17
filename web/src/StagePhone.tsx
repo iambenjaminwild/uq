@@ -158,6 +158,14 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   const [seatErr, setSeatErr] = useState('');
   const [modeOpts, setModeOpts] = useState<ModeOptionsTab | null>(null);
   const [phoneSurprise, setPhoneSurprise] = useState<{ kind: StageTwistKind; endsAt: number } | null>(null);
+  // Post-join setup wizard (avatar → mic → ready) + stage-closed kick
+  const [setupStep, setSetupStep] = useState<'avatar' | 'mic' | null>(null);
+  const [closedNote, setClosedNote] = useState('');
+  const joinedRef = useRef(joined);
+  joinedRef.current = joined;
+  // Secret-mission bar: active + completed missions this session
+  const [missionLog, setMissionLog] = useState<{ text: string; bonus: number; done?: boolean }[]>([]);
+  const [missionSheet, setMissionSheet] = useState(false);
 
   // Career stats, badges & unlockable avatar frames + Audience Twist cooldown
   const [careerInfo, setCareerInfo] = useState<{ career: PlayerCareer; badges: CareerBadge[]; frames: AvatarFrameDef[] } | null>(null);
@@ -236,13 +244,24 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     api.stageState().then(st => {
       setStage(st);
       if (!code && st.code && codeFromHash()) setCode(st.code);
-      if (myId && st.players.some(p => p.id === myId)) setJoined(true);
+      if (myId && st.active && st.players.some(p => p.id === myId)) setJoined(true);
     }).catch(() => {});
     api.party().then(setParty).catch(() => {});
 
     const sock = getSocket();
     const onState = (st: StageState) => {
       setStage(st);
+      // TV stage closed → kick controllers back to the join screen
+      if (!st.active) {
+        if (joinedRef.current) {
+          setJoined(false);
+          setSetupStep(null);
+          setMissionSheet(false);
+          setClosedNote('The TV stage was closed — join again when it reopens.');
+        }
+        return;
+      }
+      setClosedNote('');
       if (myId && st.players.some(p => p.id === myId)) setJoined(true);
     };
     const onParty = (p: PartyState) => setParty(p);
@@ -308,6 +327,24 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     getSocket().emit('stage:mission', { playerId: myId, key }, (m: StageMission | null) => { if (alive) setMyMission(m); });
     return () => { alive = false; };
   }, [missionListed, myId, stage?.roundNumber]);
+
+  // Mission log for the black mission bar — remember missions across the session,
+  // and mark them done when the results reveal resolves them.
+  useEffect(() => {
+    if (myMission?.text) {
+      setMissionLog(l => l.some(m => m.text === myMission.text) ? l : [...l, { text: myMission.text, bonus: myMission.bonus }]);
+    }
+  }, [myMission]);
+  useEffect(() => {
+    if (stage?.phase !== 'results' || !me || !stage.results) return;
+    const ent = stage.results.entries.find(e => e.playerId === me.id);
+    const m = ent?.mission;
+    if (m?.text) {
+      setMissionLog(l => l.some(x => x.text === m.text)
+        ? l.map(x => x.text === m.text ? { ...x, done: m.done } : x)
+        : [...l, { text: m.text, bonus: m.bonus, done: m.done }]);
+    }
+  }, [stage?.phase, stage?.results, me]);
   const amSinging = !!(
     stage &&
     (stage.phase === 'countdown' || stage.phase === 'singing') &&
@@ -488,6 +525,8 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       localStorage.setItem('uq-stage-micmode', r.player.micMode);
       setStage(r.state);
       setJoined(true);
+      // New join → run the avatar → mic setup wizard
+      setSetupStep('avatar');
       if (r.player.micMode.startsWith('tv-')) {
         getSocket().emit('stage:mic-request', { playerId: r.player.id, name: r.player.name, slot: Number(r.player.micMode.slice(3)) || 1 });
       }
@@ -503,6 +542,38 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       setErr((e as Error).message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  // Post-join setup wizard helpers
+  const pickSetupAvatar = (emoji: string, url: string | null) => {
+    setAvatar(emoji); setAvatarUrl(url);
+    localStorage.setItem('uq-stage-avatar', emoji);
+    try { url ? localStorage.setItem('uq-stage-avatar-url', url) : localStorage.removeItem('uq-stage-avatar-url'); } catch { /* quota */ }
+    if (me) void api.stagePlayer(me.id, { avatar: emoji, avatarUrl: url });
+  };
+  const surpriseAvatar = () => {
+    if (Math.random() < 0.6) {
+      const c = UQ_CHARACTERS[Math.floor(Math.random() * UQ_CHARACTERS.length)];
+      pickSetupAvatar(c.emoji, c.video);
+    } else {
+      pickSetupAvatar(AVATARS[Math.floor(Math.random() * AVATARS.length)], null);
+    }
+    setSetupStep('mic');
+  };
+  const pickSetupMic = (m: StageMicMode) => {
+    if (!me) return;
+    setMicMode(m);
+    localStorage.setItem('uq-stage-micmode', m);
+    void api.stagePlayer(me.id, { micMode: m });
+    if (m === 'none') {
+      if (me.role !== 'audience') void api.stagePlayerRole(me.id, 'audience').catch(() => {});
+    } else {
+      if (me.role === 'audience') void api.stagePlayerRole(me.id, 'player').catch(() => {});
+      if (m.startsWith('tv-')) {
+        // TV opens the USB mic-assignment screen so this seat gets a real input
+        getSocket().emit('stage:mic-request', { playerId: me.id, name: me.name, slot: Number(m.slice(3)) || 1 });
+      }
     }
   };
 
@@ -777,108 +848,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             />
           </label>
 
-          {/* Uniform Profile Photo Upload + Avatar Emoji Picker */}
-          <div className="field">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <span>Your avatar</span>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button type="button" className="btn small" title="Take a selfie" onClick={() => camRef.current?.click()}>
-                  <i className="bi bi-camera-fill" /> Photo
-                </button>
-                <button type="button" className="btn small" title="Upload an image" onClick={() => fileRef.current?.click()}>
-                  <i className="bi bi-image" /> Upload
-                </button>
-                <button type="button" className="btn small" title="Draw yourself" onClick={() => setDrawingAvatar(true)}>
-                  <i className="bi bi-brush-fill" /> Draw
-                </button>
-              </div>
-            </div>
-            <div className="stage-avatar-strip">
-              {avatarUrl && (
-                <button
-                  type="button"
-                  className="stage-av-btn photo active"
-                  title="Tap to remove photo"
-                  onClick={() => {
-                    setAvatarUrl(null);
-                    localStorage.removeItem('uq-stage-avatar-url');
-                  }}
-                >
-                  {/\.mp4($|\?)/i.test(avatarUrl)
-                    ? <video src={avatarUrl} muted loop autoPlay playsInline />
-                    : <img src={avatarUrl} alt="Your photo" />}
-                </button>
-              )}
-              {AVATARS.map(a => (
-                <button
-                  key={a}
-                  type="button"
-                  className={`stage-av-btn${!avatarUrl && avatar === a ? ' active' : ''}`}
-                  onClick={() => { setAvatar(a); setAvatarUrl(null); }}
-                >
-                  {a}
-                </button>
-              ))}
-            </div>
-            <div className="stage-avatar-sub">UQ LIVE! characters — animated</div>
-            <div className="stage-avatar-strip uqchars">
-              {UQ_CHARACTERS.map(c => (
-                <button
-                  key={c.id}
-                  type="button"
-                  className={`stage-av-btn uqchar${avatarUrl === c.video ? ' active' : ''}`}
-                  title={`${c.name} ${c.species} — ${c.title}`}
-                  onClick={() => {
-                    setAvatar(c.emoji); setAvatarUrl(c.video);
-                    try { localStorage.setItem('uq-stage-avatar-url', c.video); } catch { /* quota */ }
-                  }}
-                >
-                  <img src={c.poster} alt={c.name} />
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="field">
-            <span>Pick your colour</span>
-            <div className="color-row" style={{ marginTop: 4 }}>
-              {COLORS.map(c => (
-                <button
-                  key={c}
-                  type="button"
-                  className={`color-swatch${color === c ? ' selected' : ''}`}
-                  style={{ background: c }}
-                  onClick={() => setColor(c)}
-                />
-              ))}
-            </div>
-          </div>
-
-          <div className="field">
-            <span>How will you sing?</span>
-            <div className="stage-mic-choice-grid">
-              {([
-                ['phone', 'bi-phone-fill', 'Phone Mic', 'Sing right into this phone'],
-                ['tv-1', 'bi-mic-fill', 'TV Mic 1', 'Use USB Mic 1 on TV'],
-                ['tv-2', 'bi-mic-fill', 'TV Mic 2', 'Use USB Mic 2 on TV'],
-                ['tv-3', 'bi-mic-fill', 'TV Mic 3', 'Use USB Mic 3 on TV'],
-                ['tv-4', 'bi-mic-fill', 'TV Mic 4', 'Use USB Mic 4 on TV'],
-                ['none', 'bi-eye-fill', 'Audience', 'Vote & send reactions'],
-              ] as const).map(([m, ic, lbl, sub]) => (
-                <button
-                  key={m}
-                  type="button"
-                  className={`stage-mic-choice${micMode === m ? ' active' : ''}`}
-                  onClick={() => setMicMode(m)}
-                >
-                  <i className={`bi ${ic}`} />
-                  <strong>{lbl}</strong>
-                  <span>{sub}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
+          {closedNote && <div className="notice" style={{ textAlign: 'center' }}>📺 {closedNote}</div>}
           {err && <div className="notice error">{err}</div>}
 
           <button
@@ -892,6 +862,222 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
           </button>
         </main>
         )
+      ) : setupStep === 'avatar' ? (
+        /* SETUP STEP 1 — PICK YOUR AVATAR */
+        <main className="stage-phone-body stage-phone-setup">
+          <div className="stage-eyebrow" style={{ textAlign: 'center' }}>STEP 1 OF 2 · PICK YOUR LOOK</div>
+          <div className="stage-setup-hero" style={{ '--pcol': me.color } as React.CSSProperties}>
+            <div className={`stage-avatar${me.avatarFrame && me.avatarFrame !== 'none' ? ` avatar-frame-${me.avatarFrame}` : ''}`}>
+              <AvMedia url={me.avatarUrl} emoji={me.avatar} name={me.name} videoClass="stage-av-video" />
+            </div>
+            <div className="stage-setup-hero-name">{me.name}</div>
+            <div className="stage-setup-hero-sub">This is you on the TV — pick a look!</div>
+          </div>
+
+          <div className="stage-avatar-sub" style={{ marginTop: 0 }}>UQ LIVE! Characters — animated</div>
+          <div className="stage-avatar-strip uqchars">
+            {UQ_CHARACTERS.map(c => (
+              <button
+                key={c.id}
+                type="button"
+                className={`stage-av-btn uqchar${me.avatarUrl === c.video ? ' active' : ''}`}
+                title={`${c.name} ${c.species} — ${c.title}`}
+                onClick={() => pickSetupAvatar(c.emoji, c.video)}
+              >
+                <img src={c.poster} alt={c.name} />
+              </button>
+            ))}
+          </div>
+
+          <div className="stage-avatar-sub">UQ Avatars</div>
+          <div className="stage-avatar-strip">
+            {me.avatarUrl && !/\.mp4($|\?)/i.test(me.avatarUrl) && (
+              <button
+                type="button"
+                className="stage-av-btn photo active"
+                title="Tap to remove photo"
+                onClick={() => pickSetupAvatar(me.avatar || AVATARS[0], null)}
+              >
+                <img src={me.avatarUrl} alt="Your photo" />
+              </button>
+            )}
+            {AVATARS.map(a => (
+              <button
+                key={a}
+                type="button"
+                className={`stage-av-btn${!me.avatarUrl && me.avatar === a ? ' active' : ''}`}
+                onClick={() => pickSetupAvatar(a, null)}
+              >
+                {a}
+              </button>
+            ))}
+          </div>
+
+          <div className="stage-setup-actions">
+            <button type="button" className="stage-setup-action" onClick={() => camRef.current?.click()}>
+              <i className="bi bi-camera-fill" /> Take Photo
+            </button>
+            <button type="button" className="stage-setup-action" onClick={() => setDrawingAvatar(true)}>
+              <i className="bi bi-brush-fill" /> Draw Yourself
+            </button>
+            <button type="button" className="stage-setup-action" onClick={() => fileRef.current?.click()}>
+              <i className="bi bi-image" /> Upload
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="stage-big-btn"
+            style={{ width: '100%', justifyContent: 'center' }}
+            onClick={() => setSetupStep('mic')}
+          >
+            Looks Good — Choose Mic →
+          </button>
+          <button
+            type="button"
+            className="btn small"
+            style={{ width: '100%', justifyContent: 'center' }}
+            onClick={surpriseAvatar}
+          >
+            <i className="bi bi-dice-5-fill" /> Skip — pick one for me
+          </button>
+        </main>
+      ) : setupStep === 'mic' ? (
+        /* SETUP STEP 2 — MICROPHONE CONFIRM + READY */
+        <main className="stage-phone-body stage-phone-setup">
+          <div className="stage-eyebrow" style={{ textAlign: 'center' }}>STEP 2 OF 2 · YOUR MICROPHONE</div>
+          <div className="stage-setup-hero" style={{ '--pcol': me.color } as React.CSSProperties}>
+            <div className={`stage-avatar${me.avatarFrame && me.avatarFrame !== 'none' ? ` avatar-frame-${me.avatarFrame}` : ''}`} style={{ width: 64, height: 64, fontSize: '1.4rem' }}>
+              <AvMedia url={me.avatarUrl} emoji={me.avatar} name={me.name} videoClass="stage-av-video" />
+            </div>
+            <div className="stage-setup-hero-sub">How will you sing, {me.name}?</div>
+          </div>
+
+          <div className="stage-setup-mic-grid">
+            <button
+              type="button"
+              className={`stage-setup-mic${me.micMode === 'phone' ? ' active' : ''}`}
+              onClick={() => pickSetupMic('phone')}
+            >
+              <i className="bi bi-phone-fill" />
+              <strong>Phone Mic</strong>
+              <small>Sing right into this phone</small>
+            </button>
+            <button
+              type="button"
+              className={`stage-setup-mic${me.micMode.startsWith('tv-') ? ' active' : ''}`}
+              onClick={() => pickSetupMic(me.micMode.startsWith('tv-') ? me.micMode : 'tv-1')}
+            >
+              <i className="bi bi-mic-fill" />
+              <strong>USB Mic</strong>
+              <small>Use a mic plugged into the TV</small>
+            </button>
+            <button
+              type="button"
+              className={`stage-setup-mic${me.role === 'audience' || me.micMode === 'none' ? ' active' : ''}`}
+              onClick={() => pickSetupMic('none')}
+            >
+              <i className="bi bi-eye-fill" />
+              <strong>Audience</strong>
+              <small>Vote &amp; send reactions</small>
+            </button>
+          </div>
+
+          {me.micMode.startsWith('tv-') && (
+            <div className="settings-card" style={{ textAlign: 'center' }}>
+              <div className="stage-avatar-sub" style={{ marginTop: 0 }}>Which TV mic?</div>
+              <div className="stage-setup-slots">
+                {(['tv-1', 'tv-2', 'tv-3', 'tv-4'] as const).map(m => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`stage-setup-slot${me.micMode === m ? ' active' : ''}`}
+                    onClick={() => pickSetupMic(m)}
+                  >
+                    Mic {m.slice(3)}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className={`btn small${tvMicTesting ? ' primary' : ''}`}
+                style={{ marginTop: 10 }}
+                onClick={() => {
+                  const next = !tvMicTesting;
+                  setTvMicTesting(next);
+                  getSocket().emit('stage:test-mic', {
+                    slot: Math.max(1, Math.min(4, Number(me.micMode.slice(3)) || 1)),
+                    enabled: next,
+                    from: me.name,
+                  });
+                }}
+              >
+                <i className="bi bi-volume-up-fill" /> {tvMicTesting ? 'Stop TV Mic Test' : 'Test on the TV'}
+              </button>
+              <p className="muted small" style={{ margin: '8px 0 0' }}>The TV opened its mic-assignment screen — plug in &amp; assign your input there.</p>
+            </div>
+          )}
+
+          {me.micMode === 'phone' && (
+            <div className="settings-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {!micTestOn ? (
+                <button type="button" className="btn small" onClick={() => void startPhoneMic(false)}>
+                  <i className="bi bi-soundwave" /> Test my phone mic {ios ? '(iOS Boost On)' : ''}
+                </button>
+              ) : (
+                <div className="stage-mic-meter-row">
+                  <span>Live</span>
+                  <div className="stage-mic-bar"><div style={{ width: `${Math.min(100, Math.round(pitch.rms * 420))}%` }} /></div>
+                  <strong>{midiToNoteName(pitch.midi)}</strong>
+                  <button type="button" className="btn small" onClick={stopPhoneMic}>Stop</button>
+                </div>
+              )}
+              <button type="button" className="btn small" onClick={() => setShowMicTweaks(v => !v)}>
+                <i className="bi bi-sliders" /> {showMicTweaks ? 'Hide Mic Tweaks' : 'Phone Mic Tweaks'}
+              </button>
+              {showMicTweaks && (
+                <div className="stage-mic-tweaks">
+                  <label className="field">
+                    <span>Mic Boost ({micGain.toFixed(1)}×){ios ? ' · iOS boosted' : ''}</span>
+                    <input type="range" min={0.5} max={3.5} step={0.1} value={micGain} onChange={e => setMicGain(Number(e.target.value))} />
+                  </label>
+                  <label className="field">
+                    <span>Noise Gate ({Math.round(micGate * 1000)}) — lower = more sensitive</span>
+                    <input type="range" min={0.004} max={0.04} step={0.002} value={micGate} onChange={e => setMicGate(Number(e.target.value))} />
+                  </label>
+                  <label className="field">
+                    <span>Sync Offset ({micLatency} ms)</span>
+                    <input
+                      type="range" min={-150} max={450} step={10} value={micLatency}
+                      onChange={e => { const v = Number(e.target.value); setMicLatency(v); localStorage.setItem('uq-phone-lat', String(v)); }}
+                    />
+                  </label>
+                </div>
+              )}
+              {micErr && <div className="notice error">{micErr}</div>}
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="stage-big-btn"
+            style={{ width: '100%', justifyContent: 'center' }}
+            onClick={() => {
+              void api.stagePlayer(me.id, { ready: true });
+              setSetupStep(null);
+            }}
+          >
+            <i className="bi bi-check-circle-fill" /> {me.role === 'audience' ? "I'm In — Ready to Watch" : 'Ready!'}
+          </button>
+          <button
+            type="button"
+            className="btn small"
+            style={{ width: '100%', justifyContent: 'center' }}
+            onClick={() => setSetupStep('avatar')}
+          >
+            ← Back to avatar
+          </button>
+        </main>
       ) : stage?.phase === 'menu' || stage?.phase === 'lobby' ? (
         /* LOBBY CONTROLLER (PLAYER CUSTOMISATION + CAREER + MIC SETUP) */
         <main className="stage-phone-body">
@@ -1023,61 +1209,6 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               </>
             );
           })()}
-
-          {/* Persistent Career Stats, Unlockable Badges & Avatar Frames */}
-          <div className="settings-card stage-career-card">
-            <div
-              className="stage-career-head"
-              onClick={() => {
-                setShowCareer(v => !v);
-                if (!careerInfo && me.name) {
-                  void api.stageCareer(me.name).then(setCareerInfo).catch(() => {});
-                }
-              }}
-              style={{ cursor: 'pointer' }}
-            >
-              <div>
-                <h4 className="settings-card-title" style={{ margin: 0 }}>
-                  <i className="bi bi-award-fill" /> My Career
-                </h4>
-                <div className="muted small">
-                  {careerInfo
-                    ? `${careerInfo.career.songsSung} songs · Best ${careerInfo.career.bestScore.toLocaleString()} · ${careerInfo.career.recordsHeld} records · ${careerInfo.career.badgeIds.length}/${careerInfo.badges.length} badges`
-                    : 'Tap to view lifetime stats & badges'}
-                </div>
-              </div>
-              <i className={`bi ${showCareer ? 'bi-chevron-up' : 'bi-chevron-down'}`} />
-            </div>
-
-            {showCareer && careerInfo && (
-              <div className="stage-career-body">
-                <div className="stage-career-stats-grid">
-                  <div><span>Songs Sung</span><strong>{careerInfo.career.songsSung}</strong></div>
-                  <div><span>Best Score</span><strong>{careerInfo.career.bestScore.toLocaleString()}</strong></div>
-                  <div><span>Stage Records</span><strong>🏆 {careerInfo.career.recordsHeld}</strong></div>
-                  <div><span>Best Streak</span><strong>🔥 {careerInfo.career.bestStreak}</strong></div>
-                  <div><span>Duel Wins</span><strong>⚔️ {careerInfo.career.wins}</strong></div>
-                  <div><span>Fav Genre</span><strong>{careerInfo.career.favoriteGenre || '—'}</strong></div>
-                </div>
-
-                <div className="stage-career-sub">Badges ({careerInfo.career.badgeIds.length}/{careerInfo.badges.length})</div>
-                <div className="stage-badge-grid">
-                  {careerInfo.badges.map(b => {
-                    const earned = careerInfo.career.badgeIds.includes(b.id);
-                    return (
-                      <div key={b.id} className={`stage-badge-pill${earned ? ' earned' : ' locked'}`} title={b.desc}>
-                        <span>{b.icon}</span>
-                        <div>
-                          <strong>{b.label}</strong>
-                          <small>{b.desc}</small>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
 
           <div className="settings-card">
             <h4 className="settings-card-title"><i className="bi bi-mic" /> Your Microphone</h4>
@@ -2612,72 +2743,72 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
           )}
         </main>
       )}
-      {/* Bottom player bar — profile + career reachable from every screen once joined */}
+      {/* Secret-mission bar — sits above the player bar; tap to see all missions */}
+      {joined && me && missionLog.length > 0 && (() => {
+        const active = missionLog.filter(m => m.done === undefined);
+        const shown = (myMission?.playerId === me.id && myMission ? { text: myMission.text, bonus: myMission.bonus } : null)
+          ?? active[active.length - 1]
+          ?? missionLog[missionLog.length - 1];
+        return (
+          <button type="button" className="stage-phone-missionbar" onClick={() => setMissionSheet(true)}>
+            <span className="ms-icon">🤫</span>
+            <span className="ms-text">{shown.text}</span>
+            <span className="ms-bonus">+{shown.bonus}</span>
+            <i className="bi bi-chevron-up ms-chev" />
+          </button>
+        );
+      })()}
+
+      {/* Bottom player bar — tap to slide up the expanded profile (avatar, career, badges) */}
       {joined && me && (
         <div className="stage-phone-playerbar" style={{ '--pcol': me.color } as React.CSSProperties}>
           <button
             type="button"
             className="stage-phone-playerbar-me"
-            onClick={() => { setProfileName(me.name); setShowProfile(true); }}
-            title="Edit profile"
+            style={{ flex: 1, justifyContent: 'center' }}
+            onClick={() => {
+              setProfileName(me.name);
+              setShowProfile(true);
+              if (!careerInfo && me.name) void api.stageCareer(me.name).then(setCareerInfo).catch(() => {});
+            }}
+            title="My profile"
           >
             <span className={`stage-avatar sm${me.avatarFrame && me.avatarFrame !== 'none' ? ` avatar-frame-${me.avatarFrame}` : ''}`}>
               <AvMedia url={me.avatarUrl} emoji={me.avatar} name={me.name} videoClass="stage-av-video" />
             </span>
             <strong>{me.name}</strong>
             {isVip && <span className="stage-vip-pill">👑</span>}
-          </button>
-          <button
-            type="button"
-            className="stage-phone-playerbar-btn"
-            onClick={() => {
-              setShowCareer(true);
-              if (!careerInfo && me.name) void api.stageCareer(me.name).then(setCareerInfo).catch(() => {});
-            }}
-          >
-            <i className="bi bi-award-fill" /> My Career
+            <i className="bi bi-chevron-up" style={{ color: '#806d91', fontSize: '.8rem' }} />
           </button>
         </div>
       )}
 
-      {/* Career sheet — stats & badges (frames live in the profile editor) */}
-      {showCareer && joined && me && stage?.phase !== 'menu' && stage?.phase !== 'lobby' && careerInfo && (
-        <div className="stage-sheet-backdrop" onClick={() => setShowCareer(false)}>
+      {/* Secret missions sheet — active + completed */}
+      {missionSheet && me && (
+        <div className="stage-sheet-backdrop" onClick={() => setMissionSheet(false)}>
           <div className="stage-sheet" onClick={e => e.stopPropagation()}>
             <div className="stage-sheet-head">
-              <h4><i className="bi bi-award-fill" /> My Career</h4>
-              <button type="button" className="icon-btn" onClick={() => setShowCareer(false)}><i className="bi bi-x-lg" /></button>
+              <h4>🤫 My Secret Missions</h4>
+              <button type="button" className="icon-btn" onClick={() => setMissionSheet(false)}><i className="bi bi-x-lg" /></button>
             </div>
-            <div className="stage-career-body">
-              <div className="stage-career-stats-grid">
-                <div><span>Songs Sung</span><strong>{careerInfo.career.songsSung}</strong></div>
-                <div><span>Best Score</span><strong>{careerInfo.career.bestScore.toLocaleString()}</strong></div>
-                <div><span>Stage Records</span><strong>🏆 {careerInfo.career.recordsHeld}</strong></div>
-                <div><span>Best Streak</span><strong>🔥 {careerInfo.career.bestStreak}</strong></div>
-                <div><span>Duel Wins</span><strong>⚔️ {careerInfo.career.wins}</strong></div>
-                <div><span>Fav Genre</span><strong>{careerInfo.career.favoriteGenre || '—'}</strong></div>
+            {missionLog.length === 0 && (
+              <p className="muted small" style={{ textAlign: 'center', margin: '12px 0' }}>No missions yet — they&apos;re dealt out before songs when missions are enabled.</p>
+            )}
+            {missionLog.map((m, i) => (
+              <div key={i} className={`stage-mission-row${m.done !== undefined ? ' done' : ''}`}>
+                <span className="ms-status">{m.done === true ? '✅' : m.done === false ? '❌' : '🎯'}</span>
+                <div className="ms-body">
+                  <strong>{m.text}</strong>
+                  <small>{m.done === true ? `Completed · +${m.bonus} party points` : m.done === false ? 'Not completed' : `Active · +${m.bonus} party points`}</small>
+                </div>
               </div>
-              <div className="stage-career-sub">Badges ({careerInfo.career.badgeIds.length}/{careerInfo.badges.length})</div>
-              <div className="stage-badge-grid">
-                {careerInfo.badges.map(b => {
-                  const earned = careerInfo.career.badgeIds.includes(b.id);
-                  return (
-                    <div key={b.id} className={`stage-badge-pill${earned ? ' earned' : ' locked'}`} title={b.desc}>
-                      <span>{b.icon}</span>
-                      <div>
-                        <strong>{b.label}</strong>
-                        <small>{b.desc}</small>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            ))}
+            <p className="muted small" style={{ textAlign: 'center', margin: '8px 0 0' }}>Keep it secret — don&apos;t let the other singers catch on!</p>
           </div>
         </div>
       )}
 
-      {/* Profile editor — avatar (photo/emoji/UQ LIVE characters), frames & rename */}
+      {/* Expanded profile — avatar dead-centre, name, career stats, badges, frames, edit */}
       {showProfile && me && (
         <div className="stage-sheet-backdrop" onClick={() => setShowProfile(false)}>
           <div className="stage-sheet" onClick={e => e.stopPropagation()}>
@@ -2686,9 +2817,14 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               <button type="button" className="icon-btn" onClick={() => setShowProfile(false)}><i className="bi bi-x-lg" /></button>
             </div>
 
-            <div className="stage-profile-hero" style={{ '--pcol': me.color } as React.CSSProperties}>
-              <div className={`stage-avatar lg${me.avatarFrame && me.avatarFrame !== 'none' ? ` avatar-frame-${me.avatarFrame}` : ''}`}>
+            <div className="stage-profile-center" style={{ '--pcol': me.color } as React.CSSProperties}>
+              <div className={`stage-avatar${me.avatarFrame && me.avatarFrame !== 'none' ? ` avatar-frame-${me.avatarFrame}` : ''}`}>
                 <AvMedia url={me.avatarUrl} emoji={me.avatar} name={me.name} videoClass="stage-av-video" />
+              </div>
+              <div className="stage-profile-center-name">
+                {me.name}
+                {isVip && <span className="stage-vip-pill">👑 VIP</span>}
+                {me.role === 'audience' && <span className="stage-aud-mini-tag">👀 AUDIENCE</span>}
               </div>
               <div className="stage-profile-hero-btns">
                 <button type="button" className="btn small" onClick={() => camRef.current?.click()}><i className="bi bi-camera-fill" /> Photo</button>
@@ -2696,6 +2832,35 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                 <button type="button" className="btn small" onClick={() => setDrawingAvatar(true)}><i className="bi bi-brush-fill" /> Draw</button>
               </div>
             </div>
+
+            {careerInfo && (
+              <>
+                <div className="stage-avatar-sub">Career Stats</div>
+                <div className="stage-career-stats-grid">
+                  <div><span>Songs Sung</span><strong>{careerInfo.career.songsSung}</strong></div>
+                  <div><span>Best Score</span><strong>{careerInfo.career.bestScore.toLocaleString()}</strong></div>
+                  <div><span>Stage Records</span><strong>🏆 {careerInfo.career.recordsHeld}</strong></div>
+                  <div><span>Best Streak</span><strong>🔥 {careerInfo.career.bestStreak}</strong></div>
+                  <div><span>Duel Wins</span><strong>⚔️ {careerInfo.career.wins}</strong></div>
+                  <div><span>Fav Genre</span><strong>{careerInfo.career.favoriteGenre || '—'}</strong></div>
+                </div>
+                <div className="stage-avatar-sub">Badges ({careerInfo.career.badgeIds.length}/{careerInfo.badges.length})</div>
+                <div className="stage-badge-grid">
+                  {careerInfo.badges.map(b => {
+                    const earned = careerInfo.career.badgeIds.includes(b.id);
+                    return (
+                      <div key={b.id} className={`stage-badge-pill${earned ? ' earned' : ' locked'}`} title={b.desc}>
+                        <span>{b.icon}</span>
+                        <div>
+                          <strong>{b.label}</strong>
+                          <small>{b.desc}</small>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
 
             <div className="stage-avatar-sub">Emojis</div>
             <div className="stage-avatar-strip">
