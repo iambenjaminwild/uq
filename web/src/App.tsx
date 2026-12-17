@@ -1020,7 +1020,7 @@ export default function App() {
 
       {!online && (
         <div className="offline-bar">
-          <span className="spinner" /> Reconnecting…
+          <span className="spinner" /> Reconnecting…{localStorage.getItem('uq-offline-mode') === '1' ? ' cached songs shown' : ''}
         </div>
       )}
       <main className="main" ref={mainRef}
@@ -3756,7 +3756,13 @@ function SettingsStagePanel() {
   ]);
   const [elKeyInput, setElKeyInput] = useState('');
   const [elMsg, setElMsg] = useState('');
-  const androidBridge = (window as unknown as { UQAndroid?: { openServerSettings: () => void; getServerUrl?: () => string } }).UQAndroid;
+  const androidBridge = (window as unknown as { UQAndroid?: {
+    openServerSettings: () => void;
+    getServerUrl?: () => string;
+    getAppVersion?: () => string;
+    getReleaseTag?: () => string;
+    checkForUpdate?: () => void;
+  } }).UQAndroid;
 
   useEffect(() => {
     api.stageState().then(setSt).catch(() => {});
@@ -4029,17 +4035,80 @@ function SettingsStagePanel() {
         </div>
       </div>
 
+      {'serviceWorker' in navigator && <OfflineModeCard />}
+
       {androidBridge && (
         <div className="settings-card">
-          <div className="settings-card-title">Android App Connection</div>
+          <div className="settings-card-title">Android App</div>
           <p className="muted small" style={{ marginTop: 0 }}>
-            Current server: <code>{androidBridge.getServerUrl?.() || location.origin}</code>
+            {androidBridge.getAppVersion?.() ? <>App v{androidBridge.getAppVersion()}{androidBridge.getReleaseTag?.() && androidBridge.getReleaseTag() !== 'dev' ? ` (from release ${androidBridge.getReleaseTag()})` : ''} · </> : null}
+            Server: <code>{androidBridge.getServerUrl?.() || location.origin}</code>
           </p>
-          <button className="btn" onClick={() => androidBridge.openServerSettings()}>
-            <i className="bi bi-hdd-network" /> Change Server Address
-          </button>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <button className="btn" onClick={() => androidBridge.openServerSettings()}>
+              <i className="bi bi-hdd-network" /> Change Server Address
+            </button>
+            {androidBridge.checkForUpdate && (
+              <button className="btn" onClick={() => androidBridge.checkForUpdate?.()}>
+                <i className="bi bi-arrow-down-circle" /> Check for App Update
+              </button>
+            )}
+          </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Per-device offline mode — caches the app shell, song list and covers so
+  browsing keeps working when the server or Wi-Fi drops out. */
+function OfflineModeCard() {
+  const [on, setOn] = useState(() => localStorage.getItem('uq-offline-mode') === '1');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMsg = (e: MessageEvent) => {
+      if ((e.data as { type?: string })?.type === 'PRECACHE_DONE') {
+        setBusy(false);
+        setNote(`Cached — library + ${(e.data as { covers?: number }).covers ?? 0} covers stored for offline use.`);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onMsg);
+    return () => navigator.serviceWorker.removeEventListener('message', onMsg);
+  }, []);
+
+  const toggle = async (next: boolean) => {
+    setOn(next);
+    localStorage.setItem('uq-offline-mode', next ? '1' : '0');
+    if (next) {
+      setBusy(true); setNote('Caching library + covers…');
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        (reg.active ?? reg.waiting ?? reg.installing)?.postMessage({ type: 'PRECACHE' });
+        window.setTimeout(() => { setBusy(false); setNote(n => n || 'Caching in progress — finishes in the background.'); }, 20000);
+      } catch { setBusy(false); setNote('Service worker not ready yet — caching will kick in on next load.'); }
+    } else {
+      setNote('Offline mode off — cached data stays but won\'t refresh.');
+    }
+  };
+
+  return (
+    <div className="settings-card">
+      <div className="settings-card-title">Offline Mode</div>
+      <p className="muted small" style={{ marginTop: 0 }}>
+        Keeps a cached copy of the app, your song list and covers on this device —
+        if the signal drops mid-party you can still browse songs and see your queue.
+      </p>
+      <label className="setting-row toggle" style={{ borderTop: 'none', paddingTop: 4 }}>
+        <div>
+          <strong>Offline mode</strong>
+          <div className="muted small">Cache the app + library for a dropped connection</div>
+        </div>
+        <input type="checkbox" checked={on} disabled={busy} onChange={e => void toggle(e.target.checked)} />
+      </label>
+      {note && <p className="muted small">{note}</p>}
     </div>
   );
 }

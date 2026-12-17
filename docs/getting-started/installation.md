@@ -87,7 +87,15 @@ No app-store build needed.
 On Android there's also a native wrapper: **`ultraqueue.apk`** on each
 [GitHub release](https://github.com/iambenjaminwild/uq/releases) is a
 WebView shell — sideload it, enter your server URL once
-(`http://<your-ip>:8484`), and it opens straight into the app.
+(`http://<your-ip>:8484`) or tap **Find my server on Wi-Fi** to discover it
+automatically, and it opens straight into the app.
+
+The wrapper works around plain-HTTP's secure-context limits by browsing
+`http://` servers through a virtual `https://` origin — so **phone-as-mic,
+avatar camera capture and the offline cache all work over LAN HTTP** too.
+From Settings → Android App you can change the server address and
+**Check for App Update**, which downloads the latest release APK and
+hands it to the system installer — no re-sideload needed.
 
 ## Reverse proxy / HTTPS
 

@@ -216,6 +216,16 @@ const usdb = new UsdbClient(storeConfig);
 const store = new Store(usdb, config.songsDir, path.join(path.dirname(settingsPath), '.ultraqueue-downloads.json'));
 const app = express();
 app.use(express.json({ limit: '25mb' })); // backups can carry avatars + history
+// LAN app: allow any origin — the Android app proxies its page through a
+// virtual https:// host so the mic + offline cache work over plain http://,
+// and its API/socket calls come back to the real http:// origin cross-origin.
+app.use((req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', '*');
+  res.setHeader('Access-Control-Allow-Methods', '*');
+  if (req.method === 'OPTIONS') { res.sendStatus(204); return; }
+  next();
+});
 
 // ---------- host controls ----------
 // Host/guest split: when a PIN is set, destructive actions need it in the

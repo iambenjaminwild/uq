@@ -57,6 +57,14 @@ persistent sidebar on desktop and a smooth drill-down menu on mobile:
   <img src="../../screenshots/desktop-settings-media.jpg" alt="Library and backup settings with media jobs" width="420">
 </p>
 
+## Offline Mode
+
+- Per-device toggle under **General → Offline Mode** — caches the app
+  shell, song library and covers on this device. If the server or Wi-Fi
+  drops mid-party, browsing songs and the queue still works (a
+  "cached songs shown" note appears on the reconnecting bar); singing,
+  queueing and votes resume when the server is back.
+
 ## Accessibility
 
 - **Text size** (Small 90% → XXL 140%) scales all text in UQ and on Stage

@@ -1,7 +1,11 @@
 // UltraQueue app-shell cache — keeps the page loadable when the NAS hiccups.
 // API calls always go to the network; only the shell + hashed assets are cached.
+// "Offline mode" additionally caches the library list + covers so browsing
+// survives a dropped signal (warmed via the PRECACHE message).
 const CACHE = 'uq-shell-v1';
+const DATA_CACHE = 'uq-data-v1';
 const SHELL = '/';
+const MAX_COVERS = 300;
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.add(SHELL)));
@@ -11,10 +15,42 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== DATA_CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
+
+// "Offline mode" warm-up: pull the library + recent covers into DATA_CACHE
+self.addEventListener('message', e => {
+  if (e.data?.type === 'PRECACHE') e.waitUntil(warmCache(e.ports?.[0]));
+});
+
+async function warmCache(port) {
+  try {
+    const c = await caches.open(DATA_CACHE);
+    const res = await fetch('/api/library');
+    if (!res.ok) return;
+    await c.put('/api/library', res.clone());
+    const { songs } = await res.json();
+    let done = 0;
+    for (const s of (songs || [])) {
+      if (!s.hasCover || done >= MAX_COVERS) continue;
+      try {
+        const r = await fetch(`/media/cover/${encodeURIComponent(s.id)}`);
+        if (r.ok) { await c.put(`/media/cover/${encodeURIComponent(s.id)}`, r); done++; }
+      } catch { /* offline mid-warm is fine */ }
+    }
+    const cs = await self.clients.matchAll();
+    for (const c of cs) c.postMessage({ type: 'PRECACHE_DONE', covers: done });
+    port?.postMessage?.({ type: 'PRECACHE_DONE', covers: done });
+  } catch { /* warm is best-effort */ }
+}
+
+async function trimCovers(cache) {
+  const keys = await cache.keys();
+  const covers = keys.filter(k => new URL(k.url).pathname.startsWith('/media/cover/'));
+  for (const k of covers.slice(0, covers.length - MAX_COVERS)) await cache.delete(k);
+}
 
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
@@ -34,6 +70,33 @@ self.addEventListener('fetch', e => {
     return;
   }
 
+  // library list: network-first, cached copy when the server is unreachable
+  if (url.pathname === '/api/library') {
+    e.respondWith(
+      fetch(e.request)
+        .then(r => {
+          if (r.ok) { const copy = r.clone(); caches.open(DATA_CACHE).then(c => c.put(e.request, copy)); }
+          return r;
+        })
+        .catch(() => caches.match(e.request).then(hit => hit || Response.error()))
+    );
+    return;
+  }
+
+  // song covers: cache-first (immutable per file), bounded LRU
+  if (/^\/media\/cover\//.test(url.pathname)) {
+    e.respondWith(
+      caches.open(DATA_CACHE).then(c => c.match(e.request).then(hit => {
+        if (hit) return hit;
+        return fetch(e.request).then(r => {
+          if (r.ok) { c.put(e.request, r.clone()).then(() => trimCovers(c)); }
+          return r;
+        });
+      }))
+    );
+    return;
+  }
+
   // hashed build assets + icons/fonts: cache-first, they're immutable
   if (/^\/assets\//.test(url.pathname) || /\.(woff2?|svg|png|webmanifest)$/.test(url.pathname)) {
     e.respondWith(
@@ -46,7 +109,7 @@ self.addEventListener('fetch', e => {
       }))
     );
   }
-  // /api/*, /socket.io/*, /media/* — always network, no caching
+  // everything else (/api/*, /socket.io/*, /media/audio|video) — always network
 });
 
 // ---------- web push: turn alerts on the lock screen ----------
