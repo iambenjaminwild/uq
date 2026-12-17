@@ -170,6 +170,13 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   const [profileEdit, setProfileEdit] = useState(false);
   const barSwipeY = useRef<number | null>(null);
   const sheetSwipeY = useRef<number | null>(null);
+  // Sheets animate out before unmounting so swipe/backdrop closes feel smooth
+  const [sheetClosing, setSheetClosing] = useState(false);
+  const closeSheet = (fn: () => void) => {
+    if (sheetClosing) return;
+    setSheetClosing(true);
+    window.setTimeout(() => { setSheetClosing(false); fn(); }, 230);
+  };
   const sheetSwipe = (onClose: () => void) => ({
     onTouchStart: (e: React.TouchEvent<HTMLElement>) => { sheetSwipeY.current = e.touches[0].clientY; },
     onTouchEnd: (e: React.TouchEvent<HTMLElement>) => {
@@ -880,7 +887,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
           <div className="stage-eyebrow" style={{ textAlign: 'center' }}>STEP 1 OF 2 · PICK YOUR LOOK</div>
           <div className="stage-setup-hero" style={{ '--pcol': me.color } as React.CSSProperties}>
             <div className={`stage-avatar${me.avatarFrame && me.avatarFrame !== 'none' ? ` avatar-frame-${me.avatarFrame}` : ''}`}>
-              <AvMedia url={me.avatarUrl} emoji={me.avatar} name={me.name} videoClass="stage-av-video" />
+              <AvMedia url={avatarUrl} emoji={avatar} name={me.name} videoClass="stage-av-video" />
             </div>
             <div className="stage-setup-hero-name">{me.name}</div>
             <div className="stage-setup-hero-sub">This is you on the TV — pick a look!</div>
@@ -888,14 +895,14 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
 
           <div className="stage-avatar-sub" style={{ marginTop: 0 }}>Pick an avatar — swipe for more</div>
           <div className="stage-avatar-strip unified">
-            {me.avatarUrl && !/\.mp4($|\?)/i.test(me.avatarUrl) && (
+            {avatarUrl && !/\.mp4($|\?)/i.test(avatarUrl) && (
               <button
                 type="button"
                 className="stage-av-btn photo active"
                 title="Tap to remove photo"
                 onClick={() => pickSetupAvatar(me.avatar || AVATARS[0], null)}
               >
-                <img src={me.avatarUrl} alt="Your photo" />
+                <img src={avatarUrl} alt="Your photo" />
               </button>
             )}
             {UQ_CHARACTERS.map(c => (
@@ -956,7 +963,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
           <div className="stage-eyebrow" style={{ textAlign: 'center' }}>STEP 2 OF 2 · YOUR MICROPHONE</div>
           <div className="stage-setup-hero" style={{ '--pcol': me.color } as React.CSSProperties}>
             <div className={`stage-avatar${me.avatarFrame && me.avatarFrame !== 'none' ? ` avatar-frame-${me.avatarFrame}` : ''}`} style={{ width: 64, height: 64, fontSize: '1.4rem' }}>
-              <AvMedia url={me.avatarUrl} emoji={me.avatar} name={me.name} videoClass="stage-av-video" />
+              <AvMedia url={avatarUrl} emoji={avatar} name={me.name} videoClass="stage-av-video" />
             </div>
             <div className="stage-setup-hero-sub">How will you sing, {me.name}?</div>
           </div>
@@ -1096,7 +1103,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               style={{ cursor: 'pointer' }}
               title="Edit profile"
             >
-              <AvMedia url={me.avatarUrl} emoji={me.avatar} name={me.name} videoClass="stage-av-video" />
+              <AvMedia url={avatarUrl || me.avatarUrl} emoji={me.avatar} name={me.name} videoClass="stage-av-video" />
             </div>
             <div className="grow">
               <strong>
@@ -2791,7 +2798,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             title="My profile — tap or swipe up"
           >
             <span className={`stage-avatar sm${me.avatarFrame && me.avatarFrame !== 'none' ? ` avatar-frame-${me.avatarFrame}` : ''}`}>
-              <AvMedia url={me.avatarUrl} emoji={me.avatar} name={me.name} videoClass="stage-av-video" />
+              <AvMedia url={avatarUrl || me.avatarUrl} emoji={me.avatar} name={me.name} videoClass="stage-av-video" />
             </span>
             <strong>{me.name}</strong>
             {isVip && <span className="stage-vip-pill">👑</span>}
@@ -2802,12 +2809,12 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
 
       {/* Secret missions sheet — active + completed */}
       {missionSheet && me && (
-        <div className="stage-sheet-backdrop" onClick={() => setMissionSheet(false)}>
-          <div className="stage-sheet" onClick={e => e.stopPropagation()} {...sheetSwipe(() => setMissionSheet(false))}>
+        <div className={`stage-sheet-backdrop${sheetClosing ? ' closing' : ''}`} onClick={() => closeSheet(() => setMissionSheet(false))}>
+          <div className={`stage-sheet${sheetClosing ? ' closing' : ''}`} onClick={e => e.stopPropagation()} {...sheetSwipe(() => closeSheet(() => setMissionSheet(false)))}>
             <div className="stage-sheet-grabber" />
             <div className="stage-sheet-head">
               <h4>🤫 My Secret Missions</h4>
-              <button type="button" className="icon-btn" onClick={() => setMissionSheet(false)}><i className="bi bi-x-lg" /></button>
+              <button type="button" className="icon-btn" onClick={() => closeSheet(() => setMissionSheet(false))}><i className="bi bi-x-lg" /></button>
             </div>
             {missionLog.length === 0 && (
               <p className="muted small" style={{ textAlign: 'center', margin: '12px 0' }}>No missions yet — they&apos;re dealt out before songs when missions are enabled.</p>
@@ -2828,17 +2835,17 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
 
       {/* Expanded profile — avatar dead-centre, name, career stats, badges, frames, edit */}
       {showProfile && me && (
-        <div className="stage-sheet-backdrop" onClick={() => setShowProfile(false)}>
-          <div className="stage-sheet" onClick={e => e.stopPropagation()} {...sheetSwipe(() => { setShowProfile(false); setProfileEdit(false); })}>
+        <div className={`stage-sheet-backdrop${sheetClosing ? ' closing' : ''}`} onClick={() => closeSheet(() => { setShowProfile(false); setProfileEdit(false); })}>
+          <div className={`stage-sheet${sheetClosing ? ' closing' : ''}`} onClick={e => e.stopPropagation()} {...sheetSwipe(() => closeSheet(() => { setShowProfile(false); setProfileEdit(false); }))}>
             <div className="stage-sheet-grabber" />
             <div className="stage-sheet-head">
               <h4><i className="bi bi-person-circle" /> My Profile</h4>
-              <button type="button" className="icon-btn" onClick={() => { setShowProfile(false); setProfileEdit(false); }}><i className="bi bi-x-lg" /></button>
+              <button type="button" className="icon-btn" onClick={() => closeSheet(() => { setShowProfile(false); setProfileEdit(false); })}><i className="bi bi-x-lg" /></button>
             </div>
 
             <div className="stage-profile-center" style={{ '--pcol': me.color } as React.CSSProperties}>
               <div className={`stage-avatar${me.avatarFrame && me.avatarFrame !== 'none' ? ` avatar-frame-${me.avatarFrame}` : ''}`}>
-                <AvMedia url={me.avatarUrl} emoji={me.avatar} name={me.name} videoClass="stage-av-video" />
+                <AvMedia url={avatarUrl || me.avatarUrl} emoji={me.avatar} name={me.name} videoClass="stage-av-video" />
               </div>
               <div className="stage-profile-center-name">
                 {me.name}

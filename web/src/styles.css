@@ -10252,7 +10252,11 @@ html.a11y-contrast .stage-mo-label span {
 
 /* Unified avatar carousel — emoji + character tiles in one row */
 .stage-avatar-strip.unified .stage-av-btn { width: 50px; height: 50px; font-size: 1.4rem; }
-.stage-avatar-strip.unified .stage-av-btn.uqchar { width: 54px; height: 54px; border-radius: 15px; }
+.stage-avatar-strip.unified .stage-av-btn.uqchar { width: 54px; height: 54px; border-radius: 50%; }
+.stage-avatar-strip.unified .stage-av-btn.uqchar img {
+  width: 100%; height: 100%; object-fit: cover; object-position: center 10%;
+  transform: scale(1.7); transform-origin: center 10%;
+}
 
 /* Sheet drag handle — swipe-down affordance */
 .stage-sheet-grabber {
@@ -10296,7 +10300,8 @@ html.a11y-contrast .stage-mo-label span {
 .stage-draw-swatch.active { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,.25); transform: scale(1.08); }
 .stage-draw-bgs { display: flex; gap: 7px; align-items: center; }
 .stage-draw-bgs .stage-draw-swatch { width: 26px; height: 26px; border-radius: 8px; }
-.stage-draw-tools { display: flex; gap: 8px; align-items: center; }
+.stage-draw-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.stage-draw-bgs { flex-wrap: wrap; }
 .stage-draw-tool {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 8px 13px; border-radius: 999px; cursor: pointer;
@@ -10309,3 +10314,10 @@ html.a11y-contrast .stage-mo-label span {
 .stage-draw-dot { border-radius: 50%; background: #f5f0ff; flex-shrink: 0; }
 .stage-draw-actions { display: flex; gap: 8px; }
 .stage-draw-actions .stage-sharp-btn { flex: 1; }
+
+
+/* Sheet close — mirrors the slide-up on open */
+@keyframes stageSheetOut { to { transform: translateY(105%); } }
+@keyframes stageBackdropOut { to { opacity: 0; } }
+.stage-sheet.closing { animation: stageSheetOut .24s ease-in forwards; }
+.stage-sheet-backdrop.closing { animation: stageBackdropOut .24s ease forwards; }
