@@ -893,7 +893,9 @@ export class StageRoom {
     return this.snapshot();
   }
 
-  /** Close the TV stage so UQ hides the live Stage banner. */
+  /** Close the TV stage so UQ hides the live Stage banner. The room is
+    * wiped — reopening is a fresh lobby, and every phone rejoins from
+    * scratch instead of inheriting ghost seats from last session. */
   closeTV(): StageState {
     this.clearCountdown();
     this.clearBattleTimers();
@@ -903,6 +905,7 @@ export class StageRoom {
     this.state.paused = false;
     this.state.awards = null;
     this.state.medley = null;
+    this.state.players = [];
     this.emit();
     return this.snapshot();
   }

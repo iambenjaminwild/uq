@@ -336,6 +336,16 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     () => (stage && myId ? stage.players.find(p => p.id === myId) ?? null : null),
     [stage, myId],
   );
+
+  // Claim this seat on the socket — the server reaps seats with no live socket
+  useEffect(() => {
+    if (!myId) return;
+    const sock = getSocket();
+    const hello = () => sock.emit('stage:hello', { playerId: myId });
+    hello();
+    sock.on('connect', hello);
+    return () => { sock.off('connect', hello); };
+  }, [myId]);
   const isVip = !!me?.vip;
   const [myMission, setMyMission] = useState<StageMission | null>(null);
   const missionListed = !!(me && stage?.missions?.some(m => m.playerId === me.id));

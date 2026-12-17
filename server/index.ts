@@ -6065,13 +6065,51 @@ function releaseStageVoice(id: string) {
   announceStageVoice();
 }
 
+// Ghost-seat reaper: phones announce their playerId over 'stage:hello'; when
+// a socket dies with no other socket claiming that player, they get a grace
+// window to reconnect before their seat is removed. Reaping only happens in
+// idle phases — a seat is never yanked mid-song (AFK fallbacks cover stalls).
+const stagePlayerSockets = new Map<string, Set<string>>(); // playerId -> socketIds
+const stageReapTimers = new Map<string, NodeJS.Timeout>();
+const STAGE_REAP_IDLE = new Set(['menu', 'lobby', 'mode-select', 'intro']);
+function scheduleStageReap(playerId: string, attempt: number) {
+  const t = setTimeout(() => {
+    stageReapTimers.delete(playerId);
+    if (stagePlayerSockets.has(playerId)) return; // reconnected in the grace window
+    const snap = stageRoom.snapshot();
+    if (!snap.active || STAGE_REAP_IDLE.has(snap.phase)) {
+      stageRoom.leave(playerId);
+    } else if (attempt < 20) {
+      scheduleStageReap(playerId, attempt + 1); // busy — re-check each minute
+    }
+  }, attempt === 0 ? 25000 : 60000);
+  stageReapTimers.set(playerId, t);
+}
+
 io.on('connection', socket => {
   socket.on('stage:tv-claim', () => {
     stageVoiceTvs = [...stageVoiceTvs.filter(x => x !== socket.id), socket.id];
     announceStageVoice();
   });
   socket.on('stage:tv-release', () => releaseStageVoice(socket.id));
-  socket.on('disconnect', () => releaseStageVoice(socket.id));
+  socket.on('stage:hello', (m?: { playerId?: string } | null) => {
+    const pid = String(m?.playerId ?? '');
+    if (!pid) return;
+    const set = stagePlayerSockets.get(pid) ?? new Set<string>();
+    set.add(socket.id);
+    stagePlayerSockets.set(pid, set);
+    const pending = stageReapTimers.get(pid);
+    if (pending) { clearTimeout(pending); stageReapTimers.delete(pid); }
+  });
+  socket.on('disconnect', () => {
+    releaseStageVoice(socket.id);
+    for (const [pid, set] of stagePlayerSockets) {
+      if (set.delete(socket.id) && set.size === 0) {
+        stagePlayerSockets.delete(pid);
+        scheduleStageReap(pid, 0);
+      }
+    }
+  });
   socket.emit('party', partyPayload());
   socket.emit('store', store.status());
   socket.emit('stage:state', stageRoom.snapshot());
