@@ -217,12 +217,18 @@ function TonyCaptionBar({ singing = false }: { singing?: boolean }) {
 
 function StageQr({ code }: { code: string }) {
   const [src, setSrc] = useState('');
+  const [urls, setUrls] = useState<{ lan: string | null; remote: string } | null>(null);
+  // Guests in the room share the host's Wi-Fi — the LAN URL is the one that
+  // always works for them; remote (Tailscale/public URL) is the fallback.
+  const [showRemote, setShowRemote] = useState(false);
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
         const info = await api.stageJoinInfo();
-        const dataUrl = await QRCode.toDataURL(info.joinUrl, {
+        if (alive) setUrls({ lan: info.lanUrl ?? null, remote: info.joinUrl });
+        const url = info.lanUrl || info.joinUrl;
+        const dataUrl = await QRCode.toDataURL(url, {
           width: 340,
           margin: 1,
           color: { dark: '#1a0b2e', light: '#ffffff' },
@@ -234,7 +240,21 @@ function StageQr({ code }: { code: string }) {
     })();
     return () => { alive = false; };
   }, [code]);
+  useEffect(() => {
+    if (!urls) return;
+    const url = (showRemote ? urls.remote : urls.lan) || urls.remote;
+    let alive = true;
+    void QRCode.toDataURL(url, {
+      width: 340,
+      margin: 1,
+      color: { dark: '#1a0b2e', light: '#ffffff' },
+    }).then(d => { if (alive) setSrc(d); }).catch(() => {});
+    return () => { alive = false; };
+  }, [showRemote, urls]);
   if (!src) return <div className="stage-qr-frame loading"><i className="bi bi-qr-code-scan" /><span>Loading QR…</span></div>;
+  const altUrl = urls?.lan && urls.lan !== urls.remote
+    ? (showRemote ? urls.lan : urls.remote)
+    : null;
   return (
     <div className="stage-qr-frame">
       <img src={src} alt={`Scan to join room ${code}`} onError={e => {
@@ -242,6 +262,14 @@ function StageQr({ code }: { code: string }) {
         if (!img.dataset.retried) { img.dataset.retried = '1'; img.src = api.stageQrUrl(code); }
       }} />
       <span>Scan to pick your avatar &amp; join</span>
+      {urls?.lan && (
+        <button type="button" className="stage-qr-toggle" onClick={() => setShowRemote(v => !v)}>
+          {showRemote ? '📶 Show Wi-Fi QR instead' : '🌐 Remote? Show remote QR'}
+        </button>
+      )}
+      {altUrl && !showRemote && urls?.lan && (
+        <span className="stage-qr-alt">Not on this Wi-Fi? Open {altUrl.replace(/#.*$/, '')} and enter code {code}</span>
+      )}
     </div>
   );
 }
@@ -323,7 +351,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [tvContrast, setTvContrast] = useState(tvHighContrast);
   const [stageTheme, setStageTheme] = useState<StageThemePref>(tvTheme);
   // Menu-side phases follow the theme; lyrics/pitch/results stay dark in both.
-  const THEMED_PHASES = ['menu', 'lobby', 'mode-select', 'minigame-pick', 'select', 'battle-vote', 'bracket'];
+  const THEMED_PHASES = ['menu', 'lobby', 'mode-select', 'minigame-pick', 'select', 'battle-vote', 'bracket', 'results', 'awards'];
   const CHROMELESS_PHASES = ['intro', 'countdown', 'singing', 'results', 'awards', 'trivia', 'uqlive'];
   useEffect(() => {
     applyTextScale(tvScale, false);

@@ -2,6 +2,7 @@ import express from 'express';
 import http from 'node:http';
 import https from 'node:https';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -5334,7 +5335,22 @@ app.post('/api/stage/reset', (req, res) => {
 app.get('/api/stage/join-info', (req, res) => {
   const code = stageRoom.snapshot().code;
   const base = (publicUrl || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
-  res.json({ code, joinUrl: `${base}/#play?code=${encodeURIComponent(code)}` });
+  const joinUrl = `${base}/#play?code=${encodeURIComponent(code)}`;
+  // Phones on the same Wi-Fi can reach the LAN IP even when the host opened
+  // UQ through a remote URL (e.g. Tailscale) — offer both so the QR always
+  // works for guests in the room.
+  let lanUrl: string | null = null;
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const ni of list ?? []) {
+      if (ni.family === 'IPv4' && !ni.internal) {
+        const lan = `http://${ni.address}:${config.port}/#play?code=${encodeURIComponent(code)}`;
+        if (lan !== joinUrl) { lanUrl = lan; }
+        break;
+      }
+    }
+    if (lanUrl) break;
+  }
+  res.json({ code, joinUrl, lanUrl });
 });
 
 app.get('/api/stage/qr.png', async (req, res) => {

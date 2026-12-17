@@ -494,7 +494,8 @@ export default function App() {
     const key = pos < 0 ? 'none' : String(pos);
     if (key === lastTurnPos.current) return;
     lastTurnPos.current = key;
-    if (pos < 0 || pos > 2) return;
+    const requesters = new Set(party.queue.flatMap(q => [q.addedBy, q.duetPartner].filter(Boolean)));
+    if (pos < 0 || pos > 2 || requesters.size <= 1) return;
     setTurnMsg(pos === 0 ? "You're up next — grab the mic!" : `You're up in ${pos + 1} songs`);
     navigator.vibrate?.(300);
     const t = setTimeout(() => setTurnMsg(''), 8000);
@@ -1012,8 +1013,8 @@ export default function App() {
         </div>
       )}
 
-      {turnMsg && (
-        <div className={`turn-banner${showStage || showPlay ? ' in-stage' : ''}`} onClick={() => setTurnMsg('')}>
+      {turnMsg && !showStage && !showPlay && (
+        <div className="turn-banner" onClick={() => setTurnMsg('')}>
           <i className="bi bi-mic-fill" /> {turnMsg}
         </div>
       )}

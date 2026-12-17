@@ -142,6 +142,9 @@ function buildShareCardBlob(opts: {
 
 export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => void }) {
   const ios = useMemo(() => isIOSDevice(), []);
+  // Phone mics need a secure context — guests who joined over plain http://
+  // LAN can't use one, so steer them to a USB/TV mic instead.
+  const canPhoneMic = useMemo(() => typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia, []);
   const [stage, setStage] = useState<StageState | null>(null);
   const [party, setParty] = useState<PartyState | null>(null);
   const [code, setCode] = useState(() => codeFromHash());
@@ -1044,7 +1047,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             >
               <i className="bi bi-phone-fill" />
               <strong>Phone Mic</strong>
-              <small>Sing right into this phone</small>
+              <small>{canPhoneMic ? 'Sing right into this phone' : 'Needs a secure link — pick USB Mic'}</small>
             </button>
             <button
               type="button"
@@ -1101,7 +1104,13 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             </div>
           )}
 
-          {me.micMode === 'phone' && (
+          {me.micMode === 'phone' && !canPhoneMic && (
+            <div className="notice" style={{ textAlign: 'center' }}>
+              📶 Phone mics need a secure (https) link. Choose <strong>USB Mic</strong> to sing into a mic
+              on the TV, or <strong>Audience</strong> to vote &amp; cheer.
+            </div>
+          )}
+          {me.micMode === 'phone' && canPhoneMic && (
             <div className="settings-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {!micTestOn ? (
                 <button type="button" className="btn small" onClick={() => void startPhoneMic(false)}>
@@ -2818,26 +2827,6 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
             </div>
           )}
 
-          {/* Keep browsing while the results are up — queue the next song from your seat */}
-          {stage?.results && (
-            <div className="stage-phone-subtabs" style={{ margin: '4px 0 12px' }}>
-              <button
-                type="button"
-                className="stage-subtab"
-                onClick={() => { setBrowseTab('browse'); setResultsBrowse(true); }}
-              >
-                <i className="bi bi-search" /> Browse Songs
-              </button>
-              <button
-                type="button"
-                className="stage-subtab"
-                onClick={() => { setBrowseTab('queue'); setResultsBrowse(true); }}
-              >
-                <i className="bi bi-music-note-list" /> UQ Queue ({queueItems.length})
-              </button>
-            </div>
-          )}
-
           {isVip ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {stage?.tournament ? (
@@ -2867,9 +2856,9 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                     type="button"
                     className={stage?.mode === 'battle' ? 'btn' : 'stage-big-btn'}
                     style={{ width: '100%', justifyContent: 'center' }}
-                    onClick={() => void api.stagePhase('select')}
+                    onClick={() => { setBrowseTab('browse'); setResultsBrowse(true); }}
                   >
-                    <i className="bi bi-collection-play-fill" /> Pick Next Song
+                    <i className="bi bi-collection-play-fill" /> Browse More Songs
                   </button>
                   {stage?.results?.songId && (
                     <button
@@ -2903,14 +2892,32 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               </button>
             </div>
           ) : (
-            <div className="notice" style={{ textAlign: 'center' }}>
-              Waiting for the <strong>👑 VIP</strong> to continue…
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <button
+                type="button"
+                className="stage-big-btn"
+                style={{ width: '100%', justifyContent: 'center' }}
+                onClick={() => { setBrowseTab('browse'); setResultsBrowse(true); }}
+              >
+                <i className="bi bi-collection-play-fill" /> Browse More Songs
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ width: '100%', justifyContent: 'center' }}
+                onClick={() => { setBrowseTab('queue'); setResultsBrowse(true); }}
+              >
+                <i className="bi bi-music-note-list" /> UQ Queue ({queueItems.length})
+              </button>
+              <div className="notice" style={{ textAlign: 'center' }}>
+                Waiting for the <strong>👑 VIP</strong> to continue…
+              </div>
             </div>
           )}
         </main>
       )}
-      {/* Secret-mission bar — sits above the player bar; hidden during the countdown screen */}
-      {joined && me && missionLog.length > 0 && stage?.phase !== 'countdown' && (() => {
+      {/* Secret-mission bar — sits above the player bar; hidden during countdown & results */}
+      {joined && me && missionLog.length > 0 && stage?.phase !== 'countdown' && stage?.phase !== 'results' && (() => {
         const active = missionLog.filter(m => m.done === undefined);
         const shown = (myMission?.playerId === me.id && myMission ? { text: myMission.text, bonus: myMission.bonus } : null)
           ?? active[active.length - 1]
