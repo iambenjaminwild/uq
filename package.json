@@ -11,7 +11,9 @@
     "build": "vite build web",
     "start": "tsx server/index.ts",
     "desktop:dev": "npm --prefix desktop run dev",
-    "desktop:build": "npm --prefix desktop run build"
+    "desktop:build": "npm --prefix desktop run pack",
+    "desktop:dist:mac": "npm --prefix desktop run dist:mac",
+    "desktop:dist:win": "npm --prefix desktop run dist:win"
   },
   "dependencies": {
     "bootstrap-icons": "^1.13.2",

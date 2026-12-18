@@ -12,3 +12,6 @@ desktop/out/
 desktop/dist/
 desktop/bin/
 desktop/node_modules/
+desktop/release/
+desktop/build/icon.icns
+desktop/build/icon.ico

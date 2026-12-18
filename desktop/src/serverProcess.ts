@@ -24,9 +24,13 @@ export async function startServer(
   const child: UtilityProcess = utilityProcess.fork(entryPath, [], {
     env: { ...env, UQ_PORT: String(port) },
     stdio: 'pipe',
-    serviceName: 'uq-stage-server',
+    // serviceName omitted: macOS requires a signed bundle for named helpers —
+    // an unsigned build silently fails to spawn
+
   });
 
+  child.once('spawn', () => logger.log('server', `spawned pid=${child.pid} entry=${entryPath}`));
+  child.once('error', e => logger.log('server-err', `spawn error: ${String(e)}`));
   child.stdout?.on('data', (d: Buffer) => logger.log('server', d.toString()));
   child.stderr?.on('data', (d: Buffer) => logger.log('server-err', d.toString()));
   child.once('exit', code => {

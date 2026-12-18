@@ -1,0 +1,72 @@
+appId: uk.co.benjaminwild.uqstage
+productName: UQ Stage
+copyright: Copyright © Benjamin Wild
+directories:
+  buildResources: build
+  output: release
+files:
+  - out/**
+  - assets/**
+  - package.json
+  - "!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme}"
+extraResources:
+  # bundled express server (single esbuild output)
+  - from: dist
+    to: server
+    filter: server.mjs
+  # built web frontend
+  - from: ../web/dist
+    to: web
+  # ffmpeg / ffprobe / yt-dlp fetched by scripts/fetch-binaries.mjs
+  - from: bin
+    to: bin
+  # sharp dep closure as REAL files (server.mjs is unpacked — asar paths
+  # never enter its module-resolution walk)
+  - from: dist/node_modules
+    to: node_modules
+asarUnpack:
+  - "**/*.node"
+npmRebuild: false # sharp ships N-API prebuilds — ABI-stable across Electron/Node
+afterSign: scripts/notarize.mjs
+publish:
+  provider: github
+  owner: iambenjaminwild
+  repo: uq
+  releaseType: release
+mac:
+  category: public.app-category.entertainment
+  icon: build/icon.icns
+  target:
+    - target: dmg
+      arch: [arm64]
+    - target: zip
+      arch: [arm64]
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSLocalNetworkUsageDescription: UQ Stage listens on your local network so phones on the same Wi-Fi can join as microphones and controllers.
+    NSMicrophoneUsageDescription: UQ Stage can use the microphone for live pitch input while you sing.
+dmg:
+  title: UQ Stage
+  window:
+    width: 540
+    height: 380
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+        # TODO: arm64 Windows build — Electron supports it, needs CI runner
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: UQ Stage
+  deleteAppDataOnUninstall: false
+  include: build/installer.nsh

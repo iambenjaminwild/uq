@@ -3,19 +3,35 @@
   "productName": "UQ Stage",
   "version": "0.4.28",
   "private": true,
-  "description": "UQ Stage — UltraQueue desktop shell (server + TV window)",
+  "description": "UQ Stage \u2014 UltraQueue desktop shell (server + TV window)",
   "main": "out/main.js",
-  "type": "module",
+  "author": "Benjamin Wild",
   "scripts": {
     "build": "tsc -p tsconfig.json && esbuild src/preload.ts --bundle --format=cjs --platform=node --external:electron --outfile=out/preload.cjs",
     "dev": "node scripts/dev.mjs",
+    "start": "electron .",
     "bundle:server": "node scripts/bundle-server.mjs",
-    "start": "electron ."
+    "bundle:deps": "node scripts/bundle-deps.mjs",
+    "icons": "node scripts/make-icons.mjs",
+    "bins": "node scripts/fetch-binaries.mjs",
+    "pack": "npm run build && npm run bundle:server && npm run bundle:deps && npm run icons && npm run bins",
+    "dist": "npm run pack && electron-builder",
+    "dist:mac": "npm run pack && electron-builder --mac",
+    "dist:win": "npm run pack && electron-builder --win"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "electron": "45.7.0",
     "esbuild": "^0.25.0",
     "typescript": "^5.7.2",
-    "@types/node": "^22.10.0"
-  }
+    "@types/node": "^22.10.0",
+    "electron-builder": "^26.18.0",
+    "png2icons": "^2.0.1",
+    "ffmpeg-static": "^5.3.0",
+    "@ffprobe-installer/ffprobe": "^2.1.2",
+    "@electron/notarize": "^3.1.2"
+  },
+  "type": "module"
 }

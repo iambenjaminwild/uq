@@ -1,10 +1,11 @@
 import {
   app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerSaveBlocker, screen, shell,
 } from 'electron';
+import type { BrowserWindow as BrowserWindowT } from 'electron';
+import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { buildServerEnv, type DesktopPaths } from './lib/env.js';
 import { FileLogger } from './lib/logs.js';
 import { allowedOrigins } from './lib/navAllowlist.js';
@@ -12,12 +13,14 @@ import { SettingsStore } from './lib/settingsStore.js';
 import { startServer, type ServerHandle } from './serverProcess.js';
 import { createTray } from './tray.js';
 import { displayMenuItems, enterTvMode, exitTvMode, toggleTvMode } from './tvMode.js';
+import { checkForUpdates, checkOnBoot, initUpdater } from './updater.js';
 import { secureWindow } from './windowSecurity.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DESKTOP_DIR = path.resolve(__dirname, '..');
 const REPO_ROOT = path.resolve(DESKTOP_DIR, '..');
 
+app.setName('UQ Stage');
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
@@ -26,8 +29,8 @@ if (!gotLock) {
 let logger: FileLogger;
 let store: SettingsStore;
 let server: ServerHandle | null = null;
-let win: BrowserWindow | null = null;
-let wizardWin: BrowserWindow | null = null;
+let win: BrowserWindowT | null = null;
+let wizardWin: BrowserWindowT | null = null;
 let sleepBlockerId: number | null = null;
 let quitting = false;
 
@@ -96,6 +99,7 @@ function createMainWindow(): void {
     },
   });
   secureWindow(win, allowedOrigins(server.port));
+  win.on('page-title-updated', e => e.preventDefault());
   win.on('close', () => {
     if (!win?.isFullScreen()) store.update({ windowBounds: win!.getBounds() });
   });
@@ -198,7 +202,10 @@ function buildMenu(): void {
         { type: 'separator' },
         {
           label: 'Check for updates…',
-          click: () => dialog.showMessageBox({ message: 'Updates are handled automatically via GitHub Releases.' }),
+          click: async () => {
+            const msg = await checkForUpdates();
+            void dialog.showMessageBox({ message: msg });
+          },
         },
         {
           label: 'Settings…',
@@ -275,7 +282,13 @@ app.whenReady().then(async () => {
   fs.mkdirSync(userData, { recursive: true });
   logger = new FileLogger(userData);
   store = new SettingsStore(userData);
-  app.setLoginItemSettings({ openAtLogin: store.get().launchAtLogin });
+  // only packaged, signed builds can register login items — unsigned/dev
+  // builds throw "operation not permitted"
+  if (app.isPackaged && store.get().launchAtLogin) {
+    try { app.setLoginItemSettings({ openAtLogin: true }); } catch { /* unsigned build */ }
+  }
+  initUpdater(logger);
+  checkOnBoot();
   buildMenu();
   startIpc();
   createTray({
