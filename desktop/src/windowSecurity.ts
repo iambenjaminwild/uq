@@ -1,4 +1,4 @@
-import { BrowserWindow, shell } from 'electron';
+import { shell, type BrowserWindow } from 'electron';
 import { isAllowedNavigation, isExternalHttpLink } from './lib/navAllowlist.js';
 
 /**

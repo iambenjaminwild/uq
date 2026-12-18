@@ -1,4 +1,4 @@
-import { app, Menu, nativeImage, Tray, type BrowserWindow } from 'electron';
+import { app, Menu, nativeImage, Tray, type BrowserWindow, type Tray as TrayT } from 'electron';
 import path from 'node:path';
 
 export interface TrayDeps {
@@ -10,7 +10,7 @@ export interface TrayDeps {
 }
 
 /** Menu-bar / system-tray icon: Open, TV mode, Copy join link, Quit. */
-export function createTray(deps: TrayDeps): Tray {
+export function createTray(deps: TrayDeps): TrayT {
   let image = nativeImage.createFromPath(deps.iconPath);
   if (image.isEmpty()) image = nativeImage.createEmpty();
   const tray = new Tray(process.platform === 'darwin' ? image.resize({ width: 18 }) : image.resize({ width: 16 }));
