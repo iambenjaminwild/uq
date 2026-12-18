@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { Server } from 'socket.io';
+import { Server, type Socket } from 'socket.io';
 import { fileURLToPath } from 'node:url';
 import { Library, type Config } from './library.js';
 import { Party } from './party.js';
@@ -6117,7 +6117,10 @@ function scheduleStageReap(playerId: string, attempt: number) {
   stageReapTimers.set(playerId, t);
 }
 
-io.on('connection', socket => {
+/** Registers every socket handler (Stage + party + mic) on one socket.
+ *  Extracted from io.on('connection') so the relay bridge can run the same
+ *  handlers on a RelaySocket per relay player — see server/relay/. */
+function registerStageSocketHandlers(socket: Socket) {
   socket.on('stage:tv-claim', () => {
     stageVoiceTvs = [...stageVoiceTvs.filter(x => x !== socket.id), socket.id];
     announceStageVoice();
@@ -6296,7 +6299,9 @@ io.on('connection', socket => {
     const even = buf.length - (buf.length % 2);
     for (const r of micStreamClients) r.write(buf.subarray(0, even));
   });
-});
+}
+
+io.on('connection', registerStageSocketHandlers);
 
 store.onJob = (job) => {
   io.emit('store', store.status());
