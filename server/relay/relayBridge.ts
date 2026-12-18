@@ -398,6 +398,16 @@ export class RelayBridge {
     return this.deps.client.send('kick', { playerId });
   }
 
+  /** Fire a whitelisted stage event on one relay player's socket — used by
+   *  the req router (mic-sync/test-mic arrive as `req`, not `action`). */
+  fireAs(playerId: string, event: string, data: unknown): boolean {
+    if (!ACTION_WHITELIST.has(event)) return false;
+    const s = this.sockets.get(playerId);
+    if (!s) return false;
+    s.fire(event, data);
+    return true;
+  }
+
   private rateOk(playerId: string): boolean {
     let socket = this.sockets.get(playerId);
     if (!socket) {

@@ -7,6 +7,9 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { Server, type Socket } from 'socket.io';
+import { RelayHost } from './relay/relayHost.js';
+import { createRelayRequestRouter } from './relay/relayRequests.js';
+import type { StageSocketLike } from './relay/relayBridge.js';
 import { fileURLToPath } from 'node:url';
 import { Library, type Config } from './library.js';
 import { Party } from './party.js';
@@ -73,6 +76,15 @@ const config = loadConfig(fileConfig);
 const storeConfig = loadStoreConfig(fileConfig);
 // Public URL phones use to reach UQ — encoded into the QR code USDX shows.
 const publicUrl = (process.env.UQ_PUBLIC_URL ?? (fileConfig.publicUrl as string) ?? '').replace(/\/+$/, '');
+const APP_VERSION = (JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version?: string }).version ?? '0.0.0';
+/** Online join via the uq-play relay — OFF by default, fully opt-in.
+ *  Precedence: env > config.json > saved .ultraqueue.json > defaults. */
+const relayConfig = {
+  enabled: ['1', 'true', 'yes'].includes(String(process.env.UQ_RELAY_ENABLED ?? fileConfig.relayEnabled ?? '').toLowerCase()),
+  url: String(process.env.UQ_RELAY_URL ?? fileConfig.relayUrl ?? '').trim().replace(/\/+$/, '') || 'https://play.benjaminwild.co.uk',
+  hostName: String(fileConfig.relayHostName ?? '').slice(0, 40),
+};
+let relayHost: RelayHost | null = null;
 
 // UI-saved settings (e.g. usdb login) persist next to the songs dir so they
 // survive container rebuilds — songsDir's parent is a mounted volume on NAS.
@@ -180,6 +192,13 @@ try {
     if (typeof h.approval === 'boolean') host.approval = h.approval;
     if (typeof h.songApproval === 'boolean') host.songApproval = h.songApproval;
     if (typeof h.pin === 'string') host.pin = h.pin;
+  }
+  if (saved.relay && typeof saved.relay === 'object') {
+    const r = saved.relay as Record<string, unknown>;
+    // env + config.json win over the persisted setting
+    if (typeof r.enabled === 'boolean' && process.env.UQ_RELAY_ENABLED === undefined && fileConfig.relayEnabled === undefined) relayConfig.enabled = r.enabled;
+    if (typeof r.url === 'string' && r.url.trim() && process.env.UQ_RELAY_URL === undefined && fileConfig.relayUrl === undefined) relayConfig.url = r.url.trim().replace(/\/+$/, '');
+    if (typeof r.hostName === 'string' && fileConfig.relayHostName === undefined) relayConfig.hostName = r.hostName.slice(0, 40);
   }
   if (Array.isArray(saved.variantLinks)) {
     savedVariantLinks = (saved.variantLinks as unknown[])
@@ -2535,12 +2554,13 @@ app.get('/api/settings', (_req, res) => {
     backup: { auto: autoBackup },
     usdx: { autoContinue: usdxAutoContinue, deck: usdxDeck, joinCode: joinCodeRequired },
     host: { approval: host.approval, songApproval: host.songApproval, pinSet: !!host.pin },
+    relay: relayHost?.status() ?? { ...relayConfig, status: 'idle', code: null, joinUrl: null, expiresAt: null, players: 0 },
     settingsPath,
   });
 });
 
 app.put('/api/settings', requirePin, (req, res) => {
-  const { usdbUser, usdbPass, llm, elevenLabs, integrations: integ, labs: labCfg, queue: queueCfg, host: hostCfg, backup: backupCfg, usdx: usdxCfg } = (req.body ?? {}) as {
+  const { usdbUser, usdbPass, llm, elevenLabs, integrations: integ, labs: labCfg, queue: queueCfg, host: hostCfg, backup: backupCfg, usdx: usdxCfg, relay: relayCfg } = (req.body ?? {}) as {
     usdbUser?: string; usdbPass?: string;
     llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
     elevenLabs?: { key?: string; voiceId?: string };
@@ -2550,6 +2570,7 @@ app.put('/api/settings', requirePin, (req, res) => {
     host?: { approval?: boolean; songApproval?: boolean; pin?: string };
     backup?: { auto?: boolean };
     usdx?: { autoContinue?: number; deck?: boolean; joinCode?: boolean };
+    relay?: { enabled?: boolean; url?: string; hostName?: string };
   };
   let saved: Record<string, unknown> = {};
   try { saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch { /* fresh */ }
@@ -2618,6 +2639,14 @@ app.put('/api/settings', requirePin, (req, res) => {
     if (hostCfg.songApproval !== undefined) host.songApproval = !!hostCfg.songApproval;
     if (hostCfg.pin !== undefined) host.pin = hostCfg.pin.slice(0, 64);
     saved.host = { approval: host.approval, songApproval: host.songApproval, pin: host.pin };
+  }
+  if (relayCfg && typeof relayCfg === 'object') {
+    if (relayCfg.enabled !== undefined) relayConfig.enabled = !!relayCfg.enabled;
+    if (typeof relayCfg.url === 'string' && relayCfg.url.trim()) relayConfig.url = relayCfg.url.trim().replace(/\/+$/, '');
+    if (typeof relayCfg.hostName === 'string') relayConfig.hostName = relayCfg.hostName.slice(0, 40);
+    saved.relay = { ...relayConfig };
+    // apply live: starts the outbound client if enabled, stops/tears down if not
+    void relayHost?.configure({ ...relayConfig });
   }
   fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
   fs.writeFileSync(settingsPath, JSON.stringify(saved, null, 2), 'utf8');
@@ -5149,6 +5178,7 @@ app.get('/media/video/:id', mediaHandler('video'));
 let stageIo: Server | null = null;
 const stageRoom = new StageRoom(st => {
   stageIo?.emit('stage:state', st);
+  relayHost?.notifyState(st.active);
 }, {
   pickSongIds: (n: number) => pickStageRandomSongs(n).map(s => s.id),
   makeTrivia: (n: number) => buildTriviaQuestions(n),
@@ -5362,7 +5392,23 @@ app.get('/api/stage/join-info', (req, res) => {
     }
     if (lanUrl) break;
   }
-  res.json({ code, joinUrl, lanUrl });
+  const relay = relayHost?.status();
+  res.json({
+    code, joinUrl, lanUrl,
+    relay: relay?.enabled && relay.code ? { code: relay.code, url: relay.joinUrl, status: relay.status } : null,
+  });
+});
+
+/** Online-join status for the TV lobby + Settings (no secrets). */
+app.get('/api/relay', (_req, res) => {
+  res.json(relayHost?.status() ?? {
+    enabled: relayConfig.enabled, status: 'idle', code: null, joinUrl: null,
+    expiresAt: null, url: relayConfig.url, hostName: relayConfig.hostName, players: 0,
+  });
+});
+
+app.post('/api/relay/test', requirePin, async (_req, res) => {
+  res.json(await (relayHost?.test() ?? Promise.resolve({ ok: false, detail: 'relay disabled' })));
 });
 
 app.get('/api/stage/qr.png', async (req, res) => {
@@ -6085,6 +6131,36 @@ setInterval(() => {
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: true } });
 stageIo = io;
+
+// ---------- online join via the uq-play relay (opt-in; off by default) ----------
+const relayRequests = createRelayRequestRouter({
+  listSongs: () => library.songs.map(publicSong) as unknown as Record<string, unknown>[],
+  getSong: id => library.song(id) ?? null,
+  resolveCover: id => {
+    const s = library.song(id);
+    return s ? resolveMedia(config.songsDir, s, 'cover') : null;
+  },
+  queueList: () => party.snapshot(library).queue,
+  queueAdd: (songId, addedBy) => {
+    const s = library.song(songId);
+    return s ? party.queueAdd(s, addedBy) : false;
+  },
+  // party queue is keyed by songId — queueId == songId here
+  queueRemove: id => { party.queueRemove(id); return true; },
+  getPlayer: pid => (stageRoom.snapshot().players.find(p => p.id === pid) ?? null) as Record<string, unknown> | null,
+  updatePlayer: (pid, patch) => stageRoom.updatePlayer(pid, patch),
+  fireStageEvent: (pid, name, data) => { relayHost?.fireStageEvent(pid, name, data); },
+});
+relayHost = new RelayHost({
+  io,
+  registerStageSocket: (socket: StageSocketLike) => registerStageSocketHandlers(socket as unknown as Socket),
+  joinRoom: opts => stageRoom.join(opts as Parameters<typeof stageRoom.join>[0]),
+  leaveRoom: pid => { stageRoom.leave(pid); },
+  requests: relayRequests,
+  appVersion: APP_VERSION,
+}, relayConfig);
+// stage may already be active if restored before io existed
+if (stageRoom.snapshot().active) relayHost.onStageOpen();
 // Several Stage TV windows can be open (pop-out, a second screen); only the newest speaks as Tony
 let stageVoiceTvs: string[] = [];
 function announceStageVoice() {

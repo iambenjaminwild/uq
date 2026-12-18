@@ -55,6 +55,7 @@ do in UQ shows up in the game. Full guides live on the [documentation site](http
 </p>
 
 - **Standalone browser karaoke (`/#stage` + `/#play`)** — open `/#stage` on any TV (or tap the TV icon in UQ's header) and let guests scan the QR code or enter the **4-letter room code** on their phones, or jump straight into **Manual USB Mic Mode**.
+- **Online join via the UQ Play relay (optional, off by default)** — guests on *any* network join the local Stage through `play.benjaminwild.co.uk` using the same room code; the server makes one outbound WebSocket, so no inbound ports or tunnels. Song files and raw audio never leave your machine — [docs](docs/guide/online-join.md).
 - **Comedic Host "Tony Treble"** — natural male voiceover powered by **ElevenLabs** (with disk caching + Web Speech fallback) with optional on-screen captions and separate voice volume and speed, for lobby banter, opening intro tutorial, 2-stage animated song intros, trivia hosting, audience twist callouts, and end-of-night awards.
 - **Wireless Phone Mics, TV USB/SingStar Mics & 5-Second Calibration Wizard** — sing directly into your phone (with iOS vocal boost) or plug USB / SingStar L+R mics into the TV, and run the interactive **5-second clap test** to measure and save exact mic latency automatically.
 - **Exact USDX 10,000-point scoring** — 60fps HTML5 Canvas pitch bars over `#VIDEO` (`#VIDEOGAP` synced), shimmering golden-note glitter & sparkles, milestone streak callouts, instrumental interval banners, and dedicated 15-second **Up Next from the Queue** TV transitions.
@@ -166,6 +167,9 @@ in-app **Settings** and are saved next to the songs folder.
 | `usdbUrl` | `USDX_USDB_URL` | `https://usdb.animux.de` | USDB mirror |
 | `usdbUser` / `usdbPass` | `USDX_USDB_USER` / `USDX_USDB_PASS` | — | USDB login (or set in Settings) |
 | `publicUrl` | `UQ_PUBLIC_URL` | — | URL shown as a QR code in USDX |
+| `relayEnabled` | `UQ_RELAY_ENABLED` | `false` | Online join via the UQ Play relay (outbound-only) |
+| `relayUrl` | `UQ_RELAY_URL` | `https://play.benjaminwild.co.uk` | Relay base URL (self-hostable) |
+| `relayHostName` | — | — | Host name shown on the relay join page |
 
 Typical USDX paths: Windows `C:/Program Files (x86)/UltraStar Deluxe/songs`,
 macOS `~/Library/Application Support/UltraStar Deluxe/songs`, Linux `~/.ultrastar/songs`.

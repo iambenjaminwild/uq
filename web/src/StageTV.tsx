@@ -10,6 +10,7 @@ import {
   type StageDifficulty,
   type StageMiniGameKind,
   type StageMode,
+  type RelayStatus,
   type StageResultEntry,
   type StageState,
   type StageSurpriseKind,
@@ -218,57 +219,91 @@ function TonyCaptionBar({ singing = false }: { singing?: boolean }) {
 function StageQr({ code }: { code: string }) {
   const [src, setSrc] = useState('');
   const [urls, setUrls] = useState<{ lan: string | null; remote: string } | null>(null);
-  // Guests in the room share the host's Wi-Fi — the LAN URL is the one that
-  // always works for them; remote (Tailscale/public URL) is the fallback.
-  const [showRemote, setShowRemote] = useState(false);
+  const [relay, setRelay] = useState<RelayStatus | null>(null);
+  // When Online join is up, the relay QR is primary (works from any network);
+  // the LAN QR is the secondary "same Wi-Fi" option. If the relay drops, we
+  // fall back to the LAN QR automatically.
+  const [showLocal, setShowLocal] = useState(false);
+
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
         const info = await api.stageJoinInfo();
-        if (alive) setUrls({ lan: info.lanUrl ?? null, remote: info.joinUrl });
-        const url = info.lanUrl || info.joinUrl;
-        const dataUrl = await QRCode.toDataURL(url, {
-          width: 340,
-          margin: 1,
-          color: { dark: '#1a0b2e', light: '#ffffff' },
-        });
-        if (alive) setSrc(dataUrl);
+        if (!alive) return;
+        setUrls({ lan: info.lanUrl ?? null, remote: info.joinUrl });
+        if (info.relay) setRelay({ enabled: true, status: info.relay.status as RelayStatus['status'], code: info.relay.code, joinUrl: info.relay.url, expiresAt: null, url: '', hostName: '', players: 0 });
       } catch {
         if (alive) setSrc(api.stageQrUrl(code));
       }
+      try {
+        const st = await api.relayStatus();
+        if (alive) setRelay(st);
+      } catch { /* relay endpoint missing = feature off */ }
     })();
     return () => { alive = false; };
   }, [code]);
+
+  // live relay updates: code changes on re-registration, status drives fallback
   useEffect(() => {
-    if (!urls) return;
-    const url = (showRemote ? urls.remote : urls.lan) || urls.remote;
+    const s = getSocket();
+    const cb = (st: RelayStatus) => setRelay(st);
+    s.on('relay:status', cb);
+    return () => { s.off('relay:status', cb); };
+  }, []);
+
+  const relayUp = !!relay?.enabled && !!relay.code && !!relay.joinUrl
+    && (relay.status === 'online' || relay.status === 'connecting');
+  const relayEnabled = !!relay?.enabled;
+
+  const activeUrl = relayUp && !showLocal
+    ? relay.joinUrl!
+    : (urls?.lan || urls?.remote || null);
+  const activeCode = relayUp && !showLocal ? relay.code! : code;
+
+  useEffect(() => {
+    if (!activeUrl) return;
     let alive = true;
-    void QRCode.toDataURL(url, {
+    void QRCode.toDataURL(activeUrl, {
       width: 340,
       margin: 1,
       color: { dark: '#1a0b2e', light: '#ffffff' },
     }).then(d => { if (alive) setSrc(d); }).catch(() => {});
     return () => { alive = false; };
-  }, [showRemote, urls]);
-  if (!src) return <div className="stage-qr-frame loading"><i className="bi bi-qr-code-scan" /><span>Loading QR…</span></div>;
-  const altUrl = urls?.lan && urls.lan !== urls.remote
-    ? (showRemote ? urls.lan : urls.remote)
-    : null;
+  }, [activeUrl]);
+
+  const relayLabel = !relayEnabled ? null
+    : relay.status === 'online' ? 'Online join live'
+    : relay.status === 'connecting' || relay.status === 'registering' ? 'Online join connecting…'
+    : relay.status === 'reconnecting' ? 'Online join retrying…'
+    : 'Online join offline';
+
   return (
     <div className="stage-qr-frame">
-      <img src={src} alt={`Scan to join room ${code}`} onError={e => {
-        const img = e.currentTarget;
-        if (!img.dataset.retried) { img.dataset.retried = '1'; img.src = api.stageQrUrl(code); }
-      }} />
-      <span>Scan to pick your avatar &amp; join</span>
-      {urls?.lan && (
-        <button type="button" className="stage-qr-toggle" onClick={() => setShowRemote(v => !v)}>
-          {showRemote ? '📶 Show Wi-Fi QR instead' : '🌐 Remote? Show remote QR'}
+      {src
+        ? <img src={src} alt={`Scan to join room ${activeCode}`} onError={e => {
+            const img = e.currentTarget;
+            if (!img.dataset.retried) { img.dataset.retried = '1'; img.src = api.stageQrUrl(activeCode); }
+          }} />
+        : <div className="stage-qr-frame loading"><i className="bi bi-qr-code-scan" /><span>Loading QR…</span></div>}
+      <span>{relayUp && !showLocal ? `Join from anywhere — code ${activeCode}` : `Scan to pick your avatar & join`}</span>
+      {relayLabel && (
+        <span className={`stage-relay-pill ${relayUp ? 'up' : 'down'}`}>
+          <i className={`bi ${relayUp ? 'bi-globe2' : 'bi-wifi-off'}`} /> {relayLabel}
+        </span>
+      )}
+      {relayUp && (
+        <button type="button" className="stage-qr-toggle" onClick={() => setShowLocal(v => !v)}>
+          {showLocal
+            ? <><i className="bi bi-globe2" /> Show online join QR</>
+            : <><i className="bi bi-wifi" /> Same Wi-Fi? Use local join</>}
         </button>
       )}
-      {altUrl && !showRemote && urls?.lan && (
-        <span className="stage-qr-alt">Not on this Wi-Fi? Open {altUrl.replace(/#.*$/, '')} and enter code {code}</span>
+      {relayEnabled && !relayUp && urls?.lan && (
+        <span className="stage-qr-alt">Online join unavailable — use the Wi-Fi QR above</span>
+      )}
+      {showLocal && urls?.remote && urls.lan !== urls.remote && (
+        <span className="stage-qr-alt">Not on this Wi-Fi? Open {urls.remote.replace(/#.*$/, '')} and enter code {code}</span>
       )}
     </div>
   );

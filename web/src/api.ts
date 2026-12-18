@@ -645,6 +645,23 @@ export interface StageTournamentMatch {
   status: 'pending' | 'ready' | 'playing' | 'done' | 'bye';
 }
 
+export interface RelayJoinInfo {
+  code: string;
+  url: string | null;
+  status: string;
+}
+
+export interface RelayStatus {
+  enabled: boolean;
+  status: 'idle' | 'off' | 'registering' | 'connecting' | 'online' | 'reconnecting' | 'error';
+  code: string | null;
+  joinUrl: string | null;
+  expiresAt: number | null;
+  url: string;
+  hostName: string;
+  players: number;
+}
+
 export interface StageTournament {
   id: string;
   name: string;
@@ -931,6 +948,7 @@ export interface Settings {
   backup?: { auto: boolean };
   usdx?: { autoContinue: number; deck: boolean; joinCode?: boolean };
   host: { approval: boolean; songApproval: boolean; pinSet: boolean };
+  relay?: RelayStatus;
   settingsPath: string;
 }
 
@@ -1052,6 +1070,7 @@ export const api = {
     backup?: { auto?: boolean };
     usdx?: { autoContinue?: number; deck?: boolean; joinCode?: boolean };
     host?: { approval?: boolean; songApproval?: boolean; pin?: string };
+    relay?: { enabled?: boolean; url?: string; hostName?: string };
   }) =>
     req<{ ok: boolean }>('PUT', '/api/settings', data),
   verifyHost: (pin: string) =>
@@ -1338,7 +1357,9 @@ export const api = {
   stageTriviaNext: (seconds = 14) => req<StageState>('POST', '/api/stage/trivia/next', { seconds }),
   stageMiniGameEnd: () => req<StageState>('POST', '/api/stage/minigame/end', {}),
   stageQrUrl: (code: string) => `/api/stage/qr.png?code=${encodeURIComponent(code)}`,
-  stageJoinInfo: () => req<{ code: string; joinUrl: string; lanUrl?: string | null }>('GET', '/api/stage/join-info'),
+  stageJoinInfo: () => req<{ code: string; joinUrl: string; lanUrl?: string | null; relay?: RelayJoinInfo | null }>('GET', '/api/stage/join-info'),
+  relayStatus: () => req<RelayStatus>('GET', '/api/relay'),
+  relayTest: () => req<{ ok: boolean; detail: string }>('POST', '/api/relay/test', {}),
 
   songAutoGap: (songId: string) =>
     req<{

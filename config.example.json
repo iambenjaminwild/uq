@@ -6,5 +6,8 @@
   "usdbUrl": "https://usdb.animux.de",
   "usdbUser": "",
   "usdbPass": "",
-  "publicUrl": ""
+  "publicUrl": "",
+  "relayEnabled": false,
+  "relayUrl": "https://play.benjaminwild.co.uk",
+  "relayHostName": ""
 }
