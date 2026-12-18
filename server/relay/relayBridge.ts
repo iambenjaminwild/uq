@@ -36,6 +36,7 @@ export const ACTION_WHITELIST = new Set([
   'stage:mic-request',
   'stage:mic-sync',
   'stage:test-mic',
+  'stage:carousel', // phone drives the TV browse position — kept out of OUTBOUND (it's inside state anyway)
 ]);
 
 /**
