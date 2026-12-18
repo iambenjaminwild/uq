@@ -48,12 +48,12 @@ Use **Test connection** in the card to check the relay is reachable before a par
 
 | `config.json` | Environment | Default | Purpose |
 | --- | --- | --- | --- |
-| `relayEnabled` | `UQ_RELAY_ENABLED` | `false` | Turn online join on at boot |
+| `relayEnabled` | `UQ_RELAY_ENABLED` | `false` | Initial state when the toggle was never used |
 | `relayUrl` | `UQ_RELAY_URL` | `https://play.benjaminwild.co.uk` | Relay base URL |
 | `relayHostName` | — | — | Fallback host display name (the host player's name wins) |
 
-Settings saved in the UI win over `config.json`; environment variables win
-over everything.
+The settings-toggle state saved in the UI wins over `config.json`'s
+`relayEnabled`; environment variables win over everything.
 
 ## Privacy — what crosses the relay
 

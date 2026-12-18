@@ -207,8 +207,9 @@ try {
   }
   if (saved.relay && typeof saved.relay === 'object') {
     const r = saved.relay as Record<string, unknown>;
-    // env + config.json win over the persisted setting
-    if (typeof r.enabled === 'boolean' && process.env.UQ_RELAY_ENABLED === undefined && fileConfig.relayEnabled === undefined) relayConfig.enabled = r.enabled;
+    // enabled is a UI toggle — a persisted choice wins over config.json's
+    // shipped default (env UQ_RELAY_ENABLED still overrides everything)
+    if (typeof r.enabled === 'boolean' && process.env.UQ_RELAY_ENABLED === undefined) relayConfig.enabled = r.enabled;
     if (typeof r.url === 'string' && r.url.trim() && process.env.UQ_RELAY_URL === undefined && fileConfig.relayUrl === undefined) relayConfig.url = r.url.trim().replace(/\/+$/, '');
     if (typeof r.hostName === 'string' && fileConfig.relayHostName === undefined) relayConfig.hostName = r.hostName.slice(0, 40);
   }
@@ -2657,8 +2658,12 @@ app.put('/api/settings', requirePin, (req, res) => {
     if (typeof relayCfg.url === 'string' && relayCfg.url.trim()) relayConfig.url = relayCfg.url.trim().replace(/\/+$/, '');
     if (typeof relayCfg.hostName === 'string') relayConfig.hostName = relayCfg.hostName.slice(0, 40);
     saved.relay = { ...relayConfig };
-    // apply live: starts the outbound client if enabled, stops/tears down if not
-    void relayHost?.configure({ ...relayConfig });
+    // apply live + push the fresh status — without this the toggle only
+    // updated when a status transition happened to emit relay:status,
+    // so flipping it back on looked dead while the stage was closed
+    void relayHost?.configure({ ...relayConfig })
+      .then(st => io.emit('relay:status', st))
+      .catch(() => { /* status push is best-effort */ });
   }
   fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
   fs.writeFileSync(settingsPath, JSON.stringify(saved, null, 2), 'utf8');

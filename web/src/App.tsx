@@ -4081,7 +4081,11 @@ function RelaySettingsCard() {
 
   const save = async (patch: { enabled?: boolean }) => {
     setSaving(true);
-    try { await api.saveSettings({ relay: patch }); } catch { /* keep previous */ }
+    try {
+      await api.saveSettings({ relay: patch });
+      const st = await api.relayStatus();
+      setRelay(st);
+    } catch { /* keep previous */ }
     setSaving(false);
   };
 
