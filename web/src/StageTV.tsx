@@ -216,13 +216,30 @@ function TonyCaptionBar({ singing = false }: { singing?: boolean }) {
   );
 }
 
-function StageQr({ code }: { code: string }) {
+/** The room code guests actually use — the relay code while online join is
+ *  enabled, else the local stage code. Keeps every on-screen code in unison. */
+function useJoinRoomCode(stageCode: string): string {
+  const [relayCode, setRelayCode] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void api.relayStatus()
+      .then(st => { if (alive) setRelayCode(st.enabled && st.code ? st.code : null); })
+      .catch(() => {});
+    const s = getSocket();
+    const cb = (st: RelayStatus) => setRelayCode(st.enabled && st.code ? st.code : null);
+    s.on('relay:status', cb);
+    return () => { alive = false; s.off('relay:status', cb); };
+  }, []);
+  return relayCode ?? stageCode;
+}
+
+function StageJoinPanel({ code, tiles }: { code: string; tiles?: boolean }) {
   const [src, setSrc] = useState('');
   const [urls, setUrls] = useState<{ lan: string | null; remote: string } | null>(null);
   const [relay, setRelay] = useState<RelayStatus | null>(null);
-  // When Online join is up, the relay QR is primary (works from any network);
-  // the LAN QR is the secondary "same Wi-Fi" option. If the relay drops, we
-  // fall back to the LAN QR automatically.
+  // Online join is the single join surface while it's enabled — URL chip,
+  // room-code tiles and QR all show the relay code so the lobby never shows
+  // two different codes. Local Wi-Fi join stays a manual toggle.
   const [showLocal, setShowLocal] = useState(false);
 
   useEffect(() => {
@@ -252,14 +269,19 @@ function StageQr({ code }: { code: string }) {
     return () => { s.off('relay:status', cb); };
   }, []);
 
-  const relayUp = !!relay?.enabled && !!relay.code && !!relay.joinUrl
-    && (relay.status === 'online' || relay.status === 'connecting');
+  const onlineJoin = !!relay?.enabled && !showLocal;
+  const relayReady = onlineJoin && !!relay.code && !!relay.joinUrl;
   const relayEnabled = !!relay?.enabled;
 
-  const activeUrl = relayUp && !showLocal
-    ? relay.joinUrl!
+  const displayCode = onlineJoin ? (relay?.code ?? '') : code;
+  const activeUrl = onlineJoin
+    ? (relay?.joinUrl ?? null)
     : (urls?.lan || urls?.remote || null);
-  const activeCode = relayUp && !showLocal ? relay.code! : code;
+  const relayHost = (relay?.url || relay?.joinUrl || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  const localChip = (urls?.lan || urls?.remote || `http://${location.host}/#play`)
+    .replace(/^https?:\/\//, '').replace(/\?.*$/, '');
+  const chipUrl = onlineJoin ? (relayHost || 'online join') : localChip;
+  const activeCode = displayCode || code;
 
   useEffect(() => {
     if (!activeUrl) return;
@@ -277,35 +299,51 @@ function StageQr({ code }: { code: string }) {
     : relay.status === 'connecting' || relay.status === 'registering' ? 'Online join connecting…'
     : relay.status === 'reconnecting' ? 'Online join retrying…'
     : 'Online join offline';
+  const relayUp = relayEnabled && relay.status === 'online';
 
   return (
-    <div className="stage-qr-frame">
-      {src
-        ? <img src={src} alt={`Scan to join room ${activeCode}`} onError={e => {
-            const img = e.currentTarget;
-            if (!img.dataset.retried) { img.dataset.retried = '1'; img.src = api.stageQrUrl(activeCode); }
-          }} />
-        : <div className="stage-qr-frame loading"><i className="bi bi-qr-code-scan" /><span>Loading QR…</span></div>}
-      <span>{relayUp && !showLocal ? `Join from anywhere — code ${activeCode}` : `Scan to pick your avatar & join`}</span>
-      {relayLabel && (
-        <span className={`stage-relay-pill ${relayUp ? 'up' : 'down'}`}>
-          <i className={`bi ${relayUp ? 'bi-globe2' : 'bi-wifi-off'}`} /> {relayLabel}
-        </span>
+    <>
+      <div className="stage-join-url">{chipUrl}</div>
+      {tiles && (
+        <div className="stage-code-card">
+          <span className="stage-code-label">ROOM CODE</span>
+          <div className="stage-code-letters">
+            {(displayCode || '····').split('').map((ch, idx) => (
+              <span key={idx} className="stage-code-char">{ch}</span>
+            ))}
+          </div>
+        </div>
       )}
-      {relayUp && (
-        <button type="button" className="stage-qr-toggle" onClick={() => setShowLocal(v => !v)}>
-          {showLocal
-            ? <><i className="bi bi-globe2" /> Show online join QR</>
-            : <><i className="bi bi-wifi" /> Same Wi-Fi? Use local join</>}
-        </button>
-      )}
-      {relayEnabled && !relayUp && urls?.lan && (
-        <span className="stage-qr-alt">Online join unavailable — use the Wi-Fi QR above</span>
-      )}
-      {showLocal && urls?.remote && urls.lan !== urls.remote && (
-        <span className="stage-qr-alt">Not on this Wi-Fi? Open {urls.remote.replace(/#.*$/, '')} and enter code {code}</span>
-      )}
-    </div>
+      <div className="stage-qr-frame">
+        {src && activeUrl
+          ? <img src={src} alt={`Scan to join room ${activeCode}`} onError={e => {
+              const img = e.currentTarget;
+              if (!img.dataset.retried) { img.dataset.retried = '1'; img.src = api.stageQrUrl(activeCode); }
+            }} />
+          : <div className="stage-qr-frame loading">
+              <i className="bi bi-qr-code-scan" />
+              <span>{onlineJoin && !relayReady ? 'Connecting to online join…' : 'Loading QR…'}</span>
+            </div>}
+        <span>{relayReady
+          ? `Join from anywhere — code ${displayCode}`
+          : onlineJoin ? 'Online join is starting…' : `Scan to pick your avatar & join`}</span>
+        {relayLabel && (
+          <span className={`stage-relay-pill ${relayUp ? 'up' : 'down'}`}>
+            <i className={`bi ${relayUp ? 'bi-globe2' : 'bi-wifi-off'}`} /> {relayLabel}
+          </span>
+        )}
+        {relayEnabled && (urls?.lan || urls?.remote) && (
+          <button type="button" className="stage-qr-toggle" onClick={() => setShowLocal(v => !v)}>
+            {showLocal
+              ? <><i className="bi bi-globe2" /> Show online join</>
+              : <><i className="bi bi-wifi" /> Same Wi-Fi? Use local join</>}
+          </button>
+        )}
+        {showLocal && (
+          <span className="stage-qr-alt">Local join — guests must be on this Wi-Fi</span>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -2227,7 +2265,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     return <div className="stage-usdx-live">{renderUsdxLive(() => setUsdxHiddenKey(usdxKey))}</div>;
   }
 
-  const joinHost = `${location.host}`;
+  const roomCode = useJoinRoomCode(stage.code);
   const inPlay = stage.phase === 'countdown';
   const lightMode = resolveTvTheme(stageTheme) === 'light' && THEMED_PHASES.includes(stage.phase);
 
@@ -2483,26 +2521,12 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 <div className="stage-join-tip" style={{ marginTop: 14 }}>
                   <i className="bi bi-mic-fill" /> This room is running on <strong>USB microphones</strong> — no phones needed to sing!
                 </div>
-                {hasPhones && (
-                  <>
-                    <div className="stage-join-url">{joinHost}/#play</div>
-                    <StageQr code={stage.code} />
-                  </>
-                )}
+                {hasPhones && <StageJoinPanel code={stage.code} />}
               </>
             ) : (
               <>
                 <div className="stage-eyebrow">JOIN ON YOUR PHONE</div>
-                <div className="stage-join-url">{joinHost}/#play</div>
-                <div className="stage-code-card">
-                  <span className="stage-code-label">ROOM CODE</span>
-                  <div className="stage-code-letters">
-                    {stage.code.split('').map((ch, idx) => (
-                      <span key={idx} className="stage-code-char">{ch}</span>
-                    ))}
-                  </div>
-                </div>
-                <StageQr code={stage.code} />
+                <StageJoinPanel code={stage.code} tiles />
                 <div className="stage-join-tip">
                   <i className="bi bi-phone-fill" /> Use your phone as a <strong>wireless mic</strong> or control <strong>USB mics</strong>!
                 </div>
@@ -3573,7 +3597,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               <input
                 type="search"
                 className="stage-select-search"
-                placeholder={manualMode && !hasPhones ? 'Search songs…' : `Search on your phone · ${stage.code}`}
+                placeholder={manualMode && !hasPhones ? 'Search songs…' : `Search on your phone · ${roomCode}`}
                 defaultValue={stage.carousel.query}
                 onChange={e => {
                   const v = e.target.value;
@@ -4016,7 +4040,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
           <main className="stage-battle-wrap">
             <div className="stage-battle-head">
               <div>
-                <div className="stage-eyebrow">VOTE ON YOUR PHONE · ROOM {stage.code}</div>
+                <div className="stage-eyebrow">VOTE ON YOUR PHONE · ROOM {roomCode}</div>
                 <h1 className="stage-battle-title">
                   {bv.winnerSongId ? '🏆 THE CROWD HAS SPOKEN!' : '🔥 SONG BATTLE VOTE'}
                 </h1>
@@ -4147,7 +4171,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 <div>
                   <div className="stage-eyebrow">TOURNAMENT CHAMPION</div>
                   <h2>{trn.champion.name}</h2>
-                  <p>Undisputed Karaoke Champion of Room {stage.code}!</p>
+                  <p>Undisputed Karaoke Champion of Room {roomCode}!</p>
                 </div>
                 <button type="button" className="stage-big-btn gold" onClick={() => void api.stageTournamentCreate({ shuffle: true })}>
                   <i className="bi bi-arrow-repeat" /> Play New Bracket
