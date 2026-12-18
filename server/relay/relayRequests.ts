@@ -29,6 +29,10 @@ export interface RelayRequestDeps {
   updatePlayer?: (playerId: string, patch: { avatar?: string; avatarFrame?: string }) => unknown;
   /** forward mic-sync/test-mic req-paths into the stage socket handlers */
   fireStageEvent: (playerId: string, name: string, data: unknown) => void;
+  /** loopback proxy for `stage/cmd` REST passthrough — hits the local
+   *  Express stack on 127.0.0.1 so auth middleware still applies */
+  proxyCmd?: (method: string, path: string, body: unknown, playerId: string) =>
+    Promise<{ status: number; body: unknown }>;
 }
 
 /** Explicit field whitelist for songs sent over the relay — never leak
@@ -46,6 +50,19 @@ export function slimSong(s: Record<string, unknown>): Record<string, unknown> {
 }
 
 const PAGE_MAX = 50;
+
+// ---------- stage/cmd: whitelisted REST passthrough (REQ-PATHS v2) ----------
+// The ported StagePhone calls its usual /api/stage + /api/party routes through
+// the relay. PIN-gated routes keep protecting themselves (loopback requests
+// carry no x-uq-pin → they 403 and the phone's host-pin flow kicks in).
+const CMD_DENY = [
+  /^\/api\/stage\/narrator-tts/,    // would burn the host's ElevenLabs quota
+  /^\/api\/stage\/qr\.png/,         // binary PNG — useless over the relay
+  /^\/api\/stage\/closemiss-clip/,  // binary media
+  /^\/api\/stage\/uqlive\/bumper/,  // binary media files
+];
+const CMD_GET = /^\/api\/(stage($|\/)|party($|\/)|me$|players($|\/)|history$|memories$|leaderboard$|playlists($|\/)|usdx\/autoqueue$|trivia($|\/))/;
+const CMD_WRITE = /^\/api\/(stage($|\/)|party($|\/)|predict$|trivia\/(answer|start)$|memories$)/;
 
 function page<T>(list: T[], data: Record<string, unknown>): { items: T[]; total: number; offset: number } {
   const limit = Math.max(1, Math.min(PAGE_MAX, Math.round(Number(data.limit) || 25)));
@@ -142,6 +159,29 @@ export function createRelayRequestRouter(deps: RelayRequestDeps): RelayRequestRo
       case 'stage:test-mic': {
         deps.fireStageEvent(playerId, reqPath, data);
         return { ok: true };
+      }
+      case 'stage/cmd': {
+        if (!deps.proxyCmd) return { ok: false, error: 'unsupported' };
+        const method = String(data.method ?? 'GET').toUpperCase();
+        const path = String(data.path ?? '').slice(0, 500);
+        const pathname = path.split('?')[0]!;
+        const allowed = (method === 'GET' ? CMD_GET.test(pathname)
+          : (method === 'POST' || method === 'PATCH' || method === 'DELETE') && CMD_WRITE.test(pathname))
+          && !CMD_DENY.some(re => re.test(pathname));
+        if (!allowed) return { ok: false, error: 'unknown-path' };
+        const body = (data.body && typeof data.body === 'object'
+          ? { ...(data.body as Record<string, unknown>) } : {}) as Record<string, unknown>;
+        // the relay seat IS the auth — a phone can only act as itself, and it
+        // can't know the stage's LAN join code (the room code replaced it)
+        body.playerId = playerId;
+        if (pathname === '/api/stage/join') body.bypassCode = true;
+        const out = await deps.proxyCmd(method, path, method === 'GET' ? undefined : body, playerId);
+        const ok = out.status >= 200 && out.status < 300;
+        const errBody = out.body as Record<string, unknown> | null;
+        return {
+          ok, status: out.status, body: out.body,
+          ...(ok ? {} : { error: String(errBody?.error ?? `http ${out.status}`) }),
+        };
       }
       default:
         return { ok: false, error: 'unknown-path' };
