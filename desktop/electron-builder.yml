@@ -4,6 +4,9 @@ copyright: Copyright © Benjamin Wild
 directories:
   buildResources: build
   output: release
+# stable filenames → releases/latest/download/<name> deep links always work
+artifactName: "UQ-Stage-${os}-${arch}.${ext}"
+
 files:
   - out/**
   - assets/**
