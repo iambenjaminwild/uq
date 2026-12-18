@@ -26,13 +26,21 @@ Phone (any network)                      Your server (LAN only)
   join page (`https://play.benjaminwild.co.uk/<CODE>`) — the same code on the
   join screen works too.
 - Guests get a full HTTPS page, so phone microphones work without warnings.
-- If the relay drops, the TV falls back to the local Wi-Fi QR automatically.
+- If the relay drops, the TV falls back to the local Wi-Fi QR automatically
+  (with a toast). A status pill next to the QR shows the relay state, and a
+  **"Same Wi-Fi? Use local join"** toggle lets local guests switch back to the
+  LAN QR even while online join is up.
 
 ## Setup
 
+![Online Join — Settings → UQ Stage](../screenshots/settings-online-join.jpg)
+
 1. **Settings → UQ Stage → Online Join** — turn the toggle on.
-2. (Optional) Set a **Host display name** — guests see "Joining *name*'s Stage".
-3. Open UQ Stage on the TV — the lobby QR becomes the online join link.
+2. Open UQ Stage on the TV — the lobby QR becomes the online join link.
+
+The join page greets guests with "Joining *name*'s Stage" — the name is taken
+from your **host player** (the roster player flagged as host) automatically.
+`relayHostName` in `config.json` is the fallback when no host player is set.
 
 Use **Test connection** in the card to check the relay is reachable before a party.
 
@@ -42,7 +50,7 @@ Use **Test connection** in the card to check the relay is reachable before a par
 | --- | --- | --- | --- |
 | `relayEnabled` | `UQ_RELAY_ENABLED` | `false` | Turn online join on at boot |
 | `relayUrl` | `UQ_RELAY_URL` | `https://play.benjaminwild.co.uk` | Relay base URL |
-| `relayHostName` | — | — | Default host display name |
+| `relayHostName` | — | — | Fallback host display name (the host player's name wins) |
 
 Settings saved in the UI win over `config.json`; environment variables win
 over everything.
@@ -75,5 +83,6 @@ over everything.
 
 The relay is the open-source [`iambenjaminwild/uq-play`](https://github.com/iambenjaminwild/uq-play)
 project — a Cloudflare Worker + Durable Object. Deploy your own copy
-(`npm run deploy`, see its `docs/DEPLOY.md`), then point **Relay URL** at your
-worker. Everything else works identically.
+(`npm run deploy`, see its `docs/DEPLOY.md`), then set `relayUrl` in
+`config.json` (or `UQ_RELAY_URL`) to your worker. Everything else works
+identically.

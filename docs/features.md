@@ -69,6 +69,7 @@ and the **patched build** from `tools/usdx-patch`.
 | UQ Stage — Mid-Song Surprises & Secret Missions | — | — | Golden Rush, Lyrics Vanish, Blind Bars, Speed-Up; private phone missions revealed for party points |
 | UQ Stage — Crowd Games | — | — | Audience calls the winner / over-under, votes Tony's next surprise; comeback & photo-finish callouts |
 | UQ Stage — One player identity with the UQ roster | — | — | Stage joins link/create UQ players; colour & photo sync; Stage career on UQ profiles |
+| UQ Stage — Online join (hosted relay) | — | — | Off by default; outbound-only WSS to `play.benjaminwild.co.uk` — guests on any network join with a 4-char code on an HTTPS page. See [Online join](guide/online-join.md) |
 | UQ Stage — Per-song engine (Stage or USDX) & shared TV | — | ✅ | Up Next *Plays on* picker + Queue Engine setting; Stage TV shows the Jumbotron while USDX sings |
 | Synced player favourites | ✅ | — | Starred songs synced across devices |
 | Jumbotron idle music (random library tracks) | — | — | Device-local setting |

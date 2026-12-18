@@ -7,7 +7,7 @@ needs no Node.js, no build tools, just Docker.
 
 ```bash
 git clone https://github.com/iambenjaminwild/uq.git
-cd usdx-companion
+cd uq
 ```
 
 Edit `docker-compose.yml` to point at your media:
@@ -74,7 +74,7 @@ it to the address guests' phones can reach.
 ## Securing the host controls
 
 On first run UQ generates a **host PIN** (server-side `host.pin` setting —
-set it under Settings → Host). PIN-gated actions: remote USDX commands,
+set it under Settings → Host & Queue). PIN-gated actions: remote USDX commands,
 queue reordering, playlist writes, memory uploads, the video-fetch job.
 
 ## Installable app
@@ -93,14 +93,17 @@ automatically, and it opens straight into the app.
 The wrapper works around plain-HTTP's secure-context limits by browsing
 `http://` servers through a virtual `https://` origin — so **phone-as-mic,
 avatar camera capture and the offline cache all work over LAN HTTP** too.
-From Settings → Android App you can change the server address and
+From Settings → UQ Stage → Android App you can change the server address and
 **Check for App Update**, which downloads the latest release APK and
 hands it to the system installer — no re-sideload needed.
 
 ## Reverse proxy / HTTPS
 
-UQ works fine on plain LAN HTTP for everything **except** the phone-as-mic
-lab (browsers require a secure context for `getUserMedia`).
+UQ works fine on plain LAN HTTP for everything **except** microphone
+features — UQ Stage **wireless phone mics** and the phone-as-mic lab both
+need a secure context (`https://` or `localhost`) for `getUserMedia`. The
+Android APK works around this on LAN HTTP, and the hosted Online join page
+is always HTTPS.
 
 ### Tailscale (easiest on a NAS)
 

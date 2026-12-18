@@ -88,8 +88,8 @@ With UQ running and `songsDir` pointing at the same folder USDX uses:
 
 1. UQ writes `usdx-qr.png` / `usdx-join.txt` into the songs dir at boot.
 2. Launch patched USDX → the name screen shows the join card.
-3. UQ's bridge status (Settings, main page) flips to
-   `last update …s ago` once heartbeats arrive.
+3. UQ's bridge status (Settings → Host & Queue → *UltraStar Deluxe bridge*)
+   flips to `last update …s ago` once heartbeats arrive.
 
 ## UQ Flat theme
 

@@ -36,11 +36,11 @@ Typical locations:
 | Cover art fetch | Same — Deezer/iTunes lookups |
 | Music video fetch | `yt-dlp` + `ffmpeg`, outbound internet, ~30–40 MB per song |
 | Web push notifications | Browsers with push support; on iOS the app must be **added to the home screen** |
-| Phone as mic | **HTTPS or localhost** — browsers block `getUserMedia` on plain HTTP/LAN URLs |
+| Stage wireless phone mics & the phone-as-mic lab | **HTTPS or localhost** — browsers block `getUserMedia` on plain HTTP/LAN URLs (Android APK and the hosted Online join page both work around this) |
 | Patched USDX features | The bridge patch from `tools/usdx-patch` — see [USDX bridge](../usdx-bridge/overview.md) |
 
 ## Guests
 
 Nothing. A browser and the Wi-Fi password. UQ is an installable PWA —
 "Add to Home Screen" gives guests a full-screen app icon, and on iOS it's
-required for web-push notifications and the phone-as-mic lab.
+required for web-push notifications and phone-as-mic features.

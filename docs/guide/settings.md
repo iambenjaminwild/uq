@@ -14,6 +14,24 @@ persistent sidebar on desktop and a smooth drill-down menu on mobile:
   "you're up next" lock-screen alerts (on iOS, add UQ to the Home Screen
   first).
 
+## UQ Stage
+
+- **Tony Treble (narrator)** — voice-over style and volume for the host
+  voice on the TV.
+- **Pre-Round Flow** — **Opening Intro Video** (Tony's intro before game
+  mode select) and **Game Mode Voting** (phones vote instead of scrolling
+  cards on TV).
+- **Song Select Audio Preview** — auto-play a preview clip while browsing
+  the TV song carousel.
+- **Mic monitor** — live USB mic level meters and assignment.
+- **Online Join** — a single toggle + status pill + **Test connection**
+  button for the hosted relay. The relay endpoint is config-only
+  (`config.json relayUrl` / `UQ_RELAY_URL`); the join-page host name follows
+  your roster's host player. See [Online join](online-join.md).
+- **TV Window Launch** — open UQ Stage in a dedicated always-on-top TV
+  window, or close the active stage.
+- **Android App** — download and pair the native Android companion.
+
 ## Host & Queue
 
 - **Host controls** — set or enter the **Host PIN** (protects destructive

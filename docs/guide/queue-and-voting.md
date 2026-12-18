@@ -40,9 +40,9 @@ For when life happens mid-party:
 
 ## Vote battle
 
-Host taps **Vote battle**, picks 2–3 songs; every phone gets a 45-second
-vote card with live counts. The winner auto-queues credited to its top
-voter — so fairness and caps still apply.
+Host taps **Vote battle**, picks 2–5 songs; every phone gets a vote card
+(host-configurable, 15–300s — 45s by default) with live counts. The winner
+auto-queues credited to its top voter — so fairness and caps still apply.
 
 ## Approval mode
 

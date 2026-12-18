@@ -10,8 +10,9 @@
 
 ## Bridge features dead (no now-playing, no remote)
 
-- Confirm the patch is actually installed — Settings → main page shows the
-  bridge status line (`usdx-nowplaying.json` last update).
+- Confirm the patch is actually installed — Settings → **Host & Queue** →
+  *UltraStar Deluxe bridge* shows the bridge status line
+  (`usdx-nowplaying.json` last update).
 - `USDX_SONGS_DIR` must be the *same physical folder* the patched USDX
   scans — the JSON/command files all live there.
 - The Remote **lab** must be on for the remote page and command endpoints.
@@ -55,7 +56,7 @@
   → **Find audio** downloads the YouTube source the chart was timed to and
   relinks it (needs internet + yt-dlp/ffmpeg).
 - Enable **Find missing audio automatically** under Settings →
-  Integrations to fix these as they're scanned.
+  Store & Integrations to fix these as they're scanned.
 
 ## Phone as mic won't start
 

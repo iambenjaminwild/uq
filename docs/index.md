@@ -22,7 +22,9 @@ Think Jackbox-style onboarding for your karaoke nights.
   the **UQ LIVE! game show** (Casting Call character select, prize wheel,
   lifelines, computer contestants & Sing for the Jackpot),
   **Live Audience Party Twists**, and an **End-of-Night Party Awards & Recap**
-  ceremony. See [UQ Stage](guide/stage.md).
+  ceremony. Optionally joinable from **any network** via the hosted
+  **Online join** relay — see [Online join](guide/online-join.md). See
+  [UQ Stage](guide/stage.md).
 - **Song library on every phone** — browse, search and filter your whole USDX
   catalog in grid, list or stacked-carousel views (with optional auto-playing
   music-video overlays): title, artist, album, genre, language, decade, tags,

@@ -1,7 +1,7 @@
 # HTTP API
 
 Socket.IO carries realtime state (`party`, `usdxNow`, `library:updated`,
-`toast`, `react`, `mic`); everything else is plain JSON over HTTP.
+`toast`, `react`, `mic`, `relay:status`); everything else is plain JSON over HTTP.
 PIN-gated routes return `401`/`403` without a valid `x-host-pin` header.
 
 ## Library & media
@@ -71,7 +71,8 @@ Socket.IO events: `stage:state`, `stage:pitch` (~35Hz wireless phone mic pitch f
 
 | Route | Notes |
 |---|---|
-| `GET /api/stage` · `POST /api/stage/{open,reset}` | Current room snapshot, open TV session, reset room / new 4-letter code |
+| `GET /api/stage` · `POST /api/stage/{open,close,reset}` · `POST …/play-style` · `PATCH …/settings` | Current room snapshot, open/close TV session, reset room / new 4-letter code, play style, stage settings |
+| `GET /api/stage/join-info` | Join payload `{code, joinUrl, lanUrl, relay}` — `relay` carries `{code, url, status}` while Online join is live (drives the lobby's online QR) |
 | `GET /api/stage/qr.png` | Dynamic PNG QR pointing straight to `/#play?code=XXXX` |
 | `POST /api/stage/{join,leave}` · `PATCH /api/stage/players/:id` | Join with room code + color + `micMode` (`phone`/`tv-1`…`tv-4`/`none`), Ready toggle, VIP handoff; patch `name`, `avatar`, `avatarUrl` (incl. animated `.mp4`), `avatarFrame`, `color`, `micMode`, `ready`, `vip` |
 | `POST /api/stage/ensure-singers` | Seed Manual-Mode USB-mic pseudo-players — `{ mics: 1–4 }` (legacy `mic2: true` also accepted) |
@@ -82,6 +83,19 @@ Socket.IO events: `stage:state`, `stage:pitch` (~35Hz wireless phone mic pitch f
 | `POST /api/stage/{start,pause,finish}` | Launch 3-2-1 countdown & singing, pause/resume, finish & persist USDX-scale scores into unified UQ leaderboards |
 | `POST /api/stage/battle/{start,vote,resolve}` | Launch 2–3 song audience vote showdown (auto-picks random playable songs if omitted), cast votes, early lock/resolve |
 | `POST /api/stage/tournament/{create,select-match,start-match,clear}` | Create 2–8 player elimination bracket with automatic BYEs, pick/launch matches, auto-advance winners & crown champion |
+| `POST /api/stage/mode-vote/{start,cast,resolve}` | Phone-driven game-mode vote rounds |
+| `POST /api/stage/players/:id/role` | Flip a seat between `player` and `audience` |
+| `POST /api/stage/narrator-tts` · `GET /api/stage/closemiss-clip` | Tony Treble voice-over + close-miss clip |
+| `POST /api/stage/minigame/{select,end}` · `…/finish-lyric/{start,next}` · `…/medley/next` · `…/awards{,/next}` | Minigame & award-ceremony flow |
+| `GET /api/stage/career` · `POST …/career/frame` · `GET /api/stage/records/:songId` | Stage careers (avatar frames) + per-song records |
+| `POST /api/stage/trivia/{start,answer,guess,reveal,next}` | Stage trivia rounds (separate from the jumbotron `/api/trivia/*` family) |
+
+## Online join (relay)
+
+| Route | Notes |
+|---|---|
+| `GET /api/relay` | Relay status: `{enabled, status, code, url, joinUrl, players}` — also pushed live as the `relay:status` socket event |
+| `POST /api/relay/test` | Probe relay reachability (PIN) — checks HTTPS without registering a room |
 
 ## Everything else
 

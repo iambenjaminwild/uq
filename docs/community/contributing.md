@@ -7,7 +7,7 @@ get a change merged.
 
 ```bash
 git clone https://github.com/iambenjaminwild/uq.git
-cd usdx-companion
+cd uq
 npm install
 cp config.example.json config.json   # point songsDir/playlistsDir at a library
 npm run dev                          # vite dev server + backend watch
