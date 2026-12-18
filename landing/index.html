@@ -360,6 +360,11 @@
     background: linear-gradient(135deg, var(--accent), var(--accent-2));
     color: #fff; box-shadow: 0 6px 18px rgba(139,92,246,.32);
   }
+  .stage-cta { display: flex; align-items: center; gap: 14px; margin-top: 20px; flex-wrap: wrap; }
+  .stage-cta-logo { height: 44px; width: auto; }
+  .btn-stage { font-size: 16px; padding: 13px 26px; }
+  .dl-subhead { font-size: 15px; font-weight: 700; margin: 0 0 14px; display: flex; align-items: center; gap: 8px; }
+  .dl-subhead i { color: var(--accent); }
   .dl-pane { display: none; }
   .dl-pane.active { display: block; }
   .dl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
@@ -402,6 +407,7 @@
     <div class="nav-links">
       <a href="#stage">UQ Stage</a>
       <a href="#features">Features</a>
+      <a href="uq.html">How UQ works</a>
       <a href="/uq/docs/">Docs</a>
       <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode"><i class="bi bi-moon-fill"></i></button>
       <a class="btn btn-primary" href="#download">Download</a>
@@ -418,6 +424,7 @@
   <nav class="d-links">
     <a href="#stage"><i class="bi bi-tv"></i>UQ Stage</a>
     <a href="#features"><i class="bi bi-grid"></i>Features</a>
+    <a href="uq.html"><i class="bi bi-cpu"></i>How UQ works</a>
     <a href="#download"><i class="bi bi-download"></i>Download</a>
     <a href="/uq/docs/"><i class="bi bi-book"></i>Documentation</a>
     <a href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>GitHub</a>
@@ -467,7 +474,11 @@
           <span class="stage-pill"><i class="bi bi-stars"></i> Tony Treble host</span>
           <span class="stage-pill"><i class="bi bi-globe2"></i> Optional online join</span>
         </div>
-        <a class="btn btn-primary" style="margin-top:16px" href="/uq/docs/guide/stage/"><i class="bi bi-book"></i>UQ Stage guide</a>
+        <div class="stage-cta">
+          <img class="stage-cta-logo" src="uq-stage.svg" alt="UQ Stage logo">
+          <a class="btn btn-primary btn-stage" href="https://play.benjaminwild.co.uk"><i class="bi bi-box-arrow-in-right"></i>Enter the Stage</a>
+          <a class="btn btn-ghost" href="/uq/docs/guide/stage/"><i class="bi bi-book"></i>UQ Stage guide</a>
+        </div>
       </div>
       <figure style="margin:0">
         <img src="/uq/docs/screenshots/stage-tv-lobby.jpg" alt="UQ Stage TV lobby with join QR and room code" loading="lazy"
@@ -519,51 +530,52 @@
     </div>
 
     <div class="dl-tabs" role="tablist" aria-label="Download options">
-      <button type="button" class="dl-tab active" data-dl-tab="uq" role="tab" aria-selected="true">
-        <i class="bi bi-rocket-takeoff"></i> UltraQueue
+      <button type="button" class="dl-tab active" data-dl-tab="uqstage" role="tab" aria-selected="true">
+        <i class="bi bi-tv"></i> UQ Stage
       </button>
-      <button type="button" class="dl-tab" data-dl-tab="patched" role="tab" aria-selected="false">
-        <i class="bi bi-stars"></i> Patched USDX
+      <button type="button" class="dl-tab" data-dl-tab="usdx" role="tab" aria-selected="false">
+        <i class="bi bi-music-note-beamed"></i> UltraStar Deluxe
       </button>
-      <button type="button" class="dl-tab" data-dl-tab="stock" role="tab" aria-selected="false">
-        <i class="bi bi-box-seam"></i> Stock USDX
-      </button>
-      <button type="button" class="dl-tab" data-dl-tab="github" role="tab" aria-selected="false">
-        <i class="bi bi-github"></i> Deploy from GitHub
+      <button type="button" class="dl-tab" data-dl-tab="server" role="tab" aria-selected="false">
+        <i class="bi bi-server"></i> Self-host the server
       </button>
     </div>
 
     <!-- UltraQueue -->
-    <div class="dl-pane active" id="dl-pane-uq" role="tabpanel">
+    <div class="dl-pane active" id="dl-pane-uqstage" role="tabpanel">
       <div class="dl-grid">
         <div class="dl-card">
-          <h3><i class="bi bi-android2"></i> Android app</h3>
-          <p>Native wrapper — enter your server URL once, behaves like a real app. Built for every release.</p>
+          <h3><i class="bi bi-apple"></i> macOS</h3>
+          <p>The desktop app — server + Stage TV in one window, first-run wizard, tray icon, TV mode. Apple Silicon only.</p>
           <div class="dl-btns">
-            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest/download/ultraqueue.apk"><i class="bi bi-download"></i>ultraqueue.apk</a>
+            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest/download/UQ-Stage-mac-arm64.dmg"><i class="bi bi-download"></i>UQ-Stage-mac-arm64.dmg</a>
+            <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/releases/latest/download/UQ-Stage-mac-arm64.zip"><i class="bi bi-file-earmark-zip"></i>.zip</a>
           </div>
         </div>
         <div class="dl-card">
-          <h3><i class="bi bi-docker"></i> Docker</h3>
-          <p>One container — mount your USDX <code>songs</code> folder and go. Best for NAS and always-on boxes.</p>
+          <h3><i class="bi bi-windows"></i> Windows</h3>
+          <p>NSIS installer — per-user or all-users, optional LAN firewall rule so phones can join. x64.</p>
           <div class="dl-btns">
-            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/blob/main/docker-compose.yml"><i class="bi bi-file-earmark-code"></i>docker-compose.yml</a>
-            <a class="btn btn-ghost" href="/uq/docs/getting-started/installation/"><i class="bi bi-book"></i>Install guide</a>
+            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest/download/UQ-Stage-win-x64.exe"><i class="bi bi-download"></i>UQ-Stage-win-x64.exe</a>
           </div>
         </div>
         <div class="dl-card">
-          <h3><i class="bi bi-tag"></i> Source &amp; releases</h3>
-          <p>Every release ships release notes, the APK and all patched USDX builds on GitHub.</p>
+          <h3><i class="bi bi-tag"></i> All formats &amp; notes</h3>
+          <p>Release notes, checksums and every build on GitHub — plus the Android companion app for guests' phones.</p>
           <div class="dl-btns">
-            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest"><i class="bi bi-tag"></i>Latest release · v0.1.36</a>
-            <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>Source on GitHub</a>
+            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest"><i class="bi bi-tag"></i>Latest release</a>
+            <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/releases/latest/download/ultraqueue.apk"><i class="bi bi-android2"></i>ultraqueue.apk</a>
           </div>
         </div>
       </div>
+      <div class="dl-note">
+        <i class="bi bi-info-circle"></i> On a NAS or always-on server instead? Use the <a href="#" data-dl-tab-link="server">self-host option</a> — the UQ Stage app and the server are the same software.
+      </div>
     </div>
 
-    <!-- Patched USDX builds -->
-    <div class="dl-pane" id="dl-pane-patched" role="tabpanel">
+    <!-- UltraStar Deluxe: patched (recommended) + stock -->
+    <div class="dl-pane" id="dl-pane-usdx" role="tabpanel">
+      <h3 class="dl-subhead"><i class="bi bi-stars"></i> Patched build <span class="muted" style="font-weight:500">— recommended, adds the live UQ bridge</span></h3>
       <div class="dl-grid">
         <div class="dl-card">
           <h3><i class="bi bi-windows"></i> Windows</h3>
@@ -593,10 +605,8 @@
       <div class="dl-note">
         <i class="bi bi-info-circle"></i> Patched binaries are compiled automatically on GitHub Actions from upstream <code>UltraStar-Deluxe/USDX v2026.12.0</code> + <code>usdx-bridge.patch</code> on every UQ release. Building USDX yourself? Grab just the patch from <a href="https://github.com/iambenjaminwild/uq/tree/main/tools/usdx-patch"><code>tools/usdx-patch</code></a>.
       </div>
-    </div>
 
-    <!-- Stock USDX builds (unmodified upstream) -->
-    <div class="dl-pane" id="dl-pane-stock" role="tabpanel">
+      <h3 class="dl-subhead" style="margin-top:28px"><i class="bi bi-box-seam"></i> Stock build <span class="muted" style="font-weight:500">— unmodified upstream, works with everything except the live bridge</span></h3>
       <div class="dl-grid">
         <div class="dl-card">
           <h3><i class="bi bi-windows"></i> Windows</h3>
@@ -628,8 +638,26 @@
       </div>
     </div>
 
-    <!-- Deploy from GitHub -->
-    <div class="dl-pane" id="dl-pane-github" role="tabpanel">
+    <!-- Self-host the server (NAS / Docker / bare metal) -->
+    <div class="dl-pane" id="dl-pane-server" role="tabpanel">
+      <div class="dl-grid" style="margin-bottom:22px">
+        <div class="dl-card">
+          <h3><i class="bi bi-docker"></i> Docker</h3>
+          <p>One container — mount your USDX <code>songs</code> folder and go. Best for NAS and always-on boxes.</p>
+          <div class="dl-btns">
+            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/blob/main/docker-compose.yml"><i class="bi bi-file-earmark-code"></i>docker-compose.yml</a>
+            <a class="btn btn-ghost" href="/uq/docs/getting-started/installation/"><i class="bi bi-book"></i>Install guide</a>
+          </div>
+        </div>
+        <div class="dl-card">
+          <h3><i class="bi bi-tag"></i> Source &amp; releases</h3>
+          <p>Every release ships release notes, the APK and all patched USDX builds on GitHub.</p>
+          <div class="dl-btns">
+            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest"><i class="bi bi-tag"></i>Latest release</a>
+            <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>Source on GitHub</a>
+          </div>
+        </div>
+      </div>
       <div class="steps">
         <div class="step">
           <div class="num">1</div>
@@ -717,6 +745,14 @@ document.querySelectorAll('.dl-tab').forEach(tab => {
     document.querySelectorAll('.dl-pane').forEach(p => {
       p.classList.toggle('active', p.id === 'dl-pane-' + target);
     });
+  });
+});
+
+document.querySelectorAll('[data-dl-tab-link]').forEach(a => {
+  a.addEventListener('click', e => {
+    e.preventDefault();
+    document.querySelector('.dl-tab[data-dl-tab="' + a.dataset.dlTabLink + '"]')?.click();
+    document.getElementById('download')?.scrollIntoView({ behavior: 'smooth' });
   });
 });
 
