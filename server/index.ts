@@ -5273,6 +5273,7 @@ app.patch('/api/stage/settings', (req, res) => {
     crowdGamesEnabled: b.crowdGamesEnabled !== undefined ? !!b.crowdGamesEnabled : undefined,
     queueEngine: ['auto', 'stage', 'usdx'].includes(b.queueEngine) ? b.queueEngine : undefined,
     maxPlayers: typeof b.maxPlayers === 'number' ? b.maxPlayers : undefined,
+    streamMode: ['off', 'blur', 'hide'].includes(b.streamMode) ? b.streamMode : undefined,
     modeOptions: b.modeOptions && typeof b.modeOptions === 'object' ? b.modeOptions : undefined,
   }));
 });

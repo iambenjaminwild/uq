@@ -233,7 +233,7 @@ function useJoinRoomCode(stageCode: string): string {
   return relayCode ?? stageCode;
 }
 
-function StageJoinPanel({ code, tiles }: { code: string; tiles?: boolean }) {
+function StageJoinPanel({ code, tiles, streamMode = 'off' }: { code: string; tiles?: boolean; streamMode?: 'off' | 'blur' | 'hide' }) {
   const [src, setSrc] = useState('');
   const [urls, setUrls] = useState<{ lan: string | null; remote: string } | null>(null);
   const [relay, setRelay] = useState<RelayStatus | null>(null);
@@ -300,23 +300,34 @@ function StageJoinPanel({ code, tiles }: { code: string; tiles?: boolean }) {
     : relay.status === 'reconnecting' ? 'Online join retrying…'
     : 'Online join offline';
   const relayUp = relayEnabled && relay.status === 'online';
+  const blur = streamMode === 'blur';
 
   return (
     <>
-      <div className="stage-join-url">{chipUrl}</div>
-      {tiles && (
-        <div className="stage-code-card">
-          <span className="stage-code-label">ROOM CODE</span>
-          <div className="stage-code-letters">
-            {(displayCode || '····').split('').map((ch, idx) => (
-              <span key={idx} className="stage-code-char">{ch}</span>
-            ))}
-          </div>
+      {streamMode === 'hide' ? (
+        <div className="stage-code-card stage-stream-hidden">
+          <span className="stage-code-label"><i className="bi bi-eye-slash-fill" /> JOIN LINK HIDDEN</span>
+          <p className="muted" style={{ margin: '8px 0 0' }}>Streamer mode is on — share the join link directly.</p>
         </div>
+      ) : (
+        <>
+          <div className={`stage-join-url${blur ? ' stage-stream-blur' : ''}`}>{chipUrl}</div>
+          {tiles && (
+            <div className={`stage-code-card${blur ? ' stage-stream-blur' : ''}`}>
+              <span className="stage-code-label">ROOM CODE</span>
+              <div className="stage-code-letters">
+                {(displayCode || '····').split('').map((ch, idx) => (
+                  <span key={idx} className="stage-code-char">{ch}</span>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
       )}
+      {streamMode !== 'hide' && (
       <div className="stage-qr-frame">
         {src && activeUrl
-          ? <img src={src} alt={`Scan to join room ${activeCode}`} onError={e => {
+          ? <img className={blur ? 'stage-stream-blur' : ''} src={src} alt={`Scan to join room ${activeCode}`} onError={e => {
               const img = e.currentTarget;
               if (!img.dataset.retried) { img.dataset.retried = '1'; img.src = api.stageQrUrl(activeCode); }
             }} />
@@ -325,7 +336,7 @@ function StageJoinPanel({ code, tiles }: { code: string; tiles?: boolean }) {
               <span>{onlineJoin && !relayReady ? 'Connecting to online join…' : 'Loading QR…'}</span>
             </div>}
         <span>{relayReady
-          ? `Join from anywhere — code ${displayCode}`
+          ? 'Join from anywhere'
           : onlineJoin ? 'Online join is starting…' : `Scan to pick your avatar & join`}</span>
         {relayLabel && (
           <span className={`stage-relay-pill ${relayUp ? 'up' : 'down'}`}>
@@ -343,6 +354,12 @@ function StageJoinPanel({ code, tiles }: { code: string; tiles?: boolean }) {
           <span className="stage-qr-alt">Local join — guests must be on this Wi-Fi</span>
         )}
       </div>
+      )}
+      {streamMode === 'hide' && relayLabel && (
+        <span className={`stage-relay-pill ${relayUp ? 'up' : 'down'}`} style={{ marginTop: 10 }}>
+          <i className={`bi ${relayUp ? 'bi-globe2' : 'bi-wifi-off'}`} /> {relayLabel}
+        </span>
+      )}
     </>
   );
 }
@@ -2270,6 +2287,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
   const inPlay = stage.phase === 'countdown';
   const lightMode = resolveTvTheme(stageTheme) === 'light' && THEMED_PHASES.includes(stage.phase);
+  // Streamer mode masks every on-screen room code — stream viewers can't join
+  const streamMode = stage.settings.streamMode ?? 'off';
 
   return (
     <div className={`stage-tv-root${lightMode ? ' stage-light' : ''}`}>
@@ -2523,12 +2542,12 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 <div className="stage-join-tip" style={{ marginTop: 14 }}>
                   <i className="bi bi-mic-fill" /> This room is running on <strong>USB microphones</strong> — no phones needed to sing!
                 </div>
-                {hasPhones && <StageJoinPanel code={stage.code} />}
+                {hasPhones && <StageJoinPanel code={stage.code} streamMode={streamMode} />}
               </>
             ) : (
               <>
                 <div className="stage-eyebrow">JOIN ON YOUR PHONE</div>
-                <StageJoinPanel code={stage.code} tiles />
+                <StageJoinPanel code={stage.code} tiles streamMode={streamMode} />
                 <div className="stage-join-tip">
                   <i className="bi bi-phone-fill" /> Use your phone as a <strong>wireless mic</strong> or control <strong>USB mics</strong>!
                 </div>
@@ -3599,7 +3618,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               <input
                 type="search"
                 className="stage-select-search"
-                placeholder={manualMode && !hasPhones ? 'Search songs…' : `Search on your phone · ${roomCode}`}
+                placeholder={manualMode && !hasPhones || streamMode !== 'off' ? 'Search songs…' : `Search on your phone · ${roomCode}`}
                 defaultValue={stage.carousel.query}
                 onChange={e => {
                   const v = e.target.value;
@@ -4042,7 +4061,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
           <main className="stage-battle-wrap">
             <div className="stage-battle-head">
               <div>
-                <div className="stage-eyebrow">VOTE ON YOUR PHONE · ROOM {roomCode}</div>
+                <div className="stage-eyebrow">VOTE ON YOUR PHONE{streamMode === 'off' ? ` · ROOM ${roomCode}` : ''}</div>
                 <h1 className="stage-battle-title">
                   {bv.winnerSongId ? '🏆 THE CROWD HAS SPOKEN!' : '🔥 SONG BATTLE VOTE'}
                 </h1>
@@ -4173,7 +4192,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 <div>
                   <div className="stage-eyebrow">TOURNAMENT CHAMPION</div>
                   <h2>{trn.champion.name}</h2>
-                  <p>Undisputed Karaoke Champion of Room {roomCode}!</p>
+                  <p>Undisputed Karaoke Champion{streamMode === 'off' ? ` of Room ${roomCode}` : ''}!</p>
                 </div>
                 <button type="button" className="stage-big-btn gold" onClick={() => void api.stageTournamentCreate({ shuffle: true })}>
                   <i className="bi bi-arrow-repeat" /> Play New Bracket
@@ -5229,6 +5248,29 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               )}
 
               {settingsTab === 'display' && (
+                <>
+                <div className="stage-settings-group">
+                  <div className="stage-settings-group-title"><i className="bi bi-camera-video" /> Streaming</div>
+                  <div className="setting-row">
+                    <div>
+                      <strong>Streamer Mode</strong>
+                      <div className="muted small">Obscures the lobby join code &amp; QR so stream viewers can't join — Blur keeps the layout, Hide removes it</div>
+                    </div>
+                    <div className="chip-row" style={{ justifyContent: 'flex-end' }}>
+                      {(['off', 'blur', 'hide'] as const).map(v => (
+                        <button
+                          key={v}
+                          type="button"
+                          className={`chip${(stage.settings.streamMode ?? 'off') === v ? ' active' : ''}`}
+                          onClick={() => confirmSetting({ streamMode: v })}
+                        >
+                          {v === 'off' ? 'Off' : v === 'blur' ? 'Blur' : 'Hide'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
                 <div className="stage-settings-group">
                   <div className="stage-settings-group-title"><i className="bi bi-universal-access" /> Accessibility</div>
                   <div className="setting-row">
@@ -5281,6 +5323,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     />
                   </label>
                 </div>
+                </>
               )}
 
               {settingsTab === 'audio' && (
