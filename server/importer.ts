@@ -1441,8 +1441,8 @@ export function writeSong(opts: {
   return { id: dirName, dir };
 }
 
-export const stagingDir = (songsDir: string) => {
-  const d = path.join(path.dirname(path.resolve(songsDir)), '.ultraqueue-import');
+export const stagingDir = (dataDir: string) => {
+  const d = path.join(dataDir, '.ultraqueue-import');
   fs.mkdirSync(d, { recursive: true });
   return d;
 };
