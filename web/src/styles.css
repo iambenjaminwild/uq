@@ -10565,6 +10565,9 @@ html.a11y-contrast .stage-mo-label span {
 .stage-qr-toggle:hover { opacity: 1; }
 .stage-qr-alt { font-size: .68rem; opacity: .75; max-width: 240px; }
 
+/* Streamer mode — blur the join chip/code/QR so stream viewers can't read them */
+.stage-stream-blur { filter: blur(12px); user-select: none; -webkit-user-select: none; pointer-events: none; }
+
 /* Online join (relay) status pill — lobby QR + settings card */
 .stage-relay-pill {
   display: inline-flex; align-items: center; gap: 5px;

@@ -482,6 +482,8 @@ export interface StageSettings {
   queueEngine?: 'auto' | 'stage' | 'usdx';
   crowdGamesEnabled?: boolean;
   maxPlayers: number;
+  /** Streamer mode — obscures the lobby join code/QR on the TV */
+  streamMode?: 'off' | 'blur' | 'hide';
 }
 
 export interface StageModeVote {

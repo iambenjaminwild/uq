@@ -152,6 +152,9 @@ export interface StageSettings {
   /** Which engine plays songs from the shared queue: browser Stage, patched USDX, or auto */
   queueEngine: 'auto' | 'stage' | 'usdx';
   maxPlayers: number;
+  /** Streamer mode — obscures the lobby join code/QR on the TV for broadcasts:
+   *  'blur' keeps the layout but blurs it, 'hide' removes the join block */
+  streamMode: 'off' | 'blur' | 'hide';
 }
 
 export interface StageModeVote {
@@ -476,6 +479,7 @@ const DEFAULT_STAGE_SETTINGS: StageSettings = {
   crowdGamesEnabled: true,
   queueEngine: 'auto',
   maxPlayers: 8,
+  streamMode: 'off',
 };
 
 const SURPRISE_DURATIONS: Record<StageSurpriseKind, number> = {
@@ -1022,6 +1026,7 @@ export class StageRoom {
       }
     }
     if (patch.queueEngine === 'auto' || patch.queueEngine === 'stage' || patch.queueEngine === 'usdx') this.state.settings.queueEngine = patch.queueEngine;
+    if (patch.streamMode === 'off' || patch.streamMode === 'blur' || patch.streamMode === 'hide') this.state.settings.streamMode = patch.streamMode;
     if (typeof patch.maxPlayers === 'number' && Number.isFinite(patch.maxPlayers)) {
       this.state.settings.maxPlayers = Math.max(2, Math.min(12, Math.round(patch.maxPlayers)));
     }
