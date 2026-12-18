@@ -123,11 +123,18 @@ export class RelayClient {
 
   private connect(): void {
     if (this.stopped || !this.room) return;
+    // Retire any previous socket BEFORE replacing — a late 'close' on it must
+    // not schedule another retry, or we flap: each new socket makes the relay
+    // kill the old one, whose close then spawns yet another connect.
+    const old = this.ws;
+    this.ws = null;
+    try { old?.close(4000, 'replaced by new host socket'); } catch { /* already gone */ }
     this.setStatus('connecting');
     const ws = this.wsFactory(`${this.wsBase}/ws/host?code=${encodeURIComponent(this.room.code)}`);
     this.ws = ws;
 
     ws.on('open', () => {
+      if (this.ws !== ws) return;
       // hello MUST be the first message and arrive within 10s of upgrade
       ws.send(JSON.stringify(relayEnvelope('hello', {
         role: 'host', token: this.room!.hostToken, appVersion: this.opts.appVersion,
@@ -135,6 +142,7 @@ export class RelayClient {
     });
 
     ws.on('message', (raw: WebSocket.RawData) => {
+      if (this.ws !== ws) return;
       const msg = parseInbound(raw.toString());
       if (!msg) return;
       if (msg.type === 'joined') {
@@ -148,8 +156,8 @@ export class RelayClient {
     });
 
     ws.on('close', (code: number, reason: Buffer) => {
+      if (this.stopped || this.ws !== ws) return;
       this.stopHeartbeat();
-      if (this.stopped) return;
       const why = reason.toString();
       if (code === 4401 || code === 4404 || code === 4408) {
         // auth refused / room gone / expired → re-register a fresh room.

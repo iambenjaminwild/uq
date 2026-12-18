@@ -6244,12 +6244,14 @@ function registerStageSocketHandlers(socket: Socket) {
     stagePlayerSockets.set(pid, set);
     const pending = stageReapTimers.get(pid);
     if (pending) { clearTimeout(pending); stageReapTimers.delete(pid); }
+    stageRoom.setPlayerConnected(pid, true);
   });
   socket.on('disconnect', () => {
     releaseStageVoice(socket.id);
     for (const [pid, set] of stagePlayerSockets) {
       if (set.delete(socket.id) && set.size === 0) {
         stagePlayerSockets.delete(pid);
+        stageRoom.setPlayerConnected(pid, false); // lobby shows "reconnecting…" during the grace window
         scheduleStageReap(pid, 0);
       }
     }
