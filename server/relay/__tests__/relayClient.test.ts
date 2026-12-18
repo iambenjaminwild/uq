@@ -90,7 +90,7 @@ describe('RelayClient', () => {
     client.stop();
   });
 
-  it('backs off on 4429 instead of re-registering', async () => {
+  it('reconnects to the same room on 4429 without re-registering', async () => {
     const { client, events, sockets, fetchImpl } = makeClient();
     await client.start();
     const ws = sockets[0]!;
@@ -98,9 +98,27 @@ describe('RelayClient', () => {
     ws.readyState = 0;
     ws.fire('close', 4429, Buffer.from('rate limited'));
     expect(events.status).toHaveBeenLastCalledWith('reconnecting', expect.stringContaining('60s'));
-    expect(fetchImpl).toHaveBeenCalledTimes(1); // NOT re-registered yet
     await vi.advanceTimersByTimeAsync(60_500);
-    expect(fetchImpl).toHaveBeenCalledTimes(2); // retry fires register()
+    expect(fetchImpl).toHaveBeenCalledTimes(1); // room still valid → no re-register
+    expect(sockets.length).toBe(2);            // retried the same room instead
+    expect(sockets[1]!.url).toBe('wss://play.test/ws/host?code=ABCD');
+    expect(events.room).toHaveBeenCalledTimes(1);
+    client.stop();
+  });
+
+  it('reuses the room on transient drops instead of churning codes', async () => {
+    const { client, events, sockets, fetchImpl } = makeClient();
+    await client.start();
+    const ws = sockets[0]!;
+    ws.open();
+    ws.inbound('joined', { playerId: 'p_host0000', playerToken: '', room: { code: 'ABCD', hostName: 'h', maxPlayers: 32 } });
+    ws.readyState = 0;
+    ws.fire('close', 1006, Buffer.from('abnormal')); // transient network drop
+    await vi.advanceTimersByTimeAsync(2_000);        // first backoff tick
+    expect(fetchImpl).toHaveBeenCalledTimes(1);      // no new room minted
+    expect(events.room).toHaveBeenCalledTimes(1);    // lobby code unchanged
+    expect(sockets.length).toBe(2);
+    expect(sockets[1]!.url).toBe('wss://play.test/ws/host?code=ABCD');
     client.stop();
   });
 

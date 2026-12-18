@@ -145,7 +145,7 @@ export class RelayHost {
     // auto-fallback notice: was online, now retrying/down while stage runs
     if (this.stageOpen && this.prevPushedStatus === 'online'
         && (st.status === 'reconnecting' || st.status === 'registering' || st.status === 'connecting')) {
-      this.deps.io.emit('toast', { text: '🌐 Online join lost — guests should use the Wi-Fi QR for now' });
+      this.deps.io.emit('toast', { text: '🌐 Online join lost — tap "Same Wi-Fi? Use local join" under the QR for guests in the room' });
     }
     this.prevPushedStatus = st.status;
     this.deps.io.emit('relay:status', st);

@@ -189,7 +189,14 @@ export class RelayClient {
     this.attempts += 1;
     const delay = fixedMs ?? Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** Math.min(this.attempts, 6)) + Math.random() * 300;
     this.setStatus('reconnecting', `retry in ${Math.round(delay / 1000)}s`);
-    this.retryTimer = setTimeout(() => { void this.register(); }, delay);
+    this.retryTimer = setTimeout(() => {
+      // Reconnect to the SAME room while its token is valid — re-registering
+      // burns the relay's room-create rate limit and churns the lobby code
+      // on every transient socket drop. Only register when the room is gone
+      // or about to expire.
+      if (this.room && this.room.expiresAt > Date.now() + 5_000) this.connect();
+      else { this.room = null; void this.register(); }
+    }, delay);
   }
 
   /** Send an envelope if the socket is open. Returns false when offline. */
