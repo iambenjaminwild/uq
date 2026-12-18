@@ -4067,25 +4067,19 @@ function SettingsStagePanel() {
   Stage over an outbound WebSocket (no inbound ports). Off by default. */
 function RelaySettingsCard() {
   const [relay, setRelay] = useState<RelayStatus | null>(null);
-  const [urlDraft, setUrlDraft] = useState('');
-  const [nameDraft, setNameDraft] = useState('');
   const [testing, setTesting] = useState(false);
   const [testMsg, setTestMsg] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    api.relayStatus().then(s => {
-      setRelay(s);
-      setUrlDraft(s.url || 'https://play.benjaminwild.co.uk');
-      setNameDraft(s.hostName || '');
-    }).catch(() => {});
+    api.relayStatus().then(setRelay).catch(() => {});
     const s = getSocket();
     const cb = (st: RelayStatus) => setRelay(st);
     s.on('relay:status', cb);
     return () => { s.off('relay:status', cb); };
   }, []);
 
-  const save = async (patch: { enabled?: boolean; url?: string; hostName?: string }) => {
+  const save = async (patch: { enabled?: boolean }) => {
     setSaving(true);
     try { await api.saveSettings({ relay: patch }); } catch { /* keep previous */ }
     setSaving(false);
@@ -4120,6 +4114,7 @@ function RelaySettingsCard() {
           <div className="muted small">
             Guests on any network join via a code on the hosted join page — the server makes an
             outbound connection, nothing inbound. Song files and raw audio never leave this machine.
+            Relay endpoint is set in <code>config.json</code> / <code>UQ_RELAY_URL</code>.
           </div>
         </div>
         <input
@@ -4127,39 +4122,6 @@ function RelaySettingsCard() {
           checked={!!relay?.enabled}
           disabled={saving}
           onChange={e => void save({ enabled: e.target.checked })}
-        />
-      </label>
-      <label className="setting-row">
-        <div>
-          <strong>Relay URL</strong>
-          <div className="muted small">Default hosted relay — point at your own to self-host</div>
-        </div>
-        <input
-          type="text"
-          className="input"
-          style={{ minWidth: 260 }}
-          value={urlDraft}
-          placeholder="https://play.benjaminwild.co.uk"
-          disabled={saving}
-          onChange={e => setUrlDraft(e.target.value)}
-          onBlur={() => { if (urlDraft.trim() && urlDraft !== relay?.url) void save({ url: urlDraft.trim() }); }}
-        />
-      </label>
-      <label className="setting-row">
-        <div>
-          <strong>Host display name</strong>
-          <div className="muted small">Shown to guests on the join page ("Joining …'s Stage")</div>
-        </div>
-        <input
-          type="text"
-          className="input"
-          style={{ minWidth: 200 }}
-          value={nameDraft}
-          maxLength={40}
-          placeholder="Your name"
-          disabled={saving}
-          onChange={e => setNameDraft(e.target.value)}
-          onBlur={() => { if (nameDraft !== relay?.hostName) void save({ hostName: nameDraft }); }}
         />
       </label>
       <div className="row" style={{ gap: 8, alignItems: 'center' }}>

@@ -401,11 +401,10 @@
     <a class="brand" href="/uq/"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
     <div class="nav-links">
       <a href="#stage">UQ Stage</a>
-      <a href="#usdx-download">Download USDX</a>
+      <a href="#features">Features</a>
       <a href="/uq/docs/">Docs</a>
-      <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
       <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode"><i class="bi bi-moon-fill"></i></button>
-      <a class="btn btn-primary" href="#quickstart">Get started</a>
+      <a class="btn btn-primary" href="#download">Download</a>
       <button class="burger" id="burger" aria-label="Open menu" title="Menu"><i class="bi bi-list"></i></button>
     </div>
   </div>
@@ -419,11 +418,7 @@
   <nav class="d-links">
     <a href="#stage"><i class="bi bi-tv"></i>UQ Stage</a>
     <a href="#features"><i class="bi bi-grid"></i>Features</a>
-    <a href="#shots"><i class="bi bi-images"></i>Screenshots</a>
-    <a href="#usdx-download"><i class="bi bi-download"></i>Download USDX</a>
-    <a href="#modes"><i class="bi bi-diagram-3"></i>Stock vs patched</a>
-    <a href="#patch"><i class="bi bi-puzzle"></i>Get the patch</a>
-    <a href="#quickstart"><i class="bi bi-rocket-takeoff"></i>Quick start</a>
+    <a href="#download"><i class="bi bi-download"></i>Download</a>
     <a href="/uq/docs/"><i class="bi bi-book"></i>Documentation</a>
     <a href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>GitHub</a>
     <a href="https://github.com/iambenjaminwild/uq/releases"><i class="bi bi-tag"></i>Releases</a>
@@ -436,20 +431,17 @@
     <div class="wordmark" aria-label="UltraQueue"><span class="wm-uq">UQ</span><span class="wm-full">UltraQueue</span></div>
     <h1>Your karaoke party,<br>on <span class="grad">every phone</span>.</h1>
     <p class="sub">
-      UltraQueue is a self-hosted karaoke party system and UltraStar Deluxe companion —
-      complete with <strong>UQ Stage</strong>, a built-in Jackbox-style browser karaoke engine
-      hosted by <strong>Tony Treble</strong>, with wireless phone mics, 5 Party Mini-Games,
-      Live Audience Twists, Party Awards, Career Stats &amp; Tournament Brackets.
+      UltraQueue is a self-hosted karaoke party system — guests scan a QR code and
+      sing, browse, vote and queue songs from their phones. No app install, no
+      accounts, everything on your network.
     </p>
     <div class="cta">
-      <a class="btn btn-primary" href="#quickstart"><i class="bi bi-play-circle"></i>Quick start</a>
-      <a class="btn btn-ghost" href="#usdx-download"><i class="bi bi-download"></i>Download USDX</a>
+      <a class="btn btn-primary" href="#download"><i class="bi bi-download"></i>Download</a>
       <a class="btn btn-ghost" href="/uq/docs/"><i class="bi bi-book"></i>Docs</a>
     </div>
     <div class="badges">
-      <span class="badge"><b>UQ Stage</b> · Standalone browser karaoke + Tony Treble host</span>
-      <span class="badge"><b>5 Party Mini-Games</b> · 6-Format Trivia, Finish the Lyric &amp; Medley Blitz</span>
-      <span class="badge"><b>Stock or Patched USDX</b> · Direct downloads included</span>
+      <span class="badge"><b>UQ Stage</b> · built-in Jackbox-style karaoke engine</span>
+      <span class="badge"><b>Phone mics</b> · wireless mics + 5s calibration</span>
       <span class="badge"><b>Self-hosted</b> · NAS, PC, Raspberry Pi · MIT</span>
     </div>
   </div>
@@ -462,43 +454,31 @@
         <span class="eyebrow">UQ Stage · Jackbox Karaoke Engine</span>
         <h3>Full karaoke &amp; party games right in the browser</h3>
         <p>
-          Open <code>/#stage</code> on any TV and let guests scan the QR code or enter the 4-letter
-          room code at <code>/#play</code> (or jump straight into <strong>Manual USB Mic Mode</strong>).
-          Browse songs together on a live phone-mirrored 3D carousel, sing with <strong>wireless phone mics</strong>
-          or <strong>TV USB / SingStar L+R mics</strong>, calibrate exact mic sync in 5 seconds, and chase
-          all-time song records, unlockable avatar frames, and end-of-night <strong>Party Awards</strong>.
+          Open <code>/#stage</code> on any TV — guests join by QR or 4-letter room code
+          (on your Wi-Fi, or from <strong>anywhere</strong> with optional online join).
+          Sing with wireless phone mics or USB / SingStar mics, vote on game modes,
+          battle through trivia and mini-games, and close the night with the
+          Party Awards — all hosted by <strong>Tony Treble</strong>.
         </p>
         <div class="stage-pills">
-          <span class="stage-pill"><i class="bi bi-qr-code"></i> 4-letter Room Code + QR</span>
-          <span class="stage-pill"><i class="bi bi-phone-fill"></i> Wireless Phone Mics (iOS Boost)</span>
-          <span class="stage-pill"><i class="bi bi-mic-fill"></i> SingStar / USB TV Mics</span>
-          <span class="stage-pill"><i class="bi bi-stopwatch-fill"></i> 5s TV Calibration Wizard</span>
-          <span class="stage-pill"><i class="bi bi-stars"></i> Tony Treble Host (ElevenLabs)</span>
-          <span class="stage-pill"><i class="bi bi-award-fill"></i> Career Stats, Badges &amp; Frames</span>
-          <span class="stage-pill"><i class="bi bi-trophy-fill"></i> End-of-Night Party Awards</span>
-          <span class="stage-pill"><i class="bi bi-lightning-fill"></i> Live Audience Party Twists</span>
-          <span class="stage-pill"><i class="bi bi-music-note"></i> Royalty-free Intro Music</span>
+          <span class="stage-pill"><i class="bi bi-qr-code"></i> Room code + QR join</span>
+          <span class="stage-pill"><i class="bi bi-phone-fill"></i> Wireless phone mics</span>
+          <span class="stage-pill"><i class="bi bi-controller"></i> 5 party mini-games</span>
+          <span class="stage-pill"><i class="bi bi-stars"></i> Tony Treble host</span>
+          <span class="stage-pill"><i class="bi bi-globe2"></i> Optional online join</span>
         </div>
+        <a class="btn btn-primary" style="margin-top:16px" href="/uq/docs/guide/stage/"><i class="bi bi-book"></i>UQ Stage guide</a>
       </div>
-      <div class="panel" style="margin:0">
-        <h3><i class="bi bi-tv"></i>&nbsp;Game Modes &amp; Mini-Games</h3>
-        <ul>
-          <li><strong>Solos, Duets &amp; 1v1 Pitch Duels</strong> — Golden note glitter shimmer, milestone streaks &amp; duet turn alerts</li>
-          <li><strong>Song Battles &amp; Brackets</strong> — Crowd-voted song showdowns &amp; 2–8 player elimination tournaments</li>
-          <li><strong>6-Format Music Trivia Blitz</strong> — Audio clips, True/False, Album Art, Silent Music Videos &amp; Spotle artist clues</li>
-          <li><strong>Finish the Lyric &amp; Medley Blitz</strong> — Audio drop-out lyric blanks &amp; 4-song 30s chorus mashups</li>
-          <li><strong>Pass the Mic &amp; Blind Bars</strong> — Hot-potato vocal relays &amp; hidden pitch-guide challenges</li>
-        </ul>
-        <a class="btn btn-primary" style="margin-top:14px" href="/uq/docs/guide/stage/"><i class="bi bi-book"></i>Read the UQ Stage guide</a>
-      </div>
+      <figure style="margin:0">
+        <img src="/uq/docs/screenshots/stage-tv-lobby.jpg" alt="UQ Stage TV lobby with join QR and room code" loading="lazy"
+             style="width:100%;border-radius:16px;border:1px solid var(--line);box-shadow:var(--shadow)">
+        <figcaption style="text-align:center;font-size:12.5px;color:var(--muted);margin-top:10px">The TV lobby — guests scan &amp; sing</figcaption>
+      </figure>
     </div>
     <div class="shots" style="margin-top:22px">
-      <figure><img style="height:250px" src="/uq/docs/screenshots/stage-tv-lobby.jpg" alt="UQ Stage lobby with room code and QR" loading="lazy"><figcaption>Stage lobby</figcaption></figure>
-      <figure><img style="height:250px" src="/uq/docs/screenshots/stage-tv-modes.jpg" alt="Game mode select" loading="lazy"><figcaption>Game modes</figcaption></figure>
-      <figure><img style="height:250px" src="/uq/docs/screenshots/stage-tv-select.jpg" alt="Song select carousel" loading="lazy"><figcaption>Song select</figcaption></figure>
-      <figure><img style="height:250px" src="/uq/docs/screenshots/stage-tv-countdown.jpg" alt="Countdown with UP NEXT card" loading="lazy"><figcaption>Countdown</figcaption></figure>
-      <figure><img style="height:250px" src="/uq/docs/screenshots/stage-tv-results.jpg" alt="Results with secret missions" loading="lazy"><figcaption>Results</figcaption></figure>
-      <figure><img style="height:250px" src="/uq/docs/screenshots/stage-tv-spotle.jpg" alt="Spotle trivia round" loading="lazy"><figcaption>Spotle trivia</figcaption></figure>
+      <figure><img style="height:300px" src="/uq/docs/screenshots/stage-tv-modes.jpg" alt="Game mode select" loading="lazy"><figcaption>Game modes &amp; mini-games</figcaption></figure>
+      <figure><img style="height:300px" src="/uq/docs/screenshots/stage-tv-results.jpg" alt="Results with secret missions" loading="lazy"><figcaption>Results &amp; awards</figcaption></figure>
+      <figure><img style="height:300px" src="/uq/docs/screenshots/stage-tv-spotle.jpg" alt="Spotle trivia round" loading="lazy"><figcaption>Trivia blitz</figcaption></figure>
     </div>
   </div>
 </section>
@@ -507,107 +487,83 @@
   <div class="wrap">
     <div class="section-head">
       <span class="eyebrow">The party layer</span>
-      <h2>Everything a karaoke night needs</h2>
-      <p>UQ reads the same <code>.txt</code>/<code>.ult</code> songs and playlists folders USDX uses — sing in UQ Stage or pair with UltraStar Deluxe.</p>
+      <h2>Everything else a karaoke night needs</h2>
+      <p>UQ reads the same songs and playlists folders UltraStar Deluxe uses.</p>
     </div>
     <div class="grid">
       <div class="card">
         <div class="icon"><i class="bi bi-music-note-list"></i></div>
-        <h3>Queue, voting &amp; smart playlists</h3>
-        <p>Guests queue songs and up-vote requests in realtime. Dedicated 15-second <em>Up Next from the Queue</em> TV transitions, fair rotation, vote battles, autopilot, synced favourites &amp; smart playlists.</p>
+        <h3>Queue, voting &amp; the library</h3>
+        <p>Guests queue songs and up-vote in realtime — fair rotation, Up Next TV transitions, synced favourites &amp; smart playlists. Works standalone or alongside stock / patched USDX.</p>
       </div>
       <div class="card">
         <div class="icon"><i class="bi bi-bag"></i></div>
-        <h3>Multi-page Store &amp; YouTube import</h3>
-        <p>Dedicated UQ Store pages for Featured, Charts, Artists, 20 Countries, Years &amp; New releases with 10-second previews — or turn any YouTube link into a Solo/Duet chart with auto-metadata, synced lyrics &amp; pitch scan.</p>
+        <h3>Store &amp; YouTube import</h3>
+        <p>USDB catalog with charts across 20 countries and 10-second previews — or turn any YouTube link into a chart with auto-metadata, synced lyrics &amp; pitch scan.</p>
       </div>
       <div class="card">
         <div class="icon"><i class="bi bi-mic"></i></div>
-        <h3>Synced lyrics &amp; Smart Fix editor</h3>
-        <p>60fps word-by-word karaoke sweep, mobile-optimized Song &amp; Lyrics Editor with custom touch controls, Smart Timing Fix, 2-Point Anchor Sync, one-tap LRCLIB resync &amp; inline Change Music Video.</p>
-      </div>
-      <div class="card">
-        <div class="icon"><i class="bi bi-heart-pulse"></i></div>
-        <h3>Media health</h3>
-        <p><code>NO AUDIO</code> badges, one-tap Find audio, HD backgrounds from video frames, an animated music-video picker per song, and transparent H.264/AAC codec fallback.</p>
-      </div>
-      <div class="card">
-        <div class="icon"><i class="bi bi-trophy"></i></div>
-        <h3>Career stats, Awards &amp; Jumbotron</h3>
-        <p>Persistent lifetime player profiles, unlockable badges &amp; avatar frames, all-time <em>Beat Record!</em> callouts on Stage, End-of-Night Party Awards hosted by Tony Treble, and a live Jumbotron display.</p>
-      </div>
-      <div class="card">
-        <div class="icon"><i class="bi bi-sliders"></i></div>
-        <h3>Settings, Labs &amp; resilient updates</h3>
-        <p>Grouped Stage Settings with 5-second TV Calibration, AMOLED dark-mode lock, categorized Labs workspace, and rate-limit-free one-tap GitHub self-updates.</p>
+        <h3>Synced lyrics &amp; song editor</h3>
+        <p>60fps word-by-word karaoke highlighting, mobile Song Editor with Smart Timing Fix, 2-Point Anchor Sync, one-tap LRCLIB resync &amp; censor-tools.</p>
       </div>
     </div>
   </div>
 </section>
 
-<section class="reveal" id="shots" style="padding-top:0">
+<section class="reveal" id="download">
   <div class="wrap">
     <div class="section-head">
-      <span class="eyebrow">See it</span>
-      <h2>Made for phones first</h2>
-      <p>The same library, queue and store — thumb-friendly on mobile, dense and fast on desktop.</p>
-    </div>
-    <div class="shots">
-      <figure><img src="/uq/docs/screenshots/mobile-songs.jpg" alt="Songs tab on mobile" loading="lazy"><figcaption>Songs · mobile</figcaption></figure>
-      <figure><img src="/uq/docs/screenshots/mobile-carousel.jpg" alt="Stacked carousel" loading="lazy"><figcaption>Stacked carousel</figcaption></figure>
-      <figure><img src="/uq/docs/screenshots/mobile-song.jpg" alt="Song details" loading="lazy"><figcaption>Song sheet</figcaption></figure>
-      <figure><img src="/uq/docs/screenshots/desktop-songs.jpg" alt="Songs on desktop" loading="lazy"><figcaption>Songs · desktop</figcaption></figure>
-      <figure><img src="/uq/docs/screenshots/desktop-albums-carousel.jpg" alt="Albums carousel" loading="lazy"><figcaption>Albums carousel</figcaption></figure>
-      <figure><img src="/uq/docs/screenshots/desktop-settings-media.jpg" alt="Media settings" loading="lazy"><figcaption>Media health</figcaption></figure>
-    </div>
-  </div>
-</section>
-
-<section class="reveal" id="apk" style="padding-top:0">
-  <div class="wrap">
-    <div class="section-head">
-      <span class="eyebrow">Android app</span>
-      <h2>Or grab the APK</h2>
-      <p>A native WebView wrapper — enter your server URL once and it behaves like a real app: home-screen icon, offline queue holds, the lot.</p>
-    </div>
-    <div class="split">
-      <div class="panel">
-        <h3><i class="bi bi-android2"></i>&nbsp;Install</h3>
-        <ul>
-          <li>Download the APK and tap to install (allow "unknown sources" once)</li>
-          <li>Enter your UQ server address on first launch</li>
-          <li>Built automatically for every release via GitHub Actions</li>
-        </ul>
-        <a class="btn btn-primary" style="margin-top:14px" href="https://github.com/iambenjaminwild/uq/releases/latest/download/ultraqueue.apk"><i class="bi bi-android2"></i>Download ultraqueue.apk</a>
-      </div>
-      <div class="shots" style="padding-bottom:0">
-        <figure><img src="apk-home.png" alt="UQ Android app — home" loading="lazy" style="height:340px"><figcaption>Library</figcaption></figure>
-        <figure><img src="apk-queue.png" alt="UQ Android app — queue" loading="lazy" style="height:340px"><figcaption>Queue</figcaption></figure>
-        <figure><img src="apk-players.png" alt="UQ Android app — players" loading="lazy" style="height:340px"><figcaption>Players</figcaption></figure>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="reveal" id="usdx-download" style="padding-top:0">
-  <div class="wrap">
-    <div class="section-head">
-      <span class="eyebrow">Download UltraStar Deluxe</span>
-      <h2>Get USDX — with or without the UQ patch</h2>
-      <p>Prefer desktop UltraStar Deluxe alongside UQ? Download ready-to-run builds based on <strong>USDX v2026.12.0</strong> with the UltraQueue bridge patch pre-installed, or grab the official unpatched release.</p>
+      <span class="eyebrow">Get UltraQueue</span>
+      <h2>Download &amp; deploy</h2>
+      <p>Pick what you need — the UQ server runs on anything with Node or Docker; patched USDX is optional.</p>
     </div>
 
-    <div class="dl-tabs" role="tablist" aria-label="UltraStar Deluxe build variant">
-      <button type="button" class="dl-tab active" data-dl-tab="patched" role="tab" aria-selected="true">
-        <i class="bi bi-stars"></i> With UQ Bridge Patch (Recommended)
+    <div class="dl-tabs" role="tablist" aria-label="Download options">
+      <button type="button" class="dl-tab active" data-dl-tab="uq" role="tab" aria-selected="true">
+        <i class="bi bi-rocket-takeoff"></i> UltraQueue
+      </button>
+      <button type="button" class="dl-tab" data-dl-tab="patched" role="tab" aria-selected="false">
+        <i class="bi bi-stars"></i> Patched USDX
       </button>
       <button type="button" class="dl-tab" data-dl-tab="stock" role="tab" aria-selected="false">
-        <i class="bi bi-box-seam"></i> Without Patch (Stock USDX v2026.12.0)
+        <i class="bi bi-box-seam"></i> Stock USDX
       </button>
+      <button type="button" class="dl-tab" data-dl-tab="github" role="tab" aria-selected="false">
+        <i class="bi bi-github"></i> Deploy from GitHub
+      </button>
+    </div>
+
+    <!-- UltraQueue -->
+    <div class="dl-pane active" id="dl-pane-uq" role="tabpanel">
+      <div class="dl-grid">
+        <div class="dl-card">
+          <h3><i class="bi bi-android2"></i> Android app</h3>
+          <p>Native wrapper — enter your server URL once, behaves like a real app. Built for every release.</p>
+          <div class="dl-btns">
+            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest/download/ultraqueue.apk"><i class="bi bi-download"></i>ultraqueue.apk</a>
+          </div>
+        </div>
+        <div class="dl-card">
+          <h3><i class="bi bi-docker"></i> Docker</h3>
+          <p>One container — mount your USDX <code>songs</code> folder and go. Best for NAS and always-on boxes.</p>
+          <div class="dl-btns">
+            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/blob/main/docker-compose.yml"><i class="bi bi-file-earmark-code"></i>docker-compose.yml</a>
+            <a class="btn btn-ghost" href="/uq/docs/getting-started/installation/"><i class="bi bi-book"></i>Install guide</a>
+          </div>
+        </div>
+        <div class="dl-card">
+          <h3><i class="bi bi-tag"></i> Source &amp; releases</h3>
+          <p>Every release ships release notes, the APK and all patched USDX builds on GitHub.</p>
+          <div class="dl-btns">
+            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest"><i class="bi bi-tag"></i>Latest release · v0.1.36</a>
+            <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>Source on GitHub</a>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- Patched USDX builds -->
-    <div class="dl-pane active" id="dl-pane-patched" role="tabpanel">
+    <div class="dl-pane" id="dl-pane-patched" role="tabpanel">
       <div class="dl-grid">
         <div class="dl-card">
           <h3><i class="bi bi-windows"></i> Windows</h3>
@@ -635,7 +591,7 @@
         </div>
       </div>
       <div class="dl-note">
-        <i class="bi bi-info-circle"></i> Patched binaries are compiled automatically on GitHub Actions from upstream <code>UltraStar-Deluxe/USDX v2026.12.0</code> + <a href="#patch"><code>usdx-bridge.patch</code></a> on every UQ release. Want to inspect or compile it yourself? See the <a href="/uq/docs/usdx-bridge/install/">bridge install guide</a>.
+        <i class="bi bi-info-circle"></i> Patched binaries are compiled automatically on GitHub Actions from upstream <code>UltraStar-Deluxe/USDX v2026.12.0</code> + <code>usdx-bridge.patch</code> on every UQ release. Building USDX yourself? Grab just the patch from <a href="https://github.com/iambenjaminwild/uq/tree/main/tools/usdx-patch"><code>tools/usdx-patch</code></a>.
       </div>
     </div>
 
@@ -668,108 +624,41 @@
         </div>
       </div>
       <div class="dl-note">
-        <i class="bi bi-check-circle"></i> Stock UltraStar Deluxe works out of the box with UltraQueue's library, voting, queue, Store, YouTube importer &amp; UQ Stage. You can always apply the bridge patch later for live remote control and in-game QR cards.
+        <i class="bi bi-check-circle"></i> Stock UltraStar Deluxe works out of the box with UltraQueue's library, voting, queue, Store, YouTube importer &amp; UQ Stage — the bridge patch is optional.
       </div>
     </div>
-  </div>
-</section>
 
-<section class="reveal" id="modes" style="padding-top:0">
-  <div class="wrap">
-    <div class="section-head">
-      <span class="eyebrow">Works with what you have</span>
-      <h2>Stock USDX, patched USDX, or UQ Stage alone</h2>
-      <p>Sing straight in the browser with UQ Stage, pair with stock UltraStar Deluxe, or add the optional bridge patch for live USDX sync.</p>
-    </div>
-    <div class="split">
-      <div class="panel stock">
-        <h3><span class="dot"></span> Stock USDX + UQ Stage</h3>
-        <ul>
-          <li>Standalone UQ Stage karaoke engine (phone/TV mics, duels, battles &amp; brackets)</li>
-          <li>Full library, votes, queue, smart playlists &amp; playlist push</li>
-          <li>Players, profiles, history, leaderboards &amp; badges</li>
-          <li>Store, 20-country charts, YouTube importer &amp; live song/lyrics editor</li>
-        </ul>
-      </div>
-      <div class="panel patch">
-        <h3><span class="dot"></span> + Bridge patch</h3>
-        <ul>
-          <li>Live now-playing sync and running scores from desktop USDX</li>
-          <li>Remote control: volume, pause, skip, deck search</li>
-          <li>Player roster on the USDX name screen</li>
-          <li>Jackbox join card with rotating room code</li>
-        </ul>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="reveal" style="padding-top:0" id="patch">
-  <div class="wrap">
-    <div class="section-head">
-      <span class="eyebrow">Just the patch</span>
-      <h2>Building USDX yourself? Grab only the bridge</h2>
-      <p>The patch is three Pascal units plus one diff — nothing else needed to compile it into your own USDX build.</p>
-    </div>
-    <div class="patch-dl">
-      <ul class="file-list">
-        <li><i class="bi bi-filetype-diff"></i><code>usdx-bridge.patch</code><span class="desc">the patch itself</span></li>
-        <li><i class="bi bi-file-earmark-code"></i><code>UNowPlaying.pas</code><span class="desc">now-playing + pos/score reporting</span></li>
-        <li><i class="bi bi-file-earmark-code"></i><code>URemoteCommands.pas</code><span class="desc">command-file remote control</span></li>
-        <li><i class="bi bi-file-earmark-code"></i><code>UScreenName.pas</code><span class="desc">name-screen roster sync</span></li>
-        <li><i class="bi bi-file-earmark-text"></i><code>README.md</code><span class="desc">build + apply notes</span></li>
-      </ul>
-      <div class="panel">
-        <h3><i class="bi bi-download"></i>&nbsp;Get the patch</h3>
-        <p style="font-size:14px;color:var(--muted);margin-bottom:18px">
-          Everything lives in <code style="font-size:12.5px">tools/usdx-patch</code> —
-          download the folder, or grab the diff straight.
-        </p>
-        <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/tree/main/tools/usdx-patch"><i class="bi bi-github"></i>Browse the patch</a><br>
-        <a class="btn btn-ghost" style="margin-top:10px" href="https://raw.githubusercontent.com/iambenjaminwild/uq/main/tools/usdx-patch/usdx-bridge.patch"><i class="bi bi-filetype-diff"></i>usdx-bridge.patch</a><br>
-        <a class="btn btn-ghost" style="margin-top:10px" href="/uq/docs/usdx-bridge/install/"><i class="bi bi-wrench"></i>Install guide</a>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="reveal" id="quickstart" style="padding-top:0">
-  <div class="wrap">
-    <div class="section-head">
-      <span class="eyebrow">Quick start</span>
-      <h2>Up in two minutes</h2>
-      <p>One container, one folder mount, one QR code.</p>
-    </div>
-    <div class="steps">
-      <div class="step">
-        <div class="num">1</div>
-        <div>
-          <h3>Clone the repo</h3>
-          <p>Everything you need — server, web app, UQ Stage, patch, docs — is in one repository.</p>
-          <div class="sh"><code>git clone https://github.com/iambenjaminwild/uq.git && cd uq</code><button class="copy" data-copy="git clone https://github.com/iambenjaminwild/uq.git && cd uq" title="Copy"><i class="bi bi-clipboard"></i></button></div>
+    <!-- Deploy from GitHub -->
+    <div class="dl-pane" id="dl-pane-github" role="tabpanel">
+      <div class="steps">
+        <div class="step">
+          <div class="num">1</div>
+          <div>
+            <h3>Clone the repo</h3>
+            <p>Server, web app, UQ Stage, USDX patch and docs — one repository, MIT licensed.</p>
+            <div class="sh"><code>git clone https://github.com/iambenjaminwild/uq.git && cd uq</code><button class="copy" data-copy="git clone https://github.com/iambenjaminwild/uq.git && cd uq" title="Copy"><i class="bi bi-clipboard"></i></button></div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="num">2</div>
+          <div>
+            <h3>Run it</h3>
+            <p>Docker: mount your USDX <code>songs</code> + <code>playlists</code> folders. Or <code>npm install && npm run build && npm start</code> for a bare-metal install.</p>
+            <div class="sh"><code>docker compose up -d --build</code><button class="copy" data-copy="docker compose up -d --build" title="Copy"><i class="bi bi-clipboard"></i></button></div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="num">3</div>
+          <div>
+            <h3>Invite the room</h3>
+            <p>Guests open the URL on their phones — or open <code>/#stage</code> on the TV for UQ Stage karaoke.</p>
+            <div class="sh"><code>http://&lt;your-host&gt;:8484</code><button class="copy" data-copy="http://<your-host>:8484" title="Copy"><i class="bi bi-clipboard"></i></button></div>
+          </div>
         </div>
       </div>
-      <div class="step">
-        <div class="num">2</div>
-        <div>
-          <h3>Point Docker at your library</h3>
-          <p>Edit <code style="font-size:12px">docker-compose.yml</code> — mount your USDX <code style="font-size:12px">songs</code> and <code style="font-size:12px">playlists</code> folders read-write and set <code style="font-size:12px">UQ_PUBLIC_URL</code> to what phones should open.</p>
-          <div class="sh"><code>docker compose up -d --build</code><button class="copy" data-copy="docker compose up -d --build" title="Copy"><i class="bi bi-clipboard"></i></button></div>
-        </div>
+      <div class="dl-note">
+        <i class="bi bi-info-circle"></i> Full setup walkthrough — prerequisites, NAS/Docker notes, first party — in the <a href="/uq/docs/getting-started/installation/">installation guide</a>.
       </div>
-      <div class="step">
-        <div class="num">3</div>
-        <div>
-          <h3>Invite the room (or launch UQ Stage)</h3>
-          <p>First scan takes ~20s while the library indexes. Open the URL on phones — or open <code>/#stage</code> on a TV for the full Jackbox karaoke engine.</p>
-          <div class="sh"><code>http://&lt;your-host&gt;:8484</code><button class="copy" data-copy="http://<your-host>:8484" title="Copy"><i class="bi bi-clipboard"></i></button></div>
-        </div>
-      </div>
-    </div>
-    <div style="text-align:center;margin-top:28px">
-      <a class="btn btn-primary" href="/uq/docs/"><i class="bi bi-book"></i>Read the docs</a>
-      &nbsp;
-      <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/releases"><i class="bi bi-tag"></i>Releases</a>
     </div>
   </div>
 </section>

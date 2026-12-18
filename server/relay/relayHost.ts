@@ -54,6 +54,9 @@ export class RelayHost {
       leaveRoom: (playerId: string) => void;
       requests: RelayRequestRouter;
       appVersion: string;
+      /** host display name on the join page — resolved live (host player
+       *  name, then config fallback) so it follows the roster, not settings */
+      hostDisplayName?: () => string;
     },
     cfg: RelayConfig,
   ) {
@@ -96,7 +99,7 @@ export class RelayHost {
     if (!this.cfg.enabled || !this.stageOpen || this.client) return;
     const client = new RelayClient({
       relayUrl: this.cfg.url,
-      hostName: this.cfg.hostName || 'UQ Stage',
+      hostName: this.deps.hostDisplayName?.() || this.cfg.hostName || 'UQ Stage',
       appVersion: this.deps.appVersion,
       events: {
         status: (s) => { this.lastStatus = s; this.pushStatus(); },
@@ -159,7 +162,7 @@ export class RelayHost {
       joinUrl: room ? `${url}/${room.code}` : null,
       expiresAt: room?.expiresAt ?? null,
       url: this.cfg.url,
-      hostName: this.cfg.hostName,
+      hostName: this.deps.hostDisplayName?.() || this.cfg.hostName,
       players: this.bridge?.playerCount() ?? 0,
     };
   }

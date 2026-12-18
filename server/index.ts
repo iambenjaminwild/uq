@@ -6158,6 +6158,8 @@ relayHost = new RelayHost({
   leaveRoom: pid => { stageRoom.leave(pid); },
   requests: relayRequests,
   appVersion: APP_VERSION,
+  // join page shows "Joining <host>'s Stage" — prefer the roster host's name
+  hostDisplayName: () => players.list().find(p => p.host)?.name ?? '',
 }, relayConfig);
 // stage may already be active if restored before io existed
 if (stageRoom.snapshot().active) relayHost.onStageOpen();
