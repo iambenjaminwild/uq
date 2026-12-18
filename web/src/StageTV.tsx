@@ -2203,6 +2203,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     void api.stagePhase('select');
   };
 
+  // Hooks must stay above every early return below (loading / singing / usdx-live).
+  const roomCode = useJoinRoomCode(stage?.code ?? '');
+
   if (!stage) {
     return (
       <div className={`stage-tv-root stage-loading${resolveTvTheme(stageTheme) === 'light' ? ' stage-light' : ''}`}>
@@ -2265,7 +2268,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     return <div className="stage-usdx-live">{renderUsdxLive(() => setUsdxHiddenKey(usdxKey))}</div>;
   }
 
-  const roomCode = useJoinRoomCode(stage.code);
   const inPlay = stage.phase === 'countdown';
   const lightMode = resolveTvTheme(stageTheme) === 'light' && THEMED_PHASES.includes(stage.phase);
 
