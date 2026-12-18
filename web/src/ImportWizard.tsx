@@ -11,7 +11,10 @@ import {
 } from './api';
 import {
   autoFixPhrases,
+  autoFixSummary,
   beatToSec,
+  censorPhrases,
+  countExplicit,
   diagnosePhrases,
   extractDuetNames,
   fmtSec,
@@ -48,6 +51,7 @@ export function ImportWizard({ onClose, onCreated }: { onClose: () => void; onCr
     });
   };
   const [err, setErr] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [busyMsg, setBusyMsg] = useState('');
   const [tools, setTools] = useState<ImportTools | null>(null);
@@ -354,6 +358,7 @@ export function ImportWizard({ onClose, onCreated }: { onClose: () => void; onCr
 
   // Live diagnostics
   const diag = useMemo(() => diagnosePhrases(phrases), [phrases]);
+  const explicitCount = useMemo(() => countExplicit(phrases), [phrases]);
   const totalNotes = useMemo(() => phrases.reduce((a, p) => a + p.notes.length, 0), [phrases]);
 
   // Sync raw .ult draft when switching to raw tab
@@ -381,6 +386,30 @@ export function ImportWizard({ onClose, onCreated }: { onClose: () => void; onCr
     if (!el) return;
     el.currentTime = Math.max(0, sec - 0.15);
     void el.play().catch(() => {});
+  };
+
+  /** Shift the whole song (#GAP) so this line starts at the current playhead. */
+  const syncLineToPlayhead = (ph: ChartPhrase) => {
+    if (!ph.notes.length) return;
+    const curLineStartS = beatToSec(ph.notes[0].start, bpm, gapMs);
+    const deltaMs = Math.round((playSec - curLineStartS) * 1000);
+    setGapMs(g => Math.max(0, g + deltaMs));
+    setNotice(`Shifted #GAP by ${deltaMs >= 0 ? '+' : ''}${(deltaMs / 1000).toFixed(2)}s so this line starts at ${fmtSec(playSec)}.`);
+  };
+
+  /** Shift ONLY this line and every line after it — keeps earlier synced lines untouched. */
+  const shiftFromLineToPlayhead = (ph: ChartPhrase) => {
+    if (!ph.notes.length) return;
+    const curLineStartS = beatToSec(ph.notes[0].start, bpm, gapMs);
+    const deltaS = playSec - curLineStartS;
+    const deltaBeats = Math.round(deltaS / spbFor(bpm));
+    if (!deltaBeats) return;
+    const targetBeat = ph.notes[0].start;
+    setPhrases(prev => prev.map(p => {
+      if (!p.notes.length || p.notes[0].start < targetBeat) return p;
+      return { ...p, notes: p.notes.map(n => ({ ...n, start: Math.max(0, n.start + deltaBeats) })) };
+    }));
+    setNotice(`Shifted this line and all following lines by ${deltaS >= 0 ? '+' : ''}${deltaS.toFixed(2)}s.`);
   };
 
   // Phrase & note mutation helpers
@@ -818,14 +847,38 @@ export function ImportWizard({ onClose, onCreated }: { onClose: () => void; onCr
                     <button
                       type="button"
                       className="btn small primary"
-                      onClick={() => setPhrases(prev => autoFixPhrases(prev))}
+                      onClick={() => {
+                        const { phrases: next, stats } = autoFixPhrases(phrases);
+                        setPhrases(next);
+                        const summary = autoFixSummary(stats);
+                        setNotice(summary ? `Auto-fix: ${summary}.` : 'Auto-fix ran — the chart was already clean, nothing to change.');
+                      }}
                     >
                       <i className="bi bi-magic" /> Auto-fix
                     </button>
                   </>
                 )}
+                {explicitCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn small"
+                    title="Mask explicit words (f***, s***, b***, n*****, m***) in the lyrics — timings stay untouched"
+                    onClick={() => {
+                      const { phrases: next, count } = censorPhrases(phrases);
+                      setPhrases(next);
+                      setNotice(count ? `Masked ${count} explicit word${count === 1 ? '' : 's'} — timings untouched.` : 'No explicit words found.');
+                    }}
+                  >
+                    <i className="bi bi-eye-slash" /> Censor words ({explicitCount})
+                  </button>
+                )}
               </div>
             </div>
+            {notice && (
+              <div className="notice smart-sync-banner" onClick={() => setNotice('')} style={{ cursor: 'pointer' }}>
+                <i className="bi bi-check2-circle" /> {notice} <span className="muted small">(dismiss)</span>
+              </div>
+            )}
 
             {/* Global timing & pitch controls */}
             {chartTab === 'editor' && (
@@ -840,9 +893,15 @@ export function ImportWizard({ onClose, onCreated }: { onClose: () => void; onCr
                     <input type="number" step={50} value={gapMs} onChange={e => setGapMs(Number(e.target.value) || 0)} />
                   </label>
                   <div className="chart-nudge-group">
-                    <span className="muted small">Sync:</span>
+                    <span className="muted small">Gap:</span>
+                    <button type="button" className="btn small" onClick={() => setGapMs(g => Math.max(0, g - 5000))}>-5s</button>
+                    <button type="button" className="btn small" onClick={() => setGapMs(g => Math.max(0, g - 1000))}>-1s</button>
                     <button type="button" className="btn small" onClick={() => setGapMs(g => Math.max(0, g - 250))}>-250ms</button>
+                    <button type="button" className="btn small" onClick={() => setGapMs(g => Math.max(0, g - 100))}>-100ms</button>
+                    <button type="button" className="btn small" onClick={() => setGapMs(g => g + 100)}>+100ms</button>
                     <button type="button" className="btn small" onClick={() => setGapMs(g => g + 250)}>+250ms</button>
+                    <button type="button" className="btn small" onClick={() => setGapMs(g => g + 1000)}>+1s</button>
+                    <button type="button" className="btn small" onClick={() => setGapMs(g => g + 5000)}>+5s</button>
                   </div>
                   <div className="chart-nudge-group">
                     <span className="muted small">Pitch:</span>
@@ -890,6 +949,24 @@ export function ImportWizard({ onClose, onCreated }: { onClose: () => void; onCr
                             >
                               <i className="bi bi-play-fill" /> {fmtSec(startS)}
                             </button>
+                            <button
+                              type="button"
+                              className="btn small"
+                              title={`Shift whole song (#GAP) so this line starts at ${fmtSec(playSec)}`}
+                              onClick={() => syncLineToPlayhead(ph)}
+                            >
+                              <i className="bi bi-crosshair" /> Sync → {fmtSec(playSec)}
+                            </button>
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                className="btn small"
+                                title={`Shift ONLY this line and all lines after it to start at ${fmtSec(playSec)} (keeps earlier lines locked)`}
+                                onClick={() => shiftFromLineToPlayhead(ph)}
+                              >
+                                <i className="bi bi-arrow-bar-right" /> From Here
+                              </button>
+                            )}
                             <input
                               className="phrase-text-input"
                               value={phraseText(ph)}

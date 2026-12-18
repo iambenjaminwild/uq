@@ -314,34 +314,62 @@ export function diagnosePhrases(phrases: ChartPhrase[]): {
   return { byId, totalErrors, totalWarnings, phrasesWithIssues };
 }
 
+export interface AutoFixStats {
+  textCleaned: number;
+  notesDropped: number;
+  linesDropped: number;
+  notesShifted: number;
+  durTrimmed: number;
+  pitchesFixed: number;
+}
+
+/** Human-readable summary of what auto-fix changed, for UI feedback. */
+export function autoFixSummary(s: AutoFixStats): string | null {
+  const parts: string[] = [];
+  if (s.textCleaned) parts.push(`${s.textCleaned} lyric${s.textCleaned === 1 ? '' : 's'} cleaned`);
+  if (s.notesDropped) parts.push(`${s.notesDropped} empty note${s.notesDropped === 1 ? '' : 's'} removed`);
+  if (s.linesDropped) parts.push(`${s.linesDropped} empty line${s.linesDropped === 1 ? '' : 's'} removed`);
+  if (s.notesShifted) parts.push(`${s.notesShifted} overlap${s.notesShifted === 1 ? '' : 's'} shifted`);
+  if (s.durTrimmed) parts.push(`${s.durTrimmed} duration${s.durTrimmed === 1 ? '' : 's'} trimmed`);
+  if (s.pitchesFixed) parts.push(`${s.pitchesFixed} pitch spike${s.pitchesFixed === 1 ? '' : 's'} smoothed`);
+  return parts.length ? parts.join(' · ') : null;
+}
+
 /** One-click auto-fix: strip artifacts, remove empty notes, fix overlaps, smooth isolated pitch spikes. */
-export function autoFixPhrases(phrases: ChartPhrase[]): ChartPhrase[] {
+export function autoFixPhrases(phrases: ChartPhrase[]): { phrases: ChartPhrase[]; stats: AutoFixStats } {
+  const stats: AutoFixStats = { textCleaned: 0, notesDropped: 0, linesDropped: 0, notesShifted: 0, durTrimmed: 0, pitchesFixed: 0 };
   const lastEndByTrack: Record<1 | 2, number> = { 1: -Infinity, 2: -Infinity };
   const out: ChartPhrase[] = [];
   for (const ph of phrases) {
     let notes = ph.notes
-      .map(n => ({
-        ...n,
-        text: n.text.replace(ARTIFACT_RE, '').replace(/\s{2,}/g, ' '),
-      }))
-      .filter(n => n.text.trim().length > 0)
+      .map(n => {
+        const text = n.text.replace(ARTIFACT_RE, '').replace(/\s{2,}/g, ' ');
+        if (text !== n.text) stats.textCleaned++;
+        return { ...n, text };
+      })
+      .filter(n => {
+        const keep = n.text.trim().length > 0;
+        if (!keep) stats.notesDropped++;
+        return keep;
+      })
       .sort((a, b) => a.start - b.start);
 
-    if (!notes.length) continue;
+    if (!notes.length) { stats.linesDropped++; continue; }
 
     const tracks: (1 | 2)[] = ph.part === 'both' ? [1, 2] : [ph.part];
     const minStart = Math.max(...tracks.map(tr => lastEndByTrack[tr]));
     if (notes[0].start < minStart) {
       const shift = minStart - notes[0].start;
       notes = notes.map(n => ({ ...n, start: n.start + shift }));
+      stats.notesShifted += notes.length;
     }
 
     for (let i = 1; i < notes.length; i++) {
       const prev = notes[i - 1];
       if (notes[i].start < prev.start + prev.duration) {
         const available = notes[i].start - prev.start;
-        if (available >= 1) prev.duration = available;
-        else notes[i].start = prev.start + prev.duration;
+        if (available >= 1) { prev.duration = available; stats.durTrimmed++; }
+        else { notes[i].start = prev.start + prev.duration; stats.notesShifted++; }
       }
     }
 
@@ -354,10 +382,13 @@ export function autoFixPhrases(phrases: ChartPhrase[]): ChartPhrase[] {
         if (Math.abs(cur.pitch - prev.pitch) > 9 && Math.abs(cur.pitch - next.pitch) > 9) {
           cur.pitch = mid;
           cur.confidence = Math.max(cur.confidence ?? 0.6, 0.6);
+          stats.pitchesFixed++;
         }
       } else if (prev && Math.abs(cur.pitch - prev.pitch) > 10) {
+        const before = cur.pitch;
         while (cur.pitch - prev.pitch > 7) cur.pitch -= 12;
         while (prev.pitch - cur.pitch > 7) cur.pitch += 12;
+        if (cur.pitch !== before) stats.pitchesFixed++;
       }
     }
 
@@ -366,7 +397,35 @@ export function autoFixPhrases(phrases: ChartPhrase[]): ChartPhrase[] {
     for (const tr of tracks) lastEndByTrack[tr] = Math.max(lastEndByTrack[tr], end);
     out.push({ ...ph, notes });
   }
-  return out;
+  return { phrases: out, stats };
+}
+
+/** Common explicit words (F/N/B/S/M variants) — masked to first letter + stars, timings untouched. */
+const EXPLICIT_RE = /\b(fuck(?:ing|in|ed|ers?|s|a)?|fukk?|phuck|motherfuck\w*|muthafuck\w*|mofo|mf|shit(?:ting|ty|s|head)?|bullshit|bitch(?:es|y|in)?|bastard\w*|nigg(?:a|er|as|ers|ah|uh)s?|slut\w*)\b/gi;
+
+/** How many explicit words the phrases contain (for enabling a censor button). */
+export function countExplicit(phrases: ChartPhrase[]): number {
+  let n = 0;
+  for (const ph of phrases) for (const note of ph.notes) {
+    note.text.replace(EXPLICIT_RE, () => { n++; return ''; });
+  }
+  return n;
+}
+
+/** Mask explicit words in every note's text — timing, pitch and durations are untouched. */
+export function censorPhrases(phrases: ChartPhrase[]): { phrases: ChartPhrase[]; count: number } {
+  let count = 0;
+  const out = phrases.map(ph => ({
+    ...ph,
+    notes: ph.notes.map(n => {
+      const text = n.text.replace(EXPLICIT_RE, m => {
+        count++;
+        return m[0] + '*'.repeat(Math.max(1, m.length - 1));
+      });
+      return text === n.text ? n : { ...n, text };
+    }),
+  }));
+  return { phrases: out, count };
 }
 
 export function serializeUltClient(opts: {

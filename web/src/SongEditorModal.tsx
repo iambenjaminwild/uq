@@ -10,7 +10,10 @@ import {
 } from './api';
 import {
   autoFixPhrases,
+  autoFixSummary,
   beatToSec,
+  censorPhrases,
+  countExplicit,
   diagnosePhrases,
   extractDuetNames,
   fmtSec,
@@ -711,6 +714,7 @@ export function SongEditorModal({
 
   // Diagnostics & active phrase tracking
   const diag = useMemo(() => diagnosePhrases(phrases), [phrases]);
+  const explicitCount = useMemo(() => countExplicit(phrases), [phrases]);
   const totalNotes = useMemo(() => phrases.reduce((a, p) => a + p.notes.length, 0), [phrases]);
 
   const activePhrase = useMemo(() => {
@@ -1123,11 +1127,30 @@ export function SongEditorModal({
                       <button
                         type="button"
                         className="btn small primary"
-                        onClick={() => setPhrases(prev => autoFixPhrases(prev))}
+                        onClick={() => {
+                          const { phrases: next, stats } = autoFixPhrases(phrases);
+                          setPhrases(next);
+                          const summary = autoFixSummary(stats);
+                          setNotice(summary ? `Auto-fix: ${summary}. Press Play to check, then Save.` : 'Auto-fix ran — the chart was already clean, nothing to change.');
+                        }}
                       >
                         <i className="bi bi-magic" /> Auto-fix
                       </button>
                     </>
+                  )}
+                  {explicitCount > 0 && (
+                    <button
+                      type="button"
+                      className="btn small"
+                      title="Mask explicit words (f***, s***, b***, n*****, m***) in the lyrics — timings stay untouched"
+                      onClick={() => {
+                        const { phrases: next, count } = censorPhrases(phrases);
+                        setPhrases(next);
+                        setNotice(count ? `Masked ${count} explicit word${count === 1 ? '' : 's'} — timings untouched. Press Save to keep it.` : 'No explicit words found.');
+                      }}
+                    >
+                      <i className="bi bi-eye-slash" /> Censor words ({explicitCount})
+                    </button>
                   )}
                   <button
                     type="button"
