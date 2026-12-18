@@ -32,7 +32,7 @@ publish:
   provider: github
   owner: iambenjaminwild
   repo: uq
-  releaseType: release
+  releaseType: draft
 mac:
   category: public.app-category.entertainment
   icon: build/icon.icns

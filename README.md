@@ -186,6 +186,28 @@ npx tsc --noEmit -p .                # type-check
 
 Media sourcing needs `yt-dlp` and `ffmpeg` on the `PATH`.
 
+## Desktop app (UQ Stage)
+
+`desktop/` is an Electron shell that runs the same server + Stage TV as a native app
+for **macOS (Apple Silicon)** and **Windows x64** — no NAS or Docker needed. It bundles
+the server (esbuild), the web build, ffmpeg/ffprobe/yt-dlp and sharp; first run asks
+for your songs folder and Stage name, then opens the Stage window with a tray icon,
+TV-mode picker and LAN join link. Phones on the same Wi-Fi join exactly like they do
+against the Docker deployment.
+
+```bash
+npm run desktop:dev         # run the shell against the repo build (no packaging)
+npm run desktop:build       # compile main/preload + bundle server, icons, binaries
+npm run desktop:dist:mac    # unsigned .app/.dmg on macOS (arm64)
+npm run desktop:dist:win    # unsigned NSIS installer on Windows (x64)
+```
+
+Packaged releases are built by `.github/workflows/desktop.yml` on `v*` tags —
+artifacts land on the GitHub release (draft). Signing/notarization kick in
+automatically when the Apple/Windows signing secrets are configured; see
+[`docs/DESKTOP.md`](docs/DESKTOP.md) for architecture, data locations, secrets
+setup and troubleshooting.
+
 ## USDX integration notes
 
 - Playlist entries are matched against `#ARTIST`/`#TITLE`, so UQ writes `Artist : Title` lines exactly like USDX.

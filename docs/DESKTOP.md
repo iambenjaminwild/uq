@@ -84,7 +84,78 @@ Classic overrides keep working: `USDX_SONGS_DIR`, `USDX_PLAYLISTS_DIR`,
 - `ffmpeg`/`ffprobe`/`yt-dlp` resolution via PATH means the desktop shell
   controls which binaries the server sees.
 
-## Building locally / releasing
+## Data locations
 
-_To be filled in by the packaging + CI PRs (builder config, signing secrets,
-release workflow)._
+| | macOS | Windows |
+|---|---|---|
+| App data (`userData`) | `~/Library/Application Support/UQ Stage` | `%APPDATA%/UQ Stage` |
+| `config.json` | `<userData>/config.json` | `<userData>/config.json` |
+| `.ultraqueue-*` state | `<userData>/data` | `<userData>/data` |
+| Logs (rotated daily, 14 kept) | `<userData>/logs` | `<userData>/logs` |
+| Settings (`settings.json`) | `<userData>/settings.json` | `<userData>/settings.json` |
+
+Menu → **Stage → Open data folder / Open logs** jumps straight there.
+Uninstalling keeps `userData` unless "remove data" is ticked in the
+Windows uninstaller.
+
+## Building locally
+
+```bash
+npm install && npm --prefix desktop install   # once
+npm run build                                 # web frontend (required)
+npm run desktop:build                         # tsc + bundle server/deps + icons + binaries
+npm run desktop:dist:mac                      # → desktop/release/ (.dmg + .zip)
+npm run desktop:dist:win                      # → desktop/release/ (NSIS .exe) — run on Windows
+```
+
+`npm run pack` (inside `desktop/`) is the shared pre-pack step:
+`build` → `bundle:server` (esbuild → `dist/server.mjs`) → `bundle:deps`
+(sharp closure → `dist/node_modules`, mapped to `<resources>/node_modules`)
+→ `icons` → `bins` (ffmpeg/ffprobe/yt-dlp → `bin/` → `<resources>/bin`).
+
+Cross-building is **not supported** — build each OS on its own runner
+(`fetch-binaries`/`bundle-deps` pick binaries by `--platform/--arch`,
+defaulting to the host).
+
+## Signing & notarization secrets
+
+All optional — missing secrets produce an **unsigned build + a printed
+warning**, never a CI failure.
+
+| Secret | Purpose | How to obtain |
+|---|---|---|
+| `CSC_LINK` + `CSC_KEY_PASSWORD` | code-signing cert (macOS `.p12`/PFX or Windows PFX, base64) | Apple Developer cert exported from Keychain; or a commercial/EV code-signing cert for Windows |
+| `APPLE_ID` + `APPLE_APP_SPECIFIC_PASSWORD` + `APPLE_TEAM_ID` | notarytool notarization | Apple ID → account → app-specific password; Team ID on the developer membership page |
+| `AZURE_*` (tenant, client id/secret, endpoint, account, profile) | Azure Trusted Signing (alternative to PFX on Windows) | Azure Portal → Trusted Signing account + certificate profile |
+
+Add them as repo secrets → the desktop workflow exports them automatically.
+
+## Release process
+
+`.github/workflows/desktop.yml` runs on `v*` tags (and manual dispatch):
+
+1. `macos-14` + `windows-latest` matrix: `npm ci` (root + desktop) →
+   `npm run build` → `npm --prefix desktop run pack` → `electron-builder`.
+2. Smoke: `desktop/dist/server.mjs` is launched under plain Node and must
+   answer `GET /api/health` within 30 s.
+3. Artifacts upload to the run; on tags, `--publish always` attaches the
+   DMG/zip/EXE + blockmaps + `latest*.yml` to a **draft** GitHub release
+   (electron-builder `releaseType: draft`). Publish the draft manually.
+
+## Troubleshooting
+
+- **Gatekeeper (unsigned macOS build)**: right-click → Open, or
+  `xattr -dr com.apple.quarantine "UQ Stage.app"`. Signed+notarized
+  releases open normally.
+- **SmartScreen (unsigned Windows build)**: "More info → Run anyway" —
+  expected until the cert secrets are configured.
+- **macOS local-network prompt**: the app listens on `0.0.0.0` so phones
+  can join; approve once (`NSLocalNetworkUsageDescription` explains it).
+- **Windows firewall**: the installer offers an inbound private-network
+  rule; if skipped/denied, Windows shows its own allow dialog on first
+  listen, or add it later via
+  `netsh advfirewall firewall add rule name="UQ Stage (Private)" dir=in action=allow program="<path>\UQ Stage.exe" profile=private`.
+- **Port conflicts**: the app asks the OS for a free port (`UQ_PORT=0`);
+  a preferred port can be pinned in Settings.
+- **Server fails to start**: the error screen offers **Copy logs** —
+  logs live in `<userData>/logs` (see table above).
