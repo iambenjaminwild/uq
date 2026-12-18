@@ -50,6 +50,7 @@ nav:
   - Features & requirements: features.md
   - Guides:
     - UQ Stage (Browser Karaoke): guide/stage.md
+    - Online join (relay): guide/online-join.md
     - UQ LIVE! assets: guide/uqlive-assets.md
     - Songs: guide/songs.md
     - Artists & albums: guide/artists-and-albums.md

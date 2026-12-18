@@ -2,7 +2,7 @@ import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, type 
 import { createPortal } from 'react-dom';
 import { TEXT_SCALES, applyHighContrast, applyTextScale, migrateLegacyTextToggle, textScale as savedTextScale } from './a11y';
 import { io } from 'socket.io-client';
-import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerCareer, type CareerBadge, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type SongHealthReport, type SongIssueId, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters } from './api';
+import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerCareer, type CareerBadge, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type SongHealthReport, type SongIssueId, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters, type RelayStatus } from './api';
 import { ImportWizard } from './ImportWizard';
 import { SongEditorModal } from './SongEditorModal';
 import { StageTV } from './StageTV';
@@ -4013,6 +4013,8 @@ function SettingsStagePanel() {
         </label>
       </div>
 
+      <RelaySettingsCard />
+
       <div className="settings-card desktop-only-card">
         <div className="settings-card-title">TV Window Launch</div>
         <p className="muted small" style={{ marginTop: 0 }}>
@@ -4057,6 +4059,118 @@ function SettingsStagePanel() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Online join via the uq-play relay — guests on any network join the local
+  Stage over an outbound WebSocket (no inbound ports). Off by default. */
+function RelaySettingsCard() {
+  const [relay, setRelay] = useState<RelayStatus | null>(null);
+  const [urlDraft, setUrlDraft] = useState('');
+  const [nameDraft, setNameDraft] = useState('');
+  const [testing, setTesting] = useState(false);
+  const [testMsg, setTestMsg] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api.relayStatus().then(s => {
+      setRelay(s);
+      setUrlDraft(s.url || 'https://play.benjaminwild.co.uk');
+      setNameDraft(s.hostName || '');
+    }).catch(() => {});
+    const s = getSocket();
+    const cb = (st: RelayStatus) => setRelay(st);
+    s.on('relay:status', cb);
+    return () => { s.off('relay:status', cb); };
+  }, []);
+
+  const save = async (patch: { enabled?: boolean; url?: string; hostName?: string }) => {
+    setSaving(true);
+    try { await api.saveSettings({ relay: patch }); } catch { /* keep previous */ }
+    setSaving(false);
+  };
+
+  const test = async () => {
+    setTesting(true);
+    setTestMsg('');
+    try {
+      const r = await api.relayTest();
+      setTestMsg(r.ok ? `✓ ${r.detail}` : `✗ ${r.detail}`);
+    } catch (e) {
+      setTestMsg(`✗ ${e instanceof Error ? e.message : 'request failed'}`);
+    }
+    setTesting(false);
+  };
+
+  const pill = !relay?.enabled ? { cls: 'down', txt: 'Off' }
+    : relay.status === 'online' ? { cls: 'up', txt: `Online · room ${relay.code}` }
+    : relay.status === 'registering' || relay.status === 'connecting' ? { cls: 'warn', txt: 'Connecting…' }
+    : relay.status === 'reconnecting' ? { cls: 'warn', txt: 'Offline — retrying' }
+    : { cls: 'down', txt: 'Off' };
+
+  return (
+    <div className="settings-card">
+      <div className="settings-card-title">
+        Online Join <span className={`stage-relay-pill ${pill.cls}`} style={{ marginLeft: 8 }}>{pill.txt}</span>
+      </div>
+      <label className="setting-row toggle">
+        <div>
+          <strong>Online join (UQ Play relay)</strong>
+          <div className="muted small">
+            Guests on any network join via a code on the hosted join page — the server makes an
+            outbound connection, nothing inbound. Song files and raw audio never leave this machine.
+          </div>
+        </div>
+        <input
+          type="checkbox"
+          checked={!!relay?.enabled}
+          disabled={saving}
+          onChange={e => void save({ enabled: e.target.checked })}
+        />
+      </label>
+      <label className="setting-row">
+        <div>
+          <strong>Relay URL</strong>
+          <div className="muted small">Default hosted relay — point at your own to self-host</div>
+        </div>
+        <input
+          type="text"
+          className="input"
+          style={{ minWidth: 260 }}
+          value={urlDraft}
+          placeholder="https://play.benjaminwild.co.uk"
+          disabled={saving}
+          onChange={e => setUrlDraft(e.target.value)}
+          onBlur={() => { if (urlDraft.trim() && urlDraft !== relay?.url) void save({ url: urlDraft.trim() }); }}
+        />
+      </label>
+      <label className="setting-row">
+        <div>
+          <strong>Host display name</strong>
+          <div className="muted small">Shown to guests on the join page ("Joining …'s Stage")</div>
+        </div>
+        <input
+          type="text"
+          className="input"
+          style={{ minWidth: 200 }}
+          value={nameDraft}
+          maxLength={40}
+          placeholder="Your name"
+          disabled={saving}
+          onChange={e => setNameDraft(e.target.value)}
+          onBlur={() => { if (nameDraft !== relay?.hostName) void save({ hostName: nameDraft }); }}
+        />
+      </label>
+      <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+        <button className="btn" disabled={testing || saving} onClick={() => void test()}>
+          <i className="bi bi-wifi" /> {testing ? 'Testing…' : 'Test connection'}
+        </button>
+        {testMsg && <span className="muted small">{testMsg}</span>}
+        {relay?.joinUrl && (
+          <span className="muted small">Join page: <code>{relay.joinUrl}</code></span>
+        )}
+      </div>
     </div>
   );
 }
