@@ -27,12 +27,16 @@ jobs:
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
           # Release notes = the tag annotation body (bullets), plus a compare link.
-          # actions/checkout doesn't always materialise refs/tags/* — fetch the
-          # tag explicitly so for-each-ref can read the annotation. %(contents)
-          # gives the annotated-tag message; on lightweight tags it falls back
-          # to the commit message.
-          git fetch --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG" 2>/dev/null || true
+          # actions/checkout REWRITES refs/tags/$TAG to point at the commit (not
+          # the tag object), so %(contents) would return the "v0.4.x" commit
+          # message. Force-fetch the real tag object first — without '+' git
+          # refuses to clobber the existing (rewritten) ref.
+          git fetch --depth=1 origin "+refs/tags/$TAG:refs/tags/$TAG" 2>/dev/null || true
           git for-each-ref "refs/tags/$TAG" --format='%(contents)' | tail -n +2 | sed '/Generated with \[Devin\]/,$d' > notes.md
+          # fallback: lightweight tag or rewritten ref → try the commit body
+          if [ ! -s notes.md ]; then
+            git log -1 --format=%B "$TAG" | tail -n +2 | sed '/Generated with \[Devin\]/,$d' > notes.md
+          fi
           PREV=$(git tag --sort=-creatordate | grep -v "^${TAG}$" | head -1 || true)
           if [ -n "$PREV" ]; then
             printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "${GITHUB_REPOSITORY}" "$PREV" "$TAG" >> notes.md
