@@ -6150,6 +6150,21 @@ const relayRequests = createRelayRequestRouter({
   getPlayer: pid => (stageRoom.snapshot().players.find(p => p.id === pid) ?? null) as Record<string, unknown> | null,
   updatePlayer: (pid, patch) => stageRoom.updatePlayer(pid, patch),
   fireStageEvent: (pid, name, data) => { relayHost?.fireStageEvent(pid, name, data); },
+  // stage/cmd REST passthrough — loop back into our own Express stack so the
+  // whitelisted stage/party routes behave exactly as they do for LAN phones
+  // (x-uq-player pins the call to the relay seat; PIN routes still 403)
+  proxyCmd: async (method, path, body, playerId) => {
+    const r = await fetch(`http://127.0.0.1:${config.port}${path}`, {
+      method,
+      headers: { 'content-type': 'application/json', 'x-uq-player': playerId },
+      body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const text = await r.text();
+    let parsed: unknown = null;
+    try { parsed = text ? JSON.parse(text) : null; } catch { /* non-JSON body */ }
+    return { status: r.status, body: parsed };
+  },
 });
 relayHost = new RelayHost({
   io,

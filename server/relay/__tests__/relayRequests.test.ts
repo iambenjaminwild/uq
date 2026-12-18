@@ -78,6 +78,71 @@ describe('relayRequests', () => {
     expect(deps.fireStageEvent).toHaveBeenCalledWith('p_1', 'stage:mic-sync', { playerId: 'p_1', latencyMs: 42 });
   });
 
+  describe('stage/cmd passthrough', () => {
+    const proxyCmd = vi.fn(async () => ({ status: 200, body: { ok: true, players: [] } }));
+    const make = () => makeRouter({ proxyCmd });
+
+    it('proxies whitelisted stage/party routes and returns the verbatim body', async () => {
+      proxyCmd.mockClear();
+      const { router } = make();
+      const r = await router('stage/cmd', { method: 'GET', path: '/api/stage' }, 'p_1') as { ok: boolean; body: { ok: boolean } };
+      expect(r.ok).toBe(true);
+      expect(r.body).toEqual({ ok: true, players: [] });
+      expect(proxyCmd).toHaveBeenCalledWith('GET', '/api/stage', undefined, 'p_1');
+    });
+
+    it('forces playerId to the relay seat + bypassCode on join', async () => {
+      proxyCmd.mockClear();
+      const { router } = make();
+      await router('stage/cmd', { method: 'POST', path: '/api/stage/join', body: { name: 'Rudy', playerId: 'p_evil' } }, 'p_1');
+      expect(proxyCmd).toHaveBeenCalledWith('POST', '/api/stage/join',
+        { name: 'Rudy', playerId: 'p_1', bypassCode: true }, 'p_1');
+    });
+
+    it('forces playerId on leave and other writes', async () => {
+      proxyCmd.mockClear();
+      const { router } = make();
+      await router('stage/cmd', { method: 'POST', path: '/api/stage/leave', body: { playerId: 'p_other' } }, 'p_1');
+      expect(proxyCmd).toHaveBeenCalledWith('POST', '/api/stage/leave', { playerId: 'p_1' }, 'p_1');
+      await router('stage/cmd', { method: 'POST', path: '/api/party/queue', body: { songId: 's1', playerId: 'p_other' } }, 'p_1');
+      expect(proxyCmd).toHaveBeenCalledWith('POST', '/api/party/queue', { songId: 's1', playerId: 'p_1' }, 'p_1');
+    });
+
+    it('rejects non-whitelisted routes even under /api/stage', async () => {
+      proxyCmd.mockClear();
+      const { router } = make();
+      for (const path of [
+        '/api/stage/narrator-tts', '/api/stage/qr.png', '/api/stage/closemiss-clip',
+        '/api/stage/uqlive/bumper/1.mp4',
+      ]) {
+        expect(await router('stage/cmd', { method: 'POST', path }, 'p_1')).toEqual({ ok: false, error: 'unknown-path' });
+      }
+      for (const path of ['/api/library', '/api/settings', '/api/updates/install', '/api/library/x/audio/upload', '/etc/passwd', 'api/stage']) {
+        for (const method of ['GET', 'POST', 'DELETE']) {
+          expect(await router('stage/cmd', { method, path }, 'p_1')).toEqual({ ok: false, error: 'unknown-path' });
+        }
+      }
+      expect(proxyCmd).not.toHaveBeenCalled();
+    });
+
+    it('maps non-2xx into {ok:false,status,error} incl. host-pin', async () => {
+      const { router } = makeRouter({
+        proxyCmd: vi.fn(async () => ({ status: 403, body: { error: 'host-pin', message: 'x' } })),
+      });
+      const r = await router('stage/cmd', { method: 'POST', path: '/api/party/queue/clear' }, 'p_1');
+      expect(r).toEqual({ ok: false, status: 403, body: { error: 'host-pin', message: 'x' }, error: 'host-pin' });
+    });
+
+    it('query strings survive the whitelist check', async () => {
+      proxyCmd.mockClear();
+      const { router } = make();
+      await router('stage/cmd', { method: 'GET', path: '/api/party?full=1' }, 'p_1');
+      expect(proxyCmd).toHaveBeenCalledWith('GET', '/api/party?full=1', undefined, 'p_1');
+      expect(await router('stage/cmd', { method: 'GET', path: '/api/library?x=1' }, 'p_1'))
+        .toEqual({ ok: false, error: 'unknown-path' });
+    });
+  });
+
   it('unknown paths are refused — nothing else is reachable', async () => {
     const { router } = makeRouter();
     for (const p of ['admin', 'settings/update', 'library/delete', 'songs/delete', '../etc/passwd', 'mic', '']) {
