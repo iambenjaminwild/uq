@@ -362,7 +362,9 @@ export class RelayBridge {
     if (!OUTBOUND_WHITELIST.has(event)) return false;
     if (event === 'stage:state') {
       const compact = compactState((data ?? {}) as Record<string, unknown>);
-      return this.deps.client.send('state', compact);
+      // protocol: payload is {state, seq?} — sending the bare snapshot fails
+      // the relay's schema and gets the host socket struck + closed
+      return this.deps.client.send('state', { state: compact });
     }
     return this.deps.client.send('send', { to: '*', action: { name: event, data } });
   }
