@@ -5206,6 +5206,9 @@ const stageRoom = new StageRoom(st => {
 });
 const stageCareers = new StageCareerStore(path.join(UQ_DATA_DIR, '.ultraqueue-stage-careers.json'));
 let lastStageTwistAt = 0;
+stageRoom.onNotice = (text) => {
+  stageIo?.emit('toast', { text: `👋 ${text}` });
+};
 stageRoom.onSurprise = (kind, durationMs, crowdPicked) => {
   const now = Date.now();
   lastStageTwistAt = now;
@@ -6327,6 +6330,8 @@ function registerStageSocketHandlers(socket: Socket) {
   socket.on('stage:live', (payload: unknown) => {
     if (payload && typeof payload === 'object') {
       socket.broadcast.emit('stage:live', payload);
+      // socket.broadcast only covers LAN sockets — relay phones need the bridge fanout
+      relayHost?.broadcastToRelay('stage:live', payload);
     }
   });
 

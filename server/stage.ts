@@ -570,6 +570,8 @@ export class StageRoom {
   private surpriseTimers: ReturnType<typeof setTimeout>[] = [];
   /** Fired when a scheduled mid-song surprise goes off (wired to Socket.IO by the server). */
   onSurprise: ((kind: StageSurpriseKind, durationMs: number, crowdPicked: boolean) => void) | null = null;
+  /** Fired when a player departs (leave/reap/kick) — wired to a toast broadcast by the server. */
+  onNotice: ((text: string) => void) | null = null;
 
   private uqLiveDir: UqLiveDirector | null = null;
   private uqLiveDeps: UqLiveDeps | null = null;
@@ -1164,9 +1166,17 @@ export class StageRoom {
   leave(playerId: string): StageState {
     const idx = this.state.players.findIndex(p => p.id === playerId);
     if (idx === -1) return this.snapshot();
+    const name = this.state.players[idx].name;
     this.state.players.splice(idx, 1);
     this.ensureVip();
     this.uqLiveDir?.onRosterChanged();
+    // last human gone → fall back to the lobby rather than leaving the TV on
+    // an orphaned screen (song picker, votes, results…) with nobody playing
+    if (!this.state.players.some(p => !p.id.startsWith('bot-'))
+        && this.state.phase !== 'menu' && this.state.phase !== 'lobby') {
+      this.setPhase('lobby');
+    }
+    this.onNotice?.(`${name} left the stage`);
     this.emit();
     return this.snapshot();
   }

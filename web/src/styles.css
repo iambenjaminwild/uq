@@ -3967,6 +3967,8 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 }
 .stage-phone-song-row .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .stage-phone-song-row strong { font-size: 0.875rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* add-to-queue + — bigger tap target on phones */
+.stage-phone-song-row .icon-btn { font-size: 1.375rem; padding: 6px 8px; flex-shrink: 0; }
 .stage-queue-grip {
   flex-shrink: 0; width: 26px; height: 34px; padding: 0;
   background: none; border: none; color: var(--muted);

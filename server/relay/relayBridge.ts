@@ -41,11 +41,14 @@ export const ACTION_WHITELIST = new Set([
 
 /**
  * io.emit event names forwarded to relay phones. Deliberately excludes
- * stage:live / stage:carousel / stage:tv-* (TV-local) and every non-stage
- * broadcast (party, store, usdxNow, reaction…).
+ * stage:carousel / stage:tv-* (TV-local) and non-stage broadcasts the phone
+ * doesn't consume (store, usdxNow, reaction…). `party` (queue state) and
+ * `stage:live` (TV lyric/score telemetry) ARE forwarded — the ported
+ * StagePhone subscribes to both.
  */
 export const OUTBOUND_WHITELIST = new Set([
   'stage:state', // → compact `state` envelope instead of `send`
+  'stage:live',
   'stage:react',
   'stage:twist',
   'stage:pitch',
@@ -53,12 +56,14 @@ export const OUTBOUND_WHITELIST = new Set([
   'stage:test-mic',
   'stage:mic-request',
   'stage:control',
+  'party',
 ]);
 
 /** Events a targeted socket.emit may forward to its relay player. */
 export const DIRECT_WHITELIST = new Set([
   'stage:state',
   'stage:joined',
+  'stage:live',
   'stage:react',
   'stage:twist',
   'stage:pitch',
@@ -66,6 +71,7 @@ export const DIRECT_WHITELIST = new Set([
   'stage:test-mic',
   'stage:mic-request',
   'stage:control',
+  'party',
 ]);
 
 // ---------- rate limiting ----------

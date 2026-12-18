@@ -139,6 +139,12 @@ export class RelayHost {
     return this.bridge?.fireAs(playerId, event, data) ?? false;
   }
 
+  /** Fan an event out to every relay phone (send{to:'*'}) — for broadcasts
+   *  that don't go through io.emit (e.g. socket.broadcast.emit for stage:live). */
+  broadcastToRelay(event: string, data: unknown): boolean {
+    return this.bridge?.fanout(event, data) ?? false;
+  }
+
   /** Live status → every client (TV lobby pill + settings page). */
   private pushStatus(): void {
     const st = this.status();

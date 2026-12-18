@@ -70,7 +70,7 @@ describe('RelayBridge inbound', () => {
     expect(spy).toHaveBeenCalledWith({ emoji: '🔥' }, expect.any(Function));
   });
 
-  it.each(['mic', 'stage:live', 'stage:carousel', 'stage:tv-claim', 'stage:tv-release', 'vote', 'react', 'disconnect', 'admin:nuke'])(
+  it.each(['mic', 'stage:live', 'stage:tv-claim', 'stage:tv-release', 'vote', 'react', 'disconnect', 'admin:nuke'])(
     'blocks non-whitelisted action %s', (name) => {
       const sock = joinPlayer(b);
       const spy = vi.fn();
@@ -162,12 +162,17 @@ describe('RelayBridge outbound', () => {
     expect(b.clientSend).toHaveBeenCalledWith('send', { to: '*', action: { name: 'stage:react', data: { emoji: '🔥', from: 'Sam', at: 1 } } });
   });
 
-  it.each(['stage:live', 'stage:carousel', 'stage:tv-voice', 'party', 'store', 'usdxNow', 'reaction'])(
+  it.each(['stage:carousel', 'stage:tv-voice', 'store', 'usdxNow', 'reaction'])(
     'never relays %s', (event) => {
       b.io.emit(event, { x: 1 });
       expect(b.clientSend).not.toHaveBeenCalled();
     },
   );
+
+  it.each(['party', 'stage:live'])('forwards %s to relay phones (queue + lyric telemetry)', (event) => {
+    b.io.emit(event, { x: 1 });
+    expect(b.clientSend).toHaveBeenCalledWith('send', { to: '*', action: { name: event, data: { x: 1 } } });
+  });
 
   it('socket.emit targets that one phone via send{to}', () => {
     const sock = joinPlayer(b);
@@ -211,10 +216,10 @@ describe('compactState', () => {
 
 describe('whitelists', () => {
   it('excludes dangerous events', () => {
-    for (const bad of ['mic', 'stage:live', 'stage:carousel', 'stage:tv-claim', 'stage:tv-release', 'vote', 'react']) {
+    for (const bad of ['mic', 'stage:live', 'stage:tv-claim', 'stage:tv-release', 'vote', 'react']) {
       expect(ACTION_WHITELIST.has(bad)).toBe(false);
     }
-    for (const bad of ['stage:live', 'stage:carousel', 'stage:tv-voice', 'party', 'store']) {
+    for (const bad of ['stage:carousel', 'stage:tv-voice', 'store']) {
       expect(OUTBOUND_WHITELIST.has(bad)).toBe(false);
     }
   });
