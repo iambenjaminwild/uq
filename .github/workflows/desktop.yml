@@ -1,0 +1,106 @@
+name: Desktop
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # signing secrets — absent → unsigned build with printed warnings
+  CSC_LINK: ${{ secrets.CSC_LINK }}
+  CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+  APPLE_ID: ${{ secrets.APPLE_ID }}
+  APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+  APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+  AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+  AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+  AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+  AZURE_CODE_SIGNING_NAME: ${{ secrets.AZURE_CODE_SIGNING_NAME }}
+  AZURE_ENDPOINT: ${{ secrets.AZURE_ENDPOINT }}
+  AZURE_CODE_SIGNING_ACCOUNT: ${{ secrets.AZURE_CODE_SIGNING_ACCOUNT }}
+  AZURE_CERTIFICATE_PROFILE: ${{ secrets.AZURE_CERTIFICATE_PROFILE }}
+
+jobs:
+  desktop:
+    name: Build ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+
+      - name: Install dependencies (root + desktop)
+        run: |
+          npm ci
+          npm --prefix desktop ci
+
+      - name: Build web frontend
+        run: npm run build
+
+      - name: Pack app (tsc + server bundle + sharp closure + icons + binaries)
+        run: npm --prefix desktop run pack
+
+      - name: Electron-builder
+        working-directory: desktop
+        run: npx electron-builder --publish never
+
+      - name: Smoke test — bundled server answers /api/health
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/uq-smoke/data" "$RUNNER_TEMP/uq-smoke/songs"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            WEB="$(cygpath -w "$PWD/web/dist")"
+            CFG="$(cygpath -w "$RUNNER_TEMP/uq-smoke/config.json")"
+            DATA="$(cygpath -w "$RUNNER_TEMP/uq-smoke/data")"
+            SONGS="$(cygpath -w "$RUNNER_TEMP/uq-smoke/songs")"
+            BIN="$(cygpath -w "$PWD/desktop/bin")"
+          else
+            WEB="$PWD/web/dist"; CFG="$RUNNER_TEMP/uq-smoke/config.json"
+            DATA="$RUNNER_TEMP/uq-smoke/data"; SONGS="$RUNNER_TEMP/uq-smoke/songs"
+            BIN="$PWD/desktop/bin"
+          fi
+          env UQ_CONFIG_PATH="$CFG" UQ_DATA_DIR="$DATA" UQ_WEB_DIR="$WEB" \
+              UQ_PORT=18484 UQ_VERSION=ci UQ_LIBRARY_DIRS="$SONGS" \
+              PATH="$BIN:$PATH" \
+              node desktop/dist/server.mjs &
+          SPID=$!
+          ok=0
+          for i in $(seq 1 30); do
+            sleep 1
+            if curl -sf "http://127.0.0.1:18484/api/health" >/dev/null 2>&1; then ok=1; break; fi
+          done
+          kill $SPID 2>/dev/null || true
+          if [ "$ok" != "1" ]; then
+            echo "smoke FAILED: /api/health did not respond within 30s"; exit 1
+          fi
+          echo "smoke OK"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: uqstage-${{ matrix.os }}
+          path: |
+            desktop/release/*.dmg
+            desktop/release/*.zip
+            desktop/release/*.exe
+            desktop/release/*.blockmap
+            desktop/release/latest*.yml
+          if-no-files-found: error
+
+      - name: Publish release assets (tag builds only)
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: desktop
+        run: npx electron-builder --publish always

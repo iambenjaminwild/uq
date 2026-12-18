@@ -66,6 +66,7 @@ nav:
     - Installing the patch: usdx-bridge/install.md
     - Bridge file reference: usdx-bridge/files.md
   - Reference:
+    - Desktop app (UQ Stage): DESKTOP.md
     - Configuration: reference/configuration.md
     - HTTP API: reference/api.md
     - Troubleshooting: reference/troubleshooting.md
