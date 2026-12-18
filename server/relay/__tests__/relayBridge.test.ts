@@ -149,9 +149,11 @@ describe('RelayBridge outbound', () => {
   let b: ReturnType<typeof makeBridge>;
   beforeEach(() => { b = makeBridge(); });
 
-  it('io.emit stage:state fans out as a compact state envelope', () => {
+  it('io.emit stage:state fans out as a compact {state} envelope', () => {
     b.io.emit('stage:state', { code: 'ABCD', phase: 'lobby', players: [] });
-    expect(b.clientSend).toHaveBeenCalledWith('state', expect.objectContaining({ code: 'ABCD' }));
+    // protocol shape: payload must be {state: <snapshot>} — the relay's
+    // schema rejects the bare snapshot and strikes the host socket
+    expect(b.clientSend).toHaveBeenCalledWith('state', expect.objectContaining({ state: expect.objectContaining({ code: 'ABCD' }) }));
     expect(b.emitted).toContainEqual({ event: 'stage:state', data: { code: 'ABCD', phase: 'lobby', players: [] } });
   });
 
