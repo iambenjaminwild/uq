@@ -6,3 +6,9 @@ config.json
 site/
 # Local secrets written by `elevenlabs onboard`
 /.env
+
+# desktop
+desktop/out/
+desktop/dist/
+desktop/bin/
+desktop/node_modules/

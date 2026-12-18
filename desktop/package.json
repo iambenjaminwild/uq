@@ -1,0 +1,21 @@
+{
+  "name": "uq-stage-desktop",
+  "productName": "UQ Stage",
+  "version": "0.4.28",
+  "private": true,
+  "description": "UQ Stage — UltraQueue desktop shell (server + TV window)",
+  "main": "out/main.js",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && esbuild src/preload.ts --bundle --format=cjs --platform=node --external:electron --outfile=out/preload.cjs",
+    "dev": "node scripts/dev.mjs",
+    "bundle:server": "node scripts/bundle-server.mjs",
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.2",
+    "@types/node": "^22.10.0"
+  }
+}

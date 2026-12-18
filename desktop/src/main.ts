@@ -1,0 +1,293 @@
+import {
+  app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerSaveBlocker, screen, shell,
+} from 'electron';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildServerEnv, type DesktopPaths } from './lib/env.js';
+import { FileLogger } from './lib/logs.js';
+import { allowedOrigins } from './lib/navAllowlist.js';
+import { SettingsStore } from './lib/settingsStore.js';
+import { startServer, type ServerHandle } from './serverProcess.js';
+import { createTray } from './tray.js';
+import { displayMenuItems, enterTvMode, exitTvMode, toggleTvMode } from './tvMode.js';
+import { secureWindow } from './windowSecurity.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DESKTOP_DIR = path.resolve(__dirname, '..');
+const REPO_ROOT = path.resolve(DESKTOP_DIR, '..');
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+}
+
+let logger: FileLogger;
+let store: SettingsStore;
+let server: ServerHandle | null = null;
+let win: BrowserWindow | null = null;
+let wizardWin: BrowserWindow | null = null;
+let sleepBlockerId: number | null = null;
+let quitting = false;
+
+function paths(): DesktopPaths {
+  const userData = app.getPath('userData');
+  return app.isPackaged
+    ? {
+        userData,
+        webDir: path.join(process.resourcesPath, 'web'),
+        serverEntry: path.join(process.resourcesPath, 'server', 'server.mjs'),
+        binDir: path.join(process.resourcesPath, 'bin'),
+      }
+    : {
+        userData,
+        webDir: path.join(REPO_ROOT, 'web', 'dist'),
+        serverEntry: path.join(DESKTOP_DIR, 'dist', 'server.mjs'),
+        binDir: path.join(DESKTOP_DIR, 'bin'),
+      };
+}
+
+function lanAddress(port: number): string {
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const ni of list ?? []) {
+      if (ni.family === 'IPv4' && !ni.internal) return `http://${ni.address}:${port}`;
+    }
+  }
+  return `http://127.0.0.1:${port}`;
+}
+
+async function boot(): Promise<void> {
+  try {
+    const s = store.get();
+    const env = buildServerEnv(paths(), {
+      libraryDirs: s.libraryDirs,
+      port: s.preferredPort,
+      appVersion: app.getVersion(),
+      onlineJoin: s.onlineJoin,
+      stageName: s.stageName,
+    });
+    server = await startServer(paths().serverEntry, env, logger, err => {
+      logger.log('main', `server error: ${err}`);
+      if (!quitting) showError(err);
+    });
+    createMainWindow();
+    startSleepBlocker();
+  } catch (e) {
+    showError(e instanceof Error ? e.message : String(e));
+  }
+}
+
+function createMainWindow(): void {
+  if (!server) return;
+  const bounds = store.get().windowBounds;
+  win = new BrowserWindow({
+    width: bounds?.width ?? 1280,
+    height: bounds?.height ?? 800,
+    x: bounds?.x,
+    y: bounds?.y,
+    title: 'UQ Stage',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
+  });
+  secureWindow(win, allowedOrigins(server.port));
+  win.on('close', () => {
+    if (!win?.isFullScreen()) store.update({ windowBounds: win!.getBounds() });
+  });
+  win.on('closed', () => { win = null; });
+  void win.loadURL(`${server.baseUrl}/#stage`);
+}
+
+function showError(message: string): void {
+  const w = new BrowserWindow({
+    width: 640, height: 480, title: 'UQ Stage — startup problem',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true, sandbox: true, nodeIntegration: false,
+    },
+  });
+  w.removeMenu();
+  const url = `data:text/html,${encodeURIComponent(errorPage(message))}`;
+  void w.loadURL(url);
+}
+
+function errorPage(message: string): string {
+  return `<!doctype html><html><body style="font-family:sans-serif;background:#1a1025;color:#eee;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0">
+  <h2>UQ Stage could not start</h2>
+  <p style="max-width:480px;color:#c99">${message.replace(/</g, '&lt;')}</p>
+  <p style="max-width:480px">Check that a songs folder is configured and no other instance is running.</p>
+  <div>
+    <button onclick="uqStage.copyLogs()">Copy logs</button>
+    <button onclick="uqStage.openLogs()">Open logs folder</button>
+    <button onclick="uqStage.restartServer()">Retry</button>
+  </div></body></html>`;
+}
+
+function startSleepBlocker(): void {
+  if (sleepBlockerId === null) {
+    sleepBlockerId = powerSaveBlocker.start('prevent-display-sleep');
+    logger.log('main', 'display sleep blocked while stage session is active');
+  }
+}
+
+function runWizard(): Promise<void> {
+  return new Promise(resolve => {
+    wizardWin = new BrowserWindow({
+      width: 720, height: 640, title: 'UQ Stage — first run',
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.cjs'),
+        contextIsolation: true, sandbox: true, nodeIntegration: false,
+      },
+    });
+    wizardWin.removeMenu();
+    const finish = (_ev: Electron.IpcMainInvokeEvent, result: { libraryDirs: string[]; stageName: string; onlineJoin: boolean }) => {
+      store.update({
+        firstRunDone: true,
+        libraryDirs: result.libraryDirs ?? [],
+        stageName: String(result.stageName ?? '').slice(0, 60),
+        onlineJoin: !!result.onlineJoin,
+      });
+      wizardWin?.close();
+      resolve();
+    };
+    ipcMain.handleOnce('wizard:finish', finish);
+    wizardWin.on('closed', () => {
+      wizardWin = null;
+      if (!store.get().firstRunDone) { app.quit(); }
+      resolve();
+    });
+    void wizardWin.loadFile(path.join(DESKTOP_DIR, 'assets', 'wizard.html'));
+  });
+}
+
+function buildMenu(): void {
+  const displays = displayMenuItems();
+  const template: Electron.MenuItemConstructorOptions[] = [
+    ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
+    { role: 'fileMenu' },
+    { role: 'editMenu' },
+    {
+      label: 'View',
+      submenu: [
+        { label: 'TV mode', accelerator: 'F11', click: () => win && toggleTvMode(win, store) },
+        {
+          label: 'Show Stage on display…',
+          submenu: displays.length
+            ? displays.map(d => ({
+                label: d.label,
+                click: () => win && enterTvMode(win, store, d.id),
+              }))
+            : [{ label: 'No displays found', enabled: false }],
+        },
+        { type: 'separator' },
+        { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' },
+      ],
+    },
+    { role: 'windowMenu' },
+    {
+      label: 'Stage',
+      submenu: [
+        { label: 'Open data folder', click: () => shell.openPath(paths().userData) },
+        { label: 'Open logs', click: () => shell.openPath(logger.dir) },
+        { label: 'Copy join link', click: copyJoinLink },
+        { type: 'separator' },
+        {
+          label: 'Check for updates…',
+          click: () => dialog.showMessageBox({ message: 'Updates are handled automatically via GitHub Releases.' }),
+        },
+        {
+          label: 'Settings…',
+          click: () => { store.update({ firstRunDone: false }); void runWizard().then(boot); },
+        },
+        { type: 'separator' },
+        {
+          label: 'About UQ Stage',
+          click: () => dialog.showMessageBox({
+            title: 'About UQ Stage',
+            message: `UQ Stage ${app.getVersion()}`,
+            detail: 'UltraQueue desktop server + Stage TV. Licenses: see THIRD-PARTY-LICENSES in the app bundle.',
+          }),
+        },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+function copyJoinLink(): void {
+  if (!server) return;
+  clipboard.writeText(lanAddress(server.port));
+}
+
+function startIpc(): void {
+  ipcMain.handle('dialog:choose-folders', async () => {
+    const r = await dialog.showOpenDialog({
+      title: 'Choose your songs folder',
+      properties: ['openDirectory', 'multiSelections', 'createDirectory'],
+    });
+    return r.canceled ? [] : r.filePaths;
+  });
+  ipcMain.handle('settings:get', () => store.get());
+  ipcMain.handle('settings:save', (_e, patch) => store.update(patch as object));
+  ipcMain.handle('server:info', () => ({
+    port: server?.port ?? null,
+    lanUrl: server ? lanAddress(server.port) : null,
+    joinUrl: server ? `${lanAddress(server.port)}/#stage` : null,
+  }));
+  ipcMain.handle('server:copy-join-link', copyJoinLink);
+  ipcMain.handle('server:restart', async () => { await restartServer(); });
+  ipcMain.handle('logs:copy', () => { clipboard.writeText(logger.tail()); });
+  ipcMain.handle('shell:open-data', () => shell.openPath(paths().userData));
+  ipcMain.handle('shell:open-logs', () => shell.openPath(logger.dir));
+  ipcMain.handle('tv:enter', (_e, id?: number) => win && enterTvMode(win, store, id));
+  ipcMain.handle('tv:exit', () => win && exitTvMode(win));
+  ipcMain.handle('tv:displays', () => screen.getAllDisplays());
+}
+
+async function restartServer(): Promise<void> {
+  await server?.stop().catch(() => {});
+  server = null;
+  await boot();
+}
+
+app.on('second-instance', () => {
+  if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('before-quit', ev => {
+  if (quitting || !server) return;
+  quitting = true;
+  ev.preventDefault();
+  void server.stop().finally(() => { logger.close(); app.quit(); });
+});
+
+app.whenReady().then(async () => {
+  const userData = app.getPath('userData');
+  fs.mkdirSync(userData, { recursive: true });
+  logger = new FileLogger(userData);
+  store = new SettingsStore(userData);
+  app.setLoginItemSettings({ openAtLogin: store.get().launchAtLogin });
+  buildMenu();
+  startIpc();
+  createTray({
+    iconPath: path.join(REPO_ROOT, 'web', 'public', 'icon-512.png'),
+    onOpen: () => { if (win) win.show(); else if (server) createMainWindow(); },
+    onTvMode: () => win && toggleTvMode(win, store),
+    onCopyJoinLink: copyJoinLink,
+    getWindow: () => win,
+  });
+
+  if (!store.get().firstRunDone || !store.get().libraryDirs.length) {
+    await runWizard();
+  }
+  await boot();
+});
