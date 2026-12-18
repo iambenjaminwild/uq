@@ -1092,6 +1092,25 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     };
   }, [calRunning, calSource]);
 
+  // Relay status for the lobby boot screen — declared up here because Tony's
+  // lobby effects below must stay silent while the boot screen is showing.
+  const relaySt = useRelayStatus();
+  const [bootTimedOut, setBootTimedOut] = useState(false);
+
+  // Online join takes a moment (register → socket → hello). Cover the lobby
+  // with the animated boot screen until the room is live — but never trap the
+  // host on it: bail to the normal lobby after 20s or on a terminal error.
+  const lobbyBoot = stage?.phase === 'lobby'
+    && !!relaySt?.enabled
+    && relaySt.status !== 'error'
+    && (relaySt.status !== 'online' || !relaySt.code)
+    && !bootTimedOut;
+  useEffect(() => {
+    if (!lobbyBoot) { setBootTimedOut(false); return; }
+    const t = setTimeout(() => setBootTimedOut(true), 20000);
+    return () => clearTimeout(t);
+  }, [lobbyBoot]);
+
   // UQ LIVE! — Tony narrates every show beat (lastEvent ticker is written in his voice)
   const lastUqEventRef = useRef(0);
   useEffect(() => {
@@ -1103,22 +1122,24 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     if (line) speakTony(line, ev.tone === 'bad' ? 'sass' : ev.tone === 'gold' ? 'cheer' : 'hype');
   }, [stage?.uqLive?.lastEvent]);
 
-  // Tony Treble: Lobby welcome + periodic comedic idle quips
+  // Tony Treble: Lobby welcome + periodic comedic idle quips.
+  // Held while the online-join boot screen covers the lobby — the welcome
+  // lands right as the lobby reveals instead of playing over the loader.
   useEffect(() => {
-    if (stage?.phase !== 'lobby') return;
+    if (stage?.phase !== 'lobby' || lobbyBoot) return;
     speakTony(TONY_QUIPS.lobbyWelcome(), 'hype');
     const idleTimer = window.setInterval(() => {
       speakTony(TONY_QUIPS.lobbyIdle(stage.players.length), 'sass');
     }, 24_000);
     return () => window.clearInterval(idleTimer);
-  }, [stage?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stage?.phase, lobbyBoot]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Tony reacts when a player taps Ready in the lobby (skips TV mics & auto-ready audience seats)
   const prevReadyRef = useRef<Map<string, boolean>>(new Map());
   const lastReadyQuipRef = useRef(0);
   useEffect(() => {
     const players = stage?.players ?? [];
-    if (stage?.phase !== 'lobby') {
+    if (stage?.phase !== 'lobby' || lobbyBoot) {
       prevReadyRef.current = new Map(players.map(p => [p.id, p.ready]));
       return;
     }
@@ -1130,7 +1151,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       lastReadyQuipRef.current = Date.now();
       speakTony(TONY_QUIPS.playerReady(newlyReady.name), 'cheer');
     }
-  }, [stage?.players, stage?.phase]);
+  }, [stage?.players, stage?.phase, lobbyBoot]);
 
 
   // Countdown failsafe: if the phase never flips to 'singing' (missed socket emit), resync state
@@ -2263,22 +2284,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
   // Hooks must stay above every early return below (loading / singing / usdx-live).
   const roomCode = useJoinRoomCode(stage?.code ?? '');
-  const relaySt = useRelayStatus();
-  const [bootTimedOut, setBootTimedOut] = useState(false);
-
-  // Online join takes a moment (register → socket → hello). Cover the lobby
-  // with the animated boot screen until the room is live — but never trap the
-  // host on it: bail to the normal lobby after 20s or on a terminal error.
-  const lobbyBoot = stage?.phase === 'lobby'
-    && !!relaySt?.enabled
-    && relaySt.status !== 'error'
-    && (relaySt.status !== 'online' || !relaySt.code)
-    && !bootTimedOut;
-  useEffect(() => {
-    if (!lobbyBoot) { setBootTimedOut(false); return; }
-    const t = setTimeout(() => setBootTimedOut(true), 20000);
-    return () => clearTimeout(t);
-  }, [lobbyBoot]);
 
   if (!stage) {
     return (
