@@ -27,8 +27,11 @@ jobs:
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
           # Release notes = the tag annotation body (bullets), plus a compare link.
-          # for-each-ref %(contents) reads the annotated-tag message; on a
-          # lightweight tag it falls back to the commit message.
+          # actions/checkout doesn't always materialise refs/tags/* — fetch the
+          # tag explicitly so for-each-ref can read the annotation. %(contents)
+          # gives the annotated-tag message; on lightweight tags it falls back
+          # to the commit message.
+          git fetch --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG" 2>/dev/null || true
           git for-each-ref "refs/tags/$TAG" --format='%(contents)' | tail -n +2 | sed '/Generated with \[Devin\]/,$d' > notes.md
           PREV=$(git tag --sort=-creatordate | grep -v "^${TAG}$" | head -1 || true)
           if [ -n "$PREV" ]; then
