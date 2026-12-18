@@ -7,7 +7,6 @@
   "usdbUser": "",
   "usdbPass": "",
   "publicUrl": "",
-  "relayEnabled": false,
   "relayUrl": "https://play.benjaminwild.co.uk",
   "relayHostName": ""
 }
