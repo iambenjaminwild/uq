@@ -506,6 +506,7 @@ export interface StagePlayer {
   micMode: StageMicMode;
   joinedAt: number;
   lastSeen: number;
+  connected?: boolean;
   uqPlayerId?: string | null;
 }
 

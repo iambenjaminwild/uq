@@ -177,6 +177,9 @@ export interface StagePlayer {
   micMode: StageMicMode;
   joinedAt: number;
   lastSeen: number;
+  /** false while their socket is gone but the ghost-seat grace window is open —
+   *  the lobby shows "reconnecting" instead of pretending all is well. */
+  connected?: boolean;
   /** Linked UQ roster player (one identity across UQ, Stage & USDX) */
   uqPlayerId?: string | null;
 }
@@ -1146,6 +1149,16 @@ export class StageRoom {
     this.ensureVip();
     this.emit();
     return { ok: true, player: { ...player }, seatKey: this.seatKey(player.id), overflowReason, state: this.snapshot() };
+  }
+
+  /** Ghost-seat presence: false when every socket for this player is gone,
+   *  true when one reconnects. Emits only on actual change. */
+  setPlayerConnected(playerId: string, connected: boolean): void {
+    const p = this.state.players.find(x => x.id === playerId);
+    if (!p || (p.connected ?? true) === connected) return;
+    p.connected = connected;
+    p.lastSeen = Date.now();
+    this.emit();
   }
 
   leave(playerId: string): StageState {

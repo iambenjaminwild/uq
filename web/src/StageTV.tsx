@@ -233,6 +233,47 @@ function useJoinRoomCode(stageCode: string): string {
   return relayCode ?? stageCode;
 }
 
+// Full relay status for gating UI — null until the first fetch/socket push lands.
+function useRelayStatus(): RelayStatus | null {
+  const [st, setSt] = useState<RelayStatus | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void api.relayStatus().then(x => { if (alive) setSt(x); }).catch(() => {});
+    const s = getSocket();
+    const cb = (x: RelayStatus) => setSt(x);
+    s.on('relay:status', cb);
+    return () => { alive = false; s.off('relay:status', cb); };
+  }, []);
+  return st;
+}
+
+const STAGE_BOOT_LINES = [
+  'Connecting to UQStage Server…',
+  'Hiring a songwriter…',
+  'Scouting for talent…',
+  'Plugging in microphones…',
+  'Joining the lobby…',
+  'Entering the stage…',
+];
+
+// Full-screen pre-lobby loader while online join registers/connects — cycles
+// through theatrical lines, holds on the last one until the relay is up.
+function StageBootScreen() {
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setI(v => v + 1), 1500);
+    return () => clearInterval(t);
+  }, []);
+  const idx = Math.min(i, STAGE_BOOT_LINES.length - 1);
+  return (
+    <div className="stage-boot" role="status" aria-live="polite">
+      <div className="stage-boot-mark"><i className="bi bi-mic-fill" /></div>
+      <div className="stage-boot-line" key={idx}>{STAGE_BOOT_LINES[idx]}</div>
+      <div className="stage-boot-bar"><span /></div>
+    </div>
+  );
+}
+
 function StageJoinPanel({ code, tiles, streamMode = 'off' }: { code: string; tiles?: boolean; streamMode?: 'off' | 'blur' | 'hide' }) {
   const [src, setSrc] = useState('');
   const [urls, setUrls] = useState<{ lan: string | null; remote: string } | null>(null);
@@ -2222,6 +2263,22 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
   // Hooks must stay above every early return below (loading / singing / usdx-live).
   const roomCode = useJoinRoomCode(stage?.code ?? '');
+  const relaySt = useRelayStatus();
+  const [bootTimedOut, setBootTimedOut] = useState(false);
+
+  // Online join takes a moment (register → socket → hello). Cover the lobby
+  // with the animated boot screen until the room is live — but never trap the
+  // host on it: bail to the normal lobby after 20s or on a terminal error.
+  const lobbyBoot = stage?.phase === 'lobby'
+    && !!relaySt?.enabled
+    && relaySt.status !== 'error'
+    && (relaySt.status !== 'online' || !relaySt.code)
+    && !bootTimedOut;
+  useEffect(() => {
+    if (!lobbyBoot) { setBootTimedOut(false); return; }
+    const t = setTimeout(() => setBootTimedOut(true), 20000);
+    return () => clearTimeout(t);
+  }, [lobbyBoot]);
 
   if (!stage) {
     return (
@@ -2533,6 +2590,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       )}
 
       {/* PHASE 1: PLAYER LOBBY (JOINING & CUSTOMISATION ONLY) */}
+      {stage.phase === 'lobby' && lobbyBoot && <StageBootScreen />}
       {stage.phase === 'lobby' && (
         <main className="stage-lobby-grid">
           <section className="stage-join-panel">
@@ -2615,7 +2673,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                         {activeRoster.map(p => (
                           <div
                             key={p.id}
-                            className={`stage-player-card${p.ready ? ' ready' : ''}`}
+                            className={`stage-player-card${p.ready ? ' ready' : ''}${p.connected === false ? ' offline' : ''}`}
                             style={{ '--pcol': p.color } as React.CSSProperties}
                           >
                             <StageAvatar name={p.name} avatar={p.avatar} avatarUrl={p.avatarUrl} avatarFrame={p.avatarFrame} size="lg" />
@@ -2630,9 +2688,11 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                               </div>
                             </div>
                             <div className="stage-seat-col">
-                              <span className={`stage-ready-tag${p.ready ? ' on' : ''}`}>
-                                {p.ready ? <><i className="bi bi-check-lg" /> READY</> : 'Picking avatar…'}
-                              </span>
+                              {p.connected === false
+                                ? <span className="stage-ready-tag reconnecting"><i className="bi bi-wifi-off" /> Reconnecting…</span>
+                                : <span className={`stage-ready-tag${p.ready ? ' on' : ''}`}>
+                                    {p.ready ? <><i className="bi bi-check-lg" /> READY</> : 'Picking avatar…'}
+                                  </span>}
                               <button
                                 type="button"
                                 className="stage-seat-btn"
@@ -2664,8 +2724,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                           </div>
                           <div className="stage-audience-chips">
                             {audienceRoster.map(a => (
-                              <div key={a.id} className="stage-audience-chip" style={{ '--pcol': a.color } as React.CSSProperties}>
-                                <span>{a.avatar || '👀'} {a.name}</span>
+                              <div key={a.id} className={`stage-audience-chip${a.connected === false ? ' offline' : ''}`} style={{ '--pcol': a.color } as React.CSSProperties}>
+                                <span>{a.avatar || '👀'} {a.name}{a.connected === false ? ' · reconnecting…' : ''}</span>
                                 {!isFull && (
                                   <button
                                     type="button"
