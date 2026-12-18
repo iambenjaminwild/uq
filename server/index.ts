@@ -11,6 +11,7 @@ import { RelayHost } from './relay/relayHost.js';
 import { createRelayRequestRouter } from './relay/relayRequests.js';
 import type { StageSocketLike } from './relay/relayBridge.js';
 import { fileURLToPath } from 'node:url';
+import { resolveConfigPath, resolveDataDir, resolveWebDir, resolvePort, boundPort, firstLibraryDir, libraryDirCount } from './paths.js';
 import { Library, type Config } from './library.js';
 import { Party } from './party.js';
 import { resolveMedia, streamFile } from './media.js';
@@ -41,7 +42,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 
 function loadFileConfig(): Record<string, unknown> {
-  const cfgPath = path.join(ROOT, 'config.json');
+  const cfgPath = resolveConfigPath(process.env.UQ_CONFIG_PATH, ROOT);
   if (fs.existsSync(cfgPath)) {
     return JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
   }
@@ -49,10 +50,16 @@ function loadFileConfig(): Record<string, unknown> {
 }
 
 function loadConfig(file: Record<string, unknown>): Config {
+  // UQ_LIBRARY_DIRS is delimiter-separated; the first dir wins until
+  // multi-library support lands (docs/DESKTOP.md).
+  const libraryDirs = libraryDirCount(process.env.UQ_LIBRARY_DIRS);
+  if (libraryDirs > 1) {
+    console.warn(`UQ_LIBRARY_DIRS lists ${libraryDirs} dirs — only the first is used (multi-library not supported yet)`);
+  }
   return {
-    songsDir: process.env.USDX_SONGS_DIR ?? (file.songsDir as string) ?? '',
+    songsDir: firstLibraryDir(process.env.UQ_LIBRARY_DIRS) ?? process.env.USDX_SONGS_DIR ?? (file.songsDir as string) ?? '',
     playlistsDir: process.env.USDX_PLAYLISTS_DIR ?? (file.playlistsDir as string) ?? '',
-    port: Number(process.env.PORT ?? file.port ?? 8484),
+    port: resolvePort(process.env.UQ_PORT, process.env.PORT, file.port),
     host: process.env.HOST ?? (file.host as string) ?? '0.0.0.0',
   };
 }
@@ -76,7 +83,10 @@ const config = loadConfig(fileConfig);
 const storeConfig = loadStoreConfig(fileConfig);
 // Public URL phones use to reach UQ — encoded into the QR code USDX shows.
 const publicUrl = (process.env.UQ_PUBLIC_URL ?? (fileConfig.publicUrl as string) ?? '').replace(/\/+$/, '');
-const APP_VERSION = (JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version?: string }).version ?? '0.0.0';
+const APP_VERSION = (() => {
+  try { return (JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version?: string }).version; }
+  catch { return undefined; } // bundled desktop build has no package.json next to the entry
+})() ?? process.env.UQ_VERSION ?? '0.0.0';
 /** Online join via the uq-play relay — OFF by default, fully opt-in.
  *  Precedence: env > config.json > saved .ultraqueue.json > defaults. */
 const relayConfig = {
@@ -86,12 +96,14 @@ const relayConfig = {
 };
 let relayHost: RelayHost | null = null;
 
-// UI-saved settings (e.g. usdb login) persist next to the songs dir so they
-// survive container rebuilds — songsDir's parent is a mounted volume on NAS.
-const settingsPath = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue.json');
-// Data dir next to the songs root — all UltraQueue state files live here,
-// OUTSIDE songsDir so neither our scanner nor USDX's sees them.
-const UQ_DATA_DIR = path.dirname(path.resolve(config.songsDir));
+// Data dir holding all .ultraqueue-* state files: UQ_DATA_DIR env wins (the
+// desktop app points it at userData), else the parent of songsDir — that keeps
+// state on the mounted volume across container rebuilds and OUTSIDE songsDir
+// so neither our scanner nor USDX's sees them.
+const UQ_DATA_DIR = resolveDataDir(process.env.UQ_DATA_DIR, config.songsDir);
+const settingsPath = path.join(UQ_DATA_DIR, '.ultraqueue.json');
+// Built frontend dir — UQ_WEB_DIR override (desktop bundles it in resources)
+const distDir = resolveWebDir(process.env.UQ_WEB_DIR, ROOT);
 setTxtBackupDir(path.join(UQ_DATA_DIR, '.ultraqueue-txt-backups'));
 const llmConfig: { enabled: boolean; baseUrl: string; model: string; key: string } =
   { enabled: false, baseUrl: '', model: '', key: '' };
@@ -229,11 +241,11 @@ const songHealth = new SongHealth(path.resolve(config.songsDir), UQ_DATA_DIR);
 }
 const party = new Party();
 party.fairness = savedQueueFairness;
-const players = new Players(config.songsDir);
-const usdxScores = new UsdxScores(config.songsDir);
+const players = new Players(config.songsDir, UQ_DATA_DIR);
+const usdxScores = new UsdxScores(config.songsDir, UQ_DATA_DIR);
 setImmediate(rebuildBestBySong);
 const usdb = new UsdbClient(storeConfig);
-const store = new Store(usdb, config.songsDir, path.join(path.dirname(settingsPath), '.ultraqueue-downloads.json'));
+const store = new Store(usdb, config.songsDir, path.join(UQ_DATA_DIR, '.ultraqueue-downloads.json'));
 const app = express();
 app.use(express.json({ limit: '25mb' })); // backups can carry avatars + history
 // LAN app: allow any origin — the Android app proxies its page through a
@@ -296,7 +308,7 @@ app.post('/api/updates/install', requirePin, async (_req, res) => {
 
 // ---------- helpers ----------
 // #VIDEO specs stashed when a video is disabled, so it can be re-enabled later.
-const VIDEO_SPECS_FILE = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue-video-specs.json');
+const VIDEO_SPECS_FILE = path.join(UQ_DATA_DIR, '.ultraqueue-video-specs.json');
 const videoSpecs = new Map<string, string>();
 try {
   const raw = JSON.parse(fs.readFileSync(VIDEO_SPECS_FILE, 'utf8')) as Record<string, string>;
@@ -657,7 +669,7 @@ function sendUsdxCommand(action: 'play' | 'stop' | 'pause' | 'skip' | 'continue'
 
 // Auto-play the UQ queue in USDX: when the bridge reports a song finished
 // (playing -> idle), wait for the score screen then start the queue head.
-const AUTOQUEUE_FILE = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue-autoqueue.json');
+const AUTOQUEUE_FILE = path.join(UQ_DATA_DIR, '.ultraqueue-autoqueue.json');
 let autoQueue = true;
 try { autoQueue = JSON.parse(fs.readFileSync(AUTOQUEUE_FILE, 'utf8')).enabled !== false; }
 catch { /* default on */ }
@@ -1046,7 +1058,7 @@ app.post('/api/library/:id/auto-gap', async (req, res) => {
       title: s.title,
       album: s.album,
       durationS,
-      tmpDir: importer.stagingDir(config.songsDir),
+      tmpDir: importer.stagingDir(UQ_DATA_DIR),
     });
 
     const syncedLines = auto.synced
@@ -1218,7 +1230,7 @@ app.post('/api/library/:id/resync-lrclib', async (req, res) => {
       title: s.title,
       album: s.album,
       durationS,
-      tmpDir: importer.stagingDir(config.songsDir),
+      tmpDir: importer.stagingDir(UQ_DATA_DIR),
     });
     const syncedLines = auto.synced
       ? auto.lines.filter(l => l.startS != null && l.text.trim().length > 1)
@@ -3100,7 +3112,7 @@ app.post('/api/import/usdb-txt', requirePin, async (req, res) => {
 app.post('/api/import/download', requirePin, async (req, res) => {
   const { url, videoId, video } = req.body ?? {};
   const id = String(videoId || `imp${Date.now().toString(36)}`).replace(/[^a-zA-Z0-9_-]/g, '');
-  const dir = importer.stagingDir(config.songsDir);
+  const dir = importer.stagingDir(UQ_DATA_DIR);
   const audio = await importer.downloadAudio(String(url), path.join(dir, `${id}-audio`));
   if (!audio) return res.status(502).json({ error: 'audio download failed' });
   let videoFile: string | null = null;
@@ -3112,7 +3124,7 @@ app.post('/api/import/download', requirePin, async (req, res) => {
 app.get('/api/import/audio/:file', (req, res) => {
   const safe = path.basename(String(req.params.file ?? ''));
   if (!safe || safe !== req.params.file) return res.status(400).end();
-  const dir = importer.stagingDir(config.songsDir);
+  const dir = importer.stagingDir(UQ_DATA_DIR);
   const full = path.join(dir, safe);
   if (!full.startsWith(dir + path.sep) || !fs.existsSync(full)) return res.status(404).end();
   streamFile(req, res, full);
@@ -3127,7 +3139,7 @@ app.post('/api/import/auto-chart', requirePin, async (req, res) => {
   const durationS = Number(b.durationS ?? b.duration ?? 200) || 200;
   const url = String(b.url ?? '').trim();
   const duet = !!b.duet;
-  const stage = importer.stagingDir(config.songsDir);
+  const stage = importer.stagingDir(UQ_DATA_DIR);
   const audioPath = typeof b.audio === 'string' && b.audio.startsWith(stage) && fs.existsSync(b.audio)
     ? b.audio : null;
 
@@ -3171,7 +3183,7 @@ app.post('/api/import/parse-lyrics', requirePin, async (req, res) => {
   const bpm = b.bpm ? Number(b.bpm) : undefined;
   const gapMs = b.gapMs !== undefined && b.gapMs !== '' ? Number(b.gapMs) : undefined;
   const duet = !!b.duet;
-  const stage = importer.stagingDir(config.songsDir);
+  const stage = importer.stagingDir(UQ_DATA_DIR);
   const audioPath = typeof b.audio === 'string' && b.audio.startsWith(stage) && fs.existsSync(b.audio)
     ? b.audio : null;
 
@@ -3218,7 +3230,7 @@ app.post('/api/import/create', requirePin, async (req, res) => {
   const title = String(b.title ?? '').trim();
   const album = String(b.album ?? '').trim();
   const audio = String(b.audio ?? '');
-  if (!artist || !title || !audio.startsWith(importer.stagingDir(config.songsDir)))
+  if (!artist || !title || !audio.startsWith(importer.stagingDir(UQ_DATA_DIR)))
     return res.status(400).json({ error: 'artist, title and a staged audio file are required' });
 
   // Download cover first so we only write #COVER:cover.jpg if it actually exists
@@ -3229,7 +3241,7 @@ app.post('/api/import/create', requirePin, async (req, res) => {
       if (r.ok) {
         const buf = Buffer.from(await r.arrayBuffer());
         if (buf.length > 500) {
-          coverTmp = path.join(importer.stagingDir(config.songsDir), `cov-${Date.now().toString(36)}.jpg`);
+          coverTmp = path.join(importer.stagingDir(UQ_DATA_DIR), `cov-${Date.now().toString(36)}.jpg`);
           fs.writeFileSync(coverTmp, buf);
         }
       }
@@ -4858,7 +4870,7 @@ interface HistoryEntry {
   score2?: number;
   source: 'uq' | 'usdx';
 }
-const HISTORY_FILE = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue-history.json');
+const HISTORY_FILE = path.join(UQ_DATA_DIR, '.ultraqueue-history.json');
 let uqHistory: HistoryEntry[] = [];
 try {
   const raw = JSON.parse(fs.readFileSync(HISTORY_FILE, 'utf8')) as HistoryEntry[];
@@ -5034,7 +5046,7 @@ app.get('/api/players/:name/profile', (req, res) => {
 const REACTION_EMOJIS = new Set(['👏', '❤️', '🔥', '😂', '🎉', '😮', '🎤', '⭐']);
 
 interface ReactionEntry { emoji: string; songId: string | null; title: string; artist: string; at: number }
-const REACTIONS_FILE = path.join(path.dirname(path.resolve(config.songsDir)), '.ultraqueue-reactions.json');
+const REACTIONS_FILE = path.join(UQ_DATA_DIR, '.ultraqueue-reactions.json');
 let reactionLog: ReactionEntry[] = [];
 try {
   const raw = JSON.parse(fs.readFileSync(REACTIONS_FILE, 'utf8')) as ReactionEntry[];
@@ -5139,7 +5151,7 @@ const videoCompatJobs = new Map<string, Promise<string>>();
 async function getCompatVideo(srcFile: string): Promise<string> {
   const stat = fs.statSync(srcFile);
   const hash = crypto.createHash('sha1').update(`${srcFile}:${stat.size}:${stat.mtimeMs}`).digest('hex').slice(0, 16);
-  const cacheDir = path.join(importer.stagingDir(config.songsDir), 'video-cache');
+  const cacheDir = path.join(importer.stagingDir(UQ_DATA_DIR), 'video-cache');
   fs.mkdirSync(cacheDir, { recursive: true });
   const dst = path.join(cacheDir, `${hash}.mp4`);
   if (fs.existsSync(dst) && fs.statSync(dst).size > 1000) return dst;
@@ -5187,7 +5199,7 @@ const stageRoom = new StageRoom(st => {
     return q ? { prompt: q.prompt, options: q.options, correctIdx: q.correctIdx } : null;
   },
 });
-const stageCareers = new StageCareerStore(path.join(path.dirname(settingsPath), '.ultraqueue-stage-careers.json'));
+const stageCareers = new StageCareerStore(path.join(UQ_DATA_DIR, '.ultraqueue-stage-careers.json'));
 let lastStageTwistAt = 0;
 stageRoom.onSurprise = (kind, durationMs, crowdPicked) => {
   const now = Date.now();
@@ -5860,8 +5872,8 @@ app.post('/api/stage/uqlive/:action', (req, res) => {
 });
 
 // UQ LIVE! bumper clips — drop mp4s into <data>/uqlive-bumpers/ (or bundle under web/public/stage/uqlive/)
-const UQL_BUMPER_DIR = path.join(path.dirname(settingsPath), 'uqlive-bumpers');
-const UQL_BUNDLED_DIR = path.join(ROOT, 'web', 'dist', 'stage', 'uqlive');
+const UQL_BUMPER_DIR = path.join(UQ_DATA_DIR, 'uqlive-bumpers');
+const UQL_BUNDLED_DIR = path.join(distDir, 'stage', 'uqlive');
 function uqlBumperPath(file: string): string | null {
   const loose = path.join(UQL_BUMPER_DIR, file);
   if (fs.existsSync(loose)) return loose;
@@ -6089,7 +6101,6 @@ app.post('/api/stage/finish', (req, res) => {
 });
 
 // ---------- static frontend ----------
-const distDir = path.join(ROOT, 'web', 'dist');
 const indexHtml = path.join(distDir, 'index.html');
 app.use(express.static(distDir));
 app.get(/^\/(?!api|media|socket\.io).*/, (_req, res) => {
@@ -6415,8 +6426,10 @@ console.log(`Loaded ${result.songs} songs in ${result.ms}ms. Playlists dir: ${co
 syncUsdxPlayers();
 
 server.listen(config.port, config.host, () => {
-  console.log(`USDX Companion listening on http://localhost:${config.port}`);
-  console.log(`On your LAN, open http://<this-pc-ip>:${config.port}`);
+  // port 0 = OS-assigned (desktop app); report the real bound port
+  const port = boundPort(server.address(), config.port);
+  console.log(`USDX Companion listening on http://localhost:${port}`);
+  console.log(`On your LAN, open http://<this-pc-ip>:${port}`);
   ensureCloseMissClip();
 });
 

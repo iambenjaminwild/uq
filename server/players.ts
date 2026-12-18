@@ -55,9 +55,10 @@ export class Players {
   private presetsDir: string;
   private presetsReady: Promise<void> | null = null;
 
-  constructor(songsDir: string) {
-    this.file = path.join(path.dirname(path.resolve(songsDir)), '.ultraqueue-players.json');
-    this.avatarDir = path.join(path.dirname(path.resolve(songsDir)), '.ultraqueue-avatars');
+  constructor(songsDir: string, dataDir?: string) {
+    const data = dataDir ?? path.dirname(path.resolve(songsDir));
+    this.file = path.join(data, '.ultraqueue-players.json');
+    this.avatarDir = path.join(data, '.ultraqueue-avatars');
     this.presetsDir = path.join(this.avatarDir, 'presets');
     try { fs.mkdirSync(this.avatarDir, { recursive: true }); } catch { /* ignore */ }
     try { fs.mkdirSync(this.presetsDir, { recursive: true }); } catch { /* ignore */ }

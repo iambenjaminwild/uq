@@ -29,8 +29,8 @@ export class UsdxScores {
   private scores: StoredScore[] = [];
   private file: string;
 
-  constructor(songsDir: string) {
-    this.file = path.join(path.dirname(path.resolve(songsDir)), '.ultraqueue-usdx-scores.json');
+  constructor(songsDir: string, dataDir?: string) {
+    this.file = path.join(dataDir ?? path.dirname(path.resolve(songsDir)), '.ultraqueue-usdx-scores.json');
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, 'utf8')) as StoredScore[];
       if (Array.isArray(raw)) this.scores = raw.filter(s => s?.key);
