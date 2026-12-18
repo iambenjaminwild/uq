@@ -41,10 +41,13 @@ jobs:
           if [ -n "$PREV" ]; then
             printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "${GITHUB_REPOSITORY}" "$PREV" "$TAG" >> notes.md
           fi
+          # release title = tag annotation subject ("UQ v0.4.44 — …"), else the tag
+          TITLE=$(git for-each-ref "refs/tags/$TAG" --format='%(subject)')
+          TITLE=${TITLE:-$TAG}
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --notes-file notes.md
+            gh release edit "$TAG" --title "$TITLE" --notes-file notes.md
           else
-            gh release create "$TAG" --title "$TAG" --notes-file notes.md --latest
+            gh release create "$TAG" --title "$TITLE" --notes-file notes.md --latest
           fi
           # releases made by GITHUB_TOKEN don't cascade release:published —
           # dispatch the asset builders explicitly so APK + patched USDX attach
