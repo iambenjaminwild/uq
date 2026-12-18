@@ -26,8 +26,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
-          # Release notes = the tag commit's message body (bullets), plus a compare link
-          git log -1 --format=%B "$TAG" | tail -n +2 | sed '/Generated with \[Devin\]/,$d' > notes.md
+          # Release notes = the tag annotation body (bullets), plus a compare link.
+          # for-each-ref %(contents) reads the annotated-tag message; on a
+          # lightweight tag it falls back to the commit message.
+          git for-each-ref "refs/tags/$TAG" --format='%(contents)' | tail -n +2 | sed '/Generated with \[Devin\]/,$d' > notes.md
           PREV=$(git tag --sort=-creatordate | grep -v "^${TAG}$" | head -1 || true)
           if [ -n "$PREV" ]; then
             printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "${GITHUB_REPOSITORY}" "$PREV" "$TAG" >> notes.md

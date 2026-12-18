@@ -41,7 +41,7 @@ Guests scan the TV's QR code or open `/#play` and enter the room code. The phone
 2. **Choose Play Style**:
    - **Sing Now** — Full UQ Stage party experience with phones joining via QR code / room code for wireless mics, song browsing, UQ Queue access, voting, and audience twists.
    - **Manual Mode** — Plugged-in USB microphones only, no phones required! Opens a confirm-setup screen starting with **one singer** — tap **Add another singer** to grow up to **4 USB mic slots** (or remove extras). If no USB mic is plugged in a **"No USB microphone detected"** notice shows, and plugging one in hot-detects it instantly. Then jumps straight into Mode & Song Select.
-   - **Stage Settings** — Clean grouped modal (**Show & Host**, **Party Features & Audience Twists**, **Audio & Mic Sync**) to configure Tony Treble, Opening Intro Video, Game Mode Voting, Party Awards, Audience Twists, USB Mic Monitoring, Song Select Audio Previews, and the **5-Second TV Calibration Wizard**.
+   - **Stage Settings** — Clean grouped modal (**Host**, **Party**, **Display**, **Audio**, **Advanced**) to configure Tony Treble, Opening Intro Video, Streamer Mode, Game Mode Voting, Party Awards, Audience Twists, USB Mic Monitoring, Song Select Audio Previews, and the **5-Second TV Calibration Wizard**.
    - **Leave the Stage** — Closes the active stage session and returns to UltraQueue.
 3. **Join from Phones** — Guests scan the QR code on the TV or tap the prominent **LIVE STAGE** banner in UltraQueue, pick their name, colour, **emoji avatar or uploaded photo**, and microphone mode:
    - **Phone Mic** — Sing directly into your phone! Includes an iOS-boosted vocal conditioning chain (High-Pass filter + Gain boost + Compressor), live Mic Boost / Noise Gate / Latency sliders, and a live Flat / On-Pitch / Sharp guide.
@@ -229,3 +229,13 @@ Every player's performances persist across party nights in **My Career & Avatar 
 - **Guaranteed Finish**: Songs transition cleanly to Results upon completion with unified UQ leaderboard and career persistence.
 - **Results, staged**: the score **counts up**, then **stars + rating** pop in, then **fun-award chips** land — 🔥 Longest Streak, ✨ Golden Touch, 🎯 Sharpshooter, 🎉 Crowd Favourite — with **#1…#n** rank badges and a glowing winner podium card. Prominent score, accuracy, best streak and per-judgement counts on every card. Phones get **Share my score** (Web Share / clipboard), **Sing again** and **Pick next song**.
 - **Lyrics Timing Fix**: Open **Edit song & lyrics** in UltraQueue to use **Smart Timing Fix** (text-matched tempo & gap solver), **2-Point Anchor Sync**, one-tap **Resync from LRCLIB**, or inline **Change Music Video**.
+
+## Streaming & Broadcasting
+
+Broadcasting your karaoke night on Twitch, YouTube or Discord? Anyone watching can see the lobby QR and room code — and anyone who scans it can wander into your room. **Streamer Mode** (Stage Settings → **Display** → **Streaming**) obscures the join details on the TV:
+
+- **Off** (default) — normal lobby: join URL, room-code tiles and QR all visible.
+- **Blur** — keeps the lobby layout but blurs the join chip, room-code tiles and QR image so stream viewers can't read or scan them. Guests in the room can still read it in person.
+- **Hide** — removes the join block entirely and shows a *"Join link hidden — streamer mode is on"* card instead; share the join link directly with your guests.
+
+While Streamer Mode is on, every other on-screen room-code mention (the vote eyebrow, the phone search hint, the winner banner) drops the code too. The Online join status pill stays visible so you can still see whether the relay is up, and the "Same Wi-Fi? Use local join" toggle remains available in Blur mode.
