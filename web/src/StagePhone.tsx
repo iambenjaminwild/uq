@@ -160,6 +160,16 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   const [busy, setBusy] = useState(false);
   const [overflowNotice, setOverflowNotice] = useState('');
   const [seatErr, setSeatErr] = useState('');
+  // Reconnect reassurance — set when the socket drops while joined, cleared
+  // into a "Seat saved" chip once the next stage state confirms we held the seat
+  const [seatSaved, setSeatSaved] = useState(false);
+  const discWhileJoinedRef = useRef(false);
+  // Late-join: audience member asked for a seat — auto-promote at the next
+  // song boundary (or immediately when a seat frees during an idle phase)
+  const [wantSeat, setWantSeat] = useState(false);
+  // Audience "guess the score" — local pick, resolved against results
+  const [scoreGuess, setScoreGuess] = useState<{ songId: string; band: number } | null>(null);
+  const [guessNote, setGuessNote] = useState('');
   const [modeOpts, setModeOpts] = useState<ModeOptionsTab | null>(null);
   const [phoneSurprise, setPhoneSurprise] = useState<{ kind: StageTwistKind; endsAt: number } | null>(null);
   // Post-join setup wizard (avatar → mic → ready) + stage-closed kick
@@ -368,6 +378,57 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     sock.on('connect', hello);
     return () => { sock.off('connect', hello); };
   }, [myId]);
+
+  // Track socket drops while seated — once the next state snapshot confirms
+  // the seat survived, show the persistent "Seat saved" chip so nobody
+  // re-joins and ends up as a duplicate.
+  useEffect(() => {
+    const sock = getSocket();
+    const onDisc = () => { if (joinedRef.current) discWhileJoinedRef.current = true; };
+    sock.on('disconnect', onDisc);
+    return () => { sock.off('disconnect', onDisc); };
+  }, []);
+  useEffect(() => {
+    if (discWhileJoinedRef.current && me) {
+      discWhileJoinedRef.current = false;
+      setSeatSaved(true);
+    }
+  }, [me]);
+  useEffect(() => { if (!joined) setSeatSaved(false); }, [joined]);
+
+  // Late-join auto-seat: a flagged audience member is promoted as soon as the
+  // phase is seatable (not mid-song) and a player seat is free. Covers both
+  // "next song" and "seat freed while we waited" cases.
+  const SEATABLE_PHASES = useMemo(() => new Set(['menu', 'lobby', 'intro', 'mode-select', 'select', 'bracket', 'results', 'awards', 'trivia', 'minigame-pick']), []);
+  useEffect(() => {
+    if (!wantSeat || !me || me.role !== 'audience' || !stage?.active) return;
+    if (!SEATABLE_PHASES.has(stage.phase)) return;
+    const active = stage.players.filter(p => p.role !== 'audience').length;
+    const maxP = stage.effectiveMaxPlayers ?? stage.settings.maxPlayers ?? 8;
+    if (active >= maxP) return;
+    setWantSeat(false);
+    api.stagePlayerRole(me.id, 'player')
+      .then(() => {
+        try { navigator.vibrate?.([40, 30, 90]); } catch { /* unsupported */ }
+        setGuessNote("🎉 You're in — grab the mic!");
+      })
+      .catch(e => { setSeatErr((e as Error).message); setWantSeat(true); });
+  }, [wantSeat, me, stage, SEATABLE_PHASES]);
+  useEffect(() => { if (me && me.role === 'player') setWantSeat(false); }, [me?.role]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Audience score-guess resolution — compare the locked band against the
+  // top score once results land.
+  useEffect(() => {
+    if (stage?.phase !== 'results' || !stage.results || !scoreGuess) return;
+    if (scoreGuess.songId !== stage.results.songId) return;
+    const top = Math.max(0, ...stage.results.entries.map(e => e.total));
+    const hit = (top < 3000 ? 0 : top < 6000 ? 1 : top < 8000 ? 2 : 3) === scoreGuess.band;
+    setGuessNote(hit ? '🎯 You called the score!' : `So close — it landed at ${top.toLocaleString()} pts`);
+    setScoreGuess(null);
+  }, [stage?.phase, stage?.results]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (stage?.phase === 'countdown' || stage?.phase === 'singing') setGuessNote('');
+  }, [stage?.phase]);
   const isVip = !!me?.vip;
   const [myMission, setMyMission] = useState<StageMission | null>(null);
   const missionListed = !!(me && stage?.missions?.some(m => m.playerId === me.id));
@@ -625,7 +686,8 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
         const cap = r.state.effectiveMaxPlayers ?? r.state.settings.maxPlayers ?? 8;
         setOverflowNotice(`Room is full (${cap}/${cap} players) — you joined the Audience! You can vote, cheer, trigger twists & play Trivia.`);
       } else if (r.overflowReason === 'in-progress') {
-        setOverflowNotice('Game is already in progress — you joined the Audience! Step up whenever a seat opens.');
+        setOverflowNotice('Game already in progress — you joined the Audience! Guess the score below, and we\u2019ll seat you when this song ends.');
+        setWantSeat(true);
       } else {
         setOverflowNotice('');
       }
@@ -900,6 +962,16 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {stage && joined && <span className="stage-chip active">{stage.code}</span>}
+          {seatSaved && (
+            <button
+              type="button"
+              className="stage-chip saved"
+              onClick={() => setSeatSaved(false)}
+              title="Your seat survived the reconnect — tap to dismiss"
+            >
+              ✓ Seat saved
+            </button>
+          )}
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Back to UltraQueue">
             <i className="bi bi-x-lg" />
           </button>
@@ -1242,12 +1314,16 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
           {seatErr && (
             <div className="notice error" style={{ marginBottom: 8 }}>{seatErr}</div>
           )}
+          {guessNote && (
+            <div className="stage-phone-match-pill" style={{ textAlign: 'center' }}>{guessNote}</div>
+          )}
 
           {(() => {
             const activePlayers = stage.players.filter(p => p.role !== 'audience');
             const audienceMembers = stage.players.filter(p => p.role === 'audience');
             const maxP = stage.effectiveMaxPlayers ?? stage.settings.maxPlayers ?? 8;
             const hasOpenSeat = activePlayers.length < maxP;
+            const canStepNow = hasOpenSeat;
             const changeRole = async (pid: string, role: 'player' | 'audience') => {
               setSeatErr('');
               try {
@@ -1264,16 +1340,26 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                     <p className="muted small" style={{ margin: '6px 0 10px' }}>
                       You can vote in Battles, cheer on the TV, trigger Audience Twists &amp; play Music Trivia Blitz!
                     </p>
-                    <button
-                      type="button"
-                      className="stage-big-btn"
-                      disabled={!hasOpenSeat}
-                      style={{ width: '100%', justifyContent: 'center' }}
-                      onClick={() => void changeRole(me.id, 'player')}
-                    >
-                      <i className="bi bi-arrow-up-circle-fill" />{' '}
-                      {hasOpenSeat ? 'Step Up to Play' : `Room Full (${maxP}/${maxP}) — Waiting for Seat`}
-                    </button>
+                    {wantSeat ? (
+                      <>
+                        <div className="stage-phone-match-pill" style={{ marginBottom: 8 }}>
+                          ⏳ In the seat queue — we\u2019ll pull you up when a seat opens.
+                        </div>
+                        <button type="button" className="btn small" onClick={() => setWantSeat(false)}>
+                          Stay in Audience
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="stage-big-btn"
+                        style={{ width: '100%', justifyContent: 'center' }}
+                        onClick={() => { if (canStepNow) void changeRole(me.id, 'player'); else setWantSeat(true); }}
+                      >
+                        <i className="bi bi-arrow-up-circle-fill" />{' '}
+                        {canStepNow ? 'Step Up to Play' : `Room Full (${maxP}/${maxP}) — Join Seat Queue`}
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <>
@@ -2585,6 +2671,57 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                       onClick={() => getSocket().emit('stage:predict', { playerId: me.id, name: me.name, pick: o.id })}
                     >
                       {o.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Late-join seat toggle — mid-song, audience can flag "seat me next" */}
+          {!amSinging && me?.role === 'audience' && (stage.phase === 'countdown' || stage.phase === 'singing') && (
+            <div className="settings-card" style={{ textAlign: 'center' }}>
+              <h4 className="settings-card-title">👀 Watching from the Audience</h4>
+              {wantSeat ? (
+                <>
+                  <p className="muted small" style={{ margin: '0 0 10px' }}>
+                    ⏳ Seat reserved — you\u2019ll be pulled up as a player when this song ends.
+                  </p>
+                  <button type="button" className="btn small" onClick={() => setWantSeat(false)}>
+                    Stay in Audience
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="stage-big-btn"
+                  style={{ width: '100%', justifyContent: 'center' }}
+                  onClick={() => setWantSeat(true)}
+                >
+                  <i className="bi bi-arrow-up-circle-fill" /> Seat Me After This Song
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Late-join watch & guess — once real predictions lock (or none ran),
+              audience members guess the final score band; resolved at results */}
+          {!amSinging && me?.role === 'audience' && stage.phase === 'singing' && stage.playingSongId
+            && (!stage.predictions || Date.now() >= stage.predictions.locksAt) && (() => {
+            const bands = ['Under 3k', '3k – 6k', '6k – 8k', '8k +'];
+            const mine = scoreGuess?.songId === stage.playingSongId ? scoreGuess.band : -1;
+            return (
+              <div className="settings-card stage-predict-card">
+                <h4 className="settings-card-title">🎯 Guess the final score</h4>
+                <div className="stage-predict-grid">
+                  {bands.map((b, i) => (
+                    <button
+                      key={b}
+                      type="button"
+                      className={`stage-predict-btn${mine === i ? ' picked' : ''}`}
+                      onClick={() => setScoreGuess({ songId: stage.playingSongId!, band: i })}
+                    >
+                      {b}
                     </button>
                   ))}
                 </div>

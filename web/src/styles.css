@@ -3446,6 +3446,7 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   color: rgba(255,255,255,.85); font-size: 0.7812rem; font-weight: 700; cursor: pointer;
 }
 .stage-chip.active { background: rgba(236,72,153,.24); border-color: #f472b6; color: #fff; }
+.stage-chip.saved { background: rgba(34,197,94,.2); border-color: #22c55e; color: #86efac; }
 
 /* Jackbox Lobby Layout */
 .stage-lobby-grid {
@@ -9304,6 +9305,7 @@ html.a11y-contrast .stage-mo-label span {
 .stage-ready-big.on { background: linear-gradient(135deg, #16a34a, #22c55e); }
 .stage-phone-root .stage-chip { background: #f3ecfa; border-color: var(--border); color: #260a3d; }
 .stage-phone-root .stage-chip.active { background: #260a3d; border-color: #260a3d; color: #fff; }
+.stage-phone-root .stage-chip.saved { background: #dcfce7; border-color: #22c55e; color: #15803d; }
 .stage-phone-root .btn.small { background: #f3ecfa; border: 1px solid var(--border); color: #260a3d; }
 
 /* Song list + scores */
