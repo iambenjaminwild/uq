@@ -5309,13 +5309,54 @@ app.get('/api/stage/closemiss-clip', (_req, res) => {
   ensureCloseMissClip();
   res.status(404).json({ error: 'Close-miss clip is still downloading' });
 });
+// Voice settings are part of the cache key: bumping them regenerates each line
+// ONCE (one credit per line) instead of mixing old/new sounding clips.
+const TONY_VOICE_SETTINGS = {
+  stability: 0.5,
+  similarity_boost: 0.75,
+  style: 0.5,
+  use_speaker_boost: true,
+};
+/** Concurrent requests for the same uncached line share ONE ElevenLabs call —
+ * prefetch+speak races and multi-window bursts must never double-bill credits. */
+const ttsInflight = new Map<string, Promise<Buffer | null>>();
+
+async function elevenLabsTTS(text: string, voiceId: string, apiKey: string): Promise<Buffer | null> {
+  const ttsUrl = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`;
+  const ttsBody = JSON.stringify({ text, model_id: 'eleven_turbo_v2_5', voice_settings: TONY_VOICE_SETTINGS });
+  // Two attempts for transient ElevenLabs flakes (429 / 5xx / timeout) — the
+  // client falls back to browser speech on failure and results/awards bursts
+  // hit the rate limit easily.
+  let r: Response | null = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      r = await fetch(ttsUrl, {
+        method: 'POST',
+        headers: { 'xi-api-key': apiKey, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+        body: ttsBody,
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (r.ok || [400, 401, 403, 404].includes(r.status)) break;
+    } catch (e) {
+      if (attempt === 1) return null;
+    }
+    if (attempt === 0) await new Promise(ok => setTimeout(ok, 700));
+  }
+  if (!r?.ok) return null;
+  const buf = Buffer.from(await r.arrayBuffer());
+  return buf.length >= 200 ? buf : null;
+}
+
 app.post('/api/stage/narrator-tts', async (req, res) => {
   const apiKey = getElevenLabsApiKey();
   if (!apiKey) return res.status(503).json({ error: 'ElevenLabs API key not configured' });
-  const text = String(req.body?.text ?? '').trim().slice(0, 400);
+  // normalize whitespace so 'Tony  says\nhi' and 'Tony says hi' share one clip
+  const text = String(req.body?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 400);
   if (!text) return res.status(400).json({ error: 'text required' });
   const voiceId = String(req.body?.voiceId ?? elevenLabsConfig.voiceId ?? ELEVENLABS_MALE_VOICES[0].id).trim();
-  const hash = crypto.createHash('sha1').update(`${voiceId}::${text}`).digest('hex');
+  const hash = crypto.createHash('sha1')
+    .update(`${voiceId}::${JSON.stringify(TONY_VOICE_SETTINGS)}::${text}`)
+    .digest('hex');
   const cacheFile = path.join(TTS_CACHE_DIR, `${hash}.mp3`);
 
   try {
@@ -5325,45 +5366,14 @@ app.post('/api/stage/narrator-tts', async (req, res) => {
       return res.send(fs.readFileSync(cacheFile));
     }
 
-    const ttsBody = JSON.stringify({
-      text,
-      model_id: 'eleven_turbo_v2_5',
-      voice_settings: {
-        stability: 0.45,
-        similarity_boost: 0.78,
-        style: 0.35,
-        use_speaker_boost: true,
-      },
-    });
-    const ttsUrl = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`;
-    // One retry for transient ElevenLabs flakes (429 / 5xx / timeout) — the
-    // client falls back to browser speech on 502 and results/awards bursts hit
-    // the rate limit easily, so absorb the first failure here.
-    let r: Response | null = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        r = await fetch(ttsUrl, {
-          method: 'POST',
-          headers: {
-            'xi-api-key': apiKey,
-            'Content-Type': 'application/json',
-            Accept: 'audio/mpeg',
-          },
-          body: ttsBody,
-          signal: AbortSignal.timeout(12_000),
-        });
-        if (r.ok || [400, 401, 403, 404].includes(r.status)) break;
-      } catch (e) {
-        if (attempt === 1) throw e;
-      }
-      if (attempt === 0) await new Promise(ok => setTimeout(ok, 700));
+    let pending = ttsInflight.get(hash);
+    if (!pending) {
+      pending = elevenLabsTTS(text, voiceId, apiKey);
+      ttsInflight.set(hash, pending);
+      pending.finally(() => ttsInflight.delete(hash));
     }
-    if (!r) return res.status(502).json({ error: 'ElevenLabs unreachable' });
-    if (!r.ok) {
-      return res.status(502).json({ error: `ElevenLabs HTTP ${r.status}` });
-    }
-    const buf = Buffer.from(await r.arrayBuffer());
-    if (buf.length < 200) return res.status(502).json({ error: 'Empty TTS response' });
+    const buf = await pending;
+    if (!buf) return res.status(502).json({ error: 'ElevenLabs TTS failed' });
     try {
       fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
       fs.writeFileSync(cacheFile, buf);

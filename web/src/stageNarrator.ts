@@ -167,53 +167,72 @@ function speakBrowserFallback(text: string, mood: NarratorMood, opts: { rate?: n
   } catch { /* speechSynthesis optional */ }
 }
 
+// Bursts (results, awards, vote reveals) can fire many lines at once — ElevenLabs
+// free-plan concurrency is low, so at most 2 fetches run in parallel and the rest
+// queue. Same-line prefetch+speak races share ONE request via `inflight`.
+let ttsInFlight = 0;
+const ttsWaiters: (() => void)[] = [];
+async function ttsSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (ttsInFlight >= 2) await new Promise<void>(r => ttsWaiters.push(r));
+  ttsInFlight++;
+  try { return await fn(); }
+  finally { ttsInFlight--; ttsWaiters.shift()?.(); }
+}
+const inflight = new Map<string, Promise<string | null>>();
+
 async function fetchElevenLabsAudio(text: string): Promise<string | null> {
-  const key = text.trim();
+  const key = text.trim().replace(/\s+/g, ' ');
   const cached = blobCache.get(key);
   if (cached) return cached;
+  const pending = inflight.get(key);
+  if (pending) return pending;
   if (Date.now() < elevenLabsUnavailableUntil) return null;
 
-  try {
-    // Two attempts: results/awards bursts can hit transient 429s, and the
-    // browser-voice fallback is jarring mid-show.
-    let res: Response | null = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      res = await fetch('/api/stage/narrator-tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: key }),
-      });
-      if (res.ok || res.status === 503) break;
-      if (attempt === 0) await new Promise(ok => setTimeout(ok, 800));
-    }
-    if (!res) return null;
-    if (res.status === 503) {
-      // No key configured yet — back off for 60s before re-checking
-      elevenLabsUnavailableUntil = Date.now() + 60_000;
-      return null;
-    }
-    if (!res.ok) {
-      console.warn('[Tony] ElevenLabs TTS failed (%s) — browser voice for this line', res.status);
-      elevenLabsUnavailableUntil = Date.now() + 15_000;
-      return null;
-    }
-    const blob = await res.blob();
-    if (blob.size < 200) return null;
-    const url = URL.createObjectURL(blob);
-    // Keep client cache bounded
-    if (blobCache.size > 60) {
-      const oldest = blobCache.keys().next().value;
-      if (oldest) {
-        const oldUrl = blobCache.get(oldest);
-        if (oldUrl) URL.revokeObjectURL(oldUrl);
-        blobCache.delete(oldest);
+  const p = ttsSlot(async () => {
+    try {
+      // Two attempts: results/awards bursts can hit transient 429s, and the
+      // browser-voice fallback is jarring mid-show.
+      let res: Response | null = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        res = await fetch('/api/stage/narrator-tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: key }),
+        });
+        if (res.ok || res.status === 503) break;
+        if (attempt === 0) await new Promise(ok => setTimeout(ok, 800));
       }
+      if (!res) return null;
+      if (res.status === 503) {
+        // No key configured yet — back off for 60s before re-checking
+        elevenLabsUnavailableUntil = Date.now() + 60_000;
+        return null;
+      }
+      if (!res.ok) {
+        console.warn('[Tony] ElevenLabs TTS failed (%s) — browser voice for this line', res.status);
+        elevenLabsUnavailableUntil = Date.now() + 15_000;
+        return null;
+      }
+      const blob = await res.blob();
+      if (blob.size < 200) return null;
+      const url = URL.createObjectURL(blob);
+      // Keep client cache bounded
+      if (blobCache.size > 60) {
+        const oldest = blobCache.keys().next().value;
+        if (oldest) {
+          const oldUrl = blobCache.get(oldest);
+          if (oldUrl) URL.revokeObjectURL(oldUrl);
+          blobCache.delete(oldest);
+        }
+      }
+      blobCache.set(key, url);
+      return url;
+    } catch {
+      return null;
     }
-    blobCache.set(key, url);
-    return url;
-  } catch {
-    return null;
-  }
+  }).finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  return p;
 }
 
 export function clearNarratorCache() {
