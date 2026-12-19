@@ -863,7 +863,6 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     <div className="stage-phone-root">
       <header className="stage-phone-head">
         <div className="stage-tv-brand">
-          <span className="stage-logo-mark sm">U<span>Q</span></span>
           <strong>STAGE CONTROLLER</strong>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

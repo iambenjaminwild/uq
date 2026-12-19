@@ -12,7 +12,7 @@ import { allowedOrigins } from './lib/navAllowlist.js';
 import { SettingsStore } from './lib/settingsStore.js';
 import { startServer, type ServerHandle } from './serverProcess.js';
 import { createTray } from './tray.js';
-import { displayMenuItems, enterTvMode, exitTvMode, toggleTvMode } from './tvMode.js';
+import { displayMenuItems, enterTvMode, exitTvMode, pickDisplay, toggleTvMode } from './tvMode.js';
 import { checkForUpdates, checkOnBoot, initUpdater } from './updater.js';
 import { secureWindow } from './windowSecurity.js';
 
@@ -109,8 +109,13 @@ function createMainWindow(): void {
   });
   win.on('closed', () => { win = null; });
   // installs open fullscreen (TV-style) — persisted, so exiting fullscreen once
-  // means the next launch stays windowed
-  if (store.get().windowFullscreen !== false) win.setFullScreen(true);
+  // means the next launch stays windowed. If TV mode remembered a display,
+  // fullscreen there rather than wherever the window happened to open.
+  if (store.get().windowFullscreen !== false) {
+    const target = pickDisplay(screen.getAllDisplays(), store.get().tvDisplayId);
+    if (target) win.setBounds({ x: target.bounds.x + 50, y: target.bounds.y + 50, width: 1280, height: 800 });
+    win.setFullScreen(true);
+  }
   void win.loadURL(`${server.baseUrl}/#stage`);
 }
 
