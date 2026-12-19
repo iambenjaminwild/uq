@@ -61,6 +61,7 @@ jobs:
 
       - name: Electron-builder
         working-directory: desktop
+        shell: bash # windows runner default is pwsh — this block is bash
         # unset secrets render as "" and electron-builder resolves "" as a
         # cert file path → "…/desktop not a file" — strip empty signing vars
         run: |
@@ -120,6 +121,7 @@ jobs:
           # electron-builder publishes via the GitHub provider — without this
           # it dies with "GitHub Personal Access Token is not set" on every tag
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
         run: |
           if [ -z "$CSC_LINK" ]; then
             env -u CSC_LINK -u CSC_KEY_PASSWORD npx electron-builder --publish always
