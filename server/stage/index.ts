@@ -1209,6 +1209,7 @@ export class StageRoom {
   /** Track audience reactions while a singer is on stage for the Crowd Favourite award. */
   recordReaction(): void {
     if (this.state.phase !== 'singing' && this.state.phase !== 'results') return;
+    if (this.state.practice) return; // practice runs don't feed the night stats
     for (const s of this.state.activeSingers) {
       const k = s.name.trim().toLowerCase();
       if (!k) continue;

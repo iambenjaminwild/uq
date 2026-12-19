@@ -44,8 +44,9 @@ const blocked = (k: string): boolean =>
 export const cleanStageName = (raw: unknown): string =>
   String(raw ?? '')
     .normalize('NFKC')
-    .replace(STRIP, '')
+    .replace(/\uFEFF/g, '')   // BOM reads as whitespace to \s but must vanish, not become a space
     .replace(/\s+/g, ' ')
+    .replace(STRIP, '')
     .trim()
     .slice(0, MAX_LEN)
     .trim(); // slice can re-expose trailing space
