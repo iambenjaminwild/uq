@@ -70,6 +70,7 @@ nav:
     - Configuration: reference/configuration.md
     - HTTP API: reference/api.md
     - Troubleshooting: reference/troubleshooting.md
-  - Community:
+  - Legal & community:
+    - What UQ does and doesn't license: licensing.md
     - Contributing: community/contributing.md
     - Code of conduct: community/code-of-conduct.md
