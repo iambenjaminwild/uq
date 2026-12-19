@@ -101,9 +101,16 @@ function createMainWindow(): void {
   secureWindow(win, allowedOrigins(server.port));
   win.on('page-title-updated', e => e.preventDefault());
   win.on('close', () => {
-    if (!win?.isFullScreen()) store.update({ windowBounds: win!.getBounds() });
+    const fs = win?.isFullScreen() ?? false;
+    store.update({
+      windowFullscreen: fs,
+      ...(fs ? {} : { windowBounds: win!.getBounds() }),
+    });
   });
   win.on('closed', () => { win = null; });
+  // installs open fullscreen (TV-style) — persisted, so exiting fullscreen once
+  // means the next launch stays windowed
+  if (store.get().windowFullscreen !== false) win.setFullScreen(true);
   void win.loadURL(`${server.baseUrl}/#stage`);
 }
 

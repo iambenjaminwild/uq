@@ -20,6 +20,8 @@ export interface DesktopSettings {
   preferredPort: number;
   launchAtLogin: boolean;
   windowBounds?: WindowBounds;
+  /** launch fullscreen — default on; remembered across restarts */
+  windowFullscreen?: boolean;
   /** display id the TV mode should use (0/undefined = current) */
   tvDisplayId?: number;
 }
