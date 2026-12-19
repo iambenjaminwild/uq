@@ -5334,6 +5334,17 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       ))}
                     </div>
                   </div>
+                  <label className="setting-row toggle">
+                    <div>
+                      <strong>Safe Mode</strong>
+                      <div className="muted small">Kid/work parties: blocks photo avatars, ignores reactions from unknown seats, hides typed trivia answers on the TV until the reveal</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={stage.settings.safeMode ?? false}
+                      onChange={e => confirmSetting({ safeMode: e.target.checked })}
+                    />
+                  </label>
                 </div>
 
                 <div className="stage-settings-group">

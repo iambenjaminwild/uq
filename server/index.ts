@@ -6373,6 +6373,8 @@ function registerStageSocketHandlers(socket: Socket) {
     const e = String(emoji ?? '').slice(0, 8);
     const now = Date.now();
     if (!e || now - lastStageReact < 160) return;
+    const st = stageRoom.snapshot();
+    if (st.settings.safeMode && !st.players.some(p => p.name === String(from ?? '').trim())) return; // safe mode: joined seats only
     lastStageReact = now;
     stageRoom.recordReaction();
     io.emit('stage:react', { emoji: e, from: String(from ?? '').slice(0, 24), at: now });

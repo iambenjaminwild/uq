@@ -84,6 +84,8 @@ export class StageRoom {
   private battleLaunchTimer: ReturnType<typeof setTimeout> | null = null;
   private modeVoteTimer: ReturnType<typeof setTimeout> | null = null;
   private triviaTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Per-seat trivia submit throttle — stops scripted answer floods. */
+  private triviaRate = new Map<string, number>();
   private sessionStats = new Map<string, SessionPlayerStats>();
   private surpriseTimers: ReturnType<typeof setTimeout>[] = [];
   /** Fired when a scheduled mid-song surprise goes off (wired to Socket.IO by the server). */
@@ -335,7 +337,11 @@ export class StageRoom {
             ...this.state.trivia,
             questions: this.state.trivia.questions.map(q => ({ ...q, options: [...q.options] })),
             answers: Object.fromEntries(
-              Object.entries(this.state.trivia.answers).map(([k, v]) => [k, { ...v }]),
+              Object.entries(this.state.trivia.answers).map(([k, v]) => [k,
+                this.state.settings.safeMode && !this.state.trivia!.revealed
+                  ? { optionIdx: v.optionIdx, correct: false, at: v.at, points: 0 } // safe mode: typed answers stay hidden until the reveal
+                  : { ...v },
+              ]),
             ),
             scores: Object.fromEntries(
               Object.entries(this.state.trivia.scores).map(([k, v]) => [k, { ...v }]),
@@ -492,6 +498,10 @@ export class StageRoom {
     }
     if (patch.queueEngine === 'auto' || patch.queueEngine === 'stage' || patch.queueEngine === 'usdx') this.state.settings.queueEngine = patch.queueEngine;
     if (patch.streamMode === 'off' || patch.streamMode === 'blur' || patch.streamMode === 'hide') this.state.settings.streamMode = patch.streamMode;
+    if (patch.safeMode !== undefined) {
+      this.state.settings.safeMode = !!patch.safeMode;
+      if (patch.safeMode) for (const p of this.state.players) p.avatarUrl = null; // scrub photo avatars already seated
+    }
     if (typeof patch.maxPlayers === 'number' && Number.isFinite(patch.maxPlayers)) {
       this.state.settings.maxPlayers = Math.max(2, Math.min(12, Math.round(patch.maxPlayers)));
     }
@@ -557,7 +567,7 @@ export class StageRoom {
       existing.name = cleanName;
       if (opts.color) existing.color = opts.color;
       if (opts.avatar) existing.avatar = opts.avatar.slice(0, 8);
-      if (opts.avatarUrl !== undefined) existing.avatarUrl = opts.avatarUrl;
+      if (opts.avatarUrl !== undefined) existing.avatarUrl = this.state.settings.safeMode ? null : opts.avatarUrl;
       if (opts.avatarFrame) existing.avatarFrame = opts.avatarFrame;
       if (opts.micMode && existing.role === 'player') existing.micMode = opts.micMode;
       if (opts.uqPlayerId) existing.uqPlayerId = opts.uqPlayerId;
@@ -598,7 +608,7 @@ export class StageRoom {
       name: cleanName,
       color: pickColor,
       avatar: pickAvatar,
-      avatarUrl: opts.avatarUrl ?? null,
+      avatarUrl: this.state.settings.safeMode ? null : (opts.avatarUrl ?? null),
       avatarFrame: opts.avatarFrame ?? 'none',
       role,
       vip: role === 'player' && activeCount === 0,
@@ -692,7 +702,7 @@ export class StageRoom {
     if (patch.color) p.color = patch.color;
     if (patch.name !== undefined && patch.name.trim()) p.name = stageName(patch.name, this.state.players.map(x => x.name).filter(n => n !== p.name));
     if (patch.avatar) p.avatar = patch.avatar.slice(0, 8);
-    if (patch.avatarUrl !== undefined) p.avatarUrl = patch.avatarUrl;
+    if (patch.avatarUrl !== undefined) p.avatarUrl = this.state.settings.safeMode ? null : patch.avatarUrl;
     if (patch.avatarFrame !== undefined) p.avatarFrame = patch.avatarFrame;
     if (patch.vip && p.role === 'player') {
       for (const other of this.state.players) other.vip = other.id === playerId;
@@ -1590,6 +1600,7 @@ export class StageRoom {
     this.state.mode = 'minigames';
     this.state.activeMiniGame = 'trivia';
     this.state.phase = 'trivia';
+    this.triviaRate.clear();
     this.state.trivia = {
       id: `trv-${now.toString(36)}`,
       questions,
@@ -1675,6 +1686,11 @@ export class StageRoom {
     ans: { optionIdx: number; correct: boolean; guess?: string; close?: boolean; pointsFrac?: number },
   ): StageState {
     const trv = this.state.trivia!;
+    const rlKey = String(playerId || '').trim() || name || 'anon';
+    const lastAt = this.triviaRate.get(rlKey) ?? 0;
+    if (Date.now() - lastAt < 500) return this.snapshot();           // ≤2 submits/sec/seat
+    if (Object.keys(trv.answers).length >= 96) return this.snapshot(); // scripted-flood cap per question
+    this.triviaRate.set(rlKey, Date.now());
     const points = scoreTriviaAnswer(trv, this.state.players, playerId, name, ans);
     if (points === null) return this.snapshot(); // already locked in
     const correct = ans.correct;

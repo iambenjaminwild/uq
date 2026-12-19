@@ -149,6 +149,9 @@ export interface StageSettings {
   /** Streamer mode — obscures the lobby join code/QR on the TV for broadcasts:
    *  'blur' keeps the layout but blurs it, 'hide' removes the join block */
   streamMode: 'off' | 'blur' | 'hide';
+  /** Host safe mode — kid/work parties: no photo avatars, crowd reactions only
+   *  from joined seats, typed trivia answers hidden on the TV until reveal */
+  safeMode: boolean;
 }
 
 export interface StageModeVote {

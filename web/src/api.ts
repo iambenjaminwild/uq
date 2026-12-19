@@ -484,6 +484,9 @@ export interface StageSettings {
   maxPlayers: number;
   /** Streamer mode — obscures the lobby join code/QR on the TV */
   streamMode?: 'off' | 'blur' | 'hide';
+  /** Kid/work parties: no photo avatars, joined-seat reactions only, typed
+   *  trivia answers hidden on the TV until the reveal */
+  safeMode?: boolean;
 }
 
 export interface StageModeVote {
