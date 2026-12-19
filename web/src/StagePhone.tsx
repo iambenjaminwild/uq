@@ -44,6 +44,7 @@ const MODE_OPTIONS: { id: StageMode; icon: string; name: string; desc: string; p
   { id: 'duel', icon: 'bi-lightning-charge-fill', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes', playersLabel: '2–8 Players · + Audience' },
   { id: 'battle', icon: 'bi-trophy-fill', name: 'Song Battles', desc: 'Crowd vote & brackets', playersLabel: '2–8 Players · + Audience' },
   { id: 'minigames', icon: 'bi-controller', name: 'Party Mini-Games', desc: 'Trivia, Finish the Lyric, Medley & more', playersLabel: '1–12 Players · + Audience' },
+  { id: 'practice', icon: 'bi-mortarboard-fill', name: 'Practice', desc: 'Solo — slow it down, loop the hard bit', playersLabel: '1 Player' },
   { id: 'uqlive', icon: 'bi-stars', name: 'UQ LIVE!', desc: 'Game show night — spin the wheel, win the jackpot', playersLabel: '2–6 Contestants · + Audience' },
 ];
 
@@ -869,7 +870,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     const hasTwoPlayers = (stage?.players.length ?? 0) > 1;
     const modeWantsTwo = stage?.mode === 'duets' || stage?.mode === 'duel' || stage?.mode === 'battle';
     const songIsDuet = !!focusedSong?.duetAvailable;
-    const duetAllowed = stage?.mode !== 'karaoke';
+    const duetAllowed = stage?.mode !== 'karaoke' && stage?.mode !== 'practice';
     setPlayFormat(duetAllowed && hasTwoPlayers && (modeWantsTwo || songIsDuet) ? 'duet' : 'solo');
   }, [focusedSong?.id, focusedSong?.duetAvailable, stage?.mode, stage?.players.length]);
 
@@ -3086,6 +3087,18 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                       <div className={`stage-mission-reveal sm${e.mission?.done ? ' done' : e.mission ? ' failed' : ''}`}>
                         {e.mission && <span>🤫 {e.mission.text} {e.mission.done ? '✅' : '❌'}</span>}
                         {(e.bonus ?? 0) > 0 && <strong>+{(e.bonus ?? 0).toLocaleString()} pts</strong>}
+                      </div>
+                    )}
+                    {e.playerId === me?.id && e.worstLines && e.worstLines.length > 0 && (
+                      <div className="stage-worstlines">
+                        <div className="stage-worstlines-title"><i className="bi bi-bandaid" /> Where you lost it</div>
+                        {e.worstLines.map((w, i) => (
+                          <div key={i} className="stage-worstline">
+                            <span className="stage-worstline-time">{Math.floor(w.startS / 60)}:{String(Math.floor(w.startS % 60)).padStart(2, '0')}</span>
+                            <span className="stage-worstline-text">“{w.text.length > 44 ? w.text.slice(0, 44) + '…' : w.text}”</span>
+                            <span className="stage-worstline-acc">{Math.round(w.accuracy)}%</span>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>

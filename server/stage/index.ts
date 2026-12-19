@@ -1110,10 +1110,13 @@ export class StageRoom {
     countdownMs?: number;
     songRecord?: StageSongRecordHint | null;
     durationSec?: number;
+    /** Solo practice run — scores still show but nothing counts toward the night */
+    practice?: boolean;
   }): StageState {
     this.clearCountdown();
     this.clearBattleTimers();
     this.state.battleVote = null;
+    this.state.practice = !!opts.practice || this.state.mode === 'practice';
     if (opts.difficulty) this.state.difficulty = opts.difficulty;
 
     // During UQ LIVE! a song challenge must seat the show's contestants, not the lobby order
@@ -1241,11 +1244,12 @@ export class StageRoom {
   finishSong(results: Omit<StageResults, 'finishedAt' | 'difficulty' | 'mode'>): StageState {
     this.clearCountdown();
     this.clearBattleTimers();
-    results = { ...results, entries: this.applyMissions(results.entries) };
+    const practice = !!this.state.practice;
+    if (!practice) results = { ...results, entries: this.applyMissions(results.entries) };
 
-    // Update session stats for end-of-night Party Awards
-    this.state.sessionSongCount += 1;
-    for (const e of results.entries) {
+    // Update session stats for end-of-night Party Awards (practice runs don't count)
+    if (!practice) this.state.sessionSongCount += 1;
+    for (const e of practice ? [] : results.entries) {
       const k = e.name.trim().toLowerCase();
       if (!k) continue;
       const p = this.state.players.find(x => x.id === e.playerId || x.name.trim().toLowerCase() === k);
@@ -1339,6 +1343,7 @@ export class StageRoom {
     this.state.surpriseVotes = {};
     this.state.results = {
       ...results,
+      practice,
       prediction,
       entries: enrichedEntries,
       difficulty: this.state.difficulty,

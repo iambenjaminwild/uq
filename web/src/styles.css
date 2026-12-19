@@ -4132,6 +4132,15 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 }
 .stage-phone-lyric-card strong { display: block; font-size: 1.125rem; margin-top: 4px; line-height: 1.35; }
 .stage-phone-scores { display: flex; flex-direction: column; gap: 8px; }
+.stage-practice-bar { position: absolute; bottom: 76px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; padding: 8px 14px; border-radius: 999px; background: rgba(10, 8, 24, .82); border: 1px solid rgba(255,255,255,.14); backdrop-filter: blur(8px); z-index: 40; }
+.stage-practice-tag { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #a5b4fc; margin-right: 4px; display: inline-flex; gap: 6px; align-items: center; }
+.stage-ctrl-btn.active { border-color: var(--accent, #7c5cff); color: var(--accent, #7c5cff); }
+.stage-worstlines { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: rgba(239, 68, 68, .07); border: 1px solid rgba(239, 68, 68, .22); }
+.stage-worstlines-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #f87171; margin-bottom: 6px; }
+.stage-worstline { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; padding: 2px 0; }
+.stage-worstline-time { color: var(--muted, #8b8fa3); font-variant-numeric: tabular-nums; min-width: 34px; }
+.stage-worstline-text { flex: 1; color: var(--text, #e8e9f0); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-worstline-acc { color: #f87171; font-weight: 700; font-variant-numeric: tabular-nums; }
 .stage-phone-score-row {
   display: flex; align-items: center; gap: 10px;
   padding: 10px 12px; border-radius: 12px;

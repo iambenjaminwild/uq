@@ -40,6 +40,7 @@ import {
   TONY_QUIPS,
   uqLiveTonyLine,
 } from './stageNarrator';
+import { voiceAdvice, usdxPitchToNote } from './voiceRange';
 import { playAwardFanfare, playCalibrationClick, playConfirmClick, playCountdownTick, playJoinPop, playResultsFanfare, playSongSelect, playTriviaReveal, playUiTick } from './stageSfx';
 import { StageSingingCanvas } from './StageSingingCanvas';
 import { StageUqLive } from './StageUqLive';
@@ -66,6 +67,7 @@ const MODE_CARDS: ModeCardDef[] = [
   { id: 'duel', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes on any song — crown the winner', tagline: 'Two singers, one winner', playersLabel: '2–8 Players · + Audience', icon: 'bi-lightning-charge-fill', accent: '#f59e0b', badge: 'Competitive' },
   { id: 'battle', name: 'Song Battles', desc: 'Audience Song Vote showdowns & elimination Tournament Brackets', tagline: 'Crowd votes, brackets decide', playersLabel: '2–8 Players · + Audience', icon: 'bi-trophy-fill', accent: '#a855f7', badge: 'Great for 4+' },
   { id: 'minigames', name: 'Party Mini-Games', desc: 'Trivia Blitz, Finish the Lyric, Medley Blitz, Pass-the-Mic & Blind Bars!', tagline: 'Trivia, lyrics & party chaos', playersLabel: '1–12 Players · + Audience', icon: 'bi-controller', accent: '#10b981', badge: 'Great for 4+' },
+  { id: 'practice', name: 'Practice', desc: 'Solo runs at your own pace — slow the song, loop a phrase, find your range', tagline: 'Get better, not judged', playersLabel: '1 Player', icon: 'bi-mortarboard-fill', accent: '#34d399', badge: 'Skill builder' },
   { id: 'uqlive', name: 'UQ LIVE!', desc: 'The game show! Spin the wheel, buzz in, use lifelines & Sing for the Jackpot', tagline: 'Tony hosts the full TV game show', playersLabel: '2–8 Contestants · + Audience', icon: 'bi-star-fill', accent: '#fbbf24', badge: '★ Signature Show' },
 ];
 
@@ -2310,6 +2312,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         medley={stage.medley ?? null}
         songRecord={stage.songRecord ?? null}
         hidePitch={!!(stage.uqLive?.active && stage.uqLive.finale && !stage.uqLive.finale.result && stage.uqLive.finale.songId === playingSong.id)}
+        practice={!!stage.practice}
         startedAt={stage.startedAt ?? null}
         allPlayers={stage.players}
         localMicRef={localMicRef}
@@ -4566,6 +4569,11 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
           <div className="stage-eyebrow">PERFORMANCE COMPLETE</div>
           <h1 className="stage-results-title">{stage.results.title}</h1>
           <div className="stage-results-artist">{stage.results.artist}</div>
+          {!!stage.results.practice && (
+            <div className="stage-results-trn-pill">
+              <i className="bi bi-mortarboard-fill" /> Practice run — nothing counted toward tonight
+            </div>
+          )}
 
           {stage.results.recordBroken && (
             <div className="stage-results-trn-pill record-broken">
@@ -4649,6 +4657,22 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     <div className="stage-result-bar">
                       <div className="stage-result-bar-fill" style={{ width: `${Math.min(100, shown / 100)}%` }} />
                     </div>
+                    {(() => {
+                      const adv = voiceAdvice(entry.playerId);
+                      if (!adv) return null;
+                      return (
+                        <div className="stage-voice-range">
+                          <i className="bi bi-mic" /> {entry.name}&apos;s sweet spot:{' '}
+                          <strong>{usdxPitchToNote(adv.sweetLo)}–{usdxPitchToNote(adv.sweetHi)}</strong>
+                          <span className="muted"> ({adv.samples} songs)</span>
+                          {adv.lastSongOutside && (
+                            <span className="stage-voice-flag">
+                              — this song sat {adv.lastSongOutside === 'above' ? 'above' : 'below'} it
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div className="stage-result-stats">
                       <span>Accuracy: <strong>{entry.accuracy}%</strong></span>
                       <span>Best Streak: <strong>🔥 {entry.maxStreak}</strong></span>
@@ -4732,6 +4756,15 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 onClick={() => { playSongSelect(); void api.stageStart({ songId: stage.results!.songId, singers: stage.activeSingers }); }}
               >
                 <i className="bi bi-arrow-repeat" /> Sing Again
+              </button>
+            )}
+            {stage.results.songId && !stage.tournament && !stage.results.practice && (
+              <button
+                type="button"
+                className="stage-hdr-btn lg"
+                onClick={() => { playSongSelect(); void api.stageStart({ songId: stage.results!.songId, singers: stage.activeSingers.slice(0, 1), practice: true }); }}
+              >
+                <i className="bi bi-mortarboard-fill" /> Practice Slower
               </button>
             )}
             {stage.settings.partyAwardsEnabled && (stage.sessionSongCount ?? 0) > 0 && (

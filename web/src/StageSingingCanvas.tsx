@@ -18,6 +18,7 @@ import { getSocket } from './useParty';
 import type { StageModeOptions } from './api';
 import {
   buildStageTracks,
+  worstPhrases,
   StageScorer,
   type StageLiveScore,
   type StagePhrase,
@@ -27,6 +28,7 @@ import {
 import type { PitchReading } from './stagePitch';
 import { speakTony, TONY_QUIPS } from './stageNarrator';
 import { playBlindBarsAlert, playGoldenSparkle, playPassMicAlert, playTwistAlert } from './stageSfx';
+import { recordVoiceSample } from './voiceRange';
 
 interface Particle {
   x: number;
@@ -58,6 +60,8 @@ interface StageSingingCanvasProps {
   hidePitch?: boolean;
   /** Server timestamp when this song started — lets a refreshed TV tab resume mid-song */
   startedAt?: number | null;
+  /** Practice run — slowed playback + phrase looping, no leaderboard impact */
+  practice?: boolean;
   /** All room players for Pass-the-Mic relay */
   allPlayers?: StagePlayer[];
   /** Latest local TV mic readings [mic1, mic2] */
@@ -124,6 +128,7 @@ export function StageSingingCanvas({
   songRecord,
   hidePitch = false,
   startedAt,
+  practice = false,
   allPlayers,
   localMicRef,
   latencyMs,
@@ -146,6 +151,12 @@ export function StageSingingCanvas({
   const [reactions, setReactions] = useState<{ id: number; emoji: string; x: number }[]>([]);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [blindActive, setBlindActive] = useState(false);
+  const [practiceRate, setPracticeRate] = useState(0.8);
+  const practiceRateRef = useRef(0.8);
+  practiceRateRef.current = practiceRate;
+  const [loopRegion, setLoopRegion] = useState<{ startS: number; endS: number } | null>(null);
+  const loopRegionRef = useRef<{ startS: number; endS: number } | null>(null);
+  loopRegionRef.current = loopRegion;
   const [finishLyricActive, setFinishLyricActive] = useState(false);
   const [activeTwist, setActiveTwist] = useState<{ kind: StageTwistKind; from: string; endsAt: number; surprise: boolean } | null>(null);
   const rushBonusRef = useRef<Record<string, number>>({});
@@ -261,11 +272,27 @@ export function StageSingingCanvas({
     const enriched: StageResultEntry[] = raw.map(e => {
       const s = singers.find(x => x.playerId === e.playerId);
       const bonus = Math.round(rushBonusRef.current[e.playerId] ?? 0);
+      const track = tracksRef.current ? (s?.part === 2 ? tracksRef.current.track2 : tracksRef.current.track1) : null;
+      const worstLines = track ? worstPhrases(track) : undefined;
+      // Voice-range sample: comfortable band = phrases sung at ≥70%, song band = all phrases
+      if (track && !practice) {
+        const done = track.phrases.filter(p => p.completed);
+        const comfy = done.filter(p => p.accuracy >= 70);
+        if (done.length && comfy.length) {
+          recordVoiceSample(e.playerId, {
+            lo: Math.min(...comfy.map(p => p.minPitch)),
+            hi: Math.max(...comfy.map(p => p.maxPitch)),
+            songLo: Math.min(...done.map(p => p.minPitch)),
+            songHi: Math.max(...done.map(p => p.maxPitch)),
+          });
+        }
+      }
       return {
         ...e,
         avatar: s?.avatar,
         avatarUrl: s?.avatarUrl ?? null,
         ...(bonus > 0 ? { bonus } : {}),
+        ...(worstLines?.length ? { worstLines } : {}),
       };
     });
     onFinish(enriched);
@@ -772,6 +799,13 @@ export function StageSingingCanvas({
         const rawT = a.currentTime;
         const evalT = Math.max(0, rawT - latencyRef.current / 1000);
 
+        // Practice loop: jump back to the region start while it repeats
+        const loop = loopRegionRef.current;
+        if (loop && evalT > loop.endS) {
+          try { a.currentTime = loop.startS; } catch { /* ignore */ }
+          if (v) { try { v.currentTime = Math.max(0, loop.startS + videoGapS); } catch { /* ignore */ } }
+        }
+
         // Guaranteed song-end transition (never freeze at end of track!)
         const audioDur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
         const chartEnd = tracksRef.current.endS;
@@ -808,7 +842,7 @@ export function StageSingingCanvas({
         const nowEpoch = Date.now();
         const twistBlind = nowEpoch < twistBlindUntilRef.current;
         const twistSpeed = nowEpoch < twistSpeedUntilRef.current;
-        const targetRate = twistSpeed ? 1.18 : 1.0;
+        const targetRate = (twistSpeed ? 1.18 : 1.0) * (practice ? practiceRateRef.current : 1);
         if (Math.abs(a.playbackRate - targetRate) > 0.01) {
           a.playbackRate = targetRate;
           if (v) v.playbackRate = targetRate;
@@ -1524,6 +1558,36 @@ export function StageSingingCanvas({
             <i className="bi bi-x-lg" />
           </button>
         </div>
+        {practice && (
+          <div className="stage-practice-bar">
+            <span className="stage-practice-tag"><i className="bi bi-mortarboard-fill" /> Practice</span>
+            {[0.7, 0.8, 0.9, 1].map(r => (
+              <button
+                key={r}
+                type="button"
+                className={`stage-ctrl-btn${practiceRate === r ? ' active' : ''}`}
+                onClick={() => setPracticeRate(r)}
+              >{r}×</button>
+            ))}
+            <button
+              type="button"
+              className={`stage-ctrl-btn${loopRegion ? ' active' : ''}`}
+              title={loopRegion ? 'Stop looping' : 'Loop the current phrase'}
+              onClick={() => {
+                if (loopRegion) { setLoopRegion(null); return; }
+                const a = audioRef.current;
+                if (!a || !tracksRef.current) return;
+                const t = Math.max(0, a.currentTime - latencyRef.current / 1000);
+                const track = tracksRef.current.track1;
+                const ph = track.phrases.find(p => t >= p.startS - 0.2 && t <= p.endS + 0.2)
+                  ?? track.phrases.find(p => p.startS > t);
+                if (ph) setLoopRegion({ startS: Math.max(0, ph.startS - 0.25), endS: ph.endS + 0.25 });
+              }}
+            >
+              <i className="bi bi-arrow-repeat" /> {loopRegion ? 'Looping' : 'Loop phrase'}
+            </button>
+          </div>
+        )}
       </header>
 
       {/* Thin song progress line */}

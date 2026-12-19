@@ -6053,6 +6053,7 @@ app.post('/api/stage/start', (req, res) => {
     countdownMs: Number(b.countdownMs) || 3200,
     songRecord: rec ? { score: rec.score, playerName: rec.playerName } : null,
     durationSec: (library.song(songId)?.lengthMs ?? 0) / 1000,
+    practice: !!b.practice,
   }));
 });
 
@@ -6450,12 +6451,48 @@ const result = library.scan();
 console.log(`Loaded ${result.songs} songs in ${result.ms}ms. Playlists dir: ${config.playlistsDir}`);
 syncUsdxPlayers();
 
+
+/** The fixed opening lines — mirrors web/src/stageNarrator.ts INTRO_VIDEO_LINES.
+ *  These are the lines that stutter when the night starts; pre-generating them
+ *  on boot means the first party never pays the ElevenLabs round-trip live. */
+const NARRATOR_WARM_LINES = [
+  "Ladies and gentlemen, welcome to UQ Stage! I'm Tony Treble, your host tonight!",
+  'Scan the code on the TV, pick a name, and your phone becomes your mic and your remote!',
+  'Or plug in the USB mics!',
+  'Solos, duets, duels and party games!',
+  "Nail the golden notes for double points, and watch out for surprises! Let's pick a game mode!",
+];
+
+async function warmNarratorCache(): Promise<void> {
+  const apiKey = getElevenLabsApiKey();
+  if (!apiKey) return;
+  const voiceId = String(elevenLabsConfig.voiceId ?? ELEVENLABS_MALE_VOICES[0].id).trim();
+  let made = 0;
+  for (const text of NARRATOR_WARM_LINES) {
+    try {
+      const hash = crypto.createHash('sha1')
+        .update(`${voiceId}::${JSON.stringify(TONY_VOICE_SETTINGS)}::${text}`)
+        .digest('hex');
+      const cacheFile = path.join(TTS_CACHE_DIR, `${hash}.mp3`);
+      if (fs.existsSync(cacheFile) && fs.statSync(cacheFile).size > 200) continue;
+      const buf = await elevenLabsTTS(text, voiceId, apiKey);
+      if (!buf) break; // key/quota trouble — don't burn retries on a warm pass
+      fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
+      fs.writeFileSync(cacheFile, buf);
+      made += 1;
+      await new Promise(ok => setTimeout(ok, 400)); // be kind to the rate limit
+    } catch { /* warming is best-effort */ }
+  }
+  if (made > 0) console.log(`[narrator] pre-generated ${made} opening line${made === 1 ? '' : 's'}`);
+}
+
 server.listen(config.port, config.host, () => {
   // port 0 = OS-assigned (desktop app); report the real bound port
   const port = boundPort(server.address(), config.port);
   console.log(`USDX Companion listening on http://localhost:${port}`);
   console.log(`On your LAN, open http://<this-pc-ip>:${port}`);
   ensureCloseMissClip();
+  void warmNarratorCache();
 });
 
 // Optional TLS listener — point UQ_TLS_CERT/UQ_TLS_KEY at a cert (e.g.

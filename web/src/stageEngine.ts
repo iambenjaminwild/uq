@@ -72,6 +72,22 @@ export interface StagePhrase {
   goldenHit: boolean;
 }
 
+/** The singer's weakest completed phrases — fuels the 'where you lost it' strip. */
+export interface StageWorstLine {
+  text: string;
+  startS: number;
+  endS: number;
+  accuracy: number;
+}
+
+export function worstPhrases(track: StageTrack, n = 3): StageWorstLine[] {
+  return track.phrases
+    .filter(p => p.completed)
+    .map(p => ({ text: p.text, startS: p.startS, endS: p.endS, accuracy: p.accuracy }))
+    .sort((a, b) => a.accuracy - b.accuracy)
+    .slice(0, n);
+}
+
 export interface StageTrack {
   part: 1 | 2;
   phrases: StagePhrase[];

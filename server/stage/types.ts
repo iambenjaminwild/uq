@@ -5,7 +5,7 @@
 import type { UqLiveState } from '../uqlive.js';
 
 export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards' | 'uqlive';
-export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames' | 'uqlive';
+export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames' | 'uqlive' | 'practice';
 export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars' | 'finish-lyric' | 'medley';
 export type StagePlayStyle = 'party' | 'manual';
 export type StageDifficulty = 'easy' | 'medium' | 'hard';
@@ -192,6 +192,14 @@ export interface StageActiveSinger {
   micMode: StageMicMode;
 }
 
+/** The singer's weakest phrases — 'where you lost it' strip on the results card. */
+export interface StageWorstLine {
+  text: string;
+  startS: number;
+  endS: number;
+  accuracy: number;
+}
+
 export interface StageResultEntry {
   playerId: string;
   name: string;
@@ -210,6 +218,7 @@ export interface StageResultEntry {
   /** Party points from surprises & secret missions (kept separate from the 0–10000 score) */
   bonus?: number;
   mission?: StageMission | null;
+  worstLines?: StageWorstLine[];
 }
 
 export type StageSurpriseKind = 'golden-rush' | 'lyrics-vanish' | 'blind' | 'speedup';
@@ -251,6 +260,8 @@ export interface StagePredictionResult {
 }
 
 export interface StageResults {
+  /** True when this run was practice — private, no awards/records/leaderboard */
+  practice?: boolean;
   songId: string;
   title: string;
   artist: string;
@@ -369,6 +380,8 @@ export interface StageState {
   surpriseVotes: Record<string, StageSurpriseKind>;
   /** Scheduled surprises still to fire this song (crowd voting only while > 0) */
   surprisesLeft: number;
+  /** The active song is a practice run — no session stats, records or awards */
+  practice?: boolean;
 }
 
 export interface SessionPlayerStats {
