@@ -11,6 +11,7 @@ import {
   type Song,
   type StageMicMode,
   type StageMode,
+  type StageResultEntry,
   type StageState,
   type StageTwistEvent,
   type StageTwistKind,
@@ -18,6 +19,7 @@ import {
 } from './api';
 import { getSocket } from './useParty';
 import { playPassMicAlert } from './stageSfx';
+import { renderShareCard, shareCardImage } from './shareCard';
 import { StageUqLivePhone } from './StageUqLivePhone';
 import { ModeOptionsDrawer, type ModeOptionsTab } from './StageModeOptions';
 import { dedupeSongs, songPlayable, type SelectSong } from './stageSongs';
@@ -170,6 +172,13 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   // Audience "guess the score" — local pick, resolved against results
   const [scoreGuess, setScoreGuess] = useState<{ songId: string; band: number } | null>(null);
   const [guessNote, setGuessNote] = useState('');
+  // Night-recap accumulator — every results broadcast feeds the share card
+  const nightRef = useRef<{
+    songs: Set<string>;
+    totals: Map<string, number>;
+    entries: (StageResultEntry & { songTitle: string })[];
+  }>({ songs: new Set(), totals: new Map(), entries: [] });
+  const [shareCard, setShareCard] = useState<{ url: string; blob: Blob } | null>(null);
   const [modeOpts, setModeOpts] = useState<ModeOptionsTab | null>(null);
   const [phoneSurprise, setPhoneSurprise] = useState<{ kind: StageTwistKind; endsAt: number } | null>(null);
   // Post-join setup wizard (avatar → mic → ready) + stage-closed kick
@@ -429,6 +438,51 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   useEffect(() => {
     if (stage?.phase === 'countdown' || stage?.phase === 'singing') setGuessNote('');
   }, [stage?.phase]);
+
+  // Night recap: fold every results broadcast into cumulative totals — the
+  // share card is built from this, so it works even for a mid-night joiner
+  // (they see every song from the moment they arrived).
+  useEffect(() => {
+    if (stage?.phase !== 'results' || !stage.results) return;
+    const key = `${stage.results.songId}:${stage.results.finishedAt}`;
+    const night = nightRef.current;
+    if (night.songs.has(key)) return;
+    night.songs.add(key);
+    for (const e of stage.results.entries) {
+      night.totals.set(e.playerId, (night.totals.get(e.playerId) ?? 0) + e.total);
+      night.entries.push({ ...e, songTitle: stage.results.title });
+    }
+  }, [stage?.phase, stage?.results]);
+
+  const openShareCard = async () => {
+    const night = nightRef.current;
+    const players = (stage?.players ?? []).map(p => ({
+      name: p.name,
+      color: p.color,
+      avatar: p.avatar,
+      avatarUrl: p.avatarUrl,
+      total: night.totals.get(p.id) ?? 0,
+    }));
+    const best = night.entries.reduce((m, e) => (e.total > (m?.total ?? -1) ? e : m), null as (StageResultEntry & { songTitle: string }) | null);
+    const streak = night.entries.reduce((m, e) => (e.maxStreak > (m?.maxStreak ?? -1) ? e : m), null as (StageResultEntry & { songTitle: string }) | null);
+    const bravest = night.entries.reduce((m, e) => (e.accuracy < (m?.accuracy ?? 999) ? e : m), null as (StageResultEntry & { songTitle: string }) | null);
+    const stats = [
+      best ? { label: '🔥 Biggest single score', value: `${best.name} · ${best.total.toLocaleString()}` } : null,
+      streak && streak.maxStreak > 1 ? { label: '⚡ Longest streak', value: `${streak.name} · ${streak.maxStreak}×` } : null,
+      bravest && bravest.accuracy < 65 ? { label: '🙈 Most committed (all heart)', value: `${bravest.name} · ${bravest.accuracy}% acc` } : null,
+    ].filter((s): s is { label: string; value: string } => !!s);
+    const awards = (stage?.awards?.awards ?? []).map(a => ({
+      icon: a.icon, title: a.title, winnerName: a.winnerName, statLabel: a.statLabel,
+    }));
+    const blob = await renderShareCard({
+      players,
+      awards,
+      stats,
+      code: stage?.code,
+      songs: Math.max(night.songs.size, stage?.sessionSongCount ?? 0),
+    });
+    if (blob) setShareCard({ url: URL.createObjectURL(blob), blob });
+  };
   const isVip = !!me?.vip;
   const [myMission, setMyMission] = useState<StageMission | null>(null);
   const missionListed = !!(me && stage?.missions?.some(m => m.playerId === me.id));
@@ -994,6 +1048,32 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
         style={{ display: 'none' }}
         onChange={e => handlePhotoUpload(e.target.files?.[0], joined)}
       />
+      {shareCard && (
+        <div className="modal-backdrop" onClick={() => setShareCard(null)}>
+          <div className="settings-card" style={{ maxWidth: 420, width: '92%', textAlign: 'center' }} onClick={e => e.stopPropagation()}>
+            <div className="stage-eyebrow">NIGHT RECAP</div>
+            <img src={shareCard.url} alt="Night recap card" style={{ width: '100%', borderRadius: 14, margin: '8px 0 12px' }} />
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => {
+                  void shareCardImage(shareCard.blob, 'uq-stage-night.png').then(how => {
+                    if (how === 'downloaded') {
+                      setQueuedNotice('Night card saved!');
+                      window.setTimeout(() => setQueuedNotice(''), 2500);
+                    }
+                    setShareCard(null);
+                  });
+                }}
+              >
+                <i className="bi bi-share-fill" /> Share / Save
+              </button>
+              <button type="button" className="btn small" onClick={() => setShareCard(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
       {drawingAvatar && (
         <AvatarDrawModal
           color={color}
@@ -2850,6 +2930,16 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                   <p className="muted small">{aw.totalSongs} songs sung · Check out tonight&apos;s Hall of Fame on the TV!</p>
                 </>
               )}
+              {aw.finished && (
+                <button
+                  type="button"
+                  className="btn small"
+                  style={{ marginTop: 10 }}
+                  onClick={() => void openShareCard()}
+                >
+                  <i className="bi bi-share-fill" /> Share the night card
+                </button>
+              )}
             </div>
             {isVip ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -2975,6 +3065,14 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                 }}
               >
                 <i className="bi bi-share-fill" /> Share my score
+              </button>
+              <button
+                type="button"
+                className="btn small"
+                style={{ marginBottom: 10, marginLeft: 8 }}
+                onClick={() => void openShareCard()}
+              >
+                <i className="bi bi-images" /> Night recap card
               </button>
               <div className="stage-phone-scores">
                 {[...stage.results.entries].sort((a, b) => b.total - a.total).map(e => (

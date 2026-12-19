@@ -1,0 +1,387 @@
+/**
+ * UQ Stage — shared state types for the room, phases, modes and mini-games.
+ */
+
+import type { UqLiveState } from '../uqlive.js';
+
+export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards' | 'uqlive';
+export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames' | 'uqlive';
+export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars' | 'finish-lyric' | 'medley';
+export type StagePlayStyle = 'party' | 'manual';
+export type StageDifficulty = 'easy' | 'medium' | 'hard';
+export type StageMicMode = 'phone' | 'tv-1' | 'tv-2' | 'tv-3' | 'tv-4' | 'none';
+export type StagePlayerRole = 'player' | 'audience';
+
+export interface StageSongRecordHint {
+  score: number;
+  playerName: string;
+}
+
+export interface StageAward {
+  id: 'pitch-perfectionist' | 'golden-magnet' | 'crowd-favourite' | 'longest-streak' | 'comeback' | 'party-mvp';
+  icon: string;
+  title: string;
+  subtitle: string;
+  winnerName: string;
+  winnerColor: string;
+  winnerAvatar?: string;
+  winnerAvatarUrl?: string | null;
+  winnerAvatarFrame?: string;
+  statLabel: string;
+}
+
+export interface StageAwardsState {
+  awards: StageAward[];
+  index: number;
+  finished: boolean;
+  totalSongs: number;
+}
+
+export interface StageMedleyState {
+  songIds: string[];
+  index: number;
+  total: number;
+  sliceSec: number;
+  scores: Record<string, { name: string; color: string; avatar?: string; avatarUrl?: string | null; avatarFrame?: string; total: number }>;
+}
+
+export interface StageTriviaQuestion {
+  id: string;
+  kind: 'audio' | 'cover' | 'year' | 'truefalse' | 'video' | 'spotle';
+  prompt: string;
+  songId: string;
+  title: string;
+  artist: string;
+  year?: string;
+  hasCover?: boolean;
+  hasAudio?: boolean;
+  hasVideo?: boolean;
+  /** Progressive Spotle-style clue cards for 'spotle' ("What Artist Am I?") */
+  clues?: { label: string; value: string }[];
+  /** Extra reveal explanation (e.g. for True/False) */
+  factDetail?: string;
+  options: string[];
+  correctIdx: number;
+}
+
+export interface StageTriviaAnswer {
+  /** -1 for a wrong free-text Spotle guess */
+  optionIdx: number;
+  at: number;
+  correct: boolean;
+  points: number;
+  /** Spotle: the artist the player typed */
+  guess?: string;
+  /** Spotle: wrong, but same genre and era as the answer */
+  close?: boolean;
+}
+
+export interface StageTriviaScore {
+  playerId: string;
+  name: string;
+  color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
+  isAudience?: boolean;
+  score: number;
+  correctCount: number;
+  streak: number;
+}
+
+export interface StageTriviaState {
+  id: string;
+  questions: StageTriviaQuestion[];
+  index: number;
+  questionStartedAt: number;
+  endsAt: number;
+  revealed: boolean;
+  finished: boolean;
+  /** playerId -> answer for current question */
+  answers: Record<string, StageTriviaAnswer>;
+  /** playerId -> cumulative score */
+  scores: Record<string, StageTriviaScore>;
+}
+
+export type StageTriviaFormat = 'audio' | 'truefalse' | 'cover' | 'video' | 'spotle' | 'year';
+
+/** Per-game-mode quick options (Mode Options drawer). */
+export interface StageModeOptions {
+  trivia: { rounds: number; secondsPerQuestion: number; formats: StageTriviaFormat[]; closeMissClip: boolean; backwardsAudio: boolean };
+  passTheMic: { intervalSec: number; order: 'fixed' | 'random' }; // intervalSec 0 = Random Chaos 8-20s
+  medley: { songs: number; sliceSec: number; filter: string };
+  finishLyric: { everyNth: number; vocals: 'mute' | 'faint'; songs: number };
+  blindBars: { difficulty: 'mild' | 'standard' | 'hardcore' };
+  battle: { voteSecs: number; optionsPerVote: number; bracketSize: number };
+  singing: { difficulty: 'easy' | 'medium' | 'hard'; autoRotate: boolean; noFail: boolean };
+}
+
+export interface StageSettings {
+  modeOptions: StageModeOptions;
+  narratorEnabled: boolean;
+  /** Show Tony's lines as subtitles on the TV (works even with his voice off) */
+  narratorCaptions: boolean;
+  /** Tony's voice volume 0–1, independent of music */
+  narratorVolume: number;
+  /** Tony's speaking speed multiplier (0.75–1.4) */
+  narratorSpeed: number;
+  /** What plays under Tony in the intro video: its own soundtrack, nothing, or a random library song */
+  introSound: 'bgm' | 'video' | 'muted' | 'library';
+  showIntroTutorial: boolean;
+  /** Cycle a "how it works" card in the lobby while players join (skippable on TV) */
+  lobbyHowToEnabled: boolean;
+  modeVotingEnabled: boolean;
+  micMonitorEnabled: boolean;
+  micMonitorVolume: number;
+  songPreviewEnabled: boolean;
+  partyAwardsEnabled: boolean;
+  audienceTwistsEnabled: boolean;
+  surprisesEnabled: boolean;
+  /** Per-kind surprise switches — sabotages (vanish/blind/speedup) default off */
+  surpriseKinds: Record<StageSurpriseKind, boolean>;
+  missionsEnabled: boolean;
+  /** Audience predictions & crowd-voted surprises */
+  crowdGamesEnabled: boolean;
+  /** Short UI sounds on the TV for carousel moves, selections and errors */
+  uiSfxEnabled: boolean;
+  /** Which engine plays songs from the shared queue: browser Stage, patched USDX, or auto */
+  queueEngine: 'auto' | 'stage' | 'usdx';
+  maxPlayers: number;
+  /** Streamer mode — obscures the lobby join code/QR on the TV for broadcasts:
+   *  'blur' keeps the layout but blurs it, 'hide' removes the join block */
+  streamMode: 'off' | 'blur' | 'hide';
+}
+
+export interface StageModeVote {
+  votes: Record<string, StageMode>;
+  voterNames: Record<string, string>;
+  endsAt: number;
+  winnerMode: StageMode | null;
+}
+
+export interface StagePlayer {
+  id: string;
+  name: string;
+  color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
+  avatarFrame?: string;
+  role: StagePlayerRole;
+  vip: boolean;
+  ready: boolean;
+  micMode: StageMicMode;
+  joinedAt: number;
+  lastSeen: number;
+  /** false while their socket is gone but the ghost-seat grace window is open —
+   *  the lobby shows "reconnecting" instead of pretending all is well. */
+  connected?: boolean;
+  /** Linked UQ roster player (one identity across UQ, Stage & USDX) */
+  uqPlayerId?: string | null;
+}
+
+export interface StageActiveSinger {
+  playerId: string;
+  name: string;
+  color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
+  avatarFrame?: string;
+  part: 1 | 2;
+  micMode: StageMicMode;
+}
+
+export interface StageResultEntry {
+  playerId: string;
+  name: string;
+  color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
+  avatarFrame?: string;
+  part: 1 | 2;
+  noteScore: number;
+  goldenScore: number;
+  lineBonus: number;
+  total: number;
+  accuracy: number;
+  maxStreak: number;
+  rating: string;
+  /** Party points from surprises & secret missions (kept separate from the 0–10000 score) */
+  bonus?: number;
+  mission?: StageMission | null;
+}
+
+export type StageSurpriseKind = 'golden-rush' | 'lyrics-vanish' | 'blind' | 'speedup';
+
+export type StageMissionKind = 'golden' | 'accuracy' | 'streak' | 'score' | 'beat';
+
+export interface StageMission {
+  playerId: string;
+  name: string;
+  kind: StageMissionKind;
+  text: string;
+  target: number;
+  rivalName?: string;
+  bonus: number;
+  done?: boolean;
+}
+
+export interface StagePredictionPick {
+  voterId: string;
+  name: string;
+  /** singer playerId ('winner') or 'over' / 'under' ('overunder') */
+  pick: string;
+}
+
+export interface StagePredictions {
+  kind: 'winner' | 'overunder';
+  line: number;
+  locksAt: number;
+  picks: StagePredictionPick[];
+}
+
+export interface StagePredictionResult {
+  kind: 'winner' | 'overunder';
+  line: number;
+  outcome: string;
+  outcomeLabel: string;
+  winners: { voterId: string; name: string }[];
+  total: number;
+}
+
+export interface StageResults {
+  songId: string;
+  title: string;
+  artist: string;
+  difficulty: StageDifficulty;
+  mode: StageMode;
+  finishedAt: number;
+  entries: StageResultEntry[];
+  /** Populated when this song resolved a tournament bracket match */
+  tournamentMatchId?: string | null;
+  tournamentWinnerName?: string | null;
+  tournamentChampionName?: string | null;
+  /** Career record callout */
+  recordBroken?: boolean;
+  previousRecord?: StageSongRecordHint | null;
+  /** Crowd prediction outcome (who called it) */
+  prediction?: StagePredictionResult | null;
+}
+
+export interface StageCarouselState {
+  songId: string | null;
+  query: string;
+  filter: 'all' | 'duets' | 'imported' | 'favorites';
+  genre: string;
+  decade: string;
+  controlledBy: string | null;
+  updatedAt: number;
+}
+
+export interface StageBattleOption {
+  songId: string;
+  title: string;
+  artist: string;
+  hasCover?: boolean;
+}
+
+export interface StageBattleVote {
+  id: string;
+  options: StageBattleOption[];
+  /** voterId -> songId */
+  votes: Record<string, string>;
+  /** voterId -> display name */
+  voterNames: Record<string, string>;
+  endsAt: number;
+  winnerSongId: string | null;
+  tieBreak?: boolean;
+  /** Optional linked tournament match */
+  forMatchId?: string | null;
+  singers?: StageActiveSinger[];
+}
+
+export interface StageTournamentSlot {
+  playerId: string;
+  name: string;
+  color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
+  micMode: StageMicMode;
+}
+
+export interface StageTournamentMatch {
+  id: string;
+  round: number;
+  slot: number;
+  p1: StageTournamentSlot | null;
+  p2: StageTournamentSlot | null;
+  songId?: string | null;
+  songTitle?: string | null;
+  score1?: number | null;
+  score2?: number | null;
+  winnerId: string | null;
+  status: 'pending' | 'ready' | 'playing' | 'done' | 'bye';
+}
+
+export interface StageTournament {
+  id: string;
+  name: string;
+  rounds: StageTournamentMatch[][];
+  activeMatchId: string | null;
+  champion: StageTournamentSlot | null;
+  createdAt: number;
+}
+
+export interface StageState {
+  code: string;
+  active: boolean;
+  playStyle: StagePlayStyle;
+  phase: StagePhase;
+  introSeen: boolean;
+  mode: StageMode;
+  difficulty: StageDifficulty;
+  settings: StageSettings;
+  modeVote: StageModeVote | null;
+  players: StagePlayer[];
+  carousel: StageCarouselState;
+  playingSongId: string | null;
+  activeSingers: StageActiveSinger[];
+  countdownEndsAt: number | null;
+  startedAt: number | null;
+  paused: boolean;
+  results: StageResults | null;
+  roundNumber: number;
+  battleVote: StageBattleVote | null;
+  tournament: StageTournament | null;
+  activeMiniGame: StageMiniGameKind | null;
+  trivia: StageTriviaState | null;
+  awards: StageAwardsState | null;
+  medley: StageMedleyState | null;
+  finishLyric: StageMedleyState | null;
+  uqLive: UqLiveState | null;
+  songRecord: StageSongRecordHint | null;
+  sessionSongCount: number;
+  effectiveMaxPlayers: number;
+  missions: StageMission[] | null;
+  predictions: StagePredictions | null;
+  /** Audience votes for the next mid-song surprise, by voter (Stage player) id */
+  surpriseVotes: Record<string, StageSurpriseKind>;
+  /** Scheduled surprises still to fire this song (crowd voting only while > 0) */
+  surprisesLeft: number;
+}
+
+export interface SessionPlayerStats {
+  name: string;
+  color: string;
+  avatar?: string;
+  avatarUrl?: string | null;
+  avatarFrame?: string;
+  songsSung: number;
+  totalScore: number;
+  bestScore: number;
+  firstScore: number | null;
+  lastScore: number | null;
+  bestAccuracy: number;
+  totalGoldenScore: number;
+  bestStreak: number;
+  reactionsReceived: number;
+}
+
