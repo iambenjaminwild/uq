@@ -1,0 +1,19 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      build-chain:
+        patterns: ["electron", "electron-builder", "electron-updater", "sharp", "png2icons"]
+      lint-test:
+        patterns: ["vitest", "typescript", "eslint*"]
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule: { interval: weekly }
+    groups:
+      build-chain:
+        patterns: ["electron", "electron-builder", "electron-updater", "sharp", "png2icons"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

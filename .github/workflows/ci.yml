@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: npm ci
+      - run: npm --prefix desktop ci
+      - name: Typecheck
+        run: |
+          npx tsc --noEmit -p .
+          npx tsc --noEmit -p desktop
+      - name: Unit tests
+        run: npx vitest run
+      - name: Desktop unit tests
+        run: npx vitest run
+        working-directory: desktop
+      - name: Build web
+        run: npm run build

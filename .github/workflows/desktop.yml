@@ -128,3 +128,19 @@ jobs:
           else
             npx electron-builder --publish always
           fi
+
+      - name: Assert release carries this platform's asset
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WANT_EXT: ${{ matrix.os == 'macos-15' && 'dmg' || 'exe' }}
+        # publish succeeding ≠ asset attached — the GH_TOKEN regression shipped
+        # "successful" publishes with nothing attached for several releases
+        run: |
+          names=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/${GITHUB_REF_NAME}" \
+            | grep -o '"name":[^,]*"UQ-Stage[^"]*"' | grep -o 'UQ-Stage[^"]*')
+          echo "release assets: $names"
+          echo "$names" | grep -q "\.${WANT_EXT}$" \
+            || { echo "::error::release ${GITHUB_REF_NAME} is missing a UQ-Stage .${WANT_EXT} asset"; exit 1; }
