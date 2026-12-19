@@ -1,9 +1,9 @@
 {
   "name": "uq-stage-desktop",
   "productName": "UQ Stage",
-  "version": "0.4.54",
+  "version": "0.4.55",
   "private": true,
-  "description": "UQ Stage \u2014 UltraQueue desktop shell (server + TV window)",
+  "description": "UQ Stage — UltraQueue desktop shell (server + TV window)",
   "main": "out/main.js",
   "author": "Benjamin Wild",
   "scripts": {

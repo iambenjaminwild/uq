@@ -17,6 +17,7 @@ import {
   type StageMission,
 } from './api';
 import { getSocket } from './useParty';
+import { playPassMicAlert } from './stageSfx';
 import { StageUqLivePhone } from './StageUqLivePhone';
 import { ModeOptionsDrawer, type ModeOptionsTab } from './StageModeOptions';
 import { dedupeSongs, songPlayable, type SelectSong } from './stageSongs';
@@ -842,6 +843,38 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
   }, [pitch.midi, liveTel?.targetMidi]);
 
   const queueItems = party?.queue ?? [];
+
+  // "You're next" + "You're up!" — alert when my queued song reaches the mic.
+  // Wake lock keeps the screen alive, so a pocketed phone still buzzes.
+  const wasSinging = useRef(false);
+  const nextWarned = useRef(false);
+  useEffect(() => {
+    if (!me) return;
+    const flash = (text: string) => {
+      setFireToast(text);
+      if (fireToastTimer.current) window.clearTimeout(fireToastTimer.current);
+      fireToastTimer.current = window.setTimeout(() => setFireToast(null), 2800);
+    };
+    const mine = (name?: string) => (name ?? '').trim().toLowerCase() === me.name.trim().toLowerCase();
+    const top = queueItems[0];
+    const isMyTop = !!top && (mine(top.addedBy) || mine(top.duetPartner));
+    if (isMyTop && !amSinging && (stage?.phase === 'singing' || stage?.phase === 'countdown')) {
+      if (!nextWarned.current) {
+        nextWarned.current = true;
+        try { navigator.vibrate?.([90, 60, 90]); } catch { /* unsupported */ }
+        flash('🎤 You’re next — get ready!');
+      }
+    } else {
+      nextWarned.current = false;
+    }
+    if (amSinging && !wasSinging.current) {
+      try { navigator.vibrate?.([160, 80, 160, 80, 320]); } catch { /* unsupported */ }
+      playPassMicAlert();
+      flash('🎤 You’re up!');
+    }
+    wasSinging.current = amSinging;
+  }, [amSinging, queueItems, me, stage?.phase]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /** 1v1 Duel / Battle / Tournament = both singers on the same lyrics, head-to-head */
   const isVersusMode = stage?.mode === 'duel' || stage?.mode === 'battle' || !!activeTournamentMatch;
   const firstPlayableQueued = queueItems.find(q => !!(q.song ?? songs.find(s => s.id === q.songId))) ?? null;

@@ -1,6 +1,6 @@
 {
   "name": "usdx-companion",
-  "version": "0.4.54",
+  "version": "0.4.55",
   "private": true,
   "description": "LAN companion app for UltraStar Deluxe: catalog browsing, playlists, voting and party queue",
   "type": "module",
@@ -13,7 +13,8 @@
     "desktop:dev": "npm --prefix desktop run dev",
     "desktop:build": "npm --prefix desktop run pack",
     "desktop:dist:mac": "npm --prefix desktop run dist:mac",
-    "desktop:dist:win": "npm --prefix desktop run dist:win"
+    "desktop:dist:win": "npm --prefix desktop run dist:win",
+    "bump": "node scripts/bump-version.mjs"
   },
   "dependencies": {
     "bootstrap-icons": "^1.13.2",

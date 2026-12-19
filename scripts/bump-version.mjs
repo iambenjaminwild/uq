@@ -1,0 +1,39 @@
+/**
+ * Bump the release version across every versioned file at once.
+ *
+ *   node scripts/bump-version.mjs 0.4.55
+ *
+ * Keeps root + desktop package.json AND both lockfiles in sync — the
+ * desktop version drives electron-builder's release matching, so letting
+ * it drift once published assets to the wrong GitHub release.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const version = process.argv[2]?.replace(/^v/, '');
+if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
+  console.error('usage: node scripts/bump-version.mjs <x.y.z>');
+  process.exit(1);
+}
+
+const writeJson = (file, mutate) => {
+  const p = path.join(root, file);
+  const d = JSON.parse(fs.readFileSync(p, 'utf8'));
+  mutate(d);
+  fs.writeFileSync(p, JSON.stringify(d, null, 2) + '\n');
+};
+
+for (const f of ['package.json', 'desktop/package.json']) {
+  writeJson(f, d => { d.version = version; });
+  console.log(`✓ ${f}`);
+}
+for (const f of ['package-lock.json', 'desktop/package-lock.json']) {
+  writeJson(f, d => {
+    d.version = version;
+    if (d.packages?.['']) d.packages[''].version = version;
+  });
+  console.log(`✓ ${f}`);
+}
+console.log(`\nversion → ${version}`);
