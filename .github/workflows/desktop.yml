@@ -53,6 +53,12 @@ jobs:
       - name: Pack app (tsc + server bundle + sharp closure + icons + binaries)
         run: npm --prefix desktop run pack
 
+      - name: Stop Spotlight holding mounted DMGs (macOS)
+        if: runner.os == 'macOS'
+        # macos-15: Spotlight indexes the build DMG the moment it mounts and
+        # keeps it busy → hdiutil "couldn't eject diskN - Resource busy"
+        run: sudo mdutil -a -i off || true
+
       - name: Electron-builder
         working-directory: desktop
         run: npx electron-builder --publish never
