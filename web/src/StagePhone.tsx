@@ -479,7 +479,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       players,
       awards,
       stats,
-      code: stage?.code,
+      code: code || stage?.code,
       songs: Math.max(night.songs.size, stage?.sessionSongCount ?? 0),
     });
     if (blob) setShareCard({ url: URL.createObjectURL(blob), blob });
@@ -1016,7 +1016,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
           <strong>STAGE CONTROLLER</strong>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {stage && joined && <span className="stage-chip active">{stage.code}</span>}
+          {stage && joined && <span className="stage-chip active">{code || stage.code}</span>}
           {seatSaved && (
             <button
               type="button"
@@ -1373,7 +1373,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                 {isVip && <span className="stage-vip-pill">👑 VIP</span>}
                 {me.role === 'audience' && <span className="stage-aud-mini-tag">👀 AUDIENCE</span>}
               </strong>
-              <span className="muted small">Room {stage.code} · Tap avatar to edit profile</span>
+              <span className="muted small">Room {code || stage.code} · Tap avatar to edit profile</span>
             </div>
             <button
               type="button"
