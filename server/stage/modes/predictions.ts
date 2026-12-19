@@ -6,6 +6,7 @@ import type {
   StageSurpriseKind,
 } from '../types.js';
 import { SURPRISE_DURATIONS } from '../util.js';
+import { cleanStageName } from '../nameRules.js';
 
 /** Audience phone calls the result while predictions are open. Mutates state; caller emits. */
 export function castPrediction(state: StageState, voterId: string, name: string, pick: string): boolean {
@@ -17,7 +18,7 @@ export function castPrediction(state: StageState, voterId: string, name: string,
     ? state.activeSingers.some(s => s.playerId === pick)
     : pick === 'over' || pick === 'under';
   if (!valid) return false;
-  const cleanName = String(name ?? '').trim().slice(0, 40) || 'Guest';
+  const cleanName = cleanStageName(name) || 'Guest';
   pr.picks = [...pr.picks.filter(p => p.voterId !== id), { voterId: id, name: cleanName, pick }];
   return true;
 }

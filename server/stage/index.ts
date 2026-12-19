@@ -71,6 +71,7 @@ import { buildTournamentPool, buildBracket } from './modes/tournament.js';
 import { pickMedleySinger, type MedleySinger } from './modes/medley.js';
 import { tallyBattleVotes } from './modes/battle.js';
 import { buildTriviaScores, scoreTriviaAnswer } from './modes/trivia.js';
+import { cleanStageName, stageName } from './nameRules.js';
 
 export * from './types.js';
 export { defaultModeOptions, mergeModeOptions, normArtist, artistGuessMatches } from './util.js';
@@ -542,8 +543,9 @@ export class StageRoom {
     if (!opts.bypassCode && cleanCode !== this.state.code) {
       return { ok: false, error: 'Room code does not match the TV screen.' };
     }
-    const cleanName = String(opts.name ?? '').trim().slice(0, 40);
-    if (!cleanName) return { ok: false, error: 'Please enter a display name.' };
+    const rawName = String(opts.name ?? '').trim();
+    const cleanName = stageName(opts.name, this.state.players.map(p => p.name));
+    if (!rawName) return { ok: false, error: 'Please enter a display name.' };
 
     this.state.active = true;
     const now = Date.now();
@@ -688,7 +690,7 @@ export class StageRoom {
       }
     }
     if (patch.color) p.color = patch.color;
-    if (patch.name !== undefined && patch.name.trim()) p.name = patch.name.trim().slice(0, 40);
+    if (patch.name !== undefined && patch.name.trim()) p.name = stageName(patch.name, this.state.players.map(x => x.name).filter(n => n !== p.name));
     if (patch.avatar) p.avatar = patch.avatar.slice(0, 8);
     if (patch.avatarUrl !== undefined) p.avatarUrl = patch.avatarUrl;
     if (patch.avatarFrame !== undefined) p.avatarFrame = patch.avatarFrame;
@@ -797,7 +799,7 @@ export class StageRoom {
     if (!['karaoke', 'duets', 'duel', 'battle', 'minigames', 'uqlive'].includes(mode)) return this.snapshot();
     const cleanId = String(voterId || '').trim() || `anon-${Math.random().toString(36).slice(2, 6)}`;
     mv.votes[cleanId] = mode;
-    mv.voterNames[cleanId] = String(voterName || 'Player').trim().slice(0, 40);
+    mv.voterNames[cleanId] = cleanStageName(voterName) || 'Player';
     this.emit();
     const joinedIds = this.state.players.map(p => p.id);
     if (joinedIds.length > 0 && joinedIds.every(id => !!mv.votes[id])) {
@@ -927,7 +929,7 @@ export class StageRoom {
     }
     const cleanId = String(voterId || '').trim() || `anon-${Math.random().toString(36).slice(2, 7)}`;
     bv.votes[cleanId] = songId;
-    bv.voterNames[cleanId] = String(voterName || 'Player').trim().slice(0, 40);
+    bv.voterNames[cleanId] = cleanStageName(voterName) || 'Player';
     this.emit();
 
     // If every joined player in the room has voted, speed up the reveal!
