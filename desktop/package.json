@@ -23,7 +23,7 @@
     "electron-updater": "^6.8.11"
   },
   "devDependencies": {
-    "electron": "45.7.0",
+    "electron": "45.8.1",
     "esbuild": "^0.25.0",
     "typescript": "^5.7.2",
     "@types/node": "^22.10.0",
