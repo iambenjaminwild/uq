@@ -67,7 +67,7 @@ import {
 import { assignMissions, applyMissions } from './modes/missions.js';
 import { castPrediction, castSurpriseVote, takeVotedSurprise, resolvePrediction } from './modes/predictions.js';
 import { buildAwards } from './modes/awards.js';
-import { buildTournamentPool, buildBracket } from './modes/tournament.js';
+import { buildTournamentPool, buildBracket, advanceTournamentWinner, matchResultMutable, revertMatchResult } from './modes/tournament.js';
 import { pickMedleySinger, type MedleySinger } from './modes/medley.js';
 import { tallyBattleVotes } from './modes/battle.js';
 import { buildTriviaScores, scoreTriviaAnswer } from './modes/trivia.js';
@@ -619,6 +619,16 @@ export class StageRoom {
       lastSeen: now,
     };
     this.state.players.push(player);
+    // Late arrival mid-tournament: if the bracket still has an open first-round
+    // bye slot, seat them straight into it instead of parking them as audience.
+    if (this.state.phase === 'bracket' && this.state.tournament && !this.state.tournament.champion
+        && this.tournamentAddLatePlayer(player.id)) {
+      player.role = 'player';
+      player.micMode = opts.micMode === 'none' ? 'phone' : (opts.micMode ?? 'phone');
+      player.ready = true;
+      overflowReason = null;
+      this.onNotice?.(`${player.name} joined the bracket`);
+    }
     this.ensureVip();
     this.emit();
     return { ok: true, player: { ...player }, seatKey: this.seatKey(player.id), overflowReason, state: this.snapshot() };
@@ -1103,6 +1113,107 @@ export class StageRoom {
     return this.snapshot();
   }
 
+  /** Restore a persisted bracket after a restart — slots re-join by playerId
+   *  where possible; missing players keep their seat as ghost challengers. */
+  resumeTournament(trn: StageTournament): StageState {
+    this.state.tournament = {
+      ...trn,
+      rounds: trn.rounds.map(r => r.map(m => ({
+        ...m,
+        p1: m.p1 ? { ...m.p1 } : null,
+        p2: m.p2 ? { ...m.p2 } : null,
+      }))),
+      champion: trn.champion ? { ...trn.champion } : null,
+    };
+    this.state.mode = 'battle';
+    this.state.phase = 'bracket';
+    this.state.active = true;
+    this.emit();
+    return this.snapshot();
+  }
+
+  /** Forfeit: the named slot loses by walk-over — winner advances exactly as if
+   *  they'd out-sung them. Which side forfeits is chosen by the host (an
+   *  absent player's button carries the 60s countdown on the TV). */
+  forfeitTournamentMatch(matchId: string, loserPlayerId: string): StageState {
+    const trn = this.state.tournament;
+    const m = trn ? this.findMatch(matchId) : null;
+    if (!trn || !m || !m.p1 || !m.p2) throw new Error('Match not found.');
+    if (m.status !== 'ready' && m.status !== 'playing') throw new Error('Match already finished.');
+    const loser = m.p1.playerId === loserPlayerId ? m.p1 : m.p2.playerId === loserPlayerId ? m.p2 : null;
+    if (!loser) throw new Error('Player is not in this match.');
+    const winner = loser === m.p1 ? m.p2 : m.p1;
+    advanceTournamentWinner(trn, m, winner);
+    this.emit();
+    return this.snapshot();
+  }
+
+  /** Undo the most recent finished match — pulls its winner back out of the
+   *  parent slot (or un-crowns the champion) and marks it ready again. Only
+   *  possible while the winner hasn't already played the next round. */
+  undoTournamentMatch(matchId: string): StageState {
+    const trn = this.state.tournament;
+    const m = trn ? this.findMatch(matchId) : null;
+    if (!trn || !m) throw new Error('Match not found.');
+    if (m.status !== 'done') throw new Error('Only finished matches can be undone.');
+    if (!matchResultMutable(trn, m)) throw new Error('Too late — the winner already played the next round.');
+    revertMatchResult(trn, m);
+    this.emit();
+    return this.snapshot();
+  }
+
+  /** Same match again — identical to undo but expressed as a rematch action. */
+  rematchTournamentMatch(matchId: string): StageState {
+    return this.undoTournamentMatch(matchId);
+  }
+
+  /** Swap one slot of a pending/ready match for another player (seed fix or
+   *  mid-bracket stand-in). Refused once the match has been played. */
+  swapTournamentPlayer(matchId: string, outPlayerId: string, inPlayerId: string): StageState {
+    const trn = this.state.tournament;
+    const m = trn ? this.findMatch(matchId) : null;
+    if (!trn || !m) throw new Error('Match not found.');
+    if (m.status !== 'pending' && m.status !== 'ready') throw new Error('Match already played.');
+    const sub = this.state.players.find(p => p.id === inPlayerId);
+    if (!sub) throw new Error('Replacement player not found.');
+    const toSlot = (p: typeof sub): StageTournamentSlot => ({
+      playerId: p.id, name: p.name, color: p.color, avatar: p.avatar,
+      avatarUrl: p.avatarUrl, micMode: p.micMode === 'none' ? 'tv-1' : p.micMode,
+    });
+    if (m.p1?.playerId === outPlayerId) m.p1 = toSlot(sub);
+    else if (m.p2?.playerId === outPlayerId) m.p2 = toSlot(sub);
+    else throw new Error('Player is not in this match.');
+    if (m.p1 && m.p2 && m.status === 'pending') m.status = 'ready';
+    this.emit();
+    return this.snapshot();
+  }
+
+  /** A late joiner mid-tournament takes the next still-empty first-round slot;
+   *  returns false when the bracket is full (they wait for the next one). */
+  tournamentAddLatePlayer(playerId: string): boolean {
+    const trn = this.state.tournament;
+    const p = trn ? this.state.players.find(x => x.id === playerId) : null;
+    if (!trn || !p || trn.champion) return false;
+    const slot = trn.rounds[0]?.find(m => m.status === 'bye' && m.p1 && !m.p2);
+    if (!slot) return false;
+    slot.p2 = {
+      playerId: p.id, name: p.name, color: p.color, avatar: p.avatar,
+      avatarUrl: p.avatarUrl, micMode: p.micMode === 'none' ? 'tv-1' : p.micMode,
+    };
+    slot.status = 'ready';
+    slot.winnerId = null;
+    // pull the auto-advanced bye winner back out of the parent — it must now be earned
+    const [parent, side] = slot.slot % 2 === 0
+      ? [trn.rounds[1]?.[Math.floor(slot.slot / 2)] ?? null, 'p1' as const]
+      : [trn.rounds[1]?.[Math.floor(slot.slot / 2)] ?? null, 'p2' as const];
+    if (parent && parent[side]?.playerId === slot.p1!.playerId) {
+      parent[side] = null;
+      if (parent.status === 'ready' || parent.status === 'bye') parent.status = 'pending';
+    }
+    this.emit();
+    return true;
+  }
+
   startSong(opts: {
     songId: string;
     singers?: { playerId: string; name?: string; color?: string; avatar?: string; avatarUrl?: string | null; avatarFrame?: string; part?: 1 | 2; micMode?: StageMicMode }[];
@@ -1305,31 +1416,14 @@ export class StageRoom {
         m.score2 = s2;
         m.songId = results.songId;
         m.songTitle = results.title;
+        // Equal totals are decided on accuracy — flagged so guests see the rule that decided it
+        m.tieBreak = s1 === s2;
         const p1Wins = s1 > s2 || (s1 === s2 && (e1?.accuracy ?? 0) >= (e2?.accuracy ?? 0));
         const winner = p1Wins ? m.p1 : m.p2;
-        m.winnerId = winner.playerId;
-        m.status = 'done';
+        const { champion } = advanceTournamentWinner(this.state.tournament, m, winner);
         tournamentMatchId = m.id;
         tournamentWinnerName = winner.name;
-
-        const nextRound = this.state.tournament.rounds[m.round + 1];
-        if (nextRound) {
-          const parent = nextRound[Math.floor(m.slot / 2)];
-          if (parent) {
-            if (m.slot % 2 === 0) parent.p1 = { ...winner };
-            else parent.p2 = { ...winner };
-            if (parent.p1 && parent.p2 && parent.status === 'pending') {
-              parent.status = 'ready';
-            }
-          }
-          const upcoming = this.findNextReadyMatch();
-          this.state.tournament.activeMatchId = upcoming?.id ?? null;
-        } else {
-          // Championship Final complete!
-          this.state.tournament.champion = { ...winner };
-          this.state.tournament.activeMatchId = null;
-          tournamentChampionName = winner.name;
-        }
+        if (champion) tournamentChampionName = champion.name;
       }
     }
 

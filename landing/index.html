@@ -153,6 +153,15 @@
   .drawer a i { font-size: 16px; opacity: .85; }
   .drawer a:hover { opacity: 1; padding-left: 6px; }
   .drawer .d-foot { margin-top: auto; font-size: 12.5px; color: rgba(255,255,255,.75); }
+  .drawer .d-theme {
+    display: flex; align-items: center; gap: 12px;
+    color: #fff; background: none; border: none; font: inherit;
+    font-size: 19px; font-weight: 700; padding: 11px 0;
+    opacity: .93; transition: opacity .15s, padding-left .15s;
+    cursor: url("cursor.svg") 4 4, pointer; text-align: left;
+  }
+  .drawer .d-theme i { font-size: 16px; opacity: .85; }
+  .drawer .d-theme:hover { opacity: 1; padding-left: 6px; }
   .drawer .d-foot a { font-size: 12.5px; font-weight: 600; padding: 2px 0; }
   .theme-btn {
     display: grid; place-items: center; width: 36px; height: 36px;
@@ -187,17 +196,6 @@
     pointer-events: none;
   }
   .hero .wrap { position: relative; }
-  .wordmark { display: flex; flex-direction: column; align-items: center; margin-bottom: 34px; }
-  .wordmark .wm-uq {
-    font-size: clamp(72px, 11vw, 118px); font-weight: 900; letter-spacing: -.03em; line-height: .95;
-    background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%);
-    -webkit-background-clip: text; background-clip: text; color: transparent;
-    filter: drop-shadow(0 10px 30px var(--glow));
-  }
-  .wordmark .wm-full {
-    font-size: clamp(11px, 1.6vw, 14px); font-weight: 800; letter-spacing: .46em; text-transform: uppercase;
-    color: var(--muted); margin-top: 10px; padding-left: .46em;
-  }
   .hero h1 { font-size: clamp(34px, 5.2vw, 58px); font-weight: 800; letter-spacing: -0.025em; line-height: 1.08; }
   .hero h1 .grad {
     background: linear-gradient(92deg, var(--accent), var(--accent-2));
@@ -315,7 +313,10 @@
   }
   .step .sh .copy:hover { color: var(--text); }
 
-  footer { border-top: 1px solid var(--line); padding: 36px 0; color: var(--muted); font-size: 13.5px; }
+  .foot-band { position: relative; overflow: hidden; border-top: 1px solid var(--line); }
+  #footWaves { position: absolute; inset: 0; pointer-events: none; }
+  #footWaves canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  footer { position: relative; z-index: 1; padding: 120px 0 44px; color: var(--muted); font-size: 13.5px; }
   footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; align-items: center; }
   footer a { color: var(--muted); text-decoration: none; margin-left: 18px; }
   footer a:hover { color: var(--text); }
@@ -361,7 +362,6 @@
     color: #fff; box-shadow: 0 6px 18px rgba(139,92,246,.32);
   }
   .stage-cta { display: flex; align-items: center; gap: 14px; margin-top: 20px; flex-wrap: wrap; }
-  .stage-cta-logo { height: 44px; width: auto; }
   .btn-stage { font-size: 16px; padding: 13px 26px; }
   .dl-subhead { font-size: 15px; font-weight: 700; margin: 0 0 14px; display: flex; align-items: center; gap: 8px; }
   .dl-subhead i { color: var(--accent); }
@@ -397,8 +397,8 @@
 
   @media (max-width: 640px) {
     .nav-links a:not(.btn) { display: none; }
+    .nav-links .theme-btn { display: none; }
     .hero { padding: 56px 0 44px; }
-    .wordmark { margin-bottom: 26px; }
     section { padding: 48px 0; }
     .shots img { height: 320px; }
     .step { grid-template-columns: 38px minmax(0, 1fr); padding: 18px; }
@@ -439,13 +439,13 @@
     <a href="/uq/docs/"><i class="bi bi-book"></i>Documentation</a>
     <a href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>GitHub</a>
     <a href="https://github.com/iambenjaminwild/uq/releases"><i class="bi bi-tag"></i>Releases</a>
+    <button class="d-theme" id="themeBtnMobile" aria-label="Toggle dark / light mode"><i class="bi bi-moon-fill"></i><span>Dark mode</span></button>
   </nav>
   <div class="d-foot">UltraQueue <a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.1.36" style="color:#fff;text-decoration:underline">v0.1.36</a> · MIT licensed</div>
 </aside>
 
 <header class="hero">
   <div class="wrap">
-    <div class="wordmark" aria-label="UltraQueue"><span class="wm-uq">UQ</span><span class="wm-full">UltraQueue</span></div>
     <h1>Your karaoke party,<br>on <span class="grad">every phone</span>.</h1>
     <p class="sub">
       UltraQueue is a self-hosted karaoke party system — guests scan a QR code and
@@ -485,7 +485,6 @@
           <span class="stage-pill"><i class="bi bi-globe2"></i> Optional online join</span>
         </div>
         <div class="stage-cta">
-          <img class="stage-cta-logo" src="uq-stage.svg" alt="UQ Stage logo">
           <a class="btn btn-primary btn-stage" href="https://play.benjaminwild.co.uk"><i class="bi bi-box-arrow-in-right"></i>Enter the Stage</a>
           <a class="btn btn-ghost" href="/uq/docs/guide/stage/"><i class="bi bi-book"></i>UQ Stage guide</a>
         </div>
@@ -702,6 +701,8 @@
   </div>
 </section>
 
+<div class="foot-band">
+<div id="footWaves" aria-hidden="true"></div>
 <footer>
   <div class="wrap">
     <span>
@@ -719,7 +720,9 @@
     </span>
   </div>
 </footer>
+</div>
 
+<script src="sliced-waves.js"></script>
 <script>
 (function () {
   const root = document.documentElement;
@@ -728,23 +731,41 @@
   const stored = localStorage.getItem('uq-theme');
   const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
 
+  const mobileBtn = document.getElementById('themeBtnMobile');
+  const mobileIcon = mobileBtn ? mobileBtn.querySelector('i') : null;
+  const mobileLbl = mobileBtn ? mobileBtn.querySelector('span') : null;
+  const waves = window.mountSlicedWaves
+    ? mountSlicedWaves(document.getElementById('footWaves'), {
+        color1: '#ffb37a', color2: '#ed29b5', color3: '#7100e8',
+        ribbons: 3, spacing: 26, position: 0.82, glow: 1.1, blur: 0.6,
+        fade: 0.35, grain: 0.05, brightness: 1.15,
+      })
+    : null;
+
   function apply(theme) {
     if (theme === 'light') {
       root.setAttribute('data-theme', 'light'); icon.className = 'bi bi-sun-fill';
+      if (mobileIcon) mobileIcon.className = 'bi bi-sun-fill';
+      if (mobileLbl) mobileLbl.textContent = 'Light mode';
     } else {
       root.removeAttribute('data-theme'); icon.className = 'bi bi-moon-fill';
+      if (mobileIcon) mobileIcon.className = 'bi bi-moon-fill';
+      if (mobileLbl) mobileLbl.textContent = 'Dark mode';
     }
+    waves?.set({ lightMode: theme === 'light' });
   }
   apply(stored || (prefersDark.matches ? 'dark' : 'light'));
 
   prefersDark.addEventListener('change', e => {
     if (!localStorage.getItem('uq-theme')) apply(e.matches ? 'dark' : 'light');
   });
-  btn.addEventListener('click', () => {
+  const toggleTheme = () => {
     const next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
     localStorage.setItem('uq-theme', next);
     apply(next);
-  });
+  };
+  btn.addEventListener('click', toggleTheme);
+  mobileBtn?.addEventListener('click', toggleTheme);
 })();
 
 document.querySelectorAll('.dl-tab').forEach(tab => {

@@ -1497,6 +1497,21 @@ export function StageSingingCanvas({
         </div>
         )}
 
+        {isHeadToHead && !hidePitch && scores.length === 2 && (() => {
+          const [a, b] = scores;
+          const tot = Math.max(1, a.total + b.total);
+          const lead = a.total - b.total;
+          return (
+            <div className="stage-h2h-bar" role="img" aria-label={`${a.name} ${a.total} vs ${b.name} ${b.total}`}>
+              <div className="stage-h2h-fill p1" style={{ width: `${(a.total / tot) * 100}%`, background: a.color }} />
+              <div className="stage-h2h-fill p2" style={{ width: `${(b.total / tot) * 100}%`, background: b.color }} />
+              <div className="stage-h2h-lead">
+                {Math.abs(lead) < 1 ? 'DEAD EVEN' : `${lead > 0 ? a.name : b.name} +${Math.abs(lead).toLocaleString()}`}
+              </div>
+            </div>
+          );
+        })()}
+
         <div className="stage-sing-ctrls">
           <button
             type="button"

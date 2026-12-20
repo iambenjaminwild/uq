@@ -658,6 +658,7 @@ export interface StageTournamentMatch {
   score1?: number | null;
   score2?: number | null;
   winnerId: string | null;
+  tieBreak?: boolean;
   status: 'pending' | 'ready' | 'playing' | 'done' | 'bye';
 }
 
@@ -1351,6 +1352,22 @@ export const api = {
   stageTournamentStartMatch: (body: { matchId?: string; songId?: string; countdownMs?: number } = {}) =>
     req<StageState>('POST', '/api/stage/tournament/start-match', body),
   stageTournamentClear: () => req<StageState>('POST', '/api/stage/tournament/clear', {}),
+  stageTournamentForfeit: (matchId: string, playerId: string) =>
+    req<StageState>('POST', '/api/stage/tournament/forfeit', { matchId, playerId }),
+  stageTournamentUndo: (matchId: string) =>
+    req<StageState>('POST', '/api/stage/tournament/undo', { matchId }),
+  stageTournamentRematch: (matchId: string) =>
+    req<StageState>('POST', '/api/stage/tournament/rematch', { matchId }),
+  stageTournamentSwapPlayer: (matchId: string, outPlayerId: string, inPlayerId: string) =>
+    req<StageState>('POST', '/api/stage/tournament/swap-player', { matchId, outPlayerId, inPlayerId }),
+  stageTournamentAddPlayer: (playerId: string) =>
+    req<{ ok: boolean; added: boolean }>('POST', '/api/stage/tournament/add-player', { playerId }),
+  stageTournamentHistory: () =>
+    req<{ history: TournamentHistoryEntry[] }>('GET', '/api/stage/tournament/history'),
+  stageTournamentResumable: () =>
+    req<{ resumable: boolean; savedAt?: number; name?: string; done?: number; total?: number }>('GET', '/api/stage/tournament/resumable'),
+  stageTournamentResume: () =>
+    req<StageState>('POST', '/api/stage/tournament/resume', {}),
   stageMiniGameSelect: (kind: StageMiniGameKind | null, count = 5, seconds = 14) =>
     req<StageState>('POST', '/api/stage/minigame/select', { kind, count, seconds }),
   stageMedleyNext: (entries: StageResultEntry[]) =>
@@ -1463,4 +1480,15 @@ export const api = {
 
 export function mediaUrl(songId: string, kind: 'audio' | 'cover' | 'background' | 'video'): string {
   return `/media/${kind}/${encodeURIComponent(songId)}`;
+}
+
+export interface TournamentHistoryEntry {
+  id: string;
+  name: string;
+  finishedAt: number;
+  outcome: 'champion' | 'abandoned';
+  championName: string | null;
+  championColor: string | null;
+  players: string[];
+  rounds: number;
 }

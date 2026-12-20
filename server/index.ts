@@ -27,6 +27,7 @@ import { checkUpdates, installUpdate, updateJob, REPO_URL } from './updates.js';
 import { updateUltTags, setTxtBackupDir, timedLyrics, backupOriginal, type TimedLyrics } from './ult.js';
 import { decodeUlt } from './encoding.js';
 import { StageRoom, normArtist, type StageResultEntry } from './stage.js';
+import type { StageTournament } from './stage/types.js';
 import { SongHealth } from './health.js';
 import { UQ_LIVE_BUMPERS } from './uqlive.js';
 import { StageCareerStore, ALL_CAREER_BADGES, ALL_AVATAR_FRAMES, type AvatarFrameId } from './stageCareer.js';
@@ -5196,6 +5197,7 @@ let stageIo: Server | null = null;
 const stageRoom = new StageRoom(st => {
   stageIo?.emit('stage:state', st);
   relayHost?.notifyState(st.active);
+  persistTournament(st);
 }, {
   pickSongIds: (n: number) => pickStageRandomSongs(n).map(s => s.id),
   makeTrivia: (n: number) => buildTriviaQuestions(n),
@@ -5205,6 +5207,71 @@ const stageRoom = new StageRoom(st => {
   },
 });
 const stageCareers = new StageCareerStore(path.join(UQ_DATA_DIR, '.ultraqueue-stage-careers.json'));
+
+// ---------- Tournament autosave / resume / history ----------
+const TRN_SAVE_FILE = path.join(UQ_DATA_DIR, '.ultraqueue-stage-tournament.json');
+const TRN_HISTORY_FILE = path.join(UQ_DATA_DIR, '.ultraqueue-stage-tournament-history.json');
+const TRN_HISTORY_CAP = 50;
+
+interface TournamentHistoryEntry {
+  id: string;
+  name: string;
+  finishedAt: number;
+  outcome: 'champion' | 'abandoned';
+  championName: string | null;
+  championColor: string | null;
+  players: string[];
+  rounds: number;
+}
+
+function readTournamentHistory(): TournamentHistoryEntry[] {
+  try {
+    const raw = JSON.parse(fs.readFileSync(TRN_HISTORY_FILE, 'utf8'));
+    return Array.isArray(raw) ? raw : [];
+  } catch { return []; }
+}
+function recordTournamentHistory(e: TournamentHistoryEntry): void {
+  const list = [e, ...readTournamentHistory()].slice(0, TRN_HISTORY_CAP);
+  try { fs.writeFileSync(TRN_HISTORY_FILE, JSON.stringify(list, null, 2)); } catch { /* non-fatal */ }
+}
+function loadSavedTournament(): { tournament: StageTournament; savedAt: number } | null {
+  try {
+    const raw = JSON.parse(fs.readFileSync(TRN_SAVE_FILE, 'utf8'));
+    if (raw?.tournament?.rounds?.length) return raw;
+  } catch { /* absent/corrupt */ }
+  return null;
+}
+
+let lastPersistedTrn: StageTournament | null = null;
+function persistTournament(st: { tournament: StageTournament | null }): void {
+  const cur = st.tournament;
+  if (cur === lastPersistedTrn) return;
+  const prev = lastPersistedTrn;
+  lastPersistedTrn = cur;
+  try {
+    if (cur) {
+      fs.writeFileSync(TRN_SAVE_FILE, JSON.stringify({ savedAt: Date.now(), tournament: cur }));
+      if (cur.champion && !prev?.champion) {
+        recordTournamentHistory({
+          id: cur.id, name: cur.name, finishedAt: Date.now(), outcome: 'champion',
+          championName: cur.champion.name, championColor: cur.champion.color,
+          players: cur.rounds[0]?.flatMap(m => [m.p1?.name, m.p2?.name].filter((x): x is string => !!x)) ?? [],
+          rounds: cur.rounds.length,
+        });
+      }
+    } else {
+      fs.rmSync(TRN_SAVE_FILE, { force: true });
+      if (prev && !prev.champion && prev.rounds.flat().some(m => m.status === 'done')) {
+        recordTournamentHistory({
+          id: prev.id, name: prev.name, finishedAt: Date.now(), outcome: 'abandoned',
+          championName: null, championColor: null,
+          players: prev.rounds[0]?.flatMap(m => [m.p1?.name, m.p2?.name].filter((x): x is string => !!x)) ?? [],
+          rounds: prev.rounds.length,
+        });
+      }
+    }
+  } catch { /* non-fatal */ }
+}
 let lastStageTwistAt = 0;
 stageRoom.onNotice = (text) => {
   stageIo?.emit('toast', { text: `👋 ${text}` });
@@ -6037,6 +6104,55 @@ app.post('/api/stage/tournament/start-match', (req, res) => {
 
 app.post('/api/stage/tournament/clear', (_req, res) => {
   res.json(stageRoom.clearTournament());
+});
+
+app.post('/api/stage/tournament/forfeit', (req, res) => {
+  try {
+    res.json(stageRoom.forfeitTournamentMatch(
+      String(req.body?.matchId ?? ''), String(req.body?.playerId ?? '')));
+  } catch (e) { res.status(400).json({ error: (e as Error).message }); }
+});
+
+app.post('/api/stage/tournament/undo', (req, res) => {
+  try { res.json(stageRoom.undoTournamentMatch(String(req.body?.matchId ?? ''))); }
+  catch (e) { res.status(400).json({ error: (e as Error).message }); }
+});
+
+app.post('/api/stage/tournament/rematch', (req, res) => {
+  try { res.json(stageRoom.rematchTournamentMatch(String(req.body?.matchId ?? ''))); }
+  catch (e) { res.status(400).json({ error: (e as Error).message }); }
+});
+
+app.post('/api/stage/tournament/swap-player', (req, res) => {
+  try {
+    res.json(stageRoom.swapTournamentPlayer(
+      String(req.body?.matchId ?? ''), String(req.body?.outPlayerId ?? ''), String(req.body?.inPlayerId ?? '')));
+  } catch (e) { res.status(400).json({ error: (e as Error).message }); }
+});
+
+app.post('/api/stage/tournament/add-player', (req, res) => {
+  const ok = stageRoom.tournamentAddLatePlayer(String(req.body?.playerId ?? ''));
+  res.json({ ok, added: ok });
+});
+
+app.get('/api/stage/tournament/history', (_req, res) => {
+  res.json({ history: readTournamentHistory() });
+});
+
+app.get('/api/stage/tournament/resumable', (_req, res) => {
+  const saved = loadSavedTournament();
+  res.json(saved && !stageRoom.snapshot().tournament
+    ? { resumable: true, savedAt: saved.savedAt, name: saved.tournament.name,
+        done: saved.tournament.rounds.flat().filter(m => m.status === 'done').length,
+        total: saved.tournament.rounds.flat().length }
+    : { resumable: false });
+});
+
+app.post('/api/stage/tournament/resume', (_req, res) => {
+  const saved = loadSavedTournament();
+  if (!saved) return res.status(404).json({ error: 'No saved tournament.' });
+  if (stageRoom.snapshot().tournament) return res.status(400).json({ error: 'A tournament is already running.' });
+  res.json(stageRoom.resumeTournament(saved.tournament));
 });
 
 app.post('/api/stage/start', (req, res) => {

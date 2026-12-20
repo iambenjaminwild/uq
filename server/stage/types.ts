@@ -332,6 +332,8 @@ export interface StageTournamentMatch {
   score1?: number | null;
   score2?: number | null;
   winnerId: string | null;
+  /** Equal totals — the winner was decided on accuracy, shown to guests */
+  tieBreak?: boolean;
   status: 'pending' | 'ready' | 'playing' | 'done' | 'bye';
 }
 

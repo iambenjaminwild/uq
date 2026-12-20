@@ -1,4 +1,4 @@
-import type { StagePlayer, StageTournamentMatch, StageTournamentSlot } from '../types.js';
+import type { StagePlayer, StageTournament, StageTournamentMatch, StageTournamentSlot } from '../types.js';
 import { PLAYER_COLORS } from '../util.js';
 
 /**
@@ -118,4 +118,62 @@ export function buildBracket(pool: StageTournamentSlot[]): StageTournamentMatch[
     }
   }
   return rounds;
+}
+
+/** Advance a winner into the parent match slot (or crown the champion).
+ *  Mutates `trn`. Returns the next ready match, if any. */
+export function advanceTournamentWinner(
+  trn: StageTournament,
+  match: StageTournamentMatch,
+  winner: StageTournamentSlot,
+): { next: StageTournamentMatch | null; champion: StageTournamentSlot | null } {
+  match.winnerId = winner.playerId;
+  match.status = 'done';
+  const nextRound = trn.rounds[match.round + 1];
+  if (!nextRound) {
+    trn.champion = { ...winner };
+    trn.activeMatchId = null;
+    return { next: null, champion: trn.champion };
+  }
+  const parent = nextRound[Math.floor(match.slot / 2)];
+  if (parent) {
+    if (match.slot % 2 === 0) parent.p1 = { ...winner };
+    else parent.p2 = { ...winner };
+    if (parent.p1 && parent.p2 && parent.status === 'pending') parent.status = 'ready';
+  }
+  const next = trn.rounds.flat().find(m => (m.status === 'ready' || m.status === 'playing') && m !== match) ?? null;
+  trn.activeMatchId = next?.id ?? null;
+  return { next, champion: null };
+}
+
+/** The slot a match's winner feeds into: [parentMatch, whichSide]. */
+export function parentSlot(trn: StageTournament, match: StageTournamentMatch): [StageTournamentMatch | null, 'p1' | 'p2'] {
+  const parent = trn.rounds[match.round + 1]?.[Math.floor(match.slot / 2)] ?? null;
+  return [parent, match.slot % 2 === 0 ? 'p1' : 'p2'];
+}
+
+/** A done match can be undone/forfeited only while its winner hasn't played on:
+ *  the parent match must still be pending or ready. */
+export function matchResultMutable(trn: StageTournament, match: StageTournamentMatch): boolean {
+  const [parent] = parentSlot(trn, match);
+  return !parent || parent.status === 'pending' || parent.status === 'ready' || parent.status === 'bye';
+}
+
+/** Revert a finished match to ready — clears score/winner and pulls the winner
+ *  back out of the parent slot (or un-crowns the champion). Mutates `trn`. */
+export function revertMatchResult(trn: StageTournament, match: StageTournamentMatch): void {
+  if (match.status !== 'done' && match.status !== 'bye') return;
+  const [parent, side] = parentSlot(trn, match);
+  if (parent && parent[side]?.playerId === match.winnerId) {
+    parent[side] = null;
+    if (parent.status === 'ready' || parent.status === 'bye') parent.status = 'pending';
+  } else if (!parent && trn.champion?.playerId === match.winnerId) {
+    trn.champion = null;
+  }
+  match.score1 = null;
+  match.score2 = null;
+  match.winnerId = null;
+  match.tieBreak = false;
+  match.status = 'ready';
+  trn.activeMatchId = match.id;
 }

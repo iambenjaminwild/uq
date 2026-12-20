@@ -587,6 +587,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     try { navigator.vibrate?.([120, 60, 120]); } catch { /* ignore */ }
   }, [stage?.phase, singer1Id, me?.id]);
 
+
   // Auto-rotate singers after each song — keeps the phone in step with the TV's rotation
   useEffect(() => {
     if (stage?.phase !== 'results' || !stage.settings.modeOptions?.singing.autoRotate) return;
@@ -907,6 +908,16 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
     }
     return null;
   }, [stage?.tournament]);
+
+  // "You're up next!" buzz when my tournament match goes live on the bracket
+  const trnBuzzed = useRef<string | null>(null);
+  useEffect(() => {
+    const m = activeTournamentMatch;
+    if (!m || !me?.id || trnBuzzed.current === m.id) return;
+    if (m.p1?.playerId !== me.id && m.p2?.playerId !== me.id) return;
+    trnBuzzed.current = m.id;
+    try { navigator.vibrate?.([140, 70, 140, 70, 200]); } catch { /* ignore */ }
+  }, [activeTournamentMatch, me?.id]);
 
   const launchSelectedSong = (songOverride?: SelectSong, formatOverride?: 'solo' | 'duet') => {
     const target = songOverride ?? focusedSong;
@@ -2031,24 +2042,45 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
         const amInActive = !!activeM && (activeM.p1?.playerId === me.id || activeM.p2?.playerId === me.id);
         const canLaunch = isVip || amInActive;
         const amChamp = trn.champion?.playerId === me.id;
+        // Personal status: my next match, or how far I got knocked out
+        const inBracket = trn.rounds.flat().some(m => m.p1?.playerId === me.id || m.p2?.playerId === me.id);
+        const myUpcoming = trn.rounds.flat().find(m =>
+          m.id !== activeM?.id && (m.status === 'pending' || m.status === 'ready') &&
+          (m.p1?.playerId === me.id || m.p2?.playerId === me.id));
+        const myLoss = trn.rounds.flat().find(m =>
+          m.status === 'done' && m.winnerId && m.winnerId !== me.id &&
+          (m.p1?.playerId === me.id || m.p2?.playerId === me.id));
+        const roundName = (r: number) => {
+          const fromEnd = trn.rounds.length - 1 - r;
+          return fromEnd === 0 ? 'the Grand Final' : fromEnd === 1 ? 'the Semifinals' : fromEnd === 2 ? 'the Quarterfinals' : `Round ${r + 1}`;
+        };
+        let statusLine: { cls: string; text: string } | null = null;
+        if (trn.champion) {
+          statusLine = { cls: 'win', text: amChamp ? 'YOU ARE THE CHAMPION!' : `Champion: ${trn.champion.name}` };
+        } else if (amInActive && activeM) {
+          statusLine = { cls: 'hot', text: `YOU'RE UP NEXT vs ${activeM.p1?.playerId === me.id ? activeM.p2?.name : activeM.p1?.name}!` };
+        } else if (myUpcoming) {
+          const other = myUpcoming.p1?.playerId === me.id ? myUpcoming.p2 : myUpcoming.p1;
+          statusLine = { cls: '', text: `You're in ${roundName(myUpcoming.round)}${other ? ` vs ${other.name}` : ''}${activeM?.p1 && activeM.p2 ? ` — up after ${activeM.p1.name} vs ${activeM.p2.name}` : ''}` };
+        } else if (inBracket && myLoss) {
+          const inBracketIds = new Set(trn.rounds.flat().flatMap(m => [m.p1?.playerId, m.p2?.playerId].filter(Boolean) as string[]));
+          const losers = new Set(trn.rounds.flat().flatMap(m =>
+            m.status === 'done' && m.winnerId
+              ? [m.p1, m.p2].filter(s => s && s.playerId !== m.winnerId).map(s => s!.playerId)
+              : []));
+          const place = inBracketIds.size - losers.size + 1;
+          statusLine = { cls: 'out', text: `You're out — knocked out in ${roundName(myLoss.round)}${place > 1 ? ` (${place}${place === 2 ? 'nd' : place === 3 ? 'rd' : 'th'} place)` : ''}` };
+        } else if (activeM?.p1 && activeM.p2) {
+          statusLine = { cls: '', text: `Spectating — ${activeM.p1.name} vs ${activeM.p2.name} up next` };
+        }
         return (
           <main className="stage-phone-body">
             <div className="stage-phone-trn-hero">
               <div className="stage-eyebrow">TOURNAMENT BRACKET</div>
-              <h3>🏆 {trn.name}</h3>
-              {trn.champion ? (
-                <div className="stage-phone-match-pill win">
-                  {amChamp ? '👑 YOU ARE THE CHAMPION!' : `👑 Champion: ${trn.champion.name}`}
-                </div>
-              ) : amInActive && activeM ? (
-                <div className="stage-phone-match-pill hot">
-                  🔥 YOU&apos;RE UP NEXT vs {activeM.p1?.playerId === me.id ? activeM.p2?.name : activeM.p1?.name}!
-                </div>
-              ) : activeM && activeM.p1 && activeM.p2 ? (
-                <div className="stage-phone-match-pill">
-                  ⚡ Next up: <strong>{activeM.p1.name}</strong> vs <strong>{activeM.p2.name}</strong>
-                </div>
-              ) : null}
+              <h3><i className="bi bi-trophy-fill" style={{ color: '#f59e0b' }} /> {trn.name}</h3>
+              {statusLine && (
+                <div className={`stage-phone-match-pill ${statusLine.cls}`}>{statusLine.text}</div>
+              )}
             </div>
 
             {!trn.champion && activeM && activeM.p1 && activeM.p2 && canLaunch && (
