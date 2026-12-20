@@ -6,7 +6,7 @@
  * VS face-off and the three song-source buttons. Chrome stays under three
  * lines and names render ≥28px so it reads from across the room.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type JSX } from 'react';
 import { api } from './api';
 import type {
   StageState,
