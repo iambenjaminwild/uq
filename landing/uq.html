@@ -145,23 +145,8 @@
     .nav-links .theme-btn { display: none; }
   }
 </style>
-<script>
-  (() => {
-    const root = document.documentElement;
-    const saved = localStorage.getItem('uq-theme');
-    const apply = t => { root.setAttribute('data-theme', t);
-      document.querySelectorAll('#themeBtn i').forEach(i =>
-        i.className = t === 'light' ? 'bi bi-sun-fill' : 'bi bi-moon-fill'); };
-    apply(saved || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
-  })();
-</script>
+<script src="theme.js"></script>
 <script defer>
-  document.getElementById('themeBtn').addEventListener('click', () => {
-    const root = document.documentElement;
-    const next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
-    localStorage.setItem('uq-theme', next);
-    root.setAttribute('data-theme', next);
-  });
   const drawer = document.getElementById('drawer');
   const scrim = document.getElementById('scrim');
   const setDrawer = open => {
@@ -174,7 +159,6 @@
   scrim.addEventListener('click', () => setDrawer(false));
   document.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
   drawer.querySelectorAll('a').forEach(a => a.addEventListener('click', () => setDrawer(false)));
-  document.getElementById('themeBtnMobile').addEventListener('click', () => document.getElementById('themeBtn').click());
 </script>
 </head>
 <body>
@@ -184,12 +168,9 @@
     <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
     <div class="nav-links">
       <a href="./#stage">UQ Stage</a>
-      <a href="./#features">Features</a>
-      <a href="uq.html">How UQ works</a>
-      <a href="./#about">About</a>
-      <a href="./#faq">FAQ</a>
-      <a href="support.html">Support</a>
+      <a href="uq.html">How it works</a>
       <a href="/uq/docs/">Docs</a>
+      <a href="support.html">Support</a>
       <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode"><i class="bi bi-moon-fill"></i></button>
       <a class="btn btn-primary" href="./#download">Download</a>
       <button class="burger" id="burger" aria-label="Open menu" title="Menu"><i class="bi bi-list"></i></button>
