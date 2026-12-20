@@ -367,17 +367,21 @@ export default function Jukebox({ songs, onExit }: Props) {
               type="button"
               className={`jb3-record${current?.id === s.id ? ' playing' : ''}`}
               draggable
-              title={`${s.artist} — ${s.title}`}
+              title={`${s.artist} — ${s.title} · click to play · drag onto the jukebox`}
               onDragStart={e => e.dataTransfer.setData('text/uq-song', s.id)}
               onClick={() => playSong(s)}
               onContextMenu={e => { e.preventDefault(); enqueue(s); }}
             >
-              <span className="jb3-record-vinyl">
-                <span className="jb3-record-label" style={s.cover ? { backgroundImage: `url(${mediaUrl(s.id, 'cover')})` } : undefined}>
+              {/* the vinyl slides out of its sleeve on hover — and keeps spinning while it plays */}
+              <span className="jb3-disc"><span className="jb3-disc-in">
+                <span className="jb3-disc-label" style={s.cover ? { backgroundImage: `url(${mediaUrl(s.id, 'cover')})` } : undefined}>
                   {!s.cover && <i className="bi bi-music-note" />}
                 </span>
+              </span></span>
+              <span className="jb3-sleeve">
+                {s.cover ? <img src={mediaUrl(s.id, 'cover')} alt="" loading="lazy" /> : <i className="bi bi-disc" />}
               </span>
-              <span className="jb3-record-meta">
+              <span className="jb3-sleeve-meta">
                 <strong>{s.title}</strong>
                 <span>{s.artist}</span>
               </span>

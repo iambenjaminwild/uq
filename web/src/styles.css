@@ -11023,21 +11023,52 @@ html.a11y-contrast .stage-mo-label span {
 .jb3-drawer-head { padding: 16px 14px 10px; display: flex; flex-direction: column; gap: 8px; color: #f3e6cf; }
 .jb3-search { padding: 9px 12px; border-radius: 10px; font-size: .9rem; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.08); color: #fff; outline: none; }
 .jb3-search:focus { border-color: #ffb547; }
-.jb3-drawer-grid { flex: 1; overflow-y: auto; padding: 6px 12px 16px; display: flex; flex-direction: column; gap: 8px; }
-.jb3-record {
-  display: flex; align-items: center; gap: 10px; text-align: left; cursor: grab; color: #f3e6cf;
-  background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.08); border-radius: 12px; padding: 7px 10px;
-  transition: border-color .15s, background .15s;
+.jb3-drawer-grid { flex: 1; overflow-y: auto; padding: 10px 14px 20px; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 18px 12px; align-content: start; }
+/* each song is a sleeve on the shelf — the vinyl peeks out and slides further on hover */
+.jb3-record { position: relative; display: block; aspect-ratio: 1 / 1.28; background: none; border: 0; padding: 0; cursor: pointer; z-index: 0; text-align: left; }
+.jb3-record:hover, .jb3-record.playing { z-index: 4; }
+.jb3-record .jb3-sleeve {
+  position: absolute; left: 0; top: 0; width: 82%; aspect-ratio: 1; z-index: 2;
+  border-radius: 3px; overflow: hidden; display: grid; place-items: center;
+  background: linear-gradient(135deg, #3d1520, #22101a); color: rgba(255,181,71,.5); font-size: 1.4rem;
+  box-shadow: 0 3px 10px rgba(0,0,0,.55);
 }
-.jb3-record:hover { border-color: rgba(255,181,71,.55); background: rgba(255,181,71,.08); }
-.jb3-record.playing { border-color: #ffb547; box-shadow: 0 0 0 1px #ffb547, 0 0 22px rgba(255,181,71,.22); }
-.jb3-record-vinyl { position: relative; width: 46px; height: 46px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 2px 8px rgba(0,0,0,.6); background: repeating-radial-gradient(circle at 50% 50%, #17171c 0 1.5px, #0b0b0e 1.5px 3px); }
-.jb3-record.playing .jb3-record-vinyl { animation: jb3spin 2.4s linear infinite; }
-.jb3-record-label { position: absolute; inset: 12px; border-radius: 50%; overflow: hidden; background: linear-gradient(140deg, #ff5a7a, #c8382b); background-size: cover; background-position: center; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 10px; }
-.jb3-record-meta { min-width: 0; display: flex; flex-direction: column; }
-.jb3-record-meta strong { font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.jb3-record-meta span { font-size: .72rem; color: #b89f86; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.jb3-record-queued { margin-left: auto; color: #ffb547; flex-shrink: 0; }
+.jb3-record .jb3-sleeve img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.jb3-record .jb3-sleeve::before { /* ring wear from the disc inside */
+  content: ''; position: absolute; left: 6%; top: 6%; width: 88%; aspect-ratio: 1; border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.06), inset 0 0 0 1px rgba(0,0,0,.08);
+}
+.jb3-record .jb3-sleeve::after { content: ''; position: absolute; inset: 0; box-shadow: inset 1px 1px 0 rgba(255,255,255,.4), inset -1px -1px 0 rgba(0,0,0,.28), inset 0 0 20px rgba(0,0,0,.12); }
+.jb3-record .jb3-disc {
+  position: absolute; top: 5%; left: 14%; width: 82%; aspect-ratio: 1; z-index: 1; cursor: grab;
+  transition: transform .34s cubic-bezier(.3,.8,.4,1); filter: drop-shadow(0 2px 6px rgba(0,0,0,.65));
+}
+.jb3-record .jb3-disc-in { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; background: #070708; box-shadow: 0 0 0 1px rgba(255,255,255,.14) inset; }
+.jb3-record .jb3-disc-in::before { /* grooves */
+  content: ''; position: absolute; inset: 5px; border-radius: 50%;
+  background: repeating-radial-gradient(circle at 50% 50%, rgba(255,255,255,.06) 0 1px, transparent 1px 3.5px);
+}
+.jb3-record .jb3-disc-in::after { /* raking light */
+  content: ''; position: absolute; inset: 5px; border-radius: 50%;
+  background: conic-gradient(from 18deg, transparent 0deg, rgba(255,255,255,.32) 22deg, transparent 52deg, transparent 180deg, rgba(255,255,255,.2) 205deg, transparent 235deg);
+}
+.jb3-record .jb3-disc-label {
+  position: absolute; inset: 32%; border-radius: 50%; z-index: 2; overflow: hidden;
+  background: linear-gradient(140deg, #ff5a7a, #c8382b); background-size: cover; background-position: center;
+  display: grid; place-items: center; color: #fff; font-size: 10px;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.25);
+}
+.jb3-record .jb3-disc-label::after { content: ''; position: absolute; left: 50%; top: 50%; width: 12%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: #d8d3c8; box-shadow: inset 0 1px 2px rgba(0,0,0,.75); }
+.jb3-record:hover .jb3-disc, .jb3-record.playing .jb3-disc { transform: translateX(38%); }
+.jb3-record.playing .jb3-disc-in { animation: jb3spin 2.4s linear infinite; }
+.jb3-record .jb3-sleeve-meta { position: absolute; left: 0; right: 4px; bottom: 0; display: flex; flex-direction: column; gap: 1px; }
+.jb3-record .jb3-sleeve-meta strong { font-size: .7rem; color: #f3e6cf; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jb3-record .jb3-sleeve-meta span { font-size: .62rem; color: #b89f86; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jb3-record-queued {
+  position: absolute; top: 4px; right: 20%; z-index: 5; width: 20px; height: 20px;
+  display: grid; place-items: center; border-radius: 50%; font-size: .68rem;
+  color: #ffb547; background: rgba(0,0,0,.6); border: 1px solid rgba(255,181,71,.5);
+}
 
 @media (max-width: 980px) {
   .jb3-root { flex-direction: column; }
@@ -11058,7 +11089,7 @@ html.a11y-contrast .stage-mo-label span {
 .stage-menu-card.jukebox:hover { border-color: rgba(255,181,71,.95); }
 .stage-light .stage-menu-card.jukebox { background: linear-gradient(135deg, rgba(255,90,122,.18), rgba(200,56,43,.14)); }
 @media (prefers-reduced-motion: reduce) {
-  .jb3-disc.spin, .jb3-record.playing .jb3-record-vinyl { animation: none; }
+  .jb3-disc.spin, .jb3-record.playing .jb3-disc-in { animation: none; }
   .jb3-arch { animation: none; }
   .jb3-rec, .jb3-arm, .jb3-drawer { transition-duration: .01s !important; }
 }
