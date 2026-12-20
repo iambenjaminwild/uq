@@ -41,12 +41,25 @@ Guests scan the TV's QR code or open `/#play` and enter the room code. The phone
 2. **Choose Play Style**:
    - **Sing Now** — Full UQ Stage party experience with phones joining via QR code / room code for wireless mics, song browsing, UQ Queue access, voting, and audience twists.
    - **Manual Mode** — Plugged-in USB microphones only, no phones required! Opens a confirm-setup screen starting with **one singer** — tap **Add another singer** to grow up to **4 USB mic slots** (or remove extras). If no USB mic is plugged in a **"No USB microphone detected"** notice shows, and plugging one in hot-detects it instantly. Then jumps straight into Mode & Song Select.
+   - **Jukebox** — the no-mics listening mode; see [Jukebox Mode](#jukebox-mode) below.
    - **Stage Settings** — Clean grouped modal (**Host**, **Party**, **Display**, **Audio**, **Advanced**) to configure Tony Treble, Opening Intro Video, Streamer Mode, Game Mode Voting, Party Awards, Audience Twists, USB Mic Monitoring, Song Select Audio Previews, and the **5-Second TV Calibration Wizard**.
    - **Leave the Stage** — Closes the active stage session and returns to UltraQueue.
 3. **Join from Phones** — Guests scan the QR code on the TV or tap the prominent **LIVE STAGE** banner in UltraQueue, pick their name, colour, **emoji avatar or uploaded photo**, and microphone mode:
    - **Phone Mic** — Sing directly into your phone! Includes an iOS-boosted vocal conditioning chain (High-Pass filter + Gain boost + Compressor), live Mic Boost / Noise Gate / Latency sliders, and a live Flat / On-Pitch / Sharp guide.
    - **TV Mic 1–4** — Use USB microphones or a **SingStar stereo L+R adapter** plugged into the TV/PC. Picking a TV mic slot on your phone **pauses whatever the stage is doing** (even mid-song) and pops the mic-assignment screen on the TV so the host can hand you the right mic. Plugging in a USB mic automatically surfaces the setup drawer, with **Live Monitor** and **Play Test Feedback** (also triggerable right from a player's phone). Each slot can be removed straight from its lobby card.
    - **Audience** — Join without a microphone to vote in Mode/Song Battles, cheer with floating emoji reactions, trigger optional **Live Audience Party Twists**, and follow synced lyrics and scores live.
+
+---
+
+## Jukebox Mode
+
+No mics, no scores — a late-'50s jukebox rendered in CSS 3D that turns the whole song library into a listening machine. Open it from the **Jukebox** card on the main menu (right column, under Hall of Fame).
+
+- **Pick a record** — the ten songs at the top of the catalogue stand behind the glass as real records. Click one and it slides out of the row onto the tilted deck, the tonearm swings in, and it spins with its album cover as the label while the song plays through the TV.
+- **The catalogue drawer** — *Browse the catalogue* opens a vinyl shelf of every playable song with search. Sleeves stand with their vinyl peeking out; hover slides the disc further out, and the playing record keeps spinning.
+- **Three ways to pick** — click to play instantly, **right-click to queue** (the "Up next" rail shows what's coming), or **drag a sleeve/disc onto the jukebox** itself.
+- **COIN drop** picks a random record with a coin-drop animation; **REJECT** lifts the needle and sends the record home; shuffle + skip live in the transport under the Now Playing card.
+- When a song ends the next queued (or next-alphabetical / random when shuffling) record loads itself — the jukebox keeps spinning until you leave.
 
 ---
 
