@@ -224,6 +224,15 @@
   }
   .badge b { color: var(--text); font-weight: 700; }
 
+  /* kinetic word cycler (animata-style build) */
+  .kin-wrap { position: relative; height: 30px; margin-top: 18px; }
+  .kin-line { position: relative; width: 100%; height: 100%; }
+  .kin-word {
+    position: absolute; left: 50%; top: 50%; white-space: nowrap;
+    font-size: 14px; font-weight: 700; letter-spacing: .04em; color: var(--accent);
+    will-change: transform, opacity, filter; backface-visibility: hidden;
+  }
+
   /* reveal */
   .reveal { opacity: 0; transform: translateY(18px); transition: opacity .5s ease, transform .5s ease; }
   .reveal.on { opacity: 1; transform: none; }
@@ -579,6 +588,7 @@
       <a href="uq.html">How UQ works</a>
       <a href="#about">About</a>
       <a href="#faq">FAQ</a>
+      <a href="support.html">Support</a>
       <a href="/uq/docs/">Docs</a>
       <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode"><i class="bi bi-moon-fill"></i></button>
       <a class="btn btn-primary" href="#download">Download</a>
@@ -598,6 +608,7 @@
     <a href="uq.html"><i class="bi bi-cpu"></i>How UQ works</a>
     <a href="#about"><i class="bi bi-info-circle"></i>About</a>
     <a href="#faq"><i class="bi bi-question-circle"></i>FAQ</a>
+    <a href="support.html"><i class="bi bi-life-preserver"></i>Support</a>
     <a href="#download"><i class="bi bi-download"></i>Download</a>
     <a href="/uq/docs/"><i class="bi bi-book"></i>Documentation</a>
     <a href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>GitHub</a>
@@ -631,6 +642,7 @@
       <span class="gh-burst" id="ghBurst"><i class="bi bi-star-fill gh-ic"></i></span>
       <span class="gh-count loading" id="ghCount">–</span>
     </a>
+    <div class="kin-wrap" aria-hidden="true"><div id="kinLine"></div></div>
   </div>
 </header>
 
@@ -1055,6 +1067,7 @@
 })();
 </script>
 <script src="sliced-waves.js"></script>
+<script src="kinetic.js"></script>
 <script>
 (function () {
   const root = document.documentElement;
@@ -1149,6 +1162,13 @@ const io = new IntersectionObserver(es => {
   es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('on'); io.unobserve(e.target); } });
 }, { threshold: 0.08 });
 document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+
+mountKinetic(document.getElementById('kinLine'), [
+  ['scan', 'the', 'code'],
+  ['pick', 'your', 'song'],
+  ['battle', 'a', 'duet'],
+  ['crown', 'a', 'champion'],
+], { holdMs: 1800 });
 
 // faq accordion — one open at a time
 document.querySelectorAll('.faq-item').forEach(item => {

@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UQ Support — quick answers &amp; troubleshooting</title>
+<meta name="description" content="Quick answers for common UltraQueue questions — joining the room, songs, phone mics, the desktop app, online join and where to report bugs.">
+<link rel="canonical" href="https://iambenjaminwild.github.io/uq/support.html">
+<meta name="theme-color" content="#0c0913" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#faf8fe" media="(prefers-color-scheme: light)">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+<style>
+  :root {
+    --bg: #0c0913; --bg-2: #130f1f; --card: #181126; --card-2: #201637;
+    --line: #2d2249; --text: #f4f0fd; --muted: #a99ecb;
+    --accent: #ed29b5; --accent-2: #7100e8; --good: #34d399;
+    --nav-bg: rgba(12,9,19,.72); --shadow: 0 18px 50px rgba(0,0,0,.45);
+    --glow: rgba(237,41,181,.16); --glow-2: rgba(122,0,232,.19);
+    --code-bg: #150f20; color-scheme: dark;
+  }
+  [data-theme="light"] {
+    --bg: #faf8fe; --bg-2: #f1edfc; --card: #ffffff; --card-2: #f3eefb;
+    --line: #e2d9f2; --text: #171021; --muted: #5e547d;
+    --nav-bg: rgba(250,248,254,.72); --shadow: 0 18px 45px rgba(60,30,110,.14);
+    --glow: rgba(237,41,181,.09); --glow-2: rgba(122,0,232,.12);
+    --code-bg: #f3eefb; color-scheme: light;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
+         background: var(--bg); color: var(--text); line-height: 1.6; }
+  a { color: var(--accent); }
+  code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px;
+         padding: 1px 6px; font-size: .88em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
+  .site-nav { position: sticky; top: 0; z-index: 50;
+              background: var(--nav-bg); backdrop-filter: blur(14px);
+              border-bottom: 1px solid var(--line); }
+  .site-nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 62px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; text-decoration: none; color: var(--text); }
+  .brand .brand-mark {
+    font-weight: 900; font-size: 16px; letter-spacing: .04em; line-height: 1;
+    padding: 7px 12px; color: #fff;
+    background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%);
+    clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
+  }
+  .brand .brand-name { font-weight: 800; letter-spacing: -.01em; }
+  .nav-links { display: flex; gap: 18px; align-items: center; }
+  .nav-links a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; transition: color .15s; }
+  .nav-links a:hover { color: var(--text); }
+  .nav-links a.btn-primary { color: #fff; }
+  .theme-btn, .burger {
+    display: grid; place-items: center; width: 36px; height: 36px;
+    border: 1px solid var(--line); border-radius: 10px; background: transparent;
+    color: var(--muted); font-size: 16px; cursor: pointer;
+    transition: color .15s, border-color .15s;
+  }
+  .burger { font-size: 19px; }
+  .theme-btn:hover, .burger:hover { color: var(--text); border-color: var(--accent); }
+  .scrim {
+    position: fixed; inset: 0; z-index: 90;
+    background: rgba(10,6,18,.55);
+    opacity: 0; pointer-events: none; transition: opacity .25s;
+  }
+  .scrim.open { opacity: 1; pointer-events: auto; }
+  .drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: 100;
+    width: min(320px, 84vw);
+    background: linear-gradient(165deg, var(--accent) 0%, var(--accent-2) 100%);
+    transform: translateX(105%);
+    transition: transform .32s cubic-bezier(.32,.72,.28,1);
+    padding: 26px 28px 30px;
+    box-shadow: -18px 0 50px rgba(0,0,0,.35);
+    display: flex; flex-direction: column;
+  }
+  .drawer.open { transform: translateX(0); }
+  .drawer .d-head { display: flex; justify-content: flex-end; margin-bottom: 20px; }
+  .drawer .d-close {
+    background: rgba(255,255,255,.15); border: none; color: #fff;
+    width: 36px; height: 36px; border-radius: 10px; font-size: 17px;
+    display: grid; place-items: center; cursor: pointer;
+  }
+  .drawer nav.d-links { display: flex; flex-direction: column; }
+  .drawer a, .drawer .d-theme {
+    display: flex; align-items: center; gap: 12px;
+    color: #fff; text-decoration: none; background: none; border: none; font: inherit;
+    font-size: 19px; font-weight: 700; padding: 11px 0;
+    opacity: .93; transition: opacity .15s, padding-left .15s;
+    cursor: pointer; text-align: left;
+  }
+  .drawer a i, .drawer .d-theme i { font-size: 16px; opacity: .85; }
+  .drawer a:hover, .drawer .d-theme:hover { opacity: 1; padding-left: 6px; }
+  .drawer .d-foot { margin-top: auto; font-size: 12.5px; color: rgba(255,255,255,.75); }
+  .drawer .d-foot a { font-size: 12.5px; font-weight: 600; padding: 2px 0; }
+
+  .eyebrow { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .14em;
+             text-transform: uppercase; color: var(--accent); margin-bottom: 10px; }
+  .grad { background: linear-gradient(90deg, #ed29b5, #8b5cf6);
+          -webkit-background-clip: text; background-clip: text; color: transparent; }
+  header.hero { padding: 72px 0 30px; text-align: center; }
+  header.hero h1 { font-size: clamp(30px, 4.6vw, 48px); line-height: 1.08; letter-spacing: -.02em; }
+  header.hero .sub { color: var(--muted); font-size: 17px; max-width: 640px; margin: 14px auto 0; }
+
+  /* kinetic word cycler under the header */
+  .kin-wrap { position: relative; height: 40px; margin-top: 18px; }
+  .kin-line { position: relative; width: 100%; height: 100%; }
+  .kin-word {
+    position: absolute; left: 50%; top: 50%; white-space: nowrap;
+    font-size: 15px; font-weight: 700; color: var(--accent);
+    will-change: transform, opacity, filter; backface-visibility: hidden;
+  }
+  .kin-tag { font-size: 12px; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; margin-top: 4px; }
+
+  section { padding: 44px 0; }
+  h2 { font-size: clamp(22px, 3vw, 30px); letter-spacing: -.01em; margin-bottom: 8px; }
+
+  /* flip cards — animata-style 3D flip; hover on desktop, tap on touch */
+  .flip-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; margin-top: 26px; }
+  .flip { perspective: 1000px; height: 240px; }
+  .flip-inner {
+    position: relative; width: 100%; height: 100%;
+    transition: transform .5s cubic-bezier(.2,.8,.2,1); transform-style: preserve-3d;
+    will-change: transform;
+  }
+  .flip:hover .flip-inner, .flip.flipped .flip-inner, .flip:focus-within .flip-inner { transform: rotateY(180deg); }
+  .flip-face {
+    position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+    border-radius: 18px; border: 1px solid var(--line); padding: 24px 22px;
+    display: flex; flex-direction: column;
+  }
+  .flip-front { background: var(--card); }
+  .flip-front .fic {
+    width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center;
+    font-size: 21px; color: #fff; margin-bottom: auto;
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+    box-shadow: 0 6px 18px var(--glow-2);
+  }
+  .flip-front h3 { font-size: 17px; margin: 14px 0 6px; }
+  .flip-front p { font-size: 13px; color: var(--muted); }
+  .flip-front .flip-hint { margin-top: 14px; font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .flip-front .flip-hint i { font-size: 12px; }
+  .flip-back { background: linear-gradient(150deg, var(--card-2), var(--card)); transform: rotateY(180deg); }
+  .flip-back p { font-size: 13.5px; color: var(--text); line-height: 1.6; margin-bottom: 10px; }
+  .flip-back .b-link { margin-top: auto; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+  .flip-back .b-link i { font-size: 11px; transition: transform .15s; }
+  .flip-back .b-link:hover i { transform: translateX(3px); }
+  @media (prefers-reduced-motion: reduce) { .flip-inner { transition: none; } }
+
+  /* still stuck CTA */
+  .stuck {
+    margin-top: 30px; border: 1px solid rgba(168,85,247,.42); border-radius: 20px; padding: 30px;
+    background: linear-gradient(135deg, rgba(168,85,247,.14), rgba(236,72,153,.10) 55%, var(--card));
+    display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: center;
+  }
+  .stuck h3 { font-size: 20px; margin-bottom: 8px; }
+  .stuck p { font-size: 14.5px; color: var(--muted); }
+  .stuck .dl-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  @media (max-width: 700px) { .stuck { grid-template-columns: 1fr; } }
+
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 10px;
+         font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer; border: 0; }
+  .btn-primary { background: linear-gradient(90deg, #ed29b5, #7c3aed); color: #fff; }
+  .btn-ghost { background: var(--card-2); color: var(--text); border: 1px solid var(--line); }
+
+  .note { margin-top: 18px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px;
+          background: var(--bg-2); color: var(--muted); font-size: 13.5px; }
+  .note i { color: var(--accent); margin-right: 6px; }
+
+  footer { border-top: 1px solid var(--line); margin-top: 40px; padding: 26px 0;
+           color: var(--muted); font-size: 13px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+  footer a, footer button.flink { color: var(--muted); text-decoration: none; margin-left: 14px; background: none; border: 0; font: inherit; cursor: pointer; padding: 0; }
+  footer a:hover, footer button.flink:hover { color: var(--text); }
+
+  /* cookie consent — ported from the uq-play controller */
+  .cookie-banner {
+    position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+    width: min(560px, calc(100vw - 24px));
+    background: var(--card); color: var(--text);
+    border: 1px solid var(--line); border-radius: 14px;
+    padding: 14px 16px; z-index: 60;
+    box-shadow: var(--shadow), 0 12px 40px var(--glow-2);
+  }
+  .cookie-banner p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
+  .cookie-banner p strong { color: var(--text); }
+  .cookie-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .cookie-actions .btn {
+    min-height: 40px; padding: 9px 14px; font-size: 12.5px; flex: 1 1 auto;
+    border: 0; border-radius: 9px; cursor: pointer; font-weight: 600;
+    background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%); color: #fff;
+  }
+  .cookie-actions .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  .cookie-modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55);
+    display: flex; align-items: center; justify-content: center; z-index: 70;
+  }
+  .cookie-modal {
+    width: min(480px, calc(100vw - 32px));
+    background: var(--card); color: var(--text);
+    border: 1px solid var(--line); border-radius: 14px;
+    padding: 20px; box-shadow: var(--shadow), 0 18px 60px var(--glow-2);
+  }
+  .cookie-modal h3 { margin: 0 0 14px; }
+  .cookie-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 14px; padding: 10px 0; border-top: 1px solid var(--line);
+  }
+  .cookie-row p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  .cookie-state {
+    font-size: 11.5px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.05em; padding: 4px 10px; border-radius: 20px;
+    background: var(--card-2); color: var(--muted); white-space: nowrap;
+  }
+  .cookie-state.on { background: linear-gradient(110deg, var(--accent), var(--accent-2)); color: #fff; }
+  .cookie-modal .cookie-actions { margin-top: 16px; }
+  [hidden] { display: none !important; }
+
+  @media (max-width: 760px) {
+    .nav-links a:not(.btn) { display: none; }
+    .nav-links .theme-btn { display: none; }
+    .flip { height: 260px; }
+  }
+</style>
+<script>
+  (() => {
+    const root = document.documentElement;
+    const saved = localStorage.getItem('uq-theme');
+    const apply = t => { root.setAttribute('data-theme', t);
+      document.querySelectorAll('#themeBtn i').forEach(i =>
+        i.className = t === 'light' ? 'bi bi-sun-fill' : 'bi bi-moon-fill'); };
+    apply(saved || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
+  })();
+</script>
+<script defer src="kinetic.js"></script>
+<script defer>
+  document.getElementById('themeBtn').addEventListener('click', () => {
+    const root = document.documentElement;
+    const next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+    localStorage.setItem('uq-theme', next);
+    root.setAttribute('data-theme', next);
+  });
+  const drawer = document.getElementById('drawer');
+  const scrim = document.getElementById('scrim');
+  const setDrawer = open => {
+    drawer.classList.toggle('open', open);
+    scrim.classList.toggle('open', open);
+    drawer.setAttribute('aria-hidden', String(!open));
+  };
+  document.getElementById('burger').addEventListener('click', () => setDrawer(true));
+  document.getElementById('drawerClose').addEventListener('click', () => setDrawer(false));
+  scrim.addEventListener('click', () => setDrawer(false));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
+  drawer.querySelectorAll('a').forEach(a => a.addEventListener('click', () => setDrawer(false)));
+  document.getElementById('themeBtnMobile').addEventListener('click', () => document.getElementById('themeBtn').click());
+
+  // kinetic cycler under the header
+  mountKinetic(document.getElementById('kinLine'), [
+    ['can\'t', 'join', 'the', 'room?'],
+    ['songs', 'not', 'showing?'],
+    ['mic', 'sounds', 'delayed?'],
+    ['online', 'join', 'questions?'],
+  ]);
+
+  // flip cards: tap toggles on touch devices (hover covers desktop)
+  document.querySelectorAll('.flip').forEach(card => {
+    card.addEventListener('click', e => {
+      if (e.target.closest('a')) return;
+      card.classList.toggle('flipped');
+    });
+  });
+</script>
+</head>
+<body>
+
+<nav class="site-nav">
+  <div class="wrap">
+    <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
+    <div class="nav-links">
+      <a href="./#stage">UQ Stage</a>
+      <a href="./#features">Features</a>
+      <a href="uq.html">How UQ works</a>
+      <a href="./#about">About</a>
+      <a href="./#faq">FAQ</a>
+      <a href="/uq/docs/">Docs</a>
+      <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode"><i class="bi bi-moon-fill"></i></button>
+      <a class="btn btn-primary" href="./#download">Download</a>
+      <button class="burger" id="burger" aria-label="Open menu" title="Menu"><i class="bi bi-list"></i></button>
+    </div>
+  </div>
+</nav>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="d-head">
+    <button class="d-close" id="drawerClose" aria-label="Close menu"><i class="bi bi-x-lg"></i></button>
+  </div>
+  <nav class="d-links">
+    <a href="./#stage"><i class="bi bi-tv"></i>UQ Stage</a>
+    <a href="./#features"><i class="bi bi-grid"></i>Features</a>
+    <a href="uq.html"><i class="bi bi-cpu"></i>How UQ works</a>
+    <a href="./#about"><i class="bi bi-info-circle"></i>About</a>
+    <a href="./#faq"><i class="bi bi-question-circle"></i>FAQ</a>
+    <a href="./#download"><i class="bi bi-download"></i>Download</a>
+    <a href="/uq/docs/"><i class="bi bi-book"></i>Documentation</a>
+    <a href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>GitHub</a>
+    <a href="https://github.com/iambenjaminwild/uq/releases"><i class="bi bi-tag"></i>Releases</a>
+    <button class="d-theme" id="themeBtnMobile" aria-label="Toggle dark / light mode"><i class="bi bi-moon-fill"></i><span>Dark mode</span></button>
+  </nav>
+  <div class="d-foot">UltraQueue · MIT licensed</div>
+</aside>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="eyebrow">Support</span>
+    <h1>How can we <span class="grad">help?</span></h1>
+    <p class="sub">Quick answers to the questions that come up most — hover or tap a card to flip it. For deep dives, the <a href="/uq/docs/">docs</a> have the full detail.</p>
+    <div class="kin-wrap"><div id="kinLine"></div></div>
+    <div class="kin-tag">Common topics</div>
+  </div>
+</header>
+
+<section>
+  <div class="wrap">
+    <div class="flip-grid">
+
+      <div class="flip" tabindex="0">
+        <div class="flip-inner">
+          <div class="flip-face flip-front">
+            <span class="fic"><i class="bi bi-wifi-off"></i></span>
+            <h3>Guests can't join the room</h3>
+            <p>Phones can't reach the Stage or the code doesn't work.</p>
+            <span class="flip-hint"><i class="bi bi-arrow-repeat"></i>Flip for fixes</span>
+          </div>
+          <div class="flip-face flip-back">
+            <p>Phones must be on the <strong>same Wi-Fi</strong> as the host — scan the TV's QR or type the 4-letter code on the join page. On Windows, allow the firewall prompt during install. Remote friends need <strong>online join</strong> enabled (Settings → Online join).</p>
+            <a class="b-link" href="/uq/docs/guide/online-join/">Online join guide <i class="bi bi-arrow-right"></i></a>
+          </div>
+        </div>
+      </div>
+
+      <div class="flip" tabindex="0">
+        <div class="flip-inner">
+          <div class="flip-face flip-front">
+            <span class="fic"><i class="bi bi-music-note-list"></i></span>
+            <h3>Songs aren't showing up</h3>
+            <p>Your library looks empty or a song is missing.</p>
+            <span class="flip-hint"><i class="bi bi-arrow-repeat"></i>Flip for fixes</span>
+          </div>
+          <div class="flip-face flip-back">
+            <p>UQ reads UltraStar-format folders: <code>songs/&lt;Song&gt;/song.txt</code> + audio. Check the folder layout, then rescan the library. New songs can come straight from the built-in <strong>USDB browser</strong>.</p>
+            <a class="b-link" href="/uq/docs/">Open the docs <i class="bi bi-arrow-right"></i></a>
+          </div>
+        </div>
+      </div>
+
+      <div class="flip" tabindex="0">
+        <div class="flip-inner">
+          <div class="flip-face flip-front">
+            <span class="fic"><i class="bi bi-mic"></i></span>
+            <h3>Phone mic sounds delayed</h3>
+            <p>There's a lag between singing and what you hear.</p>
+            <span class="flip-hint"><i class="bi bi-arrow-repeat"></i>Flip for fixes</span>
+          </div>
+          <div class="flip-face flip-back">
+            <p>Run the <strong>5-second calibration</strong> in the lobby — it measures your phone's latency. Wired earbuds beat Bluetooth (which adds its own delay). For zero lag, use USB / SingStar mics instead.</p>
+            <a class="b-link" href="/uq/docs/guide/stage/">UQ Stage guide <i class="bi bi-arrow-right"></i></a>
+          </div>
+        </div>
+      </div>
+
+      <div class="flip" tabindex="0">
+        <div class="flip-inner">
+          <div class="flip-face flip-front">
+            <span class="fic"><i class="bi bi-display"></i></span>
+            <h3>UQ Stage desktop app</h3>
+            <p>Install, first-run setup and updates.</p>
+            <span class="flip-hint"><i class="bi bi-arrow-repeat"></i>Flip for fixes</span>
+          </div>
+          <div class="flip-face flip-back">
+            <p>The first-run wizard walks through song folders, your stage name and join mode (Offline / Online / Both). The app updates itself from GitHub releases — or use <strong>Stage menu → Check for updates</strong>.</p>
+            <a class="b-link" href="/uq/docs/DESKTOP/">Desktop docs <i class="bi bi-arrow-right"></i></a>
+          </div>
+        </div>
+      </div>
+
+      <div class="flip" tabindex="0">
+        <div class="flip-inner">
+          <div class="flip-face flip-front">
+            <span class="fic"><i class="bi bi-globe2"></i></span>
+            <h3>Online join &amp; the relay</h3>
+            <p>Playing with friends who aren't in the room.</p>
+            <span class="flip-hint"><i class="bi bi-arrow-repeat"></i>Flip for fixes</span>
+          </div>
+          <div class="flip-face flip-back">
+            <p>Online join is strictly <strong>opt-in</strong>: the host opens an outbound connection to the hosted relay — no ports to forward, and remote phones only ever see whitelisted requests, never your files. Pick "Online" or "Both" in the first-run wizard or Settings.</p>
+            <a class="b-link" href="/uq/docs/guide/online-join/">How the relay works <i class="bi bi-arrow-right"></i></a>
+          </div>
+        </div>
+      </div>
+
+      <div class="flip" tabindex="0">
+        <div class="flip-inner">
+          <div class="flip-face flip-front">
+            <span class="fic"><i class="bi bi-bug"></i></span>
+            <h3>Something's broken</h3>
+            <p>Crashes, weird behaviour, things that look wrong.</p>
+            <span class="flip-hint"><i class="bi bi-arrow-repeat"></i>Flip for fixes</span>
+          </div>
+          <div class="flip-face flip-back">
+            <p>Use <strong>Copy diagnostics</strong> — in the app menu, the TV's overflow menu, or the controller footer. It bundles version, state and log info (no secrets) you can paste straight into a bug report.</p>
+            <a class="b-link" href="https://github.com/iambenjaminwild/uq/issues">Report on GitHub <i class="bi bi-arrow-right"></i></a>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="stuck">
+      <div>
+        <h3>Still stuck?</h3>
+        <p>The docs cover everything in depth — setup, hosting, the API, the USDX bridge and more. Or file an issue and include your diagnostics copy.</p>
+      </div>
+      <div class="dl-btns">
+        <a class="btn btn-primary" href="/uq/docs/"><i class="bi bi-book"></i>Full documentation</a>
+        <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/issues"><i class="bi bi-github"></i>GitHub issues</a>
+      </div>
+    </div>
+
+    <div class="note">
+      <i class="bi bi-journal-code"></i> Quick links:
+      <a href="/uq/docs/guide/stage/">UQ Stage guide</a> ·
+      <a href="/uq/docs/guide/online-join/">Online join</a> ·
+      <a href="/uq/docs/DESKTOP/">Desktop app</a> ·
+      <a href="uq.html">How UQ works</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div>© 2026 <a href="https://github.com/iambenjaminwild" style="color:var(--text);text-decoration:none;font-weight:600">@iambenjaminwild</a> · MIT licensed</div>
+    <div>
+      <a href="./">Home</a>
+      <a href="/uq/docs/">Docs</a>
+      <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
+      <a href="https://github.com/iambenjaminwild/uq/releases/latest">Releases</a>
+      <button type="button" class="flink" id="cookiesLink">Cookies</button>
+    </div>
+  </div>
+</footer>
+
+<div class="cookie-banner" id="cookieBanner" role="dialog" aria-label="Cookie settings" hidden>
+  <p>
+    <strong>Cookies &amp; storage.</strong> This page stores your theme
+    preference in your browser so it sticks between visits. No trackers, no
+    ads, nothing leaves your device.
+  </p>
+  <div class="cookie-actions">
+    <button type="button" class="btn ghost" id="cookieSettingsBtn">Cookie settings</button>
+    <button type="button" class="btn ghost" id="cookieEssentialBtn">Essential only</button>
+    <button type="button" class="btn" id="cookieAcceptBtn">Accept all</button>
+  </div>
+</div>
+<div class="cookie-modal-backdrop" id="cookieModal" hidden>
+  <div class="cookie-modal" role="dialog" aria-modal="true" aria-label="Cookie settings">
+    <h3>Cookie settings</h3>
+    <div class="cookie-row">
+      <div>
+        <strong>Essential</strong>
+        <p>Theme preference (dark / light) remembered on this device.</p>
+      </div>
+      <span class="cookie-state on">Always on</span>
+    </div>
+    <div class="cookie-row">
+      <div>
+        <strong>Optional</strong>
+        <p>This page stores nothing else — no analytics, no trackers.</p>
+      </div>
+      <span class="cookie-state" id="cookieOptionalState">Off</span>
+    </div>
+    <div class="cookie-actions">
+      <button type="button" class="btn ghost" id="cookieModalEssential">Essential only</button>
+      <button type="button" class="btn" id="cookieModalAccept">Accept all</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const KEY = 'uq-consent';
+  const get = () => { const v = localStorage.getItem(KEY); return v === 'all' || v === 'essential' ? v : null; };
+  const banner = document.getElementById('cookieBanner');
+  const modal = document.getElementById('cookieModal');
+  const optState = document.getElementById('cookieOptionalState');
+  const refresh = () => {
+    optState.textContent = get() === 'all' ? 'On' : 'Off';
+    optState.classList.toggle('on', get() === 'all');
+  };
+  const choose = c => {
+    try { localStorage.setItem(KEY, c); } catch { /* private mode */ }
+    banner.hidden = true; modal.hidden = true; refresh();
+  };
+  const openSettings = () => { refresh(); modal.hidden = false; };
+  if (!get()) banner.hidden = false;
+  document.getElementById('cookieSettingsBtn').onclick = openSettings;
+  document.getElementById('cookieEssentialBtn').onclick = () => choose('essential');
+  document.getElementById('cookieAcceptBtn').onclick = () => choose('all');
+  document.getElementById('cookieModalEssential').onclick = () => choose('essential');
+  document.getElementById('cookieModalAccept').onclick = () => choose('all');
+  document.getElementById('cookiesLink').onclick = e => { e.preventDefault(); openSettings(); };
+  modal.onclick = e => { if (e.target === modal) modal.hidden = true; };
+})();
+</script>
+
+</body>
+</html>
