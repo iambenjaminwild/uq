@@ -44,6 +44,28 @@ let speakSeq = 0;
 let elevenLabsUnavailableUntil = 0;
 const blobCache = new Map<string, string>();
 
+/** No ElevenLabs key on the host — Tony switches to bundled "Player N" clips /
+ * the browser voice, so he never has to guess at real player names. */
+let keylessMode = false;
+export function isTonyKeyless() { return keylessMode; }
+
+let rosterLabels: { re: RegExp; label: string }[] = [];
+/** Give Tony the lobby roster so keyless mode can swap names for "Player N". */
+export function setTonyRoster(names: string[]) {
+  rosterLabels = names
+    .filter(n => typeof n === 'string' && n.trim())
+    .map((n, i) => ({
+      re: new RegExp(`\\b${n.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi'),
+      label: `Player ${i + 1}`,
+    }))
+    .sort((a, b) => b.re.source.length - a.re.source.length);
+}
+function substituteNames(text: string): string {
+  let out = text;
+  for (const { re, label } of rosterLabels) out = out.replace(re, label);
+  return out;
+}
+
 const recentByKey = new Map<string, number[]>();
 
 /** Pick a random line without repeating recent ones for the same category. */
@@ -116,7 +138,9 @@ function setTonySpeaking(v: boolean) {
 
 /** Warm the voice cache so a timed line starts on cue */
 export function prefetchTony(text: string) {
-  if (enabled && voiceOwner && voiceVolume > 0) void fetchElevenLabsAudio(text);
+  if (enabled && voiceOwner && voiceVolume > 0) {
+    void fetchElevenLabsAudio(keylessMode ? substituteNames(text) : text);
+  }
 }
 
 export function stopNarrator() {
@@ -203,9 +227,12 @@ async function fetchElevenLabsAudio(text: string): Promise<string | null> {
         if (attempt === 0) await new Promise(ok => setTimeout(ok, 800));
       }
       if (!res) return null;
+      const keyset = res.headers.get('x-uq-keyset');
+      if (keyset === '0') keylessMode = true;
+      else if (keyset === '1') keylessMode = false;
       if (res.status === 503) {
-        // No key configured yet — back off for 60s before re-checking
-        elevenLabsUnavailableUntil = Date.now() + 60_000;
+        // No key — the same route also serves bundled "Player N" clips, so keep
+        // asking rather than backing off (it's a cheap local file check).
         return null;
       }
       if (!res.ok) {
@@ -254,6 +281,7 @@ export function speakTony(
 ) {
   if (!text.trim()) return;
   if (songActiveFlag) return; // never talk over a song
+  if (keylessMode) text = substituteNames(text);
   if (captionsOn) {
     const words = text.trim().split(/\s+/).length;
     emitCaption({ text: text.trim(), ms: Math.max(2500, (words * 380) / voiceSpeed + 1200) });
@@ -285,7 +313,7 @@ export function speakTony(
         if (seq === speakSeq) speakBrowserFallback(text, mood, opts);
       });
     } else {
-      speakBrowserFallback(text, mood, opts);
+      speakBrowserFallback(keylessMode ? substituteNames(text) : text, mood, opts);
     }
   });
 }

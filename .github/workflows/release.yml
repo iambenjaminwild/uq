@@ -16,6 +16,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      UQ_PLAY_SYNC_TOKEN: ${{ secrets.UQ_PLAY_SYNC_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,3 +55,16 @@ jobs:
           # dispatch the asset builders explicitly so APK + patched USDX attach
           gh workflow run android.yml -f tag="$TAG" || true
           gh workflow run usdx-patched.yml -f tag="$TAG" || true
+
+      # Instant nudge for uq-play's sync-uq.yml — needs a PAT secret
+      # (UQ_PLAY_SYNC_TOKEN) with contents+PRs write on uq-play. Without it the
+      # scheduled poll still picks the release up within ~6h.
+      - name: Nudge uq-play to resync
+        if: ${{ env.UQ_PLAY_SYNC_TOKEN != '' }}
+        env:
+          GH_TOKEN: ${{ env.UQ_PLAY_SYNC_TOKEN }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          gh api repos/iambenjaminwild/uq-play/dispatches \
+            -f event_type=uq-release \
+            -F client_payload[tag]="$TAG"

@@ -8,7 +8,7 @@
 <link rel="canonical" href="https://iambenjaminwild.github.io/uq/uq.html">
 <meta name="theme-color" content="#0c0913" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#faf8fe" media="(prefers-color-scheme: light)">
-<link rel="icon" type="image/png" href="logo.png">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 <style>
   :root {
@@ -31,18 +31,72 @@
   a { color: var(--accent); }
   code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px;
          padding: 1px 6px; font-size: .88em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
-  .site-nav { position: sticky; top: 0; z-index: 50; display: flex; align-items: center;
-              justify-content: space-between; padding: 14px 24px;
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
+  .site-nav { position: sticky; top: 0; z-index: 50;
               background: var(--nav-bg); backdrop-filter: blur(14px);
               border-bottom: 1px solid var(--line); }
-  .site-nav .brand { font-weight: 800; font-size: 18px; color: var(--text); text-decoration: none; }
-  .site-nav .brand b { color: var(--accent); }
+  .site-nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 62px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; text-decoration: none; color: var(--text); }
+  .brand .brand-mark {
+    font-weight: 900; font-size: 16px; letter-spacing: .04em; line-height: 1;
+    padding: 7px 12px; color: #fff;
+    background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%);
+    clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
+  }
+  .brand .brand-name { font-weight: 800; letter-spacing: -.01em; }
   .nav-links { display: flex; gap: 18px; align-items: center; }
-  .nav-links a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; }
+  .nav-links a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; transition: color .15s; }
   .nav-links a:hover { color: var(--text); }
-  .theme-btn { background: none; border: 1px solid var(--line); color: var(--muted);
-               border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 14px; }
+  .nav-links a.btn-primary { color: #fff; }
+  .theme-btn {
+    display: grid; place-items: center; width: 36px; height: 36px;
+    border: 1px solid var(--line); border-radius: 10px; background: transparent;
+    color: var(--muted); font-size: 16px; cursor: pointer;
+    transition: color .15s, border-color .15s;
+  }
+  .theme-btn:hover { color: var(--text); border-color: var(--accent); }
+  .burger {
+    display: grid; place-items: center; width: 36px; height: 36px;
+    border: 1px solid var(--line); border-radius: 10px; background: transparent;
+    color: var(--muted); font-size: 19px; line-height: 1; cursor: pointer;
+    transition: color .15s, border-color .15s;
+  }
+  .burger:hover { color: var(--text); border-color: var(--accent); }
+  .scrim {
+    position: fixed; inset: 0; z-index: 90;
+    background: rgba(10,6,18,.55);
+    opacity: 0; pointer-events: none; transition: opacity .25s;
+  }
+  .scrim.open { opacity: 1; pointer-events: auto; }
+  .drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: 100;
+    width: min(320px, 84vw);
+    background: linear-gradient(165deg, var(--accent) 0%, var(--accent-2) 100%);
+    transform: translateX(105%);
+    transition: transform .32s cubic-bezier(.32,.72,.28,1);
+    padding: 26px 28px 30px;
+    box-shadow: -18px 0 50px rgba(0,0,0,.35);
+    display: flex; flex-direction: column;
+  }
+  .drawer.open { transform: translateX(0); }
+  .drawer .d-head { display: flex; justify-content: flex-end; margin-bottom: 20px; }
+  .drawer .d-close {
+    background: rgba(255,255,255,.15); border: none; color: #fff;
+    width: 36px; height: 36px; border-radius: 10px; font-size: 17px;
+    display: grid; place-items: center; cursor: pointer;
+  }
+  .drawer nav.d-links { display: flex; flex-direction: column; }
+  .drawer a, .drawer .d-theme {
+    display: flex; align-items: center; gap: 12px;
+    color: #fff; text-decoration: none; background: none; border: none; font: inherit;
+    font-size: 19px; font-weight: 700; padding: 11px 0;
+    opacity: .93; transition: opacity .15s, padding-left .15s;
+    cursor: pointer; text-align: left;
+  }
+  .drawer a i, .drawer .d-theme i { font-size: 16px; opacity: .85; }
+  .drawer a:hover, .drawer .d-theme:hover { opacity: 1; padding-left: 6px; }
+  .drawer .d-foot { margin-top: auto; font-size: 12.5px; color: rgba(255,255,255,.75); }
+  .drawer .d-foot a { font-size: 12.5px; font-weight: 600; padding: 2px 0; }
   header.hero { padding: 72px 0 32px; }
   .eyebrow { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .14em;
              text-transform: uppercase; color: var(--accent); margin-bottom: 10px; }
@@ -88,6 +142,7 @@
     .flow { grid-template-columns: 1fr; }
     .flow .arrow { transform: rotate(90deg); }
     .nav-links a:not(.btn) { display: none; }
+    .nav-links .theme-btn { display: none; }
   }
 </style>
 <script>
@@ -107,20 +162,59 @@
     localStorage.setItem('uq-theme', next);
     root.setAttribute('data-theme', next);
   });
+  const drawer = document.getElementById('drawer');
+  const scrim = document.getElementById('scrim');
+  const setDrawer = open => {
+    drawer.classList.toggle('open', open);
+    scrim.classList.toggle('open', open);
+    drawer.setAttribute('aria-hidden', String(!open));
+  };
+  document.getElementById('burger').addEventListener('click', () => setDrawer(true));
+  document.getElementById('drawerClose').addEventListener('click', () => setDrawer(false));
+  scrim.addEventListener('click', () => setDrawer(false));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
+  drawer.querySelectorAll('a').forEach(a => a.addEventListener('click', () => setDrawer(false)));
+  document.getElementById('themeBtnMobile').addEventListener('click', () => document.getElementById('themeBtn').click());
 </script>
 </head>
 <body>
 
 <nav class="site-nav">
-  <a class="brand" href="./">Ultra<b>Queue</b></a>
-  <div class="nav-links">
-    <a href="./#stage">UQ Stage</a>
-    <a href="./#features">Features</a>
-    <a href="/uq/docs/">Docs</a>
-    <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
-    <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode"><i class="bi bi-moon-fill"></i></button>
+  <div class="wrap">
+    <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
+    <div class="nav-links">
+      <a href="./#stage">UQ Stage</a>
+      <a href="./#features">Features</a>
+      <a href="uq.html">How UQ works</a>
+      <a href="./#about">About</a>
+      <a href="./#faq">FAQ</a>
+      <a href="/uq/docs/">Docs</a>
+      <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode"><i class="bi bi-moon-fill"></i></button>
+      <a class="btn btn-primary" href="./#download">Download</a>
+      <button class="burger" id="burger" aria-label="Open menu" title="Menu"><i class="bi bi-list"></i></button>
+    </div>
   </div>
 </nav>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="d-head">
+    <button class="d-close" id="drawerClose" aria-label="Close menu"><i class="bi bi-x-lg"></i></button>
+  </div>
+  <nav class="d-links">
+    <a href="./#stage"><i class="bi bi-tv"></i>UQ Stage</a>
+    <a href="./#features"><i class="bi bi-grid"></i>Features</a>
+    <a href="uq.html"><i class="bi bi-cpu"></i>How UQ works</a>
+    <a href="./#about"><i class="bi bi-info-circle"></i>About</a>
+    <a href="./#faq"><i class="bi bi-question-circle"></i>FAQ</a>
+    <a href="./#download"><i class="bi bi-download"></i>Download</a>
+    <a href="/uq/docs/"><i class="bi bi-book"></i>Documentation</a>
+    <a href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>GitHub</a>
+    <a href="https://github.com/iambenjaminwild/uq/releases"><i class="bi bi-tag"></i>Releases</a>
+    <button class="d-theme" id="themeBtnMobile" aria-label="Toggle dark / light mode"><i class="bi bi-moon-fill"></i><span>Dark mode</span></button>
+  </nav>
+  <div class="d-foot">UltraQueue · MIT licensed</div>
+</aside>
 
 <header class="hero">
   <div class="wrap">

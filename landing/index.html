@@ -233,7 +233,7 @@
   }
 
   /* sections */
-  section { padding: 68px 0; }
+  section { padding: 84px 0; }
   .section-head { text-align: center; max-width: 660px; margin: 0 auto 46px; }
   .section-head h2 { font-size: clamp(26px, 3.4vw, 34px); font-weight: 800; letter-spacing: -0.015em; }
   .section-head p { color: var(--muted); margin-top: 12px; }
@@ -337,6 +337,153 @@
     font-size: 12.5px; font-weight: 600; color: var(--muted); background: var(--card);
   }
   footer .ver i { color: var(--accent); }
+  footer button.flink {
+    background: none; border: 0; color: var(--muted); font: inherit;
+    cursor: pointer; margin-left: 18px; padding: 0;
+  }
+  footer button.flink:hover { color: var(--text); }
+
+  /* about — built on / works with */
+  .about-card {
+    display: grid; grid-template-columns: 340px 1fr; gap: 40px; align-items: center;
+    background: var(--card); border: 1px solid var(--line); border-radius: 22px;
+    padding: 44px 48px; box-shadow: var(--shadow);
+  }
+  .about-logo {
+    display: grid; place-items: center;
+    background: linear-gradient(150deg, #f4f7ff 0%, #dbe4f5 60%, #c9d4ec 100%);
+    border: 1px solid var(--line); border-radius: 16px; padding: 34px 26px;
+  }
+  .about-logo img { width: 100%; max-width: 260px; height: auto; display: block;
+    filter: drop-shadow(0 10px 24px rgba(20,30,80,.28)); }
+  .about-card h2 { font-size: clamp(24px, 3vw, 32px); font-weight: 800; letter-spacing: -0.015em; margin: 0 0 14px; }
+  .about-card > div > p { color: var(--muted); margin: 0 0 14px; }
+  .about-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 20px; }
+  .about-chips span {
+    font-size: 12.5px; font-weight: 600; color: var(--text);
+    border: 1px solid var(--line); border-radius: 999px; padding: 6px 13px;
+    background: var(--card-2); display: inline-flex; align-items: center; gap: 7px;
+  }
+  .about-chips span i { color: var(--accent); }
+  .about-card .dl-btns { margin-top: 4px; }
+  @media (max-width: 880px) {
+    .about-card { grid-template-columns: 1fr; gap: 26px; padding: 30px 26px; }
+    .about-logo { padding: 26px 20px; }
+  }
+
+  /* github star pill — gentle nudge, not a billboard */
+  .gh-star {
+    display: inline-flex; align-items: center; gap: 9px;
+    font-size: 13px; font-weight: 600; color: var(--text); text-decoration: none;
+    border: 1px solid var(--line); border-radius: 999px; padding: 7px 15px;
+    background: var(--card); margin-top: 22px;
+    transition: border-color .2s, transform .15s, box-shadow .2s;
+  }
+  .gh-star:hover { border-color: var(--accent); box-shadow: 0 4px 16px rgba(80,100,220,.14); }
+  .gh-star:active { transform: scale(.97); }
+  .gh-star .gh-mark { font-size: 15px; }
+  .gh-star .gh-ic {
+    color: #e8b32e; font-size: 13px; display: inline-block;
+    transition: transform .25s;
+  }
+  .gh-star:hover .gh-ic { transform: rotate(72deg) scale(1.15); }
+  .gh-star .gh-count {
+    font-variant-numeric: tabular-nums; color: var(--muted);
+    border-left: 1px solid var(--line); padding-left: 9px; min-width: 1.6em;
+    transition: opacity .3s;
+  }
+  .gh-star .gh-count.loading { opacity: 0; }
+  .gh-star .gh-burst { position: relative; display: inline-flex; }
+  .gh-star .gh-burst i.pi {
+    position: absolute; left: 50%; top: 50%; color: #e8b32e; font-size: 9px;
+    pointer-events: none; opacity: 0;
+  }
+  .gh-star .gh-burst i.pi.fly { animation: gh-pi .6s ease-out forwards; }
+  @keyframes gh-pi {
+    0% { opacity: 1; transform: translate(-50%,-50%) rotate(var(--r)) translateY(0) scale(.6); }
+    100% { opacity: 0; transform: translate(-50%,-50%) rotate(var(--r)) translateY(-22px) scale(1.1); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .gh-star:hover .gh-ic { transform: none; }
+    .gh-star .gh-burst i.pi.fly { animation: none; }
+  }
+
+  /* faq accordion */
+  .faq { max-width: 780px; margin: 0 auto; }
+  .faq-item { border: 1px solid var(--line); border-radius: 14px; background: var(--card); margin-bottom: 12px; overflow: hidden; }
+  .faq-q {
+    width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    padding: 18px 22px; background: none; border: 0; cursor: pointer; text-align: left;
+    font: inherit; font-size: 15.5px; font-weight: 700; color: var(--text);
+  }
+  .faq-q:hover { color: var(--accent); }
+  .faq-q .chev {
+    flex: none; color: var(--muted); font-size: 13px;
+    transition: transform .3s, color .2s;
+  }
+  .faq-item.open .faq-q .chev { transform: rotate(180deg); color: var(--accent); }
+  .faq-a {
+    display: grid; grid-template-rows: 0fr;
+    transition: grid-template-rows .35s cubic-bezier(.215,.61,.355,1);
+  }
+  .faq-item.open .faq-a { grid-template-rows: 1fr; }
+  .faq-a > div { overflow: hidden; }
+  .faq-a p {
+    margin: 0; padding: 0 22px 18px; font-size: 14.5px; line-height: 1.65; color: var(--muted);
+    opacity: 0; filter: blur(2px); transition: opacity .3s .05s, filter .3s .05s;
+  }
+  .faq-item.open .faq-a p { opacity: 1; filter: none; }
+  .faq-a a { color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) {
+    .faq-a { transition: none; }
+    .faq-q .chev { transition: color .2s; }
+  }
+
+  /* cookie consent — ported from the uq-play controller */
+  .cookie-banner {
+    position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+    width: min(560px, calc(100vw - 24px));
+    background: var(--card); color: var(--text);
+    border: 1px solid var(--line); border-radius: 14px;
+    padding: 14px 16px; z-index: 60;
+    box-shadow: var(--shadow), 0 12px 40px var(--glow-2);
+  }
+  .cookie-banner p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
+  .cookie-banner p strong { color: var(--text); }
+  .cookie-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .cookie-actions .btn {
+    min-height: 40px; padding: 9px 14px; font-size: 12.5px; flex: 1 1 auto;
+    border: 0; border-radius: 9px; cursor: pointer; font-weight: 600;
+    background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%); color: #fff;
+  }
+  .cookie-actions .btn.ghost {
+    background: transparent; color: var(--text);
+    border: 1px solid var(--line);
+  }
+  .cookie-modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55);
+    display: flex; align-items: center; justify-content: center; z-index: 70;
+  }
+  .cookie-modal {
+    width: min(480px, calc(100vw - 32px));
+    background: var(--card); color: var(--text);
+    border: 1px solid var(--line); border-radius: 14px;
+    padding: 20px; box-shadow: var(--shadow), 0 18px 60px var(--glow-2);
+  }
+  .cookie-modal h3 { margin: 0 0 14px; }
+  .cookie-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 14px; padding: 10px 0; border-top: 1px solid var(--line);
+  }
+  .cookie-row p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  .cookie-state {
+    font-size: 11.5px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.05em; padding: 4px 10px; border-radius: 20px;
+    background: var(--card-2); color: var(--muted); white-space: nowrap;
+  }
+  .cookie-state.on { background: linear-gradient(110deg, var(--accent), var(--accent-2)); color: #fff; }
+  .cookie-modal .cookie-actions { margin-top: 16px; }
+  [hidden] { display: none !important; }
 
   /* UQ Stage highlight */
   .stage-callout {
@@ -411,7 +558,7 @@
     .nav-links .theme-btn { display: none; }
     .hero { padding: 56px 0 44px; }
     .wordmark { margin-bottom: 26px; }
-    section { padding: 48px 0; }
+    section { padding: 56px 0; }
     .shots img { height: 320px; }
     .step { grid-template-columns: 38px minmax(0, 1fr); padding: 18px; }
     .step .num { width: 38px; height: 38px; }
@@ -430,6 +577,8 @@
       <a href="#stage">UQ Stage</a>
       <a href="#features">Features</a>
       <a href="uq.html">How UQ works</a>
+      <a href="#about">About</a>
+      <a href="#faq">FAQ</a>
       <a href="/uq/docs/">Docs</a>
       <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode"><i class="bi bi-moon-fill"></i></button>
       <a class="btn btn-primary" href="#download">Download</a>
@@ -447,6 +596,8 @@
     <a href="#stage"><i class="bi bi-tv"></i>UQ Stage</a>
     <a href="#features"><i class="bi bi-grid"></i>Features</a>
     <a href="uq.html"><i class="bi bi-cpu"></i>How UQ works</a>
+    <a href="#about"><i class="bi bi-info-circle"></i>About</a>
+    <a href="#faq"><i class="bi bi-question-circle"></i>FAQ</a>
     <a href="#download"><i class="bi bi-download"></i>Download</a>
     <a href="/uq/docs/"><i class="bi bi-book"></i>Documentation</a>
     <a href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>GitHub</a>
@@ -474,6 +625,12 @@
       <span class="badge"><b>Phone mics</b> · wireless mics + 5s calibration</span>
       <span class="badge"><b>Self-hosted</b> · NAS, PC, Raspberry Pi · MIT</span>
     </div>
+    <a class="gh-star" id="ghStar" href="https://github.com/iambenjaminwild/uq" rel="noopener" aria-label="Star UltraQueue on GitHub">
+      <i class="bi bi-github gh-mark"></i>
+      <span>Enjoying UQ? Star it</span>
+      <span class="gh-burst" id="ghBurst"><i class="bi bi-star-fill gh-ic"></i></span>
+      <span class="gh-count loading" id="ghCount">–</span>
+    </a>
   </div>
 </header>
 
@@ -714,6 +871,105 @@
   </div>
 </section>
 
+<section class="reveal" id="about" style="padding-top:0">
+  <div class="wrap">
+    <div class="about-card">
+      <div class="about-logo"><img src="usdx-logo.png" alt="UltraStar Deluxe" loading="lazy"></div>
+      <div>
+        <span class="eyebrow">About UltraQueue</span>
+        <h2>Built for the <span class="grad">UltraStar</span> ecosystem</h2>
+        <p>
+          UQ is a companion layer for <strong>UltraStar Deluxe</strong> — it reads your existing
+          <code>songs/</code> folder directly, writes the <code>Party Queue</code> playlist USDX already
+          watches, and an optional patch adds a live in-game bridge for now-playing, remote
+          control and score hand-off. No import step, no lock-in.
+        </p>
+        <p>
+          Works <em>with</em> your USDX setup — or completely standalone: UQ Stage's phone-mic
+          karaoke needs no game install at all.
+        </p>
+        <div class="about-chips">
+          <span><i class="bi bi-folder2-open"></i> UltraStar .txt charts</span>
+          <span><i class="bi bi-music-note-list"></i> .upl playlists</span>
+          <span><i class="bi bi-controller"></i> Stock &amp; patched USDX</span>
+          <span><i class="bi bi-shop"></i> USDB song store</span>
+          <span><i class="bi bi-mic"></i> Phone mics via UQ Stage</span>
+        </div>
+        <div class="dl-btns">
+          <a class="btn btn-ghost" href="uq.html">How the USDX bridge works</a>
+          <a class="btn btn-ghost" href="https://github.com/UltraStar-Deluxe/USDX" rel="noopener">UltraStar Deluxe <i class="bi bi-box-arrow-up-right"></i></a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="reveal" id="faq" style="padding-top:0">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">FAQ</span>
+      <h2>Quick answers</h2>
+    </div>
+    <div class="faq">
+      <div class="faq-item">
+        <button type="button" class="faq-q" aria-expanded="false">
+          Do guests need to install an app or make an account?
+          <i class="bi bi-chevron-down chev"></i>
+        </button>
+        <div class="faq-a"><div><p>
+          No. Guests scan the QR code on the TV — their phone browser becomes the mic,
+          song browser and remote. Nothing to install, no accounts, no sign-ups.
+        </p></div></div>
+      </div>
+      <div class="faq-item">
+        <button type="button" class="faq-q" aria-expanded="false">
+          What song files does UQ use?
+          <i class="bi bi-chevron-down chev"></i>
+        </button>
+        <div class="faq-a"><div><p>
+          UltraStar-format songs — a folder of <code>.txt</code> charts with their audio.
+          Point UQ at your existing UltraStar Deluxe / USDX <code>songs/</code> folder and it
+          reads it directly, or grab new songs from the built-in USDB browser.
+        </p></div></div>
+      </div>
+      <div class="faq-item">
+        <button type="button" class="faq-q" aria-expanded="false">
+          Does it work offline?
+          <i class="bi bi-chevron-down chev"></i>
+        </button>
+        <div class="faq-a"><div><p>
+          Yes — UQ runs entirely on your own machine and guests join over Wi-Fi. Online
+          join via the hosted relay is strictly opt-in for players who aren't in the room,
+          and the desktop app lets you pick Offline, Online or Both at first run.
+        </p></div></div>
+      </div>
+      <div class="faq-item">
+        <button type="button" class="faq-q" aria-expanded="false">
+          Do I need UltraStar Deluxe installed?
+          <i class="bi bi-chevron-down chev"></i>
+        </button>
+        <div class="faq-a"><div><p>
+          No. UQ Stage is fully standalone — its own singing engine, phone mics and party
+          games run without any game install. If you <em>do</em> have USDX, UQ plugs into it
+          as a companion (queue, now-playing, remote control) instead of replacing it.
+        </p></div></div>
+      </div>
+      <div class="faq-item">
+        <button type="button" class="faq-q" aria-expanded="false">
+          Is it free? Where does my data go?
+          <i class="bi bi-chevron-down chev"></i>
+        </button>
+        <div class="faq-a"><div><p>
+          UQ is free and <a href="https://github.com/iambenjaminwild/uq">open source (MIT)</a>.
+          It's self-hosted: your library, scores and settings stay on your machine — there's
+          no analytics and nothing is phoned home. If it saves you a party,
+          <a href="https://github.com/iambenjaminwild/uq">a star on GitHub</a> is always appreciated.
+        </p></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <div class="waves-band" id="footWaves" aria-hidden="true"></div>
 <footer>
   <div class="wrap">
@@ -728,11 +984,76 @@
       <a href="https://github.com/iambenjaminwild/uq/blob/main/LICENSE"><i class="bi bi-file-text"></i> License</a>
       <a href="/uq/docs/licensing/"><i class="bi bi-shield-check"></i> Licensing</a>
       <a href="https://github.com/iambenjaminwild/uq/blob/main/CONTACT.md"><i class="bi bi-envelope"></i> Contact</a>
+      <button type="button" class="flink" id="cookiesLink"><i class="bi bi-cookie"></i> Cookies</button>
       <a href="https://github.com/iambenjaminwild/uq/blob/main/CODE_OF_CONDUCT.md"><i class="bi bi-heart"></i> Conduct</a>
     </span>
   </div>
 </footer>
 
+<!-- cookie consent — ported from the uq-play controller (banner + settings) -->
+<div class="cookie-banner" id="cookieBanner" role="dialog" aria-label="Cookie settings" hidden>
+  <p>
+    <strong>Cookies &amp; storage.</strong> This page stores your theme
+    preference in your browser so it sticks between visits. No trackers, no
+    ads, nothing leaves your device.
+  </p>
+  <div class="cookie-actions">
+    <button type="button" class="btn ghost" id="cookieSettingsBtn">Cookie settings</button>
+    <button type="button" class="btn ghost" id="cookieEssentialBtn">Essential only</button>
+    <button type="button" class="btn" id="cookieAcceptBtn">Accept all</button>
+  </div>
+</div>
+<div class="cookie-modal-backdrop" id="cookieModal" hidden>
+  <div class="cookie-modal" role="dialog" aria-modal="true" aria-label="Cookie settings">
+    <h3>Cookie settings</h3>
+    <div class="cookie-row">
+      <div>
+        <strong>Essential</strong>
+        <p>Theme preference (dark / light) remembered on this device.</p>
+      </div>
+      <span class="cookie-state on">Always on</span>
+    </div>
+    <div class="cookie-row">
+      <div>
+        <strong>Optional</strong>
+        <p>This page stores nothing else — no analytics, no trackers.</p>
+      </div>
+      <span class="cookie-state" id="cookieOptionalState">Off</span>
+    </div>
+    <div class="cookie-actions">
+      <button type="button" class="btn ghost" id="cookieModalEssential">Essential only</button>
+      <button type="button" class="btn" id="cookieModalAccept">Accept all</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// cookie consent — same shape as the uq-play controller (banner + settings)
+(function () {
+  const KEY = 'uq-consent';
+  const get = () => { const v = localStorage.getItem(KEY); return v === 'all' || v === 'essential' ? v : null; };
+  const banner = document.getElementById('cookieBanner');
+  const modal = document.getElementById('cookieModal');
+  const optState = document.getElementById('cookieOptionalState');
+  const refresh = () => {
+    optState.textContent = get() === 'all' ? 'On' : 'Off';
+    optState.classList.toggle('on', get() === 'all');
+  };
+  const choose = c => {
+    try { localStorage.setItem(KEY, c); } catch { /* private mode */ }
+    banner.hidden = true; modal.hidden = true; refresh();
+  };
+  const openSettings = () => { refresh(); modal.hidden = false; };
+  if (!get()) banner.hidden = false;
+  document.getElementById('cookieSettingsBtn').onclick = openSettings;
+  document.getElementById('cookieEssentialBtn').onclick = () => choose('essential');
+  document.getElementById('cookieAcceptBtn').onclick = () => choose('all');
+  document.getElementById('cookieModalEssential').onclick = () => choose('essential');
+  document.getElementById('cookieModalAccept').onclick = () => choose('all');
+  document.getElementById('cookiesLink').onclick = e => { e.preventDefault(); openSettings(); };
+  modal.onclick = e => { if (e.target === modal) modal.hidden = true; };
+})();
+</script>
 <script src="sliced-waves.js"></script>
 <script>
 (function () {
@@ -828,6 +1149,62 @@ const io = new IntersectionObserver(es => {
   es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('on'); io.unobserve(e.target); } });
 }, { threshold: 0.08 });
 document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+
+// faq accordion — one open at a time
+document.querySelectorAll('.faq-item').forEach(item => {
+  item.querySelector('.faq-q').addEventListener('click', () => {
+    const open = item.classList.contains('open');
+    document.querySelectorAll('.faq-item.open').forEach(o => {
+      o.classList.remove('open');
+      o.querySelector('.faq-q').setAttribute('aria-expanded', 'false');
+    });
+    if (!open) {
+      item.classList.add('open');
+      item.querySelector('.faq-q').setAttribute('aria-expanded', 'true');
+    }
+  });
+});
+
+// github star count — fetched once, cached an hour to stay well under the API limit
+(function () {
+  const countEl = document.getElementById('ghCount');
+  const burst = document.getElementById('ghBurst');
+  const KEY = 'uq-gh-stars';
+  const fmt = n => n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n);
+  const show = n => {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || n < 10) { countEl.textContent = fmt(n); countEl.classList.remove('loading'); return; }
+    const t0 = performance.now(), dur = 900;
+    const tick = t => {
+      const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+      countEl.textContent = fmt(Math.round(n * e));
+      if (p < 1) requestAnimationFrame(tick); else countEl.classList.remove('loading');
+    };
+    countEl.classList.remove('loading');
+    requestAnimationFrame(tick);
+    for (let i = 0; i < 6; i++) {
+      const s = document.createElement('i');
+      s.className = 'bi bi-star-fill pi';
+      s.style.setProperty('--r', (i * 60 + 15) + 'deg');
+      burst.appendChild(s);
+      setTimeout(() => s.classList.add('fly'), 200 + i * 35);
+      setTimeout(() => s.remove(), 1200);
+    }
+  };
+  try {
+    const cached = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (cached && Date.now() - cached.at < 3600_000) { show(cached.n); return; }
+  } catch { /* fresh fetch */ }
+  fetch('https://api.github.com/repos/iambenjaminwild/uq')
+    .then(r => r.ok ? r.json() : null)
+    .then(d => {
+      const n = d && typeof d.stargazers_count === 'number' ? d.stargazers_count : null;
+      if (n == null) { countEl.textContent = '★'; countEl.classList.remove('loading'); return; }
+      try { localStorage.setItem(KEY, JSON.stringify({ n, at: Date.now() })); } catch { /* fine */ }
+      show(n);
+    })
+    .catch(() => { countEl.textContent = '★'; countEl.classList.remove('loading'); });
+})();
 </script>
 </body>
 </html>

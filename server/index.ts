@@ -97,6 +97,14 @@ const relayConfig = {
 };
 let relayHost: RelayHost | null = null;
 
+/** Direct LAN phone join — on by default. The desktop wizard's "Online only"
+ *  mode sets UQ_LAN_JOIN=false: /api/stage/join then refuses direct callers,
+ *  while relay seats (x-uq-player) and host-side/loopback joins still work. */
+const LAN_JOIN_ENABLED = !['0', 'false', 'no'].includes(
+  String(process.env.UQ_LAN_JOIN ?? fileConfig.lanJoin ?? 'true').toLowerCase());
+const isLoopback = (req: express.Request) =>
+  ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+
 // Data dir holding all .ultraqueue-* state files: UQ_DATA_DIR env wins (the
 // desktop app points it at userData), else the parent of songsDir — that keeps
 // state on the mounted volume across container rebuilds and OUTSIDE songsDir
@@ -737,6 +745,31 @@ function maybeAutoAdvance(prevState: string | undefined, state: string) {
 // ---------- API ----------
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, songs: library.songs.length, scanning: library.scanning });
+});
+
+// Support bundle — non-sensitive state a user can paste into a bug report.
+// No paths, no secrets: anything a LAN guest could read stays out.
+app.get('/api/diagnostics', (_req, res) => {
+  const snap = stageRoom.snapshot();
+  res.json({
+    version: APP_VERSION,
+    uptimeSec: Math.floor(process.uptime()),
+    node: process.version,
+    platform: `${process.platform} ${process.arch}`,
+    songs: library.songs.length,
+    scanning: library.scanning,
+    lanJoin: LAN_JOIN_ENABLED,
+    relay: relayHost?.status() ?? { enabled: relayConfig.enabled, status: 'idle' },
+    stage: {
+      active: snap.active, phase: snap.phase, code: snap.code,
+      mode: snap.mode, players: snap.players.length,
+      tournament: snap.tournament ? {
+        name: snap.tournament.name,
+        status: snap.tournament.champion ? 'done' : snap.tournament.activeMatchId ? 'live' : 'pending',
+      } : null,
+    },
+    capturedAt: new Date().toISOString(),
+  });
 });
 
 app.get('/api/library', (_req, res) => {
@@ -5414,12 +5447,17 @@ async function elevenLabsTTS(text: string, voiceId: string, apiKey: string): Pro
   return buf.length >= 200 ? buf : null;
 }
 
+/** Pre-generated Tony clips shipped inside the web bundle (web/public/tony):
+ * same sha1 filename scheme as TTS_CACHE_DIR, so they also seed the disk cache
+ * transparently. Lets the narrator speak common lines with no ElevenLabs key. */
+const TTS_BUNDLE_DIR = path.join(distDir, 'tony');
+
 app.post('/api/stage/narrator-tts', async (req, res) => {
-  const apiKey = getElevenLabsApiKey();
-  if (!apiKey) return res.status(503).json({ error: 'ElevenLabs API key not configured' });
   // normalize whitespace so 'Tony  says\nhi' and 'Tony says hi' share one clip
   const text = String(req.body?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 400);
   if (!text) return res.status(400).json({ error: 'text required' });
+  const apiKey = getElevenLabsApiKey();
+  res.setHeader('X-UQ-Keyset', apiKey ? '1' : '0');
   const voiceId = String(req.body?.voiceId ?? elevenLabsConfig.voiceId ?? ELEVENLABS_MALE_VOICES[0].id).trim();
   const hash = crypto.createHash('sha1')
     .update(`${voiceId}::${JSON.stringify(TONY_VOICE_SETTINGS)}::${text}`)
@@ -5427,11 +5465,15 @@ app.post('/api/stage/narrator-tts', async (req, res) => {
   const cacheFile = path.join(TTS_CACHE_DIR, `${hash}.mp3`);
 
   try {
-    if (fs.existsSync(cacheFile) && fs.statSync(cacheFile).size > 200) {
-      res.setHeader('Content-Type', 'audio/mpeg');
-      res.setHeader('Cache-Control', 'public, max-age=86400');
-      return res.send(fs.readFileSync(cacheFile));
+    for (const [file, tag] of [[cacheFile, 'cache'], [path.join(TTS_BUNDLE_DIR, `${hash}.mp3`), 'bundle']] as const) {
+      if (fs.existsSync(file) && fs.statSync(file).size > 200) {
+        res.setHeader('X-UQ-Tony', tag);
+        res.setHeader('Content-Type', 'audio/mpeg');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        return res.send(fs.readFileSync(file));
+      }
     }
+    if (!apiKey) return res.status(503).json({ error: 'ElevenLabs API key not configured' });
 
     let pending = ttsInflight.get(hash);
     if (!pending) {
@@ -5445,6 +5487,7 @@ app.post('/api/stage/narrator-tts', async (req, res) => {
       fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
       fs.writeFileSync(cacheFile, buf);
     } catch { /* cache write optional */ }
+    res.setHeader('X-UQ-Tony', 'elevenlabs');
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(buf);
@@ -5492,7 +5535,7 @@ app.get('/api/stage/join-info', (req, res) => {
   }
   const relay = relayHost?.status();
   res.json({
-    code, joinUrl, lanUrl,
+    code, joinUrl, lanUrl, lanJoin: LAN_JOIN_ENABLED,
     relay: relay?.enabled && relay.code ? { code: relay.code, url: relay.joinUrl, status: relay.status } : null,
   });
 });
@@ -5525,6 +5568,11 @@ app.get('/api/stage/qr.png', async (req, res) => {
 
 app.post('/api/stage/join', (req, res) => {
   const b = req.body ?? {};
+  // Online-only mode: refuse direct LAN callers. Relay seats carry x-uq-player,
+  // host-side adds use bypassCode or come from the TV on loopback.
+  if (!LAN_JOIN_ENABLED && !b.bypassCode && !req.get('x-uq-player') && !isLoopback(req)) {
+    return res.status(403).json({ error: 'This Stage is online-join only — use the online join link or code shown on screen.' });
+  }
   const joinName = String(b.name ?? '');
   const career = joinName.trim() ? stageCareers.getCareer(joinName) : null;
   const role = b.role === 'audience' || b.role === 'player' ? b.role : undefined;

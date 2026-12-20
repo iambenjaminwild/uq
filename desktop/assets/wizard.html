@@ -7,75 +7,160 @@
 <title>UQ Stage — first run</title>
 <style>
   :root { color-scheme: light; }
-  body { font-family: -apple-system, 'Segoe UI', sans-serif; background: #f6f2fb; color: #2a1a3a; margin: 0; padding: 32px; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
-  h1 span { color: #7c3aed; }
-  p.sub { color: #6b5b7e; margin-top: 0; }
-  .card { background: #fff; border: 1px solid #e3d9f0; border-radius: 12px; padding: 20px; margin: 16px 0; }
-  label { display: block; font-weight: 600; margin-bottom: 8px; }
-  .dirs { margin: 8px 0; min-height: 24px; font-size: 14px; color: #43305c; }
+  body { font-family: -apple-system, 'Segoe UI', sans-serif; background: #f6f2fb; color: #2a1a3a; margin: 0; padding: 28px 32px; }
+  .wordmark { font-size: 28px; font-weight: 800; font-style: italic; margin: 0 0 2px; letter-spacing: -0.5px; }
+  .wordmark span { background: linear-gradient(90deg, #7c3aed, #ec4899); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  p.sub { color: #6b5b7e; margin: 0 0 18px; font-size: 14px; }
+  .progress { display: flex; align-items: center; gap: 8px; margin: 0 0 20px; }
+  .progress .seg { flex: 1; height: 6px; border-radius: 3px; background: #e3d9f0; transition: background .25s; }
+  .progress .seg.done, .progress .seg.now { background: linear-gradient(90deg, #7c3aed, #ec4899); }
+  .progress .seg.now { opacity: .65; }
+  .steplabel { font-size: 12px; font-weight: 700; font-style: italic; color: #7c3aed; text-transform: uppercase; letter-spacing: .08em; white-space: nowrap; }
+  h2 { font-size: 19px; font-weight: 800; font-style: italic; margin: 0 0 4px; }
+  h2 em { color: #7c3aed; }
+  p.step-sub { color: #6b5b7e; margin: 0 0 14px; font-size: 13.5px; }
+  .card { background: #fff; border: 1px solid #e3d9f0; border-radius: 12px; padding: 18px 20px; margin: 12px 0; }
+  .dirs { margin: 10px 0 12px; min-height: 24px; font-size: 14px; color: #43305c; }
   .dirs div { padding: 4px 0; border-bottom: 1px dashed #eee; }
+  .dirs em { color: #9c8bb3; }
   button { background: #7c3aed; color: #fff; border: 0; border-radius: 8px; padding: 10px 18px; font-size: 14px; cursor: pointer; }
   button.sec { background: #efe9f8; color: #4a2d6e; }
+  button.linky { background: none; color: #7c3aed; padding: 10px 8px; text-decoration: underline; }
   button:disabled { opacity: .45; cursor: default; }
   input[type=text] { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #d7c9ea; border-radius: 8px; font-size: 14px; }
   .row { display: flex; align-items: center; gap: 10px; }
   .note { font-size: 13px; color: #6b5b7e; }
   .warn { font-size: 13px; color: #b45309; }
+  .mode-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 10px 0 6px; }
+  .mode-card { background: #fff; border: 2px solid #e3d9f0; border-radius: 12px; padding: 14px 12px; cursor: pointer; text-align: center; transition: border-color .15s, box-shadow .15s; }
+  .mode-card:hover { border-color: #c4b0e6; }
+  .mode-card.sel { border-color: #7c3aed; box-shadow: 0 0 0 3px rgba(124, 58, 237, .15); }
+  .mode-card .mc-ico { font-size: 22px; display: block; margin-bottom: 6px; }
+  .mode-card .mc-name { font-weight: 800; font-style: italic; font-size: 14px; margin-bottom: 4px; }
+  .mode-card .mc-desc { font-size: 11.5px; color: #6b5b7e; line-height: 1.35; }
+  .mode-card .mc-badge { display: inline-block; margin-top: 8px; font-size: 10.5px; font-weight: 700; color: #7c3aed; background: #f0e9fb; border-radius: 20px; padding: 2px 9px; }
+  .step { display: none; }
+  .step.on { display: block; }
+  .nav { display: flex; justify-content: space-between; align-items: center; margin-top: 22px; }
 </style>
 </head>
 <body>
-  <h1>Welcome to <span>UQ Stage</span></h1>
-  <p class="sub">One-time setup — 30 seconds.</p>
+  <h1 class="wordmark">Welcome to <span>UQ Stage</span></h1>
+  <p class="sub">One-time setup — about 30 seconds.</p>
 
-  <div class="card">
-    <label>1. Where are your songs?</label>
-    <div class="dirs" id="dirs"><em>No folder chosen yet</em></div>
-    <button class="sec" id="pick">Choose folder…</button>
-    <p class="note">This is the UltraStar <code>songs</code> folder. Extra folders are saved for later; today the first one is used.</p>
+  <div class="progress">
+    <div class="seg" id="seg1"></div>
+    <div class="seg" id="seg2"></div>
+    <div class="seg" id="seg3"></div>
+    <span class="steplabel" id="steplabel">Step 1 of 3</span>
   </div>
 
-  <div class="card">
-    <label>2. Name your Stage</label>
-    <input type="text" id="stageName" maxlength="60" placeholder="e.g. Ben's Karaoke" />
-    <p class="note">Shown to guests on the join page.</p>
-  </div>
-
-  <div class="card">
-    <label>3. Online join (optional)</label>
-    <div class="row">
-      <input type="checkbox" id="onlineJoin" />
-      <span>Let guests join from anywhere via the hosted relay</span>
+  <!-- Step 1: songs -->
+  <div class="step on" id="step1">
+    <h2><em>1.</em> Where are your songs?</h2>
+    <p class="step-sub">Pick your UltraStar <code>songs</code> folder — UQ Stage reads it directly, nothing is copied.</p>
+    <div class="card">
+      <div class="dirs" id="dirs"><em>No folder chosen yet</em></div>
+      <button class="sec" id="pick">Choose folder…</button>
     </div>
-    <p class="note">The relay address is fixed by your build; guests join with a 4-letter code. You can toggle this later in Settings.</p>
-    <p class="warn" id="macnote" hidden>macOS may ask permission for local-network access — that is required so phones on your Wi-Fi can join.</p>
+    <p class="note">Extra folders are saved for later; today the first one is used. You can skip this and add songs later in Settings.</p>
+    <div class="nav">
+      <button class="linky" id="skip1">Skip for now</button>
+      <button id="next1" disabled>Next →</button>
+    </div>
   </div>
 
-  <div class="row" style="justify-content:flex-end">
-    <button id="go" disabled>Start UQ Stage</button>
+  <!-- Step 2: name -->
+  <div class="step" id="step2">
+    <h2><em>2.</em> Name your Stage</h2>
+    <p class="step-sub">Shown to guests on the join page.</p>
+    <div class="card">
+      <input type="text" id="stageName" maxlength="60" placeholder="e.g. Ben's Karaoke" />
+    </div>
+    <div class="nav">
+      <button class="sec" id="back2">← Back</button>
+      <button id="next2">Next →</button>
+    </div>
+  </div>
+
+  <!-- Step 3: join mode -->
+  <div class="step" id="step3">
+    <h2><em>3.</em> How do guests join?</h2>
+    <p class="step-sub">Pick how phones connect — you can change this later in Settings.</p>
+    <div class="mode-cards">
+      <div class="mode-card" data-mode="online">
+        <span class="mc-ico">🌐</span>
+        <div class="mc-name">Online</div>
+        <div class="mc-desc">Guests join from anywhere with a code via the hosted relay. Local Wi-Fi join is off.</div>
+      </div>
+      <div class="mode-card" data-mode="offline">
+        <span class="mc-ico">📶</span>
+        <div class="mc-name">Offline</div>
+        <div class="mc-desc">Local Wi-Fi only — phones on your network join directly. Nothing leaves the house.</div>
+      </div>
+      <div class="mode-card sel" data-mode="both">
+        <span class="mc-ico">🎤</span>
+        <div class="mc-name">Both</div>
+        <div class="mc-desc">Wi-Fi join for the room <em>and</em> an online code for remote guests.</div>
+        <span class="mc-badge">RECOMMENDED</span>
+      </div>
+    </div>
+    <p class="warn" id="macnote" hidden>macOS may ask permission for local-network access — required so phones on your Wi-Fi can join.</p>
+    <div class="nav">
+      <button class="sec" id="back3">← Back</button>
+      <button id="go">Start UQ Stage</button>
+    </div>
   </div>
 
 <script>
   const dirsEl = document.getElementById('dirs');
-  const go = document.getElementById('go');
   let dirs = [];
+  let mode = 'both';
   if (navigator.userAgent.includes('Mac')) document.getElementById('macnote').hidden = false;
+
+  const steps = [1, 2, 3];
+  function show(n) {
+    steps.forEach(i => {
+      document.getElementById('step' + i).classList.toggle('on', i === n);
+      const seg = document.getElementById('seg' + i);
+      seg.className = 'seg' + (i < n ? ' done' : i === n ? ' now' : '');
+    });
+    document.getElementById('steplabel').textContent = 'Step ' + n + ' of 3';
+  }
+
+  function renderDirs() {
+    dirsEl.innerHTML = dirs.length
+      ? dirs.map(d => `<div>${d}</div>`).join('')
+      : '<em>No folder chosen yet</em>';
+    document.getElementById('next1').disabled = dirs.length === 0;
+  }
 
   document.getElementById('pick').onclick = async () => {
     const picked = await window.uqStage.chooseFolders();
     dirs = [...new Set([...dirs, ...picked])];
-    dirsEl.innerHTML = dirs.length
-      ? dirs.map(d => `<div>${d}</div>`).join('')
-      : '<em>No folder chosen yet</em>';
-    go.disabled = dirs.length === 0;
+    renderDirs();
   };
 
-  go.onclick = async () => {
-    go.disabled = true;
+  document.getElementById('skip1').onclick = () => { dirs = []; show(2); };
+  document.getElementById('next1').onclick = () => show(2);
+  document.getElementById('back2').onclick = () => show(1);
+  document.getElementById('next2').onclick = () => show(3);
+  document.getElementById('back3').onclick = () => show(2);
+
+  document.querySelectorAll('.mode-card').forEach(card => {
+    card.onclick = () => {
+      document.querySelectorAll('.mode-card').forEach(c => c.classList.remove('sel'));
+      card.classList.add('sel');
+      mode = card.dataset.mode;
+    };
+  });
+
+  document.getElementById('go').onclick = async () => {
+    document.getElementById('go').disabled = true;
     await window.uqStage.finishWizard({
       libraryDirs: dirs,
       stageName: document.getElementById('stageName').value.trim(),
-      onlineJoin: document.getElementById('onlineJoin').checked,
+      joinMode: mode,
     });
   };
 </script>

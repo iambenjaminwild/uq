@@ -36,6 +36,7 @@ import {
   isTonySpeaking,
   onTonySpeaking,
   setTonySongActive,
+  setTonyRoster,
   prefetchTony,
   INTRO_VIDEO_LINES,
   TONY_QUIPS,
@@ -285,6 +286,7 @@ function StageJoinPanel({ code, tiles, streamMode = 'off' }: { code: string; til
   // room-code tiles and QR all show the relay code so the lobby never shows
   // two different codes. Local Wi-Fi join stays a manual toggle.
   const [showLocal, setShowLocal] = useState(false);
+  const [lanJoin, setLanJoin] = useState(true);
 
   useEffect(() => {
     let alive = true;
@@ -293,6 +295,7 @@ function StageJoinPanel({ code, tiles, streamMode = 'off' }: { code: string; til
         const info = await api.stageJoinInfo();
         if (!alive) return;
         setUrls({ lan: info.lanUrl ?? null, remote: info.joinUrl });
+        if (info.lanJoin === false) setLanJoin(false);
         if (info.relay) setRelay({ enabled: true, status: info.relay.status as RelayStatus['status'], code: info.relay.code, joinUrl: info.relay.url, expiresAt: null, url: '', hostName: '', players: 0 });
       } catch {
         if (alive) setSrc(api.stageQrUrl(code));
@@ -313,7 +316,7 @@ function StageJoinPanel({ code, tiles, streamMode = 'off' }: { code: string; til
     return () => { s.off('relay:status', cb); };
   }, []);
 
-  const onlineJoin = !!relay?.enabled && !showLocal;
+  const onlineJoin = !!relay?.enabled && (!showLocal || !lanJoin);
   const relayReady = onlineJoin && !!relay.code && !!relay.joinUrl;
   const relayEnabled = !!relay?.enabled;
 
@@ -387,7 +390,7 @@ function StageJoinPanel({ code, tiles, streamMode = 'off' }: { code: string; til
             <i className={`bi ${relayUp ? 'bi-globe2' : 'bi-wifi-off'}`} /> {relayLabel}
           </span>
         )}
-        {relayEnabled && (urls?.lan || urls?.remote) && (
+        {relayEnabled && lanJoin && (urls?.lan || urls?.remote) && (
           <button type="button" className="stage-qr-toggle" onClick={() => setShowLocal(v => !v)}>
             {showLocal
               ? <><i className="bi bi-globe2" /> Show online join</>
@@ -701,6 +704,12 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   useEffect(() => {
     setTonySongActive(stage?.phase === 'singing');
   }, [stage?.phase]);
+
+  // Keep Tony's roster current — keyless mode (no ElevenLabs key) swaps names
+  // for "Player N" so bundled clips + the browser voice stay name-free
+  useEffect(() => {
+    setTonyRoster((stage?.players ?? []).map(p => p.name));
+  }, [stage?.players]);
 
   // Only the newest TV window speaks as Tony, so pop-outs and second screens don't echo
   useEffect(() => {
@@ -2514,6 +2523,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   }}
                 >
                   <i className={`bi ${stageTheme === 'light' ? 'bi-sun-fill' : stageTheme === 'auto' ? 'bi-circle-half' : 'bi-moon-stars-fill'}`} /> Theme: {stageTheme === 'auto' ? 'Auto' : stageTheme === 'dark' ? 'Dark' : 'Light'}
+                </button>
+                <button type="button" onClick={() => {
+                  setHeaderMenuOpen(false);
+                  const ping = (msg: string) => { setMicToast(msg); window.setTimeout(() => setMicToast(''), 5000); };
+                  void api.stageDiagnostics().then(d => {
+                    const text = `## UQ Stage diagnostics\n\`\`\`json\n${JSON.stringify(d, null, 2)}\n\`\`\``;
+                    void navigator.clipboard?.writeText(text).then(() => ping('Diagnostics copied to clipboard'), () => ping('Copy failed — clipboard blocked'));
+                  }).catch(() => ping('Diagnostics unavailable'));
+                }}>
+                  <i className="bi bi-clipboard2-pulse" /> Copy diagnostics
                 </button>
                 <button type="button" className="danger" onClick={() => { setHeaderMenuOpen(false); leaveStage(); }}>
                   <i className="bi bi-x-lg" /> Leave UQ Stage

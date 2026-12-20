@@ -20,6 +20,9 @@ export interface ServerEnvOptions {
   port: number;
   appVersion: string;
   onlineJoin: boolean;
+  /** 'online' = relay only · 'offline' = LAN only · 'both' = LAN + relay.
+   *  Falls back to onlineJoin when absent (older callers). */
+  joinMode?: 'online' | 'offline' | 'both';
   relayUrl?: string;
   stageName?: string;
 }
@@ -41,7 +44,9 @@ export function buildServerEnv(
   if (opts.libraryDirs.length) {
     env.UQ_LIBRARY_DIRS = opts.libraryDirs.join(path.delimiter);
   }
-  if (opts.onlineJoin) {
+  const joinMode = opts.joinMode ?? (opts.onlineJoin ? 'both' : 'offline');
+  env.UQ_LAN_JOIN = joinMode === 'online' ? 'false' : 'true';
+  if (joinMode !== 'offline') {
     env.UQ_RELAY_ENABLED = 'true';
     if (opts.relayUrl) env.UQ_RELAY_URL = opts.relayUrl;
   } else {

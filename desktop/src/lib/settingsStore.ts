@@ -16,6 +16,9 @@ export interface DesktopSettings {
   stageName: string;
   /** opt-in online join via the uq-play relay */
   onlineJoin: boolean;
+  /** guest join mode: 'online' = relay only, 'offline' = LAN only,
+   *  'both' = LAN + relay. Derived from onlineJoin for pre-joinMode files. */
+  joinMode?: 'online' | 'offline' | 'both';
   /** remembered listen port; 0 = auto */
   preferredPort: number;
   launchAtLogin: boolean;
@@ -47,7 +50,9 @@ export class SettingsStore {
   private load(): DesktopSettings {
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Partial<DesktopSettings>;
-      return { ...DEFAULT_SETTINGS, ...raw };
+      const merged = { ...DEFAULT_SETTINGS, ...raw };
+      if (!merged.joinMode) merged.joinMode = merged.onlineJoin ? 'both' : 'offline';
+      return merged;
     } catch {
       return { ...DEFAULT_SETTINGS };
     }

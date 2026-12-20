@@ -71,6 +71,7 @@ async function boot(): Promise<void> {
       port: s.preferredPort,
       appVersion: app.getVersion(),
       onlineJoin: s.onlineJoin,
+      joinMode: s.joinMode,
       stageName: s.stageName,
     });
     server = await startServer(paths().serverEntry, env, logger, err => {
@@ -173,12 +174,16 @@ function runWizard(): Promise<void> {
       },
     });
     wizardWin.removeMenu();
-    const finish = (_ev: Electron.IpcMainInvokeEvent, result: { libraryDirs: string[]; stageName: string; onlineJoin: boolean }) => {
+    const finish = (_ev: Electron.IpcMainInvokeEvent, result: { libraryDirs: string[]; stageName: string; onlineJoin?: boolean; joinMode?: string }) => {
+      const joinMode = ['online', 'offline', 'both'].includes(String(result.joinMode))
+        ? result.joinMode as 'online' | 'offline' | 'both'
+        : (result.onlineJoin ? 'both' : 'offline');
       store.update({
         firstRunDone: true,
         libraryDirs: result.libraryDirs ?? [],
         stageName: String(result.stageName ?? '').slice(0, 60),
-        onlineJoin: !!result.onlineJoin,
+        onlineJoin: joinMode !== 'offline',
+        joinMode,
       });
       windowHandoff = true;
       wizardWin?.close();
@@ -223,6 +228,13 @@ function buildMenu(): void {
       submenu: [
         { label: 'Open data folder', click: () => shell.openPath(paths().userData) },
         { label: 'Open logs', click: () => shell.openPath(logger.dir) },
+        {
+          label: 'Copy diagnostics',
+          click: async () => {
+            clipboard.writeText(await buildDiagnostics());
+            void dialog.showMessageBox({ message: 'Diagnostics copied — paste them into your bug report.' });
+          },
+        },
         { label: 'Copy join link', click: copyJoinLink },
         { type: 'separator' },
         {
@@ -275,11 +287,34 @@ function startIpc(): void {
   ipcMain.handle('server:restart', async () => { await restartServer(); });
   ipcMain.handle('app:quit', () => app.quit());
   ipcMain.handle('logs:copy', () => { clipboard.writeText(logger.tail()); });
+  ipcMain.handle('diagnostics:copy', async () => { clipboard.writeText(await buildDiagnostics()); });
   ipcMain.handle('shell:open-data', () => shell.openPath(paths().userData));
   ipcMain.handle('shell:open-logs', () => shell.openPath(logger.dir));
   ipcMain.handle('tv:enter', (_e, id?: number) => win && enterTvMode(win, store, id));
   ipcMain.handle('tv:exit', () => win && exitTvMode(win));
   ipcMain.handle('tv:displays', () => screen.getAllDisplays());
+}
+
+/** Paste-ready bug-report bundle: versions, settings, server state, log tail. */
+async function buildDiagnostics(): Promise<string> {
+  const s = store.get();
+  const lines = [
+    '## UQ Stage diagnostics',
+    `app: ${app.getVersion()} (electron ${process.versions.electron}, chrome ${process.versions.chrome}, node ${process.versions.node})`,
+    `os: ${os.type()} ${os.release()} ${os.arch()}`,
+    `settings: ${JSON.stringify({ stageName: s.stageName, joinMode: s.joinMode ?? (s.onlineJoin ? 'both' : 'offline'), libraryDirs: s.libraryDirs, preferredPort: s.preferredPort, launchAtLogin: s.launchAtLogin })}`,
+    `server: ${server ? server.baseUrl : 'not running'}`,
+  ];
+  if (server) {
+    try {
+      const r = await fetch(`${server.baseUrl}/api/diagnostics`, { signal: AbortSignal.timeout(5000) });
+      lines.push(`server diagnostics: ${await r.text()}`);
+    } catch (e) {
+      lines.push(`server diagnostics: fetch failed — ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  lines.push('', '### log tail', '```', logger.tail(48 * 1024), '```');
+  return lines.join('\n');
 }
 
 async function restartServer(): Promise<void> {

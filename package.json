@@ -1,6 +1,6 @@
 {
   "name": "usdx-companion",
-  "version": "0.4.60",
+  "version": "0.4.61",
   "private": true,
   "description": "LAN companion app for UltraStar Deluxe: catalog browsing, playlists, voting and party queue",
   "type": "module",
@@ -15,6 +15,8 @@
     "desktop:dist:mac": "npm --prefix desktop run dist:mac",
     "desktop:dist:win": "npm --prefix desktop run dist:win",
     "bump": "node scripts/bump-version.mjs",
+    "screenshots": "node scripts/screenshots.mjs",
+    "tony:gen": "tsx scripts/gen-tony-lines.ts",
     "test": "vitest run"
   },
   "dependencies": {
@@ -40,6 +42,7 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.0",
+    "playwright": "^1.66.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "typescript": "^5.7.2",

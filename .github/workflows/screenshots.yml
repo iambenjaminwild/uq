@@ -1,0 +1,48 @@
+name: Screenshots
+
+# Regenerates docs/screenshots/*.jpg after every release so the README never
+# rots behind the UI again. Opens a PR (main is ruleset-protected) — the diff
+# is reviewable like any other change.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: node scripts/screenshots.mjs
+      - name: Open PR with regenerated screenshots
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if git diff --quiet; then
+            echo "screenshots already current — nothing to do"; exit 0
+          fi
+          BR="chore/screenshots${TAG:+-$TAG}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BR"
+          git add docs/screenshots
+          git commit -m "Regenerate docs screenshots${TAG:+ for $TAG}"
+          git push origin "$BR"
+          if gh pr list --state open --head "$BR" --json number --jq length | grep -q '^[1-9]'; then
+            echo "PR already open for $BR"; exit 0
+          fi
+          gh pr create --base main \
+            --title "Regenerate docs screenshots${TAG:+ — $TAG}" \
+            --body "Automated refresh of \`docs/screenshots\` via \`scripts/screenshots.mjs\` (real server + fixture library + Playwright)."

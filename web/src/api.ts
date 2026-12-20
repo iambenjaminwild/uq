@@ -1319,6 +1319,7 @@ export const api = {
   stageMode: (mode: StageMode, difficulty?: StageDifficulty) =>
     req<StageState>('POST', '/api/stage/mode', { mode, difficulty }),
   stagePhase: (phase: StagePhase) => req<StageState>('POST', '/api/stage/phase', { phase }),
+  stageDiagnostics: () => req<Record<string, unknown>>('GET', '/api/diagnostics'),
   stageUqLive: (action: string, body: Record<string, unknown> = {}) =>
     req<{ ok?: boolean; error?: string; first?: boolean; correct?: boolean }>('POST', `/api/stage/uqlive/${action}`, body),
   stageCarousel: (patch: Partial<StageCarouselState>) =>
@@ -1394,7 +1395,7 @@ export const api = {
   stageTriviaNext: (seconds = 14) => req<StageState>('POST', '/api/stage/trivia/next', { seconds }),
   stageMiniGameEnd: () => req<StageState>('POST', '/api/stage/minigame/end', {}),
   stageQrUrl: (code: string) => `/api/stage/qr.png?code=${encodeURIComponent(code)}`,
-  stageJoinInfo: () => req<{ code: string; joinUrl: string; lanUrl?: string | null; relay?: RelayJoinInfo | null }>('GET', '/api/stage/join-info'),
+  stageJoinInfo: () => req<{ code: string; joinUrl: string; lanUrl?: string | null; lanJoin?: boolean; relay?: RelayJoinInfo | null }>('GET', '/api/stage/join-info'),
   relayStatus: () => req<RelayStatus>('GET', '/api/relay'),
   relayTest: () => req<{ ok: boolean; detail: string }>('POST', '/api/relay/test', {}),
 
