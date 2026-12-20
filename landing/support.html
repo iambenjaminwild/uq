@@ -56,7 +56,7 @@
     color: var(--muted); font-size: 16px; cursor: pointer;
     transition: color .15s, border-color .15s;
   }
-  .burger { font-size: 19px; }
+  .burger { font-size: 19px; display: none; }
   .theme-btn:hover, .burger:hover { color: var(--text); border-color: var(--accent); }
   .scrim {
     position: fixed; inset: 0; z-index: 90;
@@ -67,7 +67,7 @@
   .drawer {
     position: fixed; top: 0; right: 0; bottom: 0; z-index: 100;
     width: min(320px, 84vw);
-    background: linear-gradient(165deg, var(--accent) 0%, var(--accent-2) 100%);
+    background: var(--bg); border-left: 1px solid var(--line);
     transform: translateX(105%);
     transition: transform .32s cubic-bezier(.32,.72,.28,1);
     padding: 26px 28px 30px;
@@ -77,22 +77,22 @@
   .drawer.open { transform: translateX(0); }
   .drawer .d-head { display: flex; justify-content: flex-end; margin-bottom: 20px; }
   .drawer .d-close {
-    background: rgba(255,255,255,.15); border: none; color: #fff;
+    background: var(--bg-2); border: 1px solid var(--line); color: var(--text);
     width: 36px; height: 36px; border-radius: 10px; font-size: 17px;
     display: grid; place-items: center; cursor: pointer;
   }
   .drawer nav.d-links { display: flex; flex-direction: column; }
   .drawer a, .drawer .d-theme {
     display: flex; align-items: center; gap: 12px;
-    color: #fff; text-decoration: none; background: none; border: none; font: inherit;
-    font-size: 19px; font-weight: 700; padding: 11px 0;
+    color: var(--text); text-decoration: none; background: none; border: none; font: inherit;
+    font-size: 15px; font-weight: 600; padding: 10px 0;
     opacity: .93; transition: opacity .15s, padding-left .15s;
     cursor: pointer; text-align: left;
   }
-  .drawer a i, .drawer .d-theme i { font-size: 16px; opacity: .85; }
-  .drawer a:hover, .drawer .d-theme:hover { opacity: 1; padding-left: 6px; }
-  .drawer .d-foot { margin-top: auto; font-size: 12.5px; color: rgba(255,255,255,.75); }
-  .drawer .d-foot a { font-size: 12.5px; font-weight: 600; padding: 2px 0; }
+  .drawer a i, .drawer .d-theme i { font-size: 14px; color: var(--muted); }
+  .drawer a:hover, .drawer .d-theme:hover { opacity: 1; padding-left: 6px; color: var(--accent); }
+  .drawer .d-foot { margin-top: auto; font-size: 12.5px; color: var(--muted); }
+  .drawer .d-foot a { display: inline; font-size: 12.5px; font-weight: 600; padding: 2px 0; color: var(--accent); }
 
   .eyebrow { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .14em;
              text-transform: uppercase; color: var(--accent); margin-bottom: 10px; }
@@ -167,11 +167,51 @@
           background: var(--bg-2); color: var(--muted); font-size: 13.5px; }
   .note i { color: var(--accent); margin-right: 6px; }
 
-  footer { border-top: 1px solid var(--line); margin-top: 40px; padding: 26px 0;
-           color: var(--muted); font-size: 13px; }
-  footer .wrap { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
-  footer a, footer button.flink { color: var(--muted); text-decoration: none; margin-left: 14px; background: none; border: 0; font: inherit; cursor: pointer; padding: 0; }
-  footer a:hover, footer button.flink:hover { color: var(--text); }
+  footer { border-top: 1px solid var(--line); padding: 50px 0 30px; color: var(--muted); font-size: 13.5px; margin-top: 40px; }
+  .foot { display: grid; grid-template-columns: 280px 1fr; gap: 48px; }
+  .foot-brand p { margin: 14px 0 18px; }
+  .foot-gh {
+    display: inline-grid; place-items: center; width: 38px; height: 38px;
+    border: 1px solid var(--line); border-radius: 11px; color: var(--text);
+    font-size: 17px; margin: 0 0 18px; text-decoration: none;
+    transition: border-color .15s, color .15s;
+  }
+  .foot-gh:hover { border-color: var(--accent); color: var(--accent); }
+  .foot-cols { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 26px; }
+  .foot-cols h4 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin-bottom: 10px; }
+  .foot-cols a, .foot-cols button.flink {
+    display: block; color: var(--text); text-decoration: none; font-size: 13.5px;
+    padding: 4px 0; background: none; border: 0; font: inherit; cursor: pointer; text-align: left;
+  }
+  .foot-cols a:hover, .foot-cols button.flink:hover { color: var(--accent); }
+  .foot-base { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; border-top: 1px solid var(--line); margin-top: 38px; padding-top: 20px; font-size: 12.5px; }
+  .foot-base a { color: var(--muted); text-decoration: none; margin-left: 14px; }
+  .foot-base a:hover { color: var(--text); }
+  .foot-base .ver i { color: var(--accent); }
+  @media (max-width: 820px) {
+    .foot { grid-template-columns: 1fr; gap: 30px; }
+    .foot-cols { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  }
+
+  /* quick checks + report card */
+  .check-head { margin-top: 44px; }
+  .check-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px,100%), 1fr)); gap: 14px; margin-top: 18px; }
+  .check {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px;
+    display: flex; flex-direction: column; gap: 5px; font-size: 13px;
+  }
+  .check i { color: var(--accent); font-size: 17px; margin-bottom: 4px; }
+  .check b { font-size: 14px; }
+  .check span { color: var(--muted); }
+  .report {
+    margin-top: 30px; border: 1px solid var(--line); border-radius: 18px; padding: 24px;
+    background: var(--card); display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: center;
+  }
+  .report h3 { font-size: 17px; margin-bottom: 6px; display: flex; align-items: center; gap: 8px; }
+  .report h3 i { color: var(--accent); }
+  .report p { font-size: 13.5px; color: var(--muted); margin: 0; }
+  .report .dl-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  @media (max-width: 700px) { .report { grid-template-columns: 1fr; } }
 
   /* cookie consent — ported from the uq-play controller */
   .cookie-banner {
@@ -219,7 +259,10 @@
   @media (max-width: 760px) {
     .nav-links a:not(.btn) { display: none; }
     .nav-links .theme-btn { display: none; }
+    .burger { display: grid; }
     .flip { height: 260px; }
+    header.hero { padding: 52px 0 24px; }
+    .check-grid { grid-template-columns: 1fr; }
   }
 </style>
 <script src="theme.js"></script>
@@ -261,12 +304,12 @@
   <div class="wrap">
     <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
     <div class="nav-links">
-      <a href="./#stage">UQ Stage</a>
-      <a href="uq.html">How it works</a>
+      <a href="./">Home</a>
+      <a href="uq.html">About</a>
       <a href="/uq/docs/">Docs</a>
       <a href="support.html">Support</a>
       <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode"><i class="bi bi-moon-fill"></i></button>
-      <a class="btn btn-primary" href="./#download">Download</a>
+      <a class="btn btn-primary" href="download.html">Download</a>
       <button class="burger" id="burger" aria-label="Open menu" title="Menu"><i class="bi bi-list"></i></button>
     </div>
   </div>
@@ -278,18 +321,19 @@
     <button class="d-close" id="drawerClose" aria-label="Close menu"><i class="bi bi-x-lg"></i></button>
   </div>
   <nav class="d-links">
+    <a href="./"><i class="bi bi-house"></i>Home</a>
     <a href="./#stage"><i class="bi bi-tv"></i>UQ Stage</a>
     <a href="./#features"><i class="bi bi-grid"></i>Features</a>
-    <a href="uq.html"><i class="bi bi-cpu"></i>How UQ works</a>
-    <a href="./#about"><i class="bi bi-info-circle"></i>About</a>
+    <a href="uq.html"><i class="bi bi-info-circle"></i>About</a>
     <a href="./#faq"><i class="bi bi-question-circle"></i>FAQ</a>
-    <a href="./#download"><i class="bi bi-download"></i>Download</a>
+    <a href="support.html"><i class="bi bi-life-preserver"></i>Support</a>
+    <a href="download.html"><i class="bi bi-download"></i>Download</a>
     <a href="/uq/docs/"><i class="bi bi-book"></i>Documentation</a>
     <a href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>GitHub</a>
     <a href="https://github.com/iambenjaminwild/uq/releases"><i class="bi bi-tag"></i>Releases</a>
     <button class="d-theme" id="themeBtnMobile" aria-label="Toggle dark / light mode"><i class="bi bi-moon-fill"></i><span>Dark mode</span></button>
   </nav>
-  <div class="d-foot">UltraQueue · MIT licensed</div>
+  <div class="d-foot">UltraQueue · <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a> · MIT licensed</div>
 </aside>
 
 <header class="hero">
@@ -398,6 +442,30 @@
 
     </div>
 
+    <div class="check-head">
+      <span class="eyebrow">30-second checks</span>
+      <h2>Run these first</h2>
+    </div>
+    <div class="check-grid">
+      <div class="check"><i class="bi bi-wifi"></i><b>Same Wi-Fi?</b><span>Phones and the host must share one network — guest Wi-Fi and VPNs often block device-to-device traffic.</span></div>
+      <div class="check"><i class="bi bi-arrow-clockwise"></i><b>Rescanned the library?</b><span>New songs show up after a rescan — or restart the server/app to pick up folder changes.</span></div>
+      <div class="check"><i class="bi bi-mic-fill"></i><b>Mic permission?</b><span>Browsers ask once — check the address-bar mic icon. Phone mics need a secure context (the app, or https).</span></div>
+      <div class="check"><i class="bi bi-phone"></i><b>Right screen?</b><span>The 4-letter code lives on the TV's join card — and the phone needs the controller page, not the docs.</span></div>
+      <div class="check"><i class="bi bi-hdd-network"></i><b>Host reachable?</b><span>Open the join URL on the host machine itself — if it won't load locally, the server isn't running.</span></div>
+      <div class="check"><i class="bi bi-incognito"></i><b>Firewall prompt?</b><span>Windows and macOS may have swallowed the first-run allow prompt — check privacy/firewall settings.</span></div>
+    </div>
+
+    <div class="report">
+      <div>
+        <h3><i class="bi bi-clipboard2-pulse"></i> Reporting a bug that sticks</h3>
+        <p>Grab <strong>Copy diagnostics</strong> (app menu · TV overflow menu · controller footer), then open a GitHub issue — the bundle carries version, room state and recent events. Screenshots of the TV + phone help a lot.</p>
+      </div>
+      <div class="dl-btns">
+        <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/issues/new"><i class="bi bi-bug"></i>Open an issue</a>
+        <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/discussions"><i class="bi bi-chat-dots"></i>Discussions</a>
+      </div>
+    </div>
+
     <div class="stuck">
       <div>
         <h3>Still stuck?</h3>
@@ -420,15 +488,44 @@
 </section>
 
 <footer>
-  <div class="wrap">
-    <div>© 2026 <a href="https://github.com/iambenjaminwild" style="color:var(--text);text-decoration:none;font-weight:600">@iambenjaminwild</a> · MIT licensed</div>
-    <div>
-      <a href="./">Home</a>
-      <a href="/uq/docs/">Docs</a>
-      <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
-      <a href="https://github.com/iambenjaminwild/uq/releases/latest">Releases</a>
-      <button type="button" class="flink" id="cookiesLink">Cookies</button>
+  <div class="wrap foot">
+    <div class="foot-brand">
+      <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
+      <p>Self-hosted karaoke parties — on every phone in the room.</p>
+      <a class="foot-gh" href="https://github.com/iambenjaminwild/uq" aria-label="UltraQueue on GitHub" title="GitHub"><i class="bi bi-github"></i></a>
+      <a class="btn btn-primary" href="download.html"><i class="bi bi-download"></i>Download UQ Stage</a>
     </div>
+    <div class="foot-cols">
+      <div>
+        <h4>Product</h4>
+        <a href="./#stage">UQ Stage</a>
+        <a href="download.html">Download</a>
+        <a href="https://github.com/iambenjaminwild/uq/releases">Releases</a>
+        <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
+      </div>
+      <div>
+        <h4>Docs &amp; help</h4>
+        <a href="/uq/docs/">Documentation</a>
+        <a href="/uq/docs/guide/stage/">UQ Stage guide</a>
+        <a href="/uq/docs/guide/online-join/">Online join</a>
+        <a href="support.html">Support</a>
+      </div>
+      <div>
+        <h4>Project</h4>
+        <a href="uq.html">About</a>
+        <a href="https://github.com/iambenjaminwild/uq/blob/main/LICENSE">License</a>
+        <a href="https://github.com/iambenjaminwild/uq/blob/main/CONTACT.md">Contact</a>
+        <button type="button" class="flink" id="cookiesLink">Cookies</button>
+      </div>
+    </div>
+  </div>
+  <div class="wrap foot-base">
+    <span><i class="bi bi-tag-fill ver-i" style="color:var(--accent)"></i> © 2026 <a href="https://github.com/iambenjaminwild" style="color:var(--text);font-weight:600">@iambenjaminwild</a> · MIT licensed</span>
+    <span>
+      <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a>
+      <a href="/uq/docs/licensing/">Licensing</a>
+      <a href="https://github.com/iambenjaminwild/uq/blob/main/CODE_OF_CONDUCT.md">Conduct</a>
+    </span>
   </div>
 </footer>
 
