@@ -3168,7 +3168,7 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
                     type="button"
                     className={stage?.mode === 'battle' ? 'btn' : 'stage-big-btn'}
                     style={{ width: '100%', justifyContent: 'center' }}
-                    onClick={() => { setBrowseTab('browse'); setResultsBrowse(true); }}
+                    onClick={() => { setBrowseTab('browse'); void api.stagePhase('select'); }}
                   >
                     <i className="bi bi-collection-play-fill" /> Browse More Songs
                   </button>

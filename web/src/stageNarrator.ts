@@ -113,7 +113,7 @@ export function setTonySongActive(on: boolean) {
   // Cut any in-flight speech the moment a song starts
   speakSeq++;
   if (activeAudio) {
-    try { activeAudio.pause(); } catch { /* ignore */ }
+    fadeOutAudio(activeAudio);
     activeAudio = null;
   }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -148,15 +148,24 @@ export function stopNarrator() {
   setTonySpeaking(false);
   emitCaption(null);
   if (activeAudio) {
-    try {
-      activeAudio.pause();
-      activeAudio.currentTime = 0;
-    } catch { /* ignore */ }
+    fadeOutAudio(activeAudio);
     activeAudio = null;
   }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
   }
+}
+
+/** Fade a playing clip out fast before dropping it — an instant pause cuts
+ *  Tony mid-word, which reads as a broken/abrupt ending. */
+function fadeOutAudio(a: HTMLAudioElement, ms = 160): void {
+  const v0 = a.volume;
+  const t0 = performance.now();
+  const iv = window.setInterval(() => {
+    const k = Math.min(1, (performance.now() - t0) / ms);
+    a.volume = v0 * (1 - k);
+    if (k >= 1) { window.clearInterval(iv); try { a.pause(); } catch { /* ignore */ } }
+  }, 40);
 }
 
 function chooseMaleFallbackVoice(): SpeechSynthesisVoice | null {
@@ -167,7 +176,7 @@ function chooseMaleFallbackVoice(): SpeechSynthesisVoice | null {
     // Tony is Australian — prefer en-AU voices so the accent never slips
     voices.find(v => /en-AU/i.test(v.lang) && /Male|Lee|Matilda|Karen|Gordon|Russell/i.test(v.name))
     ?? voices.find(v => /en-AU/i.test(v.lang))
-    ?? voices.find(v => /en-(GB|US)/i.test(v.lang) && /Daniel|Arthur|Ryan|George|Guy|Oliver|Google UK English Male|Natural/i.test(v.name))
+    ?? voices.find(v => /en-(GB|US)/i.test(v.lang) && /Daniel|Arthur|Ryan|George|Guy|Oliver|Alex|Fred|Google UK English Male|Google US English/i.test(v.name))
     ?? voices.find(v => /en-(GB|US)/i.test(v.lang) && /Male/i.test(v.name))
     ?? voices.find(v => /en-(GB|US)/i.test(v.lang))
     ?? voices.find(v => v.lang.startsWith('en'))
@@ -175,20 +184,35 @@ function chooseMaleFallbackVoice(): SpeechSynthesisVoice | null {
   );
 }
 
-function speakBrowserFallback(text: string, mood: NarratorMood, opts: { rate?: number; pitch?: number }) {
+function speakBrowserFallback(text: string, mood: NarratorMood, opts: { rate?: number; pitch?: number; superseded?: () => boolean }) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-  try {
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    const voice = chooseMaleFallbackVoice();
-    if (voice) u.voice = voice;
-    u.rate = (opts.rate ?? (mood === 'countdown' ? 1.12 : 1.0)) * voiceSpeed;
-    u.pitch = opts.pitch ?? (mood === 'countdown' ? 1.0 : 0.92);
-    u.volume = 0.95 * voiceVolume;
-    u.onstart = () => setTonySpeaking(true);
-    u.onend = u.onerror = () => setTonySpeaking(false);
-    window.speechSynthesis.speak(u);
-  } catch { /* speechSynthesis optional */ }
+  const synth = window.speechSynthesis;
+  const utter = () => {
+    if (opts.superseded?.()) return;
+    try {
+      synth.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      const voice = chooseMaleFallbackVoice();
+      if (voice) u.voice = voice;
+      u.rate = (opts.rate ?? (mood === 'countdown' ? 1.12 : 1.0)) * voiceSpeed;
+      u.pitch = opts.pitch ?? (mood === 'countdown' ? 1.0 : 0.92);
+      u.volume = 0.95 * voiceVolume;
+      u.onstart = () => setTonySpeaking(true);
+      u.onend = u.onerror = () => setTonySpeaking(false);
+      synth.speak(u);
+    } catch { /* speechSynthesis optional */ }
+  };
+  // Chrome hands back an empty voice list until voiceschanged fires — speaking
+  // before that lands the OS default (often a female voice), which is why Tony
+  // occasionally "doesn't sound right". Wait briefly for the real list once.
+  if (!synth.getVoices().length) {
+    let fired = false;
+    const once = () => { if (!fired) { fired = true; synth.removeEventListener('voiceschanged', once); utter(); } };
+    synth.addEventListener('voiceschanged', once);
+    window.setTimeout(once, 900);
+    return;
+  }
+  utter();
 }
 
 // Bursts (results, awards, vote reveals) can fire many lines at once — ElevenLabs
@@ -292,7 +316,7 @@ export function speakTony(
 
   if (opts.interrupt !== false) {
     if (activeAudio) {
-      try { activeAudio.pause(); } catch { /* ignore */ }
+      fadeOutAudio(activeAudio);
       activeAudio = null;
     }
     setTonySpeaking(false);
@@ -310,10 +334,10 @@ export function speakTony(
       activeAudio = a;
       a.onended = () => { if (activeAudio === a) activeAudio = null; setTonySpeaking(false); };
       a.play().then(() => setTonySpeaking(true)).catch(() => {
-        if (seq === speakSeq) speakBrowserFallback(text, mood, opts);
+        if (seq === speakSeq) speakBrowserFallback(text, mood, { ...opts, superseded: () => seq !== speakSeq });
       });
     } else {
-      speakBrowserFallback(keylessMode ? substituteNames(text) : text, mood, opts);
+      speakBrowserFallback(keylessMode ? substituteNames(text) : text, mood, { ...opts, superseded: () => seq !== speakSeq });
     }
   });
 }
