@@ -2651,20 +2651,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               </div>
             </button>
 
-            <div className="stage-menu-side">
-              <button
-                type="button"
-                className="stage-menu-card jukebox"
-                onClick={() => setShowJukebox(true)}
-              >
-                <div className="stage-menu-icon"><i className="bi bi-vinyl-fill" /></div>
-                <div className="stage-menu-body">
-                  <h2>Jukebox</h2>
-                  <p>No mics, no scores — browse the catalogue on vinyl and let the machine spin the night's playlist.</p>
-                </div>
-                <span className="stage-menu-arrow"><i className="bi bi-arrow-right-circle-fill" /></span>
-              </button>
-              <div aria-hidden="true">
+            <div className="stage-menu-side" aria-hidden="true">
               <div className="stage-menu-eq">
                 <span /><span /><span /><span /><span /><span /><span />
               </div>
@@ -2684,8 +2671,20 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   </div>
                 );
               })()}
-              </div>
             </div>
+
+            <button
+              type="button"
+              className="stage-menu-card jukebox"
+              onClick={() => setShowJukebox(true)}
+            >
+              <div className="stage-menu-icon"><i className="bi bi-vinyl-fill" /></div>
+              <div className="stage-menu-body">
+                <h2>Jukebox</h2>
+                <p>No mics, no scores — browse the catalogue on vinyl and let the machine spin the night's playlist.</p>
+              </div>
+              <span className="stage-menu-arrow"><i className="bi bi-arrow-right-circle-fill" /></span>
+            </button>
           </div>
 
           <button type="button" className="stage-menu-leave" onClick={leaveStage}>
