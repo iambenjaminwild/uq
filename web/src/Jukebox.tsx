@@ -1,7 +1,7 @@
 /**
- * UQ Stage Jukebox — a CSS-3D late-'50s jukebox (no WebGL): records stand in a
- * row behind the glass, a pick slides out onto the tilted deck, the tonearm
- * swings in, and the record spins with its cover as the label.
+ * UQ Stage Jukebox — a late-'50s Wurlitzer-style jukebox in CSS (no WebGL):
+ * red dome, rainbow bubble-tube arch, cream cabinet, chrome crown, amber window
+ * with a record stack and a tilted platter under a brass tonearm.
  *
  * Right-hand panel: now-playing card, transport, up-next, and the catalogue
  * drawer — a vinyl shelf where a click (or a drag onto the box) drops the needle.
@@ -11,30 +11,15 @@ import { mediaUrl, type Song } from './api';
 
 type Props = { songs: Song[]; onExit: () => void };
 
-/* Rig geometry — px inside the preserve-3d rig (rig is scaled to fit) */
-const ROW_N = 10;          // records standing in the window row
-const ROW_GAP = 30;
-const ROW_POSE = { y: -222, z: -150, yaw: 58 };
-const DECK = { y: -118, z: -50, tilt: 42 };
-const FIT = { w: 660, h: 980, max: 1.35 };
-
-const slotX = (i: number) => (i - (ROW_N - 1) / 2) * ROW_GAP;
-
-type Fly = 'slot' | 'out' | 'deck';
-
-function recPose(i: number, fly: Fly): string {
-  if (fly === 'deck')
-    return `translate3d(0px, ${DECK.y}px, ${DECK.z}px) rotateY(0deg) rotateX(${DECK.tilt}deg) translateZ(3px)`;
-  const x = slotX(i);
-  if (fly === 'out')
-    return `translate3d(${x * 0.3}px, ${ROW_POSE.y - 60}px, ${ROW_POSE.z + 130}px) rotateY(6deg) rotateX(10deg)`;
-  return `translate3d(${x}px, ${ROW_POSE.y}px, ${ROW_POSE.z}px) rotateY(${ROW_POSE.yaw}deg) rotateX(0deg)`;
-}
+const FIT = { w: 520, h: 1000, max: 1.3 };
+const STRIP_N = 8;
 
 function fmtTime(s: number): string {
   if (!Number.isFinite(s) || s < 0) return '0:00';
   return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 }
+
+type Fly = 'stack' | 'out' | 'deck';
 
 export default function Jukebox({ songs, onExit }: Props) {
   const playable = useMemo(() => songs.filter(s => !!s.audio), [songs]);
@@ -46,7 +31,6 @@ export default function Jukebox({ songs, onExit }: Props) {
       : playable;
     return [...list].sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title));
   }, [playable, query]);
-  const rowSongs = shelf.slice(0, ROW_N);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const stageRef = useRef<HTMLElement | null>(null);
@@ -54,7 +38,7 @@ export default function Jukebox({ songs, onExit }: Props) {
   const timers = useRef<number[]>([]);
 
   const [current, setCurrent] = useState<Song | null>(null);
-  const [fly, setFly] = useState<Fly>('slot');
+  const [fly, setFly] = useState<Fly>('stack');
   const [armOn, setArmOn] = useState(false);
   const [spinning, setSpinning] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -67,16 +51,11 @@ export default function Jukebox({ songs, onExit }: Props) {
   const [coinAir, setCoinAir] = useState(false);
 
   const songById = useMemo(() => new Map(songs.map(s => [s.id, s])), [songs]);
-  const rowSlot = useMemo(() => {
-    const m = new Map<string, number>();
-    rowSongs.forEach((s, i) => m.set(s.id, i));
-    return m;
-  }, [rowSongs]);
 
   const clearTimers = () => { timers.current.forEach(t => window.clearTimeout(t)); timers.current = []; };
   const later = (fn: () => void, ms: number) => timers.current.push(window.setTimeout(fn, ms));
 
-  /* ---- the record flight: out of the row → onto the deck → arm in → spin ---- */
+  /* ---- the record flight: off the stack → onto the platter → arm in → spin ---- */
   const playSong = useCallback((song: Song, keepQueue = false) => {
     clearTimers();
     setSpinning(false);
@@ -84,8 +63,8 @@ export default function Jukebox({ songs, onExit }: Props) {
     if (!keepQueue) setQueue([]);
     setCurrent(song);
     setFly('out');
-    later(() => setFly('deck'), 380);
-    later(() => setArmOn(true), 900);
+    later(() => setFly('deck'), 480);
+    later(() => setArmOn(true), 1000);
     later(() => {
       setSpinning(true);
       const a = audioRef.current;
@@ -94,7 +73,7 @@ export default function Jukebox({ songs, onExit }: Props) {
         a.volume = 1;
         void a.play().catch(() => setPlaying(false));
       }
-    }, 1050);
+    }, 1150);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const enqueue = useCallback((song: Song) => {
@@ -139,7 +118,7 @@ export default function Jukebox({ songs, onExit }: Props) {
     else a.pause();
   }, [current, pickNext, playSong]);
 
-  /* REJECT — lift the needle and send the record home */
+  /* REJECT — lift the needle and send the record back to the stack */
   const reject = useCallback(() => {
     clearTimers();
     const a = audioRef.current;
@@ -147,11 +126,11 @@ export default function Jukebox({ songs, onExit }: Props) {
     setSpinning(false);
     setArmOn(false);
     setPlaying(false);
-    setFly('slot');
-    later(() => setCurrent(null), 650);
+    setFly('stack');
+    later(() => setCurrent(null), 700);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /* COIN · SHUFFLE — drop a coin, it picks when it lands */
+  /* COIN — drop a coin, it picks when it lands */
   const dropCoin = useCallback(() => {
     if (coinAir || shelf.length < 2) return;
     setCoinAir(true);
@@ -175,7 +154,7 @@ export default function Jukebox({ songs, onExit }: Props) {
     const loop = (ms: number) => {
       lean += (leanTo - lean) * 0.06;
       const sway = Math.sin(ms / 2600) * 2.2 + lean * 5;
-      rg.style.setProperty('--ry', `${14 + sway}deg`);
+      rg.style.setProperty('--ry', `${6 + sway}deg`);
       raf = requestAnimationFrame(loop);
     };
     const point = (e: PointerEvent) => { leanTo = (e.clientX / window.innerWidth - 0.5) * 2; };
@@ -189,7 +168,7 @@ export default function Jukebox({ songs, onExit }: Props) {
     };
   }, []);
 
-  /* clock for the progress strip */
+  /* clock for the progress strip + LED */
   useEffect(() => {
     const iv = window.setInterval(() => {
       const a = audioRef.current;
@@ -210,14 +189,21 @@ export default function Jukebox({ songs, onExit }: Props) {
 
   const upNext = queue.slice(0, 3).map(id => songById.get(id)).filter(Boolean) as Song[];
   const pct = dur > 0 ? Math.min(100, (time / dur) * 100) : 0;
-  const deckSong = current;
-  const deckSlot = deckSong ? (rowSlot.get(deckSong.id) ?? Math.floor(ROW_N / 2)) : -1;
+  const stripSongs = [current, ...upNext, ...shelf].filter(Boolean) as Song[];
+  const strips = Array.from({ length: STRIP_N }, (_, i) => stripSongs[i]);
+
+  /* flyer pose in scene coords: stack top → mid-air → flat on the platter */
+  const flyerPose = fly === 'deck'
+    ? 'translate3d(230px, 128px, 14px) rotateX(70deg) scale(1)'
+    : fly === 'out'
+      ? 'translate3d(150px, 60px, 90px) rotateX(18deg) scale(.8)'
+      : 'translate3d(75px, 44px, 20px) rotateX(70deg) scale(.55)';
 
   return (
     <div className="jb3-root">
       <audio ref={audioRef} onEnded={advance} />
 
-      {/* ---------- left: the 3D jukebox ---------- */}
+      {/* ---------- left: the jukebox ---------- */}
       <section
         className={`jb3-stage${dragOver ? ' drag-over' : ''}`}
         ref={stageRef}
@@ -232,77 +218,77 @@ export default function Jukebox({ songs, onExit }: Props) {
       >
         <div className="jb3-rig" ref={rigRef}>
           <div className="jb3-floor" />
-          <div className="jb3-back" />
           <div className="jb3-side l" />
           <div className="jb3-side r" />
-          <div className="jb3-rackshelf" />
 
-          {/* the deck the record lands on */}
-          <div className="jb3-deck" style={{ transform: `translate3d(0, ${DECK.y}px, ${DECK.z}px) rotateX(${DECK.tilt}deg)` }}>
-            <div className="jb3-platter" />
-            <div className="jb3-armbase">
-              <div className="jb3-arm" style={{ transform: `translateX(-100%) rotateZ(${armOn ? -10 : 34}deg)` }} />
-            </div>
-          </div>
+          <div className="jb3-cab">
+            {/* red dome + rainbow bubble-tube arch + white/red window trims */}
+            <div className="jb3-dome" />
+            <div className="jb3-tubearch" />
+            <div className="jb3-ring white" />
+            <div className="jb3-ring red" />
 
-          {/* record row — the first ten catalogue songs stand behind the glass */}
-          <div className="jb3-row" aria-hidden="true">
-            {rowSongs.map((s, i) => {
-              const isDeck = deckSong?.id === s.id;
-              const pose = isDeck ? recPose(i, fly) : recPose(i, 'slot');
-              return (
-                <div
-                  key={s.id}
-                  className={`jb3-rec${isDeck && fly !== 'slot' ? ' flying' : ''}`}
-                  style={{ transform: pose }}
-                  onClick={() => playSong(s)}
-                >
-                  <div className={`jb3-disc${isDeck && spinning ? ' spin' : ''}`}>
-                    <div
-                      className="jb3-disc-label"
-                      style={s.cover ? { backgroundImage: `url(${mediaUrl(s.id, 'cover')})` } : undefined}
-                    />
+            {/* the window scene */}
+            <div className="jb3-scene">
+              <div className="jb3-sunburst" />
+              <div className="jb3-stack"><i className="jb3-stack-top" /><i className="jb3-spindle" /></div>
+              <div className="jb3-reels"><i /><i /></div>
+              <div className="jb3-vent" />
+              <div className="jb3-plate">UQ · HI-FI</div>
+              <div className="jb3-platter">
+                <div className={`jb3-deckdisc${spinning ? ' spin' : ''}`}>
+                  <div className="jb3-deckdisc-label"
+                    style={current?.cover ? { backgroundImage: `url(${mediaUrl(current.id, 'cover')})` } : undefined} />
+                </div>
+              </div>
+              <div className={`jb3-tonearm${armOn ? ' on' : ''}`}><i /></div>
+              {current && (
+                <div className="jb3-flyer" style={{ transform: flyerPose, opacity: fly === 'deck' && spinning ? 0 : 1 }}>
+                  <div className="jb3-flyer-disc">
+                    <div className="jb3-flyer-label"
+                      style={current.cover ? { backgroundImage: `url(${mediaUrl(current.id, 'cover')})` } : undefined} />
                   </div>
                 </div>
-              );
-            })}
-            {/* a catalogue pick that isn't in the row still flies out of the middle slot */}
-            {deckSong && !rowSlot.has(deckSong.id) && (
-              <div className="jb3-rec flying" style={{ transform: recPose(deckSlot, fly) }}>
-                <div className={`jb3-disc${spinning ? ' spin' : ''}`}>
-                  <div
-                    className="jb3-disc-label"
-                    style={deckSong.cover ? { backgroundImage: `url(${mediaUrl(deckSong.id, 'cover')})` } : undefined}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="jb3-arch edge" />
-          <div className="jb3-arch" />
-          <div className="jb3-glass" />
-
-          <div className="jb3-body">
-            <div className="jb3-flat">
-              <div className={`jb3-now${current ? '' : ' wait'}`}>
-                <div className="hd"><span>{current ? (playing ? 'NOW PLAYING' : 'PAUSED') : 'SELECT A TITLE'}</span><span>UQ</span></div>
-                <h2>{current ? current.title : 'The library, on vinyl.'}</h2>
-                {current && <p>{current.artist}{current.album ? ` · ${current.album}` : ''}{current.year ? ` · ${current.year}` : ''}</p>}
-              </div>
-              <div className="jb3-base">
-                <div className="jb3-counter" aria-hidden="true"><i>{current ? (deckSlot + 1).toString().padStart(2, '0') : '––'}</i></div>
-                <div className="jb3-grille" />
-                <button type="button" className="jb3-ctl" title="Coin · shuffle — play a random record" onClick={dropCoin}>
-                  <span className={`jb3-coin${coinAir ? ' drop' : ''}`} />COIN
-                </button>
-                <button type="button" className="jb3-ctl" title="Lift the needle" onClick={reject}>REJECT</button>
-              </div>
+              )}
             </div>
+            <div className="jb3-glass" />
+            <div className="jb3-crown"><i className="bi bi-music-note" /></div>
+
+            {/* chrome pillar bands + rainbow bubble tubes down the columns */}
+            <div className="jb3-pill l"><span /><span /><span /></div>
+            <div className="jb3-pill r"><span /><span /><span /></div>
+            <div className="jb3-sidecol l"><div className="jb3-bubbletube" /></div>
+            <div className="jb3-sidecol r"><div className="jb3-bubbletube" /></div>
+
+            {/* title-strip bank: what is on + what is coming */}
+            <div className="jb3-strips">
+              {strips.map((s, i) => (
+                <div key={i} className={`jb3-strip${s ? '' : ' empty'}${current?.id === s?.id ? ' live' : ''}`}>
+                  <b>{s ? s.title : '—'}</b>
+                  <span>{s ? s.artist : ''}</span>
+                </div>
+              ))}
+              <div className="jb3-btncol">{Array.from({ length: 5 }, (_, i) => <i key={i} />)}</div>
+            </div>
+
+            {/* low panel: LED counter, gold badge, vents */}
+            <div className="jb3-low">
+              <div className="jb3-led">{current ? fmtTime(time) : '--:--'}</div>
+              <div className="jb3-wings"><i className="bi bi-stars" /></div>
+              <div className="jb3-lowvent l" /><div className="jb3-lowvent r" />
+            </div>
+
+            {/* speaker: champagne field, diamond crosshatch, medallion */}
+            <div className="jb3-speaker">
+              <div className="jb3-grille" />
+              <div className="jb3-medal"><i className="bi bi-vinyl-fill" /></div>
+            </div>
+            <div className="jb3-base-red" />
           </div>
-          <div className="jb3-plinth" />
+
+          <div className="jb3-foot l" /><div className="jb3-foot r" />
         </div>
-        <div className="jb3-hint muted small">Click a record in the window — or drag one from the catalogue</div>
+        <div className="jb3-hint">Click a record in the catalogue — or drag a sleeve onto the jukebox</div>
       </section>
 
       {/* ---------- right: text + now playing + catalogue ---------- */}
@@ -310,8 +296,8 @@ export default function Jukebox({ songs, onExit }: Props) {
         <p className="jb3-brand">UQ STAGE PRESENTS</p>
         <h1 className="jb3-heading">The Jukebox<em>.</em></h1>
         <p className="jb3-lede">
-          No mics, no scores — just the library on the turntable. Pick a record from the window,
-          the catalogue, or drop a coin for a random spin.
+          No mics, no scores — just the library on the turntable. Pick a record from the catalogue,
+          or drop a coin for a random spin.
         </p>
 
         <div className="jb3-card">
@@ -330,12 +316,14 @@ export default function Jukebox({ songs, onExit }: Props) {
         </div>
 
         <div className="jb3-transport">
-          <button type="button" className="stage-chip" onClick={prev} title="Previous"><i className="bi bi-skip-backward-fill" /></button>
-          <button type="button" className="stage-chip big" onClick={togglePlay} title="Play / pause">
+          <button type="button" className="jb3-chip" onClick={prev} title="Previous"><i className="bi bi-skip-backward-fill" /></button>
+          <button type="button" className="jb3-chip big" onClick={togglePlay} title="Play / pause">
             <i className={`bi ${playing ? 'bi-pause-fill' : 'bi-play-fill'}`} />
           </button>
-          <button type="button" className="stage-chip" onClick={advance} title="Next"><i className="bi bi-skip-forward-fill" /></button>
-          <button type="button" className={`stage-chip${shuffle ? ' active' : ''}`} onClick={() => setShuffle(s => !s)} title="Shuffle"><i className="bi bi-shuffle" /></button>
+          <button type="button" className="jb3-chip" onClick={advance} title="Next"><i className="bi bi-skip-forward-fill" /></button>
+          <button type="button" className={`jb3-chip${shuffle ? ' active' : ''}`} onClick={() => setShuffle(s => !s)} title="Shuffle"><i className="bi bi-shuffle" /></button>
+          <button type="button" className="jb3-chip" onClick={reject} title="Reject — lift the needle"><i className="bi bi-eject-fill" /></button>
+          <button type="button" className="jb3-chip" onClick={dropCoin} title="Coin — random record"><i className="bi bi-coin" /></button>
         </div>
 
         {upNext.length > 0 && (
@@ -345,10 +333,10 @@ export default function Jukebox({ songs, onExit }: Props) {
           </div>
         )}
 
-        <button type="button" className="stage-chip jb3-catalogue-btn" onClick={() => setCatalogueOpen(o => !o)}>
+        <button type="button" className="jb3-chip jb3-catalogue-btn" onClick={() => setCatalogueOpen(o => !o)}>
           <i className="bi bi-collection-fill" /> {catalogueOpen ? 'Hide the catalogue' : `Browse the catalogue (${playable.length})`}
         </button>
-        <button type="button" className="stage-chip jb3-leave" onClick={onExit}>
+        <button type="button" className="jb3-chip jb3-leave" onClick={onExit}>
           <i className="bi bi-door-open" /> Leave the jukebox
         </button>
       </aside>
@@ -358,7 +346,7 @@ export default function Jukebox({ songs, onExit }: Props) {
         <div className="jb3-drawer-head">
           <strong><i className="bi bi-vinyl-fill" /> The catalogue</strong>
           <input className="jb3-search" type="search" placeholder="Search the crates…" value={query} onChange={e => setQuery(e.target.value)} />
-          <span className="muted small">{shelf.length} records · click plays · right-click queues · drag onto the box</span>
+          <span className="jb3-drawer-sub">{shelf.length} records · click plays · right-click queues · drag onto the box</span>
         </div>
         <div className="jb3-drawer-grid">
           {shelf.map(s => (
