@@ -87,6 +87,9 @@ async function boot(): Promise<void> {
 
 function createMainWindow(): void {
   if (!server) return;
+  // server restart while a window is up (folder change, Retry) — reload the
+  // existing window onto the fresh server instead of stacking a second one
+  if (win) { void win.loadURL(`${server.baseUrl}/#stage`); return; }
   const bounds = store.get().windowBounds;
   win = new BrowserWindow({
     width: bounds?.width ?? 1280,
