@@ -81,3 +81,41 @@
     })();
   };
 })();
+
+// Typewriter: types phrases char-by-char, backspaces only to the longest
+// common prefix, and loops. Used for the hero 'for every ___' line.
+(function () {
+  function commonPrefix(a, b) {
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    return i;
+  }
+  window.mountTyper = function (el, phrases, opts) {
+    if (!el || !phrases?.length) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      el.textContent = phrases[0];
+      return;
+    }
+    const typeMs = opts?.typeMs ?? 62, delMs = opts?.delMs ?? 34,
+      holdMs = opts?.holdMs ?? 2100, gapMs = opts?.gapMs ?? 420;
+    let pi = 0, ci = phrases[0].length, mode = 'hold';
+    el.textContent = phrases[0];
+    let timer;
+    function tick() {
+      const cur = phrases[pi], next = phrases[(pi + 1) % phrases.length];
+      if (mode === 'hold') { mode = 'del'; timer = setTimeout(tick, holdMs); return; }
+      if (mode === 'del') {
+        const stop = commonPrefix(cur, next);
+        if (ci > stop) { el.textContent = cur.slice(0, --ci); timer = setTimeout(tick, delMs); return; }
+        pi = (pi + 1) % phrases.length; mode = 'gap'; timer = setTimeout(tick, gapMs); return;
+      }
+      if (mode === 'gap') { mode = 'type'; timer = setTimeout(tick, 0); return; }
+      const target = phrases[pi];
+      if (ci < target.length) { el.textContent = target.slice(0, ++ci); timer = setTimeout(tick, typeMs); return; }
+      mode = 'hold'; timer = setTimeout(tick, 10);
+    }
+    const mo = new MutationObserver(() => { if (!document.contains(el)) { clearTimeout(timer); mo.disconnect(); } });
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+    timer = setTimeout(tick, opts?.delay ?? 900);
+  };
+})();

@@ -141,10 +141,20 @@
   th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
   td b { color: var(--text); }
   .dl-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 10px;
-         font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer; border: 0; }
-  .btn-primary { background: linear-gradient(90deg, #ed29b5, #7c3aed); color: #fff; }
-  .btn-ghost { background: var(--card-2); color: var(--text); border: 1px solid var(--line); }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; padding: 11px 22px; border-radius: 0;
+    font-weight: 800; font-size: 13px; letter-spacing: .07em; text-transform: uppercase; text-decoration: none;
+    clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
+    transition: transform .15s, box-shadow .15s, filter .15s;
+  }
+  .btn:active { transform: scale(.97); }
+  .btn-primary {
+    background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%);
+    color: #fff; box-shadow: 0 8px 22px var(--glow);
+  }
+  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 10px 30px var(--glow); filter: brightness(1.06); }
+  .btn-ghost { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--line); }
+  .btn-ghost:hover { box-shadow: inset 0 0 0 1.5px var(--accent); }
   .note { margin-top: 18px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px;
           background: var(--bg-2); color: var(--muted); font-size: 13.5px; }
   .note i { color: var(--accent); margin-right: 6px; }
@@ -191,7 +201,7 @@
     border: 0; border-radius: 9px; cursor: pointer; font-weight: 600;
     background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%); color: #fff;
   }
-  .cookie-actions .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  .cookie-actions .btn.ghost { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1.5px var(--line); }
   .cookie-modal-backdrop {
     position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55);
     display: flex; align-items: center; justify-content: center; z-index: 70;

@@ -232,12 +232,14 @@
     font-size: 14px; font-weight: 700; letter-spacing: .04em; color: var(--accent);
     will-change: transform, opacity, filter; backface-visibility: hidden;
   }
-  .h1-kin { display: inline-block; height: 1.15em; min-width: 3.4em; margin-top: 0; vertical-align: bottom; text-align: left; }
-  .h1-kin .kin-word {
-    font-size: inherit; font-weight: inherit; letter-spacing: inherit; color: transparent;
-    background: linear-gradient(92deg, var(--accent), var(--accent-2));
-    -webkit-background-clip: text; background-clip: text;
+  .h1-typer { white-space: nowrap; }
+  .h1-typer::after {
+    content: ''; display: inline-block; width: 3px; height: .82em; margin-left: 3px;
+    background: var(--accent-2); vertical-align: -0.06em;
+    animation: caret-blink 1.05s step-end infinite;
   }
+  @keyframes caret-blink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .h1-typer::after { animation: none; } }
 
   /* reveal */
   .reveal { opacity: 0; transform: translateY(18px); transition: opacity .5s ease, transform .5s ease; }
@@ -661,7 +663,7 @@
 <header class="hero">
   <div class="wrap">
     <div class="wordmark" aria-label="UltraQueue"><span class="wm-uq">UQ</span><span class="wm-full">UltraQueue</span></div>
-    <h1 aria-label="Your karaoke party, for every phone.">Your karaoke party,<br><span class="grad">for every</span> <span class="kin-wrap h1-kin" id="kinHero" aria-hidden="true"></span>.</h1>
+    <h1 aria-label="Your karaoke party, for every phone.">Your karaoke party,<br><span class="grad">for <span class="h1-typer" id="heroTyper" aria-hidden="true">every phone</span></span>.</h1>
     <p class="sub">
       UltraQueue is a self-hosted karaoke party system — guests scan a QR code and
       sing, browse, vote and queue songs from their phones. No app install, no
@@ -1143,7 +1145,7 @@
 })();
 </script>
 <script src="sliced-waves.js"></script>
-<script src="kinetic.js"></script>
+<script src="kinetic.js?v=2"></script>
 <script>
 const waves = window.mountSlicedWaves
   ? mountSlicedWaves(document.getElementById('footWaves'), {
@@ -1205,13 +1207,13 @@ const io = new IntersectionObserver(es => {
 }, { threshold: 0.08 });
 document.querySelectorAll('.reveal').forEach(el => io.observe(el));
 
-mountKinetic(document.getElementById('kinHero'), [
-  ['phone'],
-  ['song'],
-  ['screen'],
-  ['person'],
-  ['one'],
-], { holdMs: 1900 });
+mountTyper(document.getElementById('heroTyper'), [
+  'every phone',
+  'every song',
+  'every screen',
+  'every person',
+  'everyone',
+], { holdMs: 2100 });
 
 // faq accordion — one open at a time
 document.querySelectorAll('.faq-item').forEach(item => {
