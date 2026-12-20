@@ -8,6 +8,21 @@
 <link rel="canonical" href="https://iambenjaminwild.github.io/uq/download.html">
 <meta name="theme-color" content="#0c0913" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#faf8fe" media="(prefers-color-scheme: light)">
+<meta name="robots" content="index, follow">
+<meta name="author" content="iambenjaminwild">
+<meta name="keywords" content="UltraQueue, UQ, UltraStar Deluxe, USDX, karaoke, self-hosted, party app, sing-along, USDB">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="UltraQueue">
+<meta property="og:title" content="Download UltraQueue — UQ Stage app, patched USDX & self-host server">
+<meta property="og:description" content="Download UltraQueue: the UQ Stage desktop app for macOS + Windows, patched UltraStar Deluxe builds, the Android companion app, or self-host the server with Docker.">
+<meta property="og:url" content="https://iambenjaminwild.github.io/uq/download.html">
+<meta property="og:image" content="https://iambenjaminwild.github.io/uq/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Download UltraQueue — UQ Stage app, patched USDX & self-host server">
+<meta name="twitter:description" content="Get UltraQueue: UQ Stage desktop app, patched USDX builds, Android companion or the self-hosted server.">
+<meta name="twitter:image" content="https://iambenjaminwild.github.io/uq/social-preview.png">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 <style>
@@ -303,19 +318,22 @@
   }
 </style>
 <script src="theme.js"></script>
-<script defer>
-  const drawer = document.getElementById('drawer');
-  const scrim = document.getElementById('scrim');
-  const setDrawer = open => {
-    drawer.classList.toggle('open', open);
-    scrim.classList.toggle('open', open);
-    drawer.setAttribute('aria-hidden', String(!open));
-  };
-  document.getElementById('burger').addEventListener('click', () => setDrawer(true));
-  document.getElementById('drawerClose').addEventListener('click', () => setDrawer(false));
-  scrim.addEventListener('click', () => setDrawer(false));
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
-  drawer.querySelectorAll('a').forEach(a => a.addEventListener('click', () => setDrawer(false)));
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const drawer = document.getElementById('drawer');
+    const scrim = document.getElementById('scrim');
+    const setDrawer = open => {
+      drawer.classList.toggle('open', open);
+      scrim.classList.toggle('open', open);
+      drawer.setAttribute('aria-hidden', String(!open));
+    };
+    document.getElementById('burger').addEventListener('click', () => setDrawer(true));
+    document.getElementById('drawerClose').addEventListener('click', () => setDrawer(false));
+    scrim.addEventListener('click', () => setDrawer(false));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
+    drawer.querySelectorAll('a').forEach(a => a.addEventListener('click', () => setDrawer(false)));
+
+  });
 </script>
 </head>
 <body>

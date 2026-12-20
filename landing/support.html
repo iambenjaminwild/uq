@@ -8,6 +8,21 @@
 <link rel="canonical" href="https://iambenjaminwild.github.io/uq/support.html">
 <meta name="theme-color" content="#0c0913" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#faf8fe" media="(prefers-color-scheme: light)">
+<meta name="robots" content="index, follow">
+<meta name="author" content="iambenjaminwild">
+<meta name="keywords" content="UltraQueue, UQ, UltraStar Deluxe, USDX, karaoke, self-hosted, party app, sing-along, USDB">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="UltraQueue">
+<meta property="og:title" content="UQ Support — quick answers & troubleshooting">
+<meta property="og:description" content="Quick answers for common UltraQueue questions — joining the room, songs, phone mics, the desktop app, online join and where to report bugs.">
+<meta property="og:url" content="https://iambenjaminwild.github.io/uq/support.html">
+<meta property="og:image" content="https://iambenjaminwild.github.io/uq/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="UQ Support — quick answers & troubleshooting">
+<meta name="twitter:description" content="Quick answers for common UltraQueue questions — room codes, songs, mics, the app and bug reports.">
+<meta name="twitter:image" content="https://iambenjaminwild.github.io/uq/social-preview.png">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 <style>
@@ -267,34 +282,37 @@
 </style>
 <script src="theme.js"></script>
 <script defer src="kinetic.js"></script>
-<script defer>
-  const drawer = document.getElementById('drawer');
-  const scrim = document.getElementById('scrim');
-  const setDrawer = open => {
-    drawer.classList.toggle('open', open);
-    scrim.classList.toggle('open', open);
-    drawer.setAttribute('aria-hidden', String(!open));
-  };
-  document.getElementById('burger').addEventListener('click', () => setDrawer(true));
-  document.getElementById('drawerClose').addEventListener('click', () => setDrawer(false));
-  scrim.addEventListener('click', () => setDrawer(false));
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
-  drawer.querySelectorAll('a').forEach(a => a.addEventListener('click', () => setDrawer(false)));
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const drawer = document.getElementById('drawer');
+    const scrim = document.getElementById('scrim');
+    const setDrawer = open => {
+      drawer.classList.toggle('open', open);
+      scrim.classList.toggle('open', open);
+      drawer.setAttribute('aria-hidden', String(!open));
+    };
+    document.getElementById('burger').addEventListener('click', () => setDrawer(true));
+    document.getElementById('drawerClose').addEventListener('click', () => setDrawer(false));
+    scrim.addEventListener('click', () => setDrawer(false));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
+    drawer.querySelectorAll('a').forEach(a => a.addEventListener('click', () => setDrawer(false)));
 
-  // kinetic cycler under the header
-  mountKinetic(document.getElementById('kinLine'), [
-    ['can\'t', 'join', 'the', 'room?'],
-    ['songs', 'not', 'showing?'],
-    ['mic', 'sounds', 'delayed?'],
-    ['online', 'join', 'questions?'],
-  ]);
+    // kinetic cycler under the header
+    mountKinetic(document.getElementById('kinLine'), [
+      ['can\'t', 'join', 'the', 'room?'],
+      ['songs', 'not', 'showing?'],
+      ['mic', 'sounds', 'delayed?'],
+      ['online', 'join', 'questions?'],
+    ]);
 
-  // flip cards: tap toggles on touch devices (hover covers desktop)
-  document.querySelectorAll('.flip').forEach(card => {
-    card.addEventListener('click', e => {
-      if (e.target.closest('a')) return;
-      card.classList.toggle('flipped');
+    // flip cards: tap toggles on touch devices (hover covers desktop)
+    document.querySelectorAll('.flip').forEach(card => {
+      card.addEventListener('click', e => {
+        if (e.target.closest('a')) return;
+        card.classList.toggle('flipped');
+      });
     });
+
   });
 </script>
 </head>
