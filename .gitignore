@@ -19,3 +19,6 @@ desktop/build/icon.ico
 # generated screenshot fixtures
 scripts/fixtures/
 landing/uq
+
+# TypeScript incremental build cache
+*.tsbuildinfo
