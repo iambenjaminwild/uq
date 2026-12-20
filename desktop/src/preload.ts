@@ -18,6 +18,9 @@ const api = {
   copyLogs: () => ipcRenderer.invoke('logs:copy'),
   openDataFolder: () => ipcRenderer.invoke('shell:open-data'),
   openLogs: () => ipcRenderer.invoke('shell:open-logs'),
+  // app lifecycle — the desktop shell is a stage appliance: leaving the
+  // stage UI exits the whole app rather than landing on the UQ queue UI
+  quitApp: () => ipcRenderer.invoke('app:quit'),
   // tv mode
   enterTvMode: (displayId?: number) => ipcRenderer.invoke('tv:enter', displayId),
   exitTvMode: () => ipcRenderer.invoke('tv:exit'),

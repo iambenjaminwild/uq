@@ -33,6 +33,9 @@ let win: BrowserWindowT | null = null;
 let wizardWin: BrowserWindowT | null = null;
 let sleepBlockerId: number | null = null;
 let quitting = false;
+/** true between the wizard closing and the main window opening — without
+ *  this, window-all-closed would quit the app mid-handoff on first run */
+let windowHandoff = false;
 
 function paths(): DesktopPaths {
   const userData = app.getPath('userData');
@@ -99,6 +102,14 @@ function createMainWindow(): void {
     },
   });
   secureWindow(win, allowedOrigins(server.port));
+  // standalone UQ Stage app — the full UQ companion UI at '/' never shows
+  // inside this shell; any in-app navigation to it bounces back to #stage
+  win.webContents.on('will-navigate', (ev, url) => {
+    if (url.startsWith(server!.baseUrl) && !url.includes('#stage')) {
+      ev.preventDefault();
+      void win?.loadURL(`${server!.baseUrl}/#stage`);
+    }
+  });
   win.on('page-title-updated', e => e.preventDefault());
   win.on('close', () => {
     const fs = win?.isFullScreen() ?? false;
@@ -116,6 +127,7 @@ function createMainWindow(): void {
     if (target) win.setBounds({ x: target.bounds.x + 50, y: target.bounds.y + 50, width: 1280, height: 800 });
     win.setFullScreen(true);
   }
+  windowHandoff = false;
   void win.loadURL(`${server.baseUrl}/#stage`);
 }
 
@@ -168,6 +180,7 @@ function runWizard(): Promise<void> {
         stageName: String(result.stageName ?? '').slice(0, 60),
         onlineJoin: !!result.onlineJoin,
       });
+      windowHandoff = true;
       wizardWin?.close();
       resolve();
     };
@@ -260,6 +273,7 @@ function startIpc(): void {
   }));
   ipcMain.handle('server:copy-join-link', copyJoinLink);
   ipcMain.handle('server:restart', async () => { await restartServer(); });
+  ipcMain.handle('app:quit', () => app.quit());
   ipcMain.handle('logs:copy', () => { clipboard.writeText(logger.tail()); });
   ipcMain.handle('shell:open-data', () => shell.openPath(paths().userData));
   ipcMain.handle('shell:open-logs', () => shell.openPath(logger.dir));
@@ -279,7 +293,9 @@ app.on('second-instance', () => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  // appliance app: closing the last window ends the session, macOS included —
+  // the tray is for reopening while it runs, not for keeping a dead window alive
+  if (!windowHandoff) app.quit();
 });
 
 app.on('before-quit', ev => {
@@ -311,7 +327,13 @@ app.whenReady().then(async () => {
     getWindow: () => win,
   });
 
-  if (!store.get().firstRunDone || !store.get().libraryDirs.length) {
+  // drop stored song folders that no longer exist (e.g. settings carried
+  // over from another machine) — an empty result re-triggers the wizard
+  const dirs = store.get().libraryDirs.filter(d => {
+    try { return fs.statSync(d).isDirectory(); } catch { return false; }
+  });
+  if (dirs.length !== store.get().libraryDirs.length) store.update({ libraryDirs: dirs });
+  if (!store.get().firstRunDone || !dirs.length) {
     await runWizard();
   }
   await boot();

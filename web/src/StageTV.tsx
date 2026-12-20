@@ -1893,6 +1893,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     stopLocalMics();
     previewAudioRef.current?.pause();
     void api.stageCloseTv().catch(() => {});
+    // Inside the desktop shell, leaving the stage quits the appliance —
+    // in a browser it just returns to the UQ queue UI.
+    const shell = (window as { uqStage?: { quitApp?: () => Promise<unknown> } }).uqStage;
+    if (shell?.quitApp) { void shell.quitApp(); return; }
     onClose();
   };
 
