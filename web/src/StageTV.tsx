@@ -1453,6 +1453,36 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     void api.stageSettings(patch);
   }, [uiSfxOn]);
 
+  // Desktop shell bridge (Electron preload) — present only inside the UQ Stage app
+  const uqStageApi = useMemo(() => (window as {
+    uqStage?: {
+      chooseFolders?: () => Promise<string[]>;
+      getSettings?: () => Promise<{ libraryDirs?: string[] }>;
+      saveSettings?: (patch: { libraryDirs?: string[] }) => Promise<unknown>;
+      restartServer?: () => Promise<unknown>;
+    };
+  }).uqStage, []);
+  const [libDirs, setLibDirs] = useState<string[] | null>(null);
+  const [libBusy, setLibBusy] = useState<'idle' | 'picking' | 'restarting'>('idle');
+  useEffect(() => {
+    if (!showSettingsModal || settingsTab !== 'advanced' || !uqStageApi?.getSettings) return;
+    let alive = true;
+    void uqStageApi.getSettings().then(s => { if (alive) setLibDirs(s.libraryDirs ?? []); }).catch(() => {});
+    return () => { alive = false; };
+  }, [showSettingsModal, settingsTab, uqStageApi]);
+  const changeSongFolder = async () => {
+    if (!uqStageApi?.chooseFolders || !uqStageApi.saveSettings) return;
+    setLibBusy('picking');
+    try {
+      const dirs = await uqStageApi.chooseFolders();
+      if (!dirs.length) return;
+      setLibBusy('restarting');
+      await uqStageApi.saveSettings({ libraryDirs: dirs });
+      setLibDirs(dirs);
+      await uqStageApi.restartServer?.();
+    } finally { setLibBusy('idle'); }
+  };
+
   // Manual (USB mic) mode: games that need a phone can't run unless someone actually joined on one
   const manualMode = stage?.playStyle === 'manual';
   const hasPhones = (stage?.players ?? []).some(p => !p.id.startsWith('tv-p') && !p.id.startsWith('bot-'));
@@ -5507,6 +5537,26 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               {settingsTab === 'advanced' && (
                 <div className="stage-settings-group">
                   <div className="stage-settings-group-title"><i className="bi bi-wrench-adjustable" /> Advanced</div>
+                  {uqStageApi && (
+                    <div className="setting-row">
+                      <div>
+                        <strong>Song folder</strong>
+                        <div className="muted small">
+                          {libDirs?.length
+                            ? libDirs.join(' · ')
+                            : 'Where UQ Stage scans for songs — local or network folders.'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="stage-chip"
+                        disabled={libBusy !== 'idle'}
+                        onClick={() => void changeSongFolder()}
+                      >
+                        {libBusy === 'restarting' ? 'Restarting…' : libBusy === 'picking' ? 'Choosing…' : 'Change…'}
+                      </button>
+                    </div>
+                  )}
                   {usdxRemote ? (
                     <div className="setting-row">
                       <div>
@@ -5529,9 +5579,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                         ))}
                       </div>
                     </div>
-                  ) : (
+                  ) : !uqStageApi ? (
                     <div className="notice">No bridge-connected engines detected — nothing advanced to configure right now.</div>
-                  )}
+                  ) : null}
                 </div>
               )}
             </div>
