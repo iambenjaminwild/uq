@@ -252,14 +252,14 @@ export function StageSingingCanvas({
   const finishOnce = useCallback(() => {
     if (finishedRef.current) return;
     finishedRef.current = true;
-    // Fade the track out over ~0.7s — a hard pause makes the ending feel abrupt
+    // Fade the track out over ~1.3s — a hard pause makes the ending feel abrupt
     const a = audioRef.current;
     const v = videoRef.current;
     if (a && !a.paused) {
       const v0 = a.volume || 1;
       const t0 = performance.now();
       const fade = window.setInterval(() => {
-        const k = Math.min(1, (performance.now() - t0) / 700);
+        const k = Math.min(1, (performance.now() - t0) / 1300);
         a.volume = v0 * (1 - k);
         if (k >= 1) { window.clearInterval(fade); a.pause(); }
       }, 60);
