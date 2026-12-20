@@ -113,7 +113,7 @@
   .nav-links a:hover { color: var(--text); }
   .nav-links a.btn-primary { color: #fff; }
   .burger {
-    display: grid; place-items: center; width: 36px; height: 36px;
+    display: none; place-items: center; width: 36px; height: 36px;
     border: 1px solid var(--line); border-radius: 10px; background: transparent;
     color: var(--muted); font-size: 19px; line-height: 1;
     transition: color .15s, border-color .15s;
@@ -130,7 +130,7 @@
   .drawer {
     position: fixed; top: 0; right: 0; bottom: 0; z-index: 100;
     width: min(320px, 84vw);
-    background: linear-gradient(165deg, var(--accent) 0%, var(--accent-2) 100%);
+    background: var(--bg); border-left: 1px solid var(--line);
     transform: translateX(105%);
     transition: transform .32s cubic-bezier(.32,.72,.28,1);
     padding: 26px 28px 30px;
@@ -140,30 +140,30 @@
   .drawer.open { transform: translateX(0); }
   .drawer .d-head { display: flex; justify-content: flex-end; margin-bottom: 20px; }
   .drawer .d-close {
-    background: rgba(255,255,255,.15); border: none; color: #fff;
+    background: var(--bg-2); border: 1px solid var(--line); color: var(--text);
     width: 36px; height: 36px; border-radius: 10px; font-size: 17px;
     display: grid; place-items: center; cursor: url("cursor.svg") 4 4, pointer;
   }
   .drawer nav.d-links { display: flex; flex-direction: column; }
   .drawer a {
     display: flex; align-items: center; gap: 12px;
-    color: #fff; text-decoration: none;
-    font-size: 19px; font-weight: 700; padding: 11px 0;
+    color: var(--text); text-decoration: none;
+    font-size: 15px; font-weight: 600; padding: 10px 0;
     opacity: .93; transition: opacity .15s, padding-left .15s;
   }
-  .drawer a i { font-size: 16px; opacity: .85; }
-  .drawer a:hover { opacity: 1; padding-left: 6px; }
-  .drawer .d-foot { margin-top: auto; font-size: 12.5px; color: rgba(255,255,255,.75); }
+  .drawer a i { font-size: 14px; color: var(--muted); }
+  .drawer a:hover { opacity: 1; padding-left: 6px; color: var(--accent); }
+  .drawer .d-foot { margin-top: auto; font-size: 12.5px; color: var(--muted); }
   .drawer .d-theme {
     display: flex; align-items: center; gap: 12px;
-    color: #fff; background: none; border: none; font: inherit;
-    font-size: 19px; font-weight: 700; padding: 11px 0;
+    color: var(--text); background: none; border: none; font: inherit;
+    font-size: 15px; font-weight: 600; padding: 10px 0;
     opacity: .93; transition: opacity .15s, padding-left .15s;
     cursor: url("cursor.svg") 4 4, pointer; text-align: left;
   }
-  .drawer .d-theme i { font-size: 16px; opacity: .85; }
-  .drawer .d-theme:hover { opacity: 1; padding-left: 6px; }
-  .drawer .d-foot a { font-size: 12.5px; font-weight: 600; padding: 2px 0; }
+  .drawer .d-theme i { font-size: 14px; color: var(--muted); }
+  .drawer .d-theme:hover { opacity: 1; padding-left: 6px; color: var(--accent); }
+  .drawer .d-foot a { display: inline; font-size: 12.5px; font-weight: 600; padding: 2px 0; color: var(--accent); }
   .theme-btn {
     display: grid; place-items: center; width: 36px; height: 36px;
     border: 1px solid var(--line); border-radius: 10px; background: transparent;
@@ -588,6 +588,7 @@
   @media (max-width: 640px) {
     .nav-links a:not(.btn) { display: none; }
     .nav-links .theme-btn { display: none; }
+    .burger { display: grid; }
     .hero { padding: 56px 0 44px; }
     .wordmark { margin-bottom: 26px; }
     section { padding: 56px 0; }
@@ -607,12 +608,12 @@
   <div class="wrap">
     <a class="brand" href="/uq/"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
     <div class="nav-links">
-      <a href="#stage">UQ Stage</a>
-      <a href="uq.html">How it works</a>
+      <a href="./">Home</a>
+      <a href="uq.html">About</a>
       <a href="/uq/docs/">Docs</a>
       <a href="support.html">Support</a>
       <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode"><i class="bi bi-moon-fill"></i></button>
-      <a class="btn btn-primary" href="#download">Download</a>
+      <a class="btn btn-primary" href="download.html">Download</a>
       <button class="burger" id="burger" aria-label="Open menu" title="Menu"><i class="bi bi-list"></i></button>
     </div>
   </div>
@@ -624,19 +625,19 @@
     <button class="d-close" id="drawerClose" aria-label="Close menu"><i class="bi bi-x-lg"></i></button>
   </div>
   <nav class="d-links">
+    <a href="./"><i class="bi bi-house"></i>Home</a>
     <a href="#stage"><i class="bi bi-tv"></i>UQ Stage</a>
     <a href="#features"><i class="bi bi-grid"></i>Features</a>
-    <a href="uq.html"><i class="bi bi-cpu"></i>How UQ works</a>
-    <a href="#about"><i class="bi bi-info-circle"></i>About</a>
+    <a href="uq.html"><i class="bi bi-info-circle"></i>About</a>
     <a href="#faq"><i class="bi bi-question-circle"></i>FAQ</a>
     <a href="support.html"><i class="bi bi-life-preserver"></i>Support</a>
-    <a href="#download"><i class="bi bi-download"></i>Download</a>
+    <a href="download.html"><i class="bi bi-download"></i>Download</a>
     <a href="/uq/docs/"><i class="bi bi-book"></i>Documentation</a>
     <a href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>GitHub</a>
     <a href="https://github.com/iambenjaminwild/uq/releases"><i class="bi bi-tag"></i>Releases</a>
     <button class="d-theme" id="themeBtnMobile" aria-label="Toggle dark / light mode"><i class="bi bi-moon-fill"></i><span>Dark mode</span></button>
   </nav>
-  <div class="d-foot">UltraQueue <a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.1.36" style="color:#fff;text-decoration:underline">v0.1.36</a> · MIT licensed</div>
+  <div class="d-foot">UltraQueue · <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a> · MIT licensed</div>
 </aside>
 
 <header class="hero">
@@ -1024,13 +1025,13 @@
       <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
       <p>Self-hosted karaoke parties — on every phone in the room.</p>
       <a class="foot-gh" href="https://github.com/iambenjaminwild/uq" aria-label="UltraQueue on GitHub" title="GitHub"><i class="bi bi-github"></i></a>
-      <a class="btn btn-primary" href="#download"><i class="bi bi-download"></i>Download UQ Stage</a>
+      <a class="btn btn-primary" href="download.html"><i class="bi bi-download"></i>Download UQ Stage</a>
     </div>
     <div class="foot-cols">
       <div>
         <h4>Product</h4>
         <a href="#stage">UQ Stage</a>
-        <a href="#download">Download</a>
+        <a href="download.html">Download</a>
         <a href="https://github.com/iambenjaminwild/uq/releases">Releases</a>
         <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
       </div>
@@ -1043,7 +1044,7 @@
       </div>
       <div>
         <h4>Project</h4>
-        <a href="uq.html">How UQ works</a>
+        <a href="uq.html">About</a>
         <a href="https://github.com/iambenjaminwild/uq/blob/main/LICENSE">License</a>
         <a href="https://github.com/iambenjaminwild/uq/blob/main/CONTACT.md">Contact</a>
         <button type="button" class="flink" id="cookiesLink">Cookies</button>
@@ -1053,7 +1054,7 @@
   <div class="wrap foot-base">
     <span><i class="bi bi-tag-fill ver-i" style="color:var(--accent)"></i> © 2026 <a href="https://github.com/iambenjaminwild" style="color:var(--text);font-weight:600">@iambenjaminwild</a> · MIT licensed</span>
     <span>
-      <a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.1.36">v0.1.36</a>
+      <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a>
       <a href="/uq/docs/licensing/">Licensing</a>
       <a href="https://github.com/iambenjaminwild/uq/blob/main/CODE_OF_CONDUCT.md">Conduct</a>
     </span>

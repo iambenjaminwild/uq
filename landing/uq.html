@@ -56,7 +56,7 @@
   }
   .theme-btn:hover { color: var(--text); border-color: var(--accent); }
   .burger {
-    display: grid; place-items: center; width: 36px; height: 36px;
+    display: none; place-items: center; width: 36px; height: 36px;
     border: 1px solid var(--line); border-radius: 10px; background: transparent;
     color: var(--muted); font-size: 19px; line-height: 1; cursor: pointer;
     transition: color .15s, border-color .15s;
@@ -71,7 +71,7 @@
   .drawer {
     position: fixed; top: 0; right: 0; bottom: 0; z-index: 100;
     width: min(320px, 84vw);
-    background: linear-gradient(165deg, var(--accent) 0%, var(--accent-2) 100%);
+    background: var(--bg); border-left: 1px solid var(--line);
     transform: translateX(105%);
     transition: transform .32s cubic-bezier(.32,.72,.28,1);
     padding: 26px 28px 30px;
@@ -81,22 +81,22 @@
   .drawer.open { transform: translateX(0); }
   .drawer .d-head { display: flex; justify-content: flex-end; margin-bottom: 20px; }
   .drawer .d-close {
-    background: rgba(255,255,255,.15); border: none; color: #fff;
+    background: var(--bg-2); border: 1px solid var(--line); color: var(--text);
     width: 36px; height: 36px; border-radius: 10px; font-size: 17px;
     display: grid; place-items: center; cursor: pointer;
   }
   .drawer nav.d-links { display: flex; flex-direction: column; }
   .drawer a, .drawer .d-theme {
     display: flex; align-items: center; gap: 12px;
-    color: #fff; text-decoration: none; background: none; border: none; font: inherit;
-    font-size: 19px; font-weight: 700; padding: 11px 0;
+    color: var(--text); text-decoration: none; background: none; border: none; font: inherit;
+    font-size: 15px; font-weight: 600; padding: 10px 0;
     opacity: .93; transition: opacity .15s, padding-left .15s;
     cursor: pointer; text-align: left;
   }
-  .drawer a i, .drawer .d-theme i { font-size: 16px; opacity: .85; }
-  .drawer a:hover, .drawer .d-theme:hover { opacity: 1; padding-left: 6px; }
-  .drawer .d-foot { margin-top: auto; font-size: 12.5px; color: rgba(255,255,255,.75); }
-  .drawer .d-foot a { font-size: 12.5px; font-weight: 600; padding: 2px 0; }
+  .drawer a i, .drawer .d-theme i { font-size: 14px; color: var(--muted); }
+  .drawer a:hover, .drawer .d-theme:hover { opacity: 1; padding-left: 6px; color: var(--accent); }
+  .drawer .d-foot { margin-top: auto; font-size: 12.5px; color: var(--muted); }
+  .drawer .d-foot a { display: inline; font-size: 12.5px; font-weight: 600; padding: 2px 0; color: var(--accent); }
   header.hero { padding: 72px 0 32px; }
   .eyebrow { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .14em;
              text-transform: uppercase; color: var(--accent); margin-bottom: 10px; }
@@ -107,7 +107,7 @@
   section { padding: 44px 0; }
   h2 { font-size: clamp(22px, 3vw, 30px); letter-spacing: -.01em; margin-bottom: 8px; }
   h3 { font-size: 16px; margin-bottom: 6px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 20px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; margin-top: 20px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
   .card p, .card li { color: var(--muted); font-size: 14px; }
   .card ul { padding-left: 18px; margin-top: 8px; }
@@ -133,16 +133,95 @@
   .note { margin-top: 18px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px;
           background: var(--bg-2); color: var(--muted); font-size: 13.5px; }
   .note i { color: var(--accent); margin-right: 6px; }
-  footer { border-top: 1px solid var(--line); margin-top: 40px; padding: 26px 0;
-           color: var(--muted); font-size: 13px; }
-  footer .wrap { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
-  footer a { color: var(--muted); text-decoration: none; margin-left: 14px; }
-  footer a:hover { color: var(--text); }
+  footer { border-top: 1px solid var(--line); padding: 50px 0 30px; color: var(--muted); font-size: 13.5px; margin-top: 40px; }
+  .foot { display: grid; grid-template-columns: 280px 1fr; gap: 48px; }
+  .foot-brand p { margin: 14px 0 18px; }
+  .foot-gh {
+    display: inline-grid; place-items: center; width: 38px; height: 38px;
+    border: 1px solid var(--line); border-radius: 11px; color: var(--text);
+    font-size: 17px; margin: 0 0 18px; text-decoration: none;
+    transition: border-color .15s, color .15s;
+  }
+  .foot-gh:hover { border-color: var(--accent); color: var(--accent); }
+  .foot-cols { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 26px; }
+  .foot-cols h4 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin-bottom: 10px; }
+  .foot-cols a, .foot-cols button.flink {
+    display: block; color: var(--text); text-decoration: none; font-size: 13.5px;
+    padding: 4px 0; background: none; border: 0; font: inherit; cursor: pointer; text-align: left;
+  }
+  .foot-cols a:hover, .foot-cols button.flink:hover { color: var(--accent); }
+  .foot-base { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; border-top: 1px solid var(--line); margin-top: 38px; padding-top: 20px; font-size: 12.5px; }
+  .foot-base a { color: var(--muted); text-decoration: none; margin-left: 14px; }
+  .foot-base a:hover { color: var(--text); }
+  .foot-base .ver i { color: var(--accent); }
+  @media (max-width: 820px) {
+    .foot { grid-template-columns: 1fr; gap: 30px; }
+    .foot-cols { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  }
+
+  /* cookie consent */
+  .cookie-banner {
+    position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+    width: min(560px, calc(100vw - 24px));
+    background: var(--card); color: var(--text);
+    border: 1px solid var(--line); border-radius: 14px;
+    padding: 14px 16px; z-index: 60;
+    box-shadow: var(--shadow), 0 12px 40px rgba(122,0,232,.19);
+  }
+  .cookie-banner p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
+  .cookie-banner p strong { color: var(--text); }
+  .cookie-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .cookie-actions .btn {
+    min-height: 40px; padding: 9px 14px; font-size: 12.5px; flex: 1 1 auto;
+    border: 0; border-radius: 9px; cursor: pointer; font-weight: 600;
+    background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%); color: #fff;
+  }
+  .cookie-actions .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  .cookie-modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55);
+    display: flex; align-items: center; justify-content: center; z-index: 70;
+  }
+  .cookie-modal {
+    width: min(480px, calc(100vw - 32px));
+    background: var(--card); color: var(--text);
+    border: 1px solid var(--line); border-radius: 14px;
+    padding: 20px; box-shadow: var(--shadow), 0 18px 60px rgba(122,0,232,.19);
+  }
+  .cookie-modal h3 { margin: 0 0 14px; }
+  .cookie-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 14px; padding: 10px 0; border-top: 1px solid var(--line);
+  }
+  .cookie-row p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  .cookie-state {
+    font-size: 11.5px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.05em; padding: 4px 10px; border-radius: 20px;
+    background: var(--card-2); color: var(--muted); white-space: nowrap;
+  }
+  .cookie-state.on { background: linear-gradient(110deg, var(--accent), var(--accent-2)); color: #fff; }
+  .cookie-modal .cookie-actions { margin-top: 16px; }
+  [hidden] { display: none !important; }
+
+  .bridge-head { display: flex; gap: 26px; align-items: flex-start; justify-content: space-between; }
+  .bridge-logo { width: 92px; height: auto; flex: none; margin-top: 4px;
+                 filter: drop-shadow(0 10px 24px rgba(0,0,0,.3)); }
   @media (max-width: 760px) {
-    .flow { grid-template-columns: 1fr; }
-    .flow .arrow { transform: rotate(90deg); }
     .nav-links a:not(.btn) { display: none; }
     .nav-links .theme-btn { display: none; }
+    .burger { display: grid; }
+    header.hero { padding: 52px 0 24px; }
+    h1 { font-size: clamp(27px, 8vw, 34px); }
+    .sub { font-size: 15px; }
+    section { padding: 34px 0; }
+    .grid { grid-template-columns: 1fr; }
+    .card { padding: 16px; }
+    .flow { grid-template-columns: 1fr; }
+    .flow .arrow { transform: rotate(90deg); }
+    .flow .node { padding: 12px; }
+    th, td { padding: 8px 9px; font-size: 13px; }
+    .dl-btns .btn { width: 100%; justify-content: center; }
+    .bridge-head { flex-direction: row; }
+    .bridge-logo { width: 58px; }
   }
 </style>
 <script src="theme.js"></script>
@@ -167,12 +246,12 @@
   <div class="wrap">
     <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
     <div class="nav-links">
-      <a href="./#stage">UQ Stage</a>
-      <a href="uq.html">How it works</a>
+      <a href="./">Home</a>
+      <a href="uq.html">About</a>
       <a href="/uq/docs/">Docs</a>
       <a href="support.html">Support</a>
       <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode"><i class="bi bi-moon-fill"></i></button>
-      <a class="btn btn-primary" href="./#download">Download</a>
+      <a class="btn btn-primary" href="download.html">Download</a>
       <button class="burger" id="burger" aria-label="Open menu" title="Menu"><i class="bi bi-list"></i></button>
     </div>
   </div>
@@ -184,19 +263,19 @@
     <button class="d-close" id="drawerClose" aria-label="Close menu"><i class="bi bi-x-lg"></i></button>
   </div>
   <nav class="d-links">
+    <a href="./"><i class="bi bi-house"></i>Home</a>
     <a href="./#stage"><i class="bi bi-tv"></i>UQ Stage</a>
     <a href="./#features"><i class="bi bi-grid"></i>Features</a>
-    <a href="uq.html"><i class="bi bi-cpu"></i>How UQ works</a>
-    <a href="./#about"><i class="bi bi-info-circle"></i>About</a>
+    <a href="uq.html"><i class="bi bi-info-circle"></i>About</a>
     <a href="./#faq"><i class="bi bi-question-circle"></i>FAQ</a>
     <a href="support.html"><i class="bi bi-life-preserver"></i>Support</a>
-    <a href="./#download"><i class="bi bi-download"></i>Download</a>
+    <a href="download.html"><i class="bi bi-download"></i>Download</a>
     <a href="/uq/docs/"><i class="bi bi-book"></i>Documentation</a>
     <a href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>GitHub</a>
     <a href="https://github.com/iambenjaminwild/uq/releases"><i class="bi bi-tag"></i>Releases</a>
     <button class="d-theme" id="themeBtnMobile" aria-label="Toggle dark / light mode"><i class="bi bi-moon-fill"></i><span>Dark mode</span></button>
   </nav>
-  <div class="d-foot">UltraQueue · MIT licensed</div>
+  <div class="d-foot">UltraQueue · <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a> · MIT licensed</div>
 </aside>
 
 <header class="hero">
@@ -259,11 +338,16 @@
 
 <section>
   <div class="wrap">
-    <span class="eyebrow">USDX + UQ</span>
-    <h2>The bridge — stock vs patched</h2>
-    <p class="sub">UltraQueue works against an <strong>unmodified</strong> UltraStar Deluxe install: it reads the
-    library and writes the <code>Party Queue</code> playlist USDX already watches. The <strong>UQ patch</strong> adds a live
-    bridge inside USDX for tighter integration.</p>
+    <div class="bridge-head">
+      <div>
+        <span class="eyebrow">USDX + UQ</span>
+        <h2>The bridge — stock vs patched</h2>
+        <p class="sub">UltraQueue works against an <strong>unmodified</strong> UltraStar Deluxe install: it reads the
+        library and writes the <code>Party Queue</code> playlist USDX already watches. The <strong>UQ patch</strong> adds a live
+        bridge inside USDX for tighter integration.</p>
+      </div>
+      <img class="bridge-logo" src="usdx-logo.png" alt="UltraStar Deluxe logo">
+    </div>
     <div class="tablewrap">
       <table>
         <tr><th></th><th>Stock USDX</th><th>Patched USDX</th></tr>
@@ -336,16 +420,109 @@
 </section>
 
 <footer>
-  <div class="wrap">
-    <div>© 2026 <a href="https://github.com/iambenjaminwild" style="color:var(--text);text-decoration:none;font-weight:600">@iambenjaminwild</a> · MIT licensed</div>
-    <div>
-      <a href="./">Home</a>
-      <a href="/uq/docs/">Docs</a>
-      <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
-      <a href="https://github.com/iambenjaminwild/uq/releases/latest">Releases</a>
+  <div class="wrap foot">
+    <div class="foot-brand">
+      <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
+      <p>Self-hosted karaoke parties — on every phone in the room.</p>
+      <a class="foot-gh" href="https://github.com/iambenjaminwild/uq" aria-label="UltraQueue on GitHub" title="GitHub"><i class="bi bi-github"></i></a>
+      <a class="btn btn-primary" href="download.html"><i class="bi bi-download"></i>Download UQ Stage</a>
+    </div>
+    <div class="foot-cols">
+      <div>
+        <h4>Product</h4>
+        <a href="./#stage">UQ Stage</a>
+        <a href="download.html">Download</a>
+        <a href="https://github.com/iambenjaminwild/uq/releases">Releases</a>
+        <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
+      </div>
+      <div>
+        <h4>Docs &amp; help</h4>
+        <a href="/uq/docs/">Documentation</a>
+        <a href="/uq/docs/guide/stage/">UQ Stage guide</a>
+        <a href="/uq/docs/guide/online-join/">Online join</a>
+        <a href="support.html">Support</a>
+      </div>
+      <div>
+        <h4>Project</h4>
+        <a href="uq.html">About</a>
+        <a href="https://github.com/iambenjaminwild/uq/blob/main/LICENSE">License</a>
+        <a href="https://github.com/iambenjaminwild/uq/blob/main/CONTACT.md">Contact</a>
+        <button type="button" class="flink" id="cookiesLink">Cookies</button>
+      </div>
     </div>
   </div>
+  <div class="wrap foot-base">
+    <span><i class="bi bi-tag-fill ver-i" style="color:var(--accent)"></i> © 2026 <a href="https://github.com/iambenjaminwild" style="color:var(--text);font-weight:600">@iambenjaminwild</a> · MIT licensed</span>
+    <span>
+      <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a>
+      <a href="/uq/docs/licensing/">Licensing</a>
+      <a href="https://github.com/iambenjaminwild/uq/blob/main/CODE_OF_CONDUCT.md">Conduct</a>
+    </span>
+  </div>
 </footer>
+
+<div class="cookie-banner" id="cookieBanner" role="dialog" aria-label="Cookie settings" hidden>
+  <p>
+    <strong>Cookies &amp; storage.</strong> This page stores your theme
+    preference in your browser so it sticks between visits. No trackers, no
+    ads, nothing leaves your device.
+  </p>
+  <div class="cookie-actions">
+    <button type="button" class="btn ghost" id="cookieSettingsBtn">Cookie settings</button>
+    <button type="button" class="btn ghost" id="cookieEssentialBtn">Essential only</button>
+    <button type="button" class="btn" id="cookieAcceptBtn">Accept all</button>
+  </div>
+</div>
+<div class="cookie-modal-backdrop" id="cookieModal" hidden>
+  <div class="cookie-modal" role="dialog" aria-modal="true" aria-label="Cookie settings">
+    <h3>Cookie settings</h3>
+    <div class="cookie-row">
+      <div>
+        <strong>Essential</strong>
+        <p>Theme preference (dark / light) remembered on this device.</p>
+      </div>
+      <span class="cookie-state on">Always on</span>
+    </div>
+    <div class="cookie-row">
+      <div>
+        <strong>Optional</strong>
+        <p>This page stores nothing else — no analytics, no trackers.</p>
+      </div>
+      <span class="cookie-state" id="cookieOptionalState">Off</span>
+    </div>
+    <div class="cookie-actions">
+      <button type="button" class="btn ghost" id="cookieModalEssential">Essential only</button>
+      <button type="button" class="btn" id="cookieModalAccept">Accept all</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const KEY = 'uq-consent';
+  const get = () => { const v = localStorage.getItem(KEY); return v === 'all' || v === 'essential' ? v : null; };
+  const banner = document.getElementById('cookieBanner');
+  const modal = document.getElementById('cookieModal');
+  const optState = document.getElementById('cookieOptionalState');
+  const refresh = () => {
+    optState.textContent = get() === 'all' ? 'On' : 'Off';
+    optState.classList.toggle('on', get() === 'all');
+  };
+  const choose = c => {
+    try { localStorage.setItem(KEY, c); } catch { /* private mode */ }
+    banner.hidden = true; modal.hidden = true; refresh();
+  };
+  const openSettings = () => { refresh(); modal.hidden = false; };
+  if (!get()) banner.hidden = false;
+  document.getElementById('cookieSettingsBtn').onclick = openSettings;
+  document.getElementById('cookieEssentialBtn').onclick = () => choose('essential');
+  document.getElementById('cookieAcceptBtn').onclick = () => choose('all');
+  document.getElementById('cookieModalEssential').onclick = () => choose('essential');
+  document.getElementById('cookieModalAccept').onclick = () => choose('all');
+  document.getElementById('cookiesLink').onclick = e => { e.preventDefault(); openSettings(); };
+  modal.onclick = e => { if (e.target === modal) modal.hidden = true; };
+})();
+</script>
 
 </body>
 </html>
