@@ -1,14 +1,17 @@
 /** Pure helpers for the stage Jukebox — kept DOM-free so node-env tests can run them. */
 
 export const JBX_PAGE = 10;
+/** The 3D selector shows 20 strips per page (4 columns x 5 rows); the
+ *  photo and CSS cabinets keep 10. */
+export const JBX_PAGE_3D = 20;
 
-export const jbxPages = (n: number) => Math.max(1, Math.ceil(n / JBX_PAGE));
+export const jbxPages = (n: number, size = JBX_PAGE) => Math.max(1, Math.ceil(n / size));
 
-export const jbxClampPage = (page: number, n: number) =>
-  Math.min(Math.max(0, page), jbxPages(n) - 1);
+export const jbxClampPage = (page: number, n: number, size = JBX_PAGE) =>
+  Math.min(Math.max(0, page), jbxPages(n, size) - 1);
 
-export const jbxRow = <T,>(items: T[], page: number): T[] =>
-  items.slice(page * JBX_PAGE, page * JBX_PAGE + JBX_PAGE);
+export const jbxRow = <T,>(items: T[], page: number, size = JBX_PAGE): T[] =>
+  items.slice(page * size, page * size + size);
 
 /** LCD counter: 1-based index zero-padded to 3 digits, '---' when nothing is on. */
 export const jbxCounter = (index: number) =>

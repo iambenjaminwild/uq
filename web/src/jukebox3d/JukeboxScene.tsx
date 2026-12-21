@@ -18,7 +18,7 @@ import Displays from './Displays';
 import { useJukeboxCamera, type ZoneName } from './useJukeboxCamera';
 import { usePart } from './parts';
 import { useGLTF } from '@react-three/drei';
-import { GLB_SEL, GLB_DISP, GLB_WIN, GLB_SPK, SEL } from './selectorLayout';
+import { GLB_SEL, GLB_DISP, GLB_WIN, GLB_SPK, SEL, SEL_SLOTS } from './selectorLayout';
 
 export type JukeboxSceneProps = JukeboxCabinetProps & {
   /** catalogue drawer is open — the camera shifts so the cabinet stays centred in the free area */
@@ -201,7 +201,7 @@ export default function JukeboxScene(p: JukeboxSceneProps) {
         {p.rowSongs.map((s, i) => s && (
           <li key={s.id}>
             <button type="button" onClick={() => p.onPick(s)} onFocus={() => setZone('selector')}>
-              {i + 1}. {s.title} by {s.artist}
+              {p.page * SEL_SLOTS + i + 1}. {s.title} by {s.artist}
             </button>
           </li>
         ))}

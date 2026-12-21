@@ -9,7 +9,7 @@ import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, use
 import { mediaUrl, type Song } from './api';
 import JukeboxCabinet from './JukeboxCabinet';
 import JukeboxPhoto from './JukeboxPhoto';
-import { jbxClampPage, jbxDecade, jbxFmtTime, jbxPages, jbxRow } from './jukeboxLogic';
+import { jbxClampPage, jbxDecade, jbxFmtTime, jbxPages, jbxRow, JBX_PAGE_3D } from './jukeboxLogic';
 import { supportsWebGL } from './three/webgl';
 
 type Props = { songs: Song[]; onExit: () => void };
@@ -53,9 +53,11 @@ export default function Jukebox({ songs, onExit }: Props) {
     return [...list].sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title));
   }, [playable, query, decade, duetsOnly]);
 
-  const pages = jbxPages(shelf.length);
-  const safePage = jbxClampPage(page, shelf.length);
-  const rowSongs = jbxRow(shelf, safePage);
+  // the 3D selector fits 20 strips per page; the 2D cabinets show 10
+  const pageSize = use3d ? JBX_PAGE_3D : undefined;
+  const pages = jbxPages(shelf.length, pageSize);
+  const safePage = jbxClampPage(page, shelf.length, pageSize);
+  const rowSongs = jbxRow(shelf, safePage, pageSize);
 
   const decades = useMemo(() => {
     const set = new Set<string>();
@@ -257,8 +259,8 @@ export default function Jukebox({ songs, onExit }: Props) {
       else if (e.key === 'n' || e.key === 'N') advance();
       else if (e.key === 'p' || e.key === 'P') prev();
       else if (e.key === 's' || e.key === 'S') setShuffle(v => !v);
-      else if (e.key === 'PageUp') { setPage(pg => jbxClampPage(pg - 1, shelf.length)); e.preventDefault(); }
-      else if (e.key === 'PageDown') { setPage(pg => jbxClampPage(pg + 1, shelf.length)); e.preventDefault(); }
+      else if (e.key === 'PageUp') { setPage(pg => jbxClampPage(pg - 1, shelf.length, pageSize)); e.preventDefault(); }
+      else if (e.key === 'PageDown') { setPage(pg => jbxClampPage(pg + 1, shelf.length, pageSize)); e.preventDefault(); }
       else if (e.key === '/') { setCatalogueOpen(true); requestAnimationFrame(() => searchRef.current?.focus()); e.preventDefault(); }
     };
     window.addEventListener('keydown', onKey);
@@ -400,7 +402,7 @@ export default function Jukebox({ songs, onExit }: Props) {
                 onPick={playSong}
                 onCoin={dropCoin}
                 onReject={reject}
-                onPage={d => setPage(pg => jbxClampPage(pg + d, shelf.length))}
+                onPage={d => setPage(pg => jbxClampPage(pg + d, shelf.length, pageSize))}
                 dragOver={dragOver}
                 catalogueOpen={catalogueOpen}
               />
@@ -422,17 +424,17 @@ export default function Jukebox({ songs, onExit }: Props) {
             onPick={playSong}
             onCoin={dropCoin}
             onReject={reject}
-            onPage={d => setPage(pg => jbxClampPage(pg + d, shelf.length))}
+            onPage={d => setPage(pg => jbxClampPage(pg + d, shelf.length, pageSize))}
             dragOver={dragOver}
             zoomSlot={zoomSlot}
           />
           {!CSS_CABINET && (
             <div className="jbp-pager-ext">
-              <button type="button" onClick={() => setPage(pg => jbxClampPage(pg - 1, shelf.length))} disabled={safePage <= 0} aria-label="Previous page of records">
+              <button type="button" onClick={() => setPage(pg => jbxClampPage(pg - 1, shelf.length, pageSize))} disabled={safePage <= 0} aria-label="Previous page of records">
                 <i className="bi bi-chevron-left" aria-hidden="true" />
               </button>
               <span>PAGE {safePage + 1} / {pages}</span>
-              <button type="button" onClick={() => setPage(pg => jbxClampPage(pg + 1, shelf.length))} disabled={safePage >= pages - 1} aria-label="Next page of records">
+              <button type="button" onClick={() => setPage(pg => jbxClampPage(pg + 1, shelf.length, pageSize))} disabled={safePage >= pages - 1} aria-label="Next page of records">
                 <i className="bi bi-chevron-right" aria-hidden="true" />
               </button>
             </div>
@@ -527,11 +529,11 @@ export default function Jukebox({ songs, onExit }: Props) {
 
         {use3d && (
           <div className="jbp-pager-ext jb3-panel-pager">
-            <button type="button" onClick={() => setPage(pg => jbxClampPage(pg - 1, shelf.length))} disabled={safePage <= 0} aria-label="Previous page of records">
+            <button type="button" onClick={() => setPage(pg => jbxClampPage(pg - 1, shelf.length, pageSize))} disabled={safePage <= 0} aria-label="Previous page of records">
               <i className="bi bi-chevron-left" aria-hidden="true" />
             </button>
             <span>PAGE {safePage + 1} / {pages}</span>
-            <button type="button" onClick={() => setPage(pg => jbxClampPage(pg + 1, shelf.length))} disabled={safePage >= pages - 1} aria-label="Next page of records">
+            <button type="button" onClick={() => setPage(pg => jbxClampPage(pg + 1, shelf.length, pageSize))} disabled={safePage >= pages - 1} aria-label="Next page of records">
               <i className="bi bi-chevron-right" aria-hidden="true" />
             </button>
           </div>
