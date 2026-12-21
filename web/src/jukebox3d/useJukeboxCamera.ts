@@ -23,6 +23,7 @@ export type { ZoneName };
 const INTENT_MS = 180;
 const IDLE_MS = 3000;
 const PUSHIN_MS = 2000;
+const JB_DEBUG = typeof location !== 'undefined' && new URLSearchParams(location.search).has('jbdebug');
 
 export function useJukeboxCamera(p: {
   controls: React.RefObject<CameraControls | null>;
@@ -79,8 +80,9 @@ export function useJukeboxCamera(p: {
     return () => window.removeEventListener('keydown', onKey);
   }, [goTo, poke]);
 
-  /* idle → full */
+  /* idle → full (disabled under ?jbdebug so zone screenshots don't race it) */
   useEffect(() => {
+    if (new URLSearchParams(location.search).has('jbdebug')) return;
     const iv = window.setInterval(() => {
       if (zone.current !== 'full' && performance.now() - interacting.current > IDLE_MS) goTo('full');
     }, 500);
@@ -114,8 +116,16 @@ export function useJukeboxCamera(p: {
   }, [p.catalogueOpen, p.controls, size]);
 
   /* idle sway + keep azimuth ease after setLookAt */
+  const cam3 = useThree(s => s.camera);
   useFrame((_s, dt) => {
     const c = p.controls.current;
+    if (JB_DEBUG) {
+      (window as unknown as Record<string, unknown>).__jbcam = c ? {
+        zone: zone.current, pos: cam3.position.toArray().map(n => +n.toFixed(2)),
+        targ: c.getTarget(new THREE.Vector3()).toArray().map(n => +n.toFixed(2)),
+      } : { zone: 'no-controls' };
+      (window as unknown as Record<string, unknown>).__jbcontrols = c;
+    }
     if (!c || reduced.current) return;
     const idle = performance.now() - interacting.current > IDLE_MS;
     if (zone.current === 'full' && idle) {
