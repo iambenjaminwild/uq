@@ -44,9 +44,9 @@ export function fitDistance(w: number, h: number, fovDeg: number, aspect: number
  * proud at z ≈ 1.33). `SEL` above targets the procedural cabinet instead.
  */
 export const GLB_SEL = {
-  cx: 0, cy: 2.86, z: 1.33,
-  colW: 0.42, rowH: 0.082, rowGap: 0.012, midGap: 0.15,
-  width: 1.06, height: 0.5,
+  cx: 0, cy: 2.86, z: 1.24,
+  colW: 0.38, rowH: 0.082, rowGap: 0.012, midGap: 0.13,
+  width: 0.95, height: 0.5,
 } as const;
 
 export const GLB_DISP = { cx: 0, cy: 2.38, z: 1.33, width: 1.15, height: 0.24 } as const;

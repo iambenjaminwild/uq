@@ -1,5 +1,5 @@
 /**
- * GlbCabinet — the real jukebox model (`jukebox-v2.glb`, a supavoxel
+ * GlbCabinet — the real jukebox model (`jukebox-empty.glb`, a supavoxel
  * capture, meshopt+WebP compressed ~3.2MB). Single baked mesh; the record
  * and tonearm inside the window dome are real overlaid meshes (Mechanism),
  * not baked, so they can spin / place / swing.
@@ -13,7 +13,7 @@ import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import type { Song } from '../api';
 
-useGLTF.preload('/jukebox/jukebox-v2.glb', true, true);
+useGLTF.preload('/jukebox/jukebox-empty.glb', true, true);
 
 const SCALE = 4.5;
 
@@ -38,7 +38,7 @@ function clone(src: THREE.Group, yaw = 0): THREE.Group {
 }
 
 export default function GlbCabinet({ current, playing }: { current: Song | null; playing: boolean }) {
-  const gltf = useGLTF('/jukebox/jukebox-v2.glb', true, true);
+  const gltf = useGLTF('/jukebox/jukebox-empty.glb', true, true);
   const obj = useMemo(() => clone(gltf.scene, -Math.PI / 2), [gltf.scene]);
   void current; void playing;
   return (
