@@ -12,6 +12,7 @@
  *   npm run build && node scripts/jukebox-quality.mjs
  */
 import { chromium, webkit } from 'playwright';
+import { openJukebox } from './jb-open.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -75,7 +76,7 @@ async function main() {
         const page = await browser.newPage({ viewport: { width: w, height: h } });
         await page.goto(`${BASE}/?jb2d=1#stage`); // the 2D fallback path; the 3D gate lands in PR4
         await page.waitForSelector('.stage-menu-card', { timeout: 20000 });
-        await page.click('.stage-menu-card.jukebox');
+        await openJukebox(page);
         await page.waitForSelector('.jbp-fit', { timeout: 10000 });
         await sleep(900);
 

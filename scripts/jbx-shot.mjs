@@ -1,6 +1,7 @@
 /** Quick shot against the persistent fixture server on :18671.
  *  usage: node jbx-shot.mjs <outname> [extraQuery] [key] [pickSecs] */
 import { chromium } from 'playwright';
+import { openJukebox } from './jb-open.mjs';
 
 const [,, out = 'shot', q = '', key = '', pick = ''] = process.argv;
 const browser = await chromium.launch();
@@ -9,7 +10,7 @@ tv.on('pageerror', e => console.log('[err]', String(e)));
 tv.on('console', m => { if (m.text().includes('jbcam')) console.log('[pg]', m.text()); });
 await tv.goto(`http://127.0.0.1:18671/${q}#stage`);
 await tv.waitForSelector('.stage-menu-card', { timeout: 20000 });
-await tv.click('.stage-menu-card.jukebox');
+await openJukebox(tv);
 await tv.waitForSelector('.jb3-root.gl canvas', { timeout: 90000 });
 await tv.evaluate(() => { window.__keys = []; addEventListener('keydown', e => __keys.push(e.key + '@' + (e.target?.tagName ?? '?'))); });
 await new Promise(r => setTimeout(r, 5000));

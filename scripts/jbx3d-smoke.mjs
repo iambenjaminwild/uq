@@ -1,5 +1,6 @@
 /** PR3 smoke: fixture server + 3D jukebox shots (strips, zones, displays, catalogue). */
 import { chromium } from 'playwright';
+import { openJukebox } from './jb-open.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -73,7 +74,7 @@ async function main() {
     tv.on('pageerror', e => errors.push(String(e)));
     await tv.goto(`${BASE}/#stage`);
     await tv.waitForSelector('.stage-menu-card', { timeout: 20000 });
-    await tv.click('.stage-menu-card.jukebox');
+    await openJukebox(tv);
     await tv.waitForSelector('.jb3-root.gl canvas', { timeout: 60000 });
     await sleep(2500);
     await tv.screenshot({ path: `${OUT}/full.png` });
