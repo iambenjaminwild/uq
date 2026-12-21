@@ -9663,6 +9663,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
   const [importOpen, setImportOpen] = useState(false);
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<StoreSearchResult | null>(null);
+  const [artistPage, setArtistPage] = useState<string | null>(null);
   const [featured, setFeatured] = useState<StoreSong[] | null>(null);
   const [topRated, setTopRated] = useState<StoreSong[] | null>(null);
   const [popularSongs, setPopularSongs] = useState<StoreSong[] | null>(null);
@@ -9785,6 +9786,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
   const goStorePage = (next: StorePage) => {
     setStorePage(next);
     setResult(null);
+    setArtistPage(null);
     setChartPage(null);
     setPage(0);
     setError('');
@@ -9884,6 +9886,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
   };
 
   const pillSearch = () => {
+    setArtistPage(null);
     const m = q.trim();
     const sep = m.indexOf(' - ');
     const a = sep >= 0 ? m.slice(0, sep).trim() : '';
@@ -9895,6 +9898,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
   };
 
   const searchArtist = (name: string) => {
+    setArtistPage(name);
     setArtist(name); setTitle(''); setResult(null); setPage(0); setError('');
     api.storeSearch(name, '', 0)
       .then(r => { setResult(r); setPage(0); })
@@ -10064,7 +10068,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
         </div>
       )}
       {(result || chartPage) && (
-        <button className="btn small store-back" onClick={() => { setResult(null); setChartPage(null); setPage(0); }}>
+        <button className="btn small store-back" onClick={() => { setResult(null); setArtistPage(null); setChartPage(null); setPage(0); }}>
           <i className="bi bi-arrow-left" /> {chartPage ? 'Charts' : storePage === 'artists' ? 'Artists' : 'Back'}
         </button>
       )}
@@ -10795,6 +10799,19 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
 
       {result && (
         <div className="store-results">
+          {artistPage && (
+            <div className="store-artist-page-head">
+              <i className="bi bi-person-badge" />
+              <div>
+                <h2 className="store-artist-page-title">{artistPage}</h2>
+                <span className="muted small">
+                  on USDB{result.total != null ? ` · ${result.total} song${result.total === 1 ? '' : 's'} in the catalog` : ''}
+                  {(() => { const n = result.songs.filter(s => owns(s.artist, s.title)).length;
+                    return n > 0 ? ` · ${n} shown in your library` : ''; })()}
+                </span>
+              </div>
+            </div>
+          )}
           <div className="filter-row">
             <span className="count-label">
               {result.total != null ? `${result.total} results` : 'results'} — page {result.page + 1}
