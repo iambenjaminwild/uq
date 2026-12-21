@@ -26,21 +26,23 @@ useGLTF.preload('/jukebox/jukebox-empty.glb', true, true);
 const SCALE = 4.5;
 
 /**
- * The two exports don't share a root transform: `empty` bakes +90°X (Z-up→Y-up)
- * into its root node, `full` doesn't — so `full` needs the same correction.
- * After fixing orientation we normalise with Box3: feet to y=0, centred on x/z.
+ * Both exports are Y-up front-/+z-ish but differ in origin and yaw: `empty`
+ * sits at its base facing +z; `full` is centred and faces −x (its bbox is
+ * deeper than wide), so it gets a −90° yaw. Then normalise with Box3:
+ * feet to y=0, centred on x/z.
  */
-function clone(src: THREE.Group, fixRotX: boolean): { obj: THREE.Group; mats: THREE.MeshStandardMaterial[] } {
+function clone(src: THREE.Group, yaw = 0): { obj: THREE.Group; mats: THREE.MeshStandardMaterial[] } {
   const obj = src.clone(true) as THREE.Group;
   const mats: THREE.MeshStandardMaterial[] = [];
   obj.traverse(o => {
     if ((o as THREE.Mesh).isMesh) {
       const m = ((o as THREE.Mesh).material as THREE.Material).clone() as THREE.MeshStandardMaterial;
+      m.side = THREE.DoubleSide; // supavoxel capture — front faces would be culled otherwise
       (o as THREE.Mesh).material = m;
       mats.push(m);
     }
   });
-  if (fixRotX) obj.rotation.y = Math.PI; // the export is Y-up already, but faces -z
+  if (yaw) obj.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), yaw);
   obj.updateMatrixWorld(true);
   const bb = new THREE.Box3().setFromObject(obj);
   const c = bb.getCenter(new THREE.Vector3());
@@ -51,8 +53,8 @@ function clone(src: THREE.Group, fixRotX: boolean): { obj: THREE.Group; mats: TH
 export default function GlbCabinet({ current, playing }: { current: Song | null; playing: boolean }) {
   const full = useGLTF('/jukebox/jukebox.glb', true, true);
   const empty = useGLTF('/jukebox/jukebox-empty.glb', true, true);
-  const a = useMemo(() => clone(full.scene, true), [full.scene]);
-  const b = useMemo(() => clone(empty.scene, false), [empty.scene]);
+  const a = useMemo(() => clone(full.scene, -Math.PI / 2), [full.scene]);
+  const b = useMemo(() => clone(empty.scene), [empty.scene]);
   const mix = useRef(current ? 1 : 0); // 0 = empty showing, 1 = full showing
 
   useFrame((_s, rawDt) => {
