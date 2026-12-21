@@ -63,6 +63,22 @@ export function plinthHeight(rank: number, count: number): number {
   return 0.5 - t * 0.4;
 }
 
+/**
+ * Seat position for contestant i of n on the podium arc (join order,
+ * -1..1 across the row). Shared by Podiums.tsx and the camera sweep.
+ */
+export function seatPose(i: number, n: number): { x: number; z: number; yaw: number } {
+  const spacing = n <= 3 ? 1.7 : n <= 5 ? 1.45 : 1.25;
+  const arcR = Math.max(3.4, (n - 1) * spacing * 0.5 + 2.4);
+  const t = n === 1 ? 0 : (i / (n - 1)) * 2 - 1;
+  const ang = t * Math.min(0.62, spacing * (n - 1) / (arcR * 2));
+  return {
+    x: Math.sin(ang) * arcR,
+    z: 3.9 - Math.cos(ang) * arcR + arcR * 0.55,
+    yaw: -ang * 0.6,
+  };
+}
+
 /* ---------- 3D camera: one pose per uq.scene ---------- */
 
 export interface CamPose { position: [number, number, number]; target: [number, number, number] }

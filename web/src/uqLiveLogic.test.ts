@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  easeOutQuint, plinthHeight, sortedContestants, spinDurationMs,
-  wheelRotationDeg,
+  easeOutQuint, plinthHeight, sceneCameraPose, seatPose, sortedContestants,
+  spinDurationMs, wheelRotationDeg,
 } from './uqLiveLogic';
 import type { UqLiveState, UqLiveWheel } from './api';
 
@@ -72,6 +72,34 @@ describe('sortedContestants', () => {
     const s = sortedContestants(uq);
     expect(s.map(c => c.playerId)).toEqual(['b', 'c', 'a']);
     expect(uq.contestants[0].playerId).toBe('a');
+  });
+});
+
+describe('seatPose', () => {
+  it('spreads seats symmetrically across the arc facing the audience', () => {
+    const a = seatPose(0, 4), b = seatPose(3, 4);
+    expect(a.x).toBeCloseTo(-b.x, 5);         // mirrored ends
+    expect(a.z).toBeCloseTo(b.z, 5);
+    expect(a.yaw).toBeCloseTo(-b.yaw, 5);     // ends yaw inward
+    const mid = seatPose(1, 4);
+    expect(Math.abs(mid.x)).toBeLessThan(Math.abs(a.x));
+    expect(mid.z).toBeLessThan(a.z);          // centre of arc nearest the wheel
+  });
+  it('single contestant sits centred', () => {
+    const s = seatPose(0, 1);
+    expect(s.x).toBeCloseTo(0, 5);
+    expect(s.yaw).toBeCloseTo(0, 5);
+  });
+});
+
+describe('sceneCameraPose', () => {
+  it('returns a pose for every scene', () => {
+    const scenes = ['intro', 'podiums', 'wheel', 'challenge', 'pick-song', 'finale-vote', 'finale-sing', 'finale-reveal', 'champion', 'ended'] as const;
+    for (const s of scenes) {
+      const p = sceneCameraPose(s);
+      expect(p.position.every(Number.isFinite)).toBe(true);
+      expect(p.target.every(Number.isFinite)).toBe(true);
+    }
   });
 });
 

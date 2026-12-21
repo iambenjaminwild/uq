@@ -1,48 +1,59 @@
 /**
- * useLoopingVideo — HTMLVideoElement → THREE.VideoTexture for character
- * clips and bumpers. Muted + looping + playsInline; plays only while
- * `active` (quality tiers cap simultaneous decodes — others get a static
- * poster colour). Disposes texture + element on unmount.
+ * useLoopingVideo — HTMLVideoElement → THREE.VideoTexture.
+ * muted + loop + playsInline + preload=auto; `playing=false` pauses the
+ * element (video decode is expensive — only "in use" characters play).
+ * Everything is disposed on unmount. `ready` flips once the first frame
+ * is painted; `failed` on error so callers can fall back to a poster.
  */
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { useFrame } from '@react-three/fiber';
 
-export function useLoopingVideo(src: string | null | undefined, active: boolean): THREE.VideoTexture | null {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const texRef = useRef<THREE.VideoTexture | null>(null);
+export interface LoopingVideo {
+  texture: THREE.VideoTexture | null;
+  video: HTMLVideoElement | null;
+  ready: boolean;
+  failed: boolean;
+}
 
-  const tex = useMemo(() => {
-    if (!src) return null;
-    const v = document.createElement('video');
-    v.src = src;
-    v.muted = true;
-    v.loop = true;
-    v.playsInline = true;
-    v.preload = 'auto';
-    videoRef.current = v;
-    const t = new THREE.VideoTexture(v);
-    t.colorSpace = THREE.SRGBColorSpace;
-    texRef.current = t;
-    return t;
-  }, [src]);
+export function useLoopingVideo(src: string | null | undefined, playing = true, muted = true, loop = true): LoopingVideo {
+  const [state, setState] = useState<LoopingVideo>({ texture: null, video: null, ready: false, failed: false });
+  const vidRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
+    if (!src) { setState({ texture: null, video: null, ready: false, failed: false }); return; }
+    let alive = true;
+    const v = document.createElement('video');
+    v.muted = true;                 // always start muted — unmuting is a separate gesture-gated call
+    v.loop = loop;
+    v.playsInline = true;
+    v.preload = 'auto';
+    v.crossOrigin = 'anonymous';
+    const tex = new THREE.VideoTexture(v);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const onReady = () => { if (alive) setState(s => ({ ...s, ready: true })); };
+    const onErr = () => { if (alive) setState(s => ({ ...s, failed: true })); };
+    v.addEventListener('playing', onReady);
+    v.addEventListener('error', onErr);
+    v.src = src;
+    vidRef.current = v;
+    setState({ texture: tex, video: v, ready: false, failed: false });
+    void v.play().catch(() => { /* autoplay blocked — ready stays false, poster shows */ });
     return () => {
-      const v = videoRef.current;
-      if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
-      texRef.current?.dispose();
-      videoRef.current = null;
-      texRef.current = null;
+      alive = false;
+      vidRef.current = null;
+      v.pause(); v.removeAttribute('src'); v.load();
+      tex.dispose();
     };
-  }, [tex]);
+  }, [src, loop]);
 
-  useFrame(() => {
-    const v = videoRef.current;
+  // play/pause + mute without rebuilding the element
+  useEffect(() => {
+    const v = vidRef.current;
     if (!v) return;
-    if (active && v.paused) void v.play().catch(() => {});
-    else if (!active && !v.paused) v.pause();
-  });
+    if (v.muted !== muted) v.muted = muted;   // caller un-mutes only after a user gesture
+    if (playing) void v.play().catch(() => {});
+    else v.pause();
+  }, [playing, muted, state.video]);
 
-  return tex;
+  return state;
 }
