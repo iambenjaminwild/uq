@@ -52,7 +52,8 @@ export default function Jukebox({ songs, onExit }: Props) {
   }, [shelf]);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const stageRef = useRef<HTMLElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null); // the lens — --s scales the cabinet into it
+  const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const timers = useRef<number[]>([]);
 
@@ -196,7 +197,8 @@ export default function Jukebox({ songs, onExit }: Props) {
     if (!st) return;
     const layout = () => {
       const pad = 48; // 24px breathing room on every side
-      const s = Math.min((st.clientWidth - pad) / FIT.w, (st.clientHeight - pad) / FIT.h, FIT.max);
+      const reserve = CSS_CABINET ? 0 : 58; // the pager lives inside the lens
+      const s = Math.min((st.clientWidth - pad) / FIT.w, (st.clientHeight - pad - reserve) / FIT.h, FIT.max);
       st.style.setProperty('--s', Math.max(0.2, s).toFixed(3));
     };
     layout();
@@ -352,10 +354,9 @@ export default function Jukebox({ songs, onExit }: Props) {
         </div>
       </div>
 
-      {/* ---------- the cabinet ---------- */}
+      {/* ---------- the cabinet: rounded "lens" + toolbar under it ---------- */}
       <section
         className={`jb3-stage${dragOver ? ' drag-over' : ''}`}
-        ref={stageRef}
         aria-label="Jukebox"
         onDragOver={e => { if (e.dataTransfer.types.includes('text/uq-song')) { e.preventDefault(); setDragOver(true); } }}
         onDragLeave={() => setDragOver(false)}
@@ -365,34 +366,40 @@ export default function Jukebox({ songs, onExit }: Props) {
           if (s) playSong(s);
         }}
       >
-        <Cabinet
-          rowSongs={rowSongs}
-          current={current}
-          playing={playing}
-          spinning={spinning}
-          armOn={armOn}
-          page={safePage}
-          pages={pages}
-          counter={counter}
-          coinAir={coinAir}
-          onPick={playSong}
-          onCoin={dropCoin}
-          onReject={reject}
-          onPage={d => setPage(pg => jbxClampPage(pg + d, shelf.length))}
-          dragOver={dragOver}
-        />
-        {!CSS_CABINET && (
-          <div className="jbp-pager-ext">
-            <button type="button" onClick={() => setPage(pg => jbxClampPage(pg - 1, shelf.length))} disabled={safePage <= 0} aria-label="Previous page of records">
-              <i className="bi bi-chevron-left" aria-hidden="true" />
-            </button>
-            <span>PAGE {safePage + 1} / {pages}</span>
-            <button type="button" onClick={() => setPage(pg => jbxClampPage(pg + 1, shelf.length))} disabled={safePage >= pages - 1} aria-label="Next page of records">
-              <i className="bi bi-chevron-right" aria-hidden="true" />
-            </button>
-          </div>
-        )}
-        <div className="jb3-hint">Pick a strip on the selector — or drag a sleeve from the catalogue</div>
+        <div className="jb3-lens" ref={stageRef}>
+          <Cabinet
+            rowSongs={rowSongs}
+            current={current}
+            playing={playing}
+            spinning={spinning}
+            armOn={armOn}
+            page={safePage}
+            pages={pages}
+            counter={counter}
+            coinAir={coinAir}
+            onPick={playSong}
+            onCoin={dropCoin}
+            onReject={reject}
+            onPage={d => setPage(pg => jbxClampPage(pg + d, shelf.length))}
+            dragOver={dragOver}
+            zoomSlot={zoomSlot}
+          />
+          {!CSS_CABINET && (
+            <div className="jbp-pager-ext">
+              <button type="button" onClick={() => setPage(pg => jbxClampPage(pg - 1, shelf.length))} disabled={safePage <= 0} aria-label="Previous page of records">
+                <i className="bi bi-chevron-left" aria-hidden="true" />
+              </button>
+              <span>PAGE {safePage + 1} / {pages}</span>
+              <button type="button" onClick={() => setPage(pg => jbxClampPage(pg + 1, shelf.length))} disabled={safePage >= pages - 1} aria-label="Next page of records">
+                <i className="bi bi-chevron-right" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="jb3-toolbar">
+          <div className="jb3-zoomslot" ref={setZoomSlot} />
+          <div className="jb3-hint">Pick a strip on the selector — or drag a sleeve from the catalogue</div>
+        </div>
       </section>
 
       {/* ---------- right panel ---------- */}

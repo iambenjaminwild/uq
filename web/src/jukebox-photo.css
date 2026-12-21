@@ -72,7 +72,7 @@ img.jbp-plate { object-fit: fill; }
   to { filter: brightness(1.06) saturate(1.12); }
 }
 
-/* ---------- selector strips: opaque printed title cards ---------- */
+/* ---------- selector strips: opaque printed title cards, one row ---------- */
 .jbp-strips { inset: 0; }
 .jbp-strip {
   position: absolute;
@@ -84,15 +84,10 @@ img.jbp-plate { object-fit: fill; }
   font-family: inherit; text-align: left; overflow: hidden;
   color: #3a2a18; font-size: 11px; line-height: 1;
 }
-.jbp-strip-n { flex: none; font-size: 9px; color: #8a6f4a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.jbp-strip-n { flex: none; font-size: .85em; color: #8a6f4a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .jbp-strip-t { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.jbp-strip-a { display: none; }
-/* zoom >= 1.6: artist revealed as a second small line */
-.jbp-fit.zoom-hi .jbp-strip { flex-wrap: wrap; align-content: center; row-gap: 1px; }
-.jbp-fit.zoom-hi .jbp-strip-a {
-  display: block; flex-basis: 100%; font-size: 7.5px; color: #7a5c34;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
+/* at zoom >= 1.6 the artist joins inline, smaller + muted, same row */
+.jbp-strip-a { font-style: normal; font-size: .78em; font-weight: 400; color: #7a5c34; }
 .jbp-strip:not(.empty):hover, .jbp-strip:not(.empty):focus-visible { background: linear-gradient(180deg, #fdf5da, #f5e4b8); }
 .jbp-strip.on { background: linear-gradient(180deg, #ffe9ae, #f3d78f); box-shadow: inset 0 0 0 1px #c99b3a, 0 0 6px rgba(233,180,76,.6); }
 .jbp-strip:focus-visible { outline: 2px solid #c3161c; outline-offset: -1px; }
@@ -130,12 +125,13 @@ img.jbp-plate { object-fit: fill; }
 }
 .jbp-unit:hover { background: rgba(255,255,255,.18); }
 .jbp-unit:focus-visible { outline: 2.5px solid #ffd94a; outline-offset: -1px; background: rgba(255,255,255,.14); }
-.jbp-engraved {
-  position: absolute; left: 50%; bottom: 8%;
+.jbp-engraved { /* below the chrome plate edge so the lip never covers it */
+  position: absolute; left: 50%; top: calc(100% + 2px);
   transform: translateX(-50%);
-  font-family: inherit; font-size: 7px; font-weight: 800; letter-spacing: .14em;
-  color: rgba(60,40,25,.55);
-  text-shadow: 0 1px 0 rgba(255,255,255,.5), 0 -1px 0 rgba(0,0,0,.25);
+  font-family: inherit; font-size: 8px; font-weight: 800; letter-spacing: .14em;
+  white-space: nowrap;
+  color: rgba(60,40,25,.75);
+  text-shadow: 0 1px 0 rgba(255,255,255,.6), 0 -1px 0 rgba(0,0,0,.18);
   pointer-events: none;
 }
 .jbp-coin {
@@ -147,10 +143,10 @@ img.jbp-plate { object-fit: fill; }
 .jbp-coin.drop { animation: jbpCoin .5s ease-in both; }
 @keyframes jbpCoin { to { transform: translateY(140%) scale(.6); opacity: 0; } }
 
-/* ---------- external pager + zoom controls (unscaled, in .jb3-stage) ---------- */
+/* ---------- external pager + zoom controls (unscaled) ---------- */
 .jbp-pager-ext {
-  position: absolute; left: 50%; bottom: 38px; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 10px;
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; z-index: 4;
   color: #7a6248; white-space: nowrap;
 }
 .jbp-pager-ext span { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; letter-spacing: .08em; }
@@ -164,21 +160,24 @@ img.jbp-plate { object-fit: fill; }
 .jbp-pager-ext button:disabled { opacity: .35; cursor: default; }
 .jbp-pager-ext button:focus-visible { outline: 2px solid #c8382b; outline-offset: 2px; }
 
-.jbp-zoomctl {
-  position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 8px;
-}
+.jbp-zoomctl { display: flex; align-items: center; gap: 8px; }
 .jbp-zoomctl button {
   min-width: 44px; height: 44px; border-radius: 22px; padding: 0 14px;
-  border: 1.5px solid #d8c8ab; background: rgba(255,253,247,.92); color: #6b5847;
+  border: 1.5px solid #d8c8ab; background: #fffdf7; color: #6b5847;
   font-size: 13px; font-weight: 600; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
 }
 .jbp-zoomctl button span { text-transform: capitalize; }
 .jbp-zoomctl button:hover:not(:disabled) { border-color: #c8382b; color: #c8382b; }
-.jbp-zoomctl button.on { background: #c8382b; border-color: #c8382b; color: #fffdf7; }
+.jbp-zoomctl button.on,
+.jbp-zoomctl button.on:hover:not(:disabled) { background: #c8382b; border-color: #c8382b; color: #fffdf7; }
 .jbp-zoomctl button:disabled { opacity: .35; cursor: default; }
 .jbp-zoomctl button:focus-visible { outline: 2px solid #c8382b; outline-offset: 2px; }
+/* narrow bars: icon-only targets so the toolbar never clips */
+@media (max-width: 720px) {
+  .jbp-zoomctl button { padding: 0 10px; }
+  .jbp-zoomctl button span { display: none; }
+}
 
 /* ---------- debug hotspots (?jbdebug=1) ---------- */
 .jbp-fit.debug .jbp-scene,
