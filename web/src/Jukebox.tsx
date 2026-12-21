@@ -6,14 +6,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { mediaUrl, type Song } from './api';
 import JukeboxCabinet from './JukeboxCabinet';
+import JukeboxPhoto from './JukeboxPhoto';
 import { jbxClampPage, jbxDecade, jbxFmtTime, jbxPages, jbxRow } from './jukeboxLogic';
 
 type Props = { songs: Song[]; onExit: () => void };
 
-const FIT = { w: 520, h: 830, max: 1.4 };
+// ?jbcss=1 renders the CSS-only cabinet for one release; default is the photoreal artwork.
+const CSS_CABINET = new URLSearchParams(location.search).has('jbcss');
+const FIT = CSS_CABINET ? { w: 520, h: 830, max: 1.4 } : { w: 520, h: 781, max: 1.4 };
 const VOL_KEY = 'uqJukeboxVol';
 
 export default function Jukebox({ songs, onExit }: Props) {
+  const Cabinet = CSS_CABINET ? JukeboxCabinet : JukeboxPhoto;
   const playable = useMemo(() => songs.filter(s => !!s.audio), [songs]);
   const [query, setQuery] = useState('');
   const [decade, setDecade] = useState<string | null>(null);
@@ -359,7 +363,7 @@ export default function Jukebox({ songs, onExit }: Props) {
           if (s) playSong(s);
         }}
       >
-        <JukeboxCabinet
+        <Cabinet
           rowSongs={rowSongs}
           current={current}
           playing={playing}

@@ -53,9 +53,11 @@ Guests scan the TV's QR code or open `/#play` and enter the room code. The phone
 
 ## Jukebox Mode
 
-No mics, no scores — a late-'50s jukebox rendered in CSS 3D that turns the whole song library into a listening machine. Open it from the **Jukebox** card on the main menu (right column, under Hall of Fame).
+No mics, no scores — a late-'40s arched jukebox drawn from real artwork (`web/public/jukebox/cabinet.webp`, a transparent cutout) with live elements overlaid on it. Open it from the **Jukebox** card on the main menu (right column, under Hall of Fame).
 
-- **Pick a record** — the ten songs at the top of the catalogue stand behind the glass as real records. Click one and it slides out of the row onto the tilted deck, the tonearm swings in, and it spins with its album cover as the label while the song plays through the TV.
+- **Pick a record** — the current catalogue page fills the selector strips (001–010). Click a strip and the vinyl drops onto the platter behind the dome window, the tonearm swings in, and it spins with the album cover as the label while the song plays through the TV.
+- **The display row** — the green LCD counts the record's number in the filtered shelf, the amber marquee scrolls *Artist — Title* while playing (and shows *SELECT YOUR TUNE* idle), and *PAGE n / N* pages the selector.
+- **COIN** (left display unit) drops a coin and picks a random record; **REJECT** (right chrome plate) lifts the needle and sends the record home.
 - **The catalogue drawer** — *Browse the catalogue* opens a vinyl shelf of every playable song with search. Sleeves stand with their vinyl peeking out; hover slides the disc further out, and the playing record keeps spinning.
 - **Three ways to pick** — click to play instantly, **right-click to queue** (the "Up next" rail shows what's coming), or **drag a sleeve/disc onto the jukebox** itself.
 - **COIN drop** picks a random record with a coin-drop animation; **REJECT** lifts the needle and sends the record home; shuffle + skip live in the transport under the Now Playing card.
@@ -252,3 +254,11 @@ Broadcasting your karaoke night on Twitch, YouTube or Discord? Anyone watching c
 - **Hide** — removes the join block entirely and shows a *"Join link hidden — streamer mode is on"* card instead; share the join link directly with your guests.
 
 While Streamer Mode is on, every other on-screen room-code mention (the vote eyebrow, the phone search hint, the winner banner) drops the code too. The Online join status pill stays visible so you can still see whether the relay is up, and the "Same Wi-Fi? Use local join" toggle remains available in Blur mode.
+
+### Re-tuning the jukebox artwork
+
+The cabinet is a transparent WebP (`web/public/jukebox/cabinet.webp`, ~1200 px wide) with live overlays positioned by **`JBX_HOT`** in `web/src/jukeboxLogic.ts` — every rect is a percentage of the artwork. After swapping the artwork:
+
+1. Regenerate the cutout with `node scripts/cutout-jukebox.mjs <source.png>` — it punches the dome window so the live scene (platter, vinyl, tonearm) shows through. Adjust `WINDOW` in the script if the window moved.
+2. Open the jukebox with **`?jbdebug=1`** — every hotspot gets a dashed outline; edit `JBX_HOT` until scene/strips/LCD/marquee/COIN/REJECT/pager sit on their painted slots.
+3. The CSS-only cabinet from v0.4.82 stays behind **`?jbcss=1`** as a fallback, and `JukeboxPhoto` falls back to it automatically if the image fails to load.

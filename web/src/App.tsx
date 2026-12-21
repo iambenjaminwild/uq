@@ -12,6 +12,7 @@ import { getSocket, useParty, useUsdxNowPlaying, useHost, type UsdxNow } from '.
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import './styles.css';
 import './jukebox-cabinet.css';
+import './jukebox-photo.css';
 
 type Tab = 'songs' | 'artists' | 'albums' | 'history' | 'playlists' | 'store' | 'players' | 'boards';
 type SortMode = 'title' | 'artist' | 'year' | 'bpm' | 'votes' | 'newest';
