@@ -28,6 +28,9 @@ export interface Player {
   favorites?: string[];
   /** claimed signature song id — jumbotron calls it out, others get warned */
   signature?: string;
+  /** other names this player appears under in history/USDX records —
+   *  set when duplicate profiles are merged into this one */
+  aliases?: string[];
 }
 
 const COLORS = ['#8b5cf6', '#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#ec4899', '#14b8a6', '#f97316'];
@@ -217,6 +220,81 @@ export class Players {
     const ok = this.players.delete(id);
     if (ok) this.save();
     return ok;
+  }
+
+  /** Find the player a display/USDX/alias name belongs to (case-insensitive). */
+  canonical(name: string): Player | undefined {
+    const key = name.trim().toLowerCase();
+    if (!key) return undefined;
+    for (const p of this.players.values()) {
+      if (p.name.toLowerCase() === key
+          || p.usdxName?.trim().toLowerCase() === key
+          || (p.aliases ?? []).some(a => a.toLowerCase() === key)) return p;
+    }
+    return undefined;
+  }
+
+  /** Every name a player may appear under in history/score records —
+   *  display name + usdxName + merged-in aliases, all lowercased. */
+  namesFor(name: string): Set<string> {
+    const p = this.canonical(name);
+    if (!p) return new Set([name.toLowerCase()]);
+    const s = new Set([p.name.toLowerCase()]);
+    if (p.usdxName) s.add(p.usdxName.trim().toLowerCase());
+    for (const a of p.aliases ?? []) s.add(a.toLowerCase());
+    return s;
+  }
+
+  /** Attach an extra name to a player — for folding a USDX score name that
+   *  has no UQ record into a real profile. */
+  addAlias(id: string, name: string): Player | null {
+    const p = this.players.get(id);
+    const v = name.trim().slice(0, 60);
+    if (!p || !v) return null;
+    const key = v.toLowerCase();
+    if (p.name.toLowerCase() === key || p.usdxName?.trim().toLowerCase() === key) return p;
+    const aka = new Set(p.aliases ?? []);
+    aka.add(v);
+    p.aliases = [...aka];
+    this.save();
+    return p;
+  }
+
+  /** Fold `mergeId` into `keepId`: stats summed, favourites unioned, the
+   *  merged player's names become aliases on the survivor so its history
+   *  and USDX scores count toward the same profile. The merged record
+   *  (and any orphaned avatar) is removed. */
+  merge(keepId: string, mergeId: string): { keep: Player; merged: Player } | null {
+    if (keepId === mergeId) return null;
+    const keep = this.players.get(keepId);
+    const merged = this.players.get(mergeId);
+    if (!keep || !merged) return null;
+    for (const k of STAT_KEYS) keep.stats[k] += merged.stats[k];
+    keep.createdAt = Math.min(keep.createdAt, merged.createdAt);
+    const favs = new Set([...(keep.favorites ?? []), ...(merged.favorites ?? [])]);
+    if (favs.size) keep.favorites = [...favs].slice(0, 500);
+    if (!keep.usdxName && merged.usdxName) keep.usdxName = merged.usdxName;
+    if (!keep.signature && merged.signature) keep.signature = merged.signature;
+    if (!keep.team && merged.team) keep.team = merged.team;
+    if (merged.host) keep.host = true;
+    const aka = new Set(keep.aliases ?? []);
+    for (const a of merged.aliases ?? []) aka.add(a);
+    aka.add(merged.name);
+    if (merged.usdxName && merged.usdxName !== keep.usdxName) aka.add(merged.usdxName);
+    aka.delete(keep.name);
+    if (keep.usdxName) aka.delete(keep.usdxName);
+    if (aka.size) keep.aliases = [...aka]; else delete keep.aliases;
+    if (this.avatarPath(keepId) === null) {
+      const src = this.avatarPath(mergeId);
+      if (src) {
+        const dest = path.join(this.avatarDir, keepId + path.extname(src));
+        try { fs.renameSync(src, dest); } catch { try { fs.copyFileSync(src, dest); } catch { /* keep */ } }
+      }
+    }
+    this.removeAvatar(mergeId);
+    this.players.delete(mergeId);
+    this.save();
+    return { keep, merged };
   }
 
   /** Increment an activity counter for a player. */

@@ -925,6 +925,8 @@ export interface Player {
   favorites?: string[];
   /** claimed signature song id */
   signature?: string;
+  /** other names this player is known by in history/USDX records (set by merges) */
+  aliases?: string[];
 }
 
 export interface LeaderboardEntry extends Player {
@@ -1268,6 +1270,10 @@ export const api = {
   updatePlayer: (id: string, fields: { name?: string; color?: string; usdxName?: string | null; team?: 'red' | 'blue' | null; favorites?: string[]; signature?: string | null }) =>
     req<{ player: Player }>('PATCH', `/api/players/${encodeURIComponent(id)}`, fields),
   deletePlayer: (id: string) => req<{ ok: boolean }>('DELETE', `/api/players/${encodeURIComponent(id)}`),
+  mergePlayers: (keepId: string, mergeId: string) =>
+    req<{ player: Player; mergedName: string }>('POST', '/api/players/merge', { keepId, mergeId }),
+  mergePlayerName: (keepId: string, name: string) =>
+    req<{ player: Player; mergedName: string }>('POST', '/api/players/merge', { keepId, mergeName: name }),
   approvePlayer: (id: string) =>
     req<{ player: Player }>('POST', `/api/players/${encodeURIComponent(id)}/approve`),
   setPlayerHost: (id: string, on: boolean) =>
