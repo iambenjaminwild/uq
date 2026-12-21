@@ -12,6 +12,7 @@ import type { JukeboxCabinetProps } from '../JukeboxCabinet';
 import type { Song } from '../api';
 import Cabinet from './Cabinet';
 import GlbCabinet from './GlbCabinet';
+import Mechanism from './Mechanism';
 import Selector from './Selector';
 import Displays from './Displays';
 import { useJukeboxCamera, type ZoneName } from './useJukeboxCamera';
@@ -33,6 +34,26 @@ class GlbBoundary extends Component<{
     this.props.onError();
   }
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
+}
+
+/** ?jbdebug=1 — wireframe boxes at each overlay zone + axis gizmo,
+ *  so a single screenshot reveals how far the anchors are off. */
+const DEBUG = new URLSearchParams(location.search).has('jbdebug');
+function DebugZones({ sel }: { sel: { cx: number; cy: number; z: number; width: number; height: number } }) {
+  const Box = ({ r, color }: { r: { cx: number; cy: number; z: number; width: number; height: number }; color: string }) => (
+    <mesh position={[r.cx, r.cy, r.z]}>
+      <boxGeometry args={[r.width, r.height, 0.02]} />
+      <meshBasicMaterial color={color} wireframe transparent opacity={0.9} depthTest={false} />
+    </mesh>
+  );
+  return (
+    <>
+      <Box r={sel} color="#ff0044" />
+      <Box r={GLB_DISP} color="#44ff44" />
+      <Box r={GLB_WIN} color="#4488ff" />
+      <Box r={GLB_SPK} color="#ffee00" />
+    </>
+  );
 }
 
 /** Invisible hover hitbox for a camera zone. */
@@ -86,6 +107,7 @@ function SceneParts(p: JukeboxSceneProps & {
       <GlbBoundary onError={() => p.setGlb(false)} fallback={<Cabinet {...p} beat={0} />}>
         <Suspense fallback={null}>
           <GlbCabinet current={p.current} playing={p.playing} />
+          <Mechanism current={p.current} playing={p.playing} armOn={p.armOn} />
         </Suspense>
       </GlbBoundary>
 
@@ -116,6 +138,7 @@ function SceneParts(p: JukeboxSceneProps & {
       <ZonePad cx={GLB_SPK.cx} cy={GLB_SPK.cy} z={GLB_SPK.z} w={GLB_SPK.width} h={GLB_SPK.height}
         onEnter={() => cam.intent('speaker')} onLeave={() => cam.intent(null)} />
 
+      {DEBUG && <><DebugZones sel={sel} /><axesHelper args={[2]} position={[0, 0.001, 0]} /></>}
       <ContactShadows position={[0, -0.005, 0]} opacity={0.42} scale={10} blur={2.6} far={5} resolution={512} color="#3a2010" />
       <mesh position={[0, -0.012, 0]} rotation-x={-Math.PI / 2}>
         <circleGeometry args={[9, 48]} />

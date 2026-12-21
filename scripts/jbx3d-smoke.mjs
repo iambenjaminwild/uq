@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const ROOT = '/Users/benwild/dev/usdx-companion';
-const PORT = 18551;
+const PORT = 18661;
 const BASE = `http://127.0.0.1:${PORT}`;
 const OUT = '/tmp/jbx3d-pr3';
 const WEB = path.join(ROOT, 'web', 'dist');
