@@ -3449,19 +3449,26 @@ app.get('/api/store/artists', async (_req, res) => {
     if (!(await store.ensureLogin())) {
       return res.status(401).json({ error: 'usdb login required' });
     }
-    const { songs } = await usdb.listSongs({ order: 'views', start: 0, limit: 100 });
+    // usdb has no artist index — build the directory by unioning three big
+    // listings (most viewed, top rated, newest) so the grid is a broad
+    // cross-section of the catalog, not just chart-topper names.
+    const pages = await Promise.all([
+      usdb.listSongs({ order: 'views', start: 0, limit: 100 }),
+      usdb.listSongs({ order: 'rating', start: 0, limit: 100 }),
+      usdb.listSongs({ order: 'lastchange', start: 0, limit: 100 }),
+    ]);
     const counts = new Map<string, { count: number; sampleId: number }>();
-    for (const s of songs) {
+    for (const s of pages.flatMap(p => p.songs)) {
       const key = s.artist.trim();
-      if (!key) continue;
+      if (!key || /[&+]|\bduet\b|\bvs\.?\b/i.test(key)) continue; // skip collab credits
       const cur = counts.get(key) ?? { count: 0, sampleId: s.id };
       cur.count++;
       counts.set(key, cur);
     }
     const artists = [...counts.entries()]
       .map(([artist, v]) => ({ artist, ...v }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 24);
+      .sort((a, b) => b.count - a.count || a.artist.localeCompare(b.artist))
+      .slice(0, 60);
     res.json({ artists });
   } catch (e) {
     res.status(502).json({ error: (e as Error).message });

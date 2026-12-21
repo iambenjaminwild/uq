@@ -6756,6 +6756,25 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, var(--bg2)), var(--bg2));
   border: 1px solid var(--border);
 }
+/* dedicated "artist on usdb" header above the results list */
+.store-artist-page-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--bg2)), var(--bg2));
+  border: 1px solid var(--border);
+  margin-bottom: 10px;
+}
+.store-artist-page-head > i {
+  font-size: 1.7rem;
+  color: var(--accent);
+}
+.store-artist-page-title {
+  margin: 0 0 2px;
+  font-size: 1.15rem;
+}
 .store-subtabs {
   display: flex;
   flex-wrap: wrap;
