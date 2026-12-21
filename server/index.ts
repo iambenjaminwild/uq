@@ -431,8 +431,7 @@ const UQ_RATING_NAMES = ['Tone Deaf', 'Amateur', 'Wannabe', 'Hopeful', 'Rising S
 /** The UQ team a USDX slot name belongs to (matches usdxName first, then display name). */
 function teamOfUsdxName(usdxName: string): 'red' | 'blue' | undefined {
   if (!labOn('teams')) return undefined;
-  const list = players.list();
-  return (list.find(x => x.usdxName === usdxName) ?? list.find(x => x.name === usdxName))?.team;
+  return players.canonical(usdxName)?.team;
 }
 
 // ---------- audience predictions (labs) ----------
@@ -694,7 +693,7 @@ let autoAdvanceTimer: NodeJS.Timeout | null = null;
 function applyResultScores(result: { players: NpResultPlayer[] }, songId: string | null, artist: string, title: string) {
   const since = Date.now() - 10 * 60 * 1000;
   const uqNameFor = (usdxName: string) =>
-    players.list().find(x => x.usdxName === usdxName)?.name ?? usdxName;
+    players.canonical(usdxName)?.name ?? usdxName;
   for (let i = uqHistory.length - 1; i >= 0; i--) {
     const e = uqHistory[i];
     if (e.at < since) break;
@@ -733,7 +732,7 @@ function maybeAutoAdvance(prevState: string | undefined, state: string) {
     autoAdvanceTimer = null;
     const head = party.snapshot(library).queue[0];
     if (!head?.song) return;
-    const singer = players.list().find(p => p.name === head.addedBy);
+    const singer = players.canonical(head.addedBy);
     sendUsdxCommand('play', head.song.artist, head.song.title,
       singer ? (singer.usdxName || singer.name) : head.addedBy);
     recordSung(head.song, head.song.artist, head.song.title, head.addedBy, Date.now(), undefined, head.duetPartner);
@@ -2857,8 +2856,9 @@ const roulettePick = (name: string, exclude: Set<string>, duetOnly = false) => {
   const artistCount = new Map<string, number>();
   const langCount = new Map<string, number>();
   const sungByPlayer = new Set<string>();
+  const nameSet = players.namesFor(name);
   for (const e of uqHistory) {
-    if (e.singer !== name && e.partner !== name) continue;
+    if (!nameSet.has(e.singer?.toLowerCase() ?? '') && !nameSet.has(e.partner?.toLowerCase() ?? '')) continue;
     const s = library.songs.find(x => x.id === e.songId);
     if (!s) continue;
     sungByPlayer.add(s.id);
@@ -2908,13 +2908,16 @@ app.post('/api/labs/roulette', (req, res) => {
     const pg = pick.genre?.toLowerCase() ?? '';
     const weights = players.list().filter(p => !p.pending && p.name !== name).map(p => {
       let w = 1;
+      const pNames = players.namesFor(p.name);
+      const nameSet2 = players.namesFor(name);
       for (const e of uqHistory) {
-        const credits = e.singer === p.name || e.partner === p.name;
+        const eS = e.singer?.toLowerCase(), eP = e.partner?.toLowerCase();
+        const credits = pNames.has(eS ?? '') || pNames.has(eP ?? '');
         if (!credits) continue;
         const s = library.songs.find(x => x.id === e.songId);
         if (s?.genre?.toLowerCase() === pg && pg) w += 2;
         if (s?.duet) w += 0.5;
-        if ((e.singer === name && e.partner === p.name) || (e.singer === p.name && e.partner === name)) w += 3;
+        if ((nameSet2.has(eS ?? '') && pNames.has(eP ?? '')) || (pNames.has(eS ?? '') && nameSet2.has(eP ?? ''))) w += 3;
       }
       return { name: p.name, w };
     });
@@ -3691,13 +3694,14 @@ app.get('/api/leaderboard', (_req, res) => {
   const usdx = usdxScores.statsByPlayer();
   const matched = new Set<string>();
   for (const p of board) {
-    const key = (p.usdxName?.trim() || p.name).trim().toLowerCase();
-    const agg = usdx.get(key);
-    if (agg) { (p as Record<string, unknown>).usdx = agg; matched.add(key); }
+    for (const key of players.namesFor(p.name)) {
+      const agg = usdx.get(key);
+      if (agg) { (p as Record<string, unknown>).usdx = agg; matched.add(key); break; }
+    }
   }
   // USDX player names that don't match a UQ player still get a row
   const extras = [...usdx.entries()]
-    .filter(([k]) => !matched.has(k) && !board.some(p => (p.usdxName?.trim() || p.name).trim().toLowerCase() === k))
+    .filter(([k]) => !matched.has(k) && !players.canonical(k))
     .map(([k, agg], i) => ({
       id: `usdx-${k}`, name: agg.name || k, color: '#64748b', createdAt: 0,
       stats: { votes: 0, queued: 0, playlistAdds: 0, nowPlaying: 0 },
@@ -3707,7 +3711,10 @@ app.get('/api/leaderboard', (_req, res) => {
   // boards + achievements for the full leaderboard page
   const names = new Set<string>();
   for (const p of [...board, ...extras]) names.add(p.name);
-  for (const e of combinedHistory()) { names.add(e.singer); if (e.partner) names.add(e.partner); }
+  for (const e of combinedHistory()) {
+    names.add(players.canonical(e.singer)?.name ?? e.singer);
+    if (e.partner) names.add(players.canonical(e.partner)?.name ?? e.partner);
+  }
   const allStats = [...names].map(playerStats);
   const by = (k: 'songs' | 'best' | 'avg' | 'earnedCount') =>
     allStats.filter(s => s[k] > 0).sort((a, b) => b[k] - a[k]).slice(0, 10)
@@ -3994,6 +4001,41 @@ app.patch('/api/players/:id', (req, res) => {
   if (!p) return res.status(404).json({ error: 'not found' });
   syncUsdxPlayers();
   res.json({ player: p });
+});
+
+/** Merge two player records: `mergeId` folds into `keepId` — stats summed,
+ *  favourites unioned, its names become aliases so history + USDX scores
+ *  count toward the survivor. The duplicate record is removed. */
+app.post('/api/players/merge', requirePin, (req, res) => {
+  const { keepId, mergeId, mergeName } = req.body ?? {};
+  // mergeName folds a bare name (e.g. a USDX score name with no UQ record)
+  // into a real player as an alias — history matching picks it up everywhere.
+  if (mergeName && !mergeId) {
+    const name = String(mergeName).trim().slice(0, 60);
+    const other = players.canonical(name);
+    if (other && other.id !== keepId) {
+      return res.status(400).json({ error: `"${name}" already belongs to ${other.name} — merge that player instead` });
+    }
+    const p = players.addAlias(String(keepId ?? ''), name);
+    if (!p) return res.status(400).json({ error: 'unknown player or empty name' });
+    const pts = triviaPoints.get(name);
+    if (pts) { triviaPoints.delete(name); triviaPoints.set(p.name, (triviaPoints.get(p.name) ?? 0) + pts); }
+    broadcastParty();
+    return res.json({ player: p, mergedName: name });
+  }
+  const r = players.merge(String(keepId ?? ''), String(mergeId ?? ''));
+  if (!r) return res.status(400).json({ error: 'pick two different players to merge' });
+  // fold the removed player's session trivia points into the survivor's name
+  for (const n of [r.merged.name, r.merged.usdxName, ...(r.merged.aliases ?? [])]) {
+    const pts = n ? triviaPoints.get(n) : undefined;
+    if (pts) {
+      triviaPoints.delete(n!);
+      triviaPoints.set(r.keep.name, (triviaPoints.get(r.keep.name) ?? 0) + pts);
+    }
+  }
+  syncUsdxPlayers();
+  broadcastParty();
+  res.json({ player: r.keep, mergedName: r.merged.name });
 });
 
 app.delete('/api/players/:id', requirePin, (req, res) => {
@@ -4686,7 +4728,7 @@ function checkPushAlerts() {
 function sendResultPushes(result: { players: NpResultPlayer[] }, songId: string | null) {
   if (!pushSubs.size) return;
   for (const p of result.players) {
-    const uq = players.list().find(x => x.usdxName === p.name)?.name ?? p.name;
+    const uq = players.canonical(p.name)?.name ?? p.name;
     const alertKey = `result:${songId ?? uq}:${p.score}`;
     for (const sub of pushSubs.values()) {
       if (sub.name !== uq && sub.name !== p.name) continue;
@@ -5035,25 +5077,33 @@ const ACHIEVEMENTS: Achievement[] = [
   { id: 'opener',     icon: '🌅', label: 'Early bird',      desc: 'Sing before 8pm' },
 ];
 
-/** All history rows credited to a name (lead or duet partner). */
-const rowsFor = (h: HistoryEntry[], name: string) =>
-  h.filter(e => e.singer === name || e.partner === name);
+/** All names a player is known by (display + usdx + merged aliases), lowercase. */
+const singerNames = (name: string) => players.namesFor(name);
+const singerIs = (hist: string | undefined, names: Set<string>) =>
+  !!hist && names.has(hist.toLowerCase());
+
+/** All history rows credited to a name (lead or duet partner, aliases included). */
+const rowsFor = (h: HistoryEntry[], names: Set<string>) =>
+  h.filter(e => singerIs(e.singer, names) || singerIs(e.partner, names));
 
 function playerStats(name: string) {
-  const rows = rowsFor(combinedHistory(), name);
-  const scores = rows.map(e => e.singer === name ? e.score : e.score2).filter((s): s is number => typeof s === 'number');
+  const canonical = players.canonical(name)?.name ?? name;
+  const names = singerNames(name);
+  const rows = rowsFor(combinedHistory(), names);
+  const leadScore = (e: HistoryEntry) => singerIs(e.singer, names) ? e.score : e.score2;
+  const scores = rows.map(leadScore).filter((s): s is number => typeof s === 'number');
   const genres = new Map<string, number>();
   const partners = new Map<string, number>();
   for (const e of rows) {
     const s = e.songId ? library.song(e.songId) : null;
     if (s?.genre) genres.set(s.genre, (genres.get(s.genre) ?? 0) + 1);
-    const other = e.singer === name ? e.partner : e.singer;
-    if (other && other !== name) partners.set(other, (partners.get(other) ?? 0) + 1);
+    const other = singerIs(e.singer, names) ? e.partner : e.singer;
+    if (other && !singerIs(other, names)) partners.set(other, (partners.get(other) ?? 0) + 1);
   }
   // longest consecutive streak in chronological order
   let bestStreak = 0, cur = 0;
   const all = combinedHistory();
-  for (const e of all) { if (e.singer === name || e.partner === name) { cur++; bestStreak = Math.max(bestStreak, cur); } else cur = 0; }
+  for (const e of all) { if (singerIs(e.singer, names) || singerIs(e.partner, names)) { cur++; bestStreak = Math.max(bestStreak, cur); } else cur = 0; }
   const best = scores.length ? Math.max(...scores) : 0;
   const earned = new Set<string>();
   if (rows.length >= 1) earned.add('first');
@@ -5069,14 +5119,14 @@ function playerStats(name: string) {
   if (rows.some(e => new Date(e.at).getHours() < 5)) earned.add('nightowl');
   if (rows.some(e => new Date(e.at).getHours() >= 17 && new Date(e.at).getHours() < 20)) earned.add('opener');
   return {
-    name, songs: rows.length, best, avg: scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0,
+    name: canonical, songs: rows.length, best, avg: scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0,
     bestStreak, genres: [...genres.entries()].sort((a, b) => b[1] - a[1]).map(([genre, count]) => ({ genre, count })),
     partners: [...partners.entries()].sort((a, b) => b[1] - a[1]).map(([partner, count]) => ({ partner, count })),
     achievements: ACHIEVEMENTS.map(a => ({ ...a, earned: earned.has(a.id) })),
     earnedCount: earned.size,
     recent: rows.slice(-25).reverse().map(e => ({
-      title: e.title, artist: e.artist, at: e.at, duet: e.singer !== name ? e.singer : e.partner,
-      score: e.singer === name ? e.score : e.score2,
+      title: e.title, artist: e.artist, at: e.at, duet: !singerIs(e.singer, names) ? e.singer : e.partner,
+      score: leadScore(e),
     })),
   };
 }

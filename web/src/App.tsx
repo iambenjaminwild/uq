@@ -1998,6 +1998,17 @@ function WelcomeModal({ onJoined, onGuest }: {
   );
 }
 
+/** Candidates for folding into `keep`: every other real player plus synthetic
+ *  USDX score names (merged by name-as-alias rather than by id). */
+function mergeCandidates(keep: Player, players: Player[], board: LeaderboardEntry[] | null): LeaderboardEntry[] {
+  const real = players
+    .filter(p => !p.pending && p.id !== keep.id)
+    .map(p => ({ ...p, total: 0, rank: 0 }) as LeaderboardEntry);
+  const known = new Set([keep, ...real].map(p => p.name.toLowerCase()));
+  const synth = (board ?? []).filter(p => p.synthetic && !known.has(p.name.toLowerCase()));
+  return [...real, ...synth];
+}
+
 function PlayersView({ activePlayer, onActiveChange, onProfile, onOpenBoards, labs, teams }: {
   activePlayer: Player | null;
   onActiveChange: (p: Player | null) => void;
@@ -2011,6 +2022,8 @@ function PlayersView({ activePlayer, onActiveChange, onProfile, onOpenBoards, la
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmDel, setConfirmDel] = useState<Player | null>(null);
+  const [mergeFor, setMergeFor] = useState<Player | null>(null);
+  const [confirmMerge, setConfirmMerge] = useState<LeaderboardEntry | null>(null);
   const [uploadFor, setUploadFor] = useState<string | null>(null);
   const [avatarFor, setAvatarFor] = useState<Player | null>(null);
   const [presets, setPresets] = useState<number[] | null>(null);
@@ -2175,6 +2188,23 @@ function PlayersView({ activePlayer, onActiveChange, onProfile, onOpenBoards, la
       setConfirmDel(null);
       refresh();
     } catch (e) { setMsg((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const doMerge = async (dup: LeaderboardEntry) => {
+    if (!mergeFor) return;
+    setBusy(true);
+    try {
+      const r = dup.synthetic
+        ? await api.mergePlayerName(mergeFor.id, dup.name)
+        : await api.mergePlayers(mergeFor.id, dup.id);
+      if (activePlayer?.id === dup.id) activate(null);
+      if (activePlayer?.id === r.player.id) onActiveChange(r.player);
+      setMsg(`Merged "${r.mergedName}" into ${r.player.name}.`);
+      setConfirmMerge(null);
+      setMergeFor(null);
+      refresh();
+    } catch (e) { setMsg(`Error: ${(e as Error).message}`); }
     finally { setBusy(false); }
   };
 
@@ -2344,6 +2374,41 @@ function PlayersView({ activePlayer, onActiveChange, onProfile, onOpenBoards, la
         </div>
       )}
 
+      {mergeFor && (
+        <div className="player-edit">
+          <h3>Merge into {mergeFor.name}</h3>
+          <p className="muted small" style={{ margin: '0 0 10px' }}>
+            Pick the duplicate profile to fold in — their stats, favourites, avatar
+            and every score under their name (incl. USDX) count toward <strong>{mergeFor.name}</strong>.
+            The duplicate is removed.
+          </p>
+          <div className="list">
+            {mergeCandidates(mergeFor, allPlayers, board).map(p => (
+              <div className="list-item" key={p.id}>
+                <PlayerAvatar p={p} size={24} />
+                <div className="grow">
+                  <div className="t">{p.name}{p.synthetic ? <em className="lb-you"> usdx</em> : null}</div>
+                  <div className="s">
+                    {p.synthetic
+                      ? `USDX score name — ${p.usdx?.games ?? 0} games`
+                      : `${p.stats.votes + p.stats.queued + p.stats.playlistAdds + p.stats.nowPlaying} activity${p.usdxName ? ` · USDX: ${p.usdxName}` : ''}`}
+                  </div>
+                </div>
+                <button className="btn small" onClick={() => setConfirmMerge(p)} disabled={busy}>
+                  <i className="bi bi-union" /> Fold in
+                </button>
+              </div>
+            ))}
+            {mergeCandidates(mergeFor, allPlayers, board).length === 0 && (
+              <p className="muted small">No other players to merge.</p>
+            )}
+          </div>
+          <div className="edit-actions">
+            <button className="btn" onClick={() => setMergeFor(null)}>Done</button>
+          </div>
+        </div>
+      )}
+
       {avatarFor && (
         <div className="player-edit">
           <h3>Avatar — {avatarFor.name}</h3>
@@ -2446,6 +2511,10 @@ function PlayersView({ activePlayer, onActiveChange, onProfile, onOpenBoards, la
                         onClick={() => activate(activePlayer?.id === p.id ? null : p)}>
                         {activePlayer?.id === p.id ? 'Stop' : 'Play as'}
                       </button>
+                      <button className="icon-btn" title="Merge another player into this one"
+                        onClick={() => { setMergeFor(p); setEditing(null); setAvatarFor(null); }}>
+                        <i className="bi bi-union" />
+                      </button>
                       <button className="icon-btn" title="Delete player" onClick={() => setConfirmDel(p)}>
                         <i className="bi bi-trash" />
                       </button>
@@ -2468,6 +2537,16 @@ function PlayersView({ activePlayer, onActiveChange, onProfile, onOpenBoards, la
           e.target.value = '';
           setUploadFor(null);
         }} />
+
+      {confirmMerge && mergeFor && (
+        <ConfirmDialog
+          title={`Merge "${confirmMerge.name}" into "${mergeFor.name}"?`}
+          message={`${confirmMerge.name}'s stats, favourites, avatar and their whole song history (incl. USDX scores) will count toward ${mergeFor.name}. "${confirmMerge.name}" is removed — this can't be undone.`}
+          confirmLabel={busy ? 'Merging…' : 'Merge'}
+          onConfirm={() => doMerge(confirmMerge)}
+          onCancel={() => setConfirmMerge(null)}
+        />
+      )}
 
       {confirmDel && (
         <ConfirmDialog
