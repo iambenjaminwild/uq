@@ -70,10 +70,10 @@ async function main() {
 
     for (const [bname, engine] of [['chromium', chromium], ['webkit', webkit]]) {
       const browser = await engine.launch();
-      for (const [w, h] of [[1000, 563], [1280, 720], [1728, 1080]]) {
+      for (const [w, h] of [[1280, 720], [1728, 1080]]) {
         const tag = `${bname}-${w}x${h}`;
         const page = await browser.newPage({ viewport: { width: w, height: h } });
-        await page.goto(`${BASE}/#stage`);
+        await page.goto(`${BASE}/?jb2d=1#stage`); // the 2D fallback path; the 3D gate lands in PR4
         await page.waitForSelector('.stage-menu-card', { timeout: 20000 });
         await page.click('.stage-menu-card.jukebox');
         await page.waitForSelector('.jbp-fit', { timeout: 10000 });

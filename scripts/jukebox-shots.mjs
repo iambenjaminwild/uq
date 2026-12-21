@@ -106,13 +106,13 @@ async function main() {
     await api('/api/stage/open', {});
     await api('/api/stage/phase', { phase: 'menu' });
 
-    const viewports = [[1280, 720], [1728, 1080], [1920, 1080], [2560, 1440], [820, 1180], [390, 844]];
+    const viewports = [[1280, 720], [1728, 1080], [1920, 1080], [2560, 1440]]; // TV/desktop only — no mobile
     for (const [bname, engine] of [['chromium', chromium], ['webkit', webkit], ['firefox', firefox]]) {
       const browser = await engine.launch();
       for (const [w, h] of viewports) {
         const tag = `${w}x${h}${bname === 'chromium' ? '' : `-${bname}`}`;
         const tv = await browser.newPage({ viewport: { width: w, height: h } });
-        await tv.goto(`${BASE}/#stage`);
+        await tv.goto(`${BASE}/?jb2d=1#stage`); // 2D cabinet path (3D shots land in PR4)
         await tv.waitForSelector('.stage-menu-card', { timeout: 20000 });
         await sleep(600);
         await shot(tv, `menu-${tag}.png`);
@@ -154,7 +154,7 @@ async function main() {
 
         // debug last — ?jbdebug=1 changes the URL/class for the rest of the session
         if (w === 1920 && bname === 'chromium') {
-          await tv.goto(`${BASE}/?jbdebug=1#stage`);
+          await tv.goto(`${BASE}/?jb2d=1&jbdebug=1#stage`);
           await tv.waitForSelector('.stage-menu-card', { timeout: 20000 });
           await tv.click('.stage-menu-card.jukebox');
           await tv.waitForSelector('.jbp-fit', { timeout: 10000 });
