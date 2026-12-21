@@ -117,12 +117,21 @@ async function main() {
       await shot(tv, `menu-${tag}.png`);
 
       await tv.click('.stage-menu-card.jukebox');
-      await tv.waitForSelector('.jbx-fit', { timeout: 10000 });
+      await tv.waitForSelector('.jbx-fit, .jbp-fit', { timeout: 10000 });
       await sleep(900);
       await shot(tv, `jukebox-idle-${tag}.png`);
 
+      if (w === 1920) {
+        await tv.goto(`${BASE}/?jbdebug=1#stage`);
+        await tv.waitForSelector('.stage-menu-card', { timeout: 20000 });
+        await tv.click('.stage-menu-card.jukebox');
+        await tv.waitForSelector('.jbp-fit', { timeout: 10000 });
+        await sleep(900);
+        await shot(tv, `jukebox-debug-${tag}.png`);
+      }
+
       // pick strip 2 on the selector → arm swings, vinyl drops + spins
-      await tv.click('.jbx-strip:nth-of-type(3)');
+      await tv.click('.jbp-strip:not(.empty), .jbx-strip:not(.empty) >> nth=2');
       await sleep(2200);
       await shot(tv, `jukebox-playing-${tag}.png`);
 
@@ -141,7 +150,7 @@ async function main() {
     await tv.goto(`${BASE}/#stage`);
     await tv.waitForSelector('.stage-menu-card', { timeout: 20000 });
     await tv.click('.stage-menu-card.jukebox');
-    await tv.waitForSelector('.jbx-fit', { timeout: 10000 });
+    await tv.waitForSelector('.jbx-fit, .jbp-fit', { timeout: 10000 });
     await tv.click('.jb3-catalogue-btn');
     await sleep(450);
     await shot(tv, 'jukebox-catalogue-900x800.png');
