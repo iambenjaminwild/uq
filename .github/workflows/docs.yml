@@ -29,6 +29,8 @@ jobs:
         run: |
           mkdir -p site
           cp -r landing/. site/
+          # landing/uq is a stray nested checkout — never deploy it
+          rm -rf site/uq
           # keep the landing page's version strings in sync with the latest
           # GitHub release — no manual bump needed
           TAG=$(curl -sf -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
