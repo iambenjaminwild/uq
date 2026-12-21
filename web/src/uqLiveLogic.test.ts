@@ -25,8 +25,15 @@ describe('wheelRotationDeg', () => {
     const w = wheel({ state: 'spinning', spinEndsAt: ends, landAngle: 130 });
     expect(wheelRotationDeg(w, T0)).toBeCloseTo(0, 5);
     const mid = wheelRotationDeg(w, T0 + dur / 2);
-    expect(mid).toBeCloseTo(easeOutQuint(0.5) * (5.5 * 360 + 130), 5);
-    expect(wheelRotationDeg(w, ends)).toBeCloseTo(5.5 * 360 + 130, 5);
+    expect(mid).toBeCloseTo(easeOutQuint(0.5) * (6 * 360 + 130), 5);
+    expect(wheelRotationDeg(w, ends)).toBeCloseTo(6 * 360 + 130, 5);
+  });
+
+  it('parks with landAngle as the residue so the winner sits under the pointer', () => {
+    for (const power of [0.15, 0.517, 0.99, 1]) {
+      const w = wheel({ state: 'landed', power, landAngle: 123 });
+      expect(wheelRotationDeg(w, 0) % 360).toBeCloseTo(123, 5);
+    }
   });
 
   it('clamps past the end and parks while landed', () => {
