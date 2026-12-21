@@ -257,8 +257,9 @@ While Streamer Mode is on, every other on-screen room-code mention (the vote eye
 
 ### Re-tuning the jukebox artwork
 
-The cabinet is a transparent WebP (`web/public/jukebox/cabinet.webp`, ~1200 px wide) with live overlays positioned by **`JBX_HOT`** in `web/src/jukeboxLogic.ts` — every rect is a percentage of the artwork. After swapping the artwork:
+The cabinet is a transparent WebP (`web/public/jukebox/cabinet.webp`, ~1200 px wide, plus `cabinet@2x.webp` for zoomed/high-DPI views) with live overlays positioned by **`JBX_HOT`** in `web/src/jukeboxLogic.ts` — every rect is a percentage of the artwork. After swapping the artwork:
 
-1. Regenerate the cutout with `node scripts/cutout-jukebox.mjs <source.png>` — it punches the dome window so the live scene (platter, vinyl, tonearm) shows through. Adjust `WINDOW` in the script if the window moved.
-2. Open the jukebox with **`?jbdebug=1`** — every hotspot gets a dashed outline; edit `JBX_HOT` until scene/strips/LCD/marquee/COIN/REJECT/pager sit on their painted slots.
-3. The CSS-only cabinet from v0.4.82 stays behind **`?jbcss=1`** as a fallback, and `JukeboxPhoto` falls back to it automatically if the image fails to load.
+1. Regenerate the cutout and plates with `node scripts/cutout-jukebox.mjs <source.png> --plates <idle.jpg> <playing.jpg> --2x` — it flood-fills the window interior into `window-mask.png`, punches the glass, re-keys white border halo, and bakes the mask into the two window plates (alpha outside the glass, cropped to the mask bbox). It prints the `JBX_HOT.scene` and `JBX_HOT.record` values to paste in.
+2. Open the jukebox with **`?jbdebug=1`** — every hotspot gets a dashed outline; edit `JBX_HOT` until scene/strips/LCD/marquee/COIN/REJECT sit on their painted slots. The pager and zoom controls are unscaled in the stage, not in `JBX_HOT`.
+3. Camera zones live in `JBX_HOT.zones` (`selector` / `display` / `window`, each with a `k` zoom factor; anchor = rect centre). Hover intent is 180 ms, `Z` cycles zones, `0` resets.
+4. The CSS-only cabinet from v0.4.82 stays behind **`?jbcss=1`** as a fallback, and `JukeboxPhoto` falls back to it automatically if the image fails to load.

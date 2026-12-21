@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { JBX_HOT, JBX_PAGE, jbxClampPage, jbxCounter, jbxDecade, jbxFmtTime, jbxMarqueeText, jbxPages, jbxRow, jbxStripRect } from './jukeboxLogic';
+import { JBX_BOX, JBX_HOT, JBX_PAGE, JBX_ZONE_ORDER, jbxCamera, jbxClampPage, jbxCounter, jbxDecade, jbxFmtTime, jbxMarqueeScroll, jbxMarqueeText, jbxPages, jbxRow, jbxStripRect, jbxZoneAt } from './jukeboxLogic';
 
 const items = Array.from({ length: 37 }, (_, i) => ({ id: `s${i}` }));
 
@@ -39,7 +39,7 @@ describe('jukebox display helpers', () => {
 });
 
 describe('photoreal cabinet hotspots', () => {
-  const rects = [JBX_HOT.record, JBX_HOT.lcd, JBX_HOT.marquee, JBX_HOT.coin, JBX_HOT.reject];
+  const rects = [JBX_HOT.scene, JBX_HOT.record, JBX_HOT.lcd, JBX_HOT.marquee, JBX_HOT.coin, JBX_HOT.reject];
   it('keeps every overlay rect inside 0-100 percent', () => {
     for (const r of [...rects, ...Array.from({ length: JBX_PAGE }, (_, i) => jbxStripRect(i))]) {
       expect(r.x).toBeGreaterThanOrEqual(0);
@@ -60,6 +60,63 @@ describe('photoreal cabinet hotspots', () => {
         expect(overlap).toBe(false);
       }
     }
+  });
+  it('keeps every camera zone rect inside 0-100 percent with zoom > 1', () => {
+    for (const n of JBX_ZONE_ORDER) {
+      const z = JBX_HOT.zones[n];
+      expect(z.x).toBeGreaterThanOrEqual(0);
+      expect(z.y).toBeGreaterThanOrEqual(0);
+      expect(z.x + z.w).toBeLessThanOrEqual(100);
+      expect(z.y + z.h).toBeLessThanOrEqual(100);
+      expect(z.k).toBeGreaterThan(1);
+    }
+  });
+});
+
+describe('camera', () => {
+  const s = 1.0, stageW = 700, stageH = 700;
+  it('centres the zone anchor unless the edge clamp stops it', () => {
+    for (const n of JBX_ZONE_ORDER) {
+      const z = JBX_HOT.zones[n];
+      const { k, dx, dy } = jbxCamera(n, s, stageW, stageH);
+      const fx = (z.x + z.w / 2) / 100 * JBX_BOX.w;
+      const fy = (z.y + z.h / 2) / 100 * JBX_BOX.h;
+      const wantDx = (JBX_BOX.w / 2 - fx) * s * k;
+      const wantDy = (JBX_BOX.h / 2 - fy) * s * k;
+      const maxDx = Math.max(0, (JBX_BOX.w * s * k - stageW) / 2);
+      const maxDy = Math.max(0, (JBX_BOX.h * s * k - stageH) / 2);
+      expect(dx).toBeCloseTo(Math.max(-maxDx, Math.min(maxDx, wantDx)), 3);
+      expect(dy).toBeCloseTo(Math.max(-maxDy, Math.min(maxDy, wantDy)), 3);
+      expect(k).toBe(z.k);
+    }
+  });
+  it('keeps the scaled art covering the stage (no exposed edges)', () => {
+    for (const n of JBX_ZONE_ORDER) {
+      const { k, dx, dy } = jbxCamera(n, s, stageW, stageH);
+      expect(JBX_BOX.w * s * k / 2 - Math.abs(dx)).toBeGreaterThanOrEqual(Math.min(stageW, JBX_BOX.w * s * k) / 2 - 0.5);
+      expect(JBX_BOX.h * s * k / 2 - Math.abs(dy)).toBeGreaterThanOrEqual(Math.min(stageH, JBX_BOX.h * s * k) / 2 - 0.5);
+    }
+  });
+  it('returns identity when no zone is focused', () => {
+    expect(jbxCamera(null, s, stageW, stageH)).toEqual({ k: 1, dx: 0, dy: 0 });
+  });
+  it('maps artwork points to their zone', () => {
+    const strip = jbxStripRect(2);
+    expect(jbxZoneAt(strip.x + strip.w / 2, strip.y + strip.h / 2)).toBe('selector');
+    const m = JBX_HOT.marquee;
+    expect(jbxZoneAt(m.x + m.w / 2, m.y + m.h / 2)).toBe('display');
+    const sc = JBX_HOT.scene;
+    expect(jbxZoneAt(sc.x + sc.w / 2, sc.y + sc.h / 2)).toBe('window');
+    expect(jbxZoneAt(2, 95)).toBeNull(); // bottom corner — outside every zone
+  });
+});
+
+describe('marquee scrolling', () => {
+  it('scrolls only on overflow while playing without a hovered strip', () => {
+    expect(jbxMarqueeScroll(true, true, false)).toBe(true);
+    expect(jbxMarqueeScroll(false, true, false)).toBe(false); // fits → static
+    expect(jbxMarqueeScroll(true, false, false)).toBe(false); // idle → static
+    expect(jbxMarqueeScroll(true, true, true)).toBe(false);   // hover → static
   });
 });
 

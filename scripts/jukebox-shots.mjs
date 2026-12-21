@@ -6,7 +6,7 @@
  *
  *   npm run build && node scripts/jukebox-shots.mjs
  */
-import { chromium } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -106,62 +106,65 @@ async function main() {
     await api('/api/stage/open', {});
     await api('/api/stage/phase', { phase: 'menu' });
 
-    const browser = await chromium.launch();
-    const viewports = [[1280, 720], [1728, 1080], [1920, 1080], [2560, 1440]];
-    for (const [w, h] of viewports) {
-      const tag = `${w}x${h}`;
-      const tv = await browser.newPage({ viewport: { width: w, height: h } });
-      await tv.goto(`${BASE}/#stage`);
-      await tv.waitForSelector('.stage-menu-card', { timeout: 20000 });
-      await sleep(600);
-      await shot(tv, `menu-${tag}.png`);
-
-      await tv.click('.stage-menu-card.jukebox');
-      await tv.waitForSelector('.jbx-fit, .jbp-fit', { timeout: 10000 });
-      await sleep(900);
-      await shot(tv, `jukebox-idle-${tag}.png`);
-
-      // pick strip 2 on the selector → arm swings, vinyl drops + spins
-      // hover a strip → marquee shows "Artist — Title" for it
-      await tv.hover('.jbp-strip:not(.empty) >> nth=4');
-      await sleep(400);
-      await shot(tv, `jukebox-hover-${tag}.png`);
-
-      await tv.click('.jbp-strip:not(.empty), .jbx-strip:not(.empty) >> nth=2');
-      await sleep(2200);
-      await shot(tv, `jukebox-playing-${tag}.png`);
-
-      await tv.click('.jb3-catalogue-btn');
-      await sleep(450);
-      await shot(tv, `jukebox-catalogue-${tag}.png`);
-
-      await tv.fill('.jb3-search', 'queen');
-      await sleep(400);
-      await shot(tv, `jukebox-search-${tag}.png`);
-
-      // debug last — ?jbdebug=1 changes the URL/class for the rest of the page session
-      if (w === 1920) {
-        await tv.goto(`${BASE}/?jbdebug=1#stage`);
+    const viewports = [[1280, 720], [1728, 1080], [1920, 1080], [2560, 1440], [820, 1180], [390, 844]];
+    for (const [bname, engine] of [['chromium', chromium], ['webkit', webkit], ['firefox', firefox]]) {
+      const browser = await engine.launch();
+      for (const [w, h] of viewports) {
+        const tag = `${w}x${h}${bname === 'chromium' ? '' : `-${bname}`}`;
+        const tv = await browser.newPage({ viewport: { width: w, height: h } });
+        await tv.goto(`${BASE}/#stage`);
         await tv.waitForSelector('.stage-menu-card', { timeout: 20000 });
-        await tv.click('.stage-menu-card.jukebox');
-        await tv.waitForSelector('.jbp-fit', { timeout: 10000 });
-        await sleep(900);
-        await shot(tv, `jukebox-debug-${tag}.png`);
-      }
-      await tv.close();
-    }
+        await sleep(600);
+        await shot(tv, `menu-${tag}.png`);
 
-    // narrow viewport → drawer becomes a bottom sheet
-    const tv = await browser.newPage({ viewport: { width: 900, height: 800 } });
-    await tv.goto(`${BASE}/#stage`);
-    await tv.waitForSelector('.stage-menu-card', { timeout: 20000 });
-    await tv.click('.stage-menu-card.jukebox');
-    await tv.waitForSelector('.jbx-fit, .jbp-fit', { timeout: 10000 });
-    await tv.click('.jb3-catalogue-btn');
-    await sleep(450);
-    await shot(tv, 'jukebox-catalogue-900x800.png');
-    await tv.close();
-    await browser.close();
+        await tv.click('.stage-menu-card.jukebox');
+        await tv.waitForSelector('.jbx-fit, .jbp-fit', { timeout: 10000 });
+        await sleep(900);
+        await shot(tv, `jukebox-idle-${tag}.png`);
+
+        // camera zoom via the explicit controls (deterministic, no hover timing)
+        await tv.click('.jbp-zoomctl button >> nth=0'); // Selector
+        await sleep(700);
+        await shot(tv, `jukebox-zoom-selector-${tag}.png`);
+        await tv.click('.jbp-zoomctl button >> nth=1'); // Display
+        await sleep(700);
+        await shot(tv, `jukebox-zoom-display-${tag}.png`);
+        await tv.click('.jbp-zoomctl button >> nth=3'); // Reset
+        await sleep(700);
+
+        // hover a strip → marquee shows "Artist — Title" for it
+        await tv.hover('.jbp-strip:not(.empty) >> nth=4');
+        await sleep(500);
+        await shot(tv, `jukebox-hover-${tag}.png`);
+
+        // pick a strip → cinematic pushes in to the window (~2s) then releases
+        await tv.click('.jbp-strip:not(.empty), .jbx-strip:not(.empty) >> nth=2');
+        await sleep(1400);
+        await shot(tv, `jukebox-window-${tag}.png`);
+        await sleep(1800);
+        await shot(tv, `jukebox-playing-${tag}.png`);
+
+        await tv.click('.jb3-catalogue-btn');
+        await sleep(500);
+        await shot(tv, `jukebox-catalogue-${tag}.png`);
+
+        await tv.fill('.jb3-search', 'queen');
+        await sleep(400);
+        await shot(tv, `jukebox-search-${tag}.png`);
+
+        // debug last — ?jbdebug=1 changes the URL/class for the rest of the session
+        if (w === 1920 && bname === 'chromium') {
+          await tv.goto(`${BASE}/?jbdebug=1#stage`);
+          await tv.waitForSelector('.stage-menu-card', { timeout: 20000 });
+          await tv.click('.stage-menu-card.jukebox');
+          await tv.waitForSelector('.jbp-fit', { timeout: 10000 });
+          await sleep(900);
+          await shot(tv, `jukebox-debug-${tag}.png`);
+        }
+        await tv.close();
+      }
+      await browser.close();
+    }
   } finally {
     server.kill();
   }
