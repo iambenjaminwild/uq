@@ -10,13 +10,14 @@
  *    "BUZZED!"; floating ±N on lastDelta; non-participants dim in challenges
  *  - reduced motion: no shake/float-ups, instant plinth changes
  */
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Text, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { normalizedClone } from './models';
-import { plinthHeight, sortedContestants } from '../uqLiveLogic';
+import { plinthHeight, seatPose, sortedContestants } from '../uqLiveLogic';
 import { prefersReducedMotion } from '../three/animation';
+import { useLoopingVideo } from '../three/useLoopingVideo';
 import type { UqLiveContestant, UqLiveState } from '../api';
 
 useGLTF.preload('/uqlive/podium.glb', true, true);
@@ -57,31 +58,97 @@ function ledPanelTexture(c: UqLiveContestant, tag: string | null): THREE.CanvasT
   return tex;
 }
 
-/* ---------- portrait card (PR3 swaps in character video) ---------- */
+/* ---------- portrait card: character video → image → emoji poster ---------- */
+
+/** Same-name .webm next to an mp4 = transparent cutout (Presentation B). */
+function useAlphaVariant(videoUrl: string | null): string | null {
+  const [alpha, setAlpha] = useState<string | null>(null);
+  useEffect(() => {
+    setAlpha(null);
+    if (!videoUrl || !/\.mp4$/i.test(videoUrl)) return;
+    const candidate = videoUrl.replace(/\.mp4$/i, '.webm');
+    let alive = true;
+    void fetch(candidate, { method: 'HEAD' })
+      .then(r => { if (alive && r.ok) setAlpha(candidate); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [videoUrl]);
+  return alpha;
+}
+
+function portraitPoster(c: UqLiveContestant): { cv: HTMLCanvasElement; tex: THREE.CanvasTexture } {
+  const W = 384, H = 432;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d')!;
+  g.fillStyle = c.color; g.globalAlpha = 0.35; g.fillRect(0, 0, W, H);
+  g.globalAlpha = 1;
+  g.font = '200px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(c.avatar ?? '🙂', W / 2, H / 2 - 10);
+  g.font = '800 44px sans-serif'; g.fillStyle = '#fff';
+  g.fillText(c.name.toUpperCase().slice(0, 14), W / 2, H - 46);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  return { cv, tex };
+}
+
+const _v = new THREE.Vector3();
+
+/** VideoTexture billboarded to the camera — transparent-WebM cutout mode. */
+function AlphaStandee({ src, c }: { src: string; c: UqLiveContestant }) {
+  const { texture, ready } = useLoopingVideo(src, true);
+  const ref = useRef<THREE.Mesh>(null);
+  useFrame(({ camera }) => {
+    const m = ref.current;
+    if (!m) return;
+    m.lookAt(camera.position.x, m.getWorldPosition(_v).y, camera.position.z);
+  });
+  if (!ready || !texture) return null;
+  return (
+    <mesh ref={ref} position={[0, 1.05, 0.3]}>
+      <planeGeometry args={[0.8, 0.9]} />
+      <meshBasicMaterial map={texture} transparent alphaTest={0.08} side={THREE.DoubleSide}
+        toneMapped={false} />
+    </mesh>
+  );
+}
 
 function Portrait({ c }: { c: UqLiveContestant }) {
-  const tex = useMemo(() => {
-    const W = 384, H = 432;
-    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-    const g = cv.getContext('2d')!;
-    g.fillStyle = c.color; g.globalAlpha = 0.35; g.fillRect(0, 0, W, H);
-    g.globalAlpha = 1;
-    if (c.avatarUrl && !/\.(mp4|webm|mov)$/i.test(c.avatarUrl)) {
-      // image avatars are drawn by the caller later — emoji fallback here
-    }
-    g.font = '200px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(c.avatar ?? '🙂', W / 2, H / 2 - 10);
-    g.font = '800 44px sans-serif'; g.fillStyle = '#fff';
-    g.fillText(c.name.toUpperCase().slice(0, 14), W / 2, H - 46);
-    const t = new THREE.CanvasTexture(cv);
-    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-    return t;
-  }, [c]);
+  const url = c.avatarUrl ?? null;
+  const isVideo = !!url && /\.(mp4|webm|mov)$/i.test(url);
+  const isImage = !!url && !isVideo;
+  const poster = useMemo(() => portraitPoster(c), [c]);
+  const vid = useLoopingVideo(isVideo ? url : null, true);
+  const alphaSrc = useAlphaVariant(isVideo ? url : null);
+
+  // image avatarUrl → draw over the colour wash once loaded
+  useEffect(() => {
+    if (!isImage || !url) return;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const g = poster.cv.getContext('2d')!;
+      const W = poster.cv.width, H = poster.cv.height;
+      g.globalAlpha = 0.25; g.fillStyle = c.color; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
+      const s = Math.max(W / img.width, (H - 60) / img.height);
+      g.drawImage(img, (W - img.width * s) / 2, ((H - 60) - img.height * s) / 2, img.width * s, img.height * s);
+      g.font = '800 44px sans-serif'; g.fillStyle = '#fff'; g.textAlign = 'center';
+      g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 6;
+      const label = c.name.toUpperCase().slice(0, 14);
+      g.strokeText(label, W / 2, H - 46); g.fillText(label, W / 2, H - 46);
+      poster.tex.needsUpdate = true;
+    };
+    img.src = url;
+  }, [isImage, url, poster, c.color, c.name]);
+
+  const tex = isVideo && vid.ready ? vid.texture : poster.tex;
   return (
-    <mesh position={[0, 1.5, 0.1]}>
-      <planeGeometry args={[0.78, 0.88]} />
-      <meshStandardMaterial map={tex} emissiveMap={tex} emissive="#ffffff" emissiveIntensity={0.55} />
-    </mesh>
+    <>
+      <mesh position={[0, 1.5, 0.1]}>
+        <planeGeometry args={[0.78, 0.88]} />
+        <meshStandardMaterial map={tex} emissiveMap={tex} emissive="#ffffff" emissiveIntensity={isVideo && vid.ready ? 0.9 : 0.55} />
+      </mesh>
+      {alphaSrc && <AlphaStandee src={alphaSrc} c={c} />}
+    </>
   );
 }
 
@@ -235,19 +302,14 @@ export default function Podiums({ uq }: { uq: UqLiveState }) {
   const ranked = useMemo(() => sortedContestants(uq), [uq]);
   const rankOf = useMemo(() => new Map(ranked.map((c, i) => [c.playerId, i])), [ranked]);
   const n = uq.contestants.length;
-  const spacing = n <= 3 ? 1.7 : n <= 5 ? 1.45 : 1.25;
-  const arcR = Math.max(3.4, (n - 1) * spacing * 0.5 + 2.4);
 
   return (
     <group>
       {uq.contestants.map((c, i) => {
-        const t = n === 1 ? 0 : (i / (n - 1)) * 2 - 1;   // -1..1 join order
-        const ang = t * Math.min(0.62, spacing * (n - 1) / (arcR * 2));
-        const x = Math.sin(ang) * arcR;
-        const z = 3.9 - Math.cos(ang) * arcR + arcR * 0.55;
+        const seat = seatPose(i, n);
         const rank = rankOf.get(c.playerId) ?? i;
         return <Podium key={c.playerId} c={c} rank={rank} uq={uq}
-          seatX={x} seatZ={z} yaw={-ang * 0.6} />;
+          seatX={seat.x} seatZ={seat.z} yaw={seat.yaw} />;
       })}
     </group>
   );

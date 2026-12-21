@@ -405,7 +405,7 @@ export function StageUqLive({ stage, nowMs }: { stage: StageState; nowMs: number
       {use3d && UqLiveScene3D ? (
         <UqSceneBoundary onFail={() => setGlOk(false)}>
           <Suspense fallback={<div className="uqlive-scene-load"><i className="bi bi-vinyl-fill" /> Raising the curtain…</div>}>
-            <UqLiveScene3D uq={uq} />
+            <UqLiveScene3D uq={uq} bumperSrc={bumperSrc} onBumperDone={() => setBumperSrc(null)} />
           </Suspense>
         </UqSceneBoundary>
       ) : (<>
@@ -485,8 +485,9 @@ export function StageUqLive({ stage, nowMs }: { stage: StageState; nowMs: number
 
       <EventTicker uq={uq} />
 
-      {/* cinematic bumper clip — dropped by the host into <data>/uqlive-bumpers/ */}
-      {bumperSrc && (
+      {/* cinematic bumper clip — dropped by the host into <data>/uqlive-bumpers/.
+          In 3D mode it plays on the LED wall instead of this DOM overlay. */}
+      {bumperSrc && !use3d && (
         <video
           key={bumperSrc}
           className="uqlive-bumper"

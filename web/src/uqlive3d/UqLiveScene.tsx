@@ -1,8 +1,10 @@
 /**
  * UqLiveScene — the real-time 3D UQ LIVE! stage (lazy chunk, TV/desktop).
  * PR2: procedural studio set, scanned wheel + podiums with dynamic overlays.
+ * PR3: character videos on podium portraits, Tony's host stand, bumper
+ * clips on the LED wall, per-scene camera moves (sweep, push-in, sway).
  * uq state drives everything; the server stays the single source of truth
- * via uqLiveLogic (wheelRotationDeg, sortedContestants, sceneCameraPose).
+ * via uqLiveLogic (wheelRotationDeg, seatPose, sceneCameraPose).
  */
 import { useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -11,10 +13,12 @@ import { ContactShadows, Environment, Lightformer } from '@react-three/drei';
 import StageCanvas from '../three/StageCanvas';
 import { pickTier } from '../three/quality';
 import { prefersReducedMotion } from '../three/animation';
-import { sceneCameraPose } from '../uqLiveLogic';
+import { sceneCameraPose, seatPose } from '../uqLiveLogic';
 import StudioSet from './StudioSet';
 import Wheel from './Wheel';
 import Podiums from './Podiums';
+import TonySpot from './TonySpot';
+import BumperScreen from './BumperScreen';
 import GlbProbe from './GlbProbe';
 
 /** ?uqglb=wheel|podium — isolate a scan for orientation checks. */
@@ -32,23 +36,45 @@ const CAM_OVERRIDE = (() => {
 })();
 
 /** Damped scene camera: slides to sceneCameraPose(uq.scene) on change,
- *  plus a gentle push-in while the wheel lands. Instant under reduced motion. */
-function CameraRig({ uq }: { uq: UqLiveState }) {
+ *  layered per-scene motion (podiums sweep, landing push-in, champion
+ *  sway, bumper push-in). Instant under reduced motion. */
+function CameraRig({ uq, bumper }: { uq: UqLiveState; bumper: boolean }) {
   const camera = useThree(s => s.camera);
   const pos = useRef(new THREE.Vector3(0, 3.4, 13.5));
   const tgt = useRef(new THREE.Vector3(0, 3, -4));
   const reduced = useRef(prefersReducedMotion());
-  useFrame((_s, dt) => {
+  useFrame((state, dt) => {
+    const t = state.clock.elapsedTime;
     const pose = CAM_OVERRIDE
-      ? { position: CAM_OVERRIDE.slice(0, 3), target: CAM_OVERRIDE.slice(3, 6) }
+      ? { position: CAM_OVERRIDE.slice(0, 3) as number[], target: CAM_OVERRIDE.slice(3, 6) as number[] }
       : sceneCameraPose(uq.scene);
-    const landing = uq.scene === 'wheel' && uq.wheel.state === 'landed' && !CAM_OVERRIDE;
-    const px = pose.position[0], py = pose.position[1], pz = pose.position[2] - (landing ? 1.4 : 0);
-    const tx = pose.target[0], ty = pose.target[1], tz = pose.target[2];
+    let [px, py, pz] = pose.position as [number, number, number];
+    let [tx, ty, tz] = pose.target as [number, number, number];
+
+    if (!CAM_OVERRIDE) {
+      // podiums: sweep along the row, pausing ~2.6s on each contestant
+      if (uq.scene === 'podiums' && uq.contestants.length > 0 && !reduced.current) {
+        const n = uq.contestants.length;
+        const i = Math.floor(t / 2.6) % n;
+        const seat = seatPose(i, n);
+        px = seat.x * 0.55; py = 2.1; pz = seat.z + 4.6;
+        tx = seat.x; ty = 1.5; tz = seat.z;
+      }
+      // wheel landing: push in on the winning slice
+      if (uq.scene === 'wheel' && uq.wheel.state === 'landed') pz -= 1.4;
+      // champion: slow hero sway
+      if (uq.scene === 'champion' && !reduced.current) {
+        px += Math.sin(t * 0.35) * 0.7;
+        tx += Math.sin(t * 0.35 + 1.2) * 0.3;
+      }
+      // bumper: push in on the LED wall centre panel
+      if (bumper) { px = 0; py = 3.1; pz = -1.8; tx = 0; ty = 3.4; tz = -8.6; }
+    }
+
     if (reduced.current) {
       pos.current.set(px, py, pz); tgt.current.set(tx, ty, tz);
     } else {
-      const k = 2.2; // ~600-900ms feel
+      const k = bumper ? 3.2 : 2.2; // ~600-900ms feel; bumpers snap a touch faster
       pos.current.x = THREE.MathUtils.damp(pos.current.x, px, k, dt);
       pos.current.y = THREE.MathUtils.damp(pos.current.y, py, k, dt);
       pos.current.z = THREE.MathUtils.damp(pos.current.z, pz, k, dt);
@@ -72,11 +98,13 @@ function HeroSlot({ uq }: { uq: UqLiveState }) {
   );
 }
 
-export default function UqLiveScene({ uq }: { uq: UqLiveState }) {
+export default function UqLiveScene({ uq, bumperSrc, onBumperDone }: {
+  uq: UqLiveState; bumperSrc?: string | null; onBumperDone?: () => void;
+}) {
   return (
     <StageCanvas tier={TIER} camera={{ position: [0, 3.4, 13.5], fov: 36 }}>
       <color attach="background" args={['#141024']} />
-      <CameraRig uq={uq} />
+      <CameraRig uq={uq} bumper={!!bumperSrc} />
       <ambientLight intensity={0.28} />
       <directionalLight position={[4, 8, 6]} intensity={0.9} color="#f4edff" />
       <Environment resolution={128}>
@@ -88,6 +116,8 @@ export default function UqLiveScene({ uq }: { uq: UqLiveState }) {
         <StudioSet uq={uq} />
         <HeroSlot uq={uq} />
         <Podiums uq={uq} />
+        <TonySpot uq={uq} />
+        {bumperSrc && <BumperScreen src={bumperSrc} onDone={onBumperDone ?? (() => {})} />}
       </>}
 
       <ContactShadows position={[0, 0.005, 0]} opacity={0.5} scale={20} blur={2.4} far={8} resolution={512} color="#0a0618" />
