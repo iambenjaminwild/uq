@@ -10899,3 +10899,16 @@ html.a11y-contrast .stage-mo-label span {
 }
 .stage-menu-card.jukebox:hover { border-color: rgba(255,181,71,.95); }
 .stage-light .stage-menu-card.jukebox { background: linear-gradient(135deg, rgba(255,90,122,.18), rgba(200,56,43,.14)); }
+
+/* ---------- UQ LIVE! 3D stage (gl mode) ---------- */
+.uqlive-root.gl-true canvas { position: absolute; inset: 0; z-index: 1; }
+.uqlive-root.gl-true .uqlive-brand,
+.uqlive-root.gl-true .uqlive-ticker,
+.uqlive-root.gl-true .uqlive-paused,
+.uqlive-root.gl-true .uqlive-sting,
+.uqlive-root.gl-true .uqlive-bumper { position: relative; z-index: 5; }
+.uqlive-scene-load {
+  position: absolute; inset: 0; z-index: 2; display: grid; place-items: center;
+  align-content: center; gap: 12px; color: #a78bfa; font-weight: 700; font-size: 15px;
+}
+.uqlive-scene-load .bi { font-size: 34px; animation: jbxSpin 2.4s linear infinite; }
