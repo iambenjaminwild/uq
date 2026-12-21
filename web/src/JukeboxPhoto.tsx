@@ -18,15 +18,20 @@
  * JukeboxCabinet.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { mediaUrl, type Song } from './api';
 import {
   JBX_BOX, JBX_HOT, JBX_PAGE, JBX_ZONE_ORDER,
-  jbxCamera, jbxMarqueeScroll, jbxMarqueeText, jbxStripRect, jbxZoneAt,
+  jbxCamera, jbxMarqueeScroll, jbxMarqueeText, jbxStripFont, jbxStripRect, jbxZoneAt, jbxZoneK,
   type JbxZoneName,
 } from './jukeboxLogic';
 import JukeboxCabinet, { type JukeboxCabinetProps } from './JukeboxCabinet';
 
-export type JukeboxPhotoProps = JukeboxCabinetProps & { dragOver?: boolean };
+export type JukeboxPhotoProps = JukeboxCabinetProps & {
+  dragOver?: boolean;
+  /** element the zoom controls portal into (the toolbar under the lens) */
+  zoomSlot?: HTMLElement | null;
+};
 
 type Pct = { x: number; y: number; w: number; h: number };
 
@@ -77,7 +82,7 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
     const s = parseFloat(st.style.getPropertyValue('--s')) || 1;
     return jbxCamera(zone, s, st.clientWidth, st.clientHeight);
   }, [zone]);
-  const zoomK = zone ? (JBX_HOT.zones[zone]?.k ?? 1) : 1;
+  const zoomK = zone ? jbxZoneK(zone) : 1;
 
   /* pointer intent: 180ms hover over a zone → zoom; leave → ease back */
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -166,7 +171,10 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
     [intentRef, resetRef, cineRef].forEach(r => { if (r.current) window.clearTimeout(r.current); });
   }, []);
 
+  const { zoomSlot } = p;
   if (imgFailed) return <JukeboxCabinet {...p} />;
+
+  const hiRes = HI_DPR || zoomK > 1.3;
 
   const fitStyle: React.CSSProperties = zone
     ? { transform: `translate(${cam.dx.toFixed(1)}px, ${cam.dy.toFixed(1)}px) scale(${(parseFloat(fitRef.current?.parentElement?.style.getPropertyValue('--s') || '1') * cam.k).toFixed(3)})`, transition: `transform ${ZOOM_MS}ms cubic-bezier(.2,.8,.2,1)` }
@@ -185,7 +193,7 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
     <>
       <div
         ref={fitRef}
-        className={`jbp-fit${p.playing ? ' playing' : ''}${DEBUG ? ' debug' : ''}${zoomK >= 1.6 ? ' zoom-hi' : ''}`}
+        className={`jbp-fit${p.playing ? ' playing' : ''}${DEBUG ? ' debug' : ''}${zoomK >= 1.55 ? ' zoom-hi' : ''}`}
         style={fitStyle}
         role="group" aria-label="Jukebox"
         onPointerMove={onPointerMove}
@@ -198,9 +206,9 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
       >
         {/* window plates behind the punched glass — baked alpha, exact scene rect */}
         <div className="jbp-scene" style={pct(JBX_HOT.scene)} aria-hidden="true">
-          <img className="jbp-plate idle" src="/jukebox/window-idle.webp" alt="" decoding="async" onError={() => setPlateOk(false)} />
+          <img className="jbp-plate idle" src={hiRes ? '/jukebox/window-idle@2x.webp' : '/jukebox/window-idle.webp'} alt="" decoding="async" onError={() => setPlateOk(false)} />
           <div className={`jbp-plate play${on ? ' on' : ''}`}>
-            <img src="/jukebox/window-playing.webp" alt="" decoding="async" />
+            <img src={hiRes ? '/jukebox/window-playing@2x.webp' : '/jukebox/window-playing.webp'} alt="" decoding="async" />
             {p.current && (
               <div className="jbp-record" style={pct(JBX_HOT.record)}>
                 <div className="jbp-record-flat" style={{ transform: `translateY(-50%) scaleY(${FLAT.toFixed(4)})` }}>
@@ -221,7 +229,7 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
 
         <img
           className="jbp-art"
-          src={HI_DPR || zoomK > 1.4 ? '/jukebox/cabinet@2x.webp' : '/jukebox/cabinet.webp'}
+          src={hiRes ? '/jukebox/cabinet@2x.webp' : '/jukebox/cabinet.webp'}
           alt=""
           decoding="async"
           // @ts-expect-error lowercase attribute name for React 18
@@ -229,10 +237,13 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
           onError={() => setImgFailed(true)}
         />
 
-        {/* selector strips over the artwork's strip slots */}
+        {/* selector strips over the artwork's strip slots: one row, auto-fit */}
         <div className="jbp-strips" role="listbox" aria-label="Pick a record">
           {strips.map((s, i) => {
             const r = jbxStripRect(i);
+            const showArtist = zoomK >= 1.55;
+            const text = showArtist ? `${s?.title ?? ''} — ${s?.artist ?? ''}` : (s?.title ?? '');
+            const fontPx = jbxStripFont(text, (r.w * JBX_BOX.w) / 100 - 24);
             return s ? (
               <button
                 key={s.id}
@@ -240,7 +251,7 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
                 role="option"
                 aria-selected={p.current?.id === s.id}
                 className={`jbp-strip${p.current?.id === s.id ? ' on' : ''}`}
-                style={pct(r)}
+                style={{ ...pct(r), fontSize: `${fontPx.toFixed(1)}px` }}
                 title={`${s.artist} — ${s.title}`}
                 aria-label={`Play ${s.title} by ${s.artist}`}
                 onClick={() => pick(s)}
@@ -250,8 +261,10 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
                 onBlur={() => { setHover(h => (h?.id === s.id ? null : h)); if (!pinnedRef.current) setZone(null); }}
               >
                 <b className="jbp-strip-n">{String(p.page * JBX_PAGE + i + 1).padStart(2, '0')}</b>
-                <span className="jbp-strip-t">{s.title}</span>
-                <span className="jbp-strip-a">{s.artist}</span>
+                <span className="jbp-strip-t">
+                  {s.title}
+                  {showArtist && <em className="jbp-strip-a"> — {s.artist}</em>}
+                </span>
               </button>
             ) : (
               <span key={`e${i}`} className="jbp-strip empty" style={pct(r)} aria-hidden="true" />
@@ -282,25 +295,29 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
         <div className="jbp-shadow" aria-hidden="true" />
       </div>
 
-      {/* camera controls — unscaled, next to the pager in the stage */}
-      <div className="jbp-zoomctl" onPointerEnter={cancelReset}>
-        {JBX_ZONE_ORDER.map(z => (
-          <button
-            key={z}
-            type="button"
-            className={zone === z ? 'on' : ''}
-            onClick={() => applyZone(zone === z ? null : z, zone !== z)}
-            aria-label={`Zoom to the ${z}`}
-            aria-pressed={zone === z}
-            title={`Zoom: ${z}`}
-          >
-            <i className="bi bi-zoom-in" aria-hidden="true" /><span>{z}</span>
+      {/* camera controls — portalled into the toolbar below the lens so they
+          keep a stable screen position and never scale with the cabinet */}
+      {zoomSlot && createPortal(
+        <div className="jbp-zoomctl" onPointerEnter={cancelReset}>
+          {JBX_ZONE_ORDER.map(z => (
+            <button
+              key={z}
+              type="button"
+              className={zone === z ? 'on' : ''}
+              onClick={() => applyZone(zone === z ? null : z, zone !== z)}
+              aria-label={`Zoom to the ${z}`}
+              aria-pressed={zone === z}
+              title={`Zoom: ${z}`}
+            >
+              <i className="bi bi-zoom-in" aria-hidden="true" /><span>{z}</span>
+            </button>
+          ))}
+          <button type="button" onClick={() => applyZone(null)} disabled={!zone} aria-label="Reset zoom (0)" title="Reset zoom (0)" aria-pressed={false}>
+            <i className="bi bi-zoom-out" aria-hidden="true" />
           </button>
-        ))}
-        <button type="button" onClick={() => applyZone(null)} disabled={!zone} aria-label="Reset zoom (0)" title="Reset zoom (0)">
-          <i className="bi bi-zoom-out" aria-hidden="true" />
-        </button>
-      </div>
+        </div>,
+        zoomSlot,
+      )}
     </>
   );
 }

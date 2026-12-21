@@ -23,6 +23,7 @@ export type JukeboxCabinetProps = {
   onReject: () => void;
   onPage: (dir: -1 | 1) => void;
   dragOver?: boolean;          // a catalogue sleeve is over the box (photo cabinet only)
+  zoomSlot?: HTMLElement | null; // toolbar mount point for zoom controls (photo only)
 };
 
 export default function JukeboxCabinet(p: JukeboxCabinetProps) {

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { JBX_BOX, JBX_HOT, JBX_PAGE, JBX_ZONE_ORDER, jbxCamera, jbxClampPage, jbxCounter, jbxDecade, jbxFmtTime, jbxMarqueeScroll, jbxMarqueeText, jbxPages, jbxRow, jbxStripRect, jbxZoneAt } from './jukeboxLogic';
+import {
+  JBX_BOX, JBX_HOT, JBX_MAX_ZOOM, JBX_ZONE_ORDER,
+  jbxCamera, jbxDecade, jbxFmtTime, jbxMarqueeScroll, jbxMarqueeText,
+  JBX_PAGE, jbxPages, jbxClampPage, jbxRow, jbxCounter, jbxStripFont, jbxStripRect, jbxZoneAt, jbxZoneK,
+} from './jukeboxLogic';
 
 const items = Array.from({ length: 37 }, (_, i) => ({ id: `s${i}` }));
 
@@ -87,7 +91,8 @@ describe('camera', () => {
       const maxDy = Math.max(0, (JBX_BOX.h * s * k - stageH) / 2);
       expect(dx).toBeCloseTo(Math.max(-maxDx, Math.min(maxDx, wantDx)), 3);
       expect(dy).toBeCloseTo(Math.max(-maxDy, Math.min(maxDy, wantDy)), 3);
-      expect(k).toBe(z.k);
+      expect(k).toBe(jbxZoneK(n));
+      expect(k).toBeLessThanOrEqual(JBX_MAX_ZOOM); // capped by source resolution
     }
   });
   it('keeps the scaled art covering the stage (no exposed edges)', () => {
@@ -108,6 +113,16 @@ describe('camera', () => {
     const sc = JBX_HOT.scene;
     expect(jbxZoneAt(sc.x + sc.w / 2, sc.y + sc.h / 2)).toBe('window');
     expect(jbxZoneAt(2, 95)).toBeNull(); // bottom corner — outside every zone
+  });
+});
+
+describe('strip auto-fit font', () => {
+  it('shrinks long titles between 11px and 7.5px, never below', () => {
+    expect(jbxStripFont('Hi', 78)).toBe(11);            // short → full size
+    expect(jbxStripFont('x'.repeat(40), 78)).toBe(7.5); // long → floor
+    const mid = jbxStripFont('A Decent Title', 78);
+    expect(mid).toBeGreaterThan(7.5);
+    expect(mid).toBeLessThan(11);
   });
 });
 

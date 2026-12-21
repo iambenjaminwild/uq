@@ -40,7 +40,7 @@ export const JBX_HOT = {
       rect by cutout-jukebox.mjs, so they fill it with no CSS mask needed */
   scene:   { x: 29.0, y: 18.4, w: 41.9, h: 14.6 } satisfies JbxRect,
   /** baked record ellipse on the playing plate, % of the scene box */
-  record:  { x: 17.0, y: 52.9, w: 53.8, h: 29.3 } satisfies JbxRect,
+  record:  { x: 15.9, y: 60.3, w: 57.9, h: 26.6 } satisfies JbxRect,
   /** cover label diameter as a fraction of the record width (baked label ~35%) */
   labelScale: 0.35,
   /** two strip columns, five rows each; rows step down from rowTop */
@@ -66,6 +66,21 @@ export const JBX_HOT = {
 
 export type JbxZoneName = keyof typeof JBX_HOT.zones;
 export const JBX_ZONE_ORDER: JbxZoneName[] = ['selector', 'display', 'window'];
+
+/** Max camera zoom. The shared sources are ~1200px-class artwork — past 1.6
+    the displayed width outruns the native resolution and the cabinet blurs.
+    Raise this only if higher-res sources land in web/public/jukebox/. */
+export const JBX_MAX_ZOOM = 1.6;
+
+export const jbxZoneK = (zone: JbxZoneName): number =>
+  Math.min(JBX_HOT.zones[zone].k, JBX_MAX_ZOOM);
+
+/** One-row strip label: fit the text into `avail` design px by shrinking
+    between 11px and 7.5px; callers still keep ellipsis as a last resort. */
+export const jbxStripFont = (text: string, avail: number): number => {
+  const px = avail / Math.max(1, text.length * 0.56);
+  return Math.max(7.5, Math.min(11, px));
+};
 
 /** Strip rect for row-strip i: 0-4 left column top-down, 5-9 right column. */
 export const jbxStripRect = (i: number): JbxRect => {
@@ -102,7 +117,7 @@ export const jbxCamera = (
   const z = JBX_HOT.zones[zone];
   const fx = (z.x + z.w / 2) / 100 * JBX_BOX.w;
   const fy = (z.y + z.h / 2) / 100 * JBX_BOX.h;
-  const k = z.k;
+  const k = jbxZoneK(zone);
   const maxDx = Math.max(0, (JBX_BOX.w * s * k - stageW) / 2);
   const maxDy = Math.max(0, (JBX_BOX.h * s * k - stageH) / 2);
   const clamp = (v: number, m: number) => Math.max(-m, Math.min(m, v));
