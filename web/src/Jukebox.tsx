@@ -284,7 +284,7 @@ export default function Jukebox({ songs, onExit }: Props) {
   };
 
   return (
-    <div className="jb3-root">
+    <div className={`jb3-root${catalogueOpen ? ' sheet' : ''}`}>
       <audio ref={audioRef} onEnded={advance} />
 
       {/* ---------- catalogue drawer (column on wide, sheet on narrow) ---------- */}
@@ -379,6 +379,7 @@ export default function Jukebox({ songs, onExit }: Props) {
           onCoin={dropCoin}
           onReject={reject}
           onPage={d => setPage(pg => jbxClampPage(pg + d, shelf.length))}
+          dragOver={dragOver}
         />
         {!CSS_CABINET && (
           <div className="jbp-pager-ext">

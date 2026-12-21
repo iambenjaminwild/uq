@@ -27,17 +27,20 @@ export const jbxDecade = (year: string | null | undefined): string | null => {
 
 export type JbxRect = { x: number; y: number; w: number; h: number };
 
+/** .jbp-fit design space (same aspect as the 1200x1802 artwork) */
+export const JBX_BOX = { w: 520, h: 781 };
+
 /**
  * Hotspot rectangles for the photoreal cabinet (JukeboxPhoto), in % of the
  * 1200x1802 artwork — same space as the 520x781 .jbp-fit design box.
  * Re-tune after swapping web/public/jukebox/cabinet.webp: open with ?jbdebug=1.
  */
 export const JBX_HOT = {
-  /** window plate: the 4:3 close-up image inside .jbp-scene, % of artwork.
-      Fits so the plate's glass interior covers the punched hole. */
-  plate:   { x: 19.5, y: 8.4, w: 61.1 },
-  /** live record on the plate's baked record, % of the plate box */
-  record:  { x: 27.8, y: 59.3, w: 43.9, h: 17.7 } satisfies JbxRect,
+  /** window glass bbox — the baked plates are masked+cropped to exactly this
+      rect by cutout-jukebox.mjs, so they fill it with no CSS mask needed */
+  scene:   { x: 29.0, y: 18.4, w: 41.9, h: 14.6 } satisfies JbxRect,
+  /** baked record ellipse on the playing plate, % of the scene box */
+  record:  { x: 17.0, y: 52.9, w: 53.8, h: 29.3 } satisfies JbxRect,
   /** cover label diameter as a fraction of the record width (baked label ~35%) */
   labelScale: 0.35,
   /** two strip columns, five rows each; rows step down from rowTop */
@@ -46,14 +49,23 @@ export const JBX_HOT = {
   /** dark screen inside the left display unit */
   lcd:     { x: 30.2, y: 49.9, w: 7.0, h: 2.2 } satisfies JbxRect,
   /** amber centre display */
-  marquee: { x: 40.6, y: 49.5, w: 19.0, h: 2.8 } satisfies JbxRect,
+  marquee: { x: 40.0, y: 49.5, w: 20.0, h: 2.8 } satisfies JbxRect,
   /** left chrome unit (screen + slot) — the COIN button */
   coin:    { x: 28.5, y: 49.0, w: 10.0, h: 4.8 } satisfies JbxRect,
   /** right chrome plate — the REJECT button */
   reject:  { x: 61.6, y: 49.3, w: 10.4, h: 3.9 } satisfies JbxRect,
+  /** camera zones: rect (% of artwork) + zoom factor; anchor = rect centre */
+  zones: {
+    selector: { x: 28.0, y: 34.0, w: 43.0, h: 14.5, k: 1.9 },
+    display:  { x: 27.0, y: 48.5, w: 46.0, h: 6.5, k: 2.2 },
+    window:   { x: 27.0, y: 16.0, w: 46.0, h: 19.0, k: 1.6 },
+  },
   /* NOTE: the pager is NOT here — it renders unscaled in the stage
      (.jbp-pager-ext), above the hint line. */
 } as const;
+
+export type JbxZoneName = keyof typeof JBX_HOT.zones;
+export const JBX_ZONE_ORDER: JbxZoneName[] = ['selector', 'display', 'window'];
 
 /** Strip rect for row-strip i: 0-4 left column top-down, 5-9 right column. */
 export const jbxStripRect = (i: number): JbxRect => {
@@ -61,6 +73,50 @@ export const jbxStripRect = (i: number): JbxRect => {
   const c = JBX_HOT.stripCols[col];
   return { x: c.x, y: JBX_HOT.rowTop + (i % 5) * JBX_HOT.rowStep, w: c.w, h: JBX_HOT.rowH };
 };
+
+/** Which camera zone contains a point, in artwork-% coords; the smallest
+    containing zone wins so nested rects take the tighter focus. */
+export const jbxZoneAt = (x: number, y: number): JbxZoneName | null => {
+  const zones = (Object.keys(JBX_HOT.zones) as JbxZoneName[])
+    .map(n => ({ n, z: JBX_HOT.zones[n] }))
+    .filter(({ z }) => x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h);
+  if (!zones.length) return null;
+  zones.sort((a, b) => a.z.w * a.z.h - b.z.w * b.z.h);
+  return zones[0].n;
+};
+
+/**
+ * Camera transform for .jbp-fit. With transform-origin at the box centre and
+ * base fit scale s, focusing design point (fx,fy) at zoom k is
+ * translate((W/2 - fx)*s*k, (H/2 - fy)*s*k) scale(s*k). The translate is
+ * clamped so the scaled art never exposes empty stage edges.
+ * Returns design-px translate + total scale.
+ */
+export const jbxCamera = (
+  zone: JbxZoneName | null,
+  s: number,
+  stageW: number,
+  stageH: number,
+): { k: number; dx: number; dy: number } => {
+  if (!zone) return { k: 1, dx: 0, dy: 0 };
+  const z = JBX_HOT.zones[zone];
+  const fx = (z.x + z.w / 2) / 100 * JBX_BOX.w;
+  const fy = (z.y + z.h / 2) / 100 * JBX_BOX.h;
+  const k = z.k;
+  const maxDx = Math.max(0, (JBX_BOX.w * s * k - stageW) / 2);
+  const maxDy = Math.max(0, (JBX_BOX.h * s * k - stageH) / 2);
+  const clamp = (v: number, m: number) => Math.max(-m, Math.min(m, v));
+  return {
+    k,
+    dx: clamp((JBX_BOX.w / 2 - fx) * s * k, maxDx),
+    dy: clamp((JBX_BOX.h / 2 - fy) * s * k, maxDy),
+  };
+};
+
+/** Marquee decision: scroll only when the text overflows the display AND a
+    record is spinning without a hovered strip previewing. */
+export const jbxMarqueeScroll = (overflows: boolean, playing: boolean, hovered: boolean): boolean =>
+  overflows && playing && !hovered;
 
 /** Marquee line: hovered strip wins, else the current song, else the idle prompt. */
 export const jbxMarqueeText = (current: { artist: string; title: string } | null, hovered: { artist: string; title: string } | null): string => {

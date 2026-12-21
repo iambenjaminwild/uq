@@ -1,13 +1,15 @@
 /* ================= UQ Stage Jukebox (photoreal cabinet) ================= */
 /* .jbp-fit is a 520x781 design-space box (same aspect as the 1200x1802
-   artwork), scaled by --s from .jb3-stage's ResizeObserver. Overlays are %
-   of the box — see JBX_HOT in jukeboxLogic.ts. The pager is NOT in the
-   scaled box: .jbp-pager-ext lives in .jb3-stage at real size. */
+   artwork), scaled by --s from .jb3-stage's ResizeObserver and translated by
+   the camera transform (JukeboxPhoto). Overlays are % of the box — see
+   JBX_HOT in jukeboxLogic.ts. Pager + zoom controls are unscaled in the
+   stage (.jbp-pager-ext / .jbp-zoomctl). */
 
 .jbp-fit {
   position: absolute; left: 50%; top: 50%; width: 520px; height: 781px;
   margin: -390.5px 0 0 -260px;
   transform: scale(var(--s, 1)); transform-origin: 50% 50%;
+  will-change: transform;
 }
 .jbp-fit > * { position: absolute; }
 .jb3-stage.drag-over .jbp-fit { filter: drop-shadow(0 0 26px rgba(195,22,28,.5)); }
@@ -17,49 +19,46 @@
   background: radial-gradient(closest-side, rgba(50,30,15,.4), transparent);
 }
 
-/* ---------- window plates behind the punched glass ---------- */
-.jbp-scene {
-  inset: 0; overflow: hidden;
-  -webkit-mask-image: url('/jukebox/window-mask.png'); mask-image: url('/jukebox/window-mask.png');
-  -webkit-mask-size: 100% 100%; mask-size: 100% 100%;
-  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
-}
-.jbp-plate { position: absolute; }
-.jbp-plate img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* ---------- window plates behind the punched glass ----------
+   The plates are pre-masked to the glass shape by cutout-jukebox.mjs —
+   .jbp-scene is just the mask bbox rect (JBX_HOT.scene); no CSS mask. */
+.jbp-scene { overflow: hidden; }
+.jbp-plate { position: absolute; inset: 0; width: 100%; height: 100%; }
+img.jbp-plate { object-fit: fill; }
 .jbp-plate.play { opacity: 0; transition: opacity .7s ease; }
 .jbp-plate.play.on { opacity: 1; }
+.jbp-plate.play img { position: absolute; inset: 0; width: 100%; height: 100%; }
 
-/* live record over the plate's baked record: circle inside a scaleY(.26)
-   wrapper so the spin never wobbles */
+/* live label + sheen over the plate's baked record: circle inside a scaleY
+   wrapper so the spin never wobbles; nothing drawn while idle */
 .jbp-record { position: absolute; overflow: hidden; }
 .jbp-record-flat { position: absolute; left: 0; top: 50%; width: 100%; aspect-ratio: 1; }
-.jbp-disc {
+.jbp-sheen { /* faint rotating highlight across the grooves */
   position: absolute; inset: 0; border-radius: 50%;
-  background:
-    radial-gradient(circle, transparent 34%, rgba(0,0,0,.5) 100%),
-    repeating-radial-gradient(circle, #191410 0 1.6%, #241c14 1.6% 3.2%);
-}
-.jbp-disc::before { /* faint rotating highlight across the grooves */
-  content: ""; position: absolute; inset: 0; border-radius: 50%;
   background: conic-gradient(from 30deg,
-    transparent 0deg, rgba(255,255,255,.22) 24deg, transparent 60deg,
-    transparent 180deg, rgba(255,255,255,.14) 205deg, transparent 245deg);
+    transparent 0deg, rgba(255,255,255,.18) 24deg, transparent 60deg,
+    transparent 180deg, rgba(255,255,255,.12) 205deg, transparent 245deg);
 }
-.jbp-disc.spin { animation: jbpSpin 1.8s linear infinite; }
-@keyframes jbpSpin { to { transform: rotate(360deg); } }
-.jbp-disc-label {
-  position: absolute; left: 50%; top: 50%; width: 35%; aspect-ratio: 1;
+.jbp-label {
+  position: absolute; left: 50%; top: 50%; aspect-ratio: 1;
   transform: translate(-50%, -50%);
   border-radius: 50%; background: #ffd94a center/cover;
   box-shadow: inset 0 0 0 1px rgba(0,0,0,.35);
   opacity: 0;
 }
-.jbp-disc.lit .jbp-disc-label { animation: jbpLabel .5s ease-out both; }
-@keyframes jbpLabel {
-  from { transform: translate(-50%, -50%) scale(.75); opacity: 0; }
-  to { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+.jbp-sheen.spin, .jbp-label.spin { animation: jbpSpin 1.8s linear infinite; }
+.jbp-label.spin { animation-name: jbpSpinLabel; }
+@keyframes jbpSpin { to { transform: rotate(360deg); } }
+@keyframes jbpSpinLabel {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
 }
-.jbp-disc-label::after {
+.jbp-label.lit { animation: jbpLabelIn .5s ease-out both, jbpSpinLabel 1.8s linear infinite; }
+@keyframes jbpLabelIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.jbp-label::after { /* spindle dot */
   content: ""; position: absolute; left: 50%; top: 50%; width: 12%; aspect-ratio: 1;
   transform: translate(-50%, -50%); border-radius: 50%;
   background: radial-gradient(circle, #f4f6f8 30%, #7c828a);
@@ -73,23 +72,31 @@
   to { filter: brightness(1.06) saturate(1.12); }
 }
 
-/* ---------- selector strips ---------- */
+/* ---------- selector strips: opaque printed title cards ---------- */
 .jbp-strips { inset: 0; }
 .jbp-strip {
   position: absolute;
   display: flex; align-items: center; gap: 4px;
   padding: 0 5px; border: 0; border-radius: 2px;
-  background: transparent; cursor: pointer;
+  background: linear-gradient(180deg, #f8eecb, #efdcae);
+  box-shadow: inset 0 0 0 1px rgba(160,120,60,.45), inset 0 -2px 3px rgba(140,100,40,.18), 0 1px 2px rgba(60,30,10,.25);
+  cursor: pointer;
   font-family: inherit; text-align: left; overflow: hidden;
   color: #3a2a18; font-size: 11px; line-height: 1;
 }
 .jbp-strip-n { flex: none; font-size: 9px; color: #8a6f4a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .jbp-strip-t { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .jbp-strip-a { display: none; }
-.jbp-strip:not(.empty):hover, .jbp-strip:not(.empty):focus-visible { background: rgba(255,214,140,.45); }
-.jbp-strip.on { background: rgba(233,180,76,.55); box-shadow: inset 0 0 0 1px #c99b3a, 0 0 6px rgba(233,180,76,.6); }
+/* zoom >= 1.6: artist revealed as a second small line */
+.jbp-fit.zoom-hi .jbp-strip { flex-wrap: wrap; align-content: center; row-gap: 1px; }
+.jbp-fit.zoom-hi .jbp-strip-a {
+  display: block; flex-basis: 100%; font-size: 7.5px; color: #7a5c34;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.jbp-strip:not(.empty):hover, .jbp-strip:not(.empty):focus-visible { background: linear-gradient(180deg, #fdf5da, #f5e4b8); }
+.jbp-strip.on { background: linear-gradient(180deg, #ffe9ae, #f3d78f); box-shadow: inset 0 0 0 1px #c99b3a, 0 0 6px rgba(233,180,76,.6); }
 .jbp-strip:focus-visible { outline: 2px solid #c3161c; outline-offset: -1px; }
-.jbp-strip.empty { pointer-events: none; }
+.jbp-strip.empty { pointer-events: none; background: linear-gradient(180deg, #efe0bd, #e5d3a2); }
 
 /* ---------- display overlays ---------- */
 .jbp-lcd {
@@ -105,10 +112,16 @@
   color: #7a4a10; text-shadow: 0 0 4px rgba(255,220,140,.6);
   pointer-events: none;
 }
-.jbp-marquee span { white-space: nowrap; }
-.jbp-marquee .scroll { animation: jbpScroll 12s linear infinite; }
+.jbp-marquee > span { white-space: nowrap; }
+.jbp-marquee > span:not(.scroll):not(.jbp-mq-measure) { margin: 0 auto; } /* centred when it fits */
+/* soft edge fades only while scrolling — resting text is never clipped */
+.jbp-marquee .scroll { animation: jbpScroll 12s linear infinite;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+}
 @keyframes jbpScroll { to { transform: translateX(-50%); } }
-.jbp-marquee .idle { margin: 0 auto; font-size: 8px; letter-spacing: .06em; color: #8a5a1a; white-space: nowrap; }
+.jbp-mq-measure { position: absolute; visibility: hidden; display: inline-block; }
+.jbp-marquee .idle { font-size: 9px; letter-spacing: 0; color: #8a5a1a; }
 
 /* unit buttons over the chrome plates — engraved label + hover/focus */
 .jbp-unit {
@@ -116,7 +129,7 @@
   background: transparent; color: rgba(60,40,25,.75);
 }
 .jbp-unit:hover { background: rgba(255,255,255,.18); }
-.jbp-unit:focus-visible { outline: 2px solid #ffd94a; outline-offset: -1px; background: rgba(255,255,255,.14); }
+.jbp-unit:focus-visible { outline: 2.5px solid #ffd94a; outline-offset: -1px; background: rgba(255,255,255,.14); }
 .jbp-engraved {
   position: absolute; left: 50%; bottom: 8%;
   transform: translateX(-50%);
@@ -134,7 +147,7 @@
 .jbp-coin.drop { animation: jbpCoin .5s ease-in both; }
 @keyframes jbpCoin { to { transform: translateY(140%) scale(.6); opacity: 0; } }
 
-/* ---------- external pager (unscaled, in .jb3-stage) ---------- */
+/* ---------- external pager + zoom controls (unscaled, in .jb3-stage) ---------- */
 .jbp-pager-ext {
   position: absolute; left: 50%; bottom: 38px; transform: translateX(-50%);
   display: flex; align-items: center; gap: 10px;
@@ -151,21 +164,36 @@
 .jbp-pager-ext button:disabled { opacity: .35; cursor: default; }
 .jbp-pager-ext button:focus-visible { outline: 2px solid #c8382b; outline-offset: 2px; }
 
+.jbp-zoomctl {
+  position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px;
+}
+.jbp-zoomctl button {
+  min-width: 44px; height: 44px; border-radius: 22px; padding: 0 14px;
+  border: 1.5px solid #d8c8ab; background: rgba(255,253,247,.92); color: #6b5847;
+  font-size: 13px; font-weight: 600; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+.jbp-zoomctl button span { text-transform: capitalize; }
+.jbp-zoomctl button:hover:not(:disabled) { border-color: #c8382b; color: #c8382b; }
+.jbp-zoomctl button.on { background: #c8382b; border-color: #c8382b; color: #fffdf7; }
+.jbp-zoomctl button:disabled { opacity: .35; cursor: default; }
+.jbp-zoomctl button:focus-visible { outline: 2px solid #c8382b; outline-offset: 2px; }
+
 /* ---------- debug hotspots (?jbdebug=1) ---------- */
 .jbp-fit.debug .jbp-scene,
-.jbp-fit.debug .jbp-plate,
 .jbp-fit.debug .jbp-record,
 .jbp-fit.debug .jbp-strip,
 .jbp-fit.debug .jbp-lcd,
 .jbp-fit.debug .jbp-marquee,
 .jbp-fit.debug .jbp-unit { outline: 1px dashed #ff2d78; }
-.jbp-fit.debug .jbp-plate.idle { outline-color: #37b6ff; }
 .jbp-fit.debug .jbp-strip.empty { outline-color: #37b6ff; }
 
 /* ---------- motion ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .jbp-disc.spin, .jbp-marquee .scroll, .jbp-coin.drop,
+  .jbp-sheen.spin, .jbp-label.spin, .jbp-label.lit, .jbp-marquee .scroll, .jbp-coin.drop,
   .jbp-fit.playing .jbp-art { animation: none; }
-  .jbp-disc.lit .jbp-disc-label { animation: none; opacity: 1; }
+  .jbp-label.lit { opacity: 1; }
   .jbp-plate.play { transition: none; }
+  .jbp-fit { transition: none !important; } /* camera zoom is instant */
 }

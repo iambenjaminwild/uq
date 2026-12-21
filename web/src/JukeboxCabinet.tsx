@@ -22,6 +22,7 @@ export type JukeboxCabinetProps = {
   onCoin: () => void;
   onReject: () => void;
   onPage: (dir: -1 | 1) => void;
+  dragOver?: boolean;          // a catalogue sleeve is over the box (photo cabinet only)
 };
 
 export default function JukeboxCabinet(p: JukeboxCabinetProps) {
