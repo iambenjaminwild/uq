@@ -1,6 +1,7 @@
 /** Orbit parallax check: window zone, rotate azimuth -40/0/+40 deg.
  *  usage: node jbx-orbit.mjs [baseName] */
 import { chromium } from 'playwright';
+import { openJukebox } from './jb-open.mjs';
 
 const base = process.argv[2] ?? 'orb';
 const browser = await chromium.launch();
@@ -8,7 +9,7 @@ const tv = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
 tv.on('pageerror', e => console.log('[err]', String(e)));
 await tv.goto('http://127.0.0.1:18671/?jbdebug=1#stage');
 await tv.waitForSelector('.stage-menu-card', { timeout: 20000 });
-await tv.click('.stage-menu-card.jukebox');
+await openJukebox(tv);
 await tv.waitForSelector('.jb3-root.gl canvas', { timeout: 90000 });
 await new Promise(r => setTimeout(r, 6000));
 await tv.keyboard.press('3');

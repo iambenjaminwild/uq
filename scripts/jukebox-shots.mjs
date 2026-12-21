@@ -7,6 +7,7 @@
  *   npm run build && node scripts/jukebox-shots.mjs
  */
 import { chromium, firefox, webkit } from 'playwright';
+import { openJukebox } from './jb-open.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -117,7 +118,7 @@ async function main() {
         await sleep(600);
         await shot(tv, `menu-${tag}.png`);
 
-        await tv.click('.stage-menu-card.jukebox');
+        await openJukebox(tv);
         await tv.waitForSelector('.jbx-fit, .jbp-fit', { timeout: 10000 });
         await sleep(900);
         await shot(tv, `jukebox-idle-${tag}.png`);
@@ -156,7 +157,7 @@ async function main() {
         if (w === 1920 && bname === 'chromium') {
           await tv.goto(`${BASE}/?jb2d=1&jbdebug=1#stage`);
           await tv.waitForSelector('.stage-menu-card', { timeout: 20000 });
-          await tv.click('.stage-menu-card.jukebox');
+          await openJukebox(tv);
           await tv.waitForSelector('.jbp-fit', { timeout: 10000 });
           await sleep(900);
           await shot(tv, `jukebox-debug-${tag}.png`);

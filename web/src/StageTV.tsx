@@ -533,6 +533,21 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [showMicSetup, setShowMicSetup] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showJukebox, setShowJukebox] = useState(false);
+  const [uClicks, setUClicks] = useState(0);
+  const [uMorph, setUMorph] = useState(false);
+  const uTimer = useRef<number | undefined>(undefined);
+  const clickU = () => {
+    window.clearTimeout(uTimer.current);
+    const n = uClicks + 1;
+    if (n >= 5) {
+      setUMorph(true);
+      uTimer.current = window.setTimeout(() => setShowJukebox(true), 1000);
+    } else {
+      setUClicks(n);
+      uTimer.current = window.setTimeout(() => setUClicks(0), 1600);
+    }
+  };
+  useEffect(() => () => window.clearTimeout(uTimer.current), []);
   const [settingsTab, setSettingsTab] = useState<'host' | 'party' | 'display' | 'audio' | 'advanced'>('host');
   const applyStagePreset = (preset: 'family' | 'party' | 'competitive') => {
     const base = {
@@ -2600,10 +2615,14 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
       {/* PHASE 0: MAIN MENU */}
       {stage.phase === 'menu' && (
-        <main className="stage-menu-wrap">
+        <main className={`stage-menu-wrap${uMorph ? ' morphing' : ''}`}>
           <div className="stage-menu-hero">
             <div className="stage-eyebrow">WELCOME TO THE SHOW</div>
-            <h1 className="stage-menu-title">U<span>Q</span> STAGE</h1>
+            <h1 className="stage-menu-title"><span
+              className={`stage-menu-u${uMorph ? ' morph' : ''}`}
+              style={uMorph ? undefined : { transform: `rotate(${uClicks * 36}deg)` }}
+              onClick={clickU}
+            >U</span><span className="stage-menu-q">Q</span><span className="stage-menu-rest"> STAGE</span></h1>
             <p className="stage-menu-sub">
               Pick how you want to sing tonight — connect phones for the full party experience or plug in USB mics for instant couch karaoke.
             </p>
@@ -2681,24 +2700,12 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               })()}
             </div>
 
-            <button
-              type="button"
-              className="stage-menu-card jukebox"
-              onClick={() => setShowJukebox(true)}
-            >
-              <div className="stage-menu-icon"><i className="bi bi-vinyl-fill" /></div>
-              <div className="stage-menu-body">
-                <h2>Jukebox</h2>
-                <p>No mics, no scores — browse the catalogue on vinyl and let the machine spin the night's playlist.</p>
-              </div>
-              <span className="stage-menu-arrow"><i className="bi bi-arrow-right-circle-fill" /></span>
-            </button>
           </div>
 
           <button type="button" className="stage-menu-leave" onClick={leaveStage}>
             <i className="bi bi-door-open" /> Leave the Stage
           </button>
-          {showJukebox && <Jukebox songs={songs} onExit={() => setShowJukebox(false)} />}
+          {showJukebox && <Jukebox songs={songs} onExit={() => { setShowJukebox(false); setUMorph(false); setUClicks(0); }} />}
         </main>
       )}
 
