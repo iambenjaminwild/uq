@@ -16,7 +16,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import type { CameraControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { CAM, orbitLimits, zonePose, ZONE_KEYS, type ZoneName } from './cameraZones';
-import { prefersReducedMotion } from './animation';
+import { prefersReducedMotion } from '../three/animation';
 
 export type { ZoneName };
 

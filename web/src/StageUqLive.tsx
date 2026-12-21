@@ -1,5 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
-import type { StageState, UqLiveState, UqLiveContestant } from './api';
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { StageState, UqLiveContestant, UqLiveState } from './api';
+import { sortedContestants, wheelRotationDeg, wheelSpinning } from './uqLiveLogic';
+import { supportsWebGL } from './three/webgl';
+
+// ?uq2d=1 forces the 2D UI; default is the lazy real-time 3D stage with a
+// WebGL/chunk-failure fallback to the 2D UI below.
+const PARAMS = new URLSearchParams(location.search);
+const USE_3D = !PARAMS.has('uq2d');
+const UqLiveScene3D = USE_3D ? lazy(() => import('./uqlive3d/UqLiveScene')) : null;
+
+/** Catches a failed scene chunk or WebGL init crash → the 2D UI renders. */
+class UqSceneBoundary extends Component<{ onFail: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(err: unknown) { console.warn('[uqlive] 3D scene failed, using 2D UI:', err); this.props.onFail(); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
 
 /**
  * UQ LIVE! — the game-show layer for UQ Stage.
@@ -7,20 +23,9 @@ import type { StageState, UqLiveState, UqLiveContestant } from './api';
  * phases (select/singing/trivia/results) while a show is active.
  */
 
-const SPIN_BASE_MS = 3800;
-const SPIN_POWER_MS = 2600;
-
-function easeOutQuint(t: number) {
-  return 1 - Math.pow(1 - t, 5);
-}
-
 function AvatarMedia({ url, fallback }: { url?: string | null; fallback: React.ReactNode }) {
   if (url && /\.mp4($|\?)/i.test(url)) return <video src={url} muted loop autoPlay playsInline />;
   return url ? <img src={url} alt="" /> : <>{fallback}</>;
-}
-
-function sortedContestants(uq: UqLiveState): UqLiveContestant[] {
-  return [...uq.contestants].sort((a, b) => b.points - a.points);
 }
 
 function ContestantChip({ c, spotlight }: { c: UqLiveContestant; spotlight?: boolean }) {
@@ -95,21 +100,7 @@ function UqLiveWheel({ uq }: { uq: UqLiveState }) {
       const n = segs.length;
       const arc = (Math.PI * 2) / n;
 
-      // Rotation angle
-      let rot: number;
-      const now = Date.now();
-      if (wheel.state === 'spinning' && wheel.spinEndsAt) {
-        const dur = SPIN_BASE_MS + wheel.power * SPIN_POWER_MS;
-        const start = wheel.spinEndsAt - dur;
-        const t = Math.max(0, Math.min(1, (now - start) / dur));
-        const turns = 4 + wheel.power * 3;
-        rot = easeOutQuint(t) * (turns * 360 + wheel.landAngle);
-      } else if (wheel.state === 'landed') {
-        const turns = 4 + wheel.power * 3;
-        rot = turns * 360 + wheel.landAngle;
-      } else {
-        rot = (now / 80) % 360; // gentle idle drift
-      }
+      const rot = wheelRotationDeg(wheel, Date.now());
       const rotRad = (rot * Math.PI) / 180;
 
       // Rim glow
@@ -328,6 +319,8 @@ function ChampionPanel({ uq }: { uq: UqLiveState }) {
 
 export function StageUqLive({ stage, nowMs }: { stage: StageState; nowMs: number }) {
   const uq = stage.uqLive;
+  const [glOk, setGlOk] = useState(() => USE_3D && supportsWebGL());
+  const use3d = USE_3D && glOk;
   const [bumpers, setBumpers] = useState<Record<string, string> | null>(null);
   const [bumperSrc, setBumperSrc] = useState<string | null>(null);
   const [sting, setSting] = useState<{ id: number; label: string; icon: string; color: string } | null>(null);
@@ -395,7 +388,7 @@ export function StageUqLive({ stage, nowMs }: { stage: StageState; nowMs: number
   const picker = pk ? uq.contestants.find(c => c.playerId === pk.chooserId) : null;
 
   return (
-    <main className={`uqlive-root scene-${uq.scene}`}>
+    <main className={`uqlive-root gl-${use3d} scene-${uq.scene}`}>
       {uq.paused && (
         <div className="uqlive-paused">
           <span className="uqlive-paused-pill">⏸ SHOW PAUSED</span>
@@ -408,6 +401,14 @@ export function StageUqLive({ stage, nowMs }: { stage: StageState; nowMs: number
         <span className="uqlive-host">with Tony Treble 🎙️</span>
         <span className="uqlive-spins-left">{uq.spinsLeft > 0 ? `${uq.spinsLeft} spins left` : 'final round'}</span>
       </div>
+
+      {use3d && UqLiveScene3D ? (
+        <UqSceneBoundary onFail={() => setGlOk(false)}>
+          <Suspense fallback={<div className="uqlive-scene-load"><i className="bi bi-vinyl-fill" /> Raising the curtain…</div>}>
+            <UqLiveScene3D uq={uq} />
+          </Suspense>
+        </UqSceneBoundary>
+      ) : (<>
 
       {uq.scene === 'intro' && (
         <div className="uqlive-scene uqlive-intro">
@@ -480,6 +481,7 @@ export function StageUqLive({ stage, nowMs }: { stage: StageState; nowMs: number
       )}
       {uq.scene === 'finale-reveal' && <div className="uqlive-scene"><FinaleRevealPanel uq={uq} /></div>}
       {uq.scene === 'champion' && <div className="uqlive-scene"><ChampionPanel uq={uq} /></div>}
+      </>)}
 
       <EventTicker uq={uq} />
 
@@ -506,6 +508,3 @@ export function StageUqLive({ stage, nowMs }: { stage: StageState; nowMs: number
   );
 }
 
-function wheelSpinning(uq: UqLiveState) {
-  return uq.wheel.state === 'spinning';
-}

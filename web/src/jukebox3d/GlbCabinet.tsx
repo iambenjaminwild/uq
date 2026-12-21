@@ -17,7 +17,7 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
-import { damp } from './animation';
+import { damp } from '../three/animation';
 import type { Song } from '../api';
 
 useGLTF.preload('/jukebox/jukebox.glb', true, true);

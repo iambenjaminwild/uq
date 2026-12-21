@@ -10,7 +10,7 @@ import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoundedBox } from '@react-three/drei';
-import { damp } from './animation';
+import { damp } from '../three/animation';
 import { FitText, STRIP_FONT } from './Strip';
 import { Text } from '@react-three/drei';
 import { GLB_DISP } from './selectorLayout';

@@ -10,7 +10,7 @@ import { mediaUrl, type Song } from './api';
 import JukeboxCabinet from './JukeboxCabinet';
 import JukeboxPhoto from './JukeboxPhoto';
 import { jbxClampPage, jbxDecade, jbxFmtTime, jbxPages, jbxRow } from './jukeboxLogic';
-import { supportsWebGL } from './jukebox3d/webgl';
+import { supportsWebGL } from './three/webgl';
 
 type Props = { songs: Song[]; onExit: () => void };
 
