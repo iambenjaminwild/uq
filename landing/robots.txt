@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ultraqueue.benjaminwild.co.uk/sitemap.xml
+Sitemap: https://ultraqueue.benjaminwild.co.uk/docs/sitemap.xml
