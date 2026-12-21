@@ -89,10 +89,12 @@ export function useJukeboxCamera(p: {
     return () => window.clearInterval(iv);
   }, [goTo]);
 
-  /* song start → push-in on the window (skip when interacting or reduced-motion) */
+  /* song start → push-in on the window (skip when interacting, reduced-motion,
+     * or ?jbdebug so zone screenshots stay put) */
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
+    if (JB_DEBUG) return;
     if (!p.current || reduced.current) return;
     if (performance.now() - interacting.current < 500) return;
     goTo('window');

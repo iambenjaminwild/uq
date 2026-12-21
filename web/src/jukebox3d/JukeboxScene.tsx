@@ -6,7 +6,7 @@
  * cabinet interface.
  */
 import { Component, Suspense, useRef, useState, type ReactNode } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useThree } from '@react-three/fiber';
 import { CameraControls, ContactShadows, Environment, Lightformer } from '@react-three/drei';
 import type { JukeboxCabinetProps } from '../JukeboxCabinet';
 import type { Song } from '../api';
@@ -16,6 +16,8 @@ import Mechanism from './Mechanism';
 import Selector from './Selector';
 import Displays from './Displays';
 import { useJukeboxCamera, type ZoneName } from './useJukeboxCamera';
+import { usePart } from './parts';
+import { useGLTF } from '@react-three/drei';
 import { GLB_SEL, GLB_DISP, GLB_WIN, GLB_SPK, SEL } from './selectorLayout';
 
 export type JukeboxSceneProps = JukeboxCabinetProps & {
@@ -69,6 +71,28 @@ function ZonePad({ cx, cy, z, w, h, onEnter, onLeave }: {
   );
 }
 
+/** ?jbpart=interior|tonearm|record — isolation viewer: renders just that
+ *  GLB part (normalised, centred at y≈2) so orientation can be checked. */
+const PART = new URLSearchParams(location.search).get('jbpart');
+const PART_URLS: Record<string, string> = {
+  interior: '/jukebox/jukebox-interior.glb',
+  tonearm: '/jukebox/tonearm.glb',
+  record: '/jukebox/record.glb',
+};
+function PartView({ url }: { url: string }) {
+  const { obj } = usePart(url, { mode: 'center', scale: 2.5 });
+  return <primitive object={obj} position={[0, 2.2, 0]} />;
+}
+
+/** ?jbdebug — expose the three scene for live measurement probes. */
+function SceneProbe() {
+  const scene = useThree(s => s.scene);
+  if (new URLSearchParams(location.search).has('jbdebug')) {
+    (window as unknown as Record<string, unknown>).__jbscene = scene;
+  }
+  return null;
+}
+
 /** Everything inside the Canvas — owns the camera rig + zone intents. */
 function SceneParts(p: JukeboxSceneProps & {
   glb: boolean;
@@ -93,6 +117,7 @@ function SceneParts(p: JukeboxSceneProps & {
         onStart={() => cam.poke()}
         onChange={() => cam.poke()}
       />
+      <SceneProbe />
       <ambientLight intensity={0.35} />
       <directionalLight position={[5, 7, 6]} intensity={1.6} color="#fff2dd" />
       <directionalLight position={[-6, 5, -4]} intensity={0.7} color="#cfe0ff" />
@@ -106,8 +131,12 @@ function SceneParts(p: JukeboxSceneProps & {
 
       <GlbBoundary onError={() => p.setGlb(false)} fallback={<Cabinet {...p} beat={0} />}>
         <Suspense fallback={null}>
-          <GlbCabinet current={p.current} playing={p.playing} />
-          <Mechanism current={p.current} playing={p.playing} armOn={p.armOn} />
+          {PART && PART_URLS[PART]
+            ? <PartView url={PART_URLS[PART]} />
+            : <>
+                <GlbCabinet current={p.current} playing={p.playing} />
+                <Mechanism current={p.current} playing={p.playing} />
+              </>}
         </Suspense>
       </GlbBoundary>
 
@@ -159,7 +188,7 @@ export default function JukeboxScene(p: JukeboxSceneProps) {
       <Canvas
         dpr={[1, 2]}
         camera={{ position: [1.9, 2.3, 14.2], fov: 32 }}
-        gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
+        gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: DEBUG || !!PART }}
         style={{ position: 'absolute', inset: 0 }}
       >
         <SceneParts
