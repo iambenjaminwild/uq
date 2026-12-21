@@ -4622,7 +4622,7 @@ try {
   vapidKeys = webpush.generateVAPIDKeys();
   try { fs.writeFileSync(path.join(UQ_DATA_DIR, '.ultraqueue-vapid.json'), JSON.stringify(vapidKeys)); } catch { /* ro */ }
 }
-webpush.setVapidDetails('mailto:ultraqueue@localhost', vapidKeys.publicKey, vapidKeys.privateKey);
+webpush.setVapidDetails('mailto:hello@benjaminwild.co.uk', vapidKeys.publicKey, vapidKeys.privateKey);
 
 interface PushSub { endpoint: string; keys: { p256dh: string; auth: string }; name: string; }
 const pushSubs = new Map<string, PushSub>();

@@ -7,7 +7,7 @@ no charts, and no media — users point it at their own files. If you believe
 something in this repository (documentation, artwork, or default content)
 infringes your rights, email:
 
-**ben@enhancedmediagroup.co.uk** — subject line "UQ takedown"
+**hello@benjaminwild.co.uk** — subject line "UQ takedown"
 
 Include the repository path or URL of the material and the basis of your
 claim. Genuine notices are handled promptly — there is no interest in
