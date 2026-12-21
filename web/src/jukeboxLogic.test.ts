@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   JBX_BOX, JBX_HOT, JBX_MAX_ZOOM, JBX_ZONE_ORDER,
   jbxCamera, jbxDecade, jbxFmtTime, jbxMarqueeScroll, jbxMarqueeText,
-  JBX_PAGE, jbxPages, jbxClampPage, jbxRow, jbxCounter, jbxStripFont, jbxStripRect, jbxZoneAt, jbxZoneK,
+  JBX_PAGE, JBX_PAGE_3D, jbxPages, jbxClampPage, jbxRow, jbxCounter, jbxStripFont, jbxStripRect, jbxZoneAt, jbxZoneK,
 } from './jukeboxLogic';
 
 const items = Array.from({ length: 37 }, (_, i) => ({ id: `s${i}` }));
@@ -15,6 +15,16 @@ describe('jukebox paging', () => {
     expect(jbxRow(items, 0)).toHaveLength(10);
     expect(jbxRow(items, 3)).toHaveLength(7);
     expect(jbxRow(items, 3)[0].id).toBe('s30');
+  });
+  it('pages the 3D shelf into rows of twenty', () => {
+    const items24 = Array.from({ length: 24 }, (_, i) => ({ id: `s${i}` }));
+    expect(jbxPages(24, JBX_PAGE_3D)).toBe(2);
+    expect(jbxPages(37, JBX_PAGE_3D)).toBe(2);
+    expect(jbxRow(items24, 0, JBX_PAGE_3D)).toHaveLength(20);
+    expect(jbxRow(items24, 1, JBX_PAGE_3D)).toHaveLength(4);
+    expect(jbxRow(items24, 1, JBX_PAGE_3D)[0].id).toBe('s20');
+    expect(jbxClampPage(1, 24, JBX_PAGE_3D)).toBe(1);
+    expect(jbxClampPage(1, 12, JBX_PAGE_3D)).toBe(0);
   });
   it('clamps the page when the shelf shrinks', () => {
     expect(jbxClampPage(3, 37)).toBe(3);

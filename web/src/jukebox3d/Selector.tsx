@@ -1,14 +1,18 @@
 /**
- * Selector — the 10-strip selector bank, the red button column and the
- * page controls, sitting just proud of the selector panel. Positioned by
+ * Selector — the 20-strip selector bank (4 columns x 5 rows around the
+ * centre red-button column), the row indicator lamps and the page
+ * controls, sitting just proud of the selector panel. Positioned by
  * selectorLayout constants (GLB_SEL on the real model, SEL on the
  * procedural fallback). Keyboard/remote spatial nav lives here:
- * ArrowUp/Down ±1, ArrowLeft/Right ±5 across banks, Enter picks —
- * the gold focus ring only appears after keyboard use.
+ * ArrowUp/Down ±1, ArrowLeft/Right ±5 across columns — ArrowRight on the
+ * last column flips to the next page, ArrowLeft on the first to the
+ * previous — Enter picks. The centre buttons are indicator lamps: they
+ * glow on the hovered strip's row and the playing strip's row. The gold
+ * focus ring only appears after keyboard use.
  */
 import { useEffect, useRef, useState } from 'react';
 import Strip, { FitText } from './Strip';
-import { SEL, GLB_SEL, stripPos, glbStripPos } from './selectorLayout';
+import { SEL, GLB_SEL, SEL_ROWS, SEL_SLOTS, stripPos, glbStripPos, stripNav } from './selectorLayout';
 import type { Song } from '../api';
 
 type Props = {
@@ -28,24 +32,25 @@ export default function Selector(p: Props) {
   const L = p.glb ? GLB_SEL : SEL;
   const pos = p.glb ? glbStripPos : stripPos;
   const [focus, setFocus] = useState(-1);       // -1 = no keyboard focus ring
+  const [hoverRow, setHoverRow] = useState(-1); // row lit by pointer hover
   const focusRef = useRef(focus);
   focusRef.current = focus;
   const rowRef = useRef(p.rowSongs);
   rowRef.current = p.rowSongs;
+  const pageRef = useRef({ page: p.page, pages: p.pages });
+  pageRef.current = { page: p.page, pages: p.pages };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t.closest('input, textarea, select, [contenteditable]')) return;
       const f = focusRef.current;
-      const move = (d: number) => {
-        const n = Math.min(9, Math.max(0, (f < 0 ? (d > 0 ? 0 : 9) : f) + d));
-        setFocus(n); e.preventDefault();
-      };
-      if (e.key === 'ArrowDown') move(1);
-      else if (e.key === 'ArrowUp') move(-1);
-      else if (e.key === 'ArrowRight') move(5);
-      else if (e.key === 'ArrowLeft') move(-5);
+      if (e.key.startsWith('Arrow')) {
+        const nav = stripNav(f, e.key as 'ArrowUp', pageRef.current.page, pageRef.current.pages);
+        setFocus(nav.focus);
+        if (nav.pageDelta) p.onPage(nav.pageDelta as -1 | 1);
+        e.preventDefault();
+      }
       else if (e.key === 'Enter' && f >= 0) {
         const s = rowRef.current[f];
         if (s) { p.onPick(s); e.preventDefault(); }
@@ -53,9 +58,10 @@ export default function Selector(p: Props) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [p.onPick]);
+  }, [p.onPick, p.onPage]);
 
-  const songs = Array.from({ length: 10 }, (_, i) => p.rowSongs[i] ?? null);
+  const songs = Array.from({ length: SEL_SLOTS }, (_, i) => p.rowSongs[i] ?? null);
+  const playRow = songs.findIndex(s => s && p.current && s.id === p.current.id) % SEL_ROWS;
 
   return (
     <group
@@ -64,30 +70,28 @@ export default function Selector(p: Props) {
     >
       {songs.map((song, i) => (
         <Strip
-          key={i} i={i} song={song}
+          key={i} i={i} num={p.page * SEL_SLOTS + i + 1} song={song}
           selected={!!song && !!p.current && song.id === p.current.id}
           focused={focus === i}
           zoomed={p.zoomed}
           pos={pos(i)} w={L.colW} h={L.rowH}
           onPick={p.onPick}
-          onHover={s => { setFocus(-1); p.onHover(s); }}
+          onHover={s => { setFocus(-1); setHoverRow(s ? i % SEL_ROWS : -1); p.onHover(s); }}
           onFocusStrip={setFocus}
         />
       ))}
 
-      {/* red button column between the banks — picks the strip across */}
-      {Array.from({ length: 5 }, (_, r) => (
+      {/* indicator lamps down the centre column — one per row; lit while
+          a strip in that row is hovered or playing */}
+      {Array.from({ length: SEL_ROWS }, (_, r) => (
         <group key={r} position={[0, (2 - r) * (L.rowH + L.rowGap), 0]}>
-          <mesh
-            rotation-x={Math.PI / 2}
-            onClick={e => {
-              e.stopPropagation();
-              const s = songs[focusRef.current >= 5 ? r + 5 : r];
-              if (s) p.onPick(s);
-            }}
-          >
-            <cylinderGeometry args={[0.034, 0.04, 0.024, 16]} />
-            <meshPhysicalMaterial color="#c3161c" roughness={0.3} clearcoat={0.8} />
+          <mesh rotation-x={Math.PI / 2}>
+            <cylinderGeometry args={[0.026, 0.03, 0.02, 16]} />
+            <meshStandardMaterial
+              color={r === hoverRow || r === playRow ? '#ff4d4d' : '#7a1418'}
+              emissive="#ff2d2d" emissiveIntensity={r === hoverRow || r === playRow ? 1.4 : 0}
+              roughness={0.3}
+            />
           </mesh>
         </group>
       ))}
