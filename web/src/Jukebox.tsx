@@ -237,6 +237,8 @@ export default function Jukebox({ songs, onExit }: Props) {
       else if (e.key === 'n' || e.key === 'N') advance();
       else if (e.key === 'p' || e.key === 'P') prev();
       else if (e.key === 's' || e.key === 'S') setShuffle(v => !v);
+      else if (e.key === 'PageUp') { setPage(pg => jbxClampPage(pg - 1, shelf.length)); e.preventDefault(); }
+      else if (e.key === 'PageDown') { setPage(pg => jbxClampPage(pg + 1, shelf.length)); e.preventDefault(); }
       else if (e.key === '/') { setCatalogueOpen(true); requestAnimationFrame(() => searchRef.current?.focus()); e.preventDefault(); }
     };
     window.addEventListener('keydown', onKey);
@@ -378,6 +380,17 @@ export default function Jukebox({ songs, onExit }: Props) {
           onReject={reject}
           onPage={d => setPage(pg => jbxClampPage(pg + d, shelf.length))}
         />
+        {!CSS_CABINET && (
+          <div className="jbp-pager-ext">
+            <button type="button" onClick={() => setPage(pg => jbxClampPage(pg - 1, shelf.length))} disabled={safePage <= 0} aria-label="Previous page of records">
+              <i className="bi bi-chevron-left" aria-hidden="true" />
+            </button>
+            <span>PAGE {safePage + 1} / {pages}</span>
+            <button type="button" onClick={() => setPage(pg => jbxClampPage(pg + 1, shelf.length))} disabled={safePage >= pages - 1} aria-label="Next page of records">
+              <i className="bi bi-chevron-right" aria-hidden="true" />
+            </button>
+          </div>
+        )}
         <div className="jb3-hint">Pick a strip on the selector — or drag a sleeve from the catalogue</div>
       </section>
 

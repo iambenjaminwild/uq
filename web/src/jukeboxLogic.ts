@@ -33,8 +33,13 @@ export type JbxRect = { x: number; y: number; w: number; h: number };
  * Re-tune after swapping web/public/jukebox/cabinet.webp: open with ?jbdebug=1.
  */
 export const JBX_HOT = {
-  /** live scene rendered behind the punched dome window */
-  scene:   { x: 26.9, y: 16.7, w: 46.2, h: 17.1 } satisfies JbxRect,
+  /** window plate: the 4:3 close-up image inside .jbp-scene, % of artwork.
+      Fits so the plate's glass interior covers the punched hole. */
+  plate:   { x: 19.5, y: 8.4, w: 61.1 },
+  /** live record on the plate's baked record, % of the plate box */
+  record:  { x: 27.8, y: 59.3, w: 43.9, h: 17.7 } satisfies JbxRect,
+  /** cover label diameter as a fraction of the record width (baked label ~35%) */
+  labelScale: 0.35,
   /** two strip columns, five rows each; rows step down from rowTop */
   stripCols: [ { x: 30.9, w: 15.1 }, { x: 52.9, w: 15.9 } ],
   rowTop: 35.7, rowH: 2.0, rowStep: 2.26,
@@ -46,8 +51,8 @@ export const JBX_HOT = {
   coin:    { x: 28.5, y: 49.0, w: 10.0, h: 4.8 } satisfies JbxRect,
   /** right chrome plate — the REJECT button */
   reject:  { x: 61.6, y: 49.3, w: 10.4, h: 3.9 } satisfies JbxRect,
-  /** chrome band under the display — page control */
-  pager:   { x: 40.0, y: 54.7, w: 20.0, h: 2.4 } satisfies JbxRect,
+  /* NOTE: the pager is NOT here — it renders unscaled in the stage
+     (.jbp-pager-ext), above the hint line. */
 } as const;
 
 /** Strip rect for row-strip i: 0-4 left column top-down, 5-9 right column. */
@@ -55,4 +60,10 @@ export const jbxStripRect = (i: number): JbxRect => {
   const col = i < 5 ? 0 : 1;
   const c = JBX_HOT.stripCols[col];
   return { x: c.x, y: JBX_HOT.rowTop + (i % 5) * JBX_HOT.rowStep, w: c.w, h: JBX_HOT.rowH };
+};
+
+/** Marquee line: hovered strip wins, else the current song, else the idle prompt. */
+export const jbxMarqueeText = (current: { artist: string; title: string } | null, hovered: { artist: string; title: string } | null): string => {
+  const s = hovered ?? current;
+  return s ? `${s.artist} — ${s.title}` : 'SELECT YOUR TUNE';
 };

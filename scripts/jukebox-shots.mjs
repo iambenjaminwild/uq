@@ -121,16 +121,12 @@ async function main() {
       await sleep(900);
       await shot(tv, `jukebox-idle-${tag}.png`);
 
-      if (w === 1920) {
-        await tv.goto(`${BASE}/?jbdebug=1#stage`);
-        await tv.waitForSelector('.stage-menu-card', { timeout: 20000 });
-        await tv.click('.stage-menu-card.jukebox');
-        await tv.waitForSelector('.jbp-fit', { timeout: 10000 });
-        await sleep(900);
-        await shot(tv, `jukebox-debug-${tag}.png`);
-      }
-
       // pick strip 2 on the selector → arm swings, vinyl drops + spins
+      // hover a strip → marquee shows "Artist — Title" for it
+      await tv.hover('.jbp-strip:not(.empty) >> nth=4');
+      await sleep(400);
+      await shot(tv, `jukebox-hover-${tag}.png`);
+
       await tv.click('.jbp-strip:not(.empty), .jbx-strip:not(.empty) >> nth=2');
       await sleep(2200);
       await shot(tv, `jukebox-playing-${tag}.png`);
@@ -142,6 +138,16 @@ async function main() {
       await tv.fill('.jb3-search', 'queen');
       await sleep(400);
       await shot(tv, `jukebox-search-${tag}.png`);
+
+      // debug last — ?jbdebug=1 changes the URL/class for the rest of the page session
+      if (w === 1920) {
+        await tv.goto(`${BASE}/?jbdebug=1#stage`);
+        await tv.waitForSelector('.stage-menu-card', { timeout: 20000 });
+        await tv.click('.stage-menu-card.jukebox');
+        await tv.waitForSelector('.jbp-fit', { timeout: 10000 });
+        await sleep(900);
+        await shot(tv, `jukebox-debug-${tag}.png`);
+      }
       await tv.close();
     }
 

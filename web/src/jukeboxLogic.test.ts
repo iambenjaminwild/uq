@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { JBX_HOT, JBX_PAGE, jbxClampPage, jbxCounter, jbxDecade, jbxFmtTime, jbxPages, jbxRow, jbxStripRect } from './jukeboxLogic';
+import { JBX_HOT, JBX_PAGE, jbxClampPage, jbxCounter, jbxDecade, jbxFmtTime, jbxMarqueeText, jbxPages, jbxRow, jbxStripRect } from './jukeboxLogic';
 
 const items = Array.from({ length: 37 }, (_, i) => ({ id: `s${i}` }));
 
@@ -39,7 +39,7 @@ describe('jukebox display helpers', () => {
 });
 
 describe('photoreal cabinet hotspots', () => {
-  const rects = [JBX_HOT.scene, JBX_HOT.lcd, JBX_HOT.marquee, JBX_HOT.coin, JBX_HOT.reject, JBX_HOT.pager];
+  const rects = [JBX_HOT.record, JBX_HOT.lcd, JBX_HOT.marquee, JBX_HOT.coin, JBX_HOT.reject];
   it('keeps every overlay rect inside 0-100 percent', () => {
     for (const r of [...rects, ...Array.from({ length: JBX_PAGE }, (_, i) => jbxStripRect(i))]) {
       expect(r.x).toBeGreaterThanOrEqual(0);
@@ -60,5 +60,19 @@ describe('photoreal cabinet hotspots', () => {
         expect(overlap).toBe(false);
       }
     }
+  });
+});
+
+describe('marquee text', () => {
+  const cur = { artist: 'ABBA', title: 'Waterloo' };
+  const hov = { artist: 'Queen', title: 'Bohemian Rhapsody' };
+  it('shows the hovered strip, then the current song, then idle', () => {
+    expect(jbxMarqueeText(cur, hov)).toBe('Queen — Bohemian Rhapsody');
+    expect(jbxMarqueeText(cur, null)).toBe('ABBA — Waterloo');
+    expect(jbxMarqueeText(null, hov)).toBe('Queen — Bohemian Rhapsody');
+    expect(jbxMarqueeText(null, null)).toBe('SELECT YOUR TUNE');
+  });
+  it('keeps the pager out of the artwork box (unscaled in the stage)', () => {
+    expect('pager' in JBX_HOT).toBe(false);
   });
 });
