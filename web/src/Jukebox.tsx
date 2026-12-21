@@ -1,23 +1,41 @@
 /**
  * UQ Stage Jukebox — audio/queue/transport logic + layout shell.
- * The cabinet itself is presentational: web/src/JukeboxCabinet.tsx.
- * Catalogue drawer is a layout column on wide screens, a bottom sheet on narrow.
+ * The cabinet itself is presentational: web/src/jukebox3d/JukeboxScene.tsx
+ * (default, lazy-loaded), web/src/JukeboxPhoto.tsx (?jb2d=1 or WebGL
+ * fallback) or web/src/JukeboxCabinet.tsx (?jbcss=1).
+ * Catalogue drawer slides over the left of the stage.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { mediaUrl, type Song } from './api';
 import JukeboxCabinet from './JukeboxCabinet';
 import JukeboxPhoto from './JukeboxPhoto';
 import { jbxClampPage, jbxDecade, jbxFmtTime, jbxPages, jbxRow } from './jukeboxLogic';
+import { supportsWebGL } from './jukebox3d/webgl';
 
 type Props = { songs: Song[]; onExit: () => void };
 
-// ?jbcss=1 renders the CSS-only cabinet for one release; default is the photoreal artwork.
-const CSS_CABINET = new URLSearchParams(location.search).has('jbcss');
+// ?jbcss=1 renders the CSS-only cabinet, ?jb2d=1 the photo cabinet (one release);
+// default is the real-time 3D scene, falling back to the photo cabinet when
+// WebGL is unavailable or the chunk fails to load/render.
+const PARAMS = new URLSearchParams(location.search);
+const CSS_CABINET = PARAMS.has('jbcss');
+const USE_3D = !PARAMS.has('jb2d') && !CSS_CABINET;
+const Scene3D = USE_3D ? lazy(() => import('./jukebox3d/JukeboxScene')) : null;
+
+/** Catches a failed scene chunk or a WebGL init crash → the photo fallback renders. */
+class SceneBoundary extends Component<{ onFail: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(err: unknown) { console.warn('[jukebox] 3D scene failed, using 2D cabinet:', err); this.props.onFail(); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
 const FIT = CSS_CABINET ? { w: 520, h: 830, max: 1.4 } : { w: 520, h: 781, max: 1.4 };
 const VOL_KEY = 'uqJukeboxVol';
 
 export default function Jukebox({ songs, onExit }: Props) {
   const Cabinet = CSS_CABINET ? JukeboxCabinet : JukeboxPhoto;
+  const [glOk, setGlOk] = useState(() => USE_3D && supportsWebGL());
+  const use3d = USE_3D && glOk;
   const playable = useMemo(() => songs.filter(s => !!s.audio), [songs]);
   const [query, setQuery] = useState('');
   const [decade, setDecade] = useState<string | null>(null);
@@ -205,7 +223,7 @@ export default function Jukebox({ songs, onExit }: Props) {
     const ro = new ResizeObserver(layout);
     ro.observe(st);
     return () => ro.disconnect();
-  }, []);
+  }, [use3d]); // re-runs if the 3D scene fails and the 2D lens mounts late
 
   /* page resets when the shelf query/filters change; clamp when it shrinks */
   useEffect(() => { setPage(0); }, [query, decade, duetsOnly]);
@@ -286,7 +304,7 @@ export default function Jukebox({ songs, onExit }: Props) {
   };
 
   return (
-    <div className={`jb3-root${catalogueOpen ? ' sheet' : ''}`}>
+    <div className={`jb3-root${catalogueOpen ? ' open' : ''}${use3d ? ' gl' : ''}`}>
       <audio ref={audioRef} onEnded={advance} />
 
       {/* ---------- catalogue drawer (column on wide, sheet on narrow) ---------- */}
@@ -366,6 +384,30 @@ export default function Jukebox({ songs, onExit }: Props) {
           if (s) playSong(s);
         }}
       >
+        {use3d && Scene3D ? (
+          <SceneBoundary onFail={() => setGlOk(false)}>
+            <Suspense fallback={<div className="jb3-scene-load"><i className="bi bi-vinyl-fill" aria-hidden="true" /> Warming up the jukebox…</div>}>
+              <Scene3D
+                rowSongs={rowSongs}
+                current={current}
+                playing={playing}
+                spinning={spinning}
+                armOn={armOn}
+                page={safePage}
+                pages={pages}
+                counter={counter}
+                coinAir={coinAir}
+                onPick={playSong}
+                onCoin={dropCoin}
+                onReject={reject}
+                onPage={d => setPage(pg => jbxClampPage(pg + d, shelf.length))}
+                dragOver={dragOver}
+                catalogueOpen={catalogueOpen}
+              />
+            </Suspense>
+          </SceneBoundary>
+        ) : (
+        <>
         <div className="jb3-lens" ref={stageRef}>
           <Cabinet
             rowSongs={rowSongs}
@@ -400,6 +442,8 @@ export default function Jukebox({ songs, onExit }: Props) {
           <div className="jb3-zoomslot" ref={setZoomSlot} />
           <div className="jb3-hint">Pick a strip on the selector — or drag a sleeve from the catalogue</div>
         </div>
+        </>
+        )}
       </section>
 
       {/* ---------- right panel ---------- */}
@@ -481,6 +525,17 @@ export default function Jukebox({ songs, onExit }: Props) {
           </div>
         )}
 
+        {use3d && (
+          <div className="jbp-pager-ext jb3-panel-pager">
+            <button type="button" onClick={() => setPage(pg => jbxClampPage(pg - 1, shelf.length))} disabled={safePage <= 0} aria-label="Previous page of records">
+              <i className="bi bi-chevron-left" aria-hidden="true" />
+            </button>
+            <span>PAGE {safePage + 1} / {pages}</span>
+            <button type="button" onClick={() => setPage(pg => jbxClampPage(pg + 1, shelf.length))} disabled={safePage >= pages - 1} aria-label="Next page of records">
+              <i className="bi bi-chevron-right" aria-hidden="true" />
+            </button>
+          </div>
+        )}
         <button type="button" className="jb3-chip jb3-catalogue-btn" onClick={() => setCatalogueOpen(o => !o)} aria-expanded={catalogueOpen}>
           <i className="bi bi-collection-fill" /> {catalogueOpen ? 'Hide the catalogue' : `Browse the catalogue (${playable.length})`}
         </button>
