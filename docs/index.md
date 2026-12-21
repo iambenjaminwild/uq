@@ -60,7 +60,7 @@ Think Jackbox-style onboarding for your karaoke nights.
   or USB mics; no desktop USDX installation required.
 - **Stock UltraStar Deluxe** — works out of the box with UQ's library, queue,
   voting, playlists, Store, YouTube importer & profiles. Download stock USDX
-  from the [landing page](https://iambenjaminwild.github.io/uq/#usdx-download).
+  from the [landing page](https://ultraqueue.benjaminwild.co.uk/#usdx-download).
 - **Patched UltraStar Deluxe** — pre-built Windows, macOS (Apple Silicon &
   Intel), and Linux AppImage binaries with `usdx-bridge.patch` pre-applied are
   attached to every UQ GitHub Release (or compile it yourself from

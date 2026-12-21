@@ -10,7 +10,7 @@ You don't have to compile UltraStar Deluxe yourself unless you want to:
   are attached to every
   [UltraQueue GitHub Release](https://github.com/iambenjaminwild/uq/releases/latest)
   and linked directly on the
-  [landing page](https://iambenjaminwild.github.io/uq/#usdx-download).
+  [landing page](https://ultraqueue.benjaminwild.co.uk/#usdx-download).
 - **Without Patch (stock USDX v2026.12.0)** — Download official unmodified
   builds from the
   [upstream UltraStar Deluxe releases](https://github.com/UltraStar-Deluxe/USDX/releases/tag/v2026.12.0)

@@ -8,8 +8,8 @@
 </p>
 
 <p align="center">
-  <a href="https://iambenjaminwild.github.io/uq/"><b>Website</b></a> ·
-  <a href="https://iambenjaminwild.github.io/uq/docs/"><b>Documentation</b></a> ·
+  <a href="https://ultraqueue.benjaminwild.co.uk/"><b>Website</b></a> ·
+  <a href="https://ultraqueue.benjaminwild.co.uk/docs/"><b>Documentation</b></a> ·
   <a href="https://github.com/iambenjaminwild/uq/releases"><b>Releases</b></a>
 </p>
 
@@ -33,7 +33,7 @@
 
 UltraQueue (UQ) runs next to USDX — on a NAS, a home server or the karaoke PC — and serves a web app that
 guests open on their phones. It reads the same `songs` and `playlists` folders USDX uses, so everything you
-do in UQ shows up in the game. Full guides live on the [documentation site](https://iambenjaminwild.github.io/uq/docs/).
+do in UQ shows up in the game. Full guides live on the [documentation site](https://ultraqueue.benjaminwild.co.uk/docs/).
 
 ### UQ Stage (Built-in Jackbox Karaoke Engine)
 
@@ -111,7 +111,7 @@ do in UQ shows up in the game. Full guides live on the [documentation site](http
 - Optional **automatic** audio / background / video fetching (Settings → Library & backup).
 
 ### Download UltraStar Deluxe (With or Without Patch)
-- Grab ready-to-run **Patched USDX v2026.12.0** (Windows Installer, Windows Portable, macOS Apple Silicon/Intel, Linux AppImage — built automatically via GitHub Actions with `usdx-bridge.patch` included) or **Stock USDX** directly from the [website download section](https://iambenjaminwild.github.io/uq/#usdx-download) or [GitHub Releases](https://github.com/iambenjaminwild/uq/releases/latest).
+- Grab ready-to-run **Patched USDX v2026.12.0** (Windows Installer, Windows Portable, macOS Apple Silicon/Intel, Linux AppImage — built automatically via GitHub Actions with `usdx-bridge.patch` included) or **Stock USDX** directly from the [website download section](https://ultraqueue.benjaminwild.co.uk/#usdx-download) or [GitHub Releases](https://github.com/iambenjaminwild/uq/releases/latest).
 
 ### Everything else
 - Installable **PWA** with iOS splash screens and a home-screen prompt, plus a companion Android APK on Releases.
