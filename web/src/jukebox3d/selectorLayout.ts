@@ -37,3 +37,24 @@ export function fitDistance(w: number, h: number, fovDeg: number, aspect: number
     (h / fill) / (2 * Math.tan(vfov / 2)),
   );
 }
+
+/**
+ * Overlay rects measured on the normalised GLB cabinet (~2.6w × 4.45h ×
+ * 2.7d, centred on xz — front face z ≈ 1.30; the strip pockets sit just
+ * proud at z ≈ 1.33). `SEL` above targets the procedural cabinet instead.
+ */
+export const GLB_SEL = {
+  cx: 0, cy: 2.86, z: 1.33,
+  colW: 0.42, rowH: 0.082, rowGap: 0.012, midGap: 0.15,
+  width: 1.06, height: 0.5,
+} as const;
+
+export const GLB_DISP = { cx: 0, cy: 2.32, z: 1.33, width: 1.15, height: 0.22 } as const;
+export const GLB_WIN = { cx: 0, cy: 3.75, z: 1.1, width: 1.5, height: 1.1 } as const;
+export const GLB_SPK = { cx: 0, cy: 1.35, z: 1.2, width: 1.7, height: 1.5 } as const;
+
+export function glbStripPos(i: number): [number, number, number] {
+  const col = i >= 5 ? 1 : -1;
+  const row = i % 5;
+  return [col * (GLB_SEL.midGap / 2 + GLB_SEL.colW / 2), (2 - row) * (GLB_SEL.rowH + GLB_SEL.rowGap), 0];
+}

@@ -1,15 +1,21 @@
 /**
  * JukeboxScene — the real-time 3D jukebox stage (lazy-loaded chunk).
- * Full-bleed canvas: procedural cabinet, warm studio floor, key/rim lights
- * and an image-free environment. Props mirror JukeboxCabinet/JukeboxPhoto —
- * all audio/queue/transport logic stays in Jukebox.tsx.
+ * Full-bleed canvas: the GLB cabinet (or procedural fallback), troika-text
+ * selector strips, live displays, zone camera via drei CameraControls.
+ * All audio/queue/transport logic stays in Jukebox.tsx; props mirror the
+ * cabinet interface.
  */
-import { Component, Suspense, type ReactNode } from 'react';
+import { Component, Suspense, useRef, useState, type ReactNode } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { ContactShadows, Environment, Lightformer } from '@react-three/drei';
+import { CameraControls, ContactShadows, Environment, Lightformer } from '@react-three/drei';
 import type { JukeboxCabinetProps } from '../JukeboxCabinet';
+import type { Song } from '../api';
 import Cabinet from './Cabinet';
 import GlbCabinet from './GlbCabinet';
+import Selector from './Selector';
+import Displays from './Displays';
+import { useJukeboxCamera, type ZoneName } from './useJukeboxCamera';
+import { GLB_SEL, GLB_DISP, GLB_WIN, GLB_SPK, SEL } from './selectorLayout';
 
 export type JukeboxSceneProps = JukeboxCabinetProps & {
   /** catalogue drawer is open — the camera shifts so the cabinet stays centred in the free area */
@@ -17,47 +23,137 @@ export type JukeboxSceneProps = JukeboxCabinetProps & {
 };
 
 /** Missing/corrupt GLB (or a decoder failure) → the procedural cabinet renders instead. */
-class GlbBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+class GlbBoundary extends Component<{
+  fallback: ReactNode; onError: () => void; children: ReactNode;
+}, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch(err: unknown) { console.warn('[jukebox] GLB failed, using procedural cabinet:', err); }
+  componentDidCatch(err: unknown) {
+    console.warn('[jukebox] GLB failed, using procedural cabinet:', err);
+    this.props.onError();
+  }
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
-export default function JukeboxScene(p: JukeboxSceneProps) {
+/** Invisible hover hitbox for a camera zone. */
+function ZonePad({ cx, cy, z, w, h, onEnter, onLeave }: {
+  cx: number; cy: number; z: number; w: number; h: number;
+  onEnter: () => void; onLeave: () => void;
+}) {
   return (
-    <Canvas
-      dpr={[1, 2]}
-      camera={{ position: [1.9, 2.3, 14.2], fov: 32 }}
-      gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
-      style={{ position: 'absolute', inset: 0 }}
-    >
-        {/* lights: warm key, cool rim, soft fill */}
-        <ambientLight intensity={0.35} />
-        <directionalLight position={[5, 7, 6]} intensity={1.6} color="#fff2dd" />
-        <directionalLight position={[-6, 5, -4]} intensity={0.7} color="#cfe0ff" />
-        <directionalLight position={[0, 3, 7]} intensity={0.35} color="#ffe8c8" />
+    <mesh position={[cx, cy, z + 0.06]} onPointerOver={e => { e.stopPropagation(); onEnter(); }} onPointerOut={onLeave}>
+      <planeGeometry args={[w, h]} />
+      <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+    </mesh>
+  );
+}
 
-        {/* procedural studio HDRI for the chrome/lacquer */}
-        <Environment resolution={256}>
-          <Lightformer intensity={3} position={[0, 6, -8]} scale={[12, 8, 1]} color="#fff4e0" />
-          <Lightformer intensity={1.4} position={[-7, 3, 4]} rotation-y={Math.PI / 3} scale={[4, 8, 1]} color="#ffd9b0" />
-          <Lightformer intensity={0.9} position={[7, 4, 3]} rotation-y={-Math.PI / 3} scale={[3, 7, 1]} color="#d5e4ff" />
-          <Lightformer intensity={0.5} position={[0, -2, 6]} scale={[10, 4, 1]} color="#e8d8c0" />
-        </Environment>
+/** Everything inside the Canvas — owns the camera rig + zone intents. */
+function SceneParts(p: JukeboxSceneProps & {
+  glb: boolean;
+  zone: ZoneName;
+  hoverSong: Song | null;
+  controls: React.RefObject<CameraControls | null>;
+  setZone: (z: ZoneName) => void;
+  setHoverSong: (s: Song | null) => void;
+  setGlb: (v: boolean) => void;
+}) {
+  const cam = useJukeboxCamera({
+    controls: p.controls, glb: p.glb, current: p.current, catalogueOpen: p.catalogueOpen,
+    onZone: p.setZone,
+  });
+  const sel = p.glb ? GLB_SEL : SEL;
+  return (
+    <>
+      <CameraControls
+        ref={p.controls}
+        makeDefault
+        smoothTime={0.55}
+        onStart={() => cam.poke()}
+        onChange={() => cam.poke()}
+      />
+      <ambientLight intensity={0.35} />
+      <directionalLight position={[5, 7, 6]} intensity={1.6} color="#fff2dd" />
+      <directionalLight position={[-6, 5, -4]} intensity={0.7} color="#cfe0ff" />
+      <directionalLight position={[0, 3, 7]} intensity={0.35} color="#ffe8c8" />
+      <Environment resolution={256}>
+        <Lightformer intensity={3} position={[0, 6, -8]} scale={[12, 8, 1]} color="#fff4e0" />
+        <Lightformer intensity={1.4} position={[-7, 3, 4]} rotation-y={Math.PI / 3} scale={[4, 8, 1]} color="#ffd9b0" />
+        <Lightformer intensity={0.9} position={[7, 4, 3]} rotation-y={-Math.PI / 3} scale={[3, 7, 1]} color="#d5e4ff" />
+        <Lightformer intensity={0.5} position={[0, -2, 6]} scale={[10, 4, 1]} color="#e8d8c0" />
+      </Environment>
 
-        <GlbBoundary fallback={<Cabinet {...p} beat={0} />}>
-          <Suspense fallback={null}>
-            <GlbCabinet current={p.current} playing={p.playing} />
-          </Suspense>
-        </GlbBoundary>
+      <GlbBoundary onError={() => p.setGlb(false)} fallback={<Cabinet {...p} beat={0} />}>
+        <Suspense fallback={null}>
+          <GlbCabinet current={p.current} playing={p.playing} />
+        </Suspense>
+      </GlbBoundary>
 
-        {/* warm studio floor: soft contact shadow, faint sheen */}
-        <ContactShadows position={[0, -0.005, 0]} opacity={0.42} scale={10} blur={2.6} far={5} resolution={512} color="#3a2010" />
-        <mesh position={[0, -0.012, 0]} rotation-x={-Math.PI / 2}>
-          <circleGeometry args={[9, 48]} />
-          <meshStandardMaterial color="#ece4d4" roughness={0.55} metalness={0.05} />
-        </mesh>
+      <Selector
+        rowSongs={p.rowSongs} current={p.current}
+        page={p.page} pages={p.pages} glb={p.glb}
+        zoomed={p.zone === 'selector'}
+        onPick={s => { cam.poke(); p.onPick(s); }}
+        onHover={s => { p.setHoverSong(s); cam.intent(s ? 'selector' : null); }}
+        onPage={d => { cam.poke(); p.onPage(d); }}
+        onZoneEnter={() => cam.intent('selector')}
+        onZoneLeave={() => cam.intent(null)}
+      />
+      <Displays
+        counter={p.counter} hoverSong={p.hoverSong} current={p.current}
+        playing={p.playing} coinAir={p.coinAir} glb={p.glb}
+        onCoin={() => { cam.poke(); p.onCoin(); }}
+        onReject={() => { cam.poke(); p.onReject(); }}
+      />
+
+      {/* hover pads for the window / speaker / display zones */}
+      <ZonePad cx={sel.cx} cy={sel.cy} z={sel.z} w={sel.width} h={sel.height}
+        onEnter={() => cam.intent('selector')} onLeave={() => cam.intent(null)} />
+      <ZonePad cx={GLB_DISP.cx} cy={GLB_DISP.cy} z={GLB_DISP.z} w={GLB_DISP.width} h={GLB_DISP.height}
+        onEnter={() => cam.intent('display')} onLeave={() => cam.intent(null)} />
+      <ZonePad cx={GLB_WIN.cx} cy={GLB_WIN.cy} z={GLB_WIN.z} w={GLB_WIN.width} h={GLB_WIN.height}
+        onEnter={() => cam.intent('window')} onLeave={() => cam.intent(null)} />
+      <ZonePad cx={GLB_SPK.cx} cy={GLB_SPK.cy} z={GLB_SPK.z} w={GLB_SPK.width} h={GLB_SPK.height}
+        onEnter={() => cam.intent('speaker')} onLeave={() => cam.intent(null)} />
+
+      <ContactShadows position={[0, -0.005, 0]} opacity={0.42} scale={10} blur={2.6} far={5} resolution={512} color="#3a2010" />
+      <mesh position={[0, -0.012, 0]} rotation-x={-Math.PI / 2}>
+        <circleGeometry args={[9, 48]} />
+        <meshStandardMaterial color="#ece4d4" roughness={0.55} metalness={0.05} />
+      </mesh>
+    </>
+  );
+}
+
+export default function JukeboxScene(p: JukeboxSceneProps) {
+  const [glb, setGlb] = useState(true);
+  const [zone, setZone] = useState<ZoneName>('full');
+  const [hoverSong, setHoverSong] = useState<Song | null>(null);
+  const controls = useRef<CameraControls | null>(null);
+
+  return (
+    <>
+      <Canvas
+        dpr={[1, 2]}
+        camera={{ position: [1.9, 2.3, 14.2], fov: 32 }}
+        gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
+        style={{ position: 'absolute', inset: 0 }}
+      >
+        <SceneParts
+          {...p} glb={glb} zone={zone} hoverSong={hoverSong}
+          controls={controls} setZone={setZone} setHoverSong={setHoverSong} setGlb={setGlb}
+        />
       </Canvas>
+      {/* accessibility mirror: real buttons for screen readers */}
+      <ul className="j3d-a11y" aria-label="Selector strips">
+        {p.rowSongs.map((s, i) => s && (
+          <li key={s.id}>
+            <button type="button" onClick={() => p.onPick(s)} onFocus={() => setZone('selector')}>
+              {i + 1}. {s.title} by {s.artist}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
