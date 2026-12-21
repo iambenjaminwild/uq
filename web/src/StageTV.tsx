@@ -2656,13 +2656,21 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 <span /><span /><span /><span /><span /><span /><span />
               </div>
               {(() => {
-                let best = 0; let bestBy = '';
-                for (const h of songHistory.values()) if (h.best > best) { best = h.best; bestBy = h.bestBy; }
-                return best > 0 ? (
+                const top = [...songHistory.values()]
+                  .filter(h => h.best > 0)
+                  .sort((a, b) => b.best - a.best)
+                  .slice(0, 3);
+                return top.length ? (
                   <div className="stage-menu-hof">
                     <span className="stage-eyebrow">HALL OF FAME</span>
-                    <strong>{best.toLocaleString()}</strong>
-                    <span className="muted">{bestBy} holds the top score</span>
+                    <div className="stage-menu-hof-list">
+                      {top.map((h, i) => (
+                        <div key={i} className="stage-menu-hof-row">
+                          <strong>{h.best.toLocaleString()}</strong>
+                          <span className="muted">{h.bestBy}</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 ) : (
                   <div className="stage-menu-hof">
