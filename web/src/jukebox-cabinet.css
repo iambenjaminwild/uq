@@ -2,7 +2,9 @@
 /* Design space: .jbx-fit is a fixed 520x830 box, scaled by --s from .jb3-stage's ResizeObserver. */
 
 .jb3-root {
-  position: fixed; inset: 0; z-index: 30; display: flex; overflow: hidden;
+  position: fixed; inset: 0; z-index: 30; overflow: hidden;
+  display: grid; grid-template-columns: auto minmax(0, 800px) minmax(320px, 420px);
+  justify-content: center;
   background: radial-gradient(110% 90% at 42% 34%, #ffffff 0%, #f2ede4 62%, #e7dfd2 100%);
   color: #2a1a12;
 }
@@ -226,7 +228,7 @@
 .jbx-foot.l { left: 74px; } .jbx-foot.r { right: 74px; }
 
 /* ---------- right panel (light) ---------- */
-.jb3-panel { flex: 0 0 auto; width: 420px; max-width: 44vw; display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 32px 40px 32px 8px; overflow-y: auto; }
+.jb3-panel { min-width: 0; margin-left: 48px; display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 32px 0 32px; overflow-y: auto; }
 .jb3-brand { margin: 0; font-size: 11px; letter-spacing: .24em; color: #b08d5f; }
 .jb3-heading { margin: 0; font-size: clamp(30px, 3.6vw, 50px); font-weight: 900; font-style: italic; letter-spacing: -.02em; color: #2a1a12; }
 .jb3-heading em { font-style: normal; color: #c8382b; }
@@ -268,7 +270,7 @@
   background: rgba(255,252,246,.96); border-right: 1px solid transparent;
   transition: width .25s ease; visibility: hidden;
 }
-.jb3-drawer.open { width: clamp(360px, 30vw, 520px); visibility: visible; border-right-color: #e8dcc4; box-shadow: 8px 0 40px rgba(90,60,30,.1); }
+.jb3-drawer.open { width: clamp(360px, 30vw, 520px); margin-right: 48px; visibility: visible; border-right-color: #e8dcc4; box-shadow: 8px 0 40px rgba(90,60,30,.1); }
 .jb3-drawer-head { padding: 14px 14px 8px; display: flex; flex-direction: column; gap: 8px; color: #2a1a12; position: sticky; top: 0; background: rgba(255,252,246,.98); z-index: 2; flex-shrink: 0; }
 .jb3-drawer-sub { font-size: 12px; color: #8a7460; }
 .jb3-search { padding: 9px 12px; border-radius: 10px; font-size: .9rem; border: 1.5px solid #e2d4bc; background: #fff; color: #2a1a12; outline: none; }
@@ -320,9 +322,9 @@
   .jb3-drawer-head::before { content: ''; display: block; width: 44px; height: 4px; border-radius: 2px; background: #d8c8ab; margin: 0 auto 4px; }
 }
 @media (max-width: 980px) {
-  .jb3-root { flex-direction: column; }
+  .jb3-root { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1.5fr) auto; }
   .jb3-stage { flex: 1.5; min-height: 0; }
-  .jb3-panel { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; width: 100%; max-width: none; padding: 10px 20px 14px; gap: 10px; }
+  .jb3-panel { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; margin-left: 0; padding: 10px 20px 14px; gap: 10px; }
   .jb3-lede, .jb3-brand { display: none; }
   .jb3-heading { font-size: 24px; }
   .jb3-card { flex: 1; min-width: 250px; }

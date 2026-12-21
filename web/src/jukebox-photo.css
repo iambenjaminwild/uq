@@ -1,7 +1,8 @@
 /* ================= UQ Stage Jukebox (photoreal cabinet) ================= */
 /* .jbp-fit is a 520x781 design-space box (same aspect as the 1200x1802
-   artwork), scaled by --s from .jb3-stage's ResizeObserver. All overlays
-   are positioned in % of the box — see HOT in JukeboxPhoto.tsx. */
+   artwork), scaled by --s from .jb3-stage's ResizeObserver. Overlays are %
+   of the box — see JBX_HOT in jukeboxLogic.ts. The pager is NOT in the
+   scaled box: .jbp-pager-ext lives in .jb3-stage at real size. */
 
 .jbp-fit {
   position: absolute; left: 50%; top: 50%; width: 520px; height: 781px;
@@ -16,72 +17,61 @@
   background: radial-gradient(closest-side, rgba(50,30,15,.4), transparent);
 }
 
-/* ---------- live scene behind the punched window ---------- */
+/* ---------- window plates behind the punched glass ---------- */
 .jbp-scene {
-  overflow: hidden;
-  border-radius: 999px 999px 0 0;
-  background:
-    radial-gradient(120% 90% at 50% 8%, rgba(255,214,140,.55), transparent 55%),
-    linear-gradient(180deg, #b56a1e 0%, #d98f33 42%, #7a3d10 100%);
+  inset: 0; overflow: hidden;
+  -webkit-mask-image: url('/jukebox/window-mask.png'); mask-image: url('/jukebox/window-mask.png');
+  -webkit-mask-size: 100% 100%; mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
 }
-/* spinning vinyl on the platter */
-.jbp-platter { position: absolute; left: 50%; top: 62%; width: 46%; aspect-ratio: 1/0.42; transform: translate(-50%, -50%); }
-.jbp-platter::before {
-  content: ""; position: absolute; inset: -6%;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, #e8c06a, #a97a2e 70%, #6e4a14);
-  box-shadow: 0 3px 8px rgba(0,0,0,.45);
-}
-.jbp-drop { position: absolute; inset: 0; }
-.jbp-drop:not(.idle) { animation: jbpDrop .8s cubic-bezier(.2,.7,.3,1) both; }
-@keyframes jbpDrop {
-  from { transform: translateY(-190%) scale(.5); opacity: 0; }
-  to { transform: translateY(0) scale(1); opacity: 1; }
-}
-.jbp-vinyl {
+.jbp-plate { position: absolute; }
+.jbp-plate img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.jbp-plate.play { opacity: 0; transition: opacity .7s ease; }
+.jbp-plate.play.on { opacity: 1; }
+
+/* live record over the plate's baked record: circle inside a scaleY(.26)
+   wrapper so the spin never wobbles */
+.jbp-record { position: absolute; overflow: hidden; }
+.jbp-record-flat { position: absolute; left: 0; top: 50%; width: 100%; aspect-ratio: 1; }
+.jbp-disc {
   position: absolute; inset: 0; border-radius: 50%;
   background:
-    radial-gradient(circle at 50% 50%, transparent 0 16%, rgba(255,255,255,.06) 16.5%, transparent 17%),
-    repeating-radial-gradient(circle at 50% 50%, #111 0 1px, #1e1e1e 1px 2px);
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), 0 2px 6px rgba(0,0,0,.5);
+    radial-gradient(circle, transparent 34%, rgba(0,0,0,.5) 100%),
+    repeating-radial-gradient(circle, #191410 0 1.6%, #241c14 1.6% 3.2%);
 }
-.jbp-vinyl.spin .jbp-vinyl-label { animation: jbpSpin 1.8s linear infinite; }
-@keyframes jbpSpin { from { transform: translate(-50%, -50%) rotate(0); } to { transform: translate(-50%, -50%) rotate(360deg); } }
-.jbp-vinyl-label {
-  position: absolute; left: 50%; top: 50%; width: 34%; aspect-ratio: 1;
+.jbp-disc::before { /* faint rotating highlight across the grooves */
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(from 30deg,
+    transparent 0deg, rgba(255,255,255,.22) 24deg, transparent 60deg,
+    transparent 180deg, rgba(255,255,255,.14) 205deg, transparent 245deg);
+}
+.jbp-disc.spin { animation: jbpSpin 1.8s linear infinite; }
+@keyframes jbpSpin { to { transform: rotate(360deg); } }
+.jbp-disc-label {
+  position: absolute; left: 50%; top: 50%; width: 35%; aspect-ratio: 1;
   transform: translate(-50%, -50%);
   border-radius: 50%; background: #ffd94a center/cover;
   box-shadow: inset 0 0 0 1px rgba(0,0,0,.35);
+  opacity: 0;
 }
-.jbp-vinyl-label::after {
-  content: ""; position: absolute; left: 50%; top: 50%; width: 14%; aspect-ratio: 1;
+.jbp-disc.lit .jbp-disc-label { animation: jbpLabel .5s ease-out both; }
+@keyframes jbpLabel {
+  from { transform: translate(-50%, -50%) scale(.75); opacity: 0; }
+  to { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+}
+.jbp-disc-label::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 12%; aspect-ratio: 1;
   transform: translate(-50%, -50%); border-radius: 50%;
   background: radial-gradient(circle, #f4f6f8 30%, #7c828a);
-}
-/* tonearm */
-.jbp-arm {
-  position: absolute; right: 6%; top: 30%; width: 26%; height: 34%;
-  transform-origin: 88% 14%;
-  transform: rotate(-38deg);
-  transition: transform .7s ease;
-}
-.jbp-arm.on { transform: rotate(0deg); }
-.jbp-arm i {
-  position: absolute; right: 12%; top: 12%; width: 62%; height: 9%;
-  border-radius: 4px;
-  background: linear-gradient(180deg, #f4f6f8, #aab0b8 55%, #7c828a);
-  box-shadow: 0 2px 4px rgba(0,0,0,.4);
-  transform: rotate(38deg); transform-origin: right center;
-}
-.jbp-arm::after {
-  content: ""; position: absolute; right: 0; top: 0; width: 26%; aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #f4f6f8, #7c828a 75%);
-  box-shadow: 0 2px 5px rgba(0,0,0,.5);
 }
 
 /* ---------- the artwork ---------- */
 .jbp-art { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.jbp-fit.playing .jbp-art { animation: jbpGlow 2.4s ease-in-out infinite alternate; }
+@keyframes jbpGlow {
+  from { filter: brightness(1) saturate(1); }
+  to { filter: brightness(1.06) saturate(1.12); }
+}
 
 /* ---------- selector strips ---------- */
 .jbp-strips { inset: 0; }
@@ -91,12 +81,12 @@
   padding: 0 5px; border: 0; border-radius: 2px;
   background: transparent; cursor: pointer;
   font-family: inherit; text-align: left; overflow: hidden;
-  color: #3a2a18; font-size: 9.5px; line-height: 1;
+  color: #3a2a18; font-size: 11px; line-height: 1;
 }
-.jbp-strip-n { flex: none; font-size: 8.5px; color: #8a6f4a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.jbp-strip-t { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.jbp-strip-a { flex: none; max-width: 45%; color: #7a6248; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.jbp-strip:not(.empty):hover { background: rgba(255,214,140,.4); }
+.jbp-strip-n { flex: none; font-size: 9px; color: #8a6f4a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.jbp-strip-t { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jbp-strip-a { display: none; }
+.jbp-strip:not(.empty):hover, .jbp-strip:not(.empty):focus-visible { background: rgba(255,214,140,.45); }
 .jbp-strip.on { background: rgba(233,180,76,.55); box-shadow: inset 0 0 0 1px #c99b3a, 0 0 6px rgba(233,180,76,.6); }
 .jbp-strip:focus-visible { outline: 2px solid #c3161c; outline-offset: -1px; }
 .jbp-strip.empty { pointer-events: none; }
@@ -104,28 +94,39 @@
 /* ---------- display overlays ---------- */
 .jbp-lcd {
   display: flex; align-items: center; justify-content: center;
-  font: 600 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px; font-weight: 600; line-height: 1;
   color: #5aff8a; text-shadow: 0 0 5px rgba(90,255,138,.8);
   letter-spacing: .08em; pointer-events: none;
 }
 .jbp-marquee {
   display: flex; align-items: center; overflow: hidden;
-  color: #7a4a10; font: 700 11.5px/1 inherit;
-  text-shadow: 0 0 4px rgba(255,220,140,.6);
+  font-family: inherit; font-size: 12px; font-weight: 700; line-height: 1;
+  color: #7a4a10; text-shadow: 0 0 4px rgba(255,220,140,.6);
   pointer-events: none;
 }
-.jbp-marquee .idle { margin: 0 auto; }
 .jbp-marquee span { white-space: nowrap; }
 .jbp-marquee .scroll { animation: jbpScroll 12s linear infinite; }
 @keyframes jbpScroll { to { transform: translateX(-50%); } }
-.jbp-marquee .idle { font-size: 7.8px; letter-spacing: .08em; color: #8a5a1a; white-space: nowrap; }
+.jbp-marquee .idle { margin: 0 auto; font-size: 8px; letter-spacing: .06em; color: #8a5a1a; white-space: nowrap; }
 
-/* unit buttons over the chrome plates — visually transparent, hover/focus ring only */
-.jbp-unit { border: 0; padding: 0; background: transparent; cursor: pointer; border-radius: 3px; }
-.jbp-unit:hover { background: rgba(255,255,255,.14); }
-.jbp-unit:focus-visible { outline: 2px solid #ffd94a; outline-offset: -1px; }
+/* unit buttons over the chrome plates — engraved label + hover/focus */
+.jbp-unit {
+  border: 0; padding: 0; cursor: pointer; border-radius: 3px;
+  background: transparent; color: rgba(60,40,25,.75);
+}
+.jbp-unit:hover { background: rgba(255,255,255,.18); }
+.jbp-unit:focus-visible { outline: 2px solid #ffd94a; outline-offset: -1px; background: rgba(255,255,255,.14); }
+.jbp-engraved {
+  position: absolute; left: 50%; bottom: 8%;
+  transform: translateX(-50%);
+  font-family: inherit; font-size: 7px; font-weight: 800; letter-spacing: .14em;
+  color: rgba(60,40,25,.55);
+  text-shadow: 0 1px 0 rgba(255,255,255,.5), 0 -1px 0 rgba(0,0,0,.25);
+  pointer-events: none;
+}
 .jbp-coin {
-  position: absolute; left: 12%; bottom: 6%; width: 16%; height: 26%;
+  position: absolute; left: 12%; bottom: 26%; width: 16%; aspect-ratio: 1;
   border-radius: 50%;
   background: radial-gradient(circle at 40% 30%, #ffe9a8, #e9b44c 60%, #a06a1a);
   box-shadow: 0 1px 3px rgba(0,0,0,.5);
@@ -133,37 +134,38 @@
 .jbp-coin.drop { animation: jbpCoin .5s ease-in both; }
 @keyframes jbpCoin { to { transform: translateY(140%) scale(.6); opacity: 0; } }
 
-/* ---------- pager ---------- */
-.jbp-pager { display: flex; align-items: center; justify-content: center; gap: 6px; }
-.jbp-pager span {
-  font: 600 9.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: #e8d9b8; letter-spacing: .06em;
+/* ---------- external pager (unscaled, in .jb3-stage) ---------- */
+.jbp-pager-ext {
+  position: absolute; left: 50%; bottom: 38px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px;
+  color: #7a6248; white-space: nowrap;
 }
-.jbp-pager button {
-  border: 0; padding: 0; width: 16px; height: 16px; border-radius: 50%;
-  background: linear-gradient(180deg, #f4f6f8, #7c828a); color: #3a1a10;
-  font-size: 10px; line-height: 1; cursor: pointer;
+.jbp-pager-ext span { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; letter-spacing: .08em; }
+.jbp-pager-ext button {
+  width: 44px; height: 44px; border-radius: 50%;
+  border: 1.5px solid #d8c8ab; background: #fffdf7; color: #6b5847;
+  font-size: 16px; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center;
 }
-.jbp-pager button:disabled { opacity: .35; cursor: default; }
-.jbp-pager button:focus-visible { outline: 2px solid #ffd94a; }
+.jbp-pager-ext button:hover:not(:disabled) { border-color: #c8382b; color: #c8382b; }
+.jbp-pager-ext button:disabled { opacity: .35; cursor: default; }
+.jbp-pager-ext button:focus-visible { outline: 2px solid #c8382b; outline-offset: 2px; }
 
 /* ---------- debug hotspots (?jbdebug=1) ---------- */
 .jbp-fit.debug .jbp-scene,
+.jbp-fit.debug .jbp-plate,
+.jbp-fit.debug .jbp-record,
 .jbp-fit.debug .jbp-strip,
 .jbp-fit.debug .jbp-lcd,
 .jbp-fit.debug .jbp-marquee,
-.jbp-fit.debug .jbp-unit,
-.jbp-fit.debug .jbp-pager { outline: 1px dashed #ff2d78; outline-offset: 0; }
+.jbp-fit.debug .jbp-unit { outline: 1px dashed #ff2d78; }
+.jbp-fit.debug .jbp-plate.idle { outline-color: #37b6ff; }
 .jbp-fit.debug .jbp-strip.empty { outline-color: #37b6ff; }
-.jbp-fit.debug :is(.jbp-scene,.jbp-strip,.jbp-lcd,.jbp-marquee,.jbp-unit,.jbp-pager):hover::after {
-  content: attr(class); position: absolute; left: 0; top: -14px; z-index: 9;
-  font: 10px/1 ui-monospace, monospace; color: #ff2d78; background: rgba(0,0,0,.75);
-  padding: 2px 4px; white-space: nowrap;
-}
 
 /* ---------- motion ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .jbp-drop, .jbp-vinyl.spin, .jbp-marquee .scroll, .jbp-coin.drop { animation: none; }
-  .jbp-arm { transition: none; }
+  .jbp-disc.spin, .jbp-marquee .scroll, .jbp-coin.drop,
+  .jbp-fit.playing .jbp-art { animation: none; }
+  .jbp-disc.lit .jbp-disc-label { animation: none; opacity: 1; }
+  .jbp-plate.play { transition: none; }
 }
