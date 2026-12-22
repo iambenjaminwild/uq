@@ -404,6 +404,13 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
       setSeatSaved(true);
     }
   }, [me]);
+  // the "seat saved" reassurance is a brief toast, not a persistent header
+  // chip — auto-dismiss after a few seconds
+  useEffect(() => {
+    if (!seatSaved) return;
+    const t = setTimeout(() => setSeatSaved(false), 4000);
+    return () => clearTimeout(t);
+  }, [seatSaved]);
   useEffect(() => { if (!joined) setSeatSaved(false); }, [joined]);
 
   // Late-join auto-seat: a flagged audience member is promoted as soon as the
@@ -1028,21 +1035,22 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {stage && joined && <span className="stage-chip active">{code || stage.code}</span>}
-          {seatSaved && (
-            <button
-              type="button"
-              className="stage-chip saved"
-              onClick={() => setSeatSaved(false)}
-              title="Your seat survived the reconnect — tap to dismiss"
-            >
-              ✓ Seat saved
-            </button>
-          )}
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Back to UltraQueue">
             <i className="bi bi-x-lg" />
           </button>
         </div>
       </header>
+
+      {seatSaved && (
+        <button
+          type="button"
+          className="stage-mic-toast"
+          onClick={() => setSeatSaved(false)}
+          title="Your seat survived the reconnect — tap to dismiss"
+        >
+          <i className="bi bi-check-circle-fill" /> Seat saved — you're still in.
+        </button>
+      )}
 
       {/* Hidden file input for photo upload */}
       <input
