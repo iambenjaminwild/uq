@@ -11,9 +11,9 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { ContactShadows, Environment, Lightformer } from '@react-three/drei';
 import StageCanvas from '../three/StageCanvas';
-import { pickTier } from '../three/quality';
+import { pickTier, specFor } from '../three/quality';
 import { prefersReducedMotion } from '../three/animation';
-import { sceneCameraPose, seatPose } from '../uqLiveLogic';
+import { sceneCameraPose, seatPose, portraitVideoIds, podiumSpotMode } from '../uqLiveLogic';
 import StudioSet from './StudioSet';
 import Wheel from './Wheel';
 import Podiums from './Podiums';
@@ -115,7 +115,9 @@ export default function UqLiveScene({ uq, bumperSrc, onBumperDone }: {
       {GLB_PROBE ? <GlbProbe which={GLB_PROBE} /> : <>
         <StudioSet uq={uq} />
         <HeroSlot uq={uq} />
-        <Podiums uq={uq} />
+        <Podiums uq={uq}
+          videoIds={portraitVideoIds(uq.contestants, specFor(TIER).videos - 2)}
+          spotMode={podiumSpotMode(specFor(TIER).lights)} />
         <TonySpot uq={uq} />
         {bumperSrc && <BumperScreen src={bumperSrc} onDone={onBumperDone ?? (() => {})} />}
       </>}

@@ -102,3 +102,28 @@ export function sceneCameraPose(scene: UqLiveState['scene']): CamPose {
     default:               return { position: [0, 2.9, 10], target: [0, 2, 0] };
   }
 }
+
+/**
+ * Quality-tier budgets — how many podium portraits may decode video at once
+ * and whether per-podium spotlights render. The tier spec gives a total
+ * video budget; 2 are reserved for Tony's host clip and a bumper, the rest
+ * go to contestants in seat order (deterministic, left→right).
+ */
+export function portraitVideoIds(contestants: { playerId: string; avatarUrl?: string | null }[], budget: number): Set<string> {
+  const out = new Set<string>();
+  if (budget <= 0) return out;
+  for (const c of contestants) {
+    if (out.size >= budget) break;
+    if (c.avatarUrl && /\.(mp4|webm|mov)$/i.test(c.avatarUrl)) out.add(c.playerId);
+  }
+  return out;
+}
+
+/** 'all' podiums get a colour spot, 'hot' only the spinner/buzzer/champion,
+ *  'none' cuts them (weak GPUs). Derived from the tier's light budget —
+ *  ambient + 2 directionals + the rig point eat ~4 slots. */
+export function podiumSpotMode(lightBudget: number): 'all' | 'hot' | 'none' {
+  if (lightBudget >= 8) return 'all';
+  if (lightBudget >= 5) return 'hot';
+  return 'none';
+}
