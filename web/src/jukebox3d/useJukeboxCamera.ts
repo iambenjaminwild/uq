@@ -59,6 +59,10 @@ export function useJukeboxCamera(p: {
 
   const poke = useCallback(() => { interacting.current = performance.now(); }, []);
 
+  /* initial pose — CameraControls' target defaults to (0,0,0), which frames
+   * the cabinet floating high above the floor; snap to 'full' on mount */
+  useEffect(() => { goTo('full', true); }, [goTo]);
+
   /** 180ms intent delay before a hover/focus zoom. */
   const intent = useCallback((z: ZoneName | null) => {
     if (intentT.current) window.clearTimeout(intentT.current);
@@ -128,6 +132,8 @@ export function useJukeboxCamera(p: {
         targ: c.getTarget(new THREE.Vector3()).toArray().map(n => +n.toFixed(2)),
       } : { zone: 'no-controls' };
       (window as unknown as Record<string, unknown>).__jbcontrols = c;
+      (window as unknown as Record<string, unknown>).__jbcam3 = cam3;
+      (window as unknown as Record<string, unknown>).__jbTHREE = THREE;
     }
     if (!c || reduced.current) return;
     // sway only while a record spins — under frameloop="demand" an idle sway

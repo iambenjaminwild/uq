@@ -41,17 +41,43 @@ textures) produced visibly mushy edges; that was the "clunky look" complaint.
 ## Overlay anchoring
 
 Dynamic UI (title strips, marquee, LCD digits, COIN/REJECT buttons) renders proud
-of the baked surfaces using anchor rects in `web/src/jukebox3d/selectorLayout.ts`:
+of the baked surfaces using face rects in `web/src/jukebox3d/selectorLayout.ts`:
 
 - `GLB_SEL` — selector pocket block (title strips + button column)
-- `GLB_DISP` — "SELECT YOUR TUNE" band + LCD + end chrome buttons
-- `GLB_WIN` — dome window (record/arm live here)
+- `GLB_DISP` — the whole display band (zone/hover target)
+- `GLB_MARQ` / `GLB_LCD` — amber "now playing" window + counter inside it
+- `GLB_COIN` / `GLB_REJECT` — the two outer buttons of the red row
+- `GLB_WIN` — dome window (record/arm live here, crest excluded)
 - `GLB_SPK` — lower grille
+
+`cx`/`cy`/`width`/`height` are calibrated to the current scan; **z is measured
+at load** — `GlbCabinet` raycasts the panel through `anchors.ts
+measuredRect()` and `applyGlbRects()` overwrites the z (and notifies mounted
+overlays). No hand-set depths.
+
+### Named anchors (preferred when present)
+
+If a future cabinet GLB ships anchor nodes, they replace the constants
+entirely. Conventions (set them in Blender before export):
+
+- Face rects: `ANCHOR_SELECTOR`, `ANCHOR_DISPLAY`, `ANCHOR_MARQUEE`,
+  `ANCHOR_LCD`, `ANCHOR_COIN`, `ANCHOR_REJECT`, `ANCHOR_WINDOW`,
+  `ANCHOR_SPEAKER` — a plane/empty whose +z faces out of the panel; size from
+  a child mesh's bounds or `userData.w`/`userData.h` in cabinet units.
+- Mechanism sockets: `SOCKET_RECORD_STACK`, `SOCKET_RECORD_PLAY`,
+  `SOCKET_ARM_PIVOT` — empties whose positions override `STACK`/`PLAY`/`ARM.pos`.
+- Tonearm split: meshes named `ARM_static_*` stay bolted, `ARM_swing_*` and
+  an empty `ARM_pivot` define the swing group (falls back to name-regex +
+  pedestal bbox otherwise).
 
 Recalibrate after any model swap: open the stage with `?jbdebug=1` —
 wireframe rects draw at each anchor plus an axis gizmo at the origin; the idle
 "return to full view" timer is disabled so zone screenshots don't race it.
-`window.__jbcam` / `window.__jbcontrols` are also exposed for scripted shots.
+`window.__jbcam` / `__jbcam3` / `__jbrects` / `__jbscene` / `__jbcontrols` are
+exposed for scripted probes; `node scripts/jbx-bounds.mjs` screenshots
+azimuth 0/±35° and fails when a tagged overlay projects >0.5% of screen
+width outside its rect. `?jbedit=1` adds TransformControls to the interior /
+record / tonearm plus a "Copy part JSON" button (`window.__jbedit`).
 
 ## Mechanism
 
@@ -59,8 +85,12 @@ Wurlitzer-style vertical play: `Mechanism.tsx` keeps the record **standing on
 edge** — it parks inside the interior module's stack (`STACK`), glides with an
 arc onto the platter wheel (`PLAY`), spins about its face normal while
 `playing`, and the articulated `tonearm.glb` swings about its own pivot onto
-the record edge. Return trips happen on eject. Positions are tuned to the
-interior module — re-check `STACK` / `PLAY` / `ARM` if the models change.
+the record edge. Return trips happen on eject. Parts are parented under the
+cabinet's normalised scale group (positions in cabinet-local units, ÷4.5 of
+world) and the interior shell is clipped to the window rect so the standalone
+box can't poke out of the arch. The tonearm is auto-scaled so its cartridge
+head is ~18% of the record diameter. Positions are tuned to the interior
+module — re-check `STACK` / `PLAY` / `ARM` if the models change.
 
 ## Rendering quality
 

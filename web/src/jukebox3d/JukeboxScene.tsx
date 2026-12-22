@@ -5,7 +5,7 @@
  * All audio/queue/transport logic stays in Jukebox.tsx; props mirror the
  * cabinet interface.
  */
-import { Component, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Component, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CameraControls, ContactShadows, Environment, Lightformer } from '@react-three/drei';
@@ -20,9 +20,13 @@ import Mechanism from './Mechanism';
 import Selector from './Selector';
 import Displays from './Displays';
 import { useJukeboxCamera, type ZoneName } from './useJukeboxCamera';
+import { subscribeGlbRects, glbRectsVersion } from './selectorLayout';
 import { usePart } from './parts';
 import { useGLTF } from '@react-three/drei';
-import { GLB_SEL, GLB_DISP, GLB_WIN, GLB_SPK, SEL, SEL_SLOTS } from './selectorLayout';
+import {
+  GLB_SEL, GLB_DISP, GLB_MARQ, GLB_LCD, GLB_COIN, GLB_REJECT, GLB_WIN, GLB_SPK,
+  SEL, SEL_SLOTS,
+} from './selectorLayout';
 
 const TIER = pickTier();
 
@@ -101,6 +105,15 @@ function SceneProbe() {
   return null;
 }
 
+/** ?jbdebug — expose the live overlay rects for bounds-check probes. */
+function RectsProbe() {
+  (window as unknown as Record<string, unknown>).__jbrects = {
+    sel: GLB_SEL, disp: GLB_DISP, marq: GLB_MARQ, lcd: GLB_LCD,
+    coin: GLB_COIN, reject: GLB_REJECT, win: GLB_WIN, spk: GLB_SPK,
+  };
+  return null;
+}
+
 /** frameloop="demand" pump: keeps frames flowing while the record spins, and
  *  for ~3s after any state change so damped lifts/swings settle. Idle → zero
  *  GPU churn (glitter/chase freeze, which reads as "powered down" anyway). */
@@ -142,6 +155,8 @@ function SceneParts(p: JukeboxSceneProps & {
     catalogueOpen: p.catalogueOpen,
     onZone: p.setZone,
   });
+  // re-render overlays when measured/anchor rects land (applyGlbRects)
+  useSyncExternalStore(subscribeGlbRects, glbRectsVersion);
   const sel = p.glb ? GLB_SEL : SEL;
   return (
     <>
@@ -170,10 +185,9 @@ function SceneParts(p: JukeboxSceneProps & {
         <Suspense fallback={null}>
           {PART && PART_URLS[PART]
             ? <PartView url={PART_URLS[PART]} />
-            : <>
-                <GlbCabinet current={p.current} playing={p.playing} />
+            : <GlbCabinet current={p.current} playing={p.playing}>
                 <Mechanism current={p.current} playing={p.playing} />
-              </>}
+              </GlbCabinet>}
         </Suspense>
       </GlbBoundary>
 
@@ -204,7 +218,7 @@ function SceneParts(p: JukeboxSceneProps & {
       <ZonePad cx={GLB_SPK.cx} cy={GLB_SPK.cy} z={GLB_SPK.z} w={GLB_SPK.width} h={GLB_SPK.height}
         onEnter={() => cam.intent('speaker')} onLeave={() => cam.intent(null)} />
 
-      {DEBUG && <><DebugZones sel={sel} /><axesHelper args={[2]} position={[0, 0.001, 0]} /></>}
+      {DEBUG && <><DebugZones sel={sel} /><axesHelper args={[2]} position={[0, 0.001, 0]} /><RectsProbe /></>}
       <ContactShadows position={[0, -0.005, 0]} opacity={0.42} scale={10} blur={2.6} far={5} resolution={512} color="#3a2010" />
       <mesh position={[0, -0.012, 0]} rotation-x={-Math.PI / 2}>
         <circleGeometry args={[9, 48]} />

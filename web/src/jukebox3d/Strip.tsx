@@ -135,6 +135,7 @@ export default function Strip(p: Props) {
       <RoundedBox
         args={[p.w, p.h, 0.012]} radius={0.008}
         scale={hover ? 1.03 : 1}
+        userData={{ jbOverlay: 'strip' }}
         onPointerOver={over} onPointerOut={out} onClick={click}
       >
         <meshStandardMaterial

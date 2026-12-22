@@ -13,7 +13,7 @@ import { RoundedBox } from '@react-three/drei';
 import { damp } from '../three/animation';
 import { FitText, STRIP_FONT } from './Strip';
 import { Text } from '@react-three/drei';
-import { GLB_DISP } from './selectorLayout';
+import { GLB_MARQ, GLB_LCD, GLB_COIN, GLB_REJECT } from './selectorLayout';
 import type { Song } from '../api';
 
 const MARQ_W = 0.6; // marquee text window width inside the bezel
@@ -39,7 +39,7 @@ function ChromeButton({ label, x, w, h = 0.15, onPress, air }: {
     if (grp.current) grp.current.position.z = -0.01 * Math.min(1, press.current) + (air ? Math.sin(performance.now() / 90) * 0.004 : 0);
   });
   return (
-    <group position={[x, 0, 0]}>
+    <group position={[x, 0, 0]} userData={{ jbOverlay: label.toLowerCase() }}>
       <group ref={grp}>
         <RoundedBox
           args={[w, h, 0.05]} radius={0.02}
@@ -62,7 +62,8 @@ function MarqueeText({ text, playing, size = 0.085, w = MARQ_W }: {
   const off = useRef(0);
   useFrame((_s, dt) => {
     const tw = wRef.current;
-    if (tw <= w || !ref.current) { off.current = 0; return; }
+    if (!ref.current) return;
+    if (tw <= w) { off.current = 0; ref.current.position.x = Math.max(0, (w - tw) / 2); return; }
     off.current = (off.current + dt * (playing ? 0.16 : 0.10)) % (tw + 0.35);
     ref.current.position.x = w / 2 - off.current;
   });
@@ -90,8 +91,8 @@ function MarqueeText({ text, playing, size = 0.085, w = MARQ_W }: {
 }
 
 export default function Displays(p: Props) {
-  const cy = p.glb ? GLB_DISP.cy : 2.06;
-  const cz = p.glb ? GLB_DISP.z : 0.5;
+  const cy = 2.06;
+  const cz = 0.5;
   const lcd = p.counter > 0 ? String(p.counter).padStart(3, '0') : '---';
   const text = p.hoverSong
     ? `${p.hoverSong.artist} — ${p.hoverSong.title}`
@@ -99,17 +100,21 @@ export default function Displays(p: Props) {
       ? `${p.current.artist} — ${p.current.title}`
       : 'SELECT YOUR TUNE';
   if (p.glb) return (
-    <group position={[0, cy, cz]}>
-      {/* digits sit on the baked dark LCD square at the band's left pod */}
-      <FitText text={lcd} size={0.075} maxW={0.16} color="#7dff8f" bold position={[-0.47, 0.01, 0]} />
-      {/* marquee text sits straight on the baked yellow band */}
-      <group position={[-0.28, 0, 0]}>
-        <MarqueeText key={text} text={text} playing={p.playing} size={0.052} w={0.62} />
+    <group>
+      {/* digits on the baked dark LCD pod left of the amber window */}
+      <group userData={{ jbOverlay: 'lcd' }}>
+        <FitText text={lcd} size={0.065} maxW={GLB_LCD.width - 0.02} color="#7dff8f" bold
+          position={[GLB_LCD.cx, GLB_LCD.cy, GLB_LCD.z + 0.002]} />
       </group>
-      {/* COIN / REJECT: chrome caps on the two outer red buttons of the baked row */}
-      <group position={[0, -0.085, 0]}>
-        <ChromeButton label="COIN" x={-0.38} w={0.13} h={0.09} onPress={p.onCoin} air={p.coinAir} />
-        <ChromeButton label="REJECT" x={0.38} w={0.13} h={0.09} onPress={p.onReject} />
+      {/* marquee inside the amber window */}
+      <group userData={{ jbOverlay: 'marq' }}
+        position={[GLB_MARQ.cx - (GLB_MARQ.width - 0.03) / 2, GLB_MARQ.cy, GLB_MARQ.z + 0.002]}>
+        <MarqueeText key={text} text={text} playing={p.playing} size={0.042} w={GLB_MARQ.width - 0.03} />
+      </group>
+      {/* COIN / REJECT: chrome caps on the two outer buttons of the red row */}
+      <group position={[0, GLB_COIN.cy, GLB_COIN.z + 0.002]}>
+        <ChromeButton label="COIN" x={GLB_COIN.cx} w={GLB_COIN.width} h={GLB_COIN.height} onPress={p.onCoin} air={p.coinAir} />
+        <ChromeButton label="REJECT" x={GLB_REJECT.cx} w={GLB_REJECT.width} h={GLB_REJECT.height} onPress={p.onReject} />
       </group>
     </group>
   );
