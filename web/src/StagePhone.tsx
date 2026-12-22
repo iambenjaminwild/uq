@@ -1035,6 +1035,17 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {stage && joined && <span className="stage-chip active">{code || stage.code}</span>}
+          {stage && joined && (
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setModeOpts(stage.mode === 'battle' ? 'battle' : 'singing')}
+              aria-label="Mode options"
+              title="Mode options"
+            >
+              <i className="bi bi-gear-fill" />
+            </button>
+          )}
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Back to UltraQueue">
             <i className="bi bi-x-lg" />
           </button>

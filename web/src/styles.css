@@ -7849,7 +7849,7 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 
 /* Mode Options drawer */
 .stage-mo-overlay { position: fixed; inset: 0; z-index: 9000; background: rgba(5,3,16,.72); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 16px; }
-.stage-mo-drawer { width: min(720px, 100%); max-height: 90vh; display: flex; flex-direction: column; border-radius: 22px; background: linear-gradient(160deg,#1b1038,#120a2a); border: 1px solid rgba(236,72,153,.35); box-shadow: 0 30px 80px rgba(0,0,0,.6); overflow: hidden; }
+.stage-mo-drawer { width: min(720px, 100%); max-height: 90vh; display: flex; flex-direction: column; border-radius: 22px; background: linear-gradient(160deg,#1b1038,#120a2a); color: #f3eeff; border: 1px solid rgba(236,72,153,.35); box-shadow: 0 30px 80px rgba(0,0,0,.6); overflow: hidden; }
 .stage-mo-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid rgba(255,255,255,.08); }
 .stage-mo-tabs { display: flex; gap: 6px; padding: 10px 14px; overflow-x: auto; border-bottom: 1px solid rgba(255,255,255,.06); }
 .stage-mo-tab { flex-shrink: 0; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); color: rgba(255,255,255,.8); padding: 7px 12px; border-radius: 999px; font-size: 0.7812rem; font-weight: 700; cursor: pointer; }
