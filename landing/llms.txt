@@ -1,0 +1,44 @@
+# UltraQueue (UQ)
+
+> UltraQueue is a free, open-source karaoke companion app for UltraStar Deluxe.
+> It gives hosts a local TV party screen ("Stage") with a queue, remote mics,
+> and game modes, and it gives singers a browser-based phone client — no app
+> install needed on phones.
+
+## What it does
+
+- **Stage TV screen**: a big-screen karaoke queue and score display driven by
+  the desktop/server app, with game modes (solos, duets, 1v1 pitch duel, song
+  battles, party mini-games, UQ LIVE! game show).
+- **Phone-as-mic**: singers join a room from a phone browser with a 4-letter
+  room code, sing into their phone (on-device pitch detection — audio never
+  leaves the device), and manage their queue seat.
+- **Library**: browses a local UltraStar/ultrastar-deluxe song library, with
+  covers, duet detection, and song management.
+
+## Pages
+
+- [/](https://ultraqueue.benjaminwild.co.uk/) — product landing: features,
+  screenshots, install links.
+- [/uq.html](https://ultraqueue.benjaminwild.co.uk/uq.html) — detailed feature
+  tour of the app.
+- [/download.html](https://ultraqueue.benjaminwild.co.uk/download.html) —
+  downloads for the desktop app and mobile builds.
+- [/support.html](https://ultraqueue.benjaminwild.co.uk/support.html) — setup
+  help, FAQ, troubleshooting.
+- [/docs/](https://ultraqueue.benjaminwild.co.uk/docs/) — full documentation
+  site (mkdocs).
+
+## Source & links
+
+- Source code: https://github.com/iambenjaminwild/uq
+- Hosted phone client: https://play.benjaminwild.co.uk (UQ PLAY — the relayed
+  version that works over the internet, not just LAN)
+- Releases: https://github.com/iambenjaminwild/uq/releases
+
+## Notes for agents
+
+- The stage/phone UI code in `web/src/Stage*.tsx` is also the upstream source
+  for the `uq-play` hosted service (`packages/stage-shared`, synced verbatim).
+- The phone client speaks a documented WebSocket protocol; see `docs/` and the
+  repo PROTOCOL notes.
