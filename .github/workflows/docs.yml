@@ -20,11 +20,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # full history so gen-sitemap.mjs can read per-page lastmod dates
+          fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
       - run: pip install mkdocs-material
       - run: mkdocs build --site-dir docs-site
+      # regenerate landing/sitemap.xml so lastmod always reflects the real
+      # last-change date of each page instead of a stale hardcoded one
+      - run: node scripts/gen-sitemap.mjs
       - name: Assemble site (landing page + docs)
         run: |
           mkdir -p site
