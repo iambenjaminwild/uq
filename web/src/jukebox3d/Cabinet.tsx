@@ -165,7 +165,7 @@ export default function Cabinet(p: JukeboxSceneProps & { beat: number }) {
         </mesh>
       ))}
 
-      <Tubes playing={p.playing} beat={p.beat} />
+      <Tubes playing={p.playing} beat={p.beat} beatRef={p.beatRef} />
       <Window current={p.current} armOn={p.armOn} spinning={p.spinning} playing={p.playing} />
     </group>
   );

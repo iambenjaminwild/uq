@@ -9,16 +9,18 @@ forces the 2D cabinet; WebGL failure falls back automatically.
 
 | File | Source | Size |
 |------|--------|------|
-| `web/public/jukebox/jukebox-v2.glb` | supavoxel capture (515K verts, no simplification) | ~6.4 MB |
+| `web/public/jukebox/jukebox-empty.glb` | supavoxel capture, empty window | ~6.5 MB |
+| `web/public/jukebox/jukebox-interior.glb` | supavoxel mechanism module (stack, platter wheel, carrier) | ~8.3 MB |
 | `web/public/jukebox/record.glb` | scanned 45rpm disc | ~1.7 MB |
+| `web/public/jukebox/tonearm.glb` | articulated tonearm scan | ~86 KB |
 
-Both are meshopt-compressed (self-hosted decoder via three's `MeshoptDecoder`) —
-no CDN fetch, so LAN/NAS installs work offline. Budget: 8 MB total.
+All are meshopt-compressed (self-hosted decoder via three's `MeshoptDecoder`) —
+no CDN fetch, so LAN/NAS installs work offline.
 
 Re-export recipe (gltf-transform):
 
 ```sh
-npx @gltf-transform/cli optimize in.glb web/public/jukebox/jukebox-v2.glb \
+npx @gltf-transform/cli optimize in.glb web/public/jukebox/<name>.glb \
   --simplify false --compress meshopt \
   --texture-compress webp
 ```
@@ -32,10 +34,9 @@ textures) produced visibly mushy edges; that was the "clunky look" complaint.
   a per-material split (4096 front / 2048 interior) isn't possible without the
   original bake. Texture anisotropy is already max via the default mipmapped
   sampler; raise it in `GlbCabinet.tsx` if a sharper export ever lands.
-- The dome interior has **baked** platter, record stack housing and a resting
-  tonearm. They can't be deleted without mesh editing (Blender). The procedural
-  `Mechanism` is placed to complement them: the arm parks swung *back* so it
-  doesn't double up with the baked arm.
+- `jukebox-interior.glb` is heavier than the shell (~8 MB) but is only visible
+  through the window; it's lazy in the same GLB chunk. `?jbpart=interior|record|tonearm`
+  isolates any part for orientation checks.
 
 ## Overlay anchoring
 
@@ -54,11 +55,26 @@ wireframe rects draw at each anchor plus an axis gizmo at the origin; the idle
 
 ## Mechanism
 
-`Mechanism.tsx` animates the pick cycle: record stands in the left basket while
-idle → glides onto the platter and lies flat when a song is picked → spins while
-`playing` → needle arm swings from its parked angle onto the record edge.
-Return trips happen on eject. Positions are tuned to the v2 model's baked
-platter — re-check `PLATTER` / `STACK` / `ARM_PIVOT` if the model changes.
+Wurlitzer-style vertical play: `Mechanism.tsx` keeps the record **standing on
+edge** — it parks inside the interior module's stack (`STACK`), glides with an
+arc onto the platter wheel (`PLAY`), spins about its face normal while
+`playing`, and the articulated `tonearm.glb` swings about its own pivot onto
+the record edge. Return trips happen on eject. Positions are tuned to the
+interior module — re-check `STACK` / `PLAY` / `ARM` if the models change.
+
+## Rendering quality
+
+- `web/src/three/quality.ts` picks a tier from device hints (cores/memory) —
+  `high`/`medium`/`low`, overridable with `?quality=low` etc. It caps DPR,
+  enables bloom (`high`/`medium`) and shadows (`high`) via `StageCanvas`.
+- `frameloop="demand"`: the canvas only renders frames while a song plays,
+  during hover/zone changes (~3 s damped-settle window), camera moves and
+  text syncs — idle sits fully static for zero GPU churn. `DemandDriver` in
+  `JukeboxScene.tsx` owns the pump; the idle camera sway is gated to
+  `playing` for the same reason.
+- `?jbaudio=1`: a WebAudio analyser on the jukebox `<audio>` element feeds a
+  smoothed bass level (`useAudioBeat`) into the tube shader's `uBeat` and a
+  warm point light in the window — pulses follow the music.
 
 ## Camera zones
 

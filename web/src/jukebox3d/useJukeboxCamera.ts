@@ -29,6 +29,7 @@ export function useJukeboxCamera(p: {
   controls: React.RefObject<CameraControls | null>;
   glb: boolean;
   current: unknown;
+  playing?: boolean;
   catalogueOpen?: boolean;
   onZone?: (z: ZoneName) => void;
 }) {
@@ -129,8 +130,10 @@ export function useJukeboxCamera(p: {
       (window as unknown as Record<string, unknown>).__jbcontrols = c;
     }
     if (!c || reduced.current) return;
+    // sway only while a record spins — under frameloop="demand" an idle sway
+    // would self-sustain the render loop forever and never sleep
     const idle = performance.now() - interacting.current > IDLE_MS;
-    if (zone.current === 'full' && idle) {
+    if (zone.current === 'full' && idle && p.playing) {
       swayPhase.current += Math.min(dt, 0.1) * 0.35;
       const baseAz = Math.atan2(CAM.fullPos.x - CAM.fullTarget.x, CAM.fullPos.z - CAM.fullTarget.z);
       c.azimuthAngle = baseAz + Math.sin(swayPhase.current) * THREE.MathUtils.degToRad(2);

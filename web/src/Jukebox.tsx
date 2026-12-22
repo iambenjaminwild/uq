@@ -11,6 +11,7 @@ import JukeboxCabinet from './JukeboxCabinet';
 import JukeboxPhoto from './JukeboxPhoto';
 import { jbxClampPage, jbxDecade, jbxFmtTime, jbxPages, jbxRow, JBX_PAGE_3D } from './jukeboxLogic';
 import { supportsWebGL } from './three/webgl';
+import useAudioBeat from './three/useAudioBeat';
 
 type Props = { songs: Song[]; onExit: () => void };
 
@@ -20,6 +21,8 @@ type Props = { songs: Song[]; onExit: () => void };
 const PARAMS = new URLSearchParams(location.search);
 const CSS_CABINET = PARAMS.has('jbcss');
 const USE_3D = !PARAMS.has('jb2d') && !CSS_CABINET;
+/** ?jbaudio=1 — live analyser level drives tube/bloom pulses in the 3D scene */
+const JB_AUDIO = PARAMS.has('jbaudio');
 const Scene3D = USE_3D ? lazy(() => import('./jukebox3d/JukeboxScene')) : null;
 
 /** Catches a failed scene chunk or a WebGL init crash → the photo fallback renders. */
@@ -72,6 +75,7 @@ export default function Jukebox({ songs, onExit }: Props) {
   }, [shelf]);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const beatRef = useAudioBeat(audioRef, JB_AUDIO);
   const stageRef = useRef<HTMLDivElement | null>(null); // the lens — --s scales the cabinet into it
   const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -393,6 +397,7 @@ export default function Jukebox({ songs, onExit }: Props) {
                 rowSongs={rowSongs}
                 current={current}
                 playing={playing}
+                beatRef={beatRef}
                 spinning={spinning}
                 armOn={armOn}
                 page={safePage}
