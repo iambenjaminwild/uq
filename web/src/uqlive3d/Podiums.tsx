@@ -112,10 +112,10 @@ function AlphaStandee({ src, c }: { src: string; c: UqLiveContestant }) {
   );
 }
 
-function Portrait({ c }: { c: UqLiveContestant }) {
+function Portrait({ c, allowVideo }: { c: UqLiveContestant; allowVideo: boolean }) {
   const url = c.avatarUrl ?? null;
-  const isVideo = !!url && /\.(mp4|webm|mov)$/i.test(url);
-  const isImage = !!url && !isVideo;
+  const isVideo = allowVideo && !!url && /\.(mp4|webm|mov)$/i.test(url);
+  const isImage = !!url && !/\.(mp4|webm|mov)$/i.test(url);
   const poster = useMemo(() => portraitPoster(c), [c]);
   const vid = useLoopingVideo(isVideo ? url : null, true);
   const alphaSrc = useAlphaVariant(isVideo ? url : null);
@@ -154,9 +154,10 @@ function Portrait({ c }: { c: UqLiveContestant }) {
 
 /* ---------- one podium ---------- */
 
-function Podium({ c, rank, uq, seatX, seatZ, yaw }: {
+function Podium({ c, rank, uq, seatX, seatZ, yaw, allowVideo, spotMode }: {
   c: UqLiveContestant; rank: number; uq: UqLiveState;
   seatX: number; seatZ: number; yaw: number;
+  allowVideo: boolean; spotMode: 'all' | 'hot' | 'none';
 }) {
   const gltf = useGLTF('/uqlive/podium.glb', true, true);
   // the scan's LED front faces −z → yaw π to face the audience (+z)
@@ -173,6 +174,7 @@ function Podium({ c, rank, uq, seatX, seatZ, yaw }: {
   const isChooser = uq.pendingPick?.chooserId === c.playerId;
   const isBuzzer = uq.quickfire?.buzzerId === c.playerId;
   const isChampion = uq.championId === c.playerId;
+  const hasSpot = spotMode === 'all' || (spotMode === 'hot' && (isSpinner || isBuzzer || isChampion));
   const hasChampion = !!uq.championId;
   const inChallenge = uq.challenge?.contestants.includes(c.playerId) ?? true;
   const dim = (!!uq.challenge && !inChallenge) || (hasChampion && !isChampion);
@@ -246,7 +248,7 @@ function Podium({ c, rank, uq, seatX, seatZ, yaw }: {
             <meshStandardMaterial map={panel} emissiveMap={panel}
               emissive="#ffffff" emissiveIntensity={0.75} />
           </mesh>
-          <Portrait c={c} />
+          <Portrait c={c} allowVideo={allowVideo} />
           {/* rank badge disc */}
           <mesh position={[-0.42, 1.78, 0.14]} rotation-x={-0.25}>
             <circleGeometry args={[0.13, 24]} />
@@ -281,24 +283,31 @@ function Podium({ c, rank, uq, seatX, seatZ, yaw }: {
         <ringGeometry args={[0.62, 0.72, 40]} />
         <meshBasicMaterial color={c.color} transparent opacity={dim ? 0.25 : 0.8} />
       </mesh>
-      {/* overhead spot in contestant colour */}
-      <spotLight ref={spot} position={[0.6, 5.6, 1.6]} angle={0.3} penumbra={0.6}
-        intensity={isSpinner ? 60 : 22} distance={9} color={c.color}
-        target={spotTarget} />
-      <primitive object={spotTarget} position={[0, h, 0]} />
-      {/* additive beam cone */}
-      <mesh position={[0.3, 2.8, 0.8]} rotation-x={0.28} rotation-z={-0.1}>
-        <coneGeometry args={[0.5, 3.2, 20, 1, true]} />
-        <meshBasicMaterial color={c.color} transparent opacity={isSpinner ? 0.16 : 0.07}
-          blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide} />
-      </mesh>
+      {/* overhead spot in contestant colour — cut on weak-GPU tiers */}
+      {hasSpot && <>
+        <spotLight ref={spot} position={[0.6, 5.6, 1.6]} angle={0.3} penumbra={0.6}
+          intensity={isSpinner ? 60 : 22} distance={9} color={c.color}
+          target={spotTarget} />
+        <primitive object={spotTarget} position={[0, h, 0]} />
+        {/* additive beam cone */}
+        <mesh position={[0.3, 2.8, 0.8]} rotation-x={0.28} rotation-z={-0.1}>
+          <coneGeometry args={[0.5, 3.2, 20, 1, true]} />
+          <meshBasicMaterial color={c.color} transparent opacity={isSpinner ? 0.16 : 0.07}
+            blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide} />
+        </mesh>
+      </>}
     </group>
   );
 }
 
 /* ---------- the arc of podiums ---------- */
 
-export default function Podiums({ uq }: { uq: UqLiveState }) {
+export default function Podiums({ uq, videoIds, spotMode = 'all' }: {
+  uq: UqLiveState;
+  /** contestants allowed a decoding video portrait (quality-tier budget) */
+  videoIds?: Set<string>;
+  spotMode?: 'all' | 'hot' | 'none';
+}) {
   const ranked = useMemo(() => sortedContestants(uq), [uq]);
   const rankOf = useMemo(() => new Map(ranked.map((c, i) => [c.playerId, i])), [ranked]);
   const n = uq.contestants.length;
@@ -309,7 +318,9 @@ export default function Podiums({ uq }: { uq: UqLiveState }) {
         const seat = seatPose(i, n);
         const rank = rankOf.get(c.playerId) ?? i;
         return <Podium key={c.playerId} c={c} rank={rank} uq={uq}
-          seatX={seat.x} seatZ={seat.z} yaw={seat.yaw} />;
+          seatX={seat.x} seatZ={seat.z} yaw={seat.yaw}
+          allowVideo={videoIds ? videoIds.has(c.playerId) : true}
+          spotMode={spotMode} />;
       })}
     </group>
   );

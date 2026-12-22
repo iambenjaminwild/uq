@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  easeOutQuint, plinthHeight, sceneCameraPose, seatPose, sortedContestants,
-  spinDurationMs, wheelRotationDeg,
+  easeOutQuint, plinthHeight, podiumSpotMode, portraitVideoIds, sceneCameraPose,
+  seatPose, sortedContestants, spinDurationMs, wheelRotationDeg,
 } from './uqLiveLogic';
 import type { UqLiveState, UqLiveWheel } from './api';
 
@@ -109,5 +109,32 @@ describe('plinthHeight', () => {
     expect(plinthHeight(3, 4)).toBeCloseTo(0.1);
     expect(plinthHeight(0, 1)).toBeCloseTo(0.5);
     expect(plinthHeight(0, 1)).toBeCloseTo(0.5);
+  });
+});
+
+describe('portraitVideoIds', () => {
+  const cast = [
+    { playerId: 'a', avatarUrl: '/clips/ana.mp4' },
+    { playerId: 'b', avatarUrl: '/img/bo.png' },
+    { playerId: 'c', avatarUrl: '/clips/cat.webm' },
+    { playerId: 'd', avatarUrl: null },
+    { playerId: 'e', avatarUrl: '/clips/ed.mp4' },
+  ];
+  it('gives the budget to video-capable contestants in seat order', () => {
+    const ids = portraitVideoIds(cast, 2);
+    expect([...ids]).toEqual(['a', 'c']);   // b/d aren't video, e is over budget
+    expect(portraitVideoIds(cast, 0).size).toBe(0);
+    expect(portraitVideoIds(cast, 99).size).toBe(3);
+  });
+});
+
+describe('podiumSpotMode', () => {
+  it('all spots on big budgets, hot-only mid, none on weak GPUs', () => {
+    expect(podiumSpotMode(12)).toBe('all');
+    expect(podiumSpotMode(8)).toBe('all');
+    expect(podiumSpotMode(6)).toBe('hot');
+    expect(podiumSpotMode(5)).toBe('hot');
+    expect(podiumSpotMode(4)).toBe('none');
+    expect(podiumSpotMode(2)).toBe('none');
   });
 });
