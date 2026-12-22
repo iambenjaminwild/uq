@@ -5356,6 +5356,18 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     />
                   </label>
 
+                  <label className="setting-row toggle">
+                    <div>
+                      <strong>Shake to Cheer</strong>
+                      <div className="muted small">Phones can shake or hold-to-charge a clap to pump the crowd energy meter on screen</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={stage.settings.cheerEnabled ?? true}
+                      onChange={e => confirmSetting({ cheerEnabled: e.target.checked })}
+                    />
+                  </label>
+
                   <label className={`setting-row toggle${inPlay ? ' setting-locked' : ''}`}>
                     <div>
                       <strong>Game Mode Voting</strong>

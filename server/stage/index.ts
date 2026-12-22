@@ -502,6 +502,7 @@ export class StageRoom {
       this.state.settings.safeMode = !!patch.safeMode;
       if (patch.safeMode) for (const p of this.state.players) p.avatarUrl = null; // scrub photo avatars already seated
     }
+    if (patch.cheerEnabled !== undefined) this.state.settings.cheerEnabled = !!patch.cheerEnabled;
     if (typeof patch.maxPlayers === 'number' && Number.isFinite(patch.maxPlayers)) {
       this.state.settings.maxPlayers = Math.max(2, Math.min(12, Math.round(patch.maxPlayers)));
     }

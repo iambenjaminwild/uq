@@ -487,6 +487,8 @@ export interface StageSettings {
   /** Kid/work parties: no photo avatars, joined-seat reactions only, typed
    *  trivia answers hidden on the TV until the reveal */
   safeMode?: boolean;
+  /** Shake-to-cheer — motion/clap cheers feed the crowd energy meter */
+  cheerEnabled?: boolean;
 }
 
 export interface StageModeVote {
