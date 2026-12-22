@@ -103,7 +103,8 @@ export const DEFAULT_STAGE_SETTINGS: StageSettings = {
   queueEngine: 'auto',
   maxPlayers: 8,
   streamMode: 'off',
-  safeMode: false
+  safeMode: false,
+  cheerEnabled: true
 };
 
 export const SURPRISE_DURATIONS: Record<StageSurpriseKind, number> = {

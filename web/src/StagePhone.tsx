@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   mediaUrl,
@@ -37,6 +37,21 @@ const COLORS = ['#ec4899', '#38bdf8', '#a855f7', '#22c55e', '#f59e0b', '#ef4444'
 const AVATARS = ['🎤', '🎸', '🎧', '🌟', '🔥', '👑', '🦊', '🐱', '🦄', '😎', '🤖', '🎵'];
 const REACTIONS = ['🔥', '👏', '❤️', '🎤', '⭐', '🤯'];
 const EMPTY_PITCH: PitchReading = { midi: null, freq: null, clarity: 0, rms: 0, t: 0 };
+
+/** Smart playlists — one-tap filter+sort presets over the playable catalogue.
+ *  `test` narrows the list, `sort` overrides the default ordering. */
+const SMART_PLAYLISTS: {
+  id: string; icon: string; label: string;
+  test?: (s: SelectSong) => boolean;
+  sort?: (a: SelectSong, b: SelectSong) => number;
+}[] = [
+  { id: 'top',   icon: 'bi-trophy-fill',       label: 'Top Rated',    test: s => !!s.best?.score,                          sort: (a, b) => (b.best?.score ?? 0) - (a.best?.score ?? 0) },
+  { id: 'quick', icon: 'bi-lightning-fill',    label: 'Quick Hits',   test: s => !!s.lengthMs && s.lengthMs <= 210_000 },
+  { id: 'dance', icon: 'bi-music-note-beamed', label: 'Dance Floor',  test: s => (s.bpm ?? 0) >= 115 },
+  { id: 'slow',  icon: 'bi-moon-stars-fill',   label: 'Slow Jams',    test: s => !!s.bpm && s.bpm < 95 },
+  { id: 'easy',  icon: 'bi-emoji-smile',       label: 'Easy Warm-Up', test: s => s.difficulty !== null && s.difficulty <= 2 },
+  { id: 'fresh', icon: 'bi-stars',             label: 'Fresh Cuts',   sort: (a, b) => (b.modified ?? 0) - (a.modified ?? 0) },
+];
 
 const MODE_OPTIONS: { id: StageMode; icon: string; name: string; desc: string; playersLabel: string }[] = [
   { id: 'karaoke', icon: 'bi-mic-fill', name: 'One at a Time (Solos)', desc: 'Classic solo spotlight', playersLabel: '1–8 Players · + Audience' },
@@ -236,6 +251,14 @@ export function StagePhone({ songs, onClose, onShareLink }: {
   const [langFilter, setLangFilter] = useState('');
   const [decadeFilter, setDecadeFilter] = useState('');
   const [sortBy, setSortBy] = useState<'title' | 'artist' | 'year' | 'newest'>('title');
+  const [smartListId, setSmartListId] = useState<string | null>(null);
+  // Shake-to-cheer: motion permission (iOS needs a user gesture), shake
+  // spikes + hold-to-charge clap emit cheer-flagged stage:react events
+  const [cheerShakeOn, setCheerShakeOn] = useState(false);
+  const lastShakeAt = useRef(0);
+  const [clapCharge, setClapCharge] = useState(0);
+  const clapTimer = useRef<number | null>(null);
+  const clapStartAt = useRef(0);
   const [showFilters, setShowFilters] = useState(false);
   const [visibleCount, setVisibleCount] = useState(150);
   const [playFormat, setPlayFormat] = useState<'solo' | 'duet'>('solo');
@@ -828,11 +851,14 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     + (genreFilter ? 1 : 0)
     + (langFilter ? 1 : 0)
     + (decadeFilter ? 1 : 0)
-    + (sortBy !== 'title' ? 1 : 0);
+    + (sortBy !== 'title' ? 1 : 0)
+    + (smartListId ? 1 : 0);
 
   const playableSongs = useMemo(() => {
+    const smart = SMART_PLAYLISTS.find(p => p.id === smartListId) ?? null;
     const q = query.trim().toLowerCase();
     const list = allPlayableSongs.filter(s => {
+      if (smart?.test && !smart.test(s)) return false;
       if (filter === 'duets' && !s.duetAvailable) return false;
       if (filter === 'solos' && s.duetAvailable) return false;
       if (filter === 'video' && !s.hasVideo) return false;
@@ -856,7 +882,9 @@ export function StagePhone({ songs, onClose, onShareLink }: {
       return true;
     });
     const sorted = [...list];
-    if (sortBy === 'artist') {
+    if (smart?.sort) {
+      sorted.sort(smart.sort);
+    } else if (sortBy === 'artist') {
       sorted.sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title));
     } else if (sortBy === 'year') {
       sorted.sort((a, b) => (parseInt(b.year || '0', 10) || 0) - (parseInt(a.year || '0', 10) || 0) || a.title.localeCompare(b.title));
@@ -866,12 +894,71 @@ export function StagePhone({ songs, onClose, onShareLink }: {
       sorted.sort((a, b) => a.title.localeCompare(b.title));
     }
     return sorted;
-  }, [allPlayableSongs, query, filter, genreFilter, langFilter, decadeFilter, sortBy]);
+  }, [allPlayableSongs, query, filter, genreFilter, langFilter, decadeFilter, sortBy, smartListId]);
 
   // Reset pagination whenever search or filters change
   useEffect(() => {
     setVisibleCount(150);
   }, [query, filter, genreFilter, langFilter, decadeFilter, sortBy]);
+
+  /* ---------- shake to cheer ---------- */
+
+  const cheerReact = useCallback((emoji: string, cheer: 'shake' | 'clap') => {
+    getSocket().emit('stage:react', { emoji, from: me?.name ?? 'Guest', cheer });
+    navigator.vibrate?.(25);
+  }, [me?.name]);
+
+  const enableShake = useCallback(async () => {
+    // iOS 13+ requires an explicit permission prompt on a user gesture
+    const dme = (window as { DeviceMotionEvent?: { requestPermission?: () => Promise<string> } }).DeviceMotionEvent;
+    if (dme && typeof dme.requestPermission === 'function') {
+      try {
+        if ((await dme.requestPermission()) !== 'granted') return;
+      } catch { return; }
+    }
+    setCheerShakeOn(true);
+  }, []);
+
+  useEffect(() => {
+    if (!cheerShakeOn) return;
+    const onMotion = (ev: DeviceMotionEvent) => {
+      const a = ev.accelerationIncludingGravity ?? ev.acceleration;
+      if (!a) return;
+      const mag = Math.abs(a.x ?? 0) + Math.abs(a.y ?? 0) + Math.abs(a.z ?? 0);
+      const now = Date.now();
+      // ~35 m/s² combined = a real shake; 900ms cooldown per phone
+      if (mag > 35 && now - lastShakeAt.current > 900) {
+        lastShakeAt.current = now;
+        cheerReact(REACTIONS[Math.floor(Math.random() * REACTIONS.length)], 'shake');
+      }
+    };
+    window.addEventListener('devicemotion', onMotion);
+    return () => window.removeEventListener('devicemotion', onMotion);
+  }, [cheerShakeOn, cheerReact]);
+
+  /* ---------- hold-to-charge clap ---------- */
+
+  const clapDown = useCallback((e: React.PointerEvent) => {
+    e.preventDefault();
+    clapStartAt.current = Date.now();
+    const tick = () => {
+      const pct = Math.min(100, ((Date.now() - clapStartAt.current) / 1200) * 100);
+      setClapCharge(pct);
+      clapTimer.current = pct < 100 ? window.setTimeout(tick, 40) : null;
+    };
+    tick();
+  }, []);
+
+  const clapUp = useCallback(() => {
+    if (clapTimer.current != null) { window.clearTimeout(clapTimer.current); clapTimer.current = null; }
+    const pct = clapCharge;
+    setClapCharge(0);
+    if (pct <= 0) return;
+    // burst by charge — emits spaced past the 160ms/server rate limit
+    const emojis = pct >= 100 ? ['👏', '🔥', '⭐'] : pct >= 50 ? ['👏', '❤️'] : ['👏'];
+    emojis.forEach((em, i) =>
+      window.setTimeout(() => cheerReact(em, 'clap'), i * 220));
+  }, [clapCharge, cheerReact]);
 
   const focusedSong = useMemo(() => {
     const id = stage?.carousel.songId;
@@ -2391,6 +2478,20 @@ export function StagePhone({ songs, onClose, onShareLink }: {
                   </button>
                 </div>
 
+                {/* Smart playlists — one-tap presets over the catalogue */}
+                <div className="stage-phone-smart-lists">
+                  {SMART_PLAYLISTS.map(p => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`chip${smartListId === p.id ? ' active' : ''}`}
+                      onClick={() => setSmartListId(cur => cur === p.id ? null : p.id)}
+                    >
+                      <i className={`bi ${p.icon}`} /> {p.label}
+                    </button>
+                  ))}
+                </div>
+
                 {showFilters && (
                   <div className="stage-phone-filters-box">
                     <div className="stage-phone-mode-list">
@@ -2465,6 +2566,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
                           setLangFilter('');
                           setDecadeFilter('');
                           setSortBy('title');
+                          setSmartListId(null);
                           mirrorToTv({ filter: 'all' });
                         }}
                       >
@@ -2513,6 +2615,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
                             setLangFilter('');
                             setDecadeFilter('');
                             setSortBy('title');
+                            setSmartListId(null);
                             mirrorToTv({ query: '', filter: 'all' });
                           }}
                         >
@@ -2798,6 +2901,29 @@ export function StagePhone({ songs, onClose, onShareLink }: {
                 </button>
               ))}
             </div>
+            {stage.settings?.cheerEnabled !== false && (
+              <div className="stage-cheer-controls">
+                <button
+                  type="button"
+                  className={`stage-cheer-btn${cheerShakeOn ? ' active' : ''}`}
+                  onClick={() => void enableShake()}
+                >
+                  <i className="bi bi-phone" /> {cheerShakeOn ? 'Shake your phone!' : 'Enable shake'}
+                </button>
+                <button
+                  type="button"
+                  className="stage-cheer-btn stage-clap-btn"
+                  onPointerDown={clapDown}
+                  onPointerUp={clapUp}
+                  onPointerCancel={clapUp}
+                  onPointerLeave={clapUp}
+                  onContextMenu={e => e.preventDefault()}
+                  style={{ '--charge': `${clapCharge}%` } as React.CSSProperties}
+                >
+                  👏 {clapCharge > 0 ? `${Math.round(clapCharge)}%` : 'Hold to charge'}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Crowd Games: call the result before the song gets going */}

@@ -5434,6 +5434,7 @@ app.patch('/api/stage/settings', (req, res) => {
     queueEngine: ['auto', 'stage', 'usdx'].includes(b.queueEngine) ? b.queueEngine : undefined,
     maxPlayers: typeof b.maxPlayers === 'number' ? b.maxPlayers : undefined,
     streamMode: ['off', 'blur', 'hide'].includes(b.streamMode) ? b.streamMode : undefined,
+    cheerEnabled: b.cheerEnabled !== undefined ? !!b.cheerEnabled : undefined,
     modeOptions: b.modeOptions && typeof b.modeOptions === 'object' ? b.modeOptions : undefined,
   }));
 });
@@ -6591,11 +6592,12 @@ function registerStageSocketHandlers(socket: Socket) {
 
   // UQ Stage: audience emoji reactions straight to the TV stage
   let lastStageReact = 0;
-  socket.on('stage:react', ({ emoji, from }: { emoji?: string; from?: string }) => {
+  socket.on('stage:react', ({ emoji, from, cheer }: { emoji?: string; from?: string; cheer?: string }) => {
     const e = String(emoji ?? '').slice(0, 8);
     const now = Date.now();
     if (!e || now - lastStageReact < 160) return;
     const st = stageRoom.snapshot();
+    if (cheer && st.settings.cheerEnabled === false) return; // host disabled shake/clap cheers
     if (st.settings.safeMode && !st.players.some(p => p.name === String(from ?? '').trim())) return; // safe mode: joined seats only
     lastStageReact = now;
     stageRoom.recordReaction();

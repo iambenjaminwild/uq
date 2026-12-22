@@ -152,6 +152,10 @@ export interface StageSettings {
   /** Host safe mode — kid/work parties: no photo avatars, crowd reactions only
    *  from joined seats, typed trivia answers hidden on the TV until reveal */
   safeMode: boolean;
+  /** Shake-to-cheer — phones can send motion/clap cheers that feed the crowd
+   *  energy meter. Emoji taps are unaffected; this gates only cheer-flagged
+   *  reactions (shake + hold-to-charge clap). */
+  cheerEnabled: boolean;
 }
 
 export interface StageModeVote {

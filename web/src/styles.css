@@ -6341,6 +6341,56 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   flex: 1;
   min-width: 0;
 }
+.stage-cheer-controls {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.stage-cheer-btn {
+  flex: 1;
+  padding: 12px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.15));
+  background: var(--bg2, rgba(255, 255, 255, 0.06));
+  color: var(--fg, #fff);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.stage-cheer-btn.active {
+  border-color: var(--accent, #f59e0b);
+  box-shadow: 0 0 0 1px var(--accent, #f59e0b) inset;
+}
+.stage-clap-btn {
+  position: relative;
+  overflow: hidden;
+}
+.stage-clap-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: var(--charge, 0%);
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.35), rgba(236, 72, 153, 0.45));
+  transition: width 0.05s linear;
+  pointer-events: none;
+}
+.stage-phone-smart-lists {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  margin-top: 6px;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+.stage-phone-smart-lists .chip {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 0.6875rem;
+  padding: 4px 9px;
+}
 .stage-phone-filters-box {
   display: grid;
   grid-template-columns: 1fr 1fr;
