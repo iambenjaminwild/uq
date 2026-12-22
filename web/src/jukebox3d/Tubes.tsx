@@ -3,7 +3,7 @@
  * tubes. Each is an emissive shader core (tubeMaterial.ts) inside a
  * translucent glass shell with chrome end caps.
  */
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, type RefObject } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { damp } from '../three/animation';
@@ -19,7 +19,11 @@ const archPts = () => {
   return pts;
 };
 
-export default function Tubes({ playing, beat }: { playing: boolean; beat: number }) {
+export default function Tubes({ playing, beat, beatRef }: {
+  playing: boolean; beat: number;
+  /** live 0..1 analyser level (?jbaudio=1) — wins over the static beat prop */
+  beatRef?: RefObject<number>;
+}) {
   const matA = useMemo(makeTubeMaterial, []);
   const matL = useMemo(makeTubeMaterial, []);
   const matR = useMemo(makeTubeMaterial, []);
@@ -48,7 +52,7 @@ export default function Tubes({ playing, beat }: { playing: boolean; beat: numbe
     for (const m of [matA, matL, matR]) {
       m.uniforms.uTime.value = state.clock.elapsedTime;
       m.uniforms.uPlaying.value = play.current;
-      m.uniforms.uBeat.value = beat;
+      m.uniforms.uBeat.value = beatRef?.current ?? beat;
     }
   });
 

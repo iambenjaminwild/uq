@@ -5,11 +5,15 @@
  * All audio/queue/transport logic stays in Jukebox.tsx; props mirror the
  * cabinet interface.
  */
-import { Component, Suspense, useRef, useState, type ReactNode } from 'react';
-import { Canvas, useThree } from '@react-three/fiber';
+import { Component, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import * as THREE from 'three';
 import { CameraControls, ContactShadows, Environment, Lightformer } from '@react-three/drei';
+import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import type { JukeboxCabinetProps } from '../JukeboxCabinet';
 import type { Song } from '../api';
+import StageCanvas from '../three/StageCanvas';
+import { pickTier, specFor } from '../three/quality';
 import Cabinet from './Cabinet';
 import GlbCabinet from './GlbCabinet';
 import Mechanism from './Mechanism';
@@ -20,9 +24,13 @@ import { usePart } from './parts';
 import { useGLTF } from '@react-three/drei';
 import { GLB_SEL, GLB_DISP, GLB_WIN, GLB_SPK, SEL, SEL_SLOTS } from './selectorLayout';
 
+const TIER = pickTier();
+
 export type JukeboxSceneProps = JukeboxCabinetProps & {
   /** catalogue drawer is open — the camera shifts so the cabinet stays centred in the free area */
   catalogueOpen?: boolean;
+  /** mutable 0..1 audio level from ?jbaudio=1 — read per frame, never re-renders */
+  beatRef?: RefObject<number>;
 };
 
 /** Missing/corrupt GLB (or a decoder failure) → the procedural cabinet renders instead. */
@@ -93,6 +101,32 @@ function SceneProbe() {
   return null;
 }
 
+/** frameloop="demand" pump: keeps frames flowing while the record spins, and
+ *  for ~3s after any state change so damped lifts/swings settle. Idle → zero
+ *  GPU churn (glitter/chase freeze, which reads as "powered down" anyway). */
+function DemandDriver({ active }: { active: boolean }) {
+  const dirtyUntil = useRef(0);
+  const invalidate = useThree(s => s.invalidate);
+  useEffect(() => { dirtyUntil.current = performance.now() + 3000; });
+  useFrame(() => {
+    if (active || performance.now() < dirtyUntil.current) invalidate();
+  });
+  return null;
+}
+
+/** Soft warm glow inside the window — idles low, pulses with ?jbaudio=1. */
+function BeatLight({ beatRef, playing }: { beatRef?: RefObject<number>; playing: boolean }) {
+  const ref = useRef<THREE.PointLight>(null);
+  useFrame(() => {
+    const l = ref.current;
+    if (!l) return;
+    const beat = beatRef?.current ?? 0;
+    const target = 0.35 + beat * (playing ? 1.6 : 0.5);
+    l.intensity += (target - l.intensity) * 0.2;
+  });
+  return <pointLight ref={ref} position={[0, 3.9, 1.3]} distance={3.2} color="#ffc27d" intensity={0.35} />;
+}
+
 /** Everything inside the Canvas — owns the camera rig + zone intents. */
 function SceneParts(p: JukeboxSceneProps & {
   glb: boolean;
@@ -104,7 +138,8 @@ function SceneParts(p: JukeboxSceneProps & {
   setGlb: (v: boolean) => void;
 }) {
   const cam = useJukeboxCamera({
-    controls: p.controls, glb: p.glb, current: p.current, catalogueOpen: p.catalogueOpen,
+    controls: p.controls, glb: p.glb, current: p.current, playing: p.playing,
+    catalogueOpen: p.catalogueOpen,
     onZone: p.setZone,
   });
   const sel = p.glb ? GLB_SEL : SEL;
@@ -118,6 +153,8 @@ function SceneParts(p: JukeboxSceneProps & {
         onChange={() => cam.poke()}
       />
       <SceneProbe />
+      <DemandDriver active={p.playing || !!p.hoverSong || p.coinAir} />
+      <BeatLight beatRef={p.beatRef} playing={p.playing} />
       <ambientLight intensity={0.35} />
       <directionalLight position={[5, 7, 6]} intensity={1.6} color="#fff2dd" />
       <directionalLight position={[-6, 5, -4]} intensity={0.7} color="#cfe0ff" />
@@ -129,7 +166,7 @@ function SceneParts(p: JukeboxSceneProps & {
         <Lightformer intensity={0.5} position={[0, -2, 6]} scale={[10, 4, 1]} color="#e8d8c0" />
       </Environment>
 
-      <GlbBoundary onError={() => p.setGlb(false)} fallback={<Cabinet {...p} beat={0} />}>
+      <GlbBoundary onError={() => p.setGlb(false)} fallback={<Cabinet {...p} beat={0} beatRef={p.beatRef} />}>
         <Suspense fallback={null}>
           {PART && PART_URLS[PART]
             ? <PartView url={PART_URLS[PART]} />
@@ -173,6 +210,16 @@ function SceneParts(p: JukeboxSceneProps & {
         <circleGeometry args={[9, 48]} />
         <meshStandardMaterial color="#ece4d4" roughness={0.55} metalness={0.05} />
       </mesh>
+      {specFor(TIER).bloom && (
+        <EffectComposer>
+          <Bloom
+            intensity={specFor(TIER).bloomIntensity}
+            luminanceThreshold={0.72}
+            luminanceSmoothing={0.2}
+            mipmapBlur
+          />
+        </EffectComposer>
+      )}
     </>
   );
 }
@@ -185,17 +232,17 @@ export default function JukeboxScene(p: JukeboxSceneProps) {
 
   return (
     <>
-      <Canvas
-        dpr={[1, 2]}
+      <StageCanvas
+        tier={TIER}
+        frameloop="demand"
         camera={{ position: [1.9, 2.3, 14.2], fov: 32 }}
-        gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: DEBUG || !!PART }}
-        style={{ position: 'absolute', inset: 0 }}
+        gl={{ preserveDrawingBuffer: DEBUG || !!PART }}
       >
         <SceneParts
           {...p} glb={glb} zone={zone} hoverSong={hoverSong}
           controls={controls} setZone={setZone} setHoverSong={setHoverSong} setGlb={setGlb}
         />
-      </Canvas>
+      </StageCanvas>
       {/* accessibility mirror: real buttons for screen readers */}
       <ul className="j3d-a11y" aria-label="Selector strips">
         {p.rowSongs.map((s, i) => s && (
