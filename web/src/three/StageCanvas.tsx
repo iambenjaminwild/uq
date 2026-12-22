@@ -24,6 +24,7 @@ export default function StageCanvas({ tier, camera, frameloop, gl, children }: {
       camera={camera}
       shadows={spec.shadows}
       gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', ...gl }}
+      onCreated={s => { s.gl.localClippingEnabled = true; }}
       style={{ position: 'absolute', inset: 0 }}
     >
       {children}

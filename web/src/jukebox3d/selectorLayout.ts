@@ -54,19 +54,82 @@ export function fitDistance(w: number, h: number, fovDeg: number, aspect: number
 }
 
 /**
- * Overlay rects measured on the normalised GLB cabinet (~2.6w × 4.45h ×
- * 2.7d, centred on xz — front face z ≈ 1.30; the strip pockets sit just
- * proud at z ≈ 1.33). `SEL` above targets the procedural cabinet instead.
+ * Overlay rects on the normalised GLB cabinet (~2.6w × 4.45h × 2.7d,
+ * centred on xz — front face z ≈ 1.30). cx/cy/width/height are calibrated
+ * to the scan; z is overwritten at load by raycast measurement
+ * (anchors.ts → measuredRect) so overlays sit a hair proud of the bake
+ * instead of floating or sinking. When a future GLB ships ANCHOR_*
+ * nodes, applyGlbRects writes the anchor-derived rects wholesale.
+ * `SEL` above targets the procedural cabinet instead.
+ *
+ * These are live objects — applyGlbRects mutates them and notifies
+ * subscribers (useGlbRectsVersion) so mounted overlays re-read them.
  */
+export interface FaceRect { cx: number; cy: number; z: number; width: number; height: number }
+
 export const GLB_SEL = {
   cx: 0, cy: 2.86, z: 1.24,
   colW: 0.22, colGap: 0.012, rowH: 0.082, rowGap: 0.012, midGap: 0.15,
   width: 1.06, height: 0.5,
-} as const;
+};
 
-export const GLB_DISP = { cx: 0, cy: 2.38, z: 1.33, width: 1.15, height: 0.24 } as const;
-export const GLB_WIN = { cx: 0, cy: 3.75, z: 1.1, width: 1.5, height: 1.1 } as const;
-export const GLB_SPK = { cx: 0, cy: 1.35, z: 1.2, width: 1.7, height: 1.5 } as const;
+/** Display band (zone/hover): the coin pod, amber window and button row. */
+export const GLB_DISP: FaceRect = { cx: 0, cy: 2.4, z: 1.33, width: 1.0, height: 0.32 };
+/** The amber "now playing" window inside the display band — the marquee
+ *  occupies it right of the LCD counter. */
+export const GLB_MARQ: FaceRect = { cx: 0.08, cy: 2.45, z: 1.33, width: 0.33, height: 0.11 };
+/** The LCD counter — inside the amber window's left end. */
+export const GLB_LCD: FaceRect = { cx: -0.15, cy: 2.45, z: 1.33, width: 0.11, height: 0.09 };
+/** COIN/REJECT caps — the two outer buttons of the red row below the window. */
+export const GLB_COIN: FaceRect = { cx: -0.38, cy: 2.29, z: 1.33, width: 0.13, height: 0.09 };
+export const GLB_REJECT: FaceRect = { cx: 0.38, cy: 2.29, z: 1.33, width: 0.13, height: 0.09 };
+
+/** Mechanism window — the glass under the arch (crest excluded). */
+export const GLB_WIN: FaceRect = { cx: 0, cy: 3.6, z: 1.1, width: 1.35, height: 0.85 };
+/** Speaker grille. */
+export const GLB_SPK: FaceRect = { cx: 0, cy: 1.3, z: 1.2, width: 1.35, height: 1.45 };
+
+type RectMap = {
+  sel: typeof GLB_SEL; disp: FaceRect; marq: FaceRect; lcd: FaceRect;
+  coin: FaceRect; reject: FaceRect; win: FaceRect; spk: FaceRect;
+};
+const RECT_OBJS: RectMap = {
+  sel: GLB_SEL, disp: GLB_DISP, marq: GLB_MARQ, lcd: GLB_LCD,
+  coin: GLB_COIN, reject: GLB_REJECT, win: GLB_WIN, spk: GLB_SPK,
+};
+
+const rectListeners = new Set<() => void>();
+let rectVersion = 0;
+
+/** Apply measured/anchor rects: copies cx/cy/z (and any provided
+ *  width/height or strip dims) into the live GLB_* objects and notifies
+ *  subscribers so mounted overlays re-layout. */
+export function applyGlbRects(m: Partial<Record<keyof RectMap, Partial<FaceRect>>>): void {
+  for (const k of Object.keys(m) as (keyof RectMap)[]) {
+    const src = m[k]; if (!src) continue;
+    // a resized selector rect rescales the strip columns/rows to fit
+    if (k === 'sel') {
+      if (src.width) {
+        const kx = src.width / GLB_SEL.width;
+        GLB_SEL.colW *= kx; GLB_SEL.colGap *= kx; GLB_SEL.midGap *= kx;
+      }
+      if (src.height) {
+        const ky = src.height / GLB_SEL.height;
+        GLB_SEL.rowH *= ky; GLB_SEL.rowGap *= ky;
+      }
+    }
+    Object.assign(RECT_OBJS[k], src);
+  }
+  rectVersion++;
+  rectListeners.forEach(l => l());
+}
+
+/** React subscription — components re-render when applyGlbRects lands. */
+export function subscribeGlbRects(l: () => void): () => void {
+  rectListeners.add(l);
+  return () => rectListeners.delete(l);
+}
+export function glbRectsVersion(): number { return rectVersion; }
 
 export function glbStripPos(i: number): [number, number, number] {
   const col = Math.floor(i / SEL_ROWS);

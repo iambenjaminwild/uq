@@ -549,6 +549,15 @@ export default function Jukebox({ songs, onExit }: Props) {
         <button type="button" className="jb3-chip jb3-leave" onClick={onExit}>
           <i className="bi bi-door-open" /> Leave the jukebox
         </button>
+        {PARAMS.has('jbedit') && (
+          <button type="button" className="jb3-chip" onClick={() => {
+            const d = (window as unknown as Record<string, unknown>).__jbedit;
+            navigator.clipboard?.writeText(JSON.stringify(d, null, 2)).catch(() => {});
+            console.log('[jbedit]', d);
+          }}>
+            <i className="bi bi-clipboard" /> Copy part JSON
+          </button>
+        )}
       </aside>
     </div>
   );
