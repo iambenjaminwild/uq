@@ -416,7 +416,7 @@
 
   /* about — basic row, the USDX logo sits loose */
   .about-row { display: flex; align-items: center; gap: 48px; }
-  .about-row > img { width: 200px; height: auto; flex: none; filter: drop-shadow(0 10px 26px rgba(20,30,80,.32)); }
+  .about-row > a { flex: none; } .about-row img { width: 200px; height: auto; display: block; filter: drop-shadow(0 10px 26px rgba(20,30,80,.32)); }
   .about-row h2 { font-size: clamp(24px, 3vw, 32px); font-weight: 800; letter-spacing: -0.015em; margin: 0 0 14px; }
   .about-row p { color: var(--muted); margin: 0 0 14px; }
   .about-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
@@ -428,7 +428,7 @@
   .about-chips span i { color: var(--accent); }
   @media (max-width: 760px) {
     .about-row { flex-direction: column; text-align: center; gap: 24px; }
-    .about-row > img { width: 170px; }
+    .about-row img { width: 170px; }
     .about-chips { justify-content: center; }
   }
 
