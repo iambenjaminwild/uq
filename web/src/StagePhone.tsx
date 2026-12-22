@@ -144,7 +144,13 @@ function buildShareCardBlob(opts: {
   return new Promise(res => c.toBlob(b => res(b), 'image/png'));
 }
 
-export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => void }) {
+export function StagePhone({ songs, onClose, onShareLink }: {
+  songs: Song[];
+  onClose: () => void;
+  /** host-provided: upload the night-recap PNG and return a shareable link;
+   *  when present the recap modal gains a "Copy link" button (uq-play) */
+  onShareLink?: (blob: Blob) => Promise<string | null>;
+}) {
   const ios = useMemo(() => isIOSDevice(), []);
   // Phone mics need a secure context — guests who joined over plain http://
   // LAN can't use one, so steer them to a USB/TV mic instead.
@@ -1100,6 +1106,25 @@ export function StagePhone({ songs, onClose }: { songs: Song[]; onClose: () => v
               >
                 <i className="bi bi-share-fill" /> Share / Save
               </button>
+              {onShareLink && (
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => {
+                    void onShareLink(shareCard.blob).then(url => {
+                      if (url) {
+                        void navigator.clipboard.writeText(url).catch(() => {});
+                        setQueuedNotice('Link copied!');
+                      } else {
+                        setQueuedNotice('Could not create link');
+                      }
+                      window.setTimeout(() => setQueuedNotice(''), 2500);
+                    });
+                  }}
+                >
+                  <i className="bi bi-link-45deg" /> Copy link
+                </button>
+              )}
               <button type="button" className="btn small" onClick={() => setShareCard(null)}>Close</button>
             </div>
           </div>
