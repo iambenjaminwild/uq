@@ -66,8 +66,9 @@ export default function Jukebox({ songs, onExit }: Props) {
     return [...list].sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title));
   }, [playable, query, decade, duetsOnly]);
 
-  // the 3D selector fits 20 strips per page; the 2D cabinets show 10
-  const pageSize = use3d ? JBX_PAGE_3D : undefined;
+  // the 3D selector and the photo/video cabinets fit 20 strips per page;
+  // the CSS fallback cabinet shows 10
+  const pageSize = (use3d || !CSS_CABINET) ? JBX_PAGE_3D : undefined;
   const pages = jbxPages(shelf.length, pageSize);
   const safePage = jbxClampPage(page, shelf.length, pageSize);
   const rowSongs = jbxRow(shelf, safePage, pageSize);

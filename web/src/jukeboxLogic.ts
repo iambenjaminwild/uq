@@ -1,9 +1,13 @@
 /** Pure helpers for the stage Jukebox — kept DOM-free so node-env tests can run them. */
 
 export const JBX_PAGE = 10;
-/** The 3D selector shows 20 strips per page (4 columns x 5 rows); the
- *  photo and CSS cabinets keep 10. */
+/** The 3D selector and the photo/video cabinets show 20 strips per page
+ *  (4 columns x 5 rows — the artwork's panel is baked for 20); the CSS
+ *  cabinet keeps 10. */
 export const JBX_PAGE_3D = 20;
+/** Photo cabinet (stills or video window): the artwork's strip panel is
+    baked 4x5 = 20 slots, so a page is 20. */
+export const JBX_PAGE_PHOTO = 20;
 
 export const jbxPages = (n: number, size = JBX_PAGE) => Math.max(1, Math.ceil(n / size));
 
@@ -46,9 +50,11 @@ export const JBX_HOT = {
   record:  { x: 15.9, y: 60.3, w: 57.9, h: 26.6 } satisfies JbxRect,
   /** cover label diameter as a fraction of the record width (baked label ~35%) */
   labelScale: 0.35,
-  /** two strip columns, five rows each; rows step down from rowTop */
-  stripCols: [ { x: 30.9, w: 15.1 }, { x: 52.9, w: 15.9 } ],
-  rowTop: 35.7, rowH: 2.0, rowStep: 2.26,
+  /** four strip columns, five rows each (20 slots — two columns left and two
+      right of the button stack); rows step down from rowTop. Measured from
+      the baked slots in cabinet.webp. */
+  stripCols: [ { x: 31.8, w: 7.1 }, { x: 39.8, w: 7.1 }, { x: 53.3, w: 7.1 }, { x: 61.3, w: 7.1 } ],
+  rowTop: 36.45, rowH: 1.5, rowStep: 2.03,
   /** dark screen inside the left display unit */
   lcd:     { x: 30.2, y: 49.9, w: 7.0, h: 2.2 } satisfies JbxRect,
   /** amber centre display */
@@ -57,18 +63,52 @@ export const JBX_HOT = {
   coin:    { x: 28.5, y: 49.0, w: 10.0, h: 4.8 } satisfies JbxRect,
   /** right chrome plate — the REJECT button */
   reject:  { x: 61.6, y: 49.3, w: 10.4, h: 3.9 } satisfies JbxRect,
-  /** camera zones: rect (% of artwork) + zoom factor; anchor = rect centre */
+  /** camera zones: rect (% of artwork) + zoom factor; anchor = rect centre.
+      selector/display/speaker zooms crossfade into the close-up media in
+      JBX_ZOOMVIEW; window keeps the optical zoom (live video inside). */
   zones: {
     selector: { x: 28.0, y: 34.0, w: 43.0, h: 14.5, k: 1.9 },
     display:  { x: 27.0, y: 48.5, w: 46.0, h: 6.5, k: 2.2 },
     window:   { x: 27.0, y: 16.0, w: 46.0, h: 19.0, k: 1.6 },
+    speaker:  { x: 29.0, y: 57.0, w: 42.0, h: 35.0, k: 1.3 },
   },
   /* NOTE: the pager is NOT here — it renders unscaled in the stage
      (.jbp-pager-ext), above the hint line. */
 } as const;
 
 export type JbxZoneName = keyof typeof JBX_HOT.zones;
-export const JBX_ZONE_ORDER: JbxZoneName[] = ['selector', 'display', 'window'];
+export const JBX_ZONE_ORDER: JbxZoneName[] = ['selector', 'display', 'window', 'speaker'];
+
+/** Close-up media shown when a zone is zoomed (media fills the stage
+    cover-fit; interactive rects are % of the 2720x1530 source stills, so
+    elements land on their baked counterparts). */
+export const JBX_ZOOMVIEW = {
+  selector: {
+    still: '/jukebox/zoom/selector.webp',
+    /** 4 cols x 5 rows of strip cards over the still's blank panel
+        (measured: card interiors x14-28/30-44/56-71/73-87, rows 27-78) */
+    stripCols: [ { x: 14.0, w: 14.0 }, { x: 30.0, w: 14.0 }, { x: 56.0, w: 15.0 }, { x: 73.0, w: 14.0 } ],
+    rowTop: 27.0, rowH: 8.0, rowStep: 11.0,
+  },
+  display: {
+    still: '/jukebox/zoom/display.webp',
+    /** black counter window on the left unit */
+    lcd:     { x: 12.5, y: 46.0, w: 9.0,  h: 7.0  } satisfies JbxRect,
+    /** cream now-playing panel, centre of the display unit */
+    marquee: { x: 33.0, y: 43.5, w: 35.0, h: 11.5 } satisfies JbxRect,
+    /** left mechanism = COIN, right slotted unit = REJECT */
+    coin:    { x: 9.5,  y: 41.0, w: 15.0, h: 19.0 } satisfies JbxRect,
+    reject:  { x: 75.0, y: 41.0, w: 15.0, h: 18.0 } satisfies JbxRect,
+  },
+  speaker: { video: '/jukebox/zoom/speaker' },
+} as const;
+
+/** Strip rect inside the selector close-up view: same column-major order
+    as the cabinet grid (01-05 col 1, …, 16-20 col 4). */
+export const jbxZoomStripRect = (i: number): JbxRect => {
+  const c = JBX_ZOOMVIEW.selector.stripCols[Math.floor(i / 5)];
+  return { x: c.x, y: JBX_ZOOMVIEW.selector.rowTop + (i % 5) * JBX_ZOOMVIEW.selector.rowStep, w: c.w, h: JBX_ZOOMVIEW.selector.rowH };
+};
 
 /** Max camera zoom. The shared sources are ~1200px-class artwork — past 1.6
     the displayed width outruns the native resolution and the cabinet blurs.
@@ -85,10 +125,10 @@ export const jbxStripFont = (text: string, avail: number): number => {
   return Math.max(7.5, Math.min(11, px));
 };
 
-/** Strip rect for row-strip i: 0-4 left column top-down, 5-9 right column. */
+/** Strip rect for row-strip i, column-major: 0-4 col 1 top-down, 5-9 col 2,
+    10-14 col 3, 15-19 col 4 (the panel's baked 4x5 grid). */
 export const jbxStripRect = (i: number): JbxRect => {
-  const col = i < 5 ? 0 : 1;
-  const c = JBX_HOT.stripCols[col];
+  const c = JBX_HOT.stripCols[Math.floor(i / 5)];
   return { x: c.x, y: JBX_HOT.rowTop + (i % 5) * JBX_HOT.rowStep, w: c.w, h: JBX_HOT.rowH };
 };
 

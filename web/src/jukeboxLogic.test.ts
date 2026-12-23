@@ -3,7 +3,7 @@ import {
   JBX_BOX, JBX_CLIP_FILE, JBX_CLIP_MS, JBX_HOT, JBX_MAX_ZOOM, JBX_ZONE_ORDER,
   jbxAudioCueMs, jbxCamera, jbxClipNext, jbxClipReduce, jbxDecade, jbxFallbackLabel,
   jbxFmtTime, jbxLabelMounted, jbxLabelShown, jbxMarqueeScroll, jbxMarqueeText,
-  JBX_PAGE, JBX_PAGE_3D, jbxPages, jbxClampPage, jbxRow, jbxCounter, jbxStripFont, jbxStripRect, jbxZoneAt, jbxZoneK,
+  JBX_PAGE, JBX_PAGE_3D, JBX_PAGE_PHOTO, jbxPages, jbxClampPage, jbxRow, jbxCounter, jbxStripFont, jbxStripRect, jbxZoneAt, jbxZoneK, jbxZoomStripRect,
   type JbxClip,
 } from './jukeboxLogic';
 
@@ -57,7 +57,7 @@ describe('jukebox display helpers', () => {
 describe('photoreal cabinet hotspots', () => {
   const rects = [JBX_HOT.scene, JBX_HOT.record, JBX_HOT.lcd, JBX_HOT.marquee, JBX_HOT.coin, JBX_HOT.reject];
   it('keeps every overlay rect inside 0-100 percent', () => {
-    for (const r of [...rects, ...Array.from({ length: JBX_PAGE }, (_, i) => jbxStripRect(i))]) {
+    for (const r of [...rects, ...Array.from({ length: JBX_PAGE_PHOTO }, (_, i) => jbxStripRect(i))]) {
       expect(r.x).toBeGreaterThanOrEqual(0);
       expect(r.y).toBeGreaterThanOrEqual(0);
       expect(r.x + r.w).toBeLessThanOrEqual(100);
@@ -66,15 +66,26 @@ describe('photoreal cabinet hotspots', () => {
       expect(r.h).toBeGreaterThan(0);
     }
   });
-  it('lays strips out in two columns of five without overlap', () => {
-    const rs = Array.from({ length: JBX_PAGE }, (_, i) => jbxStripRect(i));
-    expect(new Set(rs.map(r => r.x)).size).toBe(2);
-    for (let i = 0; i < 10; i++) {
-      for (let j = i + 1; j < 10; j++) {
+  it('lays strips out in four columns of five without overlap', () => {
+    const rs = Array.from({ length: JBX_PAGE_PHOTO }, (_, i) => jbxStripRect(i));
+    expect(new Set(rs.map(r => r.x)).size).toBe(4);
+    expect(new Set(rs.map(r => r.y)).size).toBe(5);
+    for (let i = 0; i < JBX_PAGE_PHOTO; i++) {
+      for (let j = i + 1; j < JBX_PAGE_PHOTO; j++) {
         const a = rs[i], b = rs[j];
         const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
         expect(overlap).toBe(false);
       }
+    }
+  });
+  it('lays the selector close-up strips in the same 4x5 order', () => {
+    const rs = Array.from({ length: JBX_PAGE_PHOTO }, (_, i) => jbxZoomStripRect(i));
+    expect(new Set(rs.map(r => r.x)).size).toBe(4);
+    expect(new Set(rs.map(r => r.y)).size).toBe(5);
+    for (const r of rs) {
+      expect(r.x).toBeGreaterThanOrEqual(0);
+      expect(r.x + r.w).toBeLessThanOrEqual(100);
+      expect(r.y + r.h).toBeLessThanOrEqual(100);
     }
   });
   it('keeps every camera zone rect inside 0-100 percent with zoom > 1', () => {
