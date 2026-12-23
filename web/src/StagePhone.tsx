@@ -16,6 +16,7 @@ import {
   type StageMission,
 } from './api';
 import { getSocket } from './useParty';
+import { stageIdDel, stageIdGet, stageIdIsolated, stageIdOr, stageIdSet } from './stageIdentity';
 import { playPassMicAlert } from './stageSfx';
 import { renderShareCard, shareCardImage } from './shareCard';
 import { ModeOptionsDrawer, type ModeOptionsTab } from './StageModeOptions';
@@ -82,12 +83,12 @@ export function StagePhone({ songs, onClose, onShareLink }: {
   const [stage, setStage] = useState<StageState | null>(null);
   const [party, setParty] = useState<PartyState | null>(null);
   const [code, setCode] = useState(() => codeFromHash());
-  const [name, setName] = useState(() => localStorage.getItem('uq-stage-name') || voterName() || '');
-  const [color, setColor] = useState(() => localStorage.getItem('uq-stage-color') || COLORS[0]);
-  const [avatar, setAvatar] = useState(() => localStorage.getItem('uq-stage-avatar') || AVATARS[0]);
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(() => localStorage.getItem('uq-stage-avatar-url'));
-  const [micMode, setMicMode] = useState<StageMicMode>(() => (localStorage.getItem('uq-stage-micmode') as StageMicMode) || 'phone');
-  const [myId, setMyId] = useState<string>(() => localStorage.getItem('uq-stage-pid') || storedPlayerId() || '');
+  const [name, setName] = useState(() => stageIdOr('uq-stage-name', () => voterName()));
+  const [color, setColor] = useState(() => stageIdGet('uq-stage-color') || COLORS[0]);
+  const [avatar, setAvatar] = useState(() => stageIdGet('uq-stage-avatar') || AVATARS[0]);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(() => stageIdGet('uq-stage-avatar-url'));
+  const [micMode, setMicMode] = useState<StageMicMode>(() => (stageIdGet('uq-stage-micmode') as StageMicMode) || 'phone');
+  const [myId, setMyId] = useState<string>(() => stageIdOr('uq-stage-pid', () => storedPlayerId() || ''));
   const [joined, setJoined] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -427,7 +428,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
   useEffect(() => {
     if (!missionListed || !myId) { setMyMission(null); return; }
     let alive = true;
-    const key = localStorage.getItem('uq-stage-key') || '';
+    const key = stageIdGet('uq-stage-key') || '';
     getSocket().emit('stage:mission', { playerId: myId, key }, (m: StageMission | null) => { if (alive) setMyMission(m); });
     return () => { alive = false; };
   }, [missionListed, myId, stage?.roundNumber]);
@@ -746,7 +747,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     if (!file) return;
     resizeAvatarFile(file, dataUrl => {
       setAvatarUrl(dataUrl);
-      try { localStorage.setItem('uq-stage-avatar-url', dataUrl); } catch { /* quota */ }
+      try { stageIdSet('uq-stage-avatar-url', dataUrl); } catch { /* quota */ }
       if (syncNow && me) {
         void api.stagePlayer(me.id, { avatarUrl: dataUrl });
       }
@@ -768,13 +769,13 @@ export function StagePhone({ songs, onClose, onShareLink }: {
         uqPlayerId: storedPlayerId(),
       });
       if (r.uqPlayer?.id) storeUqPlayerId(r.uqPlayer.id);
-      if (r.seatKey) localStorage.setItem('uq-stage-key', r.seatKey);
+      if (r.seatKey) stageIdSet('uq-stage-key', r.seatKey);
       setMyId(r.player.id);
-      localStorage.setItem('uq-stage-pid', r.player.id);
-      localStorage.setItem('uq-stage-name', r.player.name);
-      localStorage.setItem('uq-stage-color', r.player.color);
-      localStorage.setItem('uq-stage-avatar', r.player.avatar || avatar);
-      localStorage.setItem('uq-stage-micmode', r.player.micMode);
+      stageIdSet('uq-stage-pid', r.player.id);
+      stageIdSet('uq-stage-name', r.player.name);
+      stageIdSet('uq-stage-color', r.player.color);
+      stageIdSet('uq-stage-avatar', r.player.avatar || avatar);
+      stageIdSet('uq-stage-micmode', r.player.micMode);
       setStage(r.state);
       setJoined(true);
       // New join → run the avatar → mic setup wizard
@@ -801,8 +802,8 @@ export function StagePhone({ songs, onClose, onShareLink }: {
   // Post-join setup wizard helpers
   const pickSetupAvatar = (emoji: string, url: string | null) => {
     setAvatar(emoji); setAvatarUrl(url);
-    localStorage.setItem('uq-stage-avatar', emoji);
-    try { url ? localStorage.setItem('uq-stage-avatar-url', url) : localStorage.removeItem('uq-stage-avatar-url'); } catch { /* quota */ }
+    stageIdSet('uq-stage-avatar', emoji);
+    try { url ? stageIdSet('uq-stage-avatar-url', url) : stageIdDel('uq-stage-avatar-url'); } catch { /* quota */ }
     if (me) void api.stagePlayer(me.id, { avatar: emoji, avatarUrl: url });
   };
   const surpriseAvatar = () => {
@@ -817,7 +818,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
   const pickSetupMic = (m: StageMicMode) => {
     if (!me) return;
     setMicMode(m);
-    localStorage.setItem('uq-stage-micmode', m);
+    stageIdSet('uq-stage-micmode', m);
     void api.stagePlayer(me.id, { micMode: m });
     if (m === 'none') {
       if (me.role !== 'audience') void api.stagePlayerRole(me.id, 'audience').catch(() => {});
@@ -1274,7 +1275,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
           onDone={url => {
             setDrawingAvatar(false);
             setAvatarUrl(url);
-            try { localStorage.setItem('uq-stage-avatar-url', url); } catch { /* quota */ }
+            try { stageIdSet('uq-stage-avatar-url', url); } catch { /* quota */ }
             if (joined && me) void api.stagePlayer(me.id, { avatarUrl: url });
           }}
         />
@@ -1615,7 +1616,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
                       title="Remove custom avatar"
                       onClick={() => {
                         void api.stagePlayer(me.id, { avatarUrl: null });
-                        localStorage.removeItem('uq-stage-avatar-url');
+                        stageIdDel('uq-stage-avatar-url');
                         setAvatarUrl(null);
                       }}
                     >
@@ -1630,8 +1631,8 @@ export function StagePhone({ songs, onClose, onShareLink }: {
                       title={`${c.name} ${c.species} — ${c.title}`}
                       onClick={() => {
                         void api.stagePlayer(me.id, { avatar: c.emoji, avatarUrl: c.video });
-                        localStorage.setItem('uq-stage-avatar', c.emoji);
-                        try { localStorage.setItem('uq-stage-avatar-url', c.video); } catch { /* quota */ }
+                        stageIdSet('uq-stage-avatar', c.emoji);
+                        try { stageIdSet('uq-stage-avatar-url', c.video); } catch { /* quota */ }
                         setAvatar(c.emoji); setAvatarUrl(c.video);
                       }}
                     >
@@ -1645,8 +1646,8 @@ export function StagePhone({ songs, onClose, onShareLink }: {
                       className={`stage-av-btn${!me.avatarUrl && me.avatar === a ? ' active' : ''}`}
                       onClick={() => {
                         void api.stagePlayer(me.id, { avatar: a, avatarUrl: null });
-                        localStorage.setItem('uq-stage-avatar', a);
-                        localStorage.removeItem('uq-stage-avatar-url');
+                        stageIdSet('uq-stage-avatar', a);
+                        stageIdDel('uq-stage-avatar-url');
                         setAvatar(a); setAvatarUrl(null);
                       }}
                     >
@@ -1705,7 +1706,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
                       onClick={() => {
                         const n = profileName.trim();
                         void api.stagePlayer(me.id, { name: n }).then(() => {
-                          localStorage.setItem('uq-stage-name', n);
+                          stageIdSet('uq-stage-name', n);
                           setName(n);
                         }).catch(() => {});
                       }}
