@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import sharp from 'sharp';
 import { spawn } from 'node:child_process';
 import { Server, type Socket } from 'socket.io';
 import { RelayHost } from './relay/relayHost.js';
@@ -5278,8 +5279,34 @@ function mediaHandler(kind: 'audio' | 'cover' | 'background' | 'video') {
         // fall through to original file
       }
     }
+    /* ?w=256 → cached square webp thumb (the record label only needs a
+       postage stamp — the full cover can be megabytes) */
+    const w = parseInt(String(req.query.w ?? ''), 10);
+    if (kind === 'cover' && Number.isFinite(w) && w >= 16 && w <= 1024) {
+      try {
+        return streamFile(req, res, await coverThumb(song.id, file, w));
+      } catch { /* fall through to the original */ }
+    }
     streamFile(req, res, file);
   };
+}
+
+const coverThumbJobs = new Map<string, Promise<string>>();
+async function coverThumb(songId: string, srcFile: string, w: number): Promise<string> {
+  const stat = fs.statSync(srcFile);
+  const hash = crypto.createHash('sha1').update(`${songId}:${srcFile}:${stat.size}:${stat.mtimeMs}:${w}`).digest('hex').slice(0, 16);
+  const dir = path.join(UQ_DATA_DIR, '.cache', 'cover-thumbs');
+  fs.mkdirSync(dir, { recursive: true });
+  const dst = path.join(dir, `${hash}.webp`);
+  if (fs.existsSync(dst) && fs.statSync(dst).size > 0) return dst;
+  let job = coverThumbJobs.get(dst);
+  if (!job) {
+    job = sharp(srcFile).resize(w, w, { fit: 'cover' }).webp({ quality: 80 }).toFile(dst)
+      .then(() => dst)
+      .finally(() => coverThumbJobs.delete(dst));
+    coverThumbJobs.set(dst, job);
+  }
+  return job!;
 }
 app.get('/media/audio/:id', mediaHandler('audio'));
 app.get('/media/cover/:id', mediaHandler('cover'));
