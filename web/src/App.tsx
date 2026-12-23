@@ -3838,6 +3838,7 @@ function SettingsStagePanel() {
   ]);
   const [elKeyInput, setElKeyInput] = useState('');
   const [elMsg, setElMsg] = useState('');
+  const [elCredits, setElCredits] = useState<{ used: number; limit: number; resetsAt: number | null } | null>(null);
   const androidBridge = (window as unknown as { UQAndroid?: {
     openServerSettings: () => void;
     getServerUrl?: () => string;
@@ -3855,6 +3856,7 @@ function SettingsStagePanel() {
         if (s.elevenLabs.voices?.length) setElVoices(s.elevenLabs.voices);
       }
     }).catch(() => {});
+    api.narratorCredits().then(r => setElCredits(r.credits)).catch(() => {});
     const sock = io();
     sock.on('stage:state', (next: StageState) => setSt(next));
     return () => { sock.disconnect(); };
@@ -3872,6 +3874,7 @@ function SettingsStagePanel() {
         setElKeySet(true);
         setElKeyInput('');
       }
+      api.narratorCredits().then(r => setElCredits(r.credits)).catch(() => {});
       setElMsg('Saved ElevenLabs narrator voice.');
       window.setTimeout(() => setElMsg(''), 3000);
     } catch (e) {
@@ -4020,6 +4023,24 @@ function SettingsStagePanel() {
             </button>
           </div>
           {elMsg && <div className="muted small" style={{ color: '#38d9a9' }}>{elMsg}</div>}
+          {elKeySet && elCredits && (
+            <div className="muted small" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                <span>
+                  Credits used: {elCredits.used.toLocaleString()} / {elCredits.limit.toLocaleString()} characters
+                </span>
+                {elCredits.resetsAt && <span>resets {new Date(elCredits.resetsAt).toLocaleDateString()}</span>}
+              </div>
+              <div style={{ height: 6, borderRadius: 3, background: 'var(--border, #3a3a4a)', overflow: 'hidden' }}>
+                <div style={{
+                  height: '100%',
+                  width: `${Math.min(100, elCredits.limit > 0 ? (elCredits.used / elCredits.limit) * 100 : 0)}%`,
+                  background: elCredits.limit > 0 && elCredits.used / elCredits.limit > 0.9 ? '#ff6b6b' : '#38d9a9',
+                  transition: 'width 0.4s ease',
+                }} />
+              </div>
+            </div>
+          )}
         </div>
 
         <label className="setting-row toggle">
