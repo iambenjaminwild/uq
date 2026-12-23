@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UQ Privacy — what the site &amp; app do with your data</title>
+<meta name="description" content="Privacy notes for UltraQueue — the self-hosted karaoke app. What the site stores (almost nothing), what the app keeps on the host's machine, which third parties it can contact, and your GDPR rights.">
+<link rel="canonical" href="https://ultraqueue.benjaminwild.co.uk/privacy.html">
+<meta name="theme-color" content="#0c0913" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#faf8fe" media="(prefers-color-scheme: light)">
+<meta name="robots" content="index, follow">
+<meta name="author" content="iambenjaminwild">
+<meta name="keywords" content="UltraQueue, UQ, UltraStar Deluxe, USDX, karaoke, self-hosted, party app, sing-along, USDB">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="UltraQueue">
+<meta property="og:title" content="UQ Privacy — what the site & app do with your data">
+<meta property="og:description" content="Self-hosted karaoke means the party's data stays at the party — what the site stores, what the app keeps, and the few third parties it can call.">
+<meta property="og:url" content="https://ultraqueue.benjaminwild.co.uk/privacy.html">
+<meta property="og:image" content="https://ultraqueue.benjaminwild.co.uk/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="UQ Privacy — the party's data stays at the party">
+<meta name="twitter:description" content="What the UQ site stores, what the self-hosted app keeps, and the few third parties it can call — plus your GDPR rights.">
+<meta name="twitter:image" content="https://ultraqueue.benjaminwild.co.uk/social-preview.png">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+<style>
+  :root {
+    --bg: #0c0913; --bg-2: #130f1f; --card: #181126; --card-2: #201637;
+    --line: #2d2249; --text: #f4f0fd; --muted: #a99ecb;
+    --accent: #ed29b5; --accent-2: #7100e8; --good: #34d399;
+    --nav-bg: rgba(12,9,19,.72); --shadow: 0 18px 50px rgba(0,0,0,.45);
+    --glow: rgba(237,41,181,.16); --glow-2: rgba(122,0,232,.19);
+    --code-bg: #150f20; color-scheme: dark;
+  }
+  [data-theme="light"] {
+    --bg: #faf8fe; --bg-2: #f1edfc; --card: #ffffff; --card-2: #f3eefb;
+    --line: #e2d9f2; --text: #171021; --muted: #5e547d;
+    --nav-bg: rgba(250,248,254,.72); --shadow: 0 18px 45px rgba(60,30,110,.14);
+    --glow: rgba(237,41,181,.09); --glow-2: rgba(122,0,232,.12);
+    --code-bg: #f3eefb; color-scheme: light;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
+         background: var(--bg); color: var(--text); line-height: 1.6; }
+  a { color: var(--accent); }
+  code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px;
+         padding: 1px 6px; font-size: .88em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
+  .site-nav { position: sticky; top: 0; z-index: 50;
+              background: var(--nav-bg); backdrop-filter: blur(14px);
+              border-bottom: 1px solid var(--line); }
+  .site-nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 62px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; text-decoration: none; color: var(--text); }
+  .brand .brand-mark {
+    font-weight: 900; font-size: 16px; letter-spacing: .04em; line-height: 1;
+    padding: 7px 12px; color: #fff;
+    background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%);
+    clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
+  }
+  .brand .brand-name { font-weight: 800; letter-spacing: -.01em; }
+  .nav-links { display: flex; gap: 18px; align-items: center; }
+  .nav-links a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; transition: color .15s; }
+  .nav-links a:hover { color: var(--text); }
+  .nav-links a.btn-primary { color: #fff; }
+  .theme-btn, .burger {
+    display: grid; place-items: center; width: 36px; height: 36px;
+    border: 1px solid var(--line); border-radius: 10px; background: transparent;
+    color: var(--muted); font-size: 16px; cursor: pointer;
+    transition: color .15s, border-color .15s;
+  }
+  .burger { font-size: 19px; display: none; }
+  .theme-btn:hover, .burger:hover { color: var(--text); border-color: var(--accent); }
+  .scrim {
+    position: fixed; inset: 0; z-index: 90;
+    background: rgba(10,6,18,.55);
+    opacity: 0; pointer-events: none; transition: opacity .25s;
+  }
+  .scrim.open { opacity: 1; pointer-events: auto; }
+  .drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: 100;
+    width: min(320px, 84vw);
+    background: var(--bg); border-left: 1px solid var(--line);
+    transform: translateX(105%);
+    transition: transform .32s cubic-bezier(.32,.72,.28,1);
+    padding: 26px 28px 30px;
+    box-shadow: -18px 0 50px rgba(0,0,0,.35);
+    display: flex; flex-direction: column;
+  }
+  .drawer.open { transform: translateX(0); }
+  .drawer .d-head { display: flex; justify-content: flex-end; margin-bottom: 20px; }
+  .drawer .d-close {
+    background: var(--bg-2); border: 1px solid var(--line); color: var(--text);
+    width: 36px; height: 36px; border-radius: 10px; font-size: 17px;
+    display: grid; place-items: center; cursor: pointer;
+  }
+  .drawer nav.d-links { display: flex; flex-direction: column; }
+  .drawer a, .drawer .d-theme {
+    display: flex; align-items: center; gap: 12px;
+    color: var(--text); text-decoration: none; background: none; border: none; font: inherit;
+    font-size: 15px; font-weight: 600; padding: 10px 0;
+    opacity: .93; transition: opacity .15s, padding-left .15s;
+    cursor: pointer; text-align: left;
+  }
+  .drawer a i, .drawer .d-theme i { font-size: 14px; color: var(--muted); }
+  .drawer a:hover, .drawer .d-theme:hover { opacity: 1; padding-left: 6px; color: var(--accent); }
+  .drawer .d-foot { margin-top: auto; font-size: 12.5px; color: var(--muted); }
+  .drawer .d-foot a { display: inline; font-size: 12.5px; font-weight: 600; padding: 2px 0; color: var(--accent); }
+
+  .eyebrow { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .14em;
+             text-transform: uppercase; color: var(--accent); margin-bottom: 10px; }
+  .grad { background: linear-gradient(90deg, #ed29b5, #8b5cf6);
+          -webkit-background-clip: text; background-clip: text; color: transparent; }
+  header.hero { padding: 72px 0 30px; text-align: center; }
+  header.hero h1 { font-size: clamp(30px, 4.6vw, 48px); line-height: 1.08; letter-spacing: -.02em; }
+  header.hero .sub { color: var(--muted); font-size: 17px; max-width: 640px; margin: 14px auto 0; }
+
+  /* kinetic word cycler under the header */
+  .kin-wrap { position: relative; height: 40px; margin-top: 18px; }
+  .kin-line { position: relative; width: 100%; height: 100%; }
+  .kin-word {
+    position: absolute; left: 50%; top: 50%; white-space: nowrap;
+    font-size: 15px; font-weight: 700; color: var(--accent);
+    will-change: transform, opacity, filter; backface-visibility: hidden;
+  }
+  .kin-tag { font-size: 12px; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; margin-top: 4px; }
+
+  section { padding: 44px 0; }
+  h2 { font-size: clamp(22px, 3vw, 30px); letter-spacing: -.01em; margin-bottom: 8px; }
+
+  /* flip cards — animata-style 3D flip; hover on desktop, tap on touch */
+  .flip-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; margin-top: 26px; }
+  .flip { perspective: 1000px; height: 240px; }
+  .flip-inner {
+    position: relative; width: 100%; height: 100%;
+    transition: transform .5s cubic-bezier(.2,.8,.2,1); transform-style: preserve-3d;
+    will-change: transform;
+  }
+  .flip:hover .flip-inner, .flip.flipped .flip-inner, .flip:focus-within .flip-inner { transform: rotateY(180deg); }
+  .flip-face {
+    position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+    border-radius: 18px; border: 1px solid var(--line); padding: 24px 22px;
+    display: flex; flex-direction: column;
+  }
+  .flip-front { background: var(--card); }
+  .flip-front .fic {
+    width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center;
+    font-size: 21px; color: #fff; margin-bottom: auto;
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+    box-shadow: 0 6px 18px var(--glow-2);
+  }
+  .flip-front h3 { font-size: 17px; margin: 14px 0 6px; }
+  .flip-front p { font-size: 13px; color: var(--muted); }
+  .flip-front .flip-hint { margin-top: 14px; font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .flip-front .flip-hint i { font-size: 12px; }
+  .flip-back { background: linear-gradient(150deg, var(--card-2), var(--card)); transform: rotateY(180deg); }
+  .flip-back p { font-size: 13.5px; color: var(--text); line-height: 1.6; margin-bottom: 10px; }
+  .flip-back .b-link { margin-top: auto; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+  .flip-back .b-link i { font-size: 11px; transition: transform .15s; }
+  .flip-back .b-link:hover i { transform: translateX(3px); }
+  @media (prefers-reduced-motion: reduce) { .flip-inner { transition: none; } }
+
+  /* still stuck CTA */
+  .stuck {
+    margin-top: 30px; border: 1px solid rgba(168,85,247,.42); border-radius: 20px; padding: 30px;
+    background: linear-gradient(135deg, rgba(168,85,247,.14), rgba(236,72,153,.10) 55%, var(--card));
+    display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: center;
+  }
+  .stuck h3 { font-size: 20px; margin-bottom: 8px; }
+  .stuck p { font-size: 14.5px; color: var(--muted); }
+  .stuck .dl-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  @media (max-width: 700px) { .stuck { grid-template-columns: 1fr; } }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; padding: 11px 22px; border-radius: 0;
+    font-weight: 800; font-size: 13px; letter-spacing: .07em; text-transform: uppercase; text-decoration: none;
+    clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
+    transition: transform .15s, box-shadow .15s, filter .15s;
+  }
+  .btn:active { transform: scale(.97); }
+  .btn-primary {
+    background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%);
+    color: #fff; box-shadow: 0 8px 22px var(--glow);
+  }
+  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 10px 30px var(--glow); filter: brightness(1.06); }
+  .btn-ghost { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--line); }
+  .btn-ghost:hover { box-shadow: inset 0 0 0 1.5px var(--accent); }
+
+  .note { margin-top: 18px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px;
+          background: var(--bg-2); color: var(--muted); font-size: 13.5px; }
+  .note i { color: var(--accent); margin-right: 6px; }
+
+  footer { border-top: 1px solid var(--line); padding: 50px 0 30px; color: var(--muted); font-size: 13.5px; margin-top: 40px; }
+  .foot { display: grid; grid-template-columns: 280px 1fr; gap: 48px; }
+  .foot-brand p { margin: 14px 0 18px; }
+  .foot-gh {
+    display: inline-grid; place-items: center; width: 38px; height: 38px;
+    border: 1px solid var(--line); border-radius: 11px; color: var(--text);
+    font-size: 17px; margin: 0 0 18px; text-decoration: none;
+    transition: border-color .15s, color .15s;
+  }
+  .foot-gh:hover { border-color: var(--accent); color: var(--accent); }
+  .foot-cols { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 26px; }
+  .foot-cols h4 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin-bottom: 10px; }
+  .foot-cols a, .foot-cols button.flink {
+    display: block; color: var(--text); text-decoration: none; font-size: 13.5px;
+    padding: 4px 0; background: none; border: 0; font: inherit; cursor: pointer; text-align: left;
+  }
+  .foot-cols a:hover, .foot-cols button.flink:hover { color: var(--accent); }
+  .foot-base { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; border-top: 1px solid var(--line); margin-top: 38px; padding-top: 20px; font-size: 12.5px; }
+  .foot-base a { color: var(--muted); text-decoration: none; margin-left: 14px; }
+  .foot-base a:hover { color: var(--text); }
+  .foot-base .ver i { color: var(--accent); }
+  @media (max-width: 820px) {
+    .foot { grid-template-columns: 1fr; gap: 30px; }
+    .foot-cols { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  }
+
+  /* quick checks + report card */
+  .check-head { margin-top: 44px; }
+  .check-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px,100%), 1fr)); gap: 14px; margin-top: 18px; }
+  .check {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px;
+    display: flex; flex-direction: column; gap: 5px; font-size: 13px;
+  }
+  .check i { color: var(--accent); font-size: 17px; margin-bottom: 4px; }
+  .check b { font-size: 14px; }
+  .check span { color: var(--muted); }
+  .report {
+    margin-top: 30px; border: 1px solid var(--line); border-radius: 18px; padding: 24px;
+    background: var(--card); display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: center;
+  }
+  .report h3 { font-size: 17px; margin-bottom: 6px; display: flex; align-items: center; gap: 8px; }
+  .report h3 i { color: var(--accent); }
+  .report p { font-size: 13.5px; color: var(--muted); margin: 0; }
+  .report .dl-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  @media (max-width: 700px) { .report { grid-template-columns: 1fr; } }
+
+  /* cookie consent — ported from the uq-play controller */
+  .cookie-banner {
+    position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+    width: min(560px, calc(100vw - 24px));
+    background: var(--card); color: var(--text);
+    border: 1px solid var(--line); border-radius: 14px;
+    padding: 14px 16px; z-index: 60;
+    box-shadow: var(--shadow), 0 12px 40px var(--glow-2);
+  }
+  .cookie-banner p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
+  .cookie-banner p strong { color: var(--text); }
+  .cookie-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .cookie-actions .btn {
+    min-height: 40px; padding: 9px 14px; font-size: 12.5px; flex: 1 1 auto;
+    border: 0; border-radius: 9px; cursor: pointer; font-weight: 600;
+    background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%); color: #fff;
+  }
+  .cookie-actions .btn.ghost { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1.5px var(--line); }
+  .cookie-modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55);
+    display: flex; align-items: center; justify-content: center; z-index: 70;
+  }
+  .cookie-modal {
+    width: min(480px, calc(100vw - 32px));
+    background: var(--card); color: var(--text);
+    border: 1px solid var(--line); border-radius: 14px;
+    padding: 20px; box-shadow: var(--shadow), 0 18px 60px var(--glow-2);
+  }
+  .cookie-modal h3 { margin: 0 0 14px; }
+  .cookie-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 14px; padding: 10px 0; border-top: 1px solid var(--line);
+  }
+  .cookie-row p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  .cookie-state {
+    font-size: 11.5px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.05em; padding: 4px 10px; border-radius: 20px;
+    background: var(--card-2); color: var(--muted); white-space: nowrap;
+  }
+  .cookie-state.on { background: linear-gradient(110deg, var(--accent), var(--accent-2)); color: #fff; }
+  .cookie-modal .cookie-actions { margin-top: 16px; }
+  [hidden] { display: none !important; }
+
+  /* privacy page — prose sections + service table + forget-me */
+  .p-sec { max-width: 780px; margin: 0 auto; }
+  .p-sec h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+  .p-sec h2 i { color: var(--accent); font-size: 20px; }
+  .p-sec p, .p-sec li { color: var(--muted); font-size: 15px; }
+  .p-sec p strong, .p-sec li strong, .p-sec td strong { color: var(--text); }
+  .p-sec ul { padding-left: 20px; display: grid; gap: 6px; margin: 10px 0 0; }
+  .p-card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+    padding: 26px 28px; margin-top: 22px;
+  }
+  .ptable { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-top: 6px; }
+  .ptable th, .ptable td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .ptable th { color: var(--text); font-size: 12px; text-transform: uppercase; letter-spacing: .07em; }
+  .ptable td { color: var(--muted); }
+  .forget {
+    display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px;
+    border: 1px solid var(--line); border-radius: 11px; background: var(--bg-2);
+    color: var(--text); font-weight: 700; font-size: 13.5px; cursor: pointer;
+    transition: border-color .15s, color .15s;
+  }
+  .forget:hover { border-color: var(--accent); color: var(--accent); }
+  .forget-done { color: var(--good); font-weight: 600; font-size: 13.5px; margin-left: 10px; }
+  .gdpr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px,100%), 1fr)); gap: 14px; margin-top: 16px; }
+  .gdpr { background: var(--bg-2); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+  .gdpr b { display: block; font-size: 14px; margin-bottom: 4px; }
+  .gdpr b i { color: var(--accent); margin-right: 6px; }
+  .gdpr span { color: var(--muted); font-size: 13px; }
+
+  @media (max-width: 760px) {
+    .nav-links a:not(.btn) { display: none; }
+    .nav-links .theme-btn { display: none; }
+    .burger { display: grid; }
+    .flip { height: 260px; }
+    header.hero { padding: 52px 0 24px; }
+    .check-grid { grid-template-columns: 1fr; }
+    .ptable { font-size: 12.5px; }
+    .ptable th, .ptable td { padding: 7px 6px; }
+  }
+</style>
+<script src="theme.js"></script>
+<script defer src="kinetic.js?v=2"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const drawer = document.getElementById('drawer');
+    const scrim = document.getElementById('scrim');
+    const setDrawer = open => {
+      drawer.classList.toggle('open', open);
+      scrim.classList.toggle('open', open);
+      drawer.setAttribute('aria-hidden', String(!open));
+    };
+    document.getElementById('burger').addEventListener('click', () => setDrawer(true));
+    document.getElementById('drawerClose').addEventListener('click', () => setDrawer(false));
+    scrim.addEventListener('click', () => setDrawer(false));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
+    drawer.querySelectorAll('a').forEach(a => a.addEventListener('click', () => setDrawer(false)));
+
+    // kinetic cycler under the header
+    mountKinetic(document.getElementById('kinLine'), [
+      ['no', 'accounts', 'or', 'trackers'],
+      ['your', 'party', 'stays', 'local'],
+      ['mics', 'analysed', 'on-device'],
+      ['nothing', 'to', 'sell'],
+    ]);
+
+    // flip cards: tap toggles on touch devices (hover covers desktop)
+    document.querySelectorAll('.flip').forEach(card => {
+      card.addEventListener('click', e => {
+        if (e.target.closest('a')) return;
+        card.classList.toggle('flipped');
+      });
+    });
+
+  });
+</script>
+</head>
+<body>
+
+<nav class="site-nav">
+  <div class="wrap">
+    <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
+    <div class="nav-links">
+      <a href="./">Home</a>
+      <a href="uq.html">About</a>
+      <a href="/docs/">Docs</a>
+      <a href="support.html">Support</a>
+      <a href="https://play.benjaminwild.co.uk/" rel="noopener">Play Now</a>
+      <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode"><i class="bi bi-moon-fill"></i></button>
+      <a class="btn btn-primary" href="download.html">Download</a>
+      <button class="burger" id="burger" aria-label="Open menu" title="Menu"><i class="bi bi-list"></i></button>
+    </div>
+  </div>
+</nav>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="d-head">
+    <button class="d-close" id="drawerClose" aria-label="Close menu"><i class="bi bi-x-lg"></i></button>
+  </div>
+  <nav class="d-links">
+    <a href="./"><i class="bi bi-house"></i>Home</a>
+    <a href="./#stage"><i class="bi bi-tv"></i>UQ Stage</a>
+    <a href="./#features"><i class="bi bi-grid"></i>Features</a>
+    <a href="uq.html"><i class="bi bi-info-circle"></i>About</a>
+    <a href="./#faq"><i class="bi bi-question-circle"></i>FAQ</a>
+    <a href="support.html"><i class="bi bi-life-preserver"></i>Support</a>
+    <a href="https://play.benjaminwild.co.uk/" rel="noopener"><i class="bi bi-controller"></i>Play Now</a>
+    <a href="download.html"><i class="bi bi-download"></i>Download</a>
+    <a href="/docs/"><i class="bi bi-book"></i>Documentation</a>
+    <a href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>GitHub</a>
+    <a href="https://github.com/iambenjaminwild/uq/releases"><i class="bi bi-tag"></i>Releases</a>
+    <button class="d-theme" id="themeBtnMobile" aria-label="Toggle dark / light mode"><i class="bi bi-moon-fill"></i><span>Dark mode</span></button>
+  </nav>
+  <div class="d-foot">UltraQueue · <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a> · MIT licensed</div>
+</aside>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="eyebrow">Privacy</span>
+    <h1>The party's data stays <span class="grad">at the party.</span></h1>
+    <p class="sub">UQ is self-hosted karaoke — the app runs on the host's own machine, so almost everything stays in the room. Here's the plain version of what touches what: this site, the app, and the few outside services it can call.</p>
+    <div class="kin-wrap"><div id="kinLine"></div></div>
+    <div class="kin-tag">Privacy in four lines</div>
+  </div>
+</header>
+
+<section>
+  <div class="wrap">
+    <div class="p-sec">
+
+      <div class="p-card">
+        <h2><i class="bi bi-globe2"></i>This website</h2>
+        <p><strong>ultraqueue.benjaminwild.co.uk is a static site with no analytics, no trackers and no ad pixels.</strong>
+        The only thing it stores is on your own device: your theme preference and your cookie
+        consent choice (in your browser's localStorage). That's it — nothing is sent anywhere.</p>
+        <p style="margin-top:10px">The site is served by <strong>GitHub Pages</strong>. Like any web host,
+        GitHub's edge infrastructure sees standard connection metadata (IP address, requested URL,
+        timestamps) in its server logs — handled under
+        <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">GitHub's privacy statement</a>,
+        not ours. We receive none of it.</p>
+      </div>
+
+      <div class="p-card">
+        <h2><i class="bi bi-house-heart"></i>The UQ app — self-hosted means local</h2>
+        <p>UQ Stage runs on the <strong>party host's own computer</strong> (or their server). Phones join
+        over the local network and talk directly to that machine — there is no UQ account, no cloud
+        sync, and no "home" server run by this project. Everything below lives on the host's
+        machine until they delete it:</p>
+        <ul>
+          <li><strong>Song library</strong> — files, lyrics, timing data, covers you add or fetch</li>
+          <li><strong>Players</strong> — display names, avatar picks, scores and career stats</li>
+          <li><strong>Room state</strong> — queues, votes, playlists, session history</li>
+          <li><strong>Settings</strong> — theme, stage options, your API keys (they never leave the host)</li>
+        </ul>
+        <p style="margin-top:10px"><strong>Mics stay on the device.</strong> When a phone is the mic,
+        the audio is analysed <em>on the phone itself</em> into pitch notes — a note value plus a
+        confidence score, a few times per second. Those tiny frames are the only microphone-derived
+        data that travels, and they go to the host for scoring. No audio is recorded or stored.</p>
+      </div>
+
+      <div class="p-card">
+        <h2><i class="bi bi-diagram-3"></i>Third parties the app can contact</h2>
+        <p>Every call below leaves from the <strong>host's machine</strong>, uses the host's own
+        settings or keys, and can be avoided by not using the feature — none of it is required to play.</p>
+        <table class="ptable">
+          <tr><th>Service</th><th>What it sees</th><th>When</th></tr>
+          <tr><td><strong>ElevenLabs</strong></td><td>Player display names, song titles &amp; artists spoken by the host narrator</td><td>Only if the host pastes their own API key in Narrator settings. The bundled "Tony" voice pack needs no key and calls nothing.</td></tr>
+          <tr><td><strong>iTunes / Deezer / Cover Art Archive / MusicBrainz</strong></td><td>Artist, album &amp; track names</td><td>Cover-art search and the charts browser</td></tr>
+          <tr><td><strong>Wikipedia</strong></td><td>Artist names</td><td>Artist bio lookups</td></tr>
+          <tr><td><strong>lyrics.ovh</strong></td><td>Artist + song title</td><td>Lyrics fetches</td></tr>
+          <tr><td><strong>USDB (usdb.animux.de)</strong></td><td>Search terms</td><td>Importing community song files</td></tr>
+          <tr><td><strong>GitHub</strong></td><td>Nothing beyond the request itself</td><td>Manual update checks (Settings → Updates)</td></tr>
+        </table>
+        <div class="note"><i class="bi bi-lightbulb"></i>Running a closed LAN party? Every feature that calls out is optional — pull the network cable and everything still works except these lookups.</div>
+      </div>
+
+      <div class="p-card">
+        <h2><i class="bi bi-wifi"></i>Online join — the hosted relay</h2>
+        <p>Joining a room over the internet uses the hosted controller at
+        <a href="https://play.benjaminwild.co.uk/" rel="noopener">play.benjaminwild.co.uk</a>,
+        which relays between phones and the host through a Cloudflare worker. It has its own
+        policy covering seats, share cards and logs:
+        <a href="https://play.benjaminwild.co.uk/privacy.html" rel="noopener">play.benjaminwild.co.uk/privacy</a>.</p>
+      </div>
+
+      <div class="p-card">
+        <h2><i class="bi bi-shield-check"></i>GDPR notes</h2>
+        <p>For a self-hosted session, <strong>the party host is the data controller</strong> — the
+        player names, scores and history on their machine are theirs to keep or delete. As a player,
+        ask the host for access, correction or deletion of anything stored about you.</p>
+        <div class="gdpr-grid">
+          <div class="gdpr"><b><i class="bi bi-person-badge"></i>Lawful basis</b><span>Legitimate interest / consent — you type a name to join; nothing else is needed to play.</span></div>
+          <div class="gdpr"><b><i class="bi bi-clock-history"></i>Retention</b><span>Set by the host. Room data lives on their machine until they delete it.</span></div>
+          <div class="gdpr"><b><i class="bi bi-box-arrow-right"></i>Transfers</b><span>None by us — there's no project-side database. Third-party calls are listed above.</span></div>
+          <div class="gdpr"><b><i class="bi bi-envelope"></i>Contact &amp; complaints</b><span>See <a href="https://github.com/iambenjaminwild/uq/blob/main/CONTACT.md">CONTACT.md</a>. You can also complain to the ICO (UK).</span></div>
+        </div>
+        <p style="margin-top:14px">Where this project is the controller — this website and the hosted
+        relay — the same rights apply (access, rectification, erasure, restriction, portability,
+        objection). The site stores nothing to exercise them against; the relay's contact path is in
+        its own policy.</p>
+      </div>
+
+      <div class="p-card">
+        <h2><i class="bi bi-eraser"></i>Forget this device</h2>
+        <p>Wipes everything this browser remembers about you on this site — theme preference and
+        cookie consent. It can't touch anything else, because nothing else exists.</p>
+        <p style="margin-top:14px">
+          <button type="button" class="forget" id="forgetMe"><i class="bi bi-eraser"></i>Forget me on this device</button>
+          <span class="forget-done" id="forgetDone" hidden><i class="bi bi-check-circle-fill"></i> Done — this device forgot you.</span>
+        </p>
+      </div>
+
+      <div class="note"><i class="bi bi-info-circle"></i>Personal project by Benjamin Wild · MIT licensed. Spot something off?
+      <a href="https://github.com/iambenjaminwild/uq/issues">Open an issue</a> — privacy questions get priority.</div>
+
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot">
+    <div class="foot-brand">
+      <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
+      <p>Self-hosted karaoke parties — on every phone in the room.</p>
+      <a class="foot-gh" href="https://github.com/iambenjaminwild/uq" aria-label="UltraQueue on GitHub" title="GitHub"><i class="bi bi-github"></i></a>
+      <a class="btn btn-primary" href="download.html"><i class="bi bi-download"></i>Download UQ Stage</a>
+    </div>
+    <div class="foot-cols">
+      <div>
+        <h4>Product</h4>
+        <a href="./#stage">UQ Stage</a>
+        <a href="download.html">Download</a>
+        <a href="https://github.com/iambenjaminwild/uq/releases">Releases</a>
+        <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
+      </div>
+      <div>
+        <h4>Docs &amp; help</h4>
+        <a href="/docs/">Documentation</a>
+        <a href="/docs/guide/stage/">UQ Stage guide</a>
+        <a href="/docs/guide/online-join/">Online join</a>
+        <a href="support.html">Support</a>
+      </div>
+      <div>
+        <h4>Project</h4>
+        <a href="uq.html">About</a>
+        <a href="https://github.com/iambenjaminwild/uq/blob/main/LICENSE">License</a>
+        <a href="https://github.com/iambenjaminwild/uq/blob/main/CONTACT.md">Contact</a>
+        <button type="button" class="flink" id="cookiesLink">Cookies</button>
+      </div>
+    </div>
+  </div>
+  <div class="wrap foot-base">
+    <span><i class="bi bi-tag-fill ver-i" style="color:var(--accent)"></i> © 2026 <a href="https://github.com/iambenjaminwild" style="color:var(--text);font-weight:600">@iambenjaminwild</a> · MIT licensed</span>
+    <span>
+      <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a>
+      <a href="/docs/licensing/">Licensing</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/iambenjaminwild/uq/blob/main/CODE_OF_CONDUCT.md">Conduct</a>
+    </span>
+  </div>
+</footer>
+
+<div class="cookie-banner" id="cookieBanner" role="dialog" aria-label="Cookie settings" hidden>
+  <p>
+    <strong>Cookies &amp; storage.</strong> This page stores your theme
+    preference in your browser so it sticks between visits. No trackers, no
+    ads, nothing leaves your device.
+  </p>
+  <div class="cookie-actions">
+    <button type="button" class="btn ghost" id="cookieSettingsBtn">Cookie settings</button>
+    <button type="button" class="btn ghost" id="cookieEssentialBtn">Essential only</button>
+    <button type="button" class="btn" id="cookieAcceptBtn">Accept all</button>
+  </div>
+</div>
+<div class="cookie-modal-backdrop" id="cookieModal" hidden>
+  <div class="cookie-modal" role="dialog" aria-modal="true" aria-label="Cookie settings">
+    <h3>Cookie settings</h3>
+    <div class="cookie-row">
+      <div>
+        <strong>Essential</strong>
+        <p>Theme preference (dark / light) remembered on this device.</p>
+      </div>
+      <span class="cookie-state on">Always on</span>
+    </div>
+    <div class="cookie-row">
+      <div>
+        <strong>Optional</strong>
+        <p>This page stores nothing else — no analytics, no trackers.</p>
+      </div>
+      <span class="cookie-state" id="cookieOptionalState">Off</span>
+    </div>
+    <div class="cookie-actions">
+      <button type="button" class="btn ghost" id="cookieModalEssential">Essential only</button>
+      <button type="button" class="btn" id="cookieModalAccept">Accept all</button>
+    </div>
+  </div>
+</div>
+
+<script>
+document.getElementById('forgetMe').addEventListener('click', function () {
+  if (!confirm('Forget this device? Your theme preference and cookie consent will be erased.')) return;
+  var keys = [];
+  for (var i = 0; i < localStorage.length; i++) {
+    var k = localStorage.key(i);
+    if (k && k.indexOf('uq') === 0) keys.push(k);
+  }
+  keys.forEach(function (k) { localStorage.removeItem(k); });
+  this.hidden = true;
+  document.getElementById('forgetDone').hidden = false;
+});
+</script>
+<script>
+(function () {
+  const KEY = 'uq-consent';
+  const get = () => { const v = localStorage.getItem(KEY); return v === 'all' || v === 'essential' ? v : null; };
+  const banner = document.getElementById('cookieBanner');
+  const modal = document.getElementById('cookieModal');
+  const optState = document.getElementById('cookieOptionalState');
+  const refresh = () => {
+    optState.textContent = get() === 'all' ? 'On' : 'Off';
+    optState.classList.toggle('on', get() === 'all');
+  };
+  const choose = c => {
+    try { localStorage.setItem(KEY, c); } catch { /* private mode */ }
+    banner.hidden = true; modal.hidden = true; refresh();
+  };
+  const openSettings = () => { refresh(); modal.hidden = false; };
+  if (!get()) banner.hidden = false;
+  document.getElementById('cookieSettingsBtn').onclick = openSettings;
+  document.getElementById('cookieEssentialBtn').onclick = () => choose('essential');
+  document.getElementById('cookieAcceptBtn').onclick = () => choose('all');
+  document.getElementById('cookieModalEssential').onclick = () => choose('essential');
+  document.getElementById('cookieModalAccept').onclick = () => choose('all');
+  document.getElementById('cookiesLink').onclick = e => { e.preventDefault(); openSettings(); };
+  modal.onclick = e => { if (e.target === modal) modal.hidden = true; };
+})();
+</script>
+
+</body>
+</html>
