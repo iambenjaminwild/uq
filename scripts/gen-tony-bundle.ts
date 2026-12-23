@@ -35,7 +35,7 @@ const TONY_VOICE_SETTINGS = {
   style: 0.5,
   use_speaker_boost: true,
 };
-const DEFAULT_VOICE_ID = 'JBFqnCBsd6RMkjVDRZzb'; // George — server default
+const DEFAULT_VOICE_ID = 'IKne3meq5aSn9XLyUdCD'; // Charlie (Australian) — server default
 const PLAYERS = ['Player 1', 'Player 2', 'Player 3', 'Player 4'];
 
 const DRY_RUN = process.argv.includes('--dry-run');
