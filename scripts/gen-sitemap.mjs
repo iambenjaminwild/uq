@@ -19,6 +19,7 @@ const PAGES = [
   { loc: '/',            file: 'index.html',    priority: '1.0', changefreq: 'weekly'  },
   { loc: '/docs/',       file: 'docs mkdocs.yml', isDir: true,  priority: '0.8', changefreq: 'weekly' },
   { loc: '/download.html', file: 'download.html', priority: '0.9', changefreq: 'weekly' },
+  { loc: '/privacy.html',  file: 'privacy.html',  priority: '0.4', changefreq: 'yearly'  },
   { loc: '/support.html',  file: 'support.html',  priority: '0.6', changefreq: 'monthly' },
   { loc: '/uq.html',       file: 'uq.html',       priority: '0.8', changefreq: 'monthly' },
 ];
