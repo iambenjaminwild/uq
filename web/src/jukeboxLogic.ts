@@ -71,13 +71,14 @@ export const JBX_HOT = {
     display:  { x: 27.0, y: 48.5, w: 46.0, h: 6.5, k: 2.2 },
     window:   { x: 27.0, y: 16.0, w: 46.0, h: 19.0, k: 1.6 },
     speaker:  { x: 29.0, y: 57.0, w: 42.0, h: 35.0, k: 1.3 },
+    arch:     { x: 15.0, y: 0.5,  w: 70.0, h: 14.5, k: 1.6 },
   },
   /* NOTE: the pager is NOT here — it renders unscaled in the stage
      (.jbp-pager-ext), above the hint line. */
 } as const;
 
 export type JbxZoneName = keyof typeof JBX_HOT.zones;
-export const JBX_ZONE_ORDER: JbxZoneName[] = ['selector', 'display', 'window', 'speaker'];
+export const JBX_ZONE_ORDER: JbxZoneName[] = ['selector', 'display', 'window', 'speaker', 'arch'];
 
 /** Close-up media shown when a zone is zoomed (media fills the stage
     cover-fit; interactive rects are % of the 2720x1530 source stills, so
@@ -101,6 +102,7 @@ export const JBX_ZOOMVIEW = {
     reject:  { x: 75.0, y: 41.0, w: 15.0, h: 18.0 } satisfies JbxRect,
   },
   speaker: { video: '/jukebox/zoom/speaker' },
+  arch:    { video: '/jukebox/zoom/arch' },
 } as const;
 
 /** Strip rect inside the selector close-up view: same column-major order
@@ -266,3 +268,23 @@ export const jbxFallbackLabel = (artist: string, title: string): { hue: number; 
   const initials = (first(artist) + first(title)).toUpperCase() || '♪';
   return { hue: h % 360, initials };
 };
+
+/* ---- reactive media queries (matchMedia → useSyncExternalStore) ---------- */
+
+import { useSyncExternalStore } from 'react';
+
+/** Live matchMedia binding — flipping Reduce Motion or moving to a
+    different-DPI screen re-renders instead of freezing the load-time value. */
+export const useMediaQuery = (query: string): boolean =>
+  useSyncExternalStore(
+    cb => {
+      const m = matchMedia(query);
+      m.addEventListener('change', cb);
+      return () => m.removeEventListener('change', cb);
+    },
+    () => (typeof matchMedia !== 'undefined' ? matchMedia(query).matches : false),
+    () => false,
+  );
+
+export const useReducedMotion = () => useMediaQuery('(prefers-reduced-motion: reduce)');
+export const useHiDpr = () => useMediaQuery('(min-resolution: 1.5dppx)');

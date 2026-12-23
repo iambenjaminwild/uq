@@ -88,6 +88,11 @@ describe('photoreal cabinet hotspots', () => {
       expect(r.y + r.h).toBeLessThanOrEqual(100);
     }
   });
+  it('resolves the arch hotspot over the dome without shadowing window', () => {
+    expect(JBX_ZONE_ORDER).toContain('arch');
+    expect(jbxZoneAt(50, 7)).toBe('arch');
+    expect(jbxZoneAt(50, 25)).toBe('window'); // dome glass stays optical
+  });
   it('keeps every camera zone rect inside 0-100 percent with zoom > 1', () => {
     for (const n of JBX_ZONE_ORDER) {
       const z = JBX_HOT.zones[n];
