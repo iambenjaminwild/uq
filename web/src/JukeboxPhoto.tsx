@@ -21,7 +21,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Song } from './api';
 import {
-  JBX_BOX, JBX_HOT, JBX_HOT_VIDEO, JBX_PAGE, JBX_ZONE_ORDER,
+  JBX_BOX, JBX_HOT, JBX_HOT_VIDEO, JBX_PAGE_PHOTO, JBX_ZONE_ORDER,
   jbxCamera, jbxClipNext, jbxLabelMounted, jbxLabelShown, jbxMarqueeScroll, jbxMarqueeText,
   jbxStripFont, jbxStripRect, jbxZoneAt, jbxZoneK,
   type JbxClip, type JbxZoneName,
@@ -29,6 +29,7 @@ import {
 import JukeboxCabinet, { type JukeboxCabinetProps } from './JukeboxCabinet';
 import JukeboxWindowVideo from './JukeboxWindowVideo';
 import RecordLabel from './RecordLabel';
+import JukeboxZoomView from './JukeboxZoomView';
 
 export type JukeboxPhotoProps = JukeboxCabinetProps & {
   dragOver?: boolean;
@@ -63,8 +64,9 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
   const [hover, setHover] = useState<Song | null>(null);
   const [glow, setGlow] = useState(false); // playing plate faded in → label pops on
   const [zone, setZone] = useState<JbxZoneName | null>(null);
+  const [stageEl, setStageEl] = useState<HTMLElement | null>(null);
   const [overflows, setOverflows] = useState(false);
-  const strips = useMemo(() => Array.from({ length: JBX_PAGE }, (_, i) => p.rowSongs[i]), [p.rowSongs]);
+  const strips = useMemo(() => Array.from({ length: JBX_PAGE_PHOTO }, (_, i) => p.rowSongs[i]), [p.rowSongs]);
   const lcd = p.counter > 0 ? String(p.counter).padStart(3, '0') : '---';
   const line = jbxMarqueeText(p.current, hover);
   const scroll = jbxMarqueeScroll(overflows, p.playing && p.spinning, !!hover);
@@ -93,6 +95,29 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
     return jbxCamera(zone, s, st.clientWidth, st.clientHeight);
   }, [zone]);
   const zoomK = zone ? jbxZoneK(zone) : 1;
+  /** video mode: a zoomed zone crossfades into its close-up media layer
+      (window stays optical — the live mechanism is already there) */
+  const zoomZone: JbxZoneName | null = p.video && zone && zone !== 'window' ? zone : null;
+  /* ref mirror: when the overlay unmounts (zone → window or null), Chromium
+     re-hit-tests and fires pointerleave on the removed .jbz-view — the
+     onBackground handler must no-op then, not reset the camera */
+  const zoomZoneRef = useRef<JbxZoneName | null>(null);
+  zoomZoneRef.current = zoomZone;
+  const closeZoomView = () => { if (zoomZoneRef.current) applyZone(null); };
+  /* the zoom view portals into the stage box (unscaled, cover-fit) */
+  useEffect(() => { setStageEl(fitRef.current?.parentElement ?? null); }, []);
+  /* client point → hotspot zone, in artwork % (shared by fit + zoom view) */
+  const zoneFromClient = (cx: number, cy: number): JbxZoneName | null => {
+    const box = fitRef.current?.getBoundingClientRect();
+    if (!box || !box.width) return null;
+    return jbxZoneAt(((cx - box.left) / box.width) * 100, ((cy - box.top) / box.height) * 100);
+  };
+  /** pointer is still active inside the zoom view — keep the camera pinned */
+  const onZoomMove = (cx: number, cy: number) => {
+    lastMoveRef.current = Date.now();
+    const z = zoneFromClient(cx, cy);
+    if (z && z !== zone && !pinnedRef.current) applyZone(z);
+  };
 
   /* pointer intent: 180ms hover over a zone → zoom; leave → ease back */
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -120,17 +145,21 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
   const onPointerLeave = () => {
     pendingZoneRef.current = null;
     if (resetRef.current) window.clearTimeout(resetRef.current);
-    resetRef.current = window.setTimeout(() => { if (!pinnedRef.current) setZone(null); }, 600);
+    /* Chromium re-hit-tests when .jbz-view mounts over the cursor and fires
+       pointerleave on .jbp-fit — keep the camera pinned while the close-up
+       layer is up (it has its own close paths) */
+    resetRef.current = window.setTimeout(() => { if (!pinnedRef.current && !zoomZone) setZone(null); }, 600);
   };
   const cancelReset = () => { if (resetRef.current) { window.clearTimeout(resetRef.current); resetRef.current = null; } };
 
-  /* idle fallback: 2.5s without pointer interaction → back to full view */
+  /* idle fallback: 2.5s without pointer interaction → back to full view
+     (skipped while the close-up layer is up — the user is reading it) */
   useEffect(() => {
     const iv = window.setInterval(() => {
-      if (!pinnedRef.current && zone && Date.now() - lastMoveRef.current > 2500) setZone(null);
+      if (!pinnedRef.current && !zoomZone && zone && Date.now() - lastMoveRef.current > 2500) setZone(null);
     }, 500);
     return () => window.clearInterval(iv);
-  }, [zone]);
+  }, [zone, zoomZone]);
 
   /* touch: first tap on an un-zoomed zone zooms and is swallowed; second
      tap (already zoomed there) selects; tap elsewhere resets */
@@ -224,6 +253,9 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
         <div className="jbp-scene" style={pct(JBX_HOT.scene)} aria-hidden="true">
           {p.video ? (
             <>
+              {/* idle plate under the live video: shows through the feathered
+                  mask edge and during clip transitions */}
+              <img className="jbp-plate idle" src="/jukebox/window-idle.webp" alt="" decoding="async" />
               <JukeboxWindowVideo clip={p.clip ?? 'idle'} next={jbxClipNext(p.clip ?? 'idle')} onEnded={() => p.onClipEnded?.()} />
               {p.current && jbxLabelMounted(p.clip ?? 'idle') && (
                 <RecordLabel
@@ -290,7 +322,7 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
                 onFocus={() => { setHover(s); if (!pinnedRef.current) setZone('selector'); }}
                 onBlur={() => { setHover(h => (h?.id === s.id ? null : h)); if (!pinnedRef.current) setZone(null); }}
               >
-                <b className="jbp-strip-n">{String(p.page * JBX_PAGE + i + 1).padStart(2, '0')}</b>
+                <b className="jbp-strip-n">{String(p.page * JBX_PAGE_PHOTO + i + 1).padStart(2, '0')}</b>
                 <span className="jbp-strip-t">
                   {s.title}
                   {showArtist && <em className="jbp-strip-a"> — {s.artist}</em>}
@@ -347,6 +379,27 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
           </button>
         </div>,
         zoomSlot,
+      )}
+
+      {/* close-up layer for the zoomed zone — unscaled cover-fit media with
+          interactive overlays (video mode; window zoom stays optical) */}
+      {stageEl && zoomZone && createPortal(
+        <JukeboxZoomView
+          zone={zoomZone}
+          rowSongs={p.rowSongs}
+          page={p.page}
+          current={p.current}
+          counter={p.counter}
+          marqueeLine={line}
+          marqueeScroll={scroll}
+          onPick={s => p.onPick(s)}
+          onCoin={p.onCoin}
+          onReject={p.onReject}
+          onHover={setHover}
+          onZoneMove={onZoomMove}
+          onBackground={closeZoomView}
+        />,
+        stageEl,
       )}
     </>
   );

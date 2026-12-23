@@ -196,6 +196,39 @@ img.jbp-plate { object-fit: fill; }
 }
 img.jbp-winvid { object-fit: fill; }
 .jbp-winvid-pre { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+/* the mechanism sits recessed behind the glass: a soft drop under the dome
+   and an inner vignette, both clipped to the mask shape */
+.jbp-winvid-mask { filter: drop-shadow(0 5px 8px rgba(0,0,0,.5)); }
+.jbp-winvid-mask::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  box-shadow: inset 0 6px 18px rgba(0,0,0,.38), inset 0 -3px 10px rgba(0,0,0,.3);
+}
+
+/* ---------- zone close-ups (video mode): full-stage media + overlays ----------
+   .jbz-view portals into .jb3-stage; .jbz-map is the centred 16:9 box that
+   cover-fills the stage the same way the media does, so still-% rects land
+   on the baked artwork. Fades in after the optical zoom has landed. */
+.jbz-view { position: absolute; inset: 0; z-index: 6; overflow: hidden; container-type: size; pointer-events: none; }
+.jbz-view.live { pointer-events: auto; }
+.jbz-map {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  aspect-ratio: 16 / 9;
+  width: max(100cqw, 177.78cqh); /* cover: max(stage w, stage h * 16/9) */
+  animation: jbz-in .45s ease .35s both;
+}
+@keyframes jbz-in { from { opacity: 0; transform: translate(-50%, -50%) scale(1.04); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+.jbz-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
+.jbz-map > * { position: absolute; } /* same convention as .jbp-fit > * */
+.jbz-strips { inset: 0; }
+/* soft stage vignette so the close-up sits in the jukebox's light */
+.jbz-view::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(120% 120% at 50% 42%, transparent 55%, rgba(10,4,20,.55)); }
+.jbz-strip { font-size: 1.05cqw; padding: 0 .8cqw; gap: .5cqw; border-radius: .35cqw; }
+.jbz-strip .jbp-strip-n { font-size: .95em; }
+.jbz-lcd { font-size: 2.6cqw; }
+.jbz-marquee { font-size: 1.7cqw; }
+.jbz-unit .jbp-engraved { font-size: 1.15cqw; }
+.jbz-unit { box-shadow: 0 0 0 .4cqw rgba(0,0,0,0); } /* hit area only — the still paints the button */
 
 /* ---------- RecordLabel (video window) ----------
    circle in the same scaleY flat wrapper; 45 rpm = 1.333s per turn; only the
@@ -257,4 +290,5 @@ img.jbp-winvid { object-fit: fill; }
   .jbp-plate.play, .jbl-record { transition: none; }
   .jbp-winvid { transform: none; } /* no parallax */
   .jbp-fit { transition: none !important; } /* camera zoom is instant */
+  .jbz-map { animation: jbz-in .2s ease 0s both; }
 }

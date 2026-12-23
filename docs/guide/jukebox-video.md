@@ -117,3 +117,24 @@ node scripts/backfill-covers.mjs --songs /path/to/library [--limit N] [--dry]
 Cover Art Archive by `#MUSICBRAINZ` release id first (front-500), iTunes
 Search fallback (600×600), `cover.jpg` + `#COVER` tag written in place,
 ~1 req/s per service.
+
+## Zone close-ups (JBX_ZOOMVIEW)
+
+Hovering/zooming a camera zone crossfades into a full-stage 16:9 close-up
+instead of magnifying the cabinet art past its resolution. Media lives in
+`web/public/jukebox/zoom/`:
+
+| Zone     | Media                              | Interactive overlays                        |
+|----------|------------------------------------|---------------------------------------------|
+| selector | `selector.webp` (still)            | 20 strip cards over the baked 4×5 slots     |
+| display  | `display.webp` (still)             | LCD counter, marquee, COIN, REJECT          |
+| speaker  | `speaker.mp4` + `speaker.webm` loop | —                                           |
+| window   | —                                  | stays optical (the live mechanism is there) |
+
+Rects are % of the 2720×1530 stills; `.jbz-map` is a centred 16:9 box that
+cover-fills the stage the same way the media does, so still-% coords land on
+the baked artwork. The overlay ignores pointer events until its fade lands
+(~0.85 s) so a click aimed at the cabinet can't land on a different strip;
+pointer-leave on the overlay or a backdrop tap closes it. Re-encode at
+1920×1080 webp (`sips`/`sharp`; ffmpeg on this box lacks libwebp) and re-check
+the `JBX_ZOOMVIEW` rects with a `%`-grid overlay if the art changes.
