@@ -1,13 +1,16 @@
 #!/usr/bin/env node
-/** CI gate for the jukebox window clips + the default bundle.
+/** CI gate for the jukebox fullscreen scene clips + the default bundle.
  *
  *  node scripts/check-jukebox-clips.mjs
  *
  *  1. Every clip in the manifest has .mp4 + .webm + .jpg poster.
- *  2. Total size of web/public/jukebox/video stays under 3 MB.
- *  3. Loop clips (idle/play) loop seamlessly: first vs last frame SSIM
- *     ≥ 0.90. Posters stay in sync: poster vs clip first frame SSIM ≥ 0.85
- *     (fails the build when a clip is re-encoded but its still drifts).
+ *  2. Total size of web/public/jukebox/scene stays under 18 MB.
+ *  3. Loop clips (wide/mech-idle/mech-play/speaker/arch) loop seamlessly:
+ *     first vs last frame SSIM ≥ 0.90 (wide + mech-idle are palindrome
+ *     encodes — their seam is the midpoint pivot, endpoints match by
+ *     construction). Posters stay in sync: poster vs clip first frame
+ *     SSIM ≥ 0.85 (fails the build when a clip is re-encoded but its
+ *     still drifts).
  *  4. The default bundle ships no GLB: nothing reachable from index.html
  *     (entry script + modulepreload) may contain a ".glb" URL — the 3D
  *     scene only loads behind ?jb=3d.
@@ -18,11 +21,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DIR = path.join(ROOT, 'web', 'public', 'jukebox', 'video');
-const BUDGET = 3 * 1024 * 1024;
+const DIR = path.join(ROOT, 'web', 'public', 'jukebox', 'scene');
+const BUDGET = 18 * 1024 * 1024;
 
-const CLIPS = ['win-idle', 'win-load', 'win-drop', 'win-play', 'win-eject', 'win-swap'];
-const LOOPS = new Set(['win-idle', 'win-play']);
+const CLIPS = [
+  'scene-wide', 'scene-to-window', 'scene-to-selector', 'scene-to-speaker',
+  'scene-speaker', 'scene-arch',
+  'scene-mech-idle', 'scene-mech-load', 'scene-mech-drop', 'scene-mech-play',
+  'scene-mech-eject', 'scene-mech-swap',
+];
+const LOOPS = new Set(['scene-wide', 'scene-mech-idle', 'scene-mech-play', 'scene-speaker', 'scene-arch']);
 const LOOP_SSIM = 0.90;
 const POSTER_SSIM = 0.85;
 
@@ -40,8 +48,8 @@ for (const c of CLIPS) {
     total += fs.statSync(f).size;
   }
 }
-if (total > BUDGET) fail(`clips are ${(total / 1048576).toFixed(2)} MB — over the 3 MB budget`);
-else ok(`clips total ${(total / 1048576).toFixed(2)} MB (budget 3 MB)`);
+if (total > BUDGET) fail(`clips are ${(total / 1048576).toFixed(2)} MB — over the ${(BUDGET / 1048576).toFixed(0)} MB budget`);
+else ok(`clips total ${(total / 1048576).toFixed(2)} MB (budget ${(BUDGET / 1048576).toFixed(0)} MB)`);
 
 /* ---------- 3: SSIM drift ---------- */
 // ffmpeg's ssim filter logs "Parsed_ssim ... All:0.98…" on stderr even on success

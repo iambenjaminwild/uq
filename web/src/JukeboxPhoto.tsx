@@ -1,37 +1,35 @@
 /**
- * UQ Stage Jukebox — photoreal cabinet. The artwork is a transparent cutout
- * (web/public/jukebox/cabinet.webp + @2x for zoom) whose dome window is
- * punched to alpha. Behind it, .jbp-scene (the mask bbox rect) holds the
- * mechanism: by default JukeboxWindowVideo plays live clips (idle → load →
- * drop → play → eject/swap) masked to the glass by window-scene-mask.png;
- * `?jb=photo` switches to the two baked plates (idle/playing, cropped to the
- * glass by cutout-jukebox.mjs) crossfading over 0.7s as the needle drops.
- * Over the record sits a live cover-art label + a faint
- * conic highlight, flattened by a scaleY wrapper (a rotating circle, never a
- * rotating ellipse). Overlay rects live in JBX_HOT (jukeboxLogic.ts) as % of
- * the artwork; the record rect is % of the scene box.
+ * UQ Stage Jukebox — fullscreen video scene (default, `?jb=video`). The stage
+ * is JukeboxScene: a crossfading stack of 1080p clips — a wide cabinet orbit,
+ * camera-move approaches into each zone (window/selector/speaker), ambience
+ * loops (grille pulse, bubble tubes) and the live mechanism channel
+ * (idle → load → drop → play → eject/swap) driven by Jukebox's clip machine.
+ * Zones pick their cover clip via jbxCover(); selector/display close-ups stay
+ * still overlays (JukeboxZoomView) so strip/LCD rects keep their baked
+ * counterparts. A floating HUD bar carries the counter, marquee and
+ * COIN/REJECT over the video.
  *
- * Camera: pointer/focus/touch intent on a JBX_HOT zone (selector / display /
- * window / speaker / arch) zooms .jbp-fit toward it (450ms cubic-bezier);
- * song start pushes in to the window for ~2s. Every zone except window then
- * crossfades into a full-stage close-up (JukeboxZoomView). Zoom controls +
- * Reset + Fullscreen live unscaled in the stage
- * next to the pager. Z cycles zones, 0 resets. prefers-reduced-motion makes
- * zoom instant and disables the cinematic. `?jbdebug=1` outlines hotspots;
- * `?jbcss=1` keeps the CSS cabinet; a missing cabinet image falls back to
- * JukeboxCabinet.
+ * `?jb=photo` keeps the legacy baked cabinet: transparent cutout artwork with
+ * idle/playing plates masked to the dome glass, optical camera zoom on the
+ * JBX_HOT rects, strip/LCD/marquee/unit overlays laid over the art.
+ *
+ * Zoom controls + Reset + Fullscreen live unscaled in the stage next to the
+ * pager. Z cycles zones, 0 resets. prefers-reduced-motion shows poster
+ * stills only. `?jbdebug=1` outlines hotspots; `?jbcss=1` keeps the CSS
+ * cabinet; missing artwork falls back to JukeboxCabinet.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Song } from './api';
 import {
-  JBX_BOX, JBX_HOT, JBX_HOT_VIDEO, JBX_PAGE_PHOTO, JBX_ZONE_ORDER,
-  jbxCamera, jbxClipNext, jbxCounter, jbxLabelMounted, jbxLabelShown, jbxMarqueeScroll, jbxMarqueeText,
+  JBX_BOX, JBX_HOT, JBX_PAGE_PHOTO, JBX_ZONE_ORDER,
+  jbxCamera, jbxCounter, jbxMarqueeScroll, jbxMarqueeText,
+  jbxClipNext, jbxCover, jbxCoverNext,
   jbxStripFont, jbxStripRect, jbxZoneAt, jbxZoneK, useHiDpr, useReducedMotion,
   type JbxClip, type JbxZoneName,
 } from './jukeboxLogic';
 import JukeboxCabinet, { type JukeboxCabinetProps } from './JukeboxCabinet';
-import JukeboxWindowVideo from './JukeboxWindowVideo';
+import JukeboxScene from './JukeboxScene';
 import RecordLabel from './RecordLabel';
 import JukeboxZoomView from './JukeboxZoomView';
 
@@ -60,8 +58,6 @@ const DEBUG = typeof location !== 'undefined' && new URLSearchParams(location.se
    rect, in real px (rect is % of the scene box; scene is % of the design box) */
 const FLAT = (JBX_HOT.record.h * JBX_HOT.scene.h * JBX_BOX.h)
   / (JBX_HOT.record.w * JBX_HOT.scene.w * JBX_BOX.w);
-const FLAT_VIDEO = (JBX_HOT_VIDEO.record.h * JBX_HOT.scene.h * JBX_BOX.h)
-  / (JBX_HOT_VIDEO.record.w * JBX_HOT.scene.w * JBX_BOX.w);
 
 const ZOOM_MS = 450;
 
@@ -97,26 +93,45 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
     pinnedRef.current = pinned;
     setZone(z);
   };
+  /* video mode: zones that own a camera-move approach clip run it once —
+     after the clip's `ended` the zone is "approached" and its close-up
+     scene (or still overlay) takes over */
+  const [approached, setApproached] = useState<ReadonlySet<JbxZoneName>>(new Set());
+  const mech = p.clip ?? 'idle';
+  const cover = useMemo(
+    () => jbxCover(p.video ? zone : null, zone ? approached.has(zone) : false, mech),
+    [p.video, zone, approached, mech],
+  );
+  const coverNext = useMemo(() => jbxCoverNext(cover), [cover]);
+  const mechNext = useMemo(() => jbxClipNext(mech), [mech]);
+  /* every cover one-shot is a `to-*` approach — it landing marks the zone */
+  const onCoverEnded = () => {
+    if (zone) setApproached(prev => prev.has(zone) ? prev : new Set(prev).add(zone));
+  };
   /* --s and the stage size are read inside cam — a stage resize must
-     recompute them, not only a zone change */
+     recompute them, not only a zone change (stills mode only — the video
+     scene's camera moves are baked into the clips) */
   const [camTick, setCamTick] = useState(0);
   useEffect(() => {
+    if (p.video) return;
     const st = fitRef.current?.parentElement;
     if (!st) return;
     const ro = new ResizeObserver(() => setCamTick(t => t + 1));
     ro.observe(st);
     return () => ro.disconnect();
-  }, []);
+  }, [p.video]);
   const cam = useMemo(() => {
     const st = fitRef.current?.parentElement;
-    if (!st || !zone) return { k: 1, dx: 0, dy: 0 };
+    if (!st || !zone || p.video) return { k: 1, dx: 0, dy: 0 };
     const s = parseFloat(st.style.getPropertyValue('--s')) || 1;
     return jbxCamera(zone, s, st.clientWidth, st.clientHeight);
-  }, [zone, camTick]);
-  const zoomK = zone ? jbxZoneK(zone) : 1;
-  /** video mode: a zoomed zone crossfades into its close-up media layer
-      (window stays optical — the live mechanism is already there) */
-  const zoomZone: JbxZoneName | null = p.video && zone && zone !== 'window' ? zone : null;
+  }, [zone, camTick, p.video]);
+  const zoomK = !p.video && zone ? jbxZoneK(zone) : 1;
+  /** still overlays keep their measured rects — selector strips and the
+      display's LCD/marquee/units; window/speaker/arch are scene clips.
+      The selector overlay waits for its approach clip to land first. */
+  const zoomZone: JbxZoneName | null =
+    p.video && zone && (zone === 'display' || (zone === 'selector' && approached.has(zone))) ? zone : null;
   /* ref mirror: when the overlay unmounts (zone → window or null), Chromium
      re-hit-tests and fires pointerleave on the removed .jbz-view — the
      onBackground handler must no-op then, not reset the camera */
@@ -151,24 +166,20 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
   /** pointer is still active inside the zoom view — keep the camera pinned */
   const onZoomMove = (cx: number, cy: number) => {
     lastMoveRef.current = Date.now();
+    if (p.video) return; // hotspot rects are artwork-space — meaningless over video
     const z = zoneFromClient(cx, cy);
     if (z && z !== zone && !pinnedRef.current) applyZone(z);
   };
 
-  /* pointer intent: 180ms hover over a zone → zoom; leave → ease back */
+  /* pointer intent: 180ms hover over a zone → zoom; leave → ease back
+     (stills only — in video mode zones come from the toolbar/Z key) */
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'touch' || p.dragOver) return;
+    if (e.pointerType === 'touch' || p.dragOver || p.video) return;
     lastMoveRef.current = Date.now();
     const box = fitRef.current?.getBoundingClientRect();
     if (!box) return;
     const x = ((e.clientX - box.left) / box.width) * 100;
     const y = ((e.clientY - box.top) / box.height) * 100;
-    /* 2.5D parallax: the window layer drifts ±1.5% against the cabinet —
-       CSS vars, no re-render (video mode; off under reduced motion) */
-    if (p.video && !reduced && fitRef.current) {
-      fitRef.current.style.setProperty('--px', ((x - 50) / 50).toFixed(3));
-      fitRef.current.style.setProperty('--py', ((y - 30) / 30).toFixed(3));
-    }
     const z = jbxZoneAt(x, y);
     if (z === pendingZoneRef.current && z === zone) return;
     if (z === pendingZoneRef.current) return; // intent timer already running
@@ -201,18 +212,22 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
      tap (already zoomed there) selects; tap elsewhere resets */
   const onTouchZone = (z: JbxZoneName | null) => {
     if (p.dragOver) return;
+    /* video mode: the footage isn't the artwork — any tap just drops back
+       to the ambient view */
+    if (p.video) { if (!pinnedRef.current) applyZone(null); return; }
     if (!z) { if (!pinnedRef.current) setZone(null); return; }
     if (zone !== z) { applyZone(z); suppressClickRef.current = true; }
   };
 
-  /* song start cinematic: push in to the window ~2s, then ease back */
+  /* song start cinematic: push in to the window ~2s, then ease back
+     (stills mode — video mode already crossfades into the mechanism) */
   useEffect(() => {
-    if (!p.current || reduced) return;
+    if (!p.current || reduced || p.video) return;
     if (pendingZoneRef.current || pinnedRef.current || p.dragOver) return;
     setZone('window');
     cineRef.current = window.setTimeout(() => { if (!pinnedRef.current && !pendingZoneRef.current) setZone(null); }, 2000);
     return () => { if (cineRef.current) window.clearTimeout(cineRef.current); };
-  }, [p.current?.id, reduced]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [p.current?.id, reduced, p.video]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* marquee overflow measure (design-space px are transform-independent) */
   useEffect(() => {
@@ -257,7 +272,8 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
 
   const hiRes = hiDpr || zoomK > 1.3;
 
-  const fitStyle: React.CSSProperties = zone
+  const fitStyle: React.CSSProperties = p.video ? {}
+    : zone
     ? { transform: `translate(${cam.dx.toFixed(1)}px, ${cam.dy.toFixed(1)}px) scale(${(parseFloat(fitRef.current?.parentElement?.style.getPropertyValue('--s') || '1') * cam.k).toFixed(3)})`, transition: `transform ${ZOOM_MS}ms cubic-bezier(.2,.8,.2,1)` }
     : { transform: `scale(var(--s, 1))`, transition: `transform ${ZOOM_MS}ms cubic-bezier(.2,.8,.2,1)` };
 
@@ -293,7 +309,7 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
     <>
       <div
         ref={fitRef}
-        className={`jbp-fit${p.playing ? ' playing' : ''}${DEBUG ? ' debug' : ''}${zoomK >= 1.55 ? ' zoom-hi' : ''}`}
+        className={`jbp-fit${p.video ? ' video' : ''}${p.playing ? ' playing' : ''}${DEBUG ? ' debug' : ''}${zoomK >= 1.55 ? ' zoom-hi' : ''}`}
         style={fitStyle}
         role="group" aria-label="Jukebox"
         onPointerMove={onPointerMove}
@@ -304,27 +320,43 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
           onTouchZone(jbxZoneAt(((e.clientX - box.left) / box.width) * 100, ((e.clientY - box.top) / box.height) * 100));
         } }}
       >
-        {/* window: video clips (default) or baked plates (?jb=photo) behind the punched glass */}
+        {p.video ? (
+          <>
+            {/* fullscreen two-channel video stack: mechanism underneath,
+                zone camera-moves/ambience crossfading on top */}
+            <JukeboxScene
+              mech={mech}
+              mechNext={mechNext}
+              cover={cover}
+              coverNext={coverNext}
+              paused={p.vidPaused ?? false}
+              onMechEnded={() => p.onClipEnded?.()}
+              onCoverEnded={onCoverEnded}
+            />
+            {/* floating HUD: counter, marquee, COIN/REJECT over the footage */}
+            <div className="jbv-hud">
+              <span className="jbv-lcd" aria-hidden="true">{lcd}</span>
+              <div ref={marqueeRef} className={`jbv-mq${p.current || hover ? '' : ' idle'}`} aria-live="polite">
+                <span ref={marqueeSpanRef} className="jbp-mq-measure" aria-hidden="true">{line}</span>
+                {p.current || hover ? (
+                  <span className={scroll ? 'scroll' : undefined}>{line}{scroll ? <>&nbsp;&nbsp;&nbsp;{line}</> : null}</span>
+                ) : <span className="idle">SELECT YOUR TUNE</span>}
+              </div>
+              <button type="button" className="jbv-unit coin" onClick={unitTap(p.onCoin)}
+                aria-label="Coin — play a random record" title="Coin — play a random record">
+                <i className={`jbp-coin${p.coinAir ? ' drop' : ''}`} aria-hidden="true" />
+                COIN
+              </button>
+              <button type="button" className="jbv-unit reject" onClick={unitTap(p.onReject)}
+                aria-label="Reject — lift the needle" title="Reject — lift the needle">
+                REJECT
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+        {/* window: baked plates (?jb=photo) behind the punched glass */}
         <div className="jbp-scene" style={pct(JBX_HOT.scene)} aria-hidden="true">
-          {p.video ? (
-            <>
-              {/* idle plate under the live video: shows through the feathered
-                  mask edge and during clip transitions */}
-              <img className="jbp-plate idle" src="/jukebox/window-idle.webp" alt="" decoding="async" />
-              <JukeboxWindowVideo clip={p.clip ?? 'idle'} next={jbxClipNext(p.clip ?? 'idle')} paused={p.vidPaused ?? false} onEnded={() => p.onClipEnded?.()} />
-              {p.current && jbxLabelMounted(p.clip ?? 'idle') && (
-                <RecordLabel
-                  song={p.current}
-                  on={jbxLabelShown(p.clip ?? 'idle') && plateOk}
-                  spinning={p.spinning}
-                  rect={JBX_HOT_VIDEO.record}
-                  flat={FLAT_VIDEO}
-                  scale={JBX_HOT_VIDEO.labelScale}
-                  labelDy={JBX_HOT_VIDEO.labelDy}
-                />
-              )}
-            </>
-          ) : (
             <>
               <img className="jbp-plate idle" src={hiRes ? '/jukebox/window-idle@2x.webp' : '/jukebox/window-idle.webp'} alt="" decoding="async" onError={() => setPlateOk(false)} />
               <div className={`jbp-plate play${on ? ' on' : ''}`}>
@@ -341,7 +373,6 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
                 )}
               </div>
             </>
-          )}
         </div>
 
         <img
@@ -414,6 +445,8 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
         </button>
 
         <div className="jbp-shadow" aria-hidden="true" />
+          </>
+        )}
       </div>
 
       {/* camera controls — portalled into the toolbar below the lens so they
