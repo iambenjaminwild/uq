@@ -18,6 +18,7 @@ import type {
 import { useLiveTel, useMicReading } from './liveTel';
 import { midiToNoteName } from './stagePitch';
 import type { SelectSong } from './stageSongs';
+import { stageIdSet } from './stageIdentity';
 import { voterId } from './voter';
 import {
   AVATARS,
@@ -159,7 +160,7 @@ const PitchGuide = memo(function PitchGuide({ muted }: { muted: boolean }) {
 });
 
 const VoxHero = memo(function VoxHero({ phoneSinger, micMuted, myId, fireToast }: {
-  phoneSinger: boolean; micMuted: boolean; myId: string; fireToast: string | null;
+  phoneSinger: boolean; micMuted: boolean; myId: string; fireToast: React.ReactNode;
 }) {
   const rms = useMicReading(r => r.rms);
   const midi = useMicReading(r => r.midi);
@@ -401,7 +402,7 @@ export interface PhoneCtx {
   guessNote: string;
   openShareCard: () => Promise<void>;
   quest: QuestStore;
-  fireToast: string | null;
+  fireToast: React.ReactNode;
 }
 
 export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
@@ -958,7 +959,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                   className={`stage-mic-choice compact${me.micMode === m ? ' active' : ''}`}
                   onClick={() => {
                     setMicMode(m);
-                    localStorage.setItem('uq-stage-micmode', m);
+                    stageIdSet('uq-stage-micmode', m);
                     void api.stagePlayer(me.id, { micMode: m });
                     if (m.startsWith('tv-')) {
                       // TV opens the USB mic-assignment screen so this phone's seat gets a real mic
