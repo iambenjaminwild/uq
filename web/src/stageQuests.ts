@@ -43,6 +43,8 @@ export interface UnlockDef {
   name: string;
   /** emoji preview (flair overlays the avatar corner, titles sit by the name) */
   emoji?: string;
+  /** bootstrap-icon class for the unlock grid / "unlocks X" hints */
+  icon?: string;
   /** how it's earned — level-gated or quest-claim */
   req: { level?: number; quest?: string; text: string };
 }
@@ -111,22 +113,22 @@ const DEF_BY_ID = new Map(QUEST_DEFS.map(d => [d.id, d]));
 
 export const UNLOCKS: UnlockDef[] = [
   // avatar flair — rides the existing avatarFrame field to the TV
-  { id: 'acc-headphones', kind: 'flair', name: 'Studio headphones', emoji: '🎧', req: { quest: 'comeback', text: 'Complete “Comeback kid”' } },
-  { id: 'acc-sunnies', kind: 'flair', name: 'Stage sunnies', emoji: '🕶️', req: { quest: 'blind70', text: 'Complete “Trust your ears”' } },
-  { id: 'acc-crown', kind: 'flair', name: 'Royal crown', emoji: '👑', req: { level: 7, text: 'Reach level 7' } },
-  { id: 'acc-halo', kind: 'flair', name: 'Golden halo', emoji: '😇', req: { level: 12, text: 'Reach level 12' } },
+  { id: 'acc-headphones', kind: 'flair', name: 'Studio headphones', emoji: '🎧', icon: 'bi-headphones', req: { quest: 'comeback', text: 'Complete “Comeback kid”' } },
+  { id: 'acc-sunnies', kind: 'flair', name: 'Stage sunnies', emoji: '🕶️', icon: 'bi-sunglasses', req: { quest: 'blind70', text: 'Complete “Trust your ears”' } },
+  { id: 'acc-crown', kind: 'flair', name: 'Royal crown', emoji: '👑', icon: 'bi-gem', req: { level: 7, text: 'Reach level 7' } },
+  { id: 'acc-halo', kind: 'flair', name: 'Golden halo', emoji: '😇', icon: 'bi-brightness-high', req: { level: 12, text: 'Reach level 12' } },
   // profile titles — shown on the phone profile + share card
-  { id: 'title-pitch-perfect', kind: 'title', name: 'Pitch Perfect', emoji: '🎯', req: { quest: 'perfect90', text: 'Complete “Pitch perfect”' } },
-  { id: 'title-streak-legend', kind: 'title', name: 'Streak Legend', emoji: '🔥', req: { quest: 'streak20', text: 'Complete “Legendary”' } },
-  { id: 'title-golden-throat', kind: 'title', name: 'Golden Throat', emoji: '✨', req: { quest: 'golden5', text: 'Complete “Midas touch”' } },
-  { id: 'title-night-owl', kind: 'title', name: 'Night Owl', emoji: '🦉', req: { quest: 'midnight', text: 'Secret mission' } },
-  { id: 'title-photo-finish', kind: 'title', name: 'Photo Finish', emoji: '🏁', req: { quest: 'photo-finish', text: 'Secret mission' } },
-  { id: 'title-veteran', kind: 'title', name: 'Stage Veteran', emoji: '🎤', req: { level: 5, text: 'Reach level 5' } },
+  { id: 'title-pitch-perfect', kind: 'title', name: 'Pitch Perfect', emoji: '🎯', icon: 'bi-bullseye', req: { quest: 'perfect90', text: 'Complete “Pitch perfect”' } },
+  { id: 'title-streak-legend', kind: 'title', name: 'Streak Legend', emoji: '🔥', icon: 'bi-fire', req: { quest: 'streak20', text: 'Complete “Legendary”' } },
+  { id: 'title-golden-throat', kind: 'title', name: 'Golden Throat', emoji: '✨', icon: 'bi-stars', req: { quest: 'golden5', text: 'Complete “Midas touch”' } },
+  { id: 'title-night-owl', kind: 'title', name: 'Night Owl', emoji: '🦉', icon: 'bi-moon-stars', req: { quest: 'midnight', text: 'Secret mission' } },
+  { id: 'title-photo-finish', kind: 'title', name: 'Photo Finish', emoji: '🏁', icon: 'bi-flag-fill', req: { quest: 'photo-finish', text: 'Secret mission' } },
+  { id: 'title-veteran', kind: 'title', name: 'Stage Veteran', emoji: '🎤', icon: 'bi-mic-fill', req: { level: 5, text: 'Reach level 5' } },
   // share-card backgrounds
-  { id: 'bg-aurora', kind: 'background', name: 'Aurora', emoji: '🌌', req: { quest: 'stretch', text: 'Complete “Stretch”' } },
-  { id: 'bg-sunset', kind: 'background', name: 'Sunset', emoji: '🌇', req: { quest: 'decades3', text: 'Complete “Time traveler”' } },
-  { id: 'bg-midnight', kind: 'background', name: 'Midnight', emoji: '🌃', req: { level: 5, text: 'Reach level 5' } },
-  { id: 'bg-gold', kind: 'background', name: 'Gold rush', emoji: '🏆', req: { level: 10, text: 'Reach level 10' } },
+  { id: 'bg-aurora', kind: 'background', name: 'Aurora', emoji: '🌌', icon: 'bi-stars', req: { quest: 'stretch', text: 'Complete “Stretch”' } },
+  { id: 'bg-sunset', kind: 'background', name: 'Sunset', emoji: '🌇', icon: 'bi-sunset-fill', req: { quest: 'decades3', text: 'Complete “Time traveler”' } },
+  { id: 'bg-midnight', kind: 'background', name: 'Midnight', emoji: '🌃', icon: 'bi-moon-fill', req: { level: 5, text: 'Reach level 5' } },
+  { id: 'bg-gold', kind: 'background', name: 'Gold rush', emoji: '🏆', icon: 'bi-trophy-fill', req: { level: 10, text: 'Reach level 10' } },
 ];
 
 /* ------------------------------- levels ------------------------------- */

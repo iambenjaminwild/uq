@@ -469,7 +469,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
   amSingingRef.current = amSinging;
   const myIdRef = useRef(myId);
   myIdRef.current = myId;
-  const [fireToast, setFireToast] = useState<string | null>(null);
+  const [fireToast, setFireToast] = useState<React.ReactNode>(null);
   const fireToastTimer = useRef<number | null>(null);
   useEffect(() => subscribeLiveTel(() => {
     const t = getLiveTel();
@@ -486,7 +486,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     const tier = st >= 10 ? 4 : st >= 8 ? 3 : st >= 5 ? 2 : st >= 3 ? 1 : 0;
     if (tier > prevTierRef.current && amSingingRef.current) {
       try { navigator.vibrate?.([50, 40, 80]); } catch { /* unsupported */ }
-      setFireToast(st >= 10 ? `👑 ${st}× — LEGENDARY!` : st >= 8 ? `🌟 ${st}× — UNSTOPPABLE!` : `🔥 ${st}× streak — you're on fire!`);
+      setFireToast(st >= 10 ? <><i className="bi bi-gem" /> {st}× — LEGENDARY!</> : st >= 8 ? <><i className="bi bi-stars" /> {st}× — UNSTOPPABLE!</> : <><i className="bi bi-fire" /> {st}× streak — you're on fire!</>);
       if (fireToastTimer.current) window.clearTimeout(fireToastTimer.current);
       fireToastTimer.current = window.setTimeout(() => setFireToast(null), 2800);
     }
@@ -516,7 +516,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
   }, [stage?.phase, stage?.playingSongId]);
 
 
-  const questToast = useCallback((text: string) => {
+  const questToast = useCallback((text: React.ReactNode) => {
     setFireToast(text);
     if (fireToastTimer.current) window.clearTimeout(fireToastTimer.current);
     fireToastTimer.current = window.setTimeout(() => setFireToast(null), 2800);
@@ -554,10 +554,10 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     });
     setQuest(outcome.state);
     if (outcome.levelAfter > outcome.levelBefore) {
-      questToast(`🆙 LEVEL ${outcome.levelAfter}!`);
+      questToast(<><i className="bi bi-rocket-takeoff-fill" /> LEVEL {outcome.levelAfter}!</>);
       try { navigator.vibrate?.([80, 60, 80, 60, 200]); } catch { /* ignore */ }
     } else if (outcome.completed.length) {
-      questToast(`🎯 ${outcome.completed.length} quest${outcome.completed.length > 1 ? 's' : ''} done — claim your XP!`);
+      questToast(<><i className="bi bi-gift-fill" /> {outcome.completed.length} quest{outcome.completed.length > 1 ? 's' : ''} done — claim your XP!</>);
       try { navigator.vibrate?.([60, 40, 100]); } catch { /* ignore */ }
     }
   }, [stage?.results, stage?.activeMiniGame, me?.id, songs, questToast]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -569,10 +569,10 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     setQuest(out.state);
     const un = out.unlockId ? UNLOCKS.find(u => u.id === out.unlockId) : null;
     if (out.levelAfter > before) {
-      questToast(`🆙 LEVEL ${out.levelAfter} — ${un ? `unlocked ${un.emoji} ${un.name}` : `+${out.xpGained} XP`}!`);
+      questToast(<><i className="bi bi-rocket-takeoff-fill" /> LEVEL {out.levelAfter} — {un ? <>unlocked <i className={`bi ${un.icon ?? 'bi-gift'}`} /> {un.name}</> : `+${out.xpGained} XP`}!</>);
       try { navigator.vibrate?.([80, 60, 80, 60, 200]); } catch { /* ignore */ }
     } else {
-      questToast(`🎉 +${out.xpGained} XP${un ? ` — unlocked ${un.emoji} ${un.name}` : ''}!`);
+      questToast(<><i className="bi bi-stars" /> +{out.xpGained} XP{un ? <> — unlocked <i className={`bi ${un.icon ?? 'bi-gift'}`} /> {un.name}</> : null}!</>);
       try { navigator.vibrate?.([60, 50, 120]); } catch { /* ignore */ }
     }
   }, [questToast]);
@@ -1311,7 +1311,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
               questBarSwipeY.current = null;
             }}
           >
-            <span className="ms-icon">🤫</span>
+            <i className="bi bi-incognito ms-icon" aria-hidden="true" />
             <span className="ms-text">{shown?.text ?? 'Quests & rewards'}</span>
             {shown && <span className="ms-bonus">+{shown.bonus}</span>}
             <span className="ms-level-chip">
@@ -1372,16 +1372,16 @@ export function StagePhone({ songs, onClose, onShareLink }: {
           <div className={`stage-sheet${sheetClosing ? ' closing' : ''}`} onClick={e => e.stopPropagation()} {...sheetSwipe(() => closeSheet(() => setMissionSheet(false)))}>
             <div className="stage-sheet-grabber" />
             <div className="stage-sheet-head">
-              <h4>🗺️ Quests</h4>
+              <h4><i className="bi bi-map" /> Quests</h4>
               <button type="button" className="icon-btn" aria-label="Close quests" onClick={() => closeSheet(() => setMissionSheet(false))}><i className="bi bi-x-lg" /></button>
             </div>
             <div className="stage-quest-tabs" role="tablist" aria-label="Quest sections">
-              {([['missions', '🤫 Missions'], ['challenges', '🎯 Challenges'], ['unlocks', '🎁 Unlocks'], ['level', `⭐ Lv ${lv.level}`]] as const).map(([tab, label]) => (
+              {([['missions', 'bi-incognito', 'Missions'], ['challenges', 'bi-bullseye', 'Challenges'], ['unlocks', 'bi-gift', 'Unlocks'], ['level', 'bi-star-fill', `Lv ${lv.level}`]] as const).map(([tab, icon, label]) => (
                 <button
                   key={tab} type="button" role="tab" aria-selected={questTab === tab}
                   className={`stage-quest-tab${questTab === tab ? ' active' : ''}`}
                   onClick={() => setQuestTab(tab)}
-                >{label}</button>
+                ><i className={`bi ${icon}`} aria-hidden="true" /> {label}</button>
               ))}
             </div>
 
@@ -1392,7 +1392,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
                 )}
                 {missionLog.map((m, i) => (
                   <div key={i} className={`stage-mission-row${m.done !== undefined ? ' done' : ''}`}>
-                    <span className="ms-status">{m.done === true ? '✅' : m.done === false ? '❌' : '🎯'}</span>
+                    <span className="ms-status">{m.done === true ? <i className="bi bi-check-circle-fill ms-ok" /> : m.done === false ? <i className="bi bi-x-circle-fill ms-miss" /> : <i className="bi bi-bullseye ms-live" />}</span>
                     <div className="ms-body">
                       <strong>{m.text}</strong>
                       <small>{m.done === true ? `Completed · +${m.bonus} party points` : m.done === false ? 'Not completed' : `Active · +${m.bonus} party points`}</small>
@@ -1402,7 +1402,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
                 <div className="stage-avatar-sub">Secret missions</div>
                 {secrets.map(q => (
                   <div key={q.id} className={`stage-mission-row${q.claimed ? ' done' : ''}`}>
-                    <span className="ms-status">{q.claimed ? '✅' : q.done ? '🎁' : '❓'}</span>
+                    <span className="ms-status">{q.claimed ? <i className="bi bi-check-circle-fill ms-ok" /> : q.done ? <i className="bi bi-gift-fill ms-claim" /> : <i className="bi bi-question-circle-fill ms-secret" />}</span>
                     <div className="ms-body">
                       <strong>{q.claimed || q.done ? q.title : '???'}</strong>
                       <small>{q.claimed ? `Done · +${q.xp} XP` : q.done ? 'Done — claim your XP!' : q.hint}</small>
@@ -1418,9 +1418,11 @@ export function StagePhone({ songs, onClose, onShareLink }: {
 
             {questTab === 'challenges' && (
               <div role="tabpanel" aria-label="Challenges">
-                {qs.filter(q => q.kind === 'challenge').map(q => (
+                {qs.filter(q => q.kind === 'challenge').map(q => {
+                  const un = q.unlock ? UNLOCKS.find(u => u.id === q.unlock) : undefined;
+                  return (
                   <div key={q.id} className={`stage-mission-row stage-quest-row${q.claimed ? ' done' : ''}`}>
-                    <span className="ms-status">{q.claimed ? '✅' : q.done ? '🎁' : '🎯'}</span>
+                    <span className="ms-status">{q.claimed ? <i className="bi bi-check-circle-fill ms-ok" /> : q.done ? <i className="bi bi-gift-fill ms-claim" /> : <i className="bi bi-bullseye ms-live" />}</span>
                     <div className="ms-body">
                       <strong>{q.title}</strong>
                       <div
@@ -1429,13 +1431,14 @@ export function StagePhone({ songs, onClose, onShareLink }: {
                         aria-valuenow={Math.min(q.progress, q.goal)}
                         aria-label={`${q.title} progress`}
                       ><i style={{ width: `${Math.min(100, (q.progress / q.goal) * 100)}%` }} /></div>
-                      <small>{Math.min(Math.round(q.progress), q.goal)}/{q.goal} · +{q.xp} XP{q.unlock ? ` · unlocks ${UNLOCKS.find(u => u.id === q.unlock)?.emoji ?? ''} ${UNLOCKS.find(u => u.id === q.unlock)?.name ?? ''}` : ''}</small>
+                      <small>{Math.min(Math.round(q.progress), q.goal)}/{q.goal} · +{q.xp} XP{un ? <> · unlocks <i className={`bi ${un.icon ?? 'bi-gift'}`} /> {un.name}</> : null}</small>
                     </div>
                     {q.done && !q.claimed && (
                       <button type="button" className="btn small" onClick={() => claimQuestNow(q.id)}>Claim</button>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -1456,12 +1459,12 @@ export function StagePhone({ songs, onClose, onShareLink }: {
                           onClick={() => equipQuestItem(u)}
                           title={open ? (on ? 'Unequip' : 'Equip') : `Locked: ${u.req.text}`}
                         >
-                          <span className="stage-quest-item-icon">{u.emoji ?? '🎁'}</span>
+                          <span className="stage-quest-item-icon"><i className={`bi ${u.icon ?? 'bi-gift'}`} /></span>
                           <strong>{u.name}</strong>
                           {open
-                            ? <small>{on ? 'Equipped ✓' : 'Tap to equip'}</small>
+                            ? <small>{on ? <>Equipped <i className="bi bi-check2" /></> : 'Tap to equip'}</small>
                             : (<>
-                                <small>🔒 {u.req.text}</small>
+                                <small><i className="bi bi-lock-fill" /> {u.req.text}</small>
                                 <span className="stage-quest-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`${u.name} unlock progress`}><i style={{ width: `${pct}%` }} /></span>
                               </>)}
                         </button>
@@ -1490,7 +1493,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
                             >
                               <span className={`stage-frame-swatch avatar-frame-${f.id}`} />
                               <strong>{f.label}</strong>
-                              <small>{open ? (on ? 'Equipped ✓' : 'Tap to equip') : `🔒 ${f.unlockHint}`}</small>
+                              <small>{open ? (on ? <>Equipped <i className="bi bi-check2" /></> : 'Tap to equip') : <><i className="bi bi-lock-fill" /> {f.unlockHint}</>}</small>
                             </button>
                           );
                         })}
@@ -1507,7 +1510,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
             {questTab === 'level' && (
               <div role="tabpanel" aria-label="Level">
                 <div className="stage-quest-level">
-                  <div className="stage-quest-level-badge">⭐ {lv.level}</div>
+                  <div className="stage-quest-level-badge"><i className="bi bi-star-fill" /> {lv.level}</div>
                   <div
                     className="stage-quest-progress big" role="progressbar"
                     aria-valuemin={0} aria-valuemax={lv.next} aria-valuenow={lv.into}

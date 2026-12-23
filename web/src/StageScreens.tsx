@@ -160,7 +160,7 @@ const PitchGuide = memo(function PitchGuide({ muted }: { muted: boolean }) {
 });
 
 const VoxHero = memo(function VoxHero({ phoneSinger, micMuted, myId, fireToast }: {
-  phoneSinger: boolean; micMuted: boolean; myId: string; fireToast: string | null;
+  phoneSinger: boolean; micMuted: boolean; myId: string; fireToast: React.ReactNode;
 }) {
   const rms = useMicReading(r => r.rms);
   const midi = useMicReading(r => r.midi);
@@ -402,7 +402,7 @@ export interface PhoneCtx {
   guessNote: string;
   openShareCard: () => Promise<void>;
   quest: QuestStore;
-  fireToast: string | null;
+  fireToast: React.ReactNode;
 }
 
 export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
