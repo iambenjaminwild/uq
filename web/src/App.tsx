@@ -4608,9 +4608,11 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
   const [integ, setInteg] = useState<Settings['integrations'] | null>(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [rollback, setRollback] = useState<UpdateCheck['rollback'] | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const load = () => api.trash().then(r => setTrash(r.items)).catch(() => setTrash([]));
+  const loadRollback = () => api.updates().then(u => setRollback(u.rollback ?? null)).catch(() => setRollback(null));
   const loadVideos = () => api.libraryVideos().then(setVideos).catch(() => setVideos(null));
   const loadMedia = () => {
     api.libraryAudio().then(setAudioSt).catch(() => {});
@@ -4623,6 +4625,7 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
     loadMedia();
     api.backupParts().then(r => setParts(r.parts)).catch(() => setParts([]));
     api.settings().then(s => { setAuto(s.backup?.auto ?? false); setInteg(s.integrations); }).catch(() => setAuto(false));
+    loadRollback();
   }, []);
 
   const jobActive = (j: MediaJob) => j.status === 'queued' || j.status === 'downloading';
@@ -4934,6 +4937,38 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
         <input ref={fileRef} type="file" accept="application/json,.json" style={{ display: 'none' }}
           onChange={e => e.target.files?.[0] && restore(e.target.files[0])} />
       </div>
+
+      <h3 className="muted" style={{ fontSize: '0.875rem', margin: '18px 0 4px' }}>Update rollback</h3>
+      <p className="muted" style={{ fontSize: '0.8125rem' }}>
+        Each update snapshots the previous version first — if a release misbehaves you can jump back.
+      </p>
+      {rollback?.available ? (
+        <div className="list">
+          <div className="list-item">
+            <div className="grow">
+              <div className="t">Back to v{rollback.version}</div>
+              <div className="s">
+                snapshot from {rollback.at ? new Date(rollback.at).toLocaleString() : 'before the last update'}
+              </div>
+            </div>
+            <button
+              className="btn small"
+              disabled={busy}
+              onClick={() => act(async () => {
+                if (!window.confirm(`Roll UltraQueue back to v${rollback.version}? The app will rebuild and restart.`)) return;
+                const r = await api.rollbackUpdate();
+                if (r.error && r.error !== 'already-running') throw new Error(r.error);
+              })}
+            >
+              <i className="bi bi-arrow-counterclockwise" /> Roll back
+            </button>
+          </div>
+        </div>
+      ) : (
+        <p className="muted" style={{ fontSize: '0.8125rem' }}>
+          {rollback?.reason ?? 'Checking for a restore point…'}
+        </p>
+      )}
     </>
   );
 }

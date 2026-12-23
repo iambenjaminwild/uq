@@ -225,6 +225,7 @@ export interface UpdateCheck {
   error?: string;
   repo?: string;
   job?: { state: 'idle' | 'running' | 'needs-restart' | 'error'; step: string; log: string[]; error?: string; version?: string };
+  rollback?: { available: boolean; sha?: string; version?: string; at?: number; reason?: string };
 }
 
 export interface StoreSong {
@@ -1136,6 +1137,7 @@ export const api = {
   rescan: () => req<{ songs: number; ms: number }>('POST', '/api/rescan'),
   updates: (force?: boolean) => req<UpdateCheck>('GET', `/api/updates${force ? '?force=1' : ''}`),
   installUpdate: () => req<{ started: boolean; error?: string }>('POST', '/api/updates/install'),
+  rollbackUpdate: () => req<{ started: boolean; error?: string }>('POST', '/api/updates/rollback'),
   updateSong: (id: string, fields: Record<string, string>) =>
     req<{ ok: boolean; song: Song }>('PUT', `/api/library/${encodeURIComponent(id)}`, fields),
   songChart: (id: string) =>
@@ -1391,6 +1393,8 @@ export const api = {
     req<{ career: PlayerCareer; badges: CareerBadge[]; frames: AvatarFrameDef[] }>('GET', `/api/stage/career?name=${encodeURIComponent(name)}`),
   stageCareerFrame: (name: string, frame: AvatarFrameId) =>
     req<{ career: PlayerCareer; badges: CareerBadge[]; frames: AvatarFrameDef[] }>('POST', '/api/stage/career/frame', { name, frame }),
+  stageForget: (name: string) =>
+    req<{ ok: boolean; deleted: boolean }>('POST', '/api/stage/forget', { name }),
   stageSongRecord: (songId: string) =>
     req<{ record: SongStageRecord | null }>('GET', `/api/stage/records/${encodeURIComponent(songId)}`),
   stageTriviaStart: (count = 5, seconds = 14) =>

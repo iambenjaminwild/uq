@@ -209,6 +209,71 @@ async function step(name: string, file: string, args: string[]) {
     push(line);
 }
 
+/* --------------------------- update rollback ---------------------------- */
+
+interface RollbackPoint { sha: string; version: string; at: number }
+
+// Lives in the repo root so it survives git checkouts AND tarball overlays —
+// both update paths leave unknown files alone.
+const rollbackPath = () => path.join(repoRoot(), '.uq-rollback.json');
+
+export interface RollbackInfo {
+  available: boolean;
+  sha?: string;
+  version?: string;
+  at?: number;
+  reason?: string;
+}
+
+export function rollbackInfo(): RollbackInfo {
+  let point: RollbackPoint | null = null;
+  try {
+    const p = JSON.parse(fs.readFileSync(rollbackPath(), 'utf8')) as RollbackPoint;
+    if (p?.sha) point = p;
+  } catch { /* no snapshot yet */ }
+  if (!point) return { available: false, reason: 'No pre-update snapshot yet — install one update first.' };
+  if (!fs.existsSync(path.join(repoRoot(), '.git'))) {
+    return { available: false, reason: `This install has no git checkout — reinstall the ${point.version} release tarball to roll back.`, version: point.version };
+  }
+  return { available: true, sha: point.sha, version: point.version, at: point.at };
+}
+
+async function recordRollbackPoint(): Promise<void> {
+  try {
+    const { stdout } = await run('git', ['rev-parse', 'HEAD'], { cwd: repoRoot() });
+    const point: RollbackPoint = { sha: stdout.trim(), version: currentVersion(), at: Date.now() };
+    fs.writeFileSync(rollbackPath(), JSON.stringify(point));
+  } catch { /* non-git tree or no git binary — rollback simply won't be offered */ }
+}
+
+export async function rollbackUpdate(): Promise<{ started: boolean; error?: string }> {
+  if (job.state === 'running') return { started: false, error: 'already-running' };
+  const info = rollbackInfo();
+  if (!info.available || !info.sha) return { started: false, error: info.reason ?? 'no restore point' };
+  job.state = 'running';
+  job.step = 'starting';
+  job.log = [];
+  job.error = undefined;
+  job.version = info.version;
+  job.startedAt = Date.now();
+  try {
+    push(`rolling back to ${info.version ?? info.sha.slice(0, 7)}`);
+    await step('git reset', 'git', ['reset', '--hard', info.sha]);
+    await step('installing dependencies', 'npm', ['ci', '--include=dev']);
+    await step('building web app', 'npm', ['run', 'build']);
+    job.state = 'needs-restart';
+    job.step = 'restart';
+    push(`rolled back to ${job.version} — restarting…`);
+    setTimeout(() => process.exit(0), 1500);
+    return { started: true };
+  } catch (e) {
+    job.state = 'error';
+    job.error = e instanceof Error ? e.message : String(e);
+    push(`ERROR: ${job.error}`);
+    return { started: false, error: job.error };
+  }
+}
+
 export async function installUpdate(): Promise<{ started: boolean; error?: string }> {
   if (job.state === 'running') return { started: false, error: 'already-running' };
   job.state = 'running';
@@ -221,6 +286,9 @@ export async function installUpdate(): Promise<{ started: boolean; error?: strin
     const rel = check.latest;
     if (!rel) throw new Error('no release info from GitHub');
     job.version = rel.tag;
+
+    // snapshot where we are NOW so the backup tab can roll this update back
+    await recordRollbackPoint();
 
     if (fs.existsSync(path.join(repoRoot(), '.git'))) {
       await step('git pull', 'git', ['pull', '--ff-only']);

@@ -201,6 +201,21 @@ export class StageCareerStore {
     return { ...cur };
   }
 
+  /** Remove everything stored under a player name — career row plus any song
+   *  records they hold. Careers are keyed by name only, so two guests who
+   *  shared a name share this deletion (documented on the phone). */
+  deleteCareer(name: string): boolean {
+    const k = normKey(name);
+    if (!k) return false;
+    const had = !!this.data.careers[k];
+    delete this.data.careers[k];
+    for (const [id, rec] of Object.entries(this.data.songRecords)) {
+      if (normKey(rec.playerName) === k) delete this.data.songRecords[id];
+    }
+    if (had) { this.recountRecords(); this.save(); }
+    return had;
+  }
+
   getSongRecord(songId: string): SongStageRecord | null {
     return this.data.songRecords[songId] ?? null;
   }
