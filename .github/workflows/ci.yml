@@ -34,5 +34,7 @@ jobs:
         working-directory: desktop
       - name: Build web
         run: npm run build
+      - name: Install ffmpeg (jukebox clip SSIM check)
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Jukebox clips + bundle check
         run: node scripts/check-jukebox-clips.mjs
