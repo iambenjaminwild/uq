@@ -12,26 +12,60 @@
  * the likely next clip, and always keeps the poster painted — before the
  * first frame arrives, after an error, and outright for reduced-motion
  * (stills only, no <video>).
+ *
+ * `paused` freezes the running clip mid-frame (the platter visibly stops
+ * when the song is paused). A watchdog re-arms on every `timeupdate` and
+ * synthesises `ended` after JBX_CLIP_MS * 1.6 without progress, so a
+ * stalled/dead clip can't deadlock the machine.
  */
-import { useState } from 'react';
-import { JBX_CLIP_FILE, type JbxClip } from './jukeboxLogic';
+import { useEffect, useRef, useState } from 'react';
+import { JBX_CLIP_FILE, JBX_CLIP_MS, useReducedMotion, type JbxClip } from './jukeboxLogic';
 
 export type JukeboxWindowVideoProps = {
   clip: JbxClip;
   /** clip to keep warm with preload="auto" (jbxClipNext) */
   next: JbxClip | null;
+  /** freeze the clip mid-frame (song paused) */
+  paused?: boolean;
   onEnded: () => void;
 };
 
-const REDUCED = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const LOOPS: ReadonlySet<JbxClip> = new Set(['idle', 'play']);
 const url = (clip: JbxClip, ext: string) => `/jukebox/video/${JBX_CLIP_FILE[clip]}.${ext}`;
 
-function Clip({ name, onEnded }: { name: JbxClip; onEnded: () => void }) {
+function Clip({ name, paused, onEnded }: { name: JbxClip; paused: boolean; onEnded: () => void }) {
   const [failed, setFailed] = useState(false);
+  const vRef = useRef<HTMLVideoElement>(null);
+  const onEndedRef = useRef(onEnded);
+  onEndedRef.current = onEnded;
+
+  /* stall watchdog: a clip that stops progressing past 1.6x its duration
+     reports `ended` itself; every timeupdate re-arms it */
+  useEffect(() => {
+    if (LOOPS.has(name)) return;
+    let t = 0;
+    const arm = () => {
+      window.clearTimeout(t);
+      t = window.setTimeout(() => onEndedRef.current(), JBX_CLIP_MS[name] * 1.6);
+    };
+    arm();
+    const v = vRef.current;
+    v?.addEventListener('timeupdate', arm);
+    return () => { window.clearTimeout(t); v?.removeEventListener('timeupdate', arm); };
+  }, [name]);
+
+  /* pause freezes the frame (needle stays down, platter stops) */
+  useEffect(() => {
+    const v = vRef.current;
+    if (!v) return;
+    if (paused) v.pause();
+    else void v.play().catch(() => {});
+  }, [paused]);
+
   if (failed) return <img className="jbp-winvid" src={url(name, 'jpg')} alt="" />;
   return (
     <video
+      ref={vRef}
       className="jbp-winvid"
       poster={url(name, 'jpg')}
       muted
@@ -39,6 +73,8 @@ function Clip({ name, onEnded }: { name: JbxClip; onEnded: () => void }) {
       autoPlay
       preload="auto"
       loop={LOOPS.has(name)}
+      disablePictureInPicture
+      disableRemotePlayback
       onEnded={onEnded}
       onError={() => setFailed(true)}
       aria-hidden="true"
@@ -49,14 +85,15 @@ function Clip({ name, onEnded }: { name: JbxClip; onEnded: () => void }) {
   );
 }
 
-export default function JukeboxWindowVideo({ clip, next, onEnded }: JukeboxWindowVideoProps) {
+export default function JukeboxWindowVideo({ clip, next, paused = false, onEnded }: JukeboxWindowVideoProps) {
+  const reduced = useReducedMotion();
   return (
     <div className="jbp-winvid-mask">
-      {REDUCED
+      {reduced
         ? <img className="jbp-winvid" src={url(clip, 'jpg')} alt="" />
-        : <Clip key={clip} name={clip} onEnded={onEnded} />}
-      {!REDUCED && next && next !== clip && (
-        <video className="jbp-winvid-pre" key={`pre-${next}`} muted playsInline preload="auto" aria-hidden="true">
+        : <Clip key={clip} name={clip} paused={paused} onEnded={onEnded} />}
+      {!reduced && next && next !== clip && (
+        <video className="jbp-winvid-pre" key={`pre-${next}`} muted playsInline preload="auto" disablePictureInPicture disableRemotePlayback aria-hidden="true">
           <source src={url(next, 'webm')} type="video/webm" />
           <source src={url(next, 'mp4')} type="video/mp4" />
         </video>

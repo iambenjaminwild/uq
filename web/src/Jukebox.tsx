@@ -11,7 +11,7 @@ import JukeboxCabinet from './JukeboxCabinet';
 import JukeboxPhoto from './JukeboxPhoto';
 import {
   jbxAudioCueMs, jbxClampPage, jbxClipReduce, jbxDecade, jbxFmtTime, jbxPages, jbxRow,
-  JBX_PAGE_3D, type JbxClip,
+  JBX_CLIP_MS, JBX_PAGE_3D, type JbxClip,
 } from './jukeboxLogic';
 import { supportsWebGL } from './three/webgl';
 import useAudioBeat from './three/useAudioBeat';
@@ -93,6 +93,9 @@ export default function Jukebox({ songs, onExit }: Props) {
   const timers = useRef<number[]>([]);
 
   const [current, setCurrent] = useState<Song | null>(null);
+  /* audio.play() resolved for the current song — distinguishes a real pause
+     from the pre-cue window so `paused` only ever means "was playing" */
+  const [audioStarted, setAudioStarted] = useState(false);
   const [armOn, setArmOn] = useState(false);
   const [spinning, setSpinning] = useState(false);
   /* window video clip machine (video mode); jbxClipReduce is pure so the
@@ -104,8 +107,6 @@ export default function Jukebox({ songs, onExit }: Props) {
   }, []);
   const [playing, setPlaying] = useState(false);
   const [needsTap, setNeedsTap] = useState(false);
-  const [time, setTime] = useState(0);
-  const [dur, setDur] = useState(0);
   const [queue, setQueue] = useState<string[]>([]);
   const [catalogueOpen, setCatalogueOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -123,29 +124,56 @@ export default function Jukebox({ songs, onExit }: Props) {
   const clearTimers = () => { timers.current.forEach(t => window.clearTimeout(t)); timers.current = []; };
   const later = (fn: () => void, ms: number) => timers.current.push(window.setTimeout(fn, ms));
 
+  /* the song whose audio is armed but not yet started (video mode — the
+     clip transition into `play` is the real cue, the timer is a fallback) */
+  const pendingAudioRef = useRef<Song | null>(null);
+  /* eject in flight — `current` stays until the clip machine reaches idle */
+  const rejectPendingRef = useRef(false);
+
+  /* needle hits the record: point the element at the song and press play */
+  const startAudio = useCallback((song: Song) => {
+    pendingAudioRef.current = null;
+    setSpinning(true);
+    const a = audioRef.current;
+    if (a) {
+      a.src = mediaUrl(song.id, 'audio');
+      a.volume = muted ? 0 : vol;
+      void a.play().then(() => { setNeedsTap(false); setAudioStarted(true); }).catch(() => setNeedsTap(true));
+    }
+  }, [vol, muted]);
+
+  /* clip transitions drive the audio cue + the post-eject current clear */
+  useEffect(() => {
+    if (clip === 'play' && pendingAudioRef.current) startAudio(pendingAudioRef.current);
+    if (clip === 'idle' && rejectPendingRef.current) {
+      rejectPendingRef.current = false;
+      setCurrent(null);
+    }
+  }, [clip, startAudio]);
+
   /* ---- pick a record: arm swings in, the needle drops, audio starts ---- */
   const playSong = useCallback((song: Song, keepQueue = false) => {
     clearTimers();
     setSpinning(false);
     setArmOn(false);
+    setAudioStarted(false);
+    rejectPendingRef.current = false;
     if (!keepQueue) setQueue([]);
     setCurrent(song);
     /* video window: pick → load (or swap over a playing record); the audio
-       cue lands at the end of `drop` / near the end of `swap` */
+       fires when the clip reaches `play`, not on a fixed timer — on a cold
+       connection the load clip can start late and a timer would fire while
+       the needle is still travelling */
     const nextClip = jbxClipReduce(clipRef.current, 'pick');
     setClip(nextClip); clipRef.current = nextClip;
-    const audioCue = JB_MODE === 'video' ? jbxAudioCueMs(nextClip) : 1050;
     later(() => setArmOn(true), 900);
-    later(() => {
-      setSpinning(true);
-      const a = audioRef.current;
-      if (a) {
-        a.src = mediaUrl(song.id, 'audio');
-        a.volume = muted ? 0 : vol;
-        void a.play().then(() => setNeedsTap(false)).catch(() => setNeedsTap(true));
-      }
-    }, audioCue);
-  }, [vol, muted]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (JB_MODE === 'video') {
+      pendingAudioRef.current = song;
+      later(() => { if (pendingAudioRef.current === song) startAudio(song); }, jbxAudioCueMs(nextClip));
+    } else {
+      later(() => startAudio(song), 1050);
+    }
+  }, [vol, muted, startAudio]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const enqueue = useCallback((song: Song) => {
     setQueue(q => (q.includes(song.id) ? q : [...q, song.id]));
@@ -186,14 +214,14 @@ export default function Jukebox({ songs, onExit }: Props) {
     const a = audioRef.current;
     if (!a) return;
     if (!current) { const s = pickNext(); if (s) playSong(s); return; }
-    if (a.paused) void a.play().then(() => setNeedsTap(false)).catch(() => setNeedsTap(true));
+    if (a.paused) void a.play().then(() => { setNeedsTap(false); if (a.src) setAudioStarted(true); }).catch(() => setNeedsTap(true));
     else a.pause();
   }, [current, pickNext, playSong]);
 
   const tapStart = useCallback(() => {
     const a = audioRef.current;
     if (a && current) {
-      void a.play().then(() => setNeedsTap(false)).catch(() => {});
+      void a.play().then(() => { setNeedsTap(false); if (a.src) setAudioStarted(true); }).catch(() => {});
     } else {
       const s = pickNext();
       if (s) playSong(s);
@@ -208,8 +236,17 @@ export default function Jukebox({ songs, onExit }: Props) {
     setArmOn(false);
     setPlaying(false);
     setNeedsTap(false);
+    setAudioStarted(false);
+    pendingAudioRef.current = null;
     clipEvent('stop'); // video window: whatever's on → eject → idle
-    later(() => setCurrent(null), 700);
+    if (JB_MODE === 'video') {
+      /* keep `current` while eject runs (1800ms) — the clip → idle
+         transition clears it; the timer is only the stall fallback */
+      rejectPendingRef.current = true;
+      later(() => { rejectPendingRef.current = false; setCurrent(null); }, JBX_CLIP_MS.eject * 1.6 + 300);
+    } else {
+      later(() => setCurrent(null), 700);
+    }
   }, [clipEvent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dropCoin = useCallback(() => {
@@ -223,14 +260,6 @@ export default function Jukebox({ songs, onExit }: Props) {
     }, 520);
   }, [coinAir, shelf, current, playSong]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const seekTo = useCallback((frac: number) => {
-    const a = audioRef.current;
-    if (a && Number.isFinite(a.duration) && a.duration > 0) a.currentTime = Math.min(a.duration, Math.max(0, frac * a.duration));
-  }, []);
-  const seekBy = useCallback((ds: number) => {
-    const a = audioRef.current;
-    if (a) a.currentTime = Math.min(a.duration || 0, Math.max(0, a.currentTime + ds));
-  }, []);
 
   const changeVol = useCallback((v: number) => {
     const c = Math.min(1, Math.max(0, v));
@@ -264,16 +293,17 @@ export default function Jukebox({ songs, onExit }: Props) {
     if (audioRef.current) audioRef.current.volume = muted ? 0 : vol;
   }, [vol, muted]);
 
-  /* playback clock + state */
+
+  /* fullscreen the lens — the cabinet rescales via its own ResizeObserver */
+  const [isFs, setIsFs] = useState(false);
   useEffect(() => {
-    const iv = window.setInterval(() => {
-      const a = audioRef.current;
-      if (!a) return;
-      setTime(a.currentTime);
-      setDur(Number.isFinite(a.duration) ? a.duration : 0);
-      setPlaying(!a.paused && !a.ended);
-    }, 250);
-    return () => window.clearInterval(iv);
+    const onFs = () => setIsFs(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+  const toggleFs = useCallback(() => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void stageRef.current?.requestFullscreen?.().catch(() => {});
   }, []);
 
   /* global jukebox keys */
@@ -287,13 +317,14 @@ export default function Jukebox({ songs, onExit }: Props) {
       else if (e.key === 'n' || e.key === 'N') advance();
       else if (e.key === 'p' || e.key === 'P') prev();
       else if (e.key === 's' || e.key === 'S') setShuffle(v => !v);
+      else if (e.key === 'f' || e.key === 'F') toggleFs();
       else if (e.key === 'PageUp') { setPage(pg => jbxClampPage(pg - 1, shelf.length, pageSize)); e.preventDefault(); }
       else if (e.key === 'PageDown') { setPage(pg => jbxClampPage(pg + 1, shelf.length, pageSize)); e.preventDefault(); }
       else if (e.key === '/') { setCatalogueOpen(true); requestAnimationFrame(() => searchRef.current?.focus()); e.preventDefault(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [catalogueOpen, togglePlay, advance, prev]);
+  }, [catalogueOpen, togglePlay, advance, prev, toggleFs, shelf.length, pageSize]);
 
   /* stop audio + timers on unmount */
   useEffect(() => () => {
@@ -303,13 +334,12 @@ export default function Jukebox({ songs, onExit }: Props) {
   }, []);
 
   const upNext = queue.map(id => songById.get(id)).filter(Boolean) as Song[];
-  const pct = dur > 0 ? Math.min(100, (time / dur) * 100) : 0;
+  /* song audio paused → the record visibly stops: label spin off and the
+     `play` clip frozen mid-frame (other clips keep running). Requires
+     audioStarted so the pre-cue window doesn't freeze the first frame. */
+  const paused = current != null && !playing && audioStarted;
+  const vidPaused = paused && clip === 'play';
 
-  /* seek bar: click / drag */
-  const seekFromEvent = (e: React.PointerEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    seekTo((e.clientX - r.left) / r.width);
-  };
 
   /* catalogue tile keyboard nav */
   const gridKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -335,7 +365,11 @@ export default function Jukebox({ songs, onExit }: Props) {
 
   return (
     <div className={`jb3-root${catalogueOpen ? ' open' : ''}${use3d ? ' gl' : ''}`}>
-      <audio ref={audioRef} onEnded={advance} />
+      <audio ref={audioRef}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => { setPlaying(false); advance(); }}
+      />
 
       {/* ---------- catalogue drawer (column on wide, sheet on narrow) ---------- */}
       <div className={`jb3-drawer${catalogueOpen ? ' open' : ''}`} aria-hidden={!catalogueOpen}>
@@ -444,7 +478,7 @@ export default function Jukebox({ songs, onExit }: Props) {
             rowSongs={rowSongs}
             current={current}
             playing={playing}
-            spinning={spinning}
+            spinning={spinning && !paused}
             armOn={armOn}
             page={safePage}
             pages={pages}
@@ -456,8 +490,10 @@ export default function Jukebox({ songs, onExit }: Props) {
             onPage={d => setPage(pg => jbxClampPage(pg + d, shelf.length, pageSize))}
             dragOver={dragOver}
             zoomSlot={zoomSlot}
+            fullscreen={isFs}
+            onFullscreen={toggleFs}
             {...(!CSS_CABINET && JB_MODE === 'video'
-              ? { video: true, clip, onClipEnded: () => clipEvent('ended') }
+              ? { video: true, clip, vidPaused, onClipEnded: () => clipEvent('ended') }
               : {})}
           />
           {!CSS_CABINET && (
@@ -502,19 +538,10 @@ export default function Jukebox({ songs, onExit }: Props) {
               : <i className="bi bi-vinyl-fill" />}
           </div>
           <div className="jb3-card-meta">
-            <span className="jb3-card-lbl">{current ? (playing ? 'Now playing' : 'Paused') : 'Nothing on the deck'}</span>
+            <span className="jb3-card-lbl">{current ? (playing ? 'Now playing' : paused ? 'Paused' : 'Loading…') : 'Nothing on the deck'}</span>
             <strong>{current ? current.title : '—'}</strong>
             <span className="muted">{current ? current.artist : 'Pick a record to start'}</span>
-            <div
-              className="jb3-progress" role="slider" aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuenow={Math.round(time)}
-              tabIndex={0}
-              onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); seekFromEvent(e); }}
-              onPointerMove={e => { if (e.buttons & 1) seekFromEvent(e); }}
-              onKeyDown={e => { if (e.key === 'ArrowLeft') { seekBy(-5); e.preventDefault(); } else if (e.key === 'ArrowRight') { seekBy(5); e.preventDefault(); } }}
-            >
-              <div style={{ width: `${pct}%` }} />
-            </div>
-            <div className="jb3-times muted small"><span>{jbxFmtTime(time)}</span><span>{jbxFmtTime(dur)}</span></div>
+            <PlayerClock audioRef={audioRef} />
           </div>
         </div>
 
@@ -587,5 +614,48 @@ export default function Jukebox({ songs, onExit }: Props) {
         )}
       </aside>
     </div>
+  );
+}
+
+/** Transport clock + seek bar — owns the 250ms ticker and the time/duration
+    state so it re-renders alone instead of the whole jukebox. */
+function PlayerClock({ audioRef }: { audioRef: React.RefObject<HTMLAudioElement | null> }) {
+  const [time, setTime] = useState(0);
+  const [dur, setDur] = useState(0);
+  useEffect(() => {
+    const iv = window.setInterval(() => {
+      const a = audioRef.current;
+      if (!a) return;
+      setTime(a.currentTime);
+      setDur(Number.isFinite(a.duration) ? a.duration : 0);
+    }, 250);
+    return () => window.clearInterval(iv);
+  }, [audioRef]);
+  const pct = dur > 0 ? Math.min(100, (time / dur) * 100) : 0;
+  const seekTo = (frac: number) => {
+    const a = audioRef.current;
+    if (a && Number.isFinite(a.duration) && a.duration > 0) a.currentTime = Math.min(a.duration, Math.max(0, frac * a.duration));
+  };
+  const seekBy = (ds: number) => {
+    const a = audioRef.current;
+    if (a) a.currentTime = Math.min(a.duration || 0, Math.max(0, a.currentTime + ds));
+  };
+  const seekFromEvent = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    seekTo((e.clientX - r.left) / r.width);
+  };
+  return (
+    <>
+      <div
+        className="jb3-progress" role="slider" aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuenow={Math.round(time)}
+        tabIndex={0}
+        onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); seekFromEvent(e); }}
+        onPointerMove={e => { if (e.buttons & 1) seekFromEvent(e); }}
+        onKeyDown={e => { if (e.key === 'ArrowLeft') { seekBy(-5); e.preventDefault(); } else if (e.key === 'ArrowRight') { seekBy(5); e.preventDefault(); } }}
+      >
+        <div style={{ width: `${pct}%` }} />
+      </div>
+      <div className="jb3-times muted small"><span>{jbxFmtTime(time)}</span><span>{jbxFmtTime(dur)}</span></div>
+    </>
   );
 }

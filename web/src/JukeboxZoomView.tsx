@@ -14,7 +14,7 @@
  */
 import { useEffect, useState, type CSSProperties } from 'react';
 import type { Song } from './api';
-import { JBX_PAGE_PHOTO, JBX_ZOOMVIEW, jbxZoomStripRect, type JbxZoneName } from './jukeboxLogic';
+import { JBX_PAGE_PHOTO, JBX_ZOOMVIEW, jbxCounter, jbxZoomStripRect, useReducedMotion, type JbxZoneName } from './jukeboxLogic';
 
 export type JukeboxZoomViewProps = {
   zone: JbxZoneName | null;
@@ -35,12 +35,12 @@ export type JukeboxZoomViewProps = {
   onBackground: () => void;
 };
 
-const REDUCED = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const pct = (r: { x: number; y: number; w: number; h: number }): CSSProperties =>
   ({ left: `${r.x}%`, top: `${r.y}%`, width: `${r.w}%`, height: `${r.h}%` });
 
 export default function JukeboxZoomView(p: JukeboxZoomViewProps) {
   const z = p.zone;
+  const reduced = useReducedMotion();
   /* warm-up: pointer-events stay off until the fade lands, so a click aimed
      at a cabinet strip (pre-zoom position) can't land on a different strip
      in the close-up mid-crossfade */
@@ -49,12 +49,11 @@ export default function JukeboxZoomView(p: JukeboxZoomViewProps) {
     const t = window.setTimeout(() => setLive(true), 850);
     return () => window.clearTimeout(t);
   }, []);
-  const media = z === 'selector' ? JBX_ZOOMVIEW.selector.still
-    : z === 'display' ? JBX_ZOOMVIEW.display.still
-    : z === 'speaker' ? JBX_ZOOMVIEW.speaker.video
-    : null;
-  if (!media) return null;
-  const lcd = p.counter > 0 ? String(p.counter).padStart(3, '0') : '---';
+  const entry = z && z !== 'window' ? JBX_ZOOMVIEW[z] : null;
+  if (!entry) return null;
+  const isVideo = 'video' in entry;
+  const media = isVideo ? entry.video : entry.still;
+  const lcd = jbxCounter(p.counter - 1);
 
   return (
     <div
@@ -68,13 +67,15 @@ export default function JukeboxZoomView(p: JukeboxZoomViewProps) {
       }}
     >
       <div className="jbz-map">
-        {z === 'speaker' ? (
-          <video className="jbz-media" poster={`${JBX_ZOOMVIEW.speaker.video}.jpg`} muted playsInline autoPlay loop={!REDUCED} preload="auto" aria-hidden="true">
-            <source src={`${JBX_ZOOMVIEW.speaker.video}.webm`} type="video/webm" />
-            <source src={`${JBX_ZOOMVIEW.speaker.video}.mp4`} type="video/mp4" />
+        {isVideo ? (
+          <video className="jbz-media" poster={`${media}.jpg`} muted playsInline autoPlay loop={!reduced} preload="auto"
+            disablePictureInPicture disableRemotePlayback
+            onError={p.onBackground} aria-hidden="true">
+            <source src={`${media}.webm`} type="video/webm" />
+            <source src={`${media}.mp4`} type="video/mp4" />
           </video>
         ) : (
-          <img className="jbz-media" src={media} alt="" decoding="async" />
+          <img className="jbz-media" src={media} alt="" decoding="async" onError={p.onBackground} />
         )}
 
         {z === 'selector' && (

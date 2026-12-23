@@ -129,6 +129,7 @@ instead of magnifying the cabinet art past its resolution. Media lives in
 | selector | `selector.webp` (still)            | 20 strip cards over the baked 4×5 slots     |
 | display  | `display.webp` (still)             | LCD counter, marquee, COIN, REJECT          |
 | speaker  | `speaker.mp4` + `speaker.webm` loop | —                                           |
+| arch     | `arch.mp4` + `arch.webm` loop (`Jukebox_interior_light_glowing`) | — |
 | window   | —                                  | stays optical (the live mechanism is there) |
 
 Rects are % of the 2720×1530 stills; `.jbz-map` is a centred 16:9 box that
@@ -138,3 +139,18 @@ the baked artwork. The overlay ignores pointer events until its fade lands
 pointer-leave on the overlay or a backdrop tap closes it. Re-encode at
 1920×1080 webp (`sips`/`sharp`; ffmpeg on this box lacks libwebp) and re-check
 the `JBX_ZOOMVIEW` rects with a `%`-grid overlay if the art changes.
+
+## Event-driven audio cue + stall watchdog
+
+`playSong` arms `pendingAudioRef` and the clip machine's transition into
+`play` fires `startAudio` — on a cold connection the `load` clip can start
+late, so a fixed timer would play the song while the needle is still
+travelling. The `jbxAudioCueMs` timer remains only as a fallback. Inside
+`JukeboxWindowVideo` a watchdog re-arms on every `timeupdate` and
+synthesises `ended` after `JBX_CLIP_MS[clip] * 1.6` without progress, so a
+stalled clip can't deadlock the machine.
+
+Pause freezes the `play` clip mid-frame and stops the label spin
+(`paused = current && !playing && audioStarted` — the `audioStarted` gate
+keeps the pre-cue window from freezing the first frame). `reject` keeps
+`current` until the eject clip reaches `idle` (timer fallback).
