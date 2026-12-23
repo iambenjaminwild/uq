@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  JBX_BOX, JBX_CLIP_FILE, JBX_CLIP_MS, JBX_HOT, JBX_MAX_ZOOM, JBX_ZONE_ORDER,
-  jbxAudioCueMs, jbxCamera, jbxClipNext, jbxClipReduce, jbxDecade, jbxFallbackLabel,
-  jbxFmtTime, jbxLabelMounted, jbxLabelShown, jbxMarqueeScroll, jbxMarqueeText,
+  JBX_BOX, JBX_CLIP_MS, JBX_HOT, JBX_MAX_ZOOM, JBX_SCENE_FILE, JBX_SCENE_LOOP, JBX_ZONE_ORDER,
+  jbxAudioCueMs, jbxCamera, jbxClipNext, jbxClipReduce, jbxCover, jbxDecade, jbxFallbackLabel,
+  jbxFmtTime, jbxMarqueeScroll, jbxMarqueeText, jbxSceneMs,
   JBX_PAGE, JBX_PAGE_3D, JBX_PAGE_PHOTO, jbxPages, jbxClampPage, jbxRow, jbxCounter, jbxStripFont, jbxStripRect, jbxZoneAt, jbxZoneK, jbxZoomStripRect,
-  type JbxClip,
+  type JbxClip, type JbxScene,
 } from './jukeboxLogic';
 
 const items = Array.from({ length: 37 }, (_, i) => ({ id: `s${i}` }));
@@ -236,27 +236,46 @@ describe('window clip state machine (?jb=video)', () => {
     expect(jbxClipNext('swap')).toBe('play');
   });
 
-  it('every clip maps to a win-* file', () => {
+  it('every clip maps to a scene-mech-* file', () => {
     for (const c of ['idle', 'load', 'drop', 'play', 'eject', 'swap'] as JbxClip[]) {
-      expect(JBX_CLIP_FILE[c]).toMatch(/^win-[a-z]+$/);
+      expect(JBX_SCENE_FILE[`mech-${c}`]).toMatch(/^scene-mech-[a-z]+$/);
     }
   });
 });
 
-describe('record label (video window)', () => {
-  it('is only fully visible while play loops; mounted during eject/swap for the fade-out', () => {
-    expect(jbxLabelShown('play')).toBe(true);
-    expect(jbxLabelShown('drop')).toBe(false);
-    expect(jbxLabelShown('load')).toBe(false);
-    expect(jbxLabelMounted('play')).toBe(true);
-    expect(jbxLabelMounted('eject')).toBe(true);
-    expect(jbxLabelMounted('swap')).toBe(true);
-    expect(jbxLabelMounted('load')).toBe(false);
-    expect(jbxLabelMounted('drop')).toBe(false);
-    expect(jbxLabelMounted('idle')).toBe(false);
+describe('fullscreen scene covers', () => {
+  it('idle machine + no zone shows the wide orbit; running machine reveals the mech', () => {
+    expect(jbxCover(null, false, 'idle')).toBe('wide');
+    expect(jbxCover(null, false, 'play')).toBeNull();
+    expect(jbxCover(null, false, 'load')).toBeNull();
   });
+  it('window/speaker/selector run their approach once, then hand off', () => {
+    expect(jbxCover('window', false, 'idle')).toBe('to-window');
+    expect(jbxCover('window', true, 'idle')).toBeNull(); // reveals the mechanism
+    expect(jbxCover('speaker', false, 'idle')).toBe('to-speaker');
+    expect(jbxCover('speaker', true, 'idle')).toBe('speaker');
+    expect(jbxCover('selector', false, 'idle')).toBe('to-selector');
+    expect(jbxCover('selector', true, 'idle')).toBeNull(); // still overlay takes over
+  });
+  it('display/arch skip approaches — overlay and ambience loop', () => {
+    expect(jbxCover('display', false, 'idle')).toBeNull();
+    expect(jbxCover('arch', false, 'idle')).toBe('arch');
+  });
+  it('every cover + mech scene maps to a scene-* file with a watchdog duration', () => {
+    for (const s of Object.keys(JBX_SCENE_FILE) as JbxScene[]) {
+      expect(JBX_SCENE_FILE[s]).toMatch(/^scene-[a-z-]+$/);
+      expect(jbxSceneMs(s)).toBeGreaterThanOrEqual(0);
+    }
+  });
+  it('only loops are marked loop', () => {
+    expect(JBX_SCENE_LOOP.has('wide')).toBe(true);
+    expect(JBX_SCENE_LOOP.has('to-window')).toBe(false);
+    expect(JBX_SCENE_LOOP.has('mech-load')).toBe(false);
+  });
+});
 
-  it('fallback labels: deterministic hue + initials, never empty', () => {
+describe('fallback labels', () => {
+  it('deterministic hue + initials, never empty', () => {
     const a = jbxFallbackLabel('ABBA', 'Waterloo');
     expect(a.initials).toBe('AW');
     expect(a.hue).toBeGreaterThanOrEqual(0);

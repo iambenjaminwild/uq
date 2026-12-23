@@ -190,17 +190,84 @@ export const jbxMarqueeText = (current: { artist: string; title: string } | null
  *  one-shots that chain on the video's `ended` event. */
 export type JbxClip = 'idle' | 'load' | 'drop' | 'play' | 'eject' | 'swap';
 
-/** Clip files under /jukebox/video/ (each has .mp4, .webm and a .jpg poster). */
-export const JBX_CLIP_FILE: Record<JbxClip, string> = {
-  idle: 'win-idle', load: 'win-load', drop: 'win-drop',
-  play: 'win-play', eject: 'win-eject', swap: 'win-swap',
-};
-
 /** Encoded one-shot durations in ms — the state machine itself is driven by
  *  real `ended` events; these exist for the audio cue + preload order. */
 export const JBX_CLIP_MS: Record<JbxClip, number> = {
-  idle: 0, load: 1700, drop: 1200, play: 0, eject: 1800, swap: 4000,
+  idle: 0, load: 1800, drop: 1700, play: 0, eject: 1800, swap: 4000,
 };
+
+/* ================= fullscreen video scene (video mode) ================= */
+
+/** Every clip the fullscreen scene stack can show, under /jukebox/scene/.
+ *  `to-*` are camera-move one-shots that blend the wide shot into a close-up;
+ *  `mech-*` are the live mechanism channel driven by the JbxClip machine. */
+export type JbxScene =
+  | 'wide'
+  | 'to-window' | 'to-selector' | 'to-speaker'
+  | 'speaker' | 'arch'
+  | `mech-${JbxClip}`;
+
+export const JBX_SCENE_FILE: Record<JbxScene, string> = {
+  'wide': 'scene-wide',
+  'to-window': 'scene-to-window',
+  'to-selector': 'scene-to-selector',
+  'to-speaker': 'scene-to-speaker',
+  'speaker': 'scene-speaker',
+  'arch': 'scene-arch',
+  'mech-idle': 'scene-mech-idle',
+  'mech-load': 'scene-mech-load',
+  'mech-drop': 'scene-mech-drop',
+  'mech-play': 'scene-mech-play',
+  'mech-eject': 'scene-mech-eject',
+  'mech-swap': 'scene-mech-swap',
+};
+
+/** Scenes that loop forever; everything else is a one-shot that fires
+ *  `ended` (approaches advance to their close-up, mech one-shots advance
+ *  the JbxClip machine). */
+export const JBX_SCENE_LOOP: ReadonlySet<JbxScene> = new Set([
+  'wide', 'speaker', 'arch', 'mech-idle', 'mech-play',
+]);
+
+/** Cover-channel scenes — zone camera-moves and ambience loops that sit
+ *  over the always-running mech channel. */
+export type JbxCoverScene = 'wide' | 'to-window' | 'to-selector' | 'to-speaker' | 'speaker' | 'arch';
+
+/** Encoded durations (ms) for cover one-shots — watchdog fallback only;
+ *  real `ended` events drive the transitions. Loops are 0. */
+export const JBX_COVER_MS: Record<JbxCoverScene, number> = {
+  'wide': 0, 'to-window': 4000, 'to-selector': 4000, 'to-speaker': 4000,
+  'speaker': 0, 'arch': 0,
+};
+
+/** Resolve the cover clip over the mechanism. `approached` = the zone's
+ *  approach clip already ran once (kept in JukeboxPhoto). A null cover
+ *  reveals the mech channel — so with no zone and a running machine the
+ *  mechanism itself is the picture, while an idle machine shows the wide
+ *  orbit. selector/display land on still overlays that hide the stage. */
+export const jbxCover = (
+  zone: JbxZoneName | null,
+  approached: boolean,
+  mech: JbxClip,
+): JbxCoverScene | null => {
+  switch (zone) {
+    case 'window': return approached ? null : 'to-window';
+    case 'speaker': return approached ? 'speaker' : 'to-speaker';
+    case 'selector': return approached ? null : 'to-selector';
+    case 'display': return null;
+    case 'arch': return 'arch';
+    default: return mech === 'idle' ? 'wide' : null;
+  }
+};
+
+/** The cover most likely to follow — kept warm with preload="auto". */
+export const jbxCoverNext = (cover: JbxCoverScene | null): JbxCoverScene | null =>
+  cover === 'to-speaker' ? 'speaker' : null;
+
+/** Duration (ms) the watchdog waits before synthesising `ended` — mech
+ *  clips reuse JBX_CLIP_MS, covers use JBX_COVER_MS. */
+export const jbxSceneMs = (scene: JbxScene): number =>
+  scene.startsWith('mech-') ? JBX_CLIP_MS[scene.slice(5) as JbxClip] : JBX_COVER_MS[scene as JbxCoverScene];
 
 export type JbxClipEvent = 'pick' | 'stop' | 'ended';
 
@@ -239,24 +306,6 @@ export const jbxClipNext = (s: JbxClip): JbxClip | null => {
     case 'swap': return 'play';
   }
 };
-
-/** Cover label visibility: shown once the record is on the platter (end of
- *  drop → through play), fades out while eject/swap runs, hidden in load. */
-export const jbxLabelShown = (clip: JbxClip): boolean => clip === 'play';
-export const jbxLabelMounted = (clip: JbxClip): boolean =>
-  clip === 'play' || clip === 'eject' || clip === 'swap';
-
-/** Record rect on the win-play clip's last frame (scene-box %), measured
- *  with ?jbdebug=1 — the video record sits lower and wider than the baked
- *  plate's, so the video window uses its own rect. labelDy shifts the label
- *  centre up the disc's far side (perspective: the projected centre of a
- *  tilted circle sits above the fitted ellipse's centre) in % of the flat
- *  wrapper's height. */
-export const JBX_HOT_VIDEO = {
-  record: { x: 13.3, y: 58.7, w: 68.0, h: 31.1 } satisfies JbxRect,
-  labelScale: 0.37,
-  labelDy: -4.4,
-} as const;
 
 /** Fallback record label for songs with no cover: a deterministic colour
  *  from artist+title plus their initials — never an empty disc. */

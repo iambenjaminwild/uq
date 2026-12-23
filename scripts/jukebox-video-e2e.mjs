@@ -45,70 +45,87 @@ const browser = await chromium.launch();
 const tv = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 tv.on('pageerror', e => console.log('[err]', String(e)));
 
-const clipNow = async () => tv.evaluate(() => {
-  const v = document.querySelector('.jbp-winvid');
+/* channel clips: the mech channel is the first .jbv-ch, the cover channel
+   the second — read the live layer's source */
+const clipOn = (ch) => tv.evaluate((n) => {
+  const v = document.querySelector(`.jbv-stack > .jbv-ch:nth-child(${n}) .jbv-clip.on`);
   if (!v) return null;
-  if (v.tagName === 'IMG') return v.src.match(/win-[a-z]+/)?.[0] ?? null;
+  if (v.tagName === 'IMG') return v.src.match(/scene-[a-z-]+/)?.[0] ?? null;
   const s = v.querySelector('source')?.src ?? v.currentSrc ?? '';
-  return s.match(/win-[a-z]+/)?.[0] ?? null;
-});
-const waitClip = async (want, ms) => {
+  return s.match(/scene-[a-z-]+/)?.[0] ?? null;
+}, ch);
+const clipNow = () => clipOn(1);   // mech channel
+const coverNow = () => clipOn(2);  // cover channel
+const waitFor = async (read, want, ms) => {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
-    const c = await clipNow();
-    if (c === want) return true;
+    if ((await read()) === want) return true;
     await new Promise(r => setTimeout(r, 150));
   }
   return false;
 };
+const waitClip = (want, ms) => waitFor(clipNow, want, ms);
+const waitCover = (want, ms) => waitFor(coverNow, want, ms);
 
-/* hovering a zone opens the close-up overlay (.jbz-view) — park the mouse
-   outside the lens and wait for the reset so clicks reach the cabinet */
-const dismissZoomView = async () => {
-  await tv.mouse.move(20, 20);
-  await tv.waitForTimeout(900);
+/* the selector close-up carries the strips: open it through the zoom
+   controls (approach clip → overlay), click a strip, then 0 resets */
+const pickStrip = async (n = 0) => {
+  /* the selector toggle also closes the overlay — only open when it's up */
+  if (!(await tv.locator('.jbz-view').count())) {
+    await tv.locator('.jbp-zoomctl button', { hasText: 'selector' }).first().click();
+    await tv.waitForSelector('.jbz-view .jbz-strip:not(.empty)', { timeout: 12000 });
+  }
+  await tv.locator('.jbz-view .jbz-strip:not(.empty)').nth(n).click();
 };
 
 try {
   await tv.goto(`${BASE}/?jb=video#stage`);
   await tv.waitForSelector('.stage-menu-card', { timeout: 20000 });
   await openJukebox(tv);
-  await tv.waitForSelector('.jbp-scene', { timeout: 30000 });
+  await tv.waitForSelector('.jbv-stack', { timeout: 30000 });
 
-  /* 1. idle poster / video in the window */
-  await tv.waitForSelector('.jbp-winvid', { timeout: 15000 });
-  (await clipNow()) === 'win-idle' ? ok('window shows win-idle at rest') : fail(`expected win-idle, got ${await clipNow()}`);
+  /* 1. at rest: wide orbit over the idling mechanism */
+  await tv.waitForSelector('.jbv-clip.on', { timeout: 15000 });
+  (await waitClip('scene-mech-idle', 4000)) ? ok('mech shows scene-mech-idle at rest') : fail(`expected mech-idle, got ${await clipNow()}`);
+  (await waitCover('scene-wide', 4000)) ? ok('cover shows scene-wide orbit') : fail(`expected scene-wide, got ${await coverNow()}`);
   await tv.screenshot({ path: `${OUT}/1-idle.png` });
 
-  /* 2. pick a record → load → drop → play loop */
-  await dismissZoomView();
-  await tv.locator('.jbp-strip:not(.empty)').first().click();
-  (await waitClip('win-load', 3000)) ? ok('pick plays win-load') : fail(`no win-load (saw ${await clipNow()})`);
-  (await waitClip('win-drop', 3000)) ? ok('win-load → win-drop') : fail(`no win-drop (saw ${await clipNow()})`);
-  (await waitClip('win-play', 3000)) ? ok('win-drop → win-play loop') : fail(`no win-play (saw ${await clipNow()})`);
+  /* 2. pick a record via the selector close-up → load → drop → play */
+  await pickStrip(0);
+  (await waitClip('scene-mech-load', 3000)) ? ok('pick plays mech-load') : fail(`no mech-load (saw ${await clipNow()})`);
+  (await waitClip('scene-mech-drop', 4000)) ? ok('mech-load → mech-drop') : fail(`no mech-drop (saw ${await clipNow()})`);
+  (await waitClip('scene-mech-play', 4000)) ? ok('mech-drop → mech-play loop') : fail(`no mech-play (saw ${await clipNow()})`);
+  /* the cover lifts once the selector approach is done — mechanism fullscreen */
+  await tv.keyboard.press('0');
+  (await waitCover(null, 4000)) ? ok('reset reveals the mechanism channel') : fail(`cover stuck on ${await coverNow()}`);
   await tv.screenshot({ path: `${OUT}/2-play.png` });
 
-  /* play is a loop — still on win-play 5s later */
+  /* play is a loop — still on mech-play 5s later */
   await new Promise(r => setTimeout(r, 5000));
-  (await clipNow()) === 'win-play' ? ok('win-play still looping') : fail(`play loop left early (${await clipNow()})`);
+  (await clipNow()) === 'scene-mech-play' ? ok('mech-play still looping') : fail(`play loop left early (${await clipNow()})`);
 
-  /* 3. reject → eject → idle */
-  await dismissZoomView();
-  await tv.locator('.jbp-unit.reject').click();
-  (await waitClip('win-eject', 3000)) ? ok('reject plays win-eject') : fail(`no win-eject (saw ${await clipNow()})`);
-  (await waitClip('win-idle', 4000)) ? ok('win-eject → win-idle') : fail(`no idle after eject (saw ${await clipNow()})`);
-  await tv.screenshot({ path: `${OUT}/3-back-to-idle.png` });
+  /* 3. speaker zone → approach one-shot → grille loop */
+  await tv.locator('.jbp-zoomctl button', { hasText: 'speaker' }).first().click();
+  (await waitCover('scene-to-speaker', 3000)) ? ok('speaker zone plays to-speaker approach') : fail(`no to-speaker (saw ${await coverNow()})`);
+  (await waitCover('scene-speaker', 6000)) ? ok('to-speaker → speaker loop') : fail(`no speaker loop (saw ${await coverNow()})`);
+  (await clipNow()) === 'scene-mech-play' ? ok('mech keeps playing under the cover') : fail(`mech stalled at ${await clipNow()}`);
+  await tv.screenshot({ path: `${OUT}/3-speaker.png` });
+  await tv.keyboard.press('0');
 
-  /* 4. second pick while playing → swap, not idle+load */
-  await dismissZoomView();
-  await tv.locator('.jbp-strip:not(.empty)').first().click();
-  await waitClip('win-play', 6000);
-  await dismissZoomView();
-  const strips = tv.locator('.jbp-strip:not(.empty)');
-  await strips.nth(1).click();
-  (await waitClip('win-swap', 3000)) ? ok('second pick plays win-swap') : fail(`no win-swap (saw ${await clipNow()})`);
-  (await waitClip('win-play', 5000)) ? ok('win-swap → win-play') : fail(`no play after swap (saw ${await clipNow()})`);
-  await tv.screenshot({ path: `${OUT}/4-swap-play.png` });
+  /* 4. reject → eject → idle (+ wide orbit returns) */
+  await tv.locator('.jbv-unit.reject').click();
+  (await waitClip('scene-mech-eject', 3000)) ? ok('reject plays mech-eject') : fail(`no mech-eject (saw ${await clipNow()})`);
+  (await waitClip('scene-mech-idle', 4000)) ? ok('mech-eject → mech-idle') : fail(`no idle after eject (saw ${await clipNow()})`);
+  (await waitCover('scene-wide', 4000)) ? ok('idle brings the wide orbit back') : fail(`no wide cover (saw ${await coverNow()})`);
+  await tv.screenshot({ path: `${OUT}/4-back-to-idle.png` });
+
+  /* 5. second pick while playing → swap, not idle+load */
+  await pickStrip(0);
+  await waitClip('scene-mech-play', 8000);
+  await pickStrip(1);
+  (await waitClip('scene-mech-swap', 3000)) ? ok('second pick plays mech-swap') : fail(`no mech-swap (saw ${await clipNow()})`);
+  (await waitClip('scene-mech-play', 6000)) ? ok('mech-swap → mech-play') : fail(`no play after swap (saw ${await clipNow()})`);
+  await tv.screenshot({ path: `${OUT}/5-swap-play.png` });
 } finally {
   await browser.close();
   cleanup();
