@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
-  mediaUrl,
   type AvatarFrameDef,
   type AvatarFrameId,
   type CareerBadge,
@@ -10,7 +9,6 @@ import {
   type QueueItem,
   type Song,
   type StageMicMode,
-  type StageMode,
   type StageResultEntry,
   type StageState,
   type StageTwistEvent,
@@ -20,62 +18,30 @@ import {
 import { getSocket } from './useParty';
 import { playPassMicAlert } from './stageSfx';
 import { renderShareCard, shareCardImage } from './shareCard';
-import { StageUqLivePhone } from './StageUqLivePhone';
 import { ModeOptionsDrawer, type ModeOptionsTab } from './StageModeOptions';
 import { dedupeSongs, songPlayable, type SelectSong } from './stageSongs';
 import { UQ_CHARACTERS } from './uqCharacters';
 import { playerId as storedPlayerId, setPlayerId as storeUqPlayerId, voterId, voterName } from './voter';
 import {
-  UNLOCKS, CARD_BACKGROUNDS,
+  UNLOCKS,
   claimQuest, equip as equipUnlock, equippedUnlock, evaluateResults,
   hasClaimable, isUnlocked, levelFor, loadQuestState, questsFor,
   saveQuestState, unlockProgress,
 } from './stageQuests';
 import type { QuestStore, UnlockDef } from './stageQuests';
+import { EMPTY_MIC, getLiveTel, setLiveTel, setMicReading, subscribeLiveTel, useLiveTel } from './liveTel';
+
+/* The two ~10 Hz telemetry views — self-subscribing so the ticks only
+ * re-render these small subtrees, never the whole phone. */
 import {
   isIOSDevice,
-  midiToNoteName,
   startMicCapture,
   type MicCaptureHandle,
-  type PitchReading,
 } from './stagePitch';
+import { AVATARS, AvMedia, COLORS, REACTIONS, SMART_PLAYLISTS } from './stagePhoneBits';
+import type { PhoneCtx } from './StageScreens';
 
-const COLORS = ['#ec4899', '#38bdf8', '#a855f7', '#22c55e', '#f59e0b', '#ef4444', '#14b8a6', '#f97316'];
-const AVATARS = ['🎤', '🎸', '🎧', '🌟', '🔥', '👑', '🦊', '🐱', '🦄', '😎', '🤖', '🎵'];
-const REACTIONS = ['🔥', '👏', '❤️', '🎤', '⭐', '🤯'];
-const EMPTY_PITCH: PitchReading = { midi: null, freq: null, clarity: 0, rms: 0, t: 0 };
-
-/** Smart playlists — one-tap filter+sort presets over the playable catalogue.
- *  `test` narrows the list, `sort` overrides the default ordering. */
-const SMART_PLAYLISTS: {
-  id: string; icon: string; label: string;
-  test?: (s: SelectSong) => boolean;
-  sort?: (a: SelectSong, b: SelectSong) => number;
-}[] = [
-  { id: 'top',   icon: 'bi-trophy-fill',       label: 'Top Rated',    test: s => !!s.best?.score,                          sort: (a, b) => (b.best?.score ?? 0) - (a.best?.score ?? 0) },
-  { id: 'quick', icon: 'bi-lightning-fill',    label: 'Quick Hits',   test: s => !!s.lengthMs && s.lengthMs <= 210_000 },
-  { id: 'dance', icon: 'bi-music-note-beamed', label: 'Dance Floor',  test: s => (s.bpm ?? 0) >= 115 },
-  { id: 'slow',  icon: 'bi-moon-stars-fill',   label: 'Slow Jams',    test: s => !!s.bpm && s.bpm < 95 },
-  { id: 'easy',  icon: 'bi-emoji-smile',       label: 'Easy Warm-Up', test: s => s.difficulty !== null && s.difficulty <= 2 },
-  { id: 'fresh', icon: 'bi-stars',             label: 'Fresh Cuts',   sort: (a, b) => (b.modified ?? 0) - (a.modified ?? 0) },
-];
-
-const MODE_OPTIONS: { id: StageMode; icon: string; name: string; desc: string; playersLabel: string }[] = [
-  { id: 'karaoke', icon: 'bi-mic-fill', name: 'One at a Time (Solos)', desc: 'Classic solo spotlight', playersLabel: '1–8 Players · + Audience' },
-  { id: 'duets', icon: 'bi-people-fill', name: 'Duets Only', desc: 'Split P1 / P2 / Both tracks', playersLabel: '2–8 Players · + Audience' },
-  { id: 'duel', icon: 'bi-lightning-charge-fill', name: '1v1 Pitch Duel', desc: 'Head-to-head split lanes', playersLabel: '2–8 Players · + Audience' },
-  { id: 'battle', icon: 'bi-trophy-fill', name: 'Song Battles', desc: 'Crowd vote & brackets', playersLabel: '2–8 Players · + Audience' },
-  { id: 'minigames', icon: 'bi-controller', name: 'Party Mini-Games', desc: 'Trivia, Finish the Lyric, Medley & more', playersLabel: '1–12 Players · + Audience' },
-  { id: 'practice', icon: 'bi-mortarboard-fill', name: 'Practice', desc: 'Solo — slow it down, loop the hard bit', playersLabel: '1 Player' },
-  { id: 'uqlive', icon: 'bi-stars', name: 'UQ LIVE!', desc: 'Game show night — spin the wheel, win the jackpot', playersLabel: '2–6 Contestants · + Audience' },
-];
-
-/** Renders a player avatar — UQ LIVE character loops (.mp4) animate, photos/emojis stay static */
-function AvMedia({ url, emoji, name, videoClass }: { url?: string | null; emoji?: string; name: string; videoClass?: string }) {
-  if (url && /\.mp4($|\?)/i.test(url)) return <video className={videoClass} src={url} muted loop autoPlay playsInline />;
-  if (url) return <img src={url} alt={name} />;
-  return <span>{emoji || name.slice(0, 2).toUpperCase()}</span>;
-}
+const StageScreens = lazy(() => import('./StageScreens'));
 
 function codeFromHash(): string {
   const m = /[?&]code=([A-Za-z0-9]{4})/i.exec(location.hash);
@@ -100,78 +66,6 @@ function resizeAvatarFile(file: File, cb: (dataUrl: string) => void) {
     img.src = String(reader.result);
   };
   reader.readAsDataURL(file);
-}
-
-/** Renders a square winner-card PNG (podium rank, score, stats, song + date) for sharing. */
-function buildShareCardBlob(opts: {
-  name: string; avatar?: string; score: number; accuracy: number; streak: number;
-  rating: string; rank: number; of: number; song: string; artist: string;
-  /** equipped profile title + card background from the quest unlocks */
-  title?: string; bg?: string;
-}): Promise<Blob | null> {
-  const W = 1080, H = 1080;
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  const x = c.getContext('2d');
-  if (!x) return Promise.resolve(null);
-
-  const [c0, c1, c2] = CARD_BACKGROUNDS[opts.bg ?? 'default'] ?? CARD_BACKGROUNDS.default;
-  const g = x.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, c0);
-  g.addColorStop(0.55, c1);
-  g.addColorStop(1, c2);
-  x.fillStyle = g;
-  x.fillRect(0, 0, W, H);
-  for (let i = 0; i < 90; i++) {
-    x.fillStyle = `hsla(${Math.random() * 360},85%,65%,${0.10 + Math.random() * 0.22})`;
-    x.beginPath();
-    x.arc(Math.random() * W, Math.random() * H, 2 + Math.random() * 6, 0, Math.PI * 2);
-    x.fill();
-  }
-  x.textAlign = 'center';
-  x.fillStyle = '#a78bfa';
-  x.font = '800 46px system-ui, sans-serif';
-  x.fillText('🎤  U Q   S T A G E', W / 2, 110);
-
-  x.font = '800 88px system-ui, sans-serif';
-  x.fillStyle = opts.rank === 1 ? '#fbbf24' : '#e2e8f0';
-  x.fillText(opts.rank === 1 ? '👑 WINNER' : `#${opts.rank} of ${opts.of}`, W / 2, 230);
-
-  x.font = '110px system-ui, sans-serif';
-  x.fillText(opts.avatar || '🎤', W / 2, 380);
-  x.font = '700 64px system-ui, sans-serif';
-  x.fillStyle = '#fff';
-  x.fillText(opts.name, W / 2, 470);
-  if (opts.title) {
-    x.font = '700 34px system-ui, sans-serif';
-    x.fillStyle = '#fbbf24';
-    x.fillText(opts.title.toUpperCase(), W / 2, 518);
-  }
-
-  const sg = x.createLinearGradient(W / 2 - 260, 0, W / 2 + 260, 0);
-  sg.addColorStop(0, '#fbbf24');
-  sg.addColorStop(1, '#f472b6');
-  x.fillStyle = sg;
-  x.font = '800 170px system-ui, sans-serif';
-  x.fillText(opts.score.toLocaleString(), W / 2, 660);
-  x.fillStyle = '#94a3b8';
-  x.font = '700 40px system-ui, sans-serif';
-  x.fillText('P O I N T S', W / 2, 715);
-
-  x.font = '600 44px system-ui, sans-serif';
-  x.fillStyle = '#e2e8f0';
-  x.fillText(`${opts.accuracy}%  ·  🔥 ${opts.streak}× streak  ·  ${opts.rating}`, W / 2, 800);
-
-  x.font = 'italic 600 44px system-ui, sans-serif';
-  x.fillStyle = '#cbd5e1';
-  const songLine = `“${opts.song}” — ${opts.artist}`;
-  x.fillText(songLine.length > 52 ? `${songLine.slice(0, 50)}…` : songLine, W / 2, 885);
-
-  x.font = '500 34px system-ui, sans-serif';
-  x.fillStyle = '#64748b';
-  x.fillText(new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) + '  ·  phone-mic karaoke', W / 2, 1000);
-
-  return new Promise(res => c.toBlob(b => res(b), 'image/png'));
 }
 
 export function StagePhone({ songs, onClose, onShareLink }: {
@@ -280,7 +174,16 @@ export function StagePhone({ songs, onClose, onShareLink }: {
   const [sortBy, setSortBy] = useState<'title' | 'artist' | 'year' | 'newest'>('title');
   const [smartListId, setSmartListId] = useState<string | null>(null);
   // Shake-to-cheer: motion permission (iOS needs a user gesture), shake
-  // spikes + hold-to-charge clap emit cheer-flagged stage:react events
+  // spikes + hold-to-charge clap emit cheer-flagged stage:react events.
+  // The permission/support choice is remembered — 'off' = sensors absent or
+  // denied → a plain tap-to-cheer button replaces the shake control.
+  const CHEER_MOTION_KEY = 'uq-cheer-motion';
+  const [motionOk, setMotionOk] = useState<boolean>(() => {
+    try {
+      return typeof DeviceMotionEvent !== 'undefined'
+        && localStorage.getItem('uq-cheer-motion') !== 'off';
+    } catch { return false; }
+  });
   const [cheerShakeOn, setCheerShakeOn] = useState(false);
   const lastShakeAt = useRef(0);
   const [clapCharge, setClapCharge] = useState(0);
@@ -304,19 +207,14 @@ export function StagePhone({ songs, onClose, onShareLink }: {
   const [micSyncNote, setMicSyncNote] = useState<string | null>(null);
   const [showMicTweaks, setShowMicTweaks] = useState(false);
   const [micErr, setMicErr] = useState('');
-  const [pitch, setPitch] = useState<PitchReading>(EMPTY_PITCH);
-  const [liveTel, setLiveTel] = useState<{
-    lyric: string;
-    posS: number;
-    lyricStart?: number | null;
-    lyricEnd?: number | null;
-    lyricWords?: { t: string; s: number; e: number }[] | null;
-    targetMidi?: number | null;
-    passToPlayerId?: string | null;
-    passToName?: string | null;
-    blindBars?: boolean;
-    scores: { playerId: string; name: string; total: number; accuracy: number; streak: number; hitting: boolean; vol?: number; golden?: boolean; micLost?: boolean }[];
-  } | null>(null);
+  // mic pitch readings live in an external store too — the capture loop runs
+  // at ~60 Hz and must only repaint the HUD pieces that subscribe to it
+  // live telemetry lives in an external store — the ~10 Hz ticks must not
+  // re-render the whole phone. Slow fields come back via primitive selectors;
+  // the lyric/scoreboard JSX is in self-subscribing memo components below.
+  const passToMe = useLiveTel(t => !!myId && t?.passToPlayerId === myId);
+  const passToName = useLiveTel(t => t?.passToName ?? null);
+  const blindBars = useLiveTel(t => !!t?.blindBars);
 
   const micHandleRef = useRef<MicCaptureHandle | null>(null);
   const lastReadingAtRef = useRef(0);
@@ -374,31 +272,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
       if (myId && st.players.some(p => p.id === myId)) setJoined(true);
     };
     const onParty = (p: PartyState) => setParty(p);
-    const onLive = (payload: {
-      lyric?: string;
-      targetMidi?: number | null;
-      passToPlayerId?: string | null;
-      passToName?: string | null;
-      blindBars?: boolean;
-      lyricStart?: number | null;
-      lyricEnd?: number | null;
-      lyricWords?: { t: string; s: number; e: number }[];
-      posS?: number;
-      scores?: { playerId: string; name: string; total: number; accuracy: number; streak: number; hitting: boolean }[];
-    }) => {
-      setLiveTel(prev => ({
-        lyric: payload.lyric ?? '',
-        posS: payload.posS ?? 0,
-        lyricStart: payload.lyricStart ?? null,
-        lyricEnd: payload.lyricEnd ?? null,
-        lyricWords: Array.isArray(payload.lyricWords) ? payload.lyricWords : (prev?.lyricWords ?? null),
-        targetMidi: typeof payload.targetMidi === 'number' ? payload.targetMidi : null,
-        passToPlayerId: payload.passToPlayerId ?? null,
-        passToName: payload.passToName ?? null,
-        blindBars: !!payload.blindBars,
-        scores: Array.isArray(payload.scores) ? payload.scores : [],
-      }));
-    };
+    const onLive = setLiveTel;
     sock.on('stage:state', onState);
     sock.on('party', onParty);
     sock.on('stage:live', onLive);
@@ -580,22 +454,36 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     (stage.phase === 'countdown' || stage.phase === 'singing') &&
     me &&
     (stage.activeSingers.some(s => s.playerId === me.id)
-      || (stage.activeMiniGame === 'pass-the-mic' && liveTel?.passToPlayerId === me.id))
+      || (stage.activeMiniGame === 'pass-the-mic' && passToMe))
   );
   const amSingingWithPhone = !!(amSinging && me?.micMode === 'phone');
 
-  // Private praise for the singer's own phone: streak tier-ups vibrate + toast,
-  // golden-note hits buzz — feels personal instead of just a TV scoreboard
-  const myLive = liveTel?.scores.find(sc => sc.playerId === me?.id) ?? null;
+  // Private praise + quest telemetry — handled in ONE imperative telemetry
+  // subscription so 10 Hz ticks never re-render the component:
+  //  • streak tier-ups vibrate + toast; golden-note hits buzz + feed the quest
+  //  • blind-bars flag + peak-hit midi accumulate for quest evaluation
   const prevTierRef = useRef(0);
   const prevGoldenRef = useRef(false);
+  const amSingingRef = useRef(amSinging);
+  amSingingRef.current = amSinging;
+  const myIdRef = useRef(myId);
+  myIdRef.current = myId;
   const [fireToast, setFireToast] = useState<string | null>(null);
   const fireToastTimer = useRef<number | null>(null);
-  useEffect(() => {
+  useEffect(() => subscribeLiveTel(() => {
+    const t = getLiveTel();
+    if (!t) return;
+    if (t.blindBars) questBlindRef.current = true;
+    const myLive = t.scores.find(sc => sc.playerId === myIdRef.current);
+    if (myLive?.hitting && typeof t.targetMidi === 'number') {
+      questPeakRef.current = questPeakRef.current == null
+        ? t.targetMidi
+        : Math.max(questPeakRef.current, t.targetMidi);
+    }
     if (!myLive) { prevTierRef.current = 0; prevGoldenRef.current = false; return; }
     const st = myLive.streak ?? 0;
     const tier = st >= 10 ? 4 : st >= 8 ? 3 : st >= 5 ? 2 : st >= 3 ? 1 : 0;
-    if (tier > prevTierRef.current && amSinging) {
+    if (tier > prevTierRef.current && amSingingRef.current) {
       try { navigator.vibrate?.([50, 40, 80]); } catch { /* unsupported */ }
       setFireToast(st >= 10 ? `👑 ${st}× — LEGENDARY!` : st >= 8 ? `🌟 ${st}× — UNSTOPPABLE!` : `🔥 ${st}× streak — you're on fire!`);
       if (fireToastTimer.current) window.clearTimeout(fireToastTimer.current);
@@ -607,7 +495,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
       questGoldenRef.current += 1; // quest feed: golden phrase hits this song
     }
     prevGoldenRef.current = !!myLive.golden;
-  }, [myLive?.streak, myLive?.golden, amSinging]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), []);
 
   /* ---------- quest engine ---------- */
   const questRef = useRef(quest);
@@ -626,15 +514,6 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     questPeakRef.current = null;
   }, [stage?.phase, stage?.playingSongId]);
 
-  // blind-bars flag + highest note actually hit this song
-  useEffect(() => {
-    if (liveTel?.blindBars) questBlindRef.current = true;
-    if (myLive?.hitting && typeof liveTel?.targetMidi === 'number') {
-      questPeakRef.current = questPeakRef.current == null
-        ? liveTel.targetMidi
-        : Math.max(questPeakRef.current, liveTel.targetMidi);
-    }
-  }, [liveTel, myLive?.hitting]);
 
   const questToast = useCallback((text: string) => {
     setFireToast(text);
@@ -782,7 +661,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     micHandleRef.current = null;
     setMicStreaming(false);
     setMicTestOn(false);
-    setPitch(EMPTY_PITCH);
+    setMicReading(EMPTY_MIC);
   };
 
   const startPhoneMic = async (streamToTv: boolean) => {
@@ -796,7 +675,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
         noiseGate: micGate,
         onReading: r => {
           lastReadingAtRef.current = performance.now();
-          setPitch(r);
+          setMicReading(r);
           if (!streamToTv || !myId) return;
           const now = performance.now();
           if (now - lastEmit >= 26) {
@@ -1042,17 +921,32 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     const dme = (window as { DeviceMotionEvent?: { requestPermission?: () => Promise<string> } }).DeviceMotionEvent;
     if (dme && typeof dme.requestPermission === 'function') {
       try {
-        if ((await dme.requestPermission()) !== 'granted') return;
+        if ((await dme.requestPermission()) !== 'granted') {
+          setMotionOk(false);
+          try { localStorage.setItem(CHEER_MOTION_KEY, 'off'); } catch { /* ignore */ }
+          return;
+        }
       } catch { return; }
     }
     setCheerShakeOn(true);
+    try { localStorage.setItem(CHEER_MOTION_KEY, 'on'); } catch { /* ignore */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // remembered choice — granted before → shake goes on without re-prompting
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(CHEER_MOTION_KEY) === 'on') setCheerShakeOn(true);
+    } catch { /* ignore */ }
   }, []);
 
   useEffect(() => {
     if (!cheerShakeOn) return;
+    let gotMotion = false;
     const onMotion = (ev: DeviceMotionEvent) => {
       const a = ev.accelerationIncludingGravity ?? ev.acceleration;
       if (!a) return;
+      gotMotion = true;
       const mag = Math.abs(a.x ?? 0) + Math.abs(a.y ?? 0) + Math.abs(a.z ?? 0);
       const now = Date.now();
       // ~35 m/s² combined = a real shake; 900ms cooldown per phone
@@ -1062,7 +956,20 @@ export function StagePhone({ songs, onClose, onShareLink }: {
       }
     };
     window.addEventListener('devicemotion', onMotion);
-    return () => window.removeEventListener('devicemotion', onMotion);
+    // desktop browsers expose DeviceMotionEvent but never fire — fall back
+    // to the tap button when nothing arrives
+    const giveUp = window.setTimeout(() => {
+      if (!gotMotion) {
+        setCheerShakeOn(false);
+        setMotionOk(false);
+        try { localStorage.setItem(CHEER_MOTION_KEY, 'off'); } catch { /* ignore */ }
+      }
+    }, 4000);
+    return () => {
+      window.removeEventListener('devicemotion', onMotion);
+      window.clearTimeout(giveUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cheerShakeOn, cheerReact]);
 
   /* ---------- hold-to-charge clap ---------- */
@@ -1104,20 +1011,20 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     setPlayFormat(duetAllowed && hasTwoPlayers && (modeWantsTwo || songIsDuet) ? 'duet' : 'solo');
   }, [focusedSong?.id, focusedSong?.duetAvailable, stage?.mode, stage?.players.length]);
 
-  const mirrorToTv = (patch: { songId?: string | null; query?: string; filter?: 'all' | 'duets' | 'imported' }) => {
+  const mirrorToTv = useCallback((patch: { songId?: string | null; query?: string; filter?: 'all' | 'duets' | 'imported' }) => {
     getSocket().emit('stage:carousel', {
       ...patch,
       controlledBy: me?.name ?? name,
     });
-  };
+  }, [me?.name, name]);
 
-  const addToUqQueue = async (song: Song) => {
+  const addToUqQueue = useCallback(async (song: Song) => {
     try {
       await api.queueAdd(voterId(), me?.name || name || voterName() || 'Guest', song.id);
       setQueuedNotice(`Added “${song.title}” to Queue!`);
       window.setTimeout(() => setQueuedNotice(''), 2200);
     } catch { /* ignore */ }
-  };
+  }, [me?.name, name]);
 
   const [voteNowMs, setVoteNowMs] = useState(Date.now());
   useEffect(() => {
@@ -1190,15 +1097,6 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     await api.stageStart({ songId: song.id, singers, difficulty: stage.difficulty });
   };
 
-  // Pitch tuning delta (semitones) vs current target note for live phone guide
-  const pitchDelta = useMemo(() => {
-    if (pitch.midi == null || liveTel?.targetMidi == null) return null;
-    let diff = (pitch.midi - liveTel.targetMidi) % 12;
-    if (diff > 6) diff -= 12;
-    if (diff < -6) diff += 12;
-    return diff;
-  }, [pitch.midi, liveTel?.targetMidi]);
-
   const queueItems = party?.queue ?? [];
 
   // "You're next" + "You're up!" — alert when my queued song reaches the mic.
@@ -1248,6 +1146,29 @@ export function StagePhone({ songs, onClose, onShareLink }: {
       <i className="bi bi-play-circle-fill" /> Start Play Queue ({queueItems.length})
     </button>
   ) : null;
+
+  const phoneCtx: PhoneCtx = {
+    joined, setJoined, stage, me, myId, name, code, setCode, err, busy, seatErr, setSeatErr,
+    closedNote, overflowNotice, wantSeat, setWantSeat, ios,
+    avatar, avatarUrl, setupStep, setSetupStep, setName, setDrawingAvatar, setProfileName,
+    setShowProfile, fileRef, camRef, pickSetupAvatar, pickSetupMic, surpriseAvatar, doJoin, canPhoneMic,
+    setMicMode, setModeOpts,
+    browseTab, setBrowseTab, resultsBrowse, setResultsBrowse, query, setQuery, filter, setFilter,
+    genreFilter, setGenreFilter, langFilter, setLangFilter, decadeFilter, setDecadeFilter,
+    sortBy, setSortBy, smartListId, setSmartListId, activeFilterCount, showFilters, setShowFilters,
+    visibleCount, setVisibleCount, filterOptions, songs, allPlayableSongs, playableSongs,
+    focusedSong, queueItems, queueDrag, setQueueDrag, queueRowRefs, firstPlayableQueued,
+    queuedNotice, setQueuedNotice, playFormat, setPlayFormat, singerPool, singer1Id, setSinger1Id,
+    singer2Id, setSinger2Id, isVersusMode, isVip, activeTournamentMatch, addToUqQueue,
+    launchSelectedSong, launchQueuedItem, playQueueButton, mirrorToTv, queryMirrorTimer, voteNowMs,
+    amSinging, amSingingWithPhone, passToMe, passToName, blindBars, phoneSurprise,
+    twistCooldownUntil, setTwistCooldownUntil,
+    micStreaming, micMuted, setMicMuted, micTestOn, tvMicTesting, setTvMicTesting, micGain,
+    setMicGain, micGate, setMicGate, micLatency, setMicLatency, micSyncNote, showMicTweaks,
+    setShowMicTweaks, micErr, startPhoneMic, stopPhoneMic,
+    cheerReact, cheerShakeOn, motionOk, enableShake, clapDown, clapUp, clapCharge,
+    scoreGuess, setScoreGuess, guessNote, openShareCard, quest, fireToast,
+  };
 
   return (
     <div className="stage-phone-root">
@@ -1360,2175 +1281,9 @@ export function StagePhone({ songs, onClose, onShareLink }: {
       )}
 
       {/* NOT JOINED YET — JACKBOX ROOM CODE + UNIFIED AVATAR PICKER */}
-      {!joined || !me ? (
-        stage?.playStyle === 'manual' ? (
-          <main className="stage-phone-body stage-phone-join">
-            <div className="settings-card" style={{ textAlign: 'center', marginTop: 40 }}>
-              <i className="bi bi-mic-fill" style={{ fontSize: '2.4rem', color: '#7900e8' }} />
-              <h3 style={{ margin: '12px 0 8px' }}>USB Mic Session</h3>
-              <p className="muted" style={{ margin: 0 }}>
-                This room is running Manual Mode — singing happens on the USB mics plugged into the TV. No phones needed!
-              </p>
-            </div>
-          </main>
-        ) : (
-        <main className="stage-phone-body stage-phone-join">
-          <div className="stage-eyebrow" style={{ textAlign: 'center' }}>ENTER THE ROOM CODE ON THE TV</div>
-          <input
-            className="stage-code-input"
-            maxLength={4}
-            placeholder="ABCD"
-            value={code}
-            autoCapitalize="characters"
-            autoComplete="off"
-            onChange={e => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4))}
-          />
-
-          <label className="field">
-            <span>Your name</span>
-            <input
-              placeholder="e.g. Ben"
-              maxLength={40}
-              value={name}
-              onChange={e => setName(e.target.value)}
-            />
-          </label>
-
-          {closedNote && <div className="notice" style={{ textAlign: 'center' }}>📺 {closedNote}</div>}
-          {err && <div className="notice error">{err}</div>}
-
-          <button
-            type="button"
-            className="stage-big-btn"
-            style={{ width: '100%', justifyContent: 'center' }}
-            disabled={busy || code.length < 4 || !name.trim()}
-            onClick={() => void doJoin()}
-          >
-            {busy ? <><span className="spinner" /> Joining…</> : <><i className="bi bi-door-open-fill" /> JOIN STAGE</>}
-          </button>
-        </main>
-        )
-      ) : setupStep === 'avatar' ? (
-        /* SETUP STEP 1 — PICK YOUR AVATAR */
-        <main className="stage-phone-body stage-phone-setup">
-          <div className="stage-eyebrow" style={{ textAlign: 'center' }}>STEP 1 OF 2 · PICK YOUR LOOK</div>
-          <div className="stage-setup-hero" style={{ '--pcol': me.color } as React.CSSProperties}>
-            <div className={`stage-avatar${me.avatarFrame && me.avatarFrame !== 'none' ? ` avatar-frame-${me.avatarFrame}` : ''}`}>
-              <AvMedia url={avatarUrl} emoji={avatar} name={me.name} videoClass="stage-av-video" />
-            </div>
-            <div className="stage-setup-hero-name">{me.name}</div>
-            <div className="stage-setup-hero-sub">This is you on the TV — pick a look!</div>
-          </div>
-
-          <div className="stage-avatar-sub" style={{ marginTop: 0 }}>Pick an avatar — swipe for more</div>
-          <div className="stage-avatar-strip unified">
-            {avatarUrl && !/\.mp4($|\?)/i.test(avatarUrl) && (
-              <button
-                type="button"
-                className="stage-av-btn photo active"
-                title="Tap to remove photo"
-                onClick={() => pickSetupAvatar(me.avatar || AVATARS[0], null)}
-              >
-                <img src={avatarUrl} alt="Your photo" />
-              </button>
-            )}
-            {UQ_CHARACTERS.map(c => (
-              <button
-                key={c.id}
-                type="button"
-                className={`stage-av-btn uqchar${me.avatarUrl === c.video ? ' active' : ''}`}
-                title={`${c.name} ${c.species} — ${c.title}`}
-                onClick={() => pickSetupAvatar(c.emoji, c.video)}
-              >
-                <img src={c.poster} alt={c.name} />
-              </button>
-            ))}
-            {AVATARS.map(a => (
-              <button
-                key={a}
-                type="button"
-                className={`stage-av-btn${!me.avatarUrl && me.avatar === a ? ' active' : ''}`}
-                onClick={() => pickSetupAvatar(a, null)}
-              >
-                {a}
-              </button>
-            ))}
-          </div>
-
-          <div className="stage-setup-actions">
-            <button type="button" className="stage-setup-action" onClick={() => camRef.current?.click()}>
-              <i className="bi bi-camera-fill" /> Take Photo
-            </button>
-            <button type="button" className="stage-setup-action" onClick={() => setDrawingAvatar(true)}>
-              <i className="bi bi-brush-fill" /> Draw Yourself
-            </button>
-            <button type="button" className="stage-setup-action" onClick={() => fileRef.current?.click()}>
-              <i className="bi bi-image" /> Upload
-            </button>
-          </div>
-
-          <button
-            type="button"
-            className="stage-big-btn"
-            style={{ width: '100%', justifyContent: 'center' }}
-            onClick={() => setSetupStep('mic')}
-          >
-            Looks Good — Choose Mic →
-          </button>
-          <button
-            type="button"
-            className="stage-sharp-btn white"
-            style={{ width: '100%' }}
-            onClick={surpriseAvatar}
-          >
-            <i className="bi bi-dice-5-fill" /> Skip — pick one for me
-          </button>
-        </main>
-      ) : setupStep === 'mic' ? (
-        /* SETUP STEP 2 — MICROPHONE CONFIRM + READY */
-        <main className="stage-phone-body stage-phone-setup">
-          <div className="stage-eyebrow" style={{ textAlign: 'center' }}>STEP 2 OF 2 · YOUR MICROPHONE</div>
-          <div className="stage-setup-hero" style={{ '--pcol': me.color } as React.CSSProperties}>
-            <div className={`stage-avatar${me.avatarFrame && me.avatarFrame !== 'none' ? ` avatar-frame-${me.avatarFrame}` : ''}`} style={{ width: 64, height: 64, fontSize: '1.4rem' }}>
-              <AvMedia url={avatarUrl} emoji={avatar} name={me.name} videoClass="stage-av-video" />
-            </div>
-            <div className="stage-setup-hero-sub">How will you sing, {me.name}?</div>
-          </div>
-
-          <div className="stage-setup-mic-grid">
-            <button
-              type="button"
-              className={`stage-setup-mic${me.micMode === 'phone' ? ' active' : ''}`}
-              onClick={() => pickSetupMic('phone')}
-            >
-              <i className="bi bi-phone-fill" />
-              <strong>Phone Mic</strong>
-              <small>{canPhoneMic ? 'Sing right into this phone' : 'Needs a secure link — pick USB Mic'}</small>
-            </button>
-            <button
-              type="button"
-              className={`stage-setup-mic${me.micMode.startsWith('tv-') ? ' active' : ''}`}
-              onClick={() => pickSetupMic(me.micMode.startsWith('tv-') ? me.micMode : 'tv-1')}
-            >
-              <i className="bi bi-mic-fill" />
-              <strong>USB Mic</strong>
-              <small>Use a mic plugged into the TV</small>
-            </button>
-            <button
-              type="button"
-              className={`stage-setup-mic${me.role === 'audience' || me.micMode === 'none' ? ' active' : ''}`}
-              onClick={() => pickSetupMic('none')}
-            >
-              <i className="bi bi-eye-fill" />
-              <strong>Audience</strong>
-              <small>Vote &amp; send reactions</small>
-            </button>
-          </div>
-
-          {me.micMode.startsWith('tv-') && (
-            <div className="settings-card" style={{ textAlign: 'center' }}>
-              <div className="stage-avatar-sub" style={{ marginTop: 0 }}>Which TV mic?</div>
-              <div className="stage-setup-slots">
-                {(['tv-1', 'tv-2', 'tv-3', 'tv-4'] as const).map(m => (
-                  <button
-                    key={m}
-                    type="button"
-                    className={`stage-setup-slot${me.micMode === m ? ' active' : ''}`}
-                    onClick={() => pickSetupMic(m)}
-                  >
-                    Mic {m.slice(3)}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className={`btn small${tvMicTesting ? ' primary' : ''}`}
-                style={{ marginTop: 10 }}
-                onClick={() => {
-                  const next = !tvMicTesting;
-                  setTvMicTesting(next);
-                  getSocket().emit('stage:test-mic', {
-                    slot: Math.max(1, Math.min(4, Number(me.micMode.slice(3)) || 1)),
-                    enabled: next,
-                    from: me.name,
-                  });
-                }}
-              >
-                <i className="bi bi-volume-up-fill" /> {tvMicTesting ? 'Stop TV Mic Test' : 'Test on the TV'}
-              </button>
-              <p className="muted small" style={{ margin: '8px 0 0' }}>The TV opened its mic-assignment screen — plug in &amp; assign your input there.</p>
-            </div>
-          )}
-
-          {me.micMode === 'phone' && !canPhoneMic && (
-            <div className="notice" style={{ textAlign: 'center' }}>
-              📶 Phone mics need a secure (https) link. Choose <strong>USB Mic</strong> to sing into a mic
-              on the TV, or <strong>Audience</strong> to vote &amp; cheer.
-            </div>
-          )}
-          {me.micMode === 'phone' && canPhoneMic && (
-            <div className="settings-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {!micTestOn ? (
-                <button type="button" className="btn small" onClick={() => void startPhoneMic(false)}>
-                  <i className="bi bi-soundwave" /> Test my phone mic {ios ? '(iOS Boost On)' : ''}
-                </button>
-              ) : (
-                <div className="stage-mic-meter-row">
-                  <span>Live</span>
-                  <div className="stage-mic-bar"><div style={{ width: `${Math.min(100, Math.round(pitch.rms * 420))}%` }} /></div>
-                  <strong>{midiToNoteName(pitch.midi)}</strong>
-                  <button type="button" className="btn small" onClick={stopPhoneMic}>Stop</button>
-                </div>
-              )}
-              <button type="button" className="btn small" onClick={() => setShowMicTweaks(v => !v)}>
-                <i className="bi bi-sliders" /> {showMicTweaks ? 'Hide Mic Tweaks' : 'Phone Mic Tweaks'}
-              </button>
-              {showMicTweaks && (
-                <div className="stage-mic-tweaks">
-                  <label className="field">
-                    <span>Mic Boost ({micGain.toFixed(1)}×){ios ? ' · iOS boosted' : ''}</span>
-                    <input type="range" min={0.5} max={3.5} step={0.1} value={micGain} onChange={e => setMicGain(Number(e.target.value))} />
-                  </label>
-                  <label className="field">
-                    <span>Noise Gate ({Math.round(micGate * 1000)}) — lower = more sensitive</span>
-                    <input type="range" min={0.004} max={0.04} step={0.002} value={micGate} onChange={e => setMicGate(Number(e.target.value))} />
-                  </label>
-                  <label className="field">
-                    <span>Sync Offset ({micLatency} ms)</span>
-                    <input
-                      type="range" min={-150} max={450} step={10} value={micLatency}
-                      onChange={e => { const v = Number(e.target.value); setMicLatency(v); localStorage.setItem('uq-phone-lat', String(v)); }}
-                    />
-                  </label>
-                </div>
-              )}
-              {micErr && <div className="notice error">{micErr}</div>}
-            </div>
-          )}
-
-          <button
-            type="button"
-            className="stage-big-btn"
-            style={{ width: '100%', justifyContent: 'center' }}
-            onClick={() => {
-              void api.stagePlayer(me.id, { ready: true });
-              setSetupStep(null);
-            }}
-          >
-            <i className="bi bi-check-circle-fill" /> {me.role === 'audience' ? "I'm In — Ready to Watch" : 'Ready!'}
-          </button>
-          <button
-            type="button"
-            className="btn small"
-            style={{ width: '100%', justifyContent: 'center' }}
-            onClick={() => setSetupStep('avatar')}
-          >
-            ← Back to avatar
-          </button>
-        </main>
-      ) : stage?.phase === 'menu' || stage?.phase === 'lobby' ? (
-        /* LOBBY CONTROLLER (PLAYER CUSTOMISATION + CAREER + MIC SETUP) */
-        <main className="stage-phone-body">
-          <div className="stage-phone-me-card" style={{ '--pcol': me.color } as React.CSSProperties}>
-            <div
-              className={`stage-avatar${me.avatarFrame && me.avatarFrame !== 'none' ? ` avatar-frame-${me.avatarFrame}` : ''}`}
-              onClick={() => { setProfileName(me.name); setShowProfile(true); }}
-              style={{ cursor: 'pointer' }}
-              title="Edit profile"
-            >
-              <AvMedia url={avatarUrl || me.avatarUrl} emoji={me.avatar} name={me.name} videoClass="stage-av-video" />
-            </div>
-            <div className="grow">
-              <strong>
-                {me.name}
-                {isVip && <span className="stage-vip-pill">👑 VIP</span>}
-                {me.role === 'audience' && <span className="stage-aud-mini-tag">👀 AUDIENCE</span>}
-              </strong>
-              <span className="muted small">Room {code || stage.code} · Tap avatar to edit profile</span>
-            </div>
-            <button
-              type="button"
-              className="btn small"
-              onClick={() => {
-                void api.stageLeave(me.id);
-                setJoined(false);
-              }}
-            >
-              Leave
-            </button>
-          </div>
-
-          {overflowNotice && (
-            <div className="stage-phone-match-pill" style={{ textAlign: 'center' }}>
-              👀 {overflowNotice}
-            </div>
-          )}
-          {seatErr && (
-            <div className="notice error" style={{ marginBottom: 8 }}>{seatErr}</div>
-          )}
-          {guessNote && (
-            <div className="stage-phone-match-pill" style={{ textAlign: 'center' }}>{guessNote}</div>
-          )}
-
-          {(() => {
-            const activePlayers = stage.players.filter(p => p.role !== 'audience');
-            const audienceMembers = stage.players.filter(p => p.role === 'audience');
-            const maxP = stage.effectiveMaxPlayers ?? stage.settings.maxPlayers ?? 8;
-            const hasOpenSeat = activePlayers.length < maxP;
-            const canStepNow = hasOpenSeat;
-            const changeRole = async (pid: string, role: 'player' | 'audience') => {
-              setSeatErr('');
-              try {
-                await api.stagePlayerRole(pid, role);
-              } catch (e) {
-                setSeatErr((e as Error).message);
-              }
-            };
-            return (
-              <>
-                {me.role === 'audience' ? (
-                  <div className="settings-card" style={{ textAlign: 'center' }}>
-                    <div className="stage-eyebrow">AUDIENCE SEAT · {activePlayers.length}/{maxP} PLAYERS</div>
-                    <p className="muted small" style={{ margin: '6px 0 10px' }}>
-                      You can vote in Battles, cheer on the TV, trigger Audience Twists &amp; play Music Trivia Blitz!
-                    </p>
-                    {wantSeat ? (
-                      <>
-                        <div className="stage-phone-match-pill" style={{ marginBottom: 8 }}>
-                          ⏳ In the seat queue — we\u2019ll pull you up when a seat opens.
-                        </div>
-                        <button type="button" className="btn small" onClick={() => setWantSeat(false)}>
-                          Stay in Audience
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        className="stage-big-btn"
-                        style={{ width: '100%', justifyContent: 'center' }}
-                        onClick={() => { if (canStepNow) void changeRole(me.id, 'player'); else setWantSeat(true); }}
-                      >
-                        <i className="bi bi-arrow-up-circle-fill" />{' '}
-                        {canStepNow ? 'Step Up to Play' : `Room Full (${maxP}/${maxP}) — Join Seat Queue`}
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className={`stage-ready-big${me.ready ? ' on' : ''}`}
-                      onClick={() => void api.stagePlayer(me.id, { ready: !me.ready })}
-                    >
-                      <i className={`bi ${me.ready ? 'bi-check-circle-fill' : 'bi-circle'}`} />
-                      {me.ready ? 'YOU ARE READY!' : 'TAP WHEN READY'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn small"
-                      style={{ width: '100%', justifyContent: 'center' }}
-                      onClick={() => void changeRole(me.id, 'audience')}
-                    >
-                      <i className="bi bi-eye" /> Step Down to Audience (Free My Seat)
-                    </button>
-                  </>
-                )}
-
-                {isVip && (audienceMembers.length > 0 || activePlayers.length > 1) && (
-                  <div className="settings-card">
-                    <h4 className="settings-card-title">
-                      👑 Room Seats ({activePlayers.length}/{maxP} Players{audienceMembers.length > 0 ? ` · ${audienceMembers.length} Audience` : ''})
-                    </h4>
-                    <div className="stage-seat-list">
-                      {activePlayers.map(p => (
-                        <div key={p.id} className="stage-seat-row">
-                          <span>{p.avatar || '🎤'} <strong>{p.name}</strong>{p.vip ? ' 👑' : ''}</span>
-                          <button
-                            type="button"
-                            className="btn small"
-                            onClick={() => void changeRole(p.id, 'audience')}
-                          >
-                            Move to Audience
-                          </button>
-                        </div>
-                      ))}
-                      {audienceMembers.map(a => (
-                        <div key={a.id} className="stage-seat-row aud">
-                          <span>👀 <strong>{a.name}</strong> <em className="muted small">Audience</em></span>
-                          <button
-                            type="button"
-                            className="btn small primary"
-                            disabled={!hasOpenSeat}
-                            onClick={() => void changeRole(a.id, 'player')}
-                          >
-                            {hasOpenSeat ? 'Step Up →' : 'Full'}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </>
-            );
-          })()}
-
-          <div className="settings-card">
-            <h4 className="settings-card-title"><i className="bi bi-mic" /> Your Microphone</h4>
-            <div className="stage-mic-choice-grid">
-              {([
-                ['phone', 'bi-phone-fill', 'Phone Mic'],
-                ['tv-1', 'bi-mic-fill', 'TV Mic 1'],
-                ['tv-2', 'bi-mic-fill', 'TV Mic 2'],
-                ['tv-3', 'bi-mic-fill', 'TV Mic 3'],
-                ['tv-4', 'bi-mic-fill', 'TV Mic 4'],
-                ['none', 'bi-eye-fill', 'Audience'],
-              ] as const).map(([m, ic, lbl]) => (
-                <button
-                  key={m}
-                  type="button"
-                  className={`stage-mic-choice compact${me.micMode === m ? ' active' : ''}`}
-                  onClick={() => {
-                    setMicMode(m);
-                    localStorage.setItem('uq-stage-micmode', m);
-                    void api.stagePlayer(me.id, { micMode: m });
-                    if (m.startsWith('tv-')) {
-                      // TV opens the USB mic-assignment screen so this phone's seat gets a real mic
-                      getSocket().emit('stage:mic-request', { playerId: me.id, name: me.name, slot: Number(m.slice(3)) || 1 });
-                    }
-                  }}
-                >
-                  <i className={`bi ${ic}`} />
-                  <strong>{lbl}</strong>
-                </button>
-              ))}
-            </div>
-
-            {me.micMode === 'phone' && (
-              <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {!micTestOn ? (
-                  <button type="button" className="btn small" onClick={() => void startPhoneMic(false)}>
-                    <i className="bi bi-soundwave" /> Test my phone mic {ios ? '(iOS Boost On)' : ''}
-                  </button>
-                ) : (
-                  <div className="stage-mic-meter-row">
-                    <span>Live</span>
-                    <div className="stage-mic-bar"><div style={{ width: `${Math.min(100, Math.round(pitch.rms * 420))}%` }} /></div>
-                    <strong>{midiToNoteName(pitch.midi)}</strong>
-                    <button type="button" className="btn small" onClick={stopPhoneMic}>Stop</button>
-                  </div>
-                )}
-                <button type="button" className="btn small" onClick={() => setShowMicTweaks(v => !v)}>
-                  <i className="bi bi-sliders" /> {showMicTweaks ? 'Hide Mic Tweaks' : 'Phone Mic Tweaks'}
-                </button>
-                {showMicTweaks && (
-                  <div className="stage-mic-tweaks">
-                    <label className="field">
-                      <span>Mic Boost ({micGain.toFixed(1)}×){ios ? ' · iOS boosted' : ''}</span>
-                      <input type="range" min={0.5} max={3.5} step={0.1} value={micGain} onChange={e => setMicGain(Number(e.target.value))} />
-                    </label>
-                    <label className="field">
-                      <span>Noise Gate ({Math.round(micGate * 1000)}) — lower = more sensitive</span>
-                      <input type="range" min={0.004} max={0.04} step={0.002} value={micGate} onChange={e => setMicGate(Number(e.target.value))} />
-                    </label>
-                    <label className="field">
-                      <span>Sync Offset ({micLatency} ms)</span>
-                      <input
-                        type="range" min={-150} max={450} step={10} value={micLatency}
-                        onChange={e => { const v = Number(e.target.value); setMicLatency(v); localStorage.setItem('uq-phone-lat', String(v)); }}
-                      />
-                      <span className="muted small">Scoring late on you? Increase — the TV&apos;s clap test (Settings → Audio &amp; Mic Sync) can set this automatically.</span>
-                    </label>
-                    {micSyncNote && <div className="notice success" style={{ marginTop: 6 }}>{micSyncNote}</div>}
-                  </div>
-                )}
-                {micErr && <div className="notice error">{micErr}</div>}
-              </div>
-            )}
-
-            {me.micMode?.startsWith('tv-') && (
-              <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div className="notice" style={{ margin: 0 }}>
-                  Plugged in? The TV&apos;s mic screen opens when you pick a USB mic — ask it to assign you an input.
-                </div>
-                <button
-                  type="button"
-                  className={`btn small${tvMicTesting ? ' primary' : ''}`}
-                  onClick={() => {
-                    const next = !tvMicTesting;
-                    setTvMicTesting(next);
-                    getSocket().emit('stage:test-mic', {
-                      slot: Math.max(1, Math.min(4, Number(me.micMode.slice(3)) || 1)),
-                      enabled: next,
-                      from: me.name,
-                    });
-                  }}
-                >
-                  <i className="bi bi-volume-up-fill" />{' '}
-                  {tvMicTesting ? 'Stop TV USB Mic Test' : `Test TV USB Mic ${me.micMode.slice(3)} Feedback`}
-                </button>
-              </div>
-            )}
-          </div>
-
-          {isVip ? (
-            <button
-              type="button"
-              className="stage-big-btn"
-              style={{ width: '100%', justifyContent: 'center' }}
-              onClick={() => void api.stagePhase(stage.settings.showIntroTutorial && !stage.introSeen ? 'intro' : 'mode-select')}
-            >
-              <i className="bi bi-play-circle-fill" /> Everybody&apos;s In — Choose Mode →
-            </button>
-          ) : (
-            <div className="notice" style={{ textAlign: 'center' }}>
-              Waiting for the <strong>👑 VIP</strong> to start the show…
-            </div>
-          )}
-          {isVip && playQueueButton('btn primary')}
-        </main>
-      ) : stage?.phase === 'intro' ? (
-        /* INTRO TUTORIAL WATCH SCREEN */
-        <main className="stage-phone-body" style={{ textAlign: 'center', justifyContent: 'center' }}>
-          <div className="settings-card">
-            <div style={{ fontSize: '3rem' }}>🎙️</div>
-            <h3>Eyes on the TV!</h3>
-            <p className="muted small">Tony Treble is welcoming everyone to UQ Stage…</p>
-            {isVip && (
-              <button
-                type="button"
-                className="stage-big-btn"
-                style={{ width: '100%', justifyContent: 'center', marginTop: 10 }}
-                onClick={() => void api.stagePhase('mode-select')}
-              >
-                Skip Intro →
-              </button>
-            )}
-          </div>
-        </main>
-      ) : stage?.phase === 'mode-select' ? (() => {
-        /* GAME MODE SELECT OR LIVE MODE VOTING ON PHONE */
-        const mv = stage.modeVote;
-        const secs = mv ? Math.max(0, Math.ceil((mv.endsAt - voteNowMs) / 1000)) : 0;
-        const myVote = mv?.votes[me.id] ?? null;
-        return (
-          <main className="stage-phone-body">
-            <div className="stage-phone-battle-head">
-              <div>
-                <div className="stage-eyebrow">{mv ? 'VOTE FOR GAME MODE' : 'CHOOSE GAME MODE'}</div>
-                <strong style={{ fontSize: '1.125rem' }}>
-                  {mv ? (mv.winnerMode ? '🏆 Mode Selected!' : 'Tap your favourite mode!') : (isVip ? 'Pick a mode to play' : 'Eyes on the TV…')}
-                </strong>
-              </div>
-              {mv ? (
-                <div className={`stage-phone-vote-clock${secs <= 5 ? ' urgent' : ''}`}>{mv.winnerMode ? 'GO!' : `${secs}s`}</div>
-              ) : (
-                <button type="button" className="btn small" onClick={() => setModeOpts(stage.mode === 'battle' ? 'battle' : 'singing')}>
-                  <i className="bi bi-sliders" /> Options
-                </button>
-              )}
-            </div>
-
-            {isVip && !mv && firstPlayableQueued && (
-              <div className="stage-phone-queue-shortcut">
-                {playQueueButton()}
-                <span className="muted small">Skip mode select and sing straight through the UQ Queue.</span>
-              </div>
-            )}
-            <div className="stage-phone-vote-cards">
-              {MODE_OPTIONS.map(m => {
-                const picked = mv ? myVote === m.id : stage.mode === m.id;
-                const canTap = !!mv || isVip;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    disabled={!canTap || !!mv?.winnerMode}
-                    className={`stage-phone-vote-card${picked ? ' picked' : ''}`}
-                    onClick={() => {
-                      if (mv) {
-                        void api.stageModeVoteCast(me.id, me.name, m.id);
-                      } else if (isVip) {
-                        if (m.id === 'uqlive') {
-                          void api.stageUqLive('start');
-                          return;
-                        }
-                        void api.stageMode(m.id, stage.difficulty);
-                        if (m.id === 'minigames') {
-                          void api.stagePhase('minigame-pick');
-                          return;
-                        }
-                        const firstId = playableSongs[0]?.id ?? null;
-                        if (firstId) mirrorToTv({ songId: firstId, filter: m.id === 'duets' ? 'duets' : 'all', query: '' });
-                        void api.stagePhase('select');
-                      }
-                    }}
-                  >
-                    <div className="stage-phone-vote-top">
-                      <span className="stage-phone-vote-thumb ph"><i className={`bi ${m.icon}`} /></span>
-                      <div className="grow" style={{ textAlign: 'left' }}>
-                        <strong>{m.name}</strong>
-                        <span className="muted small">{m.desc}</span>
-                        <span className="stage-mode-cap-pill sm"><i className="bi bi-people-fill" /> {m.playersLabel}</span>
-                      </div>
-                      {picked && <span className="stage-vote-picked-tag">✓</span>}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </main>
-        );
-      })() : stage?.phase === 'minigame-pick' ? (
-        /* PHONE PARTY MINI-GAMES HUB (5 MODES) */
-        <main className="stage-phone-body">
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
-            <div style={{ minWidth: 0, flex: '1 1 60%' }}>
-              <div className="stage-eyebrow">PARTY MINI-GAMES · 5 MODES</div>
-              <h3 style={{ margin: 0, fontSize: '1.3rem', lineHeight: 1.15 }}>{isVip ? 'Choose a Party Mini-Game' : 'Waiting for VIP to pick a Mini-Game…'}</h3>
-            </div>
-            <div style={{ display: 'flex', gap: 6, flex: 'none' }}>
-              <button type="button" className="btn small" onClick={() => void api.stagePhase('mode-select')}>
-                <i className="bi bi-arrow-left" /> Modes
-              </button>
-              <button type="button" className="btn small" onClick={() => setModeOpts('trivia')}>
-                <i className="bi bi-sliders" /> Options
-              </button>
-            </div>
-          </div>
-          <div className="stage-phone-vote-cards">
-            {([
-              ['trivia', '🎵', 'Music Trivia Blitz', '6 mixed rounds: Audio, True/False, Album Art, Music Video & Spotle clues!', '1–12 Players · + Audience'],
-              ['finish-lyric', '🎤', 'Finish the Lyric', 'Audio cuts out & lyrics turn to ••• — sing the missing line from memory!', '1–8 Players · + Audience'],
-              ['medley', '⚡', 'Medley Blitz', '30s chorus mashup of 4 random songs back-to-back with rapid swaps!', '2–8 Players · + Audience'],
-              ['pass-the-mic', '🔥', 'Hot Potato: Pass the Mic', 'Swap the mic mid-song whenever Tony shouts!', '2–8 Players · + Audience'],
-              ['blind-bars', '🙈', 'Blind Bars', 'Pitch bars vanish mid-song — trust your ears!', '1–8 Players · + Audience'],
-            ] as const).map(([kind, emoji, title, desc, cap]) => (
-              <button
-                key={kind}
-                type="button"
-                disabled={!isVip}
-                className="stage-phone-vote-card"
-                onClick={() => void api.stageMiniGameSelect(kind)}
-              >
-                <div className="stage-phone-vote-top">
-                  <span className="stage-phone-vote-thumb ph" style={{ fontSize: '1.375rem' }}>{emoji}</span>
-                  <div className="grow" style={{ textAlign: 'left' }}>
-                    <strong>{title}</strong>
-                    <span className="muted small">{desc}</span>
-                    <span className="stage-mode-cap-pill sm"><i className="bi bi-people-fill" /> {cap}</span>
-                  </div>
-                </div>
-              </button>
-            ))}
-          </div>
-          {isVip && (
-            <button
-              type="button"
-              className="stage-big-btn"
-              style={{ width: '100%', justifyContent: 'center', marginTop: 10 }}
-              onClick={() => {
-                const kinds = ['trivia', 'finish-lyric', 'medley', 'pass-the-mic', 'blind-bars'] as const;
-                void api.stageMiniGameSelect(kinds[Math.floor(Math.random() * kinds.length)]);
-              }}
-            >
-              <i className="bi bi-dice-5-fill" /> Spin Random Mini-Game
-            </button>
-          )}
-        </main>
-      ) : stage?.phase === 'trivia' && stage.trivia ? (() => {
-        /* PHONE MUSIC TRIVIA BLITZ BUZZER */
-        const trv = stage.trivia;
-        const q = trv.questions[trv.index];
-        const secsLeft = Math.max(0, Math.ceil((trv.endsAt - voteNowMs) / 1000));
-        const myAns = trv.answers[me.id] ?? null;
-        const myScore = trv.scores[me.id]?.score ?? 0;
-        const optColors = q.kind === 'truefalse' ? ['#22c55e', '#ef4444'] : ['#ec4899', '#38bdf8', '#f59e0b', '#10b981'];
-        const optLetters = q.kind === 'truefalse' ? ['T', 'F'] : ['A', 'B', 'C', 'D'];
-        const kindLabel = q.kind === 'video' ? '🎬 SILENT VIDEO'
-          : q.kind === 'spotle' ? '🕵️ WHAT ARTIST AM I?'
-          : q.kind === 'truefalse' ? '⚖️ TRUE OR FALSE'
-          : q.kind === 'cover' ? '🖼️ ALBUM ART'
-          : q.kind === 'audio' ? '🎧 AUDIO CLIP'
-          : '📅 RELEASE YEAR';
-        const sortedScores = Object.values(trv.scores).sort((a, b) => b.score - a.score);
-        const myRank = sortedScores.findIndex(s => s.playerId === me.id) + 1;
-
-        if (trv.finished) {
-          return (
-            <main className="stage-phone-body" style={{ textAlign: 'center' }}>
-              <div className="settings-card">
-                <div className="stage-eyebrow">TRIVIA COMPLETE</div>
-                <h2 style={{ margin: '6px 0' }}>
-                  {myRank === 1 ? '👑 YOU WON!' : `#${myRank || '-'} Place`}
-                </h2>
-                <div style={{ fontSize: '2rem', fontWeight: 900, color: '#facc15' }}>
-                  {myScore.toLocaleString()} pts
-                </div>
-                <div className="stage-phone-scores" style={{ marginTop: 14 }}>
-                  {sortedScores.map((sc, i) => (
-                    <div key={sc.playerId} className="stage-phone-score-row">
-                      <strong>#{i + 1} {sc.name}</strong>
-                      <span className="muted small">{sc.correctCount}/{trv.questions.length}</span>
-                      <span className="stage-phone-pts">{sc.score.toLocaleString()}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              {isVip && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <button type="button" className="stage-big-btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => void api.stageTriviaStart()}>
-                    <i className="bi bi-arrow-repeat" /> Play Trivia Again
-                  </button>
-                  <button type="button" className="btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => void api.stageMiniGameEnd()}>
-                    More Mini-Games
-                  </button>
-                </div>
-              )}
-            </main>
-          );
-        }
-
-        return (
-          <main className="stage-phone-body">
-            <div className="stage-phone-battle-head">
-              <div>
-                <div className="stage-eyebrow">{kindLabel} · Q{trv.index + 1}/{trv.questions.length}</div>
-                <strong style={{ fontSize: '1rem' }}>{q.prompt}</strong>
-              </div>
-              <div className={`stage-phone-vote-clock${secsLeft <= 4 && !trv.revealed ? ' urgent' : ''}`}>
-                {trv.revealed ? '!' : `${secsLeft}s`}
-              </div>
-            </div>
-
-            {q.kind === 'spotle' && q.clues && (
-              <div className="settings-card" style={{ padding: 10 }}>
-                <div className="muted small" style={{ marginBottom: 6 }}>🕵️ Spotle clues unlock as the clock runs!</div>
-                <div className="stage-spotle-mini">
-                  {(() => {
-                    const totalMs = Math.max(1000, trv.endsAt - trv.questionStartedAt);
-                    const prog = Math.max(0, Math.min(1, 1 - (trv.endsAt - voteNowMs) / totalMs));
-                    const shown = trv.revealed ? q.clues.length : Math.min(q.clues.length, 2 + Math.floor(prog * 3.5));
-                    return q.clues.map((c, ci) => (
-                      <span key={c.label} className={`stage-chip${ci < shown ? '' : ' locked'}`}>
-                        <strong>{c.label}:</strong> {ci < shown ? c.value : '???'}
-                      </span>
-                    ));
-                  })()}
-                </div>
-              </div>
-            )}
-
-            {myAns && !trv.revealed && (() => {
-              const art = myAns.guess
-                ? songs.find(sg => sg.artist.trim().toLowerCase() === myAns.guess!.toLowerCase() && sg.hasCover)
-                : undefined;
-              return (
-                <div className="stage-phone-match-pill hot" style={{ textAlign: 'center' }}>
-                  {art && <img src={mediaUrl(art.id, 'cover')} alt="" className="stage-spotle-art" />}
-                  ✓ {myAns.guess ? `Locked in: ${myAns.guess}` : 'Answer locked in!'} Eyes on the TV…
-                </div>
-              );
-            })()}
-
-            {trv.revealed && (
-              <div className={`stage-phone-match-pill ${myAns?.correct ? 'win' : ''}`} style={{ textAlign: 'center' }}>
-                {myAns?.correct
-                  ? `🎉 CORRECT! +${myAns.points.toLocaleString()} pts`
-                  : myAns
-                    ? `😅 Wrong! Answer: ${q.options[q.correctIdx]}`
-                    : `⏱ Time's up! Answer: ${q.options[q.correctIdx]}`}
-              </div>
-            )}
-            {trv.revealed && myAns?.close && (
-              <div className="stage-phone-match-pill hot" style={{ textAlign: 'center' }}>
-                🔥 So close — {q.kind === 'year' ? 'just a couple of years off!' : `${myAns.guess} has the same genre and era!`}
-              </div>
-            )}
-
-            {q.kind === 'spotle' || q.kind === 'cover' ? (
-              !myAns && !trv.revealed && (
-                <SpotleGuess songs={songs} onGuess={g => void api.stageTriviaGuess(me.id, me.name, g)} />
-              )
-            ) : q.kind === 'year' ? (
-              !myAns && !trv.revealed && (
-                <YearGuess songs={songs} onGuess={g => void api.stageTriviaGuess(me.id, me.name, g)} />
-              )
-            ) : (
-              <div className="stage-phone-trivia-grid">
-                {q.options.map((opt, idx) => {
-                  const picked = myAns?.optionIdx === idx;
-                  const isCorrect = trv.revealed && idx === q.correctIdx;
-                  const isWrongPick = trv.revealed && picked && idx !== q.correctIdx;
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      disabled={!!myAns || trv.revealed}
-                      className={`stage-phone-trivia-btn${picked ? ' picked' : ''}${isCorrect ? ' correct' : ''}${isWrongPick ? ' wrong' : ''}`}
-                      style={{ '--ocol': optColors[idx % optColors.length] } as React.CSSProperties}
-                      onClick={() => void api.stageTriviaAnswer(me.id, me.name, idx)}
-                    >
-                      <span className="stage-trivia-letter">{optLetters[idx]}</span>
-                      <span className="grow" style={{ textAlign: 'left' }}>{opt}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="muted small" style={{ textAlign: 'center' }}>
-              Your score: <strong>{myScore.toLocaleString()} pts</strong>{myRank > 0 ? ` · Rank #${myRank}` : ''}
-            </div>
-
-            {isVip && (
-              <div style={{ display: 'flex', gap: 8 }}>
-                {!trv.revealed ? (
-                  <button type="button" className="btn small primary" style={{ flex: 1, justifyContent: 'center' }} onClick={() => void api.stageTriviaReveal()}>
-                    Reveal Now
-                  </button>
-                ) : (
-                  <button type="button" className="stage-big-btn" style={{ flex: 1, justifyContent: 'center' }} onClick={() => void api.stageTriviaNext()}>
-                    {trv.index + 1 >= trv.questions.length ? 'Final Podium →' : 'Next Question →'}
-                  </button>
-                )}
-              </div>
-            )}
-          </main>
-        );
-      })() : stage?.phase === 'battle-vote' && stage.battleVote ? (() => {
-        /* PHONE AUDIENCE SONG BATTLE VOTING */
-        const bv = stage.battleVote;
-        const secsLeft = Math.max(0, Math.ceil((bv.endsAt - voteNowMs) / 1000));
-        const myVote = bv.votes[me.id] ?? null;
-        const totalVotes = Object.keys(bv.votes).length;
-        const counts = new Map<string, number>();
-        for (const o of bv.options) counts.set(o.songId, 0);
-        for (const sid of Object.values(bv.votes)) {
-          if (counts.has(sid)) counts.set(sid, (counts.get(sid) ?? 0) + 1);
-        }
-        return (
-          <main className="stage-phone-body">
-            <div className="stage-phone-battle-head">
-              <div>
-                <div className="stage-eyebrow">SONG BATTLE VOTE</div>
-                <strong style={{ fontSize: '1.125rem' }}>
-                  {bv.winnerSongId ? '🏆 Winner Locked!' : 'Tap the song you want!'}
-                </strong>
-              </div>
-              <div className={`stage-phone-vote-clock${secsLeft <= 5 && !bv.winnerSongId ? ' urgent' : ''}`}>
-                {bv.winnerSongId ? 'GO!' : `${secsLeft}s`}
-              </div>
-            </div>
-
-            {bv.singers && bv.singers.length === 2 && (
-              <div className="stage-phone-match-pill">
-                🏆 <strong>{bv.singers[0].name}</strong> vs <strong>{bv.singers[1].name}</strong>
-              </div>
-            )}
-
-            <div className="stage-phone-vote-cards">
-              {bv.options.map((opt, idx) => {
-                const c = counts.get(opt.songId) ?? 0;
-                const pct = totalVotes > 0 ? Math.round((c / totalVotes) * 100) : 0;
-                const picked = myVote === opt.songId;
-                const isWinner = bv.winnerSongId === opt.songId;
-                return (
-                  <button
-                    key={opt.songId}
-                    type="button"
-                    disabled={!!bv.winnerSongId}
-                    className={`stage-phone-vote-card${picked ? ' picked' : ''}${isWinner ? ' winner' : ''}`}
-                    style={{ '--bcol': idx === 0 ? '#ec4899' : idx === 1 ? '#38bdf8' : '#a855f7' } as React.CSSProperties}
-                    onClick={() => void api.stageBattleVote(me.id, me.name, opt.songId)}
-                  >
-                    <div className="stage-phone-vote-top">
-                      {opt.hasCover ? (
-                        <img src={mediaUrl(opt.songId, 'cover')} alt="" className="stage-phone-vote-thumb" />
-                      ) : (
-                        <span className="stage-phone-vote-thumb ph"><i className="bi bi-music-note-beamed" /></span>
-                      )}
-                      <div className="grow" style={{ textAlign: 'left', minWidth: 0 }}>
-                        <strong>{opt.title}</strong>
-                        <span className="muted small">{opt.artist}</span>
-                      </div>
-                      {isWinner ? (
-                        <span className="stage-vote-picked-tag win">🏆 WIN</span>
-                      ) : picked ? (
-                        <span className="stage-vote-picked-tag">✓ VOTED</span>
-                      ) : null}
-                    </div>
-                    <div className="stage-phone-vote-bar">
-                      <div className="stage-phone-vote-bar-fill" style={{ width: `${pct}%` }} />
-                    </div>
-                    <div className="stage-phone-vote-meta">
-                      <span>{c} {c === 1 ? 'vote' : 'votes'}</span>
-                      <strong>{pct}%</strong>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {isVip && !bv.winnerSongId && (
-              <div className="settings-card">
-                <h4 className="settings-card-title">👑 VIP Vote Controls</h4>
-                <div className="actions" style={{ margin: 0 }}>
-                  <button type="button" className="btn small primary" onClick={() => void api.stageBattleResolve()}>
-                    <i className="bi bi-check2-circle" /> Lock Votes
-                  </button>
-                  <button
-                    type="button"
-                    className="btn small"
-                    onClick={() => void api.stageBattleStart({ count: bv.options.length, seconds: 15, forMatchId: bv.forMatchId })}
-                  >
-                    <i className="bi bi-shuffle" /> Re-roll
-                  </button>
-                  <button
-                    type="button"
-                    className="btn small"
-                    onClick={() => void api.stagePhase(stage.tournament ? 'bracket' : 'mode-select')}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
-          </main>
-        );
-      })() : stage?.phase === 'bracket' && stage.tournament ? (() => {
-        /* PHONE TOURNAMENT BRACKET VIEW */
-        const trn = stage.tournament;
-        const activeM = activeTournamentMatch;
-        const amInActive = !!activeM && (activeM.p1?.playerId === me.id || activeM.p2?.playerId === me.id);
-        const canLaunch = isVip || amInActive;
-        const amChamp = trn.champion?.playerId === me.id;
-        // Personal status: my next match, or how far I got knocked out
-        const inBracket = trn.rounds.flat().some(m => m.p1?.playerId === me.id || m.p2?.playerId === me.id);
-        const myUpcoming = trn.rounds.flat().find(m =>
-          m.id !== activeM?.id && (m.status === 'pending' || m.status === 'ready') &&
-          (m.p1?.playerId === me.id || m.p2?.playerId === me.id));
-        const myLoss = trn.rounds.flat().find(m =>
-          m.status === 'done' && m.winnerId && m.winnerId !== me.id &&
-          (m.p1?.playerId === me.id || m.p2?.playerId === me.id));
-        const roundName = (r: number) => {
-          const fromEnd = trn.rounds.length - 1 - r;
-          return fromEnd === 0 ? 'the Grand Final' : fromEnd === 1 ? 'the Semifinals' : fromEnd === 2 ? 'the Quarterfinals' : `Round ${r + 1}`;
-        };
-        let statusLine: { cls: string; text: string } | null = null;
-        if (trn.champion) {
-          statusLine = { cls: 'win', text: amChamp ? 'YOU ARE THE CHAMPION!' : `Champion: ${trn.champion.name}` };
-        } else if (amInActive && activeM) {
-          statusLine = { cls: 'hot', text: `YOU'RE UP NEXT vs ${activeM.p1?.playerId === me.id ? activeM.p2?.name : activeM.p1?.name}!` };
-        } else if (myUpcoming) {
-          const other = myUpcoming.p1?.playerId === me.id ? myUpcoming.p2 : myUpcoming.p1;
-          statusLine = { cls: '', text: `You're in ${roundName(myUpcoming.round)}${other ? ` vs ${other.name}` : ''}${activeM?.p1 && activeM.p2 ? ` — up after ${activeM.p1.name} vs ${activeM.p2.name}` : ''}` };
-        } else if (inBracket && myLoss) {
-          const inBracketIds = new Set(trn.rounds.flat().flatMap(m => [m.p1?.playerId, m.p2?.playerId].filter(Boolean) as string[]));
-          const losers = new Set(trn.rounds.flat().flatMap(m =>
-            m.status === 'done' && m.winnerId
-              ? [m.p1, m.p2].filter(s => s && s.playerId !== m.winnerId).map(s => s!.playerId)
-              : []));
-          const place = inBracketIds.size - losers.size + 1;
-          statusLine = { cls: 'out', text: `You're out — knocked out in ${roundName(myLoss.round)}${place > 1 ? ` (${place}${place === 2 ? 'nd' : place === 3 ? 'rd' : 'th'} place)` : ''}` };
-        } else if (activeM?.p1 && activeM.p2) {
-          statusLine = { cls: '', text: `Spectating — ${activeM.p1.name} vs ${activeM.p2.name} up next` };
-        }
-        return (
-          <main className="stage-phone-body">
-            <div className="stage-phone-trn-hero">
-              <div className="stage-eyebrow">TOURNAMENT BRACKET</div>
-              <h3><i className="bi bi-trophy-fill" style={{ color: '#f59e0b' }} /> {trn.name}</h3>
-              {statusLine && (
-                <div className={`stage-phone-match-pill ${statusLine.cls}`}>{statusLine.text}</div>
-              )}
-            </div>
-
-            {!trn.champion && activeM && activeM.p1 && activeM.p2 && canLaunch && (
-              <div className="settings-card">
-                <h4 className="settings-card-title">{isVip ? '👑 Launch Next Match' : '🎤 Start Your Match'}</h4>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <button
-                    type="button"
-                    className="stage-big-btn"
-                    style={{ width: '100%', justifyContent: 'center' }}
-                    disabled={playableSongs.length < 2}
-                    onClick={() => void api.stageBattleStart({ count: 2, seconds: 15, forMatchId: activeM.id })}
-                  >
-                    <i className="bi bi-dice-5-fill" /> Crowd Votes the Song!
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ width: '100%', justifyContent: 'center' }}
-                    onClick={() => {
-                      const firstId = playableSongs[0]?.id ?? null;
-                      if (firstId) mirrorToTv({ songId: firstId, filter: 'all', query: '' });
-                      void api.stagePhase('select');
-                    }}
-                  >
-                    <i className="bi bi-collection-play-fill" /> Pick Song on Carousel
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ width: '100%', justifyContent: 'center' }}
-                    onClick={() => void api.stageTournamentStartMatch({ matchId: activeM.id })}
-                  >
-                    <i className="bi bi-lightning-charge-fill" /> Instant Random Song
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className="settings-card">
-              <h4 className="settings-card-title"><i className="bi bi-diagram-3" /> Bracket Matches</h4>
-              <div className="stage-phone-bracket-list">
-                {trn.rounds.map((round, rIdx) => {
-                  const fromEnd = trn.rounds.length - 1 - rIdx;
-                  const rLbl = fromEnd === 0 ? '🏆 Grand Final' : fromEnd === 1 ? 'Semifinals' : fromEnd === 2 ? 'Quarterfinals' : `Round ${rIdx + 1}`;
-                  return (
-                    <div key={rIdx} className="stage-phone-bracket-round">
-                      <div className="stage-phone-round-title">{rLbl}</div>
-                      {round.map(m => {
-                        const isAct = trn.activeMatchId === m.id;
-                        return (
-                          <div
-                            key={m.id}
-                            className={`stage-phone-match-row${isAct ? ' active' : ''}`}
-                            onClick={() => { if (isVip && m.status === 'ready') void api.stageTournamentSelectMatch(m.id); }}
-                          >
-                            <span className={m.winnerId && m.p1?.playerId === m.winnerId ? 'won' : ''}>
-                              {m.p1?.name ?? 'TBD'}{m.score1 != null ? ` (${m.score1.toLocaleString()})` : ''}
-                            </span>
-                            <em className="muted">vs</em>
-                            <span className={m.winnerId && m.p2?.playerId === m.winnerId ? 'won' : ''}>
-                              {m.p2 ? m.p2.name : m.status === 'bye' ? 'BYE' : 'TBD'}
-                              {m.score2 != null ? ` (${m.score2.toLocaleString()})` : ''}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </main>
-        );
-      })() : stage?.phase === 'select' && stage.uqLive?.active && stage.uqLive.challenge && !stage.uqLive.challenge.contestants.includes(myId) ? (
-        /* UQ LIVE! SPECTATOR — this challenge belongs to someone else */
-        <main className="stage-phone-body uqlive-phone">
-          <div className="uqlive-phone-head">
-            <span className="uqlive-logo sm">UQ <em>LIVE!</em></span>
-            <span className="uqlive-phone-role">{stage.uqLive.contestants.some(c => c.playerId === myId) ? 'CONTESTANT' : 'AUDIENCE'}</span>
-          </div>
-          <div className="uqlive-wait-card">
-            <span className="uqlive-wait-icon">👀</span>
-            <strong>{stage.uqLive.challenge.label}</strong>
-            <span className="muted small">Not your challenge — get ready to cheer them on!</span>
-          </div>
-          <div className="uqlive-scoreboard">
-            {[...stage.uqLive.contestants].sort((a, b) => b.points - a.points).map((c, i) => (
-              <div key={c.playerId} className={`uqlive-score-row${c.playerId === myId ? ' me' : ''}${stage.uqLive!.challenge!.contestants.includes(c.playerId) ? ' on-wheel' : ''}`} style={{ '--pcol': c.color } as React.CSSProperties}>
-                <span className="uqlive-score-rank">#{i + 1}</span>
-                <span className="uqlive-score-avatar"><AvMedia url={c.avatarUrl} emoji={c.avatar || '🎤'} name={c.name} videoClass="stage-av-video" /></span>
-                <span className="uqlive-score-name">{c.name}{stage.uqLive!.challenge!.contestants.includes(c.playerId) ? ' 🎤' : ''}</span>
-                <strong className="uqlive-score-pts">{c.points.toLocaleString()}</strong>
-              </div>
-            ))}
-          </div>
-        </main>
-      ) : stage?.phase === 'select' || (stage?.phase === 'results' && resultsBrowse) ? (
-        /* PHONE SONG SELECT + INTEGRATED UQ QUEUE (also reachable from the results screen) */
-        <main className={`stage-phone-select${stage.activeMiniGame === 'finish-lyric' ? ' finish-lyric-theme' : ''}`}>
-          {stage.phase === 'results' && (
-            <button
-              type="button"
-              className="stage-subtab"
-              style={{ marginBottom: 10 }}
-              onClick={() => setResultsBrowse(false)}
-            >
-              <i className="bi bi-chevron-left" /> Back to Results
-            </button>
-          )}
-          {stage.activeMiniGame === 'finish-lyric' && (
-            <div className="stage-finishlyric-banner">
-              <strong>🎶 FINISH THE LYRIC</strong> — pick a track, the words vanish mid-song!
-              {isVip && (
-                <button
-                  type="button"
-                  className="btn small"
-                  disabled={!allPlayableSongs.length}
-                  onClick={() => void api.stageFinishLyricStart()}
-                >
-                  🎲 Tony&rsquo;s queue
-                </button>
-              )}
-            </div>
-          )}
-          {stage.uqLive?.active && stage.uqLive.challenge && stage.uqLive.challenge.contestants.includes(myId) && (
-            <div className="stage-phone-match-pill hot" style={{ marginBottom: 8 }}>
-              🎬 <strong>{stage.uqLive.challenge.label}</strong> — pick a song and hit SING!
-            </div>
-          )}
-          {activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2 && (
-            <div className="stage-phone-match-pill hot" style={{ marginBottom: 8 }}>
-              🏆 Pick song for <strong>{activeTournamentMatch.p1.name}</strong> vs <strong>{activeTournamentMatch.p2.name}</strong>
-            </div>
-          )}
-
-          {/* Unified Browse / Queue switcher */}
-          <div className="stage-phone-subtabs">
-            <button
-              type="button"
-              className={`stage-subtab${browseTab === 'browse' ? ' active' : ''}`}
-              onClick={() => setBrowseTab('browse')}
-            >
-              <i className="bi bi-search" /> Browse Songs
-            </button>
-            <button
-              type="button"
-              className={`stage-subtab${browseTab === 'queue' ? ' active' : ''}`}
-              onClick={() => setBrowseTab('queue')}
-            >
-              <i className="bi bi-music-note-list" /> UQ Queue ({queueItems.length})
-            </button>
-          </div>
-
-          {queuedNotice && <div className="notice" style={{ marginBottom: 8, textAlign: 'center' }}>{queuedNotice}</div>}
-
-          {browseTab === 'queue' ? (
-            <div className="stage-phone-song-list">
-              {queueItems.length === 0 ? (
-                <div className="notice" style={{ textAlign: 'center', marginTop: 12 }}>
-                  Queue is empty — tap <strong>+</strong> on any song while browsing to schedule it!
-                </div>
-              ) : (
-                <>
-                  <div style={{ marginBottom: 8 }}>{playQueueButton()}</div>
-                  <div className="notice" style={{ fontSize: '0.75rem', textAlign: 'center', marginBottom: 6 }}>
-                    <i className="bi bi-clock-history" /> After each song the next queued track auto-plays on the TV.
-                  </div>
-                  {(() => {
-                    const displayQueue = queueDrag
-                      ? (() => { const arr = [...queueItems]; const [it] = arr.splice(queueDrag.from, 1); if (it) arr.splice(queueDrag.over, 0, it); return arr; })()
-                      : queueItems;
-                    const startDrag = (idx: number) => (e: React.PointerEvent) => {
-                      e.preventDefault();
-                      setQueueDrag({ from: idx, over: idx });
-                      const onMove = (ev: PointerEvent) => {
-                        let over = 0;
-                        queueRowRefs.current.forEach((el, i) => {
-                          if (el) {
-                            const r = el.getBoundingClientRect();
-                            if (ev.clientY > r.top + r.height / 2) over = i;
-                          }
-                        });
-                        setQueueDrag(d => (d ? { ...d, over } : d));
-                      };
-                      const onUp = () => {
-                        window.removeEventListener('pointermove', onMove);
-                        window.removeEventListener('pointerup', onUp);
-                        setQueueDrag(d => {
-                          if (d && d.over !== d.from) {
-                            const item = displayQueue[d.from];
-                            if (item) void api.queueMove(item.songId, d.over);
-                          }
-                          return null;
-                        });
-                      };
-                      window.addEventListener('pointermove', onMove);
-                      window.addEventListener('pointerup', onUp);
-                    };
-                    return displayQueue.map((q, idx) => {
-                      const song = q.song ?? songs.find(s => s.id === q.songId) ?? null;
-                      const dragging = queueDrag !== null;
-                      return (
-                        <div
-                          key={`${q.songId}-${q.addedAt}-${idx}`}
-                          ref={el => { queueRowRefs.current[idx] = el; }}
-                          className={`stage-phone-song-row${dragging ? ' drag-live' : ''}`}
-                        >
-                          <button
-                            type="button"
-                            className="stage-queue-grip"
-                            aria-label="Drag to reorder"
-                            onPointerDown={startDrag(idx)}
-                          >
-                            <i className="bi bi-grip-vertical" />
-                          </button>
-                          <span className="stage-queue-num">{idx + 1}</span>
-                          <span className="grow">
-                            <strong>{q.mystery ? '??? Mystery Song' : (song?.title ?? 'Song')}</strong>
-                            <span className="muted small">
-                              {q.mystery ? 'Hidden until play' : (song?.artist ?? '')} · Added by {q.addedBy}
-                              {q.duetPartner ? ` + ${q.duetPartner}` : ''}
-                            </span>
-                          </span>
-                          {song && (
-                            <button
-                              type="button"
-                              className="btn small primary"
-                              onClick={() => void launchQueuedItem(q)}
-                            >
-                              <i className="bi bi-mic-fill" /> Sing
-                            </button>
-                          )}
-                        </div>
-                      );
-                    });
-                  })()}
-                </>
-              )}
-            </div>
-          ) : (
-            <>
-              <div className="stage-phone-search">
-                <div className="stage-phone-search-row">
-                  <input
-                    type="search"
-                    placeholder={`Search all ${allPlayableSongs.length.toLocaleString()} songs…`}
-                    value={query}
-                    onChange={e => {
-                      const next = e.target.value;
-                      setQuery(next);
-                      if (queryMirrorTimer.current != null) window.clearTimeout(queryMirrorTimer.current);
-                      queryMirrorTimer.current = window.setTimeout(() => mirrorToTv({ query: next }), 350);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className={`btn small${showFilters || activeFilterCount > 0 ? ' primary' : ''}`}
-                    onClick={() => setShowFilters(v => !v)}
-                    aria-label="Filter songs"
-                  >
-                    <i className="bi bi-sliders" />
-                    {activeFilterCount > 0 ? ` ${activeFilterCount}` : ''}
-                  </button>
-                </div>
-
-                {/* Smart playlists — one-tap presets over the catalogue */}
-                <div className="stage-phone-smart-lists">
-                  {SMART_PLAYLISTS.map(p => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      className={`chip${smartListId === p.id ? ' active' : ''}`}
-                      onClick={() => setSmartListId(cur => cur === p.id ? null : p.id)}
-                    >
-                      <i className={`bi ${p.icon}`} /> {p.label}
-                    </button>
-                  ))}
-                </div>
-
-                {showFilters && (
-                  <div className="stage-phone-filters-box">
-                    <div className="stage-phone-mode-list">
-                      {([
-                        ['all', 'All'],
-                        ['duets', 'Duets'],
-                        ['solos', 'Solos'],
-                        ['video', 'Video'],
-                        ['imported', 'Imported'],
-                      ] as const).map(([f, lbl]) => (
-                        <button
-                          key={f}
-                          type="button"
-                          className={`chip${filter === f ? ' active' : ''}`}
-                          onClick={() => {
-                            setFilter(f);
-                            if (f === 'all' || f === 'duets' || f === 'imported') mirrorToTv({ filter: f });
-                            else mirrorToTv({ filter: 'all' });
-                          }}
-                        >
-                          {lbl}
-                        </button>
-                      ))}
-                      {isVip && !activeTournamentMatch && playableSongs.length >= 2 && (
-                        <button
-                          type="button"
-                          className="chip"
-                          onClick={() => void api.stageBattleStart({ count: 2, seconds: 15 })}
-                        >
-                          <i className="bi bi-dice-5-fill" /> Crowd Vote
-                        </button>
-                      )}
-                    </div>
-                    <label>
-                      <span>Genre</span>
-                      <select value={genreFilter} onChange={e => setGenreFilter(e.target.value)}>
-                        <option value="">All Genres</option>
-                        {filterOptions.genres.map(g => <option key={g} value={g}>{g}</option>)}
-                      </select>
-                    </label>
-                    <label>
-                      <span>Language</span>
-                      <select value={langFilter} onChange={e => setLangFilter(e.target.value)}>
-                        <option value="">All Languages</option>
-                        {filterOptions.langs.map(l => <option key={l} value={l}>{l}</option>)}
-                      </select>
-                    </label>
-                    <label>
-                      <span>Decade</span>
-                      <select value={decadeFilter} onChange={e => setDecadeFilter(e.target.value)}>
-                        <option value="">All Years</option>
-                        {filterOptions.decades.map(d => <option key={d} value={d}>{d}</option>)}
-                      </select>
-                    </label>
-                    <label>
-                      <span>Sort By</span>
-                      <select value={sortBy} onChange={e => setSortBy(e.target.value as 'title' | 'artist' | 'year' | 'newest')}>
-                        <option value="title">Title (A–Z)</option>
-                        <option value="artist">Artist (A–Z)</option>
-                        <option value="year">Year (Newest)</option>
-                        <option value="newest">Recently Added</option>
-                      </select>
-                    </label>
-                    {activeFilterCount > 0 && (
-                      <button
-                        type="button"
-                        className="btn small"
-                        style={{ gridColumn: '1 / -1', justifyContent: 'center' }}
-                        onClick={() => {
-                          setFilter('all');
-                          setGenreFilter('');
-                          setLangFilter('');
-                          setDecadeFilter('');
-                          setSortBy('title');
-                          setSmartListId(null);
-                          mirrorToTv({ filter: 'all' });
-                        }}
-                      >
-                        <i className="bi bi-x-circle" /> Clear all filters
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {(filter === 'solos' || filter === 'video') && (
-                  <div className="stage-phone-count-row muted small">
-                    <span><i className="bi bi-phone" /> {filter === 'solos' ? 'Solo' : 'Video'} filter applies on your phone only — the TV still shows all songs</span>
-                  </div>
-                )}
-                <div className="stage-phone-count-row muted small">
-                  <span>
-                    Showing <strong>{Math.min(visibleCount, playableSongs.length).toLocaleString()}</strong> of{' '}
-                    <strong>{playableSongs.length.toLocaleString()}</strong> songs
-                    {playableSongs.length !== allPlayableSongs.length ? ` (${allPlayableSongs.length.toLocaleString()} total)` : ''}
-                  </span>
-                  {playableSongs.length > visibleCount && (
-                    <button
-                      type="button"
-                      className="link-btn"
-                      onClick={() => setVisibleCount(playableSongs.length)}
-                    >
-                      Show all
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="stage-phone-song-list">
-                {playableSongs.length === 0 ? (
-                  <div className="notice" style={{ textAlign: 'center', marginTop: 12 }}>
-                    No songs match those filters.
-                    {(query || activeFilterCount > 0) && (
-                      <div style={{ marginTop: 8 }}>
-                        <button
-                          type="button"
-                          className="btn small"
-                          onClick={() => {
-                            setQuery('');
-                            setFilter('all');
-                            setGenreFilter('');
-                            setLangFilter('');
-                            setDecadeFilter('');
-                            setSortBy('title');
-                            setSmartListId(null);
-                            mirrorToTv({ query: '', filter: 'all' });
-                          }}
-                        >
-                          Reset search &amp; filters
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <>
-                    {playableSongs.slice(0, visibleCount).map(s => {
-                      const active = focusedSong?.id === s.id;
-                      const cov = s.hasCover ? mediaUrl(s.id, 'cover') : null;
-                      return (
-                        <div
-                          key={s.id}
-                          className={`stage-phone-song-row${active ? ' active' : ''}`}
-                          onClick={() => mirrorToTv({ songId: s.id })}
-                        >
-                          {cov ? (
-                            <img src={cov} alt="" className="stage-phone-song-thumb" loading="lazy" />
-                          ) : (
-                            <span className="stage-phone-song-thumb ph"><i className="bi bi-music-note" /></span>
-                          )}
-                          <span className="grow">
-                            <strong>{s.selectTitle}</strong>
-                            <span className="muted small">{s.artist}{s.year ? ` · ${s.year}` : ''}</span>
-                          </span>
-                          {s.duetAvailable && <span className="badge duet">DUET</span>}
-                          {active && <span className="stage-on-tv-tag">ON TV</span>}
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            title="Add to UQ Queue"
-                            onClick={e => { e.stopPropagation(); void addToUqQueue(s); }}
-                          >
-                            <i className="bi bi-plus-circle" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                    {playableSongs.length > visibleCount && (
-                      <div className="stage-phone-more-bar">
-                        <button
-                          type="button"
-                          className="btn small"
-                          onClick={() => setVisibleCount(v => v + 150)}
-                        >
-                          Load +150 more ({(playableSongs.length - visibleCount).toLocaleString()} left)
-                        </button>
-                        <button
-                          type="button"
-                          className="btn small primary"
-                          onClick={() => setVisibleCount(playableSongs.length)}
-                        >
-                          Show all {playableSongs.length.toLocaleString()}
-                        </button>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            </>
-          )}
-
-          {focusedSong && browseTab === 'browse' && (
-            <div className="stage-phone-launch-bar">
-              {!activeTournamentMatch && (
-                <>
-                  {stage.players.length > 1 && stage.mode !== 'karaoke' && (
-                    <div className="stage-format-toggle compact" role="group" aria-label="Solo or Duet">
-                      <button
-                        type="button"
-                        className={playFormat === 'solo' ? 'active' : ''}
-                        onClick={() => setPlayFormat('solo')}
-                      >
-                        <i className="bi bi-person-fill" /> Solo
-                      </button>
-                      <button
-                        type="button"
-                        className={playFormat === 'duet' ? 'active' : ''}
-                        onClick={() => setPlayFormat('duet')}
-                      >
-                        {isVersusMode
-                          ? <><i className="bi bi-lightning-charge-fill" /> 1v1 Head-to-Head</>
-                          : <><i className="bi bi-people-fill" /> {focusedSong.duetAvailable ? 'Duet (P1/P2)' : '2 Players'}</>}
-                      </button>
-                    </div>
-                  )}
-                  <div className="stage-phone-launch-singers">
-                    <label>
-                      <span>{playFormat === 'duet' && stage.players.length > 1 ? (isVersusMode ? 'Player 1' : 'Singer 1 (P1)') : 'Singer'}</span>
-                      <select value={singer1Id} onChange={e => setSinger1Id(e.target.value)}>
-                        {singerPool.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                      </select>
-                    </label>
-                    {playFormat === 'duet' && stage.players.length > 1 && (
-                      <label>
-                        <span>{isVersusMode ? 'Player 2 (VS)' : 'Singer 2 (P2)'}</span>
-                        <select value={singer2Id} onChange={e => setSinger2Id(e.target.value)}>
-                          {singerPool.filter(p => p.id !== singer1Id).map(p => (
-                            <option key={p.id} value={p.id}>{p.name}</option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                  </div>
-                </>
-              )}
-              <button
-                type="button"
-                className="stage-big-btn"
-                style={{ width: '100%', justifyContent: 'center' }}
-                onClick={() => launchSelectedSong()}
-              >
-                <i className="bi bi-mic-fill" />{' '}
-                {activeTournamentMatch
-                  ? `Duel on “${focusedSong.selectTitle}”!`
-                  : playFormat === 'duet' && stage.players.length > 1
-                    ? `${isVersusMode ? 'Start 1v1' : focusedSong.duetAvailable ? 'Sing Duet' : 'Sing Together'}: “${focusedSong.selectTitle}”`
-                    : `Sing Solo: “${focusedSong.selectTitle}”`}
-              </button>
-            </div>
-          )}
-        </main>
-      ) : stage?.phase === 'countdown' || stage?.phase === 'singing' ? (
-        /* LIVE SINGING / AUDIENCE PHONE SCREEN */
-        <main className="stage-phone-body">
-          {/* Alert slot: fixed height so surprise/turn banners never shift the layout */}
-          <div className="stage-phone-alert-slot">
-            {stage.activeMiniGame === 'pass-the-mic' && liveTel?.passToName && (
-              <div className={`stage-phone-match-pill ${liveTel.passToPlayerId === me.id ? 'hot' : ''}`} style={{ textAlign: 'center' }}>
-                {liveTel.passToPlayerId === me.id
-                  ? '🔥 PASS THE MIC — YOUR TURN! SING NOW!'
-                  : `🔥 Pass the Mic · Singing now: ${liveTel.passToName}`}
-              </div>
-            )}
-            {phoneSurprise && (
-              <div className={`stage-phone-surprise ${phoneSurprise.kind}`}>
-                {phoneSurprise.kind === 'golden-rush' && <>🪙 <strong>GOLDEN RUSH!</strong> Points pay double — sing!</>}
-                {phoneSurprise.kind === 'lyrics-vanish' && <>👻 <strong>LYRICS VANISHED!</strong> Sing from memory</>}
-                {phoneSurprise.kind === 'blind' && <>🙈 <strong>BLIND BARS!</strong> Trust your ears</>}
-                {phoneSurprise.kind === 'speedup' && <>⚡ <strong>SPEED-UP!</strong> Keep up!</>}
-              </div>
-            )}
-            {liveTel?.blindBars && (
-              <div className="stage-phone-match-pill" style={{ textAlign: 'center' }}>
-                🙈 BLIND BARS ACTIVE — Pitch guides hidden on TV!
-              </div>
-            )}
-          </div>
-
-          {/* On-stage hero: one big primary mic that fills & bounces with YOUR voice,
-              small pitch note under it — works for phone and USB singers alike */}
-          {amSinging && (() => {
-            const rawVol = amSingingWithPhone ? pitch.rms : (myLive?.vol ?? 0);
-            const vol = Math.max(0, Math.min(1, rawVol * 4.2));
-            const streak = myLive?.streak ?? 0;
-            return (
-              <div className={`stage-vox-hero${streak >= 3 ? ' on-fire' : ''}${micMuted && amSingingWithPhone ? ' muted' : ''}`}>
-                <div
-                  className="stage-vox-micwrap xl"
-                  style={{ '--vol': vol, '--bob': `${(vol * 10).toFixed(1)}px` } as React.CSSProperties}
-                >
-                  <div className="stage-vox-fill" />
-                  <i className="bi bi-mic-fill" />
-                </div>
-                <div className="stage-vox-note">
-                  {amSingingWithPhone ? (micMuted ? 'MUTED' : midiToNoteName(pitch.midi)) : 'ON STAGE'}
-                </div>
-                <div className="stage-vox-flag">
-                  {fireToast ? (
-                    <div className="stage-vox-toast" role="status" aria-live="polite">{fireToast}</div>
-                  ) : streak >= 3 ? (
-                    <div className="stage-vox-streak">🔥×{streak}</div>
-                  ) : null}
-                </div>
-              </div>
-            );
-          })()}
-
-          {amSingingWithPhone && (
-            <div className="stage-vox-controls">
-              <div className="stage-mic-bar lg">
-                <div style={{ width: `${micMuted ? 0 : Math.min(100, Math.round(pitch.rms * 420))}%` }} />
-              </div>
-
-              {/* Live Flat / On-Pitch / Sharp accuracy guide */}
-              {!micMuted && pitchDelta !== null && (
-                <div className="stage-pitch-guide">
-                  <span>♭ Flat</span>
-                  <strong className={Math.abs(pitchDelta) <= 1 ? 'on-pitch' : ''}>
-                    {Math.abs(pitchDelta) <= 1 ? '✓ ON PITCH!' : pitchDelta < 0 ? '↑ Sing Higher' : '↓ Sing Lower'}
-                  </strong>
-                  <span>♯ Sharp</span>
-                </div>
-              )}
-
-              <div className="actions" style={{ justifyContent: 'center', margin: '10px 0 0', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className={`btn small${micMuted ? ' danger' : ''}`}
-                  onClick={() => setMicMuted(v => !v)}
-                >
-                  <i className={`bi ${micMuted ? 'bi-mic-mute-fill' : 'bi-mic-fill'}`} />
-                  {micMuted ? 'Unmute Mic' : 'Mute Mic'}
-                </button>
-                <button type="button" className="btn small" onClick={() => setShowMicTweaks(v => !v)}>
-                  <i className="bi bi-sliders" /> Boost ({micGain.toFixed(1)}×)
-                </button>
-                {!micStreaming && (
-                  <button type="button" className="btn small primary" onClick={() => void startPhoneMic(true)}>
-                    Enable Mic
-                  </button>
-                )}
-              </div>
-
-              {showMicTweaks && (
-                <div className="stage-mic-tweaks" style={{ marginTop: 10 }}>
-                  <label className="field">
-                    <span>Mic Boost ({micGain.toFixed(1)}×)</span>
-                    <input type="range" min={0.5} max={3.5} step={0.1} value={micGain} onChange={e => setMicGain(Number(e.target.value))} />
-                  </label>
-                  <label className="field">
-                    <span>Sensitivity Gate ({Math.round(micGate * 1000)})</span>
-                    <input type="range" min={0.004} max={0.04} step={0.002} value={micGate} onChange={e => setMicGate(Number(e.target.value))} />
-                  </label>
-                </div>
-              )}
-              {micErr && <div className="notice error" style={{ marginTop: 8 }}>{micErr}</div>}
-            </div>
-          )}
-
-          {liveTel?.lyric && (
-            <div className="stage-phone-lyric-card">
-              <div className="muted small">NOW SINGING</div>
-              {liveTel.lyricWords?.length ? (
-                <div className="stage-phone-lyric-line">
-                  {liveTel.lyricWords.map((w, i) => {
-                    const sung = liveTel.posS > w.e + 0.05;
-                    const singing = !sung && liveTel.posS >= w.s - 0.05;
-                    return (
-                      <span key={i} className={`plw${sung ? ' sung' : singing ? ' singing' : ''}`}>{w.t}</span>
-                    );
-                  })}
-                </div>
-              ) : (
-                <strong>{liveTel.lyric}</strong>
-              )}
-              {liveTel.lyricStart != null && liveTel.lyricEnd != null && liveTel.lyricEnd > liveTel.lyricStart && (
-                <div className="stage-phone-lyric-progress">
-                  <div style={{ width: `${Math.round(Math.max(0, Math.min(1, (liveTel.posS - liveTel.lyricStart) / (liveTel.lyricEnd - liveTel.lyricStart))) * 100)}%` }} />
-                </div>
-              )}
-            </div>
-          )}
-
-          {liveTel && liveTel.scores.length > 0 && (
-            <div className="stage-phone-scores">
-              {liveTel.scores.map(sc => (
-                <div key={sc.playerId} className={`stage-phone-score-row${sc.hitting ? ' hitting' : ''}`}
-                  style={{ '--acc': `${Math.max(2, Math.min(100, sc.accuracy ?? 0))}%` } as React.CSSProperties}>
-                  <strong>{sc.name}</strong>
-                  <span className="muted small">{sc.accuracy}%{sc.streak >= 2 ? ` · 🔥${sc.streak}` : ''}</span>
-                  <span className="stage-phone-pts">{sc.total.toLocaleString()}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Audience Emoji Reactions */}
-          <div className="settings-card">
-            <h4 className="settings-card-title"><i className="bi bi-emoji-smile" /> Cheer on the TV</h4>
-            <div className="stage-react-grid">
-              {REACTIONS.map(emoji => (
-                <button
-                  key={emoji}
-                  type="button"
-                  className="stage-react-btn"
-                  onClick={() => getSocket().emit('stage:react', { emoji, from: me.name })}
-                >
-                  {emoji}
-                </button>
-              ))}
-            </div>
-            {stage.settings?.cheerEnabled !== false && (
-              <div className="stage-cheer-controls">
-                <button
-                  type="button"
-                  className={`stage-cheer-btn${cheerShakeOn ? ' active' : ''}`}
-                  onClick={() => void enableShake()}
-                >
-                  <i className="bi bi-phone" /> {cheerShakeOn ? 'Shake your phone!' : 'Enable shake'}
-                </button>
-                <button
-                  type="button"
-                  className="stage-cheer-btn stage-clap-btn"
-                  onPointerDown={clapDown}
-                  onPointerUp={clapUp}
-                  onPointerCancel={clapUp}
-                  onPointerLeave={clapUp}
-                  onContextMenu={e => e.preventDefault()}
-                  style={{ '--charge': `${clapCharge}%` } as React.CSSProperties}
-                >
-                  👏 {clapCharge > 0 ? `${Math.round(clapCharge)}%` : 'Hold to charge'}
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Crowd Games: call the result before the song gets going */}
-          {!amSinging && stage.predictions && (stage.phase === 'countdown' || stage.phase === 'singing') && (() => {
-            const pr = stage.predictions;
-            const mine = pr.picks.find(p => p.voterId === me.id)?.pick ?? null;
-            const open = Date.now() < pr.locksAt;
-            const options = pr.kind === 'winner'
-              ? stage.activeSingers.map(s => ({ id: s.playerId, label: s.name, color: s.color }))
-              : [
-                  { id: 'over', label: `Over ${pr.line.toLocaleString()}`, color: '#22c55e' },
-                  { id: 'under', label: `Under ${pr.line.toLocaleString()}`, color: '#f43f5e' },
-                ];
-            return (
-              <div className="settings-card stage-predict-card">
-                <h4 className="settings-card-title">
-                  🔮 {pr.kind === 'winner' ? 'Who wins this one?' : `Will ${stage.activeSingers[0]?.name ?? 'they'} beat ${pr.line.toLocaleString()}?`}{' '}
-                  <span className="muted small">{open ? `${pr.picks.length} in` : 'locked'}</span>
-                </h4>
-                <div className="stage-predict-grid">
-                  {options.map(o => (
-                    <button
-                      key={o.id}
-                      type="button"
-                      className={`stage-predict-btn${mine === o.id ? ' picked' : ''}`}
-                      style={{ '--pcol': o.color } as React.CSSProperties}
-                      disabled={!open}
-                      onClick={() => getSocket().emit('stage:predict', { playerId: me.id, name: me.name, pick: o.id })}
-                    >
-                      {o.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* Late-join seat toggle — mid-song, audience can flag "seat me next" */}
-          {!amSinging && me?.role === 'audience' && (stage.phase === 'countdown' || stage.phase === 'singing') && (
-            <div className="settings-card" style={{ textAlign: 'center' }}>
-              <h4 className="settings-card-title">👀 Watching from the Audience</h4>
-              {wantSeat ? (
-                <>
-                  <p className="muted small" style={{ margin: '0 0 10px' }}>
-                    ⏳ Seat reserved — you\u2019ll be pulled up as a player when this song ends.
-                  </p>
-                  <button type="button" className="btn small" onClick={() => setWantSeat(false)}>
-                    Stay in Audience
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="stage-big-btn"
-                  style={{ width: '100%', justifyContent: 'center' }}
-                  onClick={() => setWantSeat(true)}
-                >
-                  <i className="bi bi-arrow-up-circle-fill" /> Seat Me After This Song
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Late-join watch & guess — once real predictions lock (or none ran),
-              audience members guess the final score band; resolved at results */}
-          {!amSinging && me?.role === 'audience' && stage.phase === 'singing' && stage.playingSongId
-            && (!stage.predictions || Date.now() >= stage.predictions.locksAt) && (() => {
-            const bands = ['Under 3k', '3k – 6k', '6k – 8k', '8k +'];
-            const mine = scoreGuess?.songId === stage.playingSongId ? scoreGuess.band : -1;
-            return (
-              <div className="settings-card stage-predict-card">
-                <h4 className="settings-card-title">🎯 Guess the final score</h4>
-                <div className="stage-predict-grid">
-                  {bands.map((b, i) => (
-                    <button
-                      key={b}
-                      type="button"
-                      className={`stage-predict-btn${mine === i ? ' picked' : ''}`}
-                      onClick={() => setScoreGuess({ songId: stage.playingSongId!, band: i })}
-                    >
-                      {b}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* Crowd Games: vote which surprise Tony drops next */}
-          {!amSinging && stage.phase === 'singing' && stage.settings.surprisesEnabled && stage.settings.crowdGamesEnabled !== false && !stage.activeMiniGame && (stage.surprisesLeft ?? 0) > 0 && (() => {
-            const votes = stage.surpriseVotes ?? {};
-            const mine = votes[me.id];
-            const opts = [
-              ['golden-rush', '🪙', 'Golden Rush'],
-              ['lyrics-vanish', '👻', 'Lyrics Vanish'],
-              ['blind', '🙈', 'Blind Bars'],
-              ['speedup', '⚡', 'Speed-Up'],
-            ] as const;
-            return (
-              <div className="settings-card stage-twist-card">
-                <h4 className="settings-card-title">🎲 Pick Tony&apos;s next surprise</h4>
-                <div className="stage-twist-grid">
-                  {opts.map(([k, icon, label]) => {
-                    const n = Object.values(votes).filter(v => v === k).length;
-                    return (
-                      <button
-                        key={k}
-                        type="button"
-                        className={`stage-twist-btn${mine === k ? ' picked' : ''}`}
-                        onClick={() => getSocket().emit('stage:surprise-vote', { playerId: me.id, kind: k })}
-                      >
-                        <span>{icon}</span>
-                        <strong>{label}</strong>
-                        <small>{n} vote{n === 1 ? '' : 's'}</small>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* Optional Live Audience Party Twists (Secret Sabotage) for non-singers */}
-          {!amSinging && stage.phase === 'singing' && stage.settings.audienceTwistsEnabled && (() => {
-            const cdLeft = Math.max(0, Math.ceil((twistCooldownUntil - Date.now()) / 1000));
-            const fireTwist = (kind: 'blind' | 'speedup' | 'hype') => {
-              if (cdLeft > 0) return;
-              getSocket().emit('stage:twist', { kind, from: me.name });
-              setTwistCooldownUntil(Date.now() + 22_000);
-            };
-            return (
-              <div className="settings-card stage-twist-card">
-                <h4 className="settings-card-title">
-                  😈 Audience Party Twists {cdLeft > 0 ? <span className="muted small">({cdLeft}s cooldown)</span> : null}
-                </h4>
-                <div className="stage-twist-grid">
-                  <button type="button" className="stage-twist-btn" disabled={cdLeft > 0} onClick={() => fireTwist('blind')}>
-                    <span>🙈</span>
-                    <strong>Blind Bars</strong>
-                    <small>10s no guides</small>
-                  </button>
-                  <button type="button" className="stage-twist-btn" disabled={cdLeft > 0} onClick={() => fireTwist('speedup')}>
-                    <span>⚡</span>
-                    <strong>Speed-Up</strong>
-                    <small>10s 1.18× tempo</small>
-                  </button>
-                  <button type="button" className="stage-twist-btn" disabled={cdLeft > 0} onClick={() => fireTwist('hype')}>
-                    <span>🎉</span>
-                    <strong>Confetti Hype</strong>
-                    <small>Crowd shower</small>
-                  </button>
-                </div>
-              </div>
-            );
-          })()}
-
-          {isVip && (
-            <div className="settings-card">
-              <h4 className="settings-card-title">👑 VIP Playback</h4>
-              <div className="actions" style={{ margin: 0 }}>
-                <button
-                  type="button"
-                  className="btn small"
-                  onClick={() => getSocket().emit('stage:control', { action: stage.paused ? 'resume' : 'pause' })}
-                >
-                  <i className={`bi ${stage.paused ? 'bi-play-fill' : 'bi-pause-fill'}`} />
-                  {stage.paused ? 'Resume' : 'Pause'}
-                </button>
-                <button
-                  type="button"
-                  className="btn small"
-                  onClick={() => getSocket().emit('stage:control', { action: 'restart' })}
-                >
-                  <i className="bi bi-arrow-counterclockwise" /> Restart
-                </button>
-                <button
-                  type="button"
-                  className="btn small danger"
-                  onClick={() => getSocket().emit('stage:control', { action: 'skip' })}
-                >
-                  <i className="bi bi-skip-forward-fill" /> Finish
-                </button>
-              </div>
-            </div>
-          )}
-        </main>
-      ) : stage?.phase === 'awards' && stage.awards ? (() => {
-        /* END-OF-NIGHT PARTY AWARDS CONTROLLER */
-        const aw = stage.awards;
-        const cur = aw.awards[aw.index];
-        return (
-          <main className="stage-phone-body" style={{ textAlign: 'center' }}>
-            <div className="settings-card">
-              <div className="stage-eyebrow">🏆 PARTY AWARDS CEREMONY</div>
-              {!aw.finished && cur ? (
-                <>
-                  <div style={{ fontSize: '3rem', margin: '8px 0 4px' }}>{cur.icon}</div>
-                  <h2 style={{ margin: '0 0 4px' }}>{cur.title}</h2>
-                  <p className="muted small" style={{ margin: '0 0 12px' }}>{cur.subtitle}</p>
-                  <div className="stage-phone-match-pill win">
-                    Winner: <strong>{cur.winnerName}</strong> · {cur.statLabel}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <h2 style={{ margin: '6px 0' }}>🎉 What a Night!</h2>
-                  <p className="muted small">{aw.totalSongs} songs sung · Check out tonight&apos;s Hall of Fame on the TV!</p>
-                </>
-              )}
-              {aw.finished && (
-                <button
-                  type="button"
-                  className="btn small"
-                  style={{ marginTop: 10 }}
-                  onClick={() => void openShareCard()}
-                >
-                  <i className="bi bi-share-fill" /> Share the night card
-                </button>
-              )}
-            </div>
-            {isVip ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {!aw.finished ? (
-                  <button
-                    type="button"
-                    className="stage-big-btn gold"
-                    style={{ width: '100%', justifyContent: 'center' }}
-                    onClick={() => void api.stageAwardsNext()}
-                  >
-                    <i className="bi bi-arrow-right-circle-fill" />{' '}
-                    {aw.index + 1 >= aw.awards.length ? 'Show Full Recap →' : 'Next Award →'}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="stage-big-btn"
-                    style={{ width: '100%', justifyContent: 'center' }}
-                    onClick={() => void api.stageReset(true)}
-                  >
-                    <i className="bi bi-arrow-repeat" /> Start Fresh Party Night
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ width: '100%', justifyContent: 'center' }}
-                  onClick={() => void api.stagePhase('select')}
-                >
-                  Back to Song Select
-                </button>
-              </div>
-            ) : (
-              <div className="notice">Eyes on the TV for Tony Treble&apos;s Party Awards!</div>
-            )}
-          </main>
-        );
-      })() : stage?.phase === 'uqlive' ? (
-        /* UQ LIVE! GAME SHOW CONTROLLER */
-        <StageUqLivePhone stage={stage} me={me} myId={myId} />
-      ) : (
-        /* RESULTS CONTROLLER */
-        <main className="stage-phone-body">
-          {stage?.results && (
-            <div className="settings-card" style={{ textAlign: 'center' }}>
-              <div className="stage-eyebrow">RESULTS</div>
-              <h3 style={{ margin: '4px 0 2px' }}>{stage.results.title}</h3>
-              <p className="muted small" style={{ margin: '0 0 12px' }}>{stage.results.artist}</p>
-              {stage.results.recordBroken && (
-                <div className="stage-phone-match-pill win" style={{ marginBottom: 10 }}>
-                  🎉 NEW ALL-TIME STAGE RECORD!
-                </div>
-              )}
-              {stage.results.prediction && (() => {
-                const pred = stage.results.prediction;
-                const calledIt = pred.winners.some(w => w.voterId === me?.id);
-                return (
-                  <div className={`stage-phone-match-pill${calledIt ? ' win' : ''}`} style={{ marginBottom: 10 }}>
-                    🔮 {calledIt ? 'You called it! ' : ''}{pred.outcomeLabel} · {pred.winners.length}/{pred.total} called it
-                  </div>
-                );
-              })()}
-              {stage.results.tournamentChampionName ? (
-                <div className="stage-phone-match-pill win" style={{ marginBottom: 10 }}>
-                  👑 {stage.results.tournamentChampionName} WINS THE TOURNAMENT!
-                </div>
-              ) : stage.results.tournamentWinnerName ? (
-                <div className="stage-phone-match-pill hot" style={{ marginBottom: 10 }}>
-                  🏆 {stage.results.tournamentWinnerName} advances!
-                </div>
-              ) : null}
-              <button
-                type="button"
-                className="btn small"
-                style={{ marginBottom: 10 }}
-                onClick={() => {
-                  const r = stage.results!;
-                  const ranked = [...r.entries].sort((a, b) => b.total - a.total);
-                  const rank = ranked.findIndex(e => e.playerId === me?.id) + 1;
-                  const mine = ranked[rank - 1];
-                  const text = `🎤 UQ Stage: ${r.title} — ${r.artist}\n` +
-                    (mine ? `I scored ${mine.total.toLocaleString()} pts (${mine.accuracy}%, best streak ${mine.maxStreak}×)${mine.rating ? ` — ${mine.rating}` : ''}!` : 'Come play!');
-                  const shareText = () => {
-                    if (navigator.share) void navigator.share({ title: 'UQ Stage', text }).catch(() => {});
-                    else {
-                      void navigator.clipboard?.writeText(text);
-                      setQueuedNotice('Score copied — paste it anywhere!');
-                      window.setTimeout(() => setQueuedNotice(''), 2500);
-                    }
-                  };
-                  if (mine) {
-                    void buildShareCardBlob({
-                      name: mine.name,
-                      avatar: me?.avatar,
-                      score: mine.total,
-                      accuracy: mine.accuracy,
-                      streak: mine.maxStreak,
-                      rating: mine.rating ?? '',
-                      rank,
-                      of: ranked.length,
-                      song: r.title,
-                      artist: r.artist,
-                      title: equippedUnlock(quest, 'title')?.name,
-                      bg: quest.equipped.background,
-                    }).then(blob => {
-                      const file = blob ? new File([blob], 'uq-stage-score.png', { type: 'image/png' }) : null;
-                      if (file && navigator.canShare?.({ files: [file] })) {
-                        void navigator.share({ title: 'UQ Stage', text, files: [file] }).catch(() => {});
-                      } else if (blob) {
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = 'uq-stage-score.png';
-                        a.click();
-                        window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-                        setQueuedNotice('Score card saved to your photos!');
-                        window.setTimeout(() => setQueuedNotice(''), 2500);
-                      } else {
-                        shareText();
-                      }
-                    }).catch(shareText);
-                  } else {
-                    shareText();
-                  }
-                }}
-              >
-                <i className="bi bi-share-fill" /> Share my score
-              </button>
-              <button
-                type="button"
-                className="btn small"
-                style={{ marginBottom: 10, marginLeft: 8 }}
-                onClick={() => void openShareCard()}
-              >
-                <i className="bi bi-images" /> Night recap card
-              </button>
-              <div className="stage-phone-scores">
-                {[...stage.results.entries].sort((a, b) => b.total - a.total).map(e => (
-                  <div key={e.playerId}>
-                    <div className="stage-phone-score-row">
-                      <strong>{e.name}</strong>
-                      <span className="badge owned">{e.rating}</span>
-                      <span className="stage-phone-pts">{e.total.toLocaleString()}</span>
-                    </div>
-                    {(e.mission || (e.bonus ?? 0) > 0) && (
-                      <div className={`stage-mission-reveal sm${e.mission?.done ? ' done' : e.mission ? ' failed' : ''}`}>
-                        {e.mission && <span>🤫 {e.mission.text} {e.mission.done ? '✅' : '❌'}</span>}
-                        {(e.bonus ?? 0) > 0 && <strong>+{(e.bonus ?? 0).toLocaleString()} pts</strong>}
-                      </div>
-                    )}
-                    {e.playerId === me?.id && e.worstLines && e.worstLines.length > 0 && (
-                      <div className="stage-worstlines">
-                        <div className="stage-worstlines-title"><i className="bi bi-bandaid" /> Where you lost it</div>
-                        {e.worstLines.map((w, i) => (
-                          <div key={i} className="stage-worstline">
-                            <span className="stage-worstline-time">{Math.floor(w.startS / 60)}:{String(Math.floor(w.startS % 60)).padStart(2, '0')}</span>
-                            <span className="stage-worstline-text">“{w.text.length > 44 ? w.text.slice(0, 44) + '…' : w.text}”</span>
-                            <span className="stage-worstline-acc">{Math.round(w.accuracy)}%</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {isVip ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {stage?.tournament ? (
-                <button
-                  type="button"
-                  className="stage-big-btn gold"
-                  style={{ width: '100%', justifyContent: 'center' }}
-                  onClick={() => void api.stagePhase('bracket')}
-                >
-                  <i className="bi bi-trophy-fill" />{' '}
-                  {stage.tournament.champion ? 'See Champion Podium' : 'Back to Bracket →'}
-                </button>
-              ) : (
-                <>
-                  {playQueueButton()}
-                  {stage?.mode === 'battle' && playableSongs.length >= 2 && (
-                    <button
-                      type="button"
-                      className="stage-big-btn"
-                      style={{ width: '100%', justifyContent: 'center' }}
-                      onClick={() => void api.stageBattleStart({ count: 2, seconds: 15 })}
-                    >
-                      <i className="bi bi-dice-5-fill" /> Next Song Vote Battle
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className={stage?.mode === 'battle' ? 'btn' : 'stage-big-btn'}
-                    style={{ width: '100%', justifyContent: 'center' }}
-                    onClick={() => { setBrowseTab('browse'); void api.stagePhase('select'); }}
-                  >
-                    <i className="bi bi-collection-play-fill" /> Browse More Songs
-                  </button>
-                  {stage?.results?.songId && (
-                    <button
-                      type="button"
-                      className="btn"
-                      style={{ width: '100%', justifyContent: 'center' }}
-                      onClick={() => void api.stageStart({ songId: stage.results!.songId, singers: stage.activeSingers })}
-                    >
-                      <i className="bi bi-arrow-repeat" /> Sing Again
-                    </button>
-                  )}
-                </>
-              )}
-              {stage?.settings.partyAwardsEnabled && (stage.sessionSongCount ?? 0) > 0 && (
-                <button
-                  type="button"
-                  className="stage-big-btn gold"
-                  style={{ width: '100%', justifyContent: 'center' }}
-                  onClick={() => void api.stageAwardsStart()}
-                >
-                  <i className="bi bi-trophy-fill" /> End Night &amp; Party Awards
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn"
-                style={{ width: '100%', justifyContent: 'center' }}
-                onClick={() => void api.stagePhase('mode-select')}
-              >
-                Switch Game Mode
-              </button>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <button
-                type="button"
-                className="stage-big-btn"
-                style={{ width: '100%', justifyContent: 'center' }}
-                onClick={() => { setBrowseTab('browse'); setResultsBrowse(true); }}
-              >
-                <i className="bi bi-collection-play-fill" /> Browse More Songs
-              </button>
-              <button
-                type="button"
-                className="btn"
-                style={{ width: '100%', justifyContent: 'center' }}
-                onClick={() => { setBrowseTab('queue'); setResultsBrowse(true); }}
-              >
-                <i className="bi bi-music-note-list" /> UQ Queue ({queueItems.length})
-              </button>
-              <div className="notice" style={{ textAlign: 'center' }}>
-                Waiting for the <strong>👑 VIP</strong> to continue…
-              </div>
-            </div>
-          )}
-        </main>
-      )}
+      <Suspense fallback={null}>
+        <StageScreens ctx={phoneCtx} />
+      </Suspense>
       {/* Quest bar — sits above the player bar; hidden during countdown & results.
           Collapsed: today's mission line (or a generic label), XP/level chip,
           a claim dot, tap or swipe-up opens the quest sheet. */}
@@ -4126,93 +1881,3 @@ function AvatarDrawModal({ color, onDone, onClose }: { color: string; onDone: (u
 }
 
 /** Release-year guess: slide to a year, lock it in — closer earns more points. */
-function YearGuess({ songs, onGuess }: { songs: Song[]; onGuess: (year: string) => void }) {
-  const { min, max } = useMemo(() => {
-    const cur = new Date().getFullYear();
-    const ys = songs
-      .map(s => parseInt(s.year || '', 10))
-      .filter(y => Number.isFinite(y) && y >= 1900 && y <= cur + 1);
-    if (!ys.length) return { min: 1955, max: cur };
-    return { min: Math.floor(Math.min(...ys) / 5) * 5, max: Math.ceil(Math.max(...ys) / 5) * 5 };
-  }, [songs]);
-  const [year, setYear] = useState(() => Math.round((min + max) / 2));
-  const [touched, setTouched] = useState(false);
-  return (
-    <div className="stage-year-guess">
-      <div className={`stage-year-num${touched ? '' : ' hint'}`}>{year}</div>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        value={year}
-        onChange={e => { setYear(Number(e.target.value)); setTouched(true); }}
-        aria-label="Pick a release year"
-      />
-      <div className="stage-year-bounds"><span>{min}</span><span>{max}</span></div>
-      <button type="button" className="stage-big-btn" onClick={() => onGuess(String(year))}>
-        <i className="bi bi-lock-fill" /> Lock in {year}
-      </button>
-      <div className="muted small" style={{ textAlign: 'center' }}>Closer = more points!</div>
-    </div>
-  );
-}
-
-function SpotleGuess({ songs, onGuess }: { songs: Song[]; onGuess: (guess: string) => void }) {
-  const [text, setText] = useState('');
-  const artists = useMemo(
-    () => [...new Set(songs.map(s => s.artist.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
-    [songs],
-  );
-  // artist -> a cover we can show next to their name
-  const artFor = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const s of songs) {
-      const a = s.artist.trim();
-      if (a && s.hasCover && !m.has(a.toLowerCase())) m.set(a.toLowerCase(), mediaUrl(s.id, 'cover'));
-    }
-    return m;
-  }, [songs]);
-  const term = text.trim().toLowerCase();
-  const matches = useMemo(() => {
-    if (!term) return [];
-    const starts = artists.filter(a => a.toLowerCase().startsWith(term));
-    const inside = artists.filter(a => !a.toLowerCase().startsWith(term) && a.toLowerCase().includes(term));
-    return [...starts, ...inside].slice(0, 6);
-  }, [artists, term]);
-  const exact = matches.some(a => a.toLowerCase() === term);
-  return (
-    <form
-      className="stage-spotle-guess"
-      onSubmit={e => {
-        e.preventDefault();
-        if (text.trim()) onGuess(text.trim());
-      }}
-    >
-      <input
-        value={text}
-        onChange={e => setText(e.target.value)}
-        placeholder="Type an artist…"
-        aria-label="Your artist guess"
-        autoComplete="off"
-        autoCapitalize="words"
-        enterKeyHint="send"
-      />
-      {matches.length > 0 && !exact && (
-        <div className="stage-spotle-suggest" role="listbox">
-          {matches.map(a => {
-            const art = artFor.get(a.toLowerCase());
-            return (
-              <button type="button" role="option" aria-selected={false} key={a} onClick={() => setText(a)}>
-                {art ? <img src={art} alt="" className="stage-spotle-art" /> : <span className="stage-spotle-art ph"><i className="bi bi-person" /></span>}
-                {a}
-              </button>
-            );
-          })}
-        </div>
-      )}
-      <button type="submit" className="stage-big-btn" disabled={!text.trim()}>
-        <i className="bi bi-lock-fill" /> Lock in guess
-      </button>
-    </form>
-  );
-}

@@ -23,7 +23,7 @@ import * as importer from './importer.js';
 import QRCode from 'qrcode';
 import type { StoreSong } from './usdb.js';
 import { getChart, getCountryChart, STORE_COUNTRIES } from './charts.js';
-import { checkUpdates, installUpdate, updateJob, REPO_URL } from './updates.js';
+import { checkUpdates, installUpdate, rollbackUpdate, rollbackInfo, updateJob, REPO_URL } from './updates.js';
 import { updateUltTags, setTxtBackupDir, timedLyrics, backupOriginal, type TimedLyrics } from './ult.js';
 import { decodeUlt } from './encoding.js';
 import { StageRoom, normArtist, type StageResultEntry } from './stage.js';
@@ -309,10 +309,14 @@ app.get('/api/me', (req, res) => {
 // ---------- self-update ----------
 app.get('/api/updates', async (req, res) => {
   const check = await checkUpdates(req.query.force === '1');
-  res.json({ ...check, repo: REPO_URL, job: updateJob() });
+  res.json({ ...check, repo: REPO_URL, job: updateJob(), rollback: rollbackInfo() });
 });
 app.post('/api/updates/install', requirePin, async (_req, res) => {
   const r = await installUpdate();
+  res.status(r.started || r.error === 'already-running' ? 200 : 500).json(r);
+});
+app.post('/api/updates/rollback', requirePin, async (_req, res) => {
+  const r = await rollbackUpdate();
   res.status(r.started || r.error === 'already-running' ? 200 : 500).json(r);
 });
 
@@ -5978,6 +5982,16 @@ app.post('/api/stage/career/frame', (req, res) => {
   const career = stageCareers.setAvatarFrame(name, frame);
   stageRoom.setPlayerAvatarFrame(name, career.avatarFrame);
   res.json({ career, badges: ALL_CAREER_BADGES, frames: ALL_AVATAR_FRAMES });
+});
+
+// "Forget me" — a guest clears their device data and asks the host to drop
+// their career + held song records. Careers are name-keyed, so anyone who
+// shared that display name is forgotten too.
+app.post('/api/stage/forget', (req, res) => {
+  const name = String(req.body?.name ?? '').trim();
+  if (!name) return res.status(400).json({ error: 'name required' });
+  const had = stageCareers.deleteCareer(name);
+  res.json({ ok: true, deleted: had });
 });
 
 app.get('/api/stage/records/:songId', (req, res) => {
