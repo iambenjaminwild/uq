@@ -228,6 +228,61 @@ async function ttsSlot<T>(fn: () => Promise<T>): Promise<T> {
 }
 const inflight = new Map<string, Promise<string | null>>();
 
+/* --- Persistent clip cache (IndexedDB) ---
+ * Every fetched line is kept on disk so a replay — even after a reload or
+ * restart — never costs another ElevenLabs call or a network round-trip.
+ * Keyed by the server's X-UQ-Key (voice + voice-settings + text hash), so a
+ * voice change regenerates cleanly instead of serving a stale voice. */
+const IDB_NAME = 'uq-tony-clips';
+const IDB_MAX = 400;
+let idbPromise: Promise<IDBDatabase | null> | null = null;
+function idb(): Promise<IDBDatabase | null> {
+  if (idbPromise) return idbPromise;
+  idbPromise = new Promise(resolve => {
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('clips');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch { resolve(null); }
+  });
+  return idbPromise;
+}
+async function idbGet(key: string): Promise<Blob | null> {
+  const db = await idb();
+  if (!db) return null;
+  return new Promise(resolve => {
+    try {
+      const r = db.transaction('clips', 'readonly').objectStore('clips').get(key);
+      r.onsuccess = () => resolve(r.result instanceof Blob ? r.result : null);
+      r.onerror = () => resolve(null);
+    } catch { resolve(null); }
+  });
+}
+async function idbPut(key: string, blob: Blob): Promise<void> {
+  const db = await idb();
+  if (!db) return;
+  try {
+    const store = db.transaction('clips', 'readwrite').objectStore('clips');
+    store.put(blob, key);
+    const count = store.count();
+    count.onsuccess = () => {
+      if (count.result > IDB_MAX) {
+        const cur = store.openKeyCursor();
+        let drop = count.result - IDB_MAX;
+        cur.onsuccess = () => {
+          if (cur.result && drop-- > 0) {
+            store.delete(cur.result.key);
+            cur.result.continue();
+          }
+        };
+      }
+    };
+  } catch { /* cache optional */ }
+}
+/** text → server hash once seen (X-UQ-Key), so IDB keys track voice changes */
+const serverKeys = new Map<string, string>();
+
 async function fetchElevenLabsAudio(text: string): Promise<string | null> {
   const key = text.trim().replace(/\s+/g, ' ');
   const cached = blobCache.get(key);
@@ -238,6 +293,13 @@ async function fetchElevenLabsAudio(text: string): Promise<string | null> {
 
   const p = ttsSlot(async () => {
     try {
+      const diskKey = serverKeys.get(key) ?? `t:${key}`;
+      const disk = await idbGet(diskKey);
+      if (disk) {
+        const url = URL.createObjectURL(disk);
+        blobCache.set(key, url);
+        return url;
+      }
       // Two attempts: results/awards bursts can hit transient 429s, and the
       // browser-voice fallback is jarring mid-show.
       let res: Response | null = null;
@@ -266,6 +328,9 @@ async function fetchElevenLabsAudio(text: string): Promise<string | null> {
       }
       const blob = await res.blob();
       if (blob.size < 200) return null;
+      const serverKey = res.headers.get('x-uq-key');
+      if (serverKey) serverKeys.set(key, serverKey);
+      void idbPut(serverKey ?? `t:${key}`, blob);
       const url = URL.createObjectURL(blob);
       // Keep client cache bounded
       if (blobCache.size > 60) {
@@ -290,6 +355,11 @@ export function clearNarratorCache() {
   elevenLabsUnavailableUntil = 0;
   for (const url of blobCache.values()) URL.revokeObjectURL(url);
   blobCache.clear();
+  serverKeys.clear();
+  void idb().then(db => {
+    if (!db) return;
+    try { db.transaction('clips', 'readwrite').objectStore('clips').clear(); } catch { /* ignore */ }
+  });
 }
 
 export function speakTony(

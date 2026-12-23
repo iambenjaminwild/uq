@@ -5541,6 +5541,38 @@ async function elevenLabsTTS(text: string, voiceId: string, apiKey: string): Pro
  * transparently. Lets the narrator speak common lines with no ElevenLabs key. */
 const TTS_BUNDLE_DIR = path.join(distDir, 'tony');
 
+/** ElevenLabs subscription credit usage, cached 60s so the settings page
+ *  doesn't hammer the API. Null when no key or the API is unreachable. */
+let creditsCache: { at: number; data: { used: number; limit: number; resetsAt: number | null } | null } = { at: 0, data: null };
+app.get('/api/stage/narrator-credits', async (_req, res) => {
+  const apiKey = getElevenLabsApiKey();
+  if (!apiKey) return res.json({ credits: null });
+  if (Date.now() - creditsCache.at < 60_000) return res.json({ credits: creditsCache.data });
+  try {
+    const r = await fetch('https://api.elevenlabs.io/v1/user/subscription', {
+      headers: { 'xi-api-key': apiKey },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!r.ok) {
+      creditsCache = { at: Date.now(), data: null };
+      return res.json({ credits: null });
+    }
+    const sub = (await r.json()) as { character_count?: number; character_limit?: number; next_character_count_reset_unix?: number };
+    creditsCache = {
+      at: Date.now(),
+      data: {
+        used: sub.character_count ?? 0,
+        limit: sub.character_limit ?? 0,
+        resetsAt: typeof sub.next_character_count_reset_unix === 'number' ? sub.next_character_count_reset_unix * 1000 : null,
+      },
+    };
+    res.json({ credits: creditsCache.data });
+  } catch {
+    creditsCache = { at: Date.now(), data: null };
+    res.json({ credits: null });
+  }
+});
+
 app.post('/api/stage/narrator-tts', async (req, res) => {
   // normalize whitespace so 'Tony  says\nhi' and 'Tony says hi' share one clip
   const text = String(req.body?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 400);
@@ -5557,6 +5589,7 @@ app.post('/api/stage/narrator-tts', async (req, res) => {
     for (const [file, tag] of [[cacheFile, 'cache'], [path.join(TTS_BUNDLE_DIR, `${hash}.mp3`), 'bundle']] as const) {
       if (fs.existsSync(file) && fs.statSync(file).size > 200) {
         res.setHeader('X-UQ-Tony', tag);
+        res.setHeader('X-UQ-Key', hash);
         res.setHeader('Content-Type', 'audio/mpeg');
         res.setHeader('Cache-Control', 'public, max-age=86400');
         return res.send(fs.readFileSync(file));
@@ -5577,6 +5610,7 @@ app.post('/api/stage/narrator-tts', async (req, res) => {
       fs.writeFileSync(cacheFile, buf);
     } catch { /* cache write optional */ }
     res.setHeader('X-UQ-Tony', 'elevenlabs');
+    res.setHeader('X-UQ-Key', hash);
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(buf);

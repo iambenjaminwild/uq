@@ -1315,6 +1315,7 @@ export const api = {
   stageModeVoteCast: (voterId: string, name: string, mode: StageMode) =>
     req<StageState>('POST', '/api/stage/mode-vote/cast', { voterId, name, mode }),
   stageModeVoteResolve: () => req<StageState>('POST', '/api/stage/mode-vote/resolve', {}),
+  narratorCredits: () => req<{ credits: { used: number; limit: number; resetsAt: number | null } | null }>('GET', '/api/stage/narrator-credits'),
   stageReset: (keepPlayers = false) => req<StageState>('POST', '/api/stage/reset', { keepPlayers }),
   stageJoin: (body: { code?: string; playerId?: string; name: string; color?: string; avatar?: string; avatarUrl?: string | null; micMode?: StageMicMode; role?: StagePlayerRole; bypassCode?: boolean; uqPlayerId?: string | null }) =>
     req<{ ok: boolean; player: StagePlayer; seatKey?: string; overflowReason?: 'full' | 'in-progress' | null; state: StageState; uqPlayer?: Player | null }>('POST', '/api/stage/join', body),
