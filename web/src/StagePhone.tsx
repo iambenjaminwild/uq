@@ -26,6 +26,13 @@ import { dedupeSongs, songPlayable, type SelectSong } from './stageSongs';
 import { UQ_CHARACTERS } from './uqCharacters';
 import { playerId as storedPlayerId, setPlayerId as storeUqPlayerId, voterId, voterName } from './voter';
 import {
+  UNLOCKS, CARD_BACKGROUNDS,
+  claimQuest, equip as equipUnlock, equippedUnlock, evaluateResults,
+  hasClaimable, isUnlocked, levelFor, loadQuestState, questsFor,
+  saveQuestState, unlockProgress,
+} from './stageQuests';
+import type { QuestStore, UnlockDef } from './stageQuests';
+import {
   isIOSDevice,
   midiToNoteName,
   startMicCapture,
@@ -99,6 +106,8 @@ function resizeAvatarFile(file: File, cb: (dataUrl: string) => void) {
 function buildShareCardBlob(opts: {
   name: string; avatar?: string; score: number; accuracy: number; streak: number;
   rating: string; rank: number; of: number; song: string; artist: string;
+  /** equipped profile title + card background from the quest unlocks */
+  title?: string; bg?: string;
 }): Promise<Blob | null> {
   const W = 1080, H = 1080;
   const c = document.createElement('canvas');
@@ -106,10 +115,11 @@ function buildShareCardBlob(opts: {
   const x = c.getContext('2d');
   if (!x) return Promise.resolve(null);
 
+  const [c0, c1, c2] = CARD_BACKGROUNDS[opts.bg ?? 'default'] ?? CARD_BACKGROUNDS.default;
   const g = x.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, '#2a1257');
-  g.addColorStop(0.55, '#141132');
-  g.addColorStop(1, '#0a1a2f');
+  g.addColorStop(0, c0);
+  g.addColorStop(0.55, c1);
+  g.addColorStop(1, c2);
   x.fillStyle = g;
   x.fillRect(0, 0, W, H);
   for (let i = 0; i < 90; i++) {
@@ -132,6 +142,11 @@ function buildShareCardBlob(opts: {
   x.font = '700 64px system-ui, sans-serif';
   x.fillStyle = '#fff';
   x.fillText(opts.name, W / 2, 470);
+  if (opts.title) {
+    x.font = '700 34px system-ui, sans-serif';
+    x.fillStyle = '#fbbf24';
+    x.fillText(opts.title.toUpperCase(), W / 2, 518);
+  }
 
   const sg = x.createLinearGradient(W / 2 - 260, 0, W / 2 + 260, 0);
   sg.addColorStop(0, '#fbbf24');
@@ -211,6 +226,18 @@ export function StagePhone({ songs, onClose, onShareLink }: {
   // Secret-mission bar: active + completed missions this session
   const [missionLog, setMissionLog] = useState<{ text: string; bonus: number; done?: boolean }[]>([]);
   const [missionSheet, setMissionSheet] = useState(false);
+  // Quest engine: XP, levels, pitch challenges, hidden secrets + unlocks.
+  // Progress is device-keyed (uq-stage-key) — guest names collide.
+  const [quest, setQuest] = useState<QuestStore>(() => loadQuestState());
+  const [questTab, setQuestTab] = useState<'missions' | 'challenges' | 'unlocks' | 'level'>('missions');
+  const questBarSwipeY = useRef<number | null>(null);
+  // per-song telemetry the quest evaluator needs from live scoring
+  const questGoldenRef = useRef(0);
+  const questPrevGoldenRef = useRef(false);
+  const questBlindRef = useRef(false);
+  const questPeakRef = useRef<number | null>(null);
+  const questSongRef = useRef<string | null>(null);
+  const questEvalRef = useRef(0);
   // Profile sheet edit mode + swipe gesture tracking
   const [profileEdit, setProfileEdit] = useState(false);
   const barSwipeY = useRef<number | null>(null);
@@ -577,9 +604,111 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     prevTierRef.current = tier;
     if (myLive.golden && !prevGoldenRef.current) {
       try { navigator.vibrate?.(70); } catch { /* unsupported */ }
+      questGoldenRef.current += 1; // quest feed: golden phrase hits this song
     }
     prevGoldenRef.current = !!myLive.golden;
   }, [myLive?.streak, myLive?.golden, amSinging]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ---------- quest engine ---------- */
+  const questRef = useRef(quest);
+  questRef.current = quest;
+  // persist on every change — cheap JSON write, keyed on the seat id
+  useEffect(() => { saveQuestState(quest); }, [quest]);
+
+  // per-song telemetry reset when a new song starts
+  useEffect(() => {
+    if (stage?.phase !== 'singing' && stage?.phase !== 'countdown') return;
+    const sid = stage?.playingSongId ?? '';
+    if (questSongRef.current === sid) return;
+    questSongRef.current = sid;
+    questGoldenRef.current = 0;
+    questBlindRef.current = false;
+    questPeakRef.current = null;
+  }, [stage?.phase, stage?.playingSongId]);
+
+  // blind-bars flag + highest note actually hit this song
+  useEffect(() => {
+    if (liveTel?.blindBars) questBlindRef.current = true;
+    if (myLive?.hitting && typeof liveTel?.targetMidi === 'number') {
+      questPeakRef.current = questPeakRef.current == null
+        ? liveTel.targetMidi
+        : Math.max(questPeakRef.current, liveTel.targetMidi);
+    }
+  }, [liveTel, myLive?.hitting]);
+
+  const questToast = useCallback((text: string) => {
+    setFireToast(text);
+    if (fireToastTimer.current) window.clearTimeout(fireToastTimer.current);
+    fireToastTimer.current = window.setTimeout(() => setFireToast(null), 2800);
+  }, []);
+
+  // a finished song → bank XP + evaluate quests (once per results payload)
+  useEffect(() => {
+    const res = stage?.results;
+    if (!res || !me?.id || res.finishedAt === questEvalRef.current) return;
+    const ent = res.entries.find(e => e.playerId === me.id);
+    if (!ent) return;
+    questEvalRef.current = res.finishedAt;
+    // engine works on 0..1 accuracy; the wire value is 0..100
+    const myEntry = { ...ent, accuracy: ent.accuracy / 100 };
+    const allEntries = res.entries.map(e => ({ ...e, accuracy: e.accuracy / 100 }));
+    const song = songs.find(s => s.id === res.songId);
+    const year = song?.year ? parseInt(String(song.year), 10) : NaN;
+    const partners = res.entries
+      .filter(e => e.playerId !== me.id)
+      .map(e => e.playerId ?? e.name ?? '');
+    const outcome = evaluateResults(questRef.current, myEntry, {
+      goldenHits: questGoldenRef.current,
+      blindOn: questBlindRef.current || stage?.activeMiniGame === 'blind-bars',
+      peakHitMidi: questPeakRef.current,
+      usualHiMidi: questRef.current.usualHiMidi,
+      mode: res.mode,
+      finishedAt: res.finishedAt,
+      songDecade: Number.isFinite(year) ? Math.floor(year / 10) * 10 : null,
+      songDurationS: song?.endMs != null && song?.startMs != null
+        ? (song.endMs - song.startMs) / 1000
+        : song?.lengthMs != null ? song.lengthMs / 1000 : null,
+      entries: allEntries,
+      meId: me.id,
+      partners: res.mode === 'duets' || res.mode === 'duel' ? partners : [],
+    });
+    setQuest(outcome.state);
+    if (outcome.levelAfter > outcome.levelBefore) {
+      questToast(`🆙 LEVEL ${outcome.levelAfter}!`);
+      try { navigator.vibrate?.([80, 60, 80, 60, 200]); } catch { /* ignore */ }
+    } else if (outcome.completed.length) {
+      questToast(`🎯 ${outcome.completed.length} quest${outcome.completed.length > 1 ? 's' : ''} done — claim your XP!`);
+      try { navigator.vibrate?.([60, 40, 100]); } catch { /* ignore */ }
+    }
+  }, [stage?.results, stage?.activeMiniGame, me?.id, songs, questToast]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const claimQuestNow = useCallback((id: string) => {
+    const before = levelFor(questRef.current.xp).level;
+    const out = claimQuest(questRef.current, id);
+    if (!out.ok) return;
+    setQuest(out.state);
+    const un = out.unlockId ? UNLOCKS.find(u => u.id === out.unlockId) : null;
+    if (out.levelAfter > before) {
+      questToast(`🆙 LEVEL ${out.levelAfter} — ${un ? `unlocked ${un.emoji} ${un.name}` : `+${out.xpGained} XP`}!`);
+      try { navigator.vibrate?.([80, 60, 80, 60, 200]); } catch { /* ignore */ }
+    } else {
+      questToast(`🎉 +${out.xpGained} XP${un ? ` — unlocked ${un.emoji} ${un.name}` : ''}!`);
+      try { navigator.vibrate?.([60, 50, 120]); } catch { /* ignore */ }
+    }
+  }, [questToast]);
+
+  // equip an unlock — flair rides the existing avatarFrame field so the TV
+  // shows it; titles + card backgrounds stay on the device
+  const equipQuestItem = useCallback((u: UnlockDef) => {
+    if (!me) return;
+    const cur = questRef.current;
+    if (!isUnlocked(cur, u)) return;
+    const next = cur.equipped[u.kind] === u.id ? undefined : u.id;
+    setQuest(equipUnlock(cur, u.kind, next));
+    if (u.kind === 'flair' && me.id) {
+      void api.stagePlayer(me.id, { avatarFrame: next ?? careerInfo?.career.avatarFrame ?? 'none' }).catch(() => {});
+    }
+  }, [me, careerInfo]);
 
   // Leave the results-browser overlay when the game moves on
   useEffect(() => {
@@ -2788,7 +2917,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
                 </div>
                 <div className="stage-vox-flag">
                   {fireToast ? (
-                    <div className="stage-vox-toast">{fireToast}</div>
+                    <div className="stage-vox-toast" role="status" aria-live="polite">{fireToast}</div>
                   ) : streak >= 3 ? (
                     <div className="stage-vox-streak">🔥×{streak}</div>
                   ) : null}
@@ -3245,6 +3374,8 @@ export function StagePhone({ songs, onClose, onShareLink }: {
                       of: ranked.length,
                       song: r.title,
                       artist: r.artist,
+                      title: equippedUnlock(quest, 'title')?.name,
+                      bg: quest.equipped.background,
                     }).then(blob => {
                       const file = blob ? new File([blob], 'uq-stage-score.png', { type: 'image/png' }) : null;
                       if (file && navigator.canShare?.({ files: [file] })) {
@@ -3398,17 +3529,45 @@ export function StagePhone({ songs, onClose, onShareLink }: {
           )}
         </main>
       )}
-      {/* Secret-mission bar — sits above the player bar; hidden during countdown & results */}
-      {joined && me && missionLog.length > 0 && stage?.phase !== 'countdown' && stage?.phase !== 'results' && (() => {
+      {/* Quest bar — sits above the player bar; hidden during countdown & results.
+          Collapsed: today's mission line (or a generic label), XP/level chip,
+          a claim dot, tap or swipe-up opens the quest sheet. */}
+      {joined && me && stage?.phase !== 'countdown' && stage?.phase !== 'results' && (() => {
         const active = missionLog.filter(m => m.done === undefined);
         const shown = (myMission?.playerId === me.id && myMission ? { text: myMission.text, bonus: myMission.bonus } : null)
           ?? active[active.length - 1]
           ?? missionLog[missionLog.length - 1];
+        const lv = levelFor(quest.xp);
+        const openQuests = () => {
+          setQuestTab(missionLog.length ? 'missions' : 'challenges');
+          setMissionSheet(true);
+        };
         return (
-          <button type="button" className="stage-phone-missionbar" onClick={() => setMissionSheet(true)}>
+          <button
+            type="button"
+            className="stage-phone-missionbar"
+            aria-expanded={missionSheet}
+            aria-haspopup="dialog"
+            onClick={openQuests}
+            onTouchStart={e => { questBarSwipeY.current = e.touches[0].clientY; }}
+            onTouchEnd={e => {
+              if (questBarSwipeY.current !== null && e.changedTouches[0].clientY - questBarSwipeY.current < -40) openQuests();
+              questBarSwipeY.current = null;
+            }}
+          >
             <span className="ms-icon">🤫</span>
-            <span className="ms-text">{shown.text}</span>
-            <span className="ms-bonus">+{shown.bonus}</span>
+            <span className="ms-text">{shown?.text ?? 'Quests & rewards'}</span>
+            {shown && <span className="ms-bonus">+{shown.bonus}</span>}
+            <span className="ms-level-chip">
+              <span className="ms-level-num">Lv {lv.level}</span>
+              <span
+                className="ms-xpbar" role="progressbar"
+                aria-valuemin={0} aria-valuemax={100} aria-valuenow={lv.pct}
+                aria-label={`Level ${lv.level} progress`}
+              ><i style={{ width: `${lv.pct}%` }} /></span>
+              <span className="ms-level-pct">{lv.pct}%</span>
+            </span>
+            {hasClaimable(quest) && <span className="ms-dot" aria-hidden="true" />}
             <i className="bi bi-chevron-up ms-chev" />
           </button>
         );
@@ -3447,30 +3606,182 @@ export function StagePhone({ songs, onClose, onShareLink }: {
         </div>
       )}
 
-      {/* Secret missions sheet — active + completed */}
-      {missionSheet && me && (
+      {/* Quest sheet — missions / challenges / unlocks / level */}
+      {missionSheet && me && (() => {
+        const qs = questsFor(quest);
+        const lv = levelFor(quest.xp);
+        const secrets = qs.filter(q => q.kind === 'secret');
+        return (
         <div className={`stage-sheet-backdrop${sheetClosing ? ' closing' : ''}`} onClick={() => closeSheet(() => setMissionSheet(false))}>
           <div className={`stage-sheet${sheetClosing ? ' closing' : ''}`} onClick={e => e.stopPropagation()} {...sheetSwipe(() => closeSheet(() => setMissionSheet(false)))}>
             <div className="stage-sheet-grabber" />
             <div className="stage-sheet-head">
-              <h4>🤫 My Secret Missions</h4>
-              <button type="button" className="icon-btn" onClick={() => closeSheet(() => setMissionSheet(false))}><i className="bi bi-x-lg" /></button>
+              <h4>🗺️ Quests</h4>
+              <button type="button" className="icon-btn" aria-label="Close quests" onClick={() => closeSheet(() => setMissionSheet(false))}><i className="bi bi-x-lg" /></button>
             </div>
-            {missionLog.length === 0 && (
-              <p className="muted small" style={{ textAlign: 'center', margin: '12px 0' }}>No missions yet — they&apos;re dealt out before songs when missions are enabled.</p>
-            )}
-            {missionLog.map((m, i) => (
-              <div key={i} className={`stage-mission-row${m.done !== undefined ? ' done' : ''}`}>
-                <span className="ms-status">{m.done === true ? '✅' : m.done === false ? '❌' : '🎯'}</span>
-                <div className="ms-body">
-                  <strong>{m.text}</strong>
-                  <small>{m.done === true ? `Completed · +${m.bonus} party points` : m.done === false ? 'Not completed' : `Active · +${m.bonus} party points`}</small>
-                </div>
+            <div className="stage-quest-tabs" role="tablist" aria-label="Quest sections">
+              {([['missions', '🤫 Missions'], ['challenges', '🎯 Challenges'], ['unlocks', '🎁 Unlocks'], ['level', `⭐ Lv ${lv.level}`]] as const).map(([tab, label]) => (
+                <button
+                  key={tab} type="button" role="tab" aria-selected={questTab === tab}
+                  className={`stage-quest-tab${questTab === tab ? ' active' : ''}`}
+                  onClick={() => setQuestTab(tab)}
+                >{label}</button>
+              ))}
+            </div>
+
+            {questTab === 'missions' && (
+              <div role="tabpanel" aria-label="Missions">
+                {missionLog.length === 0 && (
+                  <p className="muted small" style={{ textAlign: 'center', margin: '12px 0' }}>No missions yet — they&apos;re dealt out before songs when missions are enabled.</p>
+                )}
+                {missionLog.map((m, i) => (
+                  <div key={i} className={`stage-mission-row${m.done !== undefined ? ' done' : ''}`}>
+                    <span className="ms-status">{m.done === true ? '✅' : m.done === false ? '❌' : '🎯'}</span>
+                    <div className="ms-body">
+                      <strong>{m.text}</strong>
+                      <small>{m.done === true ? `Completed · +${m.bonus} party points` : m.done === false ? 'Not completed' : `Active · +${m.bonus} party points`}</small>
+                    </div>
+                  </div>
+                ))}
+                <div className="stage-avatar-sub">Secret missions</div>
+                {secrets.map(q => (
+                  <div key={q.id} className={`stage-mission-row${q.claimed ? ' done' : ''}`}>
+                    <span className="ms-status">{q.claimed ? '✅' : q.done ? '🎁' : '❓'}</span>
+                    <div className="ms-body">
+                      <strong>{q.claimed || q.done ? q.title : '???'}</strong>
+                      <small>{q.claimed ? `Done · +${q.xp} XP` : q.done ? 'Done — claim your XP!' : q.hint}</small>
+                    </div>
+                    {q.done && !q.claimed && (
+                      <button type="button" className="btn small" onClick={() => claimQuestNow(q.id)}>Claim</button>
+                    )}
+                  </div>
+                ))}
+                <p className="muted small" style={{ textAlign: 'center', margin: '8px 0 0' }}>Keep it secret — don&apos;t let the other singers catch on!</p>
               </div>
-            ))}
-            <p className="muted small" style={{ textAlign: 'center', margin: '8px 0 0' }}>Keep it secret — don&apos;t let the other singers catch on!</p>
+            )}
+
+            {questTab === 'challenges' && (
+              <div role="tabpanel" aria-label="Challenges">
+                {qs.filter(q => q.kind === 'challenge').map(q => (
+                  <div key={q.id} className={`stage-mission-row stage-quest-row${q.claimed ? ' done' : ''}`}>
+                    <span className="ms-status">{q.claimed ? '✅' : q.done ? '🎁' : '🎯'}</span>
+                    <div className="ms-body">
+                      <strong>{q.title}</strong>
+                      <div
+                        className="stage-quest-progress" role="progressbar"
+                        aria-valuemin={0} aria-valuemax={q.goal}
+                        aria-valuenow={Math.min(q.progress, q.goal)}
+                        aria-label={`${q.title} progress`}
+                      ><i style={{ width: `${Math.min(100, (q.progress / q.goal) * 100)}%` }} /></div>
+                      <small>{Math.min(Math.round(q.progress), q.goal)}/{q.goal} · +{q.xp} XP{q.unlock ? ` · unlocks ${UNLOCKS.find(u => u.id === q.unlock)?.emoji ?? ''} ${UNLOCKS.find(u => u.id === q.unlock)?.name ?? ''}` : ''}</small>
+                    </div>
+                    {q.done && !q.claimed && (
+                      <button type="button" className="btn small" onClick={() => claimQuestNow(q.id)}>Claim</button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {questTab === 'unlocks' && (() => {
+              const group = (label: string, items: UnlockDef[]) => items.length > 0 && (
+                <div key={label}>
+                  <div className="stage-avatar-sub">{label}</div>
+                  <div className="stage-quest-grid">
+                    {items.map(u => {
+                      const open = isUnlocked(quest, u);
+                      const on = quest.equipped[u.kind] === u.id;
+                      const pct = Math.round(unlockProgress(quest, u) * 100);
+                      return (
+                        <button
+                          key={u.id} type="button"
+                          className={`stage-quest-item${on ? ' active' : ''}${!open ? ' locked' : ''}`}
+                          disabled={!open}
+                          onClick={() => equipQuestItem(u)}
+                          title={open ? (on ? 'Unequip' : 'Equip') : `Locked: ${u.req.text}`}
+                        >
+                          <span className="stage-quest-item-icon">{u.emoji ?? '🎁'}</span>
+                          <strong>{u.name}</strong>
+                          {open
+                            ? <small>{on ? 'Equipped ✓' : 'Tap to equip'}</small>
+                            : (<>
+                                <small>🔒 {u.req.text}</small>
+                                <span className="stage-quest-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`${u.name} unlock progress`}><i style={{ width: `${pct}%` }} /></span>
+                              </>)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+              return (
+                <div role="tabpanel" aria-label="Unlocks">
+                  {/* classic career frames share the same avatar slot as flair */}
+                  {careerInfo && (
+                    <div>
+                      <div className="stage-avatar-sub">Avatar frames</div>
+                      <div className="stage-quest-grid">
+                        {careerInfo.frames.filter(f => f.id !== 'none').map(f => {
+                          const open = careerInfo.career.unlockedFrames.includes(f.id);
+                          const on = (me.avatarFrame || careerInfo.career.avatarFrame) === f.id;
+                          return (
+                            <button
+                              key={f.id} type="button"
+                              className={`stage-quest-item stage-quest-frame${on ? ' active' : ''}${!open ? ' locked' : ''}`}
+                              disabled={!open}
+                              onClick={() => { void api.stageCareerFrame(me.name, f.id as AvatarFrameId).then(setCareerInfo).catch(() => {}); }}
+                              title={open ? (on ? 'Equipped' : 'Equip') : `Locked: ${f.unlockHint}`}
+                            >
+                              <span className={`stage-frame-swatch avatar-frame-${f.id}`} />
+                              <strong>{f.label}</strong>
+                              <small>{open ? (on ? 'Equipped ✓' : 'Tap to equip') : `🔒 ${f.unlockHint}`}</small>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  {group('Avatar flair', UNLOCKS.filter(u => u.kind === 'flair'))}
+                  {group('Profile titles', UNLOCKS.filter(u => u.kind === 'title'))}
+                  {group('Card backgrounds', UNLOCKS.filter(u => u.kind === 'background'))}
+                </div>
+              );
+            })()}
+
+            {questTab === 'level' && (
+              <div role="tabpanel" aria-label="Level">
+                <div className="stage-quest-level">
+                  <div className="stage-quest-level-badge">⭐ {lv.level}</div>
+                  <div
+                    className="stage-quest-progress big" role="progressbar"
+                    aria-valuemin={0} aria-valuemax={lv.next} aria-valuenow={lv.into}
+                    aria-label={`Progress to level ${lv.level + 1}`}
+                  ><i style={{ width: `${lv.pct}%` }} /></div>
+                  <p className="muted small" style={{ textAlign: 'center' }}>
+                    {lv.into} / {lv.next} XP to level {lv.level + 1} · {quest.xp} XP all-time
+                  </p>
+                </div>
+                <div className="stage-avatar-sub">Recent gains</div>
+                {quest.gains.length === 0 && (
+                  <p className="muted small" style={{ textAlign: 'center', margin: '12px 0' }}>Finish a song to start earning XP.</p>
+                )}
+                {quest.gains.map((g, i) => (
+                  <div key={i} className="stage-quest-gain">
+                    <span>{g.why}</span>
+                    <strong>+{g.xp} XP</strong>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
+        );
+      })()}
+
+      {/* Floating quest toast — shown outside the singing view where the
+          vox-flag toast already lives */}
+      {fireToast && stage?.phase !== 'singing' && stage?.phase !== 'countdown' && (
+        <div className="stage-quest-toast" role="status" aria-live="polite">{fireToast}</div>
       )}
 
       {/* Expanded profile — avatar dead-centre, name, career stats, badges, frames, edit */}
@@ -3491,6 +3802,9 @@ export function StagePhone({ songs, onClose, onShareLink }: {
                 {me.name}
                 {isVip && <span className="stage-vip-pill">👑 VIP</span>}
                 {me.role === 'audience' && <span className="stage-aud-mini-tag">👀 AUDIENCE</span>}
+                {equippedUnlock(quest, 'title') && (
+                  <span className="stage-profile-title">{equippedUnlock(quest, 'title')!.emoji} {equippedUnlock(quest, 'title')!.name}</span>
+                )}
               </div>
             </div>
 

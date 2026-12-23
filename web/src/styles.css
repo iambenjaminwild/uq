@@ -10752,6 +10752,97 @@ html.a11y-contrast .stage-mo-label span {
 .stage-mission-row .ms-body strong { display: block; font-size: .85rem; line-height: 1.3; }
 .stage-mission-row .ms-body small { color: rgba(255,255,255,.55); font-size: .72rem; }
 
+/* ---------- Phone: quest bar level chip + sheet ---------- */
+.stage-phone-missionbar .ms-level-chip {
+  display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16);
+  border-radius: 999px; padding: 3px 9px; font-size: .68rem; font-weight: 800;
+}
+.stage-phone-missionbar .ms-level-num { color: #fbbf24; }
+.stage-phone-missionbar .ms-level-pct { color: rgba(255,255,255,.6); font-weight: 700; }
+.stage-phone-missionbar .ms-xpbar {
+  width: 34px; height: 4px; border-radius: 999px;
+  background: rgba(255,255,255,.15); overflow: hidden;
+}
+.stage-phone-missionbar .ms-xpbar i {
+  display: block; height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, #fbbf24, #f59e0b);
+}
+.stage-phone-missionbar .ms-dot {
+  width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+  background: #fbbf24; box-shadow: 0 0 6px #fbbf24;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stage-phone-missionbar .ms-dot { animation: stageQuestDot 1.6s ease-in-out infinite; }
+  @keyframes stageQuestDot { 50% { transform: scale(1.5); opacity: .6; } }
+}
+.stage-quest-tabs { display: flex; gap: 6px; margin: 2px 0 10px; }
+.stage-quest-tab {
+  flex: 1; border: 1px solid rgba(255,255,255,.14); border-radius: 999px;
+  background: rgba(255,255,255,.06); color: #f5f0ff;
+  font-size: .7rem; font-weight: 800; padding: 6px 4px; cursor: pointer;
+}
+.stage-quest-tab.active { background: #7c3aed; border-color: #7c3aed; }
+.stage-quest-row .ms-body { display: flex; flex-direction: column; gap: 4px; }
+.stage-quest-progress {
+  height: 6px; border-radius: 999px; background: rgba(255,255,255,.12); overflow: hidden;
+}
+.stage-quest-progress i {
+  display: block; height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, #34d399, #10b981);
+}
+.stage-quest-progress.big { height: 10px; }
+.stage-quest-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px;
+  margin-bottom: 10px;
+}
+.stage-quest-item {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 10px 6px; border-radius: 14px; text-align: center;
+  background: #14101d; color: #f5f0ff; border: 1px solid rgba(255,255,255,.12);
+  cursor: pointer; font-size: .72rem;
+}
+.stage-quest-item.active { border-color: #fbbf24; box-shadow: 0 0 0 1px #fbbf24; }
+.stage-quest-item.locked { opacity: .55; cursor: not-allowed; }
+.stage-quest-item-icon { font-size: 1.4rem; }
+.stage-quest-item strong { font-size: .72rem; }
+.stage-quest-item small { font-size: .62rem; color: rgba(255,255,255,.55); }
+.stage-quest-item .stage-quest-progress { width: 100%; height: 4px; }
+.stage-frame-swatch {
+  width: 34px; height: 34px; border-radius: 50%;
+  background: rgba(255,255,255,.1); border: 2px solid transparent;
+}
+.stage-quest-frame .stage-frame-swatch { font-size: 1rem; display: flex; align-items: center; justify-content: center; }
+.stage-quest-level { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 10px 0; }
+.stage-quest-level-badge {
+  width: 64px; height: 64px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1.3rem; font-weight: 900; color: #260a3d;
+  background: linear-gradient(135deg, #fbbf24, #f59e0b);
+}
+.stage-quest-level .stage-quest-progress { width: 100%; }
+.stage-quest-gain {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 12px; border-radius: 12px; font-size: .78rem;
+  background: rgba(255,255,255,.05); color: #f5f0ff; margin-bottom: 6px;
+}
+.stage-quest-gain strong { color: #34d399; }
+.stage-quest-toast {
+  position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%);
+  z-index: 60; max-width: 90vw; text-align: center;
+  background: #1b1426; color: #f5f0ff; border: 1px solid rgba(251,191,36,.5);
+  border-radius: 999px; padding: 9px 18px;
+  font-size: .8rem; font-weight: 800; box-shadow: 0 8px 24px rgba(0,0,0,.5);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stage-quest-toast { animation: stageQuestToast .25s ease-out; }
+  @keyframes stageQuestToast { from { transform: translate(-50%, 10px); opacity: 0; } }
+}
+.stage-profile-title {
+  font-size: .62rem; font-weight: 800; letter-spacing: .4px;
+  color: #92400e; background: #fde68a; border-radius: 999px; padding: 2px 9px;
+}
+
 /* Expanded profile sheet — avatar dead centre + name under */
 .stage-profile-center { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
 .stage-profile-center .stage-avatar { width: 110px; height: 110px; font-size: 2.6rem; }
