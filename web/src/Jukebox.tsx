@@ -1,26 +1,36 @@
 /**
  * UQ Stage Jukebox — audio/queue/transport logic + layout shell.
- * The cabinet itself is presentational: web/src/jukebox3d/JukeboxScene.tsx
- * (default, lazy-loaded), web/src/JukeboxPhoto.tsx (?jb2d=1 or WebGL
- * fallback) or web/src/JukeboxCabinet.tsx (?jbcss=1).
- * Catalogue drawer slides over the left of the stage.
+ * The cabinet itself is presentational: web/src/JukeboxPhoto.tsx in video
+ * mode (default, ?jb=video) or plates mode (?jb=photo), the lazy-loaded 3D
+ * scene (?jb=3d, WebGL fallback → photo plates), or web/src/JukeboxCabinet.tsx
+ * (?jbcss=1). Catalogue drawer slides over the left of the stage.
  */
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { mediaUrl, type Song } from './api';
 import JukeboxCabinet from './JukeboxCabinet';
 import JukeboxPhoto from './JukeboxPhoto';
-import { jbxClampPage, jbxDecade, jbxFmtTime, jbxPages, jbxRow, JBX_PAGE_3D } from './jukeboxLogic';
+import {
+  jbxAudioCueMs, jbxClampPage, jbxClipReduce, jbxDecade, jbxFmtTime, jbxPages, jbxRow,
+  JBX_PAGE_3D, type JbxClip,
+} from './jukeboxLogic';
 import { supportsWebGL } from './three/webgl';
 import useAudioBeat from './three/useAudioBeat';
 
 type Props = { songs: Song[]; onExit: () => void };
 
-// ?jbcss=1 renders the CSS-only cabinet, ?jb2d=1 the photo cabinet (one release);
-// default is the real-time 3D scene, falling back to the photo cabinet when
-// WebGL is unavailable or the chunk fails to load/render.
+// ?jb=video (default) — photo cabinet + mechanism clips in the window;
+// ?jb=photo — photo cabinet with baked plates; ?jb=3d — real-time 3D scene
+// (lazy chunk, GLBs fetched only on request, falls back to the photo
+// cabinet when WebGL is unavailable); ?jbcss=1 — CSS-only cabinet;
+// ?jb2d=1 is a legacy alias for the video cabinet.
 const PARAMS = new URLSearchParams(location.search);
 const CSS_CABINET = PARAMS.has('jbcss');
-const USE_3D = !PARAMS.has('jb2d') && !CSS_CABINET;
+const JB_MODE = ((): 'video' | 'photo' | '3d' => {
+  const m = PARAMS.get('jb');
+  if (m === '3d' || m === 'photo' || m === 'video') return m;
+  return PARAMS.has('jb2d') ? 'video' : 'video'; // default: video window
+})();
+const USE_3D = JB_MODE === '3d' && !CSS_CABINET;
 /** ?jbaudio=1 — live analyser level drives tube/bloom pulses in the 3D scene */
 const JB_AUDIO = PARAMS.has('jbaudio');
 const Scene3D = USE_3D ? lazy(() => import('./jukebox3d/JukeboxScene')) : null;
@@ -84,6 +94,13 @@ export default function Jukebox({ songs, onExit }: Props) {
   const [current, setCurrent] = useState<Song | null>(null);
   const [armOn, setArmOn] = useState(false);
   const [spinning, setSpinning] = useState(false);
+  /* window video clip machine (video mode); jbxClipReduce is pure so the
+     video layer only ever needs the clip name + an ended callback */
+  const [clip, setClip] = useState<JbxClip>('idle');
+  const clipRef = useRef<JbxClip>('idle');
+  const clipEvent = useCallback((ev: 'pick' | 'stop' | 'ended') => {
+    setClip(c => { const n = jbxClipReduce(c, ev); clipRef.current = n; return n; });
+  }, []);
   const [playing, setPlaying] = useState(false);
   const [needsTap, setNeedsTap] = useState(false);
   const [time, setTime] = useState(0);
@@ -112,6 +129,11 @@ export default function Jukebox({ songs, onExit }: Props) {
     setArmOn(false);
     if (!keepQueue) setQueue([]);
     setCurrent(song);
+    /* video window: pick → load (or swap over a playing record); the audio
+       cue lands at the end of `drop` / near the end of `swap` */
+    const nextClip = jbxClipReduce(clipRef.current, 'pick');
+    setClip(nextClip); clipRef.current = nextClip;
+    const audioCue = JB_MODE === 'video' ? jbxAudioCueMs(nextClip) : 1050;
     later(() => setArmOn(true), 900);
     later(() => {
       setSpinning(true);
@@ -121,7 +143,7 @@ export default function Jukebox({ songs, onExit }: Props) {
         a.volume = muted ? 0 : vol;
         void a.play().then(() => setNeedsTap(false)).catch(() => setNeedsTap(true));
       }
-    }, 1050);
+    }, audioCue);
   }, [vol, muted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const enqueue = useCallback((song: Song) => {
@@ -185,8 +207,9 @@ export default function Jukebox({ songs, onExit }: Props) {
     setArmOn(false);
     setPlaying(false);
     setNeedsTap(false);
+    clipEvent('stop'); // video window: whatever's on → eject → idle
     later(() => setCurrent(null), 700);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [clipEvent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dropCoin = useCallback(() => {
     if (coinAir || shelf.length < 2) return;
@@ -432,6 +455,9 @@ export default function Jukebox({ songs, onExit }: Props) {
             onPage={d => setPage(pg => jbxClampPage(pg + d, shelf.length, pageSize))}
             dragOver={dragOver}
             zoomSlot={zoomSlot}
+            {...(!CSS_CABINET && JB_MODE === 'video'
+              ? { video: true, clip, onClipEnded: () => clipEvent('ended') }
+              : {})}
           />
           {!CSS_CABINET && (
             <div className="jbp-pager-ext">

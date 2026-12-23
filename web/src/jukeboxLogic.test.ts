@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  JBX_BOX, JBX_HOT, JBX_MAX_ZOOM, JBX_ZONE_ORDER,
-  jbxCamera, jbxDecade, jbxFmtTime, jbxMarqueeScroll, jbxMarqueeText,
+  JBX_BOX, JBX_CLIP_FILE, JBX_CLIP_MS, JBX_HOT, JBX_MAX_ZOOM, JBX_ZONE_ORDER,
+  jbxAudioCueMs, jbxCamera, jbxClipNext, jbxClipReduce, jbxDecade, jbxFallbackLabel,
+  jbxFmtTime, jbxLabelMounted, jbxLabelShown, jbxMarqueeScroll, jbxMarqueeText,
   JBX_PAGE, JBX_PAGE_3D, jbxPages, jbxClampPage, jbxRow, jbxCounter, jbxStripFont, jbxStripRect, jbxZoneAt, jbxZoneK,
+  type JbxClip,
 } from './jukeboxLogic';
 
 const items = Array.from({ length: 37 }, (_, i) => ({ id: `s${i}` }));
@@ -156,5 +158,96 @@ describe('marquee text', () => {
   });
   it('keeps the pager out of the artwork box (unscaled in the stage)', () => {
     expect('pager' in JBX_HOT).toBe(false);
+  });
+});
+
+describe('window clip state machine (?jb=video)', () => {
+  const run = (events: Parameters<typeof jbxClipReduce>[1][], from: JbxClip = 'idle') =>
+    events.reduce<JbxClip>((s, ev) => jbxClipReduce(s, ev), from);
+
+  it('walks idle → load → drop → play → eject → idle', () => {
+    expect(run(['pick'])).toBe('load');
+    expect(run(['pick', 'ended'])).toBe('drop');
+    expect(run(['pick', 'ended', 'ended'])).toBe('play');
+    expect(run(['pick', 'ended', 'ended', 'stop'])).toBe('eject');
+    expect(run(['pick', 'ended', 'ended', 'stop', 'ended'])).toBe('idle');
+  });
+
+  it('swaps when a new pick lands during play — no idle gap', () => {
+    expect(run(['pick', 'ended', 'ended', 'pick'])).toBe('swap');
+    expect(run(['pick', 'ended', 'ended', 'pick', 'ended'])).toBe('play');
+    // and again from swap itself (rapid double-pick while swapping)
+    expect(run(['pick', 'ended', 'ended', 'pick', 'pick'])).toBe('swap');
+  });
+
+  it('restarts load on rapid picks while loading or dropping', () => {
+    expect(run(['pick', 'pick'])).toBe('load');
+    expect(run(['pick', 'ended', 'pick'])).toBe('load');
+    expect(run(['pick', 'pick', 'ended', 'ended'])).toBe('play');
+  });
+
+  it('a pick during eject goes straight back to load', () => {
+    expect(run(['pick', 'ended', 'ended', 'stop', 'pick'])).toBe('load');
+  });
+
+  it('stop during load still ejects, then idles', () => {
+    expect(run(['pick', 'stop'])).toBe('eject');
+    expect(run(['pick', 'ended', 'stop'])).toBe('eject');
+    expect(run(['pick', 'ended', 'stop', 'ended'])).toBe('idle');
+  });
+
+  it('stop in idle is a no-op; ended never escapes a loop', () => {
+    expect(run(['stop'])).toBe('idle');
+    expect(run(['ended'])).toBe('idle');
+    expect(run(['pick', 'ended', 'ended', 'ended'])).toBe('play');
+  });
+
+  it('audio cue lands at the end of drop on a fresh load', () => {
+    expect(jbxAudioCueMs('load')).toBe(JBX_CLIP_MS.load + JBX_CLIP_MS.drop);
+  });
+  it('audio cue lands near the end of a swap', () => {
+    const cue = jbxAudioCueMs('swap');
+    expect(cue).toBeLessThan(JBX_CLIP_MS.swap);
+    expect(cue).toBeGreaterThan(JBX_CLIP_MS.swap - 1000);
+  });
+
+  it('preloads the likely next clip', () => {
+    expect(jbxClipNext('idle')).toBe('load');
+    expect(jbxClipNext('load')).toBe('drop');
+    expect(jbxClipNext('drop')).toBe('play');
+    expect(jbxClipNext('play')).toBe('eject');
+    expect(jbxClipNext('eject')).toBe('idle');
+    expect(jbxClipNext('swap')).toBe('play');
+  });
+
+  it('every clip maps to a win-* file', () => {
+    for (const c of ['idle', 'load', 'drop', 'play', 'eject', 'swap'] as JbxClip[]) {
+      expect(JBX_CLIP_FILE[c]).toMatch(/^win-[a-z]+$/);
+    }
+  });
+});
+
+describe('record label (video window)', () => {
+  it('is only fully visible while play loops; mounted during eject/swap for the fade-out', () => {
+    expect(jbxLabelShown('play')).toBe(true);
+    expect(jbxLabelShown('drop')).toBe(false);
+    expect(jbxLabelShown('load')).toBe(false);
+    expect(jbxLabelMounted('play')).toBe(true);
+    expect(jbxLabelMounted('eject')).toBe(true);
+    expect(jbxLabelMounted('swap')).toBe(true);
+    expect(jbxLabelMounted('load')).toBe(false);
+    expect(jbxLabelMounted('drop')).toBe(false);
+    expect(jbxLabelMounted('idle')).toBe(false);
+  });
+
+  it('fallback labels: deterministic hue + initials, never empty', () => {
+    const a = jbxFallbackLabel('ABBA', 'Waterloo');
+    expect(a.initials).toBe('AW');
+    expect(a.hue).toBeGreaterThanOrEqual(0);
+    expect(a.hue).toBeLessThan(360);
+    expect(jbxFallbackLabel('ABBA', 'Waterloo')).toEqual(a); // deterministic
+    expect(jbxFallbackLabel('Queen', 'Bohemian Rhapsody').initials).toBe('QB');
+    expect(jbxFallbackLabel('', '').initials).toBe('♪'); // still a disc
+    expect(jbxFallbackLabel('  ', ' Song').initials).toBe('S');
   });
 });

@@ -19,18 +19,26 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { mediaUrl, type Song } from './api';
+import type { Song } from './api';
 import {
-  JBX_BOX, JBX_HOT, JBX_PAGE, JBX_ZONE_ORDER,
-  jbxCamera, jbxMarqueeScroll, jbxMarqueeText, jbxStripFont, jbxStripRect, jbxZoneAt, jbxZoneK,
-  type JbxZoneName,
+  JBX_BOX, JBX_HOT, JBX_HOT_VIDEO, JBX_PAGE, JBX_ZONE_ORDER,
+  jbxCamera, jbxClipNext, jbxLabelMounted, jbxLabelShown, jbxMarqueeScroll, jbxMarqueeText,
+  jbxStripFont, jbxStripRect, jbxZoneAt, jbxZoneK,
+  type JbxClip, type JbxZoneName,
 } from './jukeboxLogic';
 import JukeboxCabinet, { type JukeboxCabinetProps } from './JukeboxCabinet';
+import JukeboxWindowVideo from './JukeboxWindowVideo';
+import RecordLabel from './RecordLabel';
 
 export type JukeboxPhotoProps = JukeboxCabinetProps & {
   dragOver?: boolean;
   /** element the zoom controls portal into (the toolbar under the lens) */
   zoomSlot?: HTMLElement | null;
+  /** video window mode: clips behind the glass instead of baked plates */
+  video?: boolean;
+  /** current window clip (video mode only) — driven by Jukebox's machine */
+  clip?: JbxClip;
+  onClipEnded?: () => void;
 };
 
 type Pct = { x: number; y: number; w: number; h: number };
@@ -44,6 +52,8 @@ const HI_DPR = typeof devicePixelRatio !== 'undefined' && devicePixelRatio >= 1.
    rect, in real px (rect is % of the scene box; scene is % of the design box) */
 const FLAT = (JBX_HOT.record.h * JBX_HOT.scene.h * JBX_BOX.h)
   / (JBX_HOT.record.w * JBX_HOT.scene.w * JBX_BOX.w);
+const FLAT_VIDEO = (JBX_HOT_VIDEO.record.h * JBX_HOT.scene.h * JBX_BOX.h)
+  / (JBX_HOT_VIDEO.record.w * JBX_HOT.scene.w * JBX_BOX.w);
 
 const ZOOM_MS = 450;
 
@@ -92,6 +102,12 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
     if (!box) return;
     const x = ((e.clientX - box.left) / box.width) * 100;
     const y = ((e.clientY - box.top) / box.height) * 100;
+    /* 2.5D parallax: the window layer drifts ±1.5% against the cabinet —
+       CSS vars, no re-render (video mode; off under reduced motion) */
+    if (p.video && !REDUCED && fitRef.current) {
+      fitRef.current.style.setProperty('--px', ((x - 50) / 50).toFixed(3));
+      fitRef.current.style.setProperty('--py', ((y - 30) / 30).toFixed(3));
+    }
     const z = jbxZoneAt(x, y);
     if (z === pendingZoneRef.current && z === zone) return;
     if (z === pendingZoneRef.current) return; // intent timer already running
@@ -204,27 +220,41 @@ export default function JukeboxPhoto(p: JukeboxPhotoProps) {
           onTouchZone(jbxZoneAt(((e.clientX - box.left) / box.width) * 100, ((e.clientY - box.top) / box.height) * 100));
         } }}
       >
-        {/* window plates behind the punched glass — baked alpha, exact scene rect */}
+        {/* window: video clips (default) or baked plates (?jb=photo) behind the punched glass */}
         <div className="jbp-scene" style={pct(JBX_HOT.scene)} aria-hidden="true">
-          <img className="jbp-plate idle" src={hiRes ? '/jukebox/window-idle@2x.webp' : '/jukebox/window-idle.webp'} alt="" decoding="async" onError={() => setPlateOk(false)} />
-          <div className={`jbp-plate play${on ? ' on' : ''}`}>
-            <img src={hiRes ? '/jukebox/window-playing@2x.webp' : '/jukebox/window-playing.webp'} alt="" decoding="async" />
-            {p.current && (
-              <div className="jbp-record" style={pct(JBX_HOT.record)}>
-                <div className="jbp-record-flat" style={{ transform: `translateY(-50%) scaleY(${FLAT.toFixed(4)})` }}>
-                  <div className={`jbp-sheen${p.spinning ? ' spin' : ''}`} />
-                  <div
-                    key={p.current.id}
-                    className={`jbp-label${p.spinning ? ' spin' : ''}${glow ? ' lit' : ''}`}
-                    style={{
-                      width: `${JBX_HOT.labelScale * 100}%`,
-                      ...(p.current.cover ? { backgroundImage: `url(${mediaUrl(p.current.id, 'cover')})` } : {}),
-                    }}
+          {p.video ? (
+            <>
+              <JukeboxWindowVideo clip={p.clip ?? 'idle'} next={jbxClipNext(p.clip ?? 'idle')} onEnded={() => p.onClipEnded?.()} />
+              {p.current && jbxLabelMounted(p.clip ?? 'idle') && (
+                <RecordLabel
+                  song={p.current}
+                  on={jbxLabelShown(p.clip ?? 'idle') && plateOk}
+                  spinning={p.spinning}
+                  rect={JBX_HOT_VIDEO.record}
+                  flat={FLAT_VIDEO}
+                  scale={JBX_HOT_VIDEO.labelScale}
+                  labelDy={JBX_HOT_VIDEO.labelDy}
+                />
+              )}
+            </>
+          ) : (
+            <>
+              <img className="jbp-plate idle" src={hiRes ? '/jukebox/window-idle@2x.webp' : '/jukebox/window-idle.webp'} alt="" decoding="async" onError={() => setPlateOk(false)} />
+              <div className={`jbp-plate play${on ? ' on' : ''}`}>
+                <img src={hiRes ? '/jukebox/window-playing@2x.webp' : '/jukebox/window-playing.webp'} alt="" decoding="async" />
+                {p.current && (
+                  <RecordLabel
+                    song={p.current}
+                    on={glow}
+                    spinning={p.spinning}
+                    rect={JBX_HOT.record}
+                    flat={FLAT}
+                    scale={JBX_HOT.labelScale}
                   />
-                </div>
+                )}
               </div>
-            )}
-          </div>
+            </>
+          )}
         </div>
 
         <img

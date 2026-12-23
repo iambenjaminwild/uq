@@ -141,3 +141,88 @@ export const jbxMarqueeText = (current: { artist: string; title: string } | null
   const s = hovered ?? current;
   return s ? `${s.artist} — ${s.title}` : 'SELECT YOUR TUNE';
 };
+
+/* ================= window video clips (?jb=video) ================= */
+
+/** Mechanism states for the video window. idle/play loop; the rest are
+ *  one-shots that chain on the video's `ended` event. */
+export type JbxClip = 'idle' | 'load' | 'drop' | 'play' | 'eject' | 'swap';
+
+/** Clip files under /jukebox/video/ (each has .mp4, .webm and a .jpg poster). */
+export const JBX_CLIP_FILE: Record<JbxClip, string> = {
+  idle: 'win-idle', load: 'win-load', drop: 'win-drop',
+  play: 'win-play', eject: 'win-eject', swap: 'win-swap',
+};
+
+/** Encoded one-shot durations in ms — the state machine itself is driven by
+ *  real `ended` events; these exist for the audio cue + preload order. */
+export const JBX_CLIP_MS: Record<JbxClip, number> = {
+  idle: 0, load: 1700, drop: 1200, play: 0, eject: 1800, swap: 4000,
+};
+
+export type JbxClipEvent = 'pick' | 'stop' | 'ended';
+
+/** Window clip state machine.
+ *  pick  — a song was chosen: from a playing/paused record → swap; from
+ *          anything else → (re)start load (covers rapid re-picks).
+ *  stop  — the needle lifted: any non-idle state → eject.
+ *  ended — the current clip finished: load → drop → play; eject → idle;
+ *          swap → play. Loops (idle/play) never emit. */
+export const jbxClipReduce = (s: JbxClip, ev: JbxClipEvent): JbxClip => {
+  if (ev === 'pick') return s === 'play' || s === 'swap' ? 'swap' : 'load';
+  if (ev === 'stop') return s === 'idle' ? 'idle' : 'eject';
+  switch (s) {
+    case 'load': return 'drop';
+    case 'drop': return 'play';
+    case 'swap': return 'play';
+    case 'eject': return 'idle';
+    default: return s;
+  }
+};
+
+/** Delay from pick → song audio start: at the end of `drop` for a fresh
+ *  load; near the end of `swap` when the next record is already on. */
+export const jbxAudioCueMs = (clipAfterPick: JbxClip): number =>
+  clipAfterPick === 'swap' ? JBX_CLIP_MS.swap - 500 : JBX_CLIP_MS.load + JBX_CLIP_MS.drop;
+
+/** The clip most likely to follow the current one — kept warm with
+ *  preload="auto" so transitions never stall on the network. */
+export const jbxClipNext = (s: JbxClip): JbxClip | null => {
+  switch (s) {
+    case 'idle': return 'load';
+    case 'load': return 'drop';
+    case 'drop': return 'play';
+    case 'play': return 'eject';
+    case 'eject': return 'idle';
+    case 'swap': return 'play';
+  }
+};
+
+/** Cover label visibility: shown once the record is on the platter (end of
+ *  drop → through play), fades out while eject/swap runs, hidden in load. */
+export const jbxLabelShown = (clip: JbxClip): boolean => clip === 'play';
+export const jbxLabelMounted = (clip: JbxClip): boolean =>
+  clip === 'play' || clip === 'eject' || clip === 'swap';
+
+/** Record rect on the win-play clip's last frame (scene-box %), measured
+ *  with ?jbdebug=1 — the video record sits lower and wider than the baked
+ *  plate's, so the video window uses its own rect. labelDy shifts the label
+ *  centre up the disc's far side (perspective: the projected centre of a
+ *  tilted circle sits above the fitted ellipse's centre) in % of the flat
+ *  wrapper's height. */
+export const JBX_HOT_VIDEO = {
+  record: { x: 13.3, y: 58.7, w: 68.0, h: 31.1 } satisfies JbxRect,
+  labelScale: 0.37,
+  labelDy: -4.4,
+} as const;
+
+/** Fallback record label for songs with no cover: a deterministic colour
+ *  from artist+title plus their initials — never an empty disc. */
+export const jbxFallbackLabel = (artist: string, title: string): { hue: number; initials: string } => {
+  const key = `${artist}|${title}`;
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  const first = (s: string) => (s.trim().match(/[A-Za-z0-9]/) ?? [''])[0];
+  const initials = (first(artist) + first(title)).toUpperCase() || '♪';
+  return { hue: h % 360, initials };
+};
