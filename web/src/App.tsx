@@ -3828,10 +3828,10 @@ function SettingsStagePanel() {
   const [st, setSt] = useState<StageState | null>(null);
   const [saving, setSaving] = useState(false);
   const [elKeySet, setElKeySet] = useState(false);
-  const [elVoiceId, setElVoiceId] = useState('JBFqnCBsd6RMkjVDRZzb');
+  const [elVoiceId, setElVoiceId] = useState('IKne3meq5aSn9XLyUdCD');
   const [elVoices, setElVoices] = useState<{ id: string; name: string }[]>([
-    { id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George (British, warm host)' },
     { id: 'IKne3meq5aSn9XLyUdCD', name: 'Charlie (Australian, energetic)' },
+    { id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George (British, warm host)' },
     { id: 'N2lVS1w4EtoT3dr4eOWO', name: 'Callum (Charismatic showman)' },
     { id: 'TX3LPaxmHKxFdv7VOQHJ', name: 'Liam (Friendly announcer)' },
     { id: 'pNInz6obpgDQGcFmaJgB', name: 'Adam (Deep radio voice)' },

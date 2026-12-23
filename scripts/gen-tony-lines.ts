@@ -27,7 +27,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = path.join(ROOT, 'web', 'public', 'tony');
 // keep in sync with server/index.ts TONY_VOICE_SETTINGS + default voice
 const VOICE_SETTINGS = { stability: 0.5, similarity_boost: 0.75, style: 0.5, use_speaker_boost: true };
-const DEFAULT_VOICE = 'JBFqnCBsd6RMkjVDRZzb'; // George
+const DEFAULT_VOICE = 'IKne3meq5aSn9XLyUdCD'; // Charlie (Australian)
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(`--${name}`);
