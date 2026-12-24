@@ -102,6 +102,7 @@ export const DEFAULT_STAGE_SETTINGS: StageSettings = {
   crowdGamesEnabled: true,
   queueEngine: 'auto',
   trackMode: 'instrumental',
+  censorAudio: 'mute',
   maxPlayers: 8,
   streamMode: 'off',
   safeMode: false,

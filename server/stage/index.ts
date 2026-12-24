@@ -518,6 +518,9 @@ export class StageRoom {
       // Live-switch mid-song: the resolved mix follows the new default immediately
       if (this.state.phase === 'singing' || this.state.phase === 'countdown') this.state.trackMode = patch.trackMode;
     }
+    if (patch.censorAudio === 'off' || patch.censorAudio === 'mute' || patch.censorAudio === 'beep') {
+      this.state.settings.censorAudio = patch.censorAudio; // live-switch: clients read it every state emit
+    }
     if (typeof patch.maxPlayers === 'number' && Number.isFinite(patch.maxPlayers)) {
       this.state.settings.maxPlayers = Math.max(2, Math.min(12, Math.round(patch.maxPlayers)));
     }

@@ -2374,6 +2374,24 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                   </button>
                 ))}
               </div>
+              <div className="actions" style={{ margin: '8px 0 0', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span className="muted" style={{ fontSize: '0.8em' }}>Censored words:</span>
+                {([
+                  ['mute', 'bi-volume-mute-fill', 'Mute'],
+                  ['beep', 'bi-broadcast', 'Beep'],
+                  ['off', 'bi-volume-up-fill', 'Off'],
+                ] as const).map(([m, icon, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`btn small${(stage.settings.censorAudio ?? 'mute') === m ? ' primary' : ''}`}
+                    title={m === 'mute' ? 'Silence masked words (f***)' : m === 'beep' ? 'TV-style bleep over masked words' : 'Audio plays unmasked'}
+                    onClick={() => void api.stageSettings({ censorAudio: m })}
+                  >
+                    <i className={`bi ${icon}`} /> {label}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </main>

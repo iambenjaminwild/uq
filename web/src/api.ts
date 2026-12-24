@@ -534,6 +534,8 @@ export interface StageSettings {
   queueEngine?: 'auto' | 'stage' | 'usdx';
   /** Default vocal mix while singing (per-song override via stageStart; practice defaults to guide) */
   trackMode?: StageTrackMode;
+  /** Audio censoring of masked '*' lyric syllables during singing */
+  censorAudio?: 'off' | 'mute' | 'beep';
   crowdGamesEnabled?: boolean;
   maxPlayers: number;
   /** Streamer mode — obscures the lobby join code/QR on the TV */

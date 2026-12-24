@@ -149,6 +149,8 @@ export interface StageSettings {
   queueEngine: 'auto' | 'stage' | 'usdx';
   /** Default vocal track mix for songs (per-song override via stageStart; practice runs default to guide) */
   trackMode: StageTrackMode;
+  /** Audio censoring of masked '*' lyric syllables during singing: silence them or bleep over */
+  censorAudio: 'off' | 'mute' | 'beep';
   maxPlayers: number;
   /** Streamer mode — obscures the lobby join code/QR on the TV for broadcasts:
    *  'blur' keeps the layout but blurs it, 'hide' removes the join block */

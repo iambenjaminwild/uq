@@ -15,7 +15,8 @@ import {
   type StageTwistEvent,
   type StageTwistKind,
 } from './api';
-import { attachTrackMix, type TrackMixHandle } from './stageTrackMix';
+import { ensureTrackMix, type CensorAudioMode, type TrackMixHandle } from './stageTrackMix';
+import { censorWindowsSec, inCensorWindow } from './chartUtils';
 import { getSocket } from './useParty';
 import type { StageModeOptions } from './api';
 import {
@@ -66,6 +67,8 @@ interface StageSingingCanvasProps {
   practice?: boolean;
   /** Vocal track mix for this song (resolved server-side; practice defaults to guide) */
   trackMode?: StageTrackMode;
+  /** Censor masked '*' lyric syllables in the audio: silence or bleep */
+  censorAudio?: CensorAudioMode;
   onChangeTrackMode?: (mode: StageTrackMode) => void;
   /** All room players for Pass-the-Mic relay */
   allPlayers?: StagePlayer[];
@@ -135,6 +138,7 @@ export function StageSingingCanvas({
   startedAt,
   practice = false,
   trackMode = 'original',
+  censorAudio = 'off',
   onChangeTrackMode,
   allPlayers,
   localMicRef,
@@ -338,6 +342,7 @@ export function StageSingingCanvas({
       .then(ch => {
         if (!alive) return;
         setChart(ch);
+        censorWinRef.current = censorWindowsSec(ch.phrases, ch.bpm, ch.gapMs);
         const tracks = buildStageTracks(ch);
         tracksRef.current = tracks;
         const chartHasParts = !!ch.duet && ch.phrases.some(p => p.part === 2);
@@ -475,12 +480,16 @@ export function StageSingingCanvas({
   const mixRef = useRef<TrackMixHandle | null>(null);
   const trackModeRef = useRef(trackMode);
   trackModeRef.current = trackMode;
+  const censorAudioRef = useRef(censorAudio);
+  censorAudioRef.current = censorAudio;
+  const censorWinRef = useRef<[number, number][]>([]);
+  const censorOnRef = useRef(false);
   useEffect(() => {
     const a = audioRef.current;
     if (!a) return;
     const ensure = () => {
-      if (!mixRef.current) mixRef.current = attachTrackMix(a, trackModeRef.current);
-      else mixRef.current.resume();
+      mixRef.current ??= ensureTrackMix(a, trackModeRef.current, censorAudioRef.current);
+      mixRef.current?.resume();
     };
     a.addEventListener('play', ensure);
     if (!a.paused) ensure();
@@ -489,6 +498,10 @@ export function StageSingingCanvas({
   useEffect(() => {
     mixRef.current?.setMode(trackMode);
   }, [trackMode]);
+  useEffect(() => {
+    mixRef.current?.setCensorMode(censorAudio);
+    if (censorAudio === 'off' && censorOnRef.current) { censorOnRef.current = false; mixRef.current?.setCensor(false); }
+  }, [censorAudio]);
   useEffect(() => () => { mixRef.current?.close(); mixRef.current = null; }, []);
 
   // Keep audio & video play/pause synchronized with `paused`
@@ -499,6 +512,7 @@ export function StageSingingCanvas({
     if (paused) {
       a.pause();
       v?.pause();
+      if (censorOnRef.current) { censorOnRef.current = false; mixRef.current?.setCensor(false); }
     } else if (chart) {
       a.play()
         .then(() => setAutoplayBlocked(false))
@@ -827,6 +841,12 @@ export function StageSingingCanvas({
       if (a && !a.paused && !pausedRef.current && scorerRef.current && tracksRef.current) {
         const rawT = a.currentTime;
         const evalT = Math.max(0, rawT - latencyRef.current / 1000);
+
+        // Censor masked '*' syllables — duck/beep only inside their windows
+        {
+          const on = censorAudioRef.current !== 'off' && censorWinRef.current.length > 0 && inCensorWindow(censorWinRef.current, rawT);
+          if (on !== censorOnRef.current) { censorOnRef.current = on; mixRef.current?.setCensor(on); }
+        }
 
         // Practice loop: jump back to the region start while it repeats
         const loop = loopRegionRef.current;

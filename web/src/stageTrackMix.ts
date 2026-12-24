@@ -11,14 +11,25 @@
  * dead-centre content (lead vocals) while keeping the stereo sides. It is
  * intentionally labelled "Vocal reduce (rough)" — only works well when the
  * vocal sits dead centre.
+ *
+ * Censor stage: a post-mix gain ducks masked-lyric windows ('*' syllables in
+ * the chart) — 'mute' = radio-edit silence, 'beep' = duck + gated 1 kHz bleep.
+ * Driven per-frame from the playhead so seeks/pauses can't drift.
  */
 
 export type TrackMixMode = 'original' | 'instrumental' | 'guide';
+export type CensorAudioMode = 'off' | 'mute' | 'beep';
 
 export interface TrackMixHandle {
   setMode: (mode: TrackMixMode) => void;
+  /** Duck/beep while a censored window is under the playhead. */
+  setCensor: (on: boolean) => void;
+  /** 'off' | 'mute' (silence) | 'beep' (duck + 1 kHz tone) */
+  setCensorMode: (mode: CensorAudioMode) => void;
   /** Resume the graph's AudioContext after a user gesture (autoplay policy). */
   resume: () => void;
+  /** True after close() — the element can never be re-sourced, treat as unmixed. */
+  readonly closed: boolean;
   close: () => void;
 }
 
@@ -31,14 +42,61 @@ const MIX: Record<TrackMixMode, [number, number, number]> = {
   guide: [0.15, 1, 0.55],
 };
 
-export function attachTrackMix(el: HTMLAudioElement, mode: TrackMixMode): TrackMixHandle | null {
+/** Censor recipes: [mixGain, beepGain] while a window is active. */
+const CENSOR: Record<'mute' | 'beep', [number, number]> = {
+  mute: [0.02, 0],
+  beep: [0.12, 0.4],
+};
+
+const MIX_PROP = '__uqTrackMix';
+
+/**
+ * Attach-or-reuse the mix for an element. The handle lives ON the element —
+ * an HTMLMediaElement can only ever have one MediaElementSourceNode, so any
+ * attach that succeeds-then-loses-its-handle poisons the element forever
+ * ("already connected" on every retry). Storing on the element makes this
+ * idempotent across effect re-runs and remounts. `null` marks "attach failed —
+ * never retry"; the element keeps playing unmixed.
+ */
+export function ensureTrackMix(el: HTMLMediaElement, mode: TrackMixMode, censorMode: CensorAudioMode = 'off'): TrackMixHandle | null {
+  const elx = el as HTMLMediaElement & { [MIX_PROP]?: TrackMixHandle | null };
+  if (MIX_PROP in elx) {
+    const h = elx[MIX_PROP] ?? null;
+    // A closed handle can't be revived and the element can't be re-sourced —
+    // restamp null so callers treat it as unmixed rather than silently dead.
+    if (h && h.closed) { elx[MIX_PROP] = null; return null; }
+    if (h) { h.setCensorMode(censorMode); h.resume(); }
+    return h;
+  }
+  const h = attachTrackMix(el, mode, censorMode);
+  elx[MIX_PROP] = h;
+  return h;
+}
+
+export function trackMixOf(el: HTMLMediaElement | null | undefined): TrackMixHandle | null {
+  return (el as { [MIX_PROP]?: TrackMixHandle | null } | null | undefined)?.[MIX_PROP] ?? null;
+}
+
+export function attachTrackMix(el: HTMLMediaElement, mode: TrackMixMode, censorMode: CensorAudioMode = 'off'): TrackMixHandle | null {
   try {
     const ctx = new AudioContext();
     const src = ctx.createMediaElementSource(el);
 
+    // Post-mix censor duck — sits between the vocal-mix merge and destination.
+    const censor = ctx.createGain();
+    censor.connect(ctx.destination);
+    const beepGain = ctx.createGain();
+    beepGain.gain.value = 0;
+    const beepOsc = ctx.createOscillator();
+    beepOsc.type = 'sine';
+    beepOsc.frequency.value = 1000;
+    beepOsc.connect(beepGain);
+    beepGain.connect(ctx.destination);
+    beepOsc.start();
+
     const dry = ctx.createGain();
     src.connect(dry);
-    dry.connect(ctx.destination);
+    dry.connect(censor);
 
     // wet chain: outL = L − c·R, outR = R − c·L  (centre-subtract vocal reduce)
     const split = ctx.createChannelSplitter(2);
@@ -49,18 +107,18 @@ export function attachTrackMix(el: HTMLAudioElement, mode: TrackMixMode): TrackM
     split.connect(merge, 0, 0);   // L → out L
     split.connect(merge, 1, 1);   // R → out R
     split.connect(cLR, 0);
-    cLR.connect(merge, 1);
+    cLR.connect(merge, 0, 1);   // −c·L → out R
     split.connect(cRL, 1);
-    cRL.connect(merge, 0);
+    cRL.connect(merge, 0, 0);   // −c·R → out L
     const wet = ctx.createGain();
     merge.connect(wet);
-    wet.connect(ctx.destination);
+    wet.connect(censor);
 
-    const ramp = (p: AudioParam, v: number) => {
+    const ramp = (p: AudioParam, v: number, s = XFADE_S) => {
       const t = ctx.currentTime;
       p.cancelScheduledValues(t);
       p.setValueAtTime(p.value, t);
-      p.linearRampToValueAtTime(v, t + XFADE_S);
+      p.linearRampToValueAtTime(v, t + s);
     };
     const setMode = (m: TrackMixMode) => {
       const [d, w, c] = MIX[m];
@@ -80,12 +138,26 @@ export function attachTrackMix(el: HTMLAudioElement, mode: TrackMixMode): TrackM
       cRL.gain.setValueAtTime(-c, t);
       if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
     }
+
+    let closed = false;
+    let censorMode_ = censorMode;
+    let censorOn = false;
+    const applyCensor = () => {
+      const [mix, beep] = censorOn && censorMode_ !== 'off' ? CENSOR[censorMode_] : [1, 0];
+      // fast attack (30 ms), softer release (90 ms) — no clicks
+      ramp(censor.gain, mix, censorOn ? 0.03 : 0.09);
+      ramp(beepGain.gain, beep, censorOn ? 0.03 : 0.09);
+    };
     return {
       setMode,
+      setCensor: on => { if (on !== censorOn) { censorOn = on; applyCensor(); } },
+      setCensorMode: m => { if (m !== censorMode_) { censorMode_ = m; if (censorOn) applyCensor(); } },
       resume: () => { if (ctx.state === 'suspended') void ctx.resume().catch(() => {}); },
-      close: () => { void ctx.close().catch(() => {}); },
+      get closed() { return closed; },
+      close: () => { closed = true; void ctx.close().catch(() => {}); },
     };
-  } catch {
+  } catch (e) {
+    console.warn('[track-mix] Web Audio attach failed — element plays unmixed:', e);
     return null; // no Web Audio — element keeps playing untouched
   }
 }
