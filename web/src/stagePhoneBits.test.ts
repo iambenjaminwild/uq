@@ -64,8 +64,8 @@ describe('songPlayable', () => {
 
   it('treats a missing hasAudio flag as unknown media — old relay hosts omit it', () => {
     const slim = { ...song({ hasAudio: false, hasVideo: false }), hasAudio: undefined };
-    expect(songPlayable(slim as Song)).toBe(true);
+    expect(songPlayable(slim as unknown as Song)).toBe(true);
     const slimNoLyrics = { ...slim, health: ['no-lyrics'] };
-    expect(songPlayable(slimNoLyrics as Song)).toBe(false);
+    expect(songPlayable(slimNoLyrics as unknown as Song)).toBe(false);
   });
 });
