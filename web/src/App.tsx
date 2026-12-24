@@ -767,7 +767,9 @@ export default function App() {
   }, []);
 
   const changeName = async () => {
-    const n = (window.prompt('Your name:', name) ?? '').trim();
+    let asked: string | null = null;
+    try { asked = window.prompt('Your name:', name); } catch { /* prompt unsupported */ }
+    const n = (asked ?? '').trim();
     if (n) {
       setName(n);
       setVoterName(n);
@@ -4670,6 +4672,19 @@ function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) 
       </div>
 
       {msg && <div className="notice" style={{ margin: 0 }}>{msg}</div>}
+
+      <Toggle
+        on={u?.auto ?? false}
+        disabled={lockedByPin || !u}
+        onChange={() => {
+          const next = !(u?.auto ?? false);
+          setU(prev => prev ? { ...prev, auto: next } : prev);
+          api.saveSettings({ updates: { auto: next } })
+            .catch(e => { setU(prev => prev ? { ...prev, auto: !next } : prev); setMsg(`Error: ${(e as Error).message}`); });
+        }}
+        label="Auto-update"
+        desc="Check GitHub every ~6 hours and install new releases automatically — each update still snapshots first so you can roll back."
+      />
 
       {/* Only display release information & changelog when an update is actually available */}
       {hasUpdate && u?.latest && (
