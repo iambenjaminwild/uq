@@ -22,9 +22,12 @@ The dashboard has four tabs:
 
 - **Projects** — your Studio project files (`.uqs.json`, stored server-side
   in the data directory under `studio-projects/`). Create a project from a
-  library song (its chart is seeded in), rename it, move it into a folder
-  (`folder/name` naming), or delete it. Projects keep working even without
-  a linked song — the song only supplies audio and title metadata.
+  library song (its chart is seeded in), rename it, move it into a folder,
+  or delete it. The sidebar groups projects by folder — rename or delete a
+  folder there (deleting keeps the projects, they move back to *All
+  projects*), and filter the list with the search box. Projects keep
+  working even without a linked song — the song only supplies audio and
+  title metadata.
 - **Playlists** — create, rename and delete `.upl` playlists, add songs,
   reorder and remove entries. These are the same playlists the player and
   Stage song pickers see.

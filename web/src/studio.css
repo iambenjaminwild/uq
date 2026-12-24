@@ -173,6 +173,43 @@
   padding: 8px 10px; border-radius: 8px; cursor: pointer;
 }
 .studio-folder.on, .studio-folder:hover { background: #1c2130; color: #e8ecf4; }
+/* folder group rows (name + ops) vs the flat "All projects" button */
+div.studio-folder { padding: 0; }
+.studio-folder-name {
+  flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0;
+  border: 0; background: none; color: inherit; font: inherit;
+  padding: 8px 6px 8px 10px; cursor: pointer; text-align: left;
+}
+.studio-folder-name > i { flex-shrink: 0; }
+.studio-folder-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-folder-count {
+  margin-left: auto; flex-shrink: 0; font-size: 11px; min-width: 20px; height: 18px;
+  border-radius: 9px; display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(120,140,180,.14); color: inherit; padding: 0 6px;
+}
+.studio-folder-ops { display: none; align-items: center; flex-shrink: 0; }
+.studio-folder:hover .studio-folder-ops { display: inline-flex; }
+.studio-folder-ops button {
+  border: 0; background: none; color: #8a93a8; cursor: pointer;
+  padding: 4px 5px; font-size: 12px; border-radius: 6px;
+}
+.studio-folder-ops button:hover { background: #2a3145; color: #e8ecf4; }
+.studio-folder-new { color: #6d7890; border: 1px dashed #2a3145; margin-top: 6px; }
+.studio-folder-new:hover { border-color: #3a4152; }
+.studio-move-menu {
+  position: absolute; right: 8px; top: calc(100% + 4px); z-index: 30;
+  background: #14171f; border: 1px solid #2a2f3d; border-radius: 10px;
+  min-width: 180px; padding: 4px; box-shadow: 0 12px 32px rgba(0,0,0,.45);
+  display: flex; flex-direction: column;
+}
+.studio-move-menu button {
+  display: flex; align-items: center; gap: 8px; border: 0; background: none;
+  color: #e8ecf4; font: inherit; font-size: 13px; padding: 8px 10px;
+  border-radius: 7px; cursor: pointer; text-align: left;
+}
+.studio-move-menu button:hover:not(:disabled) { background: #1e2432; }
+.studio-move-menu button:disabled { color: #5a6378; cursor: default; }
+.studio-proj-row { position: relative; }
 .studio-dash-main { flex: 1; min-width: 0; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
 .studio-dash-wide { max-width: 900px; margin: 0 auto; width: 100%; }
 .studio-dash-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
@@ -506,3 +543,35 @@
 .studio-vid-row img { width: 88px; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; flex-shrink: 0; }
 .studio-vid-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .studio-vid-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+/* ---- shared search pill ---- */
+.studio-search {
+  display: flex; align-items: center; gap: 8px; height: 36px;
+  background: var(--bg3); border: 1px solid var(--border);
+  border-radius: 18px; padding: 0 12px;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.studio-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(139,92,246,.18); }
+.studio-search > i { color: var(--muted); font-size: 13px; flex-shrink: 0; }
+.studio-search input {
+  flex: 1; min-width: 0; border: 0; background: none; color: var(--text);
+  font: inherit; font-size: 13.5px; padding: 0; outline: none;
+}
+.studio-search input::placeholder { color: var(--muted); opacity: .75; }
+.studio-search-clear {
+  border: 0; background: none; color: var(--muted); cursor: pointer;
+  padding: 0 2px; display: inline-flex; font-size: 15px; flex-shrink: 0;
+}
+.studio-search-clear:hover { color: var(--text); }
+.studio-search .studio-search-clear i { pointer-events: none; }
+
+/* light theme — move menu + folder ops */
+.studio-dash.light .studio-move-menu { background: #ffffff; border-color: #c4ccdd; box-shadow: 0 12px 32px rgba(30,40,60,.18); }
+.studio-dash.light .studio-move-menu button { color: #1a2233; }
+.studio-dash.light .studio-move-menu button:hover:not(:disabled) { background: #eef1f7; }
+.studio-dash.light .studio-move-menu button:disabled { color: #8a93a8; }
+.studio-dash.light .studio-folder-ops button { color: #8a93a8; }
+.studio-dash.light .studio-folder-ops button:hover { background: #d3d9e8; color: #1a2233; }
+.studio-dash.light .studio-folder-count { background: rgba(90,110,160,.14); }
+.studio-dash.light .studio-folder-new { color: #8a93a8; border-color: #c4ccdd; }
+.studio-root.light .studio-search:focus-within { box-shadow: 0 0 0 3px rgba(77,141,255,.16); }

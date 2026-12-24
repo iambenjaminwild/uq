@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, mediaUrl } from './api';
 import type { Playlist, Song, SongHealthReport, SongIssueId, StudioProjectSummary } from './api';
 import { loadStudioCfg, saveStudioCfg, type StudioLibView } from './studioCfg';
+import { StudioSearch } from './StudioSearch';
 
 type Tab = 'projects' | 'playlists' | 'health' | 'library';
 
@@ -44,22 +45,96 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
   const [folder, setFolder] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [err, setErr] = useState('');
+  const [q, setQ] = useState('');
+  const [customFolders, setCustomFolders] = useState<string[]>([]);
+  const [moveFor, setMoveFor] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
     api.studioProjects().then(r => setProjects(r.projects)).catch(e => setErr((e as Error).message));
   }, []);
   useEffect(load, [load]);
 
-  const folders = useMemo(() => [...new Set(projects.map(p => p.folder).filter(Boolean))].sort(), [projects]);
-  const shown = useMemo(
-    () => folder === null ? projects : projects.filter(p => p.folder === folder),
-    [projects, folder],
-  );
+  const folders = useMemo(() => [
+    ...new Set([...projects.map(p => p.folder).filter(Boolean), ...customFolders]),
+  ].sort(), [projects, customFolders]);
+  const shown = useMemo(() => {
+    const inFolder = folder === null ? projects : projects.filter(p => p.folder === folder);
+    const needle = q.trim().toLowerCase();
+    if (!needle) return inFolder;
+    return inFolder.filter(p =>
+      p.name.toLowerCase().includes(needle) ||
+      (p.songTitle ?? '').toLowerCase().includes(needle));
+  }, [projects, folder, q]);
+  const countIn = (f: string | null) => f === null ? projects.length : projects.filter(p => p.folder === f).length;
 
   const del = async (id: string, name: string) => {
     if (!window.confirm(`Delete project “${name}”?`)) return;
     await api.deleteStudioProject(id).catch(e => setErr((e as Error).message));
     load();
+  };
+
+  const rename = async (p: StudioProjectSummary) => {
+    const name = window.prompt('Rename project', p.name)?.trim();
+    if (!name || name === p.name) return;
+    setBusy(true);
+    try { await api.saveStudioProject(p.id, { name }); load(); }
+    catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const moveTo = async (p: StudioProjectSummary, target: string) => {
+    setMoveFor(null);
+    if (target === p.folder) return;
+    setBusy(true);
+    try { await api.saveStudioProject(p.id, { folder: target }); load(); }
+    catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const moveToNew = async (p: StudioProjectSummary) => {
+    const name = window.prompt('Move to folder', 'New folder')?.trim();
+    if (name) {
+      setCustomFolders(c => c.includes(name) ? c : [...c, name]);
+      await moveTo(p, name);
+    }
+  };
+
+  const renameFolder = async (f: string) => {
+    const name = window.prompt(`Rename folder “${f}”`, f)?.trim();
+    if (!name || name === f) return;
+    setBusy(true);
+    try {
+      for (const p of projects.filter(x => x.folder === f)) {
+        await api.saveStudioProject(p.id, { folder: name });
+      }
+      setCustomFolders(c => c.map(x => (x === f ? name : x)));
+      if (folder === f) setFolder(name);
+      load();
+    } catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const deleteFolder = async (f: string) => {
+    const n = countIn(f);
+    if (!window.confirm(`Delete folder “${f}”? ${n ? `${n} project${n === 1 ? '' : 's'} move${n === 1 ? 's' : ''} to All projects — nothing is deleted.` : 'It is empty.'}`)) return;
+    setBusy(true);
+    try {
+      for (const p of projects.filter(x => x.folder === f)) {
+        await api.saveStudioProject(p.id, { folder: '' });
+      }
+      setCustomFolders(c => c.filter(x => x !== f));
+      if (folder === f) setFolder(null);
+      load();
+    } catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const newFolder = () => {
+    const name = window.prompt('New folder name')?.trim();
+    if (!name) return;
+    setCustomFolders(c => c.includes(name) ? c : [...c, name]);
+    setFolder(name);
   };
 
   return (
@@ -68,15 +143,31 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
         <button type="button" className="btn primary" onClick={() => setCreating(true)}>
           <i className="bi bi-plus-lg" /> New project
         </button>
+        <StudioSearch value={q} onChange={setQ} placeholder="Filter projects…" />
         <div className="studio-dash-folders">
           <button type="button" className={`studio-folder ${folder === null ? 'on' : ''}`} onClick={() => setFolder(null)}>
             <i className="bi bi-collection" /> All projects
+            <span className="studio-folder-count">{projects.length}</span>
           </button>
           {folders.map(f => (
-            <button key={f} type="button" className={`studio-folder ${folder === f ? 'on' : ''}`} onClick={() => setFolder(f)}>
-              <i className="bi bi-folder" /> {f}
-            </button>
+            <div key={f} className={`studio-folder ${folder === f ? 'on' : ''}`}>
+              <button type="button" className="studio-folder-name" onClick={() => setFolder(f)}>
+                <i className="bi bi-folder" /> <span className="studio-folder-label">{f}</span>
+                <span className="studio-folder-count">{countIn(f)}</span>
+              </button>
+              <span className="studio-folder-ops">
+                <button type="button" title="Rename folder" disabled={busy} onClick={() => void renameFolder(f)}>
+                  <i className="bi bi-pencil" />
+                </button>
+                <button type="button" title="Delete folder (keeps projects)" disabled={busy} onClick={() => void deleteFolder(f)}>
+                  <i className="bi bi-x-lg" />
+                </button>
+              </span>
+            </div>
           ))}
+          <button type="button" className="studio-folder studio-folder-new" onClick={newFolder}>
+            <i className="bi bi-folder-plus" /> New folder
+          </button>
         </div>
       </div>
       <div className="studio-dash-main">
@@ -95,19 +186,49 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
               <i className="bi bi-music-note-list" />
               <span className="studio-proj-name">{p.name}</span>
               <span className="muted small">
+                {p.folder && <><i className="bi bi-folder" /> {p.folder} · </>}
                 {p.songTitle ?? 'no song linked'} · {p.noteCount} notes · {new Date(p.updatedAt).toLocaleDateString()}
               </span>
             </button>
-            <button type="button" className="icon-btn danger" title="Delete project" onClick={() => void del(p.id, p.name)}>
+            <button type="button" className="icon-btn" title="Rename project" disabled={busy} onClick={() => void rename(p)}>
+              <i className="bi bi-pencil" />
+            </button>
+            <button type="button" className="icon-btn" title="Move to folder" disabled={busy}
+              onClick={() => setMoveFor(moveFor === p.id ? null : p.id)}>
+              <i className="bi bi-folder-symlink" />
+            </button>
+            <button type="button" className="icon-btn danger" title="Delete project" disabled={busy} onClick={() => void del(p.id, p.name)}>
               <i className="bi bi-trash" />
             </button>
+            {moveFor === p.id && (
+              <>
+                <div className="studio-menu-backdrop" onClick={() => setMoveFor(null)} />
+                <div className="studio-move-menu">
+                  <button type="button" disabled={!p.folder} onClick={() => void moveTo(p, '')}>
+                    <i className="bi bi-collection" /> All projects
+                  </button>
+                  {folders.filter(f => f !== p.folder).map(f => (
+                    <button key={f} type="button" onClick={() => void moveTo(p, f)}>
+                      <i className="bi bi-folder" /> {f}
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => void moveToNew(p)}>
+                    <i className="bi bi-folder-plus" /> New folder…
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         ))}
+        {projects.length > 0 && !shown.length && (
+          <div className="studio-empty"><p className="muted small">No projects match.</p></div>
+        )}
       </div>
       {creating && (
         <NewProjectModal
           songs={songs}
           folders={folders}
+          initialFolder={folder}
           onCreated={id => { setCreating(false); location.hash = `#studio/proj/${encodeURIComponent(id)}`; }}
           onClose={() => setCreating(false)}
         />
@@ -116,14 +237,15 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
   );
 }
 
-function NewProjectModal({ songs, folders, onCreated, onClose }: {
+function NewProjectModal({ songs, folders, initialFolder, onCreated, onClose }: {
   songs: Song[];
   folders: string[];
+  initialFolder?: string | null;
   onCreated: (id: string) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState('');
-  const [folder, setFolder] = useState('');
+  const [folder, setFolder] = useState(initialFolder ?? '');
   const [songQ, setSongQ] = useState('');
   const [songId, setSongId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -171,7 +293,7 @@ function NewProjectModal({ songs, folders, onCreated, onClose }: {
             </div>
           ) : (
             <>
-              <input value={songQ} onChange={e => setSongQ(e.target.value)} placeholder="Search your library…" />
+              <StudioSearch value={songQ} onChange={setSongQ} placeholder="Search your library…" />
               {songHits.map(s => (
                 <button key={s.id} type="button" className="studio-song-hit" onClick={() => { setSongId(s.id); setSongQ(''); }}>
                   {s.artist} — {s.title}
@@ -316,7 +438,7 @@ function PlaylistCard({ pl, songs, open, onToggle, onChanged, onErr }: {
             {!pl.entries.length && <div className="muted small" style={{ padding: '8px 4px' }}>Empty — search below to add songs.</div>}
           </div>
           <div className="studio-pl-add">
-            <input value={addQ} onChange={e => setAddQ(e.target.value)} placeholder="Add songs — search your library…" />
+            <StudioSearch value={addQ} onChange={setAddQ} placeholder="Add songs — search your library…" />
             {hits.map(s => (
               <button key={s.id} type="button" className="studio-song-hit" onClick={() => add(s)}>
                 <i className="bi bi-plus" /> {s.artist} — {s.title}
@@ -395,7 +517,7 @@ function LibraryTab({ songs }: { songs: Song[] }) {
               </button>
             ))}
           </div>
-          <input className="studio-lib-search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search songs…" />
+          <span className="studio-lib-search"><StudioSearch value={q} onChange={setQ} placeholder="Search songs…" /></span>
         </div>
         {err && <div className="studio-err">{err}</div>}
 
@@ -534,7 +656,7 @@ function HealthTab() {
             <input type="checkbox" checked={issuesOnly} onChange={e => setIssuesOnly(e.target.checked)} />
             Issues only
           </label>
-          <input className="studio-lib-search" value={q} onChange={e => setQ(e.target.value)} placeholder="Filter songs…" />
+          <span className="studio-lib-search"><StudioSearch value={q} onChange={setQ} placeholder="Filter songs…" /></span>
           <button type="button" className="btn small" onClick={load}><i className="bi bi-arrow-repeat" /> Rescan</button>
         </div>
         {err && <div className="studio-err">{err}</div>}
