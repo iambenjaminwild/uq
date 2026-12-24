@@ -15,8 +15,14 @@ export type SelectSong = Song & {
 };
 
 /** Stage can play a song when it has an audio file (or a video to pull audio
-  from) and a chart with actual lyrics — a no-lyrics chart can't be sung. */
+  from) and a chart with actual lyrics — a no-lyrics chart can't be sung.
+  Mirrors the `selectable`/`selectReason` fields in the /api/library-health rows. */
 export const songPlayable = (s: Song) => (s.hasAudio || s.hasVideo) && !s.health?.includes('no-lyrics');
+
+/** Why a song is hidden from song select — null when it's selectable. */
+export const songBlockedReason = (s: Song): string | null =>
+  (!s.hasAudio && !s.hasVideo) ? 'no audio or video file'
+    : s.health?.includes('no-lyrics') ? 'chart has no lyrics' : null;
 
 export function dedupeSongs(songs: Song[]): SelectSong[] {
   const norm = (t: string) => t.replace(DUET_MARKER, '').replace(/\s+/g, ' ').trim().toLowerCase();

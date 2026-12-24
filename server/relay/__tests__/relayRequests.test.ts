@@ -154,4 +154,10 @@ describe('relayRequests', () => {
     const slim = slimSong({ id: 'x', title: 'T', artist: 'A', dir: '/path', lyrics: 'l', password: 'p' });
     expect(slim).toEqual({ id: 'x', title: 'T', artist: 'A' });
   });
+
+  it('slimSong keeps playability fields so remote pickers filter like the Stage', () => {
+    const slim = slimSong({ id: 'x', hasAudio: true, hasVideo: false, health: ['no-lyrics'] });
+    expect(slim.hasAudio).toBe(true);
+    expect(slim.health).toEqual(['no-lyrics']);
+  });
 });

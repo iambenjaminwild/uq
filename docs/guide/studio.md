@@ -35,9 +35,16 @@ The dashboard has four tabs:
   metrics (real BPM, chart end vs audio length, overlaps, low-confidence
   notes) and issue chips sorted by severity. This is the "will it play
   right?" view — `ends early` is the classic lyrics-too-fast signature,
-  `BPM off-band` means Tools → Normalize BPM will fix it. Click **Fix** to
-  jump straight into the editor. The same flags keep broken charts out of
-  random pickers.
+  `BPM off-band` means Tools → Normalize BPM will fix it. The **Song
+  select** column shows whether the song appears in the Stage/controller
+  picker (`hidden` = no audio/video file or a lyric-less chart), and the
+  summary counts how many are hidden in total. Rows offer **one-tap
+  fixes** that run server-side — no editor needed, handy on a phone:
+  **Audio** (fetch missing audio), **Normalize** (BPM off-band → 70–180),
+  **Auto-fix** (overlaps/artifacts), **Auto-gap** (analyse synced lyrics +
+  apply the suggested timing). **Edit** opens the full editor. The same
+  flags keep broken charts out of random pickers, and the pickers show a
+  "N hidden" note so the count matches everywhere.
 - **Song library** — browse the library in **list**, **grid** (covers +
   issue badges) or **metadata** (BPM/length/genre/year/language table)
   views, and jump straight into editing any song's chart.

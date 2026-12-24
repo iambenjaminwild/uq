@@ -343,6 +343,10 @@ div.studio-folder { padding: 0; }
   background: #2a161c; border: 1px solid #5a2433; color: #ff9aa8;
   border-radius: 8px; padding: 8px 12px; font-size: 13px;
 }
+.studio-note {
+  background: #152430; border: 1px solid #2a4a63; color: #8fc3ee;
+  border-radius: 8px; padding: 8px 12px; font-size: 13px;
+}
 .studio-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
 .studio-field > span { font-size: 12px; color: #9aa4b8; }
 .studio-field em { font-style: normal; }
@@ -424,6 +428,32 @@ div.studio-folder { padding: 0; }
   .studio-lib-meta { display: none; }
 }
 
+/* ---- phone layout: dashboard stacks, health rows become cards ---- */
+.studio-hl-actions { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 640px) {
+  .studio-dash-tabs { overflow-x: auto; scrollbar-width: none; }
+  .studio-dash-body { flex-direction: column; overflow-y: auto; }
+  .studio-dash-side {
+    width: auto; flex-direction: row; align-items: center; gap: 8px;
+    padding: 8px 10px; overflow-x: auto; overflow-y: hidden;
+    border-right: 0; border-bottom: 1px solid #1c2130;
+  }
+  .studio-dash-folders { flex-direction: row; gap: 6px; }
+  .studio-folder { white-space: nowrap; }
+  .studio-dash-side h4, .studio-dash-side .studio-side-sep { display: none; }
+  .studio-dash-main { overflow-y: visible; padding: 10px; }
+  .studio-dash-head { flex-wrap: wrap; }
+  .studio-hl-head { display: none; }
+  .studio-hl-row {
+    grid-template-columns: 1fr; gap: 4px; padding: 10px 12px;
+    margin-bottom: 8px; border: 1px solid #1c2130; border-radius: 10px;
+  }
+  .studio-hl-song { font-size: 14px; }
+  .studio-hl-actions { justify-content: flex-start; margin-top: 4px; }
+  .studio-hl-actions .btn { padding: 6px 10px; }
+  .studio-lib-row { flex-wrap: wrap; }
+}
+
 /* ---- menu bar ---- */
 .studio-menubar {
   position: relative; z-index: 26;
@@ -460,8 +490,9 @@ div.studio-folder { padding: 0; }
 /* ---- health tab ---- */
 .studio-hl-summary { display: flex; gap: 18px; align-items: center; padding: 10px 4px; font-size: 13px; flex-wrap: wrap; }
 .studio-hl-warn-txt { color: #ffb454; }
+.studio-hl-err-txt { color: #ff8f9f; }
 .studio-hl-head, .studio-hl-row {
-  display: grid; grid-template-columns: minmax(180px, 2fr) 64px 110px 70px minmax(140px, 2.4fr) 64px;
+  display: grid; grid-template-columns: minmax(180px, 2fr) 64px 110px 70px 96px minmax(140px, 2fr) minmax(80px, auto);
   gap: 10px; align-items: center; padding: 7px 10px;
 }
 .studio-hl-head { border-bottom: 1px solid #1c2130; position: sticky; top: 0; background: #0e1118; }
