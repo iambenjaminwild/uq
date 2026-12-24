@@ -873,13 +873,19 @@ app.put('/api/library/:id', (req, res) => {
 });
 
 /** Read full editable metadata + structured phrases + raw .ult text for any library song. */
-app.get('/api/library/:id/chart', (req, res) => {
+app.get('/api/library/:id/chart', async (req, res) => {
   const ultPath = songUltPath(req.params.id);
+  const s = library.song(req.params.id);
   if (!ultPath) return res.status(404).json({ error: 'not found' });
   res.set('Cache-Control', 'no-cache');
   try {
     const rawTxt = decodeUlt(fs.readFileSync(ultPath));
-    const parsed = importer.parseUltToStructured(rawTxt);
+    // Probe the real audio duration so the parser can disambiguate #BPM values
+    // (raw ULT x4 vs already-real) by which lands the chart end closest.
+    const audioPath = s?.hasAudio && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
+    const probed = audioPath && fs.existsSync(audioPath) ? await probeDurationSec(audioPath) : null;
+    const durationS = probed ?? (s?.lengthMs ? s.lengthMs / 1000 : undefined);
+    const parsed = importer.parseUltToStructured(rawTxt, { durationS });
     const h = parsed.headers;
     res.json({
       meta: {
@@ -968,7 +974,8 @@ app.post('/api/library/:id/analyze-lyrics', async (req, res) => {
   const durationS = (s.lengthMs ?? s.estLengthMs) ? Math.round((s.lengthMs ?? s.estLengthMs)! / 1000) : 200;
   try {
     if (/^\s*#TITLE:/im.test(text) || /^[:*F]\s+-?\d+\s+\d+\s+-?\d+/m.test(text)) {
-      const parsed = importer.parseUltToStructured(text);
+      const probed = audioPath && fs.existsSync(audioPath) ? await probeDurationSec(audioPath) : null;
+      const parsed = importer.parseUltToStructured(text, { durationS: probed ?? (s.lengthMs ? s.lengthMs / 1000 : undefined) });
       return res.json({
         source: 'paste',
         synced: true,
@@ -1077,7 +1084,9 @@ app.post('/api/library/:id/auto-gap', async (req, res) => {
   if (!ultPath || !s) return res.status(404).json({ error: 'song not found' });
   try {
     const rawTxt = decodeUlt(fs.readFileSync(ultPath));
-    const parsed = importer.parseUltToStructured(rawTxt);
+    const audioFullPath = s.hasAudio && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
+    const probedDur = audioFullPath && fs.existsSync(audioFullPath) ? await probeDurationSec(audioFullPath) : null;
+    const parsed = importer.parseUltToStructured(rawTxt, { durationS: probedDur ?? (s.lengthMs ? s.lengthMs / 1000 : undefined) });
     const bpm = parsed.bpm || 120;
     const spb = 60 / (bpm * 16);
     const allNotes = parsed.phrases.flatMap(p => p.notes).sort((a, b) => a.start - b.start);
@@ -1089,8 +1098,6 @@ app.post('/api/library/:id/auto-gap', async (req, res) => {
     const currentEndS = currentGapMs / 1000 + lastEndBeat * spb;
     const chartSpanS = Math.max(0, currentEndS - currentFirstS);
 
-    const audioFullPath = s.hasAudio && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
-    const probedDur = audioFullPath && fs.existsSync(audioFullPath) ? await probeDurationSec(audioFullPath) : null;
     const durationS = probedDur ?? ((s.lengthMs ?? s.estLengthMs) ? Math.round((s.lengthMs ?? s.estLengthMs)! / 1000) : 200);
 
     const auto = await importer.fetchAutoLyrics({
@@ -1260,9 +1267,9 @@ app.post('/api/library/:id/resync-lrclib', async (req, res) => {
   if (!ultPath || !s) return res.status(404).json({ error: 'song not found' });
   try {
     const rawTxt = decodeUlt(fs.readFileSync(ultPath));
-    const parsed = importer.parseUltToStructured(rawTxt);
     const audioFullPath = s.hasAudio && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
     const probedDur = audioFullPath && fs.existsSync(audioFullPath) ? await probeDurationSec(audioFullPath) : null;
+    const parsed = importer.parseUltToStructured(rawTxt, { durationS: probedDur ?? (s.lengthMs ? s.lengthMs / 1000 : undefined) });
     const durationS = probedDur ?? ((s.lengthMs ?? s.estLengthMs) ? Math.round((s.lengthMs ?? s.estLengthMs)! / 1000) : 200);
 
     const auto = await importer.fetchAutoLyrics({

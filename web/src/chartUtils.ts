@@ -481,7 +481,7 @@ export function serializeUltClient(opts: {
   return `${hdr}\n${body.join('\n')}\n`;
 }
 
-export function parseUltClient(txt: string): { bpm?: number; gapMs?: number; duet?: boolean; duetP1?: string; duetP2?: string; phrases: ChartPhrase[] } {
+export function parseUltClient(txt: string, durationS?: number): { bpm?: number; gapMs?: number; duet?: boolean; duetP1?: string; duetP2?: string; phrases: ChartPhrase[] } {
   const headers: Record<string, string> = {};
   const rawPhrases: { part: 1 | 2; notes: ChartNote[] }[] = [];
   let curPart: 1 | 2 = 1;
@@ -543,8 +543,23 @@ export function parseUltClient(txt: string): { bpm?: number; gapMs?: number; due
   }
 
   const rawBpm = headers['BPM'] ? parseFloat(headers['BPM'].replace(',', '.')) : NaN;
-  const bpm = Number.isFinite(rawBpm) ? Math.round((rawBpm > 240 ? rawBpm / 4 : rawBpm) * 100) / 100 : undefined;
   const gapMs = headers['GAP'] ? Math.round(parseFloat(headers['GAP'].replace(',', '.')) || 0) : undefined;
+  // Same ambiguity as the server parser: #BPM <= 240 can be raw x4 or already
+  // real. With a known audio duration, pick the interpretation whose chart end
+  // is closest; otherwise use the >240 heuristic.
+  let realBpm = Number.isFinite(rawBpm) ? (rawBpm > 240 ? rawBpm / 4 : rawBpm) : NaN;
+  if (durationS && durationS > 10 && Number.isFinite(rawBpm) && rawBpm > 0 && rawBpm <= 240) {
+    let lastEndBeat = 0;
+    for (const p of phrases) for (const n of p.notes) lastEndBeat = Math.max(lastEndBeat, n.start + n.duration);
+    if (lastEndBeat > 0) {
+      const endFor = (bpm: number) => (gapMs ?? 0) / 1000 + (lastEndBeat * 60) / (bpm * 16);
+      const errReal = Math.abs(endFor(rawBpm) - durationS);
+      const errRaw = Math.abs(endFor(rawBpm / 4) - durationS);
+      if (errRaw + 0.5 < errReal) realBpm = rawBpm / 4;
+      else if (errReal + 0.5 < errRaw) realBpm = rawBpm;
+    }
+  }
+  const bpm = Number.isFinite(realBpm) ? Math.round(realBpm * 100) / 100 : undefined;
   return {
     bpm,
     gapMs,

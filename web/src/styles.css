@@ -4053,6 +4053,8 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .stage-phone-search input {
   width: 100%; padding: 10px 12px; border-radius: 10px;
   background: var(--bg); border: 1px solid var(--border); color: var(--text);
+  /* ≥16px or iOS Safari auto-zooms the viewport on focus */
+  font-size: 16px;
 }
 .stage-phone-song-list {
   flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;

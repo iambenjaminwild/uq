@@ -1091,7 +1091,7 @@ export function smartAutoAssignDuet(phrases: ChartPhrase[], bpm = 120, gapMs = 0
 }
 
 /** Parse an existing UltraStar .txt / .ult chart into editable structured phrases. */
-export function parseUltToStructured(txt: string): {
+export function parseUltToStructured(txt: string, opts?: { durationS?: number }): {
   headers: Record<string, string>;
   bpm: number;
   gapMs: number;
@@ -1168,8 +1168,24 @@ export function parseUltToStructured(txt: string): {
   }
 
   const rawBpm = parseFloat((headers['BPM'] || '480').replace(',', '.'));
-  const realBpm = Number.isFinite(rawBpm) ? (rawBpm > 240 ? rawBpm / 4 : rawBpm) : 120;
   const gapMs = parseFloat((headers['GAP'] || '0').replace(',', '.')) || 0;
+  // #BPM <= 240 is ambiguous: standard ULT files store BPM x4 (a sub-240 value
+  // implies a <60 BPM song — rare) but some charts store the real BPM directly.
+  // When the audio duration is known, keep whichever interpretation lands the
+  // chart's end closest to it; otherwise fall back to the >240 heuristic.
+  let realBpm = Number.isFinite(rawBpm) ? (rawBpm > 240 ? rawBpm / 4 : rawBpm) : 120;
+  const durS = opts?.durationS;
+  if (durS && durS > 10 && Number.isFinite(rawBpm) && rawBpm > 0 && rawBpm <= 240) {
+    let lastEndBeat = 0;
+    for (const p of phrases) for (const n of p.notes) lastEndBeat = Math.max(lastEndBeat, n.start + n.duration);
+    if (lastEndBeat > 0) {
+      const endFor = (bpm: number) => gapMs / 1000 + (lastEndBeat * 60) / (bpm * 16);
+      const errReal = Math.abs(endFor(rawBpm) - durS);
+      const errRaw = Math.abs(endFor(rawBpm / 4) - durS);
+      if (errRaw + 0.5 < errReal) realBpm = rawBpm / 4;
+      else if (errReal + 0.5 < errRaw) realBpm = rawBpm;
+    }
+  }
 
   return {
     headers,
