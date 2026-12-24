@@ -1108,13 +1108,13 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                     key={m.id}
                     type="button"
                     disabled={!canTap || !!mv?.winnerMode}
-                    className={`stage-phone-vote-card${picked ? ' picked' : ''}`}
+                    className={`stage-phone-vote-card${picked ? ' picked' : ''}${m.wip ? ' wip' : ''}`}
                     onClick={() => {
                       if (mv) {
                         void api.stageModeVoteCast(me.id, me.name, m.id);
                       } else if (isVip) {
                         if (m.id === 'uqlive') {
-                          void api.stageUqLive('start');
+                          void api.stageUqLive('start', { playerId: me.id });
                           return;
                         }
                         void api.stageMode(m.id, stage.difficulty);
@@ -1131,7 +1131,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                     <div className="stage-phone-vote-top">
                       <span className="stage-phone-vote-thumb ph"><i className={`bi ${m.icon}`} /></span>
                       <div className="grow" style={{ textAlign: 'left' }}>
-                        <strong>{m.name}</strong>
+                        <strong>{m.name}{m.wip && <span className="stage-wip-pill">WIP</span>}</strong>
                         <span className="muted small">{m.desc}</span>
                         <span className="stage-mode-cap-pill sm"><i className="bi bi-people-fill" /> {m.playersLabel}</span>
                       </div>

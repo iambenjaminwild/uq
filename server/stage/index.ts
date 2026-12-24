@@ -1865,13 +1865,14 @@ export class StageRoom {
     return this.uqLiveDir;
   }
 
-  startUqLive(config?: Partial<UqLiveConfig>): { ok: true } | { ok: false; error: string } {
+  startUqLive(config?: Partial<UqLiveConfig>, hostId?: string | null): { ok: true } | { ok: false; error: string } {
     if (!this.uqLiveDeps) return { ok: false, error: 'UQ LIVE! is not available on this server.' };
     if (this.uqLiveDir?.state.active) return { ok: false, error: 'A show is already running.' };
     const players = this.state.players.filter(p => p.role === 'player');
     if (!players.length) return { ok: false, error: 'Need at least one contestant on stage.' };
     this.uqLiveDir = new UqLiveDirector(this, this.uqLiveDeps, config);
-    const r = this.uqLiveDir.open(players);
+    // TV-launched shows have no caller id — the room VIP runs the show
+    const r = this.uqLiveDir.open(players, hostId ?? this.state.players.find(p => p.vip)?.id ?? null);
     if ('error' in r) {
       this.uqLiveDir = null;
       return r;

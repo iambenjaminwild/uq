@@ -156,6 +156,8 @@ export interface UqLiveState {
   quickfire: UqLiveQuickfire | null;
   finale: UqLiveFinale | null;
   championId: string | null;
+  /** Player/device that launched the show — if it leaves the room, the show ends */
+  hostId: string | null;
   lastEvent: { id: number; text: string; tone: 'good' | 'bad' | 'neutral' | 'gold'; kind?: string; vars?: Record<string, string | number> } | null;
 }
 
@@ -234,14 +236,16 @@ export class UqLiveDirector {
       quickfire: null,
       finale: null,
       championId: null,
+      hostId: null,
       lastEvent: null,
     };
   }
 
   /** Build contestants from the room's active (non-audience) players. */
-  open(players: StagePlayer[]): { ok: true } | { ok: false; error: string } {
+  open(players: StagePlayer[], hostId?: string | null): { ok: true } | { ok: false; error: string } {
     const roster = players.filter(p => p.role !== 'audience');
     if (roster.length < 1) return { ok: false, error: 'UQ LIVE! needs at least 1 contestant on stage.' };
+    this.state.hostId = hostId ?? null;
     this.state.contestants = roster.map(p => ({
       playerId: p.id,
       name: p.name,
@@ -290,6 +294,11 @@ export class UqLiveDirector {
   /** Drop contestants who left the room or stepped to the audience; unstick anything waiting on them. */
   onRosterChanged(): void {
     if (!this.state.active) return;
+    // The device that launched the show is gone — nobody can run it, so wrap up
+    if (this.state.hostId && !this.room.state.players.some(p => p.id === this.state.hostId)) {
+      this.endShow();
+      return;
+    }
     const liveIds = new Set(this.room.state.players.filter(p => p.role === 'player').map(p => p.id));
     const before = this.state.contestants.length;
     this.state.contestants = this.state.contestants.filter(c => liveIds.has(c.playerId));
