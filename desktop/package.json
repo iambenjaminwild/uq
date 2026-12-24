@@ -1,7 +1,7 @@
 {
   "name": "uq-stage-desktop",
   "productName": "UQ Stage",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "private": true,
   "description": "UQ Stage — UltraQueue desktop shell (server + TV window)",
   "main": "out/main.js",
