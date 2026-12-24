@@ -3,7 +3,7 @@ import { countExplicit, censorPhrases } from './chartUtils';
 import type { ChartPhrase } from './api';
 
 const phrase = (texts: string[]): ChartPhrase[] => [
-  { id: 'p1', part: 1, notes: texts.map((text, i) => ({ start: i * 4, duration: 4, pitch: 60, text })) },
+  { id: 'p1', part: 1, notes: texts.map((text, i) => ({ start: i * 4, duration: 4, pitch: 60, type: ':' as const, text })) },
 ];
 
 describe('explicit-word detection', () => {
