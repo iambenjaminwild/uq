@@ -11,9 +11,9 @@
  *     construction). Posters stay in sync: poster vs clip first frame
  *     SSIM ≥ 0.85 (fails the build when a clip is re-encoded but its
  *     still drifts).
- *  4. The default bundle ships no GLB: nothing reachable from index.html
- *     (entry script + modulepreload) may contain a ".glb" URL — the 3D
- *     scene only loads behind ?jb=3d.
+ *  4. The bundle ships no GLB: nothing reachable from index.html (entry
+ *     script + modulepreload) may contain a ".glb" URL — the 3D scene was
+ *     removed; the video scene is the only path now.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -93,7 +93,7 @@ if (fs.existsSync(html)) {
   const refs = [...h.matchAll(/(?:src|href)="(\/assets\/[^"]+\.js)"/g)].map(m => path.join(dist, m[1]));
   for (const f of refs) {
     if (fs.existsSync(f) && fs.readFileSync(f, 'utf8').includes('.glb')) {
-      fail(`${path.basename(f)} is in the default bundle but references a .glb — 3D assets must stay behind ?jb=3d`);
+      fail(`${path.basename(f)} is in the default bundle but references a .glb — jukebox GLB assets are gone`);
     }
   }
   ok(`checked ${refs.length} entry/preload chunks — no .glb references`);
