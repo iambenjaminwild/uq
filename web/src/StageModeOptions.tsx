@@ -102,6 +102,16 @@ export function ModeOptionsDrawer({
                   </Chip>
                 ))}
               </Row>
+              <Row title="Vocal mix" hint="Instrumental strips the guide vocals for real karaoke">
+                <Chip on={(stage.settings.trackMode ?? 'original') === 'original'} disabled={!canEdit} onClick={() => void api.stageSettings({ trackMode: 'original' })}>Original</Chip>
+                <Chip on={stage.settings.trackMode === 'instrumental'} disabled={!canEdit} onClick={() => void api.stageSettings({ trackMode: 'instrumental' })}>Instrumental</Chip>
+                <Chip on={stage.settings.trackMode === 'guide'} disabled={!canEdit} onClick={() => void api.stageSettings({ trackMode: 'guide' })}>Guide vocals</Chip>
+              </Row>
+              <Row title="Censor explicit lyrics" hint="What to do with masked '*' syllables in the audio">
+                <Chip on={(stage.settings.censorAudio ?? 'off') === 'off'} disabled={!canEdit} onClick={() => void api.stageSettings({ censorAudio: 'off' })}>Off</Chip>
+                <Chip on={stage.settings.censorAudio === 'mute'} disabled={!canEdit} onClick={() => void api.stageSettings({ censorAudio: 'mute' })}>Mute</Chip>
+                <Chip on={stage.settings.censorAudio === 'beep'} disabled={!canEdit} onClick={() => void api.stageSettings({ censorAudio: 'beep' })}>Beep</Chip>
+              </Row>
               <Row title="Auto-rotate singers" hint="Next player is lined up after each song">
                 <Toggle on={mo.singing.autoRotate} disabled={!canEdit} onClick={() => set('singing', { autoRotate: !mo.singing.autoRotate })} />
               </Row>
