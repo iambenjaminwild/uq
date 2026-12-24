@@ -72,9 +72,18 @@ Same editor for songs and projects — the difference is where it saves
   follow-playhead, open Studio settings.
 - **Playback** — play/pause, rewind/fast-forward 5s, stop (back to
   start), metronome, loop, preview-as-singer (live mic pitch over the
-  chart), and **Stage preview** — a playback window that mirrors the UQ
-  Stage surface: score bar with tune %, pitch lanes with a live mic dot,
-  and the karaoke lyric lines as a player sees them.
+  chart).
+
+- **Preview monitor** — a dockable pane above the timeline with two
+  tabs: **Stage** (the exact UQ Stage play surface — singer score pill,
+  pitch lanes with live mic dot, karaoke lyric lines, GOLD ×2 pills) and
+  **Video** (the attached music video, synced to the timeline). Drag its
+  bottom edge to resize; the timeline stays editable while it plays.
+
+- **Project bin** — optional left sidebar listing the song's media
+  (audio, video + VIDEOGAP, cover, chart stats), imported local files,
+  and quick actions (attach video, import media). Toggle via View →
+  Media bin or the toolbar icon.
 
 ### Media
 
