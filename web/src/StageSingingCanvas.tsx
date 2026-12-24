@@ -63,6 +63,8 @@ interface StageSingingCanvasProps {
   hidePitch?: boolean;
   /** Server timestamp when this song started — lets a refreshed TV tab resume mid-song */
   startedAt?: number | null;
+  /** Room code shown in the HUD so dropped players can rejoin (hidden in stream mode) */
+  roomCode?: string | null;
   /** Practice run — slowed playback + phrase looping, no leaderboard impact */
   practice?: boolean;
   /** Vocal track mix for this song (resolved server-side; practice defaults to guide) */
@@ -147,6 +149,7 @@ export function StageSingingCanvas({
   onPauseToggle,
   onFinish,
   onExit,
+  roomCode,
 }: StageSingingCanvasProps) {
   const [chart, setChart] = useState<EditableSongChart | null>(null);
   const [err, setErr] = useState('');
@@ -1583,6 +1586,11 @@ export function StageSingingCanvas({
         })()}
 
         <div className="stage-sing-ctrls">
+          {roomCode && (
+            <span className="stage-sing-roomcode" title="Join on your phone">
+              <i className="bi bi-qr-code" /> <span>JOIN</span> <strong>{roomCode}</strong>
+            </span>
+          )}
           <button
             type="button"
             className="stage-ctrl-btn"

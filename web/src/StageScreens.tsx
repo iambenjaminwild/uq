@@ -687,6 +687,9 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
         /* SETUP STEP 1 — PICK YOUR AVATAR */
         <main className="stage-phone-body stage-phone-setup">
           <div className="stage-eyebrow" style={{ textAlign: 'center' }}>STEP 1 OF 2 · PICK YOUR LOOK</div>
+          <p className="muted small" style={{ textAlign: 'center', margin: '-4px 0 8px' }}>
+            Two quick steps — pick a look, pick a mic, then hit <strong>Ready</strong>.
+          </p>
           <div className="stage-setup-hero" style={{ '--pcol': me.color } as React.CSSProperties}>
             <div className={`stage-avatar${me.avatarFrame && me.avatarFrame !== 'none' ? ` avatar-frame-${me.avatarFrame}` : ''}`}>
               <AvMedia url={avatarUrl} emoji={avatar} name={me.name} videoClass="stage-av-video" />
@@ -762,7 +765,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
       ) : setupStep === 'mic' ? (
         /* SETUP STEP 2 — MICROPHONE CONFIRM + READY */
         <main className="stage-phone-body stage-phone-setup">
-          <div className="stage-eyebrow" style={{ textAlign: 'center' }}>STEP 2 OF 2 · YOUR MICROPHONE</div>
+          <div className="stage-eyebrow" style={{ textAlign: 'center' }}>STEP 2 OF 2 · YOUR MICROPHONE — THEN READY UP</div>
           <div className="stage-setup-hero" style={{ '--pcol': me.color } as React.CSSProperties}>
             <div className={`stage-avatar${me.avatarFrame && me.avatarFrame !== 'none' ? ` avatar-frame-${me.avatarFrame}` : ''}`} style={{ width: 64, height: 64, fontSize: '1.4rem' }}>
               <AvMedia url={avatarUrl} emoji={avatar} name={me.name} videoClass="stage-av-video" />
@@ -887,8 +890,14 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
               setSetupStep(null);
             }}
           >
-            <i className="bi bi-check-circle-fill" /> {me.role === 'audience' ? "I'm In — Ready to Watch" : 'Ready!'}
+            <i className="bi bi-check-circle-fill" />{' '}
+            {me.role === 'audience' ? "I'm In — Ready to Watch" : "I'm Ready to Sing!"}
           </button>
+          <p className="muted small" style={{ textAlign: 'center', margin: '-4px 0 0' }}>
+            {me.role === 'audience'
+              ? 'You\u2019ll land in the audience — vote & cheer from here.'
+              : 'This lights you up READY on the TV — the host starts when everyone\u2019s set.'}
+          </p>
           <button
             type="button"
             className="btn small"
@@ -916,19 +925,22 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                 {isVip && <span className="stage-vip-pill">👑 VIP</span>}
                 {me.role === 'audience' && <span className="stage-aud-mini-tag">👀 AUDIENCE</span>}
               </strong>
-              <span className="muted small">Room {code || stage.code} · Tap avatar to edit profile</span>
+              <span className="muted small">Room {code || stage.code} · tap avatar to edit</span>
             </div>
-            {isVip && <EndSessionButton onEnd={() => { void api.stageCloseTv(); setJoined(false); }} />}
-            <button
-              type="button"
-              className="btn small"
-              onClick={() => {
-                void api.stageLeave(me.id);
-                setJoined(false);
-              }}
-            >
-              Leave
-            </button>
+            <span className="stage-me-actions">
+              {isVip && <EndSessionButton onEnd={() => { void api.stageCloseTv(); setJoined(false); }} />}
+              <button
+                type="button"
+                className="btn small"
+                title="Leave the room"
+                onClick={() => {
+                  void api.stageLeave(me.id);
+                  setJoined(false);
+                }}
+              >
+                <i className="bi bi-box-arrow-right" />
+              </button>
+            </span>
           </div>
 
           {overflowNotice && (
@@ -988,6 +1000,19 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                   </div>
                 ) : (
                   <>
+                    {(() => {
+                      const readyCount = activePlayers.filter(p => p.ready).length;
+                      return (
+                        <div
+                          className="stage-ready-count muted small"
+                          style={{ textAlign: 'center', marginBottom: 2 }}
+                        >
+                          {readyCount === activePlayers.length
+                            ? '🎉 Everyone is ready — waiting on the host'
+                            : `${readyCount}/${activePlayers.length} players ready — ready up so the host can start`}
+                        </div>
+                      );
+                    })()}
                     <button
                       type="button"
                       className={`stage-ready-big${me.ready ? ' on' : ''}`}
