@@ -444,6 +444,35 @@ export function censorPhrases(phrases: ChartPhrase[]): { phrases: ChartPhrase[];
   return { phrases: out, count };
 }
 
+/** Playback-time windows (sec) covering masked '*' syllables — padded −80/+150ms
+ *  and merged across small gaps so a multi-syllable word ducks once, not in flickers. */
+export function censorWindowsSec(phrases: ChartPhrase[], bpm: number, gapMs = 0): [number, number][] {
+  const spb = spbFor(bpm);
+  const g = gapMs / 1000;
+  const wins: [number, number][] = [];
+  for (const ph of phrases) for (const n of ph.notes) {
+    if (!n.text.includes('*')) continue;
+    wins.push([g + n.start * spb - 0.08, g + (n.start + n.duration) * spb + 0.15]);
+  }
+  wins.sort((a, b) => a[0] - b[0]);
+  const out: [number, number][] = [];
+  for (const w of wins) {
+    const last = out[out.length - 1];
+    if (last && w[0] <= last[1] + 0.2) last[1] = Math.max(last[1], w[1]);
+    else out.push([Math.max(0, w[0]), w[1]]);
+  }
+  return out;
+}
+
+/** True when t (sec) sits inside any censor window — windows are sorted. */
+export function inCensorWindow(windows: [number, number][], t: number): boolean {
+  for (const [a, b] of windows) {
+    if (a > t) return false;
+    if (b >= t) return true;
+  }
+  return false;
+}
+
 export function serializeUltClient(opts: {
   meta: { artist: string; title: string; album: string; year: string; genre: string; language: string; edition: string; tags?: string };
   bpm: number; gapMs: number; duet: boolean; duetP1: string; duetP2: string;

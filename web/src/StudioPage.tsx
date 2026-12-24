@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, mediaUrl } from './api';
 import type { ChartPart, ChartPhrase, EditableSongChart, Song, VideoCandidate } from './api';
-import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbFor } from './chartUtils';
+import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbFor, censorWindowsSec, inCensorWindow } from './chartUtils';
 import { startMicCapture, type MicCaptureHandle } from './stagePitch';
 import {
   SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, draftKey, flatNotes,
@@ -12,6 +12,7 @@ import {
 } from './studioLogic';
 import { autoFixPhrases, autoFixSummary, countExplicit, censorPhrases } from './chartUtils';
 import { loadStudioCfg, saveStudioCfg, STUDIO_PALS, type StudioCfg, type StudioEditorView } from './studioCfg';
+import { ensureTrackMix, trackMixOf } from './stageTrackMix';
 import './studio.css';
 
 const WAV_H = 86;
@@ -308,6 +309,35 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const syncPlaying = useCallback(() => {
     setPlaying([audioRef.current, videoRef.current].some(e => e && !e.paused && !e.ended));
   }, []);
+
+  // Censor: masked '*' syllables duck/beep through a Web Audio gain on whichever
+  // element is playing. Graphs attach lazily on first 'play' (autoplay policy);
+  // the handle lives on the element itself — see ensureTrackMix.
+  const censorWinRef = useRef<[number, number][]>([]);
+  const censorOnRef = useRef(false);
+  const censorAudioRef = useRef(cfg.censorAudio); censorAudioRef.current = cfg.censorAudio;
+  useEffect(() => {
+    censorWinRef.current = censorWindowsSec(phrases, bpm, gapMs);
+  }, [phrases, bpm, gapMs]);
+  useEffect(() => {
+    const els = [audioRef.current, videoRef.current].filter((e): e is HTMLMediaElement => !!e);
+    const on = (e: Event) => { ensureTrackMix(e.currentTarget as HTMLMediaElement, 'original', censorAudioRef.current); };
+    for (const el of els) { el.addEventListener('play', on); if (!el.paused) ensureTrackMix(el, 'original', censorAudioRef.current); }
+    return () => els.forEach(el => el.removeEventListener('play', on));
+  }, [audioSrc, videoSrc, effSongId]);
+  useEffect(() => {
+    for (const el of [audioRef.current, videoRef.current]) trackMixOf(el)?.setCensorMode(cfg.censorAudio);
+    if (cfg.censorAudio === 'off' && censorOnRef.current) {
+      censorOnRef.current = false;
+      for (const el of [audioRef.current, videoRef.current]) trackMixOf(el)?.setCensor(false);
+    }
+  }, [cfg.censorAudio]);
+  useEffect(() => {
+    if (!playing && censorOnRef.current) {
+      censorOnRef.current = false;
+      for (const el of [audioRef.current, videoRef.current]) trackMixOf(el)?.setCensor(false);
+    }
+  }, [playing]);
   // When the MP3 drives the timeline but a video exists, keep the video muted
   // and riding along so the Video monitor tab still shows a live preview.
   useEffect(() => {
@@ -354,6 +384,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       if (a) {
         const t = a.currentTime;
         setPlayT(t);
+        // Censor masked '*' syllables — duck/beep only inside their windows
+        {
+          const on = censorAudioRef.current !== 'off' && censorWinRef.current.length > 0 && inCensorWindow(censorWinRef.current, t);
+          if (on !== censorOnRef.current) { censorOnRef.current = on; trackMixOf(a)?.setCensor(on); }
+        }
         if (loopS && t > loopS.b + 0.01) a.currentTime = loopS.a;
         if (metro) {
           const bi = Math.floor((t - gapMs / 1000) / beatDur);
@@ -1341,6 +1376,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Timeline audio: music video', icon: 'bi-film', checked: cfg.audioSource === 'video', disabled: !videoSrc, onClick: () => setCfgP({ audioSource: 'video' }) },
           { label: 'Stage preview monitor', icon: 'bi-display', checked: cfg.preview === 'stage', onClick: () => setCfgP({ preview: cfg.preview === 'stage' ? 'off' : 'stage' }) },
           { label: 'Music video monitor', icon: 'bi-film', checked: cfg.preview === 'video', disabled: !videoSrc, onClick: () => setCfgP({ preview: cfg.preview === 'video' ? 'off' : 'video' }) },
+          { sep: true },
+          { label: 'Censor audio: off', icon: 'bi-volume-up', checked: cfg.censorAudio === 'off', onClick: () => setCfgP({ censorAudio: 'off' }) },
+          { label: 'Censor audio: mute', icon: 'bi-volume-mute', checked: cfg.censorAudio === 'mute', onClick: () => setCfgP({ censorAudio: 'mute' }) },
+          { label: 'Censor audio: beep', icon: 'bi-broadcast', checked: cfg.censorAudio === 'beep', onClick: () => setCfgP({ censorAudio: 'beep' }) },
         ]} />
       </nav>
 

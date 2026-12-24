@@ -3966,6 +3966,7 @@ function SettingsStagePanel() {
     micMonitorVolume: 0.45,
     songPreviewEnabled: true,
     trackMode: 'instrumental',
+    censorAudio: 'mute',
   };
 
   return (
@@ -4158,6 +4159,21 @@ function SettingsStagePanel() {
             <option value="original">Original — full vocals</option>
             <option value="instrumental">Instrumental — vocal reduce (rough)</option>
             <option value="guide">Guide — quiet vocal under the mix</option>
+          </select>
+        </div>
+        <div className="setting-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+          <div>
+            <strong>Censored lyrics audio</strong>
+            <div className="muted small">What happens to the music under masked words (f***) — the lyric text still shows stars. Applies live, even mid-song.</div>
+          </div>
+          <select
+            value={cfg.censorAudio ?? 'mute'}
+            disabled={saving}
+            onChange={e => patch({ censorAudio: e.target.value as 'off' | 'mute' | 'beep' })}
+          >
+            <option value="mute">Mute — silence the word</option>
+            <option value="beep">Beep — TV-style bleep over it</option>
+            <option value="off">Off — audio plays unmasked</option>
           </select>
         </div>
       </div>

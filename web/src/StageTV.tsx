@@ -2402,6 +2402,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         hidePitch={!!(stage.uqLive?.active && stage.uqLive.finale && !stage.uqLive.finale.result && stage.uqLive.finale.songId === playingSong.id)}
         practice={!!stage.practice}
         trackMode={stage.trackMode ?? stage.settings.trackMode ?? 'original'}
+        censorAudio={stage.settings.censorAudio ?? 'mute'}
         onChangeTrackMode={m => void api.stageSettings({ trackMode: m })}
         startedAt={stage.startedAt ?? null}
         allPlayers={stage.players}
