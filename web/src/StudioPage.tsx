@@ -5,8 +5,9 @@ import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbF
 import { startMicCapture, type MicCaptureHandle } from './stagePitch';
 import {
   SNAP_CHOICES, deleteSelected, detectKey, draftKey, flatNotes,
-  mergeSelected, moveNotes, notesAtBeat, nudgeMs, quantizeToKey, refKey,
-  resizeNote, secToBeat, snapBeat, splitNoteAt, type FlatNote, type NoteRef,
+  mergeSelected, moveNotes, normalizeBpmPlan, notesAtBeat, nudgeMs,
+  quantizeToKey, refKey, rescaleBeats, resizeNote, secToBeat, snapBeat,
+  splitNoteAt, type FlatNote, type NoteRef,
   type SnapUnits, type StudioDraft,
 } from './studioLogic';
 import { autoFixPhrases, autoFixSummary } from './chartUtils';
@@ -17,6 +18,7 @@ const RULER_H = 26;
 const GUTTER_W = 58;
 const NOTE_MIN_PX = 4;
 const LOW_CONF = 0.65; // mirrors UltraStarAutoPitch's review threshold
+const fmtBpm = (v: number) => String(Math.round(v * 100) / 100);
 
 type DragMode = 'move' | 'l' | 'r';
 interface DragState {
@@ -28,6 +30,8 @@ interface DragState {
   moved: boolean;
 }
 interface Marquee { aBeat: number; bBeat: number; aPitch: number; bPitch: number; }
+/** Undo/redo unit — smart tools can change bpm/gap alongside notes. */
+interface Snapshot { phrases: ChartPhrase[]; bpm: number; gapMs: number; }
 
 interface MenuItem {
   label?: string;
@@ -111,8 +115,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [draftOffer, setDraftOffer] = useState<StudioDraft | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [snap, setSnap] = useState<SnapUnits>(1);
-  const [past, setPast] = useState<ChartPhrase[][]>([]);
-  const [future, setFuture] = useState<ChartPhrase[][]>([]);
+  const [past, setPast] = useState<Snapshot[]>([]);
+  const [future, setFuture] = useState<Snapshot[]>([]);
   const [pxSec, setPxSec] = useState(72);
   const [scrollS, setScrollS] = useState(0);
   const [playT, setPlayT] = useState(0);
@@ -122,6 +126,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [micOn, setMicOn] = useState(false);
   const [micAcc, setMicAcc] = useState<{ hit: number; total: number } | null>(null);
   const [notice, setNotice] = useState('');
+  const [smartBusy, setSmartBusy] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
 
@@ -330,36 +335,38 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     return { phrase: p, note: n } as NoteRef;
   }), [sel]);
 
-  const commit = useCallback((next: ChartPhrase[], prev?: ChartPhrase[]) => {
-    setPast(p => [...p.slice(-99), prev ?? phrases]);
+  const commit = useCallback((next: ChartPhrase[], opts?: { bpm?: number; gapMs?: number }, prevPhrases?: ChartPhrase[]) => {
+    setPast(p => [...p.slice(-99), { phrases: prevPhrases ?? phrases, bpm, gapMs }]);
     setFuture([]);
     setPhrases(next);
+    if (opts?.bpm != null) setBpm(opts.bpm);
+    if (opts?.gapMs != null) setGapMs(opts.gapMs);
     setDirty(true);
-  }, [phrases]);
+  }, [phrases, bpm, gapMs]);
 
   const undo = useCallback(() => {
     setPast(p => {
       if (!p.length) return p;
       const prev = p[p.length - 1];
-      setFuture(f => [phrases, ...f]);
-      setPhrases(prev);
+      setFuture(f => [{ phrases, bpm, gapMs }, ...f]);
+      setPhrases(prev.phrases); setBpm(prev.bpm); setGapMs(prev.gapMs);
       setSel(new Set());
       setDirty(true);
       return p.slice(0, -1);
     });
-  }, [phrases]);
+  }, [phrases, bpm, gapMs]);
 
   const redo = useCallback(() => {
     setFuture(f => {
       if (!f.length) return f;
       const [next, ...rest] = f;
-      setPast(p => [...p, phrases]);
-      setPhrases(next);
+      setPast(p => [...p, { phrases, bpm, gapMs }]);
+      setPhrases(next.phrases); setBpm(next.bpm); setGapMs(next.gapMs);
       setSel(new Set());
       setDirty(true);
       return rest;
     });
-  }, [phrases]);
+  }, [phrases, bpm, gapMs]);
 
   const keyInfo = useMemo(() => detectKey(phrases), [phrases]);
   const doSplit = useCallback(() => {
@@ -459,13 +466,67 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     else setNotice('Auto-fix ran — the chart was already clean.');
   };
 
+  // ---- smart tools -------------------------------------------------------
+  const doNormalizeBpm = () => {
+    const plan = normalizeBpmPlan(bpm);
+    if (!plan) { setNotice(`BPM ${fmtBpm(bpm)} is already in the 70–180 band.`); return; }
+    commit(rescaleBeats(phrases, plan.k), { bpm: plan.bpm });
+    setNotice(`Normalized BPM ${fmtBpm(bpm)} → ${fmtBpm(plan.bpm)} (${plan.steps.join(' ')}) — timing preserved.`);
+  };
+
+  const doRescaleBpm = (k: number) => {
+    const next = Math.round(bpm * k * 100) / 100;
+    commit(rescaleBeats(phrases, k), { bpm: next });
+    setNotice(`Rescaled BPM ${fmtBpm(bpm)} → ${fmtBpm(next)} — timing preserved.`);
+  };
+
+  const shiftChart = (ms: number) => {
+    commit(phrases, { gapMs: gapMs + ms });
+    setNotice(`Shifted whole chart ${ms > 0 ? '+' : ''}${ms}ms (GAP ${gapMs + ms}ms).`);
+  };
+
+  const doAutoGap = async () => {
+    if (!effSongId || smartBusy) return;
+    setSmartBusy(true); setErr('');
+    try {
+      const r = await api.songAutoGap(effSongId);
+      if (!r.found) { setNotice(r.message || 'No synced lyrics found online.'); return; }
+      const bpmChanged = r.suggestedBpm != null && Math.abs(r.suggestedBpm - bpm) > 0.005;
+      const gapChanged = r.suggestedGapMs != null && r.suggestedGapMs !== gapMs;
+      if (bpmChanged || gapChanged) {
+        commit(phrases, { bpm: r.suggestedBpm ?? undefined, gapMs: r.suggestedGapMs ?? undefined });
+        setNotice(`Auto-GAP applied: ${r.message}`);
+      } else {
+        setNotice(r.message || 'Timing already looks right.');
+      }
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setSmartBusy(false);
+    }
+  };
+
+  const doResyncLrclib = async () => {
+    if (!effSongId || smartBusy) return;
+    if (!window.confirm('Re-time every phrase from LRCLIB synced lyrics? Pitches and duet parts are kept; timing is replaced (undoable).')) return;
+    setSmartBusy(true); setErr('');
+    try {
+      const r = await api.songResyncLrclib(effSongId);
+      commit(r.phrases, { bpm: r.bpm || undefined, gapMs: r.gapMs });
+      setSel(new Set());
+      setNotice(`Resynced from ${r.source} — ${r.matchedCount}/${r.totalCount} phrases matched.`);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setSmartBusy(false);
+    }
+  };
+
   const importTxt = (file: File) => {
     file.text().then(txt => {
       const p = parseUltClient(txt, audioRef.current?.duration || undefined);
       if (!p) return;
-      if (p.bpm) setBpm(p.bpm);
-      if (p.gapMs != null) setGapMs(p.gapMs);
-      commit(p.phrases);
+      commit(p.phrases, { bpm: p.bpm || undefined, gapMs: p.gapMs ?? undefined });
       setNotice(`Imported ${p.phrases.length} phrases from TXT`);
     });
   };
@@ -881,7 +942,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const drag = dragRef.current;
     if (drag) {
       dragRef.current = null;
-      if (drag.moved) commit(phrases, drag.orig);
+      if (drag.moved) commit(phrases, undefined, drag.orig);
       return;
     }
     if (marqueeRef.current) {
@@ -1033,6 +1094,18 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         <StudioMenu name="Tools" open={openMenu === 'tools'} onOpen={() => setOpenMenu('tools')} onClose={() => setOpenMenu(null)} items={[
           { label: keyInfo ? `Quantize to ${keyInfo.label}` : 'Quantize to key', icon: 'bi-magic', disabled: !sel.size || !keyInfo, onClick: doQuantize },
           { label: 'Auto-fix chart', icon: 'bi-stars', onClick: doAutoFix },
+          { sep: true },
+          { label: smartBusy ? 'Checking timing…' : 'Check timing (auto-gap)', icon: 'bi-clipboard2-pulse', disabled: !effSongId || smartBusy, onClick: () => void doAutoGap() },
+          { label: 'Resync lyrics (LRCLIB)', icon: 'bi-arrow-repeat', disabled: !effSongId || smartBusy, onClick: () => void doResyncLrclib() },
+          { sep: true },
+          { label: 'Normalize BPM → 70–180', icon: 'bi-speedometer2', disabled: !normalizeBpmPlan(bpm), onClick: doNormalizeBpm },
+          { label: 'Double BPM (×2)', icon: 'bi-chevron-double-right', onClick: () => doRescaleBpm(2) },
+          { label: 'Halve BPM (÷2)', icon: 'bi-chevron-double-left', onClick: () => doRescaleBpm(0.5) },
+          { sep: true },
+          { label: 'Shift chart −1s', onClick: () => shiftChart(-1000) },
+          { label: 'Shift chart −0.1s', onClick: () => shiftChart(-100) },
+          { label: 'Shift chart +0.1s', onClick: () => shiftChart(100) },
+          { label: 'Shift chart +1s', onClick: () => shiftChart(1000) },
           { sep: true },
           ...SNAP_CHOICES.map(c => ({ label: `Snap ${c.label}`, checked: snap === c.div, onClick: () => setSnap(c.div as SnapUnits) })),
         ]} />

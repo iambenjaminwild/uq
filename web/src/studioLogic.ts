@@ -217,6 +217,37 @@ export function quantizeToKey(phrases: ChartPhrase[], refs: Iterable<NoteRef>, k
   return next;
 }
 
+/** Rescale every note position by `k` — multiply BPM by the same `k` and timing is preserved. */
+export function rescaleBeats(phrases: ChartPhrase[], k: number): ChartPhrase[] {
+  if (k === 1) return phrases;
+  const q = (v: number) => Math.round(v * k * 100) / 100;
+  return phrases.map(p => ({
+    ...p,
+    notes: p.notes.map(n => ({
+      ...n,
+      start: Math.max(0, q(n.start)),
+      duration: Math.max(0.25, q(n.duration)),
+    })),
+  }));
+}
+
+/**
+ * Plan ×2/÷2 steps to bring a real BPM into [lo, hi] while preserving timing
+ * (the chart's beat positions rescale by the same factor). Null when the BPM is
+ * already in band or can't be landed there within a sane number of steps.
+ */
+export function normalizeBpmPlan(bpm: number, lo = 70, hi = 180): { bpm: number; k: number; steps: string[] } | null {
+  if (!(bpm > 0)) return null;
+  let b = bpm;
+  let k = 1;
+  const steps: string[] = [];
+  let guard = 0;
+  while (b < lo && guard++ < 6) { b *= 2; k *= 2; steps.push('×2'); }
+  while (b > hi && guard++ < 6) { b /= 2; k /= 2; steps.push('÷2'); }
+  if (k === 1 || b < lo || b > hi) return null;
+  return { bpm: Math.round(b * 100) / 100, k, steps };
+}
+
 /** Notes under `atBeat` — for "split at playhead" and mic-preview scoring. */
 export function notesAtBeat(phrases: ChartPhrase[], beat: number): NoteRef[] {
   const out: NoteRef[] = [];
