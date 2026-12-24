@@ -20,7 +20,9 @@ and tonight's session:
 Real `.upl` files in your USDX playlists folder — the exact format USDX
 writes itself (`Artist : Title` lines, `#FixedOrder` header).
 
-- Create, rename, delete, reorder (drag), toggle fixed order.
+- Create, rename, delete, reorder (drag), toggle fixed order — also
+  manageable from the **Playlists** tab of the
+  [UQ Studio dashboard](studio.md#dashboard).
 - Add songs from the song sheet, artist page, or the store.
 - `Party Queue.upl` is the special file the queue pushes to — select it in
   USDX and keep **fixed order on** for sequential play.
