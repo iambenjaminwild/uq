@@ -14,11 +14,18 @@ export interface SmartPlaylist {
   sort?: (a: SelectSong, b: SelectSong) => number;
 }
 
+/** Library #BPM is the raw UltraStar value — charts >240 are 4× the real tempo
+ *  (same heuristic the chart parser uses). Thresholds below are real BPM. */
+const realBpm = (s: SelectSong) => {
+  const b = s.bpm ?? 0;
+  return b > 240 ? b / 4 : b;
+};
+
 export const SMART_PLAYLISTS: SmartPlaylist[] = [
-  { id: 'top',   icon: 'bi-trophy-fill',       label: 'Top Rated',    test: s => !!s.best?.score,                          sort: (a, b) => (b.best?.score ?? 0) - (a.best?.score ?? 0) },
+  { id: 'top',   icon: 'bi-trophy-fill',       label: 'Top Rated',    test: s => !!s.best,                                 sort: (a, b) => (b.best?.score ?? 0) - (a.best?.score ?? 0) },
   { id: 'quick', icon: 'bi-lightning-fill',    label: 'Quick Hits',   test: s => !!s.lengthMs && s.lengthMs <= 210_000 },
-  { id: 'dance', icon: 'bi-music-note-beamed', label: 'Dance Floor',  test: s => (s.bpm ?? 0) >= 115 },
-  { id: 'slow',  icon: 'bi-moon-stars-fill',   label: 'Slow Jams',    test: s => !!s.bpm && s.bpm < 95 },
+  { id: 'dance', icon: 'bi-music-note-beamed', label: 'Dance Floor',  test: s => realBpm(s) >= 115 },
+  { id: 'slow',  icon: 'bi-moon-stars-fill',   label: 'Slow Jams',    test: s => { const b = realBpm(s); return b > 0 && b < 95; } },
   { id: 'easy',  icon: 'bi-emoji-smile',       label: 'Easy Warm-Up', test: s => s.difficulty !== null && s.difficulty <= 2 },
   { id: 'fresh', icon: 'bi-stars',             label: 'Fresh Cuts',   sort: (a, b) => (b.modified ?? 0) - (a.modified ?? 0) },
 ];

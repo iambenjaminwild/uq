@@ -108,14 +108,16 @@ const PhoneSongRow = memo(function PhoneSongRow({ song, active, onMirror, onQueu
   onMirror: (patch: { songId?: string | null }) => void;
   onQueue: (song: SelectSong) => void;
 }) {
-  const cov = song.hasCover ? mediaUrl(song.id, 'cover') : null;
+  // w=128 thumb keeps the row cheap — the raw cover can be megabytes; lazy
+  // loading is unreliable inside iOS nested scroll containers, so always load.
+  const cov = song.hasCover ? mediaUrl(song.id, 'cover', 128) : null;
   return (
     <div
       className={`stage-phone-song-row${active ? ' active' : ''}`}
       onClick={() => onMirror({ songId: song.id })}
     >
       {cov ? (
-        <img src={cov} alt="" className="stage-phone-song-thumb" loading="lazy" />
+        <img src={cov} alt="" className="stage-phone-song-thumb" width={44} height={44} decoding="async" />
       ) : (
         <span className="stage-phone-song-thumb ph"><i className="bi bi-music-note" /></span>
       )}
@@ -1962,9 +1964,9 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                         <button
                           type="button"
                           className="btn small"
-                          onClick={() => setVisibleCount(v => v + 150)}
+                          onClick={() => setVisibleCount(v => v + 400)}
                         >
-                          Load +150 more ({(playableSongs.length - visibleCount).toLocaleString()} left)
+                          Load +400 more ({(playableSongs.length - visibleCount).toLocaleString()} left)
                         </button>
                         <button
                           type="button"

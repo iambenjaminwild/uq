@@ -71,9 +71,10 @@ function findByPattern(dir: string, re: RegExp, exts: Set<string>): string | nul
   return null;
 }
 
-function parseNotes(rest: string): { count: number; lyrics: string[] } {
+function parseNotes(rest: string): { count: number; lyrics: string[]; lastBeat: number } {
   const lyrics: string[] = [];
   let count = 0;
+  let lastBeat = 0;
   let curPhrase: string[] = [];
   const flush = () => {
     const joined = curPhrase.join('').replace(/\s+/g, ' ').trim();
@@ -89,6 +90,7 @@ function parseNotes(rest: string): { count: number; lyrics: string[] } {
     if (/^\d/.test(line)) {
       count++;
       const tokens = line.trim().split(/\s+/);
+      lastBeat = Math.max(lastBeat, Number(tokens[0]) + Number(tokens[1]) || 0);
       lyrics.push(tokens.length > 6 ? tokens.slice(6).join(' ') : '');
       continue;
     }
@@ -96,6 +98,7 @@ function parseNotes(rest: string): { count: number; lyrics: string[] } {
     const m = /^[:*FRG]\s+(-?\d+)\s+(\d+)\s+(-?\d+)( .*)?$/.exec(line);
     if (m) {
       count++;
+      lastBeat = Math.max(lastBeat, +m[1] + +m[2]);
       let txt = (m[4] ?? '').slice(1);
       const lead = /^(-?\d+) (-?\d+) (.*)$/.exec(txt);
       if (lead) txt = lead[3];
@@ -103,7 +106,7 @@ function parseNotes(rest: string): { count: number; lyrics: string[] } {
     }
   }
   flush();
-  return { count, lyrics };
+  return { count, lyrics, lastBeat };
 }
 
 export function parseUltFile(ultPath: string, songsDir: string): Song | null {
@@ -156,7 +159,14 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
     : [];
 
   const bpm = tags['BPM'] ? Number.parseFloat(tags['BPM']) : NaN;
-  const { count: noteCount, lyrics } = parseNotes(rest);
+  const { count: noteCount, lyrics, lastBeat } = parseNotes(rest);
+  // Fallback duration when the optional #LENGTH tag is absent: chart-end in
+  // seconds = #GAP + lastBeat × spb, where spb = 60/(bpm*4) for ¼-beat units.
+  const lengthTag = parseMs(tags['LENGTH']);
+  const gapMs = Number.parseFloat((tags['GAP'] ?? '').replace(',', '.')) || 0;
+  const estLengthMs = lengthTag == null && Number.isFinite(bpm) && bpm > 0 && lastBeat > 0
+    ? Math.round(gapMs + lastBeat * (15000 / bpm))
+    : null;
 
   return {
     id: path.relative(songsDir, ultPath).split(path.sep).join('/'),
@@ -174,7 +184,8 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
     creator: tags['CREATOR'] || '',
     author: tags['AUTHOR'] || '',
     bpm: Number.isFinite(bpm) ? bpm : null,
-    lengthMs: parseMs(tags['LENGTH']),
+    lengthMs: lengthTag,
+    estLengthMs,
     startMs: parseMs(tags['START']),
     endMs: parseMs(tags['END']),
     previewStartMs: parseMs(tags['PREVIEWSTART']),

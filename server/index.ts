@@ -347,7 +347,8 @@ function publicSong(s: ReturnType<Library['song']> | null) {
     .map(p => p.find(x => x !== s.id)!);
   const best = bestBySong.get(`${s.artist.trim().toLowerCase()}::${s.title.trim().toLowerCase()}`) ?? null;
   const issues = songHealth.issues(s);
-  return { ...rest, difficulty: noteCount ? Math.min(5, Math.round(noteCount / 120)) : null,
+  return { ...rest, lengthMs: s.lengthMs ?? s.estLengthMs ?? null,
+    difficulty: noteCount ? Math.min(5, Math.round(noteCount / 120)) : null,
     videoSpec: videoSpecs.get(s.id) ?? null, manualVariantIds, best,
     ...(issues.length ? { health: issues } : {}) };
 }
@@ -964,7 +965,7 @@ app.post('/api/library/:id/analyze-lyrics', async (req, res) => {
   const text = String(b.text ?? '');
   if (!text.trim()) return res.status(400).json({ error: 'lyrics text required' });
   const audioPath = s.hasAudio && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
-  const durationS = s.lengthMs ? Math.round(s.lengthMs / 1000) : 200;
+  const durationS = (s.lengthMs ?? s.estLengthMs) ? Math.round((s.lengthMs ?? s.estLengthMs)! / 1000) : 200;
   try {
     if (/^\s*#TITLE:/im.test(text) || /^[:*F]\s+-?\d+\s+\d+\s+-?\d+/m.test(text)) {
       const parsed = importer.parseUltToStructured(text);
@@ -1090,7 +1091,7 @@ app.post('/api/library/:id/auto-gap', async (req, res) => {
 
     const audioFullPath = s.hasAudio && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
     const probedDur = audioFullPath && fs.existsSync(audioFullPath) ? await probeDurationSec(audioFullPath) : null;
-    const durationS = probedDur ?? (s.lengthMs ? Math.round(s.lengthMs / 1000) : 200);
+    const durationS = probedDur ?? ((s.lengthMs ?? s.estLengthMs) ? Math.round((s.lengthMs ?? s.estLengthMs)! / 1000) : 200);
 
     const auto = await importer.fetchAutoLyrics({
       artist: s.artist,
@@ -1262,7 +1263,7 @@ app.post('/api/library/:id/resync-lrclib', async (req, res) => {
     const parsed = importer.parseUltToStructured(rawTxt);
     const audioFullPath = s.hasAudio && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
     const probedDur = audioFullPath && fs.existsSync(audioFullPath) ? await probeDurationSec(audioFullPath) : null;
-    const durationS = probedDur ?? (s.lengthMs ? Math.round(s.lengthMs / 1000) : 200);
+    const durationS = probedDur ?? ((s.lengthMs ?? s.estLengthMs) ? Math.round((s.lengthMs ?? s.estLengthMs)! / 1000) : 200);
 
     const auto = await importer.fetchAutoLyrics({
       artist: s.artist,
@@ -1389,7 +1390,7 @@ app.get('/api/library/:id/audio-info', async (req, res) => {
   const fullPath = currentFile ? path.join(dir, currentFile) : null;
   const exists = !!(fullPath && fs.existsSync(fullPath));
   let sizeBytes: number | null = null;
-  let durationS: number | null = s.lengthMs ? Math.round((s.lengthMs / 1000) * 10) / 10 : null;
+  let durationS: number | null = (s.lengthMs ?? s.estLengthMs) ? Math.round(((s.lengthMs ?? s.estLengthMs)! / 1000) * 10) / 10 : null;
   if (exists && fullPath) {
     try { sizeBytes = fs.statSync(fullPath).size; } catch { /* ignore */ }
     const probed = await probeDurationSec(fullPath);
@@ -1788,7 +1789,7 @@ function ytSearch(q: string, n: number): Promise<{ id: string; title: string; du
 
 function audioSeconds(s: Song): Promise<number | null> {
   const ult = songUltPath(s.id);
-  if (!ult || !s.audio) return Promise.resolve(s.lengthMs ? s.lengthMs / 1000 : null);
+  if (!ult || !s.audio) return Promise.resolve((s.lengthMs ?? s.estLengthMs) ? (s.lengthMs ?? s.estLengthMs)! / 1000 : null);
   return new Promise((resolve) => {
     const child = spawn('ffprobe', ['-v', 'quiet', '-show_entries', 'format=duration', '-of', 'csv=p=0', path.join(path.dirname(ult), s.audio!)]);
     let out = '';
@@ -6350,7 +6351,7 @@ app.post('/api/stage/start', (req, res) => {
     difficulty,
     countdownMs: Number(b.countdownMs) || 3200,
     songRecord: rec ? { score: rec.score, playerName: rec.playerName } : null,
-    durationSec: (library.song(songId)?.lengthMs ?? 0) / 1000,
+    durationSec: ((library.song(songId)?.lengthMs ?? library.song(songId)?.estLengthMs) ?? 0) / 1000,
     practice: !!b.practice,
     trackMode: ['original', 'instrumental', 'guide'].includes(b.trackMode) ? b.trackMode : undefined,
   }));
