@@ -1809,8 +1809,11 @@ export function StageSingingCanvas({
               type="button"
               className="stage-big-btn"
               onClick={() => {
-                setAutoplayBlocked(false);
-                void audioRef.current?.play().catch(() => {});
+                // Only clear the gate once audio actually starts — a rejected
+                // play() (bad file, flaky activation) must keep the gate up.
+                void audioRef.current?.play()
+                  .then(() => setAutoplayBlocked(false))
+                  .catch(() => setAutoplayBlocked(true));
                 void videoRef.current?.play().catch(() => {});
               }}
             >

@@ -47,7 +47,9 @@ export function setPlayerId(id: string | null) {
 export async function ensureName(): Promise<string> {
   let name = voterName();
   if (!name) {
-    name = (window.prompt('Your name (shown on votes/queue):', '') ?? '').trim() || 'Guest';
+    let asked: string | null = null;
+    try { asked = window.prompt('Your name (shown on votes/queue):', ''); } catch { /* prompt unsupported — stay Guest */ }
+    name = (asked ?? '').trim() || 'Guest';
     setVoterName(name);
   }
   return name;

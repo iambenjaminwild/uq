@@ -161,7 +161,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [settingsOpen, setSettingsOpen] = useState(false);
   const lastClickBeatRef = useRef(-1);
   const sizeRef = useRef({ w: 0, h: 0 });
-  const [, setFrame] = useState(0);
+  const [frame, setFrame] = useState(0);
 
   // ---- data load -------------------------------------------------------
   useEffect(() => {
@@ -373,6 +373,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     setPlaying(false);
     setPlayT(0);
   }, []);
+  const playFromSec = useCallback((sec: number) => {
+    seek(sec);
+    const a = activeEl();
+    if (a?.paused) void a.play().catch(() => {});
+  }, [activeEl]); // seek is stable (refs only)
 
   // rAF: playhead + loop + metronome
   useEffect(() => {
@@ -456,6 +461,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const [p, n] = k.split(':').map(Number);
     return { phrase: p, note: n } as NoteRef;
   }), [sel]);
+
+  /** Seek + play from the earliest selected note's start — the lyric-fix loop. */
+  const playFromSel = useCallback(() => {
+    if (!selRefs.length) return;
+    const first = Math.min(...selRefs.map(r => phrases[r.phrase]?.notes[r.note]?.start ?? Infinity));
+    if (Number.isFinite(first)) playFromSec(beatToSec(first, bpm, gapMs));
+  }, [selRefs, phrases, bpm, gapMs, playFromSec]);
 
   const commit = useCallback((next: ChartPhrase[], opts?: { bpm?: number; gapMs?: number }, prevPhrases?: ChartPhrase[]) => {
     setPast(p => [...p.slice(-99), { phrases: prevPhrases ?? phrases, bpm, gapMs }]);
@@ -740,15 +752,19 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     let lo = Infinity, hi = -Infinity;
     for (const n of flat) { lo = Math.min(lo, n.pitch); hi = Math.max(hi, n.pitch); }
     lo = Math.floor(lo - 3); hi = Math.ceil(hi + 3);
-    if (hi - lo < 15) { const pad = Math.ceil((15 - (hi - lo)) / 2); lo -= pad; hi += pad; }
+    // Keep note rows clickable: cap the pitch span so rows stay ≥ ~7px on short rolls
+    const minSpan = Math.min(15, Math.max(6, Math.floor(Math.max(60, sizeRef.current.h - 112) / 7)));
+    if (hi - lo < minSpan) { const pad = Math.ceil((minSpan - (hi - lo)) / 2); lo -= pad; hi += pad; }
     return { lo, hi };
-  }, [flat]);
+  }, [flat, frame]);
 
-  const rollH = () => Math.max(48, sizeRef.current.h - WAV_H - RULER_H);
+  // Waveform strip shrinks on short canvases so the roll keeps usable height.
+  const wavH = () => Math.min(WAV_H, Math.max(34, Math.round(sizeRef.current.h * 0.24)));
+  const rollH = () => Math.max(48, sizeRef.current.h - wavH() - RULER_H);
   const xOf = (sec: number) => GUTTER_W + (sec - scrollS) * pxSec;
   const secAtX = (x: number) => scrollS + (x - GUTTER_W) / pxSec;
-  const yOf = (pitch: number) => WAV_H + RULER_H + ((pitchBounds.hi - pitch) / (pitchBounds.hi - pitchBounds.lo + 1)) * rollH();
-  const pitchAtY = (y: number) => pitchBounds.hi - ((y - WAV_H - RULER_H) / rollH()) * (pitchBounds.hi - pitchBounds.lo + 1);
+  const yOf = (pitch: number) => wavH() + RULER_H + ((pitchBounds.hi - pitch) / (pitchBounds.hi - pitchBounds.lo + 1)) * rollH();
+  const pitchAtY = (y: number) => pitchBounds.hi - ((y - wavH() - RULER_H) / rollH()) * (pitchBounds.hi - pitchBounds.lo + 1);
   const rowH = () => rollH() / (pitchBounds.hi - pitchBounds.lo + 1);
 
   const noteRect = (n: FlatNote) => {
@@ -788,12 +804,12 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
     // waveform strip
     ctx.save();
-    ctx.beginPath(); ctx.rect(GUTTER_W, 0, w - GUTTER_W, WAV_H); ctx.clip();
+    ctx.beginPath(); ctx.rect(GUTTER_W, 0, w - GUTTER_W, wavH()); ctx.clip();
     ctx.fillStyle = pal.waveBg;
-    ctx.fillRect(GUTTER_W, 0, w - GUTTER_W, WAV_H);
+    ctx.fillRect(GUTTER_W, 0, w - GUTTER_W, wavH());
     const pk = peaksRef.current;
     if (pk) {
-      const midY = WAV_H / 2;
+      const midY = wavH() / 2;
       const draw = (arr: Float32Array, color: string, scale: number) => {
         ctx.strokeStyle = color;
         ctx.lineWidth = 1;
@@ -811,22 +827,22 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         }
         ctx.stroke();
       };
-      draw(pk.side, pal.waveGhost, WAV_H * 0.46);   // instrumental ghost
-      draw(pk.mid, pal.waveMain, WAV_H * 0.46);    // vocal-ish centre
+      draw(pk.side, pal.waveGhost, wavH() * 0.46);   // instrumental ghost
+      draw(pk.mid, pal.waveMain, wavH() * 0.46);    // vocal-ish centre
     } else {
       ctx.fillStyle = pal.waveMsg;
       ctx.font = '11px system-ui';
-      ctx.fillText(song?.hasAudio ? 'Decoding waveform…' : 'No audio for this song', GUTTER_W + 10, WAV_H / 2);
+      ctx.fillText(song?.hasAudio ? 'Decoding waveform…' : 'No audio for this song', GUTTER_W + 10, wavH() / 2);
     }
     ctx.restore();
     ctx.fillStyle = pal.divider;
-    ctx.fillRect(0, WAV_H - 1, w, 1);
+    ctx.fillRect(0, wavH() - 1, w, 1);
 
     // ruler: ticks every ULT beat (4 units), bars every 16, time labels
     ctx.save();
-    ctx.beginPath(); ctx.rect(GUTTER_W, WAV_H, w - GUTTER_W, RULER_H); ctx.clip();
+    ctx.beginPath(); ctx.rect(GUTTER_W, wavH(), w - GUTTER_W, RULER_H); ctx.clip();
     ctx.fillStyle = pal.rulerBg;
-    ctx.fillRect(GUTTER_W, WAV_H, w - GUTTER_W, RULER_H);
+    ctx.fillRect(GUTTER_W, wavH(), w - GUTTER_W, RULER_H);
     const beatU = 4;                 // one ULT beat = 4 units
     const barU = 16;                 // one bar = 4 beats
     const startBeat = Math.max(0, Math.floor(secToBeat(secAtX(GUTTER_W), bpm, gapMs)));
@@ -838,33 +854,33 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const isBar = u % barU === 0;
       ctx.strokeStyle = isBar ? pal.tickBar : pal.tick;
       ctx.beginPath();
-      ctx.moveTo(x, WAV_H + (isBar ? 4 : 14));
-      ctx.lineTo(x, WAV_H + RULER_H);
+      ctx.moveTo(x, wavH() + (isBar ? 4 : 14));
+      ctx.lineTo(x, wavH() + RULER_H);
       ctx.stroke();
       if (isBar) {
         ctx.fillStyle = pal.barLabel;
-        ctx.fillText(`${u / barU + 1}`, x + 3, WAV_H + 12);
+        ctx.fillText(`${u / barU + 1}`, x + 3, wavH() + 12);
       }
     }
     for (let s = Math.floor(secAtX(GUTTER_W)); s <= secAtX(w); s++) {
       if (s % 5 !== 0) continue;
       const x = xOf(s);
       ctx.fillStyle = pal.secLabel;
-      ctx.fillText(fmtSec(s), x + 3, WAV_H + RULER_H - 4);
+      ctx.fillText(fmtSec(s), x + 3, wavH() + RULER_H - 4);
     }
     if (loopS) {
       ctx.fillStyle = accent;
       for (const [t, tag] of [[loopS.a, 'A'], [loopS.b, 'B']] as const) {
         const x = xOf(t);
-        ctx.fillRect(x - 1, WAV_H, 2, RULER_H);
-        ctx.fillText(tag, x + 3, WAV_H + RULER_H - 4);
+        ctx.fillRect(x - 1, wavH(), 2, RULER_H);
+        ctx.fillText(tag, x + 3, wavH() + RULER_H - 4);
       }
     }
     ctx.restore();
 
     // roll rows
     ctx.save();
-    ctx.beginPath(); ctx.rect(GUTTER_W, WAV_H + RULER_H, w - GUTTER_W, rollH()); ctx.clip();
+    ctx.beginPath(); ctx.rect(GUTTER_W, wavH() + RULER_H, w - GUTTER_W, rollH()); ctx.clip();
     for (let p = pitchBounds.lo; p <= pitchBounds.hi; p++) {
       const midi = p + 48;
       const pc = ((midi % 12) + 12) % 12;
@@ -881,7 +897,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const x = xOf(beatToSec(u, bpm, gapMs));
       if (x < GUTTER_W - 2) continue;
       ctx.strokeStyle = u % barU === 0 ? pal.gridBar : pal.gridBeat;
-      ctx.beginPath(); ctx.moveTo(x, WAV_H + RULER_H); ctx.lineTo(x, h); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x, wavH() + RULER_H); ctx.lineTo(x, h); ctx.stroke();
     }
     // phrase separators
     ctx.strokeStyle = pal.phraseSep;
@@ -892,7 +908,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const next = phrases[pi + 1];
       const b = next?.notes.length ? (last.start + last.duration + next.notes[0].start) / 2 : last.start + last.duration;
       const x = xOf(beatToSec(b, bpm, gapMs));
-      ctx.beginPath(); ctx.moveTo(x, WAV_H + RULER_H); ctx.lineTo(x, h); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x, wavH() + RULER_H); ctx.lineTo(x, h); ctx.stroke();
     });
     ctx.setLineDash([]);
 
@@ -960,9 +976,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
     // key gutter
     ctx.fillStyle = pal.gutterBg;
-    ctx.fillRect(0, WAV_H + RULER_H, GUTTER_W, rollH());
+    ctx.fillRect(0, wavH() + RULER_H, GUTTER_W, rollH());
     ctx.strokeStyle = pal.gutterLn;
-    ctx.beginPath(); ctx.moveTo(GUTTER_W - 0.5, WAV_H + RULER_H); ctx.lineTo(GUTTER_W - 0.5, h); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(GUTTER_W - 0.5, wavH() + RULER_H); ctx.lineTo(GUTTER_W - 0.5, h); ctx.stroke();
     for (let p = pitchBounds.lo; p <= pitchBounds.hi; p++) {
       const midi = p + 48;
       const pc = ((midi % 12) + 12) % 12;
@@ -972,16 +988,16 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       ctx.fillText(pitchLabel(p), 8, yOf(p + 1) + rowH() / 2 + 3);
     }
     ctx.fillStyle = pal.gutterBg;
-    ctx.fillRect(0, WAV_H, GUTTER_W, RULER_H);
+    ctx.fillRect(0, wavH(), GUTTER_W, RULER_H);
     ctx.fillStyle = pal.secLabel;
     ctx.font = '10px system-ui';
-    ctx.fillText('beat', 8, WAV_H + RULER_H - 6);
+    ctx.fillText('beat', 8, wavH() + RULER_H - 6);
     ctx.fillStyle = pal.gutterBg;
-    ctx.fillRect(0, 0, GUTTER_W, WAV_H);
+    ctx.fillRect(0, 0, GUTTER_W, wavH());
     ctx.fillStyle = pal.barLabel;
     ctx.fillText('vocal', 8, 16);
     ctx.fillStyle = pal.secLabel;
-    ctx.fillText('ghost', 8, WAV_H - 8);
+    ctx.fillText('ghost', 8, wavH() - 8);
 
     // playhead
     const px = xOf(playT);
@@ -991,7 +1007,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
       ctx.fillStyle = pal.playhead;
       ctx.beginPath();
-      ctx.moveTo(px - 5, WAV_H + RULER_H); ctx.lineTo(px + 5, WAV_H + RULER_H); ctx.lineTo(px, WAV_H + RULER_H + 7);
+      ctx.moveTo(px - 5, wavH() + RULER_H); ctx.lineTo(px + 5, wavH() + RULER_H); ctx.lineTo(px, wavH() + RULER_H + 7);
       ctx.closePath(); ctx.fill();
     }
   });
@@ -1025,25 +1041,45 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     return null;
   };
 
-  /** Double-click a note to edit its syllable text (keeps the ~ continuation marker). */
-  const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const cv = canvasRef.current;
-    if (!cv) return;
-    const rect = cv.getBoundingClientRect();
-    const hit = hitNote(e.clientX - rect.left, e.clientY - rect.top);
-    if (!hit) return;
-    const n = phrases[hit.n.phrase]?.notes[hit.n.note];
+  /** Edit a note's syllable text (keeps the ~ continuation marker). */
+  const editNoteText = (fn: FlatNote) => {
+    const n = phrases[fn.phrase]?.notes[fn.note];
     if (!n) return;
     const hadCont = n.text.startsWith('~');
     const cur = n.text.replace(/^~/, '');
     const next = window.prompt('Syllable text', cur);
     if (next == null) return;
     const phrases2 = clonePhrases(phrases);
-    phrases2[hit.n.phrase].notes[hit.n.note].text = `${hadCont ? '~' : ''}${next}`;
+    phrases2[fn.phrase].notes[fn.note].text = `${hadCont ? '~' : ''}${next}`;
     commit(phrases2);
   };
 
+  /** Double-click a note to edit its syllable text. */
+  const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const cv = canvasRef.current;
+    if (!cv) return;
+    const rect = cv.getBoundingClientRect();
+    const hit = hitNote(e.clientX - rect.left, e.clientY - rect.top);
+    if (hit) editNoteText(hit.n);
+  };
+
+  /** Right-click a note → context menu (play from here / edit / delete). */
+  const [noteMenu, setNoteMenu] = useState<{ x: number; y: number; n: FlatNote } | null>(null);
+  const onContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    const cv = canvasRef.current;
+    if (!cv) return;
+    const rect = cv.getBoundingClientRect();
+    const hit = hitNote(e.clientX - rect.left, e.clientY - rect.top);
+    if (!hit) { setNoteMenu(null); return; }
+    const k = refKey(hit.n);
+    if (!sel.has(k)) setSel(new Set([k]));
+    setNoteMenu({ x: e.clientX, y: e.clientY, n: hit.n });
+  };
+
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0) return; // right-click opens the note menu, never starts a drag
+    setNoteMenu(null);
     const cv = canvasRef.current;
     if (!cv) return;
     cv.setPointerCapture(e.pointerId);
@@ -1053,9 +1089,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const beat = secToBeat(secAtX(x), bpm, gapMs);
     const pitch = pitchAtY(y);
 
-    if (y < WAV_H + RULER_H && x >= GUTTER_W) {
-      scrubRef.current = { kind: e.shiftKey || y < WAV_H ? 'scrub' : 'loop', x0: x };
-      if (y < WAV_H) seek(secAtX(x));
+    if (y < wavH() + RULER_H && x >= GUTTER_W) {
+      scrubRef.current = { kind: e.shiftKey || y < wavH() ? 'scrub' : 'loop', x0: x };
+      if (y < wavH()) seek(secAtX(x));
       return;
     }
 
@@ -1223,12 +1259,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         e.preventDefault();
         shiftSel((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 12 : 1));
       }
+      else if (e.key === 'Enter' && selRefs.length) { e.preventDefault(); playFromSel(); }
       else if (e.key === '[') resizeSel(-1);
       else if (e.key === ']') resizeSel(1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel]);
+  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel]);
 
   // cleanup mic/audio on unmount
   useEffect(() => () => {
@@ -1366,6 +1403,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         ]} />
         <StudioMenu name="Playback" open={openMenu === 'play'} onOpen={() => setOpenMenu('play')} onClose={() => setOpenMenu(null)} items={[
           { label: playing ? 'Pause' : 'Play', icon: playing ? 'bi-pause-fill' : 'bi-play-fill', hint: 'Space', disabled: !song?.hasAudio, onClick: togglePlay },
+          { label: 'Play from selected note', icon: 'bi-play-circle', hint: 'Enter', disabled: !sel.size || (!audioSrc && !videoSrc), onClick: playFromSel },
           { label: loopS ? 'Clear loop' : 'Loop region', icon: 'bi-repeat', hint: 'L', checked: !!loopS, onClick: () => setLoopS(l => l ? null : { a: playT, b: playT + 4 }) },
           { label: 'Metronome', icon: 'bi-stopwatch', checked: metro, onClick: () => setMetro(m => !m) },
           { sep: true },
@@ -1382,6 +1420,33 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Censor audio: beep', icon: 'bi-broadcast', checked: cfg.censorAudio === 'beep', onClick: () => setCfgP({ censorAudio: 'beep' }) },
         ]} />
       </nav>
+
+      {noteMenu && (
+        <>
+          <div className="studio-menu-backdrop" onClick={() => setNoteMenu(null)}
+            onContextMenu={e => { e.preventDefault(); setNoteMenu(null); }} />
+          <div className="studio-menu-drop studio-note-menu" style={{ left: noteMenu.x, top: noteMenu.y }}>
+            <button type="button" className="studio-menu-item" onClick={() => {
+              playFromSec(beatToSec(noteMenu.n.start, bpm, gapMs)); setNoteMenu(null);
+            }}>
+              <i className="bi bi-play-fill" /><span className="studio-menu-label">Play from here</span>
+              <span className="studio-menu-hint">{fmtSec(beatToSec(noteMenu.n.start, bpm, gapMs))}</span>
+            </button>
+            <button type="button" className="studio-menu-item" onClick={() => { editNoteText(noteMenu.n); setNoteMenu(null); }}>
+              <i className="bi bi-pencil" /><span className="studio-menu-label">Edit syllable…</span>
+            </button>
+            <div className="studio-menu-sep" />
+            <button type="button" className="studio-menu-item danger" onClick={() => {
+              commit(deleteSelected(phrases, sel.has(refKey(noteMenu.n)) ? selRefs : [{ phrase: noteMenu.n.phrase, note: noteMenu.n.note }]));
+              setSel(new Set()); setNoteMenu(null);
+            }}>
+              <i className="bi bi-trash" /><span className="studio-menu-label">
+                Delete {sel.has(refKey(noteMenu.n)) && sel.size > 1 ? `${sel.size} notes` : 'note'}
+              </span>
+            </button>
+          </div>
+        </>
+      )}
 
       {draftOffer && (
         <div className="studio-banner">
@@ -1405,72 +1470,80 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       )}
 
       <div className="studio-tools">
-        <button type="button" className="icon-btn" onClick={() => seek(Math.max(0, playT - 5))} disabled={!audioSrc && !videoSrc} title="Rewind 5s" aria-label="Rewind 5 seconds">
-          <i className="bi bi-rewind" />
-        </button>
-        <button type="button" className="icon-btn" onClick={togglePlay} disabled={!audioSrc && !videoSrc} aria-label="Play/pause">
-          <i className={`bi ${playing ? 'bi-pause-fill' : 'bi-play-fill'}`} />
-        </button>
-        <button type="button" className="icon-btn" onClick={stopPlay} disabled={!audioSrc && !videoSrc} title="Stop — back to start" aria-label="Stop">
-          <i className="bi bi-stop-fill" />
-        </button>
-        <button type="button" className="icon-btn" onClick={() => seek(playT + 5)} disabled={!audioSrc && !videoSrc} title="Fast-forward 5s" aria-label="Fast-forward 5 seconds">
-          <i className="bi bi-fast-forward" />
-        </button>
-        <span className="studio-time mono">{fmtSec(playT)} <span className="muted">/ {fmtSec(dur)}</span></span>
-        {dropMedia && (
-          <span className="studio-media-chip" title="Dropped file — local preview only">
-            <i className={`bi ${dropMedia.kind === 'video' ? 'bi-film' : 'bi-file-earmark-music'}`} /> {dropMedia.name}
-            <button type="button" className="icon-btn" onClick={clearDropMedia} title="Back to library media"><i className="bi bi-x" /></button>
-          </span>
-        )}
-        <span className="studio-sep" />
-        <label className="studio-snap">Snap
-          <select value={snap} onChange={e => setSnap(Number(e.target.value) as SnapUnits)}>
-            {SNAP_CHOICES.map(c => <option key={c.div} value={c.div}>{c.label}</option>)}
-          </select>
-        </label>
-        <button type="button" className="btn small" onClick={doSplit} title="Split note at playhead (S)"><i className="bi bi-scissors" /> Split</button>
-        <button type="button" className="btn small" onClick={doMerge} disabled={sel.size < 2} title="Merge selected notes (M)"><i className="bi bi-union" /> Merge</button>
-        <button type="button" className="btn small danger" onClick={doDelete} disabled={!sel.size} title="Delete selected (Del)"><i className="bi bi-trash" /></button>
-        <span className="studio-sep" />
-        <button type="button" className="btn small" onClick={() => shiftSel(-1)} disabled={!sel.size} title="Down a semitone (↓)">−♯</button>
-        <button type="button" className="btn small" onClick={() => shiftSel(1)} disabled={!sel.size} title="Up a semitone (↑)">+♯</button>
-        <button type="button" className="btn small" onClick={() => nudgeSel(-10)} disabled={!sel.size} title="Nudge −10ms (⇧←)">‹10ms</button>
-        <button type="button" className="btn small" onClick={() => nudgeSel(10)} disabled={!sel.size} title="Nudge +10ms (⇧→)">10ms›</button>
-        <button type="button" className="btn small" onClick={doQuantize} disabled={!sel.size || !keyInfo} title={keyInfo ? `Snap pitches to ${keyInfo.label}` : 'Detect key first'}>
-          <i className="bi bi-magic" /> {keyInfo ? keyInfo.label : 'Quantize'}
-        </button>
-        <span className="studio-sep" />
-        <button type="button" className={`btn small ${loopS ? 'primary' : ''}`} onClick={() => setLoopS(l => l ? null : { a: playT, b: playT + 4 })} title="Loop region — drag the ruler to set, L toggles">
-          <i className="bi bi-repeat" /> {loopS ? `${fmtSec(loopS.a)}–${fmtSec(loopS.b)}` : 'Loop'}
-        </button>
-        <button type="button" className={`btn small ${metro ? 'primary' : ''}`} onClick={() => setMetro(m => !m)} title="Metronome">
-          <i className="bi bi-stopwatch" />
-        </button>
-        <button type="button" className={`btn small ${micOn ? 'primary' : ''}`} onClick={() => setMicOn(m => !m)} title="Preview as singer — live pitch over the chart">
-          <i className="bi bi-mic" /> Preview
-        </button>
-        <button type="button" className={`btn small ${cfg.preview === 'stage' ? 'primary' : ''}`} onClick={() => setCfgP({ preview: cfg.preview === 'stage' ? 'off' : 'stage' })} title="Stage preview monitor — the play surface exactly as on UQ Stage">
-          <i className="bi bi-display" /> Stage
-        </button>
-        <button type="button" className={`btn small ${cfg.bin ? 'primary' : ''}`} onClick={() => setCfgP({ bin: !cfg.bin })} title="Media bin — project assets and imported files">
-          <i className="bi bi-collection" />
-        </button>
-        <button type="button" className="icon-btn" disabled={!song || !effSongId} title="Music video — find & link a YouTube video" onClick={() => setVideoOpen(true)}>
-          <i className="bi bi-film" />
-        </button>
-        {micAcc && micAcc.total > 10 && (
-          <span className="studio-acc" title="Notes hit within a semitone">
-            {Math.round((micAcc.hit / micAcc.total) * 100)}% in tune
-          </span>
-        )}
-        <span className="studio-sep" />
-        <button type="button" className="icon-btn" onClick={undo} disabled={!past.length} title="Undo (Ctrl+Z)"><i className="bi bi-arrow-counterclockwise" /></button>
-        <button type="button" className="icon-btn" onClick={redo} disabled={!future.length} title="Redo (Ctrl+Y)"><i className="bi bi-arrow-clockwise" /></button>
-        <span className="studio-sep" />
-        <button type="button" className="icon-btn" onClick={() => setPxSec(z => Math.max(16, z / 1.3))} title="Zoom out"><i className="bi bi-zoom-out" /></button>
-        <button type="button" className="icon-btn" onClick={() => setPxSec(z => Math.min(400, z * 1.3))} title="Zoom in"><i className="bi bi-zoom-in" /></button>
+        <div className="studio-tools-group">
+          <button type="button" className="icon-btn" onClick={() => seek(Math.max(0, playT - 5))} disabled={!audioSrc && !videoSrc} title="Rewind 5s" aria-label="Rewind 5 seconds">
+            <i className="bi bi-rewind" />
+          </button>
+          <button type="button" className="icon-btn" onClick={togglePlay} disabled={!audioSrc && !videoSrc} aria-label="Play/pause">
+            <i className={`bi ${playing ? 'bi-pause-fill' : 'bi-play-fill'}`} />
+          </button>
+          <button type="button" className="icon-btn" onClick={stopPlay} disabled={!audioSrc && !videoSrc} title="Stop — back to start" aria-label="Stop">
+            <i className="bi bi-stop-fill" />
+          </button>
+          <button type="button" className="icon-btn" onClick={() => seek(playT + 5)} disabled={!audioSrc && !videoSrc} title="Fast-forward 5s" aria-label="Fast-forward 5 seconds">
+            <i className="bi bi-fast-forward" />
+          </button>
+          <span className="studio-time mono">{fmtSec(playT)} <span className="muted">/ {fmtSec(dur)}</span></span>
+          {dropMedia && (
+            <span className="studio-media-chip" title="Dropped file — local preview only">
+              <i className={`bi ${dropMedia.kind === 'video' ? 'bi-film' : 'bi-file-earmark-music'}`} /> {dropMedia.name}
+              <button type="button" className="icon-btn" onClick={clearDropMedia} title="Back to library media"><i className="bi bi-x" /></button>
+            </span>
+          )}
+        </div>
+        <div className="studio-tools-group">
+          <label className="studio-snap">Snap
+            <select value={snap} onChange={e => setSnap(Number(e.target.value) as SnapUnits)}>
+              {SNAP_CHOICES.map(c => <option key={c.div} value={c.div}>{c.label}</option>)}
+            </select>
+          </label>
+          <button type="button" className="btn small" onClick={doSplit} title="Split note at playhead (S)"><i className="bi bi-scissors" /> Split</button>
+          <button type="button" className="btn small" onClick={doMerge} disabled={sel.size < 2} title="Merge selected notes (M)"><i className="bi bi-union" /> Merge</button>
+          <button type="button" className="btn small danger" onClick={doDelete} disabled={!sel.size} title="Delete selected (Del)"><i className="bi bi-trash" /></button>
+        </div>
+        <div className="studio-tools-group">
+          <button type="button" className="btn small" onClick={() => shiftSel(-1)} disabled={!sel.size} title="Down a semitone (↓)">−♯</button>
+          <button type="button" className="btn small" onClick={() => shiftSel(1)} disabled={!sel.size} title="Up a semitone (↑)">+♯</button>
+          <button type="button" className="btn small" onClick={() => nudgeSel(-10)} disabled={!sel.size} title="Nudge −10ms (⇧←)">‹10ms</button>
+          <button type="button" className="btn small" onClick={() => nudgeSel(10)} disabled={!sel.size} title="Nudge +10ms (⇧→)">10ms›</button>
+          <button type="button" className="btn small" onClick={doQuantize} disabled={!sel.size || !keyInfo} title={keyInfo ? `Snap pitches to ${keyInfo.label}` : 'Detect key first'}>
+            <i className="bi bi-magic" /> {keyInfo ? keyInfo.label : 'Quantize'}
+          </button>
+        </div>
+        <div className="studio-tools-group">
+          <button type="button" className={`btn small ${loopS ? 'primary' : ''}`} onClick={() => setLoopS(l => l ? null : { a: playT, b: playT + 4 })} title="Loop region — drag the ruler to set, L toggles">
+            <i className="bi bi-repeat" /> {loopS ? `${fmtSec(loopS.a)}–${fmtSec(loopS.b)}` : 'Loop'}
+          </button>
+          <button type="button" className={`btn small ${metro ? 'primary' : ''}`} onClick={() => setMetro(m => !m)} title="Metronome">
+            <i className="bi bi-stopwatch" />
+          </button>
+          <button type="button" className={`btn small ${micOn ? 'primary' : ''}`} onClick={() => setMicOn(m => !m)} title="Preview as singer — live pitch over the chart">
+            <i className="bi bi-mic" /> Preview
+          </button>
+          <button type="button" className={`btn small ${cfg.preview === 'stage' ? 'primary' : ''}`} onClick={() => setCfgP({ preview: cfg.preview === 'stage' ? 'off' : 'stage' })} title="Stage preview monitor — the play surface exactly as on UQ Stage">
+            <i className="bi bi-display" /> Stage
+          </button>
+        </div>
+        <div className="studio-tools-group">
+          <button type="button" className={`btn small ${cfg.bin ? 'primary' : ''}`} onClick={() => setCfgP({ bin: !cfg.bin })} title="Media bin — project assets and imported files">
+            <i className="bi bi-collection" />
+          </button>
+          <button type="button" className="icon-btn" disabled={!song || !effSongId} title="Music video — find & link a YouTube video" onClick={() => setVideoOpen(true)}>
+            <i className="bi bi-film" />
+          </button>
+        </div>
+        <div className="studio-tools-group studio-tools-right">
+          {micAcc && micAcc.total > 10 && (
+            <span className="studio-acc" title="Notes hit within a semitone">
+              {Math.round((micAcc.hit / micAcc.total) * 100)}% in tune
+            </span>
+          )}
+          <button type="button" className="icon-btn" onClick={undo} disabled={!past.length} title="Undo (Ctrl+Z)"><i className="bi bi-arrow-counterclockwise" /></button>
+          <button type="button" className="icon-btn" onClick={redo} disabled={!future.length} title="Redo (Ctrl+Y)"><i className="bi bi-arrow-clockwise" /></button>
+          <span className="studio-sep" />
+          <button type="button" className="icon-btn" onClick={() => setPxSec(z => Math.max(16, z / 1.3))} title="Zoom out"><i className="bi bi-zoom-out" /></button>
+          <button type="button" className="icon-btn" onClick={() => setPxSec(z => Math.min(400, z * 1.3))} title="Zoom in"><i className="bi bi-zoom-in" /></button>
+        </div>
       </div>
 
       <div className="studio-work">
@@ -1555,6 +1628,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 onPointerCancel={onPointerUp}
                 onWheel={onWheel}
                 onDoubleClick={onDoubleClick}
+                onContextMenu={onContextMenu}
               />
               <StudioScrollbar
                 scrollS={scrollS} spanS={dur} viewW={Math.max(1, sizeRef.current.w - GUTTER_W)} pxSec={pxSec}
@@ -1577,7 +1651,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 for (const n of next[pi].notes) n.start = Math.max(0, n.start + dBeats);
                 commit(next);
               }}
-              onPlayFrom={sec => { seek(sec); const a = activeEl(); if (a?.paused) void a.play().catch(() => {}); }}
+              onPlayFrom={playFromSec}
             />
           )}
         </div>
@@ -1585,7 +1659,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
       <footer className="studio-foot">
         <span className="muted small">
-          space play · drag move · edges resize · ⇧click multi-select · S split · M merge · Del · ↑↓ semitone · ⇧←→ 10ms · [ ] length · L loop · ⌘Z undo
+          space play · ⏎ play from note · right-click note menu · drag move · edges resize · ⇧click multi-select · S split · M merge · Del · ↑↓ semitone · ⇧←→ 10ms · [ ] length · L loop · ⌘Z undo
         </span>
         <span className="muted small">
           {sel.size ? `${sel.size} selected · ` : ''}{flat.length} notes

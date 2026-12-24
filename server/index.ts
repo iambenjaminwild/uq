@@ -149,6 +149,8 @@ const host = { approval: false, songApproval: false, pin: '' };
 /** Max queued songs per singer (0 = unlimited) — set in Settings → Host controls. */
 let queueMaxPerSinger = 0;
 let autoBackup = false;
+/** Install new GitHub releases automatically — Settings → Updates toggle. */
+let autoUpdate = false;
 // score-screen auto-continue (sec, 0 = off) and browser deck highlight
 let usdxAutoContinue = 30;
 let usdxDeck = true;
@@ -203,6 +205,10 @@ try {
   if (saved.backup && typeof saved.backup === 'object') {
     const b = saved.backup as Record<string, unknown>;
     if (typeof b.auto === 'boolean') autoBackup = b.auto;
+  }
+  if (saved.updates && typeof saved.updates === 'object') {
+    const u = saved.updates as Record<string, unknown>;
+    if (typeof u.auto === 'boolean') autoUpdate = u.auto;
   }
   if (saved.usdx && typeof saved.usdx === 'object') {
     const u = saved.usdx as Record<string, unknown>;
@@ -312,7 +318,7 @@ app.get('/api/me', (req, res) => {
 // ---------- self-update ----------
 app.get('/api/updates', async (req, res) => {
   const check = await checkUpdates(req.query.force === '1');
-  res.json({ ...check, repo: REPO_URL, job: updateJob(), rollback: rollbackInfo() });
+  res.json({ ...check, repo: REPO_URL, job: updateJob(), rollback: rollbackInfo(), auto: autoUpdate });
 });
 app.post('/api/updates/install', requirePin, async (_req, res) => {
   const r = await installUpdate();
@@ -2780,6 +2786,7 @@ app.get('/api/settings', (_req, res) => {
     labs: { ...labs },
     queue: { fairness: party.fairness, maxPerSinger: queueMaxPerSinger, autopilot: queueAutopilot },
     backup: { auto: autoBackup },
+    updates: { auto: autoUpdate },
     usdx: { autoContinue: usdxAutoContinue, deck: usdxDeck, joinCode: joinCodeRequired },
     host: { approval: host.approval, songApproval: host.songApproval, pinSet: !!host.pin },
     relay: relayHost?.status() ?? { ...relayConfig, status: 'idle', code: null, joinUrl: null, expiresAt: null, players: 0 },
@@ -2788,7 +2795,7 @@ app.get('/api/settings', (_req, res) => {
 });
 
 app.put('/api/settings', requirePin, (req, res) => {
-  const { usdbUser, usdbPass, llm, elevenLabs, integrations: integ, labs: labCfg, queue: queueCfg, host: hostCfg, backup: backupCfg, usdx: usdxCfg, relay: relayCfg } = (req.body ?? {}) as {
+  const { usdbUser, usdbPass, llm, elevenLabs, integrations: integ, labs: labCfg, queue: queueCfg, host: hostCfg, backup: backupCfg, updates: updatesCfg, usdx: usdxCfg, relay: relayCfg } = (req.body ?? {}) as {
     usdbUser?: string; usdbPass?: string;
     llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
     elevenLabs?: { key?: string; voiceId?: string };
@@ -2797,6 +2804,7 @@ app.put('/api/settings', requirePin, (req, res) => {
     queue?: { fairness?: boolean; maxPerSinger?: number; autopilot?: boolean };
     host?: { approval?: boolean; songApproval?: boolean; pin?: string };
     backup?: { auto?: boolean };
+    updates?: { auto?: boolean };
     usdx?: { autoContinue?: number; deck?: boolean; joinCode?: boolean };
     relay?: { enabled?: boolean; url?: string; hostName?: string };
   };
@@ -2854,6 +2862,10 @@ app.put('/api/settings', requirePin, (req, res) => {
     if (backupCfg.auto !== undefined) autoBackup = !!backupCfg.auto;
     saved.backup = { auto: autoBackup };
     runAutoBackup(); // write today's dump immediately when toggled on
+  }
+  if (updatesCfg && typeof updatesCfg === 'object') {
+    if (updatesCfg.auto !== undefined) autoUpdate = !!updatesCfg.auto;
+    saved.updates = { auto: autoUpdate };
   }
   if (usdxCfg && typeof usdxCfg === 'object') {
     if (usdxCfg.autoContinue !== undefined)
@@ -7149,6 +7161,25 @@ server.listen(config.port, config.host, () => {
   ensureCloseMissClip();
   void warmNarratorCache();
 });
+
+// Auto-update — when enabled, poll GitHub releases ~6h and install quietly.
+// installUpdate() exits the process at the end, so the supervisor brings the
+// new version back up. Skips entirely while another install is in flight.
+const AUTO_UPDATE_EVERY = 6 * 60 * 60 * 1000;
+const maybeAutoUpdate = async () => {
+  if (!autoUpdate || updateJob().state === 'running') return;
+  try {
+    const c = await checkUpdates();
+    if (!c.upToDate && c.latest) {
+      console.log(`[uq] auto-update: installing ${c.latest.tag}`);
+      void installUpdate();
+    }
+  } catch (e) {
+    console.warn('[uq] auto-update check failed:', e instanceof Error ? e.message : e);
+  }
+};
+setInterval(() => void maybeAutoUpdate(), AUTO_UPDATE_EVERY).unref();
+setTimeout(() => void maybeAutoUpdate(), 90_000).unref(); // settle after boot
 
 // Optional TLS listener — point UQ_TLS_CERT/UQ_TLS_KEY at a cert (e.g.
 // `tailscale cert nas.tail499d8d.ts.net`) and phones can reach UQ over

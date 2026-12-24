@@ -275,6 +275,8 @@ export interface UpdateCheck {
   repo?: string;
   job?: { state: 'idle' | 'running' | 'needs-restart' | 'error'; step: string; log: string[]; error?: string; version?: string };
   rollback?: { available: boolean; sha?: string; version?: string; at?: number; reason?: string };
+  /** Auto-install new releases (host toggle on this page). */
+  auto?: boolean;
 }
 
 export interface StoreSong {
@@ -1028,6 +1030,7 @@ export interface Settings {
   labs: Labs;
   queue: { fairness: boolean; maxPerSinger: number; autopilot?: boolean };
   backup?: { auto: boolean };
+  updates?: { auto: boolean };
   usdx?: { autoContinue: number; deck: boolean; joinCode?: boolean };
   host: { approval: boolean; songApproval: boolean; pinSet: boolean };
   relay?: RelayStatus;
@@ -1150,6 +1153,7 @@ export const api = {
     labs?: Partial<Labs>;
     queue?: { fairness?: boolean; maxPerSinger?: number; autopilot?: boolean };
     backup?: { auto?: boolean };
+    updates?: { auto?: boolean };
     usdx?: { autoContinue?: number; deck?: boolean; joinCode?: boolean };
     host?: { approval?: boolean; songApproval?: boolean; pin?: string };
     relay?: { enabled?: boolean; url?: string; hostName?: string };
