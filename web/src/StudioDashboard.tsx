@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, mediaUrl } from './api';
 import type { Playlist, Song, SongHealthReport, SongIssueId, StudioProjectSummary } from './api';
 import { loadStudioCfg, saveStudioCfg, type StudioLibView } from './studioCfg';
+import { draftKey } from './studioLogic';
+import type { StudioDraft } from './studioLogic';
 import { StudioSearch } from './StudioSearch';
 
 type Tab = 'projects' | 'playlists' | 'health' | 'library';
@@ -172,6 +174,7 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
       </div>
       <div className="studio-dash-main">
         {err && <div className="studio-err">{err}</div>}
+        <DraftsRow songs={songs} />
         {!projects.length && (
           <div className="studio-empty">
             <i className="bi bi-folder2-open" />
@@ -233,6 +236,51 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
           onClose={() => setCreating(false)}
         />
       )}
+    </div>
+  );
+}
+
+/** Local draft charts parked in localStorage by the editor — surfaced so
+ *  in-progress fixes aren't forgotten. Open restores them in the editor. */
+function DraftsRow({ songs }: { songs: Song[] }) {
+  const [rev, setRev] = useState(0);
+  const drafts = useMemo(() => {
+    void rev;
+    const out: { songId: string; draft: StudioDraft }[] = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i) ?? '';
+        if (!k.startsWith('uq-studio-draft:')) continue;
+        const d = JSON.parse(localStorage.getItem(k) ?? '{}') as StudioDraft;
+        if (d && Array.isArray(d.phrases) && d.phrases.length) {
+          out.push({ songId: k.slice('uq-studio-draft:'.length), draft: d });
+        }
+      }
+    } catch { /* ignore malformed */ }
+    return out.sort((a, b) => b.draft.at - a.draft.at);
+  }, [rev]);
+  if (!drafts.length) return null;
+  const titleOf = (id: string) => {
+    const s = songs.find(x => x.id === id);
+    return s ? `${s.artist} — ${s.title}` : id;
+  };
+  return (
+    <div className="studio-drafts">
+      <span className="section-title"><i className="bi bi-pencil-square" /> Unsaved drafts</span>
+      {drafts.map(({ songId, draft }) => (
+        <div key={songId} className="studio-draft-row">
+          <i className="bi bi-file-earmark-music" />
+          <span className="studio-draft-name">{titleOf(songId)}</span>
+          <span className="muted small">{new Date(draft.at).toLocaleString()}</span>
+          <button type="button" className="btn small" onClick={() => { location.hash = `#studio/song/${encodeURIComponent(songId)}`; }}>
+            Open
+          </button>
+          <button type="button" className="icon-btn danger" title="Discard draft"
+            onClick={() => { if (window.confirm('Discard this draft?')) { localStorage.removeItem(draftKey(songId)); setRev(r => r + 1); } }}>
+            <i className="bi bi-trash" />
+          </button>
+        </div>
+      ))}
     </div>
   );
 }

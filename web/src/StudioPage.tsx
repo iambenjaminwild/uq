@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, mediaUrl } from './api';
 import type { ChartPhrase, EditableSongChart, Song, VideoCandidate } from './api';
 import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbFor } from './chartUtils';
-import { midiToNoteName, startMicCapture, type MicCaptureHandle } from './stagePitch';
+import { startMicCapture, type MicCaptureHandle } from './stagePitch';
 import {
   SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, draftKey, flatNotes,
   mergeSelected, moveNotes, normalizeBpmPlan, notesAtBeat, nudgeMs,
-  quantizeToKey, refKey, rescaleBeats, resizeNote, secToBeat, snapBeat,
-  splitNoteAt, type FlatNote, type NoteRef,
+  quantizeToKey, redistributeLineText, refKey, rescaleBeats, resizeNote,
+  secToBeat, snapBeat, splitNoteAt, type FlatNote, type NoteRef,
   type SnapUnits, type StudioDraft,
 } from './studioLogic';
 import { autoFixPhrases, autoFixSummary } from './chartUtils';
@@ -295,6 +295,12 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     if (a.paused) void a.play().catch(() => {});
     else a.pause();
   }, []);
+  const stopPlay = useCallback(() => {
+    const a = mediaEl();
+    if (a) { a.pause(); a.currentTime = 0; }
+    setPlaying(false);
+    seek(0);
+  }, []);
 
   // rAF: playhead + loop + metronome
   useEffect(() => {
@@ -479,6 +485,33 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       setErr((e as Error).message);
     } finally {
       setPublishing(false);
+    }
+  };
+
+  /** Snapshot the current in-progress chart as a Studio project — the safe
+   *  "park my work" action before publishing to the library. */
+  const saveAsProject = async () => {
+    if (!chart) return;
+    const suggested = chart.meta.artist && chart.meta.title
+      ? `${chart.meta.artist} - ${chart.meta.title}`
+      : song ? `${song.artist} - ${song.title}` : 'Studio project';
+    const name = window.prompt('Save working project as:', suggested)?.trim();
+    if (!name) return;
+    setErr('');
+    try {
+      const r = await api.createStudioProject({ name, songId: effSongId ?? undefined });
+      await api.saveStudioProject(r.id, {
+        name,
+        bpm, gapMs,
+        duet: chart.duet, duetP1: chart.duetP1, duetP2: chart.duetP2,
+        meta: Object.fromEntries(Object.entries(chart.meta).map(([k, v]) => [k.toUpperCase(), v])),
+        phrases,
+      });
+      if (effSongId) localStorage.removeItem(draftKey(effSongId));
+      setDirty(false);
+      setNotice(`Saved as project “${name}” — find it on the Studio dashboard.`);
+    } catch (e) {
+      setErr((e as Error).message);
     }
   };
 
@@ -867,6 +900,24 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     return null;
   };
 
+  /** Double-click a note to edit its syllable text (keeps the ~ continuation marker). */
+  const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const cv = canvasRef.current;
+    if (!cv) return;
+    const rect = cv.getBoundingClientRect();
+    const hit = hitNote(e.clientX - rect.left, e.clientY - rect.top);
+    if (!hit) return;
+    const n = phrases[hit.n.phrase]?.notes[hit.n.note];
+    if (!n) return;
+    const hadCont = n.text.startsWith('~');
+    const cur = n.text.replace(/^~/, '');
+    const next = window.prompt('Syllable text', cur);
+    if (next == null) return;
+    const phrases2 = clonePhrases(phrases);
+    phrases2[hit.n.phrase].notes[hit.n.note].text = `${hadCont ? '~' : ''}${next}`;
+    commit(phrases2);
+  };
+
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const cv = canvasRef.current;
     if (!cv) return;
@@ -1144,6 +1195,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Music video…', icon: 'bi-film', disabled: !song || !effSongId, onClick: () => setVideoOpen(true) },
           { label: 'Export TXT', icon: 'bi-box-arrow-up', onClick: exportTxt },
           { sep: true },
+          { label: 'Save as project…', icon: 'bi-folder-plus', disabled: !flat.length, onClick: () => void saveAsProject() },
           { label: 'Publish to library', icon: 'bi-cloud-arrow-up', hint: 'Ctrl+S', disabled: !dirty || !effSongId, onClick: () => void publish() },
           { sep: true },
           { label: 'Close', icon: 'bi-x-lg', hint: 'Esc', onClick: onClose },
@@ -1219,8 +1271,17 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       {err && <div className="studio-banner error"><i className="bi bi-exclamation-triangle" /> {err}</div>}
 
       <div className="studio-tools">
+        <button type="button" className="icon-btn" onClick={() => seek(Math.max(0, playT - 5))} disabled={!audioSrc && !videoSrc} title="Rewind 5s" aria-label="Rewind 5 seconds">
+          <i className="bi bi-rewind" />
+        </button>
         <button type="button" className="icon-btn" onClick={togglePlay} disabled={!audioSrc && !videoSrc} aria-label="Play/pause">
           <i className={`bi ${playing ? 'bi-pause-fill' : 'bi-play-fill'}`} />
+        </button>
+        <button type="button" className="icon-btn" onClick={stopPlay} disabled={!audioSrc && !videoSrc} title="Stop — back to start" aria-label="Stop">
+          <i className="bi bi-stop-fill" />
+        </button>
+        <button type="button" className="icon-btn" onClick={() => seek(playT + 5)} disabled={!audioSrc && !videoSrc} title="Fast-forward 5s" aria-label="Fast-forward 5 seconds">
+          <i className="bi bi-fast-forward" />
         </button>
         <span className="studio-time mono">{fmtSec(playT)} <span className="muted">/ {fmtSec(dur)}</span></span>
         {dropMedia && (
@@ -1284,17 +1345,27 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
             onWheel={onWheel}
+            onDoubleClick={onDoubleClick}
           />
           {singerView && (
-            <SingerStrip phrases={phrases} bpm={bpm} gapMs={gapMs} playT={playT}
-              micOn={micOn} micNow={micNow} />
+            <StagePreview phrases={phrases} bpm={bpm} gapMs={gapMs} playT={playT}
+              dur={dur} micOn={micOn} micNow={micNow} micAcc={micAcc} />
           )}
+          <StudioScrollbar
+            scrollS={scrollS} spanS={dur} viewW={Math.max(1, sizeRef.current.w - GUTTER_W)} pxSec={pxSec}
+            onScroll={setScrollS}
+          />
         </div>
       ) : (
         <LyricsView
           phrases={phrases} bpm={bpm} gapMs={gapMs} sel={sel} playT={playT}
           onPick={r => { setSel(new Set([refKey(r)])); }}
           onSeek={sec => seek(sec)}
+          onEditLine={(pi, text) => {
+            const next = clonePhrases(phrases);
+            next[pi].notes = redistributeLineText(next[pi].notes, text);
+            commit(next);
+          }}
           onShift={(pi, ms) => {
             const next = clonePhrases(phrases);
             const dBeats = ms / 1000 / spbFor(bpm);
@@ -1316,7 +1387,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       </footer>
 
       {videoOpen && song && (
-        <VideoModal song={song} onClose={() => setVideoOpen(false)}
+        <VideoModal song={song} videoGapS={chart?.videoGapS} onClose={() => setVideoOpen(false)}
           onSaved={s => { if (s) setSong(s); }}
           onNotice={setNotice} />
       )}
@@ -1353,18 +1424,27 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   );
 }
 
-/** Line-by-line lyric timing view — faster than the roll for phrase-level fixes. */
-function LyricsView({ phrases, bpm, gapMs, sel, playT, onPick, onSeek, onShift, onPlayFrom }: {
+/** Line-by-line lyric timing view — faster than the roll for phrase-level fixes.
+ *  Lines are editable inline: type the words, syllables are re-spread across
+ *  the line's notes (extra notes become ~ melisma continuations). */
+function LyricsView({ phrases, bpm, gapMs, sel, playT, onPick, onSeek, onEditLine, onShift, onPlayFrom }: {
   phrases: ChartPhrase[]; bpm: number; gapMs: number; sel: Set<string>; playT: number;
   onPick: (r: NoteRef) => void;
   onSeek: (sec: number) => void;
+  onEditLine: (phraseIdx: number, text: string) => void;
   onShift: (phraseIdx: number, ms: number) => void;
   onPlayFrom: (sec: number) => void;
 }) {
+  const [editing, setEditing] = useState<number | null>(null);
+  const [editText, setEditText] = useState('');
+  const commitEdit = () => {
+    if (editing != null) onEditLine(editing, editText);
+    setEditing(null);
+  };
   return (
     <div className="studio-main studio-lyrics">
       <div className="studio-lyr-head muted small">
-        <span>Start</span><span>Line</span><span>Notes</span><span>Shift line</span><span />
+        <span>Start</span><span>Line — click text to edit</span><span>Notes</span><span>Shift line</span><span />
       </div>
       {phrases.map((ph, pi) => {
         const first = ph.notes[0];
@@ -1373,16 +1453,32 @@ function LyricsView({ phrases, bpm, gapMs, sel, playT, onPick, onSeek, onShift, 
         const text = ph.notes.map(n => n.text.replace(/^~/, '')).join('').trim();
         const isSel = ph.notes.some((_, ni) => sel.has(`${pi}:${ni}`));
         const isNow = playT >= startS && (pi === phrases.length - 1 || playT < beatToSec(phrases[pi + 1].notes[0]?.start ?? Infinity, bpm, gapMs));
+        const isEditing = editing === pi;
         return (
-          <div key={ph.id || pi} className={`studio-lyr-row ${isSel ? 'sel' : ''} ${isNow ? 'now' : ''}`}>
+          <div key={ph.id || pi} className={`studio-lyr-row ${isSel ? 'sel' : ''} ${isNow ? 'now' : ''} ${isEditing ? 'editing' : ''}`}>
             <button type="button" className="mono studio-lyr-time" title="Seek here" onClick={() => onSeek(startS)}>
               {fmtSec(startS)}
             </button>
-            <button type="button" className="studio-lyr-text" title="Select line"
-              onClick={() => onPick({ phrase: pi, note: 0 })}>
-              {text || <i className="muted">(empty)</i>}
-              {ph.part === 2 && <span className="studio-lyr-p2">P2</span>}
-            </button>
+            {isEditing ? (
+              <input
+                className="studio-lyr-edit"
+                value={editText}
+                autoFocus
+                onChange={e => setEditText(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') commitEdit();
+                  if (e.key === 'Escape') setEditing(null);
+                }}
+                onBlur={commitEdit}
+              />
+            ) : (
+              <button type="button" className="studio-lyr-text" title="Edit line text"
+                onClick={() => { setEditing(pi); setEditText(text); }}
+                onContextMenu={e => { e.preventDefault(); onPick({ phrase: pi, note: 0 }); }}>
+                {text || <i className="muted">(empty)</i>}
+                {ph.part === 2 && <span className="studio-lyr-p2">P2</span>}
+              </button>
+            )}
             <span className="muted small mono">{ph.notes.length}</span>
             <span className="studio-lyr-ops">
               <button type="button" className="btn small" title="Line −0.1s" onClick={() => onShift(pi, -100)}>−0.1</button>
@@ -1401,14 +1497,18 @@ function LyricsView({ phrases, bpm, gapMs, sel, playT, onPick, onSeek, onShift, 
   );
 }
 
-/** Stage-style live lyrics strip — what a player sees on UQ Stage: the current
- *  line fills left-to-right as it's sung, next line previewed, plus the live
- *  mic pitch when Preview-as-singer is on. */
-function SingerStrip({ phrases, bpm, gapMs, playT, micOn, micNow }: {
-  phrases: ChartPhrase[]; bpm: number; gapMs: number; playT: number;
+/** Stage preview window — mimics the UQ Stage playing surface: score bar at
+ *  the top, the current phrase's pitch lanes with a live mic cursor, and the
+ *  karaoke lyric lines. It's a playback preview — clicks pass through. */
+function StagePreview({ phrases, bpm, gapMs, playT, dur, micOn, micNow, micAcc }: {
+  phrases: ChartPhrase[]; bpm: number; gapMs: number; playT: number; dur: number;
   micOn: boolean; micNow: { midi: number | null; hit: boolean } | null;
+  micAcc: { hit: number; total: number } | null;
 }) {
   const startOf = (ph: ChartPhrase) => ph.notes.length ? beatToSec(ph.notes[0].start, bpm, gapMs) : Infinity;
+  const endOf = (ph: ChartPhrase) => ph.notes.length
+    ? beatToSec(ph.notes[ph.notes.length - 1].start + ph.notes[ph.notes.length - 1].duration, bpm, gapMs)
+    : 0;
   let cur = -1;
   for (let i = 0; i < phrases.length; i++) {
     if (phrases[i].notes.length && playT >= startOf(phrases[i]) - 0.4) cur = i;
@@ -1416,25 +1516,61 @@ function SingerStrip({ phrases, bpm, gapMs, playT, micOn, micNow }: {
   }
   const next = phrases.findIndex((p, i) => i > cur && p.notes.length);
   const ph = cur >= 0 ? phrases[cur] : null;
-  const active = ph?.notes.find(n => playT < beatToSec(n.start + n.duration, bpm, gapMs) + 0.05) ?? null;
+  const phS = ph ? startOf(ph) : 0;
+  const phE = ph ? endOf(ph) : 0;
+  const span = Math.max(0.3, phE - phS);
+  // pitch range over the visible window (current + next phrase)
+  let lo = Infinity, hi = -Infinity;
+  for (const p of [ph, next >= 0 ? phrases[next] : null]) {
+    if (!p) continue;
+    for (const n of p.notes) { lo = Math.min(lo, n.pitch); hi = Math.max(hi, n.pitch); }
+  }
+  if (!Number.isFinite(lo)) { lo = 12; hi = 24; }
+  lo -= 1; hi += 1;
+  const yPct = (p: number) => ((hi - p) / (hi - lo)) * 100;
+  const micPitch = micNow?.midi ?? null;
+  const score = micAcc && micAcc.total > 4 ? Math.round((micAcc.hit / micAcc.total) * 100) : null;
+  const prog = dur > 0 ? Math.min(1, playT / dur) : 0;
+  const headPct = ph ? Math.max(0, Math.min(1, (playT - phS) / span)) * 100 : 0;
   return (
-    <div className="studio-singer" aria-live="off">
-      {micOn && (
-        <div className={`ss-pitch ${micNow?.midi != null ? (micNow.hit ? 'hit' : 'miss') : ''}`}>
-          <i className="bi bi-mic-fill" />
-          <span className="mono">{micNow?.midi != null ? midiToNoteName(micNow.midi + 48) : '· · ·'}</span>
-          {active && <span className="ss-target muted">→ {pitchLabel(active.pitch)}</span>}
-        </div>
-      )}
+    <div className="studio-stageview" aria-live="off">
+      <div className="ssv-top">
+        <span className="ssv-badge"><i className="bi bi-display" /> Stage preview</span>
+        <span className="ssv-score">
+          {score != null ? <><em>{score}%</em> in tune</> : micOn ? 'sing to score' : 'mic off'}
+        </span>
+        <span className="ssv-prog"><i style={{ width: `${prog * 100}%` }} /></span>
+      </div>
+      <div className="ssv-lanes">
+        {ph && ph.notes.map((n, i) => {
+          const s0 = beatToSec(n.start, bpm, gapMs);
+          const s1 = beatToSec(n.start + n.duration, bpm, gapMs);
+          const sung = playT >= s1 - 0.03;
+          const live = playT >= s0 && playT < s1;
+          return (
+            <span key={i}
+              className={`ssv-note ${n.type === '*' ? 'gold' : ''} ${sung ? 'sung' : ''} ${live ? 'live' : ''}`}
+              style={{
+                left: `${((s0 - phS) / span) * 100}%`,
+                width: `${Math.max(1.5, ((s1 - s0) / span) * 100)}%`,
+                top: `${yPct(n.pitch)}%`,
+              }} />
+          );
+        })}
+        {ph && <span className="ssv-playhead" style={{ left: `${headPct}%` }} />}
+        {ph && micOn && micPitch != null && (
+          <span className={`ssv-micdot ${micNow?.hit ? 'hit' : 'miss'}`}
+            style={{ left: `${headPct}%`, top: `${yPct(Math.max(lo, Math.min(hi, micPitch)))}%` }} />
+        )}
+      </div>
       <div className="ss-line">
         {ph ? ph.notes.map((n, i) => {
           const s0 = beatToSec(n.start, bpm, gapMs);
           const s1 = beatToSec(n.start + n.duration, bpm, gapMs);
           const f = Math.max(0, Math.min(1, (playT - s0) / Math.max(0.05, s1 - s0)));
-          const lead = n.text.startsWith('~') ? ' ' : '';
           return (
             <span key={i} className="ss-syl" style={{ ['--fill' as string]: `${f * 100}%` }}>
-              {lead}{n.text.replace(/^~/, '') || '\u00A0'}
+              {n.text.replace(/^~/, '') || '\u00A0'}
             </span>
           );
         }) : <span className="ss-idle">♪</span>}
@@ -1446,9 +1582,46 @@ function SingerStrip({ phrases, bpm, gapMs, playT, micOn, micNow }: {
   );
 }
 
-/** Music video attach — search YouTube, preview candidates, download/link or disable. */
-function VideoModal({ song, onClose, onSaved, onNotice }: {
-  song: Song; onClose: () => void;
+/** Horizontal scrollbar synced to the roll viewport — drag the thumb or click
+ *  the track to scroll. Hidden when the whole chart fits the viewport. */
+function StudioScrollbar({ scrollS, spanS, viewW, pxSec, onScroll }: {
+  scrollS: number; spanS: number; viewW: number; pxSec: number;
+  onScroll: (s: number) => void;
+}) {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const viewS = viewW / pxSec;
+  const max = Math.max(0, spanS - viewS);
+  if (spanS <= viewS + 0.01 || max <= 0) return null;
+  const thumbW = Math.max(30, (viewS / spanS) * 100); // percent
+  const left = Math.max(0, Math.min(100 - thumbW, (scrollS / max) * (100 - thumbW)));
+  const jumpTo = (clientX: number) => {
+    const tr = trackRef.current;
+    if (!tr) return;
+    const r = tr.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+    onScroll(Math.round(frac * max * 100) / 100);
+  };
+  return (
+    <div
+      ref={trackRef}
+      className="studio-scrollbar"
+      onPointerDown={e => {
+        (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+        jumpTo(e.clientX);
+      }}
+      onPointerMove={e => { if (e.buttons === 1) jumpTo(e.clientX); }}
+      role="scrollbar" aria-orientation="horizontal"
+    >
+      <span className="studio-scrollbar-thumb" style={{ left: `${left}%`, width: `${thumbW}%` }} />
+    </div>
+  );
+}
+
+/** Music video attach — search YouTube, preview candidates, download/link,
+ *  upload your own file, trim the attached clip, set the VIDEOGAP offset,
+ *  or disable. */
+function VideoModal({ song, videoGapS, onClose, onSaved, onNotice }: {
+  song: Song; videoGapS?: number; onClose: () => void;
   onSaved: (s: Song | null) => void; onNotice: (msg: string) => void;
 }) {
   const [input, setInput] = useState('');
@@ -1457,6 +1630,10 @@ function VideoModal({ song, onClose, onSaved, onNotice }: {
   const [search, setSearch] = useState<{
     loading: boolean; results: VideoCandidate[]; audioSeconds: number | null;
   } | null>(null);
+  const [gapS, setGapS] = useState(String(videoGapS ?? 0));
+  const [trimA, setTrimA] = useState('');
+  const [trimB, setTrimB] = useState('');
+  const uploadRef = useRef<HTMLInputElement | null>(null);
 
   const doSearch = () => {
     setErr(''); setSearch({ loading: true, results: [], audioSeconds: null });
@@ -1490,6 +1667,45 @@ function VideoModal({ song, onClose, onSaved, onNotice }: {
     finally { setBusy(''); }
   };
 
+  const doUpload = async (file: File) => {
+    setBusy('upload'); setErr('');
+    try {
+      const r = await api.songVideoUpload(song.id, file);
+      onSaved(r.song ?? null);
+      onNotice(`Video "${r.file}" attached.`);
+      onClose();
+    } catch (e) { setErr((e as Error).message || 'Video upload failed.'); }
+    finally { setBusy(''); }
+  };
+
+  const doSaveGap = async () => {
+    const v = parseFloat(gapS.replace(',', '.'));
+    if (!Number.isFinite(v)) { setErr('Video offset must be a number of seconds.'); return; }
+    setBusy('gap'); setErr('');
+    try {
+      const r = await api.updateSong(song.id, { videogap: v.toFixed(3) });
+      onSaved(r.song ?? null);
+      onNotice(`Video offset set to ${v.toFixed(2)}s (#VIDEOGAP).`);
+      onClose();
+    } catch (e) { setErr((e as Error).message || 'Could not save video offset.'); }
+    finally { setBusy(''); }
+  };
+
+  const doTrim = async () => {
+    const a = parseFloat(trimA.replace(',', '.') || '0');
+    const b = trimB.trim() ? parseFloat(trimB.replace(',', '.')) : null;
+    if (!Number.isFinite(a) || a < 0) { setErr('Trim start must be seconds ≥ 0.'); return; }
+    if (b != null && (!Number.isFinite(b) || b <= a + 0.5)) { setErr('Trim end must be at least 0.5s after start.'); return; }
+    setBusy('trim'); setErr('');
+    try {
+      const r = await api.videoTrim(song.id, a, b);
+      onSaved(r.song ?? null);
+      onNotice(`Video trimmed and saved as "${r.file}".`);
+      onClose();
+    } catch (e) { setErr((e as Error).message || 'Could not trim video.'); }
+    finally { setBusy(''); }
+  };
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal studio-vid" onClick={e => e.stopPropagation()}>
@@ -1508,12 +1724,36 @@ function VideoModal({ song, onClose, onSaved, onNotice }: {
           <button type="button" className="btn small primary" disabled={!!busy || search?.loading} onClick={doSearch}>
             {search?.loading ? <span className="spinner" /> : <i className="bi bi-youtube" />} Search YouTube
           </button>
+          <button type="button" className="btn small" disabled={!!busy} onClick={() => uploadRef.current?.click()}>
+            {busy === 'upload' ? <span className="spinner" /> : <i className="bi bi-upload" />} Upload your own
+          </button>
           {(song.hasVideo || song.youtubeId) && (
             <button type="button" className="btn small danger" disabled={!!busy} onClick={doDisable}>
               {busy === 'disable' ? <span className="spinner" /> : <i className="bi bi-x-circle" />} Disable video
             </button>
           )}
+          <input ref={uploadRef} type="file" accept="video/mp4,video/webm,video/quicktime,.mkv,.m4v" hidden
+            onChange={e => { const f = e.target.files?.[0]; if (f) void doUpload(f); e.target.value = ''; }} />
         </div>
+        {song.hasVideo && (
+          <div className="studio-vid-trim">
+            <span className="section-title">Cut / sync the video</span>
+            <div className="studio-vid-trim-row">
+              <label>Trim from <input value={trimA} onChange={e => setTrimA(e.target.value)} placeholder="0" inputMode="decimal" /> s</label>
+              <label>to <input value={trimB} onChange={e => setTrimB(e.target.value)} placeholder="end" inputMode="decimal" /> s</label>
+              <button type="button" className="btn small" disabled={!!busy || (!trimA.trim() && !trimB.trim())} onClick={() => void doTrim()}>
+                {busy === 'trim' ? <span className="spinner" /> : <i className="bi bi-scissors" />} Trim
+              </button>
+            </div>
+            <div className="studio-vid-trim-row">
+              <label>Video starts at <input value={gapS} onChange={e => setGapS(e.target.value)} inputMode="decimal" /> s of the song</label>
+              <button type="button" className="btn small" disabled={!!busy} onClick={() => void doSaveGap()}>
+                {busy === 'gap' ? <span className="spinner" /> : <i className="bi bi-check" />} Set offset
+              </button>
+            </div>
+            <p className="muted small">Trim re-encodes a copy (original kept). Offset sets #VIDEOGAP — when in the song timeline the video should begin.</p>
+          </div>
+        )}
         {err && <p className="studio-err">{err}</p>}
         {search && !search.loading && (
           <div className="studio-vid-results">
