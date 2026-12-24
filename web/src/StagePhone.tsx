@@ -780,10 +780,15 @@ export function StagePhone({ songs, onClose, onShareLink }: {
 
   const doJoin = async () => {
     setErr('');
+    const cleanCode = code.trim().toUpperCase();
+    if (cleanCode.length !== 4) {
+      setErr(cleanCode ? 'Room code is the 4-letter code on the TV.' : 'Enter the 4-letter room code shown on the TV.');
+      return;
+    }
     setBusy(true);
     try {
       const r = await api.stageJoin({
-        code: code.trim().toUpperCase(),
+        code: cleanCode,
         playerId: myId || undefined,
         name: name.trim(),
         color,
