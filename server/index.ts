@@ -1660,8 +1660,8 @@ app.get('/api/library-audio', (_req, res) => {
 });
 
 /** Song-file health report: probe progress, per-issue lists, orphan folders. */
-app.get('/api/library-health', (_req, res) => {
-  res.json(songHealth.summary(library));
+app.get('/api/library-health', (req, res) => {
+  res.json(songHealth.summary(library, req.query.all === '1'));
 });
 
 /** Flag a chart's timing as reviewed (or un-flag it). Editor saves do this automatically. */

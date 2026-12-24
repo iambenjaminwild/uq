@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, mediaUrl } from './api';
-import type { Playlist, Song, StudioProjectSummary } from './api';
+import type { Playlist, Song, SongHealthReport, SongIssueId, StudioProjectSummary } from './api';
 
-type Tab = 'projects' | 'playlists' | 'library';
+type Tab = 'projects' | 'playlists' | 'health' | 'library';
 
 /** UQ Studio landing — chart projects (folder-grouped .uqs files), playlist
  *  management, and the song library jump-off point. */
@@ -19,16 +19,17 @@ export function StudioDashboard({ songs, onClose }: { songs: Song[]; onClose: ()
           <span className="muted small">projects · playlists · charts</span>
         </div>
         <nav className="studio-dash-tabs" role="tablist">
-          {(['projects', 'playlists', 'library'] as Tab[]).map(t => (
+          {(['projects', 'playlists', 'health', 'library'] as Tab[]).map(t => (
             <button key={t} type="button" role="tab" aria-selected={tab === t}
               className={`studio-tab ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>
-              {t === 'projects' ? 'Projects' : t === 'playlists' ? 'Playlists' : 'Song Library'}
+              {t === 'projects' ? 'Projects' : t === 'playlists' ? 'Playlists' : t === 'health' ? 'Health' : 'Song Library'}
             </button>
           ))}
         </nav>
       </header>
       {tab === 'projects' && <ProjectsTab songs={songs} />}
       {tab === 'playlists' && <PlaylistsTab songs={songs} />}
+      {tab === 'health' && <HealthTab />}
       {tab === 'library' && <LibraryTab songs={songs} />}
     </div>
   );
@@ -394,6 +395,121 @@ function LibraryTab({ songs }: { songs: Song[] }) {
           </div>
         ))}
         {!filtered.length && <div className="muted small" style={{ padding: '10px 4px' }}>No songs match.</div>}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------ health ------------------------------ */
+
+const ISSUE_META: Record<SongIssueId, { label: string; sev: 'err' | 'warn' | 'info'; hint: string }> = {
+  'no-audio':      { label: 'no audio',      sev: 'err',  hint: 'Audio file missing — nothing to sing to' },
+  'audio-short':   { label: 'audio short',   sev: 'err',  hint: 'Audio ends before the chart does' },
+  'no-lyrics':     { label: 'no lyrics',     sev: 'err',  hint: 'Chart has no notes' },
+  'bpm-bad':       { label: 'BPM broken',    sev: 'err',  hint: 'Parsed BPM outside 40–320 — chart likely corrupt' },
+  'ends-early':    { label: 'ends early',    sev: 'warn', hint: 'Chart stops way before the audio — lyrics probably run too fast' },
+  'overlaps':      { label: 'overlaps',      sev: 'warn', hint: 'Notes overlap — Tools → Auto-fix trims them' },
+  'bpm-normalize': { label: 'BPM off-band',  sev: 'warn', hint: 'BPM outside 70–180 — Tools → Normalize BPM fixes' },
+  'video-missing': { label: 'video missing', sev: 'warn', hint: '#VIDEO names a file that is not in the folder' },
+  'low-conf':      { label: 'low confidence',sev: 'info', hint: 'Auto-pitched notes below the 0.65 review threshold' },
+  'unverified':    { label: 'unverified',    sev: 'info', hint: 'Timing never reviewed in the editor' },
+};
+const SEV_RANK = { err: 0, warn: 1, info: 2 } as const;
+
+const fmtMs = (ms: number | null | undefined) =>
+  ms == null ? '—' : `${Math.floor(ms / 60000)}:${String(Math.round(ms / 1000) % 60).padStart(2, '0')}`;
+
+/** Catalog health — every song with measurable chart metrics, flagged first. */
+function HealthTab() {
+  const [report, setReport] = useState<SongHealthReport | null>(null);
+  const [err, setErr] = useState('');
+  const [issuesOnly, setIssuesOnly] = useState(true);
+  const [q, setQ] = useState('');
+
+  const load = useCallback(() => {
+    api.libraryHealth(true).then(setReport).catch(e => setErr((e as Error).message));
+  }, []);
+  useEffect(load, [load]);
+
+  const probing = !!report && report.probing.done < report.probing.total;
+  useEffect(() => {
+    if (!probing) return;
+    const t = setInterval(load, 2500);
+    return () => clearInterval(t);
+  }, [probing, load]);
+
+  const rows = useMemo(() => {
+    if (!report) return [];
+    const needle = q.trim().toLowerCase();
+    let list = report.issues;
+    if (issuesOnly) list = list.filter(r => r.issues.length > 0);
+    if (needle) list = list.filter(r => `${r.artist} ${r.title}`.toLowerCase().includes(needle));
+    const worst = (r: typeof list[number]) => Math.min(...r.issues.map(i => SEV_RANK[ISSUE_META[i].sev]), 3);
+    return [...list].sort((a, b) =>
+      worst(a) - worst(b) || b.issues.length - a.issues.length || a.artist.localeCompare(b.artist));
+  }, [report, issuesOnly, q]);
+
+  const flagged = report?.issues.filter(r => r.issues.length).length ?? 0;
+  const total = report?.total ?? report?.issues.length ?? 0;
+  const analyzed = report?.issues.filter(r => r.chart).length ?? 0;
+
+  return (
+    <div className="studio-dash-body">
+      <div className="studio-dash-main studio-dash-wide">
+        <div className="studio-dash-head">
+          <h3><i className="bi bi-heart-pulse" /> Chart health</h3>
+          <label className="studio-check">
+            <input type="checkbox" checked={issuesOnly} onChange={e => setIssuesOnly(e.target.checked)} />
+            Issues only
+          </label>
+          <input className="studio-lib-search" value={q} onChange={e => setQ(e.target.value)} placeholder="Filter songs…" />
+          <button type="button" className="btn small" onClick={load}><i className="bi bi-arrow-repeat" /> Rescan</button>
+        </div>
+        {err && <div className="studio-err">{err}</div>}
+        {report && (
+          <div className="studio-hl-summary">
+            <span><b>{total - flagged}</b> clean</span>
+            <span className={flagged ? 'studio-hl-warn-txt' : ''}><b>{flagged}</b> flagged</span>
+            <span className="muted">{analyzed}/{total} charts analyzed</span>
+            {probing && <span className="muted"><i className="bi bi-arrow-repeat spinning" /> probing audio {report.probing.done}/{report.probing.total}</span>}
+            {(report.counts['ends-early'] ?? 0) > 0 && <span className="studio-hl-warn-txt"><b>{report.counts['ends-early']}</b> likely too fast</span>}
+            {(report.counts['bpm-normalize'] ?? 0) > 0 && <span className="studio-hl-warn-txt"><b>{report.counts['bpm-normalize']}</b> off-band BPM</span>}
+          </div>
+        )}
+        <div className="studio-hl-head muted small">
+          <span>Song</span><span>BPM</span><span>Chart end</span><span>Audio</span><span>Issues</span><span />
+        </div>
+        {rows.map(r => {
+          const ch = r.chart;
+          const endPct = ch && r.audioMs ? Math.round((ch.endMs / r.audioMs) * 100) : null;
+          return (
+            <div key={r.id} className={`studio-hl-row ${r.issues.length ? 'flagged' : ''}`}>
+              <span className="studio-hl-song">{r.artist} — {r.title}</span>
+              <span className={`mono ${ch && (ch.bpm == null || ch.bpm < 70 || ch.bpm > 180) ? 'studio-hl-warn-txt' : ''}`}>
+                {ch?.bpm != null ? Math.round(ch.bpm) : '—'}
+              </span>
+              <span className="mono">{ch ? `${fmtMs(ch.endMs)}${endPct != null ? ` (${endPct}%)` : ''}` : '—'}</span>
+              <span className="mono">{fmtMs(r.audioMs)}</span>
+              <span className="studio-hl-chips">
+                {r.issues.map(i => (
+                  <span key={i} className={`studio-hl-chip ${ISSUE_META[i].sev}`} title={ISSUE_META[i].hint}>
+                    {i === 'overlaps' && ch ? `${ch.overlaps} ` : i === 'low-conf' && ch ? `${ch.lowConf} ` : ''}{ISSUE_META[i].label}
+                  </span>
+                ))}
+                {!r.issues.length && <span className="studio-hl-chip ok">clean</span>}
+              </span>
+              <span>
+                <button type="button" className="btn small" title="Open chart in Studio"
+                  onClick={() => { location.hash = `#studio/song/${encodeURIComponent(r.id)}`; }}>
+                  <i className="bi bi-soundwave" /> Fix
+                </button>
+              </span>
+            </div>
+          );
+        })}
+        {report && !rows.length && (
+          <div className="studio-empty"><i className="bi bi-check-circle" /><p>{issuesOnly ? 'No flagged songs — the catalog is clean.' : 'No songs match.'}</p></div>
+        )}
       </div>
     </div>
   );
