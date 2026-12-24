@@ -37,7 +37,9 @@ import { EMPTY_MIC, getLiveTel, setLiveTel, setMicReading, subscribeLiveTel, use
  * re-render these small subtrees, never the whole phone. */
 import {
   isIOSDevice,
+  listAudioInputs,
   startMicCapture,
+  type AudioInputInfo,
   type MicCaptureHandle,
 } from './stagePitch';
 import { AVATARS, AvMedia, COLORS, REACTIONS, SMART_PLAYLISTS } from './stagePhoneBits';
@@ -195,7 +197,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
   const [visibleCount, setVisibleCount] = useState(400);
   // Re-window the list when the filter set changes so the first rows are the matches
   useEffect(() => { setVisibleCount(400); }, [query, filter, genreFilter, langFilter, decadeFilter, sortBy, smartListId]);
-  const [playFormat, setPlayFormat] = useState<'solo' | 'duet'>('solo');
+  const [playFormat, setPlayFormat] = useState<'solo' | 'duet' | 'all'>('solo');
   // Per-song vocal mix — null follows the room setting
   const [songTrackMode, setSongTrackMode] = useState<StageTrackMode | null>(null);
   const [singer1Id, setSinger1Id] = useState('');
@@ -209,6 +211,10 @@ export function StagePhone({ songs, onClose, onShareLink }: {
   const [tvMicTesting, setTvMicTesting] = useState(false);
   const [micGain, setMicGain] = useState(() => Number(localStorage.getItem('uq-phone-gain') ?? (ios ? 2.2 : 1.2)) || (ios ? 2.2 : 1.2));
   const [micGate, setMicGate] = useState(() => Number(localStorage.getItem('uq-phone-gate') ?? (ios ? 0.008 : 0.011)) || 0.01);
+  // Which audio input the phone mic uses — a USB mic plugged into the phone
+  // shows up here once mic permission has been granted.
+  const [phoneMicDeviceId, setPhoneMicDeviceId] = useState(() => stageIdGet('uq-stage-micdev') ?? '');
+  const [phoneMicDevices, setPhoneMicDevices] = useState<AudioInputInfo[]>([]);
   const [micLatency, setMicLatency] = useState(() => Number(localStorage.getItem('uq-phone-lat') ?? 0) || 0);
   const [micSyncNote, setMicSyncNote] = useState<string | null>(null);
   const [showMicTweaks, setShowMicTweaks] = useState(false);
@@ -676,6 +682,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     try {
       let lastEmit = 0;
       const handle = await startMicCapture({
+        deviceId: phoneMicDeviceId || undefined,
         stereoSplit: false,
         gain: micGain,
         noiseGate: micGate,
@@ -699,10 +706,19 @@ export function StagePhone({ songs, onClose, onShareLink }: {
       micHandleRef.current = handle;
       if (streamToTv) setMicStreaming(true);
       else setMicTestOn(true);
+      // Permission granted — input labels are now readable for the picker
+      void listAudioInputs().then(setPhoneMicDevices);
     } catch (e) {
       setMicErr((e as Error).message || 'Could not start phone microphone');
     }
   };
+
+  useEffect(() => {
+    if (phoneMicDeviceId) stageIdSet('uq-stage-micdev', phoneMicDeviceId);
+    else stageIdDel('uq-stage-micdev');
+    // Device switch mid-stream → recapture on the new input
+    if (micStreaming || micTestOn) void startPhoneMic(micStreaming);
+  }, [phoneMicDeviceId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (amSingingWithPhone && !micStreaming) {
@@ -728,6 +744,8 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     window.addEventListener('focus', revive);
     window.addEventListener('pageshow', revive);
     sock.on('connect', revive);
+    // Pause→play was the old workaround for dropped mics — make it always work
+    sock.on('stage:control', revive);
     const iv = window.setInterval(() => {
       const h = micHandleRef.current;
       if (!h) return;
@@ -742,6 +760,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
       window.removeEventListener('focus', revive);
       window.removeEventListener('pageshow', revive);
       sock.off('connect', revive);
+      sock.off('stage:control', revive);
       window.clearInterval(iv);
     };
   }, [micStreaming]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1024,9 +1043,10 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     });
   }, [me?.name, name]);
 
-  const addToUqQueue = useCallback(async (song: Song) => {
+  const addToUqQueue = useCallback(async (song: Song, singer?: string, partner?: string) => {
     try {
-      await api.queueAdd(voterId(), me?.name || name || voterName() || 'Guest', song.id);
+      // singer overrides who the entry is for — the host can queue for someone else
+      await api.queueAdd(voterId(), singer || me?.name || name || voterName() || 'Guest', song.id, partner);
       setQueuedNotice(`Added “${song.title}” to Queue!`);
       window.setTimeout(() => setQueuedNotice(''), 2200);
     } catch { /* ignore */ }
@@ -1061,7 +1081,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     try { navigator.vibrate?.([140, 70, 140, 70, 200]); } catch { /* ignore */ }
   }, [activeTournamentMatch, me?.id]);
 
-  const launchSelectedSong = (songOverride?: SelectSong, formatOverride?: 'solo' | 'duet') => {
+  const launchSelectedSong = (songOverride?: SelectSong, formatOverride?: 'solo' | 'duet' | 'all') => {
     const target = songOverride ?? focusedSong;
     if (!target || !stage) return;
     if (activeTournamentMatch && activeTournamentMatch.p1 && activeTournamentMatch.p2) {
@@ -1069,6 +1089,20 @@ export function StagePhone({ songs, onClose, onShareLink }: {
       return;
     }
     const fmt = formatOverride ?? playFormat;
+    // Everyone Sings: seat every mic'd player (cap 4 — the TV grid max)
+    if (fmt === 'all') {
+      const everyone = stage.players
+        .filter(p => p.role !== 'audience' && p.micMode !== 'none')
+        .slice(0, 4);
+      const fallback = everyone.length ? everyone : stage.players.slice(0, 1);
+      const singers = fallback.map((p, i) => ({
+        playerId: p.id, name: p.name, color: p.color, avatar: p.avatar,
+        avatarUrl: p.avatarUrl, part: ((i % 2) + 1) as 1 | 2, micMode: p.micMode,
+      }));
+      const launchIdAll = singers.length > 1 && target.duetVariantId ? target.duetVariantId : target.id;
+      void api.stageStart({ songId: launchIdAll, singers, difficulty: stage.difficulty, trackMode: songTrackMode ?? undefined });
+      return;
+    }
     // When a merged song is launched as a duet, use the real duet-chart variant if one exists
     const launchId = fmt === 'duet' && target.duetVariantId ? target.duetVariantId : target.id;
     const wantTwo = fmt === 'duet' && stage.players.length > 1;
@@ -1172,6 +1206,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     micStreaming, micMuted, setMicMuted, micTestOn, tvMicTesting, setTvMicTesting, micGain,
     setMicGain, micGate, setMicGate, micLatency, setMicLatency, micSyncNote, showMicTweaks,
     setShowMicTweaks, micErr, startPhoneMic, stopPhoneMic,
+    phoneMicDevices, phoneMicDeviceId, setPhoneMicDeviceId,
     cheerReact, cheerShakeOn, motionOk, enableShake, clapDown, clapUp, clapCharge,
     scoreGuess, setScoreGuess, guessNote, openShareCard, quest, fireToast,
   };

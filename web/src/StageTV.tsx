@@ -2431,6 +2431,12 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         }}
         onExit={() => void api.stagePhase(stage.uqLive?.active ? 'uqlive' : stage.tournament ? 'bracket' : stage.mode === 'minigames' ? 'minigame-pick' : 'select')}
       />
+      {/* Keep the join code visible mid-song — dropped players can rejoin */}
+      {(stage.settings.streamMode ?? 'off') === 'off' && roomCode && (
+        <div className="stage-sing-roomcode" title="Join on your phone">
+          <i className="bi bi-qr-code" /> <span>JOIN</span> <strong>{roomCode}</strong>
+        </div>
+      )}
       </>
     );
   }

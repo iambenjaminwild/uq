@@ -77,6 +77,9 @@ import { cleanStageName, stageName } from './nameRules.js';
 export * from './types.js';
 export { defaultModeOptions, mergeModeOptions, normArtist, artistGuessMatches } from './util.js';
 
+/** Max singers on stage at once — the TV canvas renders up to a 2×2 grid. */
+const MAX_SINGERS = 4;
+
 export class StageRoom {
   state: StageState;
   private onChange: (s: StageState) => void;
@@ -418,9 +421,9 @@ export class StageRoom {
     return this.snapshot();
   }
 
-  /** Manual USB-mic mode: seed the couch mic singers once the host confirms setup (1–4 mics) */
+  /** Seed couch USB-mic singers — manual mode uses this at setup; party hosts use
+   *  it to add a mic-only player (no phone) straight from the lobby roster. */
   ensureLocalSingers(micCount = 2): StageState {
-    if (this.state.playStyle !== 'manual') return this.snapshot();
     const now = Date.now();
     const count = Math.max(1, Math.min(4, Math.round(micCount)));
     const seedAvatars = ['🎤', '🎸', '🎹', '🥁'];
@@ -1267,7 +1270,7 @@ export class StageRoom {
           .slice(0, this.state.mode === 'duets' || this.state.mode === 'duel' || this.state.mode === 'battle' ? 2 : 1)
           .map((p, i) => ({ playerId: p.id, name: p.name, color: p.color, avatar: p.avatar, avatarUrl: p.avatarUrl, avatarFrame: p.avatarFrame, part: (i === 1 ? 2 : 1) as 1 | 2, micMode: p.micMode }));
 
-    reqList.slice(0, 2).forEach((s, idx) => {
+    reqList.slice(0, MAX_SINGERS).forEach((s, idx) => {
       const p = this.state.players.find(x => x.id === s.playerId);
       resolvedSingers.push({
         playerId: s.playerId || p?.id || `singer-${idx + 1}`,
@@ -1338,6 +1341,36 @@ export class StageRoom {
     this.state.paused = paused;
     this.emit();
     return this.snapshot();
+  }
+
+  /** Mid-song join: seat a waiting player into a free singer slot so their
+   *  phone/TV mic starts scoring without waiting for the next round. */
+  addSinger(playerId: string): { ok: boolean; error?: string; state: StageState } {
+    if (this.state.phase !== 'singing' && this.state.phase !== 'countdown') {
+      return { ok: false, error: 'no song in progress', state: this.snapshot() };
+    }
+    if (this.state.activeSingers.some(s => s.playerId === playerId)) {
+      return { ok: true, state: this.snapshot() };
+    }
+    if (this.state.activeSingers.length >= MAX_SINGERS) {
+      return { ok: false, error: 'all mic slots are taken for this song', state: this.snapshot() };
+    }
+    const p = this.state.players.find(x => x.id === playerId);
+    if (!p) return { ok: false, error: 'player not found', state: this.snapshot() };
+    const p2Count = this.state.activeSingers.filter(s => s.part === 2).length;
+    const p1Count = this.state.activeSingers.length - p2Count;
+    this.state.activeSingers.push({
+      playerId: p.id,
+      name: p.name,
+      color: p.color,
+      avatar: p.avatar,
+      avatarUrl: p.avatarUrl,
+      avatarFrame: p.avatarFrame,
+      part: p2Count < p1Count ? 2 : 1,
+      micMode: p.micMode,
+    });
+    this.emit();
+    return { ok: true, state: this.snapshot() };
   }
 
   /** Track audience reactions while a singer is on stage for the Crowd Favourite award. */
