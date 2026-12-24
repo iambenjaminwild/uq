@@ -12,6 +12,7 @@ import type { UqLiveState, UqLiveDeps, UqLiveConfig } from '../uqlive.js';
 import type {
   StagePhase,
   StageMode,
+  StageTrackMode,
   StageMiniGameKind,
   StagePlayStyle,
   StageDifficulty,
@@ -503,6 +504,11 @@ export class StageRoom {
       if (patch.safeMode) for (const p of this.state.players) p.avatarUrl = null; // scrub photo avatars already seated
     }
     if (patch.cheerEnabled !== undefined) this.state.settings.cheerEnabled = !!patch.cheerEnabled;
+    if (patch.trackMode === 'original' || patch.trackMode === 'instrumental' || patch.trackMode === 'guide') {
+      this.state.settings.trackMode = patch.trackMode;
+      // Live-switch mid-song: the resolved mix follows the new default immediately
+      if (this.state.phase === 'singing' || this.state.phase === 'countdown') this.state.trackMode = patch.trackMode;
+    }
     if (typeof patch.maxPlayers === 'number' && Number.isFinite(patch.maxPlayers)) {
       this.state.settings.maxPlayers = Math.max(2, Math.min(12, Math.round(patch.maxPlayers)));
     }
@@ -1224,11 +1230,15 @@ export class StageRoom {
     durationSec?: number;
     /** Solo practice run — scores still show but nothing counts toward the night */
     practice?: boolean;
+    /** Per-song vocal mix override — falls back to guide for practice, else the room default */
+    trackMode?: StageTrackMode;
   }): StageState {
     this.clearCountdown();
     this.clearBattleTimers();
     this.state.battleVote = null;
     this.state.practice = !!opts.practice || this.state.mode === 'practice';
+    this.state.trackMode = opts.trackMode
+      ?? (this.state.practice ? 'guide' : this.state.settings.trackMode);
     if (opts.difficulty) this.state.difficulty = opts.difficulty;
 
     // During UQ LIVE! a song challenge must seat the show's contestants, not the lobby order

@@ -311,6 +311,8 @@ export interface EditableSongChart {
 }
 
 export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards' | 'uqlive';
+/** Vocal track mix while singing — instrumental/guide are mid/side vocal-reduce until stems land. */
+export type StageTrackMode = 'original' | 'instrumental' | 'guide';
 export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames' | 'uqlive' | 'practice';
 export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars' | 'finish-lyric' | 'medley';
 export type StageDifficulty = 'easy' | 'medium' | 'hard';
@@ -481,6 +483,8 @@ export interface StageSettings {
   surpriseKinds?: Record<StageSurpriseKind, boolean>;
   missionsEnabled: boolean;
   queueEngine?: 'auto' | 'stage' | 'usdx';
+  /** Default vocal mix while singing (per-song override via stageStart; practice defaults to guide) */
+  trackMode?: StageTrackMode;
   crowdGamesEnabled?: boolean;
   maxPlayers: number;
   /** Streamer mode — obscures the lobby join code/QR on the TV */
@@ -726,6 +730,8 @@ export interface StageState {
   surprisesLeft?: number;
   /** Active song is a practice run */
   practice?: boolean;  uqLive: UqLiveState | null;
+  /** Resolved vocal mix for the current song */
+  trackMode?: StageTrackMode;
 }
 export type UqLiveScene = 'intro' | 'podiums' | 'wheel' | 'pick-song' | 'challenge' | 'finale-vote' | 'finale-sing' | 'finale-reveal' | 'champion' | 'ended';
 export type UqLiveJackpotLevel = 'easy' | 'medium' | 'hard' | 'impossible';
@@ -1343,6 +1349,8 @@ export const api = {
     countdownMs?: number;
     /** Solo practice run — slowed + loopable, nothing counts toward the night */
     practice?: boolean;
+    /** Per-song vocal mix override (original / instrumental / guide) */
+    trackMode?: StageTrackMode;
   }) => req<StageState>('POST', '/api/stage/start', body),
   stagePause: (paused: boolean) => req<StageState>('POST', '/api/stage/pause', { paused }),
   stageFinish: (body: { songId: string; title: string; artist: string; entries: StageResultEntry[] }) =>

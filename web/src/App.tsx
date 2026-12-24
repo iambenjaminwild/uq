@@ -3939,6 +3939,7 @@ function SettingsStagePanel() {
     micMonitorEnabled: false,
     micMonitorVolume: 0.45,
     songPreviewEnabled: true,
+    trackMode: 'instrumental',
   };
 
   return (
@@ -4117,6 +4118,22 @@ function SettingsStagePanel() {
             onChange={e => patch({ songPreviewEnabled: e.target.checked })}
           />
         </label>
+
+        <div className="setting-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+          <div>
+            <strong>Vocal Track Mode</strong>
+            <div className="muted small">What singers hear during a song — applies instantly, even mid-song. Practice runs default to Guide. Until separated stems arrive, instrumental uses mid/side vocal reduction, which is rough on songs where the vocal isn't dead-centre.</div>
+          </div>
+          <select
+            value={cfg.trackMode ?? 'instrumental'}
+            disabled={saving}
+            onChange={e => patch({ trackMode: e.target.value as 'original' | 'instrumental' | 'guide' })}
+          >
+            <option value="original">Original — full vocals</option>
+            <option value="instrumental">Instrumental — vocal reduce (rough)</option>
+            <option value="guide">Guide — quiet vocal under the mix</option>
+          </select>
+        </div>
       </div>
 
       <div className="settings-card">
