@@ -1183,6 +1183,8 @@ export const api = {
   libraryBackgrounds: () => req<BackgroundStatus>('GET', '/api/library-backgrounds'),
   fetchBackgrounds: (ids?: string[]) =>
     req<{ ok: boolean; queued: number }>('POST', '/api/library-backgrounds/fetch', { ids }),
+  deleteOrphan: (dir: string) =>
+    req<{ ok: boolean }>('POST', '/api/library-orphans/delete', { dir }),
   videoSearch: (id: string) =>
     req<{ results: VideoCandidate[]; current: string | null; audioSeconds: number | null }>('GET', `/api/library/${encodeURIComponent(id)}/video-search`),
   setVideo: (id: string, ytid: string, download: boolean) =>

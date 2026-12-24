@@ -428,8 +428,10 @@ div.studio-folder { padding: 0; }
   .studio-lib-meta { display: none; }
 }
 
-/* ---- phone layout: dashboard stacks, health rows become cards ---- */
+/* ---- phone layout: dashboard stacks, health/media rows become cards ---- */
 .studio-hl-actions { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
+.studio-media-filter { cursor: pointer; border: 0; font: inherit; }
+.studio-media-orphan { grid-template-columns: minmax(180px, 2fr) minmax(140px, 2fr) minmax(80px, auto) !important; }
 @media (max-width: 640px) {
   .studio-dash-tabs { overflow-x: auto; scrollbar-width: none; }
   .studio-dash-body { flex-direction: column; overflow-y: auto; }
@@ -445,13 +447,20 @@ div.studio-folder { padding: 0; }
   .studio-dash-head { flex-wrap: wrap; }
   .studio-hl-head { display: none; }
   .studio-hl-row {
-    grid-template-columns: 1fr; gap: 4px; padding: 10px 12px;
+    grid-template-columns: 1fr !important; gap: 4px; padding: 10px 12px;
     margin-bottom: 8px; border: 1px solid #1c2130; border-radius: 10px;
   }
   .studio-hl-song { font-size: 14px; }
   .studio-hl-actions { justify-content: flex-start; margin-top: 4px; }
   .studio-hl-actions .btn { padding: 6px 10px; }
   .studio-lib-row { flex-wrap: wrap; }
+  /* editor chrome: wrap header, horizontally scroll menus */
+  .studio-head { flex-wrap: wrap; row-gap: 6px; }
+  .studio-head-actions { flex-wrap: wrap; }
+  .studio-menubar { overflow-x: auto; scrollbar-width: none; }
+  .studio-tools { padding: 6px 8px; }
+  .studio-time { min-width: 0; }
+  .studio-banner { flex-wrap: wrap; }
 }
 
 /* ---- menu bar ---- */

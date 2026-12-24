@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, mediaUrl } from './api';
-import type { Playlist, Song, SongHealthReport, SongHealthRow, SongIssueId, StudioProjectSummary } from './api';
+import type { AudioStatus, BackgroundStatus, Playlist, Song, SongHealthReport, SongHealthRow, SongIssueId, StudioProjectSummary, VideoStatus } from './api';
 import { loadStudioCfg, saveStudioCfg, type StudioLibView } from './studioCfg';
 import { draftKey } from './studioLogic';
 import type { StudioDraft } from './studioLogic';
 import { StudioSearch } from './StudioSearch';
 
-type Tab = 'projects' | 'playlists' | 'health' | 'library';
+type Tab = 'projects' | 'playlists' | 'health' | 'media' | 'library';
 
 /** UQ Studio landing — chart projects (folder-grouped .uqs files), playlist
  *  management, and the song library jump-off point. */
@@ -24,10 +24,10 @@ export function StudioDashboard({ songs, onClose }: { songs: Song[]; onClose: ()
           <span className="muted small">projects · playlists · charts</span>
         </div>
         <nav className="studio-dash-tabs" role="tablist">
-          {(['projects', 'playlists', 'health', 'library'] as Tab[]).map(t => (
+          {(['projects', 'playlists', 'health', 'media', 'library'] as Tab[]).map(t => (
             <button key={t} type="button" role="tab" aria-selected={tab === t}
               className={`studio-tab ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>
-              {t === 'projects' ? 'Projects' : t === 'playlists' ? 'Playlists' : t === 'health' ? 'Health' : 'Song Library'}
+              {t === 'projects' ? 'Projects' : t === 'playlists' ? 'Playlists' : t === 'health' ? 'Health' : t === 'media' ? 'Media' : 'Song Library'}
             </button>
           ))}
         </nav>
@@ -35,6 +35,7 @@ export function StudioDashboard({ songs, onClose }: { songs: Song[]; onClose: ()
       {tab === 'projects' && <ProjectsTab songs={songs} />}
       {tab === 'playlists' && <PlaylistsTab songs={songs} />}
       {tab === 'health' && <HealthTab />}
+      {tab === 'media' && <MediaTab songs={songs} />}
       {tab === 'library' && <LibraryTab songs={songs} />}
     </div>
   );
@@ -832,6 +833,212 @@ function HealthTab() {
         })}
         {report && !rows.length && (
           <div className="studio-empty"><i className="bi bi-check-circle" /><p>{issuesOnly ? 'No flagged songs — the catalog is clean.' : 'No songs match.'}</p></div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------ media manager ------------------------------ */
+
+type MediaFilter = 'all' | 'no-audio' | 'no-video' | 'no-cover' | 'no-bg';
+
+const MEDIA_FILTERS: { id: MediaFilter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'no-audio', label: 'Missing audio' },
+  { id: 'no-video', label: 'Missing video' },
+  { id: 'no-cover', label: 'Missing cover' },
+  { id: 'no-bg', label: 'Missing background' },
+];
+
+const mediaFilterTest = (s: Song, f: MediaFilter): boolean =>
+  f === 'no-audio' ? !s.hasAudio
+    : f === 'no-video' ? !s.hasVideo
+    : f === 'no-cover' ? !s.hasCover
+    : f === 'no-bg' ? !s.hasBackground
+    : true;
+
+/** Catalog-wide media inventory — per-song asset coverage, fetch queues,
+ *  bulk fills, and orphan-folder cleanup. The Studio-side media manager. */
+function MediaTab({ songs }: { songs: Song[] }) {
+  const [audio, setAudio] = useState<AudioStatus | null>(null);
+  const [video, setVideo] = useState<VideoStatus | null>(null);
+  const [bgs, setBgs] = useState<BackgroundStatus | null>(null);
+  const [health, setHealth] = useState<SongHealthReport | null>(null);
+  const [filter, setFilter] = useState<MediaFilter>('all');
+  const [q, setQ] = useState('');
+  const [err, setErr] = useState('');
+  const [note, setNote] = useState('');
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    Promise.all([api.libraryAudio(), api.libraryVideos(), api.libraryBackgrounds(), api.libraryHealth()])
+      .then(([a, v, b, h]) => { setAudio(a); setVideo(v); setBgs(b); setHealth(h); })
+      .catch(e => setErr((e as Error).message));
+  }, []);
+  useEffect(load, [load]);
+
+  const jobsRunning = (audio?.jobs.length ?? 0) + (video?.jobs.length ?? 0) + (bgs?.jobs.length ?? 0)
+    - [...(audio?.jobs ?? []), ...(video?.jobs ?? []), ...(bgs?.jobs ?? [])].filter(j => j.status === 'done' || j.status === 'failed').length;
+  useEffect(() => {
+    if (!jobsRunning) return;
+    const t = setInterval(load, 3000);
+    return () => clearInterval(t);
+  }, [jobsRunning, load]);
+
+  const jobFor = (id: string) =>
+    [...(audio?.jobs ?? []), ...(video?.jobs ?? []), ...(bgs?.jobs ?? [])]
+      .find(j => j.songId === id && j.status !== 'done' && j.status !== 'failed');
+
+  const fetchableVideo = useMemo(() => new Set((video?.fetchable ?? []).map(f => f.id)), [video]);
+
+  const run = async (key: string, fn: () => Promise<{ queued?: number; ok?: boolean; source?: string }>, done: string) => {
+    if (busyKey) return;
+    setBusyKey(key); setNote(''); setErr('');
+    try {
+      const res = await fn();
+      setNote(res.queued != null ? `${done} — queued ${res.queued}` : done);
+      setTimeout(load, 2500);
+    } catch (e) { setErr((e as Error).message); } finally { setBusyKey(null); }
+  };
+
+  const delOrphan = async (dir: string) => {
+    if (busyKey || !window.confirm(`Delete orphan folder "${dir}" and all its media files?`)) return;
+    setBusyKey(`orphan:${dir}`); setNote(''); setErr('');
+    try {
+      await api.deleteOrphan(dir);
+      setNote(`Deleted ${dir}`);
+      load();
+    } catch (e) { setErr((e as Error).message); } finally { setBusyKey(null); }
+  };
+
+  const rows = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return songs
+      .filter(s => mediaFilterTest(s, filter))
+      .filter(s => !needle || `${s.artist} ${s.title}`.toLowerCase().includes(needle))
+      .sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title))
+      .slice(0, 400);
+  }, [songs, filter, q]);
+
+  const counts = useMemo(() => ({
+    audio: songs.filter(s => !s.hasAudio).length,
+    video: songs.filter(s => !s.hasVideo).length,
+    cover: songs.filter(s => !s.hasCover).length,
+    bg: songs.filter(s => !s.hasBackground).length,
+  }), [songs]);
+
+  const chip = (ok: boolean, label: string, title: string) => (
+    <span className={`studio-hl-chip ${ok ? 'ok' : 'err'}`} title={title}>{ok ? label : `no ${label}`}</span>
+  );
+
+  return (
+    <div className="studio-dash-body">
+      <div className="studio-dash-main studio-dash-wide">
+        <div className="studio-dash-head">
+          <h3><i className="bi bi-collection-play" /> Media manager</h3>
+          <span className="studio-lib-search"><StudioSearch value={q} onChange={setQ} placeholder="Filter songs…" /></span>
+          <button type="button" className="btn small" onClick={load}><i className="bi bi-arrow-repeat" /> Refresh</button>
+        </div>
+        {err && <div className="studio-err">{err}</div>}
+        {note && <div className="studio-note">{note}</div>}
+        <div className="studio-hl-summary">
+          <span><b>{songs.length}</b> songs</span>
+          <span className={counts.audio ? 'studio-hl-err-txt' : ''}><b>{counts.audio}</b> missing audio</span>
+          <span className={counts.video ? 'studio-hl-warn-txt' : ''}><b>{counts.video}</b> missing video <span className="muted">({fetchableVideo.size} fetchable)</span></span>
+          <span className={counts.cover ? 'studio-hl-warn-txt' : ''}><b>{counts.cover}</b> missing covers</span>
+          <span className={counts.bg ? 'studio-hl-warn-txt' : ''}><b>{counts.bg}</b> missing backgrounds</span>
+          {(health?.orphans.length ?? 0) > 0 && <span className="studio-hl-err-txt"><b>{health!.orphans.length}</b> orphan folders</span>}
+          {jobsRunning > 0 && <span className="muted"><i className="bi bi-arrow-repeat spinning" /> {jobsRunning} job{jobsRunning === 1 ? '' : 's'} running</span>}
+        </div>
+        <div className="studio-hl-summary">
+          <button type="button" className="btn small" disabled={!counts.audio || !!busyKey}
+            onClick={() => void run('all-audio', () => api.fetchAudio(), 'Fetching missing audio')}>
+            <i className="bi bi-cloud-download" /> Fetch missing audio
+          </button>
+          <button type="button" className="btn small" disabled={!fetchableVideo.size || !!busyKey}
+            onClick={() => void run('all-video', () => api.fetchVideos(), 'Fetching videos')}>
+            <i className="bi bi-film" /> Fetch videos ({fetchableVideo.size})
+          </button>
+          <button type="button" className="btn small" disabled={!counts.bg || !!busyKey}
+            onClick={() => void run('all-bg', () => api.fetchBackgrounds(), 'Fetching backgrounds')}>
+            <i className="bi bi-image" /> Fetch backgrounds
+          </button>
+          {MEDIA_FILTERS.map(f => (
+            <button key={f.id} type="button"
+              className={`studio-hl-chip ${filter === f.id ? 'warn' : 'info'} studio-media-filter`}
+              onClick={() => setFilter(f.id)}>{f.label}</button>
+          ))}
+        </div>
+        {rows.map(s => {
+          const job = jobFor(s.id);
+          return (
+            <div key={s.id} className="studio-hl-row">
+              <span className="studio-hl-song">{s.artist} — {s.title}</span>
+              <span className="studio-hl-chips">
+                {chip(!!s.hasAudio, 'audio', s.hasAudio ? 'Audio file present' : 'No audio — hidden from song select')}
+                {chip(!!s.hasVideo, 'video', s.hasVideo ? 'Music video attached' : fetchableVideo.has(s.id) ? 'Video reference available — fetch to attach' : 'No music video')}
+                {chip(!!s.hasCover, 'cover', s.hasCover ? 'Cover art present' : 'No cover art')}
+                {chip(!!s.hasBackground, 'bg', s.hasBackground ? 'Background present' : 'No background image')}
+              </span>
+              <span className="studio-hl-actions">
+                {job && <span className="muted small"><i className="bi bi-arrow-repeat spinning" /> {job.status}</span>}
+                {!s.hasAudio && !job && (
+                  <button type="button" className="btn small" disabled={!!busyKey}
+                    onClick={() => void run(`a:${s.id}`, () => api.fetchAudio([s.id]), `${s.title}: audio fetch queued`)}>
+                    {busyKey === `a:${s.id}` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-cloud-download" />} Audio
+                  </button>
+                )}
+                {!s.hasVideo && fetchableVideo.has(s.id) && !job && (
+                  <button type="button" className="btn small" disabled={!!busyKey}
+                    onClick={() => void run(`v:${s.id}`, () => api.fetchVideos([s.id]), `${s.title}: video fetch queued`)}>
+                    {busyKey === `v:${s.id}` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-film" />} Video
+                  </button>
+                )}
+                {!s.hasCover && (
+                  <button type="button" className="btn small" disabled={!!busyKey}
+                    onClick={() => void run(`c:${s.id}`, () => api.fixCover(s.id), `${s.title}: cover fixed`)}>
+                    {busyKey === `c:${s.id}` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-image-alt" />} Cover
+                  </button>
+                )}
+                {!s.hasBackground && !job && (
+                  <button type="button" className="btn small" disabled={!!busyKey}
+                    onClick={() => void run(`b:${s.id}`, () => api.fetchBackgrounds([s.id]), `${s.title}: background fetch queued`)}>
+                    {busyKey === `b:${s.id}` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-image" />} BG
+                  </button>
+                )}
+                <button type="button" className="btn small" title="Open in the editor — video/audio tools live there"
+                  onClick={() => { location.hash = `#studio/song/${encodeURIComponent(s.id)}`; }}>
+                  <i className="bi bi-soundwave" /> Edit
+                </button>
+              </span>
+            </div>
+          );
+        })}
+        {songs.length > 400 && rows.length === 400 && (
+          <div className="muted small" style={{ padding: '6px 10px' }}>Showing first 400 matches — refine the filter.</div>
+        )}
+        {!!health?.orphans.length && (
+          <>
+            <div className="studio-dash-head" style={{ marginTop: 18 }}>
+              <h3><i className="bi bi-folder-x" /> Orphan folders</h3>
+              <span className="muted small">Media files with no chart — safe to delete or finish importing</span>
+            </div>
+            {health.orphans.map(o => (
+              <div key={o.dir} className="studio-hl-row studio-media-orphan">
+                <span className="studio-hl-song" title={o.dir}><i className="bi bi-folder" /> {o.dir}</span>
+                <span className="studio-hl-chips">
+                  {o.files.map(f => <span key={f} className="studio-hl-chip info">{f}</span>)}
+                </span>
+                <span className="studio-hl-actions">
+                  <button type="button" className="btn small danger" disabled={!!busyKey}
+                    onClick={() => void delOrphan(o.dir)}>
+                    {busyKey === `orphan:${o.dir}` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-trash" />} Delete
+                  </button>
+                </span>
+              </div>
+            ))}
+          </>
         )}
       </div>
     </div>
