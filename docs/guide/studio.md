@@ -85,6 +85,23 @@ Same editor for songs and projects — the difference is where it saves
   and quick actions (attach video, import media). Toggle via View →
   Media bin or the toolbar icon.
 
+- **Audio source** — when a song has both an MP3 and a music video you
+  pick what drives the timeline: auto (video if present), the song MP3
+  (video stays muted but rides along in the monitor), or the video's
+  own audio. Playback → Timeline audio, or the MP3/Video switch in the
+  bin. File → *Replace song audio…* uploads a different track, *Use
+  music-video audio* extracts an MP3 from the video with ffmpeg, and
+  *Get audio from YouTube…* fetches one by link or search — handy when
+  a chart ships with the wrong rip.
+
+- **Video tools** — the Music video modal (File → Music video…) also
+  trims the clip frame-accurately, sets #VIDEOGAP, and can extract the
+  video's audio into an MP3 in one click.
+
+- **Progress feedback** — every long-running tool (auto-gap check,
+  LRCLIB resync, uploads, extractions) shows a live busy banner with a
+  spinner instead of going quiet.
+
 ### Media
 
 - **Library audio & video** load automatically for linked songs; videos
