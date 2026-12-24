@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SMART_PLAYLISTS } from './stagePhoneBits';
+import { songPlayable } from './stageSongs';
 import type { SelectSong } from './stageSongs';
 import type { Song } from './api';
 
@@ -50,5 +51,21 @@ describe('SMART_PLAYLISTS', () => {
     expect(p.test).toBeUndefined();
     const a = song({ modified: 100 }), b = song({ modified: 200 });
     expect(p.sort!(a, b)).toBeGreaterThan(0);
+  });
+});
+
+describe('songPlayable', () => {
+  it('hides songs with no media or no lyrics, keeps the rest', () => {
+    expect(songPlayable(song({ hasAudio: true }))).toBe(true);
+    expect(songPlayable(song({ hasAudio: false, hasVideo: true }))).toBe(true);
+    expect(songPlayable(song({ hasAudio: false, hasVideo: false }))).toBe(false);
+    expect(songPlayable(song({ hasAudio: true, health: ['no-lyrics'] }))).toBe(false);
+  });
+
+  it('treats a missing hasAudio flag as unknown media — old relay hosts omit it', () => {
+    const slim = { ...song({ hasAudio: false, hasVideo: false }), hasAudio: undefined };
+    expect(songPlayable(slim as Song)).toBe(true);
+    const slimNoLyrics = { ...slim, health: ['no-lyrics'] };
+    expect(songPlayable(slimNoLyrics as Song)).toBe(false);
   });
 });

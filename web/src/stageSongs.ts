@@ -16,12 +16,18 @@ export type SelectSong = Song & {
 
 /** Stage can play a song when it has an audio file (or a video to pull audio
   from) and a chart with actual lyrics — a no-lyrics chart can't be sung.
-  Mirrors the `selectable`/`selectReason` fields in the /api/library-health rows. */
-export const songPlayable = (s: Song) => (s.hasAudio || s.hasVideo) && !s.health?.includes('no-lyrics');
+  Mirrors the `selectable`/`selectReason` fields in the /api/library-health rows.
+  Relay payloads from older hosts omit `hasAudio` — when no media flag exists
+  at all we can't prove the song is unplayable, so it stays selectable
+  (otherwise remote pickers would hide every audio-only song). */
+export const songPlayable = (s: Song) =>
+  // `hasAudio` absent (old relay hosts) → media state unknown → optimistic
+  (s.hasAudio === undefined ? true : (s.hasAudio || s.hasVideo))
+  && !s.health?.includes('no-lyrics');
 
 /** Why a song is hidden from song select — null when it's selectable. */
 export const songBlockedReason = (s: Song): string | null =>
-  (!s.hasAudio && !s.hasVideo) ? 'no audio or video file'
+  (s.hasAudio !== undefined && !s.hasAudio && !s.hasVideo) ? 'no audio or video file'
     : s.health?.includes('no-lyrics') ? 'chart has no lyrics' : null;
 
 export function dedupeSongs(songs: Song[]): SelectSong[] {
