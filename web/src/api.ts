@@ -76,6 +76,32 @@ export interface Playlist {
   songs: (Song | null)[];
 }
 
+export interface StudioProjectSummary {
+  id: string;
+  name: string;
+  folder: string;
+  songId: string | null;
+  updatedAt: number;
+  noteCount: number;
+  songTitle: string | null;
+}
+
+export interface StudioProject {
+  v: 1;
+  name: string;
+  folder: string;
+  songId: string | null;
+  bpm: number;
+  gapMs: number;
+  duet: boolean;
+  duetP1: string;
+  duetP2: string;
+  meta: Record<string, string>;
+  phrases: ChartPhrase[];
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface QueueItem {
   songId: string;
   addedBy: string;
@@ -1195,6 +1221,15 @@ export const api = {
     req('POST', `/api/playlists/${encodeURIComponent(file)}/songs/move`, { index, dir }),
   removeFromPlaylist: (file: string, artist: string, title: string) =>
     req('DELETE', `/api/playlists/${encodeURIComponent(file)}/songs?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}`),
+  studioProjects: () => req<{ projects: StudioProjectSummary[] }>('GET', '/api/studio/projects'),
+  createStudioProject: (data: { name: string; folder?: string; songId?: string }) =>
+    req<{ ok: boolean; id: string }>('POST', '/api/studio/projects', data),
+  studioProject: (id: string) =>
+    req<{ id: string; project: StudioProject }>('GET', `/api/studio/projects/${encodeURIComponent(id)}`),
+  saveStudioProject: (id: string, data: Partial<StudioProject>) =>
+    req<{ ok: boolean; id: string }>('PUT', `/api/studio/projects/${encodeURIComponent(id)}`, data),
+  deleteStudioProject: (id: string) =>
+    req('DELETE', `/api/studio/projects/${encodeURIComponent(id)}`),
   party: () => req<PartyState>('GET', '/api/party'),
   setName: (voterId: string, name: string) => req('POST', '/api/party/name', { voterId, name }),
   vote: (voterId: string, name: string, songId: string) =>

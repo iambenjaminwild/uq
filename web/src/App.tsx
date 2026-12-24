@@ -6,6 +6,7 @@ import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfi
 import { ImportWizard } from './ImportWizard';
 import { SongEditorModal } from './SongEditorModal';
 import { StudioPage } from './StudioPage';
+import { StudioDashboard } from './StudioDashboard';
 import { StudioSongPicker } from './StudioSongPicker';
 import { StageTV } from './StageTV';
 import { StagePhone } from './StagePhone';
@@ -244,10 +245,21 @@ export default function App() {
   const [showJumbo, setShowJumbo] = useState(() => location.hash === '#jumbo');
   const [showStage, setShowStage] = useState(() => location.hash === '#stage');
   const [showPlay, setShowPlay] = useState(() => /^#play\b/.test(location.hash));
-  const [studioId, setStudioId] = useState<string | null>(() => {
+  // #studio          → dashboard (projects / playlists / library)
+  // #studio/song/:id → chart editor for a library song
+  // #studio/proj/:id → chart editor for a .uqs project
+  // #studio/:id      → legacy song-editor deep link
+  const parseStudioHash = () => {
+    if (location.hash === '#studio') return { dash: true, songId: null, projectId: null };
     const m = /^#studio\/(.+)$/.exec(location.hash);
-    return m ? decodeURIComponent(m[1]) : null;
-  });
+    if (!m) return { dash: false, songId: null, projectId: null };
+    const seg = decodeURIComponent(m[1]);
+    const pm = /^proj\/(.+)$/.exec(seg);
+    if (pm) return { dash: false, songId: null, projectId: pm[1] };
+    const sm = /^song\/(.+)$/.exec(seg);
+    return { dash: false, songId: sm ? sm[1] : seg, projectId: null };
+  };
+  const [studioView, setStudioView] = useState(parseStudioHash);
   const [stageLive, setStageLive] = useState<StageState | null>(null);
   const [showMic] = useState(() => location.hash === '#mic');
   const [showNowPlaying, setShowNowPlaying] = useState(false);
@@ -262,8 +274,7 @@ export default function App() {
       setShowJumbo(location.hash === '#jumbo');
       setShowStage(location.hash === '#stage');
       setShowPlay(/^#play\b/.test(location.hash));
-      const sm = /^#studio\/(.+)$/.exec(location.hash);
-      setStudioId(sm ? decodeURIComponent(sm[1]) : null);
+      setStudioView(parseStudioHash());
     };
     window.addEventListener('hashchange', syncHash);
     return () => window.removeEventListener('hashchange', syncHash);
@@ -1450,12 +1461,22 @@ export default function App() {
         />
       )}
       {showMic && <MicPage />}
-      {studioId && (
-        <StudioPage
-          songId={studioId}
+      {studioView.dash && (
+        <StudioDashboard
+          songs={songs ?? []}
           onClose={() => {
-            setStudioId(null);
-            if (/^#studio\//.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+            setStudioView(v => ({ ...v, dash: false }));
+            if (location.hash === '#studio') history.replaceState(null, '', location.pathname + location.search);
+          }}
+        />
+      )}
+      {(studioView.songId || studioView.projectId) && (
+        <StudioPage
+          songId={studioView.songId ?? undefined}
+          projectId={studioView.projectId ?? undefined}
+          onClose={() => {
+            setStudioView({ dash: true, songId: null, projectId: null });
+            location.hash = '#studio';
           }}
         />
       )}
@@ -3830,8 +3851,12 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
                   <p className="muted small">Advanced piano-roll chart editing — drag notes, split &amp; merge syllables, quantize to the detected key, preview with your mic, then publish.</p>
                 </div>
                 <div className="settings-card">
+                  <button type="button" className="btn primary" style={{ marginBottom: 12 }}
+                    onClick={() => { location.hash = '#studio'; onClose(); }}>
+                    <i className="bi bi-soundwave" /> Open UQ Studio
+                  </button>
                   <StudioSongPicker songs={songs ?? []} onPick={id => {
-                    location.hash = `#studio/${encodeURIComponent(id)}`;
+                    location.hash = `#studio/song/${encodeURIComponent(id)}`;
                     onClose();
                   }} />
                 </div>

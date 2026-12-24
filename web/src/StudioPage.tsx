@@ -55,8 +55,10 @@ function decodePeaks(url: string, buckets = 4096): Promise<{ mid: Float32Array; 
     });
 }
 
-export function StudioPage({ songId, onClose }: { songId: string; onClose: () => void }) {
+export function StudioPage({ songId, projectId, onClose }: { songId?: string; projectId?: string; onClose: () => void }) {
   const [song, setSong] = useState<Song | null>(null);
+  const [project, setProject] = useState<{ id: string; name: string; songId: string | null } | null>(null);
+  const [effSongId, setEffSongId] = useState<string | undefined>(songId);
   const [chart, setChart] = useState<EditableSongChart | null>(null);
   const [err, setErr] = useState('');
   const [phrases, setPhrases] = useState<ChartPhrase[]>([]);
@@ -97,6 +99,38 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
   useEffect(() => {
     let alive = true;
     setErr('');
+    if (projectId) {
+      // Project mode: the .uqs file is the source of truth; the linked song
+      // (if any) only supplies audio + title.
+      api.studioProject(projectId)
+        .then(async ({ id, project: p }) => {
+          if (!alive) return;
+          setProject({ id, name: p.name, songId: p.songId });
+          setEffSongId(p.songId ?? undefined);
+          setChart({
+            meta: {
+              artist: p.meta['ARTIST'] ?? '', title: p.meta['TITLE'] ?? '',
+              album: p.meta['ALBUM'] ?? '', year: p.meta['YEAR'] ?? '',
+              genre: p.meta['GENRE'] ?? '', language: p.meta['LANGUAGE'] ?? '',
+              edition: p.meta['EDITION'] ?? '', tags: p.meta['TAGS'] ?? '',
+              creator: p.meta['CREATOR'] ?? '', comment: p.meta['COMMENT'] ?? '',
+            },
+            bpm: p.bpm, gapMs: p.gapMs, videoGapS: 0,
+            duet: p.duet, duetP1: p.duetP1, duetP2: p.duetP2,
+            phrases: p.phrases, rawTxt: '',
+          });
+          setPhrases(p.phrases);
+          setBpm(p.bpm || 120);
+          setGapMs(p.gapMs ?? 0);
+          setSel(new Set()); setPast([]); setFuture([]); setDirty(false);
+          if (p.songId) {
+            try { const s = await api.song(p.songId); if (alive) setSong(s); } catch { /* audio-less */ }
+          }
+        })
+        .catch(e => { if (alive) setErr((e as Error).message || 'Failed to load project'); });
+      return () => { alive = false; };
+    }
+    if (!songId) { setErr('No song or project selected'); return () => { alive = false; }; }
     Promise.all([api.song(songId), api.songChart(songId)])
       .then(([s, ch]) => {
         if (!alive) return;
@@ -117,21 +151,36 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
       })
       .catch(e => { if (alive) setErr((e as Error).message || 'Failed to load song'); });
     return () => { alive = false; };
-  }, [songId]);
+  }, [songId, projectId]);
 
   useEffect(() => {
-    if (!song?.hasAudio) return;
+    if (!song?.hasAudio || !effSongId) return;
     let alive = true;
-    decodePeaks(mediaUrl(songId, 'audio'))
+    decodePeaks(mediaUrl(effSongId, 'audio'))
       .then(p => { if (alive) { peaksRef.current = p; setFrame(f => f + 1); } })
       .catch(() => {});
     return () => { alive = false; };
-  }, [song?.id, song?.hasAudio]);
+  }, [song?.id, song?.hasAudio, effSongId]);
 
   // ---- draft autosave --------------------------------------------------
   useEffect(() => {
     if (!dirty || !chart) return;
     const t = window.setTimeout(() => {
+      if (project) {
+        api.saveStudioProject(project.id, {
+          bpm, gapMs, duet: chart.duet, duetP1: chart.duetP1, duetP2: chart.duetP2,
+          meta: {
+            ARTIST: chart.meta.artist, TITLE: chart.meta.title, ALBUM: chart.meta.album,
+            YEAR: chart.meta.year, GENRE: chart.meta.genre, LANGUAGE: chart.meta.language,
+            EDITION: chart.meta.edition, TAGS: chart.meta.tags, CREATOR: chart.meta.creator,
+            COMMENT: chart.meta.comment,
+          },
+          phrases,
+        }).then(() => setNotice('Project autosaved'))
+          .catch(e => setErr((e as Error).message));
+        return;
+      }
+      if (!songId) return;
       try {
         const d: StudioDraft = {
           at: Date.now(), bpm, gapMs,
@@ -143,7 +192,7 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
       } catch { /* quota */ }
     }, 1200);
     return () => window.clearTimeout(t);
-  }, [phrases, bpm, gapMs, dirty, chart, songId]);
+  }, [phrases, bpm, gapMs, dirty, chart, songId, project]);
 
   // ---- audio transport -------------------------------------------------
   const audioEl = () => audioRef.current;
@@ -323,16 +372,16 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
 
   // ---- publish / import / export ---------------------------------------
   const publish = async () => {
-    if (!chart) return;
+    if (!chart || !effSongId) return;
     setPublishing(true);
     setErr('');
     try {
-      await api.saveSongChart(songId, {
+      await api.saveSongChart(effSongId, {
         meta: chart.meta, bpm, gapMs,
         duet: chart.duet, duetP1: chart.duetP1, duetP2: chart.duetP2,
         phrases,
       });
-      localStorage.removeItem(draftKey(songId));
+      if (effSongId) localStorage.removeItem(draftKey(effSongId));
       setDirty(false);
       setNotice('Published — chart saved and marked reviewed');
     } catch (e) {
@@ -862,9 +911,9 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
     <div className="studio-root">
       <audio
         ref={audioRef}
-        key={songId}
+        key={effSongId}
         preload="auto"
-        src={song?.hasAudio ? mediaUrl(songId, 'audio') : undefined}
+        src={song?.hasAudio && effSongId ? mediaUrl(effSongId, 'audio') : undefined}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
@@ -877,7 +926,7 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
         <div className="studio-title">
           <strong>UQ Studio</strong>
           <span className="muted small">
-            {song ? `${song.artist} — ${song.title}` : 'Loading…'}
+            {song ? `${song.artist} — ${song.title}` : project ? project.name : 'Loading…'}
             {bpm ? ` · ${bpm} bpm` : ''}{keyInfo ? ` · ${keyInfo.label}` : ''}
           </span>
         </div>
@@ -889,7 +938,9 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
             <input type="file" accept=".txt,.ult" hidden onChange={e => { const f = e.target.files?.[0]; if (f) importTxt(f); e.target.value = ''; }} />
           </label>
           <button type="button" className="btn small ghost" onClick={exportTxt}><i className="bi bi-box-arrow-up" /> Export TXT</button>
-          <button type="button" className="btn small primary" disabled={publishing || !dirty} onClick={() => void publish()}>
+          <button type="button" className="btn small primary" disabled={publishing || !dirty || !effSongId}
+            title={effSongId ? 'Write the chart back to the library song' : 'Link a library song to publish'}
+            onClick={() => void publish()}>
             {publishing ? <span className="spinner" /> : <i className="bi bi-cloud-arrow-up" />} Publish
           </button>
         </div>
@@ -904,7 +955,7 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
             setDraftOffer(null); setDirty(true);
           }}>Restore draft</button>
           <button type="button" className="btn small ghost" onClick={() => {
-            localStorage.removeItem(draftKey(songId)); setDraftOffer(null);
+            if (songId) localStorage.removeItem(draftKey(songId)); setDraftOffer(null);
           }}>Discard</button>
         </div>
       )}
