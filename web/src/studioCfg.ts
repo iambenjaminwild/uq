@@ -1,0 +1,68 @@
+/** UQ Studio local preferences — theme, default view, library layout.
+ *  Studio keeps its own light/dark independent of the main app theme. */
+export type StudioThemeName = 'dark' | 'light';
+export type StudioEditorView = 'roll' | 'lyrics';
+export type StudioLibView = 'list' | 'grid' | 'meta';
+
+export interface StudioCfg {
+  theme: StudioThemeName;
+  view: StudioEditorView;
+  /** auto-scroll the piano roll to keep the playhead visible */
+  follow: boolean;
+  libView: StudioLibView;
+}
+
+const KEY = 'uq-studio-cfg';
+
+export function loadStudioCfg(): StudioCfg {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) || '{}') as Partial<StudioCfg>;
+    return {
+      theme: raw.theme === 'light' ? 'light' : 'dark',
+      view: raw.view === 'lyrics' ? 'lyrics' : 'roll',
+      follow: raw.follow !== false,
+      libView: raw.libView === 'grid' || raw.libView === 'meta' ? raw.libView : 'list',
+    };
+  } catch {
+    return { theme: 'dark', view: 'roll', follow: true, libView: 'list' };
+  }
+}
+
+export function saveStudioCfg(cfg: StudioCfg): void {
+  try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* quota */ }
+}
+
+/** Canvas palette per theme — every colour the roll/waveform/ruler draws with. */
+export interface StudioPal {
+  bg: string; waveBg: string; waveGhost: string; waveMain: string; waveMsg: string;
+  divider: string; rulerBg: string; tickBar: string; tick: string;
+  barLabel: string; secLabel: string;
+  laneC: string; laneBlack: string; laneWhite: string; rowLine: string;
+  gridBar: string; gridBeat: string; phraseSep: string;
+  selStroke: string; lowConf: string; noteText: string;
+  marqueeFill: string; micHit: string; micMiss: string;
+  gutterBg: string; gutterLn: string; playhead: string;
+}
+
+export const STUDIO_PALS: Record<StudioThemeName, StudioPal> = {
+  dark: {
+    bg: '#0c0e13', waveBg: '#10131a', waveGhost: 'rgba(150,160,180,0.30)', waveMain: 'rgba(130,170,255,0.85)', waveMsg: 'rgba(255,255,255,0.25)',
+    divider: '#1a1e28', rulerBg: '#12151d', tickBar: '#3a4152', tick: '#232838',
+    barLabel: '#8891a6', secLabel: '#5a6378',
+    laneC: 'rgba(120,140,190,0.10)', laneBlack: 'rgba(0,0,0,0.28)', laneWhite: 'rgba(255,255,255,0.015)', rowLine: 'rgba(255,255,255,0.045)',
+    gridBar: 'rgba(140,155,190,0.20)', gridBeat: 'rgba(140,155,190,0.07)', phraseSep: 'rgba(255,190,90,0.16)',
+    selStroke: '#ffffff', lowConf: '#ff5d6e', noteText: 'rgba(10,12,18,0.9)',
+    marqueeFill: 'rgba(122,162,255,0.12)', micHit: '#51d88a', micMiss: '#ffb347',
+    gutterBg: '#141822', gutterLn: '#232838', playhead: '#ff5d6e',
+  },
+  light: {
+    bg: '#f4f6fa', waveBg: '#e9edf4', waveGhost: 'rgba(90,100,125,0.30)', waveMain: 'rgba(50,105,215,0.85)', waveMsg: 'rgba(30,40,60,0.45)',
+    divider: '#ccd3e2', rulerBg: '#edf1f7', tickBar: '#98a2ba', tick: '#ccd3e2',
+    barLabel: '#5a6478', secLabel: '#8a93a8',
+    laneC: 'rgba(90,110,160,0.10)', laneBlack: 'rgba(30,40,60,0.10)', laneWhite: 'rgba(255,255,255,0.4)', rowLine: 'rgba(30,40,60,0.08)',
+    gridBar: 'rgba(90,105,140,0.28)', gridBeat: 'rgba(90,105,140,0.13)', phraseSep: 'rgba(200,130,10,0.35)',
+    selStroke: '#1e40af', lowConf: '#e0364c', noteText: 'rgba(10,12,18,0.85)',
+    marqueeFill: 'rgba(60,110,220,0.14)', micHit: '#1fae62', micMiss: '#e08f00',
+    gutterBg: '#e6eaf2', gutterLn: '#ccd3e2', playhead: '#e0364c',
+  },
+};

@@ -4,13 +4,14 @@ import type { ChartPhrase, EditableSongChart, Song } from './api';
 import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbFor } from './chartUtils';
 import { startMicCapture, type MicCaptureHandle } from './stagePitch';
 import {
-  SNAP_CHOICES, deleteSelected, detectKey, draftKey, flatNotes,
+  SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, draftKey, flatNotes,
   mergeSelected, moveNotes, normalizeBpmPlan, notesAtBeat, nudgeMs,
   quantizeToKey, refKey, rescaleBeats, resizeNote, secToBeat, snapBeat,
   splitNoteAt, type FlatNote, type NoteRef,
   type SnapUnits, type StudioDraft,
 } from './studioLogic';
 import { autoFixPhrases, autoFixSummary } from './chartUtils';
+import { loadStudioCfg, saveStudioCfg, STUDIO_PALS, type StudioCfg, type StudioEditorView } from './studioCfg';
 import './studio.css';
 
 const WAV_H = 86;
@@ -133,6 +134,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [dropMedia, setDropMedia] = useState<{ url: string; kind: 'audio' | 'video'; name: string } | null>(null);
+  const dropUrlRef = useRef<string | null>(null);
   const peaksRef = useRef<{ mid: Float32Array; side: Float32Array; dur: number } | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const marqueeRef = useRef<Marquee | null>(null);
@@ -141,6 +145,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const micTrailRef = useRef<{ t: number; midi: number; hit: boolean }[]>([]);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaInputRef = useRef<HTMLInputElement | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [cfg, setCfg] = useState<StudioCfg>(loadStudioCfg);
+  const setCfgP = (patch: Partial<StudioCfg>) => setCfg(c => {
+    const next = { ...c, ...patch };
+    saveStudioCfg(next);
+    return next;
+  });
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const lastClickBeatRef = useRef(-1);
   const sizeRef = useRef({ w: 0, h: 0 });
   const [, setFrame] = useState(0);
@@ -204,13 +217,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [songId, projectId]);
 
   useEffect(() => {
-    if (!song?.hasAudio || !effSongId) return;
+    const src = dropMedia?.url ?? (song?.hasAudio && effSongId ? mediaUrl(effSongId, 'audio') : undefined);
+    if (!src) { peaksRef.current = null; return; }
     let alive = true;
-    decodePeaks(mediaUrl(effSongId, 'audio'))
+    decodePeaks(src)
       .then(p => { if (alive) { peaksRef.current = p; setFrame(f => f + 1); } })
       .catch(() => {});
     return () => { alive = false; };
-  }, [song?.id, song?.hasAudio, effSongId]);
+  }, [song?.id, song?.hasAudio, effSongId, dropMedia]);
 
   // ---- draft autosave --------------------------------------------------
   useEffect(() => {
@@ -244,15 +258,36 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     return () => window.clearTimeout(t);
   }, [phrases, bpm, gapMs, dirty, chart, songId, project]);
 
+  // ---- media: dropped files + linked-song audio/video --------------------
+  const videoSrc = dropMedia?.kind === 'video' ? dropMedia.url
+    : (song?.hasVideo && effSongId ? mediaUrl(effSongId, 'video') : undefined);
+  const audioSrc = dropMedia?.kind === 'audio' ? dropMedia.url
+    : (song?.hasAudio && effSongId ? mediaUrl(effSongId, 'audio') : undefined);
+
+  const loadMediaFile = (file: File) => {
+    const kind = file.type.startsWith('video/') || /\.(mp4|webm|mkv|mov|avi|mpg|mpeg)$/i.test(file.name) ? 'video' : 'audio';
+    const url = URL.createObjectURL(file);
+    if (dropUrlRef.current) URL.revokeObjectURL(dropUrlRef.current);
+    dropUrlRef.current = url;
+    setDropMedia({ url, kind, name: file.name });
+    setPlayT(0); setPlaying(false);
+    setNotice(`Loaded “${file.name}” — local preview only, nothing uploaded.`);
+  };
+  const clearDropMedia = () => {
+    if (dropUrlRef.current) URL.revokeObjectURL(dropUrlRef.current);
+    dropUrlRef.current = null;
+    setDropMedia(null); setPlayT(0); setPlaying(false);
+  };
+
   // ---- audio transport -------------------------------------------------
-  const audioEl = () => audioRef.current;
+  const mediaEl = () => (videoSrc && videoRef.current) || audioRef.current;
   const seek = (sec: number) => {
-    const a = audioEl();
+    const a = mediaEl();
     if (a) a.currentTime = Math.max(0, sec);
     setPlayT(Math.max(0, sec));
   };
   const togglePlay = useCallback(() => {
-    const a = audioEl();
+    const a = mediaEl();
     if (!a) return;
     if (a.paused) void a.play().catch(() => {});
     else a.pause();
@@ -264,7 +299,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     let raf = 0;
     const beatDur = spbFor(bpm) * 16; // quarter note
     const tick = () => {
-      const a = audioEl();
+      const a = mediaEl();
       if (a) {
         const t = a.currentTime;
         setPlayT(t);
@@ -301,7 +336,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       micRef.current = h;
       const loop = () => {
         const r = h.getLatest(0);
-        const a = audioEl();
+        const a = mediaEl();
         if (r.midi != null && a) {
           const t = a.currentTime;
           const target = notesAtBeat(phrasesRef.current, secToBeat(t, bpmRef.current, gapRef.current))
@@ -524,7 +559,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
   const importTxt = (file: File) => {
     file.text().then(txt => {
-      const p = parseUltClient(txt, audioRef.current?.duration || undefined);
+      const p = parseUltClient(txt, mediaEl()?.duration || undefined);
       if (!p) return;
       commit(p.phrases, { bpm: p.bpm || undefined, gapMs: p.gapMs ?? undefined });
       setNotice(`Imported ${p.phrases.length} phrases from TXT`);
@@ -535,7 +570,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const flat = useMemo(() => flatNotes(phrases), [phrases]);
   const dur = Math.max(
     peaksRef.current?.dur ?? 0,
-    audioRef.current?.duration ?? 0,
+    mediaEl()?.duration ?? 0,
     flat.length ? beatToSec(flat[flat.length - 1].start + flat[flat.length - 1].duration, bpm, gapMs) + 4 : 30,
     30,
   );
@@ -575,24 +610,25 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const ctx = cv.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const pal = STUDIO_PALS[cfg.theme];
     const cs = getComputedStyle(document.documentElement);
     const accent = cs.getPropertyValue('--accent').trim() || '#5b8cff';
     const accent2 = cs.getPropertyValue('--accent-2').trim() || '#a06bff';
 
     // bg
-    ctx.fillStyle = '#0c0e13';
+    ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, w, h);
 
     // loop band (behind everything)
     if (loopS) {
-      ctx.fillStyle = 'rgba(122,162,255,0.10)';
+      ctx.fillStyle = pal.marqueeFill;
       ctx.fillRect(xOf(loopS.a), 0, xOf(loopS.b) - xOf(loopS.a), h);
     }
 
     // waveform strip
     ctx.save();
     ctx.beginPath(); ctx.rect(GUTTER_W, 0, w - GUTTER_W, WAV_H); ctx.clip();
-    ctx.fillStyle = '#10131a';
+    ctx.fillStyle = pal.waveBg;
     ctx.fillRect(GUTTER_W, 0, w - GUTTER_W, WAV_H);
     const pk = peaksRef.current;
     if (pk) {
@@ -614,21 +650,21 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         }
         ctx.stroke();
       };
-      draw(pk.side, 'rgba(150,160,180,0.30)', WAV_H * 0.46);   // instrumental ghost
-      draw(pk.mid, 'rgba(130,170,255,0.85)', WAV_H * 0.46);    // vocal-ish centre
+      draw(pk.side, pal.waveGhost, WAV_H * 0.46);   // instrumental ghost
+      draw(pk.mid, pal.waveMain, WAV_H * 0.46);    // vocal-ish centre
     } else {
-      ctx.fillStyle = 'rgba(255,255,255,0.25)';
+      ctx.fillStyle = pal.waveMsg;
       ctx.font = '11px system-ui';
       ctx.fillText(song?.hasAudio ? 'Decoding waveform…' : 'No audio for this song', GUTTER_W + 10, WAV_H / 2);
     }
     ctx.restore();
-    ctx.fillStyle = '#1a1e28';
+    ctx.fillStyle = pal.divider;
     ctx.fillRect(0, WAV_H - 1, w, 1);
 
     // ruler: ticks every ULT beat (4 units), bars every 16, time labels
     ctx.save();
     ctx.beginPath(); ctx.rect(GUTTER_W, WAV_H, w - GUTTER_W, RULER_H); ctx.clip();
-    ctx.fillStyle = '#12151d';
+    ctx.fillStyle = pal.rulerBg;
     ctx.fillRect(GUTTER_W, WAV_H, w - GUTTER_W, RULER_H);
     const beatU = 4;                 // one ULT beat = 4 units
     const barU = 16;                 // one bar = 4 beats
@@ -639,20 +675,20 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const x = xOf(beatToSec(u, bpm, gapMs));
       if (x < GUTTER_W - 2) continue;
       const isBar = u % barU === 0;
-      ctx.strokeStyle = isBar ? '#3a4152' : '#232838';
+      ctx.strokeStyle = isBar ? pal.tickBar : pal.tick;
       ctx.beginPath();
       ctx.moveTo(x, WAV_H + (isBar ? 4 : 14));
       ctx.lineTo(x, WAV_H + RULER_H);
       ctx.stroke();
       if (isBar) {
-        ctx.fillStyle = '#8891a6';
+        ctx.fillStyle = pal.barLabel;
         ctx.fillText(`${u / barU + 1}`, x + 3, WAV_H + 12);
       }
     }
     for (let s = Math.floor(secAtX(GUTTER_W)); s <= secAtX(w); s++) {
       if (s % 5 !== 0) continue;
       const x = xOf(s);
-      ctx.fillStyle = '#5a6378';
+      ctx.fillStyle = pal.secLabel;
       ctx.fillText(fmtSec(s), x + 3, WAV_H + RULER_H - 4);
     }
     if (loopS) {
@@ -674,20 +710,20 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const isBlack = [1, 3, 6, 8, 10].includes(pc);
       const isC = pc === 0;
       const y = yOf(p + 1);
-      ctx.fillStyle = isC ? 'rgba(120,140,190,0.10)' : isBlack ? 'rgba(0,0,0,0.28)' : 'rgba(255,255,255,0.015)';
+      ctx.fillStyle = isC ? pal.laneC : isBlack ? pal.laneBlack : pal.laneWhite;
       ctx.fillRect(GUTTER_W, y, w - GUTTER_W, rowH());
-      ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+      ctx.strokeStyle = pal.rowLine;
       ctx.beginPath(); ctx.moveTo(GUTTER_W, y); ctx.lineTo(w, y); ctx.stroke();
     }
     // beat grid
     for (let u = startBeat - (startBeat % beatU); u <= endBeat; u += beatU) {
       const x = xOf(beatToSec(u, bpm, gapMs));
       if (x < GUTTER_W - 2) continue;
-      ctx.strokeStyle = u % barU === 0 ? 'rgba(140,155,190,0.20)' : 'rgba(140,155,190,0.07)';
+      ctx.strokeStyle = u % barU === 0 ? pal.gridBar : pal.gridBeat;
       ctx.beginPath(); ctx.moveTo(x, WAV_H + RULER_H); ctx.lineTo(x, h); ctx.stroke();
     }
     // phrase separators
-    ctx.strokeStyle = 'rgba(255,190,90,0.16)';
+    ctx.strokeStyle = pal.phraseSep;
     ctx.setLineDash([4, 4]);
     phrases.forEach((ph, pi) => {
       if (!ph.notes.length) return;
@@ -715,12 +751,12 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       ctx.fill();
       ctx.globalAlpha = 1;
       if (lowConf || isSel) {
-        ctx.strokeStyle = isSel ? '#ffffff' : '#ff5d6e';
+        ctx.strokeStyle = isSel ? pal.selStroke : pal.lowConf;
         ctx.lineWidth = isSel ? 1.6 : 1.4;
         ctx.stroke();
       }
       if (r.w > 22 && r.h > 10) {
-        ctx.fillStyle = 'rgba(10,12,18,0.9)';
+        ctx.fillStyle = pal.noteText;
         ctx.font = `${Math.min(11, r.h - 4)}px system-ui`;
         ctx.save();
         ctx.beginPath(); ctx.rect(r.x + 2, r.y, r.w - 4, r.h); ctx.clip();
@@ -737,7 +773,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const y0 = yOf(Math.max(mq.aPitch, mq.bPitch) + 1);
       const y1 = yOf(Math.min(mq.aPitch, mq.bPitch));
       ctx.strokeStyle = accent;
-      ctx.fillStyle = 'rgba(122,162,255,0.12)';
+      ctx.fillStyle = pal.marqueeFill;
       ctx.setLineDash([4, 3]);
       ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
       ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
@@ -753,7 +789,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         const x = xOf(d.t);
         const y = yOf(d.midi + 0.5);
         ctx.globalAlpha = Math.max(0, 1 - age / 4);
-        ctx.fillStyle = d.hit ? '#51d88a' : '#ffb347';
+        ctx.fillStyle = d.hit ? pal.micHit : pal.micMiss;
         ctx.beginPath(); ctx.arc(x, y, 2.4, 0, Math.PI * 2); ctx.fill();
       }
       ctx.globalAlpha = 1;
@@ -761,37 +797,37 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     ctx.restore();
 
     // key gutter
-    ctx.fillStyle = '#141822';
+    ctx.fillStyle = pal.gutterBg;
     ctx.fillRect(0, WAV_H + RULER_H, GUTTER_W, rollH());
-    ctx.strokeStyle = '#232838';
+    ctx.strokeStyle = pal.gutterLn;
     ctx.beginPath(); ctx.moveTo(GUTTER_W - 0.5, WAV_H + RULER_H); ctx.lineTo(GUTTER_W - 0.5, h); ctx.stroke();
     for (let p = pitchBounds.lo; p <= pitchBounds.hi; p++) {
       const midi = p + 48;
       const pc = ((midi % 12) + 12) % 12;
       if (pc !== 0) continue;
-      ctx.fillStyle = '#8891a6';
+      ctx.fillStyle = pal.barLabel;
       ctx.font = '10px system-ui';
       ctx.fillText(pitchLabel(p), 8, yOf(p + 1) + rowH() / 2 + 3);
     }
-    ctx.fillStyle = '#141822';
+    ctx.fillStyle = pal.gutterBg;
     ctx.fillRect(0, WAV_H, GUTTER_W, RULER_H);
-    ctx.fillStyle = '#5a6378';
+    ctx.fillStyle = pal.secLabel;
     ctx.font = '10px system-ui';
     ctx.fillText('beat', 8, WAV_H + RULER_H - 6);
-    ctx.fillStyle = '#141822';
+    ctx.fillStyle = pal.gutterBg;
     ctx.fillRect(0, 0, GUTTER_W, WAV_H);
-    ctx.fillStyle = '#8891a6';
+    ctx.fillStyle = pal.barLabel;
     ctx.fillText('vocal', 8, 16);
-    ctx.fillStyle = '#5a6378';
+    ctx.fillStyle = pal.secLabel;
     ctx.fillText('ghost', 8, WAV_H - 8);
 
     // playhead
     const px = xOf(playT);
     if (px >= GUTTER_W && px <= w) {
-      ctx.strokeStyle = '#ff5d6e';
+      ctx.strokeStyle = pal.playhead;
       ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
-      ctx.fillStyle = '#ff5d6e';
+      ctx.fillStyle = pal.playhead;
       ctx.beginPath();
       ctx.moveTo(px - 5, WAV_H + RULER_H); ctx.lineTo(px + 5, WAV_H + RULER_H); ctx.lineTo(px, WAV_H + RULER_H + 7);
       ctx.closePath(); ctx.fill();
@@ -809,9 +845,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   useEffect(() => {
     if (!playing) return;
     const w = sizeRef.current.w;
+    if (!cfg.follow) return;
     if (xOf(playT) > w - 60) setScrollS(playT - (w - GUTTER_W - 60) / pxSec);
     if (xOf(playT) < GUTTER_W) setScrollS(Math.max(0, playT - 1));
-  }, [playT, playing]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [playT, playing, cfg.follow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- pointer interactions ---------------------------------------------
   const hitNote = (x: number, y: number): { n: FlatNote; edge: 'l' | 'r' | 'body' } | null => {
@@ -1017,23 +1054,49 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   useEffect(() => () => {
     micRef.current?.stop();
     audioRef.current?.pause();
+    videoRef.current?.pause();
+    if (dropUrlRef.current) URL.revokeObjectURL(dropUrlRef.current);
     audioCtxRef.current?.close().catch(() => {});
   }, []);
 
   const lowConfCount = flat.filter(n => typeof n.confidence === 'number' && n.confidence < LOW_CONF).length;
 
   return (
-    <div className="studio-root">
+    <div className={`studio-root ${cfg.theme === 'light' ? 'light' : ''} ${dragOver ? 'dropping' : ''}`}
+      onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragOver(true); } }}
+      onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(false); }}
+      onDrop={e => {
+        const f = e.dataTransfer.files?.[0];
+        setDragOver(false);
+        if (!f) return;
+        e.preventDefault();
+        if (/\.(txt|ult)$/i.test(f.name)) importTxt(f);
+        else if (/^(audio|video)\//.test(f.type) || /\.(mp3|m4a|ogg|opus|wav|flac|aac|webm|mp4|mkv|mov|avi|mpg|mpeg)$/i.test(f.name)) loadMediaFile(f);
+        else setErr(`Can't drop “${f.name}” — use a chart (.txt) or audio/video file.`);
+      }}>
       <audio
         ref={audioRef}
-        key={effSongId}
+        key={`${effSongId}:${audioSrc ?? ''}`}
         preload="auto"
-        src={song?.hasAudio && effSongId ? mediaUrl(effSongId, 'audio') : undefined}
+        src={audioSrc}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
         onLoadedMetadata={() => setFrame(f => f + 1)}
       />
+      {videoSrc && (
+        <video
+          ref={videoRef}
+          key={videoSrc}
+          className="studio-video"
+          src={videoSrc}
+          preload="auto"
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+          onEnded={() => setPlaying(false)}
+          onLoadedMetadata={() => setFrame(f => f + 1)}
+        />
+      )}
       <header className="studio-head">
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Back">
           <i className="bi bi-arrow-left" />
@@ -1051,12 +1114,17 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           <label className="btn small ghost studio-import">
             <i className="bi bi-box-arrow-in-down" /> Import TXT
             <input ref={importInputRef} type="file" accept=".txt,.ult" hidden onChange={e => { const f = e.target.files?.[0]; if (f) importTxt(f); e.target.value = ''; }} />
+            <input ref={mediaInputRef} type="file" accept="audio/*,video/*,.mp3,.m4a,.ogg,.opus,.wav,.flac,.aac,.mp4,.webm,.mkv,.mov" hidden
+              onChange={e => { const f = e.target.files?.[0]; if (f) loadMediaFile(f); e.target.value = ''; }} />
           </label>
           <button type="button" className="btn small ghost" onClick={exportTxt}><i className="bi bi-box-arrow-up" /> Export TXT</button>
           <button type="button" className="btn small primary" disabled={publishing || !dirty || !effSongId}
             title={effSongId ? 'Write the chart back to the library song' : 'Link a library song to publish'}
             onClick={() => void publish()}>
             {publishing ? <span className="spinner" /> : <i className="bi bi-cloud-arrow-up" />} Publish
+          </button>
+          <button type="button" className="icon-btn" title="Studio settings" onClick={() => setSettingsOpen(true)}>
+            <i className="bi bi-gear" />
           </button>
         </div>
       </header>
@@ -1067,6 +1135,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Open Studio dashboard', icon: 'bi-grid', onClick: onClose },
           { sep: true },
           { label: 'Import TXT…', icon: 'bi-box-arrow-in-down', onClick: () => importInputRef.current?.click() },
+          { label: 'Import audio / video…', icon: 'bi-file-earmark-play', onClick: () => mediaInputRef.current?.click() },
+          { label: 'Use library media', icon: 'bi-arrow-counterclockwise', disabled: !dropMedia, onClick: clearDropMedia },
           { label: 'Export TXT', icon: 'bi-box-arrow-up', onClick: exportTxt },
           { sep: true },
           { label: 'Publish to library', icon: 'bi-cloud-arrow-up', hint: 'Ctrl+S', disabled: !dirty || !effSongId, onClick: () => void publish() },
@@ -1109,6 +1179,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { sep: true },
           ...SNAP_CHOICES.map(c => ({ label: `Snap ${c.label}`, checked: snap === c.div, onClick: () => setSnap(c.div as SnapUnits) })),
         ]} />
+        <StudioMenu name="View" open={openMenu === 'view'} onOpen={() => setOpenMenu('view')} onClose={() => setOpenMenu(null)} items={[
+          { label: 'Piano roll', icon: 'bi-music-note-list', checked: cfg.view === 'roll', onClick: () => setCfgP({ view: 'roll' }) },
+          { label: 'Lyrics lines', icon: 'bi-list-ul', checked: cfg.view === 'lyrics', onClick: () => setCfgP({ view: 'lyrics' }) },
+          { sep: true },
+          { label: 'Follow playhead', icon: 'bi-arrow-right-square', checked: cfg.follow, onClick: () => setCfgP({ follow: !cfg.follow }) },
+          { sep: true },
+          { label: 'Studio settings…', icon: 'bi-gear', onClick: () => setSettingsOpen(true) },
+        ]} />
         <StudioMenu name="Playback" open={openMenu === 'play'} onOpen={() => setOpenMenu('play')} onClose={() => setOpenMenu(null)} items={[
           { label: playing ? 'Pause' : 'Play', icon: playing ? 'bi-pause-fill' : 'bi-play-fill', hint: 'Space', disabled: !song?.hasAudio, onClick: togglePlay },
           { label: loopS ? 'Clear loop' : 'Loop region', icon: 'bi-repeat', hint: 'L', checked: !!loopS, onClick: () => setLoopS(l => l ? null : { a: playT, b: playT + 4 }) },
@@ -1135,10 +1213,16 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       {err && <div className="studio-banner error"><i className="bi bi-exclamation-triangle" /> {err}</div>}
 
       <div className="studio-tools">
-        <button type="button" className="icon-btn" onClick={togglePlay} disabled={!song?.hasAudio} aria-label="Play/pause">
+        <button type="button" className="icon-btn" onClick={togglePlay} disabled={!audioSrc && !videoSrc} aria-label="Play/pause">
           <i className={`bi ${playing ? 'bi-pause-fill' : 'bi-play-fill'}`} />
         </button>
         <span className="studio-time mono">{fmtSec(playT)} <span className="muted">/ {fmtSec(dur)}</span></span>
+        {dropMedia && (
+          <span className="studio-media-chip" title="Dropped file — local preview only">
+            <i className={`bi ${dropMedia.kind === 'video' ? 'bi-film' : 'bi-file-earmark-music'}`} /> {dropMedia.name}
+            <button type="button" className="icon-btn" onClick={clearDropMedia} title="Back to library media"><i className="bi bi-x" /></button>
+          </span>
+        )}
         <span className="studio-sep" />
         <label className="studio-snap">Snap
           <select value={snap} onChange={e => setSnap(Number(e.target.value) as SnapUnits)}>
@@ -1179,16 +1263,31 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         <button type="button" className="icon-btn" onClick={() => setPxSec(z => Math.min(400, z * 1.3))} title="Zoom in"><i className="bi bi-zoom-in" /></button>
       </div>
 
-      <div className="studio-main" ref={wrapRef}>
-        <canvas
-          ref={canvasRef}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-          onWheel={onWheel}
+      {cfg.view === 'roll' ? (
+        <div className="studio-main" ref={wrapRef}>
+          <canvas
+            ref={canvasRef}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            onWheel={onWheel}
+          />
+        </div>
+      ) : (
+        <LyricsView
+          phrases={phrases} bpm={bpm} gapMs={gapMs} sel={sel} playT={playT}
+          onPick={r => { setSel(new Set([refKey(r)])); }}
+          onSeek={sec => seek(sec)}
+          onShift={(pi, ms) => {
+            const next = clonePhrases(phrases);
+            const dBeats = ms / 1000 / spbFor(bpm);
+            for (const n of next[pi].notes) n.start = Math.max(0, n.start + dBeats);
+            commit(next);
+          }}
+          onPlayFrom={sec => { seek(sec); const a = mediaEl(); if (a?.paused) void a.play().catch(() => {}); }}
         />
-      </div>
+      )}
 
       <footer className="studio-foot">
         <span className="muted small">
@@ -1199,6 +1298,83 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           {lowConfCount > 0 && <> · <span className="studio-lowconf">{lowConfCount} low-confidence</span></>}
         </span>
       </footer>
+
+      {settingsOpen && (
+        <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
+          <div className="modal studio-settings" onClick={e => e.stopPropagation()}>
+            <h3><i className="bi bi-gear" /> Studio settings</h3>
+            <div className="studio-field">
+              <span>Theme <em className="muted">(Studio only — app theme is separate)</em></span>
+              <div className="studio-seg">
+                <button type="button" className={cfg.theme === 'dark' ? 'on' : ''} onClick={() => setCfgP({ theme: 'dark' })}><i className="bi bi-moon" /> Dark</button>
+                <button type="button" className={cfg.theme === 'light' ? 'on' : ''} onClick={() => setCfgP({ theme: 'light' })}><i className="bi bi-sun" /> Light</button>
+              </div>
+            </div>
+            <div className="studio-field">
+              <span>Default editor view</span>
+              <div className="studio-seg">
+                <button type="button" className={cfg.view === 'roll' ? 'on' : ''} onClick={() => setCfgP({ view: 'roll' })}><i className="bi bi-music-note-list" /> Piano roll</button>
+                <button type="button" className={cfg.view === 'lyrics' ? 'on' : ''} onClick={() => setCfgP({ view: 'lyrics' })}><i className="bi bi-list-ul" /> Lyrics lines</button>
+              </div>
+            </div>
+            <label className="studio-check">
+              <input type="checkbox" checked={cfg.follow} onChange={e => setCfgP({ follow: e.target.checked })} />
+              Follow playhead while playing
+            </label>
+            <div className="modal-actions">
+              <button type="button" className="btn primary" onClick={() => setSettingsOpen(false)}>Done</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Line-by-line lyric timing view — faster than the roll for phrase-level fixes. */
+function LyricsView({ phrases, bpm, gapMs, sel, playT, onPick, onSeek, onShift, onPlayFrom }: {
+  phrases: ChartPhrase[]; bpm: number; gapMs: number; sel: Set<string>; playT: number;
+  onPick: (r: NoteRef) => void;
+  onSeek: (sec: number) => void;
+  onShift: (phraseIdx: number, ms: number) => void;
+  onPlayFrom: (sec: number) => void;
+}) {
+  return (
+    <div className="studio-main studio-lyrics">
+      <div className="studio-lyr-head muted small">
+        <span>Start</span><span>Line</span><span>Notes</span><span>Shift line</span><span />
+      </div>
+      {phrases.map((ph, pi) => {
+        const first = ph.notes[0];
+        if (!first) return null;
+        const startS = beatToSec(first.start, bpm, gapMs);
+        const text = ph.notes.map(n => n.text.replace(/^~/, '')).join('').trim();
+        const isSel = ph.notes.some((_, ni) => sel.has(`${pi}:${ni}`));
+        const isNow = playT >= startS && (pi === phrases.length - 1 || playT < beatToSec(phrases[pi + 1].notes[0]?.start ?? Infinity, bpm, gapMs));
+        return (
+          <div key={ph.id || pi} className={`studio-lyr-row ${isSel ? 'sel' : ''} ${isNow ? 'now' : ''}`}>
+            <button type="button" className="mono studio-lyr-time" title="Seek here" onClick={() => onSeek(startS)}>
+              {fmtSec(startS)}
+            </button>
+            <button type="button" className="studio-lyr-text" title="Select line"
+              onClick={() => onPick({ phrase: pi, note: 0 })}>
+              {text || <i className="muted">(empty)</i>}
+              {ph.part === 2 && <span className="studio-lyr-p2">P2</span>}
+            </button>
+            <span className="muted small mono">{ph.notes.length}</span>
+            <span className="studio-lyr-ops">
+              <button type="button" className="btn small" title="Line −0.1s" onClick={() => onShift(pi, -100)}>−0.1</button>
+              <button type="button" className="btn small" title="Line +0.1s" onClick={() => onShift(pi, 100)}>+0.1</button>
+              <button type="button" className="btn small" title="Line −1s" onClick={() => onShift(pi, -1000)}>−1</button>
+              <button type="button" className="btn small" title="Line +1s" onClick={() => onShift(pi, 1000)}>+1</button>
+            </span>
+            <button type="button" className="icon-btn" title="Play from this line" onClick={() => onPlayFrom(startS)}>
+              <i className="bi bi-play-fill" />
+            </button>
+          </div>
+        );
+      })}
+      {!phrases.length && <div className="studio-empty"><p>No lyrics in this chart yet.</p></div>}
     </div>
   );
 }

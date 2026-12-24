@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, mediaUrl } from './api';
 import type { Playlist, Song, SongHealthReport, SongIssueId, StudioProjectSummary } from './api';
+import { loadStudioCfg, saveStudioCfg, type StudioLibView } from './studioCfg';
 
 type Tab = 'projects' | 'playlists' | 'health' | 'library';
 
@@ -8,8 +9,9 @@ type Tab = 'projects' | 'playlists' | 'health' | 'library';
  *  management, and the song library jump-off point. */
 export function StudioDashboard({ songs, onClose }: { songs: Song[]; onClose: () => void }) {
   const [tab, setTab] = useState<Tab>('projects');
+  const [theme] = useState(() => loadStudioCfg().theme);
   return (
-    <div className="studio-root studio-dash">
+    <div className={`studio-root studio-dash ${theme === 'light' ? 'light' : ''}`}>
       <header className="studio-head">
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Back">
           <i className="bi bi-arrow-left" />
@@ -334,6 +336,11 @@ function LibraryTab({ songs }: { songs: Song[] }) {
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [plFor, setPlFor] = useState<string | null>(null);
   const [err, setErr] = useState('');
+  const [libView, setLibView] = useState<StudioLibView>(() => loadStudioCfg().libView);
+  const setView = (v: StudioLibView) => {
+    setLibView(v);
+    saveStudioCfg({ ...loadStudioCfg(), libView: v });
+  };
 
   useEffect(() => {
     api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
@@ -352,15 +359,47 @@ function LibraryTab({ songs }: { songs: Song[] }) {
     catch (e) { setErr((e as Error).message); }
   };
 
+  const open = (s: Song) => { location.hash = `#studio/song/${encodeURIComponent(s.id)}`; };
+  const toProject = (s: Song) => void api.createStudioProject({ name: `${s.artist} — ${s.title}`, songId: s.id })
+    .then(r => { location.hash = `#studio/proj/${encodeURIComponent(r.id)}`; })
+    .catch(e => setErr((e as Error).message));
+  const fmtLen = (s: Song) => {
+    const ms = s.lengthMs ?? s.estLengthMs;
+    return ms ? `${Math.floor(ms / 60000)}:${String(Math.round(ms / 1000) % 60).padStart(2, '0')}` : '—';
+  };
+  const plMenu = (s: Song) => (
+    <span className="studio-pl-menu">
+      <button type="button" className="icon-btn" title="Add to playlist" onClick={() => setPlFor(plFor === s.id ? null : s.id)}>
+        <i className="bi bi-list-check" />
+      </button>
+      {plFor === s.id && (
+        <div className="studio-pl-drop">
+          {playlists.map(pl => (
+            <button key={pl.file} type="button" onClick={() => void addToPl(pl.file, s)}>{pl.name}</button>
+          ))}
+          {!playlists.length && <span className="muted small">No playlists — create one in the Playlists tab.</span>}
+        </div>
+      )}
+    </span>
+  );
+
   return (
     <div className="studio-dash-body">
       <div className="studio-dash-main studio-dash-wide">
         <div className="studio-dash-head">
           <h3><i className="bi bi-vinyl" /> Song Library</h3>
+          <div className="studio-seg studio-lib-views">
+            {([['list', 'bi-list-ul', 'List'], ['grid', 'bi-grid-3x3-gap', 'Grid'], ['meta', 'bi-table', 'Metadata']] as [StudioLibView, string, string][]).map(([v, icon, label]) => (
+              <button key={v} type="button" className={libView === v ? 'on' : ''} title={`${label} view`} onClick={() => setView(v)}>
+                <i className={`bi ${icon}`} /> {label}
+              </button>
+            ))}
+          </div>
           <input className="studio-lib-search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search songs…" />
         </div>
         {err && <div className="studio-err">{err}</div>}
-        {filtered.map(s => (
+
+        {libView === 'list' && filtered.map(s => (
           <div key={s.id} className="studio-lib-row">
             {s.cover ? <img src={mediaUrl(s.id, 'cover', 48)} alt="" width={34} height={34} /> : <i className="bi bi-music-note" />}
             <span className="studio-lib-title">{s.artist} — {s.title}</span>
@@ -368,32 +407,65 @@ function LibraryTab({ songs }: { songs: Song[] }) {
               {s.hasAudio ? 'audio' : 'no audio'}{s.health?.length ? ` · ${s.health.length} issue${s.health.length === 1 ? '' : 's'}` : ''}
             </span>
             <span className="studio-lib-actions">
-              <button type="button" className="btn small" title="Edit chart in Studio"
-                onClick={() => { location.hash = `#studio/song/${encodeURIComponent(s.id)}`; }}>
+              <button type="button" className="btn small" title="Edit chart in Studio" onClick={() => open(s)}>
                 <i className="bi bi-soundwave" /> Edit
               </button>
-              <button type="button" className="icon-btn" title="New project from this song"
-                onClick={() => void api.createStudioProject({ name: `${s.artist} — ${s.title}`, songId: s.id })
-                  .then(r => { location.hash = `#studio/proj/${encodeURIComponent(r.id)}`; })
-                  .catch(e => setErr((e as Error).message))}>
+              <button type="button" className="icon-btn" title="New project from this song" onClick={() => toProject(s)}>
                 <i className="bi bi-folder-plus" />
               </button>
-              <span className="studio-pl-menu">
-                <button type="button" className="icon-btn" title="Add to playlist" onClick={() => setPlFor(plFor === s.id ? null : s.id)}>
-                  <i className="bi bi-list-check" />
-                </button>
-                {plFor === s.id && (
-                  <div className="studio-pl-drop">
-                    {playlists.map(pl => (
-                      <button key={pl.file} type="button" onClick={() => void addToPl(pl.file, s)}>{pl.name}</button>
-                    ))}
-                    {!playlists.length && <span className="muted small">No playlists — create one in the Playlists tab.</span>}
-                  </div>
-                )}
-              </span>
+              {plMenu(s)}
             </span>
           </div>
         ))}
+
+        {libView === 'grid' && (
+          <div className="studio-lib-grid">
+            {filtered.map(s => (
+              <div key={s.id} className="studio-lib-card">
+                <button type="button" className="studio-lib-cover" onClick={() => open(s)} title="Edit chart in Studio">
+                  {s.cover ? <img src={mediaUrl(s.id, 'cover', 160)} alt="" loading="lazy" /> : <i className="bi bi-music-note" />}
+                  {!!s.health?.length && <span className="studio-lib-flag">{s.health.length}</span>}
+                </button>
+                <div className="studio-lib-card-meta">
+                  <strong>{s.title}</strong>
+                  <span className="muted small">{s.artist}</span>
+                </div>
+                <div className="studio-lib-card-ops">
+                  <button type="button" className="icon-btn" title="New project" onClick={() => toProject(s)}><i className="bi bi-folder-plus" /></button>
+                  {plMenu(s)}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {libView === 'meta' && (
+          <>
+            <div className="studio-hl-head muted small studio-lib-metahead">
+              <span>Song</span><span>BPM</span><span>Length</span><span>Genre</span><span>Year</span><span>Lang</span><span>Flags</span><span />
+            </div>
+            {filtered.map(s => (
+              <div key={s.id} className="studio-hl-row studio-lib-metarow">
+                <span className="studio-hl-song">{s.artist} — {s.title}</span>
+                <span className="mono">{s.bpm != null ? Math.round(s.bpm > 240 ? s.bpm / 4 : s.bpm) : '—'}</span>
+                <span className="mono">{fmtLen(s)}</span>
+                <span className="studio-hl-ellip">{s.genre || '—'}</span>
+                <span className="mono">{s.year || '—'}</span>
+                <span>{s.language || '—'}</span>
+                <span className="studio-hl-chips">
+                  {s.hasAudio ? <span className="studio-hl-chip ok">audio</span> : <span className="studio-hl-chip err">no audio</span>}
+                  {s.hasVideo ? <span className="studio-hl-chip info">video</span> : null}
+                  {s.duet ? <span className="studio-hl-chip info">duet</span> : null}
+                  {!!s.health?.length && <span className="studio-hl-chip warn">{s.health.length} issue{s.health.length === 1 ? '' : 's'}</span>}
+                </span>
+                <span>
+                  <button type="button" className="btn small" onClick={() => open(s)}><i className="bi bi-soundwave" /> Edit</button>
+                </span>
+              </div>
+            ))}
+          </>
+        )}
+
         {!filtered.length && <div className="muted small" style={{ padding: '10px 4px' }}>No songs match.</div>}
       </div>
     </div>

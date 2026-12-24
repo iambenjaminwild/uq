@@ -11143,3 +11143,15 @@ html.a11y-contrast .stage-mo-label span {
   align-content: center; gap: 12px; color: #a78bfa; font-weight: 700; font-size: 15px;
 }
 .uqlive-scene-load .bi { font-size: 34px; animation: jbxSpin 2.4s linear infinite; }
+
+/* ---- update pill (floating install indicator) ---- */
+.uq-update-pill {
+  position: fixed; left: 14px; bottom: 14px; z-index: 400;
+  display: flex; align-items: center; gap: 9px;
+  padding: 9px 16px; border: 1px solid var(--border-strong, #2a3040); border-radius: 999px;
+  background: var(--surface-2, #161a24); color: var(--text, #e8ecf4);
+  font: inherit; font-size: 13px; cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0,0,0,.45);
+}
+.uq-update-pill:hover { border-color: var(--accent, #7aa2ff); }
+.uq-update-pill.error { border-color: #ff5a6e; color: #ff8f9f; }
