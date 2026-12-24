@@ -10,7 +10,7 @@ import {
   secToBeat, snapBeat, splitNoteAt, type FlatNote, type NoteRef,
   type SnapUnits, type StudioDraft,
 } from './studioLogic';
-import { autoFixPhrases, autoFixSummary } from './chartUtils';
+import { autoFixPhrases, autoFixSummary, countExplicit, censorPhrases } from './chartUtils';
 import { loadStudioCfg, saveStudioCfg, STUDIO_PALS, type StudioCfg, type StudioEditorView } from './studioCfg';
 import './studio.css';
 
@@ -578,6 +578,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const summary = autoFixSummary(stats);
     if (summary) { commit(next); setNotice(`Auto-fix: ${summary}`); }
     else setNotice('Auto-fix ran — the chart was already clean.');
+  };
+
+  const explicitCount = useMemo(() => countExplicit(phrases), [phrases]);
+  const doCensor = () => {
+    const { phrases: next, count } = censorPhrases(phrases);
+    if (count) { commit(next); setNotice(`Masked ${count} explicit word${count === 1 ? '' : 's'} — timings untouched. Save to keep it.`); }
+    else setNotice('No explicit words found in the lyrics.');
   };
 
   // ---- smart tools -------------------------------------------------------
@@ -1296,6 +1303,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         <StudioMenu name="Tools" open={openMenu === 'tools'} onOpen={() => setOpenMenu('tools')} onClose={() => setOpenMenu(null)} items={[
           { label: keyInfo ? `Quantize to ${keyInfo.label}` : 'Quantize to key', icon: 'bi-magic', disabled: !sel.size || !keyInfo, onClick: doQuantize },
           { label: 'Auto-fix chart', icon: 'bi-stars', onClick: doAutoFix },
+          { label: explicitCount ? `Censor words (${explicitCount})` : 'Censor explicit words', icon: 'bi-eye-slash', disabled: !explicitCount, onClick: doCensor },
           { sep: true },
           { label: 'Check timing (auto-gap)', icon: 'bi-clipboard2-pulse', disabled: !effSongId || !!smartBusy, onClick: () => void doAutoGap() },
           { label: 'Resync lyrics (LRCLIB)', icon: 'bi-arrow-repeat', disabled: !effSongId || !!smartBusy, onClick: () => void doResyncLrclib() },

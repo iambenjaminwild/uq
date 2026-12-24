@@ -52,7 +52,8 @@ export interface Song {
 
 export type SongIssueId =
   | 'no-audio' | 'audio-short' | 'no-lyrics' | 'video-missing' | 'unverified'
-  | 'ends-early' | 'bpm-bad' | 'bpm-normalize' | 'overlaps' | 'low-conf';
+  | 'ends-early' | 'bpm-bad' | 'bpm-normalize' | 'overlaps' | 'low-conf'
+  | 'explicit-words';
 
 export interface SongHealthChart {
   bpm: number | null;
@@ -62,6 +63,7 @@ export interface SongHealthChart {
   phraseCount: number;
   overlaps: number;
   lowConf: number;
+  explicit?: number;
 }
 
 export interface SongHealthRow {
@@ -1509,7 +1511,7 @@ export const api = {
     }>('POST', `/api/library/${encodeURIComponent(songId)}/resync-lrclib`, {}),
 
   /** Server-side one-tap chart repair — used by the Health tab's quick fixes. */
-  songChartFix: (songId: string, op: 'set-timing' | 'normalize-bpm' | 'auto-fix', opts: { bpm?: number; gapMs?: number } = {}) =>
+  songChartFix: (songId: string, op: 'set-timing' | 'normalize-bpm' | 'auto-fix' | 'censor', opts: { bpm?: number; gapMs?: number } = {}) =>
     req<{ ok: boolean; applied: boolean; message: string }>(
       'POST', `/api/library/${encodeURIComponent(songId)}/chart-fix`, { op, ...opts }),
 
