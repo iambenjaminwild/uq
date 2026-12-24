@@ -192,7 +192,9 @@ export function StagePhone({ songs, onClose, onShareLink }: {
   const clapTimer = useRef<number | null>(null);
   const clapStartAt = useRef(0);
   const [showFilters, setShowFilters] = useState(false);
-  const [visibleCount, setVisibleCount] = useState(150);
+  const [visibleCount, setVisibleCount] = useState(400);
+  // Re-window the list when the filter set changes so the first rows are the matches
+  useEffect(() => { setVisibleCount(400); }, [query, filter, genreFilter, langFilter, decadeFilter, sortBy, smartListId]);
   const [playFormat, setPlayFormat] = useState<'solo' | 'duet'>('solo');
   // Per-song vocal mix — null follows the room setting
   const [songTrackMode, setSongTrackMode] = useState<StageTrackMode | null>(null);

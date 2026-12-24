@@ -20,6 +20,8 @@ export interface Song {
   bpm: number | null;
   /** song length in ms from #LENGTH (beat-based files) */
   lengthMs: number | null;
+  /** chart-end duration estimate in ms (#GAP + last note end) — used when #LENGTH is absent */
+  estLengthMs?: number | null;
   startMs: number | null;
   endMs: number | null;
   /** #PREVIEWSTART in ms — where audio previews should begin */

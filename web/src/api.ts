@@ -19,6 +19,8 @@ export interface Song {
   author: string;
   bpm: number | null;
   lengthMs: number | null;
+  /** chart-end duration estimate in ms — present when #LENGTH is absent */
+  estLengthMs?: number | null;
   startMs: number | null;
   endMs: number | null;
   previewStartMs: number | null;
@@ -1501,8 +1503,10 @@ export const api = {
   },
 };
 
-export function mediaUrl(songId: string, kind: 'audio' | 'cover' | 'background' | 'video'): string {
-  return `/media/${kind}/${encodeURIComponent(songId)}`;
+export function mediaUrl(songId: string, kind: 'audio' | 'cover' | 'background' | 'video', w?: number): string {
+  const u = `/media/${kind}/${encodeURIComponent(songId)}`;
+  // ?w= asks the server for a cached square webp thumb (covers only)
+  return kind === 'cover' && w ? `${u}?w=${w}` : u;
 }
 
 export interface TournamentHistoryEntry {
