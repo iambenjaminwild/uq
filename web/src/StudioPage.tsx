@@ -1,0 +1,981 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, mediaUrl } from './api';
+import type { ChartPhrase, EditableSongChart, Song } from './api';
+import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbFor } from './chartUtils';
+import { startMicCapture, type MicCaptureHandle } from './stagePitch';
+import {
+  SNAP_CHOICES, deleteSelected, detectKey, draftKey, flatNotes,
+  mergeSelected, moveNotes, notesAtBeat, nudgeMs, quantizeToKey, refKey,
+  resizeNote, secToBeat, snapBeat, splitNoteAt, type FlatNote, type NoteRef,
+  type SnapUnits, type StudioDraft,
+} from './studioLogic';
+import './studio.css';
+
+const WAV_H = 86;
+const RULER_H = 26;
+const GUTTER_W = 58;
+const NOTE_MIN_PX = 4;
+const LOW_CONF = 0.65; // mirrors UltraStarAutoPitch's review threshold
+
+type DragMode = 'move' | 'l' | 'r';
+interface DragState {
+  mode: DragMode;
+  refs: NoteRef[];
+  orig: ChartPhrase[];
+  startBeat: number;
+  startPitch: number;
+  moved: boolean;
+}
+interface Marquee { aBeat: number; bBeat: number; aPitch: number; bPitch: number; }
+
+function decodePeaks(url: string, buckets = 4096): Promise<{ mid: Float32Array; side: Float32Array; dur: number }> {
+  return fetch(url)
+    .then(r => { if (!r.ok) throw new Error(`audio ${r.status}`); return r.arrayBuffer(); })
+    .then(buf => new AudioContext().decodeAudioData(buf))
+    .then(ab => {
+      const ch = ab.numberOfChannels;
+      const l = ab.getChannelData(0);
+      const r = ch > 1 ? ab.getChannelData(1) : l;
+      const mid = new Float32Array(buckets);
+      const side = new Float32Array(buckets);
+      const per = ab.length / buckets;
+      for (let b = 0; b < buckets; b++) {
+        const s = Math.floor(b * per);
+        const e = Math.min(ab.length, Math.floor((b + 1) * per));
+        let mMax = 0, sMax = 0;
+        for (let i = s; i < e; i += 4) {
+          const m = Math.abs((l[i] + r[i]) * 0.5);
+          const s2 = Math.abs((l[i] - r[i]) * 0.5);
+          if (m > mMax) mMax = m;
+          if (s2 > sMax) sMax = s2;
+        }
+        mid[b] = mMax; side[b] = sMax;
+      }
+      return { mid, side, dur: ab.duration };
+    });
+}
+
+export function StudioPage({ songId, onClose }: { songId: string; onClose: () => void }) {
+  const [song, setSong] = useState<Song | null>(null);
+  const [chart, setChart] = useState<EditableSongChart | null>(null);
+  const [err, setErr] = useState('');
+  const [phrases, setPhrases] = useState<ChartPhrase[]>([]);
+  const [bpm, setBpm] = useState(120);
+  const [gapMs, setGapMs] = useState(0);
+  const [dirty, setDirty] = useState(false);
+  const [draftOffer, setDraftOffer] = useState<StudioDraft | null>(null);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [snap, setSnap] = useState<SnapUnits>(1);
+  const [past, setPast] = useState<ChartPhrase[][]>([]);
+  const [future, setFuture] = useState<ChartPhrase[][]>([]);
+  const [pxSec, setPxSec] = useState(72);
+  const [scrollS, setScrollS] = useState(0);
+  const [playT, setPlayT] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [loopS, setLoopS] = useState<{ a: number; b: number } | null>(null);
+  const [metro, setMetro] = useState(false);
+  const [micOn, setMicOn] = useState(false);
+  const [micAcc, setMicAcc] = useState<{ hit: number; total: number } | null>(null);
+  const [notice, setNotice] = useState('');
+  const [publishing, setPublishing] = useState(false);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const peaksRef = useRef<{ mid: Float32Array; side: Float32Array; dur: number } | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const marqueeRef = useRef<Marquee | null>(null);
+  const scrubRef = useRef<{ kind: 'scrub' | 'loop'; x0: number } | null>(null);
+  const micRef = useRef<MicCaptureHandle | null>(null);
+  const micTrailRef = useRef<{ t: number; midi: number; hit: boolean }[]>([]);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const lastClickBeatRef = useRef(-1);
+  const sizeRef = useRef({ w: 0, h: 0 });
+  const [, setFrame] = useState(0);
+
+  // ---- data load -------------------------------------------------------
+  useEffect(() => {
+    let alive = true;
+    setErr('');
+    Promise.all([api.song(songId), api.songChart(songId)])
+      .then(([s, ch]) => {
+        if (!alive) return;
+        setSong(s);
+        setChart(ch);
+        setPhrases(ch.phrases);
+        setBpm(ch.bpm || 120);
+        setGapMs(ch.gapMs ?? 0);
+        setSel(new Set()); setPast([]); setFuture([]); setDirty(false);
+        try {
+          const raw = localStorage.getItem(draftKey(songId));
+          if (raw) {
+            const d = JSON.parse(raw) as StudioDraft;
+            if (JSON.stringify(d.phrases) !== JSON.stringify(ch.phrases)) setDraftOffer(d);
+            else localStorage.removeItem(draftKey(songId));
+          }
+        } catch { /* ignore */ }
+      })
+      .catch(e => { if (alive) setErr((e as Error).message || 'Failed to load song'); });
+    return () => { alive = false; };
+  }, [songId]);
+
+  useEffect(() => {
+    if (!song?.hasAudio) return;
+    let alive = true;
+    decodePeaks(mediaUrl(songId, 'audio'))
+      .then(p => { if (alive) { peaksRef.current = p; setFrame(f => f + 1); } })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [song?.id, song?.hasAudio]);
+
+  // ---- draft autosave --------------------------------------------------
+  useEffect(() => {
+    if (!dirty || !chart) return;
+    const t = window.setTimeout(() => {
+      try {
+        const d: StudioDraft = {
+          at: Date.now(), bpm, gapMs,
+          duet: chart.duet, duetP1: chart.duetP1, duetP2: chart.duetP2,
+          phrases,
+        };
+        localStorage.setItem(draftKey(songId), JSON.stringify(d));
+        setNotice(`Draft autosaved ${new Date(d.at).toLocaleTimeString()}`);
+      } catch { /* quota */ }
+    }, 1200);
+    return () => window.clearTimeout(t);
+  }, [phrases, bpm, gapMs, dirty, chart, songId]);
+
+  // ---- audio transport -------------------------------------------------
+  const audioEl = () => audioRef.current;
+  const seek = (sec: number) => {
+    const a = audioEl();
+    if (a) a.currentTime = Math.max(0, sec);
+    setPlayT(Math.max(0, sec));
+  };
+  const togglePlay = useCallback(() => {
+    const a = audioEl();
+    if (!a) return;
+    if (a.paused) void a.play().catch(() => {});
+    else a.pause();
+  }, []);
+
+  // rAF: playhead + loop + metronome
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    const beatDur = spbFor(bpm) * 16; // quarter note
+    const tick = () => {
+      const a = audioEl();
+      if (a) {
+        const t = a.currentTime;
+        setPlayT(t);
+        if (loopS && t > loopS.b + 0.01) a.currentTime = loopS.a;
+        if (metro) {
+          const bi = Math.floor((t - gapMs / 1000) / beatDur);
+          if (bi !== lastClickBeatRef.current && bi >= 0) {
+            lastClickBeatRef.current = bi;
+            const ctx = audioCtxRef.current ??= new AudioContext();
+            const o = ctx.createOscillator();
+            const g = ctx.createGain();
+            o.frequency.value = bi % 4 === 0 ? 1568 : 1046;
+            g.gain.setValueAtTime(0.12, ctx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.07);
+            o.connect(g); g.connect(ctx.destination);
+            o.start(); o.stop(ctx.currentTime + 0.08);
+          }
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, loopS, metro, bpm, gapMs]);
+
+  // ---- mic preview-as-singer -------------------------------------------
+  useEffect(() => {
+    if (!micOn) return;
+    let dead = false;
+    let raf = 0;
+    const acc = { hit: 0, total: 0 };
+    startMicCapture({ gain: 2.2 }).then(h => {
+      if (dead) { h.stop(); return; }
+      micRef.current = h;
+      const loop = () => {
+        const r = h.getLatest(0);
+        const a = audioEl();
+        if (r.midi != null && a) {
+          const t = a.currentTime;
+          const target = notesAtBeat(phrasesRef.current, secToBeat(t, bpmRef.current, gapRef.current))
+            .map(rr => phrasesRef.current[rr.phrase].notes[rr.note].pitch)
+            .sort((x, y) => Math.abs(x - (r.midi! - 48)) - Math.abs(y - (r.midi! - 48)))[0];
+          const hit = target != null && Math.abs(r.midi - 48 - target) <= 1;
+          micTrailRef.current.push({ t, midi: r.midi - 48, hit });
+          if (micTrailRef.current.length > 400) micTrailRef.current.shift();
+          if (target != null) { acc.total++; if (hit) acc.hit++; setMicAcc({ ...acc }); }
+        }
+        raf = requestAnimationFrame(loop);
+      };
+      raf = requestAnimationFrame(loop);
+    }).catch(e => { setNotice((e as Error).message); setMicOn(false); });
+    return () => {
+      dead = true; cancelAnimationFrame(raf);
+      micRef.current?.stop(); micRef.current = null;
+      micTrailRef.current = [];
+      setMicAcc(null);
+    };
+  }, [micOn]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // refs for the rAF loop above
+  const phrasesRef = useRef(phrases); phrasesRef.current = phrases;
+  const bpmRef = useRef(bpm); bpmRef.current = bpm;
+  const gapRef = useRef(gapMs); gapRef.current = gapMs;
+
+  // ---- editing ops -----------------------------------------------------
+  const selRefs = useMemo(() => [...sel].map(k => {
+    const [p, n] = k.split(':').map(Number);
+    return { phrase: p, note: n } as NoteRef;
+  }), [sel]);
+
+  const commit = useCallback((next: ChartPhrase[], prev?: ChartPhrase[]) => {
+    setPast(p => [...p.slice(-99), prev ?? phrases]);
+    setFuture([]);
+    setPhrases(next);
+    setDirty(true);
+  }, [phrases]);
+
+  const undo = useCallback(() => {
+    setPast(p => {
+      if (!p.length) return p;
+      const prev = p[p.length - 1];
+      setFuture(f => [phrases, ...f]);
+      setPhrases(prev);
+      setSel(new Set());
+      setDirty(true);
+      return p.slice(0, -1);
+    });
+  }, [phrases]);
+
+  const redo = useCallback(() => {
+    setFuture(f => {
+      if (!f.length) return f;
+      const [next, ...rest] = f;
+      setPast(p => [...p, phrases]);
+      setPhrases(next);
+      setSel(new Set());
+      setDirty(true);
+      return rest;
+    });
+  }, [phrases]);
+
+  const keyInfo = useMemo(() => detectKey(phrases), [phrases]);
+  const doSplit = useCallback(() => {
+    const beat = secToBeat(playT, bpm, gapMs);
+    const refs = selRefs.length ? selRefs : notesAtBeat(phrases, beat);
+    let out = phrases;
+    // split deepest refs first so indices stay valid
+    for (const r of [...refs].sort((a, b) => a.phrase - b.phrase || b.note - a.note)) {
+      out = splitNoteAt(out, r, beat);
+    }
+    if (out !== phrases) { commit(out); setNotice('Split at playhead'); }
+  }, [playT, bpm, gapMs, selRefs, phrases, commit]);
+
+  const doMerge = useCallback(() => {
+    if (selRefs.length < 2) return;
+    commit(mergeSelected(phrases, selRefs));
+    setSel(new Set());
+    setNotice('Merged selection');
+  }, [selRefs, phrases, commit]);
+
+  const doDelete = useCallback(() => {
+    if (!selRefs.length) return;
+    commit(deleteSelected(phrases, selRefs));
+    setSel(new Set());
+  }, [selRefs, phrases, commit]);
+
+  const doQuantize = useCallback(() => {
+    if (!keyInfo || !selRefs.length) return;
+    commit(quantizeToKey(phrases, selRefs, keyInfo));
+    setNotice(`Quantized to ${keyInfo.label}`);
+  }, [keyInfo, selRefs, phrases, commit]);
+
+  const nudgeSel = useCallback((ms: number) => {
+    if (!selRefs.length) return;
+    commit(nudgeMs(phrases, selRefs, ms, bpm));
+  }, [selRefs, phrases, bpm, commit]);
+
+  const shiftSel = useCallback((semis: number) => {
+    if (!selRefs.length) return;
+    commit(moveNotes(phrases, selRefs, 0, semis));
+  }, [selRefs, phrases, commit]);
+
+  const resizeSel = useCallback((dir: 1 | -1) => {
+    if (!selRefs.length) return;
+    const d = (snap || 1) * dir;
+    let out = phrases;
+    for (const r of selRefs) out = resizeNote(out, r, 'end', d);
+    commit(out);
+  }, [selRefs, phrases, snap, commit]);
+
+  const moveSel = useCallback((dBeats: number, dPitch: number) => {
+    if (!selRefs.length) return;
+    commit(moveNotes(phrases, selRefs, dBeats, dPitch));
+  }, [selRefs, phrases, commit]);
+
+  // ---- publish / import / export ---------------------------------------
+  const publish = async () => {
+    if (!chart) return;
+    setPublishing(true);
+    setErr('');
+    try {
+      await api.saveSongChart(songId, {
+        meta: chart.meta, bpm, gapMs,
+        duet: chart.duet, duetP1: chart.duetP1, duetP2: chart.duetP2,
+        phrases,
+      });
+      localStorage.removeItem(draftKey(songId));
+      setDirty(false);
+      setNotice('Published — chart saved and marked reviewed');
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const exportTxt = () => {
+    if (!chart) return;
+    const txt = serializeUltClient({
+      meta: chart.meta, bpm, gapMs,
+      duet: chart.duet, duetP1: chart.duetP1, duetP2: chart.duetP2, phrases,
+    });
+    const blob = new Blob([txt], { type: 'text/plain' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${chart.meta.artist || song?.artist || 'song'} - ${chart.meta.title || song?.title || 'chart'}.txt`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  const importTxt = (file: File) => {
+    file.text().then(txt => {
+      const p = parseUltClient(txt);
+      if (!p) return;
+      if (p.bpm) setBpm(p.bpm);
+      if (p.gapMs != null) setGapMs(p.gapMs);
+      commit(p.phrases);
+      setNotice(`Imported ${p.phrases.length} phrases from TXT`);
+    });
+  };
+
+  // ---- canvas geometry --------------------------------------------------
+  const flat = useMemo(() => flatNotes(phrases), [phrases]);
+  const dur = Math.max(
+    peaksRef.current?.dur ?? 0,
+    audioRef.current?.duration ?? 0,
+    flat.length ? beatToSec(flat[flat.length - 1].start + flat[flat.length - 1].duration, bpm, gapMs) + 4 : 30,
+    30,
+  );
+  const pitchBounds = useMemo(() => {
+    if (!flat.length) return { lo: 6, hi: 30 };
+    let lo = Infinity, hi = -Infinity;
+    for (const n of flat) { lo = Math.min(lo, n.pitch); hi = Math.max(hi, n.pitch); }
+    lo = Math.floor(lo - 3); hi = Math.ceil(hi + 3);
+    if (hi - lo < 15) { const pad = Math.ceil((15 - (hi - lo)) / 2); lo -= pad; hi += pad; }
+    return { lo, hi };
+  }, [flat]);
+
+  const rollH = () => sizeRef.current.h - WAV_H - RULER_H;
+  const xOf = (sec: number) => GUTTER_W + (sec - scrollS) * pxSec;
+  const secAtX = (x: number) => scrollS + (x - GUTTER_W) / pxSec;
+  const yOf = (pitch: number) => WAV_H + RULER_H + ((pitchBounds.hi - pitch) / (pitchBounds.hi - pitchBounds.lo + 1)) * rollH();
+  const pitchAtY = (y: number) => pitchBounds.hi - ((y - WAV_H - RULER_H) / rollH()) * (pitchBounds.hi - pitchBounds.lo + 1);
+  const rowH = () => rollH() / (pitchBounds.hi - pitchBounds.lo + 1);
+
+  const noteRect = (n: FlatNote) => {
+    const x0 = xOf(beatToSec(n.start, bpm, gapMs));
+    const x1 = xOf(beatToSec(n.start + n.duration, bpm, gapMs));
+    const y = yOf(n.pitch + 1);
+    return { x: x0, y, w: Math.max(NOTE_MIN_PX, x1 - x0), h: rowH() };
+  };
+
+  // ---- drawing ----------------------------------------------------------
+  useEffect(() => {
+    const cv = canvasRef.current;
+    const wrap = wrapRef.current;
+    if (!cv || !wrap) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = wrap.clientWidth, h = wrap.clientHeight;
+    sizeRef.current = { w, h };
+    cv.width = w * dpr; cv.height = h * dpr;
+    cv.style.width = `${w}px`; cv.style.height = `${h}px`;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const cs = getComputedStyle(document.documentElement);
+    const accent = cs.getPropertyValue('--accent').trim() || '#5b8cff';
+    const accent2 = cs.getPropertyValue('--accent-2').trim() || '#a06bff';
+
+    // bg
+    ctx.fillStyle = '#0c0e13';
+    ctx.fillRect(0, 0, w, h);
+
+    // loop band (behind everything)
+    if (loopS) {
+      ctx.fillStyle = 'rgba(122,162,255,0.10)';
+      ctx.fillRect(xOf(loopS.a), 0, xOf(loopS.b) - xOf(loopS.a), h);
+    }
+
+    // waveform strip
+    ctx.save();
+    ctx.beginPath(); ctx.rect(GUTTER_W, 0, w - GUTTER_W, WAV_H); ctx.clip();
+    ctx.fillStyle = '#10131a';
+    ctx.fillRect(GUTTER_W, 0, w - GUTTER_W, WAV_H);
+    const pk = peaksRef.current;
+    if (pk) {
+      const midY = WAV_H / 2;
+      const draw = (arr: Float32Array, color: string, scale: number) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        const n = arr.length;
+        const x0 = Math.max(GUTTER_W, xOf(0));
+        const x1 = Math.min(w, xOf(pk.dur));
+        for (let x = Math.floor(x0); x < x1; x++) {
+          const t = secAtX(x + 0.5);
+          const i = Math.floor((t / pk.dur) * n);
+          if (i < 0 || i >= n) continue;
+          const a = arr[i] * scale;
+          ctx.moveTo(x, midY - a);
+          ctx.lineTo(x, midY + a);
+        }
+        ctx.stroke();
+      };
+      draw(pk.side, 'rgba(150,160,180,0.30)', WAV_H * 0.46);   // instrumental ghost
+      draw(pk.mid, 'rgba(130,170,255,0.85)', WAV_H * 0.46);    // vocal-ish centre
+    } else {
+      ctx.fillStyle = 'rgba(255,255,255,0.25)';
+      ctx.font = '11px system-ui';
+      ctx.fillText(song?.hasAudio ? 'Decoding waveform…' : 'No audio for this song', GUTTER_W + 10, WAV_H / 2);
+    }
+    ctx.restore();
+    ctx.fillStyle = '#1a1e28';
+    ctx.fillRect(0, WAV_H - 1, w, 1);
+
+    // ruler: ticks every ULT beat (4 units), bars every 16, time labels
+    ctx.save();
+    ctx.beginPath(); ctx.rect(GUTTER_W, WAV_H, w - GUTTER_W, RULER_H); ctx.clip();
+    ctx.fillStyle = '#12151d';
+    ctx.fillRect(GUTTER_W, WAV_H, w - GUTTER_W, RULER_H);
+    const beatU = 4;                 // one ULT beat = 4 units
+    const barU = 16;                 // one bar = 4 beats
+    const startBeat = Math.max(0, Math.floor(secToBeat(secAtX(GUTTER_W), bpm, gapMs)));
+    const endBeat = Math.ceil(secToBeat(secAtX(w), bpm, gapMs)) + barU;
+    ctx.font = '10px system-ui';
+    for (let u = startBeat - (startBeat % beatU); u <= endBeat; u += beatU) {
+      const x = xOf(beatToSec(u, bpm, gapMs));
+      if (x < GUTTER_W - 2) continue;
+      const isBar = u % barU === 0;
+      ctx.strokeStyle = isBar ? '#3a4152' : '#232838';
+      ctx.beginPath();
+      ctx.moveTo(x, WAV_H + (isBar ? 4 : 14));
+      ctx.lineTo(x, WAV_H + RULER_H);
+      ctx.stroke();
+      if (isBar) {
+        ctx.fillStyle = '#8891a6';
+        ctx.fillText(`${u / barU + 1}`, x + 3, WAV_H + 12);
+      }
+    }
+    for (let s = Math.floor(secAtX(GUTTER_W)); s <= secAtX(w); s++) {
+      if (s % 5 !== 0) continue;
+      const x = xOf(s);
+      ctx.fillStyle = '#5a6378';
+      ctx.fillText(fmtSec(s), x + 3, WAV_H + RULER_H - 4);
+    }
+    if (loopS) {
+      ctx.fillStyle = accent;
+      for (const [t, tag] of [[loopS.a, 'A'], [loopS.b, 'B']] as const) {
+        const x = xOf(t);
+        ctx.fillRect(x - 1, WAV_H, 2, RULER_H);
+        ctx.fillText(tag, x + 3, WAV_H + RULER_H - 4);
+      }
+    }
+    ctx.restore();
+
+    // roll rows
+    ctx.save();
+    ctx.beginPath(); ctx.rect(GUTTER_W, WAV_H + RULER_H, w - GUTTER_W, rollH()); ctx.clip();
+    for (let p = pitchBounds.lo; p <= pitchBounds.hi; p++) {
+      const midi = p + 48;
+      const pc = ((midi % 12) + 12) % 12;
+      const isBlack = [1, 3, 6, 8, 10].includes(pc);
+      const isC = pc === 0;
+      const y = yOf(p + 1);
+      ctx.fillStyle = isC ? 'rgba(120,140,190,0.10)' : isBlack ? 'rgba(0,0,0,0.28)' : 'rgba(255,255,255,0.015)';
+      ctx.fillRect(GUTTER_W, y, w - GUTTER_W, rowH());
+      ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+      ctx.beginPath(); ctx.moveTo(GUTTER_W, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+    // beat grid
+    for (let u = startBeat - (startBeat % beatU); u <= endBeat; u += beatU) {
+      const x = xOf(beatToSec(u, bpm, gapMs));
+      if (x < GUTTER_W - 2) continue;
+      ctx.strokeStyle = u % barU === 0 ? 'rgba(140,155,190,0.20)' : 'rgba(140,155,190,0.07)';
+      ctx.beginPath(); ctx.moveTo(x, WAV_H + RULER_H); ctx.lineTo(x, h); ctx.stroke();
+    }
+    // phrase separators
+    ctx.strokeStyle = 'rgba(255,190,90,0.16)';
+    ctx.setLineDash([4, 4]);
+    phrases.forEach((ph, pi) => {
+      if (!ph.notes.length) return;
+      const last = ph.notes[ph.notes.length - 1];
+      const next = phrases[pi + 1];
+      const b = next?.notes.length ? (last.start + last.duration + next.notes[0].start) / 2 : last.start + last.duration;
+      const x = xOf(beatToSec(b, bpm, gapMs));
+      ctx.beginPath(); ctx.moveTo(x, WAV_H + RULER_H); ctx.lineTo(x, h); ctx.stroke();
+    });
+    ctx.setLineDash([]);
+
+    // notes
+    for (const n of flat) {
+      const r = noteRect(n);
+      if (r.x + r.w < GUTTER_W || r.x > w) continue;
+      const conf = typeof n.confidence === 'number' ? n.confidence : 1;
+      const lowConf = conf < LOW_CONF;
+      const isSel = sel.has(refKey(n));
+      const base = n.type === '*' ? '#e8b23c' : n.type === 'F' ? '#37c49a' : n.part === 2 ? accent2 : accent;
+      ctx.globalAlpha = 0.55 + conf * 0.45;
+      ctx.fillStyle = base;
+      const rr = Math.min(4, r.h / 2 - 0.5);
+      ctx.beginPath();
+      ctx.roundRect(r.x, r.y + 1, r.w, r.h - 2, rr);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      if (lowConf || isSel) {
+        ctx.strokeStyle = isSel ? '#ffffff' : '#ff5d6e';
+        ctx.lineWidth = isSel ? 1.6 : 1.4;
+        ctx.stroke();
+      }
+      if (r.w > 22 && r.h > 10) {
+        ctx.fillStyle = 'rgba(10,12,18,0.9)';
+        ctx.font = `${Math.min(11, r.h - 4)}px system-ui`;
+        ctx.save();
+        ctx.beginPath(); ctx.rect(r.x + 2, r.y, r.w - 4, r.h); ctx.clip();
+        ctx.fillText(n.text.replace(/^~/, ''), r.x + 3, r.y + r.h - 3.5);
+        ctx.restore();
+      }
+    }
+
+    // marquee
+    const mq = marqueeRef.current;
+    if (mq) {
+      const x0 = xOf(beatToSec(Math.min(mq.aBeat, mq.bBeat), bpm, gapMs));
+      const x1 = xOf(beatToSec(Math.max(mq.aBeat, mq.bBeat), bpm, gapMs));
+      const y0 = yOf(Math.max(mq.aPitch, mq.bPitch) + 1);
+      const y1 = yOf(Math.min(mq.aPitch, mq.bPitch));
+      ctx.strokeStyle = accent;
+      ctx.fillStyle = 'rgba(122,162,255,0.12)';
+      ctx.setLineDash([4, 3]);
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      ctx.setLineDash([]);
+    }
+
+    // mic trail (preview-as-singer)
+    if (micOn) {
+      const now = playT;
+      for (const d of micTrailRef.current) {
+        const age = now - d.t;
+        if (age > 4 || age < -0.2) continue;
+        const x = xOf(d.t);
+        const y = yOf(d.midi + 0.5);
+        ctx.globalAlpha = Math.max(0, 1 - age / 4);
+        ctx.fillStyle = d.hit ? '#51d88a' : '#ffb347';
+        ctx.beginPath(); ctx.arc(x, y, 2.4, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+
+    // key gutter
+    ctx.fillStyle = '#141822';
+    ctx.fillRect(0, WAV_H + RULER_H, GUTTER_W, rollH());
+    ctx.strokeStyle = '#232838';
+    ctx.beginPath(); ctx.moveTo(GUTTER_W - 0.5, WAV_H + RULER_H); ctx.lineTo(GUTTER_W - 0.5, h); ctx.stroke();
+    for (let p = pitchBounds.lo; p <= pitchBounds.hi; p++) {
+      const midi = p + 48;
+      const pc = ((midi % 12) + 12) % 12;
+      if (pc !== 0) continue;
+      ctx.fillStyle = '#8891a6';
+      ctx.font = '10px system-ui';
+      ctx.fillText(pitchLabel(p), 8, yOf(p + 1) + rowH() / 2 + 3);
+    }
+    ctx.fillStyle = '#141822';
+    ctx.fillRect(0, WAV_H, GUTTER_W, RULER_H);
+    ctx.fillStyle = '#5a6378';
+    ctx.font = '10px system-ui';
+    ctx.fillText('beat', 8, WAV_H + RULER_H - 6);
+    ctx.fillStyle = '#141822';
+    ctx.fillRect(0, 0, GUTTER_W, WAV_H);
+    ctx.fillStyle = '#8891a6';
+    ctx.fillText('vocal', 8, 16);
+    ctx.fillStyle = '#5a6378';
+    ctx.fillText('ghost', 8, WAV_H - 8);
+
+    // playhead
+    const px = xOf(playT);
+    if (px >= GUTTER_W && px <= w) {
+      ctx.strokeStyle = '#ff5d6e';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
+      ctx.fillStyle = '#ff5d6e';
+      ctx.beginPath();
+      ctx.moveTo(px - 5, WAV_H + RULER_H); ctx.lineTo(px + 5, WAV_H + RULER_H); ctx.lineTo(px, WAV_H + RULER_H + 7);
+      ctx.closePath(); ctx.fill();
+    }
+  });
+
+  // redraw on state changes + resize observer
+  useEffect(() => {
+    const ro = new ResizeObserver(() => setFrame(f => f + 1));
+    if (wrapRef.current) ro.observe(wrapRef.current);
+    return () => ro.disconnect();
+  }, []);
+
+  // auto-follow playhead
+  useEffect(() => {
+    if (!playing) return;
+    const w = sizeRef.current.w;
+    if (xOf(playT) > w - 60) setScrollS(playT - (w - GUTTER_W - 60) / pxSec);
+    if (xOf(playT) < GUTTER_W) setScrollS(Math.max(0, playT - 1));
+  }, [playT, playing]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- pointer interactions ---------------------------------------------
+  const hitNote = (x: number, y: number): { n: FlatNote; edge: 'l' | 'r' | 'body' } | null => {
+    for (let i = flat.length - 1; i >= 0; i--) {
+      const n = flat[i];
+      const r = noteRect(n);
+      if (y < r.y || y > r.y + r.h || x < r.x - 4 || x > r.x + r.w + 4) continue;
+      if (x <= r.x + 5 && r.w > 10) return { n, edge: 'l' };
+      if (x >= r.x + r.w - 5 && r.w > 10) return { n, edge: 'r' };
+      if (x >= r.x && x <= r.x + r.w) return { n, edge: 'body' };
+    }
+    return null;
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const cv = canvasRef.current;
+    if (!cv) return;
+    cv.setPointerCapture(e.pointerId);
+    const rect = cv.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const beat = secToBeat(secAtX(x), bpm, gapMs);
+    const pitch = pitchAtY(y);
+
+    if (y < WAV_H + RULER_H && x >= GUTTER_W) {
+      scrubRef.current = { kind: e.shiftKey || y < WAV_H ? 'scrub' : 'loop', x0: x };
+      if (y < WAV_H) seek(secAtX(x));
+      return;
+    }
+
+    const hit = hitNote(x, y);
+    if (hit) {
+      const k = refKey(hit.n);
+      let refs = selRefs;
+      if (e.shiftKey || e.metaKey || e.ctrlKey) {
+        const ns = new Set(sel);
+        if (ns.has(k)) ns.delete(k); else ns.add(k);
+        setSel(ns);
+        refs = [...ns].map(kk => { const [p, n] = kk.split(':').map(Number); return { phrase: p, note: n }; });
+      } else if (!sel.has(k)) {
+        setSel(new Set([k]));
+        refs = [{ phrase: hit.n.phrase, note: hit.n.note }];
+      }
+      if (refs.length) {
+        dragRef.current = {
+          mode: hit.edge === 'body' ? 'move' : hit.edge,
+          refs,
+          orig: phrases,
+          startBeat: beat,
+          startPitch: Math.round(pitch),
+          moved: false,
+        };
+      }
+      return;
+    }
+
+    marqueeRef.current = { aBeat: beat, bBeat: beat, aPitch: pitch, bPitch: pitch };
+    if (!e.shiftKey) setSel(new Set());
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const cv = canvasRef.current;
+    if (!cv) return;
+    const rect = cv.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const beat = secToBeat(secAtX(x), bpm, gapMs);
+    const pitch = pitchAtY(y);
+
+    const sc = scrubRef.current;
+    if (sc) {
+      if (sc.kind === 'scrub') { seek(secAtX(x)); return; }
+      if (Math.abs(x - sc.x0) > 4) {
+        const a = secAtX(sc.x0), b = secAtX(x);
+        setLoopS({ a: Math.max(0, Math.min(a, b)), b: Math.max(a, b) });
+      }
+      return;
+    }
+
+    const drag = dragRef.current;
+    if (drag) {
+      const rawDb = beat - drag.startBeat;
+      const db = snap ? snapBeat(rawDb, snap) : rawDb;
+      if (!drag.moved && Math.abs(rawDb) < 0.2 && Math.abs(pitch - drag.startPitch) < 0.5) return;
+      drag.moved = true;
+      if (drag.mode === 'move') {
+        const dp = Math.round(pitch) - drag.startPitch;
+        setPhrases(moveNotes(drag.orig, drag.refs, db, dp));
+      } else if (drag.refs.length === 1) {
+        setPhrases(resizeNote(drag.orig, drag.refs[0], drag.mode === 'l' ? 'start' : 'end', db));
+      } else {
+        let out = drag.orig;
+        for (const r of drag.refs) out = resizeNote(out, r, drag.mode === 'l' ? 'start' : 'end', db);
+        setPhrases(out);
+      }
+      setFrame(f => f + 1);
+      return;
+    }
+
+    const mq = marqueeRef.current;
+    if (mq) {
+      mq.bBeat = beat;
+      mq.bPitch = pitch;
+      const lo = Math.min(mq.aBeat, mq.bBeat), hi = Math.max(mq.aBeat, mq.bBeat);
+      const plo = Math.min(mq.aPitch, mq.bPitch), phi = Math.max(mq.aPitch, mq.bPitch);
+      const ns = new Set(e.shiftKey ? sel : []);
+      for (const n of flat) {
+        if (n.start + n.duration > lo && n.start < hi && n.pitch >= plo - 0.5 && n.pitch <= phi + 0.5) {
+          ns.add(refKey(n));
+        }
+      }
+      setSel(ns);
+      setFrame(f => f + 1);
+    }
+  };
+
+  const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const cv = canvasRef.current;
+    const rect = cv?.getBoundingClientRect();
+    const x = rect ? e.clientX - rect.left : 0;
+    const sc = scrubRef.current;
+    if (sc) {
+      if (sc.kind === 'loop' && Math.abs(x - sc.x0) <= 4) {
+        seek(secAtX(x)); // plain click on ruler = scrub
+      }
+      scrubRef.current = null;
+    }
+    const drag = dragRef.current;
+    if (drag) {
+      dragRef.current = null;
+      if (drag.moved) commit(phrases, drag.orig);
+      return;
+    }
+    if (marqueeRef.current) {
+      marqueeRef.current = null;
+      setFrame(f => f + 1);
+    }
+  };
+
+  const onWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const cv = canvasRef.current;
+      const rect = cv?.getBoundingClientRect();
+      const x = rect ? e.clientX - rect.left : GUTTER_W;
+      const at = secAtX(x);
+      setPxSec(z => {
+        const nz = Math.max(16, Math.min(400, z * (e.deltaY < 0 ? 1.15 : 0.87)));
+        setScrollS(Math.max(0, at - (x - GUTTER_W) / nz));
+        return nz;
+      });
+      return;
+    }
+    const d = (Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX) / pxSec;
+    setScrollS(s => Math.max(0, Math.min(dur, s + d)));
+  };
+
+  // ---- keyboard -----------------------------------------------------------
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+      else if (e.key === 'Escape') { if (sel.size) setSel(new Set()); else onClose(); }
+      else if (mod && e.key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+      else if ((mod && e.key === 'y') || (mod && e.shiftKey && e.key === 'Z')) { e.preventDefault(); redo(); }
+      else if (mod && e.key === 'a') {
+        e.preventDefault();
+        setSel(new Set(flat.map(n => refKey(n))));
+      }
+      else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); doDelete(); }
+      else if (e.key === 's' && !mod) { doSplit(); }
+      else if (e.key === 'm' && !mod) { doMerge(); }
+      else if (e.key === 'l' && !mod) {
+        if (loopS) setLoopS(null);
+        else if (selRefs.length) {
+          const ns = selRefs.map(r => phrases[r.phrase].notes[r.note]);
+          const a = Math.min(...ns.map(n => beatToSec(n.start, bpm, gapMs)));
+          const b = Math.max(...ns.map(n => beatToSec(n.start + n.duration, bpm, gapMs)));
+          setLoopS({ a, b });
+        }
+      }
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        const dir = e.key === 'ArrowLeft' ? -1 : 1;
+        if (e.shiftKey) nudgeSel(dir * 10);
+        else if (sel.size) moveSel(dir * (snap || 1), 0);
+        else seek(playT + dir * 1);
+      }
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        shiftSel((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 12 : 1));
+      }
+      else if (e.key === '[') resizeSel(-1);
+      else if (e.key === ']') resizeSel(1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel]);
+
+  // cleanup mic/audio on unmount
+  useEffect(() => () => {
+    micRef.current?.stop();
+    audioRef.current?.pause();
+    audioCtxRef.current?.close().catch(() => {});
+  }, []);
+
+  const lowConfCount = flat.filter(n => typeof n.confidence === 'number' && n.confidence < LOW_CONF).length;
+
+  return (
+    <div className="studio-root">
+      <audio
+        ref={audioRef}
+        key={songId}
+        preload="auto"
+        src={song?.hasAudio ? mediaUrl(songId, 'audio') : undefined}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+        onLoadedMetadata={() => setFrame(f => f + 1)}
+      />
+      <header className="studio-head">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Back">
+          <i className="bi bi-arrow-left" />
+        </button>
+        <div className="studio-title">
+          <strong>UQ Studio</strong>
+          <span className="muted small">
+            {song ? `${song.artist} — ${song.title}` : 'Loading…'}
+            {bpm ? ` · ${bpm} bpm` : ''}{keyInfo ? ` · ${keyInfo.label}` : ''}
+          </span>
+        </div>
+        {notice && <span className="studio-notice">{notice}</span>}
+        {dirty && !notice && <span className="studio-dirty">unsaved changes</span>}
+        <div className="studio-head-actions">
+          <label className="btn small ghost studio-import">
+            <i className="bi bi-box-arrow-in-down" /> Import TXT
+            <input type="file" accept=".txt,.ult" hidden onChange={e => { const f = e.target.files?.[0]; if (f) importTxt(f); e.target.value = ''; }} />
+          </label>
+          <button type="button" className="btn small ghost" onClick={exportTxt}><i className="bi bi-box-arrow-up" /> Export TXT</button>
+          <button type="button" className="btn small primary" disabled={publishing || !dirty} onClick={() => void publish()}>
+            {publishing ? <span className="spinner" /> : <i className="bi bi-cloud-arrow-up" />} Publish
+          </button>
+        </div>
+      </header>
+
+      {draftOffer && (
+        <div className="studio-banner">
+          <span>Unsaved draft from {new Date(draftOffer.at).toLocaleString()}</span>
+          <button type="button" className="btn small primary" onClick={() => {
+            setPhrases(draftOffer.phrases);
+            setBpm(draftOffer.bpm); setGapMs(draftOffer.gapMs);
+            setDraftOffer(null); setDirty(true);
+          }}>Restore draft</button>
+          <button type="button" className="btn small ghost" onClick={() => {
+            localStorage.removeItem(draftKey(songId)); setDraftOffer(null);
+          }}>Discard</button>
+        </div>
+      )}
+
+      {err && <div className="studio-banner error"><i className="bi bi-exclamation-triangle" /> {err}</div>}
+
+      <div className="studio-tools">
+        <button type="button" className="icon-btn" onClick={togglePlay} disabled={!song?.hasAudio} aria-label="Play/pause">
+          <i className={`bi ${playing ? 'bi-pause-fill' : 'bi-play-fill'}`} />
+        </button>
+        <span className="studio-time mono">{fmtSec(playT)} <span className="muted">/ {fmtSec(dur)}</span></span>
+        <span className="studio-sep" />
+        <label className="studio-snap">Snap
+          <select value={snap} onChange={e => setSnap(Number(e.target.value) as SnapUnits)}>
+            {SNAP_CHOICES.map(c => <option key={c.div} value={c.div}>{c.label}</option>)}
+          </select>
+        </label>
+        <button type="button" className="btn small" onClick={doSplit} title="Split note at playhead (S)"><i className="bi bi-scissors" /> Split</button>
+        <button type="button" className="btn small" onClick={doMerge} disabled={sel.size < 2} title="Merge selected notes (M)"><i className="bi bi-union" /> Merge</button>
+        <button type="button" className="btn small danger" onClick={doDelete} disabled={!sel.size} title="Delete selected (Del)"><i className="bi bi-trash" /></button>
+        <span className="studio-sep" />
+        <button type="button" className="btn small" onClick={() => shiftSel(-1)} disabled={!sel.size} title="Down a semitone (↓)">−♯</button>
+        <button type="button" className="btn small" onClick={() => shiftSel(1)} disabled={!sel.size} title="Up a semitone (↑)">+♯</button>
+        <button type="button" className="btn small" onClick={() => nudgeSel(-10)} disabled={!sel.size} title="Nudge −10ms (⇧←)">‹10ms</button>
+        <button type="button" className="btn small" onClick={() => nudgeSel(10)} disabled={!sel.size} title="Nudge +10ms (⇧→)">10ms›</button>
+        <button type="button" className="btn small" onClick={doQuantize} disabled={!sel.size || !keyInfo} title={keyInfo ? `Snap pitches to ${keyInfo.label}` : 'Detect key first'}>
+          <i className="bi bi-magic" /> {keyInfo ? keyInfo.label : 'Quantize'}
+        </button>
+        <span className="studio-sep" />
+        <button type="button" className={`btn small ${loopS ? 'primary' : ''}`} onClick={() => setLoopS(l => l ? null : { a: playT, b: playT + 4 })} title="Loop region — drag the ruler to set, L toggles">
+          <i className="bi bi-repeat" /> {loopS ? `${fmtSec(loopS.a)}–${fmtSec(loopS.b)}` : 'Loop'}
+        </button>
+        <button type="button" className={`btn small ${metro ? 'primary' : ''}`} onClick={() => setMetro(m => !m)} title="Metronome">
+          <i className="bi bi-stopwatch" />
+        </button>
+        <button type="button" className={`btn small ${micOn ? 'primary' : ''}`} onClick={() => setMicOn(m => !m)} title="Preview as singer — live pitch over the chart">
+          <i className="bi bi-mic" /> Preview
+        </button>
+        {micAcc && micAcc.total > 10 && (
+          <span className="studio-acc" title="Notes hit within a semitone">
+            {Math.round((micAcc.hit / micAcc.total) * 100)}% in tune
+          </span>
+        )}
+        <span className="studio-sep" />
+        <button type="button" className="icon-btn" onClick={undo} disabled={!past.length} title="Undo (Ctrl+Z)"><i className="bi bi-arrow-counterclockwise" /></button>
+        <button type="button" className="icon-btn" onClick={redo} disabled={!future.length} title="Redo (Ctrl+Y)"><i className="bi bi-arrow-clockwise" /></button>
+        <span className="studio-sep" />
+        <button type="button" className="icon-btn" onClick={() => setPxSec(z => Math.max(16, z / 1.3))} title="Zoom out"><i className="bi bi-zoom-out" /></button>
+        <button type="button" className="icon-btn" onClick={() => setPxSec(z => Math.min(400, z * 1.3))} title="Zoom in"><i className="bi bi-zoom-in" /></button>
+      </div>
+
+      <div className="studio-main" ref={wrapRef}>
+        <canvas
+          ref={canvasRef}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onWheel={onWheel}
+        />
+      </div>
+
+      <footer className="studio-foot">
+        <span className="muted small">
+          space play · drag move · edges resize · ⇧click multi-select · S split · M merge · Del · ↑↓ semitone · ⇧←→ 10ms · [ ] length · L loop · ⌘Z undo
+        </span>
+        <span className="muted small">
+          {sel.size ? `${sel.size} selected · ` : ''}{flat.length} notes
+          {lowConfCount > 0 && <> · <span className="studio-lowconf">{lowConfCount} low-confidence</span></>}
+        </span>
+      </footer>
+    </div>
+  );
+}

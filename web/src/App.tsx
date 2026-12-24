@@ -5,6 +5,8 @@ import { io } from 'socket.io-client';
 import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerCareer, type CareerBadge, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type SongHealthReport, type SongIssueId, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters, type RelayStatus } from './api';
 import { ImportWizard } from './ImportWizard';
 import { SongEditorModal } from './SongEditorModal';
+import { StudioPage } from './StudioPage';
+import { StudioSongPicker } from './StudioSongPicker';
 import { StageTV } from './StageTV';
 import { StagePhone } from './StagePhone';
 import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
@@ -242,6 +244,10 @@ export default function App() {
   const [showJumbo, setShowJumbo] = useState(() => location.hash === '#jumbo');
   const [showStage, setShowStage] = useState(() => location.hash === '#stage');
   const [showPlay, setShowPlay] = useState(() => /^#play\b/.test(location.hash));
+  const [studioId, setStudioId] = useState<string | null>(() => {
+    const m = /^#studio\/(.+)$/.exec(location.hash);
+    return m ? decodeURIComponent(m[1]) : null;
+  });
   const [stageLive, setStageLive] = useState<StageState | null>(null);
   const [showMic] = useState(() => location.hash === '#mic');
   const [showNowPlaying, setShowNowPlaying] = useState(false);
@@ -256,6 +262,8 @@ export default function App() {
       setShowJumbo(location.hash === '#jumbo');
       setShowStage(location.hash === '#stage');
       setShowPlay(/^#play\b/.test(location.hash));
+      const sm = /^#studio\/(.+)$/.exec(location.hash);
+      setStudioId(sm ? decodeURIComponent(sm[1]) : null);
     };
     window.addEventListener('hashchange', syncHash);
     return () => window.removeEventListener('hashchange', syncHash);
@@ -1442,6 +1450,15 @@ export default function App() {
         />
       )}
       {showMic && <MicPage />}
+      {studioId && (
+        <StudioPage
+          songId={studioId}
+          onClose={() => {
+            setStudioId(null);
+            if (/^#studio\//.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+          }}
+        />
+      )}
       {showWelcome && (
         <WelcomeModal
           onJoined={p => { setActivePlayer(p); setName(p.name); setShowWelcome(false); }}
@@ -2676,7 +2693,7 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
   labs: Labs; onLabs: (v: Labs) => void; onOpenJumbo: () => void;
   onLibraryChanged?: () => void;
 }) {
-  type SettingsPage = 'general' | 'stage' | 'party' | 'integrations' | 'usdx' | 'labs' | 'library' | 'a11y' | 'updates';
+  type SettingsPage = 'general' | 'stage' | 'studio' | 'party' | 'integrations' | 'usdx' | 'labs' | 'library' | 'a11y' | 'updates';
   type LabId = 'ai' | 'jumbotron' | 'reactions' | 'photos' | 'remote' | 'mic' | 'suggester' | 'cleanup' | 'recap' | 'roulette' | 'teams' | 'sharecard' | 'predict' | 'autoplay';
   type LabCat = 'all' | 'display' | 'party' | 'controls' | 'ai';
 
@@ -2902,6 +2919,7 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
   const navItems: { id: SettingsPage; icon: string; label: string; sub: string; badge?: string; hidden?: boolean }[] = [
     { id: 'general', icon: 'bi-sliders', label: 'General', sub: 'Theme, accent, playback & alerts' },
     { id: 'stage', icon: 'bi-tv', label: 'UQ Stage', sub: 'Narrator, voting, mic monitor & TV window' },
+    { id: 'studio', icon: 'bi-soundwave', label: 'UQ Studio', sub: 'Piano-roll chart editor & key tools' },
     { id: 'party', icon: 'bi-shield-check', label: 'Host & Queue', sub: 'Host PIN, approvals, queue & USDX bridge', badge: isHost ? 'Host' : undefined },
     { id: 'integrations', icon: 'bi-puzzle', label: 'Store & Integrations', sub: 'USDB login, MusicBrainz, covers & tabs', badge: settings?.usdbUser ? 'USDB' : undefined },
     { id: 'usdx', icon: 'bi-controller', label: 'USDX Remote', sub: 'Volume, pause, deck & room code', hidden: !(labs.enabled && labs.remote) },
@@ -3802,6 +3820,21 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
                   <p className="muted small">Configure Tony Treble (narrator), game mode voting, stage mic monitoring and TV launch.</p>
                 </div>
                 <SettingsStagePanel />
+              </div>
+            )}
+
+            {page === 'studio' && (
+              <div className="settings-section">
+                <div className="settings-page-head">
+                  <h2>UQ Studio</h2>
+                  <p className="muted small">Advanced piano-roll chart editing — drag notes, split &amp; merge syllables, quantize to the detected key, preview with your mic, then publish.</p>
+                </div>
+                <div className="settings-card">
+                  <StudioSongPicker songs={songs ?? []} onPick={id => {
+                    location.hash = `#studio/${encodeURIComponent(id)}`;
+                    onClose();
+                  }} />
+                </div>
               </div>
             )}
 
