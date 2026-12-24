@@ -519,7 +519,6 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
     setModeOpts,
     setName,
     setPlayFormat,
-    setSongTrackMode,
     setProfileName,
     setQuery,
     setQueueDrag,
@@ -547,7 +546,6 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
     setSinger2Id,
     smartListId,
     songs,
-    songTrackMode,
     sortBy,
     stage,
     startPhoneMic,
@@ -2030,23 +2028,8 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                       </label>
                     )}
                   </div>
-                  <div className="stage-format-toggle compact" role="group" aria-label="Vocal track">
-                    {([
-                      ['original', 'bi-mic-fill', 'Original'],
-                      ['instrumental', 'bi-mic-mute-fill', 'Instrumental'],
-                      ['guide', 'bi-mic', 'Guide'],
-                    ] as const).map(([m, icon, label]) => (
-                      <button
-                        key={m}
-                        type="button"
-                        className={(songTrackMode ?? stage.settings.trackMode) === m ? 'active' : ''}
-                        title={m === 'instrumental' ? 'Vocal reduce (rough)' : m === 'guide' ? 'Quiet vocal under the mix' : 'Full vocals'}
-                        onClick={() => setSongTrackMode(m)}
-                      >
-                        <i className={`bi ${icon}`} /> {label}
-                      </button>
-                    ))}
-                  </div>
+                  {/* Vocal-track choice lives in host settings (stage.settings.trackMode)
+                      — the launch sheet stays compact for small screens. */}
                 </>
               )}
               <button
