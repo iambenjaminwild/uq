@@ -12,6 +12,7 @@
 
 import type {
   StageState,
+  StagePhase,
   StagePlayer,
   StageTriviaQuestion,
   StageResultEntry,
@@ -173,6 +174,7 @@ interface UqLiveRoom {
   startTrivia(questions: StageTriviaQuestion[], secondsPerQuestion?: number): StageState;
   startMedley(songIds: string[], sliceSec?: number, songRecord?: StageSongRecordHint | null): StageState;
   endMiniGame(): StageState;
+  setPhase(phase: StagePhase): StageState;
 }
 
 export interface UqLiveDeps {
@@ -948,11 +950,12 @@ export class UqLiveDirector {
     this.state.scene = 'ended';
     this.state.active = false;
     this.room.state.uqLive = null;
-    this.room.state.phase = 'mode-select';
     this.room.state.mode = 'karaoke';
     this.room.state.activeMiniGame = null;
-    // Computer contestants only exist for the show — they don't linger in the lobby
-    this.room.state.players = this.room.state.players.filter(p => !p.id.startsWith('bot-'));
+    // Route through setPhase so the usual reset happens too — countdown,
+    // playingSongId, paused and battle/mode-vote timers all get cleared,
+    // and a mode vote opens when the room has voting enabled
+    this.room.setPhase('mode-select');
     this.room.emit();
   }
 
