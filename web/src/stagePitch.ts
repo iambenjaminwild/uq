@@ -146,12 +146,24 @@ export async function listAudioInputs(): Promise<AudioInputInfo[]> {
   if (!navigator.mediaDevices?.enumerateDevices) return [];
   try {
     const devs = await navigator.mediaDevices.enumerateDevices();
+    // Two identical USB mics report the same label — suffix repeats so the
+    // picker can tell them apart ("Logitech Mic" / "Logitech Mic (2)").
+    const seen = new Map<string, number>();
+    const total = new Map<string, number>();
+    for (const d of devs) {
+      if (d.kind !== 'audioinput') continue;
+      const l = d.label || 'Microphone';
+      total.set(l, (total.get(l) ?? 0) + 1);
+    }
     return devs
       .filter(d => d.kind === 'audioinput')
-      .map((d, i) => ({
-        deviceId: d.deviceId,
-        label: d.label || `Microphone ${i + 1}`,
-      }));
+      .map((d, i) => {
+        let label = d.label || `Microphone ${i + 1}`;
+        const n = (seen.get(label) ?? 0) + 1;
+        seen.set(label, n);
+        if ((total.get(d.label || 'Microphone') ?? 0) > 1) label = `${label} (${n})`;
+        return { deviceId: d.deviceId, label };
+      });
   } catch {
     return [];
   }

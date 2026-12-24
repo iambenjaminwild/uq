@@ -139,6 +139,79 @@ const PhoneSongRow = memo(function PhoneSongRow({ song, active, onMirror, onQueu
   );
 });
 
+/* Host player-management row — rename, kick, seat moves. Local state keeps the
+ * inline name editor + the two-tap kick confirm off the big screen's props. */
+const SeatRow = memo(function SeatRow({ id, avatar, name, vip, aud, isSelf, canStepUp, onRole, onError }: {
+  id: string;
+  avatar: string;
+  name: string;
+  vip?: boolean;
+  aud?: boolean;
+  isSelf?: boolean;
+  canStepUp?: boolean;
+  onRole: (role: 'player' | 'audience') => void;
+  onError: (msg: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(name);
+  const [armKick, setArmKick] = useState(false);
+  const save = async () => {
+    const n = draft.trim().slice(0, 24);
+    setEditing(false);
+    if (!n || n === name) return;
+    try { await api.stagePlayer(id, { name: n }); } catch (e) { onError((e as Error).message); }
+  };
+  return (
+    <div className="stage-seat-row">
+      {editing ? (
+        <span className="stage-seat-rename">
+          <input
+            type="text"
+            value={draft}
+            maxLength={24}
+            autoFocus
+            onChange={e => setDraft(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') setEditing(false); }}
+          />
+          <button type="button" className="icon-btn" title="Save name" onClick={() => void save()}><i className="bi bi-check-lg" /></button>
+          <button type="button" className="icon-btn" title="Cancel" onClick={() => { setEditing(false); setDraft(name); }}><i className="bi bi-x-lg" /></button>
+        </span>
+      ) : (
+        <span>{avatar || '🎤'} <strong>{name}</strong>{isSelf ? ' (you)' : ''}{vip ? ' 👑' : ''}{aud ? <em className="muted small"> Audience</em> : null}</span>
+      )}
+      <span className="stage-seat-actions">
+        <button type="button" className="icon-btn" title="Rename" onClick={() => { setDraft(name); setEditing(true); }}>
+          <i className="bi bi-pencil" />
+        </button>
+        {!isSelf && (
+          <button
+            type="button"
+            className={`icon-btn${armKick ? ' danger' : ''}`}
+            title={armKick ? 'Tap again to remove' : 'Remove from room'}
+            onClick={() => {
+              if (!armKick) { setArmKick(true); window.setTimeout(() => setArmKick(false), 3000); return; }
+              setArmKick(false);
+              void api.stageLeave(id).catch(e => onError((e as Error).message));
+            }}
+          >
+            <i className={`bi ${armKick ? 'bi-person-x-fill' : 'bi-person-x'}`} />
+          </button>
+        )}
+        {!isSelf && (
+          <button
+            type="button"
+            className={`btn small${aud ? ' primary' : ''}`}
+            disabled={aud ? !canStepUp : false}
+            onClick={() => onRole(aud ? 'player' : 'audience')}
+          >
+            {aud ? (canStepUp ? 'Step Up →' : 'Full') : 'Move to Audience'}
+          </button>
+        )}
+      </span>
+    </div>
+  );
+});
+
 /* Mic-powered HUD pieces — each subscribes to the ~60 Hz mic reading store so
  * the audio loop repaints only these tiny trees, not the whole screen. */
 const MicMeterRow = memo(function MicMeterRow({ onStop }: { onStop: () => void }) {
@@ -322,6 +395,9 @@ export interface PhoneCtx {
   pickSetupMic: (m: StageMicMode) => void;
   doJoin: () => Promise<void>;
   canPhoneMic: boolean;
+  phoneMicDevices: { deviceId: string; label: string }[];
+  phoneMicDeviceId: string;
+  setPhoneMicDeviceId: React.Dispatch<React.SetStateAction<string>>;
   setMicMode: React.Dispatch<React.SetStateAction<StageMicMode>>;
   setModeOpts: React.Dispatch<React.SetStateAction<ModeOptionsTab | null>>;
 
@@ -361,8 +437,8 @@ export interface PhoneCtx {
   firstPlayableQueued: QueueItem | null;
   queuedNotice: string;
   setQueuedNotice: React.Dispatch<React.SetStateAction<string>>;
-  playFormat: 'solo' | 'duet';
-  setPlayFormat: React.Dispatch<React.SetStateAction<'solo' | 'duet'>>;
+  playFormat: 'solo' | 'duet' | 'all';
+  setPlayFormat: React.Dispatch<React.SetStateAction<'solo' | 'duet' | 'all'>>;
   songTrackMode: StageTrackMode | null;
   setSongTrackMode: React.Dispatch<React.SetStateAction<StageTrackMode | null>>;
   singerPool: StagePlayer[];
@@ -373,7 +449,7 @@ export interface PhoneCtx {
   isVersusMode: boolean;
   isVip: boolean;
   activeTournamentMatch: StageTournamentMatch | null;
-  addToUqQueue: (song: Song) => Promise<void>;
+  addToUqQueue: (song: Song, singer?: string, partner?: string) => Promise<void>;
   launchSelectedSong: (songOverride?: SelectSong, formatOverride?: 'solo' | 'duet') => void;
   launchQueuedItem: (item: QueueItem) => Promise<void>;
   playQueueButton: (cls?: string) => React.ReactNode;
@@ -443,7 +519,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
     browseTab,
     busy,
     camRef,
-    canPhoneMic,
+    canPhoneMic, phoneMicDevices, phoneMicDeviceId, setPhoneMicDeviceId,
     cheerReact,
     cheerShakeOn,
     clapCharge,
@@ -702,7 +778,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
             >
               <i className="bi bi-phone-fill" />
               <strong>Phone Mic</strong>
-              <small>{canPhoneMic ? 'Sing right into this phone' : 'Needs a secure link — pick USB Mic'}</small>
+              <small>{canPhoneMic ? 'Sing right into this phone' : 'Blocked on http:// — pick USB Mic'}</small>
             </button>
             <button
               type="button"
@@ -761,8 +837,10 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
 
           {me.micMode === 'phone' && !canPhoneMic && (
             <div className="notice" style={{ textAlign: 'center' }}>
-              📶 Phone mics need a secure (https) link. Choose <strong>USB Mic</strong> to sing into a mic
-              on the TV, or <strong>Audience</strong> to vote &amp; cheer.
+              🔒 Your browser blocks phone mics on plain <strong>http://</strong> links — it&apos;s not a
+              permission you can allow. If the TV shows an <strong>https://</strong> join link, leave and
+              rejoin through that. Otherwise choose <strong>USB Mic</strong> to sing into a mic on the TV,
+              or <strong>Audience</strong> to vote &amp; cheer.
             </div>
           )}
           {me.micMode === 'phone' && canPhoneMic && (
@@ -929,38 +1007,52 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                   </>
                 )}
 
-                {isVip && (audienceMembers.length > 0 || activePlayers.length > 1) && (
+                {isVip && stage.players.length > 0 && (
                   <div className="settings-card">
                     <h4 className="settings-card-title">
-                      👑 Room Seats ({activePlayers.length}/{maxP} Players{audienceMembers.length > 0 ? ` · ${audienceMembers.length} Audience` : ''})
+                      👑 Room Players ({activePlayers.length}/{maxP} Players{audienceMembers.length > 0 ? ` · ${audienceMembers.length} Audience` : ''})
                     </h4>
                     <div className="stage-seat-list">
                       {activePlayers.map(p => (
-                        <div key={p.id} className="stage-seat-row">
-                          <span>{p.avatar || '🎤'} <strong>{p.name}</strong>{p.vip ? ' 👑' : ''}</span>
-                          <button
-                            type="button"
-                            className="btn small"
-                            onClick={() => void changeRole(p.id, 'audience')}
-                          >
-                            Move to Audience
-                          </button>
-                        </div>
+                        <SeatRow
+                          key={p.id}
+                          id={p.id}
+                          avatar={p.avatar || '🎤'}
+                          name={p.name}
+                          vip={p.vip}
+                          isSelf={p.id === me.id}
+                          onRole={role => void changeRole(p.id, role)}
+                          onError={setSeatErr}
+                        />
                       ))}
                       {audienceMembers.map(a => (
-                        <div key={a.id} className="stage-seat-row aud">
-                          <span>👀 <strong>{a.name}</strong> <em className="muted small">Audience</em></span>
-                          <button
-                            type="button"
-                            className="btn small primary"
-                            disabled={!hasOpenSeat}
-                            onClick={() => void changeRole(a.id, 'player')}
-                          >
-                            {hasOpenSeat ? 'Step Up →' : 'Full'}
-                          </button>
-                        </div>
+                        <SeatRow
+                          key={a.id}
+                          id={a.id}
+                          avatar={a.avatar || '👀'}
+                          name={a.name}
+                          vip={a.vip}
+                          aud
+                          isSelf={a.id === me.id}
+                          canStepUp={hasOpenSeat}
+                          onRole={role => void changeRole(a.id, role)}
+                          onError={setSeatErr}
+                        />
                       ))}
                     </div>
+                    {(() => {
+                      const tvCount = stage.players.filter(p => p.id.startsWith('tv-p')).length;
+                      return tvCount < 4 ? (
+                        <button
+                          type="button"
+                          className="btn small"
+                          style={{ marginTop: 8, width: '100%', justifyContent: 'center' }}
+                          onClick={() => void api.stageEnsureSingers({ mics: tvCount + 1 })}
+                        >
+                          <i className="bi bi-plus-lg" /> Add a TV Mic player ({tvCount}/4)
+                        </button>
+                      ) : null;
+                    })()}
                   </div>
                 )}
               </>
@@ -998,7 +1090,13 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
               ))}
             </div>
 
-            {me.micMode === 'phone' && (
+            {me.micMode === 'phone' && !canPhoneMic && (
+              <div className="notice" style={{ marginTop: 10, textAlign: 'center' }}>
+                🔒 Browsers block phone mics on plain <strong>http://</strong> links — if the TV shows an
+                <strong> https://</strong> join link, rejoin through it. Otherwise pick a <strong>TV Mic</strong> above.
+              </div>
+            )}
+            {me.micMode === 'phone' && canPhoneMic && (
               <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {!micTestOn ? (
                   <button type="button" className="btn small" onClick={() => void startPhoneMic(false)}>
@@ -1767,6 +1865,15 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                               <i className="bi bi-mic-fill" /> Sing
                             </button>
                           )}
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Remove from queue"
+                            aria-label={`Remove ${song?.title ?? 'song'} from queue`}
+                            onClick={() => void api.queueRemove(q.songId).catch(() => {})}
+                          >
+                            <i className="bi bi-x-lg" />
+                          </button>
                         </div>
                       );
                     });
@@ -1898,6 +2005,11 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                   </div>
                 )}
 
+              </div>
+
+              <div className="stage-phone-song-list">
+                {/* Info rows live inside the scroll area — pinning them in the
+                    header starved the song list on small screens */}
                 {(filter === 'solos' || filter === 'video') && (
                   <div className="stage-phone-count-row muted small">
                     <span><i className="bi bi-phone" /> {filter === 'solos' ? 'Solo' : 'Video'} filter applies on your phone only — the TV still shows all songs</span>
@@ -1924,9 +2036,6 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                     </button>
                   )}
                 </div>
-              </div>
-
-              <div className="stage-phone-song-list">
                 {playableSongs.length === 0 ? (
                   <div className="notice" style={{ textAlign: 'center', marginTop: 12 }}>
                     No songs match those filters.
@@ -1990,7 +2099,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
             <div className="stage-phone-launch-bar">
               {!activeTournamentMatch && (
                 <>
-                  {stage.players.length > 1 && stage.mode !== 'karaoke' && (
+                  {stage.players.length > 1 && (stage.mode !== 'karaoke' || stage.players.filter(p => p.role !== 'audience' && p.micMode !== 'none').length > 2) && (
                     <div className="stage-format-toggle compact" role="group" aria-label="Solo or Duet">
                       <button
                         type="button"
@@ -1999,39 +2108,73 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                       >
                         <i className="bi bi-person-fill" /> Solo
                       </button>
-                      <button
-                        type="button"
-                        className={playFormat === 'duet' ? 'active' : ''}
-                        onClick={() => setPlayFormat('duet')}
-                      >
-                        {isVersusMode
-                          ? <><i className="bi bi-lightning-charge-fill" /> 1v1 Head-to-Head</>
-                          : <><i className="bi bi-people-fill" /> {focusedSong.duetAvailable ? 'Duet (P1/P2)' : '2 Players'}</>}
-                      </button>
+                      {stage.mode !== 'karaoke' && (
+                        <button
+                          type="button"
+                          className={playFormat === 'duet' ? 'active' : ''}
+                          onClick={() => setPlayFormat('duet')}
+                        >
+                          {isVersusMode
+                            ? <><i className="bi bi-lightning-charge-fill" /> 1v1 Head-to-Head</>
+                            : <><i className="bi bi-people-fill" /> {focusedSong.duetAvailable ? 'Duet (P1/P2)' : '2 Players'}</>}
+                        </button>
+                      )}
+                      {stage.players.filter(p => p.role !== 'audience' && p.micMode !== 'none').length > 2 && (
+                        <button
+                          type="button"
+                          className={playFormat === 'all' ? 'active' : ''}
+                          onClick={() => setPlayFormat('all')}
+                        >
+                          <i className="bi bi-people" /> Everyone
+                        </button>
+                      )}
                     </div>
                   )}
                   <div className="stage-phone-launch-singers">
-                    <label>
-                      <span>{playFormat === 'duet' && stage.players.length > 1 ? (isVersusMode ? 'Player 1' : 'Singer 1 (P1)') : 'Singer'}</span>
-                      <select value={singer1Id} onChange={e => setSinger1Id(e.target.value)}>
-                        {singerPool.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                      </select>
-                    </label>
-                    {playFormat === 'duet' && stage.players.length > 1 && (
-                      <label>
-                        <span>{isVersusMode ? 'Player 2 (VS)' : 'Singer 2 (P2)'}</span>
-                        <select value={singer2Id} onChange={e => setSinger2Id(e.target.value)}>
-                          {singerPool.filter(p => p.id !== singer1Id).map(p => (
-                            <option key={p.id} value={p.id}>{p.name}</option>
-                          ))}
-                        </select>
-                      </label>
+                    {playFormat === 'all' ? (
+                      <span className="muted small">
+                        🎤 All {Math.min(4, stage.players.filter(p => p.role !== 'audience' && p.micMode !== 'none').length)} mic'd players sing at once
+                      </span>
+                    ) : (
+                      <>
+                        <label>
+                          <span>{playFormat === 'duet' && stage.players.length > 1 ? (isVersusMode ? 'Player 1' : 'Singer 1 (P1)') : 'Singer'}</span>
+                          <select value={singer1Id} onChange={e => setSinger1Id(e.target.value)}>
+                            {singerPool.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                          </select>
+                        </label>
+                        {playFormat === 'duet' && stage.players.length > 1 && (
+                          <label>
+                            <span>{isVersusMode ? 'Player 2 (VS)' : 'Singer 2 (P2)'}</span>
+                            <select value={singer2Id} onChange={e => setSinger2Id(e.target.value)}>
+                              {singerPool.filter(p => p.id !== singer1Id).map(p => (
+                                <option key={p.id} value={p.id}>{p.name}</option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                      </>
                     )}
                   </div>
                   {/* Vocal-track choice lives in host settings (stage.settings.trackMode)
                       — the launch sheet stays compact for small screens. */}
                 </>
               )}
+              <button
+                type="button"
+                className="btn"
+                style={{ width: '100%', justifyContent: 'center' }}
+                onClick={() => {
+                  // Queue "for" the picked singer(s) so auto-play-next seats the right people
+                  const s1 = stage.players.find(p => p.id === singer1Id) ?? me;
+                  const s2 = playFormat === 'duet' && stage.players.length > 1
+                    ? stage.players.find(p => p.id === singer2Id && p.id !== s1?.id) ?? null
+                    : null;
+                  void addToUqQueue(focusedSong, s1?.name, s2?.name);
+                }}
+              >
+                <i className="bi bi-list-ol" /> Queue it{playFormat === 'duet' && stage.players.length > 1 ? ' as duet' : ''}
+              </button>
               <button
                 type="button"
                 className="stage-big-btn"
@@ -2041,9 +2184,11 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                 <i className="bi bi-mic-fill" />{' '}
                 {activeTournamentMatch
                   ? `Duel on “${focusedSong.selectTitle}”!`
-                  : playFormat === 'duet' && stage.players.length > 1
-                    ? `${isVersusMode ? 'Start 1v1' : focusedSong.duetAvailable ? 'Sing Duet' : 'Sing Together'}: “${focusedSong.selectTitle}”`
-                    : `Sing Solo: “${focusedSong.selectTitle}”`}
+                  : playFormat === 'all'
+                    ? `Everyone Sings: “${focusedSong.selectTitle}”`
+                    : playFormat === 'duet' && stage.players.length > 1
+                      ? `${isVersusMode ? 'Start 1v1' : focusedSong.duetAvailable ? 'Sing Duet' : 'Sing Together'}: “${focusedSong.selectTitle}”`
+                      : `Sing Solo: “${focusedSong.selectTitle}”`}
               </button>
             </div>
           )}
@@ -2083,6 +2228,30 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
             <VoxHero phoneSinger={amSingingWithPhone} micMuted={micMuted} myId={myId} fireToast={fireToast} />
           )}
 
+          {!amSinging && stage.activeSingers.length < 4 && (
+            <button
+              type="button"
+              className="stage-big-btn"
+              style={{ width: '100%', justifyContent: 'center' }}
+              onClick={async () => {
+                // Joined with "Audience"/no-mic picked? Switch to a real mic first so the stage can hear them.
+                if (me.micMode === 'none') {
+                  const m = canPhoneMic ? 'phone' : 'tv-1';
+                  setMicMode(m);
+                  stageIdSet('uq-stage-micmode', m);
+                  try { await api.stagePlayer(me.id, { micMode: m }); } catch { /* keep going */ }
+                }
+                try { await api.stageAddSinger(me.id); }
+                catch (e) { setSeatErr((e as Error).message); }
+              }}
+            >
+              <i className="bi bi-mic-fill" /> Jump in — sing this song too!
+            </button>
+          )}
+          {seatErr && (
+            <div className="notice error" style={{ marginBottom: 8 }}>{seatErr}</div>
+          )}
+
           {amSingingWithPhone && (
             <div className="stage-vox-controls">
               <VoxMicLevel muted={micMuted} />
@@ -2109,6 +2278,17 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
 
               {showMicTweaks && (
                 <div className="stage-mic-tweaks" style={{ marginTop: 10 }}>
+                  {phoneMicDevices.length > 1 && (
+                    <label className="field">
+                      <span>Input — pick a USB mic if one's plugged in</span>
+                      <select value={phoneMicDeviceId} onChange={e => setPhoneMicDeviceId(e.target.value)}>
+                        <option value="">Default mic</option>
+                        {phoneMicDevices.map(d => (
+                          <option key={d.deviceId} value={d.deviceId}>{d.label}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   <label className="field">
                     <span>Mic Boost ({micGain.toFixed(1)}×)</span>
                     <input type="range" min={0.5} max={3.5} step={0.1} value={micGain} onChange={e => setMicGain(Number(e.target.value))} />

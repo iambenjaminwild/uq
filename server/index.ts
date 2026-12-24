@@ -6110,6 +6110,12 @@ app.post('/api/stage/leave', (req, res) => {
   res.json(stageRoom.leave(String(req.body?.playerId ?? '')));
 });
 
+app.post('/api/stage/singers/add', (req, res) => {
+  const r = stageRoom.addSinger(String(req.body?.playerId ?? ''));
+  if (!r.ok) return res.status(400).json({ error: r.error });
+  res.json(r.state);
+});
+
 app.post('/api/stage/players/:id/role', (req, res) => {
   const role = req.body?.role === 'audience' ? 'audience' : 'player';
   const r = stageRoom.setPlayerRole(String(req.params.id), role);

@@ -270,9 +270,13 @@ export class StageScorer {
     this.tolerance = DIFFICULTY_TOLERANCE[opts.difficulty] ?? 1.0;
     this.onVerdict = opts.onVerdict;
     this.onGoldenHit = opts.onGoldenHit;
-    this.states = opts.singers.map(singer => ({
+    this.states = opts.singers.map(singer => this.makeState(singer, singer.part === 2 ? opts.track2 : opts.track1));
+  }
+
+  private makeState(singer: StageActiveSinger, track: StageTrack): PlayerScorerState {
+    return {
       singer,
-      track: singer.part === 2 ? opts.track2 : opts.track1,
+      track,
       rawNoteWeightedHits: 0,
       rawGoldenWeightedHits: 0,
       lineBonusEarned: 0,
@@ -286,7 +290,13 @@ export class StageScorer {
       lastEvalS: -1,
       missRun: 0,
       judges: { perfect: 0, great: 0, good: 0, miss: 0 },
-    }));
+    };
+  }
+
+  /** Seat a late joiner mid-song — they start scoring from the next tick. */
+  addSinger(singer: StageActiveSinger, track1: StageTrack, track2: StageTrack): void {
+    if (this.states.some(s => s.singer.playerId === singer.playerId)) return;
+    this.states.push(this.makeState(singer, singer.part === 2 ? track2 : track1));
   }
 
   getTrackFor(playerId: string): StageTrack | null {

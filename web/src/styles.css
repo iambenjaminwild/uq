@@ -9667,6 +9667,17 @@ html.a11y-contrast .stage-mo-label span {
 .stage-phone-mode-list .stage-chip { font-size: .9rem; }
 .stage-phone-vote-card { background: #f3ecfa; border-color: var(--border); color: #260a3d; }
 .stage-phone-vote-card.picked { border-color: #7900e8; background: color-mix(in srgb, #7900e8 10%, #f3ecfa); }
+.stage-sing-roomcode {
+  position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); right: 14px; z-index: 95;
+  display: flex; align-items: center; gap: 7px;
+  padding: 6px 12px; border-radius: 999px;
+  background: rgba(10, 6, 24, .72); border: 1px solid rgba(255,255,255,.22);
+  color: #cfc6e8; font-size: .75rem; font-weight: 700; letter-spacing: .08em;
+  backdrop-filter: blur(8px);
+}
+.stage-sing-roomcode strong { color: #fff; letter-spacing: .22em; font-size: .9rem; }
+.stage-phone-root .stage-cheer-btn { background: #f3ecfa; border-color: var(--border); color: #260a3d; }
+.stage-phone-root .stage-cheer-btn.active { border-color: #7900e8; }
 .stage-phone-root .muted { color: #806d91; }
 .stage-phone-root .notice { background: #f3ecfa; border-color: var(--border); color: #260a3d; }
 .stage-phone-root .icon-btn { color: #260a3d; }
@@ -10073,6 +10084,15 @@ html.a11y-contrast .stage-mo-label span {
 
 .stage-seat-remove { color: #f87171; }
 .stage-seat-remove:hover { background: rgba(239,68,68,.15); }
+.stage-seat-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.stage-seat-actions .icon-btn { font-size: 1rem; padding: 6px; }
+.stage-seat-actions .icon-btn.danger { color: #ef4444; }
+.stage-seat-rename { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
+.stage-seat-rename input {
+  flex: 1; min-width: 0; padding: 6px 10px; border-radius: 8px;
+  background: var(--bg3, rgba(255,255,255,.08)); border: 1px solid var(--border); color: var(--text, #fff);
+  font-size: 0.875rem;
+}
 
 /* ---- UQ LIVE! game preview modal ---- */
 .uqpreview-overlay {

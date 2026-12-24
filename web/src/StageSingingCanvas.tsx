@@ -378,6 +378,18 @@ export function StageSingingCanvas({
     return () => { alive = false; };
   }, [song.id, difficulty]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Mid-song join: seat any singer the server added after the chart loaded.
+  useEffect(() => {
+    const tracks = tracksRef.current;
+    if (!tracks) return;
+    const eff = rawSingers.map(s => (splitDuet ? s : { ...s, part: 1 as const }));
+    setSingers(prev => {
+      const fresh = eff.filter(s => !prev.some(x => x.playerId === s.playerId));
+      return fresh.length ? [...prev, ...fresh] : prev;
+    });
+    for (const s of eff) scorerRef.current?.addSinger(s, tracks.track1, tracks.track2);
+  }, [rawSingers, splitDuet]);
+
   // Listen to Socket.IO phone pitches, VIP playback commands, and audience reactions
   useEffect(() => {
     const sock = getSocket();
@@ -396,6 +408,15 @@ export function StageSingingCanvas({
         audioRef.current.currentTime = 0;
         if (videoRef.current) videoRef.current.currentTime = Math.max(0, -(chart?.videoGapS ?? 0));
         void audioRef.current.play().catch(() => {});
+      } else if (cmd.action === 'pause') {
+        // Act on the socket event immediately — waiting for the stage.paused
+        // state round-trip makes pause feel like it needs several presses.
+        audioRef.current?.pause();
+        videoRef.current?.pause();
+        if (censorOnRef.current) { censorOnRef.current = false; mixRef.current?.setCensor(false); }
+      } else if (cmd.action === 'resume') {
+        if (audioRef.current) void audioRef.current.play().catch(() => {});
+        if (videoRef.current && videoRef.current.readyState >= 2) void videoRef.current.play().catch(() => {});
       } else if (cmd.action === 'skip') {
         finishOnce();
       }
