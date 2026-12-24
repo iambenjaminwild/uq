@@ -33,6 +33,25 @@ import { CARD_BACKGROUNDS, equippedUnlock } from './stageQuests';
 import type { QuestStore } from './stageQuests';
 import { StageUqLivePhone } from './StageUqLivePhone';
 import type { ModeOptionsTab } from './StageModeOptions';
+
+/** VIP "End" — two-tap confirm that force-closes the session for everyone:
+ *  wipes the room and shuts the TV stage (closeTV → fresh lobby on reopen). */
+function EndSessionButton({ onEnd }: { onEnd: () => void }) {
+  const [armed, setArmed] = useState(false);
+  return (
+    <button
+      type="button"
+      className={`btn small${armed ? ' danger' : ''}`}
+      title="End the session for everyone — wipes the room and closes the TV stage"
+      onClick={() => {
+        if (!armed) { setArmed(true); window.setTimeout(() => setArmed(false), 3500); return; }
+        onEnd();
+      }}
+    >
+      {armed ? 'End session?' : <><i className="bi bi-power" /> End</>}
+    </button>
+  );
+}
 import { getSocket } from './useParty';
 
 const LiveLyricCard = memo(function LiveLyricCard() {
@@ -816,6 +835,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
               </strong>
               <span className="muted small">Room {code || stage.code} · Tap avatar to edit profile</span>
             </div>
+            {isVip && <EndSessionButton onEnd={() => { void api.stageCloseTv(); setJoined(false); }} />}
             <button
               type="button"
               className="btn small"
@@ -1087,9 +1107,12 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
               {mv ? (
                 <div className={`stage-phone-vote-clock${secs <= 5 ? ' urgent' : ''}`}>{mv.winnerMode ? 'GO!' : `${secs}s`}</div>
               ) : (
-                <button type="button" className="btn small" onClick={() => setModeOpts(stage.mode === 'battle' ? 'battle' : 'singing')}>
-                  <i className="bi bi-sliders" /> Options
-                </button>
+                <span style={{ display: 'inline-flex', gap: 6 }}>
+                  {isVip && <EndSessionButton onEnd={() => { void api.stageCloseTv(); setJoined(false); }} />}
+                  <button type="button" className="btn small" onClick={() => setModeOpts(stage.mode === 'battle' ? 'battle' : 'singing')}>
+                    <i className="bi bi-sliders" /> Options
+                  </button>
+                </span>
               )}
             </div>
 
