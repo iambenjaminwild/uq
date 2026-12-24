@@ -1286,7 +1286,9 @@ app.post('/api/library/:id/resync-lrclib', async (req, res) => {
       return res.status(404).json({ error: 'No synced LRCLIB lyrics found for this song.' });
     }
 
-    const bpm = parsed.bpm && parsed.bpm >= 60 && parsed.bpm <= 220 ? parsed.bpm : 120;
+    // Wide band: the parser already disambiguates raw-vs-real #BPM by audio
+    // duration, so legit outliers (half-time ~58 BPM charts etc.) are trusted.
+    const bpm = parsed.bpm && parsed.bpm >= 40 && parsed.bpm <= 300 ? parsed.bpm : 120;
     const spb = 60 / (bpm * 16);
     const firstS = syncedLines[0].startS!;
     const gapMs = Math.max(0, Math.round(firstS * 1000));
@@ -3685,6 +3687,184 @@ app.delete('/api/playlists/:file/songs', (req, res) => {
   if (!pl) return res.status(500).json({ error: 'parse failed' });
   pl.entries = pl.entries.filter(e => !(e.artist === artist && e.title === title));
   writePlaylist(config.playlistsDir, file, pl.name, pl.fixedOrder, pl.entries);
+  res.json({ ok: true });
+});
+
+// ---------- uq studio: project files ----------
+// Projects are self-contained chart drafts (.uqs.json) under
+// UQ_DATA_DIR/studio-projects/<folder>/<slug>.uqs.json. Folders are implicit —
+// a project lives in whatever folder its record names; empty folders vanish.
+const STUDIO_PROJECTS_DIR = path.join(UQ_DATA_DIR, 'studio-projects');
+
+interface StudioProject {
+  v: 1;
+  name: string;
+  folder: string;
+  songId: string | null;
+  bpm: number;
+  gapMs: number;
+  duet: boolean;
+  duetP1: string;
+  duetP2: string;
+  meta: Record<string, string>;
+  phrases: importer.ChartPhrase[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+const studioSlug = (s: string) => s.replace(/[\\/:*?"<>|#%&{}$!'@+=`~\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'project';
+
+/** Resolve a project id ("folder/name" or "name") to a safe file path. */
+function studioProjectPath(id: string): string | null {
+  const parts = decodeURIComponent(id).split('/').filter(Boolean);
+  if (!parts.length || parts.length > 2) return null;
+  if (parts.some(p => p === '.' || p === '..' || p.includes('\\'))) return null;
+  const [folder, name] = parts.length === 2 ? parts : ['', parts[0]];
+  const file = path.join(STUDIO_PROJECTS_DIR, folder ? studioSlug(folder) : '', `${studioSlug(name)}.uqs.json`);
+  if (!path.resolve(file).startsWith(path.resolve(STUDIO_PROJECTS_DIR) + path.sep)) return null;
+  return file;
+}
+
+function readStudioProject(filePath: string): StudioProject | null {
+  try {
+    const p = JSON.parse(fs.readFileSync(filePath, 'utf8')) as StudioProject;
+    return p && p.v === 1 && Array.isArray(p.phrases) ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+const studioIdFor = (filePath: string) => path.relative(STUDIO_PROJECTS_DIR, filePath).replace(/\.uqs\.json$/i, '').split(path.sep).join('/');
+
+function listStudioProjects() {
+  const out: { id: string; name: string; folder: string; songId: string | null; updatedAt: number; noteCount: number; songTitle: string | null }[] = [];
+  const walk = (dir: string) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.uqs\.json$/i.test(e.name)) {
+        const proj = readStudioProject(p);
+        if (!proj) continue;
+        const song = proj.songId ? library.song(proj.songId) : null;
+        out.push({
+          id: studioIdFor(p),
+          name: proj.name,
+          folder: proj.folder,
+          songId: proj.songId,
+          updatedAt: proj.updatedAt,
+          noteCount: proj.phrases.reduce((n, ph) => n + ph.notes.length, 0),
+          songTitle: song ? `${song.artist} — ${song.title}` : null,
+        });
+      }
+    }
+  };
+  try { walk(STUDIO_PROJECTS_DIR); } catch { /* dir absent */ }
+  return out.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+app.get('/api/studio/projects', (_req, res) => {
+  res.json({ projects: listStudioProjects() });
+});
+
+app.post('/api/studio/projects', async (req, res) => {
+  const { name, folder, songId } = req.body ?? {};
+  if (!name || typeof name !== 'string' || !name.trim()) return res.status(400).json({ error: 'name required' });
+  const proj: StudioProject = {
+    v: 1,
+    name: name.trim().slice(0, 120),
+    folder: typeof folder === 'string' ? folder.trim().slice(0, 80) : '',
+    songId: typeof songId === 'string' && library.song(songId) ? songId : null,
+    bpm: 120, gapMs: 0,
+    duet: false, duetP1: 'P1', duetP2: 'P2',
+    meta: {}, phrases: [],
+    createdAt: Date.now(), updatedAt: Date.now(),
+  };
+  // Seed from the linked song's chart when one is given.
+  if (proj.songId) {
+    const ultPath = songUltPath(proj.songId);
+    if (ultPath && fs.existsSync(ultPath)) {
+      try {
+        const s = library.song(proj.songId)!;
+        const audioPath = s.hasAudio && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
+        const probed = audioPath && fs.existsSync(audioPath) ? await probeDurationSec(audioPath) : null;
+        const parsed = importer.parseUltToStructured(decodeUlt(fs.readFileSync(ultPath)), {
+          durationS: probed ?? (s.lengthMs ? s.lengthMs / 1000 : undefined),
+        });
+        proj.bpm = parsed.bpm;
+        proj.gapMs = parsed.gapMs;
+        proj.duet = parsed.duet;
+        proj.duetP1 = parsed.duetP1;
+        proj.duetP2 = parsed.duetP2;
+        proj.phrases = parsed.phrases;
+        const h = parsed.headers;
+        proj.meta = { ARTIST: h['ARTIST'] ?? '', TITLE: h['TITLE'] ?? '' };
+      } catch { /* start blank */ }
+    }
+  }
+  const id = proj.folder ? `${studioSlug(proj.folder)}/${studioSlug(proj.name)}` : studioSlug(proj.name);
+  const filePath = studioProjectPath(id);
+  if (!filePath) return res.status(400).json({ error: 'bad name' });
+  if (fs.existsSync(filePath)) return res.status(409).json({ error: 'project exists' });
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, JSON.stringify(proj, null, 1));
+  res.json({ ok: true, id });
+});
+
+app.get('/api/studio/projects/:id', (req, res) => {
+  const filePath = studioProjectPath(req.params.id);
+  if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'not found' });
+  const proj = readStudioProject(filePath);
+  if (!proj) return res.status(500).json({ error: 'corrupt project' });
+  res.json({ id: studioIdFor(filePath), project: proj });
+});
+
+app.put('/api/studio/projects/:id', (req, res) => {
+  const filePath = studioProjectPath(req.params.id);
+  if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'not found' });
+  const proj = readStudioProject(filePath);
+  if (!proj) return res.status(500).json({ error: 'corrupt project' });
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  if (typeof b.name === 'string' && b.name.trim()) proj.name = b.name.trim().slice(0, 120);
+  if (typeof b.folder === 'string') proj.folder = b.folder.trim().slice(0, 80);
+  if (typeof b.songId === 'string' || b.songId === null) proj.songId = typeof b.songId === 'string' && library.song(b.songId) ? b.songId : null;
+  if (Number.isFinite(b.bpm)) proj.bpm = Number(b.bpm);
+  if (Number.isFinite(b.gapMs)) proj.gapMs = Number(b.gapMs);
+  if (typeof b.duet === 'boolean') proj.duet = b.duet;
+  if (typeof b.duetP1 === 'string') proj.duetP1 = b.duetP1;
+  if (typeof b.duetP2 === 'string') proj.duetP2 = b.duetP2;
+  if (b.meta && typeof b.meta === 'object') proj.meta = b.meta as Record<string, string>;
+  if (Array.isArray(b.phrases)) proj.phrases = b.phrases as importer.ChartPhrase[];
+  proj.updatedAt = Date.now();
+  // Renaming or moving writes a new file and removes the old one.
+  const id = proj.folder ? `${studioSlug(proj.folder)}/${studioSlug(proj.name)}` : studioSlug(proj.name);
+  const nextPath = studioProjectPath(id);
+  if (!nextPath) return res.status(400).json({ error: 'bad name' });
+  if (nextPath !== filePath) {
+    if (fs.existsSync(nextPath)) return res.status(409).json({ error: 'project exists' });
+    fs.mkdirSync(path.dirname(nextPath), { recursive: true });
+    fs.writeFileSync(nextPath, JSON.stringify(proj, null, 1));
+    fs.rmSync(filePath);
+    // prune now-empty folder dirs
+    let d = path.dirname(filePath);
+    while (d !== STUDIO_PROJECTS_DIR && d.startsWith(STUDIO_PROJECTS_DIR)) {
+      try { fs.rmdirSync(d); } catch { break; }
+      d = path.dirname(d);
+    }
+  } else {
+    fs.writeFileSync(nextPath, JSON.stringify(proj, null, 1));
+  }
+  res.json({ ok: true, id });
+});
+
+app.delete('/api/studio/projects/:id', (req, res) => {
+  const filePath = studioProjectPath(req.params.id);
+  if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'not found' });
+  fs.rmSync(filePath);
+  let d = path.dirname(filePath);
+  while (d !== STUDIO_PROJECTS_DIR && d.startsWith(STUDIO_PROJECTS_DIR)) {
+    try { fs.rmdirSync(d); } catch { break; }
+    d = path.dirname(d);
+  }
   res.json({ ok: true });
 });
 

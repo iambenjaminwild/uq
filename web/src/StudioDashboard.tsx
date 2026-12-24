@@ -1,0 +1,400 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { api, mediaUrl } from './api';
+import type { Playlist, Song, StudioProjectSummary } from './api';
+
+type Tab = 'projects' | 'playlists' | 'library';
+
+/** UQ Studio landing — chart projects (folder-grouped .uqs files), playlist
+ *  management, and the song library jump-off point. */
+export function StudioDashboard({ songs, onClose }: { songs: Song[]; onClose: () => void }) {
+  const [tab, setTab] = useState<Tab>('projects');
+  return (
+    <div className="studio-root studio-dash">
+      <header className="studio-head">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Back">
+          <i className="bi bi-arrow-left" />
+        </button>
+        <div className="studio-title">
+          <i className="bi bi-soundwave" /> UQ Studio
+          <span className="muted small">projects · playlists · charts</span>
+        </div>
+        <nav className="studio-dash-tabs" role="tablist">
+          {(['projects', 'playlists', 'library'] as Tab[]).map(t => (
+            <button key={t} type="button" role="tab" aria-selected={tab === t}
+              className={`studio-tab ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>
+              {t === 'projects' ? 'Projects' : t === 'playlists' ? 'Playlists' : 'Song Library'}
+            </button>
+          ))}
+        </nav>
+      </header>
+      {tab === 'projects' && <ProjectsTab songs={songs} />}
+      {tab === 'playlists' && <PlaylistsTab songs={songs} />}
+      {tab === 'library' && <LibraryTab songs={songs} />}
+    </div>
+  );
+}
+
+/* ------------------------------ projects ------------------------------ */
+
+function ProjectsTab({ songs }: { songs: Song[] }) {
+  const [projects, setProjects] = useState<StudioProjectSummary[]>([]);
+  const [folder, setFolder] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [err, setErr] = useState('');
+
+  const load = useCallback(() => {
+    api.studioProjects().then(r => setProjects(r.projects)).catch(e => setErr((e as Error).message));
+  }, []);
+  useEffect(load, [load]);
+
+  const folders = useMemo(() => [...new Set(projects.map(p => p.folder).filter(Boolean))].sort(), [projects]);
+  const shown = useMemo(
+    () => folder === null ? projects : projects.filter(p => p.folder === folder),
+    [projects, folder],
+  );
+
+  const del = async (id: string, name: string) => {
+    if (!window.confirm(`Delete project “${name}”?`)) return;
+    await api.deleteStudioProject(id).catch(e => setErr((e as Error).message));
+    load();
+  };
+
+  return (
+    <div className="studio-dash-body">
+      <div className="studio-dash-side">
+        <button type="button" className="btn primary" onClick={() => setCreating(true)}>
+          <i className="bi bi-plus-lg" /> New project
+        </button>
+        <div className="studio-dash-folders">
+          <button type="button" className={`studio-folder ${folder === null ? 'on' : ''}`} onClick={() => setFolder(null)}>
+            <i className="bi bi-collection" /> All projects
+          </button>
+          {folders.map(f => (
+            <button key={f} type="button" className={`studio-folder ${folder === f ? 'on' : ''}`} onClick={() => setFolder(f)}>
+              <i className="bi bi-folder" /> {f}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="studio-dash-main">
+        {err && <div className="studio-err">{err}</div>}
+        {!projects.length && (
+          <div className="studio-empty">
+            <i className="bi bi-folder2-open" />
+            <p>No projects yet.</p>
+            <p className="muted small">Create a project to draft a chart — then publish it to a song in your library.</p>
+          </div>
+        )}
+        {shown.map(p => (
+          <div key={p.id} className="studio-proj-row">
+            <button type="button" className="studio-proj-open" title="Open project"
+              onClick={() => { location.hash = `#studio/proj/${encodeURIComponent(p.id)}`; }}>
+              <i className="bi bi-music-note-list" />
+              <span className="studio-proj-name">{p.name}</span>
+              <span className="muted small">
+                {p.songTitle ?? 'no song linked'} · {p.noteCount} notes · {new Date(p.updatedAt).toLocaleDateString()}
+              </span>
+            </button>
+            <button type="button" className="icon-btn danger" title="Delete project" onClick={() => void del(p.id, p.name)}>
+              <i className="bi bi-trash" />
+            </button>
+          </div>
+        ))}
+      </div>
+      {creating && (
+        <NewProjectModal
+          songs={songs}
+          folders={folders}
+          onCreated={id => { setCreating(false); location.hash = `#studio/proj/${encodeURIComponent(id)}`; }}
+          onClose={() => setCreating(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function NewProjectModal({ songs, folders, onCreated, onClose }: {
+  songs: Song[];
+  folders: string[];
+  onCreated: (id: string) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState('');
+  const [folder, setFolder] = useState('');
+  const [songQ, setSongQ] = useState('');
+  const [songId, setSongId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const songHits = useMemo(() => {
+    const q = songQ.trim().toLowerCase();
+    if (!q) return [];
+    return songs.filter(s => s.title.toLowerCase().includes(q) || s.artist.toLowerCase().includes(q)).slice(0, 8);
+  }, [songs, songQ]);
+
+  const picked = songId ? songs.find(s => s.id === songId) : null;
+
+  const create = async () => {
+    if (!name.trim()) { setErr('Name the project'); return; }
+    setBusy(true); setErr('');
+    try {
+      const r = await api.createStudioProject({ name: name.trim(), folder: folder.trim() || undefined, songId: songId ?? undefined });
+      onCreated(r.id);
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal studio-newproj" onClick={e => e.stopPropagation()}>
+        <h3><i className="bi bi-file-earmark-music" /> New Studio project</h3>
+        <label className="studio-field">
+          <span>Project name</span>
+          <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Queen — Bohemian Rhapsody" autoFocus />
+        </label>
+        <label className="studio-field">
+          <span>Folder <em className="muted">(optional)</em></span>
+          <input value={folder} onChange={e => setFolder(e.target.value)} placeholder="e.g. Rock classics" list="studio-folders" />
+          <datalist id="studio-folders">{folders.map(f => <option key={f} value={f} />)}</datalist>
+        </label>
+        <div className="studio-field">
+          <span>Start from library song <em className="muted">(optional — seeds chart + audio)</em></span>
+          {picked ? (
+            <div className="studio-song-picked">
+              <i className="bi bi-check-circle-fill" /> {picked.artist} — {picked.title}
+              <button type="button" className="icon-btn" onClick={() => setSongId(null)}><i className="bi bi-x" /></button>
+            </div>
+          ) : (
+            <>
+              <input value={songQ} onChange={e => setSongQ(e.target.value)} placeholder="Search your library…" />
+              {songHits.map(s => (
+                <button key={s.id} type="button" className="studio-song-hit" onClick={() => { setSongId(s.id); setSongQ(''); }}>
+                  {s.artist} — {s.title}
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+        {err && <div className="studio-err">{err}</div>}
+        <div className="modal-actions">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void create()}>
+            {busy ? <span className="spinner" /> : <i className="bi bi-plus-lg" />} Create project
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------ playlists ------------------------------ */
+
+function PlaylistsTab({ songs }: { songs: Song[] }) {
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [open, setOpen] = useState<string | null>(null);
+  const [err, setErr] = useState('');
+
+  const load = useCallback(() => {
+    api.playlists().then(r => setPlaylists(r.playlists)).catch(e => setErr((e as Error).message));
+  }, []);
+  useEffect(load, [load]);
+
+  const create = async () => {
+    const name = window.prompt('Playlist name?');
+    if (!name?.trim()) return;
+    try { await api.createPlaylist(name.trim()); load(); }
+    catch (e) { setErr((e as Error).message); }
+  };
+
+  return (
+    <div className="studio-dash-body">
+      <div className="studio-dash-main studio-dash-wide">
+        <div className="studio-dash-head">
+          <h3><i className="bi bi-list-music" /> Playlists</h3>
+          <button type="button" className="btn primary" onClick={() => void create()}>
+            <i className="bi bi-plus-lg" /> New playlist
+          </button>
+        </div>
+        {err && <div className="studio-err">{err}</div>}
+        {!playlists.length && (
+          <div className="studio-empty">
+            <i className="bi bi-list-music" />
+            <p>No playlists yet.</p>
+            <p className="muted small">Playlists are saved as USDX <code>.upl</code> files — they also show up for other UltraStar apps.</p>
+          </div>
+        )}
+        {playlists.map(pl => (
+          <PlaylistCard key={pl.file} pl={pl} songs={songs}
+            open={open === pl.file}
+            onToggle={() => setOpen(open === pl.file ? null : pl.file)}
+            onChanged={load} onErr={setErr} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PlaylistCard({ pl, songs, open, onToggle, onChanged, onErr }: {
+  pl: Playlist;
+  songs: Song[];
+  open: boolean;
+  onToggle: () => void;
+  onChanged: () => void;
+  onErr: (m: string) => void;
+}) {
+  const [name, setName] = useState(pl.name);
+  const [addQ, setAddQ] = useState('');
+
+  const hits = useMemo(() => {
+    const q = addQ.trim().toLowerCase();
+    if (!q) return [];
+    const inPl = new Set(pl.entries.map(e => `${e.artist} : ${e.title}`));
+    return songs
+      .filter(s => (s.title.toLowerCase().includes(q) || s.artist.toLowerCase().includes(q)) && !inPl.has(`${s.artist} : ${s.title}`))
+      .slice(0, 8);
+  }, [songs, addQ, pl.entries]);
+
+  const saveMeta = async (patch: { name?: string; fixedOrder?: boolean }) => {
+    try { await api.updatePlaylist(pl.file, patch); onChanged(); }
+    catch (e) { onErr((e as Error).message); }
+  };
+  const move = (index: number, dir: -1 | 1) => {
+    api.movePlaylistSongs(pl.file, index, dir).then(onChanged).catch(e => onErr((e as Error).message));
+  };
+  const remove = (artist: string, title: string) => {
+    api.removeFromPlaylist(pl.file, artist, title).then(onChanged).catch(e => onErr((e as Error).message));
+  };
+  const add = (s: Song) => {
+    api.addToPlaylist(pl.file, s.artist, s.title).then(() => { setAddQ(''); onChanged(); }).catch(e => onErr((e as Error).message));
+  };
+  const del = async () => {
+    if (!window.confirm(`Delete playlist “${pl.name}”?`)) return;
+    try { await api.deletePlaylist(pl.file); onChanged(); }
+    catch (e) { onErr((e as Error).message); }
+  };
+
+  return (
+    <div className="studio-pl-card">
+      <button type="button" className="studio-pl-head" onClick={onToggle}>
+        <i className={`bi ${open ? 'bi-chevron-down' : 'bi-chevron-right'}`} />
+        <span className="studio-pl-name">{pl.name}</span>
+        <span className="muted small">{pl.entries.length} song{pl.entries.length === 1 ? '' : 's'}{pl.fixedOrder ? ' · fixed order' : ''}</span>
+      </button>
+      {open && (
+        <div className="studio-pl-body">
+          <div className="studio-pl-meta">
+            <input value={name} onChange={e => setName(e.target.value)} onBlur={() => { if (name.trim() && name !== pl.name) void saveMeta({ name: name.trim() }); }} />
+            <label className="studio-check">
+              <input type="checkbox" checked={pl.fixedOrder} onChange={e => void saveMeta({ fixedOrder: e.target.checked })} />
+              Fixed order
+            </label>
+            <button type="button" className="icon-btn danger" title="Delete playlist" onClick={() => void del()}>
+              <i className="bi bi-trash" />
+            </button>
+          </div>
+          <div className="studio-pl-songs">
+            {pl.entries.map((e, i) => {
+              const s = pl.songs[i];
+              return (
+                <div key={`${e.artist}:${e.title}:${i}`} className="studio-pl-song">
+                  <span className="studio-pl-idx">{i + 1}</span>
+                  {s?.cover ? <img src={mediaUrl(s.id, 'cover', 48)} alt="" width={28} height={28} /> : <i className="bi bi-music-note" />}
+                  <span className={s ? '' : 'muted'}>{e.artist} — {e.title}{!s ? ' (not in library)' : ''}</span>
+                  <span className="studio-pl-actions">
+                    <button type="button" className="icon-btn" disabled={i === 0} title="Move up" onClick={() => move(i, -1)}><i className="bi bi-arrow-up" /></button>
+                    <button type="button" className="icon-btn" disabled={i === pl.entries.length - 1} title="Move down" onClick={() => move(i, 1)}><i className="bi bi-arrow-down" /></button>
+                    <button type="button" className="icon-btn danger" title="Remove" onClick={() => remove(e.artist, e.title)}><i className="bi bi-x" /></button>
+                  </span>
+                </div>
+              );
+            })}
+            {!pl.entries.length && <div className="muted small" style={{ padding: '8px 4px' }}>Empty — search below to add songs.</div>}
+          </div>
+          <div className="studio-pl-add">
+            <input value={addQ} onChange={e => setAddQ(e.target.value)} placeholder="Add songs — search your library…" />
+            {hits.map(s => (
+              <button key={s.id} type="button" className="studio-song-hit" onClick={() => add(s)}>
+                <i className="bi bi-plus" /> {s.artist} — {s.title}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------ library ------------------------------ */
+
+function LibraryTab({ songs }: { songs: Song[] }) {
+  const [q, setQ] = useState('');
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [plFor, setPlFor] = useState<string | null>(null);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
+  }, []);
+
+  const filtered = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const list = needle
+      ? songs.filter(s => s.title.toLowerCase().includes(needle) || s.artist.toLowerCase().includes(needle))
+      : songs;
+    return list.slice(0, 300);
+  }, [songs, q]);
+
+  const addToPl = async (file: string, s: Song) => {
+    try { await api.addToPlaylist(file, s.artist, s.title); setPlFor(null); }
+    catch (e) { setErr((e as Error).message); }
+  };
+
+  return (
+    <div className="studio-dash-body">
+      <div className="studio-dash-main studio-dash-wide">
+        <div className="studio-dash-head">
+          <h3><i className="bi bi-vinyl" /> Song Library</h3>
+          <input className="studio-lib-search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search songs…" />
+        </div>
+        {err && <div className="studio-err">{err}</div>}
+        {filtered.map(s => (
+          <div key={s.id} className="studio-lib-row">
+            {s.cover ? <img src={mediaUrl(s.id, 'cover', 48)} alt="" width={34} height={34} /> : <i className="bi bi-music-note" />}
+            <span className="studio-lib-title">{s.artist} — {s.title}</span>
+            <span className="muted small studio-lib-meta">
+              {s.hasAudio ? 'audio' : 'no audio'}{s.health?.length ? ` · ${s.health.length} issue${s.health.length === 1 ? '' : 's'}` : ''}
+            </span>
+            <span className="studio-lib-actions">
+              <button type="button" className="btn small" title="Edit chart in Studio"
+                onClick={() => { location.hash = `#studio/song/${encodeURIComponent(s.id)}`; }}>
+                <i className="bi bi-soundwave" /> Edit
+              </button>
+              <button type="button" className="icon-btn" title="New project from this song"
+                onClick={() => void api.createStudioProject({ name: `${s.artist} — ${s.title}`, songId: s.id })
+                  .then(r => { location.hash = `#studio/proj/${encodeURIComponent(r.id)}`; })
+                  .catch(e => setErr((e as Error).message))}>
+                <i className="bi bi-folder-plus" />
+              </button>
+              <span className="studio-pl-menu">
+                <button type="button" className="icon-btn" title="Add to playlist" onClick={() => setPlFor(plFor === s.id ? null : s.id)}>
+                  <i className="bi bi-list-check" />
+                </button>
+                {plFor === s.id && (
+                  <div className="studio-pl-drop">
+                    {playlists.map(pl => (
+                      <button key={pl.file} type="button" onClick={() => void addToPl(pl.file, s)}>{pl.name}</button>
+                    ))}
+                    {!playlists.length && <span className="muted small">No playlists — create one in the Playlists tab.</span>}
+                  </div>
+                )}
+              </span>
+            </span>
+          </div>
+        ))}
+        {!filtered.length && <div className="muted small" style={{ padding: '10px 4px' }}>No songs match.</div>}
+      </div>
+    </div>
+  );
+}

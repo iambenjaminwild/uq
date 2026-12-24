@@ -7,12 +7,48 @@ re-building a whole melody.
 
 ## Opening it
 
-- Settings sidebar → **UQ Studio** → pick a song, or
-- the **Open in Studio** button in the *Edit song & lyrics* modal header, or
-- directly: `#studio/<songId>` (the id is `Artist - Title/Artist - Title.txt`,
-  URL-encoded).
+- Settings sidebar → **UQ Studio** → *Open UQ Studio* for the dashboard,
+  or the song picker to jump straight into a chart, or
+- `#studio` opens the **Studio dashboard** — no song needed, or
+- the **Open in Studio** button in the *Edit song & lyrics* modal header
+  opens that song directly, or
+- directly: `#studio/song/<songId>` to edit a library chart, or
+  `#studio/proj/<projectId>` for a Studio project
+  (the legacy `#studio/<songId>` route still works).
 
-## Layout
+## Dashboard
+
+The dashboard has three tabs:
+
+- **Projects** — your Studio project files (`.uqs.json`, stored server-side
+  in the data directory under `studio-projects/`). Create a project from a
+  library song (its chart is seeded in), rename it, move it into a folder
+  (`folder/name` naming), or delete it. Projects keep working even without
+  a linked song — the song only supplies audio and title metadata.
+- **Playlists** — create, rename and delete `.upl` playlists, add songs,
+  reorder and remove entries. These are the same playlists the player and
+  Stage song pickers see.
+- **Song library** — browse the library and jump straight into editing any
+  song's chart.
+
+## The editor
+
+Same editor for songs and projects — the difference is where it saves
+(local draft + publish vs the `.uqs.json` file; see
+[Drafts & publishing](#drafts-publishing)).
+
+### Menu bar
+
+- **File** — open the dashboard, import/export `.txt`, publish to the
+  library, close Studio.
+- **Edit** — undo/redo, select all / clear selection, and the note ops
+  (add, phrase break, split, merge, delete).
+- **Tools** — quantize selection to the detected key, auto-fix chart
+  (overlap cleanup, trims the previous phrase's tail rather than shifting
+  your hand-timed starts), snap mode.
+- **Playback** — play/pause, metronome, loop, preview-as-singer.
+
+### Layout
 
 - **Waveform strip** across the top — the song's decoded audio rendered as
   a waveform, with the detected-pitch contour ghosted over it, so you can
@@ -27,7 +63,7 @@ re-building a whole melody.
 - **HUD** — detected key (from the pitch contour), phrase/word/note counts,
   snap mode, draft status.
 
-## Editing
+### Editing
 
 - **Drag a note body** to move it in time; **drag vertically** to change
   pitch (snaps to the grid).
@@ -43,7 +79,7 @@ re-building a whole melody.
 - **Nudge** — `Shift+←`/`→` moves the selection ±10 ms; plain `←`/`→`
   moves it a whole snap step (or scrubs ±1 s when nothing is selected).
 
-## Playback
+### Playback
 
 - **Space** plays/pauses; the playhead scrubs the roll and the waveform
   stays in sync. Drag the waveform strip (or `Shift`-drag) to scrub.
@@ -56,7 +92,7 @@ re-building a whole melody.
   with a running hit/total accuracy — broken notes are obvious before you
   publish.
 
-## Keyboard
+### Keyboard
 
 | Key | Action |
 |-----|--------|
@@ -73,14 +109,18 @@ re-building a whole melody.
 | `Ctrl/Cmd+A` | Select all |
 | `Esc` | Clear selection, or leave Studio |
 
-## Drafts & publishing
+### Drafts & publishing
 
-- Every edit autosaves to a **local draft** (per song, in the browser) —
-  closing the tab and coming back offers *Restore draft* / *Discard* when
-  the draft differs from the saved chart.
-- **Publish** writes the chart to the library (`PUT /api/library/:id/chart`)
-  — the server backs up the original `.txt`, clears the song-health flag,
-  and emits `library:updated` so open libraries refresh.
+- **Song mode**: every edit autosaves to a **local draft** (per song, in
+  the browser) — closing the tab and coming back offers *Restore draft* /
+  *Discard* when the draft differs from the saved chart.
+- **Project mode**: edits autosave straight to the `.uqs.json` project
+  file on the server — no browser draft, nothing to lose if the tab dies.
+- **Publish** writes the chart to the linked library song
+  (`PUT /api/library/:id/chart`) — the server backs up the original
+  `.txt`, clears the song-health flag, and emits `library:updated` so
+  open libraries refresh. In project mode it stays disabled until the
+  project is linked to a library song.
 - Charts are stored as notes/phrases, not raw UltraStar text — **Import**
-  and **Export** buttons convert to/from `.txt` so community charts can
-  come in and finished work can go back out.
+  and **Export** convert to/from `.txt` so community charts can come in
+  and finished work can go back out.

@@ -9,6 +9,7 @@ import {
   resizeNote, secToBeat, snapBeat, splitNoteAt, type FlatNote, type NoteRef,
   type SnapUnits, type StudioDraft,
 } from './studioLogic';
+import { autoFixPhrases, autoFixSummary } from './chartUtils';
 import './studio.css';
 
 const WAV_H = 86;
@@ -27,6 +28,48 @@ interface DragState {
   moved: boolean;
 }
 interface Marquee { aBeat: number; bBeat: number; aPitch: number; bPitch: number; }
+
+interface MenuItem {
+  label?: string;
+  hint?: string;
+  icon?: string;
+  danger?: boolean;
+  disabled?: boolean;
+  checked?: boolean;
+  sep?: boolean;
+  onClick?: () => void;
+}
+
+/** Simple dropdown menu — one open at a time, closes on selection or outside click. */
+function StudioMenu({ name, items, open, onOpen, onClose }: {
+  name: string; items: MenuItem[]; open: boolean;
+  onOpen: () => void; onClose: () => void;
+}) {
+  return (
+    <span className="studio-menu">
+      <button type="button" className={`studio-menu-btn ${open ? 'on' : ''}`}
+        onClick={() => (open ? onClose() : onOpen())}
+        onMouseEnter={() => { if (open === false && document.querySelector('.studio-menu-btn.on')) onOpen(); }}>
+        {name}
+      </button>
+      {open && (
+        <div className="studio-menu-drop" role="menu">
+          {items.map((it, i) => it.sep ? <div key={i} className="studio-menu-sep" /> : (
+            <button key={i} type="button" role="menuitem"
+              className={`studio-menu-item ${it.danger ? 'danger' : ''}`}
+              disabled={it.disabled}
+              onClick={() => { onClose(); it.onClick?.(); }}>
+              {it.icon && <i className={`bi ${it.icon}`} />}
+              <span className="studio-menu-label">{it.label}</span>
+              {it.checked && <i className="bi bi-check" />}
+              {it.hint && <span className="studio-menu-hint">{it.hint}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}
 
 function decodePeaks(url: string, buckets = 4096): Promise<{ mid: Float32Array; side: Float32Array; dur: number }> {
   return fetch(url)
@@ -55,8 +98,10 @@ function decodePeaks(url: string, buckets = 4096): Promise<{ mid: Float32Array; 
     });
 }
 
-export function StudioPage({ songId, onClose }: { songId: string; onClose: () => void }) {
+export function StudioPage({ songId, projectId, onClose }: { songId?: string; projectId?: string; onClose: () => void }) {
   const [song, setSong] = useState<Song | null>(null);
+  const [project, setProject] = useState<{ id: string; name: string; songId: string | null } | null>(null);
+  const [effSongId, setEffSongId] = useState<string | undefined>(songId);
   const [chart, setChart] = useState<EditableSongChart | null>(null);
   const [err, setErr] = useState('');
   const [phrases, setPhrases] = useState<ChartPhrase[]>([]);
@@ -78,6 +123,7 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
   const [micAcc, setMicAcc] = useState<{ hit: number; total: number } | null>(null);
   const [notice, setNotice] = useState('');
   const [publishing, setPublishing] = useState(false);
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -89,6 +135,7 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
   const micRef = useRef<MicCaptureHandle | null>(null);
   const micTrailRef = useRef<{ t: number; midi: number; hit: boolean }[]>([]);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
   const lastClickBeatRef = useRef(-1);
   const sizeRef = useRef({ w: 0, h: 0 });
   const [, setFrame] = useState(0);
@@ -97,6 +144,38 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
   useEffect(() => {
     let alive = true;
     setErr('');
+    if (projectId) {
+      // Project mode: the .uqs file is the source of truth; the linked song
+      // (if any) only supplies audio + title.
+      api.studioProject(projectId)
+        .then(async ({ id, project: p }) => {
+          if (!alive) return;
+          setProject({ id, name: p.name, songId: p.songId });
+          setEffSongId(p.songId ?? undefined);
+          setChart({
+            meta: {
+              artist: p.meta['ARTIST'] ?? '', title: p.meta['TITLE'] ?? '',
+              album: p.meta['ALBUM'] ?? '', year: p.meta['YEAR'] ?? '',
+              genre: p.meta['GENRE'] ?? '', language: p.meta['LANGUAGE'] ?? '',
+              edition: p.meta['EDITION'] ?? '', tags: p.meta['TAGS'] ?? '',
+              creator: p.meta['CREATOR'] ?? '', comment: p.meta['COMMENT'] ?? '',
+            },
+            bpm: p.bpm, gapMs: p.gapMs, videoGapS: 0,
+            duet: p.duet, duetP1: p.duetP1, duetP2: p.duetP2,
+            phrases: p.phrases, rawTxt: '',
+          });
+          setPhrases(p.phrases);
+          setBpm(p.bpm || 120);
+          setGapMs(p.gapMs ?? 0);
+          setSel(new Set()); setPast([]); setFuture([]); setDirty(false);
+          if (p.songId) {
+            try { const s = await api.song(p.songId); if (alive) setSong(s); } catch { /* audio-less */ }
+          }
+        })
+        .catch(e => { if (alive) setErr((e as Error).message || 'Failed to load project'); });
+      return () => { alive = false; };
+    }
+    if (!songId) { setErr('No song or project selected'); return () => { alive = false; }; }
     Promise.all([api.song(songId), api.songChart(songId)])
       .then(([s, ch]) => {
         if (!alive) return;
@@ -117,21 +196,36 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
       })
       .catch(e => { if (alive) setErr((e as Error).message || 'Failed to load song'); });
     return () => { alive = false; };
-  }, [songId]);
+  }, [songId, projectId]);
 
   useEffect(() => {
-    if (!song?.hasAudio) return;
+    if (!song?.hasAudio || !effSongId) return;
     let alive = true;
-    decodePeaks(mediaUrl(songId, 'audio'))
+    decodePeaks(mediaUrl(effSongId, 'audio'))
       .then(p => { if (alive) { peaksRef.current = p; setFrame(f => f + 1); } })
       .catch(() => {});
     return () => { alive = false; };
-  }, [song?.id, song?.hasAudio]);
+  }, [song?.id, song?.hasAudio, effSongId]);
 
   // ---- draft autosave --------------------------------------------------
   useEffect(() => {
     if (!dirty || !chart) return;
     const t = window.setTimeout(() => {
+      if (project) {
+        api.saveStudioProject(project.id, {
+          bpm, gapMs, duet: chart.duet, duetP1: chart.duetP1, duetP2: chart.duetP2,
+          meta: {
+            ARTIST: chart.meta.artist, TITLE: chart.meta.title, ALBUM: chart.meta.album,
+            YEAR: chart.meta.year, GENRE: chart.meta.genre, LANGUAGE: chart.meta.language,
+            EDITION: chart.meta.edition, TAGS: chart.meta.tags, CREATOR: chart.meta.creator,
+            COMMENT: chart.meta.comment,
+          },
+          phrases,
+        }).then(() => setNotice('Project autosaved'))
+          .catch(e => setErr((e as Error).message));
+        return;
+      }
+      if (!songId) return;
       try {
         const d: StudioDraft = {
           at: Date.now(), bpm, gapMs,
@@ -143,7 +237,7 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
       } catch { /* quota */ }
     }, 1200);
     return () => window.clearTimeout(t);
-  }, [phrases, bpm, gapMs, dirty, chart, songId]);
+  }, [phrases, bpm, gapMs, dirty, chart, songId, project]);
 
   // ---- audio transport -------------------------------------------------
   const audioEl = () => audioRef.current;
@@ -323,16 +417,16 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
 
   // ---- publish / import / export ---------------------------------------
   const publish = async () => {
-    if (!chart) return;
+    if (!chart || !effSongId) return;
     setPublishing(true);
     setErr('');
     try {
-      await api.saveSongChart(songId, {
+      await api.saveSongChart(effSongId, {
         meta: chart.meta, bpm, gapMs,
         duet: chart.duet, duetP1: chart.duetP1, duetP2: chart.duetP2,
         phrases,
       });
-      localStorage.removeItem(draftKey(songId));
+      if (effSongId) localStorage.removeItem(draftKey(effSongId));
       setDirty(false);
       setNotice('Published — chart saved and marked reviewed');
     } catch (e) {
@@ -354,6 +448,15 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
     a.download = `${chart.meta.artist || song?.artist || 'song'} - ${chart.meta.title || song?.title || 'chart'}.txt`;
     a.click();
     URL.revokeObjectURL(a.href);
+  };
+
+  const selectAll = () => setSel(new Set(flat.map(n => refKey(n))));
+
+  const doAutoFix = () => {
+    const { phrases: next, stats } = autoFixPhrases(phrases);
+    const summary = autoFixSummary(stats);
+    if (summary) { commit(next); setNotice(`Auto-fix: ${summary}`); }
+    else setNotice('Auto-fix ran — the chart was already clean.');
   };
 
   const importTxt = (file: File) => {
@@ -862,9 +965,9 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
     <div className="studio-root">
       <audio
         ref={audioRef}
-        key={songId}
+        key={effSongId}
         preload="auto"
-        src={song?.hasAudio ? mediaUrl(songId, 'audio') : undefined}
+        src={song?.hasAudio && effSongId ? mediaUrl(effSongId, 'audio') : undefined}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
@@ -877,7 +980,7 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
         <div className="studio-title">
           <strong>UQ Studio</strong>
           <span className="muted small">
-            {song ? `${song.artist} — ${song.title}` : 'Loading…'}
+            {song ? `${song.artist} — ${song.title}` : project ? project.name : 'Loading…'}
             {bpm ? ` · ${bpm} bpm` : ''}{keyInfo ? ` · ${keyInfo.label}` : ''}
           </span>
         </div>
@@ -886,14 +989,61 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
         <div className="studio-head-actions">
           <label className="btn small ghost studio-import">
             <i className="bi bi-box-arrow-in-down" /> Import TXT
-            <input type="file" accept=".txt,.ult" hidden onChange={e => { const f = e.target.files?.[0]; if (f) importTxt(f); e.target.value = ''; }} />
+            <input ref={importInputRef} type="file" accept=".txt,.ult" hidden onChange={e => { const f = e.target.files?.[0]; if (f) importTxt(f); e.target.value = ''; }} />
           </label>
           <button type="button" className="btn small ghost" onClick={exportTxt}><i className="bi bi-box-arrow-up" /> Export TXT</button>
-          <button type="button" className="btn small primary" disabled={publishing || !dirty} onClick={() => void publish()}>
+          <button type="button" className="btn small primary" disabled={publishing || !dirty || !effSongId}
+            title={effSongId ? 'Write the chart back to the library song' : 'Link a library song to publish'}
+            onClick={() => void publish()}>
             {publishing ? <span className="spinner" /> : <i className="bi bi-cloud-arrow-up" />} Publish
           </button>
         </div>
       </header>
+
+      {openMenu && <div className="studio-menu-backdrop" onClick={() => setOpenMenu(null)} />}
+      <nav className="studio-menubar">
+        <StudioMenu name="File" open={openMenu === 'file'} onOpen={() => setOpenMenu('file')} onClose={() => setOpenMenu(null)} items={[
+          { label: 'Open Studio dashboard', icon: 'bi-grid', onClick: onClose },
+          { sep: true },
+          { label: 'Import TXT…', icon: 'bi-box-arrow-in-down', onClick: () => importInputRef.current?.click() },
+          { label: 'Export TXT', icon: 'bi-box-arrow-up', onClick: exportTxt },
+          { sep: true },
+          { label: 'Publish to library', icon: 'bi-cloud-arrow-up', hint: 'Ctrl+S', disabled: !dirty || !effSongId, onClick: () => void publish() },
+          { sep: true },
+          { label: 'Close', icon: 'bi-x-lg', hint: 'Esc', onClick: onClose },
+        ]} />
+        <StudioMenu name="Edit" open={openMenu === 'edit'} onOpen={() => setOpenMenu('edit')} onClose={() => setOpenMenu(null)} items={[
+          { label: 'Undo', icon: 'bi-arrow-counterclockwise', hint: '⌘Z', disabled: !past.length, onClick: undo },
+          { label: 'Redo', icon: 'bi-arrow-clockwise', hint: '⌘Y', disabled: !future.length, onClick: redo },
+          { sep: true },
+          { label: 'Select all', icon: 'bi-check2-square', hint: '⌘A', disabled: !flat.length, onClick: selectAll },
+          { label: 'Deselect', icon: 'bi-square', hint: 'Esc', disabled: !sel.size, onClick: () => setSel(new Set()) },
+          { sep: true },
+          { label: 'Split at playhead', icon: 'bi-scissors', hint: 'S', onClick: doSplit },
+          { label: 'Merge selected', icon: 'bi-union', hint: 'M', disabled: sel.size < 2, onClick: doMerge },
+          { label: 'Delete selected', icon: 'bi-trash', hint: 'Del', danger: true, disabled: !sel.size, onClick: doDelete },
+          { sep: true },
+          { label: 'Nudge −10ms', hint: '⇧←', disabled: !sel.size, onClick: () => nudgeSel(-10) },
+          { label: 'Nudge +10ms', hint: '⇧→', disabled: !sel.size, onClick: () => nudgeSel(10) },
+          { label: 'Down a semitone', hint: '↓', disabled: !sel.size, onClick: () => shiftSel(-1) },
+          { label: 'Up a semitone', hint: '↑', disabled: !sel.size, onClick: () => shiftSel(1) },
+          { label: 'Lengthen note', hint: ']', disabled: !sel.size, onClick: () => resizeSel(1) },
+          { label: 'Shorten note', hint: '[', disabled: !sel.size, onClick: () => resizeSel(-1) },
+        ]} />
+        <StudioMenu name="Tools" open={openMenu === 'tools'} onOpen={() => setOpenMenu('tools')} onClose={() => setOpenMenu(null)} items={[
+          { label: keyInfo ? `Quantize to ${keyInfo.label}` : 'Quantize to key', icon: 'bi-magic', disabled: !sel.size || !keyInfo, onClick: doQuantize },
+          { label: 'Auto-fix chart', icon: 'bi-stars', onClick: doAutoFix },
+          { sep: true },
+          ...SNAP_CHOICES.map(c => ({ label: `Snap ${c.label}`, checked: snap === c.div, onClick: () => setSnap(c.div as SnapUnits) })),
+        ]} />
+        <StudioMenu name="Playback" open={openMenu === 'play'} onOpen={() => setOpenMenu('play')} onClose={() => setOpenMenu(null)} items={[
+          { label: playing ? 'Pause' : 'Play', icon: playing ? 'bi-pause-fill' : 'bi-play-fill', hint: 'Space', disabled: !song?.hasAudio, onClick: togglePlay },
+          { label: loopS ? 'Clear loop' : 'Loop region', icon: 'bi-repeat', hint: 'L', checked: !!loopS, onClick: () => setLoopS(l => l ? null : { a: playT, b: playT + 4 }) },
+          { label: 'Metronome', icon: 'bi-stopwatch', checked: metro, onClick: () => setMetro(m => !m) },
+          { sep: true },
+          { label: 'Preview as singer', icon: 'bi-mic', checked: micOn, onClick: () => setMicOn(m => !m) },
+        ]} />
+      </nav>
 
       {draftOffer && (
         <div className="studio-banner">
@@ -904,7 +1054,7 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
             setDraftOffer(null); setDirty(true);
           }}>Restore draft</button>
           <button type="button" className="btn small ghost" onClick={() => {
-            localStorage.removeItem(draftKey(songId)); setDraftOffer(null);
+            if (songId) localStorage.removeItem(draftKey(songId)); setDraftOffer(null);
           }}>Discard</button>
         </div>
       )}
