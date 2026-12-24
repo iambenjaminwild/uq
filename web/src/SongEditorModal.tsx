@@ -755,6 +755,14 @@ export function SongEditorModal({
       >
         <div className="modal-head">
           <h3><i className="bi bi-pencil-square" /> Edit song &amp; lyrics</h3>
+          <button
+            type="button"
+            className="btn small ghost"
+            title="Advanced piano-roll editing in UQ Studio"
+            onClick={() => { location.hash = `#studio/${encodeURIComponent(song.id)}`; }}
+          >
+            <i className="bi bi-soundwave" /> UQ Studio
+          </button>
           <button type="button" className="icon-btn" aria-label="Close editor" onClick={onClose}>
             <i className="bi bi-x-lg" />
           </button>

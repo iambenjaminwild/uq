@@ -1,0 +1,151 @@
+/* UQ Studio — piano-roll chart editor */
+.studio-root {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  background: #0c0e13;
+  color: #e8ecf4;
+  font-family: inherit;
+  user-select: none;
+}
+
+.studio-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #1c2130;
+  background: #10131a;
+}
+.studio-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.studio-title strong { font-size: 14px; letter-spacing: 0.02em; }
+.studio-title .muted {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 46vw;
+}
+.studio-notice { color: #7fd6a0; font-size: 12px; margin-left: auto; }
+.studio-dirty { color: #e8b23c; font-size: 12px; margin-left: auto; }
+.studio-head-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-left: auto;
+}
+.studio-head .studio-notice + .studio-head-actions,
+.studio-head .studio-dirty + .studio-head-actions { margin-left: 0; }
+
+.studio-import { cursor: pointer; }
+.studio-import input { display: none; }
+
+.studio-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  background: #17202e;
+  border-bottom: 1px solid #263349;
+  font-size: 13px;
+}
+.studio-banner.error { background: #2a161c; border-color: #5a2433; color: #ff9aa8; }
+
+.studio-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid #1c2130;
+  background: #0f1219;
+  flex-wrap: wrap;
+}
+.studio-time { font-size: 12px; color: #c6cde0; min-width: 96px; }
+.studio-sep { width: 1px; height: 20px; background: #232838; margin: 0 4px; }
+.studio-snap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #8891a6;
+}
+.studio-snap select {
+  background: #171c28;
+  color: #e8ecf4;
+  border: 1px solid #2a3145;
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+.studio-acc { font-size: 12px; color: #51d88a; }
+.studio-lowconf { color: #ff8d9c; }
+
+.studio-main {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+.studio-main canvas {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.studio-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  border-top: 1px solid #1c2130;
+  background: #10131a;
+}
+.studio-foot .muted { font-size: 11px; }
+
+/* small screens: tighten the chrome */
+@media (max-width: 720px) {
+  .studio-title .muted { max-width: 30vw; }
+  .studio-foot .muted:first-child { display: none; }
+  .studio-tools { gap: 4px; }
+  .studio-time { min-width: 0; }
+}
+
+/* Settings → UQ Studio song picker */
+.studio-picker input {
+  width: 100%;
+  background: #171c28;
+  color: #e8ecf4;
+  border: 1px solid #2a3145;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+.studio-picker-list {
+  max-height: 46vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.studio-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.studio-picker-row:hover { background: #171c28; }
+.studio-picker-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

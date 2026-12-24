@@ -1,0 +1,253 @@
+import type { ChartNote, ChartPhrase } from './api';
+import { spbFor } from './chartUtils';
+
+/** Index-based reference to a note inside the phrase tree. */
+export interface NoteRef {
+  phrase: number;
+  note: number;
+}
+
+export const refKey = (r: NoteRef): string => `${r.phrase}:${r.note}`;
+export const parseRefKey = (k: string): NoteRef => {
+  const [p, n] = k.split(':').map(Number);
+  return { phrase: p, note: n };
+};
+
+/** Timestamp units are 1/16-note ULT beats; convert seconds → beats. */
+export function secToBeat(sec: number, realBpm: number, gapMs: number): number {
+  return (sec - gapMs / 1000) / spbFor(realBpm);
+}
+
+/** Snap divisions in beat units — a ULT unit is a 1/16 note at real tempo. */
+export type SnapUnits = 0 | 1 | 2 | 4;
+export const SNAP_CHOICES: { div: SnapUnits; label: string }[] = [
+  { div: 0, label: 'Off' },
+  { div: 1, label: '1/16' },
+  { div: 2, label: '1/8' },
+  { div: 4, label: '1/4' },
+];
+export const snapBeat = (beat: number, div: SnapUnits): number =>
+  div ? Math.round(beat / div) * div : beat;
+
+export const clonePhrases = (phrases: ChartPhrase[]): ChartPhrase[] =>
+  phrases.map(p => ({ ...p, notes: p.notes.map(n => ({ ...n })) }));
+
+export const PITCH_MIN = -12;
+export const PITCH_MAX = 48;
+
+const eachRef = (refs: Iterable<NoteRef>, phrases: ChartPhrase[], fn: (n: ChartNote) => void) => {
+  for (const r of refs) {
+    const n = phrases[r.phrase]?.notes[r.note];
+    if (n) fn(n);
+  }
+};
+
+/** Move a selection in time (beats) and/or pitch (semitones). Returns a new tree. */
+export function moveNotes(phrases: ChartPhrase[], refs: Iterable<NoteRef>, dBeats: number, dPitch: number): ChartPhrase[] {
+  const next = clonePhrases(phrases);
+  eachRef(refs, next, n => {
+    n.start = Math.max(0, n.start + dBeats);
+    n.pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, n.pitch + dPitch));
+  });
+  return next;
+}
+
+/** Stretch a note from its start or end edge. Returns a new tree. */
+export function resizeNote(phrases: ChartPhrase[], ref: NoteRef, edge: 'start' | 'end', dBeats: number): ChartPhrase[] {
+  const next = clonePhrases(phrases);
+  const n = next[ref.phrase]?.notes[ref.note];
+  if (!n) return next;
+  const MIN_DUR = 0.5;
+  if (edge === 'start') {
+    const end = n.start + n.duration;
+    n.start = Math.max(0, Math.min(end - MIN_DUR, n.start + dBeats));
+    n.duration = end - n.start;
+  } else {
+    n.duration = Math.max(MIN_DUR, n.duration + dBeats);
+  }
+  return next;
+}
+
+/** Split a note at a beat position. The second half gets UltraStar's `~` continuation marker. */
+export function splitNoteAt(phrases: ChartPhrase[], ref: NoteRef, atBeat: number): ChartPhrase[] {
+  const ph = phrases[ref.phrase];
+  const n = ph?.notes[ref.note];
+  if (!ph || !n) return phrases;
+  const end = n.start + n.duration;
+  if (atBeat <= n.start + 0.25 || atBeat >= end - 0.25) return phrases;
+  const next = clonePhrases(phrases);
+  const target = next[ref.phrase];
+  const note = target.notes[ref.note];
+  const second: ChartNote = { ...note };
+  const half = Math.ceil(note.text.trim().length / 2);
+  const firstText = note.text.slice(0, half);
+  const rest = note.text.slice(half);
+  second.text = `~${rest || note.text}`;
+  second.start = atBeat;
+  second.duration = end - atBeat;
+  note.duration = atBeat - note.start;
+  note.text = firstText || note.text;
+  target.notes.splice(ref.note + 1, 0, second);
+  return next;
+}
+
+/** Merge all selected notes within each phrase into single spanning notes (text joined, `~` stripped). */
+export function mergeSelected(phrases: ChartPhrase[], refs: Iterable<NoteRef>): ChartPhrase[] {
+  const byPhrase = new Map<number, number[]>();
+  for (const r of refs) {
+    const list = byPhrase.get(r.phrase) ?? [];
+    list.push(r.note);
+    byPhrase.set(r.phrase, list);
+  }
+  const next = clonePhrases(phrases);
+  for (const [pi, idxs] of byPhrase) {
+    const ph = next[pi];
+    if (!ph || idxs.length < 2) continue;
+    const picked = idxs.map(i => ph.notes[i]).filter(Boolean).sort((a, b) => a.start - b.start);
+    if (picked.length < 2) continue;
+    const start = picked[0].start;
+    const end = Math.max(...picked.map(n => n.start + n.duration));
+    const merged: ChartNote = {
+      ...picked[0],
+      start,
+      duration: end - start,
+      text: picked.map(n => n.text.replace(/^~/, '')).join(''),
+      confidence: picked.every(n => typeof n.confidence === 'number')
+        ? picked.reduce((a, n) => a + (n.confidence ?? 0), 0) / picked.length
+        : undefined,
+    };
+    const drop = new Set(idxs);
+    const rebuilt: ChartNote[] = [];
+    ph.notes.forEach((n, i) => {
+      if (i === Math.min(...idxs)) rebuilt.push(merged);
+      else if (!drop.has(i)) rebuilt.push(n);
+    });
+    ph.notes = rebuilt;
+  }
+  return next;
+}
+
+/** Delete selected notes; phrases that lose all notes are dropped. */
+export function deleteSelected(phrases: ChartPhrase[], refs: Iterable<NoteRef>): ChartPhrase[] {
+  const byPhrase = new Map<number, Set<number>>();
+  for (const r of refs) {
+    const s = byPhrase.get(r.phrase) ?? new Set<number>();
+    s.add(r.note);
+    byPhrase.set(r.phrase, s);
+  }
+  return phrases.map((ph, pi) => {
+    const drop = byPhrase.get(pi);
+    if (!drop) return { ...ph, notes: ph.notes.map(n => ({ ...n })) };
+    return { ...ph, notes: ph.notes.filter((_, i) => !drop.has(i)).map(n => ({ ...n })) };
+  }).filter(ph => ph.notes.length > 0);
+}
+
+/** Shift a selection by semitones. */
+export function shiftPitch(phrases: ChartPhrase[], refs: Iterable<NoteRef>, semis: number): ChartPhrase[] {
+  return moveNotes(phrases, refs, 0, semis);
+}
+
+/** Nudge a selection by milliseconds (converted to beat units). */
+export function nudgeMs(phrases: ChartPhrase[], refs: Iterable<NoteRef>, ms: number, bpm: number): ChartPhrase[] {
+  return moveNotes(phrases, refs, ms / 1000 / spbFor(bpm), 0);
+}
+
+const MAJ_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+const MIN_PROFILE = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+const MAJ_SCALE = [0, 2, 4, 5, 7, 9, 11];
+const MIN_SCALE = [0, 2, 3, 5, 7, 8, 10];
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+export interface DetectedKey {
+  root: number;
+  mode: 'major' | 'minor';
+  scale: Set<number>;
+  label: string;
+}
+
+const pcOf = (pitch: number): number => (((Math.round(pitch) + 48) % 12) + 12) % 12;
+
+/** Krumhansl–Schmuckler key detection over duration-weighted pitch classes. */
+export function detectKey(phrases: ChartPhrase[]): DetectedKey | null {
+  const hist = new Array<number>(12).fill(0);
+  let total = 0;
+  for (const ph of phrases) {
+    for (const n of ph.notes) {
+      if (n.type === 'F') continue;
+      hist[pcOf(n.pitch)] += n.duration;
+      total += n.duration;
+    }
+  }
+  if (!total) return null;
+  let best: { root: number; mode: 'major' | 'minor'; score: number } | null = null;
+  for (let root = 0; root < 12; root++) {
+    for (const [mode, prof] of [['major', MAJ_PROFILE], ['minor', MIN_PROFILE]] as const) {
+      let score = 0;
+      for (let pc = 0; pc < 12; pc++) score += hist[pc] * prof[(pc - root + 1200) % 12];
+      if (!best || score > best.score) best = { root, mode, score };
+    }
+  }
+  if (!best) return null;
+  const steps = best.mode === 'major' ? MAJ_SCALE : MIN_SCALE;
+  return {
+    root: best.root,
+    mode: best.mode,
+    scale: new Set(steps.map(s => (best!.root + s) % 12)),
+    label: `${NOTE_NAMES[best.root]} ${best.mode}`,
+  };
+}
+
+/** Snap selected notes' pitches to the nearest member of the detected scale. */
+export function quantizeToKey(phrases: ChartPhrase[], refs: Iterable<NoteRef>, key: DetectedKey): ChartPhrase[] {
+  const next = clonePhrases(phrases);
+  eachRef(refs, next, n => {
+    const pc = pcOf(n.pitch);
+    if (key.scale.has(pc)) return;
+    let bestD = 0;
+    let bestCost = Infinity;
+    for (let d = -6; d <= 6; d++) {
+      const p = Math.round(n.pitch) + d;
+      if (p < PITCH_MIN || p > PITCH_MAX) continue;
+      if (!key.scale.has((((p + 48) % 12) + 12) % 12)) continue;
+      const cost = Math.abs(d) + Math.abs((n.pitch - Math.round(n.pitch)));
+      if (cost < bestCost) { bestCost = cost; bestD = d; }
+    }
+    n.pitch = Math.round(n.pitch) + bestD;
+  });
+  return next;
+}
+
+/** Notes under `atBeat` — for "split at playhead" and mic-preview scoring. */
+export function notesAtBeat(phrases: ChartPhrase[], beat: number): NoteRef[] {
+  const out: NoteRef[] = [];
+  phrases.forEach((ph, pi) => ph.notes.forEach((n, ni) => {
+    if (beat >= n.start && beat < n.start + n.duration) out.push({ phrase: pi, note: ni });
+  }));
+  return out;
+}
+
+/** Flatten notes with refs, sorted by start — for rendering and marquee hit tests. */
+export interface FlatNote extends ChartNote {
+  phrase: number;
+  note: number;
+  part: ChartPhrase['part'];
+}
+export function flatNotes(phrases: ChartPhrase[]): FlatNote[] {
+  const out: FlatNote[] = [];
+  phrases.forEach((ph, pi) => ph.notes.forEach((n, ni) => {
+    out.push({ ...n, phrase: pi, note: ni, part: ph.part });
+  }));
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/** Serialised draft shape stored in localStorage between sessions. */
+export interface StudioDraft {
+  at: number;
+  bpm: number;
+  gapMs: number;
+  duet: boolean;
+  duetP1: string;
+  duetP2: string;
+  phrases: ChartPhrase[];
+}
+export const draftKey = (songId: string): string => `uq-studio-draft:${songId}`;
