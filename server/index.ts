@@ -26,6 +26,8 @@ import type { StoreSong } from './usdb.js';
 import { getChart, getCountryChart, STORE_COUNTRIES } from './charts.js';
 import { checkUpdates, installUpdate, rollbackUpdate, rollbackInfo, updateJob, REPO_URL } from './updates.js';
 import { updateUltTags, setTxtBackupDir, timedLyrics, backupOriginal, type TimedLyrics } from './ult.js';
+import { autoFixPhrases, autoFixSummary } from '../web/src/chartUtils.js';
+import { normalizeBpmPlan, rescaleBeats } from '../web/src/studioLogic.js';
 import { decodeUlt } from './encoding.js';
 import { StageRoom, normArtist, type StageResultEntry } from './stage.js';
 import type { StageTournament } from './stage/types.js';
@@ -1255,6 +1257,72 @@ app.post('/api/library/:id/auto-gap', async (req, res) => {
       currentFirstS: Math.round(currentFirstS * 100) / 100,
       message: 'No synced lyrics found online — use the 2-Point Lock below (mark 1st lyric & last lyric) to fix both start time and speed!',
     });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+/** One-tap chart repairs (Health tab / mobile): deterministic ops that rewrite
+ *  the .ult in place. For the smart auto-gap the client calls /auto-gap first,
+ *  then applies the suggestion via op 'set-timing'. */
+app.post('/api/library/:id/chart-fix', requirePin, async (req, res) => {
+  const ultPath = songUltPath(req.params.id);
+  const s = library.song(req.params.id);
+  if (!ultPath || !s) return res.status(404).json({ error: 'song not found' });
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  const op = String(b.op ?? '');
+  try {
+    const rawTxt = decodeUlt(fs.readFileSync(ultPath));
+    const audioFullPath = s.hasAudio && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
+    const probed = audioFullPath && fs.existsSync(audioFullPath) ? await probeDurationSec(audioFullPath) : null;
+    const parsed = importer.parseUltToStructured(rawTxt, { durationS: probed ?? (s.lengthMs ? s.lengthMs / 1000 : undefined) });
+
+    let bpm = parsed.bpm || 120;
+    let gapMs = parsed.gapMs || 0;
+    let phrases = parsed.phrases;
+    let message = '';
+    let touchedTiming = false;
+
+    if (op === 'set-timing') {
+      if (typeof b.bpm === 'number' && b.bpm > 0) bpm = b.bpm;
+      if (typeof b.gapMs === 'number' && b.gapMs >= 0) gapMs = Math.round(b.gapMs);
+      message = `BPM ${bpm} · GAP ${gapMs}ms applied`;
+      touchedTiming = true;
+    } else if (op === 'normalize-bpm') {
+      const plan = normalizeBpmPlan(bpm);
+      if (!plan) return res.json({ ok: true, applied: false, message: `BPM ${Math.round(bpm)} already inside 70–180` });
+      phrases = rescaleBeats(phrases, plan.k);
+      bpm = plan.bpm;
+      message = `BPM normalized ${parsed.bpm} → ${plan.bpm} (${plan.steps.join(' then ')}, timing preserved)`;
+      touchedTiming = true;
+    } else if (op === 'auto-fix') {
+      const { phrases: fixed, stats } = autoFixPhrases(phrases);
+      const summary = autoFixSummary(stats);
+      if (!summary) return res.json({ ok: true, applied: false, message: 'Nothing to fix — chart looks clean' });
+      phrases = fixed;
+      message = summary;
+    } else {
+      return res.status(400).json({ error: `unknown op '${op}'` });
+    }
+
+    const buf = fs.readFileSync(ultPath);
+    const hadBom = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
+    backupOriginal(ultPath);
+    const nextTxt = importer.mergeEditableUlt(rawTxt, {
+      meta: {},
+      bpm, gapMs,
+      duet: parsed.duet,
+      duetP1: parsed.duetP1,
+      duetP2: parsed.duetP2,
+      phrases,
+    });
+    fs.writeFileSync(ultPath, (hadBom ? '\uFEFF' : '') + nextTxt, 'utf8');
+    if (touchedTiming) songHealth.markReviewed(req.params.id);
+    lyricsCache.delete(String(req.params.id));
+    library.scan();
+    broadcastParty();
+    io.emit('library:updated', { ids: [req.params.id] });
+    res.json({ ok: true, applied: true, message, health: songHealth.detail(s) });
   } catch (e) {
     res.status(500).json({ error: (e as Error).message });
   }

@@ -1398,6 +1398,12 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     });
   }, [songs, stage?.carousel.filter, stage?.carousel.query, stage?.carousel.genre, stage?.carousel.decade, favIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Library songs excluded from song select (no audio/video, or lyric-less charts)
+  const hiddenSongCount = useMemo(
+    () => Math.max(0, songs.length - dedupeSongs(songs.filter(songPlayable)).length),
+    [songs],
+  );
+
   const lastCarouselIdxRef = useRef(0);
   const carouselIdx = useMemo(() => {
     if (!playableSongs.length) return 0;
@@ -2904,6 +2910,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     </span>
                     <span className="muted small">
                       {playableSongs.length} playable songs
+                      {hiddenSongCount > 0 && (
+                        <> · <i className="bi bi-eye-slash" /> {hiddenSongCount} hidden (no audio or lyrics)</>
+                      )}
                       {playableSongs.length > 0 && playableSongs.length < 20 && (
                         <> — that&apos;s a small library, <a href="/" target="_blank" rel="noopener">add more songs</a></>
                       )}

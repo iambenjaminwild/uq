@@ -371,15 +371,25 @@ export class SongHealth {
     const counts = {} as Record<SongIssueId, number>;
     for (const x of flagged) for (const i of x.d.issues) counts[i] = (counts[i] ?? 0) + 1;
     const list = all ? rows : flagged;
+    const hidden = rows.filter(x =>
+      (!x.s.hasAudio && !x.s.hasVideo) || x.d.issues.includes('no-lyrics')).length;
     return {
       probing: this.probing,
       counts,
       total: lib.songs.length,
-      issues: list.slice(0, 2000).map(x => ({
-        id: x.s.id, artist: x.s.artist, title: x.s.title,
-        issues: x.d.issues, audioMs: x.d.audioMs, expectedMs: x.d.expectedMs,
-        timingReviewed: x.d.timingReviewed, chart: x.d.chart ?? null,
-      })),
+      hiddenFromSelect: hidden,
+      issues: list.slice(0, 2000).map(x => {
+        // Mirrors web/src/stageSongs.ts songPlayable — keep the rule in sync.
+        const noMedia = !x.s.hasAudio && !x.s.hasVideo;
+        const noLyrics = x.d.issues.includes('no-lyrics');
+        return {
+          id: x.s.id, artist: x.s.artist, title: x.s.title,
+          issues: x.d.issues, audioMs: x.d.audioMs, expectedMs: x.d.expectedMs,
+          timingReviewed: x.d.timingReviewed, chart: x.d.chart ?? null,
+          selectable: !noMedia && !noLyrics,
+          selectReason: noMedia ? 'no audio or video file' : noLyrics ? 'chart has no lyrics' : null,
+        };
+      }),
       orphans: this.orphans,
     };
   }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, mediaUrl } from './api';
-import type { Playlist, Song, SongHealthReport, SongIssueId, StudioProjectSummary } from './api';
+import type { Playlist, Song, SongHealthReport, SongHealthRow, SongIssueId, StudioProjectSummary } from './api';
 import { loadStudioCfg, saveStudioCfg, type StudioLibView } from './studioCfg';
 import { draftKey } from './studioLogic';
 import type { StudioDraft } from './studioLogic';
@@ -665,13 +665,55 @@ const fmtMs = (ms: number | null | undefined) =>
 function HealthTab() {
   const [report, setReport] = useState<SongHealthReport | null>(null);
   const [err, setErr] = useState('');
+  const [note, setNote] = useState('');
   const [issuesOnly, setIssuesOnly] = useState(true);
   const [q, setQ] = useState('');
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const load = useCallback(() => {
     api.libraryHealth(true).then(setReport).catch(e => setErr((e as Error).message));
   }, []);
   useEffect(load, [load]);
+
+  /** One-tap chart repair — works from a phone without opening the editor. */
+  const quickFix = async (r: SongHealthRow, op: 'auto-fix' | 'normalize-bpm') => {
+    if (busyKey) return;
+    setBusyKey(`${r.id}:${op}`); setNote(''); setErr('');
+    try {
+      const res = await api.songChartFix(r.id, op);
+      setNote(`${r.artist} — ${r.title}: ${res.message}`);
+      load();
+    } catch (e) { setErr((e as Error).message); } finally { setBusyKey(null); }
+  };
+
+  /** Suggest-then-apply timing: /auto-gap analyses, chart-fix writes. */
+  const autoGap = async (r: SongHealthRow) => {
+    if (busyKey) return;
+    setBusyKey(`${r.id}:auto-gap`); setNote(''); setErr('');
+    try {
+      const sug = await api.songAutoGap(r.id);
+      const sugBpm = sug.suggestedBpm, sugGap = sug.suggestedGapMs;
+      if (!sug.found || sugBpm == null || sugGap == null) {
+        setNote(`${r.artist} — ${r.title}: ${sug.message ?? 'No timing suggestion available'}`);
+        return;
+      }
+      const bpmChange = sug.currentBpm != null && Math.abs(sugBpm - sug.currentBpm) > 0.01;
+      if (bpmChange && !window.confirm(`${r.artist} — ${r.title}\n\n${sug.message}\n\nApply?`)) return;
+      await api.songChartFix(r.id, 'set-timing', { bpm: sugBpm, gapMs: sugGap });
+      setNote(`${r.artist} — ${r.title}: ${sug.message ?? 'Timing applied'}`);
+      load();
+    } catch (e) { setErr((e as Error).message); } finally { setBusyKey(null); }
+  };
+
+  const fetchAudio = async (r: SongHealthRow) => {
+    if (busyKey) return;
+    setBusyKey(`${r.id}:fetch-audio`); setNote(''); setErr('');
+    try {
+      const res = await api.fetchAudio([r.id]);
+      setNote(res.queued ? `${r.artist} — ${r.title}: audio download queued` : `${r.artist} — ${r.title}: already in the fetch queue`);
+      setTimeout(load, 4000);
+    } catch (e) { setErr((e as Error).message); } finally { setBusyKey(null); }
+  };
 
   const probing = !!report && report.probing.done < report.probing.total;
   useEffect(() => {
@@ -708,18 +750,24 @@ function HealthTab() {
           <button type="button" className="btn small" onClick={load}><i className="bi bi-arrow-repeat" /> Rescan</button>
         </div>
         {err && <div className="studio-err">{err}</div>}
+        {note && <div className="studio-note">{note}</div>}
         {report && (
           <div className="studio-hl-summary">
             <span><b>{total - flagged}</b> clean</span>
             <span className={flagged ? 'studio-hl-warn-txt' : ''}><b>{flagged}</b> flagged</span>
             <span className="muted">{analyzed}/{total} charts analyzed</span>
             {probing && <span className="muted"><i className="bi bi-arrow-repeat spinning" /> probing audio {report.probing.done}/{report.probing.total}</span>}
+            {(report.hiddenFromSelect ?? 0) > 0 && (
+              <span className="studio-hl-err-txt" title="Songs missing from the Stage + controller song select">
+                <i className="bi bi-eye-slash" /> <b>{report.hiddenFromSelect}</b> hidden from song select
+              </span>
+            )}
             {(report.counts['ends-early'] ?? 0) > 0 && <span className="studio-hl-warn-txt"><b>{report.counts['ends-early']}</b> likely too fast</span>}
             {(report.counts['bpm-normalize'] ?? 0) > 0 && <span className="studio-hl-warn-txt"><b>{report.counts['bpm-normalize']}</b> off-band BPM</span>}
           </div>
         )}
         <div className="studio-hl-head muted small">
-          <span>Song</span><span>BPM</span><span>Chart end</span><span>Audio</span><span>Issues</span><span />
+          <span>Song</span><span>BPM</span><span>Chart end</span><span>Audio</span><span>Song select</span><span>Issues</span><span />
         </div>
         {rows.map(r => {
           const ch = r.chart;
@@ -732,6 +780,11 @@ function HealthTab() {
               </span>
               <span className="mono">{ch ? `${fmtMs(ch.endMs)}${endPct != null ? ` (${endPct}%)` : ''}` : '—'}</span>
               <span className="mono">{fmtMs(r.audioMs)}</span>
+              <span>
+                {r.selectable
+                  ? <span className="studio-hl-chip ok" title="Shows in the Stage + controller song select">on Stage</span>
+                  : <span className="studio-hl-chip err" title={`Hidden from song select — ${r.selectReason}`}>hidden</span>}
+              </span>
               <span className="studio-hl-chips">
                 {r.issues.map(i => (
                   <span key={i} className={`studio-hl-chip ${ISSUE_META[i].sev}`} title={ISSUE_META[i].hint}>
@@ -740,10 +793,38 @@ function HealthTab() {
                 ))}
                 {!r.issues.length && <span className="studio-hl-chip ok">clean</span>}
               </span>
-              <span>
+              <span className="studio-hl-actions">
+                {r.issues.includes('no-audio') && (
+                  <button type="button" className="btn small" disabled={!!busyKey}
+                    title="Fetch audio from the chart's sources / YouTube"
+                    onClick={() => void fetchAudio(r)}>
+                    {busyKey === `${r.id}:fetch-audio` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-cloud-download" />} Audio
+                  </button>
+                )}
+                {(r.issues.includes('bpm-normalize')) && (
+                  <button type="button" className="btn small" disabled={!!busyKey}
+                    title="Rescale BPM into the 70–180 band (timing preserved)"
+                    onClick={() => void quickFix(r, 'normalize-bpm')}>
+                    {busyKey === `${r.id}:normalize-bpm` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-speedometer2" />} Normalize
+                  </button>
+                )}
+                {(r.issues.includes('overlaps') || r.issues.includes('low-conf')) && (
+                  <button type="button" className="btn small" disabled={!!busyKey}
+                    title="Trim overlaps, drop empty notes, clean lyric artifacts"
+                    onClick={() => void quickFix(r, 'auto-fix')}>
+                    {busyKey === `${r.id}:auto-fix` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-magic" />} Auto-fix
+                  </button>
+                )}
+                {(r.issues.includes('ends-early') || r.issues.includes('bpm-bad') || r.issues.includes('unverified')) && (
+                  <button type="button" className="btn small" disabled={!!busyKey}
+                    title="Check timing against synced lyrics + audio, apply the suggested fix"
+                    onClick={() => void autoGap(r)}>
+                    {busyKey === `${r.id}:auto-gap` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-stopwatch" />} Auto-gap
+                  </button>
+                )}
                 <button type="button" className="btn small" title="Open chart in Studio"
                   onClick={() => { location.hash = `#studio/song/${encodeURIComponent(r.id)}`; }}>
-                  <i className="bi bi-soundwave" /> Fix
+                  <i className="bi bi-soundwave" /> Edit
                 </button>
               </span>
             </div>

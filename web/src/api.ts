@@ -71,11 +71,16 @@ export interface SongHealthRow {
   expectedMs: number | null;
   timingReviewed: boolean;
   chart: SongHealthChart | null;
+  /** Mirrors songPlayable — whether the song shows in Stage/controller song select. */
+  selectable: boolean;
+  selectReason: string | null;
 }
 export interface SongHealthReport {
   probing: { done: number; total: number };
   counts: Partial<Record<SongIssueId, number>>;
   total?: number;
+  /** Songs hidden from song select (no media / no lyrics). */
+  hiddenFromSelect?: number;
   issues: SongHealthRow[];
   orphans: { dir: string; files: string[] }[];
 }
@@ -1500,6 +1505,11 @@ export const api = {
       totalCount: number;
       phrases: ChartPhrase[];
     }>('POST', `/api/library/${encodeURIComponent(songId)}/resync-lrclib`, {}),
+
+  /** Server-side one-tap chart repair — used by the Health tab's quick fixes. */
+  songChartFix: (songId: string, op: 'set-timing' | 'normalize-bpm' | 'auto-fix', opts: { bpm?: number; gapMs?: number } = {}) =>
+    req<{ ok: boolean; applied: boolean; message: string }>(
+      'POST', `/api/library/${encodeURIComponent(songId)}/chart-fix`, { op, ...opts }),
 
   songAudioInfo: (songId: string) =>
     req<{

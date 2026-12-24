@@ -40,7 +40,7 @@ export interface RelayRequestDeps {
 const SONG_FIELDS = [
   'id', 'title', 'artist', 'year', 'genre', 'language', 'edition',
   'duet', 'duetSinger1', 'duetSinger2', 'difficulty', 'bpm', 'gap',
-  'durationSec', 'hasVideo', 'hasCover', 'videoSpec',
+  'durationSec', 'hasAudio', 'hasVideo', 'hasCover', 'videoSpec', 'health',
 ] as const;
 
 export function slimSong(s: Record<string, unknown>): Record<string, unknown> {
