@@ -130,7 +130,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [viewerH, setViewerH] = useState(0);
   const [videoOpen, setVideoOpen] = useState(false);
   const [notice, setNotice] = useState('');
-  const [smartBusy, setSmartBusy] = useState(false);
+  const [smartBusy, setSmartBusy] = useState('');
   const [publishing, setPublishing] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
 
@@ -149,6 +149,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const audioCtxRef = useRef<AudioContext | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
+  const audioUploadRef = useRef<HTMLInputElement | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [cfg, setCfg] = useState<StudioCfg>(loadStudioCfg);
   const setCfgP = (patch: Partial<StudioCfg>) => setCfg(c => {
@@ -283,7 +284,27 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   };
 
   // ---- audio transport -------------------------------------------------
-  const mediaEl = () => (videoSrc && videoRef.current) || audioRef.current;
+  const mediaEl = () => {
+    const src = cfg.audioSource ?? 'auto';
+    const a = audioRef.current, v = videoRef.current;
+    const hasV = !!videoSrc && !!v, hasA = !!audioSrc && !!a;
+    if (src === 'audio' && hasA) return a;
+    if (src === 'video' && hasV) return v;
+    return (hasV ? v : null) || a;
+  };
+  // When the MP3 drives the timeline but a video exists, keep the video muted
+  // and riding along so the Video monitor tab still shows a live preview.
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !videoSrc) return;
+    const audioDrives = cfg.audioSource === 'audio' && !!audioSrc;
+    v.muted = audioDrives;
+    if (!audioDrives) return;
+    if (playing && v.paused) void v.play().catch(() => {});
+    if (!playing && !v.paused) v.pause();
+    if (Math.abs(v.currentTime - playT) > 0.4) v.currentTime = playT;
+  }, [playT, playing, cfg.audioSource, audioSrc, videoSrc]);
+
   const seek = (sec: number) => {
     const a = mediaEl();
     if (a) a.currentTime = Math.max(0, sec);
@@ -559,7 +580,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
   const doAutoGap = async () => {
     if (!effSongId || smartBusy) return;
-    setSmartBusy(true); setErr('');
+    setSmartBusy('Checking timing against synced lyrics…'); setErr('');
     try {
       const r = await api.songAutoGap(effSongId);
       if (!r.found) { setNotice(r.message || 'No synced lyrics found online.'); return; }
@@ -574,14 +595,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     } catch (e) {
       setErr((e as Error).message);
     } finally {
-      setSmartBusy(false);
+      setSmartBusy('');
     }
   };
 
   const doResyncLrclib = async () => {
     if (!effSongId || smartBusy) return;
     if (!window.confirm('Re-time every phrase from LRCLIB synced lyrics? Pitches and duet parts are kept; timing is replaced (undoable).')) return;
-    setSmartBusy(true); setErr('');
+    setSmartBusy('Fetching synced lyrics & re-timing the chart…'); setErr('');
     try {
       const r = await api.songResyncLrclib(effSongId);
       commit(r.phrases, { bpm: r.bpm || undefined, gapMs: r.gapMs });
@@ -590,8 +611,48 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     } catch (e) {
       setErr((e as Error).message);
     } finally {
-      setSmartBusy(false);
+      setSmartBusy('');
     }
+  };
+
+  // ---- media swap ----------------------------------------------------------
+  const doAudioUpload = (file: File) => {
+    if (!effSongId || smartBusy) return;
+    setSmartBusy(`Uploading “${file.name}”…`); setErr('');
+    void api.songAudioUpload(effSongId, file)
+      .then(r => {
+        if (r.song) setSong(r.song);
+        setNotice(`Song audio replaced with ${r.file}.`);
+      })
+      .catch(e => setErr((e as Error).message))
+      .finally(() => setSmartBusy(''));
+  };
+
+  const doAudioFromVideo = () => {
+    if (!effSongId || smartBusy) return;
+    setSmartBusy('Extracting MP3 from the music video…'); setErr('');
+    void api.songAudioFromVideo(effSongId)
+      .then(r => {
+        if (r.song) setSong(r.song);
+        setNotice(`Extracted audio to ${r.file} — it's now the song audio.`);
+      })
+      .catch(e => setErr((e as Error).message))
+      .finally(() => setSmartBusy(''));
+  };
+
+  const doAudioFromYouTube = () => {
+    if (!effSongId || smartBusy) return;
+    const q = window.prompt('YouTube link or search for the song audio:');
+    if (!q?.trim()) return;
+    const body = /^https?:\/\/|youtu\.be/.test(q.trim()) ? { url: q.trim() } : { query: q.trim() };
+    setSmartBusy('Fetching audio from YouTube…'); setErr('');
+    void api.songAudioFromYouTube(effSongId, body)
+      .then(r => {
+        if (r.song) setSong(r.song);
+        setNotice(`Saved audio as ${r.file}.`);
+      })
+      .catch(e => setErr((e as Error).message))
+      .finally(() => setSmartBusy(''));
   };
 
   const importTxt = (file: File) => {
@@ -1157,6 +1218,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           <label className="btn small ghost studio-import">
             <i className="bi bi-box-arrow-in-down" /> Import TXT
             <input ref={importInputRef} type="file" accept=".txt,.ult" hidden onChange={e => { const f = e.target.files?.[0]; if (f) importTxt(f); e.target.value = ''; }} />
+            <input ref={audioUploadRef} type="file" accept="audio/*,.mp3,.m4a,.ogg,.opus,.wav,.flac,.aac" hidden
+              onChange={e => { const f = e.target.files?.[0]; if (f) doAudioUpload(f); e.target.value = ''; }} />
             <input ref={mediaInputRef} type="file" accept="audio/*,video/*,.mp3,.m4a,.ogg,.opus,.wav,.flac,.aac,.mp4,.webm,.mkv,.mov" hidden
               onChange={e => { const f = e.target.files?.[0]; if (f) loadMediaFile(f); e.target.value = ''; }} />
           </label>
@@ -1179,6 +1242,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { sep: true },
           { label: 'Import TXT…', icon: 'bi-box-arrow-in-down', onClick: () => importInputRef.current?.click() },
           { label: 'Import audio / video…', icon: 'bi-file-earmark-play', onClick: () => mediaInputRef.current?.click() },
+          { label: 'Replace song audio…', icon: 'bi-arrow-repeat', disabled: !effSongId || !!smartBusy, onClick: () => audioUploadRef.current?.click() },
+          { label: 'Use music-video audio', icon: 'bi-film', disabled: !effSongId || !song?.hasVideo || !!smartBusy, onClick: doAudioFromVideo },
+          { label: 'Get audio from YouTube…', icon: 'bi-youtube', disabled: !effSongId || !!smartBusy, onClick: doAudioFromYouTube },
           { label: 'Use library media', icon: 'bi-arrow-counterclockwise', disabled: !dropMedia, onClick: clearDropMedia },
           { label: 'Music video…', icon: 'bi-film', disabled: !song || !effSongId, onClick: () => setVideoOpen(true) },
           { label: 'Export TXT', icon: 'bi-box-arrow-up', onClick: exportTxt },
@@ -1210,8 +1276,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: keyInfo ? `Quantize to ${keyInfo.label}` : 'Quantize to key', icon: 'bi-magic', disabled: !sel.size || !keyInfo, onClick: doQuantize },
           { label: 'Auto-fix chart', icon: 'bi-stars', onClick: doAutoFix },
           { sep: true },
-          { label: smartBusy ? 'Checking timing…' : 'Check timing (auto-gap)', icon: 'bi-clipboard2-pulse', disabled: !effSongId || smartBusy, onClick: () => void doAutoGap() },
-          { label: 'Resync lyrics (LRCLIB)', icon: 'bi-arrow-repeat', disabled: !effSongId || smartBusy, onClick: () => void doResyncLrclib() },
+          { label: 'Check timing (auto-gap)', icon: 'bi-clipboard2-pulse', disabled: !effSongId || !!smartBusy, onClick: () => void doAutoGap() },
+          { label: 'Resync lyrics (LRCLIB)', icon: 'bi-arrow-repeat', disabled: !effSongId || !!smartBusy, onClick: () => void doResyncLrclib() },
           { sep: true },
           { label: 'Normalize BPM → 70–180', icon: 'bi-speedometer2', disabled: !normalizeBpmPlan(bpm), onClick: doNormalizeBpm },
           { label: 'Double BPM (×2)', icon: 'bi-chevron-double-right', onClick: () => doRescaleBpm(2) },
@@ -1240,6 +1306,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Metronome', icon: 'bi-stopwatch', checked: metro, onClick: () => setMetro(m => !m) },
           { sep: true },
           { label: 'Preview as singer', icon: 'bi-mic', checked: micOn, onClick: () => setMicOn(m => !m) },
+          { sep: true },
+          { label: 'Timeline audio: auto', icon: 'bi-shuffle', checked: (cfg.audioSource ?? 'auto') === 'auto', onClick: () => setCfgP({ audioSource: 'auto' }) },
+          { label: 'Timeline audio: song MP3', icon: 'bi-file-earmark-music', checked: cfg.audioSource === 'audio', disabled: !audioSrc, onClick: () => setCfgP({ audioSource: 'audio' }) },
+          { label: 'Timeline audio: music video', icon: 'bi-film', checked: cfg.audioSource === 'video', disabled: !videoSrc, onClick: () => setCfgP({ audioSource: 'video' }) },
           { label: 'Stage preview monitor', icon: 'bi-display', checked: cfg.preview === 'stage', onClick: () => setCfgP({ preview: cfg.preview === 'stage' ? 'off' : 'stage' }) },
           { label: 'Music video monitor', icon: 'bi-film', checked: cfg.preview === 'video', disabled: !videoSrc, onClick: () => setCfgP({ preview: cfg.preview === 'video' ? 'off' : 'video' }) },
         ]} />
@@ -1260,6 +1330,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       )}
 
       {err && <div className="studio-banner error"><i className="bi bi-exclamation-triangle" /> {err}</div>}
+      {smartBusy && (
+        <div className="studio-banner info studio-busy" role="status" aria-live="polite">
+          <span className="spinner" /> {smartBusy}
+        </div>
+      )}
 
       <div className="studio-tools">
         <button type="button" className="icon-btn" onClick={() => seek(Math.max(0, playT - 5))} disabled={!audioSrc && !videoSrc} title="Rewind 5s" aria-label="Rewind 5 seconds">
@@ -1335,7 +1410,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           <StudioBin
             song={song} bpm={bpm} noteCount={flat.length} dur={dur}
             videoSrc={videoSrc} videoGapS={chart?.videoGapS}
-            dropMedia={dropMedia}
+            dropMedia={dropMedia} busy={!!smartBusy}
+            audioSource={cfg.audioSource ?? 'auto'}
+            onSetAudioSource={s => setCfgP({ audioSource: s })}
+            onReplaceAudio={() => audioUploadRef.current?.click()}
+            onAudioFromVideo={doAudioFromVideo}
             onShowVideo={() => setCfgP({ preview: 'video' })}
             onAttachVideo={() => setVideoOpen(true)}
             onImportMedia={() => mediaInputRef.current?.click()}
@@ -1931,6 +2010,17 @@ function VideoModal({ song, videoGapS, onClose, onSaved, onNotice }: {
     finally { setBusy(''); }
   };
 
+  const doExtractAudio = async () => {
+    setBusy('extract'); setErr('');
+    try {
+      const r = await api.songAudioFromVideo(song.id);
+      onSaved(r.song ?? null);
+      onNotice(`Extracted the video's audio to "${r.file}" — now the song's audio track.`);
+      onClose();
+    } catch (e) { setErr((e as Error).message || 'Could not extract audio.'); }
+    finally { setBusy(''); }
+  };
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal studio-vid" onClick={e => e.stopPropagation()}>
@@ -1976,7 +2066,14 @@ function VideoModal({ song, videoGapS, onClose, onSaved, onNotice }: {
                 {busy === 'gap' ? <span className="spinner" /> : <i className="bi bi-check" />} Set offset
               </button>
             </div>
-            <p className="muted small">Trim re-encodes a copy (original kept). Offset sets #VIDEOGAP — when in the song timeline the video should begin.</p>
+            <div className="studio-vid-trim-row">
+              <label className="grow">Use the video's audio as the song track</label>
+              <button type="button" className="btn small" disabled={!!busy} onClick={() => void doExtractAudio()}
+                title="Extract an MP3 from this video with ffmpeg and make it the song's audio">
+                {busy === 'extract' ? <span className="spinner" /> : <i className="bi bi-file-earmark-music" />} Extract MP3
+              </button>
+            </div>
+            <p className="muted small">Trim re-encodes a copy (original kept). Offset sets #VIDEOGAP — when in the song timeline the video should begin. Extract writes a real MP3 next to the chart.</p>
           </div>
         )}
         {err && <p className="studio-err">{err}</p>}
@@ -2012,11 +2109,15 @@ function VideoModal({ song, videoGapS, onClose, onSaved, onNotice }: {
 
 /** Media bin — DaVinci-style project assets panel: the song's media files,
  *  imported local clips, and quick actions. */
-function StudioBin({ song, bpm, noteCount, dur, videoSrc, videoGapS, dropMedia,
+function StudioBin({ song, bpm, noteCount, dur, videoSrc, videoGapS, dropMedia, busy,
+  audioSource, onSetAudioSource, onReplaceAudio, onAudioFromVideo,
   onShowVideo, onAttachVideo, onImportMedia, onClearDrop, onClose }: {
   song: Song | null; bpm: number; noteCount: number; dur: number;
   videoSrc: string | undefined; videoGapS: number | undefined;
   dropMedia: { url: string; kind: 'audio' | 'video'; name: string } | null;
+  busy: boolean; audioSource: 'auto' | 'audio' | 'video';
+  onSetAudioSource: (s: 'auto' | 'audio' | 'video') => void;
+  onReplaceAudio: () => void; onAudioFromVideo: () => void;
   onShowVideo: () => void; onAttachVideo: () => void;
   onImportMedia: () => void; onClearDrop: () => void; onClose: () => void;
 }) {
@@ -2039,8 +2140,29 @@ function StudioBin({ song, bpm, noteCount, dur, videoSrc, videoGapS, dropMedia,
       </div>
       <div className="studio-bin-sect">Song media</div>
       {song?.hasAudio
-        ? row('bi-file-earmark-music', 'Audio track', dur ? fmtSec(dur) : '')
-        : <div className="studio-bin-empty">No audio file</div>}
+        ? row('bi-file-earmark-music', 'Audio track', dur ? fmtSec(dur) : '',
+            undefined,
+            <button type="button" className="icon-btn" title="Replace song audio…" disabled={busy}
+              onClick={e => { e.stopPropagation(); onReplaceAudio(); }}><i className="bi bi-arrow-repeat" /></button>)
+        : (
+          <button type="button" className="studio-bin-add" onClick={onReplaceAudio} disabled={busy}>
+            <i className="bi bi-plus-lg" /> Add audio file…
+          </button>
+        )}
+      {song?.hasAudio && videoSrc && (
+        <div className="studio-bin-src">
+          <span className="studio-bin-sub">Timeline audio:</span>
+          <button type="button" className={`studio-bin-mini${audioSource !== 'video' ? ' on' : ''}`}
+            onClick={() => onSetAudioSource('audio')} title="Edit against the MP3 (video muted)">MP3</button>
+          <button type="button" className={`studio-bin-mini${audioSource === 'video' ? ' on' : ''}`}
+            onClick={() => onSetAudioSource('video')} title="Edit against the music video's audio">Video</button>
+        </div>
+      )}
+      {song?.hasVideo && !song?.hasAudio && (
+        <button type="button" className="studio-bin-add" onClick={onAudioFromVideo} disabled={busy}>
+          <i className="bi bi-file-earmark-music" /> Extract audio from video
+        </button>
+      )}
       {videoSrc
         ? row('bi-film', dropMedia?.kind === 'video' ? dropMedia.name : 'Music video',
             `VIDEOGAP ${videoGapS != null ? (videoGapS >= 0 ? '+' : '') + videoGapS.toFixed(1) + 's' : '—'}`,

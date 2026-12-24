@@ -5,6 +5,7 @@ export type StudioEditorView = 'roll' | 'lyrics';
 export type StudioLibView = 'list' | 'grid' | 'meta';
 
 export type StudioPreviewMode = 'off' | 'stage' | 'video';
+export type StudioAudioSource = 'auto' | 'audio' | 'video';
 
 export interface StudioCfg {
   theme: StudioThemeName;
@@ -16,6 +17,8 @@ export interface StudioCfg {
   bin: boolean;
   /** preview monitor pane — Stage surface or the music video */
   preview: StudioPreviewMode;
+  /** which element drives the timeline when both MP3 and video exist */
+  audioSource: StudioAudioSource;
 }
 
 const KEY = 'uq-studio-cfg';
@@ -30,9 +33,10 @@ export function loadStudioCfg(): StudioCfg {
       libView: raw.libView === 'grid' || raw.libView === 'meta' ? raw.libView : 'list',
       bin: raw.bin === true,
       preview: raw.preview === 'stage' || raw.preview === 'video' ? raw.preview : 'off',
+      audioSource: raw.audioSource === 'audio' || raw.audioSource === 'video' ? raw.audioSource : 'auto',
     };
   } catch {
-    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, preview: 'off' };
+    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, preview: 'off', audioSource: 'auto' };
   }
 }
 
