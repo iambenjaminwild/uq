@@ -50,7 +50,19 @@ export interface Song {
   health?: SongIssueId[];
 }
 
-export type SongIssueId = 'no-audio' | 'audio-short' | 'no-lyrics' | 'video-missing' | 'unverified';
+export type SongIssueId =
+  | 'no-audio' | 'audio-short' | 'no-lyrics' | 'video-missing' | 'unverified'
+  | 'ends-early' | 'bpm-bad' | 'bpm-normalize' | 'overlaps' | 'low-conf';
+
+export interface SongHealthChart {
+  bpm: number | null;
+  firstMs: number;
+  endMs: number;
+  noteCount: number;
+  phraseCount: number;
+  overlaps: number;
+  lowConf: number;
+}
 
 export interface SongHealthRow {
   id: string; artist: string; title: string;
@@ -58,10 +70,12 @@ export interface SongHealthRow {
   audioMs: number | null;
   expectedMs: number | null;
   timingReviewed: boolean;
+  chart: SongHealthChart | null;
 }
 export interface SongHealthReport {
   probing: { done: number; total: number };
   counts: Partial<Record<SongIssueId, number>>;
+  total?: number;
   issues: SongHealthRow[];
   orphans: { dir: string; files: string[] }[];
 }
@@ -1155,7 +1169,7 @@ export const api = {
   setAllVideos: (enabled: boolean) =>
     req<{ ok: boolean; changed: number }>('POST', '/api/library-videos/enabled', { enabled }),
   libraryAudio: () => req<AudioStatus>('GET', '/api/library-audio'),
-  libraryHealth: () => req<SongHealthReport>('GET', '/api/library-health'),
+  libraryHealth: (all = false) => req<SongHealthReport>('GET', `/api/library-health${all ? '?all=1' : ''}`),
   setTimingReviewed: (id: string, reviewed: boolean) =>
     req<{ ok: boolean; health: { issues: SongIssueId[] } }>(
       'POST', `/api/library/${encodeURIComponent(id)}/timing-review`, { reviewed }),

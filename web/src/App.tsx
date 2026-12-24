@@ -231,7 +231,7 @@ export default function App() {
   const [lpSong, setLpSong] = useState<Song | null>(null);
   const [name, setName] = useState(voterName());
   const [showSettings, setShowSettings] = useState(false);
-  const [settingsFocus, setSettingsFocus] = useState<'usdb' | undefined>();
+  const [settingsFocus, setSettingsFocus] = useState<'usdb' | 'updates' | undefined>();
   const [integrations, setIntegrations] = useState({ musicbrainz: true, autoCover: true });
   const [hostCfg, setHostCfg] = useState<{ approval: boolean; songApproval: boolean; pinSet: boolean }>({ approval: false, songApproval: false, pinSet: false });
   const [showPending, setShowPending] = useState(false);
@@ -1422,6 +1422,7 @@ export default function App() {
           onOpen={s => { setArtistView(null); setSelected(s); }}
         />
       )}
+      <UpdatePill onOpen={() => { setSettingsFocus('updates'); setShowSettings(true); }} />
       {showSettings && (
         <SettingsModal theme={theme} onTheme={changeTheme} amoled={amoled} onAmoledChange={changeAmoled} focus={settingsFocus}
           onClose={() => { setShowSettings(false); setSettingsFocus(undefined); }} songs={songs}
@@ -2706,7 +2707,7 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
   theme: string; onTheme: (t: string) => void;
   amoled: boolean; onAmoledChange: (on: boolean) => void;
   onClose: () => void;
-  focus?: 'usdb';
+  focus?: 'usdb' | 'updates';
   songs?: Song[];
   hiddenTabs: Set<string>; onToggleTab: (t: string) => void;
   integrations: { musicbrainz: boolean; autoCover: boolean };
@@ -2738,8 +2739,8 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
   const [showRecap, setShowRecap] = useState(false);
   const volTimer = useRef<number | undefined>(undefined);
 
-  const [page, setPage] = useState<SettingsPage>(() => (focus === 'usdb' ? 'integrations' : 'general'));
-  const [mobileMenu, setMobileMenu] = useState(() => focus !== 'usdb');
+  const [page, setPage] = useState<SettingsPage>(() => (focus === 'usdb' ? 'integrations' : focus === 'updates' ? 'updates' : 'general'));
+  const [mobileMenu, setMobileMenu] = useState(() => focus !== 'usdb' && focus !== 'updates');
   const [labCat, setLabCat] = useState<LabCat>('all');
   const [selectedLab, setSelectedLab] = useState<LabId>('jumbotron');
   const [mobileExpandedLab, setMobileExpandedLab] = useState<LabId | null>(null);
@@ -4493,6 +4494,47 @@ function ReleaseNotes({ md }: { md: string }) {
   );
 }
 
+/** Update step name → rough progress fraction (minimal install view + corner pill). */
+const UPDATE_STEP_PCT: Record<string, number> = {
+  starting: 4, 'git pull': 25, download: 25, extract: 40,
+  'installing dependencies': 62, 'building web app': 85, restart: 97,
+};
+
+/** Floating corner pill while a UQ update installs — survives closing Settings. */
+function UpdatePill({ onOpen }: { onOpen: () => void }) {
+  const [job, setJob] = useState<UpdateCheck['job'] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    let t = 0;
+    const tick = async () => {
+      try {
+        const u = await api.updates();
+        if (!alive) return;
+        setJob(u.job ?? null);
+        const active = u.job?.state === 'running' || u.job?.state === 'needs-restart';
+        t = window.setTimeout(tick, active ? 3000 : 45000);
+      } catch {
+        if (alive) t = window.setTimeout(tick, 45000);
+      }
+    };
+    void tick();
+    return () => { alive = false; clearTimeout(t); };
+  }, []);
+  if (!job || (job.state !== 'running' && job.state !== 'needs-restart' && job.state !== 'error')) return null;
+  const pct = job.state === 'running' ? (UPDATE_STEP_PCT[job.step] ?? 10) : 100;
+  return (
+    <button type="button" className={`uq-update-pill ${job.state}`} onClick={onOpen}
+      title={job.state === 'error' ? 'Update failed — tap for details' : 'Update progress — tap for details'}>
+      <i className={`bi ${job.state === 'error' ? 'bi-exclamation-triangle' : 'bi-arrow-repeat spinning'}`} />
+      <span>
+        {job.state === 'running' && <>Updating UQ{job.version ? ` to v${job.version}` : ''} — {job.step || 'working'} <b>{pct}%</b></>}
+        {job.state === 'needs-restart' && 'Update installed — restarting…'}
+        {job.state === 'error' && 'Update failed — tap for details'}
+      </span>
+    </button>
+  );
+}
+
 /** Footer line — which UltraQueue version is running. */
 function VersionFooter() {
   const [ver, setVer] = useState<string | null>(null);
@@ -4531,12 +4573,7 @@ function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) 
 
   const job = u?.job;
   const [showLog, setShowLog] = useState(false);
-  // step name → rough progress fraction for the minimal install view
-  const STEP_PCT: Record<string, number> = {
-    starting: 4, 'git pull': 25, download: 25, extract: 40,
-    'installing dependencies': 62, 'building web app': 85, restart: 97,
-  };
-  const jobPct = job?.state === 'running' ? (STEP_PCT[job.step] ?? 10) : job?.state === 'needs-restart' ? 100 : 0;
+  const jobPct = job?.state === 'running' ? (UPDATE_STEP_PCT[job.step] ?? 10) : job?.state === 'needs-restart' ? 100 : 0;
   const hasUpdate = !!(u && !u.upToDate && u.latest);
   const canInstall = hasUpdate && job?.state !== 'running' && job?.state !== 'needs-restart';
   const lockedByPin = pinSet && !isHost;

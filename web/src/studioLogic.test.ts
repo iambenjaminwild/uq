@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { ChartPhrase } from './api';
 import { beatToSec, spbFor } from './chartUtils';
 import {
-  deleteSelected, detectKey, flatNotes, mergeSelected, moveNotes, notesAtBeat,
-  nudgeMs, quantizeToKey, resizeNote, secToBeat, snapBeat, splitNoteAt,
+  deleteSelected, detectKey, flatNotes, mergeSelected, moveNotes, normalizeBpmPlan,
+  notesAtBeat, nudgeMs, quantizeToKey, rescaleBeats, resizeNote, secToBeat,
+  snapBeat, splitNoteAt,
 } from './studioLogic';
 
 const phrases = (notes: [number, number, number, string][]): ChartPhrase[] => [{
@@ -126,5 +127,37 @@ describe('notesAtBeat + flatNotes', () => {
     const flat = flatNotes(p);
     expect(flat[0].start).toBe(0);
     expect(flat[0].note).toBe(1);
+  });
+});
+
+describe('rescaleBeats + normalizeBpmPlan', () => {
+  it('rescale preserves timing when bpm scales by the same factor', () => {
+    const p = phrases([[0, 4, 12, 'a'], [8, 2, 14, 'b']]);
+    const out = rescaleBeats(p, 2);
+    expect(out[0].notes[1].start).toBe(16);
+    // seconds at 60 BPM before == seconds at 120 BPM after
+    expect(beatToSec(out[0].notes[1].start, 120, 0)).toBeCloseTo(beatToSec(8, 60, 0));
+  });
+  it('halving produces half-positions and clamps tiny durations', () => {
+    const p = phrases([[10, 1, 12, 'a']]);
+    const out = rescaleBeats(p, 0.5);
+    expect(out[0].notes[0].start).toBe(5);
+    expect(out[0].notes[0].duration).toBeGreaterThanOrEqual(0.25);
+  });
+  it('normalizeBpmPlan doubles a half-time chart into band', () => {
+    const plan = normalizeBpmPlan(57.83)!;
+    expect(plan.bpm).toBeCloseTo(115.66);
+    expect(plan.k).toBe(2);
+    expect(plan.steps).toEqual(['×2']);
+  });
+  it('normalizeBpmPlan halves a double-time chart into band', () => {
+    const plan = normalizeBpmPlan(231.32)!;
+    expect(plan.bpm).toBeCloseTo(115.66);
+    expect(plan.k).toBe(0.5);
+  });
+  it('normalizeBpmPlan returns null inside the band and on degenerate input', () => {
+    expect(normalizeBpmPlan(120)).toBeNull();
+    expect(normalizeBpmPlan(0)).toBeNull();
+    expect(normalizeBpmPlan(0.01)).toBeNull(); // beyond the sane-step guard
   });
 });

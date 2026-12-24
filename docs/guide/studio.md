@@ -18,7 +18,7 @@ re-building a whole melody.
 
 ## Dashboard
 
-The dashboard has three tabs:
+The dashboard has four tabs:
 
 - **Projects** — your Studio project files (`.uqs.json`, stored server-side
   in the data directory under `studio-projects/`). Create a project from a
@@ -28,8 +28,16 @@ The dashboard has three tabs:
 - **Playlists** — create, rename and delete `.upl` playlists, add songs,
   reorder and remove entries. These are the same playlists the player and
   Stage song pickers see.
-- **Song library** — browse the library and jump straight into editing any
-  song's chart.
+- **Health** — the catalog at a glance: every song with measurable chart
+  metrics (real BPM, chart end vs audio length, overlaps, low-confidence
+  notes) and issue chips sorted by severity. This is the "will it play
+  right?" view — `ends early` is the classic lyrics-too-fast signature,
+  `BPM off-band` means Tools → Normalize BPM will fix it. Click **Fix** to
+  jump straight into the editor. The same flags keep broken charts out of
+  random pickers.
+- **Song library** — browse the library in **list**, **grid** (covers +
+  issue badges) or **metadata** (BPM/length/genre/year/language table)
+  views, and jump straight into editing any song's chart.
 
 ## The editor
 
@@ -39,14 +47,43 @@ Same editor for songs and projects — the difference is where it saves
 
 ### Menu bar
 
-- **File** — open the dashboard, import/export `.txt`, publish to the
-  library, close Studio.
+- **File** — open the dashboard, import/export `.txt`, import audio/video
+  (local preview only), publish to the library, close Studio.
 - **Edit** — undo/redo, select all / clear selection, and the note ops
   (add, phrase break, split, merge, delete).
 - **Tools** — quantize selection to the detected key, auto-fix chart
   (overlap cleanup, trims the previous phrase's tail rather than shifting
-  your hand-timed starts), snap mode.
+  your hand-timed starts), plus the **smart tools**:
+  - *Check timing (auto-gap)* — asks the server to compare the chart
+    against online synced lyrics and the probed audio length, then applies
+    its suggested BPM/GAP fix.
+  - *Resync lyrics (LRCLIB)* — re-times every phrase from synced online
+    lyrics while keeping pitches and duet parts (confirmed, undoable).
+  - *Normalize BPM → 70–180* — rescales a chart stored at half/double
+    tempo so tools and health checks behave; timing is preserved exactly.
+  - *Double / Halve BPM* — the same timing-preserving rescale, manual.
+  - *Shift chart ±0.1s / ±1s* — moves the whole chart via GAP.
+  - snap mode.
+- **View** — switch between the piano roll and **Lyrics lines** (a
+  line-per-phrase view with per-line seek/play/±shift ops), toggle
+  follow-playhead, open Studio settings.
 - **Playback** — play/pause, metronome, loop, preview-as-singer.
+
+### Media
+
+- **Library audio & video** load automatically for linked songs; videos
+  play in a corner preview synced to the roll.
+- **Drop any audio or video file** onto the window (or File → Import
+  audio/video) to work against a local file — an edited MP3, an
+  instrumental, a test clip — without uploading anything. A chip in the
+  toolbar shows the active file; clear it to return to the library media.
+
+### Studio settings
+
+The gear (or View → Studio settings) opens Studio-local preferences,
+independent of the app's theme: **dark/light theme** (re-colours the
+whole editor including the canvas), **default editor view**, and
+**follow playhead** while playing.
 
 ### Layout
 

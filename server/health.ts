@@ -7,6 +7,12 @@
  *  - `no-lyrics`       chart has no notes at all
  *  - `video-missing`   #VIDEO names a file that isn't in the folder
  *  - `unverified`      lyric timing has never been reviewed in the editor
+ *  - `ends-early`      chart stops way before the audio ends — the classic
+ *                      "lyrics run too fast" signature (or truncated lyrics)
+ *  - `bpm-bad`         parsed BPM outside the sane 40–320 window
+ *  - `bpm-normalize`   parsed BPM outside 70–180 — Tools → Normalize BPM fixes
+ *  - `overlaps`        notes overlap within a vocal part (auto-fix trims these)
+ *  - `low-conf`        pitch-detector confidence below the review threshold
  *
  * Cheap checks (no I/O) are computed live from the Song record. Audio
  * durations need ffprobe, so they're measured in a background queue after
@@ -23,10 +29,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { timedLyrics } from './ult.js';
+import { decodeUlt } from './encoding.js';
+import { parseUltToStructured } from './importer.js';
 import type { Song } from './types.js';
 import type { Library } from './library.js';
 
-export type SongIssueId = 'no-audio' | 'audio-short' | 'no-lyrics' | 'video-missing' | 'unverified';
+export type SongIssueId =
+  | 'no-audio' | 'audio-short' | 'no-lyrics' | 'video-missing' | 'unverified'
+  | 'ends-early' | 'bpm-bad' | 'bpm-normalize' | 'overlaps' | 'low-conf';
 
 export interface SongHealthDetail {
   issues: SongIssueId[];
@@ -35,14 +45,34 @@ export interface SongHealthDetail {
   /** what the chart expects the song to run to (LENGTH, END or last note + outro margin) */
   expectedMs: number | null;
   timingReviewed: boolean;
+  /** deep chart metrics — present once the background pass has analyzed the file */
+  chart?: ChartMetrics | null;
+}
+
+/** Timing/pitch metrics parsed from the chart text — used for the "will this song play right?" flags. */
+export interface ChartMetrics {
+  /** real (disambiguated) BPM, null when the file has no #BPM */
+  bpm: number | null;
+  /** first lyric time in ms (GAP + first note) */
+  firstMs: number;
+  /** last note end in ms */
+  endMs: number;
+  noteCount: number;
+  phraseCount: number;
+  /** overlapping note pairs within a vocal part */
+  overlaps: number;
+  /** notes below the 0.65 pitch-confidence review threshold */
+  lowConf: number;
 }
 
 interface ProbeRec { ms: number; size: number; mtime: number }
 interface ChartEndRec { ms: number; mtime: number }
+interface ChartRec extends ChartMetrics { mtime: number }
 interface ReviewRec { at: number; mtime: number }
 interface HealthCache {
   probes: Record<string, ProbeRec>;
   chartEnds: Record<string, ChartEndRec>;
+  charts: Record<string, ChartRec>;
   reviewed: Record<string, ReviewRec>;
 }
 
@@ -58,7 +88,7 @@ export interface OrphanDir { dir: string; files: string[] }
 export class SongHealth {
   private songsDir: string;
   private file: string;
-  private cache: HealthCache = { probes: {}, chartEnds: {}, reviewed: {} };
+  private cache: HealthCache = { probes: {}, chartEnds: {}, charts: {}, reviewed: {} };
   private saveTimer: NodeJS.Timeout | null = null;
   private probeQueue: Song[] = [];
   private probeRunning = false;
@@ -73,6 +103,7 @@ export class SongHealth {
       this.cache = {
         probes: raw.probes ?? {},
         chartEnds: raw.chartEnds ?? {},
+        charts: raw.charts ?? {},
         reviewed: raw.reviewed ?? {},
       };
     } catch { /* first run */ }
@@ -124,7 +155,32 @@ export class SongHealth {
     if (audioMs != null && expectedMs != null && expectedMs > MIN_SONG_MS && expectedMs - audioMs > SHORT_TOLERANCE_MS) {
       issues.push('audio-short');
     }
-    return { issues, audioMs, expectedMs, timingReviewed: this.timingReviewed(song) };
+
+    // Deep chart metrics — read-only from cache; populated by the probe pass.
+    const ch = this.chartOf(song);
+    if (ch) {
+      if (ch.bpm == null || ch.bpm < 40 || ch.bpm > 320) issues.push('bpm-bad');
+      else if (ch.bpm < 70 || ch.bpm > 180) issues.push('bpm-normalize');
+      if (ch.overlaps > 0) issues.push('overlaps');
+      if (ch.lowConf > 0) issues.push('low-conf');
+      // "Lyrics too fast" signature: chart ends far short of the real audio.
+      // Mirrors the auto-gap endpoint's 0.56 cutoff; needs the audio probe.
+      if (audioMs != null && audioMs >= 45_000 && ch.endMs > 0 && ch.endMs < audioMs * 0.55) {
+        issues.push('ends-early');
+      }
+    }
+    return { issues, audioMs, expectedMs, timingReviewed: this.timingReviewed(song), chart: ch };
+  }
+
+  /** Cached deep-chart analysis — null until the background pass has run. */
+  private chartOf(song: Song): ChartMetrics | null {
+    const rec = this.cache.charts[song.id];
+    if (!rec) return null;
+    try {
+      if (rec.mtime !== fs.statSync(this.songUltPath(song)).mtimeMs) return null;
+    } catch { return null; }
+    const { bpm, firstMs, endMs, noteCount, phraseCount, overlaps, lowConf } = rec;
+    return { bpm, firstMs, endMs, noteCount, phraseCount, overlaps, lowConf };
   }
 
   /** Just the flag list — cheap, for embedding in the library payload. */
@@ -136,7 +192,8 @@ export class SongHealth {
   pickable(song: Song): boolean {
     if (!song.hasAudio) return false;
     const d = this.detail(song);
-    return !d.issues.includes('audio-short') && !d.issues.includes('no-lyrics');
+    return !d.issues.includes('audio-short') && !d.issues.includes('no-lyrics')
+      && !d.issues.includes('ends-early') && !d.issues.includes('bpm-bad');
   }
 
   timingReviewed(song: Song): boolean {
@@ -162,11 +219,13 @@ export class SongHealth {
     // Drop cache rows for songs that no longer exist
     for (const k of Object.keys(this.cache.probes)) if (!seen.has(k)) delete this.cache.probes[k];
     for (const k of Object.keys(this.cache.chartEnds)) if (!seen.has(k)) delete this.cache.chartEnds[k];
+    for (const k of Object.keys(this.cache.charts)) if (!seen.has(k)) delete this.cache.charts[k];
     for (const k of Object.keys(this.cache.reviewed)) if (!seen.has(k)) delete this.cache.reviewed[k];
 
     this.probeQueue = lib.songs.filter(s => {
       if (this.needsProbe(s)) return true;
       if (this.needsChartEnd(s)) return true;
+      if (this.needsChart(s)) return true;
       return false;
     });
     this.probing = { done: 0, total: this.probeQueue.length };
@@ -192,6 +251,57 @@ export class SongHealth {
     } catch { return false; }
   }
 
+  /** Deep chart analysis needed when the .txt changed since the cached rec. */
+  private needsChart(s: Song): boolean {
+    if ((s.noteCount ?? 0) === 0) return false;
+    try {
+      const st = fs.statSync(this.songUltPath(s));
+      const rec = this.cache.charts[s.id];
+      return !rec || rec.mtime !== st.mtimeMs;
+    } catch { return false; }
+  }
+
+  /** Parse the chart and extract timing/overlap/confidence metrics. */
+  private analyzeChart(s: Song, durationS: number | undefined): ChartRec | null {
+    const ult = this.songUltPath(s);
+    try {
+      const st = fs.statSync(ult);
+      const parsed = parseUltToStructured(decodeUlt(fs.readFileSync(ult)), { durationS });
+      const bpm = parsed.bpm > 0 ? parsed.bpm : null;
+      const spb = 60 / ((bpm ?? 120) * 16);
+      const gap = parsed.gapMs ?? 0;
+
+      let firstMs = Infinity, endMs = 0, noteCount = 0, lowConf = 0, overlaps = 0;
+      // Overlaps: within a phrase, plus across the boundary between consecutive
+      // phrases of the same vocal part (duet parts overlap legitimately).
+      const lastEndByPart = new Map<string, number>();
+      for (const ph of parsed.phrases) {
+        const sorted = [...ph.notes].sort((a, b) => a.start - b.start);
+        let prevEnd: number | null = lastEndByPart.get(String(ph.part)) ?? null;
+        for (const n of sorted) {
+          noteCount++;
+          if (n.confidence != null && n.confidence < 0.65) lowConf++;
+          if (prevEnd != null && n.start < prevEnd - 1e-6) overlaps++;
+          prevEnd = Math.max(prevEnd ?? -Infinity, n.start + n.duration);
+          firstMs = Math.min(firstMs, n.start);
+          endMs = Math.max(endMs, n.start + n.duration);
+        }
+        lastEndByPart.set(String(ph.part), prevEnd ?? 0);
+      }
+      if (!noteCount) return null;
+      return {
+        mtime: st.mtimeMs,
+        bpm,
+        firstMs: Math.round(gap + firstMs * spb * 1000),
+        endMs: Math.round(gap + endMs * spb * 1000),
+        noteCount,
+        phraseCount: parsed.phrases.length,
+        overlaps,
+        lowConf,
+      };
+    } catch { return null; }
+  }
+
   private async runProbes(): Promise<void> {
     if (this.probeRunning) return;
     this.probeRunning = true;
@@ -212,6 +322,12 @@ export class SongHealth {
               const tl = timedLyrics(this.songUltPath(s));
               const end = tl.lines.reduce((m, l) => Math.max(m, l.endT ?? 0), 0);
               if (end > 0) this.cache.chartEnds[s.id] = { ms: Math.round(end * 1000), mtime: st.mtimeMs };
+            }
+            if (this.needsChart(s)) {
+              // Probe lands just above when audio exists → the parser's
+              // raw-vs-real #BPM disambiguation gets real duration evidence.
+              const rec = this.analyzeChart(s, this.cache.probes[s.id]?.ms ? this.cache.probes[s.id].ms / 1000 : undefined);
+              if (rec) this.cache.charts[s.id] = rec;
             }
           } catch { /* probe failure is fine — song just stays unflagged */ }
           this.probing.done++;
@@ -248,16 +364,21 @@ export class SongHealth {
     this.orphans = out.filter(o => !lib.songs.some(s => s.path === `/${o.dir}` || s.path === o.dir));
   }
 
-  summary(lib: Library) {
-    const rows = lib.songs.map(s => ({ s, d: this.detail(s) })).filter(x => x.d.issues.length);
+  /** `all` returns every song (catalog mode); default keeps it to flagged rows. */
+  summary(lib: Library, all = false) {
+    const rows = lib.songs.map(s => ({ s, d: this.detail(s) }));
+    const flagged = rows.filter(x => x.d.issues.length);
     const counts = {} as Record<SongIssueId, number>;
-    for (const x of rows) for (const i of x.d.issues) counts[i] = (counts[i] ?? 0) + 1;
+    for (const x of flagged) for (const i of x.d.issues) counts[i] = (counts[i] ?? 0) + 1;
+    const list = all ? rows : flagged;
     return {
       probing: this.probing,
       counts,
-      issues: rows.slice(0, 500).map(x => ({
+      total: lib.songs.length,
+      issues: list.slice(0, 2000).map(x => ({
         id: x.s.id, artist: x.s.artist, title: x.s.title,
-        issues: x.d.issues, audioMs: x.d.audioMs, expectedMs: x.d.expectedMs, timingReviewed: x.d.timingReviewed,
+        issues: x.d.issues, audioMs: x.d.audioMs, expectedMs: x.d.expectedMs,
+        timingReviewed: x.d.timingReviewed, chart: x.d.chart ?? null,
       })),
       orphans: this.orphans,
     };
