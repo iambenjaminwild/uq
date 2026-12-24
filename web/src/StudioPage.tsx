@@ -127,7 +127,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [micOn, setMicOn] = useState(false);
   const [micAcc, setMicAcc] = useState<{ hit: number; total: number } | null>(null);
   const [micNow, setMicNow] = useState<{ midi: number | null; hit: boolean } | null>(null);
-  const [singerView, setSingerView] = useState(false);
+  const [viewerH, setViewerH] = useState(0);
   const [videoOpen, setVideoOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [smartBusy, setSmartBusy] = useState(false);
@@ -620,7 +620,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     return { lo, hi };
   }, [flat]);
 
-  const rollH = () => sizeRef.current.h - WAV_H - RULER_H;
+  const rollH = () => Math.max(48, sizeRef.current.h - WAV_H - RULER_H);
   const xOf = (sec: number) => GUTTER_W + (sec - scrollS) * pxSec;
   const secAtX = (x: number) => scrollS + (x - GUTTER_W) / pxSec;
   const yOf = (pitch: number) => WAV_H + RULER_H + ((pitchBounds.hi - pitch) / (pitchBounds.hi - pitchBounds.lo + 1)) * rollH();
@@ -782,7 +782,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const base = n.type === '*' ? '#e8b23c' : n.type === 'F' ? '#37c49a' : n.part === 2 ? accent2 : accent;
       ctx.globalAlpha = 0.55 + conf * 0.45;
       ctx.fillStyle = base;
-      const rr = Math.min(4, r.h / 2 - 0.5);
+      if (r.w <= 0 || r.h <= 2) continue;
+      const rr = Math.max(0, Math.min(4, r.h / 2 - 0.5));
       ctx.beginPath();
       ctx.roundRect(r.x, r.y + 1, r.w, r.h - 2, rr);
       ctx.fill();
@@ -1139,19 +1140,6 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         onEnded={() => setPlaying(false)}
         onLoadedMetadata={() => setFrame(f => f + 1)}
       />
-      {videoSrc && (
-        <video
-          ref={videoRef}
-          key={videoSrc}
-          className="studio-video"
-          src={videoSrc}
-          preload="auto"
-          onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-          onEnded={() => setPlaying(false)}
-          onLoadedMetadata={() => setFrame(f => f + 1)}
-        />
-      )}
       <header className="studio-head">
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Back">
           <i className="bi bi-arrow-left" />
@@ -1240,6 +1228,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Piano roll', icon: 'bi-music-note-list', checked: cfg.view === 'roll', onClick: () => setCfgP({ view: 'roll' }) },
           { label: 'Lyrics lines', icon: 'bi-list-ul', checked: cfg.view === 'lyrics', onClick: () => setCfgP({ view: 'lyrics' }) },
           { sep: true },
+          { label: 'Media bin', icon: 'bi-collection', checked: cfg.bin, onClick: () => setCfgP({ bin: !cfg.bin }) },
+          { label: 'Preview monitor', icon: 'bi-display', checked: cfg.preview !== 'off', onClick: () => setCfgP({ preview: cfg.preview === 'off' ? 'stage' : 'off' }) },
           { label: 'Follow playhead', icon: 'bi-arrow-right-square', checked: cfg.follow, onClick: () => setCfgP({ follow: !cfg.follow }) },
           { sep: true },
           { label: 'Studio settings…', icon: 'bi-gear', onClick: () => setSettingsOpen(true) },
@@ -1250,7 +1240,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Metronome', icon: 'bi-stopwatch', checked: metro, onClick: () => setMetro(m => !m) },
           { sep: true },
           { label: 'Preview as singer', icon: 'bi-mic', checked: micOn, onClick: () => setMicOn(m => !m) },
-          { label: 'Stage lyrics preview', icon: 'bi-display', checked: singerView, onClick: () => setSingerView(v => !v) },
+          { label: 'Stage preview monitor', icon: 'bi-display', checked: cfg.preview === 'stage', onClick: () => setCfgP({ preview: cfg.preview === 'stage' ? 'off' : 'stage' }) },
+          { label: 'Music video monitor', icon: 'bi-film', checked: cfg.preview === 'video', disabled: !videoSrc, onClick: () => setCfgP({ preview: cfg.preview === 'video' ? 'off' : 'video' }) },
         ]} />
       </nav>
 
@@ -1317,8 +1308,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         <button type="button" className={`btn small ${micOn ? 'primary' : ''}`} onClick={() => setMicOn(m => !m)} title="Preview as singer — live pitch over the chart">
           <i className="bi bi-mic" /> Preview
         </button>
-        <button type="button" className={`btn small ${singerView ? 'primary' : ''}`} onClick={() => setSingerView(v => !v)} title="Stage lyrics preview — the lyrics line as a player sees it on UQ Stage">
+        <button type="button" className={`btn small ${cfg.preview === 'stage' ? 'primary' : ''}`} onClick={() => setCfgP({ preview: cfg.preview === 'stage' ? 'off' : 'stage' })} title="Stage preview monitor — the play surface exactly as on UQ Stage">
           <i className="bi bi-display" /> Stage
+        </button>
+        <button type="button" className={`btn small ${cfg.bin ? 'primary' : ''}`} onClick={() => setCfgP({ bin: !cfg.bin })} title="Media bin — project assets and imported files">
+          <i className="bi bi-collection" />
         </button>
         <button type="button" className="icon-btn" disabled={!song || !effSongId} title="Music video — find & link a YouTube video" onClick={() => setVideoOpen(true)}>
           <i className="bi bi-film" />
@@ -1336,51 +1330,111 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         <button type="button" className="icon-btn" onClick={() => setPxSec(z => Math.min(400, z * 1.3))} title="Zoom in"><i className="bi bi-zoom-in" /></button>
       </div>
 
-      {cfg.view === 'roll' ? (
-        <div className="studio-main" ref={wrapRef}>
-          <canvas
-            ref={canvasRef}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
-            onWheel={onWheel}
-            onDoubleClick={onDoubleClick}
-          />
-          {singerView && (
-            <StagePreview phrases={phrases} bpm={bpm} gapMs={gapMs} playT={playT}
-              dur={dur} micOn={micOn} micNow={micNow} micAcc={micAcc}
-              song={song} playing={playing} onTogglePlay={togglePlay}
-              onSkip={() => {
-                const nxt = phrases.find(p => p.notes.length && beatToSec(p.notes[0].start, bpm, gapMs) > playT + 0.4);
-                if (nxt) seek(beatToSec(nxt.notes[0].start, bpm, gapMs));
-              }}
-              onClose={() => setSingerView(false)} />
+      <div className="studio-work">
+        {cfg.bin && (
+          <StudioBin
+            song={song} bpm={bpm} noteCount={flat.length} dur={dur}
+            videoSrc={videoSrc} videoGapS={chart?.videoGapS}
+            dropMedia={dropMedia}
+            onShowVideo={() => setCfgP({ preview: 'video' })}
+            onAttachVideo={() => setVideoOpen(true)}
+            onImportMedia={() => mediaInputRef.current?.click()}
+            onClearDrop={clearDropMedia}
+            onClose={() => setCfgP({ bin: false })} />
+        )}
+        <div className="studio-center">
+          {(cfg.preview !== 'off' || videoSrc) && (
+            <div className={`studio-viewer${cfg.preview === 'off' ? ' hidden' : ''}`}
+              style={cfg.preview !== 'off' && viewerH ? { height: viewerH } : undefined}>
+              <div className="studio-viewer-bar">
+                <button type="button" className={`sv-tab${cfg.preview === 'stage' ? ' on' : ''}`}
+                  onClick={() => setCfgP({ preview: 'stage' })} title="Stage — exactly what the player sees">
+                  <i className="bi bi-display" /> Stage
+                </button>
+                <button type="button" className={`sv-tab${cfg.preview === 'video' ? ' on' : ''}`}
+                  disabled={!videoSrc} onClick={() => setCfgP({ preview: 'video' })} title="Music video — synced to the timeline">
+                  <i className="bi bi-film" /> Video
+                </button>
+                <span className="sv-fill" />
+                <span className="sv-time mono muted small">{fmtSec(playT)}</span>
+                <button type="button" className="icon-btn" onClick={() => setCfgP({ preview: 'off' })} title="Hide preview monitor" aria-label="Hide preview">
+                  <i className="bi bi-x" />
+                </button>
+              </div>
+              <div className="studio-viewer-pane">
+                {cfg.preview === 'stage' && (
+                  <StagePreview phrases={phrases} bpm={bpm} gapMs={gapMs} playT={playT}
+                    dur={dur} micOn={micOn} micNow={micNow} micAcc={micAcc}
+                    song={song} playing={playing} onTogglePlay={togglePlay}
+                    onSkip={() => {
+                      const nxt = phrases.find(p => p.notes.length && beatToSec(p.notes[0].start, bpm, gapMs) > playT + 0.4);
+                      if (nxt) seek(beatToSec(nxt.notes[0].start, bpm, gapMs));
+                    }}
+                    onClose={() => setCfgP({ preview: 'off' })} />
+                )}
+                {videoSrc && (
+                  <video
+                    ref={videoRef}
+                    key={videoSrc}
+                    className={`studio-viewer-video${cfg.preview === 'video' ? ' on' : ''}`}
+                    src={videoSrc}
+                    preload="auto"
+                    onPlay={() => setPlaying(true)}
+                    onPause={() => setPlaying(false)}
+                    onEnded={() => setPlaying(false)}
+                    onLoadedMetadata={() => setFrame(f => f + 1)}
+                  />
+                )}
+              </div>
+              <div className="studio-viewer-grip"
+                onPointerDown={e => {
+                  e.preventDefault();
+                  const pane = (e.currentTarget as HTMLElement).closest('.studio-viewer') as HTMLElement;
+                  const y0 = e.clientY, h0 = pane?.offsetHeight ?? 260;
+                  const mv = (ev: PointerEvent) => setViewerH(Math.max(170, Math.min(window.innerHeight * 0.75, h0 + ev.clientY - y0)));
+                  const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+                  window.addEventListener('pointermove', mv);
+                  window.addEventListener('pointerup', up);
+                }} />
+            </div>
           )}
-          <StudioScrollbar
-            scrollS={scrollS} spanS={dur} viewW={Math.max(1, sizeRef.current.w - GUTTER_W)} pxSec={pxSec}
-            onScroll={setScrollS}
-          />
+          {cfg.view === 'roll' ? (
+            <div className="studio-main" ref={wrapRef}>
+              <canvas
+                ref={canvasRef}
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onPointerCancel={onPointerUp}
+                onWheel={onWheel}
+                onDoubleClick={onDoubleClick}
+              />
+              <StudioScrollbar
+                scrollS={scrollS} spanS={dur} viewW={Math.max(1, sizeRef.current.w - GUTTER_W)} pxSec={pxSec}
+                onScroll={setScrollS}
+              />
+            </div>
+          ) : (
+            <LyricsView
+              phrases={phrases} bpm={bpm} gapMs={gapMs} sel={sel} playT={playT}
+              onPick={r => { setSel(new Set([refKey(r)])); }}
+              onSeek={sec => seek(sec)}
+              onEditLine={(pi, text) => {
+                const next = clonePhrases(phrases);
+                next[pi].notes = redistributeLineText(next[pi].notes, text);
+                commit(next);
+              }}
+              onShift={(pi, ms) => {
+                const next = clonePhrases(phrases);
+                const dBeats = ms / 1000 / spbFor(bpm);
+                for (const n of next[pi].notes) n.start = Math.max(0, n.start + dBeats);
+                commit(next);
+              }}
+              onPlayFrom={sec => { seek(sec); const a = mediaEl(); if (a?.paused) void a.play().catch(() => {}); }}
+            />
+          )}
         </div>
-      ) : (
-        <LyricsView
-          phrases={phrases} bpm={bpm} gapMs={gapMs} sel={sel} playT={playT}
-          onPick={r => { setSel(new Set([refKey(r)])); }}
-          onSeek={sec => seek(sec)}
-          onEditLine={(pi, text) => {
-            const next = clonePhrases(phrases);
-            next[pi].notes = redistributeLineText(next[pi].notes, text);
-            commit(next);
-          }}
-          onShift={(pi, ms) => {
-            const next = clonePhrases(phrases);
-            const dBeats = ms / 1000 / spbFor(bpm);
-            for (const n of next[pi].notes) n.start = Math.max(0, n.start + dBeats);
-            commit(next);
-          }}
-          onPlayFrom={sec => { seek(sec); const a = mediaEl(); if (a?.paused) void a.play().catch(() => {}); }}
-        />
-      )}
+      </div>
 
       <footer className="studio-foot">
         <span className="muted small">
@@ -1953,5 +2007,63 @@ function VideoModal({ song, videoGapS, onClose, onSaved, onNotice }: {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Media bin — DaVinci-style project assets panel: the song's media files,
+ *  imported local clips, and quick actions. */
+function StudioBin({ song, bpm, noteCount, dur, videoSrc, videoGapS, dropMedia,
+  onShowVideo, onAttachVideo, onImportMedia, onClearDrop, onClose }: {
+  song: Song | null; bpm: number; noteCount: number; dur: number;
+  videoSrc: string | undefined; videoGapS: number | undefined;
+  dropMedia: { url: string; kind: 'audio' | 'video'; name: string } | null;
+  onShowVideo: () => void; onAttachVideo: () => void;
+  onImportMedia: () => void; onClearDrop: () => void; onClose: () => void;
+}) {
+  const row = (icon: string, name: string, sub: string, onClick?: () => void, extra?: React.ReactNode) => (
+    <div className={`studio-bin-item${onClick ? ' click' : ''}`} role={onClick ? 'button' : undefined}
+      onClick={onClick} title={onClick ? name : undefined}>
+      <i className={`bi ${icon}`} />
+      <span className="studio-bin-name">{name}</span>
+      {sub && <span className="studio-bin-sub">{sub}</span>}
+      {extra}
+    </div>
+  );
+  return (
+    <aside className="studio-bin">
+      <div className="studio-bin-head">
+        <strong>Project bin</strong>
+        <button type="button" className="icon-btn" onClick={onClose} title="Close media bin" aria-label="Close media bin">
+          <i className="bi bi-x" />
+        </button>
+      </div>
+      <div className="studio-bin-sect">Song media</div>
+      {song?.hasAudio
+        ? row('bi-file-earmark-music', 'Audio track', dur ? fmtSec(dur) : '')
+        : <div className="studio-bin-empty">No audio file</div>}
+      {videoSrc
+        ? row('bi-film', dropMedia?.kind === 'video' ? dropMedia.name : 'Music video',
+            `VIDEOGAP ${videoGapS != null ? (videoGapS >= 0 ? '+' : '') + videoGapS.toFixed(1) + 's' : '—'}`,
+            onShowVideo,
+            <button type="button" className="icon-btn" title="Video settings…"
+              onClick={e => { e.stopPropagation(); onAttachVideo(); }}><i className="bi bi-gear" /></button>)
+        : (
+          <button type="button" className="studio-bin-add" onClick={onAttachVideo}>
+            <i className="bi bi-plus-lg" /> Attach music video…
+          </button>
+        )}
+      {song?.cover && row('bi-image', 'Cover art', '')}
+      {row('bi-file-earmark-text', 'Lyric chart', `${Math.round(bpm)} BPM · ${noteCount} notes`)}
+      <div className="studio-bin-sect">Imported media</div>
+      {dropMedia
+        ? row(dropMedia.kind === 'video' ? 'bi-film' : 'bi-file-earmark-music', dropMedia.name, 'local file',
+            undefined,
+            <button type="button" className="icon-btn" title="Back to library media"
+              onClick={e => { e.stopPropagation(); onClearDrop(); }}><i className="bi bi-x" /></button>)
+        : <div className="studio-bin-empty">Drop a file anywhere to audition it</div>}
+      <button type="button" className="studio-bin-add" onClick={onImportMedia}>
+        <i className="bi bi-file-earmark-play" /> Import audio / video…
+      </button>
+    </aside>
   );
 }

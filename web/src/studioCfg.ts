@@ -4,12 +4,18 @@ export type StudioThemeName = 'dark' | 'light';
 export type StudioEditorView = 'roll' | 'lyrics';
 export type StudioLibView = 'list' | 'grid' | 'meta';
 
+export type StudioPreviewMode = 'off' | 'stage' | 'video';
+
 export interface StudioCfg {
   theme: StudioThemeName;
   view: StudioEditorView;
   /** auto-scroll the piano roll to keep the playhead visible */
   follow: boolean;
   libView: StudioLibView;
+  /** media bin sidebar (project assets + imported files) */
+  bin: boolean;
+  /** preview monitor pane — Stage surface or the music video */
+  preview: StudioPreviewMode;
 }
 
 const KEY = 'uq-studio-cfg';
@@ -22,9 +28,11 @@ export function loadStudioCfg(): StudioCfg {
       view: raw.view === 'lyrics' ? 'lyrics' : 'roll',
       follow: raw.follow !== false,
       libView: raw.libView === 'grid' || raw.libView === 'meta' ? raw.libView : 'list',
+      bin: raw.bin === true,
+      preview: raw.preview === 'stage' || raw.preview === 'video' ? raw.preview : 'off',
     };
   } catch {
-    return { theme: 'dark', view: 'roll', follow: true, libView: 'list' };
+    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, preview: 'off' };
   }
 }
 
