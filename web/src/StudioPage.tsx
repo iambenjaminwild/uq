@@ -358,7 +358,7 @@ export function StudioPage({ songId, onClose }: { songId: string; onClose: () =>
 
   const importTxt = (file: File) => {
     file.text().then(txt => {
-      const p = parseUltClient(txt);
+      const p = parseUltClient(txt, audioRef.current?.duration || undefined);
       if (!p) return;
       if (p.bpm) setBpm(p.bpm);
       if (p.gapMs != null) setGapMs(p.gapMs);

@@ -563,7 +563,7 @@ export function SongEditorModal({
   // Switch between Details, Lyrics & Pitch, and Raw .ult while keeping drafts in sync
   const switchTab = (next: EditorTab) => {
     if (tab === 'raw' && next !== 'raw' && rawUltDraft.trim()) {
-      const parsed = parseUltClient(rawUltDraft);
+      const parsed = parseUltClient(rawUltDraft, (hasAudio ? audioRef.current : videoRef.current)?.duration || undefined);
       if (parsed.phrases.length) {
         setPhrases(parsed.phrases);
         if (parsed.bpm) setBpm(parsed.bpm);
