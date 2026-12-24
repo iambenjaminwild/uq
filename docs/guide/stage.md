@@ -245,6 +245,14 @@ Every player's performances persist across party nights in **My Career & Avatar 
 - **Results, staged**: the score **counts up**, then **stars + rating** pop in, then **fun-award chips** land — 🔥 Longest Streak, ✨ Golden Touch, 🎯 Sharpshooter, 🎉 Crowd Favourite — with **#1…#n** rank badges and a glowing winner podium card. Prominent score, accuracy, best streak and per-judgement counts on every card. Phones get **Share my score** (Web Share / clipboard), **Sing again** and **Pick next song**.
 - **Lyrics Timing Fix**: Open **Edit song & lyrics** in UltraQueue to use **Smart Timing Fix** (text-matched tempo & gap solver), **2-Point Anchor Sync**, one-tap **Resync from LRCLIB**, or inline **Change Music Video**.
 
+## Vocal Track Mode: Original / Instrumental / Guide
+
+- **Three mixes per song** — **Original** (full vocals), **Instrumental** (vocals pulled out), **Guide** (a quiet vocal left in under the mix to follow along with).
+- **Pick it anywhere** — the room default lives in Settings → Stage → **Vocal Track Mode**; the TV song-select setup row and the phone launch bar each have a per-song Original/Instrumental/Guide toggle; the VIP playback card and the TV mid-song controls can flip it **live while a song is playing**.
+- **No drift switching** — modes crossfade on a single Web Audio graph (~200 ms), so the track never jumps or desyncs when you change it mid-song.
+- **Practice defaults to Guide** — a practice run keeps a quiet lead vocal under the mix unless you override it; replays keep whatever mode the song used.
+- **Today: vocal reduce, not stems** — until separated stems arrive, Instrumental uses mid/side vocal reduction (the centre channel is subtracted). It works well when the lead vocal sits dead-centre in the mix, and it's honestly labelled **"Vocal reduce (rough)"** — some songs will still leak a little vocal. Real two-stem playback (vocal + instrumental) is planned server-side.
+
 ## Streaming & Broadcasting
 
 Broadcasting your karaoke night on Twitch, YouTube or Discord? Anyone watching can see the lobby QR and room code — and anyone who scans it can wander into your room. **Streamer Mode** (Stage Settings → **Display** → **Streaming**) obscures the join details on the TV:
