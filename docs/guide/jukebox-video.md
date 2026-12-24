@@ -7,8 +7,7 @@ inside `JukeboxPhoto`): the cabinet is real footage, not artwork. Modes:
 |-----|--------|
 | *(default)* or `?jb=video` | fullscreen video scene |
 | `?jb=photo` | baked photo cabinet + window plates |
-| `?jb=3d` | real-time 3D scene — lazy chunk, GLBs only fetched on request |
-| `?jb2d=1` | legacy alias for the video scene |
+| `?jb=3d` / `?jb2d=1` | legacy aliases — fall back to the video scene |
 | `?jbcss=1` | CSS-only cabinet (no footage) |
 | `?jbdebug=1` | dashed overlays on the photo-mode hotspot rects |
 
