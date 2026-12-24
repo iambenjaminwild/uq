@@ -284,14 +284,30 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   };
 
   // ---- audio transport -------------------------------------------------
-  const mediaEl = () => {
+  const mediaEl = useCallback((): HTMLMediaElement | null => {
     const src = cfg.audioSource ?? 'auto';
     const a = audioRef.current, v = videoRef.current;
     const hasV = !!videoSrc && !!v, hasA = !!audioSrc && !!a;
     if (src === 'audio' && hasA) return a;
     if (src === 'video' && hasV) return v;
     return (hasV ? v : null) || a;
-  };
+  }, [cfg.audioSource, videoSrc, audioSrc]);
+  // The element actually driving playback right now — differs from mediaEl()'s
+  // preference when a source was swapped mid-play, so transport + rAF read this.
+  const activeEl = useCallback((): HTMLMediaElement | null => {
+    const a = audioRef.current, v = videoRef.current;
+    const aOn = !!(a && !a.paused), vOn = !!(v && !v.paused);
+    if (aOn && vOn) return (cfg.audioSource ?? 'auto') === 'video' ? v : a;
+    if (vOn) return v;
+    if (aOn) return a;
+    return mediaEl();
+  }, [mediaEl, cfg.audioSource]);
+  const activeElRef = useRef(activeEl); activeElRef.current = activeEl;
+  // playing = any media element currently playing — a muted follower video
+  // pausing must not flip state while the audio driver is still going.
+  const syncPlaying = useCallback(() => {
+    setPlaying([audioRef.current, videoRef.current].some(e => e && !e.paused && !e.ended));
+  }, []);
   // When the MP3 drives the timeline but a video exists, keep the video muted
   // and riding along so the Video monitor tab still shows a live preview.
   useEffect(() => {
@@ -306,21 +322,26 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [playT, playing, cfg.audioSource, audioSrc, videoSrc]);
 
   const seek = (sec: number) => {
-    const a = mediaEl();
-    if (a) a.currentTime = Math.max(0, sec);
-    setPlayT(Math.max(0, sec));
+    const t = Math.max(0, sec);
+    const el = activeElRef.current();
+    if (el) el.currentTime = t;
+    setPlayT(t);
   };
   const togglePlay = useCallback(() => {
-    const a = mediaEl();
-    if (!a) return;
-    if (a.paused) void a.play().catch(() => {});
-    else a.pause();
-  }, []);
+    const el = activeEl();
+    if (!el) return;
+    if (!el.paused) { el.pause(); return; }
+    void el.play().catch(() => {
+      // Preferred source failed (bad file, blocked) — fall back to the other.
+      const isV = el === videoRef.current;
+      const alt = isV ? audioRef.current : videoRef.current;
+      if (alt && (isV ? audioSrc : videoSrc)) void alt.play().catch(() => {});
+    });
+  }, [activeEl, audioSrc, videoSrc]);
   const stopPlay = useCallback(() => {
-    const a = mediaEl();
-    if (a) { a.pause(); a.currentTime = 0; }
+    for (const el of [audioRef.current, videoRef.current]) if (el) { el.pause(); el.currentTime = 0; }
     setPlaying(false);
-    seek(0);
+    setPlayT(0);
   }, []);
 
   // rAF: playhead + loop + metronome
@@ -329,7 +350,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     let raf = 0;
     const beatDur = spbFor(bpm) * 16; // quarter note
     const tick = () => {
-      const a = mediaEl();
+      const a = activeEl();
       if (a) {
         const t = a.currentTime;
         setPlayT(t);
@@ -353,7 +374,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, loopS, metro, bpm, gapMs]);
+  }, [playing, loopS, metro, bpm, gapMs, activeEl]);
 
   // ---- mic preview-as-singer -------------------------------------------
   useEffect(() => {
@@ -366,7 +387,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       micRef.current = h;
       const loop = () => {
         const r = h.getLatest(0);
-        const a = mediaEl();
+        const a = activeElRef.current();
         if (r.midi != null && a) {
           const t = a.currentTime;
           const target = notesAtBeat(phrasesRef.current, secToBeat(t, bpmRef.current, gapRef.current))
@@ -1196,9 +1217,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         key={`${effSongId}:${audioSrc ?? ''}`}
         preload="auto"
         src={audioSrc}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
+        onPlay={syncPlaying}
+        onPause={syncPlaying}
+        onEnded={syncPlaying}
         onLoadedMetadata={() => setFrame(f => f + 1)}
       />
       <header className="studio-head">
@@ -1458,9 +1479,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                     className={`studio-viewer-video${cfg.preview === 'video' ? ' on' : ''}`}
                     src={videoSrc}
                     preload="auto"
-                    onPlay={() => setPlaying(true)}
-                    onPause={() => setPlaying(false)}
-                    onEnded={() => setPlaying(false)}
+                    onPlay={syncPlaying}
+                    onPause={syncPlaying}
+                    onEnded={syncPlaying}
                     onLoadedMetadata={() => setFrame(f => f + 1)}
                   />
                 )}
@@ -1509,7 +1530,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 for (const n of next[pi].notes) n.start = Math.max(0, n.start + dBeats);
                 commit(next);
               }}
-              onPlayFrom={sec => { seek(sec); const a = mediaEl(); if (a?.paused) void a.play().catch(() => {}); }}
+              onPlayFrom={sec => { seek(sec); const a = activeEl(); if (a?.paused) void a.play().catch(() => {}); }}
             />
           )}
         </div>
