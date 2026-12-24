@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { StageState, UqLiveContestant, UqLiveState } from './api';
+import { api, type StageState, type UqLiveContestant, type UqLiveState } from './api';
 import { sortedContestants, wheelRotationDeg, wheelSpinning } from './uqLiveLogic';
 import { supportsWebGL } from './three/webgl';
 
@@ -326,6 +326,8 @@ export function StageUqLive({ stage, nowMs }: { stage: StageState; nowMs: number
   const [sting, setSting] = useState<{ id: number; label: string; icon: string; color: string } | null>(null);
   const lastEvRef = useRef(0);
   const stingTimer = useRef<number>(0);
+  const [endArmed, setEndArmed] = useState(false);
+  const endArmTimer = useRef<number>(0);
 
   // Which cinematic bumpers exist on disk? (host drops mp4s into <data>/uqlive-bumpers/)
   useEffect(() => {
@@ -400,6 +402,23 @@ export function StageUqLive({ stage, nowMs }: { stage: StageState; nowMs: number
         <span className="uqlive-logo">UQ <em>LIVE!</em></span>
         <span className="uqlive-host">with Tony Treble 🎙️</span>
         <span className="uqlive-spins-left">{uq.spinsLeft > 0 ? `${uq.spinsLeft} spins left` : 'final round'}</span>
+        <button
+          type="button"
+          className={`uqlive-tv-end${endArmed ? ' armed' : ''}`}
+          title="End the show and return to mode select"
+          onClick={() => {
+            if (endArmed) {
+              setEndArmed(false);
+              void api.stageUqLive('end');
+              return;
+            }
+            setEndArmed(true);
+            window.clearTimeout(endArmTimer.current);
+            endArmTimer.current = window.setTimeout(() => setEndArmed(false), 3500);
+          }}
+        >
+          <i className={`bi ${endArmed ? 'bi-exclamation-triangle-fill' : 'bi-x-lg'}`} /> {endArmed ? 'Tap again to end' : 'End show'}
+        </button>
       </div>
 
       {use3d && UqLiveScene3D ? (

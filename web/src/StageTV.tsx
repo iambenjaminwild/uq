@@ -62,6 +62,7 @@ interface ModeCardDef {
   icon: string;
   badge?: string;
   soon?: boolean;
+  wip?: boolean;
 }
 
 const MODE_CARDS: ModeCardDef[] = [
@@ -71,7 +72,7 @@ const MODE_CARDS: ModeCardDef[] = [
   { id: 'battle', name: 'Song Battles', desc: 'Audience Song Vote showdowns & elimination Tournament Brackets', tagline: 'Crowd votes, brackets decide', playersLabel: '2–8 Players · + Audience', icon: 'bi-trophy-fill', accent: '#a855f7', badge: 'Great for 4+' },
   { id: 'minigames', name: 'Party Mini-Games', desc: 'Trivia Blitz, Finish the Lyric, Medley Blitz, Pass-the-Mic & Blind Bars!', tagline: 'Trivia, lyrics & party chaos', playersLabel: '1–12 Players · + Audience', icon: 'bi-controller', accent: '#10b981', badge: 'Great for 4+' },
   { id: 'practice', name: 'Practice', desc: 'Solo runs at your own pace — slow the song, loop a phrase, find your range', tagline: 'Get better, not judged', playersLabel: '1 Player', icon: 'bi-mortarboard-fill', accent: '#34d399', badge: 'Skill builder' },
-  { id: 'uqlive', name: 'UQ LIVE!', desc: 'The game show! Spin the wheel, buzz in, use lifelines & Sing for the Jackpot', tagline: 'Tony hosts the full TV game show', playersLabel: '2–8 Contestants · + Audience', icon: 'bi-star-fill', accent: '#fbbf24', badge: '★ Signature Show' },
+  { id: 'uqlive', name: 'UQ LIVE!', desc: 'The game show! Spin the wheel, buzz in, use lifelines & Sing for the Jackpot', tagline: 'Tony hosts the full TV game show', playersLabel: '2–8 Contestants · + Audience', icon: 'bi-star-fill', accent: '#fbbf24', badge: '★ Signature Show', wip: true },
 ];
 
 /** Simple animated clipart-style SVG icon rendered on top of each Game Mode card. */
@@ -2987,7 +2988,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     key={m.id}
                     type="button"
                     disabled={m.soon || locked}
-                    className={`stage-mode-bigcard${stage.mode === m.id ? ' active' : ''}${isWinner ? ' winner' : ''}${m.soon ? ' soon' : ''}${m.id === 'uqlive' ? ' gold' : ''}${locked ? ' locked' : ''}${rfocus ? ' rfocus' : ''}`}
+                    className={`stage-mode-bigcard${stage.mode === m.id ? ' active' : ''}${isWinner ? ' winner' : ''}${m.soon ? ' soon' : ''}${m.wip ? ' wip' : ''}${m.id === 'uqlive' ? ' gold' : ''}${locked ? ' locked' : ''}${rfocus ? ' rfocus' : ''}`}
                     style={{ '--mcol': m.accent, '--i': idx } as React.CSSProperties}
                     onClick={() => { setModeFocusIdx(idx); if (!locked) { playConfirmClick(); enterMode(m.id); } }}
                     onMouseEnter={() => setModeFocusIdx(idx)}
@@ -2995,6 +2996,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     <span className="stage-mode-ic"><i className={`bi ${m.icon}`} /></span>
                     <div className="stage-mode-txt">
                       {m.soon && <span className="stage-soon-pill">Coming Next</span>}
+                      {m.wip && <span className="stage-wip-pill">Work in Progress</span>}
                       {locked && (
                         <span className="stage-mode-lockpill">
                           {soloLocked(m.id)
@@ -3052,6 +3054,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                           <p className="uqpreview-desc">
                             Tony hosts the full TV game show — a mix of singing, trivia and party challenges for the whole room.
                           </p>
+                          <div className="uqpreview-wip"><i className="bi bi-tools" /> Work in progress — you can play it, but expect rough edges.</div>
                           <div className="uqpreview-pills">
                             <span><i className="bi bi-clock" /> ≈ 45–60 min</span>
                             <span><i className="bi bi-people-fill" /> 4–20 players</span>

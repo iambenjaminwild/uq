@@ -6115,7 +6115,7 @@ app.post('/api/stage/uqlive/:action', (req, res) => {
   let r: unknown;
   switch (action) {
     case 'start':
-      r = stageRoom.startUqLive(b.config);
+      r = stageRoom.startUqLive(b.config, pid || null);
       break;
     case 'end':
       stageRoom.endUqLive();

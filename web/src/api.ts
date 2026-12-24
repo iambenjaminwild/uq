@@ -804,6 +804,7 @@ export interface UqLiveState {
   quickfire: UqLiveQuickfire | null;
   finale: UqLiveFinale | null;
   championId: string | null;
+  hostId: string | null;
   lastEvent: { id: number; text: string; tone: 'good' | 'bad' | 'neutral' | 'gold'; kind?: string; vars?: Record<string, string | number> } | null;
 }
 

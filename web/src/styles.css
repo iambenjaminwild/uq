@@ -3581,6 +3581,17 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   font-size: 0.625rem; padding: 1px 6px; border-radius: 999px;
   background: rgba(255,255,255,.12); color: rgba(255,255,255,.8);
 }
+.stage-wip-pill {
+  font-size: 0.625rem; padding: 1px 7px; border-radius: 999px; margin-left: 6px;
+  background: rgba(148,163,184,.28); color: #e2e8f0;
+  font-weight: 800; letter-spacing: .07em; text-transform: uppercase;
+  vertical-align: middle; display: inline-block;
+}
+.stage-phone-vote-card.wip { opacity: .58; filter: grayscale(.5); }
+.stage-phone-vote-card.wip:active { opacity: .8; }
+.stage-mode-bigcard.wip { opacity: .58; filter: grayscale(.55); }
+.stage-mode-bigcard.wip:hover:not(:disabled), .stage-mode-bigcard.wip.rfocus { opacity: .85; filter: grayscale(.25); }
+.stage-light .stage-wip-pill { background: rgba(100,116,139,.22); color: #334155; }
 .stage-lobby-foot {
   margin-top: auto; padding-top: 8px;
   display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
@@ -8390,6 +8401,18 @@ html.a11y-contrast .stage-mo-label span {
 .uqlive-logo.sm { font-size: 22px; }
 .uqlive-host { color: rgba(255,255,255,.6); font-size: clamp(13px, 1.2vw, 17px); font-weight: 600; }
 .uqlive-spins-left { margin-left: auto; color: #fde047; font-weight: 800; font-size: clamp(13px, 1.2vw, 17px); }
+.uqlive-tv-end {
+  margin-left: 14px; padding: 7px 14px; border-radius: 10px;
+  border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.08);
+  color: rgba(255,255,255,.65); font-weight: 700; font-size: clamp(12px, 1.1vw, 15px);
+  cursor: pointer; display: inline-flex; align-items: center; gap: 7px;
+}
+.uqlive-tv-end:hover { background: rgba(255,255,255,.16); color: #fff; }
+.uqlive-tv-end.armed {
+  background: rgba(239,68,68,.85); border-color: #ef4444; color: #fff;
+  animation: uqEndPulse 0.7s ease-in-out infinite alternate;
+}
+@keyframes uqEndPulse { from { box-shadow: 0 0 0 0 rgba(239,68,68,.5); } to { box-shadow: 0 0 18px 4px rgba(239,68,68,.55); } }
 
 .uqlive-scene {
   flex: 1;
@@ -10098,6 +10121,12 @@ html.a11y-contrast .stage-mo-label span {
 }
 .uqpreview-title em { color: #7900e8; }
 .uqpreview-desc { margin: 0; font-size: 1.0625rem; font-weight: 600; color: #584d78; line-height: 1.45; }
+.uqpreview-wip {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 14px; border-radius: 10px; align-self: flex-start;
+  background: rgba(148,163,184,.18); border: 1px solid rgba(100,116,139,.35);
+  color: #475569; font-size: .875rem; font-weight: 700;
+}
 .uqpreview-pills { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0; }
 .uqpreview-pills span {
   display: inline-flex; align-items: center; gap: 8px;
