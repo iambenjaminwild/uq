@@ -59,12 +59,20 @@
 .studio-tools {
   display: flex;
   align-items: center;
-  gap: 6px;
+  column-gap: 14px;
+  row-gap: 6px;
   padding: 6px 12px;
   border-bottom: 1px solid #1c2130;
   background: #0f1219;
   flex-wrap: wrap;
 }
+.studio-tools-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.studio-tools-right { margin-left: auto; }
 .studio-time { font-size: 12px; color: #c6cde0; min-width: 96px; }
 .studio-sep { width: 1px; height: 20px; background: #232838; margin: 0 4px; }
 .studio-snap {
@@ -191,8 +199,8 @@
 .studio-root.light .sv-tab.on { background: rgba(80,110,220,.15); color: #14161d; }
 
 .studio-main {
-  flex: 1;
-  min-height: 0;
+  flex: 1 1 auto;
+  min-height: 100px;
   position: relative;
   overflow: hidden;
 }
@@ -218,8 +226,18 @@
 @media (max-width: 720px) {
   .studio-title .muted { max-width: 30vw; }
   .studio-foot .muted:first-child { display: none; }
-  .studio-tools { gap: 4px; }
+  .studio-tools { column-gap: 8px; row-gap: 4px; }
   .studio-time { min-width: 0; }
+  /* keep the roll usable — bin floats over it, monitor can't starve it */
+  .studio-work { position: relative; }
+  .studio-bin {
+    position: absolute; left: 0; top: 0; bottom: 0; z-index: 12;
+    flex-basis: 210px; max-width: 70vw;
+    box-shadow: 8px 0 24px rgba(0,0,0,.45);
+  }
+  .studio-viewer { min-height: 110px; flex-shrink: 1; }
+  .studio-main { min-height: 120px; }
+  .studio-center { overflow-y: auto; }
 }
 
 /* Settings → UQ Studio song picker */
@@ -495,6 +513,7 @@ div.studio-folder { padding: 0; }
 .studio-menu-hint { color: #5d6478; font-size: 11px; }
 .studio-menu-sep { height: 1px; background: #232a3a; margin: 4px 6px; }
 .studio-menu-backdrop { position: fixed; inset: 0; z-index: 25; }
+.studio-note-menu { position: fixed; z-index: 31; min-width: 190px; }
 
 /* ---- health tab ---- */
 .studio-hl-summary { display: flex; gap: 18px; align-items: center; padding: 10px 4px; font-size: 13px; flex-wrap: wrap; }
