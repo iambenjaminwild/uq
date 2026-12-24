@@ -8877,6 +8877,8 @@ html.a11y-contrast .stage-mo-label span {
 .mo-switch.on { background: #22c55e; border-color: #22c55e; }
 .mo-switch.on .mo-switch-knob { transform: translateX(22px); }
 .mo-switch:disabled { opacity: .45; cursor: not-allowed; }
+.stage-light .mo-switch, .stage-phone-root .mo-switch { background: rgba(38,10,61,.16); border-color: rgba(38,10,61,.28); }
+.stage-light .mo-switch.on, .stage-phone-root .mo-switch.on { background: #22c55e; border-color: #22c55e; }
 /* Menu: Leave as a quiet text link, not a competing card */
 .stage-menu-leave {
   display: inline-flex; align-items: center; gap: 8px; margin: 18px auto 0;
@@ -9655,6 +9657,19 @@ html.a11y-contrast .stage-mo-label span {
 .stage-phone-root .stage-chip.active { background: #260a3d; border-color: #260a3d; color: #fff; }
 .stage-phone-root .stage-chip.saved { background: #dcfce7; border-color: #22c55e; color: #15803d; }
 .stage-phone-root .btn.small { background: #f3ecfa; border: 1px solid var(--border); color: #260a3d; }
+
+/* Mode Options drawer — the phone is always light themed */
+.stage-phone-root .stage-mo-drawer { background: #fff; color: #260a3d; border-color: rgba(38,10,61,.16); }
+.stage-phone-root .stage-mo-head { border-bottom-color: rgba(38,10,61,.12); }
+.stage-phone-root .stage-mo-head strong { color: #260a3d; font-style: italic; }
+.stage-phone-root .stage-mo-tabs { border-bottom-color: rgba(38,10,61,.1); }
+.stage-phone-root .stage-mo-tab { background: #f3ecfa; border-color: rgba(38,10,61,.14); color: #584d78; border-radius: 0; clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%); }
+.stage-phone-root .stage-mo-tab.active { background: #260a3d; color: #fff; }
+.stage-phone-root .stage-mo-label strong { color: #260a3d; }
+.stage-phone-root .stage-mo-label span { color: #806d91; }
+.stage-phone-root .stage-mo-drawer .stage-hdr-btn {
+  color: #260a3d; border-color: rgba(38,10,61,.16); background: #f3ecfa;
+}
 
 /* Song list + scores */
 .stage-phone-search { background: rgba(255,255,255,.8); border-bottom-color: var(--border); }

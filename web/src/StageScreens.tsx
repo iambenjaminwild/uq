@@ -2187,8 +2187,8 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
               )}
               <button
                 type="button"
-                className="btn"
-                style={{ width: '100%', justifyContent: 'center' }}
+                className="btn small"
+                style={{ alignSelf: 'center' }}
                 onClick={() => {
                   // Queue "for" the picked singer(s) so auto-play-next seats the right people
                   const s1 = stage.players.find(p => p.id === singer1Id) ?? me;
