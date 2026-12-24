@@ -67,7 +67,10 @@ Same editor for songs and projects — the difference is where it saves
 - **View** — switch between the piano roll and **Lyrics lines** (a
   line-per-phrase view with per-line seek/play/±shift ops), toggle
   follow-playhead, open Studio settings.
-- **Playback** — play/pause, metronome, loop, preview-as-singer.
+- **Playback** — play/pause, metronome, loop, preview-as-singer (live mic
+  pitch over the chart), and **Stage lyrics preview** — a karaoke-style
+  strip showing the current line filling as it's sung, the next line, and
+  a live pitch chip, exactly as a player sees it on the UQ Stage TV.
 
 ### Media
 
@@ -77,6 +80,10 @@ Same editor for songs and projects — the difference is where it saves
   audio/video) to work against a local file — an edited MP3, an
   instrumental, a test clip — without uploading anything. A chip in the
   toolbar shows the active file; clear it to return to the library media.
+- **Music video** — File → Music video… (or the film toolbar button)
+  searches YouTube for the song's official video, shows duration-vs-audio
+  deltas, downloads & links the pick (or a pasted URL/ID), or disables an
+  attached video. Same backend as the song editor's video search.
 
 ### Studio settings
 
