@@ -26,7 +26,7 @@ import type { StoreSong } from './usdb.js';
 import { getChart, getCountryChart, STORE_COUNTRIES } from './charts.js';
 import { checkUpdates, installUpdate, rollbackUpdate, rollbackInfo, updateJob, REPO_URL } from './updates.js';
 import { updateUltTags, setTxtBackupDir, timedLyrics, backupOriginal, type TimedLyrics } from './ult.js';
-import { autoFixPhrases, autoFixSummary } from '../web/src/chartUtils.js';
+import { autoFixPhrases, autoFixSummary, censorPhrases } from '../web/src/chartUtils.js';
 import { normalizeBpmPlan, rescaleBeats } from '../web/src/studioLogic.js';
 import { decodeUlt } from './encoding.js';
 import { StageRoom, normArtist, type StageResultEntry } from './stage.js';
@@ -1301,6 +1301,11 @@ app.post('/api/library/:id/chart-fix', requirePin, async (req, res) => {
       if (!summary) return res.json({ ok: true, applied: false, message: 'Nothing to fix — chart looks clean' });
       phrases = fixed;
       message = summary;
+    } else if (op === 'censor') {
+      const { phrases: clean, count } = censorPhrases(phrases);
+      if (!count) return res.json({ ok: true, applied: false, message: 'No explicit words found' });
+      phrases = clean;
+      message = `Masked ${count} explicit word${count === 1 ? '' : 's'} (timings untouched)`;
     } else {
       return res.status(400).json({ error: `unknown op '${op}'` });
     }

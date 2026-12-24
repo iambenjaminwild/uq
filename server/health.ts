@@ -31,12 +31,14 @@ import { spawn } from 'node:child_process';
 import { timedLyrics } from './ult.js';
 import { decodeUlt } from './encoding.js';
 import { parseUltToStructured } from './importer.js';
+import { countExplicit } from '../web/src/chartUtils.js';
 import type { Song } from './types.js';
 import type { Library } from './library.js';
 
 export type SongIssueId =
   | 'no-audio' | 'audio-short' | 'no-lyrics' | 'video-missing' | 'unverified'
-  | 'ends-early' | 'bpm-bad' | 'bpm-normalize' | 'overlaps' | 'low-conf';
+  | 'ends-early' | 'bpm-bad' | 'bpm-normalize' | 'overlaps' | 'low-conf'
+  | 'explicit-words';
 
 export interface SongHealthDetail {
   issues: SongIssueId[];
@@ -63,6 +65,8 @@ export interface ChartMetrics {
   overlaps: number;
   /** notes below the 0.65 pitch-confidence review threshold */
   lowConf: number;
+  /** explicit words found in lyric text — maskable via chart-fix 'censor' */
+  explicit: number;
 }
 
 interface ProbeRec { ms: number; size: number; mtime: number }
@@ -163,6 +167,7 @@ export class SongHealth {
       else if (ch.bpm < 70 || ch.bpm > 180) issues.push('bpm-normalize');
       if (ch.overlaps > 0) issues.push('overlaps');
       if (ch.lowConf > 0) issues.push('low-conf');
+      if (ch.explicit > 0) issues.push('explicit-words');
       // "Lyrics too fast" signature: chart ends far short of the real audio.
       // Mirrors the auto-gap endpoint's 0.56 cutoff; needs the audio probe.
       if (audioMs != null && audioMs >= 45_000 && ch.endMs > 0 && ch.endMs < audioMs * 0.55) {
@@ -180,7 +185,7 @@ export class SongHealth {
       if (rec.mtime !== fs.statSync(this.songUltPath(song)).mtimeMs) return null;
     } catch { return null; }
     const { bpm, firstMs, endMs, noteCount, phraseCount, overlaps, lowConf } = rec;
-    return { bpm, firstMs, endMs, noteCount, phraseCount, overlaps, lowConf };
+    return { bpm, firstMs, endMs, noteCount, phraseCount, overlaps, lowConf, explicit: rec.explicit ?? 0 };
   }
 
   /** Just the flag list — cheap, for embedding in the library payload. */
@@ -298,6 +303,7 @@ export class SongHealth {
         phraseCount: parsed.phrases.length,
         overlaps,
         lowConf,
+        explicit: countExplicit(parsed.phrases),
       };
     } catch { return null; }
   }

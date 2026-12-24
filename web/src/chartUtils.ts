@@ -417,7 +417,7 @@ export function autoFixPhrases(phrases: ChartPhrase[]): { phrases: ChartPhrase[]
 }
 
 /** Common explicit words (F/N/B/S/M variants) — masked to first letter + stars, timings untouched. */
-const EXPLICIT_RE = /\b(fuck(?:ing|in|ed|ers?|s|a)?|fukk?|phuck|motherfuck\w*|muthafuck\w*|mofo|mf|shit(?:ting|ty|s|head)?|bullshit|bitch(?:es|y|in)?|bastard\w*|nigg(?:a|er|as|ers|ah|uh)s?|slut\w*)\b/gi;
+const EXPLICIT_RE = /\b(fuck(?:ing|in|ed|ers?|s|a)?|fukk?|phuck|motherfuck\w*|muthafuck\w*|mofo|mf|shit(?:ting|ty|s|head)?|bullshit|bitch(?:es|y|in)?|bastard\w*|nigg(?:a|ah|az|as|er|ers|uh|uhs)s?|slut\w*)\b/gi;
 
 /** How many explicit words the phrases contain (for enabling a censor button). */
 export function countExplicit(phrases: ChartPhrase[]): number {

@@ -656,6 +656,7 @@ const ISSUE_META: Record<SongIssueId, { label: string; sev: 'err' | 'warn' | 'in
   'video-missing': { label: 'video missing', sev: 'warn', hint: '#VIDEO names a file that is not in the folder' },
   'low-conf':      { label: 'low confidence',sev: 'info', hint: 'Auto-pitched notes below the 0.65 review threshold' },
   'unverified':    { label: 'unverified',    sev: 'info', hint: 'Timing never reviewed in the editor' },
+  'explicit-words':{ label: 'explicit lyrics',sev: 'info', hint: 'Lyrics contain explicit words — Censor masks them as f***, timings untouched' },
 };
 const SEV_RANK = { err: 0, warn: 1, info: 2 } as const;
 
@@ -677,7 +678,7 @@ function HealthTab() {
   useEffect(load, [load]);
 
   /** One-tap chart repair — works from a phone without opening the editor. */
-  const quickFix = async (r: SongHealthRow, op: 'auto-fix' | 'normalize-bpm') => {
+  const quickFix = async (r: SongHealthRow, op: 'auto-fix' | 'normalize-bpm' | 'censor') => {
     if (busyKey) return;
     setBusyKey(`${r.id}:${op}`); setNote(''); setErr('');
     try {
@@ -789,7 +790,7 @@ function HealthTab() {
               <span className="studio-hl-chips">
                 {r.issues.map(i => (
                   <span key={i} className={`studio-hl-chip ${ISSUE_META[i].sev}`} title={ISSUE_META[i].hint}>
-                    {i === 'overlaps' && ch ? `${ch.overlaps} ` : i === 'low-conf' && ch ? `${ch.lowConf} ` : ''}{ISSUE_META[i].label}
+                    {i === 'overlaps' && ch ? `${ch.overlaps} ` : i === 'low-conf' && ch ? `${ch.lowConf} ` : i === 'explicit-words' && ch?.explicit ? `${ch.explicit} ` : ''}{ISSUE_META[i].label}
                   </span>
                 ))}
                 {!r.issues.length && <span className="studio-hl-chip ok">clean</span>}
@@ -814,6 +815,13 @@ function HealthTab() {
                     title="Trim overlaps, drop empty notes, clean lyric artifacts"
                     onClick={() => void quickFix(r, 'auto-fix')}>
                     {busyKey === `${r.id}:auto-fix` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-magic" />} Auto-fix
+                  </button>
+                )}
+                {r.issues.includes('explicit-words') && (
+                  <button type="button" className="btn small" disabled={!!busyKey}
+                    title="Mask explicit words in the lyrics (f***, s***) — timings untouched"
+                    onClick={() => void quickFix(r, 'censor')}>
+                    {busyKey === `${r.id}:censor` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-eye-slash" />} Censor
                   </button>
                 )}
                 {(r.issues.includes('ends-early') || r.issues.includes('bpm-bad') || r.issues.includes('unverified')) && (
