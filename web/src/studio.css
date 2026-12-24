@@ -616,6 +616,9 @@ div.studio-folder { padding: 0; }
 .studio-dash.light .studio-proj-row, .studio-dash.light .studio-pl-card, .studio-dash.light .studio-lib-card,
 .studio-dash.light .studio-dash-main { background: #ffffff; border-color: #d9dfec; }
 .studio-dash.light .studio-lib-row, .studio-dash.light .studio-pl-song, .studio-dash.light .studio-hl-row { border-color: #e6eaf2; color: #1a2233; }
+.studio-dash.light .studio-lib-row { background: #ffffff; }
+.studio-dash.light .studio-lib-cover { background: #e9edf4; color: #8a94a8; }
+.studio-dash.light .studio-hl-row.flagged { background: #fdf5e8; }
 .studio-dash.light .studio-lib-row:hover, .studio-dash.light .studio-pl-song:hover, .studio-dash.light .studio-picker-row:hover { background: #f2f5fb; }
 .studio-dash.light input, .studio-dash.light select { background: #ffffff; color: #1a2233; border-color: #c4ccdd; }
 .studio-dash.light .btn, .studio-dash.light .icon-btn { background: #e6eaf2; color: #1a2233; border-color: #c4ccdd; }
