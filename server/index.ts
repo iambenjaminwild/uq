@@ -824,7 +824,7 @@ function songUltPath(id: string): string | null {
   return abs;
 }
 
-const EDITABLE_TAGS = ['ARTIST', 'TITLE', 'ALBUM', 'GENRE', 'YEAR', 'LANGUAGE', 'BPM', 'COMMENT', 'TAGS', 'VIDEO', 'COVER', 'AUDIO', 'MP3', 'BACKGROUND'] as const;
+const EDITABLE_TAGS = ['ARTIST', 'TITLE', 'ALBUM', 'GENRE', 'YEAR', 'LANGUAGE', 'BPM', 'COMMENT', 'TAGS', 'VIDEO', 'VIDEOGAP', 'COVER', 'AUDIO', 'MP3', 'BACKGROUND'] as const;
 
 /** Timed lyric lines for the phone sing-along view (labs). Cached per file mtime. */
 const lyricsCache = new Map<string, { mtime: number; data: TimedLyrics }>();
@@ -1850,6 +1850,82 @@ app.post('/api/library/:id/video', requirePin, (req, res) => {
     void runVideoWorker();
   }
   res.json({ ok: true, song: publicSong(library.song(s.id) ?? null) });
+});
+
+const VIDEO_EXTS = new Set(['.mp4', '.webm', '.m4v', '.mov', '.mkv']);
+
+/** Upload a local video file as the song's music video — the "use your own
+ *  video" path (recorded clip, downloaded file, custom edit). */
+app.post('/api/library/:id/video/upload', requirePin, express.raw({ type: '*/*', limit: '400mb' }), (req, res) => {
+  const s = library.song(String(req.params.id));
+  const ultPath = songUltPath(String(req.params.id));
+  if (!s || !ultPath) return res.status(404).json({ error: 'song not found' });
+  const buf = req.body as Buffer;
+  if (!Buffer.isBuffer(buf) || buf.length < 4096) {
+    return res.status(400).json({ error: 'Uploaded video file is empty or too small' });
+  }
+  const origName = path.basename(String(req.query.name ?? 'video.mp4'));
+  const extRaw = path.extname(origName).toLowerCase();
+  if (!VIDEO_EXTS.has(extRaw)) {
+    return res.status(400).json({ error: `Unsupported video type "${extRaw}" — use mp4, webm, mov, m4v or mkv` });
+  }
+  const baseName = fileSafe(path.basename(origName, extRaw)) || fileSafe(`${s.artist} - ${s.title}`) || 'video';
+  const file = `${baseName}${extRaw}`;
+  const dest = path.join(path.dirname(ultPath), file);
+  try {
+    fs.writeFileSync(dest, buf);
+    backupOriginal(ultPath);
+    if (!updateUltTags(ultPath, { VIDEO: file })) return res.status(500).json({ error: 'failed to write file' });
+    videoSpecs.delete(s.id); saveVideoSpecs();
+    lyricsCache.delete(s.id);
+    library.scan();
+    broadcastParty();
+    io.emit('library:updated', { ids: [s.id] });
+    res.json({ ok: true, file, song: publicSong(library.song(s.id) ?? null) });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+/** Cut the attached music video to [startSec, endSec] with ffmpeg, then point
+ *  #VIDEO at the trimmed file. Non-destructive — the original file stays. */
+app.post('/api/library/:id/video/trim', requirePin, async (req, res) => {
+  const s = library.song(String(req.params.id));
+  const ultPath = songUltPath(String(req.params.id));
+  if (!s || !ultPath) return res.status(404).json({ error: 'song not found' });
+  const dir = path.dirname(ultPath);
+  const vidPath = s.hasVideo && s.video ? path.join(dir, s.video) : null;
+  if (!vidPath || !fs.existsSync(vidPath)) {
+    return res.status(400).json({ error: 'No downloaded video file to trim — download or upload one first.' });
+  }
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  const startSec = Number.isFinite(Number(b.startSec)) ? Math.max(0, Number(b.startSec)) : 0;
+  const endSec = Number.isFinite(Number(b.endSec)) ? Math.max(0, Number(b.endSec)) : null;
+  if (endSec != null && endSec <= startSec + 0.5) {
+    return res.status(400).json({ error: 'End must be at least 0.5s after start.' });
+  }
+  const safeBase = fileSafe(path.basename(vidPath, path.extname(vidPath))) || 'video';
+  const file = `${safeBase}-trim.mp4`;
+  const dest = path.join(dir, file);
+  // Re-encode (not -c copy) — keyframe-snapped cuts drift seconds off, and the
+  // trimmed video needs frame-accurate lyric sync.
+  const args = ['-y', '-v', 'error', '-ss', startSec.toFixed(3), '-i', vidPath];
+  if (endSec != null) args.push('-to', (endSec - startSec).toFixed(3));
+  args.push('-c:v', 'libx264', '-preset', 'fast', '-crf', '21', '-c:a', 'aac', '-b:a', '160k', dest);
+  const ok = await new Promise<boolean>(resolve => {
+    const child = spawn('ffmpeg', args);
+    child.on('close', code => resolve(code === 0 && fs.existsSync(dest)));
+    child.on('error', () => resolve(false));
+    setTimeout(() => { child.kill('SIGKILL'); resolve(false); }, 180_000).unref();
+  });
+  if (!ok) return res.status(500).json({ error: 'ffmpeg could not trim the video.' });
+  backupOriginal(ultPath);
+  if (!updateUltTags(ultPath, { VIDEO: file })) return res.status(500).json({ error: 'failed to write file' });
+  lyricsCache.delete(s.id);
+  library.scan();
+  broadcastParty();
+  io.emit('library:updated', { ids: [s.id] });
+  res.json({ ok: true, file, song: publicSong(library.song(s.id) ?? null) });
 });
 
 /** Disable/re-enable every music video at once (spec kept so it can be restored). */

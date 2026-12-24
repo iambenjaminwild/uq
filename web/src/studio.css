@@ -502,32 +502,89 @@ div.studio-folder { padding: 0; }
 .studio-newproj h3, .studio-settings h3 { margin: 0 0 18px; font-size: 17px; }
 .studio-dash-body { padding: 18px 20px; gap: 18px; }
 
-/* ---- stage lyrics preview strip ---- */
+/* ---- stage preview window ---- */
 /* Always dark — it mimics the UQ Stage TV surface, not the editor theme. */
-.studio-singer {
-  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
-  min-width: 320px; max-width: min(760px, calc(100% - 40px));
-  background: rgba(8,10,16,.88); border: 1px solid rgba(255,255,255,.12);
-  border-radius: 16px; padding: 12px 22px 10px; text-align: center;
+.studio-stageview {
+  position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%);
+  width: min(720px, calc(100% - 48px));
+  background: rgba(8,10,16,.9); border: 1px solid rgba(255,255,255,.12);
+  border-radius: 16px; padding: 12px 20px 12px; text-align: center;
   backdrop-filter: blur(8px); z-index: 6; pointer-events: none;
   box-shadow: 0 10px 34px rgba(0,0,0,.45);
 }
-.ss-line { font-size: 26px; font-weight: 700; letter-spacing: .01em; line-height: 1.25; white-space: pre-wrap; }
+.ssv-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.ssv-badge { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.45); display: inline-flex; align-items: center; gap: 5px; }
+.ssv-score { font-size: 11px; color: rgba(255,255,255,.55); }
+.ssv-score em { font-style: normal; color: #51d88a; font-weight: 700; }
+.ssv-prog {
+  flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,.10); overflow: hidden;
+}
+.ssv-prog i { display: block; height: 100%; background: linear-gradient(90deg, #7c5cff, #ec4899); border-radius: 2px; }
+.ssv-lanes {
+  position: relative; height: 64px; border-radius: 10px; overflow: hidden;
+  background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08);
+  margin-bottom: 10px;
+}
+.ssv-note {
+  position: absolute; height: 7px; border-radius: 4px; transform: translateY(-50%);
+  background: rgba(140,160,220,.45); border: 1px solid rgba(255,255,255,.15);
+}
+.ssv-note.gold { background: rgba(255,215,106,.5); }
+.ssv-note.sung { background: rgba(81,216,138,.55); }
+.ssv-note.live { background: rgba(255,255,255,.85); box-shadow: 0 0 8px rgba(255,255,255,.5); }
+.ssv-playhead {
+  position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px;
+  background: #ff5d6e; box-shadow: 0 0 8px rgba(255,93,110,.7);
+}
+.ssv-micdot {
+  position: absolute; width: 10px; height: 10px; border-radius: 50%;
+  transform: translate(-50%, -50%); transition: top 40ms linear;
+  background: #ffb347; box-shadow: 0 0 10px rgba(255,179,71,.8);
+}
+.ssv-micdot.hit { background: #51d88a; box-shadow: 0 0 10px rgba(81,216,138,.8); }
+.ss-line { font-size: 24px; font-weight: 700; letter-spacing: .01em; line-height: 1.25; white-space: pre-wrap; }
 .ss-syl {
   background: linear-gradient(90deg, #ffd76a var(--fill, 0%), rgba(255,255,255,.38) var(--fill, 0%));
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 .ss-idle { color: rgba(255,255,255,.4); }
-.ss-next { margin-top: 4px; font-size: 14px; color: rgba(255,255,255,.45); min-height: 18px;
+.ss-next { margin-top: 4px; font-size: 13px; color: rgba(255,255,255,.45); min-height: 17px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ss-pitch {
-  position: absolute; top: -14px; left: 16px; display: flex; align-items: center; gap: 6px;
-  background: rgba(20,24,34,.95); border: 1px solid rgba(255,255,255,.14); border-radius: 20px;
-  padding: 3px 12px; font-size: 12px; color: rgba(255,255,255,.6);
+
+/* ---- roll scrollbar ---- */
+.studio-scrollbar {
+  position: absolute; left: 58px; right: 8px; bottom: 4px; height: 12px;
+  border-radius: 6px; background: rgba(255,255,255,.06); cursor: pointer; z-index: 5;
 }
-.ss-pitch.hit { color: #51d88a; border-color: rgba(81,216,138,.4); }
-.ss-pitch.miss { color: #ffb347; border-color: rgba(255,179,71,.4); }
-.ss-target { font-size: 11px; }
+.studio-scrollbar-thumb {
+  position: absolute; top: 2px; bottom: 2px; border-radius: 4px;
+  background: rgba(255,255,255,.28); min-width: 30px;
+}
+.studio-scrollbar:hover .studio-scrollbar-thumb { background: rgba(255,255,255,.45); }
+.studio-root.light .studio-scrollbar { background: rgba(30,40,60,.10); }
+.studio-root.light .studio-scrollbar-thumb { background: rgba(30,40,60,.30); }
+.studio-root.light .studio-scrollbar:hover .studio-scrollbar-thumb { background: rgba(30,40,60,.5); }
+
+/* ---- drafts row ---- */
+.studio-drafts { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.studio-drafts .section-title { display: flex; align-items: center; gap: 6px; }
+.studio-draft-row {
+  display: flex; align-items: center; gap: 10px; padding: 8px 12px;
+  background: #12151d; border: 1px solid #1c2130; border-radius: 10px;
+  border-left: 3px solid #ffb454;
+}
+.studio-draft-row > i { color: #ffb454; }
+.studio-draft-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.studio-dash.light .studio-draft-row { background: #fff; border-color: #d9dfec; border-left-color: #e08f00; }
+.studio-dash.light .studio-draft-row > i { color: #e08f00; }
+
+/* ---- lyrics view inline edit ---- */
+.studio-lyr-edit {
+  flex: 1; min-width: 0; border: 1px solid var(--accent); border-radius: 6px;
+  background: var(--bg3); color: var(--text); font: inherit; font-size: 13px;
+  padding: 6px 8px;
+}
+.studio-lyr-row.editing { border-color: var(--accent); }
 
 /* ---- music video modal ---- */
 .studio-vid { max-width: 560px; padding: 22px 26px; }
@@ -575,3 +632,10 @@ div.studio-folder { padding: 0; }
 .studio-dash.light .studio-folder-count { background: rgba(90,110,160,.14); }
 .studio-dash.light .studio-folder-new { color: #8a93a8; border-color: #c4ccdd; }
 .studio-root.light .studio-search:focus-within { box-shadow: 0 0 0 3px rgba(77,141,255,.16); }
+
+/* ---- video trim section ---- */
+.studio-vid-trim { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 4px; }
+.studio-vid-trim .section-title { display: block; margin: 0 0 8px; }
+.studio-vid-trim-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.studio-vid-trim-row label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); }
+.studio-vid-trim-row input { width: 64px; padding: 7px 9px; font-size: 13px; text-align: center; }

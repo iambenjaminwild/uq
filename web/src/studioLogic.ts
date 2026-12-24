@@ -282,3 +282,31 @@ export interface StudioDraft {
   phrases: ChartPhrase[];
 }
 export const draftKey = (songId: string): string => `uq-studio-draft:${songId}`;
+
+/** Re-map an edited line's text onto its notes.
+ *  Equal counts → 1:1. Fewer words than notes → words land on the first note
+ *  of evenly-sized groups and the rest become `~` melisma continuations
+ *  (extra notes go to later groups — melisma usually tails the last word).
+ *  More words than notes → leftovers merge onto the last note.
+ *  Empty text clears every note. `~` prefixes in the input are stripped. */
+export function redistributeLineText(notes: ChartNote[], text: string): ChartNote[] {
+  const words = text.split(/\s+/).map(w => w.replace(/^~+/, '').trim()).filter(Boolean);
+  const out = notes.map(n => ({ ...n }));
+  if (!out.length) return out;
+  if (!words.length) { for (const n of out) n.text = ''; return out; }
+  if (words.length >= out.length) {
+    for (let i = 0; i < out.length - 1; i++) out[i].text = words[i];
+    out[out.length - 1].text = words.slice(out.length - 1).join(' ');
+    return out;
+  }
+  const q = Math.floor(out.length / words.length);
+  const r = out.length % words.length;
+  // group sizes: q for the first (words.length - r) words, q+1 for the last r
+  const sizes = words.map((_, i) => q + (i >= words.length - r ? 1 : 0));
+  let i = 0;
+  words.forEach((w, gi) => {
+    out[i++].text = w;
+    for (let k = 1; k < sizes[gi]; k++) out[i++].text = '~';
+  });
+  return out;
+}

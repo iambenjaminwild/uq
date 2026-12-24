@@ -70,10 +70,11 @@ Same editor for songs and projects — the difference is where it saves
 - **View** — switch between the piano roll and **Lyrics lines** (a
   line-per-phrase view with per-line seek/play/±shift ops), toggle
   follow-playhead, open Studio settings.
-- **Playback** — play/pause, metronome, loop, preview-as-singer (live mic
-  pitch over the chart), and **Stage lyrics preview** — a karaoke-style
-  strip showing the current line filling as it's sung, the next line, and
-  a live pitch chip, exactly as a player sees it on the UQ Stage TV.
+- **Playback** — play/pause, rewind/fast-forward 5s, stop (back to
+  start), metronome, loop, preview-as-singer (live mic pitch over the
+  chart), and **Stage preview** — a playback window that mirrors the UQ
+  Stage surface: score bar with tune %, pitch lanes with a live mic dot,
+  and the karaoke lyric lines as a player sees them.
 
 ### Media
 
@@ -86,7 +87,17 @@ Same editor for songs and projects — the difference is where it saves
 - **Music video** — File → Music video… (or the film toolbar button)
   searches YouTube for the song's official video, shows duration-vs-audio
   deltas, downloads & links the pick (or a pasted URL/ID), or disables an
-  attached video. Same backend as the song editor's video search.
+  attached video. You can also **upload your own video file**, **trim**
+  the attached clip into a new file (original kept), and set the
+  **#VIDEOGAP** offset — when in the song timeline the video begins.
+- **Save as project** — File → Save as project snapshots the chart
+  you're fixing into a `.uqs` project on the dashboard *without*
+  publishing — park a fix mid-work, come back later. Unsaved local
+  drafts also show on the dashboard under **Unsaved drafts**.
+- **Editing text** — double-click a note to retype one syllable, or click
+  a line in **Lyrics lines** view to retype the whole line: words are
+  re-spread across the line's notes (leftover notes become `~` melisma).
+  A horizontal scrollbar sits under the roll.
 
 ### Studio settings
 

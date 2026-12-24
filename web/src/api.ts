@@ -1550,6 +1550,31 @@ export const api = {
     }
     return data as { ok: boolean; file: string; song: Song | null };
   },
+
+  songVideoUpload: async (songId: string, file: File): Promise<{ ok: boolean; file: string; song: Song | null }> => {
+    const headers: Record<string, string> = { 'content-type': 'application/octet-stream' };
+    const pin = localStorage.getItem('uq-host-pin');
+    if (pin) headers['x-uq-pin'] = pin;
+    const res = await fetch(
+      `/api/library/${encodeURIComponent(songId)}/video/upload?name=${encodeURIComponent(file.name)}`,
+      { method: 'POST', headers, body: file },
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 403 && (data as { error?: string }).error === 'host-pin') {
+        window.dispatchEvent(new CustomEvent('uq-need-pin'));
+      }
+      throw new Error((data as { error?: string; message?: string }).message || (data as { error?: string }).error || `Upload failed (${res.status})`);
+    }
+    return data as { ok: boolean; file: string; song: Song | null };
+  },
+
+  videoTrim: (songId: string, startSec: number, endSec: number | null) =>
+    req<{ ok: boolean; file: string; song: Song | null }>(
+      'POST',
+      `/api/library/${encodeURIComponent(songId)}/video/trim`,
+      { startSec, endSec },
+    ),
 };
 
 export function mediaUrl(songId: string, kind: 'audio' | 'cover' | 'background' | 'video', w?: number): string {

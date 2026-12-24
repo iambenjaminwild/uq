@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { ChartPhrase } from './api';
+import type { ChartNote, ChartPhrase } from './api';
 import { beatToSec, spbFor } from './chartUtils';
 import {
   deleteSelected, detectKey, flatNotes, mergeSelected, moveNotes, normalizeBpmPlan,
-  notesAtBeat, nudgeMs, quantizeToKey, rescaleBeats, resizeNote, secToBeat,
-  snapBeat, splitNoteAt,
+  notesAtBeat, nudgeMs, quantizeToKey, redistributeLineText, rescaleBeats, resizeNote,
+  secToBeat, snapBeat, splitNoteAt,
 } from './studioLogic';
 
 const phrases = (notes: [number, number, number, string][]): ChartPhrase[] => [{
@@ -159,5 +159,34 @@ describe('rescaleBeats + normalizeBpmPlan', () => {
     expect(normalizeBpmPlan(120)).toBeNull();
     expect(normalizeBpmPlan(0)).toBeNull();
     expect(normalizeBpmPlan(0.01)).toBeNull(); // beyond the sane-step guard
+  });
+});
+
+describe('redistributeLineText', () => {
+  const mk = (texts: string[]): ChartNote[] =>
+    texts.map((t, i) => ({ type: ':' as const, start: i * 4, duration: 4, pitch: 60, text: t }));
+
+  it('maps equal counts 1:1 and strips ~ prefixes', () => {
+    const out = redistributeLineText(mk(['a', '~b', 'c']), 'x y z');
+    expect(out.map(n => n.text)).toEqual(['x', 'y', 'z']);
+  });
+
+  it('melisma: fewer words than notes spreads with ~ continuations', () => {
+    const out = redistributeLineText(mk(['a', 'b', 'c', 'd', 'e']), 'hi there');
+    expect(out.map(n => n.text)).toEqual(['hi', '~', 'there', '~', '~']);
+  });
+
+  it('one word over many notes → word + ~ tail', () => {
+    const out = redistributeLineText(mk(['a', 'b', 'c']), 'solo');
+    expect(out.map(n => n.text)).toEqual(['solo', '~', '~']);
+  });
+
+  it('more words than notes merges extras onto the last note', () => {
+    const out = redistributeLineText(mk(['a', 'b']), 'one two three four');
+    expect(out.map(n => n.text)).toEqual(['one', 'two three four']);
+  });
+
+  it('empty text clears notes', () => {
+    expect(redistributeLineText(mk(['a', 'b']), '  ').map(n => n.text)).toEqual(['', '']);
   });
 });
