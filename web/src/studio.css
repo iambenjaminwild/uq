@@ -281,3 +281,36 @@
   .studio-dash-side { width: 140px; padding: 10px; }
   .studio-lib-meta { display: none; }
 }
+
+/* ---- menu bar ---- */
+.studio-menubar {
+  position: relative; z-index: 26;
+  display: flex; gap: 2px; align-items: center;
+  padding: 3px 12px; border-bottom: 1px solid #1c2130; background: #0e1118;
+}
+.studio-menu { position: relative; }
+.studio-menu-btn {
+  border: 0; background: none; color: #b8c0d0; font: inherit; font-size: 13px;
+  padding: 5px 10px; border-radius: 6px; cursor: pointer;
+}
+.studio-menu-btn:hover, .studio-menu-btn.on { background: #1c2130; color: #e8ecf4; }
+.studio-menu-drop {
+  position: absolute; left: 0; top: calc(100% + 4px); z-index: 30;
+  min-width: 230px; padding: 5px;
+  background: #161a24; border: 1px solid #2a3040; border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0,0,0,.55);
+  display: flex; flex-direction: column;
+}
+.studio-menu-item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  border: 0; background: none; color: #dfe4ef; font: inherit; font-size: 13px;
+  padding: 7px 10px; border-radius: 7px; cursor: pointer; text-align: left;
+}
+.studio-menu-item:hover:not(:disabled) { background: #232a3a; }
+.studio-menu-item:disabled { opacity: .35; cursor: default; }
+.studio-menu-item.danger { color: #ff8f9f; }
+.studio-menu-item i:first-child { width: 16px; text-align: center; opacity: .8; }
+.studio-menu-label { flex: 1; }
+.studio-menu-hint { color: #5d6478; font-size: 11px; }
+.studio-menu-sep { height: 1px; background: #232a3a; margin: 4px 6px; }
+.studio-menu-backdrop { position: fixed; inset: 0; z-index: 25; }

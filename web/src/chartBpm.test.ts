@@ -58,3 +58,37 @@ describe('parseUltClient #BPM disambiguation', () => {
     expect(parseUltClient(NORMAL_CHART, 60).bpm).toBeCloseTo(103, 2);
   });
 });
+
+import { autoFixPhrases } from './chartUtils';
+import type { ChartPhrase } from './api';
+
+const ph = (id: string, notes: [number, number, string][]): ChartPhrase => ({
+  id, part: 1,
+  notes: notes.map(([start, duration, text]) => ({ type: ':' as const, start, duration, pitch: 60, text })),
+});
+
+describe('autoFixPhrases phrase-boundary overlaps', () => {
+  it("trims the previous phrase's tail instead of shifting this phrase", () => {
+    const before = [
+      ph('a', [[0, 8, 'la '], [10, 4, 'la ']]),
+      ph('b', [[12, 4, 'next ']]),
+    ];
+    const { phrases, stats } = autoFixPhrases(before);
+    // tail note in 'a' clamps to end at 12 — phrase 'b' keeps its start
+    expect(phrases[0].notes[1].duration).toBe(2);
+    expect(phrases[1].notes[0].start).toBe(12);
+    expect(stats.durTrimmed).toBe(1);
+    expect(stats.notesShifted).toBe(0);
+  });
+
+  it('still shifts when the overlap cannot be trimmed away', () => {
+    const before = [
+      ph('a', [[10, 2, 'x ']]),
+      ph('b', [[9, 4, 'y ']]), // starts BEFORE a's only note
+    ];
+    const { phrases, stats } = autoFixPhrases(before);
+    // a's note gets clamped to 1 beat (avail= -1) then b shifts past it
+    expect(phrases[1].notes[0].start).toBeGreaterThanOrEqual(phrases[0].notes[0].start + phrases[0].notes[0].duration);
+    expect(stats.notesShifted).toBeGreaterThan(0);
+  });
+});

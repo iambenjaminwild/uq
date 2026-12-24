@@ -335,10 +335,12 @@ export function autoFixSummary(s: AutoFixStats): string | null {
   return parts.length ? parts.join(' · ') : null;
 }
 
-/** One-click auto-fix: strip artifacts, remove empty notes, fix overlaps, smooth isolated pitch spikes. */
+/** One-click auto-fix: strip artifacts, remove empty notes, fix overlaps, smooth isolated pitch spikes.
+ *  Phrase-boundary overlaps resolve by trimming the previous phrase's tail
+ *  note — not by shifting this phrase — so hand-timed line starts survive. */
 export function autoFixPhrases(phrases: ChartPhrase[]): { phrases: ChartPhrase[]; stats: AutoFixStats } {
   const stats: AutoFixStats = { textCleaned: 0, notesDropped: 0, linesDropped: 0, notesShifted: 0, durTrimmed: 0, pitchesFixed: 0 };
-  const lastEndByTrack: Record<1 | 2, number> = { 1: -Infinity, 2: -Infinity };
+  const lastNoteRefByTrack: Record<1 | 2, { p: number; n: number } | null> = { 1: null, 2: null };
   const out: ChartPhrase[] = [];
   for (const ph of phrases) {
     let notes = ph.notes
@@ -357,7 +359,23 @@ export function autoFixPhrases(phrases: ChartPhrase[]): { phrases: ChartPhrase[]
     if (!notes.length) { stats.linesDropped++; continue; }
 
     const tracks: (1 | 2)[] = ph.part === 'both' ? [1, 2] : [ph.part];
-    const minStart = Math.max(...tracks.map(tr => lastEndByTrack[tr]));
+    // Trim the previous phrase's tail note(s) when they run into this phrase.
+    for (const tr of tracks) {
+      const ref = lastNoteRefByTrack[tr];
+      if (!ref) continue;
+      const prevNote = out[ref.p].notes[ref.n];
+      if (prevNote.start + prevNote.duration > notes[0].start) {
+        const avail = notes[0].start - prevNote.start;
+        const trimmed = Math.max(1, avail);
+        if (trimmed !== prevNote.duration) { prevNote.duration = trimmed; stats.durTrimmed++; }
+      }
+    }
+    const minStart = Math.max(...tracks.map(tr => {
+      const ref = lastNoteRefByTrack[tr];
+      if (!ref) return -Infinity;
+      const n = out[ref.p].notes[ref.n];
+      return n.start + n.duration;
+    }));
     if (notes[0].start < minStart) {
       const shift = minStart - notes[0].start;
       notes = notes.map(n => ({ ...n, start: n.start + shift }));
@@ -392,9 +410,7 @@ export function autoFixPhrases(phrases: ChartPhrase[]): { phrases: ChartPhrase[]
       }
     }
 
-    const last = notes[notes.length - 1];
-    const end = last.start + last.duration;
-    for (const tr of tracks) lastEndByTrack[tr] = Math.max(lastEndByTrack[tr], end);
+    for (const tr of tracks) lastNoteRefByTrack[tr] = { p: out.length, n: notes.length - 1 };
     out.push({ ...ph, notes });
   }
   return { phrases: out, stats };

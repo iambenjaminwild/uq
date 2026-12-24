@@ -1286,7 +1286,9 @@ app.post('/api/library/:id/resync-lrclib', async (req, res) => {
       return res.status(404).json({ error: 'No synced LRCLIB lyrics found for this song.' });
     }
 
-    const bpm = parsed.bpm && parsed.bpm >= 60 && parsed.bpm <= 220 ? parsed.bpm : 120;
+    // Wide band: the parser already disambiguates raw-vs-real #BPM by audio
+    // duration, so legit outliers (half-time ~58 BPM charts etc.) are trusted.
+    const bpm = parsed.bpm && parsed.bpm >= 40 && parsed.bpm <= 300 ? parsed.bpm : 120;
     const spb = 60 / (bpm * 16);
     const firstS = syncedLines[0].startS!;
     const gapMs = Math.max(0, Math.round(firstS * 1000));
