@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, mediaUrl } from './api';
-import type { ChartPhrase, EditableSongChart, Song, VideoCandidate } from './api';
+import type { ChartPart, ChartPhrase, EditableSongChart, Song, VideoCandidate } from './api';
 import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbFor } from './chartUtils';
 import { startMicCapture, type MicCaptureHandle } from './stagePitch';
 import {
@@ -1349,7 +1349,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           />
           {singerView && (
             <StagePreview phrases={phrases} bpm={bpm} gapMs={gapMs} playT={playT}
-              dur={dur} micOn={micOn} micNow={micNow} micAcc={micAcc} />
+              dur={dur} micOn={micOn} micNow={micNow} micAcc={micAcc}
+              song={song} playing={playing} onTogglePlay={togglePlay}
+              onSkip={() => {
+                const nxt = phrases.find(p => p.notes.length && beatToSec(p.notes[0].start, bpm, gapMs) > playT + 0.4);
+                if (nxt) seek(beatToSec(nxt.notes[0].start, bpm, gapMs));
+              }}
+              onClose={() => setSingerView(false)} />
           )}
           <StudioScrollbar
             scrollS={scrollS} spanS={dur} viewW={Math.max(1, sizeRef.current.w - GUTTER_W)} pxSec={pxSec}
@@ -1500,83 +1506,248 @@ function LyricsView({ phrases, bpm, gapMs, sel, playT, onPick, onSeek, onEditLin
 /** Stage preview window — mimics the UQ Stage playing surface: score bar at
  *  the top, the current phrase's pitch lanes with a live mic cursor, and the
  *  karaoke lyric lines. It's a playback preview — clicks pass through. */
-function StagePreview({ phrases, bpm, gapMs, playT, dur, micOn, micNow, micAcc }: {
+function StagePreview({ phrases, bpm, gapMs, playT, dur, micOn, micNow, micAcc, song, playing, onTogglePlay, onSkip, onClose }: {
   phrases: ChartPhrase[]; bpm: number; gapMs: number; playT: number; dur: number;
   micOn: boolean; micNow: { midi: number | null; hit: boolean } | null;
   micAcc: { hit: number; total: number } | null;
+  song: Song | null; playing: boolean;
+  onTogglePlay: () => void; onSkip: () => void; onClose: () => void;
 }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pitchWinRef = useRef<{ min: number; max: number } | null>(null);
+
   const startOf = (ph: ChartPhrase) => ph.notes.length ? beatToSec(ph.notes[0].start, bpm, gapMs) : Infinity;
   const endOf = (ph: ChartPhrase) => ph.notes.length
     ? beatToSec(ph.notes[ph.notes.length - 1].start + ph.notes[ph.notes.length - 1].duration, bpm, gapMs)
     : 0;
-  let cur = -1;
-  for (let i = 0; i < phrases.length; i++) {
-    if (phrases[i].notes.length && playT >= startOf(phrases[i]) - 0.4) cur = i;
-    else if (cur >= 0) break;
-  }
-  const next = phrases.findIndex((p, i) => i > cur && p.notes.length);
-  const ph = cur >= 0 ? phrases[cur] : null;
-  const phS = ph ? startOf(ph) : 0;
-  const phE = ph ? endOf(ph) : 0;
-  const span = Math.max(0.3, phE - phS);
-  // pitch range over the visible window (current + next phrase)
-  let lo = Infinity, hi = -Infinity;
-  for (const p of [ph, next >= 0 ? phrases[next] : null]) {
-    if (!p) continue;
-    for (const n of p.notes) { lo = Math.min(lo, n.pitch); hi = Math.max(hi, n.pitch); }
-  }
-  if (!Number.isFinite(lo)) { lo = 12; hi = 24; }
-  lo -= 1; hi += 1;
-  const yPct = (p: number) => ((hi - p) / (hi - lo)) * 100;
-  const micPitch = micNow?.midi ?? null;
-  const score = micAcc && micAcc.total > 4 ? Math.round((micAcc.hit / micAcc.total) * 100) : null;
-  const prog = dur > 0 ? Math.min(1, playT / dur) : 0;
-  const headPct = ph ? Math.max(0, Math.min(1, (playT - phS) / span)) * 100 : 0;
+  const phraseAt = (part: ChartPart, t: number) => {
+    const list = phrases.filter(p => p.notes.length && (p.part === part || p.part === 'both'));
+    for (const ph of list) if (t <= endOf(ph) + 0.35) return ph;
+    return list[list.length - 1] ?? null;
+  };
+  const nextOf = (part: ChartPart, t: number) =>
+    phrases.find(p => p.notes.length && (p.part === part || p.part === 'both') && startOf(p) > t + 0.4) ?? null;
+
+  const isDuet = phrases.some(p => p.part === 2) && phrases.some(p => p.part === 1);
+  const lanes: { part: ChartPart; color: string; name: string }[] = isDuet
+    ? [{ part: 1, color: '#ec4899', name: 'Singer 1' }, { part: 2, color: '#38bdf8', name: 'Singer 2' }]
+    : [{ part: 1, color: '#ec4899', name: 'Singer 1' }];
+  const laneRows = lanes.map(l => ({ ...l, ph: phraseAt(l.part, playT), next: nextOf(l.part, playT) }));
+  const nextPhrase = laneRows.map(r => r.next).filter(Boolean).sort((a, b) => startOf(a!) - startOf(b!))[0] ?? null;
+
+  // -- canvas lane renderer: mirrors StageSingingCanvas.drawLane --------------
+  useEffect(() => {
+    const cv = canvasRef.current;
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = cv.clientWidth, h = cv.clientHeight;
+    if (w < 4 || h < 4) return;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const nowPerf = performance.now();
+    const rr = (x: number, y: number, rw: number, rh: number, r: number) => {
+      const rad = Math.min(r, rw / 2, rh / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + rad, y);
+      ctx.arcTo(x + rw, y, x + rw, y + rh, rad);
+      ctx.arcTo(x + rw, y + rh, x, y + rh, rad);
+      ctx.arcTo(x, y + rh, x, y, rad);
+      ctx.arcTo(x, y, x + rw, y, rad);
+      ctx.closePath();
+    };
+    const gap = 8;
+    const laneH = (h - gap * (laneRows.length - 1)) / laneRows.length;
+    laneRows.forEach((row, li) => {
+      const laneX = 10, laneW = w - 20, laneY = li * (laneH + gap);
+      const ph = row.ph;
+      // panel
+      rr(laneX, laneY, laneW, laneH, 16);
+      ctx.fillStyle = 'rgba(10, 8, 22, 0.62)';
+      ctx.fill();
+      ctx.strokeStyle = micNow?.hit && li === 0 ? `${row.color}aa` : 'rgba(255, 255, 255, 0.16)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // singer tag
+      ctx.font = '700 11px system-ui, sans-serif';
+      ctx.fillStyle = row.color;
+      ctx.fillText(`\uD83C\uDFA4 ${row.name}`, laneX + 16, laneY + 16);
+      if (!ph) return;
+      const padX = 28, padY = 26;
+      const innerW = laneW - padX * 2, innerH = laneH - padY * 2;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+      ctx.lineWidth = 1;
+      for (let s = 0; s < 5; s++) {
+        const sy = laneY + padY + (innerH * s) / 4;
+        ctx.beginPath(); ctx.moveTo(laneX + padX, sy); ctx.lineTo(laneX + laneW - padX, sy); ctx.stroke();
+      }
+      const winStart = startOf(ph) - 0.35;
+      const winEnd = Math.max(endOf(ph) + 0.35, winStart + 3.2);
+      const winSpan = Math.max(0.5, winEnd - winStart);
+      let lo = Infinity, hi = -Infinity;
+      for (const n of ph.notes) { lo = Math.min(lo, n.pitch); hi = Math.max(hi, n.pitch); }
+      if (!Number.isFinite(lo)) { lo = 48; hi = 60; }
+      const tgtMin = lo - 2.5, tgtMax = Math.max(hi + 2.5, tgtMin + 8);
+      const win = pitchWinRef.current ?? { min: tgtMin, max: tgtMax };
+      win.min += (tgtMin - win.min) * 0.12;
+      win.max += (tgtMax - win.max) * 0.12;
+      pitchWinRef.current = win;
+      const span = Math.max(6, win.max - win.min);
+      const yFor = (p: number) => laneY + padY + (1 - (p - win.min) / span) * innerH;
+      const xFor = (s: number) => laneX + padX + ((s - winStart) / winSpan) * innerW;
+      const barH = Math.max(15, Math.min(25, innerH / 6.2));
+      const shimmer = (nowPerf * 0.0025) % 1;
+      for (const n of ph.notes) {
+        const s0 = beatToSec(n.start, bpm, gapMs);
+        const s1 = beatToSec(n.start + n.duration, bpm, gapMs);
+        const nx = xFor(s0), nw = Math.max(11, xFor(s1) - nx), ny = yFor(n.pitch) - barH / 2;
+        const gold = n.type === '*', free = n.type === 'F';
+        const isNow = playT >= s0 && playT <= s1;
+        if (gold) {
+          rr(nx - 3, ny - 3, nw + 6, barH + 6, (barH + 6) / 2);
+          ctx.fillStyle = isNow ? 'rgba(250, 204, 21, 0.34)' : 'rgba(250, 204, 21, 0.16)';
+          ctx.fill();
+        }
+        rr(nx, ny, nw, barH, barH / 2);
+        if (free) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.12)'; ctx.fill();
+          ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)'; ctx.lineWidth = 1.5; ctx.stroke();
+          ctx.setLineDash([]);
+        } else if (gold) {
+          const g = ctx.createLinearGradient(nx, ny, nx + nw, ny + barH);
+          g.addColorStop(0, 'rgba(254, 240, 138, 0.38)');
+          g.addColorStop(0.5, 'rgba(250, 204, 21, 0.52)');
+          g.addColorStop(1, 'rgba(245, 158, 11, 0.38)');
+          ctx.fillStyle = g; ctx.fill();
+          ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2.2; ctx.stroke();
+        } else {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.16)'; ctx.fill();
+          ctx.strokeStyle = `${row.color}aa`; ctx.lineWidth = 1.6; ctx.stroke();
+        }
+        if (playT > s0) {
+          const prog = Math.max(0, Math.min(1, (playT - s0) / Math.max(0.05, s1 - s0)));
+          ctx.save();
+          rr(nx, ny, Math.max(6, nw * prog), barH, barH / 2);
+          if (gold) {
+            const fg = ctx.createLinearGradient(nx, ny, nx + nw * prog, ny);
+            fg.addColorStop(0, '#f59e0b'); fg.addColorStop(0.5, '#fef08a'); fg.addColorStop(1, '#facc15');
+            ctx.fillStyle = fg;
+          } else ctx.fillStyle = row.color;
+          ctx.globalAlpha = isNow ? 0.9 : 0.6;
+          ctx.fill();
+          ctx.restore();
+        }
+        if (gold && nw >= 10) {
+          const gx = nx + ((shimmer * 1.35) % 1.35 - 0.2) * nw;
+          ctx.save();
+          rr(nx, ny, nw, barH, barH / 2); ctx.clip();
+          const sheen = ctx.createLinearGradient(gx - 24, ny, gx + 24, ny + barH);
+          sheen.addColorStop(0, 'rgba(255,255,255,0)');
+          sheen.addColorStop(0.45, 'rgba(255,253,224,0.72)');
+          sheen.addColorStop(0.55, 'rgba(255,255,255,0.9)');
+          sheen.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = sheen; ctx.fillRect(nx, ny, nw, barH);
+          ctx.restore();
+        }
+      }
+      const px = xFor(playT);
+      if (px >= laneX + padX && px <= laneX + laneW - padX) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(px, laneY + 10); ctx.lineTo(px, laneY + laneH - 10); ctx.stroke();
+        if (li === 0 && micOn && micNow?.midi != null) {
+          const py = yFor(Math.max(win.min, Math.min(win.max, micNow.midi)));
+          ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2);
+          ctx.fillStyle = micNow.hit ? 'rgba(255,255,255,0.35)' : `${row.color}44`; ctx.fill();
+          ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2);
+          ctx.fillStyle = micNow.hit ? '#ffffff' : row.color; ctx.fill();
+        }
+      }
+    });
+  }, [playT, phrases, bpm, gapMs, micOn, micNow, isDuet]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const acc = micAcc && micAcc.total > 4 ? Math.round((micAcc.hit / micAcc.total) * 100) : null;
+  const score = micAcc ? micAcc.hit * 42 : 0;
+  const prog = dur > 0 ? Math.min(100, (playT / dur) * 100) : 0;
+  const cover = song && song.cover ? mediaUrl(song.id, 'cover', 96) : null;
+
   return (
-    <div className="studio-stageview" aria-live="off">
-      <div className="ssv-top">
-        <span className="ssv-badge"><i className="bi bi-display" /> Stage preview</span>
-        <span className="ssv-score">
-          {score != null ? <><em>{score}%</em> in tune</> : micOn ? 'sing to score' : 'mic off'}
-        </span>
-        <span className="ssv-prog"><i style={{ width: `${prog * 100}%` }} /></span>
-      </div>
-      <div className="ssv-lanes">
-        {ph && ph.notes.map((n, i) => {
-          const s0 = beatToSec(n.start, bpm, gapMs);
-          const s1 = beatToSec(n.start + n.duration, bpm, gapMs);
-          const sung = playT >= s1 - 0.03;
-          const live = playT >= s0 && playT < s1;
-          return (
-            <span key={i}
-              className={`ssv-note ${n.type === '*' ? 'gold' : ''} ${sung ? 'sung' : ''} ${live ? 'live' : ''}`}
-              style={{
-                left: `${((s0 - phS) / span) * 100}%`,
-                width: `${Math.max(1.5, ((s1 - s0) / span) * 100)}%`,
-                top: `${yPct(n.pitch)}%`,
-              }} />
-          );
-        })}
-        {ph && <span className="ssv-playhead" style={{ left: `${headPct}%` }} />}
-        {ph && micOn && micPitch != null && (
-          <span className={`ssv-micdot ${micNow?.hit ? 'hit' : 'miss'}`}
-            style={{ left: `${headPct}%`, top: `${yPct(Math.max(lo, Math.min(hi, micPitch)))}%` }} />
-        )}
-      </div>
-      <div className="ss-line">
-        {ph ? ph.notes.map((n, i) => {
-          const s0 = beatToSec(n.start, bpm, gapMs);
-          const s1 = beatToSec(n.start + n.duration, bpm, gapMs);
-          const f = Math.max(0, Math.min(1, (playT - s0) / Math.max(0.05, s1 - s0)));
-          return (
-            <span key={i} className="ss-syl" style={{ ['--fill' as string]: `${f * 100}%` }}>
-              {n.text.replace(/^~/, '') || '\u00A0'}
-            </span>
-          );
-        }) : <span className="ss-idle">♪</span>}
-      </div>
-      <div className="ss-next muted">
-        {next >= 0 ? phrases[next].notes.map(n => n.text.replace(/^~/, '')).join('').trim() : ''}
+    <div className="studio-stage-window">
+      <div className="stage-sing-root">
+        <div className="stage-sing-bg">
+          {cover && <div className="stage-sing-cover-bg" style={{ backgroundImage: `url("${cover}")` }} />}
+          <div className="stage-sing-scrim" />
+        </div>
+        <header className="stage-sing-hud">
+          <div className="stage-sing-song">
+            {cover && <img src={cover} alt="" className="stage-sing-thumb" />}
+            <div className="grow">
+              <div className="stage-sing-title">{song?.title || 'Untitled'}</div>
+              <div className="stage-sing-artist">{song?.artist || ''}</div>
+            </div>
+          </div>
+          <div className="stage-sing-scores">
+            <div className={`stage-score-pill${micNow?.hit ? ' hitting' : ''}`} style={{ '--pcol': '#ec4899' } as React.CSSProperties}>
+              <div className="stage-score-avatar"><span>{"\u{1F3A4}"}</span></div>
+              <div className="stage-score-meta">
+                <span className="stage-score-name">Singer 1</span>
+                <span className="stage-score-sub">{acc != null ? `${acc}%` : micOn ? '…' : 'mic off'}</span>
+              </div>
+              <strong className="stage-score-num">{score.toLocaleString()}</strong>
+            </div>
+          </div>
+          <div className="stage-sing-ctrls">
+            <button type="button" className="stage-ctrl-btn" onClick={onTogglePlay} title={playing ? 'Pause' : 'Resume'}>
+              <i className={`bi ${playing ? 'bi-pause-fill' : 'bi-play-fill'}`} />
+            </button>
+            <button type="button" className="stage-ctrl-btn" onClick={onSkip} title="Next line">
+              <i className="bi bi-skip-forward-fill" />
+            </button>
+            <button type="button" className="stage-ctrl-btn" onClick={onClose} title="Close stage preview">
+              <i className="bi bi-x-lg" />
+            </button>
+          </div>
+        </header>
+        <div className="stage-progress-track">
+          <div className="stage-progress-fill" style={{ width: `${prog}%` }} />
+        </div>
+        <div className="stage-canvas-zone">
+          <canvas ref={canvasRef} className="stage-pitch-canvas" />
+        </div>
+        <footer className="stage-lyrics-stage">
+          {laneRows.map(row => row.ph && (
+            <div key={row.part} className={`stage-lyric-row p${row.part === 'both' ? '1' : row.part}`}
+              style={{ '--pcol': row.color } as React.CSSProperties}>
+              {isDuet && <span className={`stage-part-pill ${row.part === 'both' ? 'both' : `p${row.part}`}`}>{row.name}</span>}
+              {row.ph.notes.some(n => n.type === '*') && (
+                <span className="stage-gold-pill" title="Golden notes score double">{"\u{2728}"} GOLD ×2</span>
+              )}
+              <div className="stage-lyric-cur">
+                {row.ph.notes.map((n, i) => {
+                  const s0 = beatToSec(n.start, bpm, gapMs);
+                  const s1 = beatToSec(n.start + n.duration, bpm, gapMs);
+                  const singing = playT >= s0 - 0.04 && playT <= s1 + 0.05;
+                  const sung = playT > s1 + 0.05;
+                  const fill = singing ? Math.round(Math.max(0, Math.min(1, (playT - s0) / Math.max(0.05, s1 - s0))) * 100) : sung ? 100 : 0;
+                  return (
+                    <span key={i}
+                      className={`k-word${singing ? ' singing' : sung ? ' sung' : ''}${n.type === '*' ? ' golden' : ''}`}
+                      style={{ '--fill': `${fill}%` } as React.CSSProperties}>
+                      {n.text}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          {nextPhrase
+            ? <div className="stage-lyric-next">{nextPhrase.notes.map(n => n.text).join('').trim()}</div>
+            : <div className="stage-lyric-next">…</div>}
+        </footer>
       </div>
     </div>
   );
