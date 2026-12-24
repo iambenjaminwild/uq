@@ -11,6 +11,7 @@ import {
   type StageMicMode,
   type StageResultEntry,
   type StageState,
+  type StageTrackMode,
   type StageTwistEvent,
   type StageTwistKind,
   type StageMission,
@@ -193,6 +194,8 @@ export function StagePhone({ songs, onClose, onShareLink }: {
   const [showFilters, setShowFilters] = useState(false);
   const [visibleCount, setVisibleCount] = useState(150);
   const [playFormat, setPlayFormat] = useState<'solo' | 'duet'>('solo');
+  // Per-song vocal mix — null follows the room setting
+  const [songTrackMode, setSongTrackMode] = useState<StageTrackMode | null>(null);
   const [singer1Id, setSinger1Id] = useState('');
   const [singer2Id, setSinger2Id] = useState('');
   const [queuedNotice, setQueuedNotice] = useState('');
@@ -1076,7 +1079,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
       ...(p1 ? [{ playerId: p1.id, name: p1.name, color: p1.color, avatar: p1.avatar, avatarUrl: p1.avatarUrl, part: 1 as const, micMode: p1.micMode }] : []),
       ...(p2 ? [{ playerId: p2.id, name: p2.name, color: p2.color, avatar: p2.avatar, avatarUrl: p2.avatarUrl, part: 2 as const, micMode: p2.micMode }] : []),
     ];
-    void api.stageStart({ songId: launchId, singers, difficulty: stage.difficulty });
+    void api.stageStart({ songId: launchId, singers, difficulty: stage.difficulty, trackMode: songTrackMode ?? undefined });
   };
 
   const launchQueuedItem = async (item: QueueItem) => {
@@ -1159,7 +1162,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     sortBy, setSortBy, smartListId, setSmartListId, activeFilterCount, showFilters, setShowFilters,
     visibleCount, setVisibleCount, filterOptions, songs, allPlayableSongs, playableSongs,
     focusedSong, queueItems, queueDrag, setQueueDrag, queueRowRefs, firstPlayableQueued,
-    queuedNotice, setQueuedNotice, playFormat, setPlayFormat, singerPool, singer1Id, setSinger1Id,
+    queuedNotice, setQueuedNotice, playFormat, setPlayFormat, songTrackMode, setSongTrackMode, singerPool, singer1Id, setSinger1Id,
     singer2Id, setSinger2Id, isVersusMode, isVip, activeTournamentMatch, addToUqQueue,
     launchSelectedSong, launchQueuedItem, playQueueButton, mirrorToTv, queryMirrorTimer, voteNowMs,
     amSinging, amSingingWithPhone, passToMe, passToName, blindBars, phoneSurprise,

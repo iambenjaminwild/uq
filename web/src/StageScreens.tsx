@@ -13,6 +13,7 @@ import type {
   StagePlayer,
   StageState,
   StageTournamentMatch,
+  StageTrackMode,
   StageTwistKind,
 } from './api';
 import { useLiveTel, useMicReading } from './liveTel';
@@ -360,6 +361,8 @@ export interface PhoneCtx {
   setQueuedNotice: React.Dispatch<React.SetStateAction<string>>;
   playFormat: 'solo' | 'duet';
   setPlayFormat: React.Dispatch<React.SetStateAction<'solo' | 'duet'>>;
+  songTrackMode: StageTrackMode | null;
+  setSongTrackMode: React.Dispatch<React.SetStateAction<StageTrackMode | null>>;
   singerPool: StagePlayer[];
   singer1Id: string;
   setSinger1Id: React.Dispatch<React.SetStateAction<string>>;
@@ -514,6 +517,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
     setModeOpts,
     setName,
     setPlayFormat,
+    setSongTrackMode,
     setProfileName,
     setQuery,
     setQueueDrag,
@@ -541,6 +545,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
     setSinger2Id,
     smartListId,
     songs,
+    songTrackMode,
     sortBy,
     stage,
     startPhoneMic,
@@ -2018,6 +2023,23 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                       </label>
                     )}
                   </div>
+                  <div className="stage-format-toggle compact" role="group" aria-label="Vocal track">
+                    {([
+                      ['original', 'bi-mic-fill', 'Original'],
+                      ['instrumental', 'bi-mic-mute-fill', 'Instrumental'],
+                      ['guide', 'bi-mic', 'Guide'],
+                    ] as const).map(([m, icon, label]) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={(songTrackMode ?? stage.settings.trackMode) === m ? 'active' : ''}
+                        title={m === 'instrumental' ? 'Vocal reduce (rough)' : m === 'guide' ? 'Quiet vocal under the mix' : 'Full vocals'}
+                        onClick={() => setSongTrackMode(m)}
+                      >
+                        <i className={`bi ${icon}`} /> {label}
+                      </button>
+                    ))}
+                  </div>
                 </>
               )}
               <button
@@ -2345,6 +2367,23 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                   <i className="bi bi-skip-forward-fill" /> Finish
                 </button>
               </div>
+              <div className="actions" style={{ margin: '8px 0 0', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {([
+                  ['original', 'bi-mic-fill', 'Original'],
+                  ['instrumental', 'bi-mic-mute-fill', 'Instrumental'],
+                  ['guide', 'bi-mic', 'Guide'],
+                ] as const).map(([m, icon, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`btn small${(stage.trackMode ?? stage.settings.trackMode) === m ? ' primary' : ''}`}
+                    title={m === 'instrumental' ? 'Vocal reduce (rough, mid/side)' : m === 'guide' ? 'Quiet vocal under the mix' : 'Full vocals'}
+                    onClick={() => void api.stageSettings({ trackMode: m })}
+                  >
+                    <i className={`bi ${icon}`} /> {label}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </main>
@@ -2587,7 +2626,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                       type="button"
                       className="btn"
                       style={{ width: '100%', justifyContent: 'center' }}
-                      onClick={() => void api.stageStart({ songId: stage.results!.songId, singers: stage.activeSingers })}
+                      onClick={() => void api.stageStart({ songId: stage.results!.songId, singers: stage.activeSingers, trackMode: stage.trackMode ?? undefined })}
                     >
                       <i className="bi bi-arrow-repeat" /> Sing Again
                     </button>

@@ -64,7 +64,9 @@ and the **patched build** from `tools/usdx-patch`.
 | UQ Stage — Duets, 1v1 Pitch Duels, Song Battles & Brackets | — | — | Crowd song vote showdowns + 2–8 player elimination brackets |
 | UQ Stage — 5 Party Mini-Games | — | — | 6-Format Music Trivia Blitz, Finish the Lyric, Medley Blitz, Pass the Mic, Blind Bars |
 | UQ Stage — UQ LIVE! game show | — | — | Tony-hosted prize wheel, Casting Call character select (7 characters + Random), single-player + computer contestants, lifelines & Sing for the Jackpot finale |
-| UQ Stage — Jukebox mode | — | — | CSS-3D jukebox: record flight to the platter + tonearm, vinyl-shelf catalogue (click/drag-to-play, queue), COIN shuffle & REJECT |
+| UQ Stage — Jukebox mode | — | — | Fullscreen real-footage jukebox: mechanism clips play under crossfading zone views (window/speaker/selector/arch), COIN shuffle & REJECT |
+| UQ Studio — chart editor | — | — | Piano-roll editor at `#studio/:id`: waveform + ghost pitch, drag/split/merge/quantize, loop & metronome, mic preview-as-singer, drafts + publish. See [UQ Studio](guide/studio.md) |
+| UQ Stage — Vocal track mode | — | — | Original / Instrumental / Guide per song or room-wide, live mid-song switching on one audio graph (mid/side vocal-reduce until stems land) |
 | UQ Stage — Live Audience Party Twists & End-of-Night Party Awards | — | — | 10s Blind Bars / Speed-Up / Confetti Hype + 6-award Tony Treble ceremony |
 | UQ Stage — Persistent Career Stats, Badges, Avatar Frames & Records | — | — | Lifetime stats, 10 badges, 6 avatar frames, *"Beat Record!"* TV callouts |
 | UQ Stage — Mid-Song Surprises & Secret Missions | — | — | Golden Rush, Lyrics Vanish, Blind Bars, Speed-Up; private phone missions revealed for party points |

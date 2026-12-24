@@ -11,9 +11,11 @@ import {
   type StagePlayer,
   type StageResultEntry,
   type StageSongRecordHint,
+  type StageTrackMode,
   type StageTwistEvent,
   type StageTwistKind,
 } from './api';
+import { attachTrackMix, type TrackMixHandle } from './stageTrackMix';
 import { getSocket } from './useParty';
 import type { StageModeOptions } from './api';
 import {
@@ -62,6 +64,9 @@ interface StageSingingCanvasProps {
   startedAt?: number | null;
   /** Practice run — slowed playback + phrase looping, no leaderboard impact */
   practice?: boolean;
+  /** Vocal track mix for this song (resolved server-side; practice defaults to guide) */
+  trackMode?: StageTrackMode;
+  onChangeTrackMode?: (mode: StageTrackMode) => void;
   /** All room players for Pass-the-Mic relay */
   allPlayers?: StagePlayer[];
   /** Latest local TV mic readings [mic1, mic2] */
@@ -129,6 +134,8 @@ export function StageSingingCanvas({
   hidePitch = false,
   startedAt,
   practice = false,
+  trackMode = 'original',
+  onChangeTrackMode,
   allPlayers,
   localMicRef,
   latencyMs,
@@ -461,6 +468,28 @@ export function StageSingingCanvas({
       sock.off('stage:twist', onTwist);
     };
   }, [chart?.videoGapS, finishOnce, settleGoldenRush, triggerGoldenRush]);
+
+  // Vocal track mix: single <audio> element routed through a dry/wet Web Audio
+  // graph — modes crossfade (~200ms) on one AudioContext, so switching never
+  // drifts. Created lazily once playback starts (autoplay policy).
+  const mixRef = useRef<TrackMixHandle | null>(null);
+  const trackModeRef = useRef(trackMode);
+  trackModeRef.current = trackMode;
+  useEffect(() => {
+    const a = audioRef.current;
+    if (!a) return;
+    const ensure = () => {
+      if (!mixRef.current) mixRef.current = attachTrackMix(a, trackModeRef.current);
+      else mixRef.current.resume();
+    };
+    a.addEventListener('play', ensure);
+    if (!a.paused) ensure();
+    return () => a.removeEventListener('play', ensure);
+  }, []);
+  useEffect(() => {
+    mixRef.current?.setMode(trackMode);
+  }, [trackMode]);
+  useEffect(() => () => { mixRef.current?.close(); mixRef.current = null; }, []);
 
   // Keep audio & video play/pause synchronized with `paused`
   useEffect(() => {
@@ -1533,6 +1562,16 @@ export function StageSingingCanvas({
           <button type="button" className="stage-ctrl-btn" onClick={onPauseToggle} title={paused ? 'Resume' : 'Pause'}>
             <i className={`bi ${paused ? 'bi-play-fill' : 'bi-pause-fill'}`} />
           </button>
+          {onChangeTrackMode && (
+            <button
+              type="button"
+              className={`stage-ctrl-btn${trackMode !== 'original' ? ' active' : ''}`}
+              title={trackMode === 'original' ? 'Vocals: original mix — tap for instrumental' : trackMode === 'instrumental' ? 'Vocals: reduced (rough, mid/side) — tap for guide' : 'Vocals: quiet guide — tap for original'}
+              onClick={() => onChangeTrackMode(trackMode === 'original' ? 'instrumental' : trackMode === 'instrumental' ? 'guide' : 'original')}
+            >
+              <i className={`bi ${trackMode === 'original' ? 'bi-mic-fill' : trackMode === 'instrumental' ? 'bi-mic-mute-fill' : 'bi-mic'}`} />
+            </button>
+          )}
           <button
             type="button"
             className="stage-ctrl-btn"

@@ -5466,6 +5466,7 @@ app.patch('/api/stage/settings', (req, res) => {
     maxPlayers: typeof b.maxPlayers === 'number' ? b.maxPlayers : undefined,
     streamMode: ['off', 'blur', 'hide'].includes(b.streamMode) ? b.streamMode : undefined,
     cheerEnabled: b.cheerEnabled !== undefined ? !!b.cheerEnabled : undefined,
+    trackMode: ['original', 'instrumental', 'guide'].includes(b.trackMode) ? b.trackMode : undefined,
     modeOptions: b.modeOptions && typeof b.modeOptions === 'object' ? b.modeOptions : undefined,
   }));
 });
@@ -6351,6 +6352,7 @@ app.post('/api/stage/start', (req, res) => {
     songRecord: rec ? { score: rec.score, playerName: rec.playerName } : null,
     durationSec: (library.song(songId)?.lengthMs ?? 0) / 1000,
     practice: !!b.practice,
+    trackMode: ['original', 'instrumental', 'guide'].includes(b.trackMode) ? b.trackMode : undefined,
   }));
 });
 

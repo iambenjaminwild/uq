@@ -14,6 +14,7 @@ import {
   type StageResultEntry,
   type StageState,
   type StageSurpriseKind,
+  type StageTrackMode,
 } from './api';
 import { StageBracket, StageTournamentSetup, bracketRecord } from './StageBracket';
 import Jukebox from './Jukebox';
@@ -614,6 +615,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
   const [party, setParty] = useState<PartyState | null>(null);
   const [playFormat, setPlayFormat] = useState<'solo' | 'duet'>('solo');
+  // Per-song vocal mix — null follows the room setting
+  const [songTrackMode, setSongTrackMode] = useState<StageTrackMode | null>(null);
   const [tvSinger1Id, setTvSinger1Id] = useState('');
   const [tvSinger2Id, setTvSinger2Id] = useState('');
   const [queueAutoSecs, setQueueAutoSecs] = useState<number | null>(null);
@@ -1709,8 +1712,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       ...(p1 ? [{ playerId: p1.id, name: p1.name, color: p1.color, avatar: p1.avatar, avatarUrl: p1.avatarUrl, part: 1 as const, micMode: p1.micMode }] : []),
       ...(p2 ? [{ playerId: p2.id, name: p2.name, color: p2.color, avatar: p2.avatar, avatarUrl: p2.avatarUrl, part: 2 as const, micMode: p2.micMode }] : []),
     ];
-    void api.stageStart({ songId, singers: singers.length ? singers : undefined });
-  }, [activeTournamentMatch, playFormat, singerPool, tvSinger1Id, tvSinger2Id, songs, warnForSong]);
+    void api.stageStart({ songId, singers: singers.length ? singers : undefined, trackMode: songTrackMode ?? undefined });
+  }, [activeTournamentMatch, playFormat, songTrackMode, singerPool, tvSinger1Id, tvSinger2Id, songs, warnForSong]);
 
   const queueEngine = stage?.settings.queueEngine ?? 'auto';
   // USDX only honours remote Start while its song browser is up
@@ -2390,6 +2393,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         songRecord={stage.songRecord ?? null}
         hidePitch={!!(stage.uqLive?.active && stage.uqLive.finale && !stage.uqLive.finale.result && stage.uqLive.finale.songId === playingSong.id)}
         practice={!!stage.practice}
+        trackMode={stage.trackMode ?? stage.settings.trackMode ?? 'original'}
+        onChangeTrackMode={m => void api.stageSettings({ trackMode: m })}
         startedAt={stage.startedAt ?? null}
         allPlayers={stage.players}
         localMicRef={localMicRef}
@@ -4158,6 +4163,23 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                           </button>
                         </div>
                       )}
+                      <div className="stage-format-toggle" role="group" aria-label="Vocal track">
+                        {([
+                          ['original', 'bi-mic-fill', 'Original'],
+                          ['instrumental', 'bi-mic-mute-fill', 'Instr.'],
+                          ['guide', 'bi-mic', 'Guide'],
+                        ] as const).map(([m, icon, label]) => (
+                          <button
+                            key={m}
+                            type="button"
+                            className={(songTrackMode ?? stage?.settings.trackMode) === m ? 'active' : ''}
+                            title={m === 'instrumental' ? 'Vocal reduce (rough)' : m === 'guide' ? 'Quiet vocal under the mix' : 'Full vocals'}
+                            onClick={() => setSongTrackMode(m)}
+                          >
+                            <i className={`bi ${icon}`} /> {label}
+                          </button>
+                        ))}
+                      </div>
                       <div className="stage-tv-singer-picks">
                         <select value={tvSinger1Id} onChange={e => setTvSinger1Id(e.target.value)} aria-label="Singer 1">
                           {singerPool.map(p => (
@@ -4801,7 +4823,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               <button
                 type="button"
                 className="stage-hdr-btn lg"
-                onClick={() => { playSongSelect(); void api.stageStart({ songId: stage.results!.songId, singers: stage.activeSingers }); }}
+                onClick={() => { playSongSelect(); void api.stageStart({ songId: stage.results!.songId, singers: stage.activeSingers, trackMode: stage.trackMode ?? undefined }); }}
               >
                 <i className="bi bi-arrow-repeat" /> Sing Again
               </button>

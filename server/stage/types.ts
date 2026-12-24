@@ -6,6 +6,8 @@ import type { UqLiveState } from '../uqlive.js';
 
 export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards' | 'uqlive';
 export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames' | 'uqlive' | 'practice';
+/** Vocal track mix while singing — instrumental/guide are mid/side vocal-reduce until separated stems land. */
+export type StageTrackMode = 'original' | 'instrumental' | 'guide';
 export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars' | 'finish-lyric' | 'medley';
 export type StagePlayStyle = 'party' | 'manual';
 export type StageDifficulty = 'easy' | 'medium' | 'hard';
@@ -145,6 +147,8 @@ export interface StageSettings {
   uiSfxEnabled: boolean;
   /** Which engine plays songs from the shared queue: browser Stage, patched USDX, or auto */
   queueEngine: 'auto' | 'stage' | 'usdx';
+  /** Default vocal track mix for songs (per-song override via stageStart; practice runs default to guide) */
+  trackMode: StageTrackMode;
   maxPlayers: number;
   /** Streamer mode — obscures the lobby join code/QR on the TV for broadcasts:
    *  'blur' keeps the layout but blurs it, 'hide' removes the join block */
@@ -388,6 +392,8 @@ export interface StageState {
   surprisesLeft: number;
   /** The active song is a practice run — no session stats, records or awards */
   practice?: boolean;
+  /** Resolved vocal mix for the current song (start-time override or settings default) */
+  trackMode?: StageTrackMode;
 }
 
 export interface SessionPlayerStats {
