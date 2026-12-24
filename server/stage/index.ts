@@ -411,7 +411,7 @@ export class StageRoom {
       this.state.phase = 'mode-select';
     } else {
       // Leaving manual mode — drop the seeded USB-mic slots so the lobby doesn't keep phantom singers
-      this.state.players = this.state.players.filter(p => !p.micMode.startsWith('tv-'));
+      this.state.players = this.state.players.filter(p => !p.id.startsWith('tv-p'));
       this.state.phase = 'lobby';
     }
     this.emit();
@@ -428,17 +428,26 @@ export class StageRoom {
     for (let i = 1; i <= count; i++) {
       const id = `tv-p${i}`;
       keep.add(id);
-      if (!this.state.players.some(p => p.id === id)) {
+      const slot = this.state.players.find(p => p.id === id);
+      if (!slot) {
         this.state.players.push({
           id, name: `Mic ${i}`, color: PLAYER_COLORS[(i - 1) % PLAYER_COLORS.length],
           avatar: seedAvatars[(i - 1) % seedAvatars.length], avatarUrl: null, avatarFrame: 'none' as const,
-          role: 'player' as const, vip: i === 1, ready: true,
+          role: 'player' as const, vip: false, ready: true,
           micMode: `tv-${i}` as StageMicMode, joinedAt: now, lastSeen: now,
         });
+      } else if (slot.role !== 'player' || !slot.micMode.startsWith('tv-')) {
+        // Slot was stepped down to Audience (or had its mic unassigned) —
+        // re-seating it keeps the configured mic count honest.
+        slot.role = 'player';
+        slot.micMode = `tv-${i}` as StageMicMode;
+        slot.ready = true;
+        slot.lastSeen = now;
       }
     }
     // Drop seeded slots beyond the configured mic count so they don't haunt the lobby
     this.state.players = this.state.players.filter(p => !p.id.startsWith('tv-p') || keep.has(p.id));
+    this.ensureVip();
     this.emit();
     return this.snapshot();
   }
@@ -681,8 +690,8 @@ export class StageRoom {
         return { ok: false, error: `Room is full (${maxP}/${maxP} players). Step a player down to Audience first.` };
       }
       p.role = 'player';
-      if (p.micMode === 'none') p.micMode = 'phone';
-      p.ready = false;
+      if (p.micMode === 'none') p.micMode = p.id.startsWith('tv-p') ? `tv-${p.id.slice(4)}` as StageMicMode : 'phone';
+      p.ready = p.id.startsWith('tv-p');
     } else {
       p.role = 'audience';
       p.micMode = 'none';

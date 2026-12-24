@@ -1508,8 +1508,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const manualMode = stage?.playStyle === 'manual';
   const hasPhones = (stage?.players ?? []).some(p => !p.id.startsWith('tv-p') && !p.id.startsWith('bot-'));
   const phoneLocked = (id: StageMode) => manualMode && !hasPhones && (id === 'battle' || id === 'uqlive');
-  // Head-to-head modes are meaningless solo — need a second singer on stage
-  const soloLocked = (id: StageMode) => (stage?.players.length ?? 0) < 2 && (id === 'battle' || id === 'duel');
+  // Head-to-head modes are meaningless solo — need a second mic-capable
+  // singer on stage (Audience members and mic-less players don't count)
+  const micSingers = (stage?.players ?? []).filter(p => p.role !== 'audience' && p.micMode !== 'none').length;
+  const soloLocked = (id: StageMode) => micSingers < 2 && (id === 'battle' || id === 'duel');
   const modeLocked = (id: StageMode) => phoneLocked(id) || soloLocked(id);
   const mgPhoneLocked = (kind: StageMiniGameKind) => manualMode && !hasPhones && kind === 'trivia';
 
