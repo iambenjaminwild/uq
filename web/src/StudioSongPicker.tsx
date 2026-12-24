@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Song } from './api';
+import { StudioSearch } from './StudioSearch';
 
 /** Settings → UQ Studio: searchable song list that opens the piano-roll editor. */
 export function StudioSongPicker({ songs, onPick }: { songs: Song[]; onPick: (id: string) => void }) {
@@ -16,12 +17,7 @@ export function StudioSongPicker({ songs, onPick }: { songs: Song[]; onPick: (id
 
   return (
     <div className="studio-picker">
-      <input
-        value={q}
-        onChange={e => setQ(e.target.value)}
-        placeholder="Search songs to edit…"
-        autoFocus
-      />
+      <StudioSearch value={q} onChange={setQ} placeholder="Search songs to edit…" autoFocus />
       <div className="studio-picker-list">
         {filtered.map(s => (
           <button
