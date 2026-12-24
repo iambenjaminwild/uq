@@ -1802,6 +1802,24 @@ app.post('/api/library-backgrounds/fetch', requirePin, (req, res) => {
   res.json({ ok: true, queued });
 });
 
+/** Delete a media-only orphan folder (Studio → Media → Orphans). Only folders
+ *  the health scanner flagged as orphans can be removed, and the path must
+ *  stay inside the library root. */
+app.post('/api/library-orphans/delete', requirePin, (req, res) => {
+  const dir = String(req.body?.dir ?? '');
+  const root = path.resolve(config.songsDir);
+  const abs = path.resolve(root, dir);
+  const orphan = songHealth.orphans.find(o => o.dir === dir);
+  if (!orphan || !abs.startsWith(root + path.sep)) return res.status(404).json({ error: 'not an orphan folder' });
+  try {
+    fs.rmSync(abs, { recursive: true, force: true });
+    library.scan();
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
 async function fetchImage(url: string, minBytes: number): Promise<Buffer | null> {
   try {
     const r = await fetch(url, { signal: AbortSignal.timeout(15000) });

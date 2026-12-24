@@ -45,9 +45,19 @@ The dashboard has four tabs:
   apply the suggested timing). **Edit** opens the full editor. The same
   flags keep broken charts out of random pickers, and the pickers show a
   "N hidden" note so the count matches everywhere.
+- **Media** — the catalog asset manager: per-song inventory of audio /
+  video / cover / background coverage, live fetch-job progress, bulk
+  fills (**Fetch missing audio / videos / backgrounds**), per-song quick
+  actions, and orphan-folder cleanup (media folders with no chart can be
+  deleted from here). Missing-media filters double as a worklist.
 - **Song library** — browse the library in **list**, **grid** (covers +
   issue badges) or **metadata** (BPM/length/genre/year/language table)
   views, and jump straight into editing any song's chart.
+
+On phones (≤640px) the dashboard stacks to a single column, health/media
+rows become cards, the project sidebar becomes a horizontal folder rail,
+and the editor's header and menu bar wrap/scroll — every dashboard
+feature stays reachable without a desktop.
 
 ## The editor
 
