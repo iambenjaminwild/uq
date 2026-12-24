@@ -372,7 +372,16 @@
 .studio-seg button + button { border-left: 1px solid #2a3145; }
 
 /* ---- light theme ---- */
-.studio-root.light { background: #f4f6fa; color: #1a2233; }
+/* Re-scope the app's CSS vars so var-based widgets (.modal, .btn, inputs,
+   pickers, song hits) inside Studio inherit the light palette too. */
+.studio-root.light {
+  --bg: #f4f6fa; --bg2: #ffffff; --bg3: #eef1f7;
+  --border: #d3d9e8; --text: #1a2233; --muted: #6b7590;
+  background: #f4f6fa; color: #1a2233;
+}
+.studio-root.light .modal { background: var(--bg2); }
+.studio-root.light .modal .muted, .studio-root.light .modal .meta-grid dt,
+.studio-root.light .modal .list-item .s, .studio-root.light .modal .section-title + .muted { color: #6b7590; }
 .studio-root.light .studio-head, .studio-root.light .studio-tools, .studio-root.light .studio-foot,
 .studio-root.light .studio-lyr-head { background: #eef1f7; border-color: #d3d9e8; }
 .studio-root.light .studio-menubar { background: #e9edf5; border-color: #d3d9e8; }
@@ -455,3 +464,45 @@
 .studio-newproj .studio-field input, .studio-settings input[type=text] { padding: 10px 12px; font-size: 14px; }
 .studio-newproj h3, .studio-settings h3 { margin: 0 0 18px; font-size: 17px; }
 .studio-dash-body { padding: 18px 20px; gap: 18px; }
+
+/* ---- stage lyrics preview strip ---- */
+/* Always dark — it mimics the UQ Stage TV surface, not the editor theme. */
+.studio-singer {
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+  min-width: 320px; max-width: min(760px, calc(100% - 40px));
+  background: rgba(8,10,16,.88); border: 1px solid rgba(255,255,255,.12);
+  border-radius: 16px; padding: 12px 22px 10px; text-align: center;
+  backdrop-filter: blur(8px); z-index: 6; pointer-events: none;
+  box-shadow: 0 10px 34px rgba(0,0,0,.45);
+}
+.ss-line { font-size: 26px; font-weight: 700; letter-spacing: .01em; line-height: 1.25; white-space: pre-wrap; }
+.ss-syl {
+  background: linear-gradient(90deg, #ffd76a var(--fill, 0%), rgba(255,255,255,.38) var(--fill, 0%));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.ss-idle { color: rgba(255,255,255,.4); }
+.ss-next { margin-top: 4px; font-size: 14px; color: rgba(255,255,255,.45); min-height: 18px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-pitch {
+  position: absolute; top: -14px; left: 16px; display: flex; align-items: center; gap: 6px;
+  background: rgba(20,24,34,.95); border: 1px solid rgba(255,255,255,.14); border-radius: 20px;
+  padding: 3px 12px; font-size: 12px; color: rgba(255,255,255,.6);
+}
+.ss-pitch.hit { color: #51d88a; border-color: rgba(81,216,138,.4); }
+.ss-pitch.miss { color: #ffb347; border-color: rgba(255,179,71,.4); }
+.ss-target { font-size: 11px; }
+
+/* ---- music video modal ---- */
+.studio-vid { max-width: 560px; padding: 22px 26px; }
+.studio-vid h3 { margin: 0 0 8px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+.studio-vid-input { display: flex; gap: 8px; margin: 12px 0; }
+.studio-vid-input input { flex: 1; padding: 9px 12px; font-size: 14px; }
+.studio-vid-ops { display: flex; gap: 8px; margin-bottom: 10px; }
+.studio-vid-results { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; }
+.studio-vid-row {
+  display: flex; align-items: center; gap: 10px; padding: 6px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--bg3);
+}
+.studio-vid-row img { width: 88px; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; flex-shrink: 0; }
+.studio-vid-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.studio-vid-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }

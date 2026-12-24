@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, mediaUrl } from './api';
-import type { ChartPhrase, EditableSongChart, Song } from './api';
+import type { ChartPhrase, EditableSongChart, Song, VideoCandidate } from './api';
 import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbFor } from './chartUtils';
-import { startMicCapture, type MicCaptureHandle } from './stagePitch';
+import { midiToNoteName, startMicCapture, type MicCaptureHandle } from './stagePitch';
 import {
   SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, draftKey, flatNotes,
   mergeSelected, moveNotes, normalizeBpmPlan, notesAtBeat, nudgeMs,
@@ -126,6 +126,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [metro, setMetro] = useState(false);
   const [micOn, setMicOn] = useState(false);
   const [micAcc, setMicAcc] = useState<{ hit: number; total: number } | null>(null);
+  const [micNow, setMicNow] = useState<{ midi: number | null; hit: boolean } | null>(null);
+  const [singerView, setSingerView] = useState(false);
+  const [videoOpen, setVideoOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [smartBusy, setSmartBusy] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -345,6 +348,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           const hit = target != null && Math.abs(r.midi - 48 - target) <= 1;
           micTrailRef.current.push({ t, midi: r.midi - 48, hit });
           if (micTrailRef.current.length > 400) micTrailRef.current.shift();
+          setMicNow({ midi: r.midi - 48, hit });
           if (target != null) { acc.total++; if (hit) acc.hit++; setMicAcc({ ...acc }); }
         }
         raf = requestAnimationFrame(loop);
@@ -1137,6 +1141,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Import TXT…', icon: 'bi-box-arrow-in-down', onClick: () => importInputRef.current?.click() },
           { label: 'Import audio / video…', icon: 'bi-file-earmark-play', onClick: () => mediaInputRef.current?.click() },
           { label: 'Use library media', icon: 'bi-arrow-counterclockwise', disabled: !dropMedia, onClick: clearDropMedia },
+          { label: 'Music video…', icon: 'bi-film', disabled: !song || !effSongId, onClick: () => setVideoOpen(true) },
           { label: 'Export TXT', icon: 'bi-box-arrow-up', onClick: exportTxt },
           { sep: true },
           { label: 'Publish to library', icon: 'bi-cloud-arrow-up', hint: 'Ctrl+S', disabled: !dirty || !effSongId, onClick: () => void publish() },
@@ -1193,6 +1198,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Metronome', icon: 'bi-stopwatch', checked: metro, onClick: () => setMetro(m => !m) },
           { sep: true },
           { label: 'Preview as singer', icon: 'bi-mic', checked: micOn, onClick: () => setMicOn(m => !m) },
+          { label: 'Stage lyrics preview', icon: 'bi-display', checked: singerView, onClick: () => setSingerView(v => !v) },
         ]} />
       </nav>
 
@@ -1250,6 +1256,12 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         <button type="button" className={`btn small ${micOn ? 'primary' : ''}`} onClick={() => setMicOn(m => !m)} title="Preview as singer — live pitch over the chart">
           <i className="bi bi-mic" /> Preview
         </button>
+        <button type="button" className={`btn small ${singerView ? 'primary' : ''}`} onClick={() => setSingerView(v => !v)} title="Stage lyrics preview — the lyrics line as a player sees it on UQ Stage">
+          <i className="bi bi-display" /> Stage
+        </button>
+        <button type="button" className="icon-btn" disabled={!song || !effSongId} title="Music video — find & link a YouTube video" onClick={() => setVideoOpen(true)}>
+          <i className="bi bi-film" />
+        </button>
         {micAcc && micAcc.total > 10 && (
           <span className="studio-acc" title="Notes hit within a semitone">
             {Math.round((micAcc.hit / micAcc.total) * 100)}% in tune
@@ -1273,6 +1285,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             onPointerCancel={onPointerUp}
             onWheel={onWheel}
           />
+          {singerView && (
+            <SingerStrip phrases={phrases} bpm={bpm} gapMs={gapMs} playT={playT}
+              micOn={micOn} micNow={micNow} />
+          )}
         </div>
       ) : (
         <LyricsView
@@ -1298,6 +1314,12 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           {lowConfCount > 0 && <> · <span className="studio-lowconf">{lowConfCount} low-confidence</span></>}
         </span>
       </footer>
+
+      {videoOpen && song && (
+        <VideoModal song={song} onClose={() => setVideoOpen(false)}
+          onSaved={s => { if (s) setSong(s); }}
+          onNotice={setNotice} />
+      )}
 
       {settingsOpen && (
         <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
@@ -1375,6 +1397,150 @@ function LyricsView({ phrases, bpm, gapMs, sel, playT, onPick, onSeek, onShift, 
         );
       })}
       {!phrases.length && <div className="studio-empty"><p>No lyrics in this chart yet.</p></div>}
+    </div>
+  );
+}
+
+/** Stage-style live lyrics strip — what a player sees on UQ Stage: the current
+ *  line fills left-to-right as it's sung, next line previewed, plus the live
+ *  mic pitch when Preview-as-singer is on. */
+function SingerStrip({ phrases, bpm, gapMs, playT, micOn, micNow }: {
+  phrases: ChartPhrase[]; bpm: number; gapMs: number; playT: number;
+  micOn: boolean; micNow: { midi: number | null; hit: boolean } | null;
+}) {
+  const startOf = (ph: ChartPhrase) => ph.notes.length ? beatToSec(ph.notes[0].start, bpm, gapMs) : Infinity;
+  let cur = -1;
+  for (let i = 0; i < phrases.length; i++) {
+    if (phrases[i].notes.length && playT >= startOf(phrases[i]) - 0.4) cur = i;
+    else if (cur >= 0) break;
+  }
+  const next = phrases.findIndex((p, i) => i > cur && p.notes.length);
+  const ph = cur >= 0 ? phrases[cur] : null;
+  const active = ph?.notes.find(n => playT < beatToSec(n.start + n.duration, bpm, gapMs) + 0.05) ?? null;
+  return (
+    <div className="studio-singer" aria-live="off">
+      {micOn && (
+        <div className={`ss-pitch ${micNow?.midi != null ? (micNow.hit ? 'hit' : 'miss') : ''}`}>
+          <i className="bi bi-mic-fill" />
+          <span className="mono">{micNow?.midi != null ? midiToNoteName(micNow.midi + 48) : '· · ·'}</span>
+          {active && <span className="ss-target muted">→ {pitchLabel(active.pitch)}</span>}
+        </div>
+      )}
+      <div className="ss-line">
+        {ph ? ph.notes.map((n, i) => {
+          const s0 = beatToSec(n.start, bpm, gapMs);
+          const s1 = beatToSec(n.start + n.duration, bpm, gapMs);
+          const f = Math.max(0, Math.min(1, (playT - s0) / Math.max(0.05, s1 - s0)));
+          const lead = n.text.startsWith('~') ? ' ' : '';
+          return (
+            <span key={i} className="ss-syl" style={{ ['--fill' as string]: `${f * 100}%` }}>
+              {lead}{n.text.replace(/^~/, '') || '\u00A0'}
+            </span>
+          );
+        }) : <span className="ss-idle">♪</span>}
+      </div>
+      <div className="ss-next muted">
+        {next >= 0 ? phrases[next].notes.map(n => n.text.replace(/^~/, '')).join('').trim() : ''}
+      </div>
+    </div>
+  );
+}
+
+/** Music video attach — search YouTube, preview candidates, download/link or disable. */
+function VideoModal({ song, onClose, onSaved, onNotice }: {
+  song: Song; onClose: () => void;
+  onSaved: (s: Song | null) => void; onNotice: (msg: string) => void;
+}) {
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  const [search, setSearch] = useState<{
+    loading: boolean; results: VideoCandidate[]; audioSeconds: number | null;
+  } | null>(null);
+
+  const doSearch = () => {
+    setErr(''); setSearch({ loading: true, results: [], audioSeconds: null });
+    api.videoSearch(song.id)
+      .then(r => { setSearch({ loading: false, results: r.results, audioSeconds: r.audioSeconds }); if (!r.results.length) setErr('No YouTube videos found.'); })
+      .catch(e => { setSearch(null); setErr((e as Error).message); });
+  };
+
+  const doSet = async (raw: string, download: boolean) => {
+    const m = /(?:v=|youtu\.be\/|shorts\/)([A-Za-z0-9_-]{11})/.exec(raw.trim());
+    const ytid = m ? m[1] : raw.trim();
+    if (!/^[A-Za-z0-9_-]{11}$/.test(ytid)) { setErr('Enter a YouTube URL or 11-char video ID.'); return; }
+    setBusy(ytid); setErr('');
+    try {
+      const r = await api.setVideo(song.id, ytid, download);
+      onSaved(r.song ?? null);
+      onNotice(download ? 'Music video downloading — it appears in the preview when ready.' : 'YouTube video reference linked.');
+      onClose();
+    } catch (e) { setErr((e as Error).message || 'Could not update music video.'); }
+    finally { setBusy(''); }
+  };
+
+  const doDisable = async () => {
+    setBusy('disable'); setErr('');
+    try {
+      const r = await api.updateSong(song.id, { video: '' });
+      onSaved(r.song ?? null);
+      onNotice('Music video disabled for this song.');
+      onClose();
+    } catch (e) { setErr((e as Error).message || 'Could not disable video.'); }
+    finally { setBusy(''); }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal studio-vid" onClick={e => e.stopPropagation()}>
+        <h3><i className="bi bi-film" /> Music video — {song.artist} – {song.title}</h3>
+        <p className="muted small">
+          {song.hasVideo ? 'A video file is attached.' : song.youtubeId ? `YouTube reference: ${song.youtubeId}` : 'No video attached.'}
+          {' '}Studio preview shows it top-right once downloaded.
+        </p>
+        <div className="studio-vid-input">
+          <input type="text" placeholder="YouTube URL or video ID…" value={input}
+            onChange={e => setInput(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') void doSet(input, true); }} />
+          <button type="button" className="btn small" disabled={!input.trim() || !!busy} onClick={() => void doSet(input, true)}>Link</button>
+        </div>
+        <div className="studio-vid-ops">
+          <button type="button" className="btn small primary" disabled={!!busy || search?.loading} onClick={doSearch}>
+            {search?.loading ? <span className="spinner" /> : <i className="bi bi-youtube" />} Search YouTube
+          </button>
+          {(song.hasVideo || song.youtubeId) && (
+            <button type="button" className="btn small danger" disabled={!!busy} onClick={doDisable}>
+              {busy === 'disable' ? <span className="spinner" /> : <i className="bi bi-x-circle" />} Disable video
+            </button>
+          )}
+        </div>
+        {err && <p className="studio-err">{err}</p>}
+        {search && !search.loading && (
+          <div className="studio-vid-results">
+            {search.results.map(v => (
+              <div key={v.id} className="studio-vid-row">
+                {v.thumb && <img src={v.thumb} alt="" loading="lazy" />}
+                <div className="studio-vid-meta">
+                  <span className="studio-vid-title">{v.title}</span>
+                  <span className="muted small">{v.channel}
+                    {v.duration != null && <> · {fmtSec(v.duration)}
+                      {search.audioSeconds != null && <em className={Math.abs(v.duration - search.audioSeconds) > 15 ? 'studio-lowconf' : ''}>
+                        {' '}({v.duration - search.audioSeconds > 0 ? '+' : ''}{Math.round(v.duration - search.audioSeconds)}s vs audio)</em>}
+                    </>}
+                  </span>
+                </div>
+                <button type="button" className="btn small" disabled={!!busy} onClick={() => void doSet(v.id, true)}>
+                  {busy === v.id ? <span className="spinner" /> : 'Use'}
+                </button>
+              </div>
+            ))}
+            {!search.results.length && <p className="muted">No candidates.</p>}
+          </div>
+        )}
+        <div className="modal-actions">
+          <button type="button" className="btn" onClick={onClose}>Close</button>
+        </div>
+      </div>
     </div>
   );
 }
