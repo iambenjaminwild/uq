@@ -168,7 +168,9 @@ const EMPTY_PITCH: PitchReading = { midi: null, freq: null, clarity: 0, rms: 0, 
  *  width/height compensate so a zoomed fixed root still covers the viewport. */
 function tvZoomStyle(scale?: number): React.CSSProperties {
   const s = scale && scale > 1 ? Math.min(scale, 1.5) : 1;
-  return s === 1 ? {} : { zoom: s, width: `${100 / s}vw`, height: `${100 / s}vh` };
+  // --tvzoom lets viewport-unit rules inside the zoomed root compensate
+  // (vh/vw still resolve against the real viewport even under CSS zoom).
+  return s === 1 ? {} : { zoom: s, width: `${100 / s}vw`, height: `${100 / s}vh`, '--tvzoom': s } as React.CSSProperties;
 }
 
 function StageAvatar({ name, avatar, avatarUrl, avatarFrame, size = 'md' }: {
