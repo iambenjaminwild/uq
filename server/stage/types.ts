@@ -97,6 +97,8 @@ export interface StageTriviaState {
   questionStartedAt: number;
   endsAt: number;
   revealed: boolean;
+  /** When the auto-advance fires after reveal (null while answering) */
+  revealEndsAt?: number | null;
   finished: boolean;
   /** playerId -> answer for current question */
   answers: Record<string, StageTriviaAnswer>;

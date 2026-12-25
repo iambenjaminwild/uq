@@ -498,7 +498,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [tvContrast, setTvContrast] = useState(tvHighContrast);
   const [stageTheme, setStageTheme] = useState<StageThemePref>(tvTheme);
   // Menu-side phases follow the theme; lyrics/pitch/results stay dark in both.
-  const THEMED_PHASES = ['menu', 'lobby', 'mode-select', 'minigame-pick', 'minigame-lobby', 'select', 'battle-vote', 'bracket', 'results', 'awards'];
+  const THEMED_PHASES = ['menu', 'lobby', 'mode-select', 'minigame-pick', 'minigame-lobby', 'select', 'battle-vote', 'bracket', 'results', 'awards', 'trivia'];
   const CHROMELESS_PHASES = ['intro', 'countdown', 'singing', 'results', 'awards', 'trivia', 'uqlive'];
   useEffect(() => restoreDeviceDisplay, []);
   const [stage, setStage] = useState<StageState | null>(null);
@@ -3448,6 +3448,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   <button type="button" className="stage-big-btn" onClick={() => { playConfirmClick(); void api.stageMiniGameBegin(); }}>
                     <i className="bi bi-play-fill" /> Start {g.name}{readyCount < roster.length ? ' anyway' : '!'}
                   </button>
+                  <button type="button" className="stage-hdr-btn lg" onClick={() => setModeOpts(lobby.kind === 'trivia' ? 'trivia' : lobby.kind)} title="Rounds, timer and options for this game">
+                    <i className="bi bi-gear-fill" /> Game settings
+                  </button>
                   <button type="button" className="stage-hdr-btn lg" onClick={() => { playUiTick('back'); void api.stageMiniGameSelect(null); }}>
                     <i className="bi bi-arrow-left" /> Pick another
                   </button>
@@ -3544,11 +3547,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         return (
           <main className="stage-trivia-wrap">
             <div className="stage-trivia-brand">
-              <span className="stage-trivia-mark">U<em>Q</em></span>
-              <span className="stage-trivia-brandtxt">
-                <strong>STAGE</strong>
-                <em>The Karaoke Party Game</em>
-              </span>
+              <span className="stage-wordmark">U<em>Q</em> STAGE</span>
             </div>
             <div className="stage-trivia-kind">{kindBadge}</div>
 
@@ -3776,7 +3775,11 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     Exit Trivia
                   </button>
                   <button type="button" className="stage-trivia-next" onClick={() => { setTriviaCloseMissClip(null); void api.stageTriviaNext(); }}>
-                    {trv.index + 1 >= trv.questions.length ? 'Show Final Podium →' : 'Next Question →'}
+                    {(() => {
+                      const n = trv.revealEndsAt ? Math.max(0, Math.ceil((trv.revealEndsAt - nowMs) / 1000)) : 0;
+                      const label = trv.index + 1 >= trv.questions.length ? 'Show Final Podium' : 'Next Question';
+                      return n > 0 ? `${label} in ${n}s →` : `${label} →`;
+                    })()}
                   </button>
                 </>
               )}

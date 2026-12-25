@@ -1391,15 +1391,20 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
               {readyCount} of {players.length} players ready{isVip ? '' : ' — waiting for the VIP to start'}
             </p>
             {isVip && (
+              <>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button type="button" className="btn small" onClick={() => void api.stageMiniGameSelect(null)}>
                   <i className="bi bi-arrow-left" /> Back
+                </button>
+                <button type="button" className="btn small" onClick={() => setModeOpts(lobby.kind)} title="Rounds, timer and options for this game">
+                  <i className="bi bi-gear-fill" /> Settings
                 </button>
                 <button type="button" className="stage-big-btn" style={{ flex: 1, justifyContent: 'center' }}
                   onClick={() => void api.stageMiniGameBegin()}>
                   <i className="bi bi-play-fill" /> Start {game[1]}{readyCount < players.length ? ' anyway' : '!'}
                 </button>
               </div>
+              </>
             )}
           </main>
         );

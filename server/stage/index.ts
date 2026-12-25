@@ -79,6 +79,8 @@ export { defaultModeOptions, mergeModeOptions, normArtist, artistGuessMatches } 
 
 /** Max singers on stage at once — the TV canvas renders up to a 2×2 grid. */
 const MAX_SINGERS = 4;
+/** How long the answer reveal stays up before the next question auto-loads */
+const TRIVIA_AUTO_NEXT_MS = 9000;
 
 export class StageRoom {
   state: StageState;
@@ -1909,8 +1911,23 @@ export class StageRoom {
     }
     trv.revealed = true;
     trv.endsAt = Date.now();
+    trv.revealEndsAt = Date.now() + TRIVIA_AUTO_NEXT_MS;
     this.emit();
+    this.scheduleTriviaAutoNext(trv.id, trv.index);
     return this.snapshot();
+  }
+
+  /** Auto-advance to the next question a beat after the reveal so the host
+   *  doesn't have to hunt for Next on the TV between every round. */
+  private scheduleTriviaAutoNext(id: string, idx: number) {
+    if (this.triviaTimer) clearTimeout(this.triviaTimer);
+    this.triviaTimer = setTimeout(() => {
+      this.triviaTimer = null;
+      const trv = this.state.trivia;
+      if (this.state.phase === 'trivia' && trv && trv.id === id && trv.index === idx && trv.revealed && !trv.finished) {
+        this.nextTriviaQuestion(this.state.settings.modeOptions.trivia.secondsPerQuestion);
+      }
+    }, TRIVIA_AUTO_NEXT_MS);
   }
 
   nextTriviaQuestion(secondsPerQuestion = 14): StageState {
@@ -1931,6 +1948,7 @@ export class StageRoom {
     const secs = Math.max(8, Math.min(45, Math.round(secondsPerQuestion)));
     trv.index++;
     trv.revealed = false;
+    trv.revealEndsAt = null;
     trv.answers = {};
     trv.questionStartedAt = now;
     trv.endsAt = now + secs * 1000;
@@ -1942,6 +1960,10 @@ export class StageRoom {
   endMiniGame(): StageState {
     this.clearCountdown();
     this.clearBattleTimers();
+    if (this.triviaTimer) {
+      clearTimeout(this.triviaTimer);
+      this.triviaTimer = null;
+    }
     this.state.trivia = null;
     this.state.activeMiniGame = null;
     this.state.phase = this.uqLiveDir?.state.active ? 'uqlive' : 'minigame-pick';

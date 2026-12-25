@@ -9790,6 +9790,31 @@ html.a11y-contrast .stage-mo-label span {
 .stage-light .stage-wordmark { color: var(--st-text, #260a3d); }
 .stage-light .stage-wordmark em { color: #7900e8; }
 
+/* ---- Trivia: follows the TV theme — light palette is the default; dark TVs get this variant ---- */
+.stage-tv-root:not(.stage-light) .stage-trivia-wrap {
+  --tq-text: #f3ecfa; --tq-muted: #b3a2cc; --tq-card: #241843; --tq-line: rgba(243,236,250,.16);
+  background: linear-gradient(160deg, #150f2b 0%, #1a1238 55%, #150e28 100%);
+}
+.stage-tv-root:not(.stage-light) .stage-trivia-opt,
+.stage-tv-root:not(.stage-light) .stage-trivia-pchip,
+.stage-tv-root:not(.stage-light) .stage-trivia-timer,
+.stage-tv-root:not(.stage-light) .stage-trivia-ghost { background: var(--tq-card); }
+.stage-tv-root:not(.stage-light) .stage-trivia-ghost { color: var(--tq-muted); }
+.stage-tv-root:not(.stage-light) .stage-trivia-ghost:hover { border-color: #c084fc; color: #c084fc; }
+.stage-tv-root:not(.stage-light) .stage-trivia-pstatus { background: rgba(243,236,250,.1); }
+.stage-tv-root:not(.stage-light) .stage-trivia-pstatus.sent { background: rgba(74,222,128,.16); color: #4ade80; }
+.stage-tv-root:not(.stage-light) .stage-trivia-progress { background: rgba(243,236,250,.12); }
+.stage-tv-root:not(.stage-light) .stage-trivia-tally { background: rgba(243,236,250,.12); }
+.stage-tv-root:not(.stage-light) .stage-trivia-head .stage-eyebrow,
+.stage-tv-root:not(.stage-light) .stage-trivia-answer-hero .stage-eyebrow { color: #c084fc; }
+
+/* ---- Mini-game lobby: light pop / always-light phone fixes ---- */
+.stage-light .stage-mg-lobby-count { color: #584d78; }
+.stage-light .stage-mg-lobby-seat,
+.stage-phone-root .stage-mg-lobby-seat { border-color: #c9c3dd; color: #584d78; background: #f0ecf8; }
+.stage-light .stage-mg-lobby-seat.in,
+.stage-phone-root .stage-mg-lobby-seat.in { border-color: #86d9a8; color: #15803d; background: #e7f7ee; }
+
 /* ---- Mode select: mockup pass 2 — flat icons + divider, big vote CTA ---- */
 .stage-mode-ic {
   width: auto; height: auto; padding: 6px 22px 6px 0;
