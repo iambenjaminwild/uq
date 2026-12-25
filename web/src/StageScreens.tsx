@@ -1351,7 +1351,59 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
             </button>
           )}
         </main>
-      ) : stage?.phase === 'trivia' && stage.trivia ? (() => {
+      ) : stage?.phase === 'minigame-lobby' && stage.minigameLobby ? (() => {
+        /* PRE-GAME LOBBY — everyone taps ready before the mini-game starts */
+        const lobby = stage.minigameLobby;
+        const game = ({
+          trivia: ['🎵', 'Music Trivia Blitz', '6 mixed rounds — buzz in on your phone!'],
+          'finish-lyric': ['🎤', 'Finish the Lyric', 'Audio cuts out — sing the missing line from memory!'],
+          medley: ['⚡', 'Medley Blitz', '30s chorus mashup with rapid singer swaps!'],
+          'pass-the-mic': ['🔥', 'Hot Potato: Pass the Mic', 'Swap the mic mid-song whenever Tony shouts!'],
+          'blind-bars': ['🙈', 'Blind Bars', 'Pitch bars vanish mid-song — trust your ears!'],
+        } as const)[lobby.kind];
+        const players = stage.players.filter(p => p.role !== 'audience' || lobby.ready[p.id]);
+        const readyCount = players.filter(p => lobby.ready[p.id]).length;
+        const imReady = !!lobby.ready[me.id];
+        return (
+          <main className="stage-phone-body">
+            <div className="stage-mg-lobby-card">
+              <span className="stage-mg-lobby-emoji">{game[0]}</span>
+              <strong>{game[1]}</strong>
+              <span className="muted small">{game[2]}</span>
+            </div>
+            <button
+              type="button"
+              className={`stage-big-btn${imReady ? ' ready' : ''}`}
+              style={{ width: '100%', justifyContent: 'center' }}
+              onClick={() => void api.stageMiniGameReady(me.id, !imReady)}
+            >
+              {imReady ? <><i className="bi bi-check-circle-fill" /> You&rsquo;re ready — tap to undo</> : <><i className="bi bi-hand-index-thumb" /> Tap when you&rsquo;re ready!</>}
+            </button>
+            <div className="stage-mg-lobby-roster">
+              {players.map(p => (
+                <span key={p.id} className={`stage-mg-lobby-seat${lobby.ready[p.id] ? ' in' : ''}`}>
+                  {lobby.ready[p.id] ? <i className="bi bi-check-circle-fill" /> : <i className="bi bi-hourglass-split" />}
+                  {p.name}{p.id === me.id ? ' (you)' : ''}
+                </span>
+              ))}
+            </div>
+            <p className="muted small" style={{ textAlign: 'center' }}>
+              {readyCount} of {players.length} players ready{isVip ? '' : ' — waiting for the VIP to start'}
+            </p>
+            {isVip && (
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" className="btn small" onClick={() => void api.stageMiniGameSelect(null)}>
+                  <i className="bi bi-arrow-left" /> Back
+                </button>
+                <button type="button" className="stage-big-btn" style={{ flex: 1, justifyContent: 'center' }}
+                  onClick={() => void api.stageMiniGameBegin()}>
+                  <i className="bi bi-play-fill" /> Start {game[1]}{readyCount < players.length ? ' anyway' : '!'}
+                </button>
+              </div>
+            )}
+          </main>
+        );
+      })() : stage?.phase === 'trivia' && stage.trivia ? (() => {
         /* PHONE MUSIC TRIVIA BLITZ BUZZER */
         const trv = stage.trivia;
         const q = trv.questions[trv.index];

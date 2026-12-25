@@ -100,7 +100,12 @@ Same editor for songs and projects — the difference is where it saves
 - **Project bin** — optional left sidebar listing the song's media
   (audio, video + VIDEOGAP, cover, chart stats), imported local files,
   and quick actions (attach video, import media). Toggle via View →
-  Media bin or the toolbar icon.
+  Media bin or the toolbar icon, and drag its right edge to resize.
+
+- **Inspector** — optional right sidebar showing the selected note's
+  properties (pitch, start/length in seconds and beats, syllable text,
+  note type normal/golden/freestyle) with direct editing. Toggle via
+  View → Inspector or the toolbar icon; drag its left edge to resize.
 
 - **Audio source** — when a song has both an MP3 and a music video you
   pick what drives the timeline: auto (video if present), the song MP3
@@ -217,11 +222,31 @@ whole editor including the canvas), **default editor view**, and
   *Discard* when the draft differs from the saved chart.
 - **Project mode**: edits autosave straight to the `.uqs.json` project
   file on the server — no browser draft, nothing to lose if the tab dies.
-- **Publish** writes the chart to the linked library song
+- **Publish** writes the chart to a library song
   (`PUT /api/library/:id/chart`) — the server backs up the original
   `.txt`, clears the song-health flag, and emits `library:updated` so
-  open libraries refresh. In project mode it stays disabled until the
-  project is linked to a library song.
+  open libraries refresh. With no linked song the **Publish to
+  library…** button (and File → *Publish to a different song…*) opens a
+  picker — choose any library song to overwrite its chart; the project
+  links to it for future one-click publishes. Charts with no notes
+  can't be published (protects a real chart from being wiped).
 - Charts are stored as notes/phrases, not raw UltraStar text — **Import**
   and **Export** convert to/from `.txt` so community charts can come in
   and finished work can go back out.
+
+- **`.uqsp` project bundles** — dashboard *Export* downloads a single
+  `.uqsp` zip per project (manifest + the `.uqs.json` draft + the
+  rebuilt chart `.txt` + the song's audio/cover/video), and *Import
+  .uqsp…* restores it — recreating the library song from the bundled
+  media when it isn't already installed. Projects move between machines
+  or back up whole edits in one file.
+
+- **Lyric check** — the checklist toolbar button compares the draft against
+  synced reference lyrics (LRCLIB) and lists missing lines, text
+  mismatches and timing drift with one-tap jumps to each spot — catches
+  the "song skipped a line mid-sing" problem before publishing.
+
+- **Song files** — the dashboard **Media** tab's *Files* button opens a
+  file-manager view per song: every file in the folder with size and
+  kind, one-tap *tag as audio / cover / video / background*, delete
+  stray files, and upload new assets (images, clips).

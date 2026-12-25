@@ -29,6 +29,7 @@ import { updateUltTags, setTxtBackupDir, timedLyrics, backupOriginal, type Timed
 import { autoFixPhrases, autoFixSummary, censorPhrases } from '../web/src/chartUtils.js';
 import { normalizeBpmPlan, rescaleBeats } from '../web/src/studioLogic.js';
 import { decodeUlt } from './encoding.js';
+import { zipBuild, unzipEntries, type ZipEntry } from './zip.js';
 import { StageRoom, normArtist, type StageResultEntry } from './stage.js';
 import type { StageTournament } from './stage/types.js';
 import { SongHealth } from './health.js';
@@ -1045,13 +1046,14 @@ function medianNum(arr: number[]): number {
 function matchPhrasesToSynced(
   phrases: importer.ChartPhrase[],
   syncedLines: importer.TimedLine[],
-): { phraseIdx: number; beat: number; refS: number; text: string; score: number }[] {
+): { phraseIdx: number; lineIdx: number; beat: number; refS: number; text: string; score: number }[] {
   const lrcPrepared = syncedLines
-    .filter(l => l.startS != null && l.text.trim().length > 1)
-    .map(l => ({ startS: l.startS!, text: l.text.trim(), words: normLyricWords(l.text) }));
+    .map((l, idx) => ({ l, idx }))
+    .filter(x => x.l.startS != null && x.l.text.trim().length > 1)
+    .map(x => ({ idx: x.idx, startS: x.l.startS!, text: x.l.text.trim(), words: normLyricWords(x.l.text) }));
   if (!lrcPrepared.length) return [];
 
-  const matches: { phraseIdx: number; beat: number; refS: number; text: string; score: number }[] = [];
+  const matches: { phraseIdx: number; lineIdx: number; beat: number; refS: number; text: string; score: number }[] = [];
   let lrcCursor = 0;
   for (let pi = 0; pi < phrases.length; pi++) {
     const ph = phrases[pi];
@@ -1074,6 +1076,7 @@ function matchPhrasesToSynced(
     if (bestIdx >= 0 && bestScore >= 0.55) {
       matches.push({
         phraseIdx: pi,
+        lineIdx: lrcPrepared[bestIdx].idx,
         beat: ph.notes[0].start,
         refS: lrcPrepared[bestIdx].startS,
         text: lrcPrepared[bestIdx].text,
@@ -1559,6 +1562,94 @@ app.post('/api/library/:id/audio/upload', requirePin, express.raw({ type: '*/*',
   } catch (e) {
     res.status(500).json({ error: (e as Error).message });
   }
+});
+
+/** File-manager view of a song's folder — list every file with kind + size. */
+const songFileKind = (name: string) =>
+  AUDIO_EXTS.has(path.extname(name).toLowerCase()) ? 'audio'
+    : /\.(mp4|webm|mkv|avi|mov)$/i.test(name) ? 'video'
+    : /\.(jpe?g|png|webp|gif|avif|bmp)$/i.test(name) ? 'image'
+    : /\.(txt|ult)$/i.test(name) ? 'chart'
+    : 'other';
+
+app.get('/api/library/:id/files', (req, res) => {
+  const s = library.song(String(req.params.id));
+  const ultPath = songUltPath(String(req.params.id));
+  if (!s || !ultPath) return res.status(404).json({ error: 'song not found' });
+  const dir = path.dirname(ultPath);
+  try {
+    const files = fs.readdirSync(dir, { withFileTypes: true })
+      .filter(e => e.isFile())
+      .map(e => {
+        const st = fs.statSync(path.join(dir, e.name));
+        return { name: e.name, size: st.size, mtimeMs: st.mtimeMs, kind: songFileKind(e.name) };
+      })
+      .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+    res.json({
+      dir: path.basename(dir),
+      files,
+      tags: { mp3: s.audio, cover: s.cover, video: s.video, background: s.background },
+    });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+/** Upload any asset into a song's folder (image, video, audio, whatever). */
+app.post('/api/library/:id/files', requirePin, express.raw({ type: '*/*', limit: '120mb' }), (req, res) => {
+  const s = library.song(String(req.params.id));
+  const ultPath = songUltPath(String(req.params.id));
+  if (!s || !ultPath) return res.status(404).json({ error: 'song not found' });
+  const buf = req.body as Buffer;
+  if (!Buffer.isBuffer(buf) || !buf.length) return res.status(400).json({ error: 'empty upload' });
+  let name = path.basename(String(req.query.name ?? 'asset.bin')).replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim();
+  if (!name || name.startsWith('.')) return res.status(400).json({ error: 'bad file name' });
+  const dir = path.dirname(ultPath);
+  // Never clobber the chart file; de-dupe other collisions.
+  if (/\.(txt|ult)$/i.test(name)) name = `${name}.asset`;
+  let final = name, i = 2;
+  while (fs.existsSync(path.join(dir, final))) {
+    const ext = path.extname(name);
+    final = `${path.basename(name, ext)}-${i++}${ext}`;
+  }
+  try {
+    fs.writeFileSync(path.join(dir, final), buf);
+    if (songFileKind(final) !== 'other') library.scan();
+    res.json({ ok: true, file: final, kind: songFileKind(final) });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+/** Point a chart media tag (#COVER/#BACKGROUND/#VIDEO/#MP3) at a file in the folder. */
+app.post('/api/library/:id/files/tag', requirePin, (req, res) => {
+  const s = library.song(String(req.params.id));
+  const ultPath = songUltPath(String(req.params.id));
+  if (!s || !ultPath) return res.status(404).json({ error: 'song not found' });
+  const file = path.basename(String(req.body?.file ?? ''));
+  const tag = String(req.body?.tag ?? '').toUpperCase();
+  if (!['COVER', 'BACKGROUND', 'VIDEO', 'MP3'].includes(tag)) return res.status(400).json({ error: 'bad tag' });
+  const dir = path.dirname(ultPath);
+  if (!file || file === '.' || file === '..' || !fs.existsSync(path.join(dir, file))) {
+    return res.status(400).json({ error: 'file not found in song folder' });
+  }
+  if (!updateUltTags(ultPath, { [tag]: file })) return res.status(500).json({ error: 'tag write failed' });
+  library.scan();
+  res.json({ ok: true, song: library.song(s.id) });
+});
+
+/** Remove a file from a song's folder. Chart files are protected. */
+app.delete('/api/library/:id/files/:name', requirePin, (req, res) => {
+  const s = library.song(String(req.params.id));
+  const ultPath = songUltPath(String(req.params.id));
+  if (!s || !ultPath) return res.status(404).json({ error: 'song not found' });
+  const name = path.basename(String(req.params.name));
+  if (!name || /\.(txt|ult)$/i.test(name)) return res.status(400).json({ error: 'chart files cannot be deleted here' });
+  const fp = path.join(path.dirname(ultPath), name);
+  if (!fs.existsSync(fp)) return res.status(404).json({ error: 'file not found' });
+  fs.rmSync(fp);
+  library.scan();
+  res.json({ ok: true });
 });
 
 /** Extract MP3 audio from the song's local music video (#VIDEO) using ffmpeg. */
@@ -4047,6 +4138,211 @@ app.delete('/api/studio/projects/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- .uqsp project bundles (export / import) ----------
+// A .uqsp is a zip: manifest.json + project.json (the .uqs.json record) +
+// chart.txt (UltraStar txt built from the draft) + media/* (the linked
+// song's audio/cover/video when present). Importing restores the project
+// and — when media is bundled — rebuilds the song in the library.
+
+app.get('/api/studio/projects/:id/export', (req, res) => {
+  const filePath = studioProjectPath(req.params.id);
+  if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'not found' });
+  const proj = readStudioProject(filePath);
+  if (!proj) return res.status(500).json({ error: 'corrupt project' });
+  try {
+    const song = proj.songId ? library.song(proj.songId) : null;
+    const ultPath = song ? songUltPath(song.id) : null;
+    const songDir = ultPath ? path.dirname(ultPath) : null;
+    const files: ZipEntry[] = [
+      { name: 'manifest.json', data: Buffer.from(JSON.stringify({
+        v: 1, kind: 'uqsp', app: 'UltraQueue Studio', name: proj.name, exportedAt: Date.now(),
+      }, null, 1)) },
+      { name: 'project.json', data: fs.readFileSync(filePath) },
+    ];
+    const mp3 = song?.audio || 'song.mp3';
+    const cover = song?.cover || undefined;
+    const video = song?.video || undefined;
+    files.push({ name: 'chart.txt', data: Buffer.from(importer.serializeStructuredToUlt({
+      artist: proj.meta.ARTIST || song?.artist || 'Unknown',
+      title: proj.meta.TITLE || song?.title || proj.name,
+      bpm: proj.bpm, gapMs: proj.gapMs, mp3, cover, video,
+      year: proj.meta.YEAR, genre: proj.meta.GENRE, language: proj.meta.LANGUAGE,
+      edition: proj.meta.EDITION, tags: proj.meta.TAGS, creator: proj.meta.CREATOR, comment: proj.meta.COMMENT,
+      duet: proj.duet ? { p1: proj.duetP1, p2: proj.duetP2 } : undefined,
+      phrases: proj.phrases,
+    })) });
+    if (songDir) {
+      for (const f of [song?.audio, song?.cover, song?.video]) {
+        if (!f) continue;
+        const fp = path.join(songDir, f);
+        if (path.dirname(fp) === songDir && fs.existsSync(fp)) {
+          files.push({ name: `media/${path.basename(f)}`, data: fs.readFileSync(fp) });
+        }
+      }
+    }
+    const zip = zipBuild(files);
+    res.set({
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="${studioSlug(proj.name)}.uqsp"`,
+      'Content-Length': String(zip.length),
+    });
+    res.send(zip);
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+app.post('/api/studio/projects/import', requirePin, express.raw({ type: '*/*', limit: '80mb' }), (req, res) => {
+  try {
+    const body = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body ?? '');
+    if (!body.length) return res.status(400).json({ error: 'empty upload' });
+    const entries = unzipEntries(body);
+    const projEntry = entries.find(e => e.name === 'project.json');
+    if (!projEntry) return res.status(400).json({ error: 'not a .uqsp bundle (no project.json)' });
+    const proj = JSON.parse(projEntry.data.toString('utf8')) as StudioProject;
+    if (!proj || proj.v !== 1 || !Array.isArray(proj.phrases)) {
+      return res.status(400).json({ error: 'unsupported or corrupt project.json' });
+    }
+
+    // Rebuild the library song when media is bundled and it isn't already here.
+    let songId: string | null = typeof proj.songId === 'string' && library.song(proj.songId) ? proj.songId : null;
+    const chartEntry = entries.find(e => e.name === 'chart.txt');
+    const audioEntry = entries.find(e => /^media\/.+\.(mp3|ogg|m4a|opus|wav|flac)$/i.test(e.name));
+    if (!songId && chartEntry && audioEntry) {
+      const staging = importer.stagingDir(UQ_DATA_DIR);
+      const audioTmp = path.join(staging, `uqsp-audio-${Date.now()}${path.extname(audioEntry.name)}`);
+      fs.writeFileSync(audioTmp, audioEntry.data);
+      let coverTmp: string | null = null;
+      let videoTmp: string | null = null;
+      const coverEntry = entries.find(e => /^media\/.+\.(jpe?g|png|webp)$/i.test(e.name));
+      const videoEntry = entries.find(e => /^media\/.+\.(mp4|webm|mkv|avi|mov)$/i.test(e.name));
+      if (coverEntry) { coverTmp = audioTmp + '.cover' + path.extname(coverEntry.name); fs.writeFileSync(coverTmp, coverEntry.data); }
+      if (videoEntry) { videoTmp = audioTmp + '.video' + path.extname(videoEntry.name); fs.writeFileSync(videoTmp, videoEntry.data); }
+      // Retarget the chart's media tags at the canonical writeSong filenames.
+      let txt = chartEntry.data.toString('utf8');
+      txt = txt.replace(/^#MP3:.*$/m, '#MP3:song.mp3');
+      if (coverTmp) txt = /^#COVER:.*$/m.test(txt) ? txt.replace(/^#COVER:.*$/m, '#COVER:cover.jpg') : txt.replace(/^(#MP3:.*$)/m, '$1\n#COVER:cover.jpg');
+      if (videoTmp) txt = /^#VIDEO:.*$/m.test(txt) ? txt.replace(/^#VIDEO:.*$/m, '#VIDEO:video.mp4') : txt.replace(/^(#MP3:.*$)/m, '$1\n#VIDEO:video.mp4');
+      const artist = proj.meta.ARTIST || 'Unknown';
+      const title = proj.meta.TITLE || proj.name;
+      const dirName = `${artist} - ${title}`.replace(/[\\/:*?"<>|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+      if (dirName && library.song(dirName)) {
+        songId = dirName; // song already in the library — just link it
+        for (const t of [audioTmp, coverTmp, videoTmp]) { if (t) fs.rmSync(t, { force: true }); }
+      } else {
+        const w = importer.writeSong({ songsDir: config.songsDir, artist, title, audioTmp, coverTmp, videoTmp, txt });
+        songId = w.id;
+        library.scan();
+      }
+    }
+
+    // Write the project — dedupe the name when a same-path project exists.
+    let name = (proj.name || 'Imported project').trim().slice(0, 120);
+    let folder = typeof proj.folder === 'string' ? proj.folder.trim().slice(0, 80) : '';
+    let id = folder ? `${studioSlug(folder)}/${studioSlug(name)}` : studioSlug(name);
+    for (let i = 2; studioProjectPath(id) && fs.existsSync(studioProjectPath(id)!); i++) {
+      name = `${(proj.name || 'Imported project').trim().slice(0, 110)} (${i})`;
+      id = folder ? `${studioSlug(folder)}/${studioSlug(name)}` : studioSlug(name);
+    }
+    const filePath = studioProjectPath(id)!;
+    const out: StudioProject = {
+      v: 1, name, folder, songId,
+      bpm: proj.bpm || 120, gapMs: proj.gapMs || 0,
+      duet: !!proj.duet, duetP1: proj.duetP1 || 'P1', duetP2: proj.duetP2 || 'P2',
+      meta: proj.meta && typeof proj.meta === 'object' ? proj.meta : {},
+      phrases: proj.phrases,
+      createdAt: Date.now(), updatedAt: Date.now(),
+    };
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify(out, null, 1));
+    res.json({ ok: true, id, songId });
+  } catch (e) {
+    res.status(400).json({ error: `import failed: ${(e as Error).message}` });
+  }
+});
+
+/** Read-only lyric accuracy pass — compares a draft chart's phrases against
+ *  synced reference lyrics (LRCLIB) and flags missing lines, text mismatches,
+ *  timing drift and low-confidence notes. Works on the in-editor draft so the
+ *  review reflects unsaved changes. */
+app.post('/api/studio/lyric-check', async (req, res) => {
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  const phrases = Array.isArray(b.phrases) ? b.phrases as importer.ChartPhrase[] : null;
+  if (!phrases) return res.status(400).json({ error: 'phrases required' });
+  const song = typeof b.songId === 'string' ? library.song(b.songId) : null;
+  const meta = (b.meta && typeof b.meta === 'object' ? b.meta : {}) as Record<string, string>;
+  const artist = meta.ARTIST || song?.artist || '';
+  const title = meta.TITLE || song?.title || '';
+  const bpm = Math.max(50, Math.min(300, Number(b.bpm) || 120));
+  const gapMs = Number(b.gapMs) || 0;
+  const spb = 60 / (bpm * 16);
+  const toS = (beat: number) => gapMs / 1000 + beat * spb;
+
+  interface Finding {
+    kind: 'missing-line' | 'text-mismatch' | 'off-time' | 'unmatched-phrase' | 'low-confidence';
+    sec: number; phraseIdx?: number; text: string; detail?: string; refText?: string;
+  }
+  const findings: Finding[] = [];
+
+  // Low-confidence notes — reference-independent, always checked.
+  phrases.forEach((ph, pi) => ph.notes.forEach(n => {
+    if (n.confidence != null && n.confidence < 0.65) {
+      findings.push({ kind: 'low-confidence', sec: toS(n.start), phraseIdx: pi, text: n.text || '(note)', detail: `confidence ${(n.confidence * 100).toFixed(0)}%` });
+    }
+  }));
+
+  if (!artist || !title) {
+    return res.json({ source: 'none', reason: 'no artist/title to look up', findings });
+  }
+  try {
+    const durationS = Number(b.durationS) || (song?.lengthMs ? song.lengthMs / 1000 : undefined) || 200;
+    const auto = await importer.fetchAutoLyrics({
+      artist, title, album: meta.ALBUM || song?.album, durationS,
+      tmpDir: importer.stagingDir(UQ_DATA_DIR),
+    });
+    const synced = auto.synced ? auto.lines.filter(l => l.startS != null && l.text.trim().length > 1) : [];
+    if (!synced.length) return res.json({ source: 'none', reason: 'no synced lyrics found', findings });
+
+    const matches = matchPhrasesToSynced(phrases, synced);
+    const matchedLines = new Set(matches.map(m => m.lineIdx));
+    const matchedPhrases = new Set(matches.map(m => m.phraseIdx));
+
+    // Lines the reference has that the chart doesn't → likely missing lines.
+    synced.forEach((l, li) => {
+      if (!matchedLines.has(li)) {
+        findings.push({ kind: 'missing-line', sec: l.startS!, text: l.text.trim(), detail: 'reference lyric has no chart line here' });
+      }
+    });
+
+    for (const m of matches) {
+      const ph = phrases[m.phraseIdx];
+      const chartText = ph.notes.map(n => n.text).join('').trim();
+      // Words present but clearly different text → inaccurate line.
+      if (m.score < 0.9) {
+        findings.push({ kind: 'text-mismatch', sec: toS(m.beat), phraseIdx: m.phraseIdx, text: chartText, refText: m.text, detail: `word match ${(m.score * 100).toFixed(0)}%` });
+      }
+      // Matched but starts notably early/late → timing drift.
+      const drift = toS(m.beat) - m.refS;
+      if (Math.abs(drift) > 0.45) {
+        findings.push({ kind: 'off-time', sec: toS(m.beat), phraseIdx: m.phraseIdx, text: chartText, detail: `${drift > 0 ? '+' : ''}${drift.toFixed(1)}s vs reference` });
+      }
+    }
+
+    // Phrases with real words that matched nothing → possibly wrong/duplicated lines.
+    phrases.forEach((ph, pi) => {
+      if (!ph.notes.length || matchedPhrases.has(pi)) return;
+      const text = ph.notes.map(n => n.text).join('').trim();
+      if (normLyricWords(text).length < 2) return; // melisma/hums — fine
+      findings.push({ kind: 'unmatched-phrase', sec: toS(ph.notes[0].start), phraseIdx: pi, text, detail: 'no matching line in reference lyrics' });
+    });
+
+    findings.sort((a, b) => a.sec - b.sec);
+    res.json({ source: auto.source || 'lrclib', findings });
+  } catch (e) {
+    res.status(502).json({ error: `lyric lookup failed: ${(e as Error).message}`, findings });
+  }
+});
+
 // ---------- party: votes & queue ----------
 app.get('/api/party', (_req, res) => res.json(partyPayload()));
 
@@ -5832,7 +6128,10 @@ app.patch('/api/stage/settings', (req, res) => {
     queueEngine: ['auto', 'stage', 'usdx'].includes(b.queueEngine) ? b.queueEngine : undefined,
     maxPlayers: typeof b.maxPlayers === 'number' ? b.maxPlayers : undefined,
     streamMode: ['off', 'blur', 'hide'].includes(b.streamMode) ? b.streamMode : undefined,
+    safeMode: b.safeMode !== undefined ? !!b.safeMode : undefined,
+    censorAudio: ['off', 'mute', 'beep'].includes(b.censorAudio) ? b.censorAudio : undefined,
     cheerEnabled: b.cheerEnabled !== undefined ? !!b.cheerEnabled : undefined,
+    tvTextScale: typeof b.tvTextScale === 'number' ? b.tvTextScale : undefined,
     trackMode: ['original', 'instrumental', 'guide'].includes(b.trackMode) ? b.trackMode : undefined,
     modeOptions: b.modeOptions && typeof b.modeOptions === 'object' ? b.modeOptions : undefined,
   }));
@@ -6145,7 +6444,7 @@ app.post('/api/stage/mode', (req, res) => {
 });
 
 app.post('/api/stage/phase', (req, res) => {
-  const phase = ['menu', 'lobby', 'intro', 'mode-select', 'minigame-pick', 'trivia', 'select', 'battle-vote', 'bracket', 'countdown', 'singing', 'results', 'awards', 'uqlive'].includes(req.body?.phase)
+  const phase = ['menu', 'lobby', 'intro', 'mode-select', 'minigame-pick', 'minigame-lobby', 'trivia', 'select', 'battle-vote', 'bracket', 'countdown', 'singing', 'results', 'awards', 'uqlive'].includes(req.body?.phase)
     ? req.body.phase : 'lobby';
   res.json(stageRoom.setPhase(phase));
 });
@@ -6331,14 +6630,31 @@ function buildTriviaQuestions(count = 6, formats?: string[]): import('./stage.js
 app.post('/api/stage/minigame/select', (req, res) => {
   const raw = req.body?.kind;
   const kind = raw === 'trivia' || raw === 'pass-the-mic' || raw === 'blind-bars' || raw === 'finish-lyric' || raw === 'medley' ? raw : null;
+  // Every pick lands on the pre-game lobby first — devices sync to a ready
+  // screen; the VIP then fires /begin once everyone's in.
+  res.json(stageRoom.selectMiniGame(kind));
+});
+
+/** Toggle a seat's ready flag in the mini-game lobby. */
+app.post('/api/stage/minigame/ready', (req, res) => {
+  const playerId = String(req.body?.playerId ?? '');
+  if (!playerId) return res.status(400).json({ error: 'playerId required' });
+  res.json(stageRoom.miniGameReady(playerId, req.body?.ready !== false));
+});
+
+/** Leave the lobby and actually start the picked mini-game. */
+app.post('/api/stage/minigame/begin', (_req, res) => {
+  const snap = stageRoom.snapshot();
+  const kind = snap.phase === 'minigame-lobby' ? snap.minigameLobby?.kind ?? snap.activeMiniGame : snap.activeMiniGame;
+  if (!kind) return res.status(400).json({ error: 'No mini-game selected' });
   if (kind === 'trivia') {
-    const to = stageRoom.snapshot().settings.modeOptions.trivia;
+    const to = snap.settings.modeOptions.trivia;
     const qs = buildTriviaQuestions(to.rounds, to.formats);
     if (!qs.length) return res.status(400).json({ error: 'Need at least 4 songs in your library for Music Trivia Blitz.' });
     return res.json(stageRoom.startTrivia(qs, to.secondsPerQuestion));
   }
   if (kind === 'medley') {
-    const mo = stageRoom.snapshot().settings.modeOptions.medley;
+    const mo = snap.settings.modeOptions.medley;
     const picked = pickStageRandomSongs(mo.songs, mo.filter);
     if (picked.length < 2) return res.status(400).json({ error: 'Need at least 2 playable songs for Medley Blitz.' });
     const firstRec = stageCareers.getSongRecord(picked[0].id);
@@ -6348,7 +6664,10 @@ app.post('/api/stage/minigame/select', (req, res) => {
       firstRec ? { score: firstRec.score, playerName: firstRec.playerName } : null,
     ));
   }
-  res.json(stageRoom.selectMiniGame(kind));
+  // finish-lyric, pass-the-mic & blind-bars are song pickers/modifiers —
+  // the lobby exits to the song-select phase where the VIP picks or rolls.
+  stageRoom.exitMiniGameLobby();
+  res.json(stageRoom.setPhase('select'));
 });
 
 app.post('/api/stage/finish-lyric/start', (req, res) => {
@@ -6962,6 +7281,10 @@ function registerStageSocketHandlers(socket: Socket) {
     io.emit('reaction', { emoji: e, at: now });
   });
 
+  // UQ Stage: TVs subscribe for pitch frames — phones don't need N×30Hz of
+  // everyone else's pitch. Falls back to broadcast when no TV subscribed.
+  socket.on('stage:tv-sub', () => { void socket.join('uq-stage-tv'); });
+
   // UQ Stage: low-bandwidth real-time phone pitch frames (~30Hz, ~40 bytes/msg)
   let lastPitchAt = 0;
   socket.on('stage:pitch', (msg: { playerId?: string; midi?: number | null; clarity?: number; rms?: number; latencyMs?: number; t?: number }) => {
@@ -6969,14 +7292,17 @@ function registerStageSocketHandlers(socket: Socket) {
     if (now - lastPitchAt < 14) return;
     lastPitchAt = now;
     if (!msg?.playerId) return;
-    socket.broadcast.emit('stage:pitch', {
+    const frame = {
       playerId: String(msg.playerId).slice(0, 48),
       midi: typeof msg.midi === 'number' && Number.isFinite(msg.midi) ? msg.midi : null,
       clarity: typeof msg.clarity === 'number' ? Math.max(0, Math.min(1, msg.clarity)) : 0,
       rms: typeof msg.rms === 'number' ? Math.max(0, Math.min(1, msg.rms)) : 0,
       latencyMs: typeof msg.latencyMs === 'number' && Number.isFinite(msg.latencyMs) ? Math.max(-150, Math.min(450, msg.latencyMs)) : 0,
       t: now,
-    });
+    };
+    const tvs = io.sockets.adapter.rooms.get('uq-stage-tv');
+    if (tvs?.size) socket.to('uq-stage-tv').emit('stage:pitch', frame);
+    else socket.broadcast.emit('stage:pitch', frame);
   });
 
   // UQ Stage: TV calibration wizard pushes a measured sync offset back to a phone mic

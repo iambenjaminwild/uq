@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { api, type StageModeOptions, type StageState, type StageTriviaFormat } from './api';
 
-export type ModeOptionsTab = 'singing' | 'battle' | 'trivia' | 'pass-the-mic' | 'medley' | 'finish-lyric' | 'blind-bars';
+export type ModeOptionsTab = 'singing' | 'battle' | 'trivia' | 'pass-the-mic' | 'medley' | 'finish-lyric' | 'blind-bars' | 'tv';
 
 const TABS: { id: ModeOptionsTab; label: string; icon: string }[] = [
+  { id: 'tv', label: 'TV Display', icon: 'bi-tv-fill' },
   { id: 'singing', label: 'Solos · Duets · 1v1', icon: 'bi-mic-fill' },
   { id: 'battle', label: 'Battles & Brackets', icon: 'bi-trophy-fill' },
   { id: 'trivia', label: 'Music Trivia', icon: 'bi-music-note-beamed' },
@@ -93,6 +94,20 @@ export function ModeOptionsDrawer({
           ))}
         </div>
         <div className="stage-mo-body">
+          {tab === 'tv' && (
+            <>
+              <Row title="Text size on the TV" hint="Scale up all on-screen text and controls for big rooms">
+                {([[1, 'Standard'], [1.15, 'Large'], [1.3, 'Huge']] as const).map(([v, label]) => (
+                  <Chip key={v} on={(stage.settings.tvTextScale ?? 1) === v} disabled={!canEdit} onClick={() => void api.stageSettings({ tvTextScale: v })}>{label}</Chip>
+                ))}
+              </Row>
+              <Row title="Streamer mode" hint="Hides or blurs the join code so stream viewers can't join">
+                <Chip on={(stage.settings.streamMode ?? 'off') === 'off'} disabled={!canEdit} onClick={() => void api.stageSettings({ streamMode: 'off' })}>Off</Chip>
+                <Chip on={stage.settings.streamMode === 'blur'} disabled={!canEdit} onClick={() => void api.stageSettings({ streamMode: 'blur' })}>Blur code</Chip>
+                <Chip on={stage.settings.streamMode === 'hide'} disabled={!canEdit} onClick={() => void api.stageSettings({ streamMode: 'hide' })}>Hide code</Chip>
+              </Row>
+            </>
+          )}
           {tab === 'singing' && (
             <>
               <Row title="Default Difficulty">

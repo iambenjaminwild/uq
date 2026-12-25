@@ -16,6 +16,12 @@ export interface StudioCfg {
   libView: StudioLibView;
   /** media bin sidebar (project assets + imported files) */
   bin: boolean;
+  /** media bin width px (drag-resizable) */
+  binW?: number;
+  /** right-side inspector panel — selected note/asset properties */
+  insp: boolean;
+  /** inspector width px (drag-resizable) */
+  inspW?: number;
   /** preview monitor pane — Stage surface or the music video */
   preview: StudioPreviewMode;
   /** which element drives the timeline when both MP3 and video exist */
@@ -35,12 +41,15 @@ export function loadStudioCfg(): StudioCfg {
       follow: raw.follow !== false,
       libView: raw.libView === 'grid' || raw.libView === 'meta' ? raw.libView : 'list',
       bin: raw.bin === true,
+      binW: Number.isFinite(raw.binW) ? Math.max(160, Math.min(520, Number(raw.binW))) : undefined,
+      insp: raw.insp === true,
+      inspW: Number.isFinite(raw.inspW) ? Math.max(180, Math.min(560, Number(raw.inspW))) : undefined,
       preview: raw.preview === 'stage' || raw.preview === 'video' ? raw.preview : 'off',
       audioSource: raw.audioSource === 'audio' || raw.audioSource === 'video' ? raw.audioSource : 'auto',
       censorAudio: raw.censorAudio === 'mute' || raw.censorAudio === 'beep' ? raw.censorAudio : 'off',
     };
   } catch {
-    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, preview: 'off', audioSource: 'auto', censorAudio: 'off' };
+    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off' };
   }
 }
 

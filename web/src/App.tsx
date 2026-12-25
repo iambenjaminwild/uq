@@ -4541,15 +4541,18 @@ function UpdatePill({ onOpen }: { onOpen: () => void }) {
   if (!job || (job.state !== 'running' && job.state !== 'needs-restart' && job.state !== 'error')) return null;
   const pct = job.state === 'running' ? (UPDATE_STEP_PCT[job.step] ?? 10) : 100;
   return (
-    <button type="button" className={`uq-update-pill ${job.state}`} onClick={onOpen}
-      title={job.state === 'error' ? 'Update failed — tap for details' : 'Update progress — tap for details'}>
-      <i className={`bi ${job.state === 'error' ? 'bi-exclamation-triangle' : 'bi-arrow-repeat spinning'}`} />
-      <span>
-        {job.state === 'running' && <>Updating UQ{job.version ? ` to v${job.version}` : ''} — {job.step || 'working'} <b>{pct}%</b></>}
-        {job.state === 'needs-restart' && 'Update installed — restarting…'}
-        {job.state === 'error' && 'Update failed — tap for details'}
-      </span>
-    </button>
+    <>
+      {job.state === 'needs-restart' && <RestartOverlay />}
+      <button type="button" className={`uq-update-pill ${job.state}`} onClick={onOpen}
+        title={job.state === 'error' ? 'Update failed — tap for details' : 'Update progress — tap for details'}>
+        <i className={`bi ${job.state === 'error' ? 'bi-exclamation-triangle' : 'bi-arrow-repeat spinning'}`} />
+        <span>
+          {job.state === 'running' && <>Updating UQ{job.version ? ` to v${job.version}` : ''} — {job.step || 'working'} <b>{pct}%</b></>}
+          {job.state === 'needs-restart' && 'Update installed — restarting…'}
+          {job.state === 'error' && 'Update failed — tap for details'}
+        </span>
+      </button>
+    </>
   );
 }
 
@@ -4723,7 +4726,6 @@ function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) 
               </div>
             </>
           )}
-          {job.state === 'needs-restart' && <RestartOverlay />}
           {job.state === 'error' && (
             <>
               <div className="upd-icon bad"><i className="bi bi-exclamation-triangle" /></div>

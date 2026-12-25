@@ -358,7 +358,7 @@ export function StagePhone({ songs, onClose, onShareLink }: {
   // Late-join auto-seat: a flagged audience member is promoted as soon as the
   // phase is seatable (not mid-song) and a player seat is free. Covers both
   // "next song" and "seat freed while we waited" cases.
-  const SEATABLE_PHASES = useMemo(() => new Set(['menu', 'lobby', 'intro', 'mode-select', 'select', 'bracket', 'results', 'awards', 'trivia', 'minigame-pick']), []);
+  const SEATABLE_PHASES = useMemo(() => new Set(['menu', 'lobby', 'intro', 'mode-select', 'select', 'bracket', 'results', 'awards', 'trivia', 'minigame-pick', 'minigame-lobby']), []);
   useEffect(() => {
     if (!wantSeat || !me || me.role !== 'audience' || !stage?.active) return;
     if (!SEATABLE_PHASES.has(stage.phase)) return;

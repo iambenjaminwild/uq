@@ -164,6 +164,13 @@ function roundLabel(roundIdx: number, totalRounds: number): string {
 
 const EMPTY_PITCH: PitchReading = { midi: null, freq: null, clarity: 0, rms: 0, t: 0 };
 
+/** Big-screen readability: zooms the whole TV UI while keeping it fitted —
+ *  width/height compensate so a zoomed fixed root still covers the viewport. */
+function tvZoomStyle(scale?: number): React.CSSProperties {
+  const s = scale && scale > 1 ? Math.min(scale, 1.5) : 1;
+  return s === 1 ? {} : { zoom: s, width: `${100 / s}vw`, height: `${100 / s}vh` };
+}
+
 function StageAvatar({ name, avatar, avatarUrl, avatarFrame, size = 'md' }: {
   name: string;
   avatar?: string;
@@ -491,14 +498,17 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [tvContrast, setTvContrast] = useState(tvHighContrast);
   const [stageTheme, setStageTheme] = useState<StageThemePref>(tvTheme);
   // Menu-side phases follow the theme; lyrics/pitch/results stay dark in both.
-  const THEMED_PHASES = ['menu', 'lobby', 'mode-select', 'minigame-pick', 'select', 'battle-vote', 'bracket', 'results', 'awards'];
+  const THEMED_PHASES = ['menu', 'lobby', 'mode-select', 'minigame-pick', 'minigame-lobby', 'select', 'battle-vote', 'bracket', 'results', 'awards'];
   const CHROMELESS_PHASES = ['intro', 'countdown', 'singing', 'results', 'awards', 'trivia', 'uqlive'];
-  useEffect(() => {
-    applyTextScale(tvScale, false);
-    applyHighContrast(tvContrast, false);
-  }, [tvScale, tvContrast]);
   useEffect(() => restoreDeviceDisplay, []);
   const [stage, setStage] = useState<StageState | null>(null);
+  useEffect(() => {
+    // The server-side tvTextScale zooms the whole TV (incl. canvas lyrics) —
+    // skip the device rem-scale then so the two don't compound.
+    const serverScale = stage?.settings.tvTextScale ?? 1;
+    applyTextScale(serverScale > 1 ? '100' : tvScale, false);
+    applyHighContrast(tvContrast, false);
+  }, [tvScale, tvContrast, stage?.settings.tvTextScale]);
   const [usdxHiddenKey, setUsdxHiddenKey] = useState<string | null>(null);
   const [engineOverride, setEngineOverride] = useState<Record<string, StageEngine>>({});
   const [engineErr, setEngineErr] = useState('');
@@ -1066,6 +1076,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         }
       }
     };
+    sock.emit('stage:tv-sub');
     sock.on('stage:pitch', onPhonePitch);
 
     const pollLocal = window.setInterval(() => {
@@ -2377,7 +2388,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
   if (!stage) {
     return (
-      <div className={`stage-tv-root stage-loading${resolveTvTheme(stageTheme) === 'light' ? ' stage-light' : ''}`}>
+      <div
+        className={`stage-tv-root stage-loading${resolveTvTheme(stageTheme) === 'light' ? ' stage-light' : ''}`}
+        style={tvZoomStyle()}
+      >
         <span className="spinner" /> Starting UQ Stage…
       </div>
     );
@@ -2431,6 +2445,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         }}
         onExit={() => void api.stagePhase(stage.uqLive?.active ? 'uqlive' : stage.tournament ? 'bracket' : stage.mode === 'minigames' ? 'minigame-pick' : 'select')}
         roomCode={(stage.settings.streamMode ?? 'off') === 'off' ? roomCode : null}
+        textScale={stage.settings.tvTextScale ?? 1}
       />
       </>
     );
@@ -2448,7 +2463,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const streamMode = stage.settings.streamMode ?? 'off';
 
   return (
-    <div className={`stage-tv-root${lightMode ? ' stage-light' : ''}`}>
+    <div className={`stage-tv-root${lightMode ? ' stage-light' : ''}`} style={tvZoomStyle(stage.settings.tvTextScale)}>
       <div className="stage-tv-glow" aria-hidden="true" />
       <TonyCaptionBar />
       <audio ref={previewAudioRef} preload="auto" />
@@ -3403,6 +3418,45 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
           </div>
         </main>
       )}
+
+      {/* PRE-GAME LOBBY — everyone taps ready on their phone before the game starts */}
+      {stage.phase === 'minigame-lobby' && stage.minigameLobby && (() => {
+        const lobby = stage.minigameLobby;
+        const g = MG_GAMES.find(x => x.kind === lobby.kind) ?? MG_GAMES[0];
+        const roster = stage.players.filter(p => p.role !== 'audience' || lobby.ready[p.id]);
+        const readyCount = roster.filter(p => lobby.ready[p.id]).length;
+        return (
+          <div className="stage-mgpick-dim">
+            <div className="stage-mgpick-pop" onClick={e => e.stopPropagation()}>
+              <div className="stage-mgpreview" style={{ '--mcol': g.col } as React.CSSProperties}>
+                <div className="stage-mgpreview-ic">{g.emoji}</div>
+                <div className="stage-eyebrow">GET READY TO PLAY</div>
+                <h2 className="stage-mgpreview-title">{g.name}</h2>
+                <div className="stage-mgpreview-how">
+                  {g.howto.map(h => <div key={h}><i className="bi bi-check2" /> {h}</div>)}
+                </div>
+                <div className="stage-mg-lobby-seats">
+                  {roster.map(p => (
+                    <span key={p.id} className={`stage-mg-lobby-seat${lobby.ready[p.id] ? ' in' : ''}`}>
+                      {lobby.ready[p.id] ? <i className="bi bi-check-circle-fill" /> : <i className="bi bi-hourglass-split" />}
+                      {p.name}
+                    </span>
+                  ))}
+                </div>
+                <p className="stage-mg-lobby-count">{readyCount} of {roster.length} players ready — tap READY on your phone!</p>
+                <div className="stage-mgpreview-foot">
+                  <button type="button" className="stage-big-btn" onClick={() => { playConfirmClick(); void api.stageMiniGameBegin(); }}>
+                    <i className="bi bi-play-fill" /> Start {g.name}{readyCount < roster.length ? ' anyway' : '!'}
+                  </button>
+                  <button type="button" className="stage-hdr-btn lg" onClick={() => { playUiTick('back'); void api.stageMiniGameSelect(null); }}>
+                    <i className="bi bi-arrow-left" /> Pick another
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* MUSIC TRIVIA BLITZ TV SHOWDOWN (Audio, True/False, Album Art, Silent Music Video, Spotle Artist Clues, Year) */}
       {stage.phase === 'trivia' && stage.trivia && (() => {

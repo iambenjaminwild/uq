@@ -106,7 +106,8 @@ export const DEFAULT_STAGE_SETTINGS: StageSettings = {
   maxPlayers: 8,
   streamMode: 'off',
   safeMode: false,
-  cheerEnabled: true
+  cheerEnabled: true,
+  tvTextScale: 1
 };
 
 export const SURPRISE_DURATIONS: Record<StageSurpriseKind, number> = {

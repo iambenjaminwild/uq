@@ -5499,17 +5499,18 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .stage-pitch-guide strong.on-pitch { color: #38d9a9; }
 
 .stage-phone-subtabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 10px;
+  display: flex;
+  margin: 0 -16px 10px;
+  border-bottom: 1px solid var(--border);
 }
 .stage-subtab {
-  padding: 9px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--fg);
+  flex: 1;
+  padding: 7px 6px 9px;
+  border: none;
+  border-bottom: 2.5px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--muted, var(--fg));
   font-weight: 700;
   font-size: 0.8125rem;
   cursor: pointer;
@@ -5517,11 +5518,12 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   align-items: center;
   justify-content: center;
   gap: 6px;
+  margin-bottom: -1px;
 }
 .stage-subtab.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: none;
+  border-bottom-color: var(--accent);
+  color: var(--fg);
 }
 .stage-queue-num {
   width: 26px;
@@ -7373,6 +7375,11 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   border: 1px solid rgba(250, 204, 21, 0.45);
   color: #fde047;
   vertical-align: middle;
+}
+/* HUD: the record pill sits on its own row under the artist — own line, self-sized, ellipsized */
+.stage-sing-song > .grow > .stage-record-pill {
+  display: flex; width: fit-content; max-width: 100%;
+  margin: 4px 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .stage-record-callout {
   display: inline-flex;
@@ -11187,10 +11194,37 @@ html.a11y-contrast .stage-mo-label span {
 .uq-update-pill {
   position: fixed; left: 14px; bottom: 14px; z-index: 400;
   display: flex; align-items: center; gap: 9px;
-  padding: 9px 16px; border: 1px solid var(--border-strong, #2a3040); border-radius: 999px;
-  background: var(--surface-2, #161a24); color: var(--text, #e8ecf4);
+  padding: 9px 16px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--bg2); color: var(--text);
   font: inherit; font-size: 13px; cursor: pointer;
   box-shadow: 0 8px 24px rgba(0,0,0,.45);
 }
+[data-theme="light"] .uq-update-pill { box-shadow: 0 6px 18px rgba(30,20,60,.22); }
+[data-theme="light"] .uq-update-pill.error { color: #c81e3a; }
+
+/* mini-game pre-lobby ready check (phone + TV) */
+.stage-mg-lobby-card {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 18px 14px; border-radius: 16px; text-align: center;
+  background: linear-gradient(160deg, rgba(139,92,246,.14), rgba(236,72,153,.10));
+  border: 1.5px solid rgba(139,92,246,.4);
+}
+.stage-mg-lobby-card strong { font-size: 1.2rem; }
+.stage-mg-lobby-emoji { font-size: 2.2rem; }
+.stage-mg-lobby-roster, .stage-mg-lobby-seats {
+  display: flex; flex-wrap: wrap; gap: 7px; justify-content: center; margin: 10px 0;
+}
+.stage-mg-lobby-seat {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: 999px; font-size: .85rem; font-weight: 700;
+  border: 1.5px solid rgba(148,163,184,.4); color: rgba(148,163,184,.95);
+  background: rgba(148,163,184,.08);
+}
+.stage-mg-lobby-seat .bi-hourglass-split { opacity: .7; }
+.stage-mg-lobby-seat.in {
+  border-color: rgba(74,222,128,.6); color: #4ade80; background: rgba(74,222,128,.12);
+}
+.stage-mg-lobby-count { text-align: center; font-size: .95rem; color: rgba(255,255,255,.85); font-weight: 600; }
+.stage-big-btn.ready { background: linear-gradient(135deg, #22c55e, #16a34a) !important; }
 .uq-update-pill:hover { border-color: var(--accent, #7aa2ff); }
 .uq-update-pill.error { border-color: #ff5a6e; color: #ff8f9f; }

@@ -123,6 +123,22 @@ export interface StudioProject {
   updatedAt: number;
 }
 
+export interface SongFileEntry {
+  name: string;
+  size: number;
+  mtimeMs: number;
+  kind: 'audio' | 'video' | 'image' | 'chart' | 'other';
+}
+
+export interface LyricFinding {
+  kind: 'missing-line' | 'text-mismatch' | 'off-time' | 'unmatched-phrase' | 'low-confidence';
+  sec: number;
+  phraseIdx?: number;
+  text: string;
+  detail?: string;
+  refText?: string;
+}
+
 export interface QueueItem {
   songId: string;
   addedBy: string;
@@ -361,7 +377,7 @@ export interface EditableSongChart {
   rawTxt: string;
 }
 
-export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards' | 'uqlive';
+export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'minigame-lobby' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards' | 'uqlive';
 /** Vocal track mix while singing — instrumental/guide are mid/side vocal-reduce until stems land. */
 export type StageTrackMode = 'original' | 'instrumental' | 'guide';
 export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames' | 'uqlive' | 'practice';
@@ -547,6 +563,8 @@ export interface StageSettings {
   safeMode?: boolean;
   /** Shake-to-cheer — motion/clap cheers feed the crowd energy meter */
   cheerEnabled?: boolean;
+  /** Whole-TV UI scale for big rooms (1 / 1.15 / 1.3) */
+  tvTextScale?: number;
 }
 
 export interface StageModeVote {
@@ -770,6 +788,7 @@ export interface StageState {
   battleVote: StageBattleVote | null;
   tournament: StageTournament | null;
   activeMiniGame?: StageMiniGameKind | null;
+  minigameLobby?: { kind: StageMiniGameKind; ready: Record<string, true> } | null;
   trivia?: StageTriviaState | null;
   awards?: StageAwardsState | null;
   medley?: StageMedleyState | null;
@@ -1259,6 +1278,46 @@ export const api = {
     req<{ ok: boolean; id: string }>('PUT', `/api/studio/projects/${encodeURIComponent(id)}`, data),
   deleteStudioProject: (id: string) =>
     req('DELETE', `/api/studio/projects/${encodeURIComponent(id)}`),
+  studioProjectExportUrl: (id: string) =>
+    `/api/studio/projects/${encodeURIComponent(id)}/export`,
+  importStudioProject: async (file: File): Promise<{ ok: boolean; id: string; songId: string | null }> => {
+    const headers: Record<string, string> = { 'content-type': 'application/octet-stream' };
+    const pin = localStorage.getItem('uq-host-pin');
+    if (pin) headers['x-uq-pin'] = pin;
+    const player = playerId();
+    if (player) headers['x-uq-player'] = player;
+    const res = await fetch('/api/studio/projects/import', { method: 'POST', headers, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 403 && (data as { error?: string }).error === 'host-pin') {
+        window.dispatchEvent(new CustomEvent('uq-need-pin'));
+      }
+      throw new Error((data as { error?: string; message?: string }).message || (data as { error?: string }).error || `Import failed (${res.status})`);
+    }
+    return data as { ok: boolean; id: string; songId: string | null };
+  },
+  songFiles: (id: string) =>
+    req<{ dir: string; files: SongFileEntry[]; tags: Record<string, string | null> }>('GET', `/api/library/${encodeURIComponent(id)}/files`),
+  songFileUpload: async (id: string, file: File): Promise<{ ok: boolean; file: string; kind: string }> => {
+    const headers: Record<string, string> = { 'content-type': 'application/octet-stream' };
+    const pin = localStorage.getItem('uq-host-pin');
+    if (pin) headers['x-uq-pin'] = pin;
+    const player = playerId();
+    if (player) headers['x-uq-player'] = player;
+    const res = await fetch(`/api/library/${encodeURIComponent(id)}/files?name=${encodeURIComponent(file.name)}`, { method: 'POST', headers, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 403 && (data as { error?: string }).error === 'host-pin') window.dispatchEvent(new CustomEvent('uq-need-pin'));
+      throw new Error((data as { error?: string; message?: string }).message || (data as { error?: string }).error || `Upload failed (${res.status})`);
+    }
+    return data as { ok: boolean; file: string; kind: string };
+  },
+  songFileTag: (id: string, file: string, tag: 'COVER' | 'BACKGROUND' | 'VIDEO' | 'MP3') =>
+    req('POST', `/api/library/${encodeURIComponent(id)}/files/tag`, { file, tag }),
+  songFileDelete: (id: string, name: string) =>
+    req('DELETE', `/api/library/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`),
+  lyricCheck: (data: { songId?: string | null; meta?: Record<string, string>; phrases: unknown[]; bpm: number; gapMs: number; durationS?: number }) =>
+    req<{ source: string; reason?: string; findings: LyricFinding[] }>('POST', '/api/studio/lyric-check', data),
   party: () => req<PartyState>('GET', '/api/party'),
   setName: (voterId: string, name: string) => req('POST', '/api/party/name', { voterId, name }),
   vote: (voterId: string, name: string, songId: string) =>
@@ -1458,6 +1517,9 @@ export const api = {
     req<StageState>('POST', '/api/stage/tournament/resume', {}),
   stageMiniGameSelect: (kind: StageMiniGameKind | null, count = 5, seconds = 14) =>
     req<StageState>('POST', '/api/stage/minigame/select', { kind, count, seconds }),
+  stageMiniGameReady: (playerId: string, ready: boolean) =>
+    req<StageState>('POST', '/api/stage/minigame/ready', { playerId, ready }),
+  stageMiniGameBegin: () => req<StageState>('POST', '/api/stage/minigame/begin', {}),
   stageMedleyNext: (entries: StageResultEntry[]) =>
     req<{ done: boolean; state: StageState }>('POST', '/api/stage/medley/next', { entries }),
   stageFinishLyricStart: (songIds?: string[], count?: number) =>
