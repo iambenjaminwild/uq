@@ -43,7 +43,7 @@ import {
   type MicCaptureHandle,
 } from './stagePitch';
 import { AVATARS, AvMedia, COLORS, REACTIONS, SMART_PLAYLISTS } from './stagePhoneBits';
-import type { PhoneCtx } from './StageScreens';
+import { EndSessionButton, SeatRow, type PhoneCtx } from './StageScreens';
 
 const StageScreens = lazy(() => import('./StageScreens'));
 
@@ -72,9 +72,14 @@ function resizeAvatarFile(file: File, cb: (dataUrl: string) => void) {
   reader.readAsDataURL(file);
 }
 
-export function StagePhone({ songs, onClose, onShareLink }: {
+export function StagePhone({ songs, onClose, themePref, onThemePref, headerActions, onShareLink }: {
   songs: Song[];
   onClose: () => void;
+  /** host-app theme control, shown inside the settings sheet (uq-play) */
+  themePref?: 'auto' | 'light' | 'dark';
+  onThemePref?: (p: 'auto' | 'light' | 'dark') => void;
+  /** host-app extra header button, rendered for the VIP only (uq-play share) */
+  headerActions?: React.ReactNode;
   /** host-provided: upload the night-recap PNG and return a shareable link;
    *  when present the recap modal gains a "Copy link" button (uq-play) */
   onShareLink?: (blob: Blob) => Promise<string | null>;
@@ -115,6 +120,8 @@ export function StagePhone({ songs, onClose, onShareLink }: {
   }>({ songs: new Set(), totals: new Map(), entries: [] });
   const [shareCard, setShareCard] = useState<{ url: string; blob: Blob } | null>(null);
   const [modeOpts, setModeOpts] = useState<ModeOptionsTab | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showPlayers, setShowPlayers] = useState(false);
   const [phoneSurprise, setPhoneSurprise] = useState<{ kind: StageTwistKind; endsAt: number } | null>(null);
   // Post-join setup wizard (avatar → mic → ready) + stage-closed kick
   const [setupStep, setSetupStep] = useState<'avatar' | 'mic' | null>(null);
@@ -1247,21 +1254,17 @@ export function StagePhone({ songs, onClose, onShareLink }: {
         <div className="stage-tv-brand">
           <strong>STAGE CONTROLLER</strong>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div className="stage-phone-head-actions">
           {stage && joined && <span className="stage-chip active">{code || stage.code}</span>}
-          {stage && joined && (
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setModeOpts(stage.mode === 'battle' ? 'battle' : 'singing')}
-              aria-label="Mode options"
-              title="Mode options"
-            >
-              <i className="bi bi-gear-fill" />
-            </button>
-          )}
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Back to UltraQueue">
-            <i className="bi bi-x-lg" />
+          {isVip && headerActions}
+          <button
+            type="button"
+            className="stage-head-btn"
+            onClick={() => setShowSettings(true)}
+            aria-label="Settings"
+            title="Settings"
+          >
+            <i className="bi bi-gear-fill" />
           </button>
         </div>
       </header>
@@ -1796,6 +1799,122 @@ export function StagePhone({ songs, onClose, onShareLink }: {
                 </div>
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {showSettings && (
+        <div className={`stage-sheet-backdrop${sheetClosing ? ' closing' : ''}`} onClick={() => closeSheet(() => setShowSettings(false))}>
+          <div className={`stage-sheet${sheetClosing ? ' closing' : ''}`} onClick={e => e.stopPropagation()} {...sheetSwipe(() => closeSheet(() => setShowSettings(false)))}>
+            <div className="stage-sheet-grabber" />
+            <div className="stage-sheet-head">
+              <h4><i className="bi bi-gear-fill" /> Settings</h4>
+              <button type="button" className="icon-btn" aria-label="Close settings" onClick={() => closeSheet(() => setShowSettings(false))}><i className="bi bi-x-lg" /></button>
+            </div>
+            <div className="stage-settings-rows">
+              {onThemePref && (
+                <div className="stage-settings-row static">
+                  <span className="stage-settings-row-label"><i className="bi bi-circle-half" /> Theme</span>
+                  <div className="stage-format-toggle compact" role="group" aria-label="Theme">
+                    {(['auto', 'light', 'dark'] as const).map(p => (
+                      <button
+                        key={p}
+                        type="button"
+                        className={(themePref ?? 'auto') === p ? 'active' : ''}
+                        onClick={() => onThemePref(p)}
+                      >
+                        {p === 'auto' ? <><i className="bi bi-circle-half" /> Auto</> : p === 'light' ? <><i className="bi bi-sun-fill" /> Light</> : <><i className="bi bi-moon-stars-fill" /> Dark</>}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {joined && me && (
+                <>
+                  <button type="button" className="stage-settings-row" onClick={() => { setShowSettings(false); setShowProfile(true); }}>
+                    <span className="stage-settings-row-label"><i className="bi bi-person-circle" /> My profile</span>
+                    <i className="bi bi-chevron-right" />
+                  </button>
+                  <button type="button" className="stage-settings-row" onClick={() => { setShowSettings(false); setModeOpts(stage?.mode === 'battle' ? 'battle' : 'singing'); }}>
+                    <span className="stage-settings-row-label"><i className="bi bi-sliders" /> Game &amp; mode options</span>
+                    <span className="stage-settings-row-meta">{isVip ? '' : 'View only · VIP edits'}<i className="bi bi-chevron-right" /></span>
+                  </button>
+                  <button type="button" className="stage-settings-row" onClick={() => { setShowSettings(false); setShowPlayers(true); }}>
+                    <span className="stage-settings-row-label"><i className="bi bi-people-fill" /> Room players</span>
+                    <span className="stage-settings-row-meta">{stage?.players.length ?? 0} in room<i className="bi bi-chevron-right" /></span>
+                  </button>
+                </>
+              )}
+              <button type="button" className="stage-settings-row" onClick={() => { setShowSettings(false); onClose(); }}>
+                <span className="stage-settings-row-label"><i className="bi bi-box-arrow-left" /> Leave stage</span>
+                <i className="bi bi-chevron-right" />
+              </button>
+              {isVip && joined && (
+                <div className="stage-settings-row static end">
+                  <EndSessionButton onEnd={() => { void api.stageCloseTv(); setJoined(false); }} />
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showPlayers && stage && (
+        <div className={`stage-sheet-backdrop${sheetClosing ? ' closing' : ''}`} onClick={() => closeSheet(() => setShowPlayers(false))}>
+          <div className={`stage-sheet${sheetClosing ? ' closing' : ''}`} onClick={e => e.stopPropagation()} {...sheetSwipe(() => closeSheet(() => setShowPlayers(false)))}>
+            <div className="stage-sheet-grabber" />
+            <div className="stage-sheet-head">
+              <h4><i className="bi bi-people-fill" /> Room Players</h4>
+              <button type="button" className="icon-btn" aria-label="Close players" onClick={() => closeSheet(() => setShowPlayers(false))}><i className="bi bi-x-lg" /></button>
+            </div>
+            {seatErr && <div className="notice error" style={{ marginBottom: 8 }}>{seatErr}</div>}
+            {(() => {
+              const roster = stage.players.filter(p => p.role !== 'audience');
+              const audience = stage.players.filter(p => p.role === 'audience');
+              const maxP = stage.effectiveMaxPlayers ?? stage.settings.maxPlayers ?? 8;
+              const changeRole = async (pid: string, role: 'player' | 'audience') => {
+                setSeatErr('');
+                try { await api.stagePlayerRole(pid, role); } catch (e) { setSeatErr((e as Error).message); }
+              };
+              return (
+                <>
+                  <p className="muted small" style={{ margin: '0 0 8px' }}>
+                    {roster.length}/{maxP} player seats{audience.length > 0 ? ` · ${audience.length} in audience` : ''}
+                    {isVip ? ' — tap a row to rename, kick, or move seats' : ' — only the VIP (👑) can manage players'}
+                  </p>
+                  <div className="stage-seat-list">
+                    {roster.map(p => (
+                      <SeatRow
+                        key={p.id}
+                        id={p.id}
+                        avatar={p.avatar || '🎤'}
+                        name={p.name}
+                        vip={p.vip}
+                        isSelf={p.id === myId}
+                        readOnly={!isVip}
+                        onRole={role => void changeRole(p.id, role)}
+                        onError={setSeatErr}
+                      />
+                    ))}
+                    {audience.map(a => (
+                      <SeatRow
+                        key={a.id}
+                        id={a.id}
+                        avatar={a.avatar || '👀'}
+                        name={a.name}
+                        vip={a.vip}
+                        aud
+                        isSelf={a.id === myId}
+                        canStepUp={roster.length < maxP}
+                        readOnly={!isVip}
+                        onRole={role => void changeRole(a.id, role)}
+                        onError={setSeatErr}
+                      />
+                    ))}
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}

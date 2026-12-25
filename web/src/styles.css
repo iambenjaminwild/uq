@@ -3998,6 +3998,31 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
   border-bottom: 1px solid var(--border); background: var(--bg2);
 }
+.stage-phone-head-actions { display: flex; align-items: center; gap: 10px; }
+.stage-phone-head .icon-btn,
+.stage-head-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; padding: 0; border-radius: 12px;
+  font-size: 1.15rem; color: var(--text);
+  background: var(--bg3); border: 1px solid var(--border); cursor: pointer;
+  touch-action: manipulation;
+}
+.stage-phone-head .icon-btn:hover,
+.stage-head-btn:hover { background: color-mix(in srgb, var(--accent) 14%, var(--bg3)); color: var(--accent); }
+.stage-settings-rows { display: flex; flex-direction: column; gap: 8px; }
+.stage-settings-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; text-align: left; padding: 13px 14px; border-radius: 14px;
+  background: var(--bg2); border: 1px solid var(--border); color: var(--text);
+  font: inherit; font-weight: 700; cursor: pointer; touch-action: manipulation;
+}
+.stage-settings-row:hover { border-color: var(--accent); }
+.stage-settings-row.static { cursor: default; }
+.stage-settings-row.static:hover { border-color: var(--border); }
+.stage-settings-row-label { display: inline-flex; align-items: center; gap: 10px; }
+.stage-settings-row-label i { color: var(--accent); font-size: 1.05rem; }
+.stage-settings-row-meta { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 600; font-size: 0.8125rem; }
+.stage-settings-row.end { justify-content: center; }
 .stage-phone-body {
   flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
   padding: 18px 16px calc(28px + env(safe-area-inset-bottom, 0px));
