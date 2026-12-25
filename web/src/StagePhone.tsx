@@ -749,7 +749,8 @@ export function StagePhone({ songs, onClose, onShareLink }: {
     const iv = window.setInterval(() => {
       const h = micHandleRef.current;
       if (!h) return;
-      if (h.ctxState() === 'suspended') h.resume();
+      // iOS 17+ can park the ctx in 'interrupted' — resume covers every non-running state
+      if (h.ctxState() !== 'running') h.resume();
       if (h.ctxState() === 'closed' || h.streamEnded()) { void startPhoneMic(true); return; }
       if (lastReadingAtRef.current && performance.now() - lastReadingAtRef.current > 5000) {
         void startPhoneMic(true);
@@ -764,6 +765,30 @@ export function StagePhone({ songs, onClose, onShareLink }: {
       window.clearInterval(iv);
     };
   }, [micStreaming]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Self-heal: the TV flags this phone's mic as lost in stage:live telemetry
+  // (~8Hz) after ~1.5s of silence. If that flag lands while we should be
+  // streaming, revive/restart the capture immediately instead of waiting for
+  // the 5s flatline check — a live socket means we hear about our own drop
+  // almost as soon as the TV does.
+  const micLostHealAtRef = useRef(0);
+  const [micLostNote, setMicLostNote] = useState(false);
+  useEffect(() => {
+    if (!micStreaming || !myId) { setMicLostNote(false); return; }
+    return subscribeLiveTel(() => {
+      const my = getLiveTel()?.scores.find(s => s.playerId === myId);
+      if (my?.micLost) {
+        setMicLostNote(true);
+        const now = performance.now();
+        if (now - micLostHealAtRef.current > 4000) {
+          micLostHealAtRef.current = now;
+          const h = micHandleRef.current;
+          if (!h || h.ctxState() === 'closed' || h.streamEnded()) void startPhoneMic(true);
+          else h.resume();
+        }
+      } else if (my) setMicLostNote(false);
+    });
+  }, [micStreaming, myId, phoneMicDeviceId, micGain, micGate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => stopPhoneMic(), []);
 
@@ -1250,6 +1275,12 @@ export function StagePhone({ songs, onClose, onShareLink }: {
         >
           <i className="bi bi-check-circle-fill" /> Seat saved — you're still in.
         </button>
+      )}
+
+      {micLostNote && micStreaming && (
+        <div className="stage-mic-toast warn" role="alert">
+          <i className="bi bi-mic-mute-fill" /> Mic dropped — reconnecting… keep the app open.
+        </div>
       )}
 
       {/* Hidden file input for photo upload */}
