@@ -4,7 +4,7 @@
 
 import type { UqLiveState } from '../uqlive.js';
 
-export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards' | 'uqlive';
+export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'minigame-lobby' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards' | 'uqlive';
 export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames' | 'uqlive' | 'practice';
 /** Vocal track mix while singing — instrumental/guide are mid/side vocal-reduce until separated stems land. */
 export type StageTrackMode = 'original' | 'instrumental' | 'guide';
@@ -162,6 +162,9 @@ export interface StageSettings {
    *  energy meter. Emoji taps are unaffected; this gates only cheer-flagged
    *  reactions (shake + hold-to-charge clap). */
   cheerEnabled: boolean;
+  /** Whole-TV UI scale (1 = standard, 1.15 = large, 1.3 = huge) for big rooms
+   *  where on-screen text is hard to read from the couch */
+  tvTextScale?: number;
 }
 
 export interface StageModeVote {
@@ -378,6 +381,8 @@ export interface StageState {
   battleVote: StageBattleVote | null;
   tournament: StageTournament | null;
   activeMiniGame: StageMiniGameKind | null;
+  /** Pre-game lobby — everyone confirms ready before the mini-game starts. */
+  minigameLobby: { kind: StageMiniGameKind; ready: Record<string, true> } | null;
   trivia: StageTriviaState | null;
   awards: StageAwardsState | null;
   medley: StageMedleyState | null;

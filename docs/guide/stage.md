@@ -31,13 +31,13 @@ Guests scan the TV's QR code or open `/#play` and enter the room code. The phone
 - **Singing** — singers see their private secret mission and the live wireless mic; the audience gets cheers, **Call It** picks and party twists.
 - **Results** — scores, mission rewards, and the next-song, Sing Again and Party Awards buttons. **Share my score** generates a podium scorecard PNG (rank, points, streak, song + date) that shares straight to photos/apps or downloads as a fallback. While results play, the next queued song's audio and chart preload in the background so the countdown doesn't stall.
 - **Stage closed?** — if the TV closes the Stage, every joined phone is returned to the join screen with a "stage was closed" notice instead of sitting on a dead controller.
-- **Mini-games** — answer trivia, type Spotle guesses with suggestions from your library, and vote.
+- **Mini-games** — picking a game first lands everyone in a **ready lobby**: the TV shows who's in and each player taps *I'm Ready* on their phone before the VIP starts the round — nobody gets dropped into trivia mid-scroll. Then answer trivia, type Spotle guesses with suggestions from your library, and vote.
 
 ---
 
 ## Launching & Main Menu
 
-1. **Open the TV Stage** — On a TV, tablet, or desktop, tap the **TV icon** in the UltraQueue top bar (hidden on phones), open **Settings → UQ Stage → Open in New Window**, or navigate to `http://<your-host>:8484/#stage`. Screen Wake Lock automatically keeps the display awake while singing.
+1. **Open the TV Stage** — On a TV, tablet, or desktop, tap the **TV icon** in the UltraQueue top bar (hidden on phones), open **Settings → UQ Stage → Open in New Window**, or navigate to `http://<your-host>:8484/#stage`. Screen Wake Lock automatically keeps the display awake while singing. Text too small on a big screen? Mode Options → **TV Display** scales the whole TV UI (Large +15 %, Huge +30 %), lyrics included.
 2. **Choose Play Style**:
    - **Sing Now** — Full UQ Stage party experience with phones joining via QR code / room code for wireless mics, song browsing, UQ Queue access, voting, and audience twists.
    - **Manual Mode** — Plugged-in USB microphones only, no phones required! Opens a confirm-setup screen starting with **one singer** — tap **Add another singer** to grow up to **4 USB mic slots** (or remove extras). If no USB mic is plugged in a **"No USB microphone detected"** notice shows, and plugging one in hot-detects it instantly. Then jumps straight into Mode & Song Select.

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, mediaUrl } from './api';
-import type { ChartPart, ChartPhrase, EditableSongChart, Song, VideoCandidate } from './api';
+import type { ChartNote, ChartPart, ChartPhrase, EditableSongChart, LyricFinding, Song, VideoCandidate } from './api';
 import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbFor, censorWindowsSec, inCensorWindow } from './chartUtils';
 import { startMicCapture, type MicCaptureHandle } from './stagePitch';
 import {
@@ -133,6 +133,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [notice, setNotice] = useState('');
   const [smartBusy, setSmartBusy] = useState('');
   const [publishing, setPublishing] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [publishSongs, setPublishSongs] = useState<Song[] | null>(null);
+  const [publishQuery, setPublishQuery] = useState('');
   const [openMenu, setOpenMenu] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -159,6 +162,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     return next;
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [lyricCheck, setLyricCheck] = useState<'loading' | { source: string; reason?: string; findings: LyricFinding[] } | null>(null);
   const lastClickBeatRef = useRef(-1);
   const sizeRef = useRef({ w: 0, h: 0 });
   const [frame, setFrame] = useState(0);
@@ -175,6 +179,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           if (!alive) return;
           setProject({ id, name: p.name, songId: p.songId });
           setEffSongId(p.songId ?? undefined);
+          setSong(null);
           setChart({
             meta: {
               artist: p.meta['ARTIST'] ?? '', title: p.meta['TITLE'] ?? '',
@@ -557,23 +562,49 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [selRefs, phrases, commit]);
 
   // ---- publish / import / export ---------------------------------------
-  const publish = async () => {
-    if (!chart || !effSongId) return;
+  const publishToSong = async (targetId: string) => {
+    if (!chart) return;
+    if (!phrases.some(p => p.notes.length)) {
+      setErr('Nothing to publish — the draft has no notes yet. Publishing an empty chart would wipe the target song\'s lyrics.');
+      return;
+    }
     setPublishing(true);
     setErr('');
     try {
-      await api.saveSongChart(effSongId, {
+      await api.saveSongChart(targetId, {
         meta: chart.meta, bpm, gapMs,
         duet: chart.duet, duetP1: chart.duetP1, duetP2: chart.duetP2,
         phrases,
       });
-      if (effSongId) localStorage.removeItem(draftKey(effSongId));
+      localStorage.removeItem(draftKey(targetId));
+      // Link the project to the song it now feeds, so future edits publish in one click.
+      if (project && project.songId !== targetId) {
+        setProject({ ...project, songId: targetId });
+        void api.saveStudioProject(project.id, { songId: targetId });
+      }
+      setEffSongId(targetId);
+      const s = await api.song(targetId).catch(() => null);
+      if (s) setSong(s);
       setDirty(false);
-      setNotice('Published — chart saved and marked reviewed');
+      setNotice(`Published to “${s ? `${s.artist} — ${s.title}` : targetId}” — the library chart was updated.`);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
       setPublishing(false);
+    }
+  };
+
+  const publish = async () => {
+    if (!chart) return;
+    if (!effSongId) { openPublishPicker(); return; }
+    await publishToSong(effSongId);
+  };
+
+  const openPublishPicker = () => {
+    setPublishOpen(true);
+    setPublishQuery('');
+    if (!publishSongs) {
+      api.library().then(r => setPublishSongs(r.songs)).catch(e => setErr((e as Error).message));
     }
   };
 
@@ -1314,6 +1345,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         </div>
         {notice && <span className="studio-notice">{notice}</span>}
         {dirty && !notice && <span className="studio-dirty">unsaved changes</span>}
+        {!effSongId && !notice && <span className="muted small" title="Draft project — autosaves here; nothing is in your song library until you Publish">draft — not in library</span>}
         <div className="studio-head-actions">
           <label className="btn small ghost studio-import">
             <i className="bi bi-box-arrow-in-down" /> Import TXT
@@ -1324,10 +1356,12 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               onChange={e => { const f = e.target.files?.[0]; if (f) loadMediaFile(f); e.target.value = ''; }} />
           </label>
           <button type="button" className="btn small ghost" onClick={exportTxt}><i className="bi bi-box-arrow-up" /> Export TXT</button>
-          <button type="button" className="btn small primary" disabled={publishing || !dirty || !effSongId}
-            title={effSongId ? 'Write the chart back to the library song' : 'Link a library song to publish'}
+          <button type="button" className="btn small primary" disabled={publishing || !chart || (!!effSongId && !dirty)}
+            title={effSongId
+              ? `Save the chart into “${song ? `${song.artist} — ${song.title}` : effSongId}” in your song library`
+              : 'Send this chart to a song in your library — pick which one'}
             onClick={() => void publish()}>
-            {publishing ? <span className="spinner" /> : <i className="bi bi-cloud-arrow-up" />} Publish
+            {publishing ? <span className="spinner" /> : <i className="bi bi-cloud-arrow-up" />} {effSongId ? 'Publish' : 'Publish to library…'}
           </button>
           <button type="button" className="icon-btn" title="Studio settings" onClick={() => setSettingsOpen(true)}>
             <i className="bi bi-gear" />
@@ -1350,7 +1384,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Export TXT', icon: 'bi-box-arrow-up', onClick: exportTxt },
           { sep: true },
           { label: 'Save as project…', icon: 'bi-folder-plus', disabled: !flat.length, onClick: () => void saveAsProject() },
-          { label: 'Publish to library', icon: 'bi-cloud-arrow-up', hint: 'Ctrl+S', disabled: !dirty || !effSongId, onClick: () => void publish() },
+          { label: 'Publish to library', icon: 'bi-cloud-arrow-up', hint: 'Ctrl+S', disabled: !chart || (!!effSongId && !dirty), onClick: () => void publish() },
+          { label: 'Publish to a different song…', icon: 'bi-arrow-left-right', disabled: !chart, onClick: openPublishPicker },
           { sep: true },
           { label: 'Close', icon: 'bi-x-lg', hint: 'Esc', onClick: onClose },
         ]} />
@@ -1528,6 +1563,18 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           <button type="button" className={`btn small ${cfg.bin ? 'primary' : ''}`} onClick={() => setCfgP({ bin: !cfg.bin })} title="Media bin — project assets and imported files">
             <i className="bi bi-collection" />
           </button>
+          <button type="button" className={`btn small ${cfg.insp ? 'primary' : ''}`} onClick={() => setCfgP({ insp: !cfg.insp })} title="Inspector — selected note & asset properties">
+            <i className="bi bi-layout-sidebar-inset-reverse" />
+          </button>
+          <button type="button" className="icon-btn" title="Check lyrics — flag missing, mistimed or inaccurate lines vs reference lyrics"
+            onClick={() => {
+              setLyricCheck('loading');
+              api.lyricCheck({ songId: effSongId, meta: chart?.meta, phrases, bpm, gapMs, durationS: dur })
+                .then(setLyricCheck)
+                .catch(e => { setLyricCheck(null); setNotice(`Lyric check failed: ${(e as Error).message}`); });
+            }}>
+            <i className="bi bi-card-checklist" />
+          </button>
           <button type="button" className="icon-btn" disabled={!song || !effSongId} title="Music video — find & link a YouTube video" onClick={() => setVideoOpen(true)}>
             <i className="bi bi-film" />
           </button>
@@ -1548,19 +1595,31 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
       <div className="studio-work">
         {cfg.bin && (
-          <StudioBin
-            song={song} bpm={bpm} noteCount={flat.length} dur={dur}
-            videoSrc={videoSrc} videoGapS={chart?.videoGapS}
-            dropMedia={dropMedia} busy={!!smartBusy}
-            audioSource={cfg.audioSource ?? 'auto'}
-            onSetAudioSource={s => setCfgP({ audioSource: s })}
-            onReplaceAudio={() => audioUploadRef.current?.click()}
-            onAudioFromVideo={doAudioFromVideo}
-            onShowVideo={() => setCfgP({ preview: 'video' })}
-            onAttachVideo={() => setVideoOpen(true)}
-            onImportMedia={() => mediaInputRef.current?.click()}
-            onClearDrop={clearDropMedia}
-            onClose={() => setCfgP({ bin: false })} />
+          <>
+            <StudioBin
+              width={cfg.binW ?? 230}
+              song={song} bpm={bpm} noteCount={flat.length} dur={dur}
+              videoSrc={videoSrc} videoGapS={chart?.videoGapS}
+              dropMedia={dropMedia} busy={!!smartBusy}
+              audioSource={cfg.audioSource ?? 'auto'}
+              onSetAudioSource={s => setCfgP({ audioSource: s })}
+              onReplaceAudio={() => audioUploadRef.current?.click()}
+              onAudioFromVideo={doAudioFromVideo}
+              onShowVideo={() => setCfgP({ preview: 'video' })}
+              onAttachVideo={() => setVideoOpen(true)}
+              onImportMedia={() => mediaInputRef.current?.click()}
+              onClearDrop={clearDropMedia}
+              onClose={() => setCfgP({ bin: false })} />
+            <div className="studio-grip-v" role="separator" aria-orientation="vertical" title="Drag to resize media bin"
+              onPointerDown={e => {
+                e.preventDefault();
+                const x0 = e.clientX, w0 = cfg.binW ?? 230;
+                const mv = (ev: PointerEvent) => setCfgP({ binW: Math.max(160, Math.min(520, w0 + ev.clientX - x0)) });
+                const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+                window.addEventListener('pointermove', mv);
+                window.addEventListener('pointerup', up);
+              }} />
+          </>
         )}
         <div className="studio-center">
           {(cfg.preview !== 'off' || videoSrc) && (
@@ -1655,6 +1714,35 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             />
           )}
         </div>
+        {cfg.insp && (
+          <>
+            <div className="studio-grip-v" role="separator" aria-orientation="vertical" title="Drag to resize inspector"
+              onPointerDown={e => {
+                e.preventDefault();
+                const x0 = e.clientX, w0 = cfg.inspW ?? 260;
+                const mv = (ev: PointerEvent) => setCfgP({ inspW: Math.max(180, Math.min(560, w0 - (ev.clientX - x0))) });
+                const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+                window.addEventListener('pointermove', mv);
+                window.addEventListener('pointerup', up);
+              }} />
+            <StudioInspector
+              width={cfg.inspW ?? 260}
+              song={song} chart={chart} phrases={phrases} selRefs={selRefs}
+              bpm={bpm} gapMs={gapMs} dur={dur} keyInfo={keyInfo} lowConf={LOW_CONF}
+              onPatch={fn => {
+                const next = clonePhrases(phrases);
+                let touched = false;
+                for (const r of selRefs) {
+                  const n = next[r.phrase]?.notes[r.note];
+                  if (n) { fn(n); touched = true; }
+                }
+                if (touched) commit(next);
+              }}
+              nudgeSel={nudgeSel} shiftSel={shiftSel} doQuantize={doQuantize}
+              doMerge={doMerge} doSplit={doSplit} doDelete={doDelete}
+              onClose={() => setCfgP({ insp: false })} />
+          </>
+        )}
       </div>
 
       <footer className="studio-foot">
@@ -1671,6 +1759,98 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         <VideoModal song={song} videoGapS={chart?.videoGapS} onClose={() => setVideoOpen(false)}
           onSaved={s => { if (s) setSong(s); }}
           onNotice={setNotice} />
+      )}
+
+      {lyricCheck && (
+        <div className="modal-backdrop" onClick={() => setLyricCheck(null)}>
+          <div className="modal studio-lcheck" onClick={e => e.stopPropagation()}>
+            <h3><i className="bi bi-card-checklist" /> Lyric check</h3>
+            {lyricCheck === 'loading' ? (
+              <p className="muted">Comparing against synced reference lyrics…</p>
+            ) : (
+              <>
+                {lyricCheck.source !== 'none'
+                  ? <p className="muted small">Reference: {lyricCheck.source} · {lyricCheck.findings.length} finding{lyricCheck.findings.length === 1 ? '' : 's'}</p>
+                  : <p className="muted small">No synced reference lyrics ({lyricCheck.reason || 'not found'}) — showing confidence flags only.</p>}
+                {!lyricCheck.findings.length && (
+                  <p className="studio-lcheck-ok"><i className="bi bi-check-circle" /> Nothing flagged — lines look complete and on-time.</p>
+                )}
+                <div className="studio-lcheck-list">
+                  {lyricCheck.findings.map((f, i) => (
+                    <div key={i} className={`studio-lcheck-row ${f.kind}`}>
+                      <i className={`bi ${f.kind === 'missing-line' ? 'bi-plus-circle' : f.kind === 'text-mismatch' ? 'bi-arrow-left-right' : f.kind === 'off-time' ? 'bi-clock-history' : f.kind === 'unmatched-phrase' ? 'bi-question-circle' : 'bi-exclamation-triangle'}`} />
+                      <button type="button" className="mono studio-lyr-time" title="Seek here" onClick={() => seek(f.sec)}>
+                        {fmtSec(f.sec)}
+                      </button>
+                      <div className="studio-lcheck-body">
+                        <span className="studio-lcheck-kind">
+                          {f.kind === 'missing-line' ? 'Missing line' : f.kind === 'text-mismatch' ? 'Text differs' : f.kind === 'off-time' ? 'Off-time' : f.kind === 'unmatched-phrase' ? 'No reference match' : 'Low confidence'}
+                        </span>
+                        <span className="studio-lcheck-text">{f.text}</span>
+                        {f.refText && <span className="studio-lcheck-ref">↳ reference: {f.refText}</span>}
+                        {f.detail && <span className="muted small">{f.detail}</span>}
+                      </div>
+                      <div className="studio-lcheck-ops">
+                        {f.phraseIdx != null && phrases[f.phraseIdx] && (
+                          <button type="button" className="studio-bin-mini" title="Select this line in the editor"
+                            onClick={() => {
+                              const ph = phrases[f.phraseIdx!];
+                              setSel(new Set(ph.notes.map((_, ni) => `${f.phraseIdx}:${ni}`)));
+                              seek(f.sec);
+                              setLyricCheck(null);
+                            }}>Select</button>
+                        )}
+                        {f.kind === 'text-mismatch' && f.refText && f.phraseIdx != null && (
+                          <button type="button" className="studio-bin-mini" title="Replace this line's text with the reference words (timing kept)"
+                            onClick={() => {
+                              const next = clonePhrases(phrases);
+                              next[f.phraseIdx!].notes = redistributeLineText(next[f.phraseIdx!].notes, f.refText!);
+                              commit(next);
+                              setLyricCheck(null);
+                              setNotice('Line text replaced from reference');
+                            }}>Use reference</button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="modal-actions">
+                  <button type="button" className="btn primary" onClick={() => setLyricCheck(null)}>Done</button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {publishOpen && (
+        <div className="modal-backdrop" onClick={() => setPublishOpen(false)}>
+          <div className="modal" onClick={e => e.stopPropagation()}>
+            <h3><i className="bi bi-cloud-arrow-up" /> Publish to library</h3>
+            <p className="muted small">
+              {effSongId
+                ? 'This project feeds a library song already — pick a different song to overwrite its chart instead.'
+                : 'This chart is a draft — autosaved to the project, not in your library yet. Pick the song whose chart it should become.'}
+            </p>
+            <input autoFocus type="search" placeholder="Filter songs…" value={publishQuery}
+              onChange={e => setPublishQuery(e.target.value)} />
+            <div className="studio-pl-list" style={{ maxHeight: '46vh', overflow: 'auto' }}>
+              {!publishSongs && <p className="muted small">Loading library…</p>}
+              {publishSongs?.filter(s => {
+                const q = publishQuery.trim().toLowerCase();
+                return !q || `${s.artist} ${s.title}`.toLowerCase().includes(q);
+              }).slice(0, 80).map(s => (
+                <button key={s.id} type="button" className="studio-song-hit" disabled={publishing}
+                  onClick={() => { setPublishOpen(false); void publishToSong(s.id); }}>
+                  <strong>{s.artist} — {s.title}</strong>
+                  <span className="muted small">{s.hasAudio ? '' : 'no audio · '}{s.video ? 'video · ' : ''}{s.cover ? 'cover' : 'no cover'}</span>
+                </button>
+              ))}
+              {publishSongs && !publishSongs.length && <p className="muted small">Library is empty — add a song first, then publish its chart here.</p>}
+            </div>
+            <p className="muted small">New song? Import its files on the dashboard first — publishing updates charts on songs that already exist.</p>
+          </div>
+        </div>
       )}
 
       {settingsOpen && (
@@ -2251,9 +2431,10 @@ function VideoModal({ song, videoGapS, onClose, onSaved, onNotice }: {
 
 /** Media bin — DaVinci-style project assets panel: the song's media files,
  *  imported local clips, and quick actions. */
-function StudioBin({ song, bpm, noteCount, dur, videoSrc, videoGapS, dropMedia, busy,
+function StudioBin({ width, song, bpm, noteCount, dur, videoSrc, videoGapS, dropMedia, busy,
   audioSource, onSetAudioSource, onReplaceAudio, onAudioFromVideo,
   onShowVideo, onAttachVideo, onImportMedia, onClearDrop, onClose }: {
+  width: number;
   song: Song | null; bpm: number; noteCount: number; dur: number;
   videoSrc: string | undefined; videoGapS: number | undefined;
   dropMedia: { url: string; kind: 'audio' | 'video'; name: string } | null;
@@ -2273,7 +2454,7 @@ function StudioBin({ song, bpm, noteCount, dur, videoSrc, videoGapS, dropMedia, 
     </div>
   );
   return (
-    <aside className="studio-bin">
+    <aside className="studio-bin" style={{ flexBasis: width }}>
       <div className="studio-bin-head">
         <strong>Project bin</strong>
         <button type="button" className="icon-btn" onClick={onClose} title="Close media bin" aria-label="Close media bin">
@@ -2328,6 +2509,118 @@ function StudioBin({ song, bpm, noteCount, dur, videoSrc, videoGapS, dropMedia, 
       <button type="button" className="studio-bin-add" onClick={onImportMedia}>
         <i className="bi bi-file-earmark-play" /> Import audio / video…
       </button>
+    </aside>
+  );
+}
+
+/** Right-side inspector — properties of the selected note(s), or a chart
+ *  summary when nothing is selected. Field edits commit straight to the chart. */
+function StudioInspector({ width, song, chart, phrases, selRefs, bpm, gapMs, dur, keyInfo, lowConf,
+  onPatch, nudgeSel, shiftSel, doQuantize, doMerge, doSplit, doDelete, onClose }: {
+  width: number;
+  song: Song | null; chart: EditableSongChart | null; phrases: ChartPhrase[];
+  selRefs: NoteRef[]; bpm: number; gapMs: number; dur: number;
+  keyInfo: { label: string } | null; lowConf: number;
+  onPatch: (fn: (n: ChartNote) => void) => void;
+  nudgeSel: (ms: number) => void; shiftSel: (semis: number) => void;
+  doQuantize: () => void; doMerge: () => void; doSplit: () => void; doDelete: () => void;
+  onClose: () => void;
+}) {
+  const first = selRefs[0] ? phrases[selRefs[0].phrase]?.notes[selRefs[0].note] : null;
+  const spb = spbFor(bpm);
+  const field = (label: string, node: React.ReactNode) => (
+    <label className="studio-insp-field">
+      <span>{label}</span>
+      {node}
+    </label>
+  );
+  const commitOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+  };
+  return (
+    <aside className="studio-insp" style={{ flexBasis: width }}>
+      <div className="studio-bin-head">
+        <strong>Inspector</strong>
+        <button type="button" className="icon-btn" onClick={onClose} title="Close inspector" aria-label="Close inspector">
+          <i className="bi bi-x" />
+        </button>
+      </div>
+
+      {!selRefs.length && (
+        <>
+          <div className="studio-bin-sect">Chart</div>
+          <div className="studio-insp-summary">
+            <div className="studio-insp-kv"><span>Song</span><b>{chart?.meta.artist || song?.artist} — {chart?.meta.title || song?.title}</b></div>
+            <div className="studio-insp-kv"><span>Length</span><b>{fmtSec(dur)}</b></div>
+            <div className="studio-insp-kv"><span>Tempo</span><b>{fmtBpm(bpm)} BPM · gap {gapMs}ms</b></div>
+            <div className="studio-insp-kv"><span>Phrases</span><b>{phrases.length}</b></div>
+            <div className="studio-insp-kv"><span>Notes</span><b>{phrases.reduce((a, p) => a + p.notes.length, 0)}</b></div>
+            {keyInfo && <div className="studio-insp-kv"><span>Key</span><b>{keyInfo.label}</b></div>}
+          </div>
+          <div className="studio-bin-empty">Select a note in the roll to edit its properties here.</div>
+        </>
+      )}
+
+      {selRefs.length === 1 && first && (
+        <>
+          <div className="studio-bin-sect">Note · phrase {selRefs[0].phrase + 1} of {phrases.length}</div>
+          {field('Syllable', (
+            <input key={`t${selRefs[0].phrase}:${selRefs[0].note}`} className="studio-insp-input" defaultValue={first.text}
+              onKeyDown={commitOnEnter}
+              onBlur={e => { if (e.target.value !== first.text) onPatch(n => { n.text = e.target.value; }); }} />
+          ))}
+          <div className="studio-insp-2col">
+            {field('Start (s)', (
+              <input key={`s${selRefs[0].phrase}:${selRefs[0].note}`} className="studio-insp-input" type="number" step="0.01" min="0"
+                defaultValue={(beatToSec(first.start, bpm, gapMs)).toFixed(2)}
+                onKeyDown={commitOnEnter}
+                onBlur={e => { const v = Number(e.target.value); if (Number.isFinite(v)) onPatch(n => { n.start = Math.max(0, secToBeat(v, bpm, gapMs)); }); }} />
+            ))}
+            {field('Length (ms)', (
+              <input key={`l${selRefs[0].phrase}:${selRefs[0].note}`} className="studio-insp-input" type="number" step="10" min="20"
+                defaultValue={Math.round(first.duration * spb * 1000)}
+                onKeyDown={commitOnEnter}
+                onBlur={e => { const v = Number(e.target.value); if (Number.isFinite(v)) onPatch(n => { n.duration = Math.max(0.25, v / 1000 / spb); }); }} />
+            ))}
+          </div>
+          {field('Pitch', (
+            <div className="studio-insp-pitch">
+              <strong>{pitchLabel(first.pitch)}</strong>
+              <button type="button" className="studio-bin-mini" onClick={() => shiftSel(-1)} title="Down a semitone">−</button>
+              <button type="button" className="studio-bin-mini" onClick={() => shiftSel(1)} title="Up a semitone">+</button>
+            </div>
+          ))}
+          {field('Note type', (
+            <div className="studio-insp-seg">
+              {([[':', 'Normal'], ['*', 'Golden'], ['F', 'Freestyle']] as const).map(([t, lbl]) => (
+                <button key={t} type="button" className={`studio-bin-mini${first.type === t ? ' on' : ''}`}
+                  onClick={() => onPatch(n => { n.type = t; })}>{lbl}</button>
+              ))}
+            </div>
+          ))}
+          {first.confidence != null && (
+            <div className={`studio-insp-conf${first.confidence < lowConf ? ' low' : ''}`}>
+              Confidence {(first.confidence * 100).toFixed(0)}%{first.confidence < lowConf ? ' — review this note' : ''}
+            </div>
+          )}
+        </>
+      )}
+
+      {selRefs.length > 1 && (
+        <>
+          <div className="studio-bin-sect">{selRefs.length} notes selected</div>
+          <div className="studio-insp-grid">
+            <button type="button" className="studio-bin-add" onClick={() => shiftSel(-1)}><i className="bi bi-arrow-down" /> Semitone −</button>
+            <button type="button" className="studio-bin-add" onClick={() => shiftSel(1)}><i className="bi bi-arrow-up" /> Semitone +</button>
+            <button type="button" className="studio-bin-add" onClick={() => nudgeSel(-10)}><i className="bi bi-arrow-left" /> 10ms earlier</button>
+            <button type="button" className="studio-bin-add" onClick={() => nudgeSel(10)}><i className="bi bi-arrow-right" /> 10ms later</button>
+            {keyInfo && <button type="button" className="studio-bin-add" onClick={doQuantize}><i className="bi bi-magic" /> Quantize to {keyInfo.label}</button>}
+            <button type="button" className="studio-bin-add" onClick={doMerge}><i className="bi bi-union" /> Merge</button>
+            <button type="button" className="studio-bin-add" onClick={doSplit}><i className="bi bi-scissors" /> Split at playhead</button>
+            <button type="button" className="studio-bin-add danger" onClick={doDelete}><i className="bi bi-trash" /> Delete</button>
+          </div>
+        </>
+      )}
     </aside>
   );
 }

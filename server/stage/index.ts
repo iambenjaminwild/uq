@@ -139,6 +139,7 @@ export class StageRoom {
       battleVote: null,
       tournament: null,
       activeMiniGame: null,
+      minigameLobby: null,
       trivia: null,
       awards: null,
       medley: null,
@@ -374,6 +375,9 @@ export class StageRoom {
             ),
           }
         : null,
+      minigameLobby: this.state.minigameLobby
+        ? { kind: this.state.minigameLobby.kind, ready: { ...this.state.minigameLobby.ready } }
+        : null,
       songRecord: this.state.songRecord ? { ...this.state.songRecord } : null,
       effectiveMaxPlayers: this.getEffectiveMaxPlayers(),
     };
@@ -516,6 +520,9 @@ export class StageRoom {
       if (patch.safeMode) for (const p of this.state.players) p.avatarUrl = null; // scrub photo avatars already seated
     }
     if (patch.cheerEnabled !== undefined) this.state.settings.cheerEnabled = !!patch.cheerEnabled;
+    if (typeof patch.tvTextScale === 'number' && Number.isFinite(patch.tvTextScale)) {
+      this.state.settings.tvTextScale = Math.max(1, Math.min(1.5, patch.tvTextScale));
+    }
     if (patch.trackMode === 'original' || patch.trackMode === 'instrumental' || patch.trackMode === 'guide') {
       this.state.settings.trackMode = patch.trackMode;
       // Live-switch mid-song: the resolved mix follows the new default immediately
@@ -769,6 +776,7 @@ export class StageRoom {
     if (difficulty) this.state.difficulty = difficulty;
     if (mode !== 'minigames') {
       this.state.activeMiniGame = null;
+      this.state.minigameLobby = null;
       this.state.trivia = null;
     }
     if (mode === 'duets') this.state.carousel.filter = 'duets';
@@ -794,6 +802,9 @@ export class StageRoom {
     }
     if (phase !== 'battle-vote') {
       this.state.battleVote = null;
+    }
+    if (phase !== 'minigame-lobby') {
+      this.state.minigameLobby = null;
     }
     if (phase !== 'mode-select') {
       this.state.modeVote = null;
@@ -1554,11 +1565,32 @@ export class StageRoom {
     this.state.trivia = null;
     this.state.medley = null;
     this.state.finishLyric = null;
-    if (kind === 'pass-the-mic' || kind === 'blind-bars' || kind === 'finish-lyric') {
-      this.state.phase = 'select';
-    } else if (kind === null) {
+    if (kind) {
+      // Pre-game lobby: every device lands on a ready screen before the game
+      // actually starts — no more instant-start while phones are mid-song-browse.
+      this.state.phase = 'minigame-lobby';
+      this.state.minigameLobby = { kind, ready: {} };
+    } else {
       this.state.phase = 'minigame-pick';
+      this.state.minigameLobby = null;
     }
+    this.emit();
+    return this.snapshot();
+  }
+
+  /** Toggle a player's ready flag in the mini-game lobby. */
+  miniGameReady(playerId: string, on: boolean): StageState {
+    const lobby = this.state.minigameLobby;
+    if (this.state.phase !== 'minigame-lobby' || !lobby) return this.snapshot();
+    if (on) lobby.ready[playerId] = true;
+    else delete lobby.ready[playerId];
+    this.emit();
+    return this.snapshot();
+  }
+
+  /** Leave the lobby for the real game flow — the caller runs the per-kind start. */
+  exitMiniGameLobby(): StageState {
+    this.state.minigameLobby = null;
     this.emit();
     return this.snapshot();
   }
@@ -1571,6 +1603,7 @@ export class StageRoom {
     this.state.active = true;
     this.state.mode = 'minigames';
     this.state.activeMiniGame = 'medley';
+    this.state.minigameLobby = null;
     this.state.trivia = null;
     this.state.medley = {
       songIds: songIds.slice(0, 8),
@@ -1664,6 +1697,7 @@ export class StageRoom {
     this.state.active = true;
     this.state.mode = 'minigames';
     this.state.activeMiniGame = 'finish-lyric';
+    this.state.minigameLobby = null;
     this.state.trivia = null;
     this.state.medley = null;
     this.state.finishLyric = {
@@ -1755,6 +1789,7 @@ export class StageRoom {
     this.state.active = true;
     this.state.mode = 'minigames';
     this.state.activeMiniGame = 'trivia';
+    this.state.minigameLobby = null;
     this.state.phase = 'trivia';
     this.triviaRate.clear();
     this.state.trivia = {

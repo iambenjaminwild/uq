@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, mediaUrl } from './api';
-import type { AudioStatus, BackgroundStatus, Playlist, Song, SongHealthReport, SongHealthRow, SongIssueId, StudioProjectSummary, VideoStatus } from './api';
+import type { AudioStatus, BackgroundStatus, Playlist, Song, SongFileEntry, SongHealthReport, SongHealthRow, SongIssueId, StudioProjectSummary, VideoStatus } from './api';
 import { loadStudioCfg, saveStudioCfg, type StudioLibView } from './studioCfg';
 import { draftKey } from './studioLogic';
 import type { StudioDraft } from './studioLogic';
@@ -27,6 +27,7 @@ export function StudioDashboard({ songs, onClose }: { songs: Song[]; onClose: ()
           {(['projects', 'playlists', 'health', 'media', 'library'] as Tab[]).map(t => (
             <button key={t} type="button" role="tab" aria-selected={tab === t}
               className={`studio-tab ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>
+              <i className={`bi ${t === 'projects' ? 'bi-kanban' : t === 'playlists' ? 'bi-list-music' : t === 'health' ? 'bi-heart-pulse' : t === 'media' ? 'bi-collection-play' : 'bi-vinyl'}`} />
               {t === 'projects' ? 'Projects' : t === 'playlists' ? 'Playlists' : t === 'health' ? 'Health' : t === 'media' ? 'Media' : 'Song Library'}
             </button>
           ))}
@@ -52,6 +53,17 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
   const [customFolders, setCustomFolders] = useState<string[]>([]);
   const [moveFor, setMoveFor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  const importUqsp = async (file: File) => {
+    setBusy(true); setErr('');
+    try {
+      const r = await api.importStudioProject(file);
+      load();
+      location.hash = `#studio/proj/${encodeURIComponent(r.id)}`;
+    } catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
 
   const load = useCallback(() => {
     api.studioProjects().then(r => setProjects(r.projects)).catch(e => setErr((e as Error).message));
@@ -146,6 +158,13 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
         <button type="button" className="btn primary" onClick={() => setCreating(true)}>
           <i className="bi bi-plus-lg" /> New project
         </button>
+        <button type="button" className="btn" disabled={busy}
+          title="Import a .uqsp project bundle — restores the draft and its song media"
+          onClick={() => importInputRef.current?.click()}>
+          <i className="bi bi-box-arrow-in-down" /> Import .uqsp…
+        </button>
+        <input ref={importInputRef} type="file" accept=".uqsp,.zip" hidden
+          onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importUqsp(f); }} />
         <StudioSearch value={q} onChange={setQ} placeholder="Filter projects…" />
         <div className="studio-dash-folders">
           <button type="button" className={`studio-folder ${folder === null ? 'on' : ''}`} onClick={() => setFolder(null)}>
@@ -175,6 +194,10 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
       </div>
       <div className="studio-dash-main">
         {err && <div className="studio-err">{err}</div>}
+        <p className="muted small" style={{ margin: '0 0 8px' }}>
+          Projects are working drafts — they autosave as you edit and never touch your library until you
+          <strong> Publish</strong>, which writes the chart onto a library song.
+        </p>
         <DraftsRow songs={songs} />
         {!projects.length && (
           <div className="studio-empty">
@@ -194,6 +217,10 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
                 {p.songTitle ?? 'no song linked'} · {p.noteCount} notes · {new Date(p.updatedAt).toLocaleDateString()}
               </span>
             </button>
+            <a className="icon-btn" title="Export project bundle (.uqsp — draft, chart and media)"
+              href={api.studioProjectExportUrl(p.id)} download>
+              <i className="bi bi-box-arrow-up" />
+            </a>
             <button type="button" className="icon-btn" title="Rename project" disabled={busy} onClick={() => void rename(p)}>
               <i className="bi bi-pencil" />
             </button>
@@ -878,6 +905,7 @@ function MediaTab({ songs }: { songs: Song[] }) {
   const [err, setErr] = useState('');
   const [note, setNote] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [filesSong, setFilesSong] = useState<Song | null>(null);
 
   const load = useCallback(() => {
     Promise.all([api.libraryAudio(), api.libraryVideos(), api.libraryBackgrounds(), api.libraryHealth()])
@@ -1015,6 +1043,10 @@ function MediaTab({ songs }: { songs: Song[] }) {
                     {busyKey === `b:${s.id}` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-image" />} BG
                   </button>
                 )}
+                <button type="button" className="btn small" title="Browse this song's folder — add images, audio or other assets"
+                  onClick={() => setFilesSong(s)}>
+                  <i className="bi bi-folder2-open" /> Files
+                </button>
                 <button type="button" className="btn small" title="Open in the editor — video/audio tools live there"
                   onClick={() => { location.hash = `#studio/song/${encodeURIComponent(s.id)}`; }}>
                   <i className="bi bi-soundwave" /> Edit
@@ -1048,6 +1080,90 @@ function MediaTab({ songs }: { songs: Song[] }) {
             ))}
           </>
         )}
+        {filesSong && <SongFilesModal song={filesSong} onClose={() => setFilesSong(null)} />}
+      </div>
+    </div>
+  );
+}
+
+/** File-manager view of one song's folder — list assets, upload more,
+ *  point chart tags (#COVER/#VIDEO/etc.) at files, delete strays. */
+function SongFilesModal({ song, onClose }: { song: Song; onClose: () => void }) {
+  const [files, setFiles] = useState<SongFileEntry[]>([]);
+  const [tags, setTags] = useState<Record<string, string | null>>({});
+  const [dir, setDir] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const upRef = useRef<HTMLInputElement | null>(null);
+
+  const load = useCallback(() => {
+    api.songFiles(song.id).then(r => { setFiles(r.files); setTags(r.tags); setDir(r.dir); })
+      .catch(e => setErr((e as Error).message));
+  }, [song.id]);
+  useEffect(load, [load]);
+
+  const act = async (fn: () => Promise<unknown>) => {
+    if (busy) return;
+    setBusy(true); setErr('');
+    try { await fn(); load(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+
+  const fmtSize = (n: number) => n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n > 1e3 ? `${(n / 1e3).toFixed(0)} KB` : `${n} B`;
+  const kindIcon = (k: SongFileEntry['kind']) =>
+    k === 'audio' ? 'bi-file-earmark-music' : k === 'video' ? 'bi-file-earmark-play'
+    : k === 'image' ? 'bi-file-earmark-image' : k === 'chart' ? 'bi-file-earmark-text' : 'bi-file-earmark';
+  const tagFor = (name: string) =>
+    Object.entries(tags).find(([, v]) => v === name)?.[0]?.toUpperCase();
+
+  const tagBtn = (f: SongFileEntry, tag: 'COVER' | 'BACKGROUND' | 'VIDEO' | 'MP3', label: string) => (
+    <button key={tag} type="button" className="studio-bin-mini" disabled={busy}
+      title={`Set as #${tag}`} onClick={() => void act(() => api.songFileTag(song.id, f.name, tag))}>
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal studio-files" onClick={e => e.stopPropagation()}>
+        <h3><i className="bi bi-folder2-open" /> {song.artist} — {song.title}</h3>
+        <p className="muted small"><i className="bi bi-folder" /> {dir}</p>
+        {err && <div className="studio-err">{err}</div>}
+        <div className="studio-files-list">
+          {files.map(f => (
+            <div key={f.name} className="studio-files-row">
+              <i className={`bi ${kindIcon(f.kind)}`} />
+              <span className="studio-files-name" title={f.name}>{f.name}</span>
+              {tagFor(f.name) && <span className="studio-hl-chip ok">{tagFor(f.name)}</span>}
+              <span className="muted small">{fmtSize(f.size)}</span>
+              <span className="studio-files-ops">
+                {f.kind === 'image' && <>{tagBtn(f, 'COVER', 'Cover')}{tagBtn(f, 'BACKGROUND', 'BG')}</>}
+                {f.kind === 'video' && tagBtn(f, 'VIDEO', 'Video')}
+                {f.kind === 'audio' && tagBtn(f, 'MP3', 'Audio')}
+                {f.kind !== 'chart' && (
+                  <button type="button" className="icon-btn danger" disabled={busy} title="Delete file"
+                    onClick={() => {
+                      if (window.confirm(`Delete ${f.name}?`)) void act(() => api.songFileDelete(song.id, f.name));
+                    }}>
+                    <i className="bi bi-trash" />
+                  </button>
+                )}
+              </span>
+            </div>
+          ))}
+          {!files.length && <div className="studio-bin-empty">Empty folder.</div>}
+        </div>
+        <div className="modal-actions">
+          <button type="button" className="btn" disabled={busy} onClick={() => upRef.current?.click()}>
+            <i className="bi bi-upload" /> Add file…
+          </button>
+          <input ref={upRef} type="file" hidden
+            accept="audio/*,video/*,image/*,.txt,.ult"
+            onChange={e => {
+              const f = e.target.files?.[0]; e.target.value = '';
+              if (f) void act(() => api.songFileUpload(song.id, f));
+            }} />
+          <button type="button" className="btn primary" onClick={onClose}>Done</button>
+        </div>
       </div>
     </div>
   );

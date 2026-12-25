@@ -65,6 +65,8 @@ interface StageSingingCanvasProps {
   startedAt?: number | null;
   /** Room code shown in the HUD so dropped players can rejoin (hidden in stream mode) */
   roomCode?: string | null;
+  /** Whole-view UI zoom for big TVs (1 = standard, up to 1.5) */
+  textScale?: number;
   /** Practice run — slowed playback + phrase looping, no leaderboard impact */
   practice?: boolean;
   /** Vocal track mix for this song (resolved server-side; practice defaults to guide) */
@@ -150,6 +152,7 @@ export function StageSingingCanvas({
   onFinish,
   onExit,
   roomCode,
+  textScale = 1,
 }: StageSingingCanvasProps) {
   const [chart, setChart] = useState<EditableSongChart | null>(null);
   const [err, setErr] = useState('');
@@ -486,6 +489,7 @@ export function StageSingingCanvas({
         setActiveTwist(cur => (cur && cur.endsAt === endsAt ? null : cur));
       }, dur);
     };
+    sock.emit('stage:tv-sub'); // pitch fanout is scoped to TVs — phones shouldn't see N×30Hz
     sock.on('stage:pitch', onPitch);
     sock.on('stage:control', onControl);
     sock.on('stage:react', onReact);
@@ -1443,7 +1447,10 @@ export function StageSingingCanvas({
   const lyricsHidden = finishLyricActive || activeTwist?.kind === 'lyrics-vanish';
 
   return (
-    <div className={`stage-sing-root${isDuet ? ' is-duet' : ''}${isHeadToHead ? ' is-versus' : ''}`}>
+    <div
+      className={`stage-sing-root${isDuet ? ' is-duet' : ''}${isHeadToHead ? ' is-versus' : ''}`}
+      style={textScale > 1 ? { zoom: Math.min(textScale, 1.5), width: `${100 / Math.min(textScale, 1.5)}vw`, height: `${100 / Math.min(textScale, 1.5)}vh` } : undefined}
+    >
       {/* Background: full-bleed music video or blurred cover backdrop */}
       <div className="stage-sing-bg">
         {hasVideo ? (
@@ -1512,13 +1519,13 @@ export function StageSingingCanvas({
               {isHeadToHead && (
                 <span className="stage-duet-tag versus">{versus ? '⚔️ 1v1 VERSUS' : '2-PLAYER'}</span>
               )}
-              {songRecord && (
-                <span className="stage-record-pill">
-                  🏆 Beat {songRecord.playerName}: {songRecord.score.toLocaleString()}
-                </span>
-              )}
             </div>
             <div className="stage-sing-artist">{song.artist}</div>
+            {songRecord && (
+              <div className="stage-record-pill">
+                🏆 Beat {songRecord.playerName}: {songRecord.score.toLocaleString()}
+              </div>
+            )}
           </div>
         </div>
 
