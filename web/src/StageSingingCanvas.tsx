@@ -1044,7 +1044,9 @@ export function StageSingingCanvas({
             const pm = phonePitchRef.current.get(pid);
             pitchMap.set(s.playerId, pm && nowPerf - pm.at < 280 ? pm.midi : null);
             vol = pm && nowPerf - pm.at < 1200 ? pm.rms : 0;
-            lost = !pm || nowPerf - pm.at > 1500;
+            // 2.5s grace: mobile WS hiccups/reconnects blip past 1.5s often —
+            // the 📵 flag flickered on healthy phones mid-song
+            lost = !pm || nowPerf - pm.at > 2500;
           } else {
             pitchMap.set(s.playerId, null);
           }
