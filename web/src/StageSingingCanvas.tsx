@@ -1449,7 +1449,7 @@ export function StageSingingCanvas({
   return (
     <div
       className={`stage-sing-root${isDuet ? ' is-duet' : ''}${isHeadToHead ? ' is-versus' : ''}`}
-      style={textScale > 1 ? { zoom: Math.min(textScale, 1.5), width: `${100 / Math.min(textScale, 1.5)}vw`, height: `${100 / Math.min(textScale, 1.5)}vh` } : undefined}
+      style={textScale > 1 ? { zoom: Math.min(textScale, 1.5), width: `${100 / Math.min(textScale, 1.5)}vw`, height: `${100 / Math.min(textScale, 1.5)}vh`, '--tvzoom': Math.min(textScale, 1.5) } as React.CSSProperties : undefined}
     >
       {/* Background: full-bleed music video or blurred cover backdrop */}
       <div className="stage-sing-bg">

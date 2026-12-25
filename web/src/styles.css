@@ -3321,6 +3321,10 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .stage-tv-root.stage-loading {
   align-items: center; justify-content: center; gap: 12px; font-size: 1.125rem;
 }
+/* Resize/zoom safety net: a phase screen that still overflows (small window,
+   Huge text scale) scrolls instead of clipping behind the root's overflow:hidden. */
+.stage-tv-root > main { min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.stage-tv-root > main::-webkit-scrollbar { display: none; }
 
 /* ── pre-lobby boot screen (online join connecting) ── */
 .stage-boot {
@@ -3661,7 +3665,7 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 /* 3-2-1 Countdown */
 .stage-countdown-wrap {
   position: relative; z-index: 1; flex: 1;
-  display: flex; align-items: center; justify-content: center; overflow: hidden;
+  display: flex; align-items: safe center; justify-content: safe center; overflow: hidden;
 }
 .stage-countdown-bg {
   position: absolute; inset: -30px; background-size: cover; background-position: center;
@@ -3912,7 +3916,7 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 /* Results Screen */
 .stage-results-wrap {
   position: relative; z-index: 1; flex: 1; overflow-y: auto;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  display: flex; flex-direction: column; align-items: center; justify-content: safe center;
   padding: 28px; text-align: center;
 }
 .stage-results-title { margin: 8px 0 4px; font-size: calc(clamp(28px, 4.5vw, 46px) * var(--uq-text-scale, 1)); font-weight: 900; }
@@ -5541,14 +5545,16 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 /* Firefox & cross-browser Fullscreen guarantee for UQ Stage */
 :fullscreen .stage-tv-root,
 :fullscreen .stage-sing-root,
+/* inset:0 alone fills the screen — width/height must NOT be forced to 100vw/100vh
+   here or they override the tvTextScale zoom-compensated size and clip content. */
+:fullscreen .stage-tv-root,
+:fullscreen .stage-sing-root,
 :-moz-full-screen .stage-tv-root,
 :-moz-full-screen .stage-sing-root,
 :-webkit-full-screen .stage-tv-root,
 :-webkit-full-screen .stage-sing-root {
   position: fixed !important;
   inset: 0 !important;
-  width: 100vw !important;
-  height: 100vh !important;
   max-width: none !important;
   max-height: none !important;
 }
@@ -5781,7 +5787,7 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 
 /* Answer/status card (typed rounds) + watch card */
 .stage-trivia-anscard {
-  min-height: min(44vh, 480px);
+  min-height: min(calc(44vh / var(--tvzoom, 1)), 480px);
   border-radius: 26px;
   background: var(--tq-card);
   border: 1.5px solid var(--tq-line);
@@ -6629,8 +6635,8 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   position: relative;
   flex: 1;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: safe center;
+  justify-content: safe center;
   padding: 28px 36px;
   overflow: hidden;
 }
@@ -7584,8 +7590,8 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .stage-awards-wrap {
   flex: 1;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: safe center;
+  justify-content: safe center;
   padding: 24px 32px;
   text-align: center;
   overflow-y: auto;
@@ -7675,7 +7681,7 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   display: flex;
   flex-direction: column;
   gap: 14px;
-  max-height: 74vh;
+  max-height: calc(74vh / var(--tvzoom, 1));
   overflow-y: auto;
 }
 .stage-settings-group {
@@ -8153,8 +8159,8 @@ html.a11y-contrast .stage-mo-label span {
 /* Close-miss clip plays full screen */
 .stage-closemiss-overlay { padding: 0; background: #000; backdrop-filter: none; }
 .stage-closemiss-card {
-  width: 100vw;
-  height: 100vh;
+  width: calc(100vw / var(--tvzoom, 1));
+  height: calc(100vh / var(--tvzoom, 1));
   display: flex;
   flex-direction: column;
   border: 0;
@@ -8547,7 +8553,7 @@ html.a11y-contrast .stage-mo-label span {
   border-radius: 999px; padding: 12px 30px;
   font-size: clamp(15px, 1.6vw, 21px); font-weight: 800;
   animation: uqlive-ticker-in .35s cubic-bezier(.2,1.4,.4,1);
-  max-width: 86vw; text-align: center; z-index: 2;
+  max-width: calc(86vw / var(--tvzoom, 1)); text-align: center; z-index: 2;
 }
 .uqlive-ticker.tone-good { border-color: #4ade80; }
 .uqlive-ticker.tone-bad { border-color: #f87171; }
@@ -8560,13 +8566,13 @@ html.a11y-contrast .stage-mo-label span {
   z-index: 45; display: flex; align-items: center; gap: 14px;
   background: rgba(18,12,36,.9); border: 2px solid rgba(168,85,247,.5);
   border-radius: 999px; padding: 8px 20px; backdrop-filter: blur(8px);
-  max-width: 92vw;
+  max-width: calc(92vw / var(--tvzoom, 1));
 }
 .uqlive-ribbon-badge { font-weight: 950; font-style: italic; color: #fde047; font-size: 15px; }
 .uqlive-ribbon-scores { display: flex; gap: 10px; }
 .uqlive-ribbon-chip { font-size: 13px; color: #fff; border-left: 3px solid var(--pcol, #8b5cf6); padding-left: 7px; }
 .uqlive-ribbon-chip strong { color: #fde047; }
-.uqlive-ribbon-event { font-size: 12px; color: rgba(255,255,255,.75); max-width: 30vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uqlive-ribbon-event { font-size: 12px; color: rgba(255,255,255,.75); max-width: calc(30vw / var(--tvzoom, 1)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* finale */
 .uqlive-tiers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; width: min(900px, 90vw); }
@@ -8735,7 +8741,7 @@ html.a11y-contrast .stage-mo-label span {
 /* UQ LIVE! bumper clip + CSS sting */
 .uqlive-bumper {
   position: fixed; inset: 0; z-index: 60;
-  width: 100vw; height: 100vh; object-fit: cover;
+  width: calc(100vw / var(--tvzoom, 1)); height: calc(100vh / var(--tvzoom, 1)); object-fit: cover;
   background: #000;
   animation: uqlive-bumper-in .3s;
 }
@@ -9370,7 +9376,7 @@ html.a11y-contrast .stage-mo-label span {
 }
 @keyframes mgDimIn { from { opacity: 0; } }
 .stage-mgpick-pop {
-  width: min(680px, 92vw); max-height: 86vh; overflow-y: auto;
+  width: min(680px, calc(92vw / var(--tvzoom, 1))); max-height: calc(86vh / var(--tvzoom, 1)); overflow-y: auto;
   background: #17102e; border: 1px solid rgba(255,255,255,.16);
   padding: 26px 30px 30px;
   clip-path: polygon(1.5% 0, 100% 0, 98.5% 100%, 0 100%);
@@ -9564,7 +9570,7 @@ html.a11y-contrast .stage-mo-label span {
 .stage-countdown-card {
   display: flex; align-items: center; justify-content: center;
   gap: clamp(28px, 5vw, 84px); text-align: left; padding: 24px 40px;
-  max-width: 92vw;
+  max-width: calc(92vw / var(--tvzoom, 1));
 }
 .stage-countdown-left { display: flex; align-items: center; gap: clamp(18px, 3vw, 40px); min-width: 0; }
 .stage-countdown-cover {
