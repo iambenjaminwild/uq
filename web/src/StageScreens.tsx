@@ -2102,14 +2102,14 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                   </div>
                 )}
                 <div className="stage-phone-count-row muted small">
-                  <span>
-                    Showing <strong>{Math.min(visibleCount, playableSongs.length).toLocaleString()}</strong> of{' '}
+                  <span className="stage-count-txt">
+                    <strong>{Math.min(visibleCount, playableSongs.length).toLocaleString()}</strong> of{' '}
                     <strong>{playableSongs.length.toLocaleString()}</strong> songs
                     {playableSongs.length !== allPlayableSongs.length ? ` (${allPlayableSongs.length.toLocaleString()} total)` : ''}
                   </span>
                   {songs.length > allPlayableSongs.length && (
                     <span className="stage-hidden-note" title="Songs with no audio/video file or no lyrics don't appear in song select. Fix them in UQ Studio → Health.">
-                      <i className="bi bi-eye-slash" /> {songs.length - allPlayableSongs.length} hidden — no audio or lyrics
+                      <i className="bi bi-eye-slash" /> {songs.length - allPlayableSongs.length} hidden
                     </span>
                   )}
                   {playableSongs.length > visibleCount && (
@@ -2246,36 +2246,37 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                       — the launch sheet stays compact for small screens. */}
                 </>
               )}
-              <button
-                type="button"
-                className="btn small"
-                style={{ alignSelf: 'center' }}
-                onClick={() => {
-                  // Queue "for" the picked singer(s) so auto-play-next seats the right people
-                  const s1 = stage.players.find(p => p.id === singer1Id) ?? me;
-                  const s2 = playFormat === 'duet' && stage.players.length > 1
-                    ? stage.players.find(p => p.id === singer2Id && p.id !== s1?.id) ?? null
-                    : null;
-                  void addToUqQueue(focusedSong, s1?.name, s2?.name);
-                }}
-              >
-                <i className="bi bi-list-ol" /> Queue it{playFormat === 'duet' && stage.players.length > 1 ? ' as duet' : ''}
-              </button>
-              <button
-                type="button"
-                className="stage-big-btn"
-                style={{ width: '100%', justifyContent: 'center' }}
-                onClick={() => launchSelectedSong()}
-              >
-                <i className="bi bi-mic-fill" />{' '}
-                {activeTournamentMatch
-                  ? `Duel on “${focusedSong.selectTitle}”!`
-                  : playFormat === 'all'
-                    ? `Everyone Sings: “${focusedSong.selectTitle}”`
-                    : playFormat === 'duet' && stage.players.length > 1
-                      ? `${isVersusMode ? 'Start 1v1' : focusedSong.duetAvailable ? 'Sing Duet' : 'Sing Together'}: “${focusedSong.selectTitle}”`
-                      : `Sing Solo: “${focusedSong.selectTitle}”`}
-              </button>
+              <div className="stage-phone-launch-actions">
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => {
+                    // Queue "for" the picked singer(s) so auto-play-next seats the right people
+                    const s1 = stage.players.find(p => p.id === singer1Id) ?? me;
+                    const s2 = playFormat === 'duet' && stage.players.length > 1
+                      ? stage.players.find(p => p.id === singer2Id && p.id !== s1?.id) ?? null
+                      : null;
+                    void addToUqQueue(focusedSong, s1?.name, s2?.name);
+                  }}
+                >
+                  <i className="bi bi-list-ol" /> Queue
+                </button>
+                <button
+                  type="button"
+                  className="stage-big-btn"
+                  style={{ flex: 1, minWidth: 0, justifyContent: 'center' }}
+                  onClick={() => launchSelectedSong()}
+                >
+                  <i className="bi bi-mic-fill" />{' '}
+                  {activeTournamentMatch
+                    ? `Duel on “${focusedSong.selectTitle}”!`
+                    : playFormat === 'all'
+                      ? `Everyone Sings: “${focusedSong.selectTitle}”`
+                      : playFormat === 'duet' && stage.players.length > 1
+                        ? `${isVersusMode ? 'Start 1v1' : focusedSong.duetAvailable ? 'Sing Duet' : 'Sing Together'}: “${focusedSong.selectTitle}”`
+                        : `Sing Solo: “${focusedSong.selectTitle}”`}
+                </button>
+              </div>
             </div>
           )}
         </main>
