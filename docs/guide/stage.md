@@ -31,7 +31,7 @@ Guests scan the TV's QR code or open `/#play` and enter the room code. The phone
 - **Singing** — singers see their private secret mission and the live wireless mic; the audience gets cheers, **Call It** picks and party twists.
 - **Results** — scores, mission rewards, and the next-song, Sing Again and Party Awards buttons. **Share my score** generates a podium scorecard PNG (rank, points, streak, song + date) that shares straight to photos/apps or downloads as a fallback. While results play, the next queued song's audio and chart preload in the background so the countdown doesn't stall.
 - **Stage closed?** — if the TV closes the Stage, every joined phone is returned to the join screen with a "stage was closed" notice instead of sitting on a dead controller.
-- **Mini-games** — picking a game first lands everyone in a **ready lobby**: the TV shows who's in and each player taps *I'm Ready* on their phone before the VIP starts the round — nobody gets dropped into trivia mid-scroll. Then answer trivia, type Spotle guesses with suggestions from your library, and vote.
+- **Mini-games** — picking a game first lands everyone in a **ready lobby**: the TV shows who's in and each player taps *I'm Ready* on their phone before the VIP starts the round — nobody gets dropped into trivia mid-scroll. The lobby also has a **Game settings** gear (TV footer and VIP phone row) that opens the picked game's options tab so you can tune rounds/timers before starting. After each trivia reveal the game **auto-advances to the next question** (~9s, with a live countdown on the TV's Next button) — pressing Next still skips ahead manually. Then answer trivia, type Spotle guesses with suggestions from your library, and vote.
 
 ---
 

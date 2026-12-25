@@ -511,6 +511,8 @@ export interface StageTriviaState {
   questionStartedAt: number;
   endsAt: number;
   revealed: boolean;
+  /** When the auto-advance fires after reveal */
+  revealEndsAt?: number | null;
   finished: boolean;
   answers: Record<string, StageTriviaAnswer>;
   scores: Record<string, StageTriviaScore>;
