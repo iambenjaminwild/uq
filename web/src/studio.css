@@ -1106,3 +1106,37 @@ div.studio-folder { padding: 0; }
 .studio-insp-conf input[type="range"] { flex: 1; min-width: 0; height: 18px; accent-color: #7c5cff; }
 .studio-root.light .studio-insp-tabs { border-bottom-color: #d3d9e8; }
 .studio-root.light .studio-insp-hint code { background: #fff; border-color: #c4ccdd; }
+
+/* command palette — Ctrl+K */
+.cp-backdrop { align-items: flex-start; padding-top: 12vh; }
+.cp {
+  width: min(520px, calc(100vw - 32px));
+  background: #12151f; border: 1px solid #2a3145; border-radius: 12px;
+  box-shadow: 0 24px 70px rgba(0,0,0,.6); overflow: hidden;
+}
+.cp-input {
+  width: 100%; padding: 12px 14px; font-size: 14px;
+  background: #171c28; color: #e8ecf4; border: none; outline: none;
+  border-bottom: 1px solid #2a3145;
+}
+.cp-list { max-height: 320px; overflow-y: auto; padding: 6px; }
+.cp-item {
+  display: flex; align-items: center; gap: 9px; width: 100%;
+  padding: 7px 10px; border: none; border-radius: 8px;
+  background: none; color: #c6cde0; font-size: 13px; text-align: left; cursor: pointer;
+}
+.cp-item .bi { font-size: 13px; color: #8fa0c0; width: 16px; text-align: center; }
+.cp-item.on { background: rgba(124,92,255,.16); color: #fff; }
+.cp-item:disabled { opacity: .4; cursor: default; }
+.cp-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-item kbd {
+  font-size: 10px; color: #6b7590;
+  background: rgba(255,255,255,.06); border-radius: 4px; padding: 1px 6px;
+}
+.cp-empty { padding: 18px; text-align: center; color: #6b7590; font-size: 12.5px; }
+.studio-root.light .cp { background: #fff; border-color: #c4ccdd; }
+.studio-root.light .cp-input { background: #f2f5fa; color: #1a2233; border-bottom-color: #dde3ee; }
+.studio-root.light .cp-item { color: #3d4658; }
+.studio-root.light .cp-item .bi { color: #6b7690; }
+.studio-root.light .cp-item.on { background: rgba(77,141,255,.14); color: #1a2233; }
+.studio-root.light .cp-item kbd { color: #8a93a8; background: rgba(0,0,0,.05); }
