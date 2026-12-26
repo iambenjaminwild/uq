@@ -34,7 +34,11 @@ export interface StudioCfg {
   rowH: number;
   /** on-screen keyboard dock under the roll (audition + step entry) */
   keys: boolean;
+  /** tool-key preset — uq letters (already Resolve-flavoured), resolve or bandlab */
+  keymap: StudioKeymap;
 }
+
+export type StudioKeymap = 'uq' | 'resolve' | 'bandlab';
 
 const KEY = 'uq-studio-cfg';
 
@@ -56,9 +60,10 @@ export function loadStudioCfg(): StudioCfg {
       autosave: raw.autosave !== false,
       rowH: raw.rowH === 18 || raw.rowH === 22 || raw.rowH === 28 ? raw.rowH : 0,
       keys: raw.keys === true,
+      keymap: raw.keymap === 'resolve' || raw.keymap === 'bandlab' ? raw.keymap : 'uq',
     };
   } catch {
-    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true, rowH: 0, keys: false };
+    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true, rowH: 0, keys: false, keymap: 'uq' };
   }
 }
 
