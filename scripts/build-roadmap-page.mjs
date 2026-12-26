@@ -33,11 +33,16 @@ function parse(src) {
     const cb = /^- \[([ xX])\]/.exec(line);
     if (cb) {
       const text = line.slice(line.indexOf(']') + 1).trim();
-      item = { text, done: cb[1] !== ' ', subs: [], shipped: shippedTag(text) };
+      item = { text, done: cb[1] !== ' ', subs: [], shipped: shippedTag(text), public: undefined };
       tail({ type: 'items', items: [] }).items.push(item); continue;
     }
     const sub = /^\s{2,}- \s*(.*)$/.exec(raw);
-    if (sub && item) { item.subs.push(sub[1].trim()); continue; }
+    if (sub && item) {
+      const t = sub[1].trim();
+      const pub = /^public:\s*(.+)$/i.exec(t);
+      if (pub) item.public = pub[1].trim(); else item.subs.push(t);
+      continue;
+    }
     if (/^\|.*\|$/.test(line)) {
       const cells = line.slice(1, -1).split('|').map(c => c.trim());
       if (cells.every(c => /^:?-{2,}:?$/.test(c))) continue;
@@ -65,14 +70,25 @@ let open = 0, done = 0;
 for (const s of doc.sections) for (const b of s.blocks) if (b.type === 'items')
   for (const i of b.items) (i.done ? done++ : open++);
 
-const card = i => `
+const leadSplit = t => {
+  const m = /^\*\*([^*]+)\*\*[.:]?\s*(.*)$/.exec(t);
+  return m ? { lead: m[1].trim(), rest: m[2].trim() } : { lead: null, rest: t };
+};
+const card = i => {
+  const { lead, rest } = leadSplit(i.text);
+  const detail = i.public !== undefined ? i.public : rest;
+  const body = lead
+    ? `<strong class="card-title">${inl(lead)}</strong>${detail ? `<span class="card-detail">${inl(detail)}</span>` : ''}`
+    : `<span class="card-text">${inl(detail)}</span>`;
+  return `
       <li class="card${i.done ? ' done' : ''}">
         <span class="tick" aria-hidden="true">${i.done ? '<i class="bi bi-check-lg"></i>' : ''}</span>
-        <span class="card-body">${inl(i.text)}
+        <span class="card-body">${body}
           ${i.subs.length ? `<ul class="subs">${i.subs.map(s => `<li>${inl(s)}</li>`).join('')}</ul>` : ''}
         </span>
         ${i.shipped ? `<span class="tag">${i.shipped}</span>` : ''}
       </li>`;
+};
 
 const cols = doc.sections.map(s => {
   const items = s.blocks.flatMap(b => b.type === 'items' ? b.items : []);
@@ -168,7 +184,7 @@ const html = `<!DOCTYPE html>
   code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px;
          padding: 1px 6px; font-size: .88em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   .wrap { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
-  .board-wrap { max-width: 1400px; margin: 0 auto; padding: 0 24px; }
+  .board-wrap { padding: 0 24px; }
 
   /* nav */
   .site-nav {
@@ -282,6 +298,8 @@ const html = `<!DOCTYPE html>
     -webkit-background-clip: text; background-clip: text; color: transparent; }
   .hero .sub { color: var(--muted); max-width: 640px; margin-top: 12px; font-size: 15.5px; }
   .stats { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+  .hero-cta { display: flex; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
+  .hero-cta .btn { text-decoration: none; }
   .stat { padding: 5px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font-size: 13px; }
   .stat b { color: var(--text); }
   .stat.open b { color: var(--warn); } .stat.done b { color: var(--good); }
@@ -289,9 +307,10 @@ const html = `<!DOCTYPE html>
   .gen a { color: var(--muted); }
 
   /* board */
-  .board { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px;
-    padding: 26px 0 50px; align-items: start; }
-  .col { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px 16px 12px; }
+  .board { display: flex; gap: 14px; overflow-x: auto; padding: 26px 2px 50px;
+    align-items: flex-start; scroll-snap-type: x proximity; }
+  .col { flex: 0 0 330px; scroll-snap-align: start;
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px 16px 12px; }
   .col > h2 { font-size: 15px; display: flex; justify-content: space-between; align-items: baseline; letter-spacing: .01em; }
   .col > h2 .n { font-size: 11.5px; color: var(--muted); font-weight: 500; }
   .bar { height: 4px; border-radius: 2px; background: var(--card-2); margin: 8px 0 4px; overflow: hidden; }
@@ -310,6 +329,8 @@ const html = `<!DOCTYPE html>
     display: inline-flex; align-items: center; justify-content: center; font-size: 10px; color: var(--good); }
   .card.done .tick { border-color: var(--good); background: rgba(52,211,153,.14); }
   .card-body { flex: 1; min-width: 0; }
+  .card-title { display: block; font-weight: 650; }
+  .card-detail { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); font-weight: 400; }
   .subs { list-style: none; margin-top: 5px; padding-left: 10px; border-left: 2px solid var(--line);
     font-size: 12px; color: var(--muted); }
   .subs li { margin: 3px 0; }
@@ -390,7 +411,7 @@ const html = `<!DOCTYPE html>
     .foot-cols { grid-template-columns: repeat(2, minmax(0,1fr)); }
   }
   @media (max-width: 760px) {
-    .board { grid-template-columns: 1fr; }
+    .col { flex-basis: min(82vw, 330px); }
   }
   @media (max-width: 640px) {
     .nav-links a:not(.btn) { display: none; }
@@ -449,8 +470,13 @@ const html = `<!DOCTYPE html>
       <span class="stat open"><b>${open}</b> open</span>
       <span class="stat"><b>${open + done}</b> total</span>
     </div>
+    <div class="hero-cta">
+      <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/issues/new?labels=enhancement"><i class="bi bi-lightbulb"></i>Request a feature</a>
+      <a class="btn" href="https://github.com/iambenjaminwild/uq/issues/new?labels=bug"><i class="bi bi-bug"></i>Report an issue</a>
+    </div>
     <p class="gen">Generated ${today} from
-      <a href="https://github.com/iambenjaminwild/uq/blob/main/ROADMAP.md">ROADMAP.md</a> — no second source of truth.</p>
+      <a href="https://github.com/iambenjaminwild/uq/blob/main/ROADMAP.md">ROADMAP.md</a> — no second source of truth.
+      Requests and bug reports become GitHub issues we triage into this board.</p>
   </div>
 </header>
 
