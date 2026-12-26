@@ -1186,3 +1186,8 @@ div.studio-folder { padding: 0; }
 }
 .ts-tool.rail .bi { font-size: 15px; }
 .studio-root.light .studio-toolrail { background: #e9edf5; border-right-color: #d3d9e8; }
+
+/* keys dock — segmented mode control */
+.keys-modes { display: inline-flex; gap: 2px; background: var(--card-2, #151924); border-radius: 7px; padding: 2px; }
+.keys-modes .ts-chip { border-radius: 5px; }
+.keys-modes .ts-chip.rec.on { color: #ff5d6e; border-color: #ff5d6e; }
