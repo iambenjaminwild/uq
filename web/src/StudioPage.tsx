@@ -158,6 +158,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [gapMs, setGapMs] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [editAt, setEditAt] = useState<number | null>(null);
   const [nowTick, setNowTick] = useState(Date.now());
   const [draftOffer, setDraftOffer] = useState<StudioDraft | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -338,7 +339,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             COMMENT: chart.meta.comment,
           },
           phrases,
-        }).then(() => { setNotice('Project autosaved'); setErr(''); setSavedAt(Date.now()); })
+        }).then(() => { setNotice('Project autosaved'); setErr(''); setSavedAt(Date.now()); setEditAt(null); })
           .catch(e => setErr((e as Error).message));
       }
       // Crash-recovery snapshot in IndexedDB — carries undo history so a
@@ -352,7 +353,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           phrases, past: past.slice(-50), future: future.slice(0, 50),
         };
         idbPut(key, d)
-          .then(() => { if (!project) setNotice(`Draft autosaved ${new Date(d.at).toLocaleTimeString()}`); setSavedAt(d.at); })
+          .then(() => { if (!project) setNotice(`Draft autosaved ${new Date(d.at).toLocaleTimeString()}`); setSavedAt(d.at); setEditAt(null); })
           .catch(() => {
             try { localStorage.setItem(key, JSON.stringify({ ...d, past: undefined, future: undefined })); } catch { /* quota */ }
           });
@@ -363,10 +364,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
   // refresh the "Saved …s ago" label
   useEffect(() => {
-    if (!savedAt || dirty) return;
+    if (!savedAt) return;
     const t = window.setInterval(() => setNowTick(Date.now()), 15000);
     return () => window.clearInterval(t);
-  }, [savedAt, dirty]);
+  }, [savedAt]);
 
   // ---- media: dropped files + linked-song audio/video --------------------
   const videoSrc = dropMedia?.kind === 'video' ? dropMedia.url
@@ -599,7 +600,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     setPhrases(next);
     if (opts?.bpm != null) setBpm(opts.bpm);
     if (opts?.gapMs != null) setGapMs(opts.gapMs);
-    setDirty(true);
+    setDirty(true); setEditAt(Date.now());
   }, [phrases, bpm, gapMs]);
 
   const undo = useCallback(() => {
@@ -609,7 +610,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       setFuture(f => [{ phrases, bpm, gapMs }, ...f]);
       setPhrases(prev.phrases); setBpm(prev.bpm); setGapMs(prev.gapMs);
       setSel(new Set());
-      setDirty(true);
+      setDirty(true); setEditAt(Date.now());
       return p.slice(0, -1);
     });
   }, [phrases, bpm, gapMs]);
@@ -621,7 +622,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       setPast(p => [...p, { phrases, bpm, gapMs }]);
       setPhrases(next.phrases); setBpm(next.bpm); setGapMs(next.gapMs);
       setSel(new Set());
-      setDirty(true);
+      setDirty(true); setEditAt(Date.now());
       return rest;
     });
   }, [phrases, bpm, gapMs]);
@@ -2248,7 +2249,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             setPhrases(draftOffer.phrases);
             setBpm(draftOffer.bpm); setGapMs(draftOffer.gapMs);
             setPast(draftOffer.past ?? []); setFuture(draftOffer.future ?? []);
-            setDraftOffer(null); setDirty(true);
+            setDraftOffer(null); setDirty(true); setEditAt(Date.now());
             if (draftOffer.past?.length) setNotice(`Restored with ${draftOffer.past.length} undo steps`);
           }}>Restore draft</button>
           <button type="button" className="btn small ghost" onClick={() => {
@@ -2634,8 +2635,12 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         <span className="muted small studio-tool-hint">
           <i className={`bi ${TOOLS.find(t => t.id === tool)?.icon}`} /> {TOOLS.find(t => t.id === tool)?.hint}
         </span>
-        <span className={`small studio-savestate${dirty ? ' dirty' : ''}`}>
-          {dirty ? 'Unsaved changes' : savedAt ? `Saved ${Math.max(0, Math.round((nowTick - savedAt) / 1000)) < 60 ? `${Math.max(0, Math.round((nowTick - savedAt) / 1000))}s ago` : `${Math.floor((nowTick - savedAt) / 60000)}m ago`}` : 'No changes'}
+        <span className={`small studio-savestate${editAt ? ' dirty' : ''}`}>
+          {editAt
+            ? 'Unsaved changes'
+            : savedAt
+              ? (nowTick - savedAt < 60000 ? `Saved ${Math.max(0, Math.round((nowTick - savedAt) / 1000))}s ago` : `Saved ${Math.floor((nowTick - savedAt) / 60000)}m ago`)
+              : 'No changes'}
         </span>
         <span className="muted small">
           {sel.size ? `${sel.size} selected · ` : ''}{flat.length} notes
