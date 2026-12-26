@@ -4023,6 +4023,15 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .stage-settings-row-label i { color: var(--accent); font-size: 1.05rem; }
 .stage-settings-row-meta { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 600; font-size: 0.8125rem; }
 .stage-settings-row.end { justify-content: center; }
+.stage-theme-pick { display: flex; gap: 6px; }
+.stage-theme-pick button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 36px; border-radius: 10px;
+  font-size: 1.05rem; color: var(--muted);
+  background: var(--bg3); border: 1.5px solid var(--border); cursor: pointer;
+  touch-action: manipulation;
+}
+.stage-theme-pick button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 .stage-phone-body {
   flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
   padding: 18px 16px calc(28px + env(safe-area-inset-bottom, 0px));
@@ -4133,6 +4142,9 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   border-top: 1px solid var(--border); background: var(--bg2);
   display: flex; flex-direction: column; gap: 10px;
 }
+.stage-phone-launch-actions { display: flex; align-items: stretch; gap: 8px; }
+.stage-phone-launch-actions .btn.small { flex-shrink: 0; white-space: nowrap; }
+.stage-phone-launch-actions .stage-big-btn { padding-inline: 10px; overflow: hidden; text-overflow: ellipsis; }
 .stage-phone-launch-singers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .stage-phone-launch-singers label { display: flex; flex-direction: column; gap: 4px; font-size: 0.75rem; color: var(--muted); }
 .stage-phone-launch-singers select {
@@ -6472,9 +6484,15 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   margin-top: 6px;
   padding: 0 2px;
+  font-size: 0.75rem;
+  white-space: nowrap;
 }
+.stage-phone-count-row .stage-count-txt { overflow: hidden; text-overflow: ellipsis; }
+.stage-phone-count-row .stage-hidden-note { flex-shrink: 0; }
+.stage-phone-count-row .link-btn { flex-shrink: 0; padding: 0; font-size: 0.75rem; }
 .stage-phone-more-bar {
   display: flex;
   align-items: center;
@@ -10823,7 +10841,13 @@ html.a11y-contrast .stage-mo-label span {
 .stage-profile-hero .stage-avatar { width: 72px; height: 72px; flex-shrink: 0; }
 .stage-profile-hero-btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .stage-profile-name-row { display: flex; gap: 8px; align-items: center; }
-.stage-profile-name-row input { flex: 1; min-width: 0; }
+.stage-profile-name-row input {
+  flex: 1; min-width: 0;
+  padding: 12px 14px; border-radius: 12px;
+  font-size: 1rem; font-weight: 700; color: #260a3d;
+  background: #fff; border: 1.5px solid var(--border);
+}
+.stage-profile-name-row input:focus { border-color: var(--accent); outline: none; }
 
 
 /* ---------- Phone: post-join setup wizard (avatar → mic) ---------- */
@@ -11016,8 +11040,9 @@ html.a11y-contrast .stage-mo-label span {
 .stage-setup-action:active { transform: scale(.97); }
 
 /* Unified avatar carousel — emoji + character tiles in one row */
-.stage-avatar-strip.unified .stage-av-btn { width: 50px; height: 50px; font-size: 1.4rem; }
-.stage-avatar-strip.unified .stage-av-btn.uqchar { width: 54px; height: 54px; border-radius: 50%; }
+.stage-avatar-strip.unified { gap: 10px; padding: 10px 2px 14px; }
+.stage-avatar-strip.unified .stage-av-btn { width: 62px; height: 62px; font-size: 1.7rem; }
+.stage-avatar-strip.unified .stage-av-btn.uqchar { width: 64px; height: 64px; border-radius: 50%; }
 .stage-avatar-strip.unified .stage-av-btn.uqchar img {
   width: 100%; height: 100%; object-fit: cover; object-position: center 10%;
   transform: scale(1.7); transform-origin: center 10%;

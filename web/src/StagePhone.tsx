@@ -750,6 +750,9 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('focus', revive);
     window.addEventListener('pageshow', revive);
+    // iOS only honours AudioContext.resume() inside a user gesture — a parked
+    // 'interrupted' ctx survives every timer-driven revive until the next tap
+    window.addEventListener('touchstart', revive, { passive: true });
     sock.on('connect', revive);
     // Pause→play was the old workaround for dropped mics — make it always work
     sock.on('stage:control', revive);
@@ -767,6 +770,7 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('focus', revive);
       window.removeEventListener('pageshow', revive);
+      window.removeEventListener('touchstart', revive);
       sock.off('connect', revive);
       sock.off('stage:control', revive);
       window.clearInterval(iv);
@@ -1281,9 +1285,20 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
       )}
 
       {micLostNote && micStreaming && (
-        <div className="stage-mic-toast warn" role="alert">
-          <i className="bi bi-mic-mute-fill" /> Mic dropped — reconnecting… keep the app open.
-        </div>
+        <button
+          type="button"
+          className="stage-mic-toast warn"
+          role="alert"
+          onClick={() => {
+            // iOS needs a gesture to un-park an interrupted AudioContext —
+            // tapping the toast is the guaranteed-resume path
+            const h = micHandleRef.current;
+            if (!h || h.ctxState() === 'closed' || h.streamEnded()) void startPhoneMic(true);
+            else h.resume();
+          }}
+        >
+          <i className="bi bi-mic-mute-fill" /> Mic dropped — reconnecting… tap to fix now.
+        </button>
       )}
 
       {/* Hidden file input for photo upload */}
@@ -1815,15 +1830,21 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
               {onThemePref && (
                 <div className="stage-settings-row static">
                   <span className="stage-settings-row-label"><i className="bi bi-circle-half" /> Theme</span>
-                  <div className="stage-format-toggle compact" role="group" aria-label="Theme">
-                    {(['auto', 'light', 'dark'] as const).map(p => (
+                  <div className="stage-theme-pick" role="group" aria-label="Theme">
+                    {([
+                      ['auto', 'bi-circle-half'],
+                      ['light', 'bi-sun-fill'],
+                      ['dark', 'bi-moon-stars-fill'],
+                    ] as const).map(([p, icon]) => (
                       <button
                         key={p}
                         type="button"
                         className={(themePref ?? 'auto') === p ? 'active' : ''}
+                        title={p === 'auto' ? 'Follow system' : p === 'light' ? 'Light' : 'Dark'}
+                        aria-label={p === 'auto' ? 'Theme: follow system' : p === 'light' ? 'Theme: light' : 'Theme: dark'}
                         onClick={() => onThemePref(p)}
                       >
-                        {p === 'auto' ? <><i className="bi bi-circle-half" /> Auto</> : p === 'light' ? <><i className="bi bi-sun-fill" /> Light</> : <><i className="bi bi-moon-stars-fill" /> Dark</>}
+                        <i className={`bi ${icon}`} />
                       </button>
                     ))}
                   </div>
