@@ -88,7 +88,7 @@ describe('relayRequests', () => {
       const r = await router('stage/cmd', { method: 'GET', path: '/api/stage' }, 'p_1') as { ok: boolean; body: { ok: boolean } };
       expect(r.ok).toBe(true);
       expect(r.body).toEqual({ ok: true, players: [] });
-      expect(proxyCmd).toHaveBeenCalledWith('GET', '/api/stage', undefined, 'p_1');
+      expect(proxyCmd).toHaveBeenCalledWith('GET', '/api/stage', undefined, 'p_1', undefined);
     });
 
     it('forces playerId to the relay seat + bypassCode on join', async () => {
@@ -96,16 +96,16 @@ describe('relayRequests', () => {
       const { router } = make();
       await router('stage/cmd', { method: 'POST', path: '/api/stage/join', body: { name: 'Rudy', playerId: 'p_evil' } }, 'p_1');
       expect(proxyCmd).toHaveBeenCalledWith('POST', '/api/stage/join',
-        { name: 'Rudy', playerId: 'p_1', bypassCode: true }, 'p_1');
+        { name: 'Rudy', playerId: 'p_1', bypassCode: true }, 'p_1', undefined);
     });
 
     it('forces playerId on leave and other writes', async () => {
       proxyCmd.mockClear();
       const { router } = make();
       await router('stage/cmd', { method: 'POST', path: '/api/stage/leave', body: { playerId: 'p_other' } }, 'p_1');
-      expect(proxyCmd).toHaveBeenCalledWith('POST', '/api/stage/leave', { playerId: 'p_1' }, 'p_1');
+      expect(proxyCmd).toHaveBeenCalledWith('POST', '/api/stage/leave', { playerId: 'p_1' }, 'p_1', undefined);
       await router('stage/cmd', { method: 'POST', path: '/api/party/queue', body: { songId: 's1', playerId: 'p_other' } }, 'p_1');
-      expect(proxyCmd).toHaveBeenCalledWith('POST', '/api/party/queue', { songId: 's1', playerId: 'p_1' }, 'p_1');
+      expect(proxyCmd).toHaveBeenCalledWith('POST', '/api/party/queue', { songId: 's1', playerId: 'p_1' }, 'p_1', undefined);
     });
 
     it('rejects non-whitelisted routes even under /api/stage', async () => {
@@ -137,9 +137,21 @@ describe('relayRequests', () => {
       proxyCmd.mockClear();
       const { router } = make();
       await router('stage/cmd', { method: 'GET', path: '/api/party?full=1' }, 'p_1');
-      expect(proxyCmd).toHaveBeenCalledWith('GET', '/api/party?full=1', undefined, 'p_1');
+      expect(proxyCmd).toHaveBeenCalledWith('GET', '/api/party?full=1', undefined, 'p_1', undefined);
       expect(await router('stage/cmd', { method: 'GET', path: '/api/library?x=1' }, 'p_1'))
         .toEqual({ ok: false, error: 'unknown-path' });
+    });
+
+    it('forwards the host pin so PIN-gated routes work over the relay', async () => {
+      proxyCmd.mockClear();
+      const { router } = make();
+      await router('stage/cmd', { method: 'PATCH', path: '/api/stage/settings', body: { familyMode: false }, pin: '1234' }, 'p_1');
+      expect(proxyCmd).toHaveBeenCalledWith('PATCH', '/api/stage/settings',
+        { familyMode: false, playerId: 'p_1' }, 'p_1', '1234');
+      proxyCmd.mockClear();
+      // non-string / overlong pins are dropped rather than forwarded
+      await router('stage/cmd', { method: 'PATCH', path: '/api/stage/settings', body: {}, pin: 'x'.repeat(200) }, 'p_1');
+      expect(proxyCmd).toHaveBeenCalledWith('PATCH', '/api/stage/settings', { playerId: 'p_1' }, 'p_1', undefined);
     });
   });
 

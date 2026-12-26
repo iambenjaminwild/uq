@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, mediaUrl } from './api';
 import type { AudioStatus, BackgroundStatus, Playlist, Song, SongFileEntry, SongHealthReport, SongHealthRow, SongIssueId, StudioProjectSummary, VideoStatus } from './api';
 import { loadStudioCfg, saveStudioCfg, type StudioLibView } from './studioCfg';
@@ -40,6 +40,19 @@ export function StudioDashboard({ songs, onClose }: { songs: Song[]; onClose: ()
       {tab === 'library' && <LibraryTab songs={songs} />}
     </div>
   );
+}
+
+/** Relative "edited X ago" — glances better than a raw date for drafts. */
+function relTime(t: number): string {
+  const s = Math.max(1, Math.round((Date.now() - t) / 1000));
+  if (s < 60) return 'just now';
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  if (d < 30) return `${d}d ago`;
+  return new Date(t).toLocaleDateString();
 }
 
 /* ------------------------------ projects ------------------------------ */
@@ -212,9 +225,12 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
               onClick={() => { location.hash = `#studio/proj/${encodeURIComponent(p.id)}`; }}>
               <i className="bi bi-music-note-list" />
               <span className="studio-proj-name">{p.name}</span>
+              <span className={`studio-status ${p.status}`}>
+                {p.status === 'published' ? 'Published' : p.status === 'edited' ? 'Edited' : 'Draft'}
+              </span>
               <span className="muted small">
                 {p.folder && <><i className="bi bi-folder" /> {p.folder} · </>}
-                {p.songTitle ?? 'no song linked'} · {p.noteCount} notes · {new Date(p.updatedAt).toLocaleDateString()}
+                {p.songTitle ?? 'no song linked'} · {p.noteCount} notes · edited {relTime(p.updatedAt)}
               </span>
             </button>
             <a className="icon-btn" title="Export project bundle (.uqsp — draft, chart and media)"
@@ -751,16 +767,27 @@ function HealthTab() {
     return () => clearInterval(t);
   }, [probing, load]);
 
-  const rows = useMemo(() => {
-    if (!report) return [];
+  /** Group flagged songs by consequence — Blocking (unsingable) first, then
+   *  Warning, then Info — so triage reads top-down. Clean songs trail last. */
+  const groups = useMemo(() => {
+    if (!report) return [] as { sev: 'err' | 'warn' | 'info' | 'clean'; rows: SongHealthRow[] }[];
     const needle = q.trim().toLowerCase();
     let list = report.issues;
     if (issuesOnly) list = list.filter(r => r.issues.length > 0);
     if (needle) list = list.filter(r => `${r.artist} ${r.title}`.toLowerCase().includes(needle));
-    const worst = (r: typeof list[number]) => Math.min(...r.issues.map(i => SEV_RANK[ISSUE_META[i].sev]), 3);
-    return [...list].sort((a, b) =>
+    const worst = (r: SongHealthRow) => Math.min(...r.issues.map(i => SEV_RANK[ISSUE_META[i].sev]), 3);
+    const sorted = [...list].sort((a, b) =>
       worst(a) - worst(b) || b.issues.length - a.issues.length || a.artist.localeCompare(b.artist));
+    const out: { sev: 'err' | 'warn' | 'info' | 'clean'; rows: SongHealthRow[] }[] = [];
+    for (const r of sorted) {
+      const sev = !r.issues.length ? 'clean' : (['err', 'warn', 'info'] as const)[worst(r)] ?? 'info';
+      const g = out[out.length - 1];
+      if (g && g.sev === sev) g.rows.push(r);
+      else out.push({ sev, rows: [r] });
+    }
+    return out;
   }, [report, issuesOnly, q]);
+  const rows = useMemo(() => groups.flatMap(g => g.rows), [groups]);
 
   const flagged = report?.issues.filter(r => r.issues.length).length ?? 0;
   const total = report?.total ?? report?.issues.length ?? 0;
@@ -798,7 +825,14 @@ function HealthTab() {
         <div className="studio-hl-head muted small">
           <span>Song</span><span>BPM</span><span>Chart end</span><span>Audio</span><span>Song select</span><span>Issues</span><span />
         </div>
-        {rows.map(r => {
+        {groups.map(g => (
+          <Fragment key={g.sev}>
+            <div className={`studio-hl-group ${g.sev}`}>
+              <i className={`bi ${g.sev === 'err' ? 'bi-octagon-fill' : g.sev === 'warn' ? 'bi-exclamation-triangle-fill' : g.sev === 'info' ? 'bi-info-circle-fill' : 'bi-check-circle-fill'}`} />
+              {g.sev === 'err' ? 'Blocking — can\'t be sung' : g.sev === 'warn' ? 'Warning — needs a look' : g.sev === 'info' ? 'Info' : 'Clean'}
+              <span className="studio-hl-group-count">{g.rows.length}</span>
+            </div>
+            {g.rows.map(r => {
           const ch = r.chart;
           const endPct = ch && r.audioMs ? Math.round((ch.endMs / r.audioMs) * 100) : null;
           return (
@@ -866,6 +900,8 @@ function HealthTab() {
             </div>
           );
         })}
+          </Fragment>
+        ))}
         {report && !rows.length && (
           <div className="studio-empty"><i className="bi bi-check-circle" /><p>{issuesOnly ? 'No flagged songs — the catalog is clean.' : 'No songs match.'}</p></div>
         )}

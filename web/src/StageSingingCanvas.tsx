@@ -1621,14 +1621,21 @@ export function StageSingingCanvas({
             <i className={`bi ${paused ? 'bi-play-fill' : 'bi-pause-fill'}`} />
           </button>
           {onChangeTrackMode && (
-            <button
-              type="button"
-              className={`stage-ctrl-btn${trackMode !== 'original' ? ' active' : ''}`}
-              title={trackMode === 'original' ? 'Vocals: original mix — tap for instrumental' : trackMode === 'instrumental' ? 'Vocals: reduced (rough, mid/side) — tap for guide' : 'Vocals: quiet guide — tap for original'}
-              onClick={() => onChangeTrackMode(trackMode === 'original' ? 'instrumental' : trackMode === 'instrumental' ? 'guide' : 'original')}
-            >
-              <i className={`bi ${trackMode === 'original' ? 'bi-mic-fill' : trackMode === 'instrumental' ? 'bi-mic-mute-fill' : 'bi-mic'}`} />
-            </button>
+            <>
+              <button
+                type="button"
+                className={`stage-ctrl-btn${trackMode !== 'original' ? ' active' : ''}`}
+                title={trackMode === 'original' ? 'Vocals: original mix — tap for instrumental' : trackMode === 'instrumental' ? 'Vocals: reduced (rough, mid/side) — tap for guide' : 'Vocals: quiet guide — tap for original'}
+                onClick={() => onChangeTrackMode(trackMode === 'original' ? 'instrumental' : trackMode === 'instrumental' ? 'guide' : 'original')}
+              >
+                <i className={`bi ${trackMode === 'original' ? 'bi-mic-fill' : trackMode === 'instrumental' ? 'bi-mic-mute-fill' : 'bi-mic'}`} />
+              </button>
+              {trackMode !== 'original' && (
+                <span className="stage-track-chip" title="Vocal mix — change it in host settings or tap the mic button">
+                  <i className={`bi ${trackMode === 'instrumental' ? 'bi-mic-mute-fill' : 'bi-mic'}`} /> {trackMode === 'instrumental' ? 'Instrumental' : 'Guide'}
+                </span>
+              )}
+            </>
           )}
           <button
             type="button"

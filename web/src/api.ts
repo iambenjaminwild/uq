@@ -105,6 +105,8 @@ export interface StudioProjectSummary {
   updatedAt: number;
   noteCount: number;
   songTitle: string | null;
+  /** draft = never published · edited = changed since publish · published = chart matches library */
+  status: 'draft' | 'edited' | 'published';
 }
 
 export interface StudioProject {
@@ -567,6 +569,9 @@ export interface StageSettings {
   cheerEnabled?: boolean;
   /** Whole-TV UI scale for big rooms (1 / 1.15 / 1.3) */
   tvTextScale?: number;
+  /** Family mode — composes safeMode + censor beep + instrumental mix;
+   *  guarded settings can't be weakened until it's PIN-unlocked */
+  familyMode?: boolean;
 }
 
 export interface StageModeVote {
@@ -777,6 +782,8 @@ export interface StageState {
   mode: StageMode;
   difficulty: StageDifficulty;
   settings: StageSettings;
+  /** Host feature contract — absent on older/relay hosts; gate new UI on it */
+  caps?: string[];
   modeVote: StageModeVote | null;
   players: StagePlayer[];
   carousel: StageCarouselState;
@@ -1276,7 +1283,7 @@ export const api = {
     req<{ ok: boolean; id: string }>('POST', '/api/studio/projects', data),
   studioProject: (id: string) =>
     req<{ id: string; project: StudioProject }>('GET', `/api/studio/projects/${encodeURIComponent(id)}`),
-  saveStudioProject: (id: string, data: Partial<StudioProject>) =>
+  saveStudioProject: (id: string, data: Partial<StudioProject> & { published?: boolean }) =>
     req<{ ok: boolean; id: string }>('PUT', `/api/studio/projects/${encodeURIComponent(id)}`, data),
   deleteStudioProject: (id: string) =>
     req('DELETE', `/api/studio/projects/${encodeURIComponent(id)}`),

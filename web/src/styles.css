@@ -3848,6 +3848,12 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 }
 .stage-ctrl-btn:hover { background: rgba(255,255,255,.16); }
 .stage-latency-tag { font-size: 0.75rem; color: rgba(255,255,255,.7); font-variant-numeric: tabular-nums; min-width: 44px; text-align: center; }
+.stage-track-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 10px; border-radius: 10px;
+  border: 1px solid rgba(255,255,255,.25); background: rgba(236,72,153,.22);
+  color: #fbcfe8; font-size: 0.72rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase;
+}
 
 .stage-progress-track { position: relative; z-index: 2; height: 4px; background: rgba(255,255,255,.12); }
 .stage-progress-fill { height: 100%; background: linear-gradient(90deg, #ec4899, #38bdf8); transition: width .1s linear; }
@@ -4022,6 +4028,13 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .stage-settings-row-label { display: inline-flex; align-items: center; gap: 10px; }
 .stage-settings-row-label i { color: var(--accent); font-size: 1.05rem; }
 .stage-settings-row-meta { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 600; font-size: 0.8125rem; }
+.stage-settings-row-meta.on { color: var(--accent); }
+.stage-settings-row.fam-pin { gap: 8px; }
+.stage-settings-row.fam-pin input {
+  flex: 1; min-width: 0; padding: 9px 12px; border-radius: 10px;
+  border: 1.5px solid var(--border); background: var(--bg3); color: var(--text);
+  font: inherit; letter-spacing: .12em;
+}
 .stage-settings-row.end { justify-content: center; }
 .stage-theme-pick { display: flex; gap: 6px; }
 .stage-theme-pick button {

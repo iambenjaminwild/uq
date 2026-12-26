@@ -136,6 +136,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishSongs, setPublishSongs] = useState<Song[] | null>(null);
   const [publishQuery, setPublishQuery] = useState('');
+  const [preflight, setPreflight] = useState<{ id: string; song: Song | null } | null>(null);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -162,6 +163,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     return next;
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [lyricCheck, setLyricCheck] = useState<'loading' | { source: string; reason?: string; findings: LyricFinding[] } | null>(null);
   const lastClickBeatRef = useRef(-1);
   const sizeRef = useRef({ w: 0, h: 0 });
@@ -577,10 +579,12 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         phrases,
       });
       localStorage.removeItem(draftKey(targetId));
-      // Link the project to the song it now feeds, so future edits publish in one click.
-      if (project && project.songId !== targetId) {
-        setProject({ ...project, songId: targetId });
-        void api.saveStudioProject(project.id, { songId: targetId });
+      // Link the project to the song it now feeds, so future edits publish in
+      // one click. `published` stamps the chart fingerprint so the dashboard
+      // can tell "Published" from "Edited since publish".
+      if (project) {
+        if (project.songId !== targetId) setProject({ ...project, songId: targetId });
+        void api.saveStudioProject(project.id, { songId: targetId, published: true });
       }
       setEffSongId(targetId);
       const s = await api.song(targetId).catch(() => null);
@@ -597,7 +601,18 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const publish = async () => {
     if (!chart) return;
     if (!effSongId) { openPublishPicker(); return; }
-    await publishToSong(effSongId);
+    void openPreflight(effSongId);
+  };
+
+  /** Pre-flight panel — summarise the chart + target before the irreversible
+   *  "replace this song's chart" write. */
+  const openPreflight = async (targetId: string) => {
+    setPublishOpen(false);
+    setPreflight({ id: targetId, song: targetId === effSongId ? song : null });
+    if (targetId !== effSongId || !song) {
+      const s = await api.song(targetId).catch(() => null);
+      setPreflight(p => (p && p.id === targetId) ? { ...p, song: s } : p);
+    }
   };
 
   const openPublishPicker = () => {
@@ -1259,8 +1274,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const t = e.target as HTMLElement;
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) return;
       const mod = e.ctrlKey || e.metaKey;
+      if (keysOpen) {
+        if (e.key === 'Escape' || e.key === '?') setKeysOpen(false);
+        return;
+      }
+      if (e.key === '?') { e.preventDefault(); setKeysOpen(true); return; }
       if (e.key === ' ') { e.preventDefault(); togglePlay(); }
       else if (e.key === 'Escape') { if (sel.size) setSel(new Set()); else onClose(); }
+      else if (mod && e.key === 's') { e.preventDefault(); void publish(); }
       else if (mod && e.key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
       else if ((mod && e.key === 'y') || (mod && e.shiftKey && e.key === 'Z')) { e.preventDefault(); redo(); }
       else if (mod && e.key === 'a') {
@@ -1296,7 +1317,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel]);
+  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, publish]);
 
   // cleanup mic/audio on unmount
   useEffect(() => () => {
@@ -1362,6 +1383,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               : 'Send this chart to a song in your library — pick which one'}
             onClick={() => void publish()}>
             {publishing ? <span className="spinner" /> : <i className="bi bi-cloud-arrow-up" />} {effSongId ? 'Publish' : 'Publish to library…'}
+          </button>
+          <button type="button" className="icon-btn" title="Keyboard shortcuts (?)" onClick={() => setKeysOpen(true)}>
+            <i className="bi bi-question-lg" />
           </button>
           <button type="button" className="icon-btn" title="Studio settings" onClick={() => setSettingsOpen(true)}>
             <i className="bi bi-gear" />
@@ -1434,6 +1458,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Preview monitor', icon: 'bi-display', checked: cfg.preview !== 'off', onClick: () => setCfgP({ preview: cfg.preview === 'off' ? 'stage' : 'off' }) },
           { label: 'Follow playhead', icon: 'bi-arrow-right-square', checked: cfg.follow, onClick: () => setCfgP({ follow: !cfg.follow }) },
           { sep: true },
+          { label: 'Keyboard shortcuts', icon: 'bi-keyboard', hint: '?', onClick: () => setKeysOpen(true) },
           { label: 'Studio settings…', icon: 'bi-gear', onClick: () => setSettingsOpen(true) },
         ]} />
         <StudioMenu name="Playback" open={openMenu === 'play'} onOpen={() => setOpenMenu('play')} onClose={() => setOpenMenu(null)} items={[
@@ -1841,7 +1866,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 return !q || `${s.artist} ${s.title}`.toLowerCase().includes(q);
               }).slice(0, 80).map(s => (
                 <button key={s.id} type="button" className="studio-song-hit" disabled={publishing}
-                  onClick={() => { setPublishOpen(false); void publishToSong(s.id); }}>
+                  onClick={() => void openPreflight(s.id)}>
                   <strong>{s.artist} — {s.title}</strong>
                   <span className="muted small">{s.hasAudio ? '' : 'no audio · '}{s.video ? 'video · ' : ''}{s.cover ? 'cover' : 'no cover'}</span>
                 </button>
@@ -1849,6 +1874,95 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               {publishSongs && !publishSongs.length && <p className="muted small">Library is empty — add a song first, then publish its chart here.</p>}
             </div>
             <p className="muted small">New song? Import its files on the dashboard first — publishing updates charts on songs that already exist.</p>
+          </div>
+        </div>
+      )}
+
+      {preflight && (() => {
+        const notes = phrases.reduce((n, p) => n + p.notes.length, 0);
+        const golden = phrases.reduce((n, p) => n + p.notes.filter(x => x.type === '*').length, 0);
+        const lowConf = phrases.reduce((n, p) => n + p.notes.filter(x => x.confidence != null && x.confidence < 0.5).length, 0);
+        const explicitN = countExplicit(phrases);
+        const s = preflight.song;
+        const row = (cls: 'ok' | 'warn' | 'block' | 'info', icon: string, text: React.ReactNode) => (
+          <li className={cls}><i className={`bi ${icon}`} /><span>{text}</span></li>
+        );
+        return (
+          <div className="modal-backdrop" onClick={() => setPreflight(null)}>
+            <div className="modal studio-preflight" onClick={e => e.stopPropagation()}>
+              <h3><i className="bi bi-clipboard-check" /> Publish checklist</h3>
+              <ul className="studio-preflight-list">
+                {row(notes ? 'ok' : 'block', notes ? 'bi-check-circle-fill' : 'bi-x-octagon-fill',
+                  notes ? `${notes} notes across ${phrases.length} lines` : 'Empty chart — nothing to publish')}
+                {row('info', 'bi-arrow-right-circle',
+                  s ? <>Replaces the chart on <strong>{s.artist} — {s.title}</strong> · media untouched</> : 'Loading target song…')}
+                {s && !s.hasAudio && row('warn', 'bi-volume-mute', 'Target song has no audio file — singers can\'t perform it yet')}
+                {s && !s.hasCover && row('info', 'bi-image', 'No cover art on the target song')}
+                {explicitN > 0 && row('warn', 'bi-exclamation-triangle', `${explicitN} explicit word${explicitN === 1 ? '' : 's'} — consider censoring before publish`)}
+                {lowConf > 0 && row('warn', 'bi-flag', `${lowConf} low-confidence note${lowConf === 1 ? '' : 's'} — worth a review pass`)}
+                {chart?.duet && row('info', 'bi-people', 'Duet chart — publishes both parts')}
+                {golden > 0 && row('info', 'bi-star', `${golden} golden note${golden === 1 ? '' : 's'}`)}
+                {row('info', 'bi-clock-history', `BPM ${bpm} · gap ${gapMs} ms`)}
+              </ul>
+              <div className="modal-actions">
+                <button type="button" className="btn" onClick={() => { setPreflight(null); openPublishPicker(); }}>
+                  <i className="bi bi-arrow-left-right" /> Different song…
+                </button>
+                <button type="button" className="btn" onClick={() => setPreflight(null)}>Cancel</button>
+                <button type="button" className="btn primary" disabled={!notes || publishing || !s}
+                  onClick={() => { const id = preflight.id; setPreflight(null); void publishToSong(id); }}>
+                  {publishing ? <span className="spinner" /> : <i className="bi bi-cloud-arrow-up" />} Publish
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {keysOpen && (
+        <div className="modal-backdrop" onClick={() => setKeysOpen(false)}>
+          <div className="modal studio-keys" onClick={e => e.stopPropagation()}>
+            <h3><i className="bi bi-keyboard" /> Keyboard shortcuts</h3>
+            <div className="studio-keys-cols">
+              {([
+                ['Playback', [
+                  ['Space', 'Play / pause'],
+                  ['Enter', 'Play from selected note'],
+                  ['L', 'Loop region / clear loop'],
+                ]],
+                ['Editing', [
+                  ['S', 'Split note at playhead'],
+                  ['M', 'Merge selected notes'],
+                  ['[ / ]', 'Resize selected notes'],
+                  ['Del', 'Delete selected'],
+                  ['⌘Z / ⌘Y', 'Undo / redo'],
+                  ['⌘S', 'Publish to library'],
+                ]],
+                ['Selection & pitch', [
+                  ['⌘A', 'Select all notes'],
+                  ['← / →', 'Move selected by snap (seek when none)'],
+                  ['⇧← / ⇧→', 'Nudge ±10 ms'],
+                  ['↑ / ↓', 'Transpose ±1 semitone'],
+                  ['⇧↑ / ⇧↓', 'Transpose ±1 octave'],
+                ]],
+                ['General', [
+                  ['Esc', 'Deselect · close dialog · back'],
+                  ['?', 'This overlay'],
+                ]],
+              ] as const).map(([group, keys]) => (
+                <div key={group} className="studio-keys-group">
+                  <h4>{group}</h4>
+                  <dl>
+                    {keys.map(([k, d]) => (
+                      <div key={k}><dt><kbd>{k}</kbd></dt><dd>{d}</dd></div>
+                    ))}
+                  </dl>
+                </div>
+              ))}
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn primary" onClick={() => setKeysOpen(false)}>Done</button>
+            </div>
           </div>
         </div>
       )}

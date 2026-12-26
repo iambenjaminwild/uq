@@ -107,8 +107,22 @@ export const DEFAULT_STAGE_SETTINGS: StageSettings = {
   streamMode: 'off',
   safeMode: false,
   cheerEnabled: true,
-  tvTextScale: 1
+  tvTextScale: 1,
+  familyMode: false
 };
+
+/** Feature capability contract broadcast in every state snapshot — phones
+ *  gate feature controls on this so an old host (missing caps) degrades to
+ *  hidden controls instead of silently no-oping. Bumped with the surface. */
+export const STAGE_CAPS = [
+  'trackMode',
+  'censor',
+  'tvTextScale',
+  'singersAdd',
+  'playerManage',
+  'minigameLobby',
+  'familyMode',
+] as const;
 
 export const SURPRISE_DURATIONS: Record<StageSurpriseKind, number> = {
   'golden-rush': 15_000,

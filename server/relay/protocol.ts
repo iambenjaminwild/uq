@@ -89,7 +89,7 @@ export type ErrorPayload = z.infer<typeof ErrorPayload>;
 
 /* ---------- host → relay payloads ---------- */
 
-export interface HelloPayload { role: 'host'; token: string; appVersion?: string }
+export interface HelloPayload { role: 'host'; token: string; appVersion?: string; caps?: string[] }
 export interface StatePayload { state: unknown; seq?: number }
 export interface SendPayload { to: string; action: { name: string; data?: unknown } }
 export interface ResPayload { to: string; data?: unknown }

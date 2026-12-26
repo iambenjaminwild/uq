@@ -12,6 +12,7 @@
  */
 import WebSocket from 'ws';
 import { relayEnvelope, parseInbound, type RelayInbound, type Envelope } from './protocol';
+import { STAGE_CAPS } from '../stage/util';
 
 export type RelayStatus = 'off' | 'registering' | 'connecting' | 'online' | 'reconnecting' | 'error';
 
@@ -137,7 +138,7 @@ export class RelayClient {
       if (this.ws !== ws) return;
       // hello MUST be the first message and arrive within 10s of upgrade
       ws.send(JSON.stringify(relayEnvelope('hello', {
-        role: 'host', token: this.room!.hostToken, appVersion: this.opts.appVersion,
+        role: 'host', token: this.room!.hostToken, appVersion: this.opts.appVersion, caps: [...STAGE_CAPS],
       } satisfies import('./protocol').HelloPayload)));
     });
 
