@@ -29,7 +29,9 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [ ] **Intermission / last-song ritual.** Timed break, final-song announcement, soft shutdown.
 - [ ] **End-of-night recap.** Wrap-up screen (top scores, most-sung artist, best duet, funniest stat) + shareable card via `shareCard.ts`.
 - [ ] **Persistent profiles.** Local-first singer profiles (name + device id): lifetime stats, best score per song.
-- [ ] **Ghost replay.** Race your previous best with a faint second pitch trace.
+- [ ] **10-foot navigation.** Focus-based D-pad nav (arrow keys, remote, gamepad) across lobby, song select and settings — visible focus ring + TV-safe margins. The Android wrapper in-repo makes an Android TV uqstage build a natural next step.
+- [ ] **Practice mode upgrade.** Loop a phrase, slow it down, play a guide tone, no scoring. Pair with a ghost trace of your previous best on the same song.
+- [ ] **Ghost replay.** Race your previous best with a faint second pitch trace. *(folds into Practice mode upgrade)*
 - [ ] **Challenge of the week.** One song, one leaderboard, weekly reset.
 - [ ] **Warm-up / range test.** Two-minute calibration; feeds the vocal-range profile.
 - [ ] **Second-screen lyric sheet.** Tablet view, next line highlighted (or scrollable lyrics in the controller).
@@ -43,7 +45,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 
 ## Studio
 
-- [x] **Auto-analysis pipeline.** separate → align → pitch → draft on a worker; "Needs chart" queue from health flags; confidence heatmap + red-outlined low-confidence notes. **Shipped v0.7.6** — `POST /api/library/:id/auto-chart` (lyrics fetch → tempo/gap → YIN pitch → `.uqs` draft in `Auto drafts/`); Health tab gets per-row "Auto-chart" + batch "Needs chart: auto-draft N". Still open: real stem separation (currently full-mix YIN), worker/queue for large batches.
+- [x] **Auto-analysis pipeline.** separate → align → pitch → draft on a worker; "Needs chart" queue from health flags; confidence heatmap + red-outlined low-confidence notes. **Shipped v0.7.6** — `POST /api/library/:id/auto-chart` (lyrics fetch → tempo/gap → YIN pitch → `.uqs` draft in `Auto drafts/`); Health tab gets per-row "Auto-chart" + batch "Needs chart: auto-draft N". Still open: real stem separation (currently full-mix YIN — see below), worker/queue for large batches.
 - [x] **Autosave + crash recovery.** Drafts to IndexedDB per edit batch, "recovered unsaved changes" banner, undo history across reloads, autosave toggle in studio settings. **Shipped v0.7.6** — `studioDb.ts` IDB store (song + project drafts with `past`/`future` stacks), restore banner rehydrates undo, `autosave` in Studio settings, dashboard DraftsRow reads IDB + legacy localStorage.
 - [x] **Review mode.** Filter that steps through only low-confidence / overlapping / short-gap notes. **Shipped v0.7.6** — "Review N" toolbar toggle + step bar (N/P keys, R toggles); flags low-confidence, overlaps-next, sub-beat gaps.
 - [x] **Editing performance.** Viewport-capped note range, canvas layers (grid/notes/playhead). **Shipped v0.7.6** — binary-search window on sorted `flat` (draw loop, marquee, hit-test all bounded by visible range); playhead/marquee/mic-trail moved to an overlay canvas so 60fps playback no longer repaints the whole roll.
@@ -72,6 +74,11 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [ ] **Notes table view.** Keyboard-navigable accessible twin of the roll + `aria-live` selection announcements.
 - [ ] **Mobile review mode.** Play chart, confidence flags, fix syllable/censor/upload media, approve publish — no piano roll on phones.
 - [ ] **Measure it.** Three local counters: import→first publish time, undo actions per publish, checklist blocks.
+- [ ] **Real stem separation.** Run Demucs as a worker; store `vocals` + `no_vocals` per song. Unlocks: clean instrumental mode, a true vocal waveform lane in Studio (lanes render blank today), and much better auto-chart pitch — YIN currently reads the full mix. Health gets a "No stems" row with a batch queue like "Needs chart".
+- [ ] **Chart version history.** Named versions on top of autosave: diff view (notes added / moved / retimed) + restore. Makes auto-chart safe to re-run and gives A/B compare against the original chart.
+- [ ] **Key & tempo shift.** ±6 semitones and 80–100% tempo on the instrumental, chart pitch reference shifted to match — most-requested karaoke feature; doubles as a practice tool.
+- [ ] **Quality gate on publish.** Block publishing when the chart has no lyrics, ends early relative to the audio, or leaves more than a set share of notes below the confidence threshold — with explicit override + recorded reason.
+- [ ] **Equaliser & mixer tools.** Per-track EQ and gain in Studio, applied at playback.
 
 ### DAW-grade editor (spec'd for the next version)
 
@@ -123,22 +130,25 @@ editor users, not a bespoke toy.
 ## Library & content ops
 
 - [ ] **Fingerprint dedupe.** Chromaprint/AcoustID grouping; Health merges/retires.
-- [ ] **Trash instead of delete.** `.trash` folder, 30-day restore, for all destructive Studio actions.
-- [ ] **Backup bundle.** One-click zip: database + media manifest + config; restore validates schema version.
+- [ ] **Trash instead of delete.** `.trash` folder, 30-day restore — songs, media and orphans; all destructive Studio actions.
+- [ ] **Backup bundle.** One-click zip: database + media manifest + config; restore refuses to load into an older schema.
 - [ ] **Chart quality score.** Rank duplicate charts by notes/pitch confidence/lyric accuracy/explicit count; auto-suggest best.
 - [ ] **USDX interop both ways.** Import USDX playlists, export UQ setlists.
 
 ## Sound & singing
 
-- [ ] **Loudness normalisation.** Per-song integrated LUFS + true peak; normalise toward a target (e.g. −16 LUFS, −1.5 dBTP).
+- [ ] **Loudness normalisation.** Measure each track once (integrated LUFS + true peak), store, and apply a gain offset at playback so the TV doesn't jump volume between songs. EBU R128 uses −23 LUFS reference — pick one internal target and apply it everywhere. Pairs with the Studio EQ/mixer tools.
 - [ ] **Vocal range profile.** 20s warm-up → comfortable range → tag + sort songs by "in your range".
 - [ ] **Input health.** Live level meter, too-quiet/clipping hint, feedback warning before the song.
 
 ## Cross-cutting
 
 - [ ] **Theming debt → token set.** `--surface`/`--on-surface`/`--edge`/`--accent` once, derive themes; contrast check in CI.
-- [ ] **Accessibility floor.** WCAG 2.5.8 24×24 targets; Playwright axe pass on join/lobby/select/singing as build failures.
-- [ ] **Release cadence.** Weekly train, patch releases only for regressions.
+- [ ] **Accessibility floor.** WCAG 2.5.8 24×24 targets; automated axe pass on join / lobby / select / singing / Studio screens as build failures.
+- [ ] **Release cadence.** Weekly train, patch releases only for regressions (v0.7.0–v0.7.6 shipped in ~2 days — too hot).
+- [ ] **Split the giant files.** `styles.css` ~473 KB, `App.tsx` ~532 KB, `StageTV.tsx` ~290 KB, `StageScreens.tsx` ~142 KB, `StudioPage.tsx` ~131 KB, `StagePhone.tsx` ~102 KB — they slow reviews, builds and AI edits. Split by feature (Studio roll / inspector / dashboard; Stage lobby / select / singing) and scope CSS per route.
+- [ ] **Budgets are signals, not targets.** The uq-play CSS budget went 24→28 KB gz to fit new sheets — split or lazy-load instead of bumping the number.
+- [ ] **Roadmap board page.** Render ROADMAP.md as a live board page in the app (grouped sections, checkbox state, per-item detail) generated from the markdown at build/serve time so it always tracks the file — no second source of truth.
 - [ ] **String extraction.** Message catalogue for help/user-facing prose.
 - [ ] **True offline mode.** Library + covers + last N songs playable without network.
 - [ ] **Streamer mode.** Transparent OBS browser source: now-playing, pitch line, score + chat-command queueing.

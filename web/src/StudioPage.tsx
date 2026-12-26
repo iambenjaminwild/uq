@@ -5,6 +5,7 @@ import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbF
 import { startMicCapture, type MicCaptureHandle } from './stagePitch';
 import {
   SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, draftKey, draftKeyProject, flatNotes,
+  insertNote, duplicateNotes, paintPitches,
   mergeSelected, moveNotes, normalizeBpmPlan, notesAtBeat, nudgeMs,
   quantizeToKey, redistributeLineText, refKey, rescaleBeats, resizeNote,
   secToBeat, snapBeat, splitNoteAt, type FlatNote, type NoteRef,
@@ -28,11 +29,33 @@ type DragMode = 'move' | 'l' | 'r';
 interface DragState {
   mode: DragMode;
   refs: NoteRef[];
+  /** phrases before the gesture — goes into the undo snapshot */
   orig: ChartPhrase[];
+  /** phrases the preview ops apply to — differs from orig after Alt-duplicate */
+  base: ChartPhrase[];
   startBeat: number;
   startPitch: number;
   moved: boolean;
 }
+/** Editor tools — Smart is the default multi-tool; letter keys lock a tool
+ *  and Esc returns to Smart (Audacity/Resolve/BandLab pattern). */
+type StudioTool = 'smart' | 'select' | 'pencil' | 'lyric' | 'blade' | 'glue' | 'erase' | 'brush' | 'hand' | 'zoom';
+const TOOLS: { id: StudioTool; key: string; icon: string; label: string; hint: string }[] = [
+  { id: 'smart', key: 'Esc', icon: 'bi-magic', label: 'Smart', hint: 'drag moves · edges resize · empty space marquee-selects · double-click edits or creates' },
+  { id: 'select', key: 'A', icon: 'bi-cursor', label: 'Select', hint: 'click selects · ⇧ adds · marquee · drag moves · ⌥-drag duplicates' },
+  { id: 'pencil', key: 'P', icon: 'bi-pencil', label: 'Pencil', hint: 'click empty space or drag to draw a note at snap length · click a note selects · ⌥-click deletes' },
+  { id: 'lyric', key: 'T', icon: 'bi-fonts', label: 'Lyric', hint: 'click a note to type its syllable · Tab steps forward · ⇧Tab back · - steps too' },
+  { id: 'blade', key: 'B', icon: 'bi-scissors', label: 'Blade', hint: 'click a note to split it at the snapped position — text stays, second half becomes ~' },
+  { id: 'glue', key: 'G', icon: 'bi-union', label: 'Glue', hint: 'drag across notes to merge them within each line' },
+  { id: 'erase', key: 'E', icon: 'bi-eraser', label: 'Erase', hint: 'drag across notes to delete them' },
+  { id: 'brush', key: 'D', icon: 'bi-brush', label: 'Pitch brush', hint: 'drag a melody line — notes under the cursor take the painted row' },
+  { id: 'hand', key: 'H', icon: 'bi-hand-index', label: 'Hand', hint: 'drag to pan the timeline' },
+  { id: 'zoom', key: 'Z', icon: 'bi-search', label: 'Zoom', hint: 'click zooms in · ⌥-click zooms out · drag vertically to zoom' },
+];
+const TOOL_CURSOR: Record<StudioTool, string> = {
+  smart: 'default', select: 'default', pencil: 'crosshair', lyric: 'text', blade: 'crosshair',
+  glue: 'crosshair', erase: 'crosshair', brush: 'crosshair', hand: 'grab', zoom: 'zoom-in',
+};
 interface Marquee { aBeat: number; bBeat: number; aPitch: number; bPitch: number; }
 /** Undo/redo unit — smart tools can change bpm/gap alongside notes. */
 interface Snapshot { phrases: ChartPhrase[]; bpm: number; gapMs: number; }
@@ -168,6 +191,17 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [reviewIdx, setReviewIdx] = useState<number | null>(null);
+  const [tool, setTool] = useState<StudioTool>('smart');
+  const [pencilType, setPencilType] = useState<ChartNote['type']>(':');
+  /** inline syllable editor — holds the note's stable id */
+  const [lyricEdit, setLyricEdit] = useState<string | null>(null);
+  const drawRef = useRef<{ orig: ChartPhrase[]; base: ChartPhrase[]; ref: NoteRef; moved: boolean } | null>(null);
+  const paintRef = useRef<{ orig: ChartPhrase[]; changes: Map<string, { ref: NoteRef; pitch: number }> } | null>(null);
+  const sweepRef = useRef<{ kind: 'glue' | 'erase'; aBeat: number; bBeat: number; ids: Set<string> } | null>(null);
+  const panRef = useRef<{ x0: number; s0: number } | null>(null);
+  const zoomDragRef = useRef<{ x: number; y0: number; px0: number; moved: boolean } | null>(null);
+  /** set while a lyric-edit keydown already committed/closed — its blur must not re-commit */
+  const lyricGuardRef = useRef(false);
   const [lyricCheck, setLyricCheck] = useState<'loading' | { source: string; reason?: string; findings: LyricFinding[] } | null>(null);
   const lastClickBeatRef = useRef(-1);
   const sizeRef = useRef({ w: 0, h: 0 });
@@ -271,7 +305,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             COMMENT: chart.meta.comment,
           },
           phrases,
-        }).then(() => setNotice('Project autosaved'))
+        }).then(() => { setNotice('Project autosaved'); setErr(''); })
           .catch(e => setErr((e as Error).message));
       }
       // Crash-recovery snapshot in IndexedDB — carries undo history so a
@@ -488,10 +522,26 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const gapRef = useRef(gapMs); gapRef.current = gapMs;
 
   // ---- editing ops -----------------------------------------------------
-  const selRefs = useMemo(() => [...sel].map(k => {
-    const [p, n] = k.split(':').map(Number);
-    return { phrase: p, note: n } as NoteRef;
-  }), [sel]);
+  // Selection stores stable note ids; `idIndex` resolves them to position
+  // refs against the CURRENT tree — inserts/splits can no longer shift what
+  // a selection points at.
+  const flat = useMemo(() => flatNotes(phrases), [phrases]);
+  const idIndex = useMemo(() => {
+    const m = new Map<string, NoteRef>();
+    for (const n of flat) if (n.id) m.set(n.id, { phrase: n.phrase, note: n.note });
+    return m;
+  }, [flat]);
+  const selRefs = useMemo(() =>
+    [...sel].map(k => idIndex.get(k)).filter((r): r is NoteRef => !!r),
+  [sel, idIndex]);
+  // Drop ids whose notes no longer exist so the count/status stay honest.
+  useEffect(() => {
+    setSel(s => {
+      if (!s.size) return s;
+      const pruned = [...s].filter(k => idIndex.has(k));
+      return pruned.length === s.size ? s : new Set(pruned);
+    });
+  }, [idIndex]);
 
   /** Seek + play from the earliest selected note's start — the lyric-fix loop. */
   const playFromSel = useCallback(() => {
@@ -811,7 +861,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   };
 
   // ---- canvas geometry --------------------------------------------------
-  const flat = useMemo(() => flatNotes(phrases), [phrases]);
+  // (`flat` lives up in the editing-ops section — selection resolves through it.)
   // Longest note in the chart — bounds how far a note reaching into the
   // viewport can start before it. Lets us binary-search `flat` (sorted by
   // start) instead of scanning thousands of notes every frame.
@@ -826,7 +876,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   /** Notes that need a human eye: low pitch confidence, overlapping the next
    *  note, or a sub-beat gap that's hard to sing/read. Sorted by time. */
   const reviewQueue = useMemo(() => {
-    const out: { phrase: number; note: number; reason: string }[] = [];
+    const out: { phrase: number; note: number; id: string; reason: string }[] = [];
     phrases.forEach((ph, pi) => {
       ph.notes.forEach((n, ni) => {
         const reasons: string[] = [];
@@ -837,7 +887,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           if (n.start + n.duration > next.start + 1e-6) reasons.push('overlaps next note');
           else if (next.start - (n.start + n.duration) < REVIEW_GAP_U) reasons.push('tight gap');
         }
-        if (reasons.length) out.push({ phrase: pi, note: ni, reason: reasons.join(' + ') });
+        if (reasons.length) out.push({ phrase: pi, note: ni, id: n.id ?? '', reason: reasons.join(' + ') });
       });
     });
     return out;
@@ -851,7 +901,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     setReviewIdx(i);
     const n = phrases[it.phrase]?.notes[it.note];
     if (!n) return;
-    setSel(new Set([`${it.phrase}:${it.note}`]));
+    setSel(new Set([it.id]));
     const startS = beatToSec(n.start, bpm, gapMs);
     const endS = beatToSec(n.start + n.duration, bpm, gapMs);
     setScrollS(Math.max(0, (startS + endS) / 2 - (sizeRef.current.w - GUTTER_W) / pxSec / 2));
@@ -869,11 +919,20 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     let lo = Infinity, hi = -Infinity;
     for (const n of flat) { lo = Math.min(lo, n.pitch); hi = Math.max(hi, n.pitch); }
     lo = Math.floor(lo - 3); hi = Math.ceil(hi + 3);
-    // Keep note rows clickable: cap the pitch span so rows stay ≥ ~7px on short rolls
-    const minSpan = Math.min(15, Math.max(6, Math.floor(Math.max(60, sizeRef.current.h - 112) / 7)));
-    if (hi - lo < minSpan) { const pad = Math.ceil((minSpan - (hi - lo)) / 2); lo -= pad; hi += pad; }
+    if (cfg.rowH > 0) {
+      // Fixed row height: size the visible pitch span to the chosen pixels,
+      // but never so tight that chart notes fall off the roll.
+      const rollPx = Math.max(48, sizeRef.current.h - Math.min(WAV_H, Math.max(34, Math.round(sizeRef.current.h * 0.24))) - RULER_H);
+      const span = Math.max(hi - lo, Math.floor(rollPx / cfg.rowH) - 1);
+      const mid = Math.round((lo + hi) / 2);
+      lo = Math.floor(mid - span / 2); hi = lo + span;
+    } else {
+      // Keep note rows clickable: cap the pitch span so rows stay ≥ ~7px on short rolls
+      const minSpan = Math.min(15, Math.max(6, Math.floor(Math.max(60, sizeRef.current.h - 112) / 7)));
+      if (hi - lo < minSpan) { const pad = Math.ceil((minSpan - (hi - lo)) / 2); lo -= pad; hi += pad; }
+    }
     return { lo, hi };
-  }, [flat, frame]);
+  }, [flat, frame, cfg.rowH]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Waveform strip shrinks on short canvases so the roll keeps usable height.
   const wavH = () => Math.min(WAV_H, Math.max(34, Math.round(sizeRef.current.h * 0.24)));
@@ -1130,6 +1189,18 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       ctx.setLineDash([]);
     }
 
+    // sweep tools (glue/erase) tint the notes caught so far
+    const sw = sweepRef.current;
+    if (sw && sw.ids.size) {
+      ctx.fillStyle = sw.kind === 'erase' ? 'rgba(255,93,110,0.4)' : 'rgba(122,162,255,0.32)';
+      for (const n of flat) {
+        if (n.id && sw.ids.has(n.id)) {
+          const r = noteRect(n);
+          ctx.fillRect(r.x, r.y, r.w, r.h);
+        }
+      }
+    }
+
     // mic trail (preview-as-singer)
     if (micOn) {
       const now = playT;
@@ -1197,26 +1268,48 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     return null;
   };
 
-  /** Edit a note's syllable text (keeps the ~ continuation marker). */
+  /** Open the inline syllable editor on a note (keeps the ~ continuation marker). */
   const editNoteText = (fn: FlatNote) => {
-    const n = phrases[fn.phrase]?.notes[fn.note];
-    if (!n) return;
-    const hadCont = n.text.startsWith('~');
-    const cur = n.text.replace(/^~/, '');
-    const next = window.prompt('Syllable text', cur);
-    if (next == null) return;
-    const phrases2 = clonePhrases(phrases);
-    phrases2[fn.phrase].notes[fn.note].text = `${hadCont ? '~' : ''}${next}`;
-    commit(phrases2);
+    if (fn.id) setLyricEdit(fn.id);
   };
 
-  /** Double-click a note to edit its syllable text. */
+  /** Commit the inline lyric edit; `step` moves to the next/prev note in the
+   *  same phrase (Tab flow — also triggered by a trailing hyphen). */
+  const commitLyricEdit = (id: string, text: string, step: -1 | 0 | 1) => {
+    const r = idIndex.get(id);
+    if (!r) { setLyricEdit(null); return; }
+    const cur = phrases[r.phrase]?.notes[r.note];
+    if (!cur) { setLyricEdit(null); return; }
+    const hadCont = cur.text.startsWith('~');
+    const trimmed = text.trim();
+    const stepOnHyphen = /-$/.test(trimmed);
+    const phrases2 = clonePhrases(phrases);
+    phrases2[r.phrase].notes[r.note].text = `${hadCont ? '~' : ''}${trimmed}`;
+    commit(phrases2);
+    if (step === 0 && stepOnHyphen) step = 1;
+    const nextNote = step ? phrases2[r.phrase]?.notes[r.note + step] : null;
+    setLyricEdit(step && nextNote?.id ? nextNote.id : null);
+  };
+
+  /** Double-click: on a note edits its syllable; on empty space (Smart tool)
+   *  creates a note and opens the editor on it. */
   const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const cv = canvasRef.current;
     if (!cv) return;
     const rect = cv.getBoundingClientRect();
-    const hit = hitNote(e.clientX - rect.left, e.clientY - rect.top);
-    if (hit) editNoteText(hit.n);
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const hit = hitNote(x, y);
+    if (hit) { editNoteText(hit.n); return; }
+    if (tool !== 'smart' || y < wavH() + RULER_H || x < GUTTER_W) return;
+    const beat = Math.max(0, snap ? snapBeat(secToBeat(secAtX(x), bpm, gapMs), snap) : secToBeat(secAtX(x), bpm, gapMs));
+    const ins = insertNote(phrases, {
+      start: beat, duration: snap || 1, pitch: Math.round(pitchAtY(y)),
+      type: ':', text: '', id: undefined,
+    });
+    commit(ins.phrases);
+    const nid = ins.phrases[ins.ref.phrase]?.notes[ins.ref.note]?.id;
+    if (nid) { setSel(new Set([nid])); setLyricEdit(nid); }
   };
 
   /** Right-click a note → context menu (play from here / edit / delete). */
@@ -1233,9 +1326,41 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     setNoteMenu({ x: e.clientX, y: e.clientY, n: hit.n });
   };
 
+  /** Shared click-select logic used by Smart/Select/Pencil — shift toggles,
+   *  plain click selects just this note. Returns the live ref list. */
+  const applyClickSelect = (hitN: FlatNote, e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }): NoteRef[] => {
+    const k = refKey(hitN);
+    let refs = selRefs;
+    if (e.shiftKey || e.metaKey || e.ctrlKey) {
+      const ns = new Set(sel);
+      if (ns.has(k)) ns.delete(k); else ns.add(k);
+      setSel(ns);
+      refs = [...ns].map(kk => idIndex.get(kk)).filter((r): r is NoteRef => !!r);
+    } else if (!sel.has(k)) {
+      setSel(new Set([k]));
+      refs = [{ phrase: hitN.phrase, note: hitN.note }];
+    }
+    return refs;
+  };
+
+  /** Pencil draw — insert at the snapped point, drag extends the tail. */
+  const pencilDown = (x: number, y: number) => {
+    const beat = Math.max(0, secToBeat(secAtX(x), bpm, gapMs));
+    const start = snap ? snapBeat(beat, snap) : beat;
+    const ins = insertNote(phrases, {
+      start, duration: snap || 1, pitch: Math.round(pitchAtY(y)),
+      type: pencilType, text: '', id: undefined,
+    });
+    drawRef.current = { orig: phrases, base: ins.phrases, ref: ins.ref, moved: false };
+    setPhrases(ins.phrases);
+    const nid = ins.phrases[ins.ref.phrase]?.notes[ins.ref.note]?.id;
+    if (nid) setSel(new Set([nid]));
+  };
+
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return; // right-click opens the note menu, never starts a drag
     setNoteMenu(null);
+    setLyricEdit(null);
     const cv = canvasRef.current;
     if (!cv) return;
     cv.setPointerCapture(e.pointerId);
@@ -1252,23 +1377,76 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     }
 
     const hit = hitNote(x, y);
-    if (hit) {
-      const k = refKey(hit.n);
-      let refs = selRefs;
-      if (e.shiftKey || e.metaKey || e.ctrlKey) {
-        const ns = new Set(sel);
-        if (ns.has(k)) ns.delete(k); else ns.add(k);
-        setSel(ns);
-        refs = [...ns].map(kk => { const [p, n] = kk.split(':').map(Number); return { phrase: p, note: n }; });
-      } else if (!sel.has(k)) {
-        setSel(new Set([k]));
-        refs = [{ phrase: hit.n.phrase, note: hit.n.note }];
+
+    // ---- tool dispatch --------------------------------------------------
+    if (tool === 'blade') {
+      if (hit) {
+        const at = snap ? snapBeat(beat, snap) : beat;
+        const out = splitNoteAt(phrases, { phrase: hit.n.phrase, note: hit.n.note }, at);
+        if (out !== phrases) { commit(out); setNotice('Split note'); }
       }
+      return;
+    }
+    if (tool === 'lyric') {
+      if (hit) { applyClickSelect(hit.n, e); editNoteText(hit.n); }
+      else if (!e.shiftKey) setSel(new Set());
+      return;
+    }
+    if (tool === 'pencil') {
+      if (hit) {
+        if (e.altKey) {
+          commit(deleteSelected(phrases, [{ phrase: hit.n.phrase, note: hit.n.note }]));
+          return;
+        }
+        const refs = applyClickSelect(hit.n, e);
+        if (refs.length) {
+          dragRef.current = { mode: 'move', refs, orig: phrases, base: phrases, startBeat: beat, startPitch: Math.round(pitch), moved: false };
+        }
+      } else if (x >= GUTTER_W) {
+        pencilDown(x, y);
+      }
+      return;
+    }
+    if (tool === 'glue' || tool === 'erase') {
+      sweepRef.current = { kind: tool, aBeat: beat, bBeat: beat, ids: new Set() };
+      marqueeRef.current = { aBeat: beat, bBeat: beat, aPitch: pitch, bPitch: pitch };
+      if (hit) sweepRef.current.ids.add(refKey(hit.n));
+      setFrame(f => f + 1);
+      return;
+    }
+    if (tool === 'brush') {
+      const changes = new Map<string, { ref: NoteRef; pitch: number }>();
+      if (hit) changes.set(refKey(hit.n), { ref: { phrase: hit.n.phrase, note: hit.n.note }, pitch: Math.round(pitch) });
+      paintRef.current = { orig: phrases, changes };
+      if (changes.size) setPhrases(paintPitches(phrases, changes.values()));
+      setFrame(f => f + 1);
+      return;
+    }
+    if (tool === 'hand') { panRef.current = { x0: x, s0: scrollS }; return; }
+    if (tool === 'zoom') {
+      zoomDragRef.current = { x, y0: e.clientY, px0: pxSec, moved: false };
+      return;
+    }
+
+    // ---- smart / select -------------------------------------------------
+    if (hit) {
+      const refs = applyClickSelect(hit.n, e);
       if (refs.length) {
+        let base = phrases;
+        let dragRefs = refs;
+        // Alt-drag duplicates the selection and drags the copies.
+        if (e.altKey && hit.edge === 'body') {
+          const dup = duplicateNotes(phrases, refs);
+          base = dup.phrases;
+          dragRefs = dup.refs;
+          setPhrases(dup.phrases);
+          setSel(new Set(dup.refs.map(r => dup.phrases[r.phrase].notes[r.note]?.id ?? '').filter(Boolean)));
+        }
         dragRef.current = {
           mode: hit.edge === 'body' ? 'move' : hit.edge,
-          refs,
+          refs: dragRefs,
           orig: phrases,
+          base,
           startBeat: beat,
           startPitch: Math.round(pitch),
           moved: false,
@@ -1300,6 +1478,54 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       return;
     }
 
+    const pan = panRef.current;
+    if (pan) { setScrollS(Math.max(0, pan.s0 - (x - pan.x0) / pxSec)); return; }
+
+    const zd = zoomDragRef.current;
+    if (zd) {
+      const dy = e.clientY - zd.y0;
+      if (Math.abs(dy) > 2) zd.moved = true;
+      const nz = Math.max(16, Math.min(400, zd.px0 * Math.pow(2, -dy / 240)));
+      setPxSec(nz);
+      setScrollS(Math.max(0, secAtX(zd.x) - (zd.x - GUTTER_W) / nz));
+      return;
+    }
+
+    const dr = drawRef.current;
+    if (dr) {
+      const end = snap ? snapBeat(beat, snap) : beat;
+      const n = dr.base[dr.ref.phrase]?.notes[dr.ref.note];
+      const d = end - (n?.start ?? 0);
+      if (d > 0.01) {
+        dr.moved = true;
+        setPhrases(resizeNote(dr.base, dr.ref, 'end', d - (n?.duration ?? 0)));
+      }
+      setFrame(f => f + 1);
+      return;
+    }
+
+    const pt = paintRef.current;
+    if (pt) {
+      const hit = hitNote(x, y);
+      if (hit) {
+        pt.changes.set(refKey(hit.n), { ref: { phrase: hit.n.phrase, note: hit.n.note }, pitch: Math.round(pitch) });
+        setPhrases(paintPitches(pt.orig, pt.changes.values()));
+      }
+      setFrame(f => f + 1);
+      return;
+    }
+
+    const sw = sweepRef.current;
+    if (sw) {
+      sw.bBeat = beat;
+      const mq = marqueeRef.current;
+      if (mq) { mq.bBeat = beat; mq.bPitch = pitch; }
+      const hit = hitNote(x, y);
+      if (hit) sw.ids.add(refKey(hit.n));
+      setFrame(f => f + 1);
+      return;
+    }
+
     const drag = dragRef.current;
     if (drag) {
       const rawDb = beat - drag.startBeat;
@@ -1308,11 +1534,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       drag.moved = true;
       if (drag.mode === 'move') {
         const dp = Math.round(pitch) - drag.startPitch;
-        setPhrases(moveNotes(drag.orig, drag.refs, db, dp));
+        setPhrases(moveNotes(drag.base, drag.refs, db, dp));
       } else if (drag.refs.length === 1) {
-        setPhrases(resizeNote(drag.orig, drag.refs[0], drag.mode === 'l' ? 'start' : 'end', db));
+        setPhrases(resizeNote(drag.base, drag.refs[0], drag.mode === 'l' ? 'start' : 'end', db));
       } else {
-        let out = drag.orig;
+        let out = drag.base;
         for (const r of drag.refs) out = resizeNote(out, r, drag.mode === 'l' ? 'start' : 'end', db);
         setPhrases(out);
       }
@@ -1348,6 +1574,55 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         seek(secAtX(x)); // plain click on ruler = scrub
       }
       scrubRef.current = null;
+    }
+    const pan = panRef.current;
+    if (pan) { panRef.current = null; return; }
+    const zd = zoomDragRef.current;
+    if (zd) {
+      zoomDragRef.current = null;
+      if (!zd.moved) {
+        // click = zoom in on the pointer, ⌥-click = zoom out
+        const at = secAtX(zd.x);
+        const nz = Math.max(16, Math.min(400, zd.px0 * (e.altKey ? 1 / 1.4 : 1.4)));
+        setPxSec(nz);
+        setScrollS(Math.max(0, at - (zd.x - GUTTER_W) / nz));
+      }
+      return;
+    }
+    const dr = drawRef.current;
+    if (dr) {
+      drawRef.current = null;
+      commit(phrases, undefined, dr.orig);
+      setNotice('Drew note — press T to type its syllable');
+      return;
+    }
+    const pt = paintRef.current;
+    if (pt) {
+      paintRef.current = null;
+      if (pt.changes.size) commit(phrases, undefined, pt.orig);
+      else setPhrases(pt.orig); // click on empty space — restore untouched
+      return;
+    }
+    const sw = sweepRef.current;
+    if (sw) {
+      sweepRef.current = null;
+      marqueeRef.current = null;
+      // everything crossed OR inside the drag's time window counts
+      const lo = Math.min(sw.aBeat, sw.bBeat), hi = Math.max(sw.aBeat, sw.bBeat);
+      const ids = sw.ids;
+      if (Math.abs(sw.bBeat - sw.aBeat) > 0.01) {
+        for (const n of flat) if (n.id && n.start < hi && n.start + n.duration > lo) ids.add(n.id);
+      }
+      const refs = [...ids].map(k => idIndex.get(k)).filter((r): r is NoteRef => !!r);
+      if (sw.kind === 'glue') {
+        const perPhrase = new Map<number, number>();
+        for (const r of refs) perPhrase.set(r.phrase, (perPhrase.get(r.phrase) ?? 0) + 1);
+        if ([...perPhrase.values()].some(c => c >= 2)) { commit(mergeSelected(phrases, refs)); setNotice('Merged notes'); }
+      } else if (refs.length) {
+        commit(deleteSelected(phrases, refs)); setSel(new Set()); setNotice(`Erased ${refs.length} note${refs.length === 1 ? '' : 's'}`);
+      }
+      setFrame(f => f + 1);
+      return;
     }
     const drag = dragRef.current;
     if (drag) {
@@ -1391,7 +1666,12 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       }
       if (e.key === '?') { e.preventDefault(); setKeysOpen(true); return; }
       if (e.key === ' ') { e.preventDefault(); togglePlay(); }
-      else if (e.key === 'Escape') { if (reviewIdx != null) setReviewIdx(null); else if (sel.size) setSel(new Set()); else onClose(); }
+      else if (e.key === 'Escape') {
+        if (reviewIdx != null) setReviewIdx(null);
+        else if (tool !== 'smart') setTool('smart');
+        else if (sel.size) setSel(new Set());
+        else onClose();
+      }
       else if (mod && e.key === 's') { e.preventDefault(); void publish(); }
       else if (mod && e.key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
       else if ((mod && e.key === 'y') || (mod && e.shiftKey && e.key === 'Z')) { e.preventDefault(); redo(); }
@@ -1402,9 +1682,18 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); doDelete(); }
       else if (e.key === 's' && !mod) { doSplit(); }
       else if (e.key === 'm' && !mod) { doMerge(); }
+      // tool keys — Smart is the default; Esc returns to it
+      else if (e.key === 'a' && !mod) { setTool('select'); }
+      else if (e.key === 't' && !mod) { setTool('lyric'); }
+      else if (e.key === 'b' && !mod) { setTool('blade'); }
+      else if (e.key === 'g' && !mod) { setTool('glue'); }
+      else if (e.key === 'e' && !mod) { setTool('erase'); }
+      else if (e.key === 'd' && !mod) { setTool('brush'); }
+      else if (e.key === 'h' && !mod) { setTool('hand'); }
+      else if (e.key === 'z' && !mod) { setTool('zoom'); }
       else if (e.key === 'r' && !mod) { if (reviewIdx == null) reviewStep(1); else setReviewIdx(null); }
       else if (e.key === 'n' && !mod && reviewIdx != null) { reviewStep(1); }
-      else if (e.key === 'p' && !mod && reviewIdx != null) { reviewStep(-1); }
+      else if (e.key === 'p' && !mod) { if (reviewIdx != null) reviewStep(-1); else setTool('pencil'); }
       else if (e.key === 'l' && !mod) {
         if (loopS) setLoopS(null);
         else if (selRefs.length) {
@@ -1431,7 +1720,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, publish, reviewIdx, reviewStep]);
+  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, publish, reviewIdx, reviewStep, tool]);
 
   // cleanup mic/audio on unmount
   useEffect(() => () => {
@@ -1571,6 +1860,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Media bin', icon: 'bi-collection', checked: cfg.bin, onClick: () => setCfgP({ bin: !cfg.bin }) },
           { label: 'Preview monitor', icon: 'bi-display', checked: cfg.preview !== 'off', onClick: () => setCfgP({ preview: cfg.preview === 'off' ? 'stage' : 'off' }) },
           { label: 'Follow playhead', icon: 'bi-arrow-right-square', checked: cfg.follow, onClick: () => setCfgP({ follow: !cfg.follow }) },
+          { sep: true },
+          { label: 'Row height: auto', checked: cfg.rowH === 0, onClick: () => setCfgP({ rowH: 0 }) },
+          ...([18, 22, 28] as const).map(h => ({ label: `Row height: ${h}px`, checked: cfg.rowH === h, onClick: () => setCfgP({ rowH: h }) })),
           { sep: true },
           { label: 'Keyboard shortcuts', icon: 'bi-keyboard', hint: '?', onClick: () => setKeysOpen(true) },
           { label: 'Studio settings…', icon: 'bi-gear', onClick: () => setSettingsOpen(true) },
@@ -1741,6 +2033,37 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         </div>
       </div>
 
+      <div className="studio-toolstrip" role="toolbar" aria-label="Edit tools">
+        <div className="studio-tools-group">
+          {TOOLS.map(t => (
+            <button key={t.id} type="button"
+              className={`ts-tool${tool === t.id ? ' on' : ''}`}
+              title={`${t.label} — ${t.hint}`}
+              onClick={() => setTool(t.id)}>
+              <i className={`bi ${t.icon}`} /><span className="ts-label">{t.label}</span><kbd>{t.key}</kbd>
+            </button>
+          ))}
+        </div>
+        <div className="studio-tools-group ts-opts">
+          {tool === 'pencil' && (
+            <span className="ts-opt">Brush
+              {([[':', 'Normal'], ['*', 'Golden'], ['F', 'Freestyle']] as const).map(([t, lbl]) => (
+                <button key={t} type="button" className={`ts-chip${pencilType === t ? ' on' : ''}`}
+                  onClick={() => setPencilType(t)}>{lbl}</button>
+              ))}
+            </span>
+          )}
+          {tool === 'lyric' && <span className="muted small">click a note → type its syllable · Tab steps · a trailing “-” joins to the next note</span>}
+          <span className="ts-opt">Rows
+            {([0, 18, 22, 28] as const).map(h => (
+              <button key={h} type="button" className={`ts-chip${cfg.rowH === h ? ' on' : ''}`}
+                title={h ? `Fixed ${h}px note rows` : 'Auto-fit rows to the chart'}
+                onClick={() => setCfgP({ rowH: h })}>{h || 'Auto'}</button>
+            ))}
+          </span>
+        </div>
+      </div>
+
       {reviewIdx != null && reviewQueue.length > 0 && (() => {
         const i = Math.min(reviewIdx, reviewQueue.length - 1);
         const it = reviewQueue[i];
@@ -1853,6 +2176,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             <div className="studio-main" ref={wrapRef}>
               <canvas
                 ref={canvasRef}
+                style={{ cursor: TOOL_CURSOR[tool] }}
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
@@ -1862,6 +2186,32 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 onContextMenu={onContextMenu}
               />
               <canvas ref={overlayRef} className="studio-overlay" />
+              {lyricEdit && (() => {
+                const r = idIndex.get(lyricEdit);
+                const fn = r ? flat.find(f => f.id === lyricEdit) : null;
+                const n = r ? phrases[r.phrase]?.notes[r.note] : null;
+                if (!r || !fn || !n) return null;
+                const rc = noteRect(fn);
+                return (
+                  <input
+                    key={lyricEdit}
+                    className="studio-lyric-edit"
+                    style={{ left: rc.x, top: rc.y + rc.h + 2, width: Math.max(rc.w, 72) }}
+                    defaultValue={n.text.replace(/^~/, '')}
+                    autoFocus
+                    onFocus={e => e.currentTarget.select()}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') { lyricGuardRef.current = true; commitLyricEdit(lyricEdit, e.currentTarget.value, 0); }
+                      else if (e.key === 'Tab') { e.preventDefault(); lyricGuardRef.current = true; commitLyricEdit(lyricEdit, e.currentTarget.value, e.shiftKey ? -1 : 1); }
+                      else if (e.key === 'Escape') { lyricGuardRef.current = true; setLyricEdit(null); }
+                    }}
+                    onBlur={e => {
+                      if (lyricGuardRef.current) { lyricGuardRef.current = false; return; }
+                      commitLyricEdit(lyricEdit, e.currentTarget.value, 0);
+                    }}
+                  />
+                );
+              })()}
               <StudioScrollbar
                 scrollS={scrollS} spanS={dur} viewW={Math.max(1, sizeRef.current.w - GUTTER_W)} pxSec={pxSec}
                 onScroll={setScrollS}
@@ -1870,7 +2220,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           ) : (
             <LyricsView
               phrases={phrases} bpm={bpm} gapMs={gapMs} sel={sel} playT={playT}
-              onPick={r => { setSel(new Set([refKey(r)])); }}
+              onPick={id => { setSel(new Set([id])); }}
               onSeek={sec => seek(sec)}
               onEditLine={(pi, text) => {
                 const next = clonePhrases(phrases);
@@ -1919,12 +2269,18 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       </div>
 
       <footer className="studio-foot">
-        <span className="muted small">
-          space play · ⏎ play from note · right-click note menu · drag move · edges resize · ⇧click multi-select · S split · M merge · Del · ↑↓ semitone · ⇧←→ 10ms · [ ] length · L loop · ⌘Z undo
+        <span className="muted small studio-tool-hint">
+          <i className={`bi ${TOOLS.find(t => t.id === tool)?.icon}`} /> {TOOLS.find(t => t.id === tool)?.hint}
         </span>
         <span className="muted small">
           {sel.size ? `${sel.size} selected · ` : ''}{flat.length} notes
-          {lowConfCount > 0 && <> · <span className="studio-lowconf">{lowConfCount} low-confidence</span></>}
+          {lowConfCount > 0 && (
+            <> · <button type="button" className="studio-lowconf-btn"
+              title="Step through flagged notes (R)"
+              onClick={() => { if (reviewIdx == null) reviewStep(1); else setReviewIdx(null); }}>
+              {lowConfCount} low-confidence
+            </button></>
+          )}
         </span>
       </footer>
 
@@ -1968,7 +2324,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                           <button type="button" className="studio-bin-mini" title="Select this line in the editor"
                             onClick={() => {
                               const ph = phrases[f.phraseIdx!];
-                              setSel(new Set(ph.notes.map((_, ni) => `${f.phraseIdx}:${ni}`)));
+                              setSel(new Set(ph.notes.map(n => n.id ?? '').filter(Boolean)));
                               seek(f.sec);
                               setLyricCheck(null);
                             }}>Select</button>
@@ -2073,6 +2429,17 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             <h3><i className="bi bi-keyboard" /> Keyboard shortcuts</h3>
             <div className="studio-keys-cols">
               {([
+                ['Tools', [
+                  ['Esc', 'Return to Smart tool'],
+                  ['A', 'Select — click / marquee / move, ⌥-drag duplicates'],
+                  ['P', 'Pencil — draw notes at snap length'],
+                  ['T', 'Lyric — type syllables, Tab steps'],
+                  ['B', 'Blade — split at the clicked point'],
+                  ['G', 'Glue — drag across notes to merge'],
+                  ['E', 'Erase — drag across notes to delete'],
+                  ['D', 'Pitch brush — paint rows onto notes'],
+                  ['H / Z', 'Hand pan / Zoom'],
+                ]],
                 ['Playback', [
                   ['Space', 'Play / pause'],
                   ['Enter', 'Play from selected note'],
@@ -2098,7 +2465,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                   ['⇧↑ / ⇧↓', 'Transpose ±1 octave'],
                 ]],
                 ['General', [
-                  ['Esc', 'Deselect · close dialog · back'],
+                  ['Esc', 'Review off · Smart tool · deselect · back'],
                   ['?', 'This overlay'],
                 ]],
               ] as const).map(([group, keys]) => (
@@ -2160,7 +2527,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
  *  the line's notes (extra notes become ~ melisma continuations). */
 function LyricsView({ phrases, bpm, gapMs, sel, playT, onPick, onSeek, onEditLine, onShift, onPlayFrom }: {
   phrases: ChartPhrase[]; bpm: number; gapMs: number; sel: Set<string>; playT: number;
-  onPick: (r: NoteRef) => void;
+  onPick: (id: string) => void;
   onSeek: (sec: number) => void;
   onEditLine: (phraseIdx: number, text: string) => void;
   onShift: (phraseIdx: number, ms: number) => void;
@@ -2182,7 +2549,7 @@ function LyricsView({ phrases, bpm, gapMs, sel, playT, onPick, onSeek, onEditLin
         if (!first) return null;
         const startS = beatToSec(first.start, bpm, gapMs);
         const text = ph.notes.map(n => n.text.replace(/^~/, '')).join('').trim();
-        const isSel = ph.notes.some((_, ni) => sel.has(`${pi}:${ni}`));
+        const isSel = ph.notes.some(n => !!n.id && sel.has(n.id));
         const isNow = playT >= startS && (pi === phrases.length - 1 || playT < beatToSec(phrases[pi + 1].notes[0]?.start ?? Infinity, bpm, gapMs));
         const isEditing = editing === pi;
         return (
@@ -2205,7 +2572,7 @@ function LyricsView({ phrases, bpm, gapMs, sel, playT, onPick, onSeek, onEditLin
             ) : (
               <button type="button" className="studio-lyr-text" title="Edit line text"
                 onClick={() => { setEditing(pi); setEditText(text); }}
-                onContextMenu={e => { e.preventDefault(); onPick({ phrase: pi, note: 0 }); }}>
+                onContextMenu={e => { e.preventDefault(); if (first.id) onPick(first.id); }}>
                 {text || <i className="muted">(empty)</i>}
                 {ph.part === 2 && <span className="studio-lyr-p2">P2</span>}
               </button>
