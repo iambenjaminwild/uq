@@ -1191,3 +1191,7 @@ div.studio-folder { padding: 0; }
 .keys-modes { display: inline-flex; gap: 2px; background: var(--card-2, #151924); border-radius: 7px; padding: 2px; }
 .keys-modes .ts-chip { border-radius: 5px; }
 .keys-modes .ts-chip.rec.on { color: #ff5d6e; border-color: #ff5d6e; }
+
+/* status bar — persistent save state */
+.studio-savestate { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.studio-savestate.dirty { color: var(--warn, #ffb347); }
