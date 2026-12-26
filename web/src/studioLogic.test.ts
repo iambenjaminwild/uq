@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { ChartNote, ChartPhrase } from './api';
 import { beatToSec, spbFor } from './chartUtils';
 import {
-  deleteSelected, detectKey, flatNotes, mergeSelected, moveNotes, normalizeBpmPlan,
-  notesAtBeat, nudgeMs, quantizeToKey, redistributeLineText, rescaleBeats, resizeNote,
-  secToBeat, snapBeat, splitNoteAt,
+  deleteSelected, detectKey, duplicateNotes, flatNotes, insertNote, mergeSelected, moveNotes,
+  normalizeBpmPlan, notesAtBeat, nudgeMs, paintPitches, quantizeToKey, redistributeLineText,
+  rescaleBeats, resizeNote, secToBeat, snapBeat, splitNoteAt,
 } from './studioLogic';
 
 const phrases = (notes: [number, number, number, string][]): ChartPhrase[] => [{
@@ -51,7 +51,7 @@ describe('resizeNote', () => {
   it('enforces a minimum duration', () => {
     const p = phrases([[4, 4, 12, 'la']]);
     const out = resizeNote(p, { phrase: 0, note: 0 }, 'end', -99);
-    expect(out[0].notes[0].duration).toBe(0.5);
+    expect(out[0].notes[0].duration).toBe(0.25);
   });
 });
 
@@ -66,10 +66,70 @@ describe('splitNoteAt', () => {
     expect(b.duration).toBe(4);
     expect(b.text.startsWith('~')).toBe(true);
   });
+  it('keeps the syllable whole on the first half, ~ on the second', () => {
+    const p = phrases([[0, 8, 12, "We're"]]);
+    const out = splitNoteAt(p, { phrase: 0, note: 0 }, 4);
+    expect(out[0].notes[0].text).toBe("We're");
+    expect(out[0].notes[1].text).toBe('~');
+  });
+  it('gives the second half a fresh id', () => {
+    const p = phrases([[0, 8, 12, 'la']]);
+    const out = splitNoteAt(p, { phrase: 0, note: 0 }, 4);
+    expect(out[0].notes[1].id).toBeTruthy();
+    expect(out[0].notes[1].id).not.toBe(out[0].notes[0].id);
+  });
   it('refuses to split at the edges', () => {
     const p = phrases([[0, 8, 12, 'day']]);
     expect(splitNoteAt(p, { phrase: 0, note: 0 }, 0.1)).toBe(p);
     expect(splitNoteAt(p, { phrase: 0, note: 0 }, 7.9)).toBe(p);
+  });
+  it('can split a snapped 1/16 note (dur 1) at its middle', () => {
+    const p = phrases([[0, 1, 12, 'la']]);
+    const out = splitNoteAt(p, { phrase: 0, note: 0 }, 0.5);
+    expect(out[0].notes).toHaveLength(2);
+    expect(out[0].notes[0].duration).toBe(0.5);
+  });
+});
+
+describe('insertNote + duplicateNotes + paintPitches', () => {
+  it('inserts into the containing phrase, sorted by start', () => {
+    const p = phrases([[0, 4, 12, 'a'], [8, 4, 14, 'b']]);
+    const { phrases: out, ref } = insertNote(p, { start: 5, duration: 1, pitch: 20, type: ':', text: '' });
+    expect(out[0].notes).toHaveLength(3);
+    expect(out[0].notes[1].start).toBe(5);
+    expect(ref).toEqual({ phrase: 0, note: 1 });
+    expect(out[0].notes[1].id).toBeTruthy();
+  });
+  it('creates a new phrase on an empty chart', () => {
+    const { phrases: out, ref } = insertNote([], { start: 2, duration: 1, pitch: 20, type: ':', text: '' });
+    expect(out).toHaveLength(1);
+    expect(ref).toEqual({ phrase: 0, note: 0 });
+  });
+  it('duplicateNotes copies with fresh ids right after originals', () => {
+    const p = phrases([[0, 4, 12, 'a'], [4, 4, 14, 'b'], [8, 4, 10, 'c']]);
+    const { phrases: out, refs } = duplicateNotes(p, [{ phrase: 0, note: 0 }, { phrase: 0, note: 2 }]);
+    expect(out[0].notes).toHaveLength(5);
+    expect(out[0].notes[1].text).toBe('a');
+    expect(out[0].notes[4].text).toBe('c');
+    expect(refs).toEqual([{ phrase: 0, note: 1 }, { phrase: 0, note: 4 }]);
+    expect(out[0].notes[1].id).not.toBe(out[0].notes[0].id);
+  });
+  it('paintPitches sets rows and clamps to range', () => {
+    const p = phrases([[0, 4, 12, 'a'], [4, 4, 14, 'b']]);
+    const out = paintPitches(p, [{ ref: { phrase: 0, note: 0 }, pitch: 99 }, { ref: { phrase: 0, note: 1 }, pitch: 7.4 }]);
+    expect(out[0].notes[0].pitch).toBe(48);
+    expect(out[0].notes[1].pitch).toBe(7);
+    expect(p[0].notes[0].pitch).toBe(12); // immutable
+  });
+});
+
+describe('flatNotes id stamping', () => {
+  it('stamps stable ids once and keeps them across calls', () => {
+    const p = phrases([[0, 4, 12, 'a']]);
+    const a = flatNotes(p)[0].id;
+    const b = flatNotes(p)[0].id;
+    expect(a).toBeTruthy();
+    expect(a).toBe(b);
   });
 });
 

@@ -30,6 +30,8 @@ export interface StudioCfg {
   censorAudio: StudioCensorAudio;
   /** persist drafts (with undo history) to IndexedDB on every edit batch */
   autosave: boolean;
+  /** piano-roll row height px — 0 = auto-fit to the chart's pitch span */
+  rowH: number;
 }
 
 const KEY = 'uq-studio-cfg';
@@ -50,9 +52,10 @@ export function loadStudioCfg(): StudioCfg {
       audioSource: raw.audioSource === 'audio' || raw.audioSource === 'video' ? raw.audioSource : 'auto',
       censorAudio: raw.censorAudio === 'mute' || raw.censorAudio === 'beep' ? raw.censorAudio : 'off',
       autosave: raw.autosave !== false,
+      rowH: raw.rowH === 18 || raw.rowH === 22 || raw.rowH === 28 ? raw.rowH : 0,
     };
   } catch {
-    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true };
+    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true, rowH: 0 };
   }
 }
 

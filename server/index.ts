@@ -4194,9 +4194,13 @@ app.put('/api/studio/projects/:id', (req, res) => {
   // library song; we stamp the fingerprint of the chart as published.
   if (b.published === true) proj.publishedFp = chartFp(proj.phrases);
   proj.updatedAt = Date.now();
-  // Renaming or moving writes a new file and removes the old one.
+  // Renaming or moving writes a new file and removes the old one. Only do it
+  // when the request actually sent a name/folder — autosave PUTs don't, and
+  // recomputing the path here broke on case-insensitive filesystems when the
+  // on-disk folder casing differed from studioSlug(folder) → permanent 409.
+  const wantsMove = typeof b.name === 'string' || typeof b.folder === 'string';
   const id = proj.folder ? `${studioSlug(proj.folder)}/${studioSlug(proj.name)}` : studioSlug(proj.name);
-  const nextPath = studioProjectPath(id);
+  const nextPath = wantsMove ? studioProjectPath(id) : filePath;
   if (!nextPath) return res.status(400).json({ error: 'bad name' });
   if (nextPath !== filePath) {
     if (fs.existsSync(nextPath)) return res.status(409).json({ error: 'project exists' });
@@ -4212,7 +4216,7 @@ app.put('/api/studio/projects/:id', (req, res) => {
   } else {
     fs.writeFileSync(nextPath, JSON.stringify(proj, null, 1));
   }
-  res.json({ ok: true, id });
+  res.json({ ok: true, id: nextPath === filePath ? studioIdFor(filePath) : id });
 });
 
 app.delete('/api/studio/projects/:id', (req, res) => {

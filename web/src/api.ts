@@ -346,6 +346,9 @@ export interface ChartNote {
   type: ':' | '*' | 'F';
   text: string;
   confidence?: number;
+  /** Studio-assigned stable identity for selection/undo — survives edits.
+   *  Optional: chart parsers don't produce it, the editor stamps it lazily. */
+  id?: string;
 }
 
 export type ChartPart = 1 | 2 | 'both';

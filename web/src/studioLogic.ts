@@ -1,17 +1,28 @@
 import type { ChartNote, ChartPhrase } from './api';
 import { spbFor } from './chartUtils';
 
-/** Index-based reference to a note inside the phrase tree. */
+/** Index-based reference to a note inside the phrase tree. Only valid for the
+ *  tree it was resolved from — long-lived identity uses `ChartNote.id`. */
 export interface NoteRef {
   phrase: number;
   note: number;
 }
 
-export const refKey = (r: NoteRef): string => `${r.phrase}:${r.note}`;
-export const parseRefKey = (k: string): NoteRef => {
-  const [p, n] = k.split(':').map(Number);
-  return { phrase: p, note: n };
-};
+let noteSeq = 0;
+/** Stable note identity — selection, undo and cross-edit references key on
+ *  this, so Pencil/Blade inserts can't silently shift what a ref points at. */
+export const newNoteId = (): string =>
+  `n${Date.now().toString(36)}${(noteSeq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+/** Selection key — the note's stable id (empty string when unstamped). */
+export const refKey = (n: { id?: string }): string => n.id ?? '';
+
+/** Stamp every note missing an id, in place. Ids are additive metadata —
+ *  clones, undo snapshots and serialised drafts all carry them forward. */
+export function ensureNoteIds(phrases: ChartPhrase[]): ChartPhrase[] {
+  for (const ph of phrases) for (const n of ph.notes) if (!n.id) n.id = newNoteId();
+  return phrases;
+}
 
 /** Timestamp units are 1/16-note ULT beats; convert seconds → beats. */
 export function secToBeat(sec: number, realBpm: number, gapMs: number): number {
@@ -35,6 +46,10 @@ export const clonePhrases = (phrases: ChartPhrase[]): ChartPhrase[] =>
 export const PITCH_MIN = -12;
 export const PITCH_MAX = 48;
 
+/** Smallest note duration in beats — one floor shared by resize and split so
+ *  a snapped 1/16 note can always be split and resized to the same limit. */
+export const MIN_NOTE_DUR = 0.25;
+
 const eachRef = (refs: Iterable<NoteRef>, phrases: ChartPhrase[], fn: (n: ChartNote) => void) => {
   for (const r of refs) {
     const n = phrases[r.phrase]?.notes[r.note];
@@ -57,36 +72,30 @@ export function resizeNote(phrases: ChartPhrase[], ref: NoteRef, edge: 'start' |
   const next = clonePhrases(phrases);
   const n = next[ref.phrase]?.notes[ref.note];
   if (!n) return next;
-  const MIN_DUR = 0.5;
   if (edge === 'start') {
     const end = n.start + n.duration;
-    n.start = Math.max(0, Math.min(end - MIN_DUR, n.start + dBeats));
+    n.start = Math.max(0, Math.min(end - MIN_NOTE_DUR, n.start + dBeats));
     n.duration = end - n.start;
   } else {
-    n.duration = Math.max(MIN_DUR, n.duration + dBeats);
+    n.duration = Math.max(MIN_NOTE_DUR, n.duration + dBeats);
   }
   return next;
 }
 
-/** Split a note at a beat position. The second half gets UltraStar's `~` continuation marker. */
+/** Split a note at a beat position. The syllable stays whole on the first
+ *  half — the second becomes a `~` melisma continuation (singers keep the
+ *  vowel; splitting mid-syllable turned "We're" into "We'" + "~re"). */
 export function splitNoteAt(phrases: ChartPhrase[], ref: NoteRef, atBeat: number): ChartPhrase[] {
   const ph = phrases[ref.phrase];
   const n = ph?.notes[ref.note];
   if (!ph || !n) return phrases;
   const end = n.start + n.duration;
-  if (atBeat <= n.start + 0.25 || atBeat >= end - 0.25) return phrases;
+  if (atBeat <= n.start + MIN_NOTE_DUR || atBeat >= end - MIN_NOTE_DUR) return phrases;
   const next = clonePhrases(phrases);
   const target = next[ref.phrase];
   const note = target.notes[ref.note];
-  const second: ChartNote = { ...note };
-  const half = Math.ceil(note.text.trim().length / 2);
-  const firstText = note.text.slice(0, half);
-  const rest = note.text.slice(half);
-  second.text = `~${rest || note.text}`;
-  second.start = atBeat;
-  second.duration = end - atBeat;
+  const second: ChartNote = { ...note, id: newNoteId(), text: '~', start: atBeat, duration: end - atBeat };
   note.duration = atBeat - note.start;
-  note.text = firstText || note.text;
   target.notes.splice(ref.note + 1, 0, second);
   return next;
 }
@@ -266,9 +275,74 @@ export interface FlatNote extends ChartNote {
 export function flatNotes(phrases: ChartPhrase[]): FlatNote[] {
   const out: FlatNote[] = [];
   phrases.forEach((ph, pi) => ph.notes.forEach((n, ni) => {
+    // Stamp missing ids here so every note has a stable identity no matter
+    // which load path produced it — ids live on the ChartNote, so clones and
+    // undo snapshots keep them. Additive metadata; never affects timing.
+    if (!n.id) n.id = newNoteId();
     out.push({ ...n, phrase: pi, note: ni, part: ph.part });
   }));
   return out.sort((a, b) => a.start - b.start);
+}
+
+/** Insert a note into the phrase whose span contains its start (nearest
+ *  phrase when between lines), or a new phrase when the chart is empty.
+ *  Returns the new tree plus the inserted note's position ref. */
+export function insertNote(phrases: ChartPhrase[], note: ChartNote): { phrases: ChartPhrase[]; ref: NoteRef } {
+  if (!note.id) note.id = newNoteId();
+  const next = clonePhrases(phrases);
+  let best = -1, bestDist = Infinity;
+  next.forEach((ph, pi) => {
+    if (!ph.notes.length) return;
+    const lo = ph.notes[0].start, hi = ph.notes[ph.notes.length - 1].start + ph.notes[ph.notes.length - 1].duration;
+    const dist = note.start < lo ? lo - note.start : note.start > hi ? note.start - hi : 0;
+    if (dist < bestDist) { best = pi; bestDist = dist; }
+  });
+  if (best < 0) {
+    next.push({ id: `p-${Date.now().toString(36)}`, part: 'both', notes: [note] });
+    return { phrases: next, ref: { phrase: next.length - 1, note: 0 } };
+  }
+  const notes = next[best].notes;
+  let at = notes.length;
+  while (at > 0 && notes[at - 1].start > note.start) at--;
+  notes.splice(at, 0, note);
+  return { phrases: next, ref: { phrase: best, note: at } };
+}
+
+/** Duplicate notes in place — copies get fresh ids and sit right after the
+ *  originals (Alt-drag duplicate). Returns the new tree + refs of the copies. */
+export function duplicateNotes(phrases: ChartPhrase[], refs: Iterable<NoteRef>): { phrases: ChartPhrase[]; refs: NoteRef[] } {
+  const byPhrase = new Map<number, Set<number>>();
+  for (const r of refs) {
+    const s = byPhrase.get(r.phrase) ?? new Set<number>();
+    s.add(r.note);
+    byPhrase.set(r.phrase, s);
+  }
+  const next = clonePhrases(phrases);
+  const copies: NoteRef[] = [];
+  for (const [pi, idxs] of byPhrase) {
+    const notes = next[pi]?.notes;
+    if (!notes) continue;
+    const out: ChartNote[] = [];
+    notes.forEach((n, ni) => {
+      out.push(n);
+      if (idxs.has(ni)) {
+        out.push({ ...n, id: newNoteId() });
+        copies.push({ phrase: pi, note: out.length - 1 });
+      }
+    });
+    next[pi].notes = out;
+  }
+  return { phrases: next, refs: copies };
+}
+
+/** Pitch brush — set each ref to the row painted under the cursor. */
+export function paintPitches(phrases: ChartPhrase[], entries: Iterable<{ ref: NoteRef; pitch: number }>): ChartPhrase[] {
+  const next = clonePhrases(phrases);
+  for (const { ref, pitch } of entries) {
+    const n = next[ref.phrase]?.notes[ref.note];
+    if (n) n.pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, Math.round(pitch)));
+  }
+  return next;
 }
 
 /** Undo snapshot — what `past`/`future` hold between reloads. */
