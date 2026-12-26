@@ -2246,6 +2246,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         <StudioMenu name="View" open={openMenu === 'view'} onOpen={() => setOpenMenu('view')} onClose={() => setOpenMenu(null)} items={[
           { label: 'Piano roll', icon: 'bi-music-note-list', checked: cfg.view === 'roll', onClick: () => setCfgP({ view: 'roll' }) },
           { label: 'Lyrics lines', icon: 'bi-list-ul', checked: cfg.view === 'lyrics', onClick: () => setCfgP({ view: 'lyrics' }) },
+          { label: 'Notes table', icon: 'bi-table', checked: cfg.view === 'table', onClick: () => setCfgP({ view: 'table' }) },
           { sep: true },
           { label: 'Media bin', icon: 'bi-collection', checked: cfg.bin, onClick: () => setCfgP({ bin: !cfg.bin }) },
           { label: 'Preview monitor', icon: 'bi-display', checked: cfg.preview !== 'off', onClick: () => setCfgP({ preview: cfg.preview === 'off' ? 'stage' : 'off' }) },
@@ -2640,7 +2641,23 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 }} />
             </div>
           )}
-          {cfg.view === 'roll' ? (
+          {cfg.view === 'table' ? (
+            <NotesTableView
+              flat={flat} phrases={phrases} bpm={bpm} gapMs={gapMs}
+              sel={sel} playT={playT}
+              onSelect={(fn, additive) => {
+                if (!fn.id) return;
+                setSel(prev => {
+                  if (!additive) return new Set([fn.id!]);
+                  const next = new Set(prev);
+                  if (next.has(fn.id!)) next.delete(fn.id!); else next.add(fn.id!);
+                  return next;
+                });
+              }}
+              onSeek={sec => seek(sec)}
+              onEdit={fn => editNoteText(fn)}
+            />
+          ) : cfg.view === 'roll' ? (
             <div className="studio-main" ref={wrapRef}>
               <canvas
                 ref={canvasRef}
@@ -3007,6 +3024,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               <div className="studio-seg">
                 <button type="button" className={cfg.view === 'roll' ? 'on' : ''} onClick={() => setCfgP({ view: 'roll' })}><i className="bi bi-music-note-list" /> Piano roll</button>
                 <button type="button" className={cfg.view === 'lyrics' ? 'on' : ''} onClick={() => setCfgP({ view: 'lyrics' })}><i className="bi bi-list-ul" /> Lyrics lines</button>
+                <button type="button" className={cfg.view === 'table' ? 'on' : ''} onClick={() => setCfgP({ view: 'table' })}><i className="bi bi-table" /> Notes table</button>
               </div>
             </div>
             <label className="studio-check">
@@ -3030,6 +3048,103 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 /** Line-by-line lyric timing view — faster than the roll for phrase-level fixes.
  *  Lines are editable inline: type the words, syllables are re-spread across
  *  the line's notes (extra notes become ~ melisma continuations). */
+
+/** Accessible, keyboard-navigable twin of the roll — one row per note.
+ *  Arrows move focus (roving tabindex), Enter/Space selects, E edits the
+ *  syllable, P plays from the note. Selection changes announce through an
+ *  aria-live region so the twin is usable without seeing the canvas. */
+const PITCH_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+function pitchName(pitch: number): string {
+  const midi = pitch + 48;
+  return `${PITCH_NAMES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;
+}
+
+function NotesTableView({ flat, phrases, bpm, gapMs, sel, playT, onSelect, onSeek, onEdit }: {
+  flat: FlatNote[]; phrases: ChartPhrase[]; bpm: number; gapMs: number;
+  sel: Set<string>; playT: number;
+  onSelect: (fn: FlatNote, additive: boolean) => void;
+  onSeek: (sec: number) => void;
+  onEdit: (fn: FlatNote) => void;
+}) {
+  const [focus, setFocus] = useState(0);
+  const listRef = useRef<HTMLTableSectionElement | null>(null);
+  const clamped = Math.max(0, Math.min(focus, flat.length - 1));
+  const move = (idx: number) => {
+    const next = Math.max(0, Math.min(flat.length - 1, idx));
+    setFocus(next);
+    listRef.current?.children[next]?.scrollIntoView({ block: 'nearest' });
+  };
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const fn = flat[clamped];
+    if (e.key === 'ArrowDown') { e.preventDefault(); move(clamped + 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); move(clamped - 1); }
+    else if (e.key === 'Home') { e.preventDefault(); move(0); }
+    else if (e.key === 'End') { e.preventDefault(); move(flat.length - 1); }
+    else if ((e.key === 'Enter' || e.key === ' ') && fn) { e.preventDefault(); onSelect(fn, e.shiftKey || e.ctrlKey || e.metaKey); }
+    else if ((e.key === 'e' || e.key === 'E') && fn) { e.preventDefault(); onEdit(fn); }
+    else if ((e.key === 'p' || e.key === 'P') && fn) { e.preventDefault(); onSeek(beatToSec(fn.start, bpm, gapMs)); }
+    else return;
+    e.stopPropagation();
+  };
+  return (
+    <div className="studio-main studio-table-wrap" role="region" aria-label="Notes table">
+      <span className="studio-sr" aria-live="polite">
+        {sel.size ? `${sel.size} note${sel.size === 1 ? '' : 's'} selected` : ''}
+      </span>
+      <table className="studio-table">
+        <thead>
+          <tr>
+            <th scope="col">#</th><th scope="col">Line</th><th scope="col">Start</th>
+            <th scope="col">Dur</th><th scope="col">Syllable</th><th scope="col">Note</th>
+            <th scope="col">Type</th><th scope="col">Conf</th>
+          </tr>
+        </thead>
+        <tbody ref={listRef} onKeyDown={onKeyDown}>
+          {flat.map((fn, i) => {
+            const t = beatToSec(fn.start, bpm, gapMs);
+            const isSel = !!fn.id && sel.has(fn.id);
+            const isNow = playT >= t && playT < t + beatToSec(fn.start + fn.duration, bpm, gapMs) - t;
+            return (
+              <tr
+                key={fn.id ?? `${fn.phrase}:${fn.note}`}
+                tabIndex={i === clamped ? 0 : -1}
+                className={`${isSel ? 'sel' : ''} ${isNow ? 'now' : ''} ${typeof fn.confidence === 'number' && fn.confidence < LOW_CONF ? 'lowconf' : ''}`}
+                aria-selected={isSel}
+                onFocus={() => setFocus(i)}
+                onClick={e => { setFocus(i); if (fn.id) onSelect(fn, e.shiftKey || e.ctrlKey || e.metaKey); }}
+                onDoubleClick={() => onEdit(fn)}
+              >
+                <td className="muted mono">{i + 1}</td>
+                <td className="muted mono">{fn.phrase + 1}</td>
+                <td>
+                  <button type="button" className="mono studio-table-seek" tabIndex={-1}
+                    onClick={e => { e.stopPropagation(); onSeek(t); }}>
+                    {fmtSec(t)}
+                  </button>
+                </td>
+                <td className="mono">{fmtSec(beatToSec(fn.start + fn.duration, bpm, gapMs) - t)}</td>
+                <td>
+                  <button type="button" className="studio-table-syll" tabIndex={-1} title="Edit syllable (E)"
+                    onClick={e => { e.stopPropagation(); onEdit(fn); }}>
+                    {fn.text || <i className="muted">·</i>}
+                  </button>
+                  {fn.part === 2 && <span className="studio-lyr-p2">P2</span>}
+                </td>
+                <td className="mono">{pitchName(fn.pitch)}</td>
+                <td className="mono">{fn.type === '*' ? '★' : fn.type === 'F' ? 'F' : '·'}</td>
+                <td className="mono">{typeof fn.confidence === 'number' ? `${Math.round(fn.confidence * 100)}%` : '—'}</td>
+              </tr>
+            );
+          })}
+          {!flat.length && (
+            <tr><td colSpan={8} className="muted">No notes — draw one with the Pencil on the roll.</td></tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function LyricsView({ phrases, bpm, gapMs, sel, playT, onPick, onSeek, onEditLine, onShift, onPlayFrom }: {
   phrases: ChartPhrase[]; bpm: number; gapMs: number; sel: Set<string>; playT: number;
   onPick: (id: string) => void;
