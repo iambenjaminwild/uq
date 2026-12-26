@@ -1960,6 +1960,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       { label: 'Pitch selection −1 semitone', icon: 'bi-arrow-down', run: go(() => shiftSel(-1)), disabled: !sel.size },
       { label: 'Pitch selection +1 semitone', icon: 'bi-arrow-up', run: go(() => shiftSel(1)), disabled: !sel.size },
       { label: 'Step record', icon: 'bi-record-circle', run: go(() => setStepRec(v => !v)) },
+      { label: 'Compact density', icon: 'bi-arrows-angle-contract', run: go(() => setCfgP({ density: cfg.density === 'compact' ? 'comfortable' : 'compact' })) },
       { label: 'Fold empty rows', icon: 'bi-arrows-collapse', run: go(() => setCfgP({ fold: !cfg.fold })) },
       { label: 'Scale shading', icon: 'bi-music-note-list', run: go(() => setCfgP({ scale: !cfg.scale })) },
       { label: 'Zoom to fit', hint: 'Shift+Z', icon: 'bi-arrows-angle-expand', run: go(() => {
@@ -2114,7 +2115,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [selRefs, phrases]);
 
   return (
-    <div className={`studio-root ${cfg.theme === 'light' ? 'light' : ''} ${dragOver ? 'dropping' : ''}`}
+    <div className={`studio-root ${cfg.theme === 'light' ? 'light' : ''} ${cfg.density === 'compact' ? 'compact' : ''} ${dragOver ? 'dropping' : ''}`}
       onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragOver(true); } }}
       onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(false); }}
       onDrop={e => {
@@ -2252,6 +2253,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Fold empty rows', icon: 'bi-arrows-collapse', checked: cfg.fold, onClick: () => setCfgP({ fold: !cfg.fold }) },
           { label: 'Scale shading', icon: 'bi-music-note-list', checked: cfg.scale, onClick: () => setCfgP({ scale: !cfg.scale }) },
           { label: 'Follow playhead', icon: 'bi-arrow-right-square', checked: cfg.follow, onClick: () => setCfgP({ follow: !cfg.follow }) },
+          { label: 'Compact density', icon: 'bi-arrows-angle-contract', checked: cfg.density === 'compact', onClick: () => setCfgP({ density: cfg.density === 'compact' ? 'comfortable' : 'compact' }) },
           { sep: true },
           { label: 'Row height: auto', checked: cfg.rowH === 0, onClick: () => setCfgP({ rowH: 0 }) },
           ...([18, 22, 28] as const).map(h => ({ label: `Row height: ${h}px`, checked: cfg.rowH === h, onClick: () => setCfgP({ rowH: h }) })),

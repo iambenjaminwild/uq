@@ -63,11 +63,11 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [ ] **Hierarchy.** Persistent left rail (Projects/Library/Health/Media/Settings); editor gets breadcrumb `Library › Song › Draft v3`.
 - [x] **Project status chips.** Draft / Needs review / Published + last-edited time. **Shipped v0.7.5** (Needs-review flag still open)
 - [ ] **Editor layout.** Bin collapsible by default, inspector docks right or bottom, focus mode (`F`). *(subsumed by DAW-grade editor: pages + bars)*
-- [ ] **Density toggle.** Comfortable / Compact workspace scale.
+- [x] **Density toggle.** View menu → Compact density (+ palette) — `.studio-root.compact` shrinks chrome (30px toolbars, tighter paddings/fonts); persisted in studio cfg.
 - [x] **Proper ruler.** Bar numbers + time labels + draggable A/B loop markers; whole-song minimap in the scrollbar (note marks, viewport thumb, playhead tick, click/drag to scroll).
 - [x] **Zoom to fit / zoom to selection.** `Shift+Z` fits the selection span, or the whole song when nothing is selected (palette: "Zoom to fit").
 - [ ] **Distinct audio layers.** Vocal vs instrumental waveform by colour AND vertical offset, mute/solo per layer.
-- [ ] **Marquee selection + multi-edit.** Drag-box select → move/resize/transpose/delete; "N notes selected" inspector.
+- [x] **Marquee selection + multi-edit.** Drag-box select → drag moves, edges resize, ↑/↓ transpose, Del deletes; inspector shows "N notes selected" with bulk edit fields.
 - [x] **Copy/paste/duplicate.** `Ctrl+C` copies the selection, `Ctrl+V` pastes at the playhead (relative offsets preserved), `Ctrl+D` duplicates offset by the selection span. Edit menu + palette. ("repeat last bar" still open)
 - [ ] **Inline syllable editing.** Double-click a note, edit on the roll. *(subsumed by Lyric tool + Tab stepping below)*
 - [x] **Snap feedback.** Hover ghost on the roll — pencil previews the snapped note, blade previews the cut line; snap select in the actions bar (1/4, 1/8, 1/16, off).
