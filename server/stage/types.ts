@@ -167,6 +167,11 @@ export interface StageSettings {
   /** Whole-TV UI scale (1 = standard, 1.15 = large, 1.3 = huge) for big rooms
    *  where on-screen text is hard to read from the couch */
   tvTextScale?: number;
+  /** Family mode — one switch composing kid-safe behaviour: forces safeMode,
+   *  censorAudio 'beep' and trackMode 'instrumental'; the three guarded
+   *  settings can't be weakened again until family mode is switched off
+   *  with the host PIN. */
+  familyMode?: boolean;
 }
 
 export interface StageModeVote {
@@ -370,6 +375,10 @@ export interface StageState {
   mode: StageMode;
   difficulty: StageDifficulty;
   settings: StageSettings;
+  /** Feature capability contract — phones on older/relay hosts check this
+   *  before rendering feature controls (tvTextScale, familyMode, player
+   *  management…). Absent = old host = hide the new surface. */
+  caps?: string[];
   modeVote: StageModeVote | null;
   players: StagePlayer[];
   carousel: StageCarouselState;

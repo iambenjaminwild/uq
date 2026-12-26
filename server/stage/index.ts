@@ -51,6 +51,7 @@ import type {
 import type { SessionPlayerStats } from './types.js';
 import {
   DEFAULT_STAGE_SETTINGS,
+  STAGE_CAPS,
   SURPRISE_DURATIONS,
   MISSION_TARGETS,
   CODE_CHARS,
@@ -117,6 +118,7 @@ export class StageRoom {
       introSeen: false,
       mode: 'karaoke',
       difficulty: 'medium',
+      caps: [...STAGE_CAPS],
       settings: keepSettings
         ? { ...DEFAULT_STAGE_SETTINGS, ...keepSettings, modeOptions: mergeModeOptions(defaultModeOptions(), keepSettings.modeOptions) }
         : { ...DEFAULT_STAGE_SETTINGS, modeOptions: defaultModeOptions() },
@@ -480,9 +482,34 @@ export class StageRoom {
     return this.snapshot();
   }
 
-  updateSettings(patch: Partial<StageSettings> | any): StageState {
+  updateSettings(patch: Partial<StageSettings> | any, opts?: { pinOk?: boolean }): StageState {
     if (patch.modeOptions) this.state.settings.modeOptions = mergeModeOptions(this.state.settings.modeOptions, patch.modeOptions);
     const inPlay = this.state.phase === 'singing' || this.state.phase === 'countdown';
+    // Family mode composes the kid-safe switches — enabling it forces them
+    // all on; disabling it (or weakening any of the guarded settings while
+    // it's on) requires the host PIN.
+    const famOn = this.state.settings.familyMode === true;
+    if (patch.familyMode !== undefined) {
+      const want = !!patch.familyMode;
+      if (want === famOn) { /* no-op */ }
+      else if (!want && !opts?.pinOk) throw new Error('Family mode can only be switched off with the host PIN');
+      else {
+        this.state.settings.familyMode = want;
+        if (want) {
+          this.state.settings.safeMode = true;
+          this.state.settings.censorAudio = 'beep';
+          this.state.settings.trackMode = 'instrumental';
+          if (inPlay) this.state.trackMode = 'instrumental';
+          for (const p of this.state.players) p.avatarUrl = null;
+        }
+      }
+    }
+    const famLocked = this.state.settings.familyMode === true && !opts?.pinOk;
+    if (famLocked) {
+      if (patch.safeMode === false || patch.censorAudio === 'off' || (patch.trackMode !== undefined && patch.trackMode !== 'instrumental')) {
+        throw new Error('Family mode is on — unlock it with the host PIN before changing kid-safe settings');
+      }
+    }
     if (patch.narratorEnabled !== undefined) this.state.settings.narratorEnabled = !!patch.narratorEnabled;
     if (patch.narratorCaptions !== undefined) this.state.settings.narratorCaptions = !!patch.narratorCaptions;
     if (typeof patch.narratorVolume === 'number' && Number.isFinite(patch.narratorVolume)) {

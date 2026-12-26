@@ -3980,9 +3980,29 @@ interface StudioProject {
   phrases: importer.ChartPhrase[];
   createdAt: number;
   updatedAt: number;
+  /** Fingerprint of the phrases at last publish — compared against the live
+   *  chart to tell "Published" from "Edited since publish" on the dashboard. */
+  publishedFp?: string;
 }
 
 const studioSlug = (s: string) => s.replace(/[\\/:*?"<>|#%&{}$!'@+=`~\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'project';
+
+/** Cheap deterministic chart fingerprint — note count, span, pitch+lyric
+ *  checksum. Not a hash for security, just enough to detect post-publish edits. */
+function chartFp(phrases: importer.ChartPhrase[]): string {
+  let n = 0, chars = 0, pitchSum = 0, first = Infinity, last = -Infinity;
+  for (const p of phrases) {
+    for (const nt of p.notes) {
+      n++;
+      chars += (nt.text ?? '').length;
+      pitchSum += (nt.pitch ?? 0);
+      if (nt.start < first) first = nt.start;
+      if (nt.start + nt.duration > last) last = nt.start + nt.duration;
+    }
+  }
+  if (!n) return 'empty';
+  return `${n}:${chars}:${Math.round(pitchSum)}:${Math.round(first)}:${Math.round(last)}`;
+}
 
 /** Resolve a project id ("folder/name" or "name") to a safe file path. */
 function studioProjectPath(id: string): string | null {
@@ -4007,7 +4027,7 @@ function readStudioProject(filePath: string): StudioProject | null {
 const studioIdFor = (filePath: string) => path.relative(STUDIO_PROJECTS_DIR, filePath).replace(/\.uqs\.json$/i, '').split(path.sep).join('/');
 
 function listStudioProjects() {
-  const out: { id: string; name: string; folder: string; songId: string | null; updatedAt: number; noteCount: number; songTitle: string | null }[] = [];
+  const out: { id: string; name: string; folder: string; songId: string | null; updatedAt: number; noteCount: number; songTitle: string | null; status: 'draft' | 'edited' | 'published' }[] = [];
   const walk = (dir: string) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name);
@@ -4016,6 +4036,9 @@ function listStudioProjects() {
         const proj = readStudioProject(p);
         if (!proj) continue;
         const song = proj.songId ? library.song(proj.songId) : null;
+        const status: 'draft' | 'edited' | 'published' = !proj.songId || !proj.publishedFp
+          ? 'draft'
+          : proj.publishedFp === chartFp(proj.phrases) ? 'published' : 'edited';
         out.push({
           id: studioIdFor(p),
           name: proj.name,
@@ -4024,6 +4047,7 @@ function listStudioProjects() {
           updatedAt: proj.updatedAt,
           noteCount: proj.phrases.reduce((n, ph) => n + ph.notes.length, 0),
           songTitle: song ? `${song.artist} — ${song.title}` : null,
+          status,
         });
       }
     }
@@ -4104,6 +4128,9 @@ app.put('/api/studio/projects/:id', (req, res) => {
   if (typeof b.duetP2 === 'string') proj.duetP2 = b.duetP2;
   if (b.meta && typeof b.meta === 'object') proj.meta = b.meta as Record<string, string>;
   if (Array.isArray(b.phrases)) proj.phrases = b.phrases as importer.ChartPhrase[];
+  // "published" flag — the editor sends it right after writing the chart to a
+  // library song; we stamp the fingerprint of the chart as published.
+  if (b.published === true) proj.publishedFp = chartFp(proj.phrases);
   proj.updatedAt = Date.now();
   // Renaming or moving writes a new file and removes the old one.
   const id = proj.folder ? `${studioSlug(proj.folder)}/${studioSlug(proj.name)}` : studioSlug(proj.name);
@@ -6109,7 +6136,8 @@ app.post('/api/stage/play-style', (req, res) => {
 
 app.patch('/api/stage/settings', (req, res) => {
   const b = req.body ?? {};
-  res.json(stageRoom.updateSettings({
+  try {
+    res.json(stageRoom.updateSettings({
     narratorEnabled: b.narratorEnabled !== undefined ? !!b.narratorEnabled : undefined,
     narratorCaptions: b.narratorCaptions !== undefined ? !!b.narratorCaptions : undefined,
     narratorVolume: typeof b.narratorVolume === 'number' ? b.narratorVolume : undefined,
@@ -6133,8 +6161,12 @@ app.patch('/api/stage/settings', (req, res) => {
     cheerEnabled: b.cheerEnabled !== undefined ? !!b.cheerEnabled : undefined,
     tvTextScale: typeof b.tvTextScale === 'number' ? b.tvTextScale : undefined,
     trackMode: ['original', 'instrumental', 'guide'].includes(b.trackMode) ? b.trackMode : undefined,
+    familyMode: b.familyMode !== undefined ? !!b.familyMode : undefined,
     modeOptions: b.modeOptions && typeof b.modeOptions === 'object' ? b.modeOptions : undefined,
-  }));
+    }, { pinOk: pinOk(req) }));
+  } catch (e) {
+    res.status(403).json({ error: (e as Error).message });
+  }
 });
 
 /** ElevenLabs natural male voice TTS for Tony Treble with disk caching (free-plan friendly). */
@@ -7175,10 +7207,14 @@ const relayRequests = createRelayRequestRouter({
   // stage/cmd REST passthrough — loop back into our own Express stack so the
   // whitelisted stage/party routes behave exactly as they do for LAN phones
   // (x-uq-player pins the call to the relay seat; PIN routes still 403)
-  proxyCmd: async (method, path, body, playerId) => {
+  proxyCmd: async (method, path, body, playerId, pin) => {
     const r = await fetch(`http://127.0.0.1:${config.port}${path}`, {
       method,
-      headers: { 'content-type': 'application/json', 'x-uq-player': playerId },
+      headers: {
+        'content-type': 'application/json',
+        'x-uq-player': playerId,
+        ...(pin ? { 'x-uq-pin': pin } : {}),
+      },
       body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
       signal: AbortSignal.timeout(15_000),
     });

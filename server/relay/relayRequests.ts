@@ -30,8 +30,10 @@ export interface RelayRequestDeps {
   /** forward mic-sync/test-mic req-paths into the stage socket handlers */
   fireStageEvent: (playerId: string, name: string, data: unknown) => void;
   /** loopback proxy for `stage/cmd` REST passthrough — hits the local
-   *  Express stack on 127.0.0.1 so auth middleware still applies */
-  proxyCmd?: (method: string, path: string, body: unknown, playerId: string) =>
+   *  Express stack on 127.0.0.1 so auth middleware still applies. `pin` is
+   *  forwarded as x-uq-pin so PIN-gated routes (family-mode exit etc.) work
+   *  for relay phones the same as LAN ones. */
+  proxyCmd?: (method: string, path: string, body: unknown, playerId: string, pin?: string) =>
     Promise<{ status: number; body: unknown }>;
 }
 
@@ -175,7 +177,8 @@ export function createRelayRequestRouter(deps: RelayRequestDeps): RelayRequestRo
         // can't know the stage's LAN join code (the room code replaced it)
         body.playerId = playerId;
         if (pathname === '/api/stage/join') body.bypassCode = true;
-        const out = await deps.proxyCmd(method, path, method === 'GET' ? undefined : body, playerId);
+        const pin = typeof data.pin === 'string' && data.pin.length <= 128 ? data.pin : undefined;
+        const out = await deps.proxyCmd(method, path, method === 'GET' ? undefined : body, playerId, pin);
         const ok = out.status >= 200 && out.status < 300;
         const errBody = out.body as Record<string, unknown> | null;
         return {

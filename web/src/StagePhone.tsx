@@ -105,6 +105,7 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
   // Reconnect reassurance — set when the socket drops while joined, cleared
   // into a "Seat saved" chip once the next stage state confirms we held the seat
   const [seatSaved, setSeatSaved] = useState(false);
+  const [sockDown, setSockDown] = useState(false);
   const discWhileJoinedRef = useRef(false);
   // Late-join: audience member asked for a seat — auto-promote at the next
   // song boundary (or immediately when a seat frees during an idle phase)
@@ -122,6 +123,9 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
   const [modeOpts, setModeOpts] = useState<ModeOptionsTab | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showPlayers, setShowPlayers] = useState(false);
+  const [famPin, setFamPin] = useState('');
+  const [famPinOpen, setFamPinOpen] = useState(false);
+  const [famErr, setFamErr] = useState('');
   const [phoneSurprise, setPhoneSurprise] = useState<{ kind: StageTwistKind; endsAt: number } | null>(null);
   // Post-join setup wizard (avatar → mic → ready) + stage-closed kick
   const [setupStep, setSetupStep] = useState<'avatar' | 'mic' | null>(null);
@@ -343,9 +347,11 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
   // re-joins and ends up as a duplicate.
   useEffect(() => {
     const sock = getSocket();
-    const onDisc = () => { if (joinedRef.current) discWhileJoinedRef.current = true; };
+    const onDisc = () => { if (joinedRef.current) { discWhileJoinedRef.current = true; setSockDown(true); } };
+    const onConn = () => setSockDown(false);
     sock.on('disconnect', onDisc);
-    return () => { sock.off('disconnect', onDisc); };
+    sock.on('connect', onConn);
+    return () => { sock.off('disconnect', onDisc); sock.off('connect', onConn); };
   }, []);
   useEffect(() => {
     if (discWhileJoinedRef.current && me) {
@@ -441,6 +447,40 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
     if (blob) setShareCard({ url: URL.createObjectURL(blob), blob });
   };
   const isVip = !!me?.vip;
+  // Feature contract — hosts advertise caps in stage state; absent means an
+  // old host, so features it can't know about degrade to a disabled row
+  // instead of a silent no-op.
+  const caps = stage?.caps;
+  const cap = (c: string) => caps?.includes(c) === true;
+  const toggleFamilyMode = async () => {
+    setFamErr('');
+    if (!stage?.settings.familyMode) {
+      try { await api.stageSettings({ familyMode: true }); }
+      catch (e) { setFamErr((e as Error).message); }
+      return;
+    }
+    // Switching off needs the host PIN on a PIN-set host — try directly first
+    // (works on PIN-less hosts, host devices, and stored PINs), then prompt.
+    try { await api.stageSettings({ familyMode: false }); return; }
+    catch { /* host wants the PIN — prompt below */ }
+    setFamPin(''); setFamPinOpen(true);
+  };
+  const submitFamilyPin = async () => {
+    setFamErr('');
+    const pin = famPin.trim();
+    if (!pin) return;
+    // Stash the PIN so api calls send it (header on LAN, cmd pin over relay),
+    // then let the PATCH itself validate — works on both transports.
+    localStorage.setItem('uq-host-pin', pin);
+    try {
+      await api.stageSettings({ familyMode: false });
+      setFamPinOpen(false); setFamPin('');
+      window.dispatchEvent(new CustomEvent('uq-pin-granted'));
+    } catch (e) {
+      localStorage.removeItem('uq-host-pin');
+      setFamErr('Wrong PIN — try again.');
+    }
+  };
   const [myMission, setMyMission] = useState<StageMission | null>(null);
   const missionListed = !!(me && stage?.missions?.some(m => m.playerId === me.id));
   useEffect(() => {
@@ -1273,7 +1313,19 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
         </div>
       </header>
 
-      {seatSaved && (
+      {sockDown && (
+        <button
+          type="button"
+          className="stage-mic-toast warn"
+          role="alert"
+          onClick={() => getSocket().connect()}
+          title="Force a reconnect attempt now instead of waiting for backoff"
+        >
+          <i className="bi bi-wifi-off" /> Connection lost — reconnecting… tap to retry now.
+        </button>
+      )}
+
+      {seatSaved && !sockDown && (
         <button
           type="button"
           className="stage-mic-toast"
@@ -1864,6 +1916,40 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
                     <span className="stage-settings-row-label"><i className="bi bi-people-fill" /> Room players</span>
                     <span className="stage-settings-row-meta">{stage?.players.length ?? 0} in room<i className="bi bi-chevron-right" /></span>
                   </button>
+                  {isVip && (
+                    cap('familyMode') ? (
+                      <>
+                        <button type="button" className="stage-settings-row"
+                          title="Instrumental + beeped lyrics + masked text — needs the host PIN to switch off"
+                          onClick={() => void toggleFamilyMode()}>
+                          <span className="stage-settings-row-label"><i className="bi bi-shield-check" /> Family mode</span>
+                          <span className={`stage-settings-row-meta${stage?.settings.familyMode ? ' on' : ''}`}>
+                            {stage?.settings.familyMode ? 'On' : 'Off'}
+                          </span>
+                        </button>
+                        {famPinOpen && (
+                          <div className="stage-settings-row static fam-pin">
+                            <input
+                              type="password"
+                              inputMode="numeric"
+                              placeholder="Host PIN"
+                              value={famPin}
+                              autoFocus
+                              onChange={e => setFamPin(e.target.value)}
+                              onKeyDown={e => { if (e.key === 'Enter') void submitFamilyPin(); }}
+                            />
+                            <button type="button" className="btn-sm" onClick={() => void submitFamilyPin()}>Unlock</button>
+                          </div>
+                        )}
+                        {famErr && <div className="notice error">{famErr}</div>}
+                      </>
+                    ) : (
+                      <div className="stage-settings-row static" title="This host doesn't advertise family mode">
+                        <span className="stage-settings-row-label"><i className="bi bi-shield-check" /> Family mode</span>
+                        <span className="stage-settings-row-meta">Needs newer host</span>
+                      </div>
+                    )
+                  )}
                 </>
               )}
               <button type="button" className="stage-settings-row" onClick={() => { setShowSettings(false); onClose(); }}>
