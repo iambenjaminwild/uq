@@ -53,8 +53,8 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [x] **Keyboard discoverability.** `?` overlay + searchable command palette. **Shipped v0.7.5 / v0.7.9** — Ctrl+K, 42 commands, disabled-aware.
 - [ ] **Round-trip guarantees.** Import → edit → export UltraStar TXT fixture test asserting byte-level semantics (timings, golden flags, duet markers, BPM).
 - [x] **Persistent save status.** "Saved · Ns ago" / "Unsaved changes" footer chip driven by last-edit vs last-save timestamps — clears on autosave.
-- [ ] **Undo toasts for destructive actions.** Censor/delete media/replace chart → toast with 10s Undo.
-- [ ] **Undo history panel.** Visible list ("Moved 12 notes", "Censored 3 words").
+- [x] **Undo toasts for destructive actions.** Delete/erase/censor/import/resync show a toast with a working Undo button; autosave toasts removed (footer save chip covers it) so they can't clobber the prompt.
+- [x] **Undo history panel.** Clock icon by undo/redo (or Edit menu → Edit history…) lists every action since load — labels back-filled from the commit's notice; clicking an entry jumps back to just before it.
 - [x] **Pre-flight publish checklist.** Note count, empty-chart guard, explicit words, missing media, chart version, diff summary. **Shipped v0.7.5** (chart-version row still open)
 - [ ] **Row-level import errors.** Which `.uqsp`/media file failed and why, with a suggested fix.
 - [x] **Health: severity first.** Blocking / Warning / Info grouping. **Shipped v0.7.5**

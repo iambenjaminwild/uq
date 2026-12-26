@@ -350,6 +350,8 @@ export interface DraftSnap {
   phrases: ChartPhrase[];
   bpm: number;
   gapMs: number;
+  /** action that produced the state BEFORE this snapshot — history-panel label */
+  label?: string;
 }
 
 /** Serialised draft shape stored in IndexedDB between sessions. */
