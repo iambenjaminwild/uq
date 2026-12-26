@@ -650,6 +650,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [phrases, bpm, gapMs]);
 
   const keyInfo = useMemo(() => detectKey(phrases), [phrases]);
+
+  /** Whole-song note marks for the minimap scrollbar (seconds + pitch). */
+  const miniNotes = useMemo(() => {
+    const out: { t: number; p: number }[] = [];
+    for (const n of flat) out.push({ t: beatToSec(n.start, bpm, gapMs), p: n.pitch });
+    return out;
+  }, [flat, bpm, gapMs]);
   const doSplit = useCallback(() => {
     const beat = secToBeat(playT, bpm, gapMs);
     const refs = selRefs.length ? selRefs : notesAtBeat(phrases, beat);
@@ -2653,6 +2660,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               <StudioScrollbar
                 scrollS={scrollS} spanS={dur} viewW={Math.max(1, sizeRef.current.w - GUTTER_W)} pxSec={pxSec}
                 onScroll={setScrollS}
+                mini={miniNotes} playT={playT}
               />
             </div>
           ) : (
@@ -3320,13 +3328,49 @@ function StagePreview({ phrases, bpm, gapMs, playT, dur, micOn, micNow, micAcc, 
 
 /** Horizontal scrollbar synced to the roll viewport — drag the thumb or click
  *  the track to scroll. Hidden when the whole chart fits the viewport. */
-function StudioScrollbar({ scrollS, spanS, viewW, pxSec, onScroll }: {
+/** Whole-song minimap + scrollbar: notes drawn as marks across the track,
+ *  viewport thumb on top, playhead tick, click/drag to scroll. */
+function StudioScrollbar({ scrollS, spanS, viewW, pxSec, onScroll, mini, playT }: {
   scrollS: number; spanS: number; viewW: number; pxSec: number;
   onScroll: (s: number) => void;
+  mini?: { t: number; p: number }[];  // note marks in seconds + pitch
+  playT?: number;
 }) {
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewS = viewW / pxSec;
   const max = Math.max(0, spanS - viewS);
+
+  useEffect(() => {
+    const cv = canvasRef.current;
+    const tr = trackRef.current;
+    if (!cv || !tr) return;
+    const w = tr.clientWidth, h = tr.clientHeight;
+    if (!w || !h) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (cv.width !== w * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+    cv.style.width = `${w}px`; cv.style.height = `${h}px`;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (!mini?.length || spanS <= 0) return;
+    const ps = mini.map(m => m.p);
+    const lo = Math.min(...ps), hi = Math.max(...ps);
+    const span = Math.max(1, hi - lo + 1);
+    const rowPx = Math.max(1.5, (h - 4) / span);
+    ctx.fillStyle = 'rgba(122,162,255,.75)';
+    for (const m of mini) {
+      const x = (m.t / spanS) * w;
+      const y = 2 + ((hi - m.p) / span) * (h - 4);
+      ctx.fillRect(x, y, Math.max(1, w / spanS * 0.2), rowPx);
+    }
+    if (playT != null) {
+      ctx.fillStyle = 'rgba(255,255,255,.8)';
+      ctx.fillRect((playT / spanS) * w, 0, 1, h);
+    }
+  }, [mini, spanS, playT, viewW]);
+
   if (spanS <= viewS + 0.01 || max <= 0) return null;
   const thumbW = Math.max(30, (viewS / spanS) * 100); // percent
   const left = Math.max(0, Math.min(100 - thumbW, (scrollS / max) * (100 - thumbW)));
@@ -3348,6 +3392,7 @@ function StudioScrollbar({ scrollS, spanS, viewW, pxSec, onScroll }: {
       onPointerMove={e => { if (e.buttons === 1) jumpTo(e.clientX); }}
       role="scrollbar" aria-orientation="horizontal"
     >
+      <canvas ref={canvasRef} className="studio-minimap" />
       <span className="studio-scrollbar-thumb" style={{ left: `${left}%`, width: `${thumbW}%` }} />
     </div>
   );

@@ -914,6 +914,7 @@ div.studio-folder { padding: 0; }
   position: absolute; left: 58px; right: 8px; bottom: 4px; height: 12px;
   border-radius: 6px; background: rgba(255,255,255,.06); cursor: pointer; z-index: 5;
 }
+.studio-minimap { position: absolute; inset: 0; border-radius: 6px; pointer-events: none; }
 .studio-scrollbar-thumb {
   position: absolute; top: 2px; bottom: 2px; border-radius: 4px;
   background: rgba(255,255,255,.28); min-width: 30px;
