@@ -60,18 +60,65 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [ ] **Media cards with real previews.** Waveform/filmstrip thumb + size/dimensions/duration.
 - [ ] **Hierarchy.** Persistent left rail (Projects/Library/Health/Media/Settings); editor gets breadcrumb `Library › Song › Draft v3`.
 - [x] **Project status chips.** Draft / Needs review / Published + last-edited time. **Shipped v0.7.5** (Needs-review flag still open)
-- [ ] **Editor layout.** Bin collapsible by default, inspector docks right or bottom, focus mode (`F`).
+- [ ] **Editor layout.** Bin collapsible by default, inspector docks right or bottom, focus mode (`F`). *(subsumed by DAW-grade editor: pages + bars)*
 - [ ] **Density toggle.** Comfortable / Compact workspace scale.
 - [ ] **Proper ruler.** Bar numbers + draggable loop markers + whole-song minimap.
 - [ ] **Zoom to fit / zoom to selection.** `Shift+Z` / `Z`.
 - [ ] **Distinct audio layers.** Vocal vs instrumental waveform by colour AND vertical offset, mute/solo per layer.
 - [ ] **Marquee selection + multi-edit.** Drag-box select → move/resize/transpose/delete; "N notes selected" inspector.
 - [ ] **Copy/paste/duplicate.** `Ctrl+C/V`, "repeat last bar".
-- [ ] **Inline syllable editing.** Double-click a note, edit on the roll.
+- [ ] **Inline syllable editing.** Double-click a note, edit on the roll. *(subsumed by Lyric tool + Tab stepping below)*
 - [ ] **Snap feedback.** Ghost position while dragging; visible snap control (1/4, 1/8, 1/16, off).
 - [ ] **Notes table view.** Keyboard-navigable accessible twin of the roll + `aria-live` selection announcements.
 - [ ] **Mobile review mode.** Play chart, confidence flags, fix syllable/censor/upload media, approve publish — no piano roll on phones.
 - [ ] **Measure it.** Three local counters: import→first publish time, undo actions per publish, checklist blocks.
+
+### DAW-grade editor (spec'd for the next version)
+
+Target feel: DaVinci Resolve / BandLab / Audacity, karaoke-focused. Familiar to
+editor users, not a bespoke toy.
+
+**Code unblocks (do these first)**
+
+- [ ] **Stable note ids.** `NoteRef` is `phrase:note` by index — inserting a note (Pencil, Blade) shifts every later index and breaks selection + undo. Give notes durable ids.
+- [ ] **Patch-based undo.** `clonePhrases` deep-copies the whole chart per op — fine at 222 notes, heavy at thousands mid-drag. Preview drags transiently; commit one command on pointer-up.
+- [ ] **Split text rule.** `splitNoteAt` cuts the syllable mid-word ("We're" → "We'"+"~re"). Default: text stays on the first note, second becomes a `~` continuation; split text only on explicit ask.
+- [ ] **Blade minimum.** Splits blocked within 0.25 beats of an edge while resize uses `MIN_DUR` 0.5 — align so a snapped 1/16 can always be split.
+
+**Tool system** — default is Smart; a tool key locks a tool; `Esc` returns to Smart.
+
+| Key | Tool | Behaviour | Familiar from |
+|-----|------|-----------|---------------|
+| Esc | Smart (default) | body drags move, edges resize, empty space marquee, dbl-click empty creates a note, dbl-click note edits syllable | Audacity Multi-Tool |
+| A | Select | click, shift-add, marquee, move, Alt-drag duplicates | Resolve |
+| P | Pencil | drag to draw a note at snap length; brush types Normal/Golden/Freestyle; click on a note selects it (delete only via Alt or Erase — safer than BandLab) | BandLab |
+| T | Lyric | click a note to type its syllable; Tab/Shift+Tab step notes, Enter commits; trailing hyphen joins syllables | karaoke-specific |
+| B | Blade | click to split at the snapped point; `~` continuation on the second half | Resolve |
+| G | Glue | drag across notes to merge (keeps `mergeSelected`) | karaoke-specific |
+| E | Erase | drag across notes to delete | BandLab |
+| D | Pitch brush | drag a melody line — each note under the cursor takes the row at its time, scale lock | Audacity Draw |
+| H / Z | Hand / Zoom | pan and zoom | Audacity Zoom |
+
+- [ ] Ship keymap presets (UQ, Resolve-like, BandLab-like) + a searchable command palette (see Keyboard discoverability).
+- [ ] Keep `S`, `M`, `L` as actions (split at playhead, merge, loop) — they don't conflict.
+
+**Layout & chrome**
+
+- [ ] **Toolbar regroup.** ~16 mixed controls on one row today (actions + nudges + key + loop + view modes); the third row is icon-only. Group into context bar (tool options) vs transport vs actions, label the icon row.
+- [ ] **Piano gutter.** Replace the single "C4" label with a real keyboard column: black/white keys, octave labels, highlight on selected note's row, click/drag to audition. Fold + Scale-view toggles (BandLab). Palette already has `gutterBg`/`laneBlack`/`laneWhite`.
+- [ ] **Monitor.** Preview takes ~30% height and carries singing-HUD chrome (Singer 1, mic off, score, play/next/close). Default ~22%, resizable + detachable, clean lyric view, no HUD.
+- [ ] **Pages.** Page bar — Lyrics, Pitch, Timing, Video, Review, Publish — each a panel preset over the same project; Workspace menu → Reset layout (Resolve-style).
+- [ ] **Track headers.** 160–180 px header column: name, mute, solo, lock, collapse. Tracks: Lyrics 32 px · Pitch roll flexible · Vocal stem 56 · Instrumental 56 · Video filmstrip 48 · Markers 20. Drag-resizable rows.
+- [ ] **Rhythm.** 4/8 px grid; controls 28 compact / 32 default / 36 comfortable; icons 16–20 px; 12 px group gaps + 1 px separators; all targets ≥ 24×24; roll row heights selectable 18/22/28 (overlaps Density toggle).
+- [ ] **Bars.** 44 px title bar (page tabs centred) · 44 px transport · 36 px context bar for tool options · 24 px status bar showing the current tool's hint + clickable "N low-confidence" count (opens Review).
+
+**Musical input**
+
+- [ ] **Keys dock.** 2–3 octave on-screen keyboard (View ▸ Virtual keyboard) — mouse, touch, computer keys (A W S E D F…, Z/X octave), Web MIDI where supported.
+- [ ] **Step entry.** Each key drops a note at the playhead at current snap length and advances; Space = rest, Backspace undoes the step (DAW step-record).
+- [ ] **Paste-lyrics.** Map a pasted text block onto a selected phrase range via `redistributeLineText`; flag lines where word count ≠ note count.
+- [ ] **Fit pitch to vocal.** Set each selected note to the median detected pitch over its duration — rescues an all-C4 chart in one pass.
+- [ ] **Hum capture.** Record mic through the YIN detector in `stagePitch.ts`; group steady pitches into draft notes to accept or trim.
 
 ## Library & content ops
 
