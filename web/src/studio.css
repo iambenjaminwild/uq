@@ -1140,3 +1140,34 @@ div.studio-folder { padding: 0; }
 .studio-root.light .cp-item .bi { color: #6b7690; }
 .studio-root.light .cp-item.on { background: rgba(77,141,255,.14); color: #1a2233; }
 .studio-root.light .cp-item kbd { color: #8a93a8; background: rgba(0,0,0,.05); }
+
+/* paste-lyrics modal */
+.paste-lyr { width: min(560px, calc(100vw - 32px)); }
+.paste-lyr-sub { padding: 4px 14px 10px; }
+.paste-lyr-sub code { background: #171c28; border: 1px solid #2a3145; border-radius: 4px; padding: 0 4px; }
+.paste-lyr-input {
+  width: calc(100% - 28px); margin: 0 14px; padding: 10px;
+  background: #171c28; color: #e8ecf4; border: 1px solid #2a3145;
+  border-radius: 8px; font-size: 13px; line-height: 1.5; resize: vertical;
+}
+.paste-lyr-rows {
+  max-height: 240px; overflow-y: auto; margin: 10px 14px;
+  border: 1px solid #1c2130; border-radius: 8px; padding: 4px;
+}
+.paste-lyr-row {
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 4px 8px; font-size: 12px; border-radius: 6px;
+}
+.paste-lyr-row .paste-lyr-n { flex: 0 0 30px; color: #6b7590; font-size: 10.5px; }
+.paste-lyr-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.paste-lyr-line em { color: #525b72; }
+.paste-lyr-count { color: #8fa0c0; font-size: 10.5px; }
+.paste-lyr-row.warn { background: rgba(240,180,105,.08); }
+.paste-lyr-row.warn .paste-lyr-count { color: #f0b469; font-weight: 700; }
+.paste-lyr-row.empty .paste-lyr-count { color: #525b72; }
+.paste-lyr-extra { padding: 6px 10px; font-size: 11px; color: #f0b469; }
+.paste-lyr .modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px 14px; }
+.studio-root.light .paste-lyr-input { background: #fff; color: #1a2233; border-color: #c4ccdd; }
+.studio-root.light .paste-lyr-rows { border-color: #dde3ee; }
+.studio-root.light .paste-lyr-row { color: #3d4658; }
+.studio-root.light .paste-lyr-sub code { background: #fff; border-color: #c4ccdd; }
