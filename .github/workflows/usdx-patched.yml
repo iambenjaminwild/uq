@@ -74,7 +74,7 @@ jobs:
 
       - name: Cache Windows DLLs
         id: cache-dlls
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: usdx/dists/windows/prefix
           key: usdx-windows-dlls-${{ env.USDX_VERSION }}-${{ hashFiles('usdx/dists/windows/tasks.sh') }}
@@ -174,7 +174,7 @@ jobs:
 
       - name: Cache Dependencies
         id: cache-dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: usdx/dists/macos/prefix/${{ matrix.arch }}
           key: usdx-mac-deps-${{ env.USDX_VERSION }}-${{ matrix.arch }}-${{ env.DEPLOYMENT_TARGET }}-${{ hashFiles('usdx/dists/macos/tasks.sh') }}
@@ -188,7 +188,7 @@ jobs:
 
       - name: Restore FPC
         id: restore-fpc
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: fpc
           key: usdx-mac-fpc-${{ env.USDX_VERSION }}-${{ hashFiles('usdx/dists/macos/make_fpc.sh') }}-${{ env.DEPLOYMENT_TARGET_ARM64 }}-${{ env.DEPLOYMENT_TARGET_X86_64 }}
@@ -202,7 +202,7 @@ jobs:
 
       - name: Cache FPC
         if: steps.restore-fpc.outputs.cache-hit != 'true' && matrix.arch == 'arm64'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: fpc
           key: usdx-mac-fpc-${{ env.USDX_VERSION }}-${{ hashFiles('usdx/dists/macos/make_fpc.sh') }}-${{ env.DEPLOYMENT_TARGET_ARM64 }}-${{ env.DEPLOYMENT_TARGET_X86_64 }}
@@ -259,7 +259,7 @@ jobs:
           git apply "$GITHUB_WORKSPACE/uq/tools/usdx-patch/usdx-bridge.patch"
 
       - name: Cache Linux build deps
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           key: usdx-linux-docker-${{ env.USDX_VERSION }}-${{ hashFiles('usdx/dists/linux/dl.sh', 'usdx/dists/linux/tasks.sh', 'usdx/dists/linux/dockerenv.sh', 'usdx/dists/linux/Dockerfile.in') }}
           path: usdx/dists/linux/prefix
