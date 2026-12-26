@@ -64,7 +64,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [x] **Project status chips.** Draft / Needs review / Published + last-edited time. **Shipped v0.7.5** (Needs-review flag still open)
 - [ ] **Editor layout.** Bin collapsible by default, inspector docks right or bottom, focus mode (`F`). *(subsumed by DAW-grade editor: pages + bars)*
 - [ ] **Density toggle.** Comfortable / Compact workspace scale.
-- [ ] **Proper ruler.** Bar numbers + draggable loop markers + whole-song minimap.
+- [x] **Proper ruler.** Bar numbers + time labels + draggable A/B loop markers; whole-song minimap in the scrollbar (note marks, viewport thumb, playhead tick, click/drag to scroll).
 - [x] **Zoom to fit / zoom to selection.** `Shift+Z` fits the selection span, or the whole song when nothing is selected (palette: "Zoom to fit").
 - [ ] **Distinct audio layers.** Vocal vs instrumental waveform by colour AND vertical offset, mute/solo per layer.
 - [ ] **Marquee selection + multi-edit.** Drag-box select → move/resize/transpose/delete; "N notes selected" inspector.
