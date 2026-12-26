@@ -56,6 +56,33 @@
 }
 .studio-banner.error { background: #2a161c; border-color: #5a2433; color: #ff9aa8; }
 
+/* review mode — step-through bar for flagged notes */
+.studio-review-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  background: #131b28;
+  border-bottom: 1px solid #263349;
+  font-size: 12.5px;
+}
+.studio-review-info {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.studio-review-info strong { color: #e8ecf4; }
+.studio-review-info em { color: #fbbf24; font-style: normal; }
+.studio-review-info .mono { color: #8a94a8; overflow: hidden; text-overflow: ellipsis; }
+.studio-root.light .studio-review-bar { background: #e6eaf2; border-color: #c4ccdd; }
+.studio-root.light .studio-review-info strong { color: #1a2233; }
+.studio-root.light .studio-review-info em { color: #b26a00; }
+.studio-root.light .studio-review-info .mono { color: #5a6478; }
+
 .studio-tools {
   display: flex;
   align-items: center;
@@ -291,6 +318,10 @@
   inset: 0;
   touch-action: none;
   cursor: crosshair;
+}
+/* overlay layer — playhead/marquee/mic trail repaint every frame; never hit-test it */
+.studio-main canvas.studio-overlay {
+  pointer-events: none;
 }
 
 .studio-foot {

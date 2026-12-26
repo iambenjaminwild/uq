@@ -4,7 +4,7 @@ import type { ChartNote, ChartPart, ChartPhrase, EditableSongChart, LyricFinding
 import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbFor, censorWindowsSec, inCensorWindow } from './chartUtils';
 import { startMicCapture, type MicCaptureHandle } from './stagePitch';
 import {
-  SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, draftKey, flatNotes,
+  SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, draftKey, draftKeyProject, flatNotes,
   mergeSelected, moveNotes, normalizeBpmPlan, notesAtBeat, nudgeMs,
   quantizeToKey, redistributeLineText, refKey, rescaleBeats, resizeNote,
   secToBeat, snapBeat, splitNoteAt, type FlatNote, type NoteRef,
@@ -13,6 +13,7 @@ import {
 import { autoFixPhrases, autoFixSummary, countExplicit, censorPhrases } from './chartUtils';
 import { loadStudioCfg, saveStudioCfg, STUDIO_PALS, type StudioCfg, type StudioEditorView } from './studioCfg';
 import { ensureTrackMix, trackMixOf } from './stageTrackMix';
+import { idbGet, idbPut, idbDel } from './studioDb';
 import './studio.css';
 
 const WAV_H = 86;
@@ -20,6 +21,7 @@ const RULER_H = 26;
 const GUTTER_W = 58;
 const NOTE_MIN_PX = 4;
 const LOW_CONF = 0.65; // mirrors UltraStarAutoPitch's review threshold
+const REVIEW_GAP_U = 4; // one ULT beat — gaps tighter than this get flagged in review
 const fmtBpm = (v: number) => String(Math.round(v * 100) / 100);
 
 type DragMode = 'move' | 'l' | 'r';
@@ -141,6 +143,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [dropMedia, setDropMedia] = useState<{ url: string; kind: 'audio' | 'video'; name: string } | null>(null);
@@ -164,6 +167,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
+  const [reviewIdx, setReviewIdx] = useState<number | null>(null);
   const [lyricCheck, setLyricCheck] = useState<'loading' | { source: string; reason?: string; findings: LyricFinding[] } | null>(null);
   const lastClickBeatRef = useRef(-1);
   const sizeRef = useRef({ w: 0, h: 0 });
@@ -198,6 +202,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           setBpm(p.bpm || 120);
           setGapMs(p.gapMs ?? 0);
           setSel(new Set()); setPast([]); setFuture([]); setDirty(false);
+          // A draft newer than the saved project file means the last autosave
+          // never reached disk (crash/closed tab) — offer to restore it.
+          void (async () => {
+            const d = await idbGet<StudioDraft>(draftKeyProject(projectId)).catch(() => undefined);
+            if (!alive || !d) return;
+            if (d.at > p.updatedAt && JSON.stringify(d.phrases) !== JSON.stringify(p.phrases)) setDraftOffer(d);
+            else if (d.at <= p.updatedAt) void idbDel(draftKeyProject(projectId));
+          })();
           if (p.songId) {
             try { const s = await api.song(p.songId); if (alive) setSong(s); } catch { /* audio-less */ }
           }
@@ -215,14 +227,21 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         setBpm(ch.bpm || 120);
         setGapMs(ch.gapMs ?? 0);
         setSel(new Set()); setPast([]); setFuture([]); setDirty(false);
-        try {
-          const raw = localStorage.getItem(draftKey(songId));
-          if (raw) {
-            const d = JSON.parse(raw) as StudioDraft;
-            if (JSON.stringify(d.phrases) !== JSON.stringify(ch.phrases)) setDraftOffer(d);
-            else localStorage.removeItem(draftKey(songId));
+        // Recovery check — IndexedDB draft (with undo stacks), then legacy
+        // localStorage drafts from before the IDB switch.
+        void (async () => {
+          const key = draftKey(songId);
+          let d = await idbGet<StudioDraft>(key).catch(() => undefined);
+          if (!d) {
+            try {
+              const raw = localStorage.getItem(key);
+              if (raw) d = JSON.parse(raw) as StudioDraft;
+            } catch { /* ignore */ }
           }
-        } catch { /* ignore */ }
+          if (!alive || !d) return;
+          if (JSON.stringify(d.phrases) !== JSON.stringify(ch.phrases)) setDraftOffer(d);
+          else { void idbDel(key); try { localStorage.removeItem(key); } catch { /* ignore */ } }
+        })();
       })
       .catch(e => { if (alive) setErr((e as Error).message || 'Failed to load song'); });
     return () => { alive = false; };
@@ -240,7 +259,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
   // ---- draft autosave --------------------------------------------------
   useEffect(() => {
-    if (!dirty || !chart) return;
+    if (!dirty || !chart || cfg.autosave === false) return;
     const t = window.setTimeout(() => {
       if (project) {
         api.saveStudioProject(project.id, {
@@ -254,21 +273,26 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           phrases,
         }).then(() => setNotice('Project autosaved'))
           .catch(e => setErr((e as Error).message));
-        return;
       }
-      if (!songId) return;
-      try {
+      // Crash-recovery snapshot in IndexedDB — carries undo history so a
+      // reload restores the chart AND the edit trail (localStorage couldn't
+      // hold the stacks). Fall back to localStorage if IDB is unavailable.
+      const key = project ? draftKeyProject(project.id) : songId ? draftKey(songId) : null;
+      if (key) {
         const d: StudioDraft = {
           at: Date.now(), bpm, gapMs,
           duet: chart.duet, duetP1: chart.duetP1, duetP2: chart.duetP2,
-          phrases,
+          phrases, past: past.slice(-50), future: future.slice(0, 50),
         };
-        localStorage.setItem(draftKey(songId), JSON.stringify(d));
-        setNotice(`Draft autosaved ${new Date(d.at).toLocaleTimeString()}`);
-      } catch { /* quota */ }
+        idbPut(key, d)
+          .then(() => { if (!project) setNotice(`Draft autosaved ${new Date(d.at).toLocaleTimeString()}`); })
+          .catch(() => {
+            try { localStorage.setItem(key, JSON.stringify({ ...d, past: undefined, future: undefined })); } catch { /* quota */ }
+          });
+      }
     }, 1200);
     return () => window.clearTimeout(t);
-  }, [phrases, bpm, gapMs, dirty, chart, songId, project]);
+  }, [phrases, bpm, gapMs, dirty, chart, songId, project, past, future, cfg.autosave]);
 
   // ---- media: dropped files + linked-song audio/video --------------------
   const videoSrc = dropMedia?.kind === 'video' ? dropMedia.url
@@ -579,6 +603,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         phrases,
       });
       localStorage.removeItem(draftKey(targetId));
+      void idbDel(draftKey(targetId));
       // Link the project to the song it now feeds, so future edits publish in
       // one click. `published` stamps the chart fingerprint so the dashboard
       // can tell "Published" from "Edited since publish".
@@ -642,7 +667,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         meta: Object.fromEntries(Object.entries(chart.meta).map(([k, v]) => [k.toUpperCase(), v])),
         phrases,
       });
-      if (effSongId) localStorage.removeItem(draftKey(effSongId));
+      if (effSongId) { localStorage.removeItem(draftKey(effSongId)); void idbDel(draftKey(effSongId)); }
       setDirty(false);
       setNotice(`Saved as project “${name}” — find it on the Studio dashboard.`);
     } catch (e) {
@@ -787,6 +812,52 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
   // ---- canvas geometry --------------------------------------------------
   const flat = useMemo(() => flatNotes(phrases), [phrases]);
+  // Longest note in the chart — bounds how far a note reaching into the
+  // viewport can start before it. Lets us binary-search `flat` (sorted by
+  // start) instead of scanning thousands of notes every frame.
+  const maxDurB = useMemo(() => flat.reduce((m, n) => Math.max(m, n.duration), 0), [flat]);
+  /** First index in `flat` whose note could still reach beat `b`. */
+  const flatLo = (b: number): number => {
+    const target = b - maxDurB;
+    let lo = 0, hi = flat.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (flat[m].start < target) lo = m + 1; else hi = m; }
+    return lo;
+  };
+  /** Notes that need a human eye: low pitch confidence, overlapping the next
+   *  note, or a sub-beat gap that's hard to sing/read. Sorted by time. */
+  const reviewQueue = useMemo(() => {
+    const out: { phrase: number; note: number; reason: string }[] = [];
+    phrases.forEach((ph, pi) => {
+      ph.notes.forEach((n, ni) => {
+        const reasons: string[] = [];
+        const conf = typeof n.confidence === 'number' ? n.confidence : 1;
+        if (conf < LOW_CONF) reasons.push('low confidence');
+        const next = ph.notes[ni + 1];
+        if (next) {
+          if (n.start + n.duration > next.start + 1e-6) reasons.push('overlaps next note');
+          else if (next.start - (n.start + n.duration) < REVIEW_GAP_U) reasons.push('tight gap');
+        }
+        if (reasons.length) out.push({ phrase: pi, note: ni, reason: reasons.join(' + ') });
+      });
+    });
+    return out;
+  }, [phrases]);
+
+  const reviewStep = useCallback((dir: number) => {
+    if (!reviewQueue.length) { setReviewIdx(null); return; }
+    const i = reviewIdx == null ? (dir >= 0 ? 0 : reviewQueue.length - 1)
+      : Math.max(0, Math.min(reviewQueue.length - 1, reviewIdx + dir));
+    const it = reviewQueue[i];
+    setReviewIdx(i);
+    const n = phrases[it.phrase]?.notes[it.note];
+    if (!n) return;
+    setSel(new Set([`${it.phrase}:${it.note}`]));
+    const startS = beatToSec(n.start, bpm, gapMs);
+    const endS = beatToSec(n.start + n.duration, bpm, gapMs);
+    setScrollS(Math.max(0, (startS + endS) / 2 - (sizeRef.current.w - GUTTER_W) / pxSec / 2));
+    setPlayT(startS);
+  }, [reviewIdx, reviewQueue, phrases, bpm, gapMs, pxSec]);
+
   const dur = Math.max(
     peaksRef.current?.dur ?? 0,
     mediaEl()?.duration ?? 0,
@@ -958,8 +1029,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     });
     ctx.setLineDash([]);
 
-    // notes
-    for (const n of flat) {
+    // notes — binary-search the visible window instead of scanning all of `flat`
+    const viewLoB = secToBeat(secAtX(GUTTER_W), bpm, gapMs);
+    const viewHiB = secToBeat(secAtX(w), bpm, gapMs);
+    for (let i = flatLo(viewLoB); i < flat.length && flat[i].start < viewHiB; i++) {
+      const n = flat[i];
       const r = noteRect(n);
       if (r.x + r.w < GUTTER_W || r.x > w) continue;
       const conf = typeof n.confidence === 'number' ? n.confidence : 1;
@@ -988,6 +1062,58 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         ctx.restore();
       }
     }
+
+    ctx.restore();
+
+    // key gutter
+    ctx.fillStyle = pal.gutterBg;
+    ctx.fillRect(0, wavH() + RULER_H, GUTTER_W, rollH());
+    ctx.strokeStyle = pal.gutterLn;
+    ctx.beginPath(); ctx.moveTo(GUTTER_W - 0.5, wavH() + RULER_H); ctx.lineTo(GUTTER_W - 0.5, h); ctx.stroke();
+    for (let p = pitchBounds.lo; p <= pitchBounds.hi; p++) {
+      const midi = p + 48;
+      const pc = ((midi % 12) + 12) % 12;
+      if (pc !== 0) continue;
+      ctx.fillStyle = pal.barLabel;
+      ctx.font = '10px system-ui';
+      ctx.fillText(pitchLabel(p), 8, yOf(p + 1) + rowH() / 2 + 3);
+    }
+    ctx.fillStyle = pal.gutterBg;
+    ctx.fillRect(0, wavH(), GUTTER_W, RULER_H);
+    ctx.fillStyle = pal.secLabel;
+    ctx.font = '10px system-ui';
+    ctx.fillText('beat', 8, wavH() + RULER_H - 6);
+    ctx.fillStyle = pal.gutterBg;
+    ctx.fillRect(0, 0, GUTTER_W, wavH());
+    ctx.fillStyle = pal.barLabel;
+    ctx.fillText('vocal', 8, 16);
+    ctx.fillStyle = pal.secLabel;
+    ctx.fillText('ghost', 8, wavH() - 8);
+  // playT/marquee/mic trail live on the overlay layer — they must not force
+  // a full roll repaint every animation frame.
+  }, [flat, phrases, sel, loopS, scrollS, pxSec, bpm, gapMs, pitchBounds, frame, cfg.theme, song?.hasAudio]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- overlay layer: playhead + marquee + mic trail ----------------------
+  // Redraws every render — only a handful of strokes, so 60fps is cheap.
+  useEffect(() => {
+    const cv = overlayRef.current;
+    const wrap = wrapRef.current;
+    if (!cv || !wrap) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = wrap.clientWidth, h = wrap.clientHeight;
+    if (cv.width !== w * dpr || cv.height !== h * dpr) {
+      cv.width = w * dpr; cv.height = h * dpr;
+      cv.style.width = `${w}px`; cv.style.height = `${h}px`;
+    }
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const pal = STUDIO_PALS[cfg.theme];
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#5b8cff';
+
+    ctx.save();
+    ctx.beginPath(); ctx.rect(GUTTER_W, wavH() + RULER_H, w - GUTTER_W, rollH()); ctx.clip();
 
     // marquee
     const mq = marqueeRef.current;
@@ -1020,31 +1146,6 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     }
     ctx.restore();
 
-    // key gutter
-    ctx.fillStyle = pal.gutterBg;
-    ctx.fillRect(0, wavH() + RULER_H, GUTTER_W, rollH());
-    ctx.strokeStyle = pal.gutterLn;
-    ctx.beginPath(); ctx.moveTo(GUTTER_W - 0.5, wavH() + RULER_H); ctx.lineTo(GUTTER_W - 0.5, h); ctx.stroke();
-    for (let p = pitchBounds.lo; p <= pitchBounds.hi; p++) {
-      const midi = p + 48;
-      const pc = ((midi % 12) + 12) % 12;
-      if (pc !== 0) continue;
-      ctx.fillStyle = pal.barLabel;
-      ctx.font = '10px system-ui';
-      ctx.fillText(pitchLabel(p), 8, yOf(p + 1) + rowH() / 2 + 3);
-    }
-    ctx.fillStyle = pal.gutterBg;
-    ctx.fillRect(0, wavH(), GUTTER_W, RULER_H);
-    ctx.fillStyle = pal.secLabel;
-    ctx.font = '10px system-ui';
-    ctx.fillText('beat', 8, wavH() + RULER_H - 6);
-    ctx.fillStyle = pal.gutterBg;
-    ctx.fillRect(0, 0, GUTTER_W, wavH());
-    ctx.fillStyle = pal.barLabel;
-    ctx.fillText('vocal', 8, 16);
-    ctx.fillStyle = pal.secLabel;
-    ctx.fillText('ghost', 8, wavH() - 8);
-
     // playhead
     const px = xOf(playT);
     if (px >= GUTTER_W && px <= w) {
@@ -1076,8 +1177,17 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
   // ---- pointer interactions ---------------------------------------------
   const hitNote = (x: number, y: number): { n: FlatNote; edge: 'l' | 'r' | 'body' } | null => {
-    for (let i = flat.length - 1; i >= 0; i--) {
+    // Binary-search the window of notes that can overlap the pointer instead
+    // of scanning the whole chart backwards.
+    const ptrB = secToBeat(secAtX(x), bpm, gapMs);
+    const padB = Math.abs(secToBeat(secAtX(x + 6), bpm, gapMs) - ptrB);
+    let lo = 0, hi = flat.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (flat[m].start <= ptrB + padB) lo = m + 1; else hi = m; }
+    for (let i = lo - 1; i >= 0; i--) {
       const n = flat[i];
+      // Notes are sorted by start; once even a max-length note can't reach
+      // the pointer, nothing earlier can either.
+      if (n.start + maxDurB < ptrB - padB) break;
       const r = noteRect(n);
       if (y < r.y || y > r.y + r.h || x < r.x - 4 || x > r.x + r.w + 4) continue;
       if (x <= r.x + 5 && r.w > 10) return { n, edge: 'l' };
@@ -1217,8 +1327,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const lo = Math.min(mq.aBeat, mq.bBeat), hi = Math.max(mq.aBeat, mq.bBeat);
       const plo = Math.min(mq.aPitch, mq.bPitch), phi = Math.max(mq.aPitch, mq.bPitch);
       const ns = new Set(e.shiftKey ? sel : []);
-      for (const n of flat) {
-        if (n.start + n.duration > lo && n.start < hi && n.pitch >= plo - 0.5 && n.pitch <= phi + 0.5) {
+      for (let i = flatLo(lo); i < flat.length && flat[i].start < hi; i++) {
+        const n = flat[i];
+        if (n.start + n.duration > lo && n.pitch >= plo - 0.5 && n.pitch <= phi + 0.5) {
           ns.add(refKey(n));
         }
       }
@@ -1280,7 +1391,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       }
       if (e.key === '?') { e.preventDefault(); setKeysOpen(true); return; }
       if (e.key === ' ') { e.preventDefault(); togglePlay(); }
-      else if (e.key === 'Escape') { if (sel.size) setSel(new Set()); else onClose(); }
+      else if (e.key === 'Escape') { if (reviewIdx != null) setReviewIdx(null); else if (sel.size) setSel(new Set()); else onClose(); }
       else if (mod && e.key === 's') { e.preventDefault(); void publish(); }
       else if (mod && e.key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
       else if ((mod && e.key === 'y') || (mod && e.shiftKey && e.key === 'Z')) { e.preventDefault(); redo(); }
@@ -1291,6 +1402,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); doDelete(); }
       else if (e.key === 's' && !mod) { doSplit(); }
       else if (e.key === 'm' && !mod) { doMerge(); }
+      else if (e.key === 'r' && !mod) { if (reviewIdx == null) reviewStep(1); else setReviewIdx(null); }
+      else if (e.key === 'n' && !mod && reviewIdx != null) { reviewStep(1); }
+      else if (e.key === 'p' && !mod && reviewIdx != null) { reviewStep(-1); }
       else if (e.key === 'l' && !mod) {
         if (loopS) setLoopS(null);
         else if (selRefs.length) {
@@ -1317,7 +1431,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, publish]);
+  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, publish, reviewIdx, reviewStep]);
 
   // cleanup mic/audio on unmount
   useEffect(() => () => {
@@ -1514,10 +1628,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           <button type="button" className="btn small primary" onClick={() => {
             setPhrases(draftOffer.phrases);
             setBpm(draftOffer.bpm); setGapMs(draftOffer.gapMs);
+            setPast(draftOffer.past ?? []); setFuture(draftOffer.future ?? []);
             setDraftOffer(null); setDirty(true);
+            if (draftOffer.past?.length) setNotice(`Restored with ${draftOffer.past.length} undo steps`);
           }}>Restore draft</button>
           <button type="button" className="btn small ghost" onClick={() => {
-            if (songId) localStorage.removeItem(draftKey(songId)); setDraftOffer(null);
+            const key = songId ? draftKey(songId) : project ? draftKeyProject(project.id) : projectId ? draftKeyProject(projectId) : null;
+            if (key) { void idbDel(key); try { localStorage.removeItem(key); } catch { /* ignore */ } }
+            setDraftOffer(null);
           }}>Discard</button>
         </div>
       )}
@@ -1583,6 +1701,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           <button type="button" className={`btn small ${cfg.preview === 'stage' ? 'primary' : ''}`} onClick={() => setCfgP({ preview: cfg.preview === 'stage' ? 'off' : 'stage' })} title="Stage preview monitor — the play surface exactly as on UQ Stage">
             <i className="bi bi-display" /> Stage
           </button>
+          <button type="button" className={`btn small ${reviewIdx != null ? 'primary' : ''}`} disabled={!reviewQueue.length}
+            onClick={() => { if (reviewIdx == null) reviewStep(1); else setReviewIdx(null); }}
+            title="Review mode — step through low-confidence, overlapping and tight-gap notes (R · N/P to step · Esc to exit)">
+            <i className="bi bi-check2-square" /> Review{reviewQueue.length ? ` ${reviewQueue.length}` : ''}
+          </button>
         </div>
         <div className="studio-tools-group">
           <button type="button" className={`btn small ${cfg.bin ? 'primary' : ''}`} onClick={() => setCfgP({ bin: !cfg.bin })} title="Media bin — project assets and imported files">
@@ -1617,6 +1740,30 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           <button type="button" className="icon-btn" onClick={() => setPxSec(z => Math.min(400, z * 1.3))} title="Zoom in"><i className="bi bi-zoom-in" /></button>
         </div>
       </div>
+
+      {reviewIdx != null && reviewQueue.length > 0 && (() => {
+        const i = Math.min(reviewIdx, reviewQueue.length - 1);
+        const it = reviewQueue[i];
+        const n = phrases[it.phrase]?.notes[it.note];
+        return (
+          <div className="studio-review-bar" role="status">
+            <button type="button" className="btn small" disabled={i === 0} onClick={() => reviewStep(-1)} title="Previous issue (P)">
+              <i className="bi bi-chevron-left" /> Prev
+            </button>
+            <span className="studio-review-info">
+              <strong>Issue {i + 1} of {reviewQueue.length}</strong>
+              <em>{it.reason}</em>
+              {n && <span className="mono">“{n.text.replace(/^~/, '') || '·'}” @ {fmtSec(beatToSec(n.start, bpm, gapMs))}</span>}
+            </span>
+            <button type="button" className="btn small" disabled={i === reviewQueue.length - 1} onClick={() => reviewStep(1)} title="Next issue (N)">
+              Next <i className="bi bi-chevron-right" />
+            </button>
+            <button type="button" className="btn small ghost" onClick={() => setReviewIdx(null)} title="Exit review (Esc)">
+              Done <kbd>Esc</kbd>
+            </button>
+          </div>
+        );
+      })()}
 
       <div className="studio-work">
         {cfg.bin && (
@@ -1714,6 +1861,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 onDoubleClick={onDoubleClick}
                 onContextMenu={onContextMenu}
               />
+              <canvas ref={overlayRef} className="studio-overlay" />
               <StudioScrollbar
                 scrollS={scrollS} spanS={dur} viewW={Math.max(1, sizeRef.current.w - GUTTER_W)} pxSec={pxSec}
                 onScroll={setScrollS}
@@ -1938,6 +2086,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                   ['⌘Z / ⌘Y', 'Undo / redo'],
                   ['⌘S', 'Publish to library'],
                 ]],
+                ['Review', [
+                  ['R', 'Enter / exit review mode'],
+                  ['N / P', 'Next / previous flagged note'],
+                ]],
                 ['Selection & pitch', [
                   ['⌘A', 'Select all notes'],
                   ['← / →', 'Move selected by snap (seek when none)'],
@@ -1988,6 +2140,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             <label className="studio-check">
               <input type="checkbox" checked={cfg.follow} onChange={e => setCfgP({ follow: e.target.checked })} />
               Follow playhead while playing
+            </label>
+            <label className="studio-check">
+              <input type="checkbox" checked={cfg.autosave !== false} onChange={e => setCfgP({ autosave: e.target.checked })} />
+              Autosave drafts + undo history <em className="muted">(IndexedDB — restores after a crash or closed tab)</em>
             </label>
             <div className="modal-actions">
               <button type="button" className="btn primary" onClick={() => setSettingsOpen(false)}>Done</button>

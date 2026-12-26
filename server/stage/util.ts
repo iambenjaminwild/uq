@@ -113,16 +113,9 @@ export const DEFAULT_STAGE_SETTINGS: StageSettings = {
 
 /** Feature capability contract broadcast in every state snapshot — phones
  *  gate feature controls on this so an old host (missing caps) degrades to
- *  hidden controls instead of silently no-oping. Bumped with the surface. */
-export const STAGE_CAPS = [
-  'trackMode',
-  'censor',
-  'tvTextScale',
-  'singersAdd',
-  'playerManage',
-  'minigameLobby',
-  'familyMode',
-] as const;
+ *  hidden controls instead of silently no-oping. Bumped with the surface.
+ *  Single source: web/src/stage-contract.ts (synced into uq-play). */
+export { STAGE_CAPS } from '../../web/src/stage-contract.js';
 
 export const SURPRISE_DURATIONS: Record<StageSurpriseKind, number> = {
   'golden-rush': 15_000,

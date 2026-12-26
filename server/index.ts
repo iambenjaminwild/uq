@@ -1018,6 +1018,68 @@ app.post('/api/library/:id/analyze-lyrics', async (req, res) => {
   }
 });
 
+/** Full auto-analysis pipeline for a library song: lyrics fetch (LRCLIB synced →
+ *  YouTube captions → plain) → tempo/gap analysis → YIN vocal pitch → writes a
+ *  Studio project draft in "Auto drafts/". Never touches the library chart —
+ *  the review loop happens in the editor before publish. */
+app.post('/api/library/:id/auto-chart', requirePin, async (req, res) => {
+  const s = library.song(req.params.id);
+  const ultPath = songUltPath(req.params.id);
+  if (!s || !ultPath) return res.status(404).json({ error: 'not found' });
+  const audioPath = s.hasAudio && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
+  if (!audioPath || !fs.existsSync(audioPath)) return res.status(400).json({ error: 'song has no audio file' });
+  try {
+    const durationS = (s.lengthMs ?? s.estLengthMs)
+      ? Math.round((s.lengthMs ?? s.estLengthMs)! / 1000)
+      : Math.round((await probeDurationSec(audioPath)) ?? 200);
+    const auto = await importer.fetchAutoLyrics({
+      artist: s.artist, title: s.title, album: s.album ?? '', durationS,
+      url: s.youtubeId ? `https://www.youtube.com/watch?v=${s.youtubeId}` : '',
+      tmpDir: importer.stagingDir(UQ_DATA_DIR),
+    });
+    const chart = await importer.buildStructuredChart({
+      lines: auto.lines,
+      source: auto.source === 'none' ? 'blank' : auto.source,
+      synced: auto.synced,
+      durationS,
+      audioPath,
+      duet: !!s.duet,
+    });
+    // Dedupe project names — repeated runs suffix " (auto) 2", " 3", …
+    const baseName = `${s.artist} - ${s.title} (auto)`;
+    let name = baseName, id = '', filePath: string | null = null;
+    for (let i = 0; i < 20; i++) {
+      const candId = `auto-drafts/${studioSlug(name)}`;
+      const cand = studioProjectPath(candId);
+      if (cand && !fs.existsSync(cand)) { id = candId; filePath = cand; break; }
+      name = `${baseName} ${i + 2}`;
+    }
+    if (!filePath || !id) return res.status(409).json({ error: 'could not allocate a project name' });
+    const proj: StudioProject = {
+      v: 1, name, folder: 'Auto drafts', songId: s.id,
+      bpm: chart.bpm, gapMs: chart.gapMs,
+      duet: !!s.duet, duetP1: 'P1', duetP2: 'P2',
+      meta: {
+        ARTIST: s.artist, TITLE: s.title, ALBUM: s.album ?? '',
+        COMMENT: `Auto-chart draft — source: ${chart.source}${chart.synced ? ' (synced)' : ''}${chart.pitchAnalyzed ? ' + pitch analysis' : ''}`,
+      },
+      phrases: chart.phrases,
+      createdAt: Date.now(), updatedAt: Date.now(),
+    };
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify(proj, null, 1));
+    const notes = chart.phrases.flatMap(p => p.notes);
+    res.json({
+      ok: true, id, name,
+      source: chart.source, synced: chart.synced, pitchAnalyzed: chart.pitchAnalyzed,
+      noteCount: notes.length,
+      lowConf: notes.filter(n => (n.confidence ?? 1) < 0.65).length,
+    });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
 /** Text-matching helpers for aligning USDB phrases against LRCLIB synced lines. */
 function normLyricWords(s: string): string[] {
   return s

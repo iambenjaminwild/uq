@@ -12,7 +12,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 ## Architecture & contract
 
 - [x] **Version the contract, not just the code.** Two shipped bugs came from drift, not logic (`songPlayable` hiding audio-only songs when old hosts omit `hasAudio`; `connect(merge,1)` index error silently leaving original vocals). `caps` ship in stage state + relay hello → `host-status`; phone degrades features not listed. **Shipped v0.7.5**
-- [ ] **Shared package, not copy-sync.** Extract `stage-shared` (protocol types, `stageTrackMix`, song helpers) into one package consumed by both repos, or generate protocol types from a single JSON schema. Keep the drift job as a guard, not the mechanism.
+- [x] **Shared package, not copy-sync.** Extract `stage-shared` (protocol types, `stageTrackMix`, song helpers) into one package consumed by both repos, or generate protocol types from a single JSON schema. Keep the drift job as a guard, not the mechanism. **Shipped v0.7.6** — `web/src/stage-contract.ts` single-sources the whole stage type surface + `STAGE_CAPS`; uq's `api.ts` and server re-export from it; uq-play syncs it verbatim and its `api.ts` re-exports (removed ~510 duplicated lines incl. drifted `revealEndsAt`/`connected`/`hostId` fields). Still open: `stageTrackMix`/song helpers and a real shared package layout.
 - [ ] **Contract tests against a pinned host.** Nightly job running the e2e spec against a real `uq` build at `UQ_REF` (fake host stays for speed).
 - [ ] **Observability.** Client error boundary reporting build version + per-room diagnostic id; host-side logs for relay disconnects.
 
@@ -43,10 +43,10 @@ Captured from the product audit. Items ship in batches; checked items are done.
 
 ## Studio
 
-- [ ] **Auto-analysis pipeline.** separate → align → pitch → draft on a worker; "Needs chart" queue from health flags; confidence heatmap + red-outlined low-confidence notes.
-- [ ] **Autosave + crash recovery.** Drafts to IndexedDB per edit batch, "recovered unsaved changes" banner, undo history across reloads, autosave toggle in studio settings.
-- [ ] **Review mode.** Filter that steps through only low-confidence / overlapping / short-gap notes.
-- [ ] **Editing performance.** Viewport-capped note range, canvas layers (grid/notes/playhead).
+- [x] **Auto-analysis pipeline.** separate → align → pitch → draft on a worker; "Needs chart" queue from health flags; confidence heatmap + red-outlined low-confidence notes. **Shipped v0.7.6** — `POST /api/library/:id/auto-chart` (lyrics fetch → tempo/gap → YIN pitch → `.uqs` draft in `Auto drafts/`); Health tab gets per-row "Auto-chart" + batch "Needs chart: auto-draft N". Still open: real stem separation (currently full-mix YIN), worker/queue for large batches.
+- [x] **Autosave + crash recovery.** Drafts to IndexedDB per edit batch, "recovered unsaved changes" banner, undo history across reloads, autosave toggle in studio settings. **Shipped v0.7.6** — `studioDb.ts` IDB store (song + project drafts with `past`/`future` stacks), restore banner rehydrates undo, `autosave` in Studio settings, dashboard DraftsRow reads IDB + legacy localStorage.
+- [x] **Review mode.** Filter that steps through only low-confidence / overlapping / short-gap notes. **Shipped v0.7.6** — "Review N" toolbar toggle + step bar (N/P keys, R toggles); flags low-confidence, overlaps-next, sub-beat gaps.
+- [x] **Editing performance.** Viewport-capped note range, canvas layers (grid/notes/playhead). **Shipped v0.7.6** — binary-search window on sorted `flat` (draw loop, marquee, hit-test all bounded by visible range); playhead/marquee/mic-trail moved to an overlay canvas so 60fps playback no longer repaints the whole roll.
 - [ ] **Non-colour confidence.** Hatch or corner marker for low confidence (colour-blind + bad panels).
 - [ ] **Keyboard discoverability.** `?` overlay + searchable command palette. Overlay **shipped v0.7.5**; palette open
 - [ ] **Round-trip guarantees.** Import → edit → export UltraStar TXT fixture test asserting byte-level semantics (timings, golden flags, duet markers, BPM).

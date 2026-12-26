@@ -28,6 +28,8 @@ export interface StudioCfg {
   audioSource: StudioAudioSource;
   /** duck/beep masked '*' lyric syllables during preview playback */
   censorAudio: StudioCensorAudio;
+  /** persist drafts (with undo history) to IndexedDB on every edit batch */
+  autosave: boolean;
 }
 
 const KEY = 'uq-studio-cfg';
@@ -47,9 +49,10 @@ export function loadStudioCfg(): StudioCfg {
       preview: raw.preview === 'stage' || raw.preview === 'video' ? raw.preview : 'off',
       audioSource: raw.audioSource === 'audio' || raw.audioSource === 'video' ? raw.audioSource : 'auto',
       censorAudio: raw.censorAudio === 'mute' || raw.censorAudio === 'beep' ? raw.censorAudio : 'off',
+      autosave: raw.autosave !== false,
     };
   } catch {
-    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off' };
+    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true };
   }
 }
 
