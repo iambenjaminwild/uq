@@ -51,6 +51,16 @@ export function playUiTick(kind: 'move' | 'select' | 'error' | 'back') {
   else { tone(ctx, 196, t, 0.16, 0.1, 'sawtooth'); tone(ctx, 155.56, t + 0.05, 0.2, 0.08, 'sawtooth'); }
 }
 
+/** Piano-style audition tone — Studio roll gutter, keys dock, note preview. */
+export function playNote(midi: number, durSec = 0.4, vol = 0.14) {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  const freq = 440 * Math.pow(2, (midi - 69) / 12);
+  tone(ctx, freq, t, durSec, vol, 'triangle');
+  tone(ctx, freq * 2, t, Math.min(durSec, 0.22), vol * 0.3, 'sine'); // soft octave sparkle
+}
+
 export function playJoinPop() {
   const ctx = getCtx();
   if (!ctx) return;

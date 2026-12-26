@@ -1036,3 +1036,44 @@ div.studio-folder { padding: 0; }
 .studio-root.light .studio-bin-mini { border-color: #b8c2d8; color: #55627e; }
 .studio-root.light .studio-bin-mini.on { background: rgba(80,110,220,.15); color: #14161d; }
 .studio-vid-trim-row label.grow { flex: 1; }
+
+/* ---- keys dock (virtual keyboard + step record) ---- */
+.keys-dock {
+  border-top: 1px solid #1a1e28; background: #0e1118;
+  padding: 4px 10px 8px; flex-shrink: 0;
+}
+.keys-bar { display: flex; align-items: center; gap: 10px; padding: 2px 0 6px; }
+.keys-bar .ts-chip.rec { color: #ff8896; }
+.keys-bar .ts-chip.rec.on { background: rgba(255,80,100,.18); border-color: rgba(255,80,100,.6); color: #ff5d6e; }
+.keys-bar .ts-chip.rec i { font-size: 8px; }
+.keys-row { position: relative; height: 64px; display: flex; gap: 2px; }
+.kw {
+  flex: 1; border: 1px solid #2a3040; border-radius: 0 0 4px 4px;
+  background: linear-gradient(#f2f4fb, #d6dae8); cursor: pointer;
+  display: flex; align-items: flex-end; justify-content: center; padding: 0 0 4px;
+}
+.kw:active, .kw.on { background: linear-gradient(#9db6ff, #7a9bf0); }
+.kw-lab { font-size: 8.5px; color: #5a6478; pointer-events: none; }
+.kw.on .kw-lab { color: #1a2233; }
+.kb {
+  position: absolute; top: 0; width: 2.8%; height: 60%;
+  border: 1px solid #000; border-radius: 0 0 3px 3px;
+  background: linear-gradient(#2a2f3d, #12151d); cursor: pointer; z-index: 2;
+}
+.kb:active, .kb.on { background: linear-gradient(#5b7fe0, #3350a0); }
+.studio-root.light .keys-dock { background: #e9edf4; border-color: #ccd3e2; }
+.studio-root.light .kw { background: linear-gradient(#fff, #eceff6); border-color: #b8c2d8; }
+.studio-root.light .kw:active, .studio-root.light .kw.on { background: linear-gradient(#b9ccff, #93aeef); }
+.studio-root.light .kb { background: linear-gradient(#3a4154, #1d2331); }
+.studio-root.light .kb:active, .studio-root.light .kb.on { background: linear-gradient(#6f8fe8, #4060b8); }
+.studio-root.light .keys-bar .ts-chip.rec.on { color: #c22840; border-color: #e28a9a; background: rgba(220,60,80,.10); }
+
+/* ---- lyrics monitor (clean karaoke view) ---- */
+.lyr-mon {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px; padding: 20px; text-align: center; overflow: hidden;
+}
+.lyr-cur { font-size: clamp(18px, 3.2vw, 34px); font-weight: 700; letter-spacing: .01em; }
+.lyr-cur.idle { color: #5a6378; font-weight: 400; }
+.lyr-next { font-size: clamp(12px, 1.6vw, 18px); color: #6a7488; }
+.studio-root.light .lyr-cur.idle, .studio-root.light .lyr-next { color: #8a93a8; }
