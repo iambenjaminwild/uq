@@ -42,6 +42,8 @@ export interface StudioCfg {
   fold: boolean;
   /** scale: shade rows outside the detected key signature */
   scale: boolean;
+  /** comfortable (default) or compact chrome scale */
+  density: 'comfortable' | 'compact';
 }
 
 export type StudioKeymap = 'uq' | 'resolve' | 'bandlab';
@@ -70,9 +72,10 @@ export function loadStudioCfg(): StudioCfg {
       toolrail: raw.toolrail === true,
       fold: raw.fold === true,
       scale: raw.scale === true,
+      density: raw.density === 'compact' ? 'compact' : 'comfortable',
     };
   } catch {
-    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true, rowH: 0, keys: false, keymap: 'uq', toolrail: false, fold: false, scale: false };
+    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true, rowH: 0, keys: false, keymap: 'uq', toolrail: false, fold: false, scale: false, density: 'comfortable' };
   }
 }
 

@@ -1202,3 +1202,13 @@ div.studio-folder { padding: 0; }
 /* status bar — persistent save state */
 .studio-savestate { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
 .studio-savestate.dirty { color: var(--warn, #ffb347); }
+
+/* ---- compact density ---- */
+.studio-root.compact { font-size: 12px; }
+.studio-root.compact .studio-tools { min-height: 30px; padding: 2px 8px; gap: 8px; }
+.studio-root.compact .studio-head { padding: 4px 10px; }
+.studio-root.compact .studio-menubar { min-height: 24px; padding: 0 8px; }
+.studio-root.compact .btn.small, .studio-root.compact .icon-btn { padding: 2px 6px; font-size: 11px; }
+.studio-root.compact .studio-foot { padding: 2px 10px; font-size: 11px; }
+.studio-root.compact .studio-menu-btn { padding: 2px 7px; font-size: 11.5px; }
+.studio-root.compact .studio-keys { padding: 4px 10px 6px; }
