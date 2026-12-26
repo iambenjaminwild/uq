@@ -196,6 +196,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
   const [reviewIdx, setReviewIdx] = useState<number | null>(null);
   const [tool, setTool] = useState<StudioTool>('smart');
   const [pencilType, setPencilType] = useState<ChartNote['type']>(':');
@@ -1753,6 +1754,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       { label: 'Preview as singer', icon: 'bi-mic', run: go(() => setMicOn(m => !m)) },
       { label: reviewIdx != null ? 'Exit review mode' : `Review ${reviewQueue.length} flagged notes`, hint: 'R', icon: 'bi-check2-square', run: go(() => reviewIdx == null ? reviewStep(1) : setReviewIdx(null)), disabled: !reviewQueue.length },
       { label: 'Check lyrics', icon: 'bi-card-checklist', run: go(runLyricCheck) },
+      { label: 'Paste lyrics onto phrases', icon: 'bi-clipboard-plus', run: go(() => setPasteOpen(true)), disabled: !phrases.length },
       { label: 'Quantize pitches to key', icon: 'bi-magic', run: go(doQuantize), disabled: !sel.size || !keyInfo },
       { label: 'Nudge selection −10ms', icon: 'bi-arrow-left', run: go(() => nudgeSel(-10)), disabled: !sel.size },
       { label: 'Nudge selection +10ms', icon: 'bi-arrow-right', run: go(() => nudgeSel(10)), disabled: !sel.size },
@@ -1778,7 +1780,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [tool, sel.size, doSplit, doMerge, doDelete, undo, redo, past.length, future.length,
     playing, audioSrc, videoSrc, togglePlay, playFromSel, loopS, playT, micOn, reviewIdx,
     reviewQueue.length, reviewStep, runLyricCheck, doQuantize, keyInfo, nudgeSel, shiftSel,
-    cfg.bin, cfg.insp, cfg.keys, cfg.follow, cfg.view, publish, onClose]);
+    cfg.bin, cfg.insp, cfg.keys, cfg.follow, cfg.view, phrases.length, publish, onClose]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1872,6 +1874,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, []);
 
   const lowConfCount = flat.filter(n => typeof n.confidence === 'number' && n.confidence < LOW_CONF).length;
+
+  // paste-lyrics targets — phrases containing selected notes, or all phrases
+  const pasteTargets = useMemo(() => {
+    const set = new Set<number>();
+    if (selRefs.length) for (const r of selRefs) set.add(r.phrase);
+    else phrases.forEach((_, i) => set.add(i));
+    return [...set].sort((a, b) => a - b)
+      .map(i => ({ i, notes: phrases[i].notes.length }));
+  }, [selRefs, phrases]);
 
   return (
     <div className={`studio-root ${cfg.theme === 'light' ? 'light' : ''} ${dragOver ? 'dropping' : ''}`}
@@ -1981,6 +1992,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { sep: true },
           { label: 'Check timing (auto-gap)', icon: 'bi-clipboard2-pulse', disabled: !effSongId || !!smartBusy, onClick: () => void doAutoGap() },
           { label: 'Resync lyrics (LRCLIB)', icon: 'bi-arrow-repeat', disabled: !effSongId || !!smartBusy, onClick: () => void doResyncLrclib() },
+          { label: 'Paste lyrics…', icon: 'bi-clipboard-plus', disabled: !phrases.length, onClick: () => setPasteOpen(true) },
           { sep: true },
           { label: 'Normalize BPM → 70–180', icon: 'bi-speedometer2', disabled: !normalizeBpmPlan(bpm), onClick: doNormalizeBpm },
           { label: 'Double BPM (×2)', icon: 'bi-chevron-double-right', onClick: () => doRescaleBpm(2) },
@@ -2587,6 +2599,23 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       })()}
 
       {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
+
+      {pasteOpen && (
+        <PasteLyrics
+          targets={pasteTargets}
+          phrases={phrases}
+          onClose={() => setPasteOpen(false)}
+          onApply={assignments => {
+            const next = clonePhrases(phrases);
+            for (const [pi, text] of assignments) {
+              const p = next[pi];
+              if (p) p.notes = redistributeLineText(p.notes, text);
+            }
+            commit(next);
+            setPasteOpen(false);
+            setNotice(`Pasted lyrics onto ${assignments.length} phrase${assignments.length === 1 ? '' : 's'}`);
+          }} />
+      )}
 
       {keysOpen && (
         <div className="modal-backdrop" onClick={() => setKeysOpen(false)}>
@@ -3628,6 +3657,65 @@ function CommandPalette({ commands, onClose }: {
             </button>
           ))}
           {!list.length && <div className="cp-empty">No commands match “{q}”.</div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Paste-lyrics — maps a pasted text block onto target phrases (the ones
+ *  containing selected notes, or every phrase) via redistributeLineText.
+ *  Rows preview the mapping and flag word-count ≠ note-count lines. */
+function PasteLyrics({ targets, phrases, onApply, onClose }: {
+  targets: { i: number; notes: number }[];
+  phrases: ChartPhrase[];
+  onApply: (assignments: [number, string][]) => void;
+  onClose: () => void;
+}) {
+  const [text, setText] = useState('');
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  const rows = targets.map((t, k) => {
+    const line = lines[k];
+    const words = line ? line.split(/\s+/).filter(Boolean).length : 0;
+    return { ...t, k, line, words, warn: !!line && words !== t.notes };
+  });
+  const extra = Math.max(0, lines.length - targets.length);
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal paste-lyr" onClick={e => e.stopPropagation()}>
+        <div className="studio-bin-head">
+          <strong>Paste lyrics</strong>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><i className="bi bi-x" /></button>
+        </div>
+        <p className="muted small paste-lyr-sub">
+          Each non-empty line maps onto {targets.length > 1 ? 'a phrase' : 'the phrase'} in order —
+          {targets.length} target{targets.length === 1 ? '' : 's'}.
+          Words land on notes left-to-right; a mismatch folds extras into the last note
+          or leaves melisma <code>~</code> tails.
+        </p>
+        <textarea
+          className="paste-lyr-input"
+          rows={6}
+          autoFocus
+          placeholder={"Paste the song's lyrics here — one line per phrase…"}
+          value={text}
+          onChange={e => setText(e.target.value)} />
+        <div className="paste-lyr-rows">
+          {rows.map(r => (
+            <div key={r.i} className={`paste-lyr-row${r.warn ? ' warn' : ''}${!r.line ? ' empty' : ''}`}>
+              <span className="paste-lyr-n" title={`Phrase ${r.i + 1}`}>L{r.i + 1}</span>
+              <span className="paste-lyr-line">{r.line || <em>—</em>}</span>
+              <span className="paste-lyr-count">{r.line ? `${r.words}→${r.notes}` : `${r.notes}n`}</span>
+            </div>
+          ))}
+          {extra > 0 && <div className="paste-lyr-extra">{extra} extra line{extra === 1 ? '' : 's'} won't be used</div>}
+        </div>
+        <div className="modal-actions">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn primary" disabled={!lines.length}
+            onClick={() => onApply(rows.filter(r => r.line).map(r => [r.i, r.line!] as [number, string]))}>
+            Apply {rows.filter(r => r.line).length} line{rows.filter(r => r.line).length === 1 ? '' : 's'}
+          </button>
         </div>
       </div>
     </div>
