@@ -118,11 +118,14 @@ editor users, not a bespoke toy.
 - [ ] **Track headers.** 160–180 px header column: name, mute, solo, lock, collapse. Tracks: Lyrics 32 px · Pitch roll flexible · Vocal stem 56 · Instrumental 56 · Video filmstrip 48 · Markers 20. Drag-resizable rows.
 - [ ] **Rhythm.** 4/8 px grid; controls 28 compact / 32 default / 36 comfortable; icons 16–20 px; 12 px group gaps + 1 px separators; all targets ≥ 24×24; roll row heights selectable 18/22/28 (overlaps Density toggle).
 - [ ] **Bars.** 44 px title bar (page tabs centred) · 44 px transport · 36 px context bar for tool options · 24 px status bar showing the current tool's hint + clickable "N low-confidence" count (opens Review).
+- [ ] **Inspector panel.** Right-docked, tabbed Note / Phrase / Chart / Audio. Note tab: syllable text field, start (s), length (ms), pitch stepper, note-type chips (Normal/Golden/Freestyle), confidence slider, "Fit pitch to vocal" action. Phrase: line text + timing. Chart: key/tempo/gap. Audio: file info + loudness. Edits commit through the same undo pipeline.
+- [ ] **Named section markers.** Markers lane gets labelled regions (Verse / Chorus / Bridge) with drag-resize, recolour and jump-to — doubles as review landmarks and page-level navigation.
+- [ ] **Tool rail option.** Vertical icon rail on the left edge as an alternative to the horizontal strip (matches the DAW muscle-memory layout); same tool defs, responsive collapse on narrow windows.
 
 **Musical input**
 
 - [ ] **Keys dock.** 2–3 octave on-screen keyboard (View ▸ Virtual keyboard) — mouse, touch, computer keys (A W S E D F…, Z/X octave), Web MIDI where supported.
-- [ ] **Step entry.** Each key drops a note at the playhead at current snap length and advances; Space = rest, Backspace undoes the step (DAW step-record).
+- [ ] **Step entry.** Each key drops a note at the playhead at current snap length and advances; Space = rest, Backspace undoes the step (DAW step-record). Dock-adjacent Audition / Step / Record mode buttons; Audition lets the keyboard preview pitch without writing notes.
 - [ ] **Paste-lyrics.** Map a pasted text block onto a selected phrase range via `redistributeLineText`; flag lines where word count ≠ note count.
 - [ ] **Fit pitch to vocal.** Set each selected note to the median detected pitch over its duration — rescues an all-C4 chart in one pass.
 - [ ] **Hum capture.** Record mic through the YIN detector in `stagePitch.ts`; group steady pitches into draft notes to accept or trim.
