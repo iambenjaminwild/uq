@@ -93,6 +93,20 @@
   background: #0f1219;
   flex-wrap: wrap;
 }
+/* transport bar — playback/timing/history, fixed 44px per the DAW rhythm */
+.studio-transport {
+  min-height: 44px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+/* actions bar — split/merge/pitch/review/panels, every control labelled */
+.studio-actions {
+  min-height: 40px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  background: #0d1017;
+  border-bottom-color: #181c28;
+}
 .studio-tools-group {
   display: inline-flex;
   align-items: center;
@@ -313,7 +327,7 @@
 /* preview monitor */
 .studio-viewer {
   flex: 0 0 auto;
-  height: clamp(220px, 42%, 480px);
+  height: clamp(150px, 22%, 380px);
   display: flex; flex-direction: column;
   position: relative;
   background: #05060b;
@@ -784,6 +798,7 @@ div.studio-folder { padding: 0; }
 .studio-root.light .modal .list-item .s, .studio-root.light .modal .section-title + .muted { color: #6b7590; }
 .studio-root.light .studio-head, .studio-root.light .studio-tools, .studio-root.light .studio-foot,
 .studio-root.light .studio-lyr-head { background: #eef1f7; border-color: #d3d9e8; }
+.studio-root.light .studio-actions { background: #e9edf5; border-bottom-color: #d3d9e8; }
 .studio-root.light .studio-menubar { background: #e9edf5; border-color: #d3d9e8; }
 .studio-root.light .studio-menu-btn { color: #4a5468; }
 .studio-root.light .studio-menu-btn:hover, .studio-root.light .studio-menu-btn.on { background: #dde3ee; color: #1a2233; }
@@ -1077,3 +1092,17 @@ div.studio-folder { padding: 0; }
 .lyr-cur.idle { color: #5a6378; font-weight: 400; }
 .lyr-next { font-size: clamp(12px, 1.6vw, 18px); color: #6a7488; }
 .studio-root.light .lyr-cur.idle, .studio-root.light .lyr-next { color: #8a93a8; }
+
+/* inspector tabs + phrase/audio fields */
+.studio-insp-tabs {
+  display: flex; gap: 2px; padding: 4px 10px; flex-shrink: 0;
+  border-bottom: 1px solid #1c2130;
+}
+.studio-insp-tabs .sv-tab { padding: 3px 10px; font-size: 11.5px; }
+.studio-insp-text { width: 100%; resize: vertical; min-height: 44px; font-family: inherit; line-height: 1.4; }
+.studio-insp-hint { padding: 4px 12px 8px; font-size: 10.5px; }
+.studio-insp-hint code { background: #171c28; border: 1px solid #2a3145; border-radius: 4px; padding: 0 4px; }
+.studio-insp-conf { display: flex; align-items: center; gap: 8px; }
+.studio-insp-conf input[type="range"] { flex: 1; min-width: 0; height: 18px; accent-color: #7c5cff; }
+.studio-root.light .studio-insp-tabs { border-bottom-color: #d3d9e8; }
+.studio-root.light .studio-insp-hint code { background: #fff; border-color: #c4ccdd; }
