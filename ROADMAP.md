@@ -50,9 +50,9 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [x] **Review mode.** Filter that steps through only low-confidence / overlapping / short-gap notes. **Shipped v0.7.6** — "Review N" toolbar toggle + step bar (N/P keys, R toggles); flags low-confidence, overlaps-next, sub-beat gaps.
 - [x] **Editing performance.** Viewport-capped note range, canvas layers (grid/notes/playhead). **Shipped v0.7.6** — binary-search window on sorted `flat` (draw loop, marquee, hit-test all bounded by visible range); playhead/marquee/mic-trail moved to an overlay canvas so 60fps playback no longer repaints the whole roll.
 - [x] **Non-colour confidence.** Low-confidence notes get a corner-notch marker in addition to the outline — readable without colour.
-- [ ] **Keyboard discoverability.** `?` overlay + searchable command palette. Overlay **shipped v0.7.5**; palette open
+- [x] **Keyboard discoverability.** `?` overlay + searchable command palette. **Shipped v0.7.5 / v0.7.9** — Ctrl+K, 42 commands, disabled-aware.
 - [ ] **Round-trip guarantees.** Import → edit → export UltraStar TXT fixture test asserting byte-level semantics (timings, golden flags, duet markers, BPM).
-- [ ] **Persistent save status.** "Saved · 2s ago" + distinct unsaved-changes state.
+- [x] **Persistent save status.** "Saved · Ns ago" / "Unsaved changes" footer chip driven by last-edit vs last-save timestamps — clears on autosave.
 - [ ] **Undo toasts for destructive actions.** Censor/delete media/replace chart → toast with 10s Undo.
 - [ ] **Undo history panel.** Visible list ("Moved 12 notes", "Censored 3 words").
 - [x] **Pre-flight publish checklist.** Note count, empty-chart guard, explicit words, missing media, chart version, diff summary. **Shipped v0.7.5** (chart-version row still open)
@@ -68,7 +68,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [x] **Zoom to fit / zoom to selection.** `Shift+Z` fits the selection span, or the whole song when nothing is selected (palette: "Zoom to fit").
 - [ ] **Distinct audio layers.** Vocal vs instrumental waveform by colour AND vertical offset, mute/solo per layer.
 - [ ] **Marquee selection + multi-edit.** Drag-box select → move/resize/transpose/delete; "N notes selected" inspector.
-- [ ] **Copy/paste/duplicate.** `Ctrl+C/V`, "repeat last bar".
+- [x] **Copy/paste/duplicate.** `Ctrl+C` copies the selection, `Ctrl+V` pastes at the playhead (relative offsets preserved), `Ctrl+D` duplicates offset by the selection span. Edit menu + palette. ("repeat last bar" still open)
 - [ ] **Inline syllable editing.** Double-click a note, edit on the roll. *(subsumed by Lyric tool + Tab stepping below)*
 - [ ] **Snap feedback.** Ghost position while dragging; visible snap control (1/4, 1/8, 1/16, off).
 - [ ] **Notes table view.** Keyboard-navigable accessible twin of the roll + `aria-live` selection announcements.
