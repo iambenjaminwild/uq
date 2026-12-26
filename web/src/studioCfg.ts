@@ -4,7 +4,7 @@ export type StudioThemeName = 'dark' | 'light';
 export type StudioEditorView = 'roll' | 'lyrics';
 export type StudioLibView = 'list' | 'grid' | 'meta';
 
-export type StudioPreviewMode = 'off' | 'stage' | 'video';
+export type StudioPreviewMode = 'off' | 'stage' | 'video' | 'lyrics';
 export type StudioAudioSource = 'auto' | 'audio' | 'video';
 export type StudioCensorAudio = 'off' | 'mute' | 'beep';
 
@@ -32,6 +32,8 @@ export interface StudioCfg {
   autosave: boolean;
   /** piano-roll row height px — 0 = auto-fit to the chart's pitch span */
   rowH: number;
+  /** on-screen keyboard dock under the roll (audition + step entry) */
+  keys: boolean;
 }
 
 const KEY = 'uq-studio-cfg';
@@ -48,14 +50,15 @@ export function loadStudioCfg(): StudioCfg {
       binW: Number.isFinite(raw.binW) ? Math.max(160, Math.min(520, Number(raw.binW))) : undefined,
       insp: raw.insp === true,
       inspW: Number.isFinite(raw.inspW) ? Math.max(180, Math.min(560, Number(raw.inspW))) : undefined,
-      preview: raw.preview === 'stage' || raw.preview === 'video' ? raw.preview : 'off',
+      preview: raw.preview === 'stage' || raw.preview === 'video' || raw.preview === 'lyrics' ? raw.preview : 'off',
       audioSource: raw.audioSource === 'audio' || raw.audioSource === 'video' ? raw.audioSource : 'auto',
       censorAudio: raw.censorAudio === 'mute' || raw.censorAudio === 'beep' ? raw.censorAudio : 'off',
       autosave: raw.autosave !== false,
       rowH: raw.rowH === 18 || raw.rowH === 22 || raw.rowH === 28 ? raw.rowH : 0,
+      keys: raw.keys === true,
     };
   } catch {
-    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true, rowH: 0 };
+    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true, rowH: 0, keys: false };
   }
 }
 
@@ -73,6 +76,8 @@ export interface StudioPal {
   selStroke: string; lowConf: string; noteText: string;
   marqueeFill: string; micHit: string; micMiss: string;
   gutterBg: string; gutterLn: string; playhead: string;
+  /** piano-key gutter + keys dock */
+  keyWhite: string; keyWhiteEdge: string; keyBlack: string; keySel: string;
 }
 
 export const STUDIO_PALS: Record<StudioThemeName, StudioPal> = {
@@ -85,6 +90,7 @@ export const STUDIO_PALS: Record<StudioThemeName, StudioPal> = {
     selStroke: '#ffffff', lowConf: '#ff5d6e', noteText: 'rgba(10,12,18,0.9)',
     marqueeFill: 'rgba(122,162,255,0.12)', micHit: '#51d88a', micMiss: '#ffb347',
     gutterBg: '#141822', gutterLn: '#232838', playhead: '#ff5d6e',
+    keyWhite: '#d8dceb', keyWhiteEdge: '#9aa2bd', keyBlack: '#12141c', keySel: 'rgba(122,162,255,0.55)',
   },
   light: {
     bg: '#f4f6fa', waveBg: '#e9edf4', waveGhost: 'rgba(90,100,125,0.30)', waveMain: 'rgba(50,105,215,0.85)', waveMsg: 'rgba(30,40,60,0.45)',
@@ -95,5 +101,6 @@ export const STUDIO_PALS: Record<StudioThemeName, StudioPal> = {
     selStroke: '#1e40af', lowConf: '#e0364c', noteText: 'rgba(10,12,18,0.85)',
     marqueeFill: 'rgba(60,110,220,0.14)', micHit: '#1fae62', micMiss: '#e08f00',
     gutterBg: '#e6eaf2', gutterLn: '#ccd3e2', playhead: '#e0364c',
+    keyWhite: '#f8fafd', keyWhiteEdge: '#b8c0d4', keyBlack: '#2b3345', keySel: 'rgba(30,64,175,0.45)',
   },
 };

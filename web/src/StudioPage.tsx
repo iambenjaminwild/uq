@@ -14,12 +14,17 @@ import {
 import { autoFixPhrases, autoFixSummary, countExplicit, censorPhrases } from './chartUtils';
 import { loadStudioCfg, saveStudioCfg, STUDIO_PALS, type StudioCfg, type StudioEditorView } from './studioCfg';
 import { ensureTrackMix, trackMixOf } from './stageTrackMix';
+import { playNote } from './stageSfx';
 import { idbGet, idbPut, idbDel } from './studioDb';
 import './studio.css';
 
 const WAV_H = 86;
 const RULER_H = 26;
-const GUTTER_W = 58;
+const GUTTER_W = 72;
+/** Computer-key → semitone map for step record (two-row piano layout). */
+const STEP_KEYMAP: Record<string, number> = {
+  a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12,
+};
 const NOTE_MIN_PX = 4;
 const LOW_CONF = 0.65; // mirrors UltraStarAutoPitch's review threshold
 const REVIEW_GAP_U = 4; // one ULT beat — gaps tighter than this get flagged in review
@@ -195,6 +200,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [pencilType, setPencilType] = useState<ChartNote['type']>(':');
   /** inline syllable editor — holds the note's stable id */
   const [lyricEdit, setLyricEdit] = useState<string | null>(null);
+  const [audPitch, setAudPitch] = useState<number | null>(null);
+  const gutterRef = useRef<number | null>(null);
+  const [stepRec, setStepRec] = useState(false);
+  const [stepOctave, setStepOctave] = useState(1);
   const drawRef = useRef<{ orig: ChartPhrase[]; base: ChartPhrase[]; ref: NoteRef; moved: boolean } | null>(null);
   const paintRef = useRef<{ orig: ChartPhrase[]; changes: Map<string, { ref: NoteRef; pitch: number }> } | null>(null);
   const sweepRef = useRef<{ kind: 'glue' | 'erase'; aBeat: number; bBeat: number; ids: Set<string> } | null>(null);
@@ -534,6 +543,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const selRefs = useMemo(() =>
     [...sel].map(k => idIndex.get(k)).filter((r): r is NoteRef => !!r),
   [sel, idIndex]);
+  const selPitches = useMemo(() =>
+    new Set(flat.filter(f => sel.has(refKey(f))).map(f => f.pitch)),
+  [flat, sel]);
   // Drop ids whose notes no longer exist so the count/status stay honest.
   useEffect(() => {
     setSel(s => {
@@ -1124,19 +1136,37 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
     ctx.restore();
 
-    // key gutter
+    // key gutter — piano keys: each semitone row is a key slice, white rows
+    // span the full gutter, black rows are narrower; C rows carry the label
     ctx.fillStyle = pal.gutterBg;
     ctx.fillRect(0, wavH() + RULER_H, GUTTER_W, rollH());
+    const BLACK_PC = new Set([1, 3, 6, 8, 10]);
+    {
+      const rt = wavH() + RULER_H, rh = rowH();
+      for (let p = pitchBounds.lo; p <= pitchBounds.hi; p++) {
+        const y0 = yOf(p + 1);
+        if (y0 + rh < rt || y0 > rt + rollH()) continue;
+        const midi = p + 48;
+        const pc = ((midi % 12) + 12) % 12;
+        const isBlack = BLACK_PC.has(pc);
+        const kw = isBlack ? Math.round(GUTTER_W * 0.62) : GUTTER_W - 2;
+        ctx.fillStyle = isBlack ? pal.keyBlack : pal.keyWhite;
+        ctx.fillRect(1, y0 + 0.5, kw, Math.max(1, rh - 1));
+        ctx.fillStyle = pal.keyWhiteEdge;
+        ctx.fillRect(1, y0 + rh - 0.8, isBlack ? kw : GUTTER_W - 2, 0.8);
+        if (selPitches.has(p) || audPitch === p) {
+          ctx.fillStyle = audPitch === p ? pal.playhead : pal.keySel;
+          ctx.fillRect(1, y0 + 0.5, 4, Math.max(1, rh - 1));
+        }
+        if (pc === 0 && rh >= 7) {
+          ctx.fillStyle = '#5a6478';
+          ctx.font = '9px system-ui';
+          ctx.fillText(pitchLabel(p), GUTTER_W - 24, y0 + rh - 3);
+        }
+      }
+    }
     ctx.strokeStyle = pal.gutterLn;
     ctx.beginPath(); ctx.moveTo(GUTTER_W - 0.5, wavH() + RULER_H); ctx.lineTo(GUTTER_W - 0.5, h); ctx.stroke();
-    for (let p = pitchBounds.lo; p <= pitchBounds.hi; p++) {
-      const midi = p + 48;
-      const pc = ((midi % 12) + 12) % 12;
-      if (pc !== 0) continue;
-      ctx.fillStyle = pal.barLabel;
-      ctx.font = '10px system-ui';
-      ctx.fillText(pitchLabel(p), 8, yOf(p + 1) + rowH() / 2 + 3);
-    }
     ctx.fillStyle = pal.gutterBg;
     ctx.fillRect(0, wavH(), GUTTER_W, RULER_H);
     ctx.fillStyle = pal.secLabel;
@@ -1150,7 +1180,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     ctx.fillText('ghost', 8, wavH() - 8);
   // playT/marquee/mic trail live on the overlay layer — they must not force
   // a full roll repaint every animation frame.
-  }, [flat, phrases, sel, loopS, scrollS, pxSec, bpm, gapMs, pitchBounds, frame, cfg.theme, song?.hasAudio]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [flat, phrases, sel, selPitches, loopS, scrollS, pxSec, bpm, gapMs, pitchBounds, frame, cfg.theme, song?.hasAudio, audPitch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- overlay layer: playhead + marquee + mic trail ----------------------
   // Redraws every render — only a handful of strokes, so 60fps is cheap.
@@ -1357,6 +1387,26 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     if (nid) setSel(new Set([nid]));
   };
 
+  /** Step record — a key press writes a note at the playhead (current snap
+   *  length) then advances; Space rests; Backspace undoes (the keyboard
+   *  handler above maps Backspace to `undo` while armed). */
+  const stepNote = useCallback((p: number) => {
+    playNote(p + 48);
+    const dur = snap || 1;
+    const start = snap ? snapBeat(secToBeat(playT, bpm, gapMs), snap) : secToBeat(playT, bpm, gapMs);
+    const ins = insertNote(phrases, { start, duration: dur, pitch: p, type: pencilType, text: '', id: undefined });
+    commit(ins.phrases);
+    const nid = ins.phrases[ins.ref.phrase]?.notes[ins.ref.note]?.id;
+    if (nid) setSel(new Set([nid]));
+    seek(beatToSec(start + dur, bpm, gapMs));
+  }, [snap, playT, bpm, gapMs, phrases, pencilType, commit, seek]);
+
+  const stepRest = useCallback(() => {
+    const dur = snap || 1;
+    const start = snap ? snapBeat(secToBeat(playT, bpm, gapMs), snap) : secToBeat(playT, bpm, gapMs);
+    seek(beatToSec(start + dur, bpm, gapMs));
+  }, [snap, playT, bpm, gapMs, seek]);
+
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return; // right-click opens the note menu, never starts a drag
     setNoteMenu(null);
@@ -1373,6 +1423,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     if (y < wavH() + RULER_H && x >= GUTTER_W) {
       scrubRef.current = { kind: e.shiftKey || y < wavH() ? 'scrub' : 'loop', x0: x };
       if (y < wavH()) seek(secAtX(x));
+      return;
+    }
+
+    // piano gutter — click/drag the keys to audition the row
+    if (x < GUTTER_W && y >= wavH() + RULER_H) {
+      const p = Math.round(pitch);
+      gutterRef.current = p;
+      setAudPitch(p);
+      playNote(p + 48);
       return;
     }
 
@@ -1481,6 +1540,16 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const pan = panRef.current;
     if (pan) { setScrollS(Math.max(0, pan.s0 - (x - pan.x0) / pxSec)); return; }
 
+    if (gutterRef.current != null) {
+      const p = Math.round(pitch);
+      if (p !== gutterRef.current && p >= pitchBounds.lo && p <= pitchBounds.hi) {
+        gutterRef.current = p;
+        setAudPitch(p);
+        playNote(p + 48);
+      }
+      return;
+    }
+
     const zd = zoomDragRef.current;
     if (zd) {
       const dy = e.clientY - zd.y0;
@@ -1577,6 +1646,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     }
     const pan = panRef.current;
     if (pan) { panRef.current = null; return; }
+    if (gutterRef.current != null) { gutterRef.current = null; setAudPitch(null); return; }
     const zd = zoomDragRef.current;
     if (zd) {
       zoomDragRef.current = null;
@@ -1665,6 +1735,16 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         return;
       }
       if (e.key === '?') { e.preventDefault(); setKeysOpen(true); return; }
+      // step-record mode — piano letters write notes at the playhead and
+      // advance (DAW step entry); Space rests, Backspace undoes the step
+      if (stepRec && !mod) {
+        const pk = STEP_KEYMAP[e.key.toLowerCase()];
+        if (pk != null) { e.preventDefault(); stepNote(pk + stepOctave * 12); return; }
+        if (e.key === ' ') { e.preventDefault(); stepRest(); return; }
+        if (e.key === 'Backspace') { e.preventDefault(); undo(); return; }
+        if (e.key === 'z') { setStepOctave(o => Math.max(0, o - 1)); return; }
+        if (e.key === 'x') { setStepOctave(o => Math.min(3, o + 1)); return; }
+      }
       if (e.key === ' ') { e.preventDefault(); togglePlay(); }
       else if (e.key === 'Escape') {
         if (reviewIdx != null) setReviewIdx(null);
@@ -1720,7 +1800,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, publish, reviewIdx, reviewStep, tool]);
+  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, publish, reviewIdx, reviewStep, tool, stepRec, stepOctave, stepNote, stepRest]);
 
   // cleanup mic/audio on unmount
   useEffect(() => () => {
@@ -1859,6 +1939,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { sep: true },
           { label: 'Media bin', icon: 'bi-collection', checked: cfg.bin, onClick: () => setCfgP({ bin: !cfg.bin }) },
           { label: 'Preview monitor', icon: 'bi-display', checked: cfg.preview !== 'off', onClick: () => setCfgP({ preview: cfg.preview === 'off' ? 'stage' : 'off' }) },
+          { label: 'Virtual keyboard', icon: 'bi-music-note', checked: cfg.keys, onClick: () => setCfgP({ keys: !cfg.keys }) },
           { label: 'Follow playhead', icon: 'bi-arrow-right-square', checked: cfg.follow, onClick: () => setCfgP({ follow: !cfg.follow }) },
           { sep: true },
           { label: 'Row height: auto', checked: cfg.rowH === 0, onClick: () => setCfgP({ rowH: 0 }) },
@@ -2129,6 +2210,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                   disabled={!videoSrc} onClick={() => setCfgP({ preview: 'video' })} title="Music video — synced to the timeline">
                   <i className="bi bi-film" /> Video
                 </button>
+                <button type="button" className={`sv-tab${cfg.preview === 'lyrics' ? ' on' : ''}`}
+                  onClick={() => setCfgP({ preview: 'lyrics' })} title="Lyrics — clean karaoke view, no HUD">
+                  <i className="bi bi-chat-quote" /> Lyrics
+                </button>
                 <span className="sv-fill" />
                 <span className="sv-time mono muted small">{fmtSec(playT)}</span>
                 <button type="button" className="icon-btn" onClick={() => setCfgP({ preview: 'off' })} title="Hide preview monitor" aria-label="Hide preview">
@@ -2136,6 +2221,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 </button>
               </div>
               <div className="studio-viewer-pane">
+                {cfg.preview === 'lyrics' && (
+                  <LyricsMonitor phrases={phrases} bpm={bpm} gapMs={gapMs} playT={playT} />
+                )}
                 {cfg.preview === 'stage' && (
                   <StagePreview phrases={phrases} bpm={bpm} gapMs={gapMs} playT={playT}
                     dur={dur} micOn={micOn} micNow={micNow} micAcc={micAcc}
@@ -2234,6 +2322,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 commit(next);
               }}
               onPlayFrom={playFromSec}
+            />
+          )}
+          {cfg.keys && (
+            <KeysDock
+              stepRec={stepRec} stepOctave={stepOctave} selPitches={selPitches}
+              onKey={p => { if (stepRec) stepNote(p); else playNote(p + 48); }}
+              onToggleStep={() => setStepRec(v => !v)}
             />
           )}
         </div>
@@ -3259,5 +3354,81 @@ function StudioInspector({ width, song, chart, phrases, selRefs, bpm, gapMs, dur
         </>
       )}
     </aside>
+  );
+}
+
+/** On-screen keyboard dock — two octaves (C3–C5, chart pitches 0–24).
+ *  Click plays the note; with Step REC armed each key writes a note at the
+ *  playhead at the current snap length and advances (DAW step entry). */
+function KeysDock({ stepRec, stepOctave, selPitches, onKey, onToggleStep }: {
+  stepRec: boolean;
+  stepOctave: number;
+  selPitches: Set<number>;
+  onKey: (pitch: number) => void;
+  onToggleStep: () => void;
+}) {
+  const BLACK = new Set([1, 3, 6, 8, 10]);
+  const whites: number[] = [];
+  const blacks: { p: number; afterWhite: number }[] = [];
+  for (let p = 0; p <= 24; p++) {
+    const pc = ((p + 48) % 12 + 12) % 12;
+    if (BLACK.has(pc)) blacks.push({ p, afterWhite: whites.length });
+    else whites.push(p);
+  }
+  const W = whites.length;
+  return (
+    <div className="keys-dock">
+      <div className="keys-bar">
+        <span className="muted small"><i className="bi bi-music-note" /> Keys</span>
+        <button type="button" className={`ts-chip rec${stepRec ? ' on' : ''}`} onClick={onToggleStep}
+          title="Step record — each key writes a note at the playhead and advances (Space = rest, ⌫ = undo step, Z/X = octave)">
+          <i className="bi bi-circle-fill" /> Step
+        </button>
+        {stepRec && <span className="muted small">octave C{3 + stepOctave} · Space rest · ⌫ undo · Z/X shift</span>}
+      </div>
+      <div className="keys-row" role="group" aria-label="Virtual keyboard">
+        {whites.map(p => (
+          <button key={p} type="button"
+            className={`kw${selPitches.has(p) ? ' on' : ''}`}
+            onPointerDown={e => { e.preventDefault(); onKey(p); }}
+            aria-label={pitchLabel(p)}>
+            {p % 12 === 0 && <span className="kw-lab">{pitchLabel(p)}</span>}
+          </button>
+        ))}
+        {blacks.map(({ p, afterWhite }) => (
+          <button key={p} type="button"
+            className={`kb${selPitches.has(p) ? ' on' : ''}`}
+            style={{ left: `calc(${(afterWhite / W) * 100}% - 1.4%)` }}
+            onPointerDown={e => { e.preventDefault(); onKey(p); }}
+            aria-label={pitchLabel(p)} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Clean karaoke lyric view for the monitor — current line big, next line
+ *  dimmed underneath, no singing-HUD chrome. */
+function LyricsMonitor({ phrases, bpm, gapMs, playT }: {
+  phrases: ChartPhrase[]; bpm: number; gapMs: number; playT: number;
+}) {
+  const lines = phrases
+    .map((p, i) => ({
+      i,
+      text: p.notes.map(n => n.text.replace(/^~/, '')).join(' ').replace(/\s+-\s*$/, '').trim(),
+      a: p.notes.length ? beatToSec(p.notes[0].start, bpm, gapMs) : Infinity,
+      b: p.notes.length ? beatToSec(p.notes[p.notes.length - 1].start + p.notes[p.notes.length - 1].duration, bpm, gapMs) : -Infinity,
+    }))
+    .filter(l => l.text);
+  const curIdx = lines.findIndex(l => playT >= l.a - 1.2 && playT <= l.b + 0.4);
+  const nextIdx = curIdx >= 0 ? curIdx + 1 : lines.findIndex(l => l.a > playT);
+  const cur = curIdx >= 0 ? lines[curIdx] : null;
+  const next = nextIdx >= 0 && nextIdx < lines.length ? lines[nextIdx] : null;
+  return (
+    <div className="lyr-mon">
+      {cur ? <div className="lyr-cur">{cur.text}</div>
+        : <div className="lyr-cur idle">{next ? '…' : 'No lyrics in this chart'}</div>}
+      {next && <div className="lyr-next">{next.text}</div>}
+    </div>
   );
 }
