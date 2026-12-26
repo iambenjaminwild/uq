@@ -174,6 +174,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [micOn, setMicOn] = useState(false);
   const [micAcc, setMicAcc] = useState<{ hit: number; total: number } | null>(null);
   const [micNow, setMicNow] = useState<{ midi: number | null; hit: boolean } | null>(null);
+  const [floatPos, setFloatPos] = useState<{ x: number; y: number } | null>(null);
   const [viewerH, setViewerH] = useState(0);
   const [videoOpen, setVideoOpen] = useState(false);
   const [notice, setNoticeState] = useState('');
@@ -2557,9 +2558,26 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         )}
         <div className="studio-center">
           {(cfg.preview !== 'off' || videoSrc) && (
-            <div className={`studio-viewer${cfg.preview === 'off' ? ' hidden' : ''}`}
-              style={cfg.preview !== 'off' && viewerH ? { height: viewerH } : undefined}>
-              <div className="studio-viewer-bar">
+            <div className={`studio-viewer${cfg.preview === 'off' ? ' hidden' : ''}${cfg.previewFloat && cfg.preview !== 'off' ? ' floating' : ''}`}
+              style={cfg.previewFloat && cfg.preview !== 'off'
+                ? { left: floatPos?.x ?? 80, top: floatPos?.y ?? 80, height: viewerH || 260, width: 520 }
+                : cfg.preview !== 'off' && viewerH ? { height: viewerH } : undefined}>
+              <div className={`studio-viewer-bar${cfg.previewFloat ? ' drag' : ''}`}
+                onPointerDown={e => {
+                  if (!cfg.previewFloat) return;
+                  if ((e.target as HTMLElement).closest('button')) return;
+                  e.preventDefault();
+                  const card = (e.currentTarget as HTMLElement).closest('.studio-viewer') as HTMLElement;
+                  const r = card.getBoundingClientRect();
+                  const ox = e.clientX - r.left, oy = e.clientY - r.top;
+                  const mv = (ev: PointerEvent) => setFloatPos({
+                    x: Math.max(0, Math.min(window.innerWidth - 120, ev.clientX - ox)),
+                    y: Math.max(0, Math.min(window.innerHeight - 60, ev.clientY - oy)),
+                  });
+                  const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+                  window.addEventListener('pointermove', mv);
+                  window.addEventListener('pointerup', up);
+                }}>
                 <button type="button" className={`sv-tab${cfg.preview === 'stage' ? ' on' : ''}`}
                   onClick={() => setCfgP({ preview: 'stage' })} title="Stage — exactly what the player sees">
                   <i className="bi bi-display" /> Stage
@@ -2574,6 +2592,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 </button>
                 <span className="sv-fill" />
                 <span className="sv-time mono muted small">{fmtSec(playT)}</span>
+                <button type="button" className="icon-btn" title={cfg.previewFloat ? 'Dock monitor' : 'Detach monitor into a floating window'}
+                  onClick={() => setCfgP({ previewFloat: !cfg.previewFloat })}>
+                  <i className={`bi ${cfg.previewFloat ? 'bi-box-arrow-in-down-right' : 'bi-box-arrow-up-right'}`} />
+                </button>
                 <button type="button" className="icon-btn" onClick={() => setCfgP({ preview: 'off' })} title="Hide preview monitor" aria-label="Hide preview">
                   <i className="bi bi-x" />
                 </button>
