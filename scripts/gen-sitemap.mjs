@@ -20,6 +20,8 @@ const PAGES = [
   { loc: '/docs/',       file: 'docs mkdocs.yml', isDir: true,  priority: '0.8', changefreq: 'weekly' },
   { loc: '/download.html', file: 'download.html', priority: '0.9', changefreq: 'weekly' },
   { loc: '/privacy.html',  file: 'privacy.html',  priority: '0.4', changefreq: 'yearly'  },
+  // generated from ROADMAP.md in the docs workflow — lastmod tracks the md itself
+  { loc: '/roadmap.html',  file: 'ROADMAP.md', raw: true, priority: '0.6', changefreq: 'weekly' },
   { loc: '/studio.html',   file: 'studio.html',   priority: '0.8', changefreq: 'monthly' },
   { loc: '/support.html',  file: 'support.html',  priority: '0.6', changefreq: 'monthly' },
   { loc: '/uq.html',       file: 'uq.html',       priority: '0.8', changefreq: 'monthly' },
@@ -34,12 +36,12 @@ const lastmod = (spec) => {
   } catch { return today; }
 };
 
-const url = (p) => `  <url>\n    <loc>${BASE}${p.loc}</loc>\n    <lastmod>${lastmod(p.isDir ? p.file : `landing/${p.file}`)}</lastmod>\n    <changefreq>${p.changefreq}</changefreq>\n    <priority>${p.priority}</priority>\n  </url>`;
+const url = (p) => `  <url>\n    <loc>${BASE}${p.loc}</loc>\n    <lastmod>${lastmod(p.isDir || p.raw ? p.file : `landing/${p.file}`)}</lastmod>\n    <changefreq>${p.changefreq}</changefreq>\n    <priority>${p.priority}</priority>\n  </url>`;
 
 // warn about landing pages not yet in the sitemap so the list can't rot
 const missing = readdirSync(join(ROOT, 'landing'))
   .filter(f => f.endsWith('.html'))
-  .filter(f => !PAGES.some(p => p.file === f));
+  .filter(f => !PAGES.some(p => p.file === f || p.loc === `/${f}`));
 for (const f of missing) console.warn(`  ! landing/${f} not in sitemap — add it to PAGES`);
 
 writeFileSync(join(ROOT, 'landing', 'sitemap.xml'),
