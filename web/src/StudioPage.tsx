@@ -2025,6 +2025,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Media bin', icon: 'bi-collection', checked: cfg.bin, onClick: () => setCfgP({ bin: !cfg.bin }) },
           { label: 'Preview monitor', icon: 'bi-display', checked: cfg.preview !== 'off', onClick: () => setCfgP({ preview: cfg.preview === 'off' ? 'stage' : 'off' }) },
           { label: 'Virtual keyboard', icon: 'bi-music-note', checked: cfg.keys, onClick: () => setCfgP({ keys: !cfg.keys }) },
+          { label: 'Vertical tool rail', icon: 'bi-layout-sidebar', checked: cfg.toolrail, onClick: () => setCfgP({ toolrail: !cfg.toolrail }) },
           { label: 'Follow playhead', icon: 'bi-arrow-right-square', checked: cfg.follow, onClick: () => setCfgP({ follow: !cfg.follow }) },
           { sep: true },
           { label: 'Row height: auto', checked: cfg.rowH === 0, onClick: () => setCfgP({ rowH: 0 }) },
@@ -2206,6 +2207,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       </div>
 
       <div className="studio-toolstrip" role="toolbar" aria-label="Edit tools">
+        {!cfg.toolrail && (
         <div className="studio-tools-group">
           {TOOLS.map(t => (
             <button key={t.id} type="button"
@@ -2216,6 +2218,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             </button>
           ))}
         </div>
+        )}
         <div className="studio-tools-group ts-opts">
           {tool === 'pencil' && (
             <span className="ts-opt">Brush
@@ -2261,6 +2264,18 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       })()}
 
       <div className="studio-work">
+        {cfg.toolrail && (
+          <div className="studio-toolrail" role="toolbar" aria-label="Edit tools" aria-orientation="vertical">
+            {TOOLS.map(t => (
+              <button key={t.id} type="button"
+                className={`ts-tool rail${tool === t.id ? ' on' : ''}`}
+                title={`${t.label} (${toolKeyOf(cfg.keymap, t.id) || 'Esc'}) — ${t.hint}`}
+                onClick={() => setTool(t.id)}>
+                <i className={`bi ${t.icon}`} />
+              </button>
+            ))}
+          </div>
+        )}
         {cfg.bin && (
           <>
             <StudioBin
