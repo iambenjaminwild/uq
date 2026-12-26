@@ -1260,6 +1260,10 @@ export default function App() {
         {tab === 'store' && <StoreView songs={songs} onOpenSettings={() => { setSettingsFocus('usdb'); setShowSettings(true); }} onLibraryChanged={refreshLibrary} />}
       </main>
 
+      <footer className="app-foot">
+        <a href="#roadmap"><i className="bi bi-kanban" /> Roadmap</a>
+      </footer>
+
       {preview && preview.hasAudio && (
         <div className="mini-player">
           <div className="mp-top">
