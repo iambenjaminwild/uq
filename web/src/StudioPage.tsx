@@ -76,7 +76,7 @@ const toolKeyOf = (preset: string, tool: StudioTool): string =>
   preset === 'uq' ? (TOOLS.find(t => t.id === tool)?.key ?? '') : (KEYMAPS[preset as 'resolve' | 'bandlab']?.[tool]?.toUpperCase() ?? '');
 interface Marquee { aBeat: number; bBeat: number; aPitch: number; bPitch: number; }
 /** Undo/redo unit — smart tools can change bpm/gap alongside notes. */
-interface Snapshot { phrases: ChartPhrase[]; bpm: number; gapMs: number; }
+interface Snapshot { phrases: ChartPhrase[]; bpm: number; gapMs: number; label?: string; }
 
 interface MenuItem {
   label?: string;
@@ -176,7 +176,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [micNow, setMicNow] = useState<{ midi: number | null; hit: boolean } | null>(null);
   const [viewerH, setViewerH] = useState(0);
   const [videoOpen, setVideoOpen] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [notice, setNoticeState] = useState('');
+  const [noticeUndo, setNoticeUndo] = useState(false);
+  /** Set the header notice. `undoable` appends an Undo button (destructive ops).
+   *  Every commit→notice pair back-fills the snapshot's label for the history panel. */
+  const setNotice = useCallback((msg: string, undoable = false) => {
+    setNoticeState(msg); setNoticeUndo(undoable);
+    setPast(p => p.length && !p[p.length - 1].label ? [...p.slice(0, -1), { ...p[p.length - 1], label: msg }] : p);
+  }, []);
   const [smartBusy, setSmartBusy] = useState('');
   const [publishing, setPublishing] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
@@ -339,7 +346,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             COMMENT: chart.meta.comment,
           },
           phrases,
-        }).then(() => { setNotice('Project autosaved'); setErr(''); setSavedAt(Date.now()); setEditAt(null); })
+        }).then(() => { setErr(''); setSavedAt(Date.now()); setEditAt(null); })
           .catch(e => setErr((e as Error).message));
       }
       // Crash-recovery snapshot in IndexedDB — carries undo history so a
@@ -353,7 +360,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           phrases, past: past.slice(-50), future: future.slice(0, 50),
         };
         idbPut(key, d)
-          .then(() => { if (!project) setNotice(`Draft autosaved ${new Date(d.at).toLocaleTimeString()}`); setSavedAt(d.at); setEditAt(null); })
+          .then(() => { setSavedAt(d.at); setEditAt(null); })
           .catch(() => {
             try { localStorage.setItem(key, JSON.stringify({ ...d, past: undefined, future: undefined })); } catch { /* quota */ }
           });
@@ -594,8 +601,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     if (Number.isFinite(first)) playFromSec(beatToSec(first, bpm, gapMs));
   }, [selRefs, phrases, bpm, gapMs, playFromSec]);
 
-  const commit = useCallback((next: ChartPhrase[], opts?: { bpm?: number; gapMs?: number }, prevPhrases?: ChartPhrase[]) => {
-    setPast(p => [...p.slice(-99), { phrases: prevPhrases ?? phrases, bpm, gapMs }]);
+  const commit = useCallback((next: ChartPhrase[], opts?: { bpm?: number; gapMs?: number; label?: string }, prevPhrases?: ChartPhrase[]) => {
+    setPast(p => [...p.slice(-99), { phrases: prevPhrases ?? phrases, bpm, gapMs, label: opts?.label }]);
     setFuture([]);
     setPhrases(next);
     if (opts?.bpm != null) setBpm(opts.bpm);
@@ -627,6 +634,20 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     });
   }, [phrases, bpm, gapMs]);
 
+  /** Jump back to the state before `past[i]` — undoes it and every later action. */
+  const undoTo = useCallback((i: number) => {
+    setPast(p => {
+      if (i < 0 || i >= p.length) return p;
+      const target = p[i];
+      setFuture(f => [{ phrases, bpm, gapMs }, ...p.slice(i + 1).reverse(), ...f]);
+      setPhrases(target.phrases); setBpm(target.bpm); setGapMs(target.gapMs);
+      setSel(new Set());
+      setDirty(true); setEditAt(Date.now());
+      setNoticeState(`Back to before “${target.label ?? 'edit'}”`); setNoticeUndo(false);
+      return p.slice(0, i);
+    });
+  }, [phrases, bpm, gapMs]);
+
   const keyInfo = useMemo(() => detectKey(phrases), [phrases]);
   const doSplit = useCallback(() => {
     const beat = secToBeat(playT, bpm, gapMs);
@@ -650,7 +671,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     if (!selRefs.length) return;
     commit(deleteSelected(phrases, selRefs));
     setSel(new Set());
-  }, [selRefs, phrases, commit]);
+    setNotice(`Deleted ${selRefs.length} note${selRefs.length === 1 ? '' : 's'}`, true);
+  }, [selRefs, phrases, commit, setNotice]);
 
   // clipboard — internal buffer of notes with starts relative to the
   // earliest selected note (DAW-style: paste lands at the playhead)
@@ -835,7 +857,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const explicitCount = useMemo(() => countExplicit(phrases), [phrases]);
   const doCensor = () => {
     const { phrases: next, count } = censorPhrases(phrases);
-    if (count) { commit(next); setNotice(`Masked ${count} explicit word${count === 1 ? '' : 's'} — timings untouched. Save to keep it.`); }
+    if (count) { commit(next); setNotice(`Masked ${count} explicit word${count === 1 ? '' : 's'} — timings untouched. Save to keep it.`, true); }
     else setNotice('No explicit words found in the lyrics.');
   };
 
@@ -887,7 +909,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const r = await api.songResyncLrclib(effSongId);
       commit(r.phrases, { bpm: r.bpm || undefined, gapMs: r.gapMs });
       setSel(new Set());
-      setNotice(`Resynced from ${r.source} — ${r.matchedCount}/${r.totalCount} phrases matched.`);
+      setNotice(`Resynced from ${r.source} — ${r.matchedCount}/${r.totalCount} phrases matched.`, true);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -940,7 +962,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const p = parseUltClient(txt, mediaEl()?.duration || undefined);
       if (!p) return;
       commit(p.phrases, { bpm: p.bpm || undefined, gapMs: p.gapMs ?? undefined });
-      setNotice(`Imported ${p.phrases.length} phrases from TXT`);
+      setNotice(`Imported ${p.phrases.length} phrases from TXT`, true);
     });
   };
 
@@ -1792,14 +1814,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const dr = drawRef.current;
     if (dr) {
       drawRef.current = null;
-      commit(phrases, undefined, dr.orig);
+      commit(phrases, { label: 'Draw note' }, dr.orig);
       setNotice('Drew note — press T to type its syllable');
       return;
     }
     const pt = paintRef.current;
     if (pt) {
       paintRef.current = null;
-      if (pt.changes.size) commit(phrases, undefined, pt.orig);
+      if (pt.changes.size) commit(phrases, { label: 'Paint pitch' }, pt.orig);
       else setPhrases(pt.orig); // click on empty space — restore untouched
       return;
     }
@@ -1819,7 +1841,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         for (const r of refs) perPhrase.set(r.phrase, (perPhrase.get(r.phrase) ?? 0) + 1);
         if ([...perPhrase.values()].some(c => c >= 2)) { commit(mergeSelected(phrases, refs)); setNotice('Merged notes'); }
       } else if (refs.length) {
-        commit(deleteSelected(phrases, refs)); setSel(new Set()); setNotice(`Erased ${refs.length} note${refs.length === 1 ? '' : 's'}`);
+        commit(deleteSelected(phrases, refs)); setSel(new Set()); setNotice(`Erased ${refs.length} note${refs.length === 1 ? '' : 's'}`, true);
       }
       setFrame(f => f + 1);
       return;
@@ -1827,7 +1849,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const drag = dragRef.current;
     if (drag) {
       dragRef.current = null;
-      if (drag.moved) commit(phrases, undefined, drag.orig);
+      if (drag.moved) commit(phrases, { label: 'Move notes' }, drag.orig);
       return;
     }
     if (marqueeRef.current) {
@@ -1878,6 +1900,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       { label: 'Duplicate selected notes', hint: 'Ctrl+D', icon: 'bi-front', run: go(doDuplicate), disabled: !sel.size },
       { label: 'Undo', hint: 'Ctrl+Z', icon: 'bi-arrow-counterclockwise', run: go(undo), disabled: !past.length },
       { label: 'Redo', hint: 'Ctrl+Y', icon: 'bi-arrow-clockwise', run: go(redo), disabled: !future.length },
+      { label: 'Edit history', icon: 'bi-clock-history', run: go(() => setOpenMenu('hist')), disabled: !past.length },
       { label: playing ? 'Pause' : 'Play', hint: 'Space', icon: 'bi-play-fill', run: go(togglePlay), disabled: !audioSrc && !videoSrc },
       { label: 'Play from selected note', hint: 'Enter', icon: 'bi-play-circle', run: go(playFromSel), disabled: !sel.size },
       { label: loopS ? 'Clear loop' : 'Loop region', hint: 'L', icon: 'bi-repeat', run: go(() => setLoopS(l => l ? null : { a: playT, b: playT + 4 })) },
@@ -2079,7 +2102,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             {bpm ? ` · ${bpm} bpm` : ''}{keyInfo ? ` · ${keyInfo.label}` : ''}
           </span>
         </div>
-        {notice && <span className="studio-notice">{notice}</span>}
+        {notice && <span className="studio-notice">{notice}
+          {noticeUndo && <button type="button" className="studio-notice-undo" disabled={!past.length} onClick={undo}>Undo</button>}
+        </span>}
         {dirty && !notice && <span className="studio-dirty">unsaved changes</span>}
         {!effSongId && !notice && <span className="muted small" title="Draft project — autosaves here; nothing is in your song library until you Publish">draft — not in library</span>}
         <div className="studio-head-actions">
@@ -2131,6 +2156,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         <StudioMenu name="Edit" open={openMenu === 'edit'} onOpen={() => setOpenMenu('edit')} onClose={() => setOpenMenu(null)} items={[
           { label: 'Undo', icon: 'bi-arrow-counterclockwise', hint: '⌘Z', disabled: !past.length, onClick: undo },
           { label: 'Redo', icon: 'bi-arrow-clockwise', hint: '⌘Y', disabled: !future.length, onClick: redo },
+          { label: 'Edit history…', icon: 'bi-clock-history', disabled: !past.length, onClick: () => setOpenMenu('hist') },
           { sep: true },
           { label: 'Select all', icon: 'bi-check2-square', hint: '⌘A', disabled: !flat.length, onClick: selectAll },
           { label: 'Deselect', icon: 'bi-square', hint: 'Esc', disabled: !sel.size, onClick: () => setSel(new Set()) },
@@ -2231,8 +2257,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             </button>
             <div className="studio-menu-sep" />
             <button type="button" className="studio-menu-item danger" onClick={() => {
-              commit(deleteSelected(phrases, sel.has(refKey(noteMenu.n)) ? selRefs : [{ phrase: noteMenu.n.phrase, note: noteMenu.n.note }]));
+              const refs = sel.has(refKey(noteMenu.n)) ? selRefs : [{ phrase: noteMenu.n.phrase, note: noteMenu.n.note }];
+              commit(deleteSelected(phrases, refs));
               setSel(new Set()); setNoteMenu(null);
+              setNotice(`Deleted ${refs.length} note${refs.length === 1 ? '' : 's'}`, true);
             }}>
               <i className="bi bi-trash" /><span className="studio-menu-label">
                 Delete {sel.has(refKey(noteMenu.n)) && sel.size > 1 ? `${sel.size} notes` : 'note'}
@@ -2309,6 +2337,29 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           )}
           <button type="button" className="icon-btn" onClick={undo} disabled={!past.length} title="Undo (Ctrl+Z)"><i className="bi bi-arrow-counterclockwise" /></button>
           <button type="button" className="icon-btn" onClick={redo} disabled={!future.length} title="Redo (Ctrl+Y)"><i className="bi bi-arrow-clockwise" /></button>
+          <span className="studio-menu">
+            <button type="button" className={`icon-btn ${openMenu === 'hist' ? 'on' : ''}`} disabled={!past.length && !future.length}
+              title="Edit history — click an entry to jump back"
+              onClick={() => setOpenMenu(m => m === 'hist' ? null : 'hist')}>
+              <i className="bi bi-clock-history" />
+            </button>
+            {openMenu === 'hist' && (
+              <div className="studio-menu-drop studio-hist" role="menu">
+                <div className="studio-hist-now">Now</div>
+                {[...past].map((s2, ri) => {
+                  const i = past.length - 1 - ri;
+                  return (
+                    <button key={i} type="button" className="studio-menu-item"
+                      title="Undo this and everything after"
+                      onClick={() => { undoTo(i); setOpenMenu(null); }}>
+                      <i className="bi bi-dot" /><span className="studio-menu-label">{s2.label ?? 'Edit'}</span>
+                    </button>
+                  );
+                })}
+                {!past.length && <div className="studio-hist-empty muted small">No edits yet</div>}
+              </div>
+            )}
+          </span>
           <span className="studio-sep" />
           <button type="button" className="icon-btn" onClick={() => setPxSec(z => Math.max(16, z / 1.3))} title="Zoom out"><i className="bi bi-zoom-out" /></button>
           <button type="button" className="icon-btn" onClick={() => setPxSec(z => Math.min(400, z * 1.3))} title="Zoom in"><i className="bi bi-zoom-in" /></button>
