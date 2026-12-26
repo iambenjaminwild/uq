@@ -112,8 +112,8 @@ editor users, not a bespoke toy.
 **Layout & chrome**
 
 - [ ] **Toolbar regroup.** ~16 mixed controls on one row today (actions + nudges + key + loop + view modes); the third row is icon-only. Group into context bar (tool options) vs transport vs actions, label the icon row.
-- [ ] **Piano gutter.** Replace the single "C4" label with a real keyboard column: black/white keys, octave labels, highlight on selected note's row, click/drag to audition. Fold + Scale-view toggles (BandLab). Palette already has `gutterBg`/`laneBlack`/`laneWhite`.
-- [ ] **Monitor.** Preview takes ~30% height and carries singing-HUD chrome (Singer 1, mic off, score, play/next/close). Default ~22%, resizable + detachable, clean lyric view, no HUD.
+- [x] **Piano gutter.** `v0.7.9` Replace the single "C4" label with a real keyboard column: black/white keys, octave labels, highlight on selected note's row, click/drag to audition. Fold + Scale-view toggles (BandLab) still open. Palette already has `gutterBg`/`laneBlack`/`laneWhite`.
+- [ ] **Monitor.** Preview takes ~30% height and carries singing-HUD chrome (Singer 1, mic off, score, play/next/close). Clean lyric view shipped as a Lyrics preview tab `v0.7.9`; ~22% default height, resize + detach still open.
 - [ ] **Pages.** Page bar — Lyrics, Pitch, Timing, Video, Review, Publish — each a panel preset over the same project; Workspace menu → Reset layout (Resolve-style).
 - [ ] **Track headers.** 160–180 px header column: name, mute, solo, lock, collapse. Tracks: Lyrics 32 px · Pitch roll flexible · Vocal stem 56 · Instrumental 56 · Video filmstrip 48 · Markers 20. Drag-resizable rows.
 - [ ] **Rhythm.** 4/8 px grid; controls 28 compact / 32 default / 36 comfortable; icons 16–20 px; 12 px group gaps + 1 px separators; all targets ≥ 24×24; roll row heights selectable 18/22/28 (overlaps Density toggle).
@@ -124,8 +124,8 @@ editor users, not a bespoke toy.
 
 **Musical input**
 
-- [ ] **Keys dock.** 2–3 octave on-screen keyboard (View ▸ Virtual keyboard) — mouse, touch, computer keys (A W S E D F…, Z/X octave), Web MIDI where supported.
-- [ ] **Step entry.** Each key drops a note at the playhead at current snap length and advances; Space = rest, Backspace undoes the step (DAW step-record). Dock-adjacent Audition / Step / Record mode buttons; Audition lets the keyboard preview pitch without writing notes.
+- [ ] **Keys dock.** 2–3 octave on-screen keyboard (View ▸ Virtual keyboard) — mouse, touch, computer keys (A W S E D F…, Z/X octave), Web MIDI still open. `v0.7.9` shipped mouse + computer keys.
+- [x] **Step entry.** `v0.7.9` Each key drops a note at the playhead at current snap length and advances; Space = rest, Backspace undoes the step (DAW step-record). Dock-adjacent Audition / Step / Record mode buttons still open (Audition lets the keyboard preview pitch without writing notes).
 - [ ] **Paste-lyrics.** Map a pasted text block onto a selected phrase range via `redistributeLineText`; flag lines where word count ≠ note count.
 - [ ] **Fit pitch to vocal.** Set each selected note to the median detected pitch over its duration — rescues an all-C4 chart in one pass.
 - [ ] **Hum capture.** Record mic through the YIN detector in `stagePitch.ts`; group steady pitches into draft notes to accept or trim.
