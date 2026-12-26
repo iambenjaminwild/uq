@@ -239,6 +239,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const drawRef = useRef<{ orig: ChartPhrase[]; base: ChartPhrase[]; ref: NoteRef; moved: boolean } | null>(null);
   const paintRef = useRef<{ orig: ChartPhrase[]; changes: Map<string, { ref: NoteRef; pitch: number }> } | null>(null);
   const sweepRef = useRef<{ kind: 'glue' | 'erase'; aBeat: number; bBeat: number; ids: Set<string> } | null>(null);
+  const hoverRef = useRef<{ beat: number; pitch: number } | null>(null);
   const panRef = useRef<{ x0: number; s0: number } | null>(null);
   const zoomDragRef = useRef<{ x: number; y0: number; px0: number; moved: boolean } | null>(null);
   /** set while a lyric-edit keydown already committed/closed — its blur must not re-commit */
@@ -1383,6 +1384,27 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       }
     }
 
+    // snap ghost — pencil previews the note it would draw, blade previews the cut
+    const hv = hoverRef.current;
+    if (hv && (tool === 'pencil' || tool === 'blade')) {
+      const sb = snap ? snapBeat(hv.beat, snap) : hv.beat;
+      if (tool === 'pencil') {
+        const x0 = xOf(beatToSec(sb, bpm, gapMs));
+        const x1 = xOf(beatToSec(sb + (snap || 1), bpm, gapMs));
+        const y0 = yOf(Math.round(hv.pitch) + 1), y1 = yOf(Math.round(hv.pitch));
+        ctx.globalAlpha = 0.35;
+        ctx.fillStyle = accent;
+        ctx.fillRect(x0, y0, Math.max(3, x1 - x0), y1 - y0);
+        ctx.globalAlpha = 1;
+      } else {
+        const x = xOf(beatToSec(sb, bpm, gapMs));
+        ctx.strokeStyle = accent;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(x, wavH() + RULER_H); ctx.lineTo(x, wavH() + RULER_H + rollH()); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
     // mic trail (preview-as-singer)
     if (micOn) {
       const now = playT;
@@ -1563,6 +1585,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     if (e.button !== 0) return; // right-click opens the note menu, never starts a drag
     setNoteMenu(null);
     setLyricEdit(null);
+    hoverRef.current = null; // a gesture owns the cursor until pointerup
     const cv = canvasRef.current;
     if (!cv) return;
     cv.setPointerCapture(e.pointerId);
@@ -1782,7 +1805,21 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       }
       setSel(ns);
       setFrame(f => f + 1);
+      return;
     }
+
+    // no gesture active — track the cursor for the snap ghost
+    const inRoll = x >= GUTTER_W && y >= wavH() + RULER_H;
+    const next = inRoll ? { beat, pitch } : null;
+    const prevH = hoverRef.current;
+    if ((next == null) !== (prevH == null) || (next && prevH && (next.beat !== prevH.beat || next.pitch !== prevH.pitch))) {
+      hoverRef.current = next;
+      setFrame(f => f + 1);
+    }
+  };
+
+  const onPointerLeave = () => {
+    if (hoverRef.current) { hoverRef.current = null; setFrame(f => f + 1); }
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -1854,6 +1891,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     }
     if (marqueeRef.current) {
       marqueeRef.current = null;
+      if (hoverRef.current) { hoverRef.current = null; }
       setFrame(f => f + 1);
     }
   };
@@ -2578,6 +2616,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 style={{ cursor: TOOL_CURSOR[tool] }}
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
+                onPointerLeave={onPointerLeave}
                 onPointerUp={onPointerUp}
                 onPointerCancel={onPointerUp}
                 onWheel={onWheel}
