@@ -23,14 +23,6 @@ body {
 
 .app { display: flex; flex-direction: column; height: 100%; }
 
-.app-foot {
-  display: flex; align-items: center; justify-content: center; gap: 16px;
-  padding: 10px 16px; font-size: 12px;
-  border-top: 1px solid var(--border); color: var(--muted);
-}
-.app-foot a { color: var(--muted); text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
-.app-foot a:hover { color: var(--text); }
-
 .topbar {
   display: flex; align-items: center; gap: 12px;
   padding: 10px 16px;
