@@ -151,7 +151,7 @@ editor users, not a bespoke toy.
 - [ ] **Release cadence.** Weekly train, patch releases only for regressions (v0.7.0–v0.7.6 shipped in ~2 days — too hot).
 - [ ] **Split the giant files.** `styles.css` ~473 KB, `App.tsx` ~532 KB, `StageTV.tsx` ~290 KB, `StageScreens.tsx` ~142 KB, `StudioPage.tsx` ~131 KB, `StagePhone.tsx` ~102 KB — they slow reviews, builds and AI edits. Split by feature (Studio roll / inspector / dashboard; Stage lobby / select / singing) and scope CSS per route.
 - [ ] **Budgets are signals, not targets.** The uq-play CSS budget went 24→28 KB gz to fit new sheets — split or lazy-load instead of bumping the number.
-- [ ] **Roadmap board page.** Render ROADMAP.md as a live board page in the app (grouped sections, checkbox state, per-item detail) generated from the markdown at build/serve time so it always tracks the file — no second source of truth.
+- [x] **Roadmap board page.** Render ROADMAP.md as a live board page (grouped sections, checkbox state, per-item detail) generated from the markdown so it always tracks the file — no second source of truth. Two surfaces: in-app `#roadmap` board (`?raw` import, search + filters) and public `roadmap.html` generated into the site by `scripts/build-roadmap-page.mjs` in the docs workflow; footer links on every landing page. **Shipped v0.7.8**
 - [ ] **String extraction.** Message catalogue for help/user-facing prose.
 - [ ] **True offline mode.** Library + covers + last N songs playable without network.
 - [ ] **Streamer mode.** Transparent OBS browser source: now-playing, pitch line, score + chat-command queueing.

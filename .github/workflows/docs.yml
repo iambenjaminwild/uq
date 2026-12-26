@@ -2,7 +2,7 @@ name: Deploy docs
 on:
   push:
     branches: [main]
-    paths: ['docs/**', 'landing/**', 'mkdocs.yml', '.github/workflows/docs.yml']
+    paths: ['docs/**', 'landing/**', 'mkdocs.yml', 'ROADMAP.md', 'scripts/build-roadmap-page.mjs', '.github/workflows/docs.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -37,6 +37,8 @@ jobs:
           cp -r landing/. site/
           # landing/uq is a stray nested checkout — never deploy it
           rm -rf site/uq
+          # public roadmap board — generated from ROADMAP.md on every deploy
+          node scripts/build-roadmap-page.mjs site/roadmap.html
           # keep the landing page's version strings in sync with the latest
           # GitHub release — no manual bump needed
           TAG=$(curl -sf -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
