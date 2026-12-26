@@ -271,7 +271,14 @@ export function flatNotes(phrases: ChartPhrase[]): FlatNote[] {
   return out.sort((a, b) => a.start - b.start);
 }
 
-/** Serialised draft shape stored in localStorage between sessions. */
+/** Undo snapshot — what `past`/`future` hold between reloads. */
+export interface DraftSnap {
+  phrases: ChartPhrase[];
+  bpm: number;
+  gapMs: number;
+}
+
+/** Serialised draft shape stored in IndexedDB between sessions. */
 export interface StudioDraft {
   at: number;
   bpm: number;
@@ -280,8 +287,12 @@ export interface StudioDraft {
   duetP1: string;
   duetP2: string;
   phrases: ChartPhrase[];
+  /** undo/redo stacks so a recovered draft keeps its edit history */
+  past?: DraftSnap[];
+  future?: DraftSnap[];
 }
 export const draftKey = (songId: string): string => `uq-studio-draft:${songId}`;
+export const draftKeyProject = (projectId: string): string => `uq-studio-draft:proj:${projectId}`;
 
 /** Re-map an edited line's text onto its notes.
  *  Equal counts → 1:1. Fewer words than notes → words land on the first note

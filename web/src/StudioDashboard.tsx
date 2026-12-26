@@ -2,8 +2,8 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { api, mediaUrl } from './api';
 import type { AudioStatus, BackgroundStatus, Playlist, Song, SongFileEntry, SongHealthReport, SongHealthRow, SongIssueId, StudioProjectSummary, VideoStatus } from './api';
 import { loadStudioCfg, saveStudioCfg, type StudioLibView } from './studioCfg';
-import { draftKey } from './studioLogic';
 import type { StudioDraft } from './studioLogic';
+import { idbAll, idbDel } from './studioDb';
 import { StudioSearch } from './StudioSearch';
 
 type Tab = 'projects' | 'playlists' | 'health' | 'media' | 'library';
@@ -211,7 +211,7 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
           Projects are working drafts — they autosave as you edit and never touch your library until you
           <strong> Publish</strong>, which writes the chart onto a library song.
         </p>
-        <DraftsRow songs={songs} />
+        <DraftsRow songs={songs} projects={projects} />
         {!projects.length && (
           <div className="studio-empty">
             <i className="bi bi-folder2-open" />
@@ -284,43 +284,70 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
   );
 }
 
-/** Local draft charts parked in localStorage by the editor — surfaced so
- *  in-progress fixes aren't forgotten. Open restores them in the editor. */
-function DraftsRow({ songs }: { songs: Song[] }) {
+/** Draft charts parked in IndexedDB (with legacy localStorage drafts) by the
+ *  editor — surfaced so in-progress fixes aren't forgotten. */
+function DraftsRow({ songs, projects }: { songs: Song[]; projects: StudioProjectSummary[] }) {
   const [rev, setRev] = useState(0);
-  const drafts = useMemo(() => {
+  const [drafts, setDrafts] = useState<{ key: string; songId?: string; projectId?: string; draft: StudioDraft }[]>([]);
+  useEffect(() => {
     void rev;
-    const out: { songId: string; draft: StudioDraft }[] = [];
-    try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i) ?? '';
-        if (!k.startsWith('uq-studio-draft:')) continue;
-        const d = JSON.parse(localStorage.getItem(k) ?? '{}') as StudioDraft;
-        if (d && Array.isArray(d.phrases) && d.phrases.length) {
-          out.push({ songId: k.slice('uq-studio-draft:'.length), draft: d });
-        }
+    let alive = true;
+    void (async () => {
+      const out: { key: string; songId?: string; projectId?: string; draft: StudioDraft }[] = [];
+      const seen = new Set<string>();
+      // IndexedDB — the current store (song + project crash-recovery drafts)
+      for (const [k, d] of await idbAll<StudioDraft>().catch(() => [] as [string, StudioDraft][])) {
+        if (!k.startsWith('uq-studio-draft:') || !d || !Array.isArray(d.phrases) || !d.phrases.length) continue;
+        seen.add(k);
+        if (k.startsWith('uq-studio-draft:proj:')) out.push({ key: k, projectId: k.slice('uq-studio-draft:proj:'.length), draft: d });
+        else out.push({ key: k, songId: k.slice('uq-studio-draft:'.length), draft: d });
       }
-    } catch { /* ignore malformed */ }
-    return out.sort((a, b) => b.draft.at - a.draft.at);
+      // Legacy localStorage drafts (pre-IDB) — read-only fallback
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i) ?? '';
+          if (!k.startsWith('uq-studio-draft:') || seen.has(k)) continue;
+          const d = JSON.parse(localStorage.getItem(k) ?? '{}') as StudioDraft;
+          if (d && Array.isArray(d.phrases) && d.phrases.length) {
+            out.push({ key: k, songId: k.slice('uq-studio-draft:'.length), draft: d });
+          }
+        }
+      } catch { /* ignore malformed */ }
+      if (alive) setDrafts(out.sort((a, b) => b.draft.at - a.draft.at));
+    })();
+    return () => { alive = false; };
   }, [rev]);
   if (!drafts.length) return null;
-  const titleOf = (id: string) => {
-    const s = songs.find(x => x.id === id);
-    return s ? `${s.artist} — ${s.title}` : id;
+  const titleOf = (d: { songId?: string; projectId?: string }) => {
+    if (d.projectId) {
+      const p = projects.find(x => x.id === d.projectId);
+      return p ? `${p.name} (project)` : `Project ${d.projectId}`;
+    }
+    const s = songs.find(x => x.id === d.songId);
+    return s ? `${s.artist} — ${s.title}` : (d.songId ?? '?');
   };
   return (
     <div className="studio-drafts">
       <span className="section-title"><i className="bi bi-pencil-square" /> Unsaved drafts</span>
-      {drafts.map(({ songId, draft }) => (
-        <div key={songId} className="studio-draft-row">
+      {drafts.map(d => (
+        <div key={d.key} className="studio-draft-row">
           <i className="bi bi-file-earmark-music" />
-          <span className="studio-draft-name">{titleOf(songId)}</span>
-          <span className="muted small">{new Date(draft.at).toLocaleString()}</span>
-          <button type="button" className="btn small" onClick={() => { location.hash = `#studio/song/${encodeURIComponent(songId)}`; }}>
+          <span className="studio-draft-name">{titleOf(d)}</span>
+          <span className="muted small">{new Date(d.draft.at).toLocaleString()}</span>
+          <button type="button" className="btn small" onClick={() => {
+            location.hash = d.projectId
+              ? `#studio/project/${encodeURIComponent(d.projectId)}`
+              : `#studio/song/${encodeURIComponent(d.songId ?? '')}`;
+          }}>
             Open
           </button>
           <button type="button" className="icon-btn danger" title="Discard draft"
-            onClick={() => { if (window.confirm('Discard this draft?')) { localStorage.removeItem(draftKey(songId)); setRev(r => r + 1); } }}>
+            onClick={() => {
+              if (!window.confirm('Discard this draft?')) return;
+              void idbDel(d.key);
+              try { localStorage.removeItem(d.key); } catch { /* ignore */ }
+              setRev(r => r + 1);
+            }}>
             <i className="bi bi-trash" />
           </button>
         </div>
@@ -760,6 +787,34 @@ function HealthTab() {
     } catch (e) { setErr((e as Error).message); } finally { setBusyKey(null); }
   };
 
+  /** One song through the full pipeline → Studio draft in "Auto drafts". */
+  const autoChart = async (r: SongHealthRow) => {
+    if (busyKey) return;
+    setBusyKey(`${r.id}:auto-chart`); setNote(''); setErr('');
+    try {
+      const res = await api.songAutoChart(r.id);
+      setNote(`${r.artist} — ${r.title}: draft “${res.name}” — ${res.noteCount} notes${res.lowConf ? ` (${res.lowConf} low-confidence)` : ''}, ${res.source}. Review it under Projects → Auto drafts.`);
+      load();
+    } catch (e) { setErr((e as Error).message); } finally { setBusyKey(null); }
+  };
+
+  /** Every "no lyrics" song with audio through the pipeline, one at a time —
+   *  the "Needs chart" queue. */
+  const [chartQueue, setChartQueue] = useState<{ done: number; total: number } | null>(null);
+  const autoChartAll = async () => {
+    const todo = (report?.issues ?? []).filter(r => r.issues.includes('no-lyrics') && r.audioMs != null);
+    if (!todo.length || chartQueue) return;
+    setErr(''); setNote('');
+    let ok = 0, failed = 0;
+    for (const r of todo) {
+      setChartQueue({ done: ok + failed, total: todo.length });
+      try { await api.songAutoChart(r.id); ok++; } catch { failed++; }
+    }
+    setChartQueue(null);
+    setNote(`Auto-chart finished — ${ok} draft${ok === 1 ? '' : 's'} in “Auto drafts”${failed ? `, ${failed} failed (no lyrics found or no audio)` : ''}. Review under Projects.`);
+    load();
+  };
+
   const probing = !!report && report.probing.done < report.probing.total;
   useEffect(() => {
     if (!probing) return;
@@ -820,6 +875,19 @@ function HealthTab() {
             )}
             {(report.counts['ends-early'] ?? 0) > 0 && <span className="studio-hl-warn-txt"><b>{report.counts['ends-early']}</b> likely too fast</span>}
             {(report.counts['bpm-normalize'] ?? 0) > 0 && <span className="studio-hl-warn-txt"><b>{report.counts['bpm-normalize']}</b> off-band BPM</span>}
+            {(() => {
+              const needs = report.issues.filter(r => r.issues.includes('no-lyrics') && r.audioMs != null).length;
+              if (!needs && !chartQueue) return null;
+              return (
+                <button type="button" className="btn small" disabled={!!chartQueue}
+                  title="Run the full pipeline on every chart-less song with audio — lyrics, tempo, vocal pitch → Studio drafts in “Auto drafts”"
+                  onClick={() => void autoChartAll()}>
+                  {chartQueue
+                    ? <><i className="bi bi-arrow-repeat spinning" /> Auto-charting {chartQueue.done}/{chartQueue.total}…</>
+                    : <><i className="bi bi-stars" /> Needs chart: auto-draft {needs}</>}
+                </button>
+              );
+            })()}
           </div>
         )}
         <div className="studio-hl-head muted small">
@@ -862,6 +930,13 @@ function HealthTab() {
                     title="Fetch audio from the chart's sources / YouTube"
                     onClick={() => void fetchAudio(r)}>
                     {busyKey === `${r.id}:fetch-audio` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-cloud-download" />} Audio
+                  </button>
+                )}
+                {r.issues.includes('no-lyrics') && (
+                  <button type="button" className="btn small" disabled={!!busyKey}
+                    title="Full pipeline — fetch lyrics, analyse tempo, pitch the vocal, write a Studio draft"
+                    onClick={() => void autoChart(r)}>
+                    {busyKey === `${r.id}:auto-chart` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-stars" />} Auto-chart
                   </button>
                 )}
                 {(r.issues.includes('bpm-normalize')) && (
