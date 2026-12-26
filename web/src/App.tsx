@@ -6,6 +6,7 @@ import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfi
 import { ImportWizard } from './ImportWizard';
 import { SongEditorModal } from './SongEditorModal';
 import { StudioPage } from './StudioPage';
+import { RoadmapPage } from './RoadmapPage';
 import { StudioDashboard } from './StudioDashboard';
 import { StudioSongPicker } from './StudioSongPicker';
 import { StageTV } from './StageTV';
@@ -262,6 +263,7 @@ export default function App() {
   const [studioView, setStudioView] = useState(parseStudioHash);
   const [stageLive, setStageLive] = useState<StageState | null>(null);
   const [showMic] = useState(() => location.hash === '#mic');
+  const [showRoadmap, setShowRoadmap] = useState(() => location.hash === '#roadmap');
   const [showNowPlaying, setShowNowPlaying] = useState(false);
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
   const [turnMsg, setTurnMsg] = useState('');
@@ -274,6 +276,7 @@ export default function App() {
       setShowJumbo(location.hash === '#jumbo');
       setShowStage(location.hash === '#stage');
       setShowPlay(/^#play\b/.test(location.hash));
+      setShowRoadmap(location.hash === '#roadmap');
       setStudioView(parseStudioHash());
     };
     window.addEventListener('hashchange', syncHash);
@@ -1464,6 +1467,14 @@ export default function App() {
         />
       )}
       {showMic && <MicPage />}
+      {showRoadmap && (
+        <RoadmapPage
+          onClose={() => {
+            setShowRoadmap(false);
+            if (location.hash === '#roadmap') history.replaceState(null, '', location.pathname + location.search);
+          }}
+        />
+      )}
       {studioView.dash && (
         <StudioDashboard
           songs={songs ?? []}
@@ -3862,6 +3873,10 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
                     location.hash = `#studio/song/${encodeURIComponent(id)}`;
                     onClose();
                   }} />
+                  <button type="button" className="btn ghost" style={{ marginTop: 10 }}
+                    onClick={() => { location.hash = '#roadmap'; onClose(); }}>
+                    <i className="bi bi-kanban" /> Roadmap board
+                  </button>
                 </div>
               </div>
             )}
