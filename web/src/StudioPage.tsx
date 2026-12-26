@@ -2020,7 +2020,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         </div>
       )}
 
-      <div className="studio-tools">
+      {/* Transport bar — playback, timing and history only (44px). */}
+      <div className="studio-tools studio-transport">
         <div className="studio-tools-group">
           <button type="button" className="icon-btn" onClick={() => seek(Math.max(0, playT - 5))} disabled={!audioSrc && !videoSrc} title="Rewind 5s" aria-label="Rewind 5 seconds">
             <i className="bi bi-rewind" />
@@ -2043,25 +2044,6 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           )}
         </div>
         <div className="studio-tools-group">
-          <label className="studio-snap">Snap
-            <select value={snap} onChange={e => setSnap(Number(e.target.value) as SnapUnits)}>
-              {SNAP_CHOICES.map(c => <option key={c.div} value={c.div}>{c.label}</option>)}
-            </select>
-          </label>
-          <button type="button" className="btn small" onClick={doSplit} title="Split note at playhead (S)"><i className="bi bi-scissors" /> Split</button>
-          <button type="button" className="btn small" onClick={doMerge} disabled={sel.size < 2} title="Merge selected notes (M)"><i className="bi bi-union" /> Merge</button>
-          <button type="button" className="btn small danger" onClick={doDelete} disabled={!sel.size} title="Delete selected (Del)"><i className="bi bi-trash" /></button>
-        </div>
-        <div className="studio-tools-group">
-          <button type="button" className="btn small" onClick={() => shiftSel(-1)} disabled={!sel.size} title="Down a semitone (↓)">−♯</button>
-          <button type="button" className="btn small" onClick={() => shiftSel(1)} disabled={!sel.size} title="Up a semitone (↑)">+♯</button>
-          <button type="button" className="btn small" onClick={() => nudgeSel(-10)} disabled={!sel.size} title="Nudge −10ms (⇧←)">‹10ms</button>
-          <button type="button" className="btn small" onClick={() => nudgeSel(10)} disabled={!sel.size} title="Nudge +10ms (⇧→)">10ms›</button>
-          <button type="button" className="btn small" onClick={doQuantize} disabled={!sel.size || !keyInfo} title={keyInfo ? `Snap pitches to ${keyInfo.label}` : 'Detect key first'}>
-            <i className="bi bi-magic" /> {keyInfo ? keyInfo.label : 'Quantize'}
-          </button>
-        </div>
-        <div className="studio-tools-group">
           <button type="button" className={`btn small ${loopS ? 'primary' : ''}`} onClick={() => setLoopS(l => l ? null : { a: playT, b: playT + 4 })} title="Loop region — drag the ruler to set, L toggles">
             <i className="bi bi-repeat" /> {loopS ? `${fmtSec(loopS.a)}–${fmtSec(loopS.b)}` : 'Loop'}
           </button>
@@ -2070,34 +2052,6 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           </button>
           <button type="button" className={`btn small ${micOn ? 'primary' : ''}`} onClick={() => setMicOn(m => !m)} title="Preview as singer — live pitch over the chart">
             <i className="bi bi-mic" /> Preview
-          </button>
-          <button type="button" className={`btn small ${cfg.preview === 'stage' ? 'primary' : ''}`} onClick={() => setCfgP({ preview: cfg.preview === 'stage' ? 'off' : 'stage' })} title="Stage preview monitor — the play surface exactly as on UQ Stage">
-            <i className="bi bi-display" /> Stage
-          </button>
-          <button type="button" className={`btn small ${reviewIdx != null ? 'primary' : ''}`} disabled={!reviewQueue.length}
-            onClick={() => { if (reviewIdx == null) reviewStep(1); else setReviewIdx(null); }}
-            title="Review mode — step through low-confidence, overlapping and tight-gap notes (R · N/P to step · Esc to exit)">
-            <i className="bi bi-check2-square" /> Review{reviewQueue.length ? ` ${reviewQueue.length}` : ''}
-          </button>
-        </div>
-        <div className="studio-tools-group">
-          <button type="button" className={`btn small ${cfg.bin ? 'primary' : ''}`} onClick={() => setCfgP({ bin: !cfg.bin })} title="Media bin — project assets and imported files">
-            <i className="bi bi-collection" />
-          </button>
-          <button type="button" className={`btn small ${cfg.insp ? 'primary' : ''}`} onClick={() => setCfgP({ insp: !cfg.insp })} title="Inspector — selected note & asset properties">
-            <i className="bi bi-layout-sidebar-inset-reverse" />
-          </button>
-          <button type="button" className="icon-btn" title="Check lyrics — flag missing, mistimed or inaccurate lines vs reference lyrics"
-            onClick={() => {
-              setLyricCheck('loading');
-              api.lyricCheck({ songId: effSongId, meta: chart?.meta, phrases, bpm, gapMs, durationS: dur })
-                .then(setLyricCheck)
-                .catch(e => { setLyricCheck(null); setNotice(`Lyric check failed: ${(e as Error).message}`); });
-            }}>
-            <i className="bi bi-card-checklist" />
-          </button>
-          <button type="button" className="icon-btn" disabled={!song || !effSongId} title="Music video — find & link a YouTube video" onClick={() => setVideoOpen(true)}>
-            <i className="bi bi-film" />
           </button>
         </div>
         <div className="studio-tools-group studio-tools-right">
@@ -2111,6 +2065,56 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           <span className="studio-sep" />
           <button type="button" className="icon-btn" onClick={() => setPxSec(z => Math.max(16, z / 1.3))} title="Zoom out"><i className="bi bi-zoom-out" /></button>
           <button type="button" className="icon-btn" onClick={() => setPxSec(z => Math.min(400, z * 1.3))} title="Zoom in"><i className="bi bi-zoom-in" /></button>
+        </div>
+      </div>
+
+      {/* Actions bar — every control labelled (was the unlabeled icon row). */}
+      <div className="studio-tools studio-actions">
+        <div className="studio-tools-group">
+          <label className="studio-snap">Snap
+            <select value={snap} onChange={e => setSnap(Number(e.target.value) as SnapUnits)}>
+              {SNAP_CHOICES.map(c => <option key={c.div} value={c.div}>{c.label}</option>)}
+            </select>
+          </label>
+          <button type="button" className="btn small" onClick={doSplit} title="Split note at playhead (S)"><i className="bi bi-scissors" /> Split</button>
+          <button type="button" className="btn small" onClick={doMerge} disabled={sel.size < 2} title="Merge selected notes (M)"><i className="bi bi-union" /> Merge</button>
+          <button type="button" className="btn small danger" onClick={doDelete} disabled={!sel.size} title="Delete selected (Del)"><i className="bi bi-trash" /> Delete</button>
+        </div>
+        <div className="studio-tools-group">
+          <button type="button" className="btn small" onClick={() => shiftSel(-1)} disabled={!sel.size} title="Down a semitone (↓)">−♯</button>
+          <button type="button" className="btn small" onClick={() => shiftSel(1)} disabled={!sel.size} title="Up a semitone (↑)">+♯</button>
+          <button type="button" className="btn small" onClick={() => nudgeSel(-10)} disabled={!sel.size} title="Nudge −10ms (⇧←)">‹10ms</button>
+          <button type="button" className="btn small" onClick={() => nudgeSel(10)} disabled={!sel.size} title="Nudge +10ms (⇧→)">10ms›</button>
+          <button type="button" className="btn small" onClick={doQuantize} disabled={!sel.size || !keyInfo} title={keyInfo ? `Snap pitches to ${keyInfo.label}` : 'Detect key first'}>
+            <i className="bi bi-magic" /> {keyInfo ? keyInfo.label : 'Quantize'}
+          </button>
+        </div>
+        <div className="studio-tools-group">
+          <button type="button" className={`btn small ${reviewIdx != null ? 'primary' : ''}`} disabled={!reviewQueue.length}
+            onClick={() => { if (reviewIdx == null) reviewStep(1); else setReviewIdx(null); }}
+            title="Review mode — step through low-confidence, overlapping and tight-gap notes (R · N/P to step · Esc to exit)">
+            <i className="bi bi-check2-square" /> Review{reviewQueue.length ? ` ${reviewQueue.length}` : ''}
+          </button>
+          <button type="button" className="btn small" title="Check lyrics — flag missing, mistimed or inaccurate lines vs reference lyrics"
+            onClick={() => {
+              setLyricCheck('loading');
+              api.lyricCheck({ songId: effSongId, meta: chart?.meta, phrases, bpm, gapMs, durationS: dur })
+                .then(setLyricCheck)
+                .catch(e => { setLyricCheck(null); setNotice(`Lyric check failed: ${(e as Error).message}`); });
+            }}>
+            <i className="bi bi-card-checklist" /> Lyrics
+          </button>
+          <button type="button" className="btn small" disabled={!song || !effSongId} title="Music video — find & link a YouTube video" onClick={() => setVideoOpen(true)}>
+            <i className="bi bi-film" /> Video
+          </button>
+        </div>
+        <div className="studio-tools-group studio-tools-right">
+          <button type="button" className={`btn small ${cfg.bin ? 'primary' : ''}`} onClick={() => setCfgP({ bin: !cfg.bin })} title="Media bin — project assets and imported files">
+            <i className="bi bi-collection" /> Bin
+          </button>
+          <button type="button" className={`btn small ${cfg.insp ? 'primary' : ''}`} onClick={() => setCfgP({ insp: !cfg.insp })} title="Inspector — selected note & asset properties">
+            <i className="bi bi-layout-sidebar-inset-reverse" /> Inspector
+          </button>
         </div>
       </div>
 
@@ -2347,6 +2351,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               width={cfg.inspW ?? 260}
               song={song} chart={chart} phrases={phrases} selRefs={selRefs}
               bpm={bpm} gapMs={gapMs} dur={dur} keyInfo={keyInfo} lowConf={LOW_CONF}
+              hasAudio={!!audioSrc} hasVideo={!!videoSrc}
               onPatch={fn => {
                 const next = clonePhrases(phrases);
                 let touched = false;
@@ -2355,6 +2360,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                   if (n) { fn(n); touched = true; }
                 }
                 if (touched) commit(next);
+              }}
+              onPatchPhrase={(pi, fn) => {
+                const next = clonePhrases(phrases);
+                const p = next[pi];
+                if (!p) return;
+                fn(p);
+                commit(next);
               }}
               nudgeSel={nudgeSel} shiftSel={shiftSel} doQuantize={doQuantize}
               doMerge={doMerge} doSplit={doSplit} doDelete={doDelete}
@@ -3248,17 +3260,30 @@ function StudioBin({ width, song, bpm, noteCount, dur, videoSrc, videoGapS, drop
 /** Right-side inspector — properties of the selected note(s), or a chart
  *  summary when nothing is selected. Field edits commit straight to the chart. */
 function StudioInspector({ width, song, chart, phrases, selRefs, bpm, gapMs, dur, keyInfo, lowConf,
-  onPatch, nudgeSel, shiftSel, doQuantize, doMerge, doSplit, doDelete, onClose }: {
+  hasAudio, hasVideo,
+  onPatch, onPatchPhrase, nudgeSel, shiftSel, doQuantize, doMerge, doSplit, doDelete, onClose }: {
   width: number;
   song: Song | null; chart: EditableSongChart | null; phrases: ChartPhrase[];
   selRefs: NoteRef[]; bpm: number; gapMs: number; dur: number;
   keyInfo: { label: string } | null; lowConf: number;
+  hasAudio: boolean; hasVideo: boolean;
   onPatch: (fn: (n: ChartNote) => void) => void;
+  onPatchPhrase: (pi: number, fn: (p: ChartPhrase) => void) => void;
   nudgeSel: (ms: number) => void; shiftSel: (semis: number) => void;
   doQuantize: () => void; doMerge: () => void; doSplit: () => void; doDelete: () => void;
   onClose: () => void;
 }) {
+  type Tab = 'note' | 'phrase' | 'chart' | 'audio';
+  const [tab, setTab] = useState<Tab>(selRefs.length ? 'note' : 'chart');
+  const selCount = selRefs.length;
+  // follow the selection like a DAW inspector — a fresh selection jumps to
+  // Note, clearing it lands back on Chart; Phrase/Audio stay where left
+  useEffect(() => {
+    setTab(t => selCount ? 'note' : (t === 'audio' ? t : 'chart'));
+  }, [selCount]);
   const first = selRefs[0] ? phrases[selRefs[0].phrase]?.notes[selRefs[0].note] : null;
+  const phraseIdx = selRefs[0]?.phrase ?? 0;
+  const phrase = phrases[phraseIdx];
   const spb = spbFor(bpm);
   const field = (label: string, node: React.ReactNode) => (
     <label className="studio-insp-field">
@@ -3269,6 +3294,7 @@ function StudioInspector({ width, song, chart, phrases, selRefs, bpm, gapMs, dur
   const commitOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
   };
+  const TABS: [Tab, string][] = [['note', 'Note'], ['phrase', 'Phrase'], ['chart', 'Chart'], ['audio', 'Audio']];
   return (
     <aside className="studio-insp" style={{ flexBasis: width }}>
       <div className="studio-bin-head">
@@ -3277,8 +3303,19 @@ function StudioInspector({ width, song, chart, phrases, selRefs, bpm, gapMs, dur
           <i className="bi bi-x" />
         </button>
       </div>
+      <div className="studio-insp-tabs" role="tablist">
+        {TABS.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id}
+            className={`sv-tab${tab === id ? ' on' : ''}`}
+            onClick={() => setTab(id)}>{label}</button>
+        ))}
+      </div>
 
-      {!selRefs.length && (
+      {tab === 'note' && !selRefs.length && (
+        <div className="studio-bin-empty">Select a note in the roll to edit its properties here.</div>
+      )}
+
+      {tab === 'chart' && (
         <>
           <div className="studio-bin-sect">Chart</div>
           <div className="studio-insp-summary">
@@ -3289,11 +3326,56 @@ function StudioInspector({ width, song, chart, phrases, selRefs, bpm, gapMs, dur
             <div className="studio-insp-kv"><span>Notes</span><b>{phrases.reduce((a, p) => a + p.notes.length, 0)}</b></div>
             {keyInfo && <div className="studio-insp-kv"><span>Key</span><b>{keyInfo.label}</b></div>}
           </div>
-          <div className="studio-bin-empty">Select a note in the roll to edit its properties here.</div>
         </>
       )}
 
-      {selRefs.length === 1 && first && (
+      {tab === 'phrase' && phrase && (
+        <>
+          <div className="studio-bin-sect">Phrase {phraseIdx + 1} of {phrases.length}</div>
+          {field('Line text', (
+            <textarea
+              key={`pt${phraseIdx}`}
+              className="studio-insp-input studio-insp-text"
+              rows={2}
+              defaultValue={phrase.notes.map(n => n.text).join(' ').replace(/\s+-\s*$/, '').trim()}
+              onBlur={e => {
+                const v = e.target.value.trim();
+                if (v !== phrase.notes.map(n => n.text).join(' ').trim()) {
+                  onPatchPhrase(phraseIdx, p => { p.notes = redistributeLineText(p.notes, v); });
+                }
+              }} />
+          ))}
+          <div className="muted small studio-insp-hint">
+            Words map onto the line's notes; a surplus folds into the last note,
+            a shortfall leaves melisma <code>~</code> continuations.
+          </div>
+          <div className="studio-insp-summary">
+            {phrase.notes.length > 0 && (<>
+              <div className="studio-insp-kv"><span>Starts</span><b>{fmtSec(beatToSec(phrase.notes[0].start, bpm, gapMs))}</b></div>
+              <div className="studio-insp-kv"><span>Ends</span><b>{fmtSec(beatToSec(phrase.notes[phrase.notes.length - 1].start + phrase.notes[phrase.notes.length - 1].duration, bpm, gapMs))}</b></div>
+            </>)}
+            <div className="studio-insp-kv"><span>Notes</span><b>{phrase.notes.length}</b></div>
+          </div>
+        </>
+      )}
+
+      {tab === 'phrase' && !phrase && (
+        <div className="studio-bin-empty">No phrases in this chart yet.</div>
+      )}
+
+      {tab === 'audio' && (
+        <>
+          <div className="studio-bin-sect">Audio</div>
+          <div className="studio-insp-summary">
+            <div className="studio-insp-kv"><span>Audio file</span><b>{hasAudio ? 'linked' : 'none'}</b></div>
+            <div className="studio-insp-kv"><span>Video file</span><b>{hasVideo ? 'linked' : 'none'}</b></div>
+            <div className="studio-insp-kv"><span>Duration</span><b>{fmtSec(dur)}</b></div>
+            <div className="studio-insp-kv"><span>Loudness</span><b className="muted">not measured</b></div>
+          </div>
+        </>
+      )}
+
+      {tab === 'note' && selRefs.length === 1 && first && (
         <>
           <div className="studio-bin-sect">Note · phrase {selRefs[0].phrase + 1} of {phrases.length}</div>
           {field('Syllable', (
@@ -3331,14 +3413,22 @@ function StudioInspector({ width, song, chart, phrases, selRefs, bpm, gapMs, dur
             </div>
           ))}
           {first.confidence != null && (
-            <div className={`studio-insp-conf${first.confidence < lowConf ? ' low' : ''}`}>
-              Confidence {(first.confidence * 100).toFixed(0)}%{first.confidence < lowConf ? ' — review this note' : ''}
-            </div>
+            field('Confidence', (
+              <div className={`studio-insp-conf${first.confidence < lowConf ? ' low' : ''}`}>
+                <input type="range" min={0} max={1} step={0.01} value={first.confidence}
+                  onChange={e => onPatch(n => { n.confidence = Number(e.target.value); })} />
+                <span>{(first.confidence * 100).toFixed(0)}%{first.confidence < lowConf ? ' · review' : ''}</span>
+              </div>
+            ))
           )}
+          <button type="button" className="studio-bin-add" disabled
+            title="Fit pitch to vocal — needs a separated vocal stem (queued in the roadmap)">
+            <i className="bi bi-soundwave" /> Fit pitch to vocal
+          </button>
         </>
       )}
 
-      {selRefs.length > 1 && (
+      {tab === 'note' && selRefs.length > 1 && (
         <>
           <div className="studio-bin-sect">{selRefs.length} notes selected</div>
           <div className="studio-insp-grid">
