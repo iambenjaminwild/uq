@@ -38,6 +38,10 @@ export interface StudioCfg {
   keymap: StudioKeymap;
   /** vertical tool rail on the left edge instead of the horizontal strip */
   toolrail: boolean;
+  /** fold: hide roll rows that contain no notes (BandLab-style) */
+  fold: boolean;
+  /** scale: shade rows outside the detected key signature */
+  scale: boolean;
 }
 
 export type StudioKeymap = 'uq' | 'resolve' | 'bandlab';
@@ -64,9 +68,11 @@ export function loadStudioCfg(): StudioCfg {
       keys: raw.keys === true,
       keymap: raw.keymap === 'resolve' || raw.keymap === 'bandlab' ? raw.keymap : 'uq',
       toolrail: raw.toolrail === true,
+      fold: raw.fold === true,
+      scale: raw.scale === true,
     };
   } catch {
-    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true, rowH: 0, keys: false, keymap: 'uq', toolrail: false };
+    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true, rowH: 0, keys: false, keymap: 'uq', toolrail: false, fold: false, scale: false };
   }
 }
 
@@ -86,6 +92,8 @@ export interface StudioPal {
   gutterBg: string; gutterLn: string; playhead: string;
   /** piano-key gutter + keys dock */
   keyWhite: string; keyWhiteEdge: string; keyBlack: string; keySel: string;
+  /** overlay on rows outside the detected key (scale view) */
+  scaleOff: string;
 }
 
 export const STUDIO_PALS: Record<StudioThemeName, StudioPal> = {
@@ -99,6 +107,7 @@ export const STUDIO_PALS: Record<StudioThemeName, StudioPal> = {
     marqueeFill: 'rgba(122,162,255,0.12)', micHit: '#51d88a', micMiss: '#ffb347',
     gutterBg: '#141822', gutterLn: '#232838', playhead: '#ff5d6e',
     keyWhite: '#d8dceb', keyWhiteEdge: '#9aa2bd', keyBlack: '#12141c', keySel: 'rgba(122,162,255,0.55)',
+    scaleOff: 'rgba(0,0,0,0.30)',
   },
   light: {
     bg: '#f4f6fa', waveBg: '#e9edf4', waveGhost: 'rgba(90,100,125,0.30)', waveMain: 'rgba(50,105,215,0.85)', waveMsg: 'rgba(30,40,60,0.45)',
@@ -110,5 +119,6 @@ export const STUDIO_PALS: Record<StudioThemeName, StudioPal> = {
     marqueeFill: 'rgba(60,110,220,0.14)', micHit: '#1fae62', micMiss: '#e08f00',
     gutterBg: '#e6eaf2', gutterLn: '#ccd3e2', playhead: '#e0364c',
     keyWhite: '#f8fafd', keyWhiteEdge: '#b8c0d4', keyBlack: '#2b3345', keySel: 'rgba(30,64,175,0.45)',
+    scaleOff: 'rgba(30,40,60,0.10)',
   },
 };

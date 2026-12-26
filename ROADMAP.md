@@ -49,7 +49,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [x] **Autosave + crash recovery.** Drafts to IndexedDB per edit batch, "recovered unsaved changes" banner, undo history across reloads, autosave toggle in studio settings. **Shipped v0.7.6** — `studioDb.ts` IDB store (song + project drafts with `past`/`future` stacks), restore banner rehydrates undo, `autosave` in Studio settings, dashboard DraftsRow reads IDB + legacy localStorage.
 - [x] **Review mode.** Filter that steps through only low-confidence / overlapping / short-gap notes. **Shipped v0.7.6** — "Review N" toolbar toggle + step bar (N/P keys, R toggles); flags low-confidence, overlaps-next, sub-beat gaps.
 - [x] **Editing performance.** Viewport-capped note range, canvas layers (grid/notes/playhead). **Shipped v0.7.6** — binary-search window on sorted `flat` (draw loop, marquee, hit-test all bounded by visible range); playhead/marquee/mic-trail moved to an overlay canvas so 60fps playback no longer repaints the whole roll.
-- [ ] **Non-colour confidence.** Hatch or corner marker for low confidence (colour-blind + bad panels).
+- [x] **Non-colour confidence.** Low-confidence notes get a corner-notch marker in addition to the outline — readable without colour.
 - [ ] **Keyboard discoverability.** `?` overlay + searchable command palette. Overlay **shipped v0.7.5**; palette open
 - [ ] **Round-trip guarantees.** Import → edit → export UltraStar TXT fixture test asserting byte-level semantics (timings, golden flags, duet markers, BPM).
 - [ ] **Persistent save status.** "Saved · 2s ago" + distinct unsaved-changes state.
@@ -65,7 +65,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [ ] **Editor layout.** Bin collapsible by default, inspector docks right or bottom, focus mode (`F`). *(subsumed by DAW-grade editor: pages + bars)*
 - [ ] **Density toggle.** Comfortable / Compact workspace scale.
 - [ ] **Proper ruler.** Bar numbers + draggable loop markers + whole-song minimap.
-- [ ] **Zoom to fit / zoom to selection.** `Shift+Z` / `Z`.
+- [x] **Zoom to fit / zoom to selection.** `Shift+Z` fits the selection span, or the whole song when nothing is selected (palette: "Zoom to fit").
 - [ ] **Distinct audio layers.** Vocal vs instrumental waveform by colour AND vertical offset, mute/solo per layer.
 - [ ] **Marquee selection + multi-edit.** Drag-box select → move/resize/transpose/delete; "N notes selected" inspector.
 - [ ] **Copy/paste/duplicate.** `Ctrl+C/V`, "repeat last bar".
@@ -106,27 +106,27 @@ editor users, not a bespoke toy.
 | D | Pitch brush | drag a melody line — each note under the cursor takes the row at its time, scale lock | Audacity Draw |
 | H / Z | Hand / Zoom | pan and zoom | Audacity Zoom |
 
-- [ ] Ship keymap presets (UQ, Resolve-like, BandLab-like) + a searchable command palette (see Keyboard discoverability).
+- [x] Ship keymap presets (UQ, Resolve-like, BandLab-like) + a searchable command palette (see Keyboard discoverability). **Shipped v0.8.0** — Ctrl+K palette (42 commands), KEYMAPS uq/resolve/bandlab with View-menu picker.
 - [ ] Keep `S`, `M`, `L` as actions (split at playhead, merge, loop) — they don't conflict.
 
 **Layout & chrome**
 
-- [ ] **Toolbar regroup.** ~16 mixed controls on one row today (actions + nudges + key + loop + view modes); the third row is icon-only. Group into context bar (tool options) vs transport vs actions, label the icon row.
-- [x] **Piano gutter.** `v0.7.9` Replace the single "C4" label with a real keyboard column: black/white keys, octave labels, highlight on selected note's row, click/drag to audition. Fold + Scale-view toggles (BandLab) still open. Palette already has `gutterBg`/`laneBlack`/`laneWhite`.
-- [ ] **Monitor.** Preview takes ~30% height and carries singing-HUD chrome (Singer 1, mic off, score, play/next/close). Clean lyric view shipped as a Lyrics preview tab `v0.7.9`; ~22% default height, resize + detach still open.
+- [x] **Toolbar regroup.** ~16 mixed controls on one row today (actions + nudges + key + loop + view modes); the third row is icon-only. Group into context bar (tool options) vs transport vs actions, label the icon row. **Shipped v0.8.0** — transport/actions/toolstrip bars, icon row labelled.
+- [x] **Piano gutter.** `v0.7.9` Replace the single "C4" label with a real keyboard column: black/white keys, octave labels, highlight on selected note's row, click/drag to audition. Fold (hide empty rows) + Scale (shade out-of-key rows) toggles shipped v0.8.0+ via View menu. Palette already has `gutterBg`/`laneBlack`/`laneWhite`.
+- [ ] **Monitor.** Clean lyric view shipped `v0.7.9`; 22% default height shipped v0.8.0. Still open: detach/floating monitor.
 - [ ] **Pages.** Page bar — Lyrics, Pitch, Timing, Video, Review, Publish — each a panel preset over the same project; Workspace menu → Reset layout (Resolve-style).
 - [ ] **Track headers.** 160–180 px header column: name, mute, solo, lock, collapse. Tracks: Lyrics 32 px · Pitch roll flexible · Vocal stem 56 · Instrumental 56 · Video filmstrip 48 · Markers 20. Drag-resizable rows.
 - [ ] **Rhythm.** 4/8 px grid; controls 28 compact / 32 default / 36 comfortable; icons 16–20 px; 12 px group gaps + 1 px separators; all targets ≥ 24×24; roll row heights selectable 18/22/28 (overlaps Density toggle).
-- [ ] **Bars.** 44 px title bar (page tabs centred) · 44 px transport · 36 px context bar for tool options · 24 px status bar showing the current tool's hint + clickable "N low-confidence" count (opens Review).
-- [ ] **Inspector panel.** Right-docked, tabbed Note / Phrase / Chart / Audio. Note tab: syllable text field, start (s), length (ms), pitch stepper, note-type chips (Normal/Golden/Freestyle), confidence slider, "Fit pitch to vocal" action. Phrase: line text + timing. Chart: key/tempo/gap. Audio: file info + loudness. Edits commit through the same undo pipeline.
+- [ ] **Bars.** 44 px title bar (page tabs centred) · 44 px transport · 36 px context bar for tool options · 24 px status bar showing the current tool's hint + clickable "N low-confidence" count (opens Review). Status bar hint + low-conf button shipped; Shift+Z zoom-to-fit/selection shipped. Page tabs still open.
+- [x] **Inspector panel.** Right-docked, tabbed Note / Phrase / Chart / Audio. Note tab: syllable text field, start (s), length (ms), pitch stepper, note-type chips (Normal/Golden/Freestyle), confidence slider, "Fit pitch to vocal" action. Phrase: line text + timing. Chart: key/tempo/gap. Audio: file info + loudness. Edits commit through the same undo pipeline. **Shipped v0.8.0** (Fit-pitch action still open — see below).
 - [ ] **Named section markers.** Markers lane gets labelled regions (Verse / Chorus / Bridge) with drag-resize, recolour and jump-to — doubles as review landmarks and page-level navigation.
-- [ ] **Tool rail option.** Vertical icon rail on the left edge as an alternative to the horizontal strip (matches the DAW muscle-memory layout); same tool defs, responsive collapse on narrow windows.
+- [x] **Tool rail option.** Vertical icon rail on the left edge as an alternative to the horizontal strip (matches the DAW muscle-memory layout); same tool defs, responsive collapse on narrow windows. **Shipped v0.8.0** — View ▸ Vertical tool rail.
 
 **Musical input**
 
 - [ ] **Keys dock.** 2–3 octave on-screen keyboard (View ▸ Virtual keyboard) — mouse, touch, computer keys (A W S E D F…, Z/X octave), Web MIDI still open. `v0.7.9` shipped mouse + computer keys.
-- [x] **Step entry.** `v0.7.9` Each key drops a note at the playhead at current snap length and advances; Space = rest, Backspace undoes the step (DAW step-record). Dock-adjacent Audition / Step / Record mode buttons still open (Audition lets the keyboard preview pitch without writing notes).
-- [ ] **Paste-lyrics.** Map a pasted text block onto a selected phrase range via `redistributeLineText`; flag lines where word count ≠ note count.
+- [x] **Step entry.** `v0.7.9` Each key drops a note at the playhead at current snap length and advances; Space = rest, Backspace undoes the step (DAW step-record). Audition / Step / Record segmented mode buttons shipped v0.8.0+ — Audition previews pitch without writing, Record arms + starts the transport.
+- [x] **Paste-lyrics.** Map a pasted text block onto a selected phrase range via `redistributeLineText`; flag lines where word count ≠ note count. **Shipped v0.8.0** — Edit menu + palette, live word/note count preview.
 - [ ] **Fit pitch to vocal.** Set each selected note to the median detected pitch over its duration — rescues an all-C4 chart in one pass.
 - [ ] **Hum capture.** Record mic through the YIN detector in `stagePitch.ts`; group steady pitches into draft notes to accept or trim.
 

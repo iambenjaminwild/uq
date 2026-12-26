@@ -217,7 +217,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [lyricEdit, setLyricEdit] = useState<string | null>(null);
   const [audPitch, setAudPitch] = useState<number | null>(null);
   const gutterRef = useRef<number | null>(null);
-  const [stepRec, setStepRec] = useState(false);
+  const [keysMode, setKeysMode] = useState<'audition' | 'step' | 'record'>('audition');
+  const stepRec = keysMode !== 'audition';
+  const setStepRec = (v: boolean | ((p: boolean) => boolean)) => {
+    setKeysMode(m => {
+      const next = typeof v === 'function' ? v(m !== 'audition') : v;
+      return next ? (m === 'audition' ? 'step' : m) : 'audition';
+    });
+  };
   const [stepOctave, setStepOctave] = useState(1);
   const drawRef = useRef<{ orig: ChartPhrase[]; base: ChartPhrase[]; ref: NoteRef; moved: boolean } | null>(null);
   const paintRef = useRef<{ orig: ChartPhrase[]; changes: Map<string, { ref: NoteRef; pitch: number }> } | null>(null);
@@ -961,19 +968,56 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     return { lo, hi };
   }, [flat, frame, cfg.rowH]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Rows rendered on the roll, top→bottom. Fold mode keeps only pitches
+   *  that contain notes; otherwise the full pitchBounds span. */
+  const rowsTD = useMemo(() => {
+    if (cfg.fold && flat.length) {
+      return [...new Set(flat.map(n => n.pitch))].sort((a, b) => b - a);
+    }
+    const r: number[] = [];
+    for (let p = pitchBounds.hi; p >= pitchBounds.lo; p--) r.push(p);
+    return r;
+  }, [cfg.fold, flat, pitchBounds]);
+  const pitchIdx = useMemo(() => {
+    const m = new Map<number, number>();
+    rowsTD.forEach((p, i) => m.set(p, i));
+    return m;
+  }, [rowsTD]);
+
   // Waveform strip shrinks on short canvases so the roll keeps usable height.
   const wavH = () => Math.min(WAV_H, Math.max(34, Math.round(sizeRef.current.h * 0.24)));
   const rollH = () => Math.max(48, sizeRef.current.h - wavH() - RULER_H);
   const xOf = (sec: number) => GUTTER_W + (sec - scrollS) * pxSec;
   const secAtX = (x: number) => scrollS + (x - GUTTER_W) / pxSec;
-  const yOf = (pitch: number) => wavH() + RULER_H + ((pitchBounds.hi - pitch) / (pitchBounds.hi - pitchBounds.lo + 1)) * rollH();
-  const pitchAtY = (y: number) => pitchBounds.hi - ((y - wavH() - RULER_H) / rollH()) * (pitchBounds.hi - pitchBounds.lo + 1);
-  const rowH = () => rollH() / (pitchBounds.hi - pitchBounds.lo + 1);
+  // Row for pitch p spans [wavH+RULER+(i-1)*rowH, ...+i*rowH] where i is its
+  // index in rowsTD — yOf(p) returns that row's bottom edge. Off-set pitches
+  // (a click above/below in fold mode) clamp to the nearest row.
+  const rowH = () => rollH() / rowsTD.length;
+  const yOf = (pitch: number) => {
+    if (cfg.fold) {
+      let i = pitchIdx.get(pitch);
+      if (i == null) {
+        i = 0;
+        for (const q of rowsTD) { if (q <= pitch) break; i++; }
+      }
+      return wavH() + RULER_H + i * rowH();
+    }
+    return wavH() + RULER_H + ((pitchBounds.hi - pitch) / (pitchBounds.hi - pitchBounds.lo + 1)) * rollH();
+  };
+  const pitchAtY = (y: number) => {
+    if (cfg.fold) {
+      const i = Math.min(rowsTD.length - 1, Math.max(0, Math.floor(((y - wavH() - RULER_H) / rollH()) * rowsTD.length)));
+      return rowsTD[i];
+    }
+    return pitchBounds.hi - ((y - wavH() - RULER_H) / rollH()) * (pitchBounds.hi - pitchBounds.lo + 1);
+  };
 
   const noteRect = (n: FlatNote) => {
     const x0 = xOf(beatToSec(n.start, bpm, gapMs));
     const x1 = xOf(beatToSec(n.start + n.duration, bpm, gapMs));
-    const y = yOf(n.pitch + 1);
+    // yOf(p) is the row's bottom edge → top = yOf(p) - rowH. (Same as the old
+    // yOf(p+1) in full mode, and the only correct form once rows can fold.)
+    const y = yOf(n.pitch) - rowH();
     return { x: x0, y, w: Math.max(NOTE_MIN_PX, x1 - x0), h: rowH() };
   };
 
@@ -1084,14 +1128,20 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     // roll rows
     ctx.save();
     ctx.beginPath(); ctx.rect(GUTTER_W, wavH() + RULER_H, w - GUTTER_W, rollH()); ctx.clip();
-    for (let p = pitchBounds.lo; p <= pitchBounds.hi; p++) {
+    const scaleOn = cfg.scale && keyInfo;
+    for (let ri = 0; ri < rowsTD.length; ri++) {
+      const p = rowsTD[ri];
       const midi = p + 48;
       const pc = ((midi % 12) + 12) % 12;
       const isBlack = [1, 3, 6, 8, 10].includes(pc);
       const isC = pc === 0;
-      const y = yOf(p + 1);
+      const y = wavH() + RULER_H + (ri - 1) * rowH();
       ctx.fillStyle = isC ? pal.laneC : isBlack ? pal.laneBlack : pal.laneWhite;
       ctx.fillRect(GUTTER_W, y, w - GUTTER_W, rowH());
+      if (scaleOn && !keyInfo!.scale.has(pc)) {
+        ctx.fillStyle = pal.scaleOff;
+        ctx.fillRect(GUTTER_W, y, w - GUTTER_W, rowH());
+      }
       ctx.strokeStyle = pal.rowLine;
       ctx.beginPath(); ctx.moveTo(GUTTER_W, y); ctx.lineTo(w, y); ctx.stroke();
     }
@@ -1139,6 +1189,16 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         ctx.lineWidth = isSel ? 1.6 : 1.4;
         ctx.stroke();
       }
+      if (lowConf && r.w > 8 && r.h > 5) {
+        // corner notch — shape cue for low confidence, readable without colour
+        ctx.fillStyle = pal.lowConf;
+        ctx.beginPath();
+        ctx.moveTo(r.x + r.w - 8, r.y + 1);
+        ctx.lineTo(r.x + r.w - 1, r.y + 1);
+        ctx.lineTo(r.x + r.w - 1, r.y + 8);
+        ctx.closePath();
+        ctx.fill();
+      }
       if (r.w > 22 && r.h > 10) {
         ctx.fillStyle = pal.noteText;
         ctx.font = `${Math.min(11, r.h - 4)}px system-ui`;
@@ -1158,8 +1218,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const BLACK_PC = new Set([1, 3, 6, 8, 10]);
     {
       const rt = wavH() + RULER_H, rh = rowH();
-      for (let p = pitchBounds.lo; p <= pitchBounds.hi; p++) {
-        const y0 = yOf(p + 1);
+      for (let ri = 0; ri < rowsTD.length; ri++) {
+        const p = rowsTD[ri];
+        const y0 = wavH() + RULER_H + (ri - 1) * rh;
         if (y0 + rh < rt || y0 > rt + rollH()) continue;
         const midi = p + 48;
         const pc = ((midi % 12) + 12) % 12;
@@ -1167,6 +1228,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         const kw = isBlack ? Math.round(GUTTER_W * 0.62) : GUTTER_W - 2;
         ctx.fillStyle = isBlack ? pal.keyBlack : pal.keyWhite;
         ctx.fillRect(1, y0 + 0.5, kw, Math.max(1, rh - 1));
+        if (scaleOn && !keyInfo!.scale.has(pc)) {
+          ctx.fillStyle = pal.scaleOff;
+          ctx.fillRect(1, y0 + 0.5, kw, Math.max(1, rh - 1));
+        }
         ctx.fillStyle = pal.keyWhiteEdge;
         ctx.fillRect(1, y0 + rh - 0.8, isBlack ? kw : GUTTER_W - 2, 0.8);
         if (selPitches.has(p) || audPitch === p) {
@@ -1195,7 +1260,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     ctx.fillText('ghost', 8, wavH() - 8);
   // playT/marquee/mic trail live on the overlay layer — they must not force
   // a full roll repaint every animation frame.
-  }, [flat, phrases, sel, selPitches, loopS, scrollS, pxSec, bpm, gapMs, pitchBounds, frame, cfg.theme, song?.hasAudio, audPitch]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [flat, phrases, sel, selPitches, loopS, scrollS, pxSec, bpm, gapMs, pitchBounds, rowsTD, pitchIdx, keyInfo, frame, cfg.theme, cfg.fold, cfg.scale, song?.hasAudio, audPitch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- overlay layer: playhead + marquee + mic trail ----------------------
   // Redraws every render — only a handful of strokes, so 60fps is cheap.
@@ -1557,7 +1622,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
     if (gutterRef.current != null) {
       const p = Math.round(pitch);
-      if (p !== gutterRef.current && p >= pitchBounds.lo && p <= pitchBounds.hi) {
+      if (p !== gutterRef.current && pitchIdx.has(p)) {
         gutterRef.current = p;
         setAudPitch(p);
         playNote(p + 48);
@@ -1774,6 +1839,20 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       { label: 'Pitch selection −1 semitone', icon: 'bi-arrow-down', run: go(() => shiftSel(-1)), disabled: !sel.size },
       { label: 'Pitch selection +1 semitone', icon: 'bi-arrow-up', run: go(() => shiftSel(1)), disabled: !sel.size },
       { label: 'Step record', icon: 'bi-record-circle', run: go(() => setStepRec(v => !v)) },
+      { label: 'Fold empty rows', icon: 'bi-arrows-collapse', run: go(() => setCfgP({ fold: !cfg.fold })) },
+      { label: 'Scale shading', icon: 'bi-music-note-list', run: go(() => setCfgP({ scale: !cfg.scale })) },
+      { label: 'Zoom to fit', hint: 'Shift+Z', icon: 'bi-arrows-angle-expand', run: go(() => {
+        const w = Math.max(40, sizeRef.current.w - GUTTER_W - 24);
+        let a = 0, b = Math.max(1, dur);
+        if (selRefs.length) {
+          const ns = selRefs.map(r => phrases[r.phrase].notes[r.note]);
+          a = Math.min(...ns.map(n => beatToSec(n.start, bpm, gapMs)));
+          b = Math.max(...ns.map(n => beatToSec(n.start + n.duration, bpm, gapMs)));
+        }
+        const span = Math.max(0.5, b - a);
+        setPxSec(Math.max(16, Math.min(400, w / (span + 0.8))));
+        setScrollS(Math.max(0, a - 0.4));
+      }) },
       { label: 'Media bin', icon: 'bi-collection', run: go(() => setCfgP({ bin: !cfg.bin })) },
       { label: 'Inspector', icon: 'bi-layout-sidebar-inset-reverse', run: go(() => setCfgP({ insp: !cfg.insp })) },
       { label: 'Virtual keyboard', icon: 'bi-music-note', run: go(() => setCfgP({ keys: !cfg.keys })) },
@@ -1793,7 +1872,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [tool, sel.size, doSplit, doMerge, doDelete, undo, redo, past.length, future.length,
     playing, audioSrc, videoSrc, togglePlay, playFromSel, loopS, playT, micOn, reviewIdx,
     reviewQueue.length, reviewStep, runLyricCheck, doQuantize, keyInfo, nudgeSel, shiftSel,
-    cfg.bin, cfg.insp, cfg.keys, cfg.follow, cfg.view, phrases.length, publish, onClose]);
+    cfg.bin, cfg.insp, cfg.keys, cfg.follow, cfg.view, cfg.fold, cfg.scale, selRefs, phrases, dur, publish, onClose]);
 
   const toolByKey = useMemo(() => {
     const rev: Record<string, StudioTool> = {};
@@ -1858,6 +1937,19 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           setLoopS({ a, b });
         }
       }
+      else if (e.key === 'Z' && e.shiftKey && !mod) {
+        e.preventDefault();
+        const w = Math.max(40, sizeRef.current.w - GUTTER_W - 24);
+        let a = 0, b = Math.max(1, dur);
+        if (selRefs.length) {
+          const ns = selRefs.map(r => phrases[r.phrase].notes[r.note]);
+          a = Math.min(...ns.map(n => beatToSec(n.start, bpm, gapMs)));
+          b = Math.max(...ns.map(n => beatToSec(n.start + n.duration, bpm, gapMs)));
+        }
+        const span = Math.max(0.5, b - a);
+        setPxSec(Math.max(16, Math.min(400, w / (span + 0.8))));
+        setScrollS(Math.max(0, a - 0.4));
+      }
       else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
         const dir = e.key === 'ArrowLeft' ? -1 : 1;
@@ -1875,7 +1967,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, paletteOpen, publish, reviewIdx, reviewStep, tool, stepRec, stepOctave, stepNote, stepRest, toolByKey]);
+  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, dur, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, paletteOpen, publish, reviewIdx, reviewStep, tool, stepRec, stepOctave, stepNote, stepRest, toolByKey]);
 
   // cleanup mic/audio on unmount
   useEffect(() => () => {
@@ -2026,6 +2118,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Preview monitor', icon: 'bi-display', checked: cfg.preview !== 'off', onClick: () => setCfgP({ preview: cfg.preview === 'off' ? 'stage' : 'off' }) },
           { label: 'Virtual keyboard', icon: 'bi-music-note', checked: cfg.keys, onClick: () => setCfgP({ keys: !cfg.keys }) },
           { label: 'Vertical tool rail', icon: 'bi-layout-sidebar', checked: cfg.toolrail, onClick: () => setCfgP({ toolrail: !cfg.toolrail }) },
+          { label: 'Fold empty rows', icon: 'bi-arrows-collapse', checked: cfg.fold, onClick: () => setCfgP({ fold: !cfg.fold }) },
+          { label: 'Scale shading', icon: 'bi-music-note-list', checked: cfg.scale, onClick: () => setCfgP({ scale: !cfg.scale }) },
           { label: 'Follow playhead', icon: 'bi-arrow-right-square', checked: cfg.follow, onClick: () => setCfgP({ follow: !cfg.follow }) },
           { sep: true },
           { label: 'Row height: auto', checked: cfg.rowH === 0, onClick: () => setCfgP({ rowH: 0 }) },
@@ -2432,9 +2526,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           )}
           {cfg.keys && (
             <KeysDock
-              stepRec={stepRec} stepOctave={stepOctave} selPitches={selPitches}
+              keysMode={keysMode} stepOctave={stepOctave} selPitches={selPitches}
               onKey={p => { if (stepRec) stepNote(p); else playNote(p + 48); }}
-              onToggleStep={() => setStepRec(v => !v)}
+              onSetMode={m => { setKeysMode(m); if (m === 'record' && !playing) togglePlay(); }}
             />
           )}
         </div>
@@ -3565,13 +3659,14 @@ function StudioInspector({ width, song, chart, phrases, selRefs, bpm, gapMs, dur
 /** On-screen keyboard dock — two octaves (C3–C5, chart pitches 0–24).
  *  Click plays the note; with Step REC armed each key writes a note at the
  *  playhead at the current snap length and advances (DAW step entry). */
-function KeysDock({ stepRec, stepOctave, selPitches, onKey, onToggleStep }: {
-  stepRec: boolean;
+function KeysDock({ keysMode, stepOctave, selPitches, onKey, onSetMode }: {
+  keysMode: 'audition' | 'step' | 'record';
   stepOctave: number;
   selPitches: Set<number>;
   onKey: (pitch: number) => void;
-  onToggleStep: () => void;
+  onSetMode: (m: 'audition' | 'step' | 'record') => void;
 }) {
+  const stepRec = keysMode !== 'audition';
   const BLACK = new Set([1, 3, 6, 8, 10]);
   const whites: number[] = [];
   const blacks: { p: number; afterWhite: number }[] = [];
@@ -3585,10 +3680,16 @@ function KeysDock({ stepRec, stepOctave, selPitches, onKey, onToggleStep }: {
     <div className="keys-dock">
       <div className="keys-bar">
         <span className="muted small"><i className="bi bi-music-note" /> Keys</span>
-        <button type="button" className={`ts-chip rec${stepRec ? ' on' : ''}`} onClick={onToggleStep}
-          title="Step record — each key writes a note at the playhead and advances (Space = rest, ⌫ = undo step, Z/X = octave)">
-          <i className="bi bi-circle-fill" /> Step
-        </button>
+        <span className="keys-modes" role="group" aria-label="Keyboard mode">
+          {([['audition', 'Audition', 'bi-volume-up', 'preview pitch only — keys never write'],
+             ['step', 'Step', 'bi-pencil-square', 'each key writes a note at the playhead and advances (Space = rest, ⌫ = undo, Z/X = octave)'],
+             ['record', 'Record', 'bi-record-circle', 'writes notes at the moving playhead while the song plays']] as const).map(([m, lbl, ic, tip]) => (
+            <button key={m} type="button" className={`ts-chip${keysMode === m ? ' on' : ''}${m === 'record' ? ' rec' : ''}`}
+              title={tip} onClick={() => onSetMode(m)}>
+              <i className={`bi ${ic}`} /> {lbl}
+            </button>
+          ))}
+        </span>
         {stepRec && <span className="muted small">octave C{3 + stepOctave} · Space rest · ⌫ undo · Z/X shift</span>}
       </div>
       <div className="keys-row" role="group" aria-label="Virtual keyboard">
