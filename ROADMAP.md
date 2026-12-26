@@ -70,7 +70,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [ ] **Marquee selection + multi-edit.** Drag-box select → move/resize/transpose/delete; "N notes selected" inspector.
 - [x] **Copy/paste/duplicate.** `Ctrl+C` copies the selection, `Ctrl+V` pastes at the playhead (relative offsets preserved), `Ctrl+D` duplicates offset by the selection span. Edit menu + palette. ("repeat last bar" still open)
 - [ ] **Inline syllable editing.** Double-click a note, edit on the roll. *(subsumed by Lyric tool + Tab stepping below)*
-- [ ] **Snap feedback.** Ghost position while dragging; visible snap control (1/4, 1/8, 1/16, off).
+- [x] **Snap feedback.** Hover ghost on the roll — pencil previews the snapped note, blade previews the cut line; snap select in the actions bar (1/4, 1/8, 1/16, off).
 - [ ] **Notes table view.** Keyboard-navigable accessible twin of the roll + `aria-live` selection announcements.
 - [ ] **Mobile review mode.** Play chart, confidence flags, fix syllable/censor/upload media, approve publish — no piano roll on phones.
 - [ ] **Measure it.** Three local counters: import→first publish time, undo actions per publish, checklist blocks.
