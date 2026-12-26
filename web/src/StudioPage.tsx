@@ -61,6 +61,19 @@ const TOOL_CURSOR: Record<StudioTool, string> = {
   smart: 'default', select: 'default', pencil: 'crosshair', lyric: 'text', blade: 'crosshair',
   glue: 'crosshair', erase: 'crosshair', brush: 'crosshair', hand: 'grab', zoom: 'zoom-in',
 };
+
+/* keymap presets — tool letter bindings; s/m/l/r stay reserved for actions
+   (split/merge/loop/review) in every preset. UQ's letters already borrow
+   Resolve's A=select B=blade; the resolve preset moves Lyric off T (T is
+   Resolve's trim mode) to N; bandlab uses V/X/Y like its piano roll. */
+const KEYMAPS: Record<'uq' | 'resolve' | 'bandlab', Partial<Record<StudioTool, string>>> = {
+  uq:      { select: 'a', pencil: 'p', lyric: 't', blade: 'b', glue: 'g', erase: 'e', brush: 'd', hand: 'h', zoom: 'z' },
+  resolve: { select: 'a', pencil: 'p', lyric: 'n', blade: 'b', glue: 'g', erase: 'e', brush: 'd', hand: 'h', zoom: 'z' },
+  bandlab: { select: 'v', pencil: 'p', lyric: 'y', blade: 'x', glue: 'g', erase: 'e', brush: 'd', hand: 'h', zoom: 'z' },
+};
+const KEYMAP_LABEL: Record<string, string> = { uq: 'UQ', resolve: 'Resolve-like', bandlab: 'BandLab-like' };
+const toolKeyOf = (preset: string, tool: StudioTool): string =>
+  preset === 'uq' ? (TOOLS.find(t => t.id === tool)?.key ?? '') : (KEYMAPS[preset as 'resolve' | 'bandlab']?.[tool]?.toUpperCase() ?? '');
 interface Marquee { aBeat: number; bBeat: number; aPitch: number; bPitch: number; }
 /** Undo/redo unit — smart tools can change bpm/gap alongside notes. */
 interface Snapshot { phrases: ChartPhrase[]; bpm: number; gapMs: number; }
@@ -1782,6 +1795,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     reviewQueue.length, reviewStep, runLyricCheck, doQuantize, keyInfo, nudgeSel, shiftSel,
     cfg.bin, cfg.insp, cfg.keys, cfg.follow, cfg.view, phrases.length, publish, onClose]);
 
+  const toolByKey = useMemo(() => {
+    const rev: Record<string, StudioTool> = {};
+    const map = KEYMAPS[cfg.keymap] ?? KEYMAPS.uq;
+    for (const [tool, key] of Object.entries(map)) if (key) rev[key] = tool as StudioTool;
+    return rev;
+  }, [cfg.keymap]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
@@ -1824,15 +1844,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); doDelete(); }
       else if (e.key === 's' && !mod) { doSplit(); }
       else if (e.key === 'm' && !mod) { doMerge(); }
-      // tool keys — Smart is the default; Esc returns to it
-      else if (e.key === 'a' && !mod) { setTool('select'); }
-      else if (e.key === 't' && !mod) { setTool('lyric'); }
-      else if (e.key === 'b' && !mod) { setTool('blade'); }
-      else if (e.key === 'g' && !mod) { setTool('glue'); }
-      else if (e.key === 'e' && !mod) { setTool('erase'); }
-      else if (e.key === 'd' && !mod) { setTool('brush'); }
-      else if (e.key === 'h' && !mod) { setTool('hand'); }
-      else if (e.key === 'z' && !mod) { setTool('zoom'); }
+      // tool keys — preset-driven; Smart is the default and Esc returns to it
+      else if (!mod && toolByKey[e.key.toLowerCase()]) { setTool(toolByKey[e.key.toLowerCase()]); }
       else if (e.key === 'r' && !mod) { if (reviewIdx == null) reviewStep(1); else setReviewIdx(null); }
       else if (e.key === 'n' && !mod && reviewIdx != null) { reviewStep(1); }
       else if (e.key === 'p' && !mod) { if (reviewIdx != null) reviewStep(-1); else setTool('pencil'); }
@@ -1862,7 +1875,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, paletteOpen, publish, reviewIdx, reviewStep, tool, stepRec, stepOctave, stepNote, stepRest]);
+  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, paletteOpen, publish, reviewIdx, reviewStep, tool, stepRec, stepOctave, stepNote, stepRest, toolByKey]);
 
   // cleanup mic/audio on unmount
   useEffect(() => () => {
@@ -2016,6 +2029,12 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { sep: true },
           { label: 'Row height: auto', checked: cfg.rowH === 0, onClick: () => setCfgP({ rowH: 0 }) },
           ...([18, 22, 28] as const).map(h => ({ label: `Row height: ${h}px`, checked: cfg.rowH === h, onClick: () => setCfgP({ rowH: h }) })),
+          { sep: true },
+          { sep: true },
+          ...(['uq', 'resolve', 'bandlab'] as const).map(k => ({
+            label: `Keymap: ${KEYMAP_LABEL[k]}`, checked: cfg.keymap === k,
+            onClick: () => setCfgP({ keymap: k }),
+          })),
           { sep: true },
           { label: 'Command palette', icon: 'bi-terminal', hint: 'Ctrl+K', onClick: () => setPaletteOpen(true) },
           { label: 'Keyboard shortcuts', icon: 'bi-keyboard', hint: '?', onClick: () => setKeysOpen(true) },
@@ -2193,7 +2212,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               className={`ts-tool${tool === t.id ? ' on' : ''}`}
               title={`${t.label} — ${t.hint}`}
               onClick={() => setTool(t.id)}>
-              <i className={`bi ${t.icon}`} /><span className="ts-label">{t.label}</span><kbd>{t.key}</kbd>
+              <i className={`bi ${t.icon}`} /><span className="ts-label">{t.label}</span><kbd>{toolKeyOf(cfg.keymap, t.id)}</kbd>
             </button>
           ))}
         </div>
@@ -2625,14 +2644,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               {([
                 ['Tools', [
                   ['Esc', 'Return to Smart tool'],
-                  ['A', 'Select — click / marquee / move, ⌥-drag duplicates'],
-                  ['P', 'Pencil — draw notes at snap length'],
-                  ['T', 'Lyric — type syllables, Tab steps'],
-                  ['B', 'Blade — split at the clicked point'],
-                  ['G', 'Glue — drag across notes to merge'],
-                  ['E', 'Erase — drag across notes to delete'],
-                  ['D', 'Pitch brush — paint rows onto notes'],
-                  ['H / Z', 'Hand pan / Zoom'],
+                  ...(['select', 'pencil', 'lyric', 'blade', 'glue', 'erase', 'brush', 'hand', 'zoom'] as StudioTool[])
+                    .map((t): [string, string] => [toolKeyOf(cfg.keymap, t) || '—', `${TOOLS.find(x => x.id === t)?.label} — ${TOOLS.find(x => x.id === t)?.hint.split(' · ')[0]}`]),
                 ]],
                 ['Playback', [
                   ['Space', 'Play / pause'],
@@ -2662,7 +2675,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                   ['Esc', 'Review off · Smart tool · deselect · back'],
                   ['?', 'This overlay'],
                 ]],
-              ] as const).map(([group, keys]) => (
+              ] as [string, [string, string][]][]).map(([group, keys]) => (
                 <div key={group} className="studio-keys-group">
                   <h4>{group}</h4>
                   <dl>
