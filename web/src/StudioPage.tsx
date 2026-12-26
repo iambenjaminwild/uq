@@ -195,6 +195,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [reviewIdx, setReviewIdx] = useState<number | null>(null);
   const [tool, setTool] = useState<StudioTool>('smart');
   const [pencilType, setPencilType] = useState<ChartNote['type']>(':');
@@ -1725,11 +1726,70 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   };
 
   // ---- keyboard -----------------------------------------------------------
+  const runLyricCheck = useCallback(() => {
+    setLyricCheck('loading');
+    api.lyricCheck({ songId: effSongId, meta: chart?.meta, phrases, bpm, gapMs, durationS: dur })
+      .then(setLyricCheck)
+      .catch(e => { setLyricCheck(null); setNotice(`Lyric check failed: ${(e as Error).message}`); });
+  }, [effSongId, chart?.meta, phrases, bpm, gapMs, dur]);
+
+  /* command palette — every tool/action/toggle reachable by search (Ctrl+K) */
+  interface PaletteCmd { label: string; hint?: string; icon?: string; disabled?: boolean; run: () => void; }
+  const commands = useMemo<PaletteCmd[]>(() => {
+    const go = (fn: () => void) => () => { setPaletteOpen(false); fn(); };
+    const c: PaletteCmd[] = TOOLS.map(t => ({
+      label: `Tool: ${t.label}`, hint: t.key, icon: t.icon, run: go(() => setTool(t.id)),
+    }));
+    c.push(
+      { label: 'Split note at playhead', hint: 'S', icon: 'bi-scissors', run: go(doSplit) },
+      { label: 'Merge selected notes', hint: 'M', icon: 'bi-union', run: go(doMerge), disabled: sel.size < 2 },
+      { label: 'Delete selected notes', hint: 'Del', icon: 'bi-trash', run: go(doDelete), disabled: !sel.size },
+      { label: 'Undo', hint: 'Ctrl+Z', icon: 'bi-arrow-counterclockwise', run: go(undo), disabled: !past.length },
+      { label: 'Redo', hint: 'Ctrl+Y', icon: 'bi-arrow-clockwise', run: go(redo), disabled: !future.length },
+      { label: playing ? 'Pause' : 'Play', hint: 'Space', icon: 'bi-play-fill', run: go(togglePlay), disabled: !audioSrc && !videoSrc },
+      { label: 'Play from selected note', hint: 'Enter', icon: 'bi-play-circle', run: go(playFromSel), disabled: !sel.size },
+      { label: loopS ? 'Clear loop' : 'Loop region', hint: 'L', icon: 'bi-repeat', run: go(() => setLoopS(l => l ? null : { a: playT, b: playT + 4 })) },
+      { label: 'Metronome', icon: 'bi-stopwatch', run: go(() => setMetro(m => !m)) },
+      { label: 'Preview as singer', icon: 'bi-mic', run: go(() => setMicOn(m => !m)) },
+      { label: reviewIdx != null ? 'Exit review mode' : `Review ${reviewQueue.length} flagged notes`, hint: 'R', icon: 'bi-check2-square', run: go(() => reviewIdx == null ? reviewStep(1) : setReviewIdx(null)), disabled: !reviewQueue.length },
+      { label: 'Check lyrics', icon: 'bi-card-checklist', run: go(runLyricCheck) },
+      { label: 'Quantize pitches to key', icon: 'bi-magic', run: go(doQuantize), disabled: !sel.size || !keyInfo },
+      { label: 'Nudge selection −10ms', icon: 'bi-arrow-left', run: go(() => nudgeSel(-10)), disabled: !sel.size },
+      { label: 'Nudge selection +10ms', icon: 'bi-arrow-right', run: go(() => nudgeSel(10)), disabled: !sel.size },
+      { label: 'Pitch selection −1 semitone', icon: 'bi-arrow-down', run: go(() => shiftSel(-1)), disabled: !sel.size },
+      { label: 'Pitch selection +1 semitone', icon: 'bi-arrow-up', run: go(() => shiftSel(1)), disabled: !sel.size },
+      { label: 'Step record', icon: 'bi-record-circle', run: go(() => setStepRec(v => !v)) },
+      { label: 'Media bin', icon: 'bi-collection', run: go(() => setCfgP({ bin: !cfg.bin })) },
+      { label: 'Inspector', icon: 'bi-layout-sidebar-inset-reverse', run: go(() => setCfgP({ insp: !cfg.insp })) },
+      { label: 'Virtual keyboard', icon: 'bi-music-note', run: go(() => setCfgP({ keys: !cfg.keys })) },
+      { label: 'Follow playhead', icon: 'bi-arrow-right-square', run: go(() => setCfgP({ follow: !cfg.follow })) },
+      { label: 'Preview: stage', icon: 'bi-display', run: go(() => setCfgP({ preview: 'stage' })) },
+      { label: 'Preview: lyrics', icon: 'bi-chat-quote', run: go(() => setCfgP({ preview: 'lyrics' })) },
+      { label: 'Preview: video', icon: 'bi-film', run: go(() => setCfgP({ preview: 'video' })), disabled: !videoSrc },
+      { label: 'Hide preview monitor', icon: 'bi-eye-slash', run: go(() => setCfgP({ preview: 'off' })) },
+      { label: 'Piano roll view', icon: 'bi-music-note-list', run: go(() => setCfgP({ view: 'roll' })) },
+      { label: 'Lyrics lines view', icon: 'bi-list-ul', run: go(() => setCfgP({ view: 'lyrics' })) },
+      { label: 'Keyboard shortcuts', hint: '?', icon: 'bi-keyboard', run: () => { setPaletteOpen(false); setKeysOpen(true); } },
+      { label: 'Studio settings', icon: 'bi-gear', run: () => { setPaletteOpen(false); setSettingsOpen(true); } },
+      { label: 'Publish chart', hint: 'Ctrl+S', icon: 'bi-cloud-upload', run: go(() => void publish()) },
+      { label: 'Close Studio', icon: 'bi-x-lg', run: go(onClose) },
+    );
+    return c;
+  }, [tool, sel.size, doSplit, doMerge, doDelete, undo, redo, past.length, future.length,
+    playing, audioSrc, videoSrc, togglePlay, playFromSel, loopS, playT, micOn, reviewIdx,
+    reviewQueue.length, reviewStep, runLyricCheck, doQuantize, keyInfo, nudgeSel, shiftSel,
+    cfg.bin, cfg.insp, cfg.keys, cfg.follow, cfg.view, publish, onClose]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) return;
       const mod = e.ctrlKey || e.metaKey;
+      if (paletteOpen) {
+        if (e.key === 'Escape') setPaletteOpen(false);
+        return; // palette input handles the rest
+      }
+      if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen(true); return; }
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) return;
       if (keysOpen) {
         if (e.key === 'Escape' || e.key === '?') setKeysOpen(false);
         return;
@@ -1800,7 +1860,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, publish, reviewIdx, reviewStep, tool, stepRec, stepOctave, stepNote, stepRest]);
+  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, paletteOpen, publish, reviewIdx, reviewStep, tool, stepRec, stepOctave, stepNote, stepRest]);
 
   // cleanup mic/audio on unmount
   useEffect(() => () => {
@@ -1945,6 +2005,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Row height: auto', checked: cfg.rowH === 0, onClick: () => setCfgP({ rowH: 0 }) },
           ...([18, 22, 28] as const).map(h => ({ label: `Row height: ${h}px`, checked: cfg.rowH === h, onClick: () => setCfgP({ rowH: h }) })),
           { sep: true },
+          { label: 'Command palette', icon: 'bi-terminal', hint: 'Ctrl+K', onClick: () => setPaletteOpen(true) },
           { label: 'Keyboard shortcuts', icon: 'bi-keyboard', hint: '?', onClick: () => setKeysOpen(true) },
           { label: 'Studio settings…', icon: 'bi-gear', onClick: () => setSettingsOpen(true) },
         ]} />
@@ -2096,12 +2157,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             <i className="bi bi-check2-square" /> Review{reviewQueue.length ? ` ${reviewQueue.length}` : ''}
           </button>
           <button type="button" className="btn small" title="Check lyrics — flag missing, mistimed or inaccurate lines vs reference lyrics"
-            onClick={() => {
-              setLyricCheck('loading');
-              api.lyricCheck({ songId: effSongId, meta: chart?.meta, phrases, bpm, gapMs, durationS: dur })
-                .then(setLyricCheck)
-                .catch(e => { setLyricCheck(null); setNotice(`Lyric check failed: ${(e as Error).message}`); });
-            }}>
+            onClick={runLyricCheck}>
             <i className="bi bi-card-checklist" /> Lyrics
           </button>
           <button type="button" className="btn small" disabled={!song || !effSongId} title="Music video — find & link a YouTube video" onClick={() => setVideoOpen(true)}>
@@ -2529,6 +2585,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           </div>
         );
       })()}
+
+      {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
 
       {keysOpen && (
         <div className="modal-backdrop" onClick={() => setKeysOpen(false)}>
@@ -3519,6 +3577,59 @@ function LyricsMonitor({ phrases, bpm, gapMs, playT }: {
       {cur ? <div className="lyr-cur">{cur.text}</div>
         : <div className="lyr-cur idle">{next ? '…' : 'No lyrics in this chart'}</div>}
       {next && <div className="lyr-next">{next.text}</div>}
+    </div>
+  );
+}
+
+/** Searchable command palette — Ctrl+K. Fuzzy-ish filter over every tool,
+ *  action and toggle; ↑↓ + Enter to run, Esc to close. */
+function CommandPalette({ commands, onClose }: {
+  commands: { label: string; hint?: string; icon?: string; disabled?: boolean; run: () => void }[];
+  onClose: () => void;
+}) {
+  const [q, setQ] = useState('');
+  const [idx, setIdx] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const list = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    if (!needle) return commands;
+    const terms = needle.split(/\s+/);
+    return commands.filter(c => terms.every(t => c.label.toLowerCase().includes(t)));
+  }, [q, commands]);
+  const sel = Math.min(idx, Math.max(0, list.length - 1));
+  useEffect(() => { inputRef.current?.focus(); }, []);
+  useEffect(() => {
+    document.getElementById(`cp-${sel}`)?.scrollIntoView({ block: 'nearest' });
+  }, [sel]);
+  const runCmd = (c: (typeof list)[number]) => { if (!c.disabled) c.run(); };
+  return (
+    <div className="modal-backdrop cp-backdrop" onClick={onClose}>
+      <div className="cp" onClick={e => e.stopPropagation()}>
+        <input
+          ref={inputRef}
+          className="cp-input"
+          placeholder="Type a command — tools, actions, views…"
+          value={q}
+          onChange={e => { setQ(e.target.value); setIdx(0); }}
+          onKeyDown={e => {
+            if (e.key === 'ArrowDown') { e.preventDefault(); setIdx(i => Math.min(list.length - 1, i + 1)); }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); setIdx(i => Math.max(0, i - 1)); }
+            else if (e.key === 'Enter') { e.preventDefault(); const c = list[sel]; if (c) runCmd(c); }
+            else if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+          }} />
+        <div className="cp-list" role="listbox">
+          {list.map((c, i) => (
+            <button key={c.label} id={`cp-${i}`} type="button" role="option" aria-selected={i === sel}
+              className={`cp-item${i === sel ? ' on' : ''}`} disabled={c.disabled}
+              onMouseEnter={() => setIdx(i)} onClick={() => runCmd(c)}>
+              {c.icon && <i className={`bi ${c.icon}`} />}
+              <span className="cp-label">{c.label}</span>
+              {c.hint && <kbd>{c.hint}</kbd>}
+            </button>
+          ))}
+          {!list.length && <div className="cp-empty">No commands match “{q}”.</div>}
+        </div>
+      </div>
     </div>
   );
 }
