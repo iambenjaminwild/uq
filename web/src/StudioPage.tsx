@@ -5,7 +5,7 @@ import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbF
 import { startMicCapture, type MicCaptureHandle } from './stagePitch';
 import {
   SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, draftKey, draftKeyProject, flatNotes,
-  insertNote, duplicateNotes, paintPitches,
+  insertNote, duplicateNotes, paintPitches, newNoteId,
   mergeSelected, moveNotes, normalizeBpmPlan, notesAtBeat, nudgeMs,
   quantizeToKey, redistributeLineText, refKey, rescaleBeats, resizeNote,
   secToBeat, snapBeat, splitNoteAt, type FlatNote, type NoteRef,
@@ -157,6 +157,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [bpm, setBpm] = useState(120);
   const [gapMs, setGapMs] = useState(0);
   const [dirty, setDirty] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [editAt, setEditAt] = useState<number | null>(null);
+  const [nowTick, setNowTick] = useState(Date.now());
   const [draftOffer, setDraftOffer] = useState<StudioDraft | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [snap, setSnap] = useState<SnapUnits>(1);
@@ -336,7 +339,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             COMMENT: chart.meta.comment,
           },
           phrases,
-        }).then(() => { setNotice('Project autosaved'); setErr(''); })
+        }).then(() => { setNotice('Project autosaved'); setErr(''); setSavedAt(Date.now()); setEditAt(null); })
           .catch(e => setErr((e as Error).message));
       }
       // Crash-recovery snapshot in IndexedDB — carries undo history so a
@@ -350,7 +353,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           phrases, past: past.slice(-50), future: future.slice(0, 50),
         };
         idbPut(key, d)
-          .then(() => { if (!project) setNotice(`Draft autosaved ${new Date(d.at).toLocaleTimeString()}`); })
+          .then(() => { if (!project) setNotice(`Draft autosaved ${new Date(d.at).toLocaleTimeString()}`); setSavedAt(d.at); setEditAt(null); })
           .catch(() => {
             try { localStorage.setItem(key, JSON.stringify({ ...d, past: undefined, future: undefined })); } catch { /* quota */ }
           });
@@ -358,6 +361,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     }, 1200);
     return () => window.clearTimeout(t);
   }, [phrases, bpm, gapMs, dirty, chart, songId, project, past, future, cfg.autosave]);
+
+  // refresh the "Saved …s ago" label
+  useEffect(() => {
+    if (!savedAt) return;
+    const t = window.setInterval(() => setNowTick(Date.now()), 15000);
+    return () => window.clearInterval(t);
+  }, [savedAt]);
 
   // ---- media: dropped files + linked-song audio/video --------------------
   const videoSrc = dropMedia?.kind === 'video' ? dropMedia.url
@@ -590,7 +600,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     setPhrases(next);
     if (opts?.bpm != null) setBpm(opts.bpm);
     if (opts?.gapMs != null) setGapMs(opts.gapMs);
-    setDirty(true);
+    setDirty(true); setEditAt(Date.now());
   }, [phrases, bpm, gapMs]);
 
   const undo = useCallback(() => {
@@ -600,7 +610,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       setFuture(f => [{ phrases, bpm, gapMs }, ...f]);
       setPhrases(prev.phrases); setBpm(prev.bpm); setGapMs(prev.gapMs);
       setSel(new Set());
-      setDirty(true);
+      setDirty(true); setEditAt(Date.now());
       return p.slice(0, -1);
     });
   }, [phrases, bpm, gapMs]);
@@ -612,7 +622,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       setPast(p => [...p, { phrases, bpm, gapMs }]);
       setPhrases(next.phrases); setBpm(next.bpm); setGapMs(next.gapMs);
       setSel(new Set());
-      setDirty(true);
+      setDirty(true); setEditAt(Date.now());
       return rest;
     });
   }, [phrases, bpm, gapMs]);
@@ -640,6 +650,46 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     if (!selRefs.length) return;
     commit(deleteSelected(phrases, selRefs));
     setSel(new Set());
+  }, [selRefs, phrases, commit]);
+
+  // clipboard — internal buffer of notes with starts relative to the
+  // earliest selected note (DAW-style: paste lands at the playhead)
+  const clipRef = useRef<{ notes: ChartNote[]; t0: number } | null>(null);
+  const doCopy = useCallback(() => {
+    if (!selRefs.length) return;
+    const ns = selRefs.map(r => phrases[r.phrase].notes[r.note]).sort((a, b) => a.start - b.start);
+    clipRef.current = { notes: ns.map(n => ({ ...n })), t0: ns[0].start };
+    setNotice(`Copied ${ns.length} note${ns.length === 1 ? '' : 's'}`);
+  }, [selRefs, phrases]);
+
+  const doPaste = useCallback(() => {
+    const c = clipRef.current;
+    if (!c?.notes.length) return;
+    const base = secToBeat(playT, bpm, gapMs);
+    let next = phrases;
+    const ids: string[] = [];
+    for (const n of c.notes) {
+      const ins = insertNote(next, { ...n, start: base + (n.start - c.t0), id: newNoteId() });
+      next = ins.phrases;
+      const nid = next[ins.ref.phrase]?.notes[ins.ref.note]?.id;
+      if (nid) ids.push(nid);
+    }
+    commit(next);
+    setSel(new Set(ids));
+    setNotice(`Pasted ${c.notes.length} note${c.notes.length === 1 ? '' : 's'}`);
+  }, [phrases, playT, bpm, gapMs, commit]);
+
+  const doDuplicate = useCallback(() => {
+    if (!selRefs.length) return;
+    const src = selRefs.map(r => phrases[r.phrase].notes[r.note]);
+    const span = Math.max(...src.map(n => n.start + n.duration)) - Math.min(...src.map(n => n.start));
+    const out = duplicateNotes(phrases, selRefs);
+    // copies land right after their source — shift them past the selection
+    // span so they don't overlap the originals
+    commit(moveNotes(out.phrases, out.refs, span, 0));
+    const ids = out.refs.map(r => out.phrases[r.phrase].notes[r.note].id).filter(Boolean) as string[];
+    setSel(new Set(ids));
+    setNotice(`Duplicated ${out.refs.length} note${out.refs.length === 1 ? '' : 's'}`);
   }, [selRefs, phrases, commit]);
 
   const doQuantize = useCallback(() => {
@@ -1823,6 +1873,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       { label: 'Split note at playhead', hint: 'S', icon: 'bi-scissors', run: go(doSplit) },
       { label: 'Merge selected notes', hint: 'M', icon: 'bi-union', run: go(doMerge), disabled: sel.size < 2 },
       { label: 'Delete selected notes', hint: 'Del', icon: 'bi-trash', run: go(doDelete), disabled: !sel.size },
+      { label: 'Copy selected notes', hint: 'Ctrl+C', icon: 'bi-clipboard', run: go(doCopy), disabled: !sel.size },
+      { label: 'Paste at playhead', hint: 'Ctrl+V', icon: 'bi-clipboard-check', run: go(doPaste), disabled: !flat.length },
+      { label: 'Duplicate selected notes', hint: 'Ctrl+D', icon: 'bi-front', run: go(doDuplicate), disabled: !sel.size },
       { label: 'Undo', hint: 'Ctrl+Z', icon: 'bi-arrow-counterclockwise', run: go(undo), disabled: !past.length },
       { label: 'Redo', hint: 'Ctrl+Y', icon: 'bi-arrow-clockwise', run: go(redo), disabled: !future.length },
       { label: playing ? 'Pause' : 'Play', hint: 'Space', icon: 'bi-play-fill', run: go(togglePlay), disabled: !audioSrc && !videoSrc },
@@ -1914,6 +1967,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         else onClose();
       }
       else if (mod && e.key === 's') { e.preventDefault(); void publish(); }
+      else if (mod && e.key === 'c' && sel.size) { e.preventDefault(); doCopy(); }
+      else if (mod && e.key === 'v') { e.preventDefault(); doPaste(); }
+      else if (mod && e.key === 'd' && sel.size) { e.preventDefault(); doDuplicate(); }
       else if (mod && e.key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
       else if ((mod && e.key === 'y') || (mod && e.shiftKey && e.key === 'Z')) { e.preventDefault(); redo(); }
       else if (mod && e.key === 'a') {
@@ -1967,7 +2023,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, dur, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, paletteOpen, publish, reviewIdx, reviewStep, tool, stepRec, stepOctave, stepNote, stepRest, toolByKey]);
+  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, dur, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, paletteOpen, publish, reviewIdx, reviewStep, tool, stepRec, stepOctave, stepNote, stepRest, toolByKey, doCopy, doPaste, doDuplicate]);
 
   // cleanup mic/audio on unmount
   useEffect(() => () => {
@@ -2083,6 +2139,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Merge selected', icon: 'bi-union', hint: 'M', disabled: sel.size < 2, onClick: doMerge },
           { label: 'Delete selected', icon: 'bi-trash', hint: 'Del', danger: true, disabled: !sel.size, onClick: doDelete },
           { sep: true },
+          { label: 'Copy', icon: 'bi-clipboard', hint: '⌘C', disabled: !sel.size, onClick: doCopy },
+          { label: 'Paste at playhead', icon: 'bi-clipboard-check', hint: '⌘V', disabled: !flat.length, onClick: doPaste },
+          { label: 'Duplicate', icon: 'bi-front', hint: '⌘D', disabled: !sel.size, onClick: doDuplicate },
+          { sep: true },
           { label: 'Nudge −10ms', hint: '⇧←', disabled: !sel.size, onClick: () => nudgeSel(-10) },
           { label: 'Nudge +10ms', hint: '⇧→', disabled: !sel.size, onClick: () => nudgeSel(10) },
           { label: 'Down a semitone', hint: '↓', disabled: !sel.size, onClick: () => shiftSel(-1) },
@@ -2189,7 +2249,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             setPhrases(draftOffer.phrases);
             setBpm(draftOffer.bpm); setGapMs(draftOffer.gapMs);
             setPast(draftOffer.past ?? []); setFuture(draftOffer.future ?? []);
-            setDraftOffer(null); setDirty(true);
+            setDraftOffer(null); setDirty(true); setEditAt(Date.now());
             if (draftOffer.past?.length) setNotice(`Restored with ${draftOffer.past.length} undo steps`);
           }}>Restore draft</button>
           <button type="button" className="btn small ghost" onClick={() => {
@@ -2574,6 +2634,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       <footer className="studio-foot">
         <span className="muted small studio-tool-hint">
           <i className={`bi ${TOOLS.find(t => t.id === tool)?.icon}`} /> {TOOLS.find(t => t.id === tool)?.hint}
+        </span>
+        <span className={`small studio-savestate${editAt ? ' dirty' : ''}`}>
+          {editAt
+            ? 'Unsaved changes'
+            : savedAt
+              ? (nowTick - savedAt < 60000 ? `Saved ${Math.max(0, Math.round((nowTick - savedAt) / 1000))}s ago` : `Saved ${Math.floor((nowTick - savedAt) / 60000)}m ago`)
+              : 'No changes'}
         </span>
         <span className="muted small">
           {sel.size ? `${sel.size} selected · ` : ''}{flat.length} notes
