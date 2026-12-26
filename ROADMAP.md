@@ -113,7 +113,7 @@ editor users, not a bespoke toy.
 
 - [x] **Toolbar regroup.** ~16 mixed controls on one row today (actions + nudges + key + loop + view modes); the third row is icon-only. Group into context bar (tool options) vs transport vs actions, label the icon row. **Shipped v0.8.0** — transport/actions/toolstrip bars, icon row labelled.
 - [x] **Piano gutter.** `v0.7.9` Replace the single "C4" label with a real keyboard column: black/white keys, octave labels, highlight on selected note's row, click/drag to audition. Fold (hide empty rows) + Scale (shade out-of-key rows) toggles shipped v0.8.0+ via View menu. Palette already has `gutterBg`/`laneBlack`/`laneWhite`.
-- [ ] **Monitor.** Clean lyric view shipped `v0.7.9`; 22% default height shipped v0.8.0. Still open: detach/floating monitor.
+- [x] **Monitor.** Clean lyric view `v0.7.9`, 22% default height `v0.8.0`, detach/floating monitor — viewer-bar button pops it into a draggable fixed card (persisted); height grip still works.
 - [ ] **Pages.** Page bar — Lyrics, Pitch, Timing, Video, Review, Publish — each a panel preset over the same project; Workspace menu → Reset layout (Resolve-style).
 - [ ] **Track headers.** 160–180 px header column: name, mute, solo, lock, collapse. Tracks: Lyrics 32 px · Pitch roll flexible · Vocal stem 56 · Instrumental 56 · Video filmstrip 48 · Markers 20. Drag-resizable rows.
 - [ ] **Rhythm.** 4/8 px grid; controls 28 compact / 32 default / 36 comfortable; icons 16–20 px; 12 px group gaps + 1 px separators; all targets ≥ 24×24; roll row heights selectable 18/22/28 (overlaps Density toggle).
