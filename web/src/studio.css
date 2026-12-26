@@ -1218,3 +1218,20 @@ div.studio-folder { padding: 0; }
 .studio-viewer.floating .studio-viewer-grip { top: auto; bottom: -2px; cursor: se-resize; }
 .studio-viewer-bar.drag { cursor: grab; }
 .studio-viewer-bar.drag:active { cursor: grabbing; }
+/* ---- notes table view ---- */
+.studio-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.studio-table-wrap { overflow: auto; padding: 4px 10px; }
+.studio-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.studio-table th { position: sticky; top: 0; text-align: left; padding: 4px 8px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #5d6478; background: #141824; border-bottom: 1px solid #232a3a; z-index: 1; }
+.studio-table td { padding: 3px 8px; border-bottom: 1px solid #1a2030; white-space: nowrap; }
+.studio-table td:nth-child(5) { white-space: normal; }
+.studio-table tbody tr { outline: none; cursor: default; }
+.studio-table tbody tr:focus { background: #1c2436; }
+.studio-table tbody tr.sel { background: rgba(91,140,255,.14); }
+.studio-table tbody tr.now td:first-child { box-shadow: inset 3px 0 0 var(--accent, #5b8cff); }
+.studio-table tbody tr.lowconf .mono:last-child { color: #e8b23c; }
+.studio-table-seek, .studio-table-syll { background: none; border: none; color: inherit; font: inherit; padding: 0; cursor: pointer; }
+.studio-table-seek:hover, .studio-table-syll:hover { color: var(--accent, #5b8cff); }
+.studio-root.light .studio-table th { background: #f4f6fa; color: #5a6478; border-bottom-color: #d8deea; }
+.studio-root.light .studio-table td { border-bottom-color: #e4e8f0; }
+.studio-root.light .studio-table tbody tr:focus { background: #e9eef8; }
