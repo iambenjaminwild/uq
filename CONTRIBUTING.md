@@ -63,6 +63,24 @@ python3 -m mkdocs build --strict
    both are affected (see [Standard vs patched](docs/usdx-bridge/overview.md)).
 4. Screenshots/short clips for UI changes are very welcome.
 
+## Releases
+
+Every release must ship with real release notes — never a bare tag.
+
+- The release workflow builds notes from the **annotated tag's** message
+  body, so always tag annotated with notes:
+
+  ```bash
+  node scripts/bump-version.mjs <x.y.z>   # on a bump PR, merged first
+  git tag -a v<x.y.z> -m "UQ v<x.y.z> — <short title>" -m "- change
+- change"
+  git push origin v<x.y.z>
+  ```
+
+- A lightweight tag produces an empty release body (only the compare
+  link). If that happens, fix it with
+  `gh release edit <tag> --title "UQ <ver> — <title>" --notes "…"`.
+
 ## Code of conduct
 
 Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md) —
