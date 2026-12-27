@@ -383,6 +383,10 @@ export class StageRoom {
         ? { kind: this.state.minigameLobby.kind, ready: { ...this.state.minigameLobby.ready } }
         : null,
       songRecord: this.state.songRecord ? { ...this.state.songRecord } : null,
+      // intermission self-clears once the break is over — snapshots stop
+      // reporting it, so screens drop the card without another event
+      intermission: this.state.intermission && this.state.intermission.endsAt > Date.now()
+        ? { ...this.state.intermission } : null,
       effectiveMaxPlayers: this.getEffectiveMaxPlayers(),
     };
   }
@@ -393,6 +397,21 @@ export class StageRoom {
       this.state.active = true;
       this.emit();
     }
+    return this.snapshot();
+  }
+
+  /** Host-called intermission — a "back in N min" card on every screen. 0 clears. */
+  setIntermission(minutes: number): StageState {
+    const m = Math.max(0, Math.min(120, Math.round(minutes)));
+    this.state.intermission = m > 0 ? { endsAt: Date.now() + m * 60_000 } : null;
+    this.emit();
+    return this.snapshot();
+  }
+
+  /** Flag the next sung song as the night's finale — results sweep to awards. */
+  setLastSongTonight(on: boolean): StageState {
+    this.state.lastSongTonight = !!on;
+    this.emit();
     return this.snapshot();
   }
 
@@ -1549,9 +1568,12 @@ export class StageRoom {
     const prediction = this.resolvePrediction(enrichedEntries);
     this.state.predictions = null;
     this.state.surpriseVotes = {};
+    const finalSong = !!this.state.lastSongTonight;
+    this.state.lastSongTonight = false; // consumed — re-flag for an encore
     this.state.results = {
       ...results,
       practice,
+      finalSong,
       prediction,
       entries: enrichedEntries,
       difficulty: this.state.difficulty,

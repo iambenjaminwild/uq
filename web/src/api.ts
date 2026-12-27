@@ -1071,6 +1071,8 @@ export const api = {
   stageFinishLyricNext: (entries: StageResultEntry[]) =>
     req<{ done: boolean; state: StageState }>('POST', '/api/stage/finish-lyric/next', { entries }),
   stageAwardsStart: () => req<StageState>('POST', '/api/stage/awards', {}),
+  stageIntermission: (minutes: number) => req<StageState>('POST', '/api/stage/intermission', { minutes }),
+  stageLastSong: (on: boolean) => req<StageState>('POST', '/api/stage/last-song', { on }),
   stageAwardsNext: () => req<StageState>('POST', '/api/stage/awards/next', {}),
   stageCareer: (name: string) =>
     req<{ career: PlayerCareer; badges: CareerBadge[]; frames: AvatarFrameDef[] }>('GET', `/api/stage/career?name=${encodeURIComponent(name)}`),

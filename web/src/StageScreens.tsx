@@ -639,6 +639,11 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
   } = ctx;
   return (
     <>
+      {joined && stage?.intermission && (
+        <div className="stage-phone-intermission" role="status">
+          <i className="bi bi-cup-hot-fill" /> Intermission — back in ~{Math.max(1, Math.ceil((stage.intermission.endsAt - Date.now()) / 60000))} min
+        </div>
+      )}
       {!joined || !me ? (
         stage?.playStyle === 'manual' ? (
           <main className="stage-phone-body stage-phone-join">
@@ -932,6 +937,16 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
               <span className="muted small">Room {code || stage.code} · tap avatar to edit</span>
             </div>
             <span className="stage-me-actions">
+              {isVip && (
+                <button
+                  type="button"
+                  className={`stage-hdr-btn${stage.lastSongTonight ? ' active' : ''}`}
+                  title="Flag the next sung song as the night's finale — results sweep into the awards"
+                  onClick={() => void api.stageLastSong(!stage.lastSongTonight)}
+                >
+                  <i className="bi bi-moon-stars-fill" />
+                </button>
+              )}
               {isVip && <EndSessionButton onEnd={() => { void api.stageCloseTv(); setJoined(false); }} />}
               <button
                 type="button"
@@ -2743,6 +2758,9 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
               <div className="stage-eyebrow">RESULTS</div>
               <h3 style={{ margin: '4px 0 2px' }}>{stage.results.title}</h3>
               <p className="muted small" style={{ margin: '0 0 12px' }}>{stage.results.artist}</p>
+              {!!stage.results.finalSong && (
+                <div className="stage-phone-match-pill" style={{ marginBottom: 10 }}>🌙 Final song of the night!</div>
+              )}
               {stage.results.recordBroken && (
                 <div className="stage-phone-match-pill win" style={{ marginBottom: 10 }}>
                   🎉 NEW ALL-TIME STAGE RECORD!

@@ -7050,6 +7050,16 @@ app.post('/api/stage/awards', (_req, res) => {
   res.json(stageRoom.startAwards());
 });
 
+// Intermission + finale ritual — host-called break overlay and the
+// "last song tonight" flag that sweeps results into the awards.
+app.post('/api/stage/intermission', (req, res) => {
+  res.json(stageRoom.setIntermission(Number(req.body?.minutes ?? 0)));
+});
+
+app.post('/api/stage/last-song', (req, res) => {
+  res.json(stageRoom.setLastSongTonight(!!req.body?.on));
+});
+
 app.post('/api/stage/awards/next', (_req, res) => {
   res.json(stageRoom.nextAward());
 });

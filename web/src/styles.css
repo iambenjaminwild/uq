@@ -4654,6 +4654,38 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 }
 .stage-results-trn-pill.stage-room-pill strong { color: #fff; font-size: 1.125rem; }
 .stage-results-trn-pill.stage-room-pill .muted { color: #93c5fd; }
+.stage-results-trn-pill.stage-final-pill {
+  background: linear-gradient(135deg, rgba(139,92,246,.28), rgba(30,27,75,.5));
+  border-color: rgba(196,181,253,.6); color: #ddd6fe; font-size: 1.0625rem;
+}
+
+/* Host-called intermission — full-screen break card */
+.stage-intermission {
+  position: fixed; inset: 0; z-index: 90;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(8,10,18,.92); backdrop-filter: blur(8px);
+}
+.stage-intermission-card {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 48px 64px; border-radius: 24px; text-align: center;
+  background: linear-gradient(160deg, rgba(30,27,75,.9), rgba(15,23,42,.95));
+  border: 1.5px solid rgba(165,180,252,.4);
+  box-shadow: 0 24px 80px rgba(0,0,0,.55);
+}
+.stage-intermission-icon { font-size: 3rem; color: #fbbf24; }
+.stage-intermission-clock {
+  font-size: 2.75rem; font-weight: 800; letter-spacing: 1px; color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Phone banner during a host-called break */
+.stage-phone-intermission {
+  position: sticky; top: 0; z-index: 60;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 10px 14px; font-weight: 700; font-size: 0.9375rem;
+  background: linear-gradient(90deg, rgba(30,27,75,.96), rgba(49,46,129,.96));
+  border-bottom: 1px solid rgba(165,180,252,.45); color: #ddd6fe;
+}
 
 /* Phone Battle Vote & Tournament Controller */
 .stage-phone-battle-head {
