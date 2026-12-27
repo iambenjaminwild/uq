@@ -254,9 +254,7 @@ export class SongHealth {
   private needsLoudness(s: Song): boolean {
     const ap = this.audioPath(s);
     if (!ap) return false;
-    const l = cachedLoudness(s.id);
-    if (!l) return true;
-    try { return fs.statSync(ap).mtimeMs > l.at; } catch { return false; }
+    return !cachedLoudness(s.id, ap);
   }
 
   private needsChartEnd(s: Song): boolean {
@@ -336,7 +334,7 @@ export class SongHealth {
               if (ms != null) this.cache.probes[s.id] = { ms, size: st.size, mtime: st.mtimeMs };
               if (this.needsLoudness(s)) {
                 const l = await measureLoudness(ap);
-                if (l) storeLoudness(s.id, l);
+                if (l) storeLoudness(s.id, l, ap);
               }
             }
             if (this.needsChartEnd(s)) {
