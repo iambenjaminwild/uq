@@ -1731,6 +1731,53 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     seek(beatToSec(start + dur, bpm, gapMs));
   }, [snap, playT, bpm, gapMs, phrases, pencilType, commit, seek]);
 
+  // Latest key-action handler for Web MIDI — noteOn routes exactly like a
+  // keys-dock press: step/record modes write a note, audition just plays it.
+  const keyActionRef = useRef<(chartPitch: number, midi: number) => void>(() => {});
+  keyActionRef.current = (chartPitch: number, midi: number) => {
+    if (stepRec) stepNote(chartPitch);
+    else playNote(midi);
+  };
+
+  // Web MIDI input — noteOn events drive the keys dock handler.
+  useEffect(() => {
+    if (!cfg.midi) return;
+    if (!('requestMIDIAccess' in navigator)) {
+      setNotice('Web MIDI is not supported in this browser.');
+      setCfgP({ midi: false });
+      return;
+    }
+    let access: MIDIAccess | null = null;
+    let dead = false;
+    const onMsg = (e: MIDIMessageEvent) => {
+      const d = e.data;
+      if (!d || d.length < 3) return;
+      const status = d[0] & 0xf0;
+      if (status === 0x90 && d[2] > 0) {
+        const midi = d[1];
+        keyActionRef.current(Math.max(0, midi - 48), midi);
+      }
+    };
+    const bind = () => {
+      access?.inputs.forEach(inp => { inp.onmidimessage = onMsg; });
+    };
+    navigator.requestMIDIAccess().then(a => {
+      if (dead) return;
+      access = a;
+      bind();
+      a.onstatechange = bind;
+      setNotice(a.inputs.size ? `MIDI input ready — ${a.inputs.size} device(s)` : 'MIDI enabled — waiting for a device');
+    }).catch(() => {
+      setNotice('MIDI access denied.');
+      setCfgP({ midi: false });
+    });
+    return () => {
+      dead = true;
+      access?.inputs.forEach(inp => { inp.onmidimessage = null; });
+      if (access) access.onstatechange = null;
+    };
+  }, [cfg.midi]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const stepRest = useCallback(() => {
     const dur = snap || 1;
     const start = snap ? snapBeat(secToBeat(playT, bpm, gapMs), snap) : secToBeat(playT, bpm, gapMs);
@@ -2170,6 +2217,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       { label: 'Media bin', icon: 'bi-collection', run: go(() => setCfgP({ bin: !cfg.bin })) },
       { label: 'Inspector', icon: 'bi-layout-sidebar-inset-reverse', run: go(() => setCfgP({ insp: !cfg.insp })) },
       { label: 'Focus mode', hint: 'F', icon: 'bi-fullscreen', run: go(() => setCfgP({ focus: !cfg.focus })) },
+      { label: 'Toggle MIDI input', icon: 'bi-usb-symbol', run: go(() => setCfgP({ midi: !cfg.midi })) },
       { label: 'Dock inspector right', icon: 'bi-layout-sidebar-inset-reverse', run: go(() => setCfgP({ inspDock: 'right' })) },
       { label: 'Dock inspector bottom', icon: 'bi-layout-sidebar-inset', run: go(() => setCfgP({ inspDock: 'bottom' })) },
       { label: 'Virtual keyboard', icon: 'bi-music-note', run: go(() => setCfgP({ keys: !cfg.keys })) },
@@ -2459,6 +2507,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Media bin', icon: 'bi-collection', checked: cfg.bin, onClick: () => setCfgP({ bin: !cfg.bin }) },
           { label: 'Preview monitor', icon: 'bi-display', checked: cfg.preview !== 'off', onClick: () => setCfgP({ preview: cfg.preview === 'off' ? 'stage' : 'off' }) },
           { label: 'Virtual keyboard', icon: 'bi-music-note', checked: cfg.keys, onClick: () => setCfgP({ keys: !cfg.keys }) },
+          { label: 'MIDI input', icon: 'bi-usb-symbol', checked: !!cfg.midi, onClick: () => setCfgP({ midi: !cfg.midi }) },
           { label: 'Vertical tool rail', icon: 'bi-layout-sidebar', checked: cfg.toolrail, onClick: () => setCfgP({ toolrail: !cfg.toolrail }) },
           { label: 'Focus mode', icon: 'bi-fullscreen', hint: 'F', checked: cfg.focus, onClick: () => setCfgP({ focus: !cfg.focus }) },
           { label: 'Inspector: dock right', icon: 'bi-layout-sidebar-inset-reverse', checked: (cfg.inspDock ?? 'right') === 'right', onClick: () => setCfgP({ inspDock: 'right' }) },

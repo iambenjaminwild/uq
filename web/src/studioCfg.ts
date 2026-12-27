@@ -58,6 +58,8 @@ export interface StudioCfg {
   mixGain?: number;
   /** playback tempo multiplier 0.8–1.1 (pitch preserved) */
   tempo?: number;
+  /** Web MIDI input — external keyboards drive the keys dock / step entry */
+  midi?: boolean;
 }
 
 export type StudioKeymap = 'uq' | 'resolve' | 'bandlab';
@@ -79,6 +81,7 @@ export function loadStudioCfg(): StudioCfg {
       focus: raw.focus === true,
       inspDock: raw.inspDock === 'bottom' ? 'bottom' : 'right',
       inspH: Number.isFinite(raw.inspH) ? Math.max(140, Math.min(480, Number(raw.inspH))) : undefined,
+      midi: raw.midi === true,
       preview: raw.preview === 'stage' || raw.preview === 'video' || raw.preview === 'lyrics' ? raw.preview : 'off',
       audioSource: raw.audioSource === 'audio' || raw.audioSource === 'video' ? raw.audioSource : 'auto',
       censorAudio: raw.censorAudio === 'mute' || raw.censorAudio === 'beep' ? raw.censorAudio : 'off',
