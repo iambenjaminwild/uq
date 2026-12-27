@@ -59,10 +59,10 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [x] **Row-level import errors.** Structured `{error, file, fix}` on `.uqsp` import (empty/unreadable/missing or bad project.json) + `warnings[]` for skipped media; dashboard renders the named file + Fix hint.
 - [x] **Health: severity first.** Blocking / Warning / Info grouping. **Shipped v0.7.5**
 - [x] **Bulk safe fixes.** Health summary bar: "Fix all safe issues (N)" — sequential overlap trims + BPM normalization with live progress + per-song failure list. Censor stays per-row (it changes lyric text).
-- [ ] **Media cards with real previews.** Waveform/filmstrip thumb + size/dimensions/duration.
-- [ ] **Hierarchy.** Persistent left rail (Projects/Library/Health/Media/Settings); editor gets breadcrumb `Library › Song › Draft v3`.
+- [x] **Media cards with real previews.** Files-modal rows render real thumbs: image preview + pixel dims, video first frame + dims/duration, audio mini-waveform + duration (lazy, <25 MB) via a safe per-file download route.
+- [x] **Hierarchy.** Persistent left rail (Projects/Playlists/Health/Media/Song Library; icon-only <720px). Editor header shows `Studio › folder › chart` + Draft/Published/Edited tag.
 - [x] **Project status chips.** Draft / Needs review / Published + last-edited time. **Shipped v0.7.5** (Needs-review flag still open)
-- [ ] **Editor layout.** Bin collapsible by default, inspector docks right or bottom, focus mode (`F`). *(subsumed by DAW-grade editor: pages + bars)*
+- [x] **Editor layout.** Inspector docks right or bottom (full-width, drag height); focus mode `F` hides actions/tools/bin/inspector/keys — floating chip exits. Bin toggle persists.
 - [x] **Density toggle.** View menu → Compact density (+ palette) — `.studio-root.compact` shrinks chrome (30px toolbars, tighter paddings/fonts); persisted in studio cfg.
 - [x] **Proper ruler.** Bar numbers + time labels + draggable A/B loop markers; whole-song minimap in the scrollbar (note marks, viewport thumb, playhead tick, click/drag to scroll).
 - [x] **Zoom to fit / zoom to selection.** `Shift+Z` fits the selection span, or the whole song when nothing is selected (palette: "Zoom to fit").
@@ -75,10 +75,10 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [ ] **Mobile review mode.** Play chart, confidence flags, fix syllable/censor/upload media, approve publish — no piano roll on phones.
 - [x] **Measure it.** `studioMetrics.ts` localStorage counters — imports, first-import→first-publish latency, undos, publishes, gate blocks; shown as a 'Workflow' strip on the Health tab.
 - [ ] **Real stem separation.** Run Demucs as a worker; store `vocals` + `no_vocals` per song. Unlocks: clean instrumental mode, a true vocal waveform lane in Studio (lanes render blank today), and much better auto-chart pitch — YIN currently reads the full mix. Health gets a "No stems" row with a batch queue like "Needs chart".
-- [ ] **Chart version history.** Named versions on top of autosave: diff view (notes added / moved / retimed) + restore. Makes auto-chart safe to re-run and gives A/B compare against the original chart.
+- [x] **Chart version history.** Named snapshots on the project record (cap 20, markers included) with live diff vs current chart (+added −removed ~changed by stable note id), undoable restore, delete; publish auto-snapshots.
 - [ ] **Key & tempo shift.** ±6 semitones and 80–100% tempo on the instrumental, chart pitch reference shifted to match — most-requested karaoke feature; doubles as a practice tool.
 - [x] **Quality gate on publish.** Preflight blocks on no-lyric-text / chart ending >15s early / >30% rated notes low-confidence; override needs a typed reason recorded on `project.publishGate[]`.
-- [ ] **Equaliser & mixer tools.** Per-track EQ and gain in Studio, applied at playback.
+- [x] **Equaliser & mixer tools.** Track-mix output bus: 3-band EQ (200 Hz/1 kHz/4 kHz, ±12 dB) + master gain on the Audio inspector tab; practice tempo 80–110% (pitch preserved).
 
 ### DAW-grade editor (spec'd for the next version)
 
@@ -124,11 +124,11 @@ editor users, not a bespoke toy.
 
 **Musical input**
 
-- [ ] **Keys dock.** 2–3 octave on-screen keyboard (View ▸ Virtual keyboard) — mouse, touch, computer keys (A W S E D F…, Z/X octave), Web MIDI still open. `v0.7.9` shipped mouse + computer keys.
+- [x] **Keys dock.** 2–3 octave on-screen keyboard (View ▸ Virtual keyboard) — mouse, touch, computer keys (A W S E D F…, Z/X octave). Web MIDI input shipped: View ▸ MIDI input routes noteOn into the same handler (step/record writes, audition plays).
 - [x] **Step entry.** `v0.7.9` Each key drops a note at the playhead at current snap length and advances; Space = rest, Backspace undoes the step (DAW step-record). Audition / Step / Record segmented mode buttons shipped v0.8.0+ — Audition previews pitch without writing, Record arms + starts the transport.
 - [x] **Paste-lyrics.** Map a pasted text block onto a selected phrase range via `redistributeLineText`; flag lines where word count ≠ note count. **Shipped v0.8.0** — Edit menu + palette, live word/note count preview.
 - [ ] **Fit pitch to vocal.** Set each selected note to the median detected pitch over its duration — rescues an all-C4 chart in one pass.
-- [ ] **Hum capture.** Record mic through the YIN detector in `stagePitch.ts`; group steady pitches into draft notes to accept or trim.
+- [x] **Hum capture.** Tools menu modal records mic via `stagePitch.ts` YIN, segments same-pitch runs (≥100 ms) into notes, snap-quantizes and inserts a phrase at the playhead (undoable).
 
 ## Library & content ops
 
