@@ -32,6 +32,7 @@ import {
   micHealth,
 } from './stagePhoneBits';
 import { UQ_CHARACTERS } from './uqCharacters';
+import { HITLIST_TEAMS } from './stage-contract';
 import { CARD_BACKGROUNDS, equippedUnlock } from './stageQuests';
 import type { QuestStore } from './stageQuests';
 import { StageUqLivePhone } from './StageUqLivePhone';
@@ -1403,7 +1404,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
         <main className="stage-phone-body">
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
             <div style={{ minWidth: 0, flex: '1 1 60%' }}>
-              <div className="stage-eyebrow">PARTY MINI-GAMES · 5 MODES</div>
+              <div className="stage-eyebrow">PARTY MINI-GAMES · 6 MODES</div>
               <h3 style={{ margin: 0, fontSize: '1.3rem', lineHeight: 1.15 }}>{isVip ? 'Choose a Party Mini-Game' : 'Waiting for VIP to pick a Mini-Game…'}</h3>
             </div>
             <div style={{ display: 'flex', gap: 6, flex: 'none' }}>
@@ -1422,6 +1423,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
               ['medley', '⚡', 'Medley Blitz', '30s chorus mashup of 4 random songs back-to-back with rapid swaps!', '2–8 Players · + Audience'],
               ['pass-the-mic', '🔥', 'Hot Potato: Pass the Mic', 'Swap the mic mid-song whenever Tony shouts!', '2–8 Players · + Audience'],
               ['blind-bars', '🙈', 'Blind Bars', 'Pitch bars vanish mid-song — trust your ears!', '1–8 Players · + Audience'],
+              ['hitlist', '📻', 'The Hit List', 'Team music-guessing: 5-second clips, buzzers, intros & a chart rundown over a collection!', '2–16 Players · Teams'],
             ] as const).map(([kind, emoji, title, desc, cap]) => (
               <button
                 key={kind}
@@ -1447,7 +1449,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
               className="stage-big-btn"
               style={{ width: '100%', justifyContent: 'center', marginTop: 10 }}
               onClick={() => {
-                const kinds = ['trivia', 'finish-lyric', 'medley', 'pass-the-mic', 'blind-bars'] as const;
+                const kinds = ['trivia', 'finish-lyric', 'medley', 'pass-the-mic', 'blind-bars', 'hitlist'] as const;
                 void api.stageMiniGameSelect(kinds[Math.floor(Math.random() * kinds.length)]);
               }}
             >
@@ -1464,7 +1466,8 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
           medley: ['⚡', 'Medley Blitz', '30s chorus mashup with rapid singer swaps!'],
           'pass-the-mic': ['🔥', 'Hot Potato: Pass the Mic', 'Swap the mic mid-song whenever Tony shouts!'],
           'blind-bars': ['🙈', 'Blind Bars', 'Pitch bars vanish mid-song — trust your ears!'],
-        } as const)[lobby.kind];
+          hitlist: ['📻', 'The Hit List', 'Team music-guessing — buzzers, intros and a chart rundown!'],
+        } as const)[lobby.kind] ?? ['🎮', 'Mini-Game', 'Get ready!'];
         const players = stage.players.filter(p => p.role !== 'audience' || lobby.ready[p.id]);
         const readyCount = players.filter(p => lobby.ready[p.id]).length;
         const imReady = !!lobby.ready[me.id];
@@ -1483,6 +1486,60 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
             >
               {imReady ? <><i className="bi bi-check-circle-fill" /> You&rsquo;re ready — tap to undo</> : <><i className="bi bi-hand-index-thumb" /> Tap when you&rsquo;re ready!</>}
             </button>
+            {lobby.kind === 'hitlist' && (() => {
+              const hlOpts = stage?.settings.modeOptions?.hitlist;
+              const teamMode = hlOpts?.teamMode ?? 'teams';
+              const picks = lobby.hitlistPicks ?? {};
+              const cols = stage?.collections ?? [];
+              const activeCol = cols.find(c => c.id === stage?.carousel.collection) ?? cols[0];
+              const tooSmall = (activeCol?.songIds.length ?? 0) < 12;
+              return (
+                <>
+                  <div className="stage-hl-col">
+                    <span className="muted small">Rounds draw from</span>
+                    {isVip ? (
+                      <select
+                        className="stage-select-filter"
+                        value={activeCol?.id ?? ''}
+                        onChange={e => void api.stageCarousel({ collection: e.target.value || null })}
+                      >
+                        {cols.map(c => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({c.songIds.length}{c.songIds.length < 12 ? ' — needs 12+' : ''})
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <strong>{activeCol?.name ?? '—'}</strong>
+                    )}
+                    {tooSmall && <span className="stage-hl-warn">needs 12+ songs</span>}
+                  </div>
+                  {teamMode === 'teams' && (
+                    <div className="stage-hl-teams">
+                      {HITLIST_TEAMS.map(t => {
+                        const mine = picks[me.id] === t.id;
+                        const count = Object.values(picks).filter(x => x === t.id).length;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            className={`stage-hl-team${mine ? ' in' : ''}`}
+                            style={{ '--tcol': t.color } as React.CSSProperties}
+                            onClick={() => void api.stageHitListTeam(me.id, mine ? null : t.id)}
+                          >
+                            <strong>{t.name}</strong>
+                            <span className="muted small">{count || 'No'} player{count === 1 ? '' : 's'}</span>
+                            {mine && <i className="bi bi-check-circle-fill" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {teamMode === 'pairs' && <p className="muted small" style={{ textAlign: 'center' }}>Pairs are auto-made in joined order.</p>}
+                  {teamMode === 'solo' && <p className="muted small" style={{ textAlign: 'center' }}>Every player is their own team!</p>}
+                </>
+              );
+            })()}
             <div className="stage-mg-lobby-roster">
               {players.map(p => (
                 <span key={p.id} className={`stage-mg-lobby-seat${lobby.ready[p.id] ? ' in' : ''}`}>
@@ -1905,6 +1962,145 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                   );
                 })}
               </div>
+            </div>
+          </main>
+        );
+      })() : stage?.phase === 'hitlist' && stage.hitlist ? (() => {
+        /* PHONE — THE HIT LIST: buzz + typed answers per team */
+        const hl = stage.hitlist;
+        const r = hl.rounds[hl.index];
+        if (!r) return null;
+        const KIND_L: Record<string, string> = {
+          five: '⚡ 5-SECOND CHALLENGE', buzzer: '🔔 BUZZER ROUND',
+          intros: '🎬 INTRO ROUND', chart: '📈 CHART RUNDOWN',
+        };
+        const myTeam = hl.teams.find(t => t.playerIds.includes(me.id)) ?? null;
+        const myAns = myTeam ? r.answers[myTeam.id] : undefined;
+        const isBuzz = r.kind === 'buzzer' || r.kind === 'intros';
+        const lockUntil = myTeam ? (r.lockouts[myTeam.id] ?? 0) : 0;
+        const lockedOut = lockUntil > voteNowMs;
+        const iHoldBuzz = !!myTeam && r.buzzWinner === myTeam.id;
+        const holdTeam = r.buzzWinner ? hl.teams.find(t => t.id === r.buzzWinner) : null;
+        const secsLeft = Math.max(0, Math.ceil(((r.buzzEndsAt ?? r.endsAt ?? 0) - voteNowMs) / 1000));
+        const sortedTeams = [...hl.teams].sort((a, b) => b.score - a.score);
+        const myRank = myTeam ? sortedTeams.findIndex(t => t.id === myTeam.id) + 1 : 0;
+        const colIds = (() => {
+          const col = stage.collections?.find(c => c.id === hl.collectionId);
+          return col ? new Set(col.songIds) : null;
+        })();
+        const colSongs = colIds
+          ? allPlayableSongs.filter(s => colIds.has(s.id) || s.variantIds.some(v => colIds.has(v)))
+          : allPlayableSongs;
+        const buzzHaptic = (ms = 60) => { try { navigator.vibrate?.(ms); } catch { /* ignore */ } };
+        const submitAnswer = (song: string, artist: string) => {
+          buzzHaptic(60);
+          void api.stageHitListAnswer(me.id, song, artist);
+        };
+
+        if (hl.finished) {
+          return (
+            <main className="stage-phone-body" style={{ textAlign: 'center' }}>
+              <div className="settings-card">
+                <div className="stage-eyebrow">THE HIT LIST — FINAL</div>
+                <h2 style={{ margin: '6px 0' }}>
+                  {myRank === 1 ? '👑 YOUR TEAM WON!' : myTeam ? `#${myRank} — ${myTeam.name}` : 'Final Standings'}
+                </h2>
+                {myTeam && <p className="muted">Final score: {myTeam.score.toLocaleString()} pts</p>}
+                <div style={{ display: 'grid', gap: 6, marginTop: 10 }}>
+                  {sortedTeams.map((t, i) => (
+                    <div key={t.id} className="stage-mg-lobby-seat in" style={{ borderLeft: `4px solid ${t.color}` }}>
+                      #{i + 1} {t.name} — {t.score.toLocaleString()}
+                    </div>
+                  ))}
+                </div>
+                {isVip && (
+                  <button type="button" className="btn small" style={{ marginTop: 14 }} onClick={() => void api.stageMiniGameEnd()}>
+                    <i className="bi bi-controller" /> Back to mini-games
+                  </button>
+                )}
+              </div>
+            </main>
+          );
+        }
+
+        return (
+          <main className="stage-phone-body">
+            <div className="stage-eyebrow" style={{ textAlign: 'center' }}>
+              {KIND_L[r.kind]} · {hl.collectionName} · Round {hl.index + 1}/{hl.rounds.length}
+            </div>
+
+            {myTeam && (
+              <div className="stage-hl-myteam" style={{ borderColor: myTeam.color }}>
+                <span className="stage-hl-myteam-dot" style={{ background: myTeam.color }} />
+                {myTeam.name} · {myTeam.score.toLocaleString()} pts
+                {myRank > 0 && <span className="muted small"> · #{myRank}</span>}
+              </div>
+            )}
+            {!myTeam && <p className="muted small" style={{ textAlign: 'center' }}>You&apos;re in the audience — watch the TV!</p>}
+
+            {r.revealed ? (
+              <div className="settings-card" style={{ textAlign: 'center' }}>
+                <div className="stage-eyebrow">IT WAS…</div>
+                <h3 style={{ margin: '4px 0' }}>{r.artist} — {r.title}</h3>
+                {myAns && (
+                  <p>
+                    {myAns.skipped ? 'You skipped that one'
+                      : <>{myAns.song ? '🎵 song ✓ ' : ''}{myAns.artist ? '🎤 artist ✓ ' : ''}
+                        {myAns.points > 0 ? `+${myAns.points.toLocaleString()} pts` : 'No points'}</>}
+                  </p>
+                )}
+                {!myAns && myTeam && <p className="muted">Your team didn&apos;t answer</p>}
+              </div>
+            ) : iHoldBuzz ? (
+              <div className="settings-card">
+                <div className="stage-eyebrow" style={{ textAlign: 'center' }}>🔔 YOUR BUZZ — {secsLeft}s!</div>
+                <HitListPad songs={colSongs} deadline={r.buzzEndsAt} onSubmit={submitAnswer} />
+              </div>
+            ) : isBuzz ? (
+              <>
+                <button
+                  type="button"
+                  className="stage-big-btn stage-hl-buzz"
+                  disabled={!myTeam || !!holdTeam || lockedOut || !!myAns}
+                  onClick={() => { buzzHaptic(80); void api.stageHitListBuzz(me.id, micLatency); }}
+                >
+                  <i className="bi bi-megaphone-fill" />
+                  {lockedOut ? `Locked out (${Math.ceil((lockUntil - voteNowMs) / 1000)}s)`
+                    : holdTeam ? `${holdTeam.name} buzzed!`
+                    : 'BUZZ IN!'}
+                </button>
+                <p className="muted small" style={{ textAlign: 'center' }}>
+                  {holdTeam ? `${holdTeam.name} is answering…` : `Clip rolling — ${secsLeft}s`}
+                </p>
+              </>
+            ) : (
+              <div className="settings-card">
+                <div className="stage-eyebrow" style={{ textAlign: 'center' }}>
+                  {myAns ? '✓ ANSWER LOCKED' : `TYPE THE SONG + ARTIST — ${secsLeft}s`}
+                </div>
+                {myAns ? (
+                  <p style={{ textAlign: 'center' }}>
+                    {myAns.skipped ? '⏭ Skipped' : `“${myAns.songGuess ?? '—'}” / “${myAns.artistGuess ?? '—'}”`}
+                  </p>
+                ) : (
+                  <>
+                    <HitListPad songs={colSongs} deadline={r.endsAt} onSubmit={submitAnswer} />
+                    {r.kind === 'chart' && myTeam && myTeam.skips > 0 && (
+                      <button type="button" className="btn small" style={{ width: '100%' }} onClick={() => void api.stageHitListSkip(me.id)}>
+                        <i className="bi bi-skip-forward-fill" /> Skip this one (1 per game)
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            <div className="stage-mg-lobby-roster" style={{ marginTop: 14 }}>
+              {sortedTeams.map((t, i) => (
+                <span key={t.id} className="stage-mg-lobby-seat in" style={{ borderLeft: `4px solid ${t.color}` }}>
+                  #{i + 1} {t.name} — {t.score.toLocaleString()}
+                </span>
+              ))}
             </div>
           </main>
         );
@@ -3208,6 +3404,57 @@ function SpotleGuess({ songs, onGuess }: { songs: Song[]; onGuess: (guess: strin
       )}
       <button type="submit" className="stage-big-btn" disabled={!text.trim()}>
         <i className="bi bi-lock-fill" /> Lock in guess
+      </button>
+    </form>
+  );
+}
+
+/** The Hit List — typed song + artist answer pad with collection suggestions. */
+function HitListPad({ songs, deadline, onSubmit }: {
+  songs: { title: string; artist: string }[];
+  deadline?: number | null;
+  onSubmit: (song: string, artist: string) => void;
+}) {
+  const [song, setSong] = useState('');
+  const [artist, setArtist] = useState('');
+  const titles = useMemo(() => [...new Set(songs.map(s => s.title.trim()).filter(Boolean))].sort(), [songs]);
+  const artists = useMemo(() => [...new Set(songs.map(s => s.artist.trim()).filter(Boolean))].sort(), [songs]);
+  const left = deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : null;
+  return (
+    <form
+      className="stage-hl-pad"
+      onSubmit={e => {
+        e.preventDefault();
+        if (song.trim() || artist.trim()) onSubmit(song.trim(), artist.trim());
+      }}
+    >
+      <input
+        value={song}
+        onChange={e => setSong(e.target.value)}
+        placeholder="Song title…"
+        aria-label="Song title guess"
+        autoComplete="off"
+        autoCapitalize="words"
+        list="stage-hl-titles"
+        autoFocus
+      />
+      <datalist id="stage-hl-titles">
+        {titles.map(t => <option key={t} value={t} />)}
+      </datalist>
+      <input
+        value={artist}
+        onChange={e => setArtist(e.target.value)}
+        placeholder="Artist…"
+        aria-label="Artist guess"
+        autoComplete="off"
+        autoCapitalize="words"
+        list="stage-hl-artists"
+      />
+      <datalist id="stage-hl-artists">
+        {artists.map(a => <option key={a} value={a} />)}
+      </datalist>
+      <button type="submit" className="stage-big-btn" disabled={!song.trim() && !artist.trim()}>
+        <i className="bi bi-lock-fill" /> Lock it in{left != null ? ` (${left}s)` : ''}
       </button>
     </form>
   );

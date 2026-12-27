@@ -42,6 +42,9 @@ import type {
   StageResults,
   StageCarouselState,
   StageCollectionMeta,
+  StageHitListRound,
+  StageHitListRoundKind,
+  StageHitListTeam,
   StageBattleOption,
   StageBattleVote,
   StageTournamentSlot,
@@ -74,6 +77,10 @@ import { buildTournamentPool, buildBracket, advanceTournamentWinner, matchResult
 import { pickMedleySinger, type MedleySinger } from './modes/medley.js';
 import { tallyBattleVotes } from './modes/battle.js';
 import { buildTriviaScores, scoreTriviaAnswer } from './modes/trivia.js';
+import {
+  buzzAt, buzzerPoints, chartPoints, scoreAnswer,
+  HITLIST_ANSWER_WINDOW_MS, HITLIST_TYPE_WINDOW_MS, HITLIST_WRONG_LOCKOUT_MS,
+} from '../hitlist.js';
 import { cleanStageName, stageName } from './nameRules.js';
 
 export * from './types.js';
@@ -146,6 +153,7 @@ export class StageRoom {
       activeMiniGame: null,
       minigameLobby: null,
       trivia: null,
+      hitlist: null,
       awards: null,
       medley: null,
       finishLyric: null,
@@ -381,7 +389,11 @@ export class StageRoom {
           }
         : null,
       minigameLobby: this.state.minigameLobby
-        ? { kind: this.state.minigameLobby.kind, ready: { ...this.state.minigameLobby.ready } }
+        ? {
+            kind: this.state.minigameLobby.kind,
+            ready: { ...this.state.minigameLobby.ready },
+            hitlistPicks: this.state.minigameLobby.hitlistPicks ? { ...this.state.minigameLobby.hitlistPicks } : undefined,
+          }
         : null,
       songRecord: this.state.songRecord ? { ...this.state.songRecord } : null,
       // intermission self-clears once the break is over — snapshots stop
@@ -912,6 +924,7 @@ export class StageRoom {
       this.state.activeMiniGame = null;
       this.state.minigameLobby = null;
       this.state.trivia = null;
+      this.state.hitlist = null;
     }
     if (mode === 'duets') this.state.carousel.filter = 'duets';
     else if (this.state.carousel.filter === 'duets') this.state.carousel.filter = 'all';
@@ -1715,6 +1728,7 @@ export class StageRoom {
     this.state.mode = 'minigames';
     this.state.activeMiniGame = kind;
     this.state.trivia = null;
+    this.state.hitlist = null;
     this.state.medley = null;
     this.state.finishLyric = null;
     if (kind) {
@@ -1757,6 +1771,7 @@ export class StageRoom {
     this.state.activeMiniGame = 'medley';
     this.state.minigameLobby = null;
     this.state.trivia = null;
+    this.state.hitlist = null;
     this.state.medley = {
       songIds: songIds.slice(0, 8),
       index: 0,
@@ -1851,6 +1866,7 @@ export class StageRoom {
     this.state.activeMiniGame = 'finish-lyric';
     this.state.minigameLobby = null;
     this.state.trivia = null;
+    this.state.hitlist = null;
     this.state.medley = null;
     this.state.finishLyric = {
       songIds: songIds.slice(0, 8),
@@ -2107,6 +2123,261 @@ export class StageRoom {
     return this.snapshot();
   }
 
+  // ---------- The Hit List ----------
+
+  private hitlistTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private clearHitlistTimer() {
+    if (this.hitlistTimer) {
+      clearTimeout(this.hitlistTimer);
+      this.hitlistTimer = null;
+    }
+  }
+
+  /** Which team a player sits on (null = audience). */
+  private hitlistTeamOf(playerId: string): StageHitListTeam | null {
+    const hl = this.state.hitlist;
+    if (!hl) return null;
+    return hl.teams.find(t => t.playerIds.includes(playerId)) ?? null;
+  }
+
+  startHitList(opts: {
+    collectionId: string;
+    collectionName: string;
+    rounds: {
+      kind: StageHitListRoundKind; songId: string; title: string; artist: string;
+      hasCover?: boolean; clipFromSec: number; clipSecs: number;
+    }[];
+    teams: { id: string; name: string; color: string; playerIds: string[] }[];
+  }): StageState {
+    if (opts.rounds.length < 3) throw new Error('The Hit List needs at least 12 songs in the collection.');
+    if (!opts.teams.length) throw new Error('The Hit List needs at least one team.');
+    this.clearCountdown();
+    this.clearBattleTimers();
+    this.clearHitlistTimer();
+    const now = Date.now();
+    this.state.active = true;
+    this.state.mode = 'minigames';
+    this.state.activeMiniGame = 'hitlist';
+    this.state.minigameLobby = null;
+    this.state.phase = 'hitlist';
+    this.state.hitlist = {
+      id: `hl-${now.toString(36)}`,
+      collectionId: opts.collectionId,
+      collectionName: opts.collectionName,
+      teams: opts.teams.map(t => ({ ...t, playerIds: [...t.playerIds], score: 0, skips: 1 })),
+      rounds: opts.rounds.map(r => ({
+        ...r,
+        startedAt: 0, endsAt: null, revealed: false,
+        answers: {}, buzzes: [], buzzWinner: null, buzzEndsAt: null, lockouts: {},
+      })),
+      index: 0,
+      finished: false,
+    };
+    this.beginHitlistRound();
+    return this.snapshot();
+  }
+
+  private beginHitlistRound(): void {
+    const hl = this.state.hitlist;
+    if (!hl) return;
+    const r = hl.rounds[hl.index];
+    if (!r) return;
+    const now = Date.now();
+    r.startedAt = now;
+    r.revealed = false;
+    r.answers = {};
+    r.buzzes = [];
+    r.buzzWinner = null;
+    r.buzzEndsAt = null;
+    r.lockouts = {};
+    r.clipPausedAt = null;
+    const isBuzz = r.kind === 'buzzer' || r.kind === 'intros';
+    const windowMs = isBuzz ? r.clipSecs * 1000 : (r.clipSecs + HITLIST_TYPE_WINDOW_MS / 1000) * 1000;
+    r.endsAt = now + windowMs;
+    this.emit();
+    this.clearHitlistTimer();
+    this.hitlistTimer = setTimeout(() => {
+      this.hitlistTimer = null;
+      const cur = this.state.hitlist;
+      if (this.state.phase === 'hitlist' && cur === hl && cur.rounds[cur.index] === r && !r.revealed) {
+        this.revealHitList();
+      }
+    }, windowMs);
+  }
+
+  /** Server-stamped buzz — earliest calibrated-latency-adjusted buzz wins the
+   *  answer window. Wrong answers lock the team out for a few seconds. */
+  hitlistBuzz(playerId: string, latencyMs?: number): StageState {
+    const hl = this.state.hitlist;
+    const r = hl?.rounds[hl.index];
+    if (!hl || !r || this.state.phase !== 'hitlist' || r.revealed || hl.finished) return this.snapshot();
+    if (r.kind !== 'buzzer' && r.kind !== 'intros') return this.snapshot();
+    if (r.buzzWinner) return this.snapshot(); // someone already holds the mic
+    const team = this.hitlistTeamOf(playerId);
+    if (!team) return this.snapshot();
+    const now = Date.now();
+    if ((r.lockouts[team.id] ?? 0) > now) return this.snapshot();
+    const at = buzzAt(now, latencyMs);
+    r.buzzes.push({ playerId, teamId: team.id, at });
+    // freeze the clip and hand this team the answer window
+    r.clipPlayedMs = (r.clipPausedAt == null
+      ? now - r.startedAt
+      : r.clipPlayedMs ?? now - r.startedAt);
+    r.clipPausedAt = now;
+    r.buzzWinner = team.id;
+    r.buzzEndsAt = now + HITLIST_ANSWER_WINDOW_MS;
+    r.endsAt = r.buzzEndsAt;
+    this.clearHitlistTimer();
+    this.hitlistTimer = setTimeout(() => {
+      this.hitlistTimer = null;
+      const cur = this.state.hitlist;
+      if (this.state.phase === 'hitlist' && cur === hl && cur.rounds[cur.index] === r && !r.revealed && r.buzzWinner === team.id) {
+        this.hitlistBuzzTimeout();
+      }
+    }, HITLIST_ANSWER_WINDOW_MS);
+    this.emit();
+    return this.snapshot();
+  }
+
+  /** Lobby team pick — phones choose a side before the VIP starts the game. */
+  hitlistTeamPick(playerId: string, teamId: string | null): StageState {
+    const lobby = this.state.minigameLobby;
+    if (this.state.phase !== 'minigame-lobby' || lobby?.kind !== 'hitlist') return this.snapshot();
+    lobby.hitlistPicks ??= {};
+    if (teamId) lobby.hitlistPicks[playerId] = String(teamId).slice(0, 24);
+    else delete lobby.hitlistPicks[playerId];
+    this.emit();
+    return this.snapshot();
+  }
+
+  /** Buzzed team's answer window ran out — hand the mic back (no lockout). */
+  private hitlistBuzzTimeout(): void {
+    const r = this.state.hitlist?.rounds[this.state.hitlist.index];
+    if (!r || !r.buzzWinner) return;
+    r.buzzWinner = null;
+    r.buzzEndsAt = null;
+    this.resumeHitlistClip();
+  }
+
+  private resumeHitlistClip(): void {
+    const hl = this.state.hitlist;
+    const r = hl?.rounds[hl.index];
+    if (!hl || !r || r.revealed) return;
+    const now = Date.now();
+    const played = (r.clipPlayedMs ?? 0);
+    const left = Math.max(1500, r.clipSecs * 1000 - played);
+    r.clipPausedAt = null;
+    r.endsAt = now + left;
+    this.clearHitlistTimer();
+    this.hitlistTimer = setTimeout(() => {
+      this.hitlistTimer = null;
+      const cur = this.state.hitlist;
+      if (this.state.phase === 'hitlist' && cur === hl && cur.rounds[cur.index] === r && !r.revealed) {
+        this.revealHitList();
+      }
+    }, left);
+    this.emit();
+  }
+
+  hitlistAnswer(playerId: string, songGuess: string, artistGuess: string): StageState {
+    const hl = this.state.hitlist;
+    const r = hl?.rounds[hl.index];
+    if (!hl || !r || this.state.phase !== 'hitlist' || r.revealed || hl.finished) return this.snapshot();
+    const team = this.hitlistTeamOf(playerId);
+    if (!team || r.answers[team.id]) return this.snapshot();
+    const isBuzz = r.kind === 'buzzer' || r.kind === 'intros';
+    if (isBuzz && r.buzzWinner !== team.id) return this.snapshot();
+    const sg = String(songGuess ?? '').trim().slice(0, 80);
+    const ag = String(artistGuess ?? '').trim().slice(0, 80);
+    if (!sg && !ag) return this.snapshot();
+    const now = Date.now();
+    const base = scoreAnswer(sg, ag, r.title, r.artist);
+    let points = base.points;
+    if (isBuzz) {
+      const elapsed = Math.max(0, (r.clipPausedAt ?? now) - r.startedAt);
+      points = Math.round(base.points * (buzzerPoints(elapsed, r.clipSecs * 1000) / 1200));
+    } else if (r.kind === 'chart') {
+      points = Math.round(base.points * (chartPoints(now - r.startedAt) / 800));
+    }
+    r.answers[team.id] = {
+      songGuess: sg || undefined, artistGuess: ag || undefined,
+      song: base.song, artist: base.artist, points, at: now,
+    };
+    team.score += points;
+
+    if (isBuzz) {
+      if (points > 0) {
+        this.revealHitList();
+      } else {
+        // wrong — lock the team out briefly and hand the clip back to everyone
+        r.lockouts[team.id] = now + HITLIST_WRONG_LOCKOUT_MS;
+        r.buzzWinner = null;
+        r.buzzEndsAt = null;
+        if (hl.teams.every(t => (r.lockouts[t.id] ?? 0) > now || t.id === team.id || !!r.answers[t.id])) {
+          this.revealHitList();
+        } else {
+          this.resumeHitlistClip();
+        }
+      }
+      return this.snapshot();
+    }
+
+    // all-play rounds: reveal once every team has answered or skipped
+    if (hl.teams.every(t => r.answers[t.id])) this.revealHitList();
+    else this.emit();
+    return this.snapshot();
+  }
+
+  /** Chart Rundown pass — one per team per game. */
+  hitlistSkip(playerId: string): StageState {
+    const hl = this.state.hitlist;
+    const r = hl?.rounds[hl.index];
+    if (!hl || !r || this.state.phase !== 'hitlist' || r.revealed || r.kind !== 'chart') return this.snapshot();
+    const team = this.hitlistTeamOf(playerId);
+    if (!team || team.skips <= 0 || r.answers[team.id]) return this.snapshot();
+    team.skips -= 1;
+    r.answers[team.id] = { skipped: true, song: false, artist: false, points: 0, at: Date.now() };
+    if (hl.teams.every(t => r.answers[t.id])) this.revealHitList();
+    else this.emit();
+    return this.snapshot();
+  }
+
+  revealHitList(): StageState {
+    const hl = this.state.hitlist;
+    const r = hl?.rounds[hl.index];
+    if (!hl || !r || r.revealed) return this.snapshot();
+    this.clearHitlistTimer();
+    r.revealed = true;
+    r.buzzWinner = null;
+    r.buzzEndsAt = null;
+    r.endsAt = Date.now();
+    this.emit();
+    // auto-advance a beat after the reveal
+    this.hitlistTimer = setTimeout(() => {
+      this.hitlistTimer = null;
+      const cur = this.state.hitlist;
+      if (this.state.phase === 'hitlist' && cur === hl && cur.rounds[cur.index] === r && r.revealed && !hl.finished) {
+        this.nextHitListRound();
+      }
+    }, 6000);
+    return this.snapshot();
+  }
+
+  nextHitListRound(): StageState {
+    const hl = this.state.hitlist;
+    if (!hl) return this.snapshot();
+    this.clearHitlistTimer();
+    if (hl.index + 1 >= hl.rounds.length) {
+      hl.finished = true;
+      this.emit();
+      return this.snapshot();
+    }
+    hl.index++;
+    this.beginHitlistRound();
+    return this.snapshot();
+  }
+
   endMiniGame(): StageState {
     this.clearCountdown();
     this.clearBattleTimers();
@@ -2114,7 +2385,9 @@ export class StageRoom {
       clearTimeout(this.triviaTimer);
       this.triviaTimer = null;
     }
+    this.clearHitlistTimer();
     this.state.trivia = null;
+    this.state.hitlist = null;
     this.state.activeMiniGame = null;
     this.state.phase = this.uqLiveDir?.state.active ? 'uqlive' : 'minigame-pick';
     this.emit();

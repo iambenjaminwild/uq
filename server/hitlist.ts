@@ -1,0 +1,200 @@
+/**
+ * The Hit List — team music-guessing party game played over a collection.
+ *
+ * Pure logic module: answer normalisation/matching, per-round scoring,
+ * buzzer fairness ordering, team helpers and round planning. The StageRoom
+ * holds a serializable StageHitListState and calls into here — nothing in
+ * this file touches sockets, files or the library.
+ */
+
+import { normText, normArtist, looseEq } from './collections.js';
+import { artistGuessMatches } from './stage/util.js';
+
+export type HitListRoundKind = 'five' | 'buzzer' | 'intros' | 'chart';
+
+export const HITLIST_MIN_SONGS = 12;
+/** Max calibrated-latency credit applied to a buzz (clamps cheating/bugs). */
+export const HITLIST_MAX_LATENCY_MS = 300;
+/** Lockout after a wrong buzz-in answer before the team may buzz again. */
+export const HITLIST_WRONG_LOCKOUT_MS = 5000;
+/** How long a buzzed-in team has to type before the buzz is forfeit. */
+export const HITLIST_ANSWER_WINDOW_MS = 10_000;
+/** Answer window for all-play rounds once the clip ends. */
+export const HITLIST_TYPE_WINDOW_MS = 15_000;
+
+// ---------- answer matching ----------
+
+/** Normalise a typed guess for title comparison: case, accents, punctuation,
+ *  leading "the", feat. credits and bracketed suffixes all collapse away. */
+export function normGuess(s: string): string {
+  return normText(s)
+    .replace(/\s*[([][^)\]]*[)\]]/g, ' ')
+    .replace(/\s+(?:feat\.?|ft\.?|featuring)\s+.+$/, ' ')
+    .replace(/[^a-z0-9 ]/g, '')
+    .replace(/^the\s+/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Does a typed guess match the song title? Accepts the full title or a
+ *  distinctive leading phrase (players type "bohemian" for Bohemian Rhapsody). */
+export function matchTitle(guess: string, title: string): boolean {
+  const g = normGuess(guess);
+  const want = normGuess(title);
+  if (!g || !want) return false;
+  if (g === want) return true;
+  // A ≥40% leading-substring guess counts ("bohemian rhaps" etc.) — but not a
+  // single generic word like "love" that hundreds of titles share. The reverse
+  // also counts: the player typed the title plus a suffix ("…- Remastered").
+  if (want.startsWith(g) && g.length >= Math.max(5, Math.floor(want.length * 0.4))) return true;
+  // Guessing the title plus a *qualifier* suffix also counts ("…- Remastered"),
+  // but a different full song ("Waterloo Sunset" for "Waterloo") must not.
+  if (g.startsWith(want) && want.length >= 4) {
+    const tail = g.slice(want.length).trim();
+    if (/^(?:remaster(?:ed)?|remix|version|edit|live|deluxe|mono|stereo|acoustic|instrumental|karaoke|single|radio|extended|vip|mix|mixdown|dub|\d{2,4})[\w\s()\-]*$/i.test(tail)) return true;
+  }
+  return looseEq(guess, title);
+}
+
+export function matchArtist(guess: string, artist: string): boolean {
+  return artistGuessMatches(guess, artist) || normGuess(guess) === normGuess(artist);
+}
+
+/** Typed song+artist scoring: song point + artist point + both bonus. */
+export function scoreAnswer(
+  songGuess: string, artistGuess: string, title: string, artist: string,
+): { song: boolean; artist: boolean; points: number } {
+  const songOk = matchTitle(songGuess, title);
+  const artistOk = matchArtist(artistGuess, artist);
+  return { song: songOk, artist: artistOk, points: (songOk ? 400 : 0) + (artistOk ? 300 : 0) + (songOk && artistOk ? 300 : 0) };
+}
+
+// ---------- buzzer fairness ----------
+
+export interface HitListBuzz { playerId: string; teamId: string; at: number }
+
+/** Earliest adjusted buzz wins. `at` should already be latency-adjusted
+ *  (server receipt − clamped calibrated offset) — see buzzAt(). */
+export function buzzWinner(buzzes: HitListBuzz[]): HitListBuzz | null {
+  let best: HitListBuzz | null = null;
+  for (const b of buzzes) if (!best || b.at < best.at) best = b;
+  return best;
+}
+
+export function buzzAt(serverNow: number, latencyMs: unknown): number {
+  const lat = typeof latencyMs === 'number' && Number.isFinite(latencyMs)
+    ? Math.max(0, Math.min(HITLIST_MAX_LATENCY_MS, latencyMs))
+    : 0;
+  return serverNow - lat;
+}
+
+// ---------- per-round scoring ----------
+
+/** Points for a buzzer/intros answer — decays with how long the clip ran
+ *  before the win. `elapsedMs` = clip time when the buzz landed. */
+export function buzzerPoints(elapsedMs: number, clipMs: number, max = 1200, floor = 400): number {
+  const frac = clipMs > 0 ? Math.max(0, Math.min(1, elapsedMs / clipMs)) : 0;
+  return Math.round(max - (max - floor) * frac);
+}
+
+/** Chart Rundown: points collapse after the 5s grace window. */
+export function chartPoints(elapsedMs: number): number {
+  const over = Math.max(0, elapsedMs - 5000);
+  return Math.max(100, Math.round(800 - over / 20)); // −50/s after grace
+}
+
+// ---------- teams ----------
+
+export interface HitListTeamSeed { id: string; name: string; color: string; playerIds: string[] }
+
+export const HITLIST_TEAM_COLORS = ['#ec4899', '#f59e0b', '#22d3ee', '#a3e635'];
+
+/** Fixed team shells players join in the lobby (2–4 teams by headcount). */
+export function makeTeamShells(count: number): HitListTeamSeed[] {
+  const NAMES = ['The Trebles', 'Golden Ears', 'Chart Toppers', 'One-Hit Wonders'];
+  const n = Math.max(2, Math.min(4, Math.round(count)));
+  return NAMES.slice(0, n).map((name, i) => ({
+    id: `team-${i + 1}`, name, color: HITLIST_TEAM_COLORS[i], playerIds: [],
+  }));
+}
+
+/** Solo mode — every playing seat is its own team. */
+export function soloTeams(players: { id: string; name: string; color?: string }[]): HitListTeamSeed[] {
+  return players.map((p, i) => ({
+    id: `solo-${p.id}`, name: p.name, color: p.color ?? HITLIST_TEAM_COLORS[i % 4], playerIds: [p.id],
+  }));
+}
+
+/** Pairs mode — pair players in join order (one phone = one pair). */
+export function pairTeams(players: { id: string; name: string; color?: string }[]): HitListTeamSeed[] {
+  const out: HitListTeamSeed[] = [];
+  for (let i = 0; i < players.length; i += 2) {
+    const chunk = players.slice(i, i + 2);
+    out.push({
+      id: `pair-${i / 2 + 1}`,
+      name: chunk.map(p => p.name).join(' & '),
+      color: HITLIST_TEAM_COLORS[(i / 2) % 4],
+      playerIds: chunk.map(p => p.id),
+    });
+  }
+  return out;
+}
+
+/** Build the team roster for a game: solo/pairs are automatic; 'teams' mode
+ *  uses lobby picks, balancing unpicked players onto the smallest side. */
+export function buildHitListTeams(
+  mode: 'solo' | 'pairs' | 'teams',
+  players: { id: string; name: string; color?: string }[],
+  picks: Record<string, string> = {},
+): HitListTeamSeed[] {
+  if (mode === 'solo') return soloTeams(players);
+  if (mode === 'pairs') return pairTeams(players);
+  // Without explicit picks, pair players up — 4 players should make 2v2, not 4 solo teams.
+  const shells = makeTeamShells(Math.min(4, Math.max(1, Math.ceil(players.length / 2))));
+  for (const p of players) {
+    const picked = shells.find(s => s.id === picks[p.id]);
+    const t = picked ?? shells.reduce((a, b) => (a.playerIds.length <= b.playerIds.length ? a : b));
+    t.playerIds.push(p.id);
+  }
+  return shells.filter(s => s.playerIds.length > 0);
+}
+
+// ---------- round planning ----------
+
+export interface HitListRoundPlan { kind: HitListRoundKind; songId: string }
+
+function shuffled<T>(arr: T[], rng: () => number): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/** Build the show order from a collection: 2× five-second, 2× buzzer,
+ *  1× intros, then a Chart Rundown block over whatever's left (≤10). */
+export function planRounds(songIds: string[], opts: { chart?: number } = {}, rng: () => number = Math.random): HitListRoundPlan[] {
+  const pool = shuffled([...new Set(songIds)], rng);
+  if (pool.length < HITLIST_MIN_SONGS) return [];
+  const plan: HitListRoundPlan[] = [];
+  const take = (kind: HitListRoundKind, n: number) => {
+    for (let i = 0; i < n && pool.length; i++) plan.push({ kind, songId: pool.shift()! });
+  };
+  take('five', 2);
+  take('buzzer', 2);
+  take('intros', 1);
+  take('chart', Math.min(opts.chart ?? 8, pool.length));
+  return plan;
+}
+
+/** Clip parameters per round kind — the TV reads these straight off the round. */
+export function clipSpec(kind: HitListRoundKind, lengthMs: number): { fromSec: number; secs: number } {
+  const len = lengthMs > 0 ? lengthMs / 1000 : 180;
+  switch (kind) {
+    case 'five':   return { fromSec: Math.min(50, len * 0.28), secs: 5 };
+    case 'buzzer': return { fromSec: Math.min(50, len * 0.28), secs: 18 };
+    case 'intros': return { fromSec: 0, secs: 15 };
+    case 'chart':  return { fromSec: Math.min(50, len * 0.28), secs: 8 };
+  }
+}

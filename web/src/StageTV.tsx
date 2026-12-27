@@ -207,6 +207,8 @@ const MG_GAMES: { kind: StageMiniGameKind; emoji: string; name: string; desc: st
     howto: ['Sing until Tony shouts PASS THE MIC!', 'Hand the mic over fast — hesitation costs points', '16-second turns keep everyone in the game'] },
   { kind: 'blind-bars', emoji: '🙈', name: 'Blind Bars', desc: 'Pitch bars fade out mid-song — keep singing from memory!', col: '#a855f7',
     howto: ['Pitch bars fade out mid-song — sing from memory', 'Hold the melody while the guide is gone', 'Bars return before the end — recover fast'] },
+  { kind: 'hitlist', emoji: '📻', name: 'The Hit List', desc: 'Team music-guessing over a collection — 5-second clips, buzzers, intros and a chart rundown!', col: '#eab308',
+    howto: ['Split into teams — every round draws from one collection', 'Buzz first to answer, but a wrong call locks you out', 'Song point + artist point + a both-bonus — the chart rundown crowns the winner'] },
 ];
 
 const INTRO_SOUNDS = [['bgm', 'Royalty-free music'], ['video', 'Video soundtrack'], ['library', 'Song from library'], ['muted', 'Tony only']] as const;
@@ -823,7 +825,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   useEffect(() => {
     const ducked = new Map<HTMLAudioElement, number>();
     return onTonySpeaking(speaking => {
-      const els = [modeselBgmRef.current, previewAudioRef.current, triviaAudioRef.current, introMusicRef.current, triviaBgmRef.current];
+      const els = [modeselBgmRef.current, previewAudioRef.current, triviaAudioRef.current, introMusicRef.current, triviaBgmRef.current, hitlistAudioRef.current];
       if (speaking) {
         for (const el of els) {
           if (el && !el.paused && !ducked.has(el)) { ducked.set(el, el.volume); el.volume = Math.min(el.volume, el.volume * 0.22); }
@@ -1036,6 +1038,56 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       }
     }
   }, [stage?.phase, stage?.trivia?.id, stage?.trivia?.index, stage?.trivia?.revealed, stage?.trivia?.finished]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The Hit List: clip driver — plays each round's slice, freezes while a team
+  // holds the buzzer, resumes after a wrong answer, stops on reveal.
+  const hitlistAudioRef = useRef<HTMLAudioElement | null>(null);
+  const hitlistPlayPosRef = useRef(0);
+  const lastHitlistKeyRef = useRef('');
+  useEffect(() => {
+    const hl = stage?.hitlist;
+    const r = hl?.rounds[hl.index];
+    if (stage?.phase !== 'hitlist' || !hl || !r || hl.finished || r.revealed) {
+      hitlistAudioRef.current?.pause();
+      lastHitlistKeyRef.current = '';
+      return;
+    }
+    const a = (hitlistAudioRef.current ??= new Audio());
+    const key = `${hl.id}:${hl.index}`;
+    if (r.buzzWinner) {
+      if (!a.paused) {
+        hitlistPlayPosRef.current = a.currentTime;
+        a.pause();
+      }
+      return;
+    }
+    if (lastHitlistKeyRef.current !== key) {
+      lastHitlistKeyRef.current = key;
+      hitlistPlayPosRef.current = r.clipFromSec;
+      a.pause();
+      a.src = r.kind === 'intros'
+        ? `/media/audio/${encodeURIComponent(r.songId)}/render?layer=instrumental`
+        : mediaUrl(r.songId, 'audio');
+      const end = r.clipFromSec + r.clipSecs;
+      a.ontimeupdate = () => { if (a.currentTime >= end) a.pause(); };
+      a.onended = null;
+      let sought = false;
+      const go = () => {
+        if (!sought && Number.isFinite(a.duration)) {
+          sought = true;
+          try { a.currentTime = Math.min(hitlistPlayPosRef.current, Math.max(0, a.duration - 1)); } catch { /* ignore */ }
+        }
+        void a.play().catch(() => {});
+      };
+      a.onloadedmetadata = go;
+      a.oncanplay = go;
+      a.load();
+      return;
+    }
+    // resume after a wrong/forfeited buzz
+    try { a.currentTime = hitlistPlayPosRef.current; } catch { /* ignore */ }
+    void a.play().catch(() => {});
+  }, [stage?.phase, stage?.hitlist]);
 
   // Party Awards Ceremony: fanfare + Tony Treble announcing each trophy
   useEffect(() => {
@@ -1575,7 +1627,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const micSingers = (stage?.players ?? []).filter(p => p.role !== 'audience' && p.micMode !== 'none').length;
   const soloLocked = (id: StageMode) => micSingers < 2 && (id === 'battle' || id === 'duel');
   const modeLocked = (id: StageMode) => phoneLocked(id) || soloLocked(id);
-  const mgPhoneLocked = (kind: StageMiniGameKind) => manualMode && !hasPhones && kind === 'trivia';
+  const mgPhoneLocked = (kind: StageMiniGameKind) => manualMode && !hasPhones && (kind === 'trivia' || kind === 'hitlist');
   // Feature flags — killed modes don't get a card (or a vote slot) at all
   const disabledModes = stage?.settings.disabledModes ?? [];
   const modeCards = MODE_CARDS.filter(m => !disabledModes.includes(m.id));
@@ -3501,7 +3553,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
           <div className="stage-mgpick-pop" onClick={e => e.stopPropagation()}>
             <div className="stage-mgpick-head">
               <div>
-                <div className="stage-eyebrow">PARTY MINI-GAMES · 5 MODES</div>
+                <div className="stage-eyebrow">PARTY MINI-GAMES · 6 MODES</div>
                 <h1 className="stage-modesel-title">Pick a Party Twist!</h1>
               </div>
               <div className="stage-mgpick-head-btns">
@@ -3975,6 +4027,175 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 </div>
               </div>
             )}
+          </main>
+        );
+      })()}
+
+      {/* THE HIT LIST — team music-guessing over a collection */}
+      {stage.phase === 'hitlist' && stage.hitlist && (() => {
+        const hl = stage.hitlist;
+        const r = hl.rounds[hl.index];
+        if (!r) return null;
+        const KIND_LABEL: Record<string, string> = {
+          five: '5-SECOND CHALLENGE', buzzer: 'BUZZER ROUND', intros: 'INTRO ROUND', chart: 'CHART RUNDOWN',
+        };
+        const isBuzz = r.kind === 'buzzer' || r.kind === 'intros';
+        const sorted = [...hl.teams].sort((a, b) => b.score - a.score);
+        const winTeam = r.buzzWinner ? hl.teams.find(t => t.id === r.buzzWinner) : null;
+        const msLeft = Math.max(0, (r.buzzEndsAt ?? r.endsAt ?? 0) - nowMs);
+
+        if (hl.finished) {
+          const champ = sorted[0];
+          return (
+            <main className="stage-results-wrap">
+              <div className="stage-eyebrow">THE HIT LIST · {hl.collectionName.toUpperCase()} · FINAL STANDINGS</div>
+              <h1 className="stage-results-title">
+                {champ ? `🏆 ${champ.name} WIN!` : 'That wraps The Hit List!'}
+              </h1>
+              <div className="stage-results-grid">
+                {sorted.map((t, idx) => (
+                  <div
+                    key={t.id}
+                    className={`stage-result-card${idx === 0 ? ' winner' : ''}`}
+                    style={{ '--pcol': t.color } as React.CSSProperties}
+                  >
+                    {idx === 0 && <div className="stage-winner-crown">👑 HIT LIST CHAMPIONS</div>}
+                    <div className="stage-result-head">
+                      <div>
+                        <h3>#{idx + 1} {t.name}</h3>
+                        <span className="stage-rating-tier">
+                          {t.playerIds.map(pid => stage.players.find(p => p.id === pid)?.name ?? pid).join(' · ')}
+                        </span>
+                      </div>
+                      <strong className="stage-result-total">{t.score.toLocaleString()}</strong>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="stage-results-actions">
+                <button type="button" className="stage-big-btn" onClick={() => void api.stageMiniGameEnd().then(() => api.stagePhase('minigame-pick'))}>
+                  <i className="bi bi-controller" /> Mini-Game Lobby
+                </button>
+                <button type="button" className="stage-hdr-btn lg" onClick={() => void api.stageMiniGameEnd()}>
+                  <i className="bi bi-music-note-list" /> Song Select
+                </button>
+              </div>
+            </main>
+          );
+        }
+
+        return (
+          <main className="stage-trivia-wrap stage-hl-wrap">
+            <div className="stage-trivia-brand">
+              <span className="stage-wordmark">U<em>Q</em> STAGE</span>
+            </div>
+            <div className="stage-trivia-kind">{KIND_LABEL[r.kind]} · {hl.collectionName.toUpperCase()}</div>
+
+            <header className="stage-trivia-head">
+              <div className="stage-eyebrow">ROUND {hl.index + 1} OF {hl.rounds.length}</div>
+              <h1 className="stage-trivia-prompt">
+                {r.revealed
+                  ? `${r.artist} — ${r.title}`
+                  : r.kind === 'five' ? 'What was that?! Type the song + artist!'
+                  : r.kind === 'intros' ? 'Name it from the intro alone!'
+                  : r.kind === 'chart' ? 'Chart Rundown — rapid fire! Type it!'
+                  : 'First to buzz names the tune!'}
+              </h1>
+            </header>
+
+            <div className="stage-trivia-stage">
+              <div className="stage-trivia-clue">
+                {r.revealed ? (
+                  <div className="stage-hl-reveal">
+                    {r.hasCover && (
+                      <img className="stage-hl-cover" src={mediaUrl(r.songId, 'cover', 240)} alt="" />
+                    )}
+                    <div className="stage-hl-answers">
+                      {hl.teams.map(t => {
+                        const a = r.answers[t.id];
+                        return (
+                          <div key={t.id} className="stage-hl-ans" style={{ '--tcol': t.color } as React.CSSProperties}>
+                            <strong>{t.name}</strong>
+                            <span>
+                              {a?.skipped ? '⏭ skipped'
+                                : !a ? '—'
+                                : <>{a.song ? '🎵' : ''}{a.artist ? ' 🎤' : ''} +{a.points.toLocaleString()}</>}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="stage-trivia-audio-viz" aria-hidden="true">
+                    <div className="stage-trivia-wave">
+                      {[14, 26, 38, 30, 44, 34, 22, 40, 28, 18].map((h, i) => (
+                        <span key={i} style={{ height: `${h * 1.9}px`, animationDelay: `${i * 0.07}s` }} />
+                      ))}
+                    </div>
+                    {winTeam ? (
+                      <div className="stage-hl-buzz-win" style={{ '--tcol': winTeam.color } as React.CSSProperties}>
+                        <i className="bi bi-megaphone-fill" /> {winTeam.name} buzzed in — {Math.ceil(msLeft / 1000)}s to answer!
+                      </div>
+                    ) : isBuzz ? (
+                      <div className="stage-trivia-clue-label">
+                        <i className="bi bi-bell-fill" /> BUZZ IN ON YOUR PHONE!
+                        {Object.keys(r.lockouts).length > 0 && (
+                          <span className="stage-hl-lockout-note">
+                            {Object.keys(r.lockouts).map(id => hl.teams.find(t => t.id === id)?.name).filter(Boolean).join(', ')} locked out
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="stage-trivia-clue-label">
+                        <i className="bi bi-music-note-beamed" /> {r.kind === 'five' ? 'That was 5 seconds… GO!' : 'GO! GO! GO!'}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* team scores strip */}
+            <div className="stage-hl-scores">
+              {sorted.map((t, i) => (
+                <div
+                  key={t.id}
+                  className={`stage-hl-score${r.buzzWinner === t.id ? ' live' : ''}`}
+                  style={{ '--tcol': t.color } as React.CSSProperties}
+                >
+                  <span className="stage-hl-score-rank">#{i + 1}</span>
+                  <strong>{t.name}</strong>
+                  <span className="stage-hl-score-pts">{t.score.toLocaleString()}</span>
+                  {r.kind === 'chart' && t.skips > 0 && <span className="stage-hl-skip-pill">⏭ skip left</span>}
+                </div>
+              ))}
+            </div>
+
+            <footer className="stage-trivia-foot">
+              <span className="stage-trivia-qcount">{hl.index + 1} of {hl.rounds.length} rounds</span>
+              <span className="stage-trivia-vdiv" />
+              {!r.revealed ? (
+                <>
+                  <button type="button" className="stage-trivia-ghost" onClick={() => void api.stageHitListReveal()}>
+                    <i className="bi bi-eye-fill" /> Reveal now · {Object.keys(r.answers).length}/{hl.teams.length} in
+                  </button>
+                  <div className={`stage-trivia-timer${msLeft <= 4000 ? ' urgent' : ''}`}>
+                    <span>{r.buzzWinner ? 'ANSWER IN' : 'TIME LEFT'}</span>
+                    <strong>00:{String(Math.ceil(msLeft / 1000)).padStart(2, '0')}</strong>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="stage-trivia-ghost" onClick={() => void api.stageMiniGameEnd()}>
+                    Exit Hit List
+                  </button>
+                  <button type="button" className="stage-trivia-next" onClick={() => void api.stageHitListNext()}>
+                    {hl.index + 1 >= hl.rounds.length ? 'Show Final Podium →' : 'Next Round →'}
+                  </button>
+                </>
+              )}
+            </footer>
           </main>
         );
       })()}
