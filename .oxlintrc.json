@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "react-hooks", "unicorn", "typescript", "oxc"],
+  "rules": {
+    "eslint/no-dupe-keys": "deny",
+    "eslint/no-dupe-else-if": "deny",
+    "eslint/no-duplicate-case": "deny",
+    "eslint/no-unreachable": "deny",
+    "eslint/no-self-assign": "deny",
+    "eslint/no-self-compare": "deny",
+    "eslint/no-compare-neg-zero": "deny",
+    "eslint/no-cond-assign": "deny",
+    "eslint/no-constant-condition": "deny",
+    "eslint/use-isnan": "deny",
+    "eslint/no-loss-of-precision": "deny",
+    "eslint/valid-typeof": "deny",
+    "eslint/for-direction": "deny",
+    "eslint/no-async-promise-executor": "deny",
+    "eslint/getter-return": "deny",
+    "eslint/constructor-super": "deny",
+    "eslint/no-this-before-super": "deny",
+    "eslint/no-obj-calls": "deny",
+    "eslint/no-sparse-arrays": "deny",
+    "eslint/no-unsafe-finally": "deny",
+    "eslint/no-unsafe-negation": "deny",
+    "eslint/no-unsafe-optional-chaining": "deny",
+    "eslint/no-misleading-character-class": "deny",
+    "react-hooks/rules-of-hooks": "deny",
+    "react/react-in-jsx-scope": "allow",
+    "react/jsx-max-depth": "allow",
+    "react/no-unknown-property": "warn"
+  }
+}
