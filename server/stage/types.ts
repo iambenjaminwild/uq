@@ -421,6 +421,10 @@ export interface StageState {
   intermission?: { endsAt: number } | null;
   /** VIP flagged the next sung song as the night's finale — its results sweep into the awards */
   lastSongTonight?: boolean;
+  /** Audience skip votes for the current song, keyed by voter (player) id */
+  skipVotes?: Record<string, true>;
+  /** Snapshot-computed: votes required to force a skip (majority of non-singers, min 2) */
+  skipVotesNeed?: number;
 }
 
 export interface SessionPlayerStats {
