@@ -35,7 +35,7 @@ import { AUDIO_LAYERS, KEY_SHIFT_RANGE, renderAudio, type AudioLayer } from './k
 import { zipBuild, unzipEntries, type ZipEntry } from './zip.js';
 import { sniffBytes } from './sniff.js';
 import { createJoinThrottle } from './joinThrottle.js';
-import { StageRoom, normArtist, type StageResultEntry } from './stage.js';
+import { StageRoom, normArtist, type StageResultEntry, type StageState } from './stage.js';
 import type { StageTournament } from './stage/types.js';
 import { SongHealth } from './health.js';
 import { UQ_LIVE_BUMPERS } from './uqlive.js';
@@ -6404,10 +6404,32 @@ app.get('/media/video/:id', mediaHandler('video'));
 
 // ---------- UQ Stage (Jackbox-style standalone karaoke engine) ----------
 let stageIo: Server | null = null;
+// ---------- Stage session persistence (host-restart grace) ----------
+// The room state is debounce-saved to disk while a party is live; if the host
+// process restarts within the TTL the party is restored instead of wiped, and
+// every returning phone re-claims its seat via the stage:hello it re-sends on
+// socket reconnect. Players that never come back are reaped after a grace
+// window so a dead party doesn't linger.
+const STAGE_SESSION_FILE = path.join(UQ_DATA_DIR, '.ultraqueue-stage-session.json');
+const STAGE_SESSION_TTL_MS = 30 * 60 * 1000;
+const STAGE_RESTORE_REAP_MS = 90 * 1000;
+let stageSessionTimer: NodeJS.Timeout | null = null;
+function persistStageSession(st: StageState) {
+  if (stageSessionTimer) clearTimeout(stageSessionTimer);
+  stageSessionTimer = setTimeout(() => {
+    stageSessionTimer = null;
+    try {
+      if (st.active) fs.writeFileSync(STAGE_SESSION_FILE, JSON.stringify({ savedAt: Date.now(), state: st }));
+      else fs.rmSync(STAGE_SESSION_FILE, { force: true });
+    } catch { /* non-fatal */ }
+  }, 1500);
+}
+
 const stageRoom = new StageRoom(st => {
   stageIo?.emit('stage:state', st);
   relayHost?.notifyState(st.active);
   persistTournament(st);
+  persistStageSession(st);
 }, {
   pickSongIds: (n: number) => pickStageRandomSongs(n).map(s => s.id),
   makeTrivia: (n: number) => buildTriviaQuestions(n),
@@ -6416,6 +6438,18 @@ const stageRoom = new StageRoom(st => {
     return q ? { prompt: q.prompt, options: q.options, correctIdx: q.correctIdx } : null;
   },
 });
+
+// Restore a live session saved just before shutdown — the party survives a
+// host restart/update instead of dumping every phone back at the join screen.
+let stageSessionRestored = false;
+try {
+  const raw = JSON.parse(fs.readFileSync(STAGE_SESSION_FILE, 'utf8'));
+  if (raw?.state?.active && Date.now() - (raw.savedAt ?? 0) < STAGE_SESSION_TTL_MS) {
+    stageRoom.restore(raw.state as StageState);
+    stageSessionRestored = true;
+  }
+} catch { /* absent/corrupt */ }
+
 const stageCareers = new StageCareerStore(path.join(UQ_DATA_DIR, '.ultraqueue-stage-careers.json'));
 
 // ---------- Tournament autosave / resume / history ----------
@@ -7681,7 +7715,7 @@ function releaseStageVoice(id: string) {
 const stagePlayerSockets = new Map<string, Set<string>>(); // playerId -> socketIds
 const stageReapTimers = new Map<string, NodeJS.Timeout>();
 const STAGE_REAP_IDLE = new Set(['menu', 'lobby', 'mode-select', 'intro']);
-function scheduleStageReap(playerId: string, attempt: number) {
+function scheduleStageReap(playerId: string, attempt: number, delayMs?: number) {
   const t = setTimeout(() => {
     stageReapTimers.delete(playerId);
     if (stagePlayerSockets.has(playerId)) return; // reconnected in the grace window
@@ -7691,8 +7725,14 @@ function scheduleStageReap(playerId: string, attempt: number) {
     } else if (attempt < 20) {
       scheduleStageReap(playerId, attempt + 1); // busy — re-check each minute
     }
-  }, attempt === 0 ? 25000 : 60000);
+  }, delayMs ?? (attempt === 0 ? 25000 : 60000));
   stageReapTimers.set(playerId, t);
+}
+
+// Restored seats never had a socket this process — give every player a longer
+// window to reconnect and re-claim their seat before reaping the no-shows.
+if (stageSessionRestored) {
+  for (const p of stageRoom.snapshot().players) scheduleStageReap(p.id, 1, STAGE_RESTORE_REAP_MS);
 }
 
 /** Registers every socket handler (Stage + party + mic) on one socket.

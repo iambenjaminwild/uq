@@ -1339,7 +1339,9 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
           onClick={() => setSeatSaved(false)}
           title="Your seat survived the reconnect — tap to dismiss"
         >
-          <i className="bi bi-check-circle-fill" /> Seat saved — you're still in.
+          <i className="bi bi-check-circle-fill" /> {stage?.hostRestartedAt
+            ? "The host restarted — your seat was saved."
+            : "Seat saved — you're still in."}
         </button>
       )}
 
