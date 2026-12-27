@@ -153,7 +153,7 @@ function decodePeaks(url: string, buckets = 4096): Promise<{ mid: Float32Array; 
 
 export function StudioPage({ songId, projectId, onClose }: { songId?: string; projectId?: string; onClose: () => void }) {
   const [song, setSong] = useState<Song | null>(null);
-  const [project, setProject] = useState<{ id: string; name: string; songId: string | null } | null>(null);
+  const [project, setProject] = useState<{ id: string; name: string; folder?: string; songId: string | null } | null>(null);
   const [effSongId, setEffSongId] = useState<string | undefined>(songId);
   const [chart, setChart] = useState<EditableSongChart | null>(null);
   const [err, setErr] = useState('');
@@ -271,7 +271,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       api.studioProject(projectId)
         .then(async ({ id, project: p }) => {
           if (!alive) return;
-          setProject({ id, name: p.name, songId: p.songId });
+          setProject({ id, name: p.name, folder: p.folder, songId: p.songId });
           setEffSongId(p.songId ?? undefined);
           setSong(null);
           setChart({
@@ -2316,10 +2316,17 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           <i className="bi bi-arrow-left" />
         </button>
         <div className="studio-title">
-          <strong>UQ Studio</strong>
+          <nav className="studio-crumbs" aria-label="Breadcrumb">
+            <button type="button" className="studio-crumb" onClick={onClose}>Studio</button>
+            <i className="bi bi-chevron-right" />
+            {project?.folder && <><span className="studio-crumb dim">{project.folder}</span><i className="bi bi-chevron-right" /></>}
+            <span className="studio-crumb current">
+              {song ? `${song.artist} — ${song.title}` : project ? project.name : 'Loading…'}
+            </span>
+            {project && <span className="studio-crumb-tag">{project.songId ? (dirty ? 'Edited draft' : 'Published') : 'Draft'}</span>}
+          </nav>
           <span className="muted small">
-            {song ? `${song.artist} — ${song.title}` : project ? project.name : 'Loading…'}
-            {bpm ? ` · ${bpm} bpm` : ''}{keyInfo ? ` · ${keyInfo.label}` : ''}
+            {bpm ? `${bpm} bpm` : ''}{keyInfo ? ` · ${keyInfo.label}` : ''}
           </span>
         </div>
         {notice && <span className="studio-notice">{notice}
