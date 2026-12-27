@@ -573,6 +573,16 @@ export class StageRoom {
     return this.snapshot();
   }
 
+  /** Rotate the room code without touching players/phase — used by the
+   *  join brute-force trip and host "new code" actions. */
+  rotateCode(): string {
+    let next = genRoomCode();
+    while (next === this.state.code) next = genRoomCode();
+    this.state.code = next;
+    this.emit();
+    return next;
+  }
+
   reset(keepPlayers = false): StageState {
     this.clearCountdown();
     this.clearBattleTimers();

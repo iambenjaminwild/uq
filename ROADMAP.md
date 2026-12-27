@@ -38,7 +38,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 
 ## UQ Play
 
-- [ ] **Room-code brute force.** Per-IP join throttling, lockout after misses, code rotation at a failed-attempt threshold.
+- [x] **Room-code brute force.** Per-IP join throttling, lockout after misses, code rotation at a failed-attempt threshold. **Shipped** — `server/joinThrottle.ts` sliding-window guard (8 misses/60s per IP → 429 + Retry-After; 40 misses/5min globally trips rotation on a 2min cooldown); wired into `POST /api/players` (joinCode gate) and `POST /api/stage/join` (wrong-code misses only); `stageRoom.rotateCode()` rotates the TV code without touching players/phase.
 - [ ] **Host reconnect grace.** Resumable host session token; DO stays alive through a grace window with "host is restarting" state on phones.
 - [ ] **Battery discipline.** Pause capture on `visibilitychange`, throttle backgrounded pitch frames, wake lock during singing. → *partially done (wake lock + mic keep-alive shipped)*
 - [ ] **Visual regression.** Wire the 390px phone screenshots into Playwright snapshots.
