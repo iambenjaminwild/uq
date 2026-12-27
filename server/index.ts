@@ -33,6 +33,7 @@ import { chartQuality } from './chartQuality.js';
 import { initLoudness, cachedLoudness, measureLoudness, storeLoudness } from './loudness.js';
 import { initFingerprint } from './fingerprint.js';
 import { AUDIO_LAYERS, KEY_SHIFT_RANGE, renderAudio, type AudioLayer } from './keyshift.js';
+import { requestStems, stemJobStatus, stemSet, stemsAvailable } from './stems.js';
 import { zipBuild, unzipEntries, type ZipEntry } from './zip.js';
 import { sniffBytes } from './sniff.js';
 import { createJoinThrottle } from './joinThrottle.js';
@@ -6395,10 +6396,39 @@ app.get('/media/audio/:id/render', async (req, res) => {
   const file = resolveMedia(config.songsDir, song, 'audio');
   if (!file) return res.status(404).json({ error: 'audio not found' });
   if (n === 0 && layer === 'mix') return streamFile(req, res, file);
-  const out = await renderAudio(UQ_DATA_DIR, song.id, file, { semitones: n, layer: layer as AudioLayer });
+  // Real ML stems beat the mid/side cut when this audio was separated —
+  // feed the stem wav through the same render pipeline (key shift still works).
+  let src = file, effLayer = layer;
+  if (layer !== 'mix') {
+    const stems = stemSet(UQ_DATA_DIR, song.id, file);
+    if (stems) { src = layer === 'vocals' ? stems.vocals : stems.instrumental; effLayer = 'mix'; }
+  }
+  const out = await renderAudio(UQ_DATA_DIR, song.id, src, { semitones: n, layer: effLayer as AudioLayer });
   if (!out) return res.status(503).json({ error: 'ffmpeg/ffprobe unavailable' });
   streamFile(req, res, out);
 });
+/** ML stem separation status for a song (demucs). */
+app.get('/api/studio/stems/:songId', async (req, res) => {
+  const song = library.song(String(req.params.songId));
+  if (!song) return res.status(404).json({ error: 'song not found' });
+  const file = resolveMedia(config.songsDir, song, 'audio');
+  res.json({
+    available: await stemsAvailable(),
+    ready: !!(file && stemSet(UQ_DATA_DIR, song.id, file)),
+    job: stemJobStatus(song.id),
+  });
+});
+
+/** Queue a demucs separation for a song's audio (host CPU — one at a time). */
+app.post('/api/studio/stems', requirePin, async (req, res) => {
+  const song = library.song(String(req.body?.songId ?? ''));
+  if (!song) return res.status(404).json({ error: 'song not found' });
+  if (!(await stemsAvailable())) return res.status(503).json({ error: 'demucs not installed on the host' });
+  const file = resolveMedia(config.songsDir, song, 'audio');
+  if (!file) return res.status(404).json({ error: 'audio not found' });
+  res.json({ ok: true, job: requestStems(UQ_DATA_DIR, song.id, file) });
+});
+
 app.get('/media/audio/:id', mediaHandler('audio'));
 app.get('/media/cover/:id', mediaHandler('cover'));
 app.get('/media/background/:id', mediaHandler('background'));

@@ -864,6 +864,11 @@ export const api = {
     req('DELETE', `/api/library/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`),
   lyricCheck: (data: { songId?: string | null; meta?: Record<string, string>; phrases: unknown[]; bpm: number; gapMs: number; durationS?: number }) =>
     req<{ source: string; reason?: string; findings: LyricFinding[] }>('POST', '/api/studio/lyric-check', data),
+  studioStems: (songId: string) =>
+    req<{ available: boolean; ready: boolean; job: { status: string; error?: string } | null }>(
+      'GET', `/api/studio/stems/${encodeURIComponent(songId)}`),
+  studioSeparateStems: (songId: string) =>
+    req<{ ok: boolean; job: { status: string } }>('POST', '/api/studio/stems', { songId }),
   party: () => req<PartyState>('GET', '/api/party'),
   setName: (voterId: string, name: string) => req('POST', '/api/party/name', { voterId, name }),
   vote: (voterId: string, name: string, songId: string) =>
