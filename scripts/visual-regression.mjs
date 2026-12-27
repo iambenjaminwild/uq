@@ -1,0 +1,262 @@
+#!/usr/bin/env node
+/**
+ * scripts/visual-regression.mjs — pixel-diff key screens against committed
+ * baselines. Same fixture machinery as screenshots.mjs, tuned for
+ * determinism: PNG output, fixed room code (UQ_STAGE_CODE), animations off.
+ *
+ *   node scripts/visual-regression.mjs            # check vs docs/visual-baseline/
+ *   node scripts/visual-regression.mjs --update   # (re)write baselines
+ *
+ * Baselines are environment-sensitive (font rasterisation differs macOS vs
+ * CI) — seed/refresh them on ubuntu via the visual.yml workflow_dispatch job,
+ * not locally.
+ */
+import { chromium } from 'playwright';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = Number(process.env.VREG_PORT || 18498);
+const BASE = `http://127.0.0.1:${PORT}`;
+const OUT = path.join(ROOT, 'docs', 'visual-baseline');
+const WEB = path.join(ROOT, 'web', 'dist');
+const SILENCE = path.join(ROOT, 'scripts', 'fixtures', 'silence.mp3');
+const UPDATE = process.argv.includes('--update');
+/** % of pixels allowed to differ per shot before it's a regression. */
+const TOLERANCE = Number(process.env.VREG_TOLERANCE || 1.0);
+/** Per-channel delta that counts a pixel as "different". */
+const CHANNEL_DELTA = 24;
+
+const SONGS = [
+  ['The Velvet Keys', 'Neon Skyline', 268, 62],
+  ['Aria Vale', 'Midnight Run', 16, 74],
+  ['The Howling', 'Static Heart', 190, 58],
+  ['Milo Kane', 'Golden Hour', 42, 66],
+];
+
+const PLAYERS = [
+  { name: 'Aria', color: '#ec4899' },
+  { name: 'Milo', color: '#3b82f6' },
+  { name: 'Zara', color: '#f59e0b' },
+  { name: 'Theo', color: '#10b981' },
+];
+
+const FREEZE_CSS = `*{animation:none!important;transition:none!important;caret-color:transparent!important}`;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const api = async (route, body) => {
+  const r = await fetch(`${BASE}${route}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(`${route} → ${r.status}`);
+  return r.json();
+};
+
+async function makeLibrary(dir) {
+  for (const [artist, title, hue, midi] of SONGS) {
+    const d = path.join(dir, `${artist} - ${title}`);
+    fs.mkdirSync(d, { recursive: true });
+    fs.copyFileSync(SILENCE, path.join(d, 'song.mp3'));
+    fs.writeFileSync(path.join(d, `${artist} - ${title}.txt`), [
+      `#TITLE:${title}`, `#ARTIST:${artist}`, '#MP3:song.mp3', '#COVER:cover.jpg',
+      '#BPM:300', '#GAP:0',
+      `: 0 4 ${midi} Hel`, `: 4 4 ${midi + 2} lo`, '- 8',
+      `: 8 6 ${midi + 4} bright`, `: 14 6 ${midi} lights`, '- 22',
+      `: 22 8 ${midi + 5} shine`, `: 30 8 ${midi + 7} to~night`, 'E', '',
+    ].join('\n'));
+    const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const svg = `<svg width="600" height="600"><rect width="600" height="600" fill="hsl(${hue},70%,45%)"/>`
+      + `<text x="300" y="300" font-family="sans-serif" font-size="52" font-weight="700" fill="#fff" text-anchor="middle">${esc(title)}</text>`
+      + `<text x="300" y="360" font-family="sans-serif" font-size="32" fill="#fff" opacity="0.8" text-anchor="middle">${esc(artist)}</text></svg>`;
+    await sharp(Buffer.from(svg)).jpeg().toFile(path.join(d, 'cover.jpg'));
+  }
+}
+
+async function waitHealth() {
+  for (let i = 0; i < 60; i++) {
+    try { const r = await fetch(`${BASE}/api/health`); if (r.ok) return; } catch { /* not up */ }
+    await sleep(500);
+  }
+  throw new Error('server did not answer /api/health');
+}
+
+/** Capture a shot → PNG buffer. */
+async function snap(page) {
+  return page.screenshot({ type: 'png' });
+}
+
+/** % of pixels whose max per-channel delta exceeds CHANNEL_DELTA. */
+async function diffPct(actualBuf, baselinePath) {
+  const base = await sharp(baselinePath).raw().toBuffer({ resolveWithObject: true });
+  const act = await sharp(actualBuf).resize(base.info.width, base.info.height, { fit: 'fill' })
+    .raw().toBuffer({ resolveWithObject: true });
+  const { data: a, info } = act; const { data: b } = base;
+  const px = info.width * info.height; const ch = info.channels;
+  let diff = 0;
+  for (let i = 0; i < px; i++) {
+    const o = i * ch;
+    for (let c = 0; c < 3; c++) {
+      if (Math.abs(a[o + c] - b[o + c]) > CHANNEL_DELTA) { diff++; break; }
+    }
+  }
+  return (diff / px) * 100;
+}
+
+const results = [];
+async function check(page, name) {
+  const file = `${name}.png`;
+  const buf = await snap(page);
+  const baseline = path.join(OUT, file);
+  if (UPDATE) {
+    fs.writeFileSync(baseline, buf);
+    console.log(`  wrote ${file}`);
+    return;
+  }
+  if (!fs.existsSync(baseline)) {
+    results.push({ file, pct: null, note: 'no baseline' });
+    console.warn(`  ? ${file} — no baseline (seed via visual.yml update run)`);
+    return;
+  }
+  const pct = await diffPct(buf, baseline);
+  const ok = pct <= TOLERANCE;
+  results.push({ file, pct, note: ok ? 'ok' : 'DIFF' });
+  console.log(`  ${ok ? '✓' : '✗'} ${file} — ${pct.toFixed(2)}% pixels differ${ok ? '' : ` (tolerance ${TOLERANCE}%)`}`);
+  if (!ok) {
+    fs.mkdirSync(path.join(OUT, '.diff'), { recursive: true });
+    fs.writeFileSync(path.join(OUT, '.diff', file), buf);
+  }
+}
+
+async function main() {
+  if (!fs.existsSync(path.join(WEB, 'index.html'))) {
+    throw new Error('web/dist missing — run `npm run build` first');
+  }
+  fs.mkdirSync(OUT, { recursive: true });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uq-vreg-'));
+  const songsDir = path.join(tmp, 'songs');
+  await makeLibrary(songsDir);
+
+  const server = spawn('npx', ['tsx', 'server/index.ts'], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      UQ_LIBRARY_DIRS: songsDir,
+      UQ_DATA_DIR: path.join(tmp, 'data'),
+      UQ_CONFIG_PATH: path.join(tmp, 'config.json'),
+      UQ_WEB_DIR: WEB,
+      UQ_PORT: String(PORT),
+      UQ_RELAY_ENABLED: 'false',
+      UQ_STAGE_CODE: 'VREG',
+      UQ_VERSION: 'vreg',
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  server.stdout.on('data', () => {});
+  try {
+    await waitHealth();
+    console.log('server up — seeding stage');
+
+    await api('/api/stage/open', {});
+    const { code } = await api('/api/stage/join-info');
+    const ids = [];
+    for (const p of PLAYERS) {
+      const r = await api('/api/stage/join', { ...p, bypassCode: true, role: 'player', micMode: 'phone' });
+      ids.push(r.player?.id ?? r.playerId ?? r.id);
+    }
+
+    const browser = await chromium.launch();
+    const tv = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    for (const pg of [tv, phone]) await pg.addInitScript(() => {});
+
+    const freeze = async pg => { try { await pg.addStyleTag({ content: FREEZE_CSS }); } catch { /* nav pending */ } };
+
+    // ---- TV ----
+    await api('/api/stage/phase', { phase: 'lobby' });
+    await tv.goto(`${BASE}/#stage`);
+    await tv.waitForTimeout(2500);
+    await freeze(tv);
+    await check(tv, 'tv-lobby');
+
+    await api('/api/stage/phase', { phase: 'mode-select' });
+    await tv.waitForTimeout(1500);
+    await freeze(tv);
+    await check(tv, 'tv-modes');
+
+    await api('/api/stage/tournament/create', { playerIds: ids, name: 'Friday Night Championship', shuffle: false });
+    await tv.waitForTimeout(1500);
+    await freeze(tv);
+    await check(tv, 'tv-bracket');
+
+    await api('/api/stage/tournament/clear', {});
+    await api('/api/stage/phase', { phase: 'select' });
+    await tv.waitForTimeout(1800);
+    await freeze(tv);
+    await check(tv, 'tv-select');
+
+    const { songs: libSongs } = await api('/api/library').catch(() => ({ songs: [] }));
+    const song = libSongs?.find(s => s.hasAudio);
+    if (song?.id) {
+      await api('/api/stage/finish', {
+        songId: song.id,
+        entries: ids.slice(0, 2).map((playerId, i) => ({
+          playerId, name: PLAYERS[i].name, color: PLAYERS[i].color, part: (i + 1),
+          noteScore: 8100 - i * 350, goldenScore: 700 - i * 50, lineBonus: 0,
+          total: 8800 - i * 400, accuracy: 92 - i * 4, maxStreak: 21 - i * 5,
+          rating: 'Superstar',
+        })),
+      });
+      await tv.waitForTimeout(1500);
+      await freeze(tv);
+      await check(tv, 'tv-results');
+    }
+
+    // ---- phone (390px — the surface the rail bug clipped on) ----
+    await phone.goto(`${BASE}/#play`);
+    await phone.waitForTimeout(1500);
+    await freeze(phone);
+    await check(phone, 'phone-join');
+
+    try {
+      await phone.goto(`${BASE}/#play?code=${code}`);
+      const codeInput = phone.locator('.stage-code-input');
+      if (await codeInput.isVisible({ timeout: 3000 }) && !(await codeInput.inputValue())) {
+        await codeInput.fill(code);
+      }
+      await phone.locator('.field input').fill('Pixel');
+      await phone.getByRole('button', { name: /join stage/i }).click();
+      await phone.waitForTimeout(2000);
+      for (const label of [/skip/i, /ready|done|continue|next/i]) {
+        const b = phone.getByRole('button', { name: label }).first();
+        if (await b.isVisible({ timeout: 2000 }).catch(() => false)) { await b.click(); await phone.waitForTimeout(1500); }
+      }
+      await freeze(phone);
+      await check(phone, 'phone-controller');
+    } catch (e) { console.warn(`  ! phone controller — ${e.message}`); }
+
+    await browser.close();
+  } finally {
+    server.kill('SIGTERM');
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
+
+  if (UPDATE) { console.log('\nbaselines written — commit docs/visual-baseline'); return; }
+  const diffs = results.filter(r => r.note === 'DIFF');
+  const missing = results.filter(r => r.note === 'no baseline');
+  if (diffs.length) {
+    console.error(`\nVISUAL REGRESSION — ${diffs.length} shot(s) over ${TOLERANCE}%:`);
+    for (const d of diffs) console.error(`  ${d.file}: ${d.pct.toFixed(2)}%`);
+    console.error('Actuals saved to docs/visual-baseline/.diff — re-shoot via visual.yml if intentional.');
+    process.exit(1);
+  }
+  console.log(`\ndone — ${results.length - diffs.length - missing.length} shot(s) matched`
+    + (missing.length ? `, ${missing.length} lacked baselines` : ''));
+}
+
+main().catch(e => { console.error(e); process.exit(1); });

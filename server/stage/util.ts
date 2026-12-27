@@ -163,6 +163,8 @@ export function missionText(kind: StageMissionKind, target: number, rival?: stri
 }
 
 export function genRoomCode(): string {
+  const fixed = (process.env.UQ_STAGE_CODE ?? '').trim().toUpperCase();
+  if (/^[A-Z0-9]{4}$/.test(fixed)) return fixed; // deterministic code for fixture/screenshot runs
   let out = '';
   for (let i = 0; i < 4; i++) {
     out += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];

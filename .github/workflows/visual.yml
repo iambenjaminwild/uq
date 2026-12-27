@@ -1,0 +1,69 @@
+name: Visual regression
+
+# Pixel-diffs the phone (390px) + TV screens against committed baselines.
+# Baselines are rendered fonts — they must come from THIS runner, not a dev
+# machine. Seed or refresh them via the workflow_dispatch job below; it
+# opens a PR with the new PNGs.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: node scripts/visual-regression.mjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: visual-diff
+          path: docs/visual-baseline/.diff
+          if-no-files-found: ignore
+
+  update:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: node scripts/visual-regression.mjs --update
+      - name: Open PR with regenerated baselines
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if git diff --quiet; then
+            echo "baselines already current — nothing to do"; exit 0
+          fi
+          BR="chore/visual-baseline"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BR"
+          git add docs/visual-baseline
+          git commit -m "Regenerate visual baselines"
+          git push -f origin "$BR"
+          if gh pr list --state open --head "$BR" --json number --jq length | grep -q '^[1-9]'; then
+            echo "baseline PR already open"; exit 0
+          fi
+          gh pr create --base main \
+            --title "Regenerate visual baselines" \
+            --body "Automated baseline refresh via \`scripts/visual-regression.mjs --update\` on the CI runner. Merge to re-arm the visual gate."
