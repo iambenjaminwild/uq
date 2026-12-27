@@ -411,9 +411,12 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const videoSrc = dropMedia?.kind === 'video' ? dropMedia.url
     : (song?.hasVideo && effSongId ? mediaUrl(effSongId, 'video') : undefined);
   const keyShift = cfg.keyShift ?? 0;
+  const layer = cfg.layer ?? 'mix';
   const audioSrc = dropMedia?.kind === 'audio' ? dropMedia.url
     : (song?.hasAudio && effSongId
-      ? (keyShift !== 0 ? `/media/audio/${encodeURIComponent(effSongId)}/shifted?semitones=${keyShift}` : mediaUrl(effSongId, 'audio'))
+      ? (keyShift !== 0 || layer !== 'mix'
+        ? `/media/audio/${encodeURIComponent(effSongId)}/render?semitones=${keyShift}&layer=${layer}`
+        : mediaUrl(effSongId, 'audio'))
       : undefined);
 
   const loadMediaFile = (file: File) => {
@@ -1312,8 +1315,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     ctx.fillRect(GUTTER_W, 0, w - GUTTER_W, wavH());
     const pk = peaksRef.current;
     if (pk) {
-      const midY = wavH() / 2;
-      const draw = (arr: Float32Array, color: string, scale: number) => {
+      const draw = (arr: Float32Array, color: string, scale: number, cy: number) => {
         ctx.strokeStyle = color;
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -1325,13 +1327,16 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           const i = Math.floor((t / pk.dur) * n);
           if (i < 0 || i >= n) continue;
           const a = arr[i] * scale;
-          ctx.moveTo(x, midY - a);
-          ctx.lineTo(x, midY + a);
+          ctx.moveTo(x, cy - a);
+          ctx.lineTo(x, cy + a);
         }
         ctx.stroke();
       };
-      draw(pk.side, pal.waveGhost, wavH() * 0.46);   // instrumental ghost
-      draw(pk.mid, pal.waveMain, wavH() * 0.46);    // vocal-ish centre
+      // Two layers, vertically offset: vocal-ish centre band on top,
+      // instrumental (stereo side) band below — matches the Audio tab's
+      // Layer picker's mid/side cut.
+      draw(pk.mid, pal.waveMain, wavH() * 0.22, wavH() * 0.27);
+      draw(pk.side, pal.waveGhost, wavH() * 0.22, wavH() * 0.73);
     } else {
       ctx.fillStyle = pal.waveMsg;
       ctx.font = '11px system-ui';
@@ -1846,9 +1851,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const audioBufRef = useRef<AudioBuffer | null>(null);
   const fitPitchSel = useCallback(async () => {
     if (!selRefs.length) return;
-    // Analyse the ORIGINAL audio — under key shift `audioSrc` is the transposed
-    // render, which would write shifted pitches into the chart.
-    const url = (keyShift !== 0 && effSongId && song?.hasAudio ? mediaUrl(effSongId, 'audio') : audioSrc) || videoSrc;
+    // Analyse the ORIGINAL audio — under key shift / layer cut `audioSrc` is a
+    // rendered variant, which would write shifted (or vocal-less) pitches into
+    // the chart.
+    const url = (effSongId && song?.hasAudio && audioSrc !== dropMedia?.url ? mediaUrl(effSongId, 'audio') : audioSrc) || videoSrc;
     if (!url) { setNotice('No audio to analyse — link an audio or video file first.'); return; }
     setSmartBusy('Detecting pitch…');
     try {
@@ -3256,7 +3262,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               }}
               nudgeSel={nudgeSel} shiftSel={shiftSel} doQuantize={doQuantize}
               doMerge={doMerge} doSplit={doSplit} doDelete={doDelete}
-              eq={cfg.eq} mixGain={cfg.mixGain} tempo={cfg.tempo} keyShift={keyShift}
+              eq={cfg.eq} mixGain={cfg.mixGain} tempo={cfg.tempo} keyShift={keyShift} layer={layer}
               onMixChange={patch => setCfgP(patch)}
               onFitPitch={() => void fitPitchSel()}
               onClose={() => setCfgP({ insp: false })} />
@@ -4533,7 +4539,7 @@ function StudioBin({ width, song, bpm, noteCount, dur, videoSrc, videoGapS, drop
 /** Right-side inspector — properties of the selected note(s), or a chart
  *  summary when nothing is selected. Field edits commit straight to the chart. */
 function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, gapMs, dur, keyInfo, lowConf,
-  hasAudio, hasVideo, eq, mixGain, tempo, keyShift, onMixChange, onFitPitch,
+  hasAudio, hasVideo, eq, mixGain, tempo, keyShift, layer, onMixChange, onFitPitch,
   onPatch, onPatchPhrase, nudgeSel, shiftSel, doQuantize, doMerge, doSplit, doDelete, onClose }: {
   width: number;
   /** docked-bottom mode — panel spans the work row, sized by height */
@@ -4547,8 +4553,8 @@ function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, ga
   nudgeSel: (ms: number) => void; shiftSel: (semis: number) => void;
   doQuantize: () => void; doMerge: () => void; doSplit: () => void; doDelete: () => void;
   eq?: { low: number; mid: number; high: number };
-  mixGain?: number; tempo?: number; keyShift?: number;
-  onMixChange: (patch: { eq?: { low: number; mid: number; high: number }; mixGain?: number; tempo?: number; keyShift?: number }) => void;
+  mixGain?: number; tempo?: number; keyShift?: number; layer?: 'mix' | 'instrumental' | 'vocals';
+  onMixChange: (patch: { eq?: { low: number; mid: number; high: number }; mixGain?: number; tempo?: number; keyShift?: number; layer?: 'mix' | 'instrumental' | 'vocals' }) => void;
   onFitPitch: () => void;
   onClose: () => void;
 }) {
@@ -4654,6 +4660,18 @@ function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, ga
           </div>
 
           <div className="studio-bin-sect">Monitor mix</div>
+          <div className="studio-insp-field">
+            <span>Layer</span>
+            <div className="studio-seg">
+              {([['mix', 'bi-vinyl', 'Mix'], ['instrumental', 'bi-music-note', 'Instr.'], ['vocals', 'bi-mic', 'Vocals']] as const).map(([id, icon, label]) => (
+                <button key={id} type="button" className={(layer ?? 'mix') === id ? 'on' : ''}
+                  onClick={() => onMixChange({ layer: id })}><i className={`bi ${icon}`} /> {label}</button>
+              ))}
+            </div>
+            {(layer ?? 'mix') !== 'mix' && (
+              <em className="muted small">Mid/side cut — approximate layer, not ML stems. Renders once, then cached.</em>
+            )}
+          </div>
           {([['low', 'Low · 200 Hz'], ['mid', 'Mid · 1 kHz'], ['high', 'High · 4 kHz']] as const).map(([band, label]) => (
             <label key={band} className="studio-insp-field">
               <span>{label} <b className="studio-mix-val">{((eq ?? {})[band] ?? 0) > 0 ? '+' : ''}{((eq ?? {})[band] ?? 0)} dB</b></span>
@@ -4682,9 +4700,9 @@ function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, ga
               {!hasAudio ? ' Needs a linked audio file.' : ''}
             </div>
           )}
-          {(eq?.low || eq?.mid || eq?.high || (mixGain != null && mixGain !== 1) || (tempo != null && tempo !== 1) || (keyShift ?? 0) !== 0) && (
+          {(eq?.low || eq?.mid || eq?.high || (mixGain != null && mixGain !== 1) || (tempo != null && tempo !== 1) || (keyShift ?? 0) !== 0 || (layer ?? 'mix') !== 'mix') && (
             <button type="button" className="studio-bin-mini"
-              onClick={() => onMixChange({ eq: { low: 0, mid: 0, high: 0 }, mixGain: 1, tempo: 1, keyShift: 0 })}>
+              onClick={() => onMixChange({ eq: { low: 0, mid: 0, high: 0 }, mixGain: 1, tempo: 1, keyShift: 0, layer: 'mix' })}>
               Reset mix
             </button>
           )}

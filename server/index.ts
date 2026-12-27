@@ -31,7 +31,7 @@ import { normalizeBpmPlan, rescaleBeats } from '../web/src/studioLogic.js';
 import { decodeUlt } from './encoding.js';
 import { chartQuality } from './chartQuality.js';
 import { initLoudness, cachedLoudness, measureLoudness, storeLoudness } from './loudness.js';
-import { KEY_SHIFT_RANGE, shiftedAudio } from './keyshift.js';
+import { AUDIO_LAYERS, KEY_SHIFT_RANGE, renderAudio, type AudioLayer } from './keyshift.js';
 import { zipBuild, unzipEntries, type ZipEntry } from './zip.js';
 import { sniffBytes } from './sniff.js';
 import { createJoinThrottle } from './joinThrottle.js';
@@ -6265,18 +6265,24 @@ async function coverThumb(songId: string, srcFile: string, w: number): Promise<s
   }
   return job!;
 }
-// Key-shifted audio for sing-along practice — ffmpeg renders a transposed mp3
-// (tempo preserved), cached under the data dir keyed by source size/mtime.
-app.get('/media/audio/:id/shifted', async (req, res) => {
+// Rendered audio variants — key shift (±6, tempo preserved) and/or mid/side
+// layer cut (instrumental/vocals) in one ffmpeg pass, cached under the data
+// dir keyed by source size/mtime. Distinct-layers playback rides this.
+app.get('/media/audio/:id/render', async (req, res) => {
   const song = library.song(req.params.id);
   if (!song) return res.status(404).json({ error: 'song not found' });
-  const n = parseInt(String(req.query.semitones ?? ''), 10);
-  if (!Number.isInteger(n) || n === 0 || Math.abs(n) > KEY_SHIFT_RANGE) {
-    return res.status(400).json({ error: `semitones must be a non-zero integer within ±${KEY_SHIFT_RANGE}` });
+  const n = parseInt(String(req.query.semitones ?? '0'), 10);
+  if (!Number.isInteger(n) || Math.abs(n) > KEY_SHIFT_RANGE) {
+    return res.status(400).json({ error: `semitones must be an integer within ±${KEY_SHIFT_RANGE}` });
+  }
+  const layer = String(req.query.layer ?? 'mix');
+  if (!AUDIO_LAYERS.includes(layer as AudioLayer)) {
+    return res.status(400).json({ error: `layer must be one of ${AUDIO_LAYERS.join(', ')}` });
   }
   const file = resolveMedia(config.songsDir, song, 'audio');
   if (!file) return res.status(404).json({ error: 'audio not found' });
-  const out = await shiftedAudio(UQ_DATA_DIR, song.id, file, n);
+  if (n === 0 && layer === 'mix') return streamFile(req, res, file);
+  const out = await renderAudio(UQ_DATA_DIR, song.id, file, { semitones: n, layer: layer as AudioLayer });
   if (!out) return res.status(503).json({ error: 'ffmpeg/ffprobe unavailable' });
   streamFile(req, res, out);
 });
