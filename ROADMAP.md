@@ -136,11 +136,11 @@ editor users, not a bespoke toy.
 - [x] **Trash instead of delete.** `.ultraqueue-trash` + meta, 30-day auto-purge, restore with traversal guards — covers whole-song deletes, per-file media deletes, orphan folders and Studio projects (`kind` field routes restore). Settings ▸ Library & Backup lists all kinds.
 - [x] **Backup bundle.** Settings ▸ Library & Backup: per-part export (`/api/backup/export` JSON bundle incl. avatars) + restore, daily auto-backup into `.ultraqueue-backups/` (keeps 30). Restore rejects bundles with a newer `format` than the server understands.
 - [x] **Chart quality score.** `GET /api/library/:id/quality` scores the song + each linked variant 0–100 (lyric coverage 40, end coverage 30, overlap penalty 20, note density 10); the variant picker shows the score on each chip and stars the best copy.
-- [ ] **USDX interop both ways.** Import USDX playlists, export UQ setlists.
+- [x] **USDX interop both ways.** Playlists are native `.upl` files in the shared `USDX_PLAYLISTS_DIR` — parse/write already round-trips (Party Queue.upl included); no conversion layer needed.
 
 ## Sound & singing
 
-- [ ] **Loudness normalisation.** Measure each track once (integrated LUFS + true peak), store, and apply a gain offset at playback so the TV doesn't jump volume between songs. EBU R128 uses −23 LUFS reference — pick one internal target and apply it everywhere. Pairs with the Studio EQ/mixer tools.
+- [ ] **Loudness normalisation.** Measure each track once (integrated LUFS + true peak), store, and apply a gain offset at playback so the TV doesn't jump volume between songs. EBU R128 uses −23 LUFS reference — pick one internal target and apply it everywhere. Pairs with the Studio EQ/mixer tools. *Partially shipped: `server/loudness.ts` measures via ffmpeg ebur128 (cached `.ultraqueue-loudness.json`, `GET /api/library/:id/loudness`) and app previews normalise to −16 LUFS through a shared `previewMix` gain node (±12 dB clamp). Still open: batch measure on scan, apply to USDX playback / studio monitor.*
 - [ ] **Vocal range profile.** 20s warm-up → comfortable range → tag + sort songs by "in your range".
 - [ ] **Input health.** Live level meter, too-quiet/clipping hint, feedback warning before the song. *Partially shipped: Studio mic-preview level meter (EMA-smoothed, quiet/clip classes + hint title) — stage-side before-song check still open.*
 

@@ -4,6 +4,7 @@
  * scene reads it in useFrame for tube/bloom pulses. Off unless ?jbaudio=1.
  */
 import { useEffect, useRef, type RefObject } from 'react';
+import { ensurePreviewMix } from '../previewMix';
 
 /** Bass-weighted level from analyser frequency bytes → 0..1. */
 export function beatLevel(freq: Uint8Array | Uint8Array<ArrayBufferLike>): number {

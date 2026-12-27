@@ -30,6 +30,7 @@ import { autoFixPhrases, autoFixSummary, censorPhrases } from '../web/src/chartU
 import { normalizeBpmPlan, rescaleBeats } from '../web/src/studioLogic.js';
 import { decodeUlt } from './encoding.js';
 import { chartQuality } from './chartQuality.js';
+import { initLoudness, cachedLoudness, measureLoudness, storeLoudness } from './loudness.js';
 import { zipBuild, unzipEntries, type ZipEntry } from './zip.js';
 import { StageRoom, normArtist, type StageResultEntry } from './stage.js';
 import type { StageTournament } from './stage/types.js';
@@ -116,6 +117,7 @@ const isLoopback = (req: express.Request) =>
 // so neither our scanner nor USDX's sees them.
 const UQ_DATA_DIR = resolveDataDir(process.env.UQ_DATA_DIR, config.songsDir);
 const settingsPath = path.join(UQ_DATA_DIR, '.ultraqueue.json');
+initLoudness(UQ_DATA_DIR);
 // Built frontend dir — UQ_WEB_DIR override (desktop bundles it in resources)
 const distDir = resolveWebDir(process.env.UQ_WEB_DIR, ROOT);
 setTxtBackupDir(path.join(UQ_DATA_DIR, '.ultraqueue-txt-backups'));
@@ -2449,6 +2451,21 @@ app.get('/api/library/:id/quality', (req, res) => {
     } catch { return null; }
   }).filter(Boolean);
   res.json({ charts });
+});
+
+/** Integrated loudness (LUFS + true peak) — measured once via ffmpeg, cached. */
+app.get('/api/library/:id/loudness', async (req, res) => {
+  const s = library.song(String(req.params.id));
+  if (!s) return res.status(404).json({ error: 'not found' });
+  const hit = cachedLoudness(s.id);
+  if (hit) return res.json({ ...hit, songId: s.id });
+  const ultPath = songUltPath(s.id);
+  const audioPath = ultPath && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
+  if (!audioPath || !fs.existsSync(audioPath)) return res.json({ songId: s.id, lufs: null, peakDb: null });
+  const l = await measureLoudness(audioPath);
+  if (!l) return res.json({ songId: s.id, lufs: null, peakDb: null });
+  storeLoudness(s.id, l);
+  res.json({ ...l, songId: s.id });
 });
 
 app.get('/api/backup/parts', (_req, res) => {
