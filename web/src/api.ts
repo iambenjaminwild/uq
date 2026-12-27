@@ -42,6 +42,9 @@ export interface Song {
   hasBackground: boolean;
   hasVideo?: boolean;
   modified: number;
+  /** lowest / highest chart pitch (USDX semitone units, midi − 48) */
+  pitchLo?: number | null;
+  pitchHi?: number | null;
   difficulty: number | null;
   duet?: boolean;
   variantIds?: string[];
