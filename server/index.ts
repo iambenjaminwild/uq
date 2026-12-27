@@ -31,6 +31,7 @@ import { normalizeBpmPlan, rescaleBeats } from '../web/src/studioLogic.js';
 import { decodeUlt } from './encoding.js';
 import { chartQuality } from './chartQuality.js';
 import { initLoudness, cachedLoudness, measureLoudness, storeLoudness } from './loudness.js';
+import { KEY_SHIFT_RANGE, shiftedAudio } from './keyshift.js';
 import { zipBuild, unzipEntries, type ZipEntry } from './zip.js';
 import { sniffBytes } from './sniff.js';
 import { createJoinThrottle } from './joinThrottle.js';
@@ -6264,6 +6265,21 @@ async function coverThumb(songId: string, srcFile: string, w: number): Promise<s
   }
   return job!;
 }
+// Key-shifted audio for sing-along practice — ffmpeg renders a transposed mp3
+// (tempo preserved), cached under the data dir keyed by source size/mtime.
+app.get('/media/audio/:id/shifted', async (req, res) => {
+  const song = library.song(req.params.id);
+  if (!song) return res.status(404).json({ error: 'song not found' });
+  const n = parseInt(String(req.query.semitones ?? ''), 10);
+  if (!Number.isInteger(n) || n === 0 || Math.abs(n) > KEY_SHIFT_RANGE) {
+    return res.status(400).json({ error: `semitones must be a non-zero integer within ±${KEY_SHIFT_RANGE}` });
+  }
+  const file = resolveMedia(config.songsDir, song, 'audio');
+  if (!file) return res.status(404).json({ error: 'audio not found' });
+  const out = await shiftedAudio(UQ_DATA_DIR, song.id, file, n);
+  if (!out) return res.status(503).json({ error: 'ffmpeg/ffprobe unavailable' });
+  streamFile(req, res, out);
+});
 app.get('/media/audio/:id', mediaHandler('audio'));
 app.get('/media/cover/:id', mediaHandler('cover'));
 app.get('/media/background/:id', mediaHandler('background'));
