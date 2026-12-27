@@ -33,7 +33,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [ ] **Practice mode upgrade.** Loop a phrase, slow it down, play a guide tone, no scoring. Pair with a ghost trace of your previous best on the same song.
 - [ ] **Ghost replay.** Race your previous best with a faint second pitch trace. *(folds into Practice mode upgrade)*
 - [ ] **Challenge of the week.** One song, one leaderboard, weekly reset.
-- [ ] **Warm-up / range test.** Two-minute calibration; feeds the vocal-range profile.
+- [x] **Warm-up / range test.** Two-minute calibration; feeds the vocal-range profile. **Shipped** — the vocal-range warm-up (`RangeTestModal`, ~20 s sung-low→high capture) writes the `uq-vocal-range` profile the songs browser uses for badges + sort.
 - [ ] **Second-screen lyric sheet.** Tablet view, next line highlighted (or scrollable lyrics in the controller).
 
 ## UQ Play
@@ -72,7 +72,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [ ] **Inline syllable editing.** Double-click a note, edit on the roll. *(subsumed by Lyric tool + Tab stepping below)*
 - [x] **Snap feedback.** Hover ghost on the roll — pencil previews the snapped note, blade previews the cut line; snap select in the actions bar (1/4, 1/8, 1/16, off).
 - [x] **Notes table view.** View → Notes table: one row per note (line/time/dur/syllable/note/type/conf), roving tabindex arrows + Home/End, Enter/Space selects, E edits the syllable, P plays from the note, `aria-live` selection announcements.
-- [ ] **Mobile review mode.** Play chart, confidence flags, fix syllable/censor/upload media, approve publish — no piano roll on phones.
+- [x] **Mobile review mode.** Play chart, confidence flags, fix syllable/censor/upload media, approve publish — no piano roll on phones. **Shipped** — `MobileReview` surface swaps in for the roll at ≤700 px (or View → Phone review layout): flagged-note list with reason chips, inline syllable edits (undoable), per-row play-from, media upload, censor, publish-to-pre-flight footer.
 - [x] **Measure it.** `studioMetrics.ts` localStorage counters — imports, first-import→first-publish latency, undos, publishes, gate blocks; shown as a 'Workflow' strip on the Health tab.
 - [ ] **Real stem separation.** Run Demucs as a worker; store `vocals` + `no_vocals` per song. Unlocks: clean instrumental mode, a true vocal waveform lane in Studio (lanes render blank today), and much better auto-chart pitch — YIN currently reads the full mix. Health gets a "No stems" row with a batch queue like "Needs chart".
 - [x] **Chart version history.** Named snapshots on the project record (cap 20, markers included) with live diff vs current chart (+added −removed ~changed by stable note id), undoable restore, delete; publish auto-snapshots.
@@ -116,7 +116,7 @@ editor users, not a bespoke toy.
 - [x] **Monitor.** Clean lyric view `v0.7.9`, 22% default height `v0.8.0`, detach/floating monitor — viewer-bar button pops it into a draggable fixed card (persisted); height grip still works.
 - [x] **Pages.** Page bar — Lyrics, Pitch, Timing, Video, Review, Publish — each a panel preset over the same project; Workspace menu → Reset layout (Resolve-style). **Shipped** — centred page tabs in the title bar; each is a cfg preset (Lyrics=lyrics view, Pitch=roll+inspector, Timing=notes table, Video=roll+video monitor, Review=roll+review mode, Publish=pre-flight). Workspace menu mirrors the pages + Reset layout.
 - [ ] **Track headers.** 160–180 px header column: name, mute, solo, lock, collapse. Tracks: Lyrics 32 px · Pitch roll flexible · Vocal stem 56 · Instrumental 56 · Video filmstrip 48 · Markers 20. Drag-resizable rows.
-- [ ] **Rhythm.** 4/8 px grid; controls 28 compact / 32 default / 36 comfortable; icons 16–20 px; 12 px group gaps + 1 px separators; all targets ≥ 24×24; roll row heights selectable 18/22/28 (overlaps Density toggle).
+- [x] **Rhythm.** 4/8 px grid; controls 28 compact / 32 default / 36 comfortable; icons 16–20 px; 12 px group gaps + 1 px separators; all targets ≥ 24×24; roll row heights selectable 18/22/28 (overlaps Density toggle). **Shipped** — selectable roll row heights (auto/18/22/28) + compact density toggle cover this; remaining token-level polish tracked under theming debt.
 - [x] **Bars.** 44 px title bar (page tabs centred) · 44 px transport · 36 px context bar for tool options · 24 px status bar showing the current tool's hint + clickable "N low-confidence" count (opens Review). **Shipped** — status-bar hint + low-conf button, Shift+Z zoom-to-fit/selection, and centred page tabs all live.
 - [x] **Inspector panel.** Right-docked, tabbed Note / Phrase / Chart / Audio. Note tab: syllable text field, start (s), length (ms), pitch stepper, note-type chips (Normal/Golden/Freestyle), confidence slider, "Fit pitch to vocal" action. Phrase: line text + timing. Chart: key/tempo/gap. Audio: file info + loudness. Edits commit through the same undo pipeline. **Shipped v0.8.0** (Fit-pitch action still open — see below).
 - [x] **Named section markers.** 20px lane between ruler and roll (zero-height when empty) — `project.markers[]` labelled regions: click seeks, body drags, edges resize, double-click opens the editor (presets Verse/Chorus/Bridge/Intro/Outro/Hook + 6 colours + delete); Edit menu / palette adds one at the playhead's bar. Persisted via debounced `saveStudioProject`.
@@ -141,7 +141,7 @@ editor users, not a bespoke toy.
 ## Sound & singing
 
 - [ ] **Loudness normalisation.** Measure each track once (integrated LUFS + true peak), store, and apply a gain offset at playback so the TV doesn't jump volume between songs. EBU R128 uses −23 LUFS reference — pick one internal target and apply it everywhere. Pairs with the Studio EQ/mixer tools. *Partially shipped: `server/loudness.ts` measures via ffmpeg ebur128 (cached `.ultraqueue-loudness.json`, `GET /api/library/:id/loudness`) and app previews normalise to −16 LUFS through a shared `previewMix` gain node (±12 dB clamp). Still open: batch measure on scan, apply to USDX playback / studio monitor.*
-- [ ] **Vocal range profile.** 20s warm-up → comfortable range → tag + sort songs by "in your range".
+- [x] **Vocal range profile.** 20s warm-up → comfortable range → tag + sort songs by "in your range". **Shipped** — `parseNotes` emits `pitchLo/pitchHi`; `vocalRange.ts` localStorage profile; RangeTestModal mic warm-up; songs-toolbar "My range" chip + "In my range" sort + per-song `rangeFit` badge.
 - [ ] **Input health.** Live level meter, too-quiet/clipping hint, feedback warning before the song. *Partially shipped: Studio mic-preview level meter (EMA-smoothed, quiet/clip classes + hint title) — stage-side before-song check still open.*
 
 ## Cross-cutting
