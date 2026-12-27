@@ -92,7 +92,7 @@ export function loadStudioCfg(): StudioCfg {
       rowH: raw.rowH === 18 || raw.rowH === 22 || raw.rowH === 28 ? raw.rowH : 0,
       keys: raw.keys === true,
       keymap: raw.keymap === 'resolve' || raw.keymap === 'bandlab' ? raw.keymap : 'uq',
-      toolrail: raw.toolrail === true,
+      toolrail: raw.toolrail !== false, // on by default — tools auto-show on the side
       fold: raw.fold === true,
       scale: raw.scale === true,
       density: raw.density === 'compact' ? 'compact' : 'comfortable',
@@ -104,7 +104,7 @@ export function loadStudioCfg(): StudioCfg {
       tempo: Number.isFinite(raw.tempo) ? Math.max(0.8, Math.min(1.1, Number(raw.tempo))) : undefined,
     };
   } catch {
-    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true, rowH: 0, keys: false, keymap: 'uq', toolrail: false, fold: false, scale: false, density: 'comfortable', previewFloat: false };
+    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true, rowH: 0, keys: false, keymap: 'uq', toolrail: true, fold: false, scale: false, density: 'comfortable', previewFloat: false };
   }
 }
 
