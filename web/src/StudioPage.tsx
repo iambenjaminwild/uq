@@ -907,6 +907,32 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     void openPreflight(effSongId);
   };
 
+  /** Page presets — Resolve-style pages: each is a panel preset over the
+   *  same project, not a separate document. Publish is an action tab. */
+  const applyPage = (id: 'lyrics' | 'pitch' | 'timing' | 'video' | 'review' | 'publish') => {
+    if (id === 'publish') { void publish(); return; }
+    if (reviewIdx != null) setReviewIdx(null);
+    switch (id) {
+      case 'lyrics': setCfgP({ view: 'lyrics', insp: false, bin: false, preview: 'off' }); break;
+      case 'pitch': setCfgP({ view: 'roll', insp: true, bin: false, preview: 'off' }); break;
+      case 'timing': setCfgP({ view: 'table', insp: false, bin: false, preview: 'off' }); break;
+      case 'video': setCfgP({ view: 'roll', preview: 'video', bin: false, insp: false }); break;
+      case 'review': setCfgP({ view: 'roll', insp: false, bin: false }); reviewStep(1); break;
+    }
+  };
+  const activePage = reviewIdx != null ? 'review'
+    : cfg.view === 'lyrics' ? 'lyrics'
+    : cfg.view === 'table' ? 'timing'
+    : cfg.preview === 'video' ? 'video'
+    : 'pitch';
+  const resetLayout = () => {
+    if (reviewIdx != null) setReviewIdx(null);
+    setCfgP({ view: 'roll', bin: false, insp: false, preview: 'off', focus: false,
+      inspDock: 'right', density: 'comfortable', rowH: 0, keys: false,
+      toolrail: false, fold: false, previewFloat: false });
+    setNotice('Layout reset');
+  };
+
   /** Pre-flight panel — summarise the chart + target before the irreversible
    *  "replace this song's chart" write. */
   const openPreflight = async (targetId: string) => {
@@ -2461,6 +2487,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             {bpm ? `${bpm} bpm` : ''}{keyInfo ? ` · ${keyInfo.label}` : ''}
           </span>
         </div>
+        <nav className="studio-pages" aria-label="Pages">
+          {([['lyrics', 'Lyrics'], ['pitch', 'Pitch'], ['timing', 'Timing'], ['video', 'Video'], ['review', 'Review'], ['publish', 'Publish']] as const).map(([id, label]) => (
+            <button key={id} type="button"
+              className={`studio-page-tab ${activePage === id ? 'on' : ''}`}
+              disabled={id === 'review' && !reviewQueue.length && reviewIdx == null}
+              onClick={() => applyPage(id)}>{label}</button>
+          ))}
+        </nav>
         {notice && <span className="studio-notice">{notice}
           {noticeUndo && <button type="button" className="studio-notice-undo" disabled={!past.length} onClick={undo}>Undo</button>}
         </span>}
@@ -2589,6 +2623,16 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Command palette', icon: 'bi-terminal', hint: 'Ctrl+K', onClick: () => setPaletteOpen(true) },
           { label: 'Keyboard shortcuts', icon: 'bi-keyboard', hint: '?', onClick: () => setKeysOpen(true) },
           { label: 'Studio settings…', icon: 'bi-gear', onClick: () => setSettingsOpen(true) },
+        ]} />
+        <StudioMenu name="Workspace" open={openMenu === 'ws'} onOpen={() => setOpenMenu('ws')} onClose={() => setOpenMenu(null)} items={[
+          { label: 'Page: Lyrics', icon: 'bi-card-text', checked: activePage === 'lyrics', onClick: () => applyPage('lyrics') },
+          { label: 'Page: Pitch', icon: 'bi-music-note-list', checked: activePage === 'pitch', onClick: () => applyPage('pitch') },
+          { label: 'Page: Timing', icon: 'bi-table', checked: activePage === 'timing', onClick: () => applyPage('timing') },
+          { label: 'Page: Video', icon: 'bi-film', checked: activePage === 'video', onClick: () => applyPage('video') },
+          { label: 'Page: Review', icon: 'bi-check2-square', checked: activePage === 'review', disabled: !reviewQueue.length && reviewIdx == null, onClick: () => applyPage('review') },
+          { label: 'Page: Publish', icon: 'bi-cloud-arrow-up', onClick: () => applyPage('publish') },
+          { sep: true },
+          { label: 'Reset layout', icon: 'bi-arrow-counterclockwise', onClick: resetLayout },
         ]} />
         <StudioMenu name="Playback" open={openMenu === 'play'} onOpen={() => setOpenMenu('play')} onClose={() => setOpenMenu(null)} items={[
           { label: playing ? 'Pause' : 'Play', icon: playing ? 'bi-pause-fill' : 'bi-play-fill', hint: 'Space', disabled: !song?.hasAudio, onClick: togglePlay },
