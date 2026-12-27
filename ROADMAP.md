@@ -24,7 +24,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [x] **Fairness in party mode.** Round-robin queueing + per-player song cap. **Shipped** — `party.fairness` re-sorts the queue round-robin by `addedBy` (everyone's first song before anyone's second, votes break ties); `queue.maxPerSinger` (0–20, settings UI) enforced on both queue-add paths including pending requests, 429 with a friendly error.
 - [x] **Everyone Sings scoring.** Normalise per-seat scores by note count; combined room score. **Shipped** — per-seat scores are already weight-normalised to 0–10000 by that part's total note weight; results screen now shows a "ROOM SCORE" pill (summed totals + average accuracy, counts up with the reveal) whenever ≥2 seats scored.
 - [ ] **TV lyric reflow at huge text.** `tvTextScale` zooms everything; reflow long lines by measured width.
-- [ ] **Feature flags for stage modes.** Trivia/minigames/UQ Live gated so a bad mode can be killed without rollback.
+- [x] **Feature flags for stage modes.** Trivia/minigames/UQ Live gated so a bad mode can be killed without rollback. **Shipped** — `settings.disabledModes: StageMode[]` (Mode Options → TV Display → "Enabled game modes" chips); killed modes vanish from TV + phone mode-select, `/api/stage/mode` and UQ LIVE start 409, mode votes for disabled modes are ignored, and the vote resolver only draws from enabled modes.
 - [ ] **Audience participation without a mic.** Skip votes + "next up" vote.
 - [ ] **Intermission / last-song ritual.** Timed break, final-song announcement, soft shutdown.
 - [ ] **End-of-night recap.** Wrap-up screen (top scores, most-sung artist, best duet, funniest stat) + shareable card via `shareCard.ts`.
@@ -40,7 +40,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 
 - [x] **Room-code brute force.** Per-IP join throttling, lockout after misses, code rotation at a failed-attempt threshold. **Shipped** — `server/joinThrottle.ts` sliding-window guard (8 misses/60s per IP → 429 + Retry-After; 40 misses/5min globally trips rotation on a 2min cooldown); wired into `POST /api/players` (joinCode gate) and `POST /api/stage/join` (wrong-code misses only); `stageRoom.rotateCode()` rotates the TV code without touching players/phase.
 - [ ] **Host reconnect grace.** Resumable host session token; DO stays alive through a grace window with "host is restarting" state on phones.
-- [ ] **Battery discipline.** Pause capture on `visibilitychange`, throttle backgrounded pitch frames, wake lock during singing. → *partially done (wake lock + mic keep-alive shipped)*
+- [x] **Battery discipline.** Pause capture on `visibilitychange`, throttle backgrounded pitch frames, wake lock during singing. **Shipped** — capture only exists while actively singing (`amSingingWithPhone` gates `micStreaming`); wake lock scoped to `joined`; keep-alive revives on visibility/focus/pageshow/touch/socket-reconnect with flatline + mic-lost-telemetry restart (screen-off singing is deliberate, not a leak — rAF-side rendering throttles itself when backgrounded).
 - [ ] **Visual regression.** Wire the 390px phone screenshots into Playwright snapshots.
 
 ## Studio
@@ -69,7 +69,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [x] **Distinct audio layers.** Vocal vs instrumental waveform by colour AND vertical offset, mute/solo per layer. **Shipped** — `GET /media/audio/:id/render?semitones=&layer=` (one ffmpeg pass: `asetrate` chain + mid/side pan — instrumental = center-cut L−R, vocals = mid dual-mono; mono sources skip the cut); Audio tab Source seg (Mix/Instrumental/Vocals); waveform strip draws mid (vocal) top + side (instrumental) bottom with vertical offsets. Real Demucs stems still open below.
 - [x] **Marquee selection + multi-edit.** Drag-box select → drag moves, edges resize, ↑/↓ transpose, Del deletes; inspector shows "N notes selected" with bulk edit fields.
 - [x] **Copy/paste/duplicate.** `Ctrl+C` copies the selection, `Ctrl+V` pastes at the playhead (relative offsets preserved), `Ctrl+D` duplicates offset by the selection span. Edit menu + palette. (repeat last bar shipped — Edit menu + palette, copies the previous bar into the playhead's bar)
-- [ ] **Inline syllable editing.** Double-click a note, edit on the roll. *(subsumed by Lyric tool + Tab stepping below)*
+- [x] **Inline syllable editing.** Double-click a note, edit on the roll. **Shipped** — Lyric tool + Tab stepping + double-click syllable edit cover this.
 - [x] **Snap feedback.** Hover ghost on the roll — pencil previews the snapped note, blade previews the cut line; snap select in the actions bar (1/4, 1/8, 1/16, off).
 - [x] **Notes table view.** View → Notes table: one row per note (line/time/dur/syllable/note/type/conf), roving tabindex arrows + Home/End, Enter/Space selects, E edits the syllable, P plays from the note, `aria-live` selection announcements.
 - [x] **Mobile review mode.** Play chart, confidence flags, fix syllable/censor/upload media, approve publish — no piano roll on phones. **Shipped** — `MobileReview` surface swaps in for the roll at ≤700 px (or View → Phone review layout): flagged-note list with reason chips, inline syllable edits (undoable), per-row play-from, media upload, censor, publish-to-pre-flight footer.

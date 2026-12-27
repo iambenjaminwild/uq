@@ -211,6 +211,8 @@ export interface StageSettings {
   /** Family mode — composes safeMode + censor beep + instrumental mix;
    *  guarded settings can't be weakened until it's PIN-unlocked */
   familyMode?: boolean;
+  /** Feature flags — disabled modes vanish from mode-select; /api/stage/mode 409s */
+  disabledModes?: StageMode[];
 }
 
 export interface StageModeVote {

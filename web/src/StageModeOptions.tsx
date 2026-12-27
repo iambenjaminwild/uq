@@ -96,6 +96,18 @@ export function ModeOptionsDrawer({
         <div className="stage-mo-body">
           {tab === 'tv' && (
             <>
+              <Row title="Enabled game modes" hint="Killed modes vanish from mode-select instantly — no redeploy needed">
+                {([['karaoke', 'Solos'], ['duets', 'Duets'], ['duel', '1v1 Duel'], ['battle', 'Battles'], ['minigames', 'Mini-Games'], ['uqlive', 'UQ LIVE'], ['practice', 'Practice']] as const).map(([id, label]) => {
+                  const cur = stage.settings.disabledModes ?? [];
+                  const off = cur.includes(id);
+                  return (
+                    <Chip key={id} on={!off} disabled={!canEdit}
+                      onClick={() => void api.stageSettings({ disabledModes: off ? cur.filter(m => m !== id) : [...cur, id] })}>
+                      {label}
+                    </Chip>
+                  );
+                })}
+              </Row>
               <Row title="Text size on the TV" hint="Scale up all on-screen text and controls for big rooms">
                 {([[1, 'Standard'], [1.15, 'Large'], [1.3, 'Huge']] as const).map(([v, label]) => (
                   <Chip key={v} on={(stage.settings.tvTextScale ?? 1) === v} disabled={!canEdit} onClick={() => void api.stageSettings({ tvTextScale: v })}>{label}</Chip>

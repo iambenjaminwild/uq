@@ -108,7 +108,8 @@ export const DEFAULT_STAGE_SETTINGS: StageSettings = {
   safeMode: false,
   cheerEnabled: true,
   tvTextScale: 1,
-  familyMode: false
+  familyMode: false,
+  disabledModes: []
 };
 
 /** Feature capability contract broadcast in every state snapshot — phones
