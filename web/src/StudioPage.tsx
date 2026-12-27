@@ -182,7 +182,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [metro, setMetro] = useState(false);
   const [micOn, setMicOn] = useState(false);
   const [micAcc, setMicAcc] = useState<{ hit: number; total: number } | null>(null);
-  const [micNow, setMicNow] = useState<{ midi: number | null; hit: boolean } | null>(null);
+  const [micNow, setMicNow] = useState<{ midi: number | null; hit: boolean; rms?: number; peak?: number } | null>(null);
   const [floatPos, setFloatPos] = useState<{ x: number; y: number } | null>(null);
   const [viewerH, setViewerH] = useState(0);
   const [videoOpen, setVideoOpen] = useState(false);
@@ -2734,6 +2734,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           <button type="button" className={`btn small ${micOn ? 'primary' : ''}`} onClick={() => setMicOn(m => !m)} title="Preview as singer — live pitch over the chart">
             <i className="bi bi-mic" /> Preview
           </button>
+          {micOn && (
+            <span className={`studio-mic-level${(micNow?.peak ?? 0) > 0.5 ? ' clip' : (micNow?.rms ?? 0) > 0 && (micNow?.rms ?? 0) < 0.012 ? ' quiet' : ''}`}
+              title={(micNow?.peak ?? 0) > 0.5 ? 'Input clipping — move further from the mic'
+                : (micNow?.rms ?? 0) < 0.012 ? 'Too quiet — move closer to the mic' : 'Input level'}>
+              <span className="studio-mic-track"><span className="studio-mic-fill" style={{ width: `${Math.min(100, (micNow?.rms ?? 0) * 400)}%` }} /></span>
+              {(micNow?.peak ?? 0) > 0.5 && <i className="bi bi-exclamation-triangle-fill" />}
+            </span>
+          )}
         </div>
         <div className="studio-tools-group studio-tools-right">
           {micAcc && micAcc.total > 10 && (
@@ -3647,7 +3655,7 @@ function LyricsView({ phrases, bpm, gapMs, sel, playT, onPick, onSeek, onEditLin
  *  karaoke lyric lines. It's a playback preview — clicks pass through. */
 function StagePreview({ phrases, bpm, gapMs, playT, dur, micOn, micNow, micAcc, song, playing, onTogglePlay, onSkip, onClose }: {
   phrases: ChartPhrase[]; bpm: number; gapMs: number; playT: number; dur: number;
-  micOn: boolean; micNow: { midi: number | null; hit: boolean } | null;
+  micOn: boolean; micNow: { midi: number | null; hit: boolean; rms?: number; peak?: number } | null;
   micAcc: { hit: number; total: number } | null;
   song: Song | null; playing: boolean;
   onTogglePlay: () => void; onSkip: () => void; onClose: () => void;

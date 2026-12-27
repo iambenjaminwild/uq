@@ -107,7 +107,7 @@ editor users, not a bespoke toy.
 | H / Z | Hand / Zoom | pan and zoom | Audacity Zoom |
 
 - [x] Ship keymap presets (UQ, Resolve-like, BandLab-like) + a searchable command palette (see Keyboard discoverability). **Shipped v0.8.0** — Ctrl+K palette (42 commands), KEYMAPS uq/resolve/bandlab with View-menu picker.
-- [ ] Keep `S`, `M`, `L` as actions (split at playhead, merge, loop) — they don't conflict.
+- [x] Keep `S`, `M`, `L` as actions (split at playhead, merge, loop) — they don't conflict.
 
 **Layout & chrome**
 
@@ -127,22 +127,22 @@ editor users, not a bespoke toy.
 - [x] **Keys dock.** 2–3 octave on-screen keyboard (View ▸ Virtual keyboard) — mouse, touch, computer keys (A W S E D F…, Z/X octave). Web MIDI input shipped: View ▸ MIDI input routes noteOn into the same handler (step/record writes, audition plays).
 - [x] **Step entry.** `v0.7.9` Each key drops a note at the playhead at current snap length and advances; Space = rest, Backspace undoes the step (DAW step-record). Audition / Step / Record segmented mode buttons shipped v0.8.0+ — Audition previews pitch without writing, Record arms + starts the transport.
 - [x] **Paste-lyrics.** Map a pasted text block onto a selected phrase range via `redistributeLineText`; flag lines where word count ≠ note count. **Shipped v0.8.0** — Edit menu + palette, live word/note count preview.
-- [ ] **Fit pitch to vocal.** Set each selected note to the median detected pitch over its duration — rescues an all-C4 chart in one pass.
+- [x] **Fit pitch to vocal.** Inspector button + palette command run `detectYinPitch` (YIN) on 2048-sample hops inside each selected note's audio window, set pitch to the median reading — rescues an all-C4 chart in one pass. Undoable single commit; skips notes with no clear pitched window.
 - [x] **Hum capture.** Tools menu modal records mic via `stagePitch.ts` YIN, segments same-pitch runs (≥100 ms) into notes, snap-quantizes and inserts a phrase at the playhead (undoable).
 
 ## Library & content ops
 
 - [ ] **Fingerprint dedupe.** Chromaprint/AcoustID grouping; Health merges/retires.
-- [ ] **Trash instead of delete.** `.trash` folder, 30-day restore — songs, media and orphans; all destructive Studio actions.
-- [ ] **Backup bundle.** One-click zip: database + media manifest + config; restore refuses to load into an older schema.
-- [ ] **Chart quality score.** Rank duplicate charts by notes/pitch confidence/lyric accuracy/explicit count; auto-suggest best.
+- [x] **Trash instead of delete.** `.ultraqueue-trash` + meta, 30-day auto-purge, restore with traversal guards — covers whole-song deletes, per-file media deletes, orphan folders and Studio projects (`kind` field routes restore). Settings ▸ Library & Backup lists all kinds.
+- [x] **Backup bundle.** Settings ▸ Library & Backup: per-part export (`/api/backup/export` JSON bundle incl. avatars) + restore, daily auto-backup into `.ultraqueue-backups/` (keeps 30). Restore rejects bundles with a newer `format` than the server understands.
+- [x] **Chart quality score.** `GET /api/library/:id/quality` scores the song + each linked variant 0–100 (lyric coverage 40, end coverage 30, overlap penalty 20, note density 10); the variant picker shows the score on each chip and stars the best copy.
 - [ ] **USDX interop both ways.** Import USDX playlists, export UQ setlists.
 
 ## Sound & singing
 
 - [ ] **Loudness normalisation.** Measure each track once (integrated LUFS + true peak), store, and apply a gain offset at playback so the TV doesn't jump volume between songs. EBU R128 uses −23 LUFS reference — pick one internal target and apply it everywhere. Pairs with the Studio EQ/mixer tools.
 - [ ] **Vocal range profile.** 20s warm-up → comfortable range → tag + sort songs by "in your range".
-- [ ] **Input health.** Live level meter, too-quiet/clipping hint, feedback warning before the song.
+- [ ] **Input health.** Live level meter, too-quiet/clipping hint, feedback warning before the song. *Partially shipped: Studio mic-preview level meter (EMA-smoothed, quiet/clip classes + hint title) — stage-side before-song check still open.*
 
 ## Cross-cutting
 

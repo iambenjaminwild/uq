@@ -1344,3 +1344,11 @@ button.studio-crumb:hover { color: #fff; text-decoration: underline; }
 .studio-rec-dot { color: #ef4444; animation: uqPulse 1s infinite; }
 @keyframes uqPulse { 50% { opacity: .35; } }
 .studio-hum-actions { display: flex; gap: 8px; margin-top: 12px; }
+
+/* input health meter — live mic level next to the preview button */
+.studio-mic-level { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
+.studio-mic-track { width: 64px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; }
+.studio-mic-fill { display: block; height: 100%; border-radius: 3px; background: #4ade80; transition: width .12s linear; }
+.studio-mic-level.quiet .studio-mic-fill { background: #facc15; }
+.studio-mic-level.clip .studio-mic-fill { background: #ef4444; }
+.studio-mic-level.clip i { color: #ef4444; font-size: 12px; }
