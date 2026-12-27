@@ -3501,37 +3501,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       )}
 
       {settingsOpen && (
-        <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
-          <div className="modal studio-settings" onClick={e => e.stopPropagation()}>
-            <h3><i className="bi bi-gear" /> Studio settings</h3>
-            <div className="studio-field">
-              <span>Theme <em className="muted">(Studio only — app theme is separate)</em></span>
-              <div className="studio-seg">
-                <button type="button" className={cfg.theme === 'dark' ? 'on' : ''} onClick={() => setCfgP({ theme: 'dark' })}><i className="bi bi-moon" /> Dark</button>
-                <button type="button" className={cfg.theme === 'light' ? 'on' : ''} onClick={() => setCfgP({ theme: 'light' })}><i className="bi bi-sun" /> Light</button>
-              </div>
-            </div>
-            <div className="studio-field">
-              <span>Default editor view</span>
-              <div className="studio-seg">
-                <button type="button" className={cfg.view === 'roll' ? 'on' : ''} onClick={() => setCfgP({ view: 'roll' })}><i className="bi bi-music-note-list" /> Piano roll</button>
-                <button type="button" className={cfg.view === 'lyrics' ? 'on' : ''} onClick={() => setCfgP({ view: 'lyrics' })}><i className="bi bi-list-ul" /> Lyrics lines</button>
-                <button type="button" className={cfg.view === 'table' ? 'on' : ''} onClick={() => setCfgP({ view: 'table' })}><i className="bi bi-table" /> Notes table</button>
-              </div>
-            </div>
-            <label className="studio-check">
-              <input type="checkbox" checked={cfg.follow} onChange={e => setCfgP({ follow: e.target.checked })} />
-              Follow playhead while playing
-            </label>
-            <label className="studio-check">
-              <input type="checkbox" checked={cfg.autosave !== false} onChange={e => setCfgP({ autosave: e.target.checked })} />
-              Autosave drafts + undo history <em className="muted">(IndexedDB — restores after a crash or closed tab)</em>
-            </label>
-            <div className="modal-actions">
-              <button type="button" className="btn primary" onClick={() => setSettingsOpen(false)}>Done</button>
-            </div>
-          </div>
-        </div>
+        <StudioSettings cfg={cfg} onPatch={setCfgP}
+          onClose={() => setSettingsOpen(false)}
+          onShowShortcuts={() => { setSettingsOpen(false); setKeysOpen(true); }} />
       )}
     </div>
   );
@@ -3540,6 +3512,137 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 /** Line-by-line lyric timing view — faster than the roll for phrase-level fixes.
  *  Lines are editable inline: type the words, syllables are re-spread across
  *  the line's notes (extra notes become ~ melisma continuations). */
+
+/** Tabbed settings dialog — Preferences-style left rail. Every option is a
+ *  cfg patch; pages group what used to be scattered through the View menu. */
+type SettingsTab = 'general' | 'keyboard' | 'editing' | 'panels' | 'audio';
+const SETTINGS_TABS: { id: SettingsTab; label: string; icon: string }[] = [
+  { id: 'general', label: 'General', icon: 'bi-sliders' },
+  { id: 'keyboard', label: 'Keyboard', icon: 'bi-keyboard' },
+  { id: 'editing', label: 'Editing', icon: 'bi-pencil-square' },
+  { id: 'panels', label: 'Panels', icon: 'bi-layout-three-columns' },
+  { id: 'audio', label: 'Audio', icon: 'bi-speaker' },
+];
+
+function StudioSettings({ cfg, onPatch, onClose, onShowShortcuts }: {
+  cfg: StudioCfg; onPatch: (p: Partial<StudioCfg>) => void;
+  onClose: () => void; onShowShortcuts: () => void;
+}) {
+  const [tab, setTab] = useState<SettingsTab>('general');
+  const seg = (opts: { v: unknown; set: (v: never) => void; items: [unknown, string, string][] }) => (
+    <div className="studio-seg">
+      {opts.items.map(([v, icon, label]) => (
+        <button key={String(v)} type="button" className={opts.v === v ? 'on' : ''}
+          onClick={() => opts.set(v as never)}><i className={`bi ${icon}`} /> {label}</button>
+      ))}
+    </div>
+  );
+  const check = (label: React.ReactNode, v: boolean, set: (b: boolean) => void) => (
+    <label className="studio-check">
+      <input type="checkbox" checked={v} onChange={e => set(e.target.checked)} /> {label}
+    </label>
+  );
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal studio-settings" onClick={e => e.stopPropagation()}>
+        <h3><i className="bi bi-gear" /> Studio settings</h3>
+        <div className="studio-settings-body">
+          <nav className="studio-settings-nav" aria-label="Settings pages">
+            {SETTINGS_TABS.map(t => (
+              <button key={t.id} type="button" className={tab === t.id ? 'on' : ''}
+                onClick={() => setTab(t.id)}><i className={`bi ${t.icon}`} /> {t.label}</button>
+            ))}
+          </nav>
+          <div className="studio-settings-page">
+            {tab === 'general' && (<>
+              <div className="studio-field">
+                <span>Theme <em className="muted">(Studio only — app theme is separate)</em></span>
+                {seg({ v: cfg.theme, set: v => onPatch({ theme: v }), items: [['dark', 'bi-moon', 'Dark'], ['light', 'bi-sun', 'Light']] })}
+              </div>
+              <div className="studio-field">
+                <span>Default editor view</span>
+                {seg({ v: cfg.view, set: v => onPatch({ view: v }), items: [['roll', 'bi-music-note-list', 'Piano roll'], ['lyrics', 'bi-list-ul', 'Lyrics lines'], ['table', 'bi-table', 'Notes table']] })}
+              </div>
+              <div className="studio-field">
+                <span>Density</span>
+                {seg({ v: cfg.density, set: v => onPatch({ density: v }), items: [['comfortable', 'bi-arrows-expand', 'Comfortable'], ['compact', 'bi-arrows-angle-contract', 'Compact']] })}
+              </div>
+            </>)}
+            {tab === 'keyboard' && (<>
+              <div className="studio-field">
+                <span>Tool-key preset <em className="muted">(S/M/L/R stay reserved for split, merge, loop, review in every preset)</em></span>
+                <div className="studio-keymaps">
+                  {(['uq', 'resolve', 'bandlab'] as const).map(k => (
+                    <button key={k} type="button" className={`studio-keymap ${cfg.keymap === k ? 'on' : ''}`}
+                      onClick={() => onPatch({ keymap: k })}>
+                      <strong>{KEYMAP_LABEL[k]}</strong>
+                      <span className="studio-keymap-keys">
+                        {TOOLS.slice(0, 5).map(t => `${toolKeyOf(k, t.id)}`).join(' ')}…
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <table className="studio-table studio-keymap-table">
+                <thead><tr><th>Tool</th>{(['uq', 'resolve', 'bandlab'] as const).map(k => <th key={k} className={cfg.keymap === k ? 'cur' : ''}>{KEYMAP_LABEL[k]}</th>)}</tr></thead>
+                <tbody>
+                  {TOOLS.map(t => (
+                    <tr key={t.id}><td>{t.label}</td>
+                      {(['uq', 'resolve', 'bandlab'] as const).map(k => (
+                        <td key={k} className={cfg.keymap === k ? 'cur' : ''}><kbd>{toolKeyOf(k, t.id) || '—'}</kbd></td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="studio-field">
+                <button type="button" className="btn small ghost" onClick={onShowShortcuts}>
+                  <i className="bi bi-keyboard" /> All keyboard shortcuts…
+                </button>
+              </div>
+            </>)}
+            {tab === 'editing' && (<>
+              {check('Follow playhead while playing', cfg.follow, v => onPatch({ follow: v }))}
+              {check(<>Autosave drafts + undo history <em className="muted">(IndexedDB — restores after a crash or closed tab)</em></>, cfg.autosave !== false, v => onPatch({ autosave: v }))}
+              {check('Fold unused pitch rows', cfg.fold, v => onPatch({ fold: v }))}
+              {check('Shade out-of-scale rows', cfg.scale, v => onPatch({ scale: v }))}
+              <div className="studio-field">
+                <span>Roll row height</span>
+                {seg({ v: cfg.rowH, set: v => onPatch({ rowH: v }), items: [[0, 'bi-distribute-vertical', 'Auto'], [18, '', '18 px'], [22, '', '22 px'], [28, '', '28 px']] })}
+              </div>
+            </>)}
+            {tab === 'panels' && (<>
+              {check('Media bin', cfg.bin, v => onPatch({ bin: v }))}
+              {check('Inspector', cfg.insp, v => onPatch({ insp: v }))}
+              <div className="studio-field">
+                <span>Inspector dock</span>
+                {seg({ v: cfg.inspDock ?? 'right', set: v => onPatch({ inspDock: v }), items: [['right', 'bi-layout-sidebar-inset-reverse', 'Right'], ['bottom', 'bi-layout-sidebar-inset', 'Bottom']] })}
+              </div>
+              {check('Vertical tool rail', cfg.toolrail, v => onPatch({ toolrail: v }))}
+              {check('Virtual keyboard dock', cfg.keys, v => onPatch({ keys: v }))}
+              {check('Floating preview monitor', cfg.previewFloat, v => onPatch({ previewFloat: v }))}
+            </>)}
+            {tab === 'audio' && (<>
+              <div className="studio-field">
+                <span>Playback source</span>
+                {seg({ v: cfg.audioSource, set: v => onPatch({ audioSource: v }), items: [['auto', 'bi-magic', 'Auto'], ['audio', 'bi-file-music', 'Audio file'], ['video', 'bi-film', 'Video audio']] })}
+              </div>
+              <div className="studio-field">
+                <span>Censored words <em className="muted">(playback handling inside marked windows)</em></span>
+                {seg({ v: cfg.censorAudio, set: v => onPatch({ censorAudio: v }), items: [['off', 'bi-volume-up', 'Play'], ['mute', 'bi-volume-mute', 'Mute'], ['beep', 'bi-vinyl', 'Beep']] })}
+              </div>
+              {check(<>Web MIDI input <em className="muted">(noteOn keys play the roll)</em></>, !!cfg.midi, v => onPatch({ midi: v }))}
+              <em className="muted">Mixer (EQ, gain, tempo) lives on the inspector's Audio tab.</em>
+            </>)}
+          </div>
+        </div>
+        <div className="modal-actions">
+          <button type="button" className="btn primary" onClick={onClose}>Done</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /** Accessible, keyboard-navigable twin of the roll — one row per note.
  *  Arrows move focus (roving tabindex), Enter/Space selects, E edits the
