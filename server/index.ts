@@ -7404,7 +7404,8 @@ app.post('/api/stage/minigame/begin', (req, res) => {
     const plan = planRounds(col.songIds, { chart: mo.chartSongs });
     const players = snap.players.filter(p => p.role !== 'audience');
     const picks = snap.minigameLobby?.hitlistPicks ?? {};
-    const teams = buildHitListTeams(mo.teamMode, players, picks);
+    const names = snap.minigameLobby?.hitlistNames ?? {};
+    const teams = buildHitListTeams(mo.teamMode, players, picks, names);
     if (!teams.length) return res.status(400).json({ error: 'The Hit List needs at least one player.' });
     const rounds = plan.map(p => {
       const s = library.song(p.songId)!;
@@ -7565,6 +7566,11 @@ app.post('/api/stage/hitlist/team', (req, res) => {
   res.json(stageRoom.hitlistTeamPick(String(b.playerId ?? ''), b.teamId ? String(b.teamId) : null));
 });
 
+app.post('/api/stage/hitlist/name', (req, res) => {
+  const b = req.body ?? {};
+  res.json(stageRoom.hitlistTeamName(String(b.playerId ?? ''), String(b.teamId ?? ''), b.name == null ? null : String(b.name)));
+});
+
 app.post('/api/stage/hitlist/buzz', (req, res) => {
   const b = req.body ?? {};
   res.json(stageRoom.hitlistBuzz(String(b.playerId ?? ''), b.latencyMs));
@@ -7573,6 +7579,11 @@ app.post('/api/stage/hitlist/buzz', (req, res) => {
 app.post('/api/stage/hitlist/answer', (req, res) => {
   const b = req.body ?? {};
   res.json(stageRoom.hitlistAnswer(String(b.playerId ?? ''), String(b.songGuess ?? ''), String(b.artistGuess ?? '')));
+});
+
+app.post('/api/stage/hitlist/typing', (req, res) => {
+  const b = req.body ?? {};
+  res.json(stageRoom.hitlistTyping(String(b.playerId ?? ''), String(b.songGuess ?? ''), String(b.artistGuess ?? '')));
 });
 
 app.post('/api/stage/hitlist/skip', (req, res) => {

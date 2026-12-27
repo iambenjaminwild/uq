@@ -134,6 +134,18 @@ describe('hitlist teams', () => {
     expect(t.find(x => x.id === 'team-3')!.playerIds).toContain('p3');
     expect(t.flatMap(x => x.playerIds).sort()).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
   });
+
+  it('team names default to member names, custom names win', () => {
+    const t = buildHitListTeams('teams', players.slice(0, 4), { p1: 'team-1', p2: 'team-1' });
+    expect(t.find(x => x.id === 'team-1')!.name).toBe('Ana & Bo');
+    const named = buildHitListTeams('teams', players.slice(0, 4), { p1: 'team-1', p2: 'team-1' }, { 'team-1': 'Vinyl Countdown' });
+    expect(named.find(x => x.id === 'team-1')!.name).toBe('Vinyl Countdown');
+  });
+
+  it('blank custom names fall back to member names', () => {
+    const t = buildHitListTeams('teams', players.slice(0, 4), { p1: 'team-1', p2: 'team-1' }, { 'team-1': '   ' });
+    expect(t.find(x => x.id === 'team-1')!.name).toBe('Ana & Bo');
+  });
 });
 
 describe('hitlist round planning', () => {

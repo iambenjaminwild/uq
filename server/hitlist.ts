@@ -146,6 +146,7 @@ export function buildHitListTeams(
   mode: 'solo' | 'pairs' | 'teams',
   players: { id: string; name: string; color?: string }[],
   picks: Record<string, string> = {},
+  names: Record<string, string> = {},
 ): HitListTeamSeed[] {
   if (mode === 'solo') return soloTeams(players);
   if (mode === 'pairs') return pairTeams(players);
@@ -156,7 +157,11 @@ export function buildHitListTeams(
     const t = picked ?? shells.reduce((a, b) => (a.playerIds.length <= b.playerIds.length ? a : b));
     t.playerIds.push(p.id);
   }
-  return shells.filter(s => s.playerIds.length > 0);
+  const teams = shells.filter(s => s.playerIds.length > 0);
+  // Default to the member names ("Ben & Sam") — custom lobby names win.
+  const nameOf = (t: HitListTeamSeed) => names[t.id]?.trim() || t.playerIds.map(id => players.find(p => p.id === id)?.name ?? '').filter(Boolean).join(' & ') || t.name;
+  for (const t of teams) t.name = nameOf(t);
+  return teams;
 }
 
 // ---------- round planning ----------

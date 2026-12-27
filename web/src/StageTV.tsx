@@ -17,6 +17,7 @@ import {
   type StageTrackMode,
   type StageTriviaState,
 } from './api';
+import { HITLIST_TEAMS } from './stage-contract';
 import { StageBracket, StageTournamentSetup, bracketRecord } from './StageBracket';
 import Jukebox from './Jukebox';
 import { getSocket, type UsdxNow } from './useParty';
@@ -1092,6 +1093,44 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     // resume after a wrong/forfeited buzz
     try { a.currentTime = hitlistPlayPosRef.current; } catch { /* ignore */ }
     void a.play().catch(() => {});
+  }, [stage?.phase, stage?.hitlist]);
+
+  // The Hit List: Tony Treble calls the game — intro, round kinds, buzzes, duel, champion
+  const hitlistNarrRef = useRef<Record<string, unknown>>({});
+  useEffect(() => {
+    const hl = stage?.hitlist;
+    if (stage?.phase !== 'hitlist' || !hl) { hitlistNarrRef.current = {}; return; }
+    const seen = hitlistNarrRef.current as { id?: string; round?: number; buzz?: string | null; done?: boolean };
+    const r = hl.rounds[hl.index];
+    if (seen.id !== hl.id) {
+      seen.id = hl.id; seen.round = undefined; seen.buzz = undefined; seen.done = undefined;
+      speakTony(TONY_QUIPS.hitlistIntro(hl.collectionName, hl.teams.length), 'intro');
+    }
+    if (!r) return;
+    if (hl.finished) {
+      if (!seen.done) {
+        seen.done = true;
+        const top = [...hl.teams].sort((a, b) => b.score - a.score)[0];
+        if (top) window.setTimeout(() => speakTony(TONY_QUIPS.hitlistChampion(top.name, top.score), 'cheer'), 600);
+      }
+      return;
+    }
+    if (seen.round !== hl.index) {
+      seen.round = hl.index;
+      seen.buzz = undefined;
+      if (r.duelTurn) {
+        const lead = hl.teams.find(t => t.id === r.duelTurn);
+        const other = hl.teams.find(t => t.id !== r.duelTurn);
+        if (lead && other) { speakTony(TONY_QUIPS.hitlistDuel(lead.name, other.name), 'hype'); return; }
+      }
+      speakTony(TONY_QUIPS.hitlistRound(r.kind, hl.index + 1), 'hype');
+      return;
+    }
+    if (r.buzzWinner && seen.buzz !== r.buzzWinner) {
+      seen.buzz = r.buzzWinner;
+      const t = hl.teams.find(x => x.id === r.buzzWinner);
+      if (t) speakTony(TONY_QUIPS.hitlistBuzz(t.name), 'hype');
+    }
   }, [stage?.phase, stage?.hitlist]);
 
   // Party Awards Ceremony: fanfare + Tony Treble announcing each trophy
@@ -3655,6 +3694,47 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 <div className="stage-mgpreview-how">
                   {g.howto.map(h => <div key={h}><i className="bi bi-check2" /> {h}</div>)}
                 </div>
+                {lobby.kind === 'hitlist' && (() => {
+                  const picks = lobby.hitlistPicks ?? {};
+                  const names = lobby.hitlistNames ?? {};
+                  const cols = stage.collections ?? [];
+                  const activeCol = cols.find(c => c.id === stage.carousel.collection) ?? cols[0];
+                  const teamMode = stage.settings.modeOptions?.hitlist?.teamMode ?? 'teams';
+                  return (
+                    <>
+                      <div className="stage-hl-lobby-opts">
+                        <div className="stage-hl-modes" role="group" aria-label="Team mode">
+                          {([['solo', 'Everyone solo'], ['pairs', 'Pairs'], ['teams', 'Teams']] as const).map(([m, label]) => (
+                            <button
+                              key={m}
+                              type="button"
+                              className={`stage-chip${teamMode === m ? ' active' : ''}`}
+                              onClick={() => void api.stageSettings({ modeOptions: { hitlist: { teamMode: m } } })}
+                            >{label}</button>
+                          ))}
+                        </div>
+                        {activeCol && (
+                          <span className="muted small">
+                            Draws from <strong>{activeCol.name}</strong> ({activeCol.songIds.length} songs{activeCol.songIds.length < 12 ? ' — needs 12+' : ''})
+                          </span>
+                        )}
+                      </div>
+                      {teamMode === 'teams' && (
+                        <div className="stage-hl-lobby-teams">
+                          {HITLIST_TEAMS.map(t => {
+                            const members = stage.players.filter(p => picks[p.id] === t.id);
+                            return (
+                              <div key={t.id} className="stage-hl-lobby-team" style={{ '--tcol': t.color } as React.CSSProperties}>
+                                <strong>{names[t.id] ?? t.name}</strong>
+                                <span>{members.length ? members.map(p => p.name).join(' · ') : 'open — pick on your phone'}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
                 <div className="stage-mg-lobby-seats">
                   {roster.map(p => (
                     <span key={p.id} className={`stage-mg-lobby-seat${lobby.ready[p.id] ? ' in' : ''}`}>
@@ -4089,6 +4169,21 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
           );
         }
 
+        const duelTeam = r.duelTurn ? hl.teams.find(t => t.id === r.duelTurn) ?? null : null;
+        const chartTotal = hl.rounds.filter(x => x.kind === 'chart').length;
+        const chartDone = hl.rounds.slice(0, hl.index).filter(x => x.kind === 'chart').length;
+        const chartLeft = Math.max(0, chartTotal - chartDone);
+        const potPts = chartLeft * 1000;
+        const activeTeam = winTeam ?? duelTeam;
+        const typing = activeTeam ? r.typing?.[activeTeam.id] : undefined;
+        const lockedAns = activeTeam ? r.answers[activeTeam.id] : undefined;
+        const songTxt = lockedAns?.songGuess ?? typing?.songGuess ?? '';
+        const artistTxt = lockedAns?.artistGuess ?? typing?.artistGuess ?? '';
+        const memberNames = (t: typeof hl.teams[number]) =>
+          t.playerIds.map(id => stage.players.find(p => p.id === id)?.name).filter(Boolean).join(' · ');
+        const ringTotal = r.buzzWinner ? 10_000 : Math.max(1000, (r.endsAt ?? 0) - r.startedAt);
+        const ringFrac = Math.max(0, Math.min(1, msLeft / ringTotal));
+
         return (
           <main className="stage-trivia-wrap stage-hl-wrap">
             <div className="stage-trivia-brand">
@@ -4097,19 +4192,44 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             <div className="stage-trivia-kind">{KIND_LABEL[r.kind]} · {hl.collectionName.toUpperCase()}</div>
 
             <header className="stage-trivia-head">
-              <div className="stage-eyebrow">ROUND {hl.index + 1} OF {hl.rounds.length}</div>
+              <div className="stage-eyebrow">
+                {r.kind === 'chart' ? `FINAL ROUND · SONG ${chartDone + 1} OF ${chartTotal}` : `ROUND ${hl.index + 1} OF ${hl.rounds.length}`}
+              </div>
               <h1 className="stage-trivia-prompt">
                 {r.revealed
                   ? `${r.artist} — ${r.title}`
+                  : winTeam ? `${winTeam.name} buzzed in!`
+                  : duelTeam ? `${duelTeam.name} is on the clock!`
                   : r.kind === 'five' ? 'What was that?! Type the song + artist!'
                   : r.kind === 'intros' ? 'Name it from the intro alone!'
-                  : r.kind === 'chart' ? 'Chart Rundown — rapid fire! Type it!'
+                  : r.kind === 'chart' ? 'Name the song and the artist!'
                   : 'First to buzz names the tune!'}
               </h1>
             </header>
 
-            <div className="stage-trivia-stage">
-              <div className="stage-trivia-clue">
+            <div className="stage-hl-arena">
+              <div className="stage-hl-rail">
+                {activeTeam && !r.revealed && (
+                  <div className="stage-hl-livechip" style={{ '--tcol': activeTeam.color } as React.CSSProperties}>
+                    <i className={winTeam ? 'bi bi-megaphone-fill' : 'bi bi-lightning-fill'} />
+                    <strong>{activeTeam.name}</strong>
+                    <span>{memberNames(activeTeam)}</span>
+                  </div>
+                )}
+                {duelTeam && !r.revealed && (
+                  <div className="stage-hl-duelcard">
+                    <span className="stage-eyebrow">HEAD-TO-HEAD</span>
+                    {hl.teams.map(t => (
+                      <div key={t.id} className={`stage-hl-duel-row${t.id === r.duelTurn ? ' on' : ''}`} style={{ '--tcol': t.color } as React.CSSProperties}>
+                        <strong>{t.name}</strong>
+                        <span>{t.id === r.duelTurn ? 'on the clock' : r.answers[t.id] ? 'missed it' : 'waiting…'}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="stage-hl-centre">
                 {r.revealed ? (
                   <div className="stage-hl-reveal">
                     {r.hasCover && (
@@ -4135,34 +4255,93 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       })}
                     </div>
                   </div>
-                ) : (
-                  <div className="stage-trivia-audio-viz" aria-hidden="true">
-                    <div className="stage-trivia-wave">
+                ) : isBuzz && !winTeam ? (
+                  <>
+                    <div className="stage-hl-buzzpanel">
+                      <i className="bi bi-bell-fill" />
+                      <strong>BUZZ IN ON YOUR PHONE!</strong>
+                    </div>
+                    <div className="stage-trivia-wave stage-hl-wave" aria-hidden="true">
                       {[14, 26, 38, 30, 44, 34, 22, 40, 28, 18].map((h, i) => (
                         <span key={i} style={{ height: `${h * 1.9}px`, animationDelay: `${i * 0.07}s` }} />
                       ))}
                     </div>
-                    {winTeam ? (
-                      <div className="stage-hl-buzz-win" style={{ '--tcol': winTeam.color } as React.CSSProperties}>
-                        <i className="bi bi-megaphone-fill" /> {winTeam.name} buzzed in — {Math.ceil(msLeft / 1000)}s to answer!
-                      </div>
-                    ) : isBuzz ? (
-                      <div className="stage-trivia-clue-label">
-                        <i className="bi bi-bell-fill" /> BUZZ IN ON YOUR PHONE!
-                        {Object.keys(r.lockouts).length > 0 && (
-                          <span className="stage-hl-lockout-note">
-                            {Object.keys(r.lockouts).map(id => hl.teams.find(t => t.id === id)?.name).filter(Boolean).join(', ')} locked out
-                          </span>
-                        )}
-                      </div>
+                    <div className="stage-hl-progress" aria-hidden="true">
+                      <i style={{ width: `${Math.max(0, Math.min(100, (1 - ringFrac) * 100))}%` }} />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="stage-hl-ring" aria-hidden="true">
+                      <svg viewBox="0 0 80 80">
+                        <circle className="track" cx="40" cy="40" r="34" />
+                        <circle
+                          className="prog" cx="40" cy="40" r="34"
+                          strokeDasharray="213.6"
+                          strokeDashoffset={213.6 * (1 - ringFrac)}
+                        />
+                      </svg>
+                      <strong>{Math.ceil(msLeft / 1000)}</strong>
+                    </div>
+                    <div className="stage-trivia-wave stage-hl-wave" aria-hidden="true">
+                      {[14, 26, 38, 30, 44, 34, 22, 40, 28, 18].map((h, i) => (
+                        <span key={i} style={{ height: `${h * 1.9}px`, animationDelay: `${i * 0.07}s` }} />
+                      ))}
+                    </div>
+                    <div className="stage-hl-clipnote">
+                      <i className="bi bi-volume-up-fill" />
+                      {r.kind === 'intros' ? 'Intro playing' : r.kind === 'five' ? 'That was 5 seconds…' : 'Clip playing'}
+                      {r.kind === 'chart' && ' · points drop after 5 seconds'}
+                    </div>
+                    {activeTeam ? (
+                      <>
+                        <div className={`stage-hl-fields${lockedAns ? ' locked' : ''}`}>
+                          <div className="stage-hl-field">
+                            <span>SONG</span>
+                            <b className={songTxt ? '' : 'wait'}>{songTxt || 'Waiting…'}{!lockedAns && songTxt ? '▏' : ''}</b>
+                          </div>
+                          <div className="stage-hl-field">
+                            <span>ARTIST</span>
+                            <b className={artistTxt ? '' : 'wait'}>{artistTxt || 'Waiting…'}</b>
+                          </div>
+                        </div>
+                        <div className="stage-hl-legend">
+                          <span>Song +400</span>
+                          <span>Artist +300</span>
+                          <span>Both +300 bonus</span>
+                        </div>
+                      </>
                     ) : (
-                      <div className="stage-trivia-clue-label">
-                        <i className="bi bi-music-note-beamed" /> {r.kind === 'five' ? 'That was 5 seconds… GO!' : 'GO! GO! GO!'}
+                      <div className="stage-hl-answercard">
+                        <i className="bi bi-phone-fill" /> ANSWER ON YOUR PHONE
                       </div>
                     )}
-                    <div className="stage-hl-progress" aria-hidden="true">
-                      <i style={{ width: `${Math.max(0, Math.min(100, (1 - msLeft / Math.max(1, (r.endsAt ?? 0) - r.startedAt)) * 100))}%` }} />
+                  </>
+                )}
+              </div>
+
+              <div className="stage-hl-rail">
+                {isBuzz && !r.revealed && hl.teams.filter(t => (r.lockouts[t.id] ?? 0) > nowMs).map(t => (
+                  <div key={t.id} className="stage-hl-lockcard">
+                    <i className="bi bi-lock-fill" /> {t.name} · locked out
+                  </div>
+                ))}
+                {r.kind === 'chart' && !r.revealed && chartTotal > 0 && (
+                  <div className="stage-hl-tower">
+                    <div className="stage-hl-tower-bars">
+                      {Array.from({ length: chartTotal }, (_, i) => {
+                        const pts = (chartTotal - i) * 1000;
+                        return (
+                          <div key={pts} className={`stage-hl-tower-bar${chartTotal - i <= chartLeft ? ' on' : ''}`}>
+                            <span>{pts.toLocaleString()}</span>
+                          </div>
+                        );
+                      })}
                     </div>
+                    <div className="stage-hl-tower-pot" style={{ bottom: `${(chartLeft / Math.max(1, chartTotal)) * 100}%` }}>
+                      {potPts.toLocaleString()} pts
+                    </div>
+                    <span className="stage-hl-tower-note">−1,000 each song</span>
                   </div>
                 )}
               </div>
@@ -4171,15 +4350,13 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             {/* team scores strip */}
             <div className="stage-hl-scores">
               {sorted.map((t, i) => {
-                const members = t.playerIds
-                  .map(id => stage.players.find(p => p.id === id)?.name)
-                  .filter(Boolean)
-                  .join(' · ');
+                const members = memberNames(t);
                 const locked = (r.lockouts[t.id] ?? 0) > nowMs;
+                const live = r.buzzWinner === t.id || r.duelTurn === t.id;
                 return (
                 <div
                   key={t.id}
-                  className={`stage-hl-score${r.buzzWinner === t.id ? ' live' : ''}${locked ? ' locked' : ''}`}
+                  className={`stage-hl-score${live ? ' live' : ''}${locked ? ' locked' : ''}`}
                   style={{ '--tcol': t.color } as React.CSSProperties}
                 >
                   <span className="stage-hl-score-rank">#{i + 1}</span>
