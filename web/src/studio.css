@@ -42,37 +42,38 @@
 .studio-head .studio-notice + .studio-head-actions,
 .studio-head .studio-dirty + .studio-head-actions { margin-left: 0; }
 
-/* page tabs — Resolve-style panel presets, centred in the title bar */
+/* page tabs — Resolve-style page strip between the menubar and workspace */
 .studio-pages {
   display: flex;
-  gap: 2px;
-  margin-left: auto;
-  margin-right: 8px;
+  align-items: stretch;
+  gap: 0;
+  padding: 0 12px;
   overflow-x: auto;
   scrollbar-width: none;
-  border: 1px solid #1c2130;
-  border-radius: 7px;
-  padding: 2px;
+  border-bottom: 1px solid #1c2130;
   background: #0d1017;
-  flex-shrink: 1;
-  min-width: 0;
+  flex: none;
 }
 .studio-page-tab {
-  padding: 4px 10px;
+  position: relative;
+  padding: 8px 16px 7px;
   border: none;
-  border-radius: 5px;
+  border-bottom: 2px solid transparent;
   background: transparent;
   color: #8b93a7;
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
   font-family: inherit;
   white-space: nowrap;
   cursor: pointer;
 }
-.studio-page-tab:hover:not(:disabled) { color: #e8ecf4; background: #1a1f2e; }
-.studio-page-tab.on { background: #2a3752; color: #e8ecf4; }
+.studio-page-tab:hover:not(:disabled) { color: #e8ecf4; background: #131824; }
+.studio-page-tab.on {
+  color: #e8ecf4;
+  background: #141926;
+  border-bottom-color: var(--accent, #7c5cff);
+}
 .studio-page-tab:disabled { opacity: 0.4; cursor: default; }
-.studio-pages ~ .studio-notice,
-.studio-pages ~ .studio-dirty { margin-left: 0; }
 
 .studio-import { cursor: pointer; }
 .studio-import input { display: none; }
@@ -922,6 +923,10 @@ div.studio-folder { padding: 0; }
 .studio-root.light .studio-lyr-head { background: #eef1f7; border-color: #d3d9e8; }
 .studio-root.light .studio-actions { background: #e9edf5; border-bottom-color: #d3d9e8; }
 .studio-root.light .studio-menubar { background: #e9edf5; border-color: #d3d9e8; }
+.studio-root.light .studio-pages { background: #eef1f7; border-color: #d3d9e8; }
+.studio-root.light .studio-page-tab { color: #6b7590; }
+.studio-root.light .studio-page-tab:hover:not(:disabled) { color: #1a2233; background: #e2e7f1; }
+.studio-root.light .studio-page-tab.on { color: #1a2233; background: #ffffff; }
 .studio-root.light .studio-menu-btn { color: #4a5468; }
 .studio-root.light .studio-menu-btn:hover, .studio-root.light .studio-menu-btn.on { background: #dde3ee; color: #1a2233; }
 .studio-root.light .studio-menu-drop { background: #ffffff; border-color: #c4ccdd; box-shadow: 0 12px 32px rgba(30,40,60,.18); }
@@ -1324,6 +1329,7 @@ div.studio-folder { padding: 0; }
 .studio-root.compact .studio-tools { min-height: 30px; padding: 2px 8px; gap: 8px; }
 .studio-root.compact .studio-head { padding: 4px 10px; }
 .studio-root.compact .studio-menubar { min-height: 24px; padding: 0 8px; }
+.studio-root.compact .studio-page-tab { padding: 5px 12px 4px; font-size: 11.5px; }
 .studio-root.compact .btn.small, .studio-root.compact .icon-btn { padding: 2px 6px; font-size: 11px; }
 .studio-root.compact .studio-foot { padding: 2px 10px; font-size: 11px; }
 .studio-root.compact .studio-menu-btn { padding: 2px 7px; font-size: 11.5px; }

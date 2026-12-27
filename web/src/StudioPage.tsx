@@ -2564,14 +2564,6 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             {bpm ? `${bpm} bpm` : ''}{keyInfo ? ` · ${keyInfo.label}` : ''}
           </span>
         </div>
-        <nav className="studio-pages" aria-label="Pages">
-          {([['lyrics', 'Lyrics'], ['pitch', 'Pitch'], ['timing', 'Timing'], ['video', 'Video'], ['review', 'Review'], ['publish', 'Publish']] as const).map(([id, label]) => (
-            <button key={id} type="button"
-              className={`studio-page-tab ${activePage === id ? 'on' : ''}`}
-              disabled={id === 'review' && !reviewQueue.length && reviewIdx == null}
-              onClick={() => applyPage(id)}>{label}</button>
-          ))}
-        </nav>
         {notice && <span className="studio-notice">{notice}
           {noticeUndo && <button type="button" className="studio-notice-undo" disabled={!past.length} onClick={undo}>Undo</button>}
         </span>}
@@ -2732,6 +2724,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Censor audio: mute', icon: 'bi-volume-mute', checked: cfg.censorAudio === 'mute', onClick: () => setCfgP({ censorAudio: 'mute' }) },
           { label: 'Censor audio: beep', icon: 'bi-broadcast', checked: cfg.censorAudio === 'beep', onClick: () => setCfgP({ censorAudio: 'beep' }) },
         ]} />
+      </nav>
+
+      <nav className="studio-pages" role="tablist" aria-label="Pages">
+        {([['lyrics', 'Lyrics'], ['pitch', 'Pitch'], ['timing', 'Timing'], ['video', 'Video'], ['review', 'Review'], ['publish', 'Publish']] as const).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={activePage === id}
+            className={`studio-page-tab ${activePage === id ? 'on' : ''}`}
+            disabled={id === 'review' && !reviewQueue.length && reviewIdx == null}
+            onClick={() => applyPage(id)}>{label}</button>
+        ))}
       </nav>
 
       {noteMenu && (
