@@ -301,6 +301,8 @@ export interface StageResults {
   previousRecord?: StageSongRecordHint | null;
   /** Crowd prediction outcome (who called it) */
   prediction?: StagePredictionResult | null;
+  /** This was the flagged final song of the night — TV sweeps to the awards */
+  finalSong?: boolean;
 }
 
 export interface StageCarouselState {
@@ -415,6 +417,10 @@ export interface StageState {
   practice?: boolean;
   /** Resolved vocal mix for the current song (start-time override or settings default) */
   trackMode?: StageTrackMode;
+  /** Host-called intermission — every screen shows a "back in N min" card until endsAt */
+  intermission?: { endsAt: number } | null;
+  /** VIP flagged the next sung song as the night's finale — its results sweep into the awards */
+  lastSongTonight?: boolean;
 }
 
 export interface SessionPlayerStats {

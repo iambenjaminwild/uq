@@ -511,8 +511,15 @@ export const TONY_QUIPS = {
     score: number,
     isDuetOrDuel: boolean,
     runnerUp?: string,
-    stats?: { maxStreak?: number; goldenScore?: number; accuracy?: number; runnerUpScore?: number },
+    stats?: { maxStreak?: number; goldenScore?: number; accuracy?: number; runnerUpScore?: number; finalSong?: boolean },
   ) => {
+    if (stats?.finalSong) {
+      return pickFresh('resultsFinal', [
+        `And that's the last song of the night! ${topName} closes the show on ${score.toLocaleString()} points — give it up!`,
+        `The final curtain! ${topName} ends the night with ${score.toLocaleString()} points — what a way to go out!`,
+        `That's all, folks! ${topName} takes the finale with ${score.toLocaleString()} points — thanks for an incredible night!`,
+      ]);
+    }
     const maxStreak = stats?.maxStreak ?? 0;
     const goldenScore = stats?.goldenScore ?? 0;
     const accuracy = stats?.accuracy ?? 0;

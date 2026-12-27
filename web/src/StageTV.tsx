@@ -867,11 +867,12 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       && stage?.phase !== 'battle-vote'
       && stage?.phase !== 'mode-select'
       && stage?.phase !== 'trivia'
+      && !stage?.intermission
     ) return;
     setNowMs(Date.now());
-    const t = window.setInterval(() => setNowMs(Date.now()), 100);
+    const t = window.setInterval(() => setNowMs(Date.now()), stage?.intermission ? 500 : 100);
     return () => window.clearInterval(t);
-  }, [stage?.phase]);
+  }, [stage?.phase, stage?.intermission]);
 
   // Tony Treble: Party Mini-Games hub welcome
   useEffect(() => {
@@ -1274,6 +1275,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               goldenScore: top.goldenScore,
               accuracy: top.accuracy,
               runnerUpScore: runnerUp?.total,
+              finalSong: stage.results?.finalSong,
             }),
             topScore >= 6000 ? 'cheer' : 'sass',
           );
@@ -1812,7 +1814,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   // Results -> Dedicated Full-Screen "Up Next" Queue Screen (7.5s on pure Results, then 15s Up Next countdown!)
   const nextQueuedId = nextQueued?.item.songId ?? null;
   useEffect(() => {
-    if (stage?.phase !== 'results' || !nextQueued || stage.tournament) {
+    if (stage?.phase !== 'results' || !nextQueued || stage.tournament || stage.results?.finalSong) {
       setShowUpNextScreen(false);
       setQueueAutoSecs(null);
       setQueueAutoPaused(false);
@@ -1866,6 +1868,18 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     const t = window.setTimeout(() => setQueueAutoSecs(s => (s !== null ? s - 1 : null)), 1000);
     return () => window.clearTimeout(t);
   }, [stage?.phase, showUpNextScreen, queueAutoSecs, queueAutoPaused, nextQueued, launchNextQueuedSong]);
+
+  // Final-song ritual: the flagged finale's results linger, then sweep
+  // straight into the Party Awards instead of the queue's Up Next screen
+  useEffect(() => {
+    if (stage?.phase !== 'results' || !stage.results?.finalSong) return;
+    const canAwards = stage.settings.partyAwardsEnabled && (stage.sessionSongCount ?? 0) > 0;
+    const t = window.setTimeout(() => {
+      if (canAwards) void api.stageAwardsStart();
+      else void api.stagePhase('menu');
+    }, 14000);
+    return () => window.clearTimeout(t);
+  }, [stage?.phase, stage?.results?.finalSong, stage?.results?.finishedAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [tonyPickSpinning, setTonyPickSpinning] = useState(false);
   // Staggered results reveal: numbers count up, then stars, then fun awards
@@ -2470,6 +2484,26 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   return (
     <div className={`stage-tv-root${lightMode ? ' stage-light' : ''}`} style={tvZoomStyle(stage.settings.tvTextScale)}>
       <div className="stage-tv-glow" aria-hidden="true" />
+      {stage.intermission && (() => {
+        const leftMs = Math.max(0, stage.intermission.endsAt - nowMs);
+        const mins = Math.floor(leftMs / 60000);
+        const secs = Math.floor((leftMs % 60000) / 1000);
+        return (
+          <div className="stage-intermission" role="status">
+            <div className="stage-intermission-card">
+              <i className="bi bi-cup-hot-fill stage-intermission-icon" />
+              <div className="stage-eyebrow">INTERMISSION</div>
+              <div className="stage-intermission-clock">
+                Back in {mins}:{String(secs).padStart(2, '0')}
+              </div>
+              <p className="muted">Grab a drink — the singing continues soon</p>
+              <button type="button" className="btn small" onClick={() => void api.stageIntermission(0)}>
+                End the break early
+              </button>
+            </div>
+          </div>
+        );
+      })()}
       <TonyCaptionBar />
       <audio ref={previewAudioRef} preload="auto" />
       <audio ref={triviaAudioRef} preload="auto" />
@@ -2527,6 +2561,30 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 <i className="bi bi-box-arrow-right" /> End Show
               </button>
             </>
+          )}
+          {stage.phase !== 'select' && stage.phase !== 'awards' && stage.phase !== 'menu' && (
+            <button
+              type="button"
+              className={`stage-hdr-btn${stage.lastSongTonight ? ' active' : ''}`}
+              title={stage.lastSongTonight ? 'Next sung song is flagged as the finale — results sweep into the awards' : 'Flag the next sung song as the night\u2019s finale'}
+              onClick={() => void api.stageLastSong(!stage.lastSongTonight)}
+            >
+              <i className="bi bi-moon-stars-fill" /> {stage.lastSongTonight ? 'Finale armed' : 'Finale'}
+            </button>
+          )}
+          {stage.phase !== 'select' && stage.phase !== 'awards' && stage.phase !== 'menu' && (
+            <button
+              type="button"
+              className={`stage-hdr-btn${stage.intermission ? ' active' : ''}`}
+              title="Call a break — every screen shows a countdown card"
+              onClick={() => {
+                if (stage.intermission) { void api.stageIntermission(0); return; }
+                const n = window.prompt('Intermission length (minutes)?', '10');
+                if (n !== null) void api.stageIntermission(Number(n) || 10);
+              }}
+            >
+              <i className="bi bi-cup-hot-fill" /> {stage.intermission ? 'End break' : 'Intermission'}
+            </button>
           )}
           {stage.phase === 'select' ? null : stage.settings.partyAwardsEnabled && (stage.sessionSongCount ?? 0) > 0 && stage.phase !== 'awards' && stage.phase !== 'menu' && (
             <button
@@ -4684,6 +4742,12 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
           {!!stage.results.practice && (
             <div className="stage-results-trn-pill">
               <i className="bi bi-mortarboard-fill" /> Practice run — nothing counted toward tonight
+            </div>
+          )}
+
+          {!!stage.results.finalSong && (
+            <div className="stage-results-trn-pill stage-final-pill">
+              🌙 FINAL SONG OF THE NIGHT — thank you for singing with us!
             </div>
           )}
 
