@@ -26,9 +26,9 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [ ] **TV lyric reflow at huge text.** `tvTextScale` zooms everything; reflow long lines by measured width.
 - [x] **Feature flags for stage modes.** Trivia/minigames/UQ Live gated so a bad mode can be killed without rollback. **Shipped** — `settings.disabledModes: StageMode[]` (Mode Options → TV Display → "Enabled game modes" chips); killed modes vanish from TV + phone mode-select, `/api/stage/mode` and UQ LIVE start 409, mode votes for disabled modes are ignored, and the vote resolver only draws from enabled modes.
 - [ ] **Audience participation without a mic.** Skip votes + "next up" vote.
-- [ ] **Intermission / last-song ritual.** Timed break, final-song announcement, soft shutdown.
+- [x] **Intermission / last-song ritual.** Timed break, final-song announcement, soft shutdown. **Shipped** — `/api/stage/intermission {minutes}` → countdown card on TV + phone banner, self-clears at endsAt; `/api/stage/last-song` arms the finale → `results.finalSong` → final-song pill, Tony closing quip, results sweep into Party Awards (existing close-TV covers the shutdown).
 - [ ] **End-of-night recap.** Wrap-up screen (top scores, most-sung artist, best duet, funniest stat) + shareable card via `shareCard.ts`.
-- [ ] **Persistent profiles.** Local-first singer profiles (name + device id): lifetime stats, best score per song.
+- [x] **Persistent profiles.** Local-first singer profiles (name + device id): lifetime stats, best score per song. **Shipped** — `stageCareers` persists name-keyed careers (songs sung, totals, best score/streak/accuracy, best song), per-song stage records, career badges + unlockable avatar frames; `/api/stage/career` + forget-me.
 - [ ] **10-foot navigation.** Focus-based D-pad nav (arrow keys, remote, gamepad) across lobby, song select and settings — visible focus ring + TV-safe margins. The Android wrapper in-repo makes an Android TV uqstage build a natural next step.
 - [ ] **Practice mode upgrade.** Loop a phrase, slow it down, play a guide tone, no scoring. Pair with a ghost trace of your previous best on the same song.
 - [ ] **Ghost replay.** Race your previous best with a faint second pitch trace. *(folds into Practice mode upgrade)*
