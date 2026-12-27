@@ -912,6 +912,13 @@ export const api = {
   pushQueue: () => req<{ ok: boolean; count: number }>('POST', '/api/party/push'),
   players: () => req<{ players: Player[] }>('GET', '/api/players'),
   leaderboard: () => req<LeaderboardData>('GET', '/api/leaderboard'),
+  challenge: () => req<{
+    week: string;
+    startsAt: number;
+    endsAt: number;
+    song: Song | null;
+    board: { singer: string; score: number; plays: number }[];
+  }>('GET', '/api/challenge'),
   playerProfile: (name: string) => req<PlayerProfile>('GET', `/api/players/${encodeURIComponent(name)}/profile`),
   releaseSlot: (songId: string, name: string, open = true) =>
     req<{ ok: boolean }>('POST', `/api/party/queue/${encodeURIComponent(songId)}/release`, { name, open }),

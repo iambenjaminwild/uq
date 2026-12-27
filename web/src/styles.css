@@ -11507,3 +11507,16 @@ html.obs-mode, html.obs-mode body, html.obs-mode #root {
   background: rgba(255, 255, 255, 0.14);
   vertical-align: 2px;
 }
+
+/* ── Weekly challenge banner ───────────────────────────────────────────── */
+.challenge-banner { border-color: rgba(250, 204, 21, 0.3); }
+.challenge-pill {
+  background: rgba(250, 204, 21, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(250, 204, 21, 0.35);
+}
+@media (max-width: 480px) {
+  .challenge-banner { flex-direction: column; align-items: stretch; }
+  .challenge-banner .stage-live-info { flex-wrap: wrap; row-gap: 6px; }
+  .challenge-banner .stage-live-actions { justify-content: flex-end; }
+}
