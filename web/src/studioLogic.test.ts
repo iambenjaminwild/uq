@@ -5,7 +5,7 @@ import {
   deleteSelected, detectKey, duplicateNotes, flatNotes, insertNote, mergeSelected, moveNotes,
   clonePhrases, previewNotes,
   normalizeBpmPlan, notesAtBeat, nudgeMs, paintPitches, quantizeToKey, redistributeLineText,
-  diffChartPhrases, repeatLastBar, rescaleBeats, resizeNote, secToBeat, snapBeat, splitNoteAt,
+  diffChartDetail, diffChartPhrases, repeatLastBar, rescaleBeats, resizeNote, secToBeat, snapBeat, splitNoteAt,
 } from './studioLogic';
 
 const phrases = (notes: [number, number, number, string][]): ChartPhrase[] => [{
@@ -324,5 +324,29 @@ describe('diffChartPhrases', () => {
     const after = ph([{ start: 0, duration: 4, pitch: 60, type: ':', text: 'lo' }]);
     const d = diffChartPhrases(before, after);
     expect(d.added + d.removed).toBe(2);
+  });
+});
+
+describe('diffChartDetail', () => {
+  const mk = (id: string, start = 0, pitch = 60, text = 'la'): ChartNote =>
+    ({ id, start, duration: 4, pitch, type: ':', text });
+  const ph = (notes: ChartNote[]): ChartPhrase[] => [{ id: 'p1', notes, part: 1 }];
+
+  it('splits changed notes into retimed / repitched / retexted', () => {
+    const before = ph([mk('a'), mk('b', 4), mk('c', 8), mk('d', 12)]);
+    const after = ph([
+      { ...mk('a'), start: 2 },            // retimed
+      mk('b', 4, 62),                     // repitched
+      { ...mk('c', 8), text: 'lo' },      // retexted
+      { ...mk('d', 12), start: 14, pitch: 64 }, // retimed + repitched
+      mk('e', 16),                        // added
+    ]);
+    expect(diffChartDetail(before, after)).toEqual({ added: 1, removed: 0, retimed: 2, repitched: 2, retexted: 1 });
+  });
+
+  it('counts removals and ignores unchanged', () => {
+    const before = ph([mk('a'), mk('b', 4)]);
+    const after = ph([mk('a')]);
+    expect(diffChartDetail(before, after)).toEqual({ added: 0, removed: 1, retimed: 0, repitched: 0, retexted: 0 });
   });
 });
