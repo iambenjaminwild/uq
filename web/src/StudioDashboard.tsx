@@ -24,21 +24,25 @@ export function StudioDashboard({ songs, onClose }: { songs: Song[]; onClose: ()
           <i className="bi bi-soundwave" /> UQ Studio
           <span className="muted small">projects · playlists · charts</span>
         </div>
-        <nav className="studio-dash-tabs" role="tablist">
+      </header>
+      <div className="studio-dash-layout">
+        <nav className="studio-rail" role="tablist" aria-label="Studio sections">
           {(['projects', 'playlists', 'health', 'media', 'library'] as Tab[]).map(t => (
             <button key={t} type="button" role="tab" aria-selected={tab === t}
-              className={`studio-tab ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>
+              className={`studio-rail-item ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>
               <i className={`bi ${t === 'projects' ? 'bi-kanban' : t === 'playlists' ? 'bi-list-music' : t === 'health' ? 'bi-heart-pulse' : t === 'media' ? 'bi-collection-play' : 'bi-vinyl'}`} />
-              {t === 'projects' ? 'Projects' : t === 'playlists' ? 'Playlists' : t === 'health' ? 'Health' : t === 'media' ? 'Media' : 'Song Library'}
+              <span>{t === 'projects' ? 'Projects' : t === 'playlists' ? 'Playlists' : t === 'health' ? 'Health' : t === 'media' ? 'Media' : 'Song Library'}</span>
             </button>
           ))}
         </nav>
-      </header>
-      {tab === 'projects' && <ProjectsTab songs={songs} />}
-      {tab === 'playlists' && <PlaylistsTab songs={songs} />}
-      {tab === 'health' && <HealthTab />}
-      {tab === 'media' && <MediaTab songs={songs} />}
-      {tab === 'library' && <LibraryTab songs={songs} />}
+        <div className="studio-dash-pane">
+          {tab === 'projects' && <ProjectsTab songs={songs} />}
+          {tab === 'playlists' && <PlaylistsTab songs={songs} />}
+          {tab === 'health' && <HealthTab />}
+          {tab === 'media' && <MediaTab songs={songs} />}
+          {tab === 'library' && <LibraryTab songs={songs} />}
+        </div>
+      </div>
     </div>
   );
 }

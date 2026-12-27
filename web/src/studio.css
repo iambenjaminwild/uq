@@ -1299,3 +1299,39 @@ div.studio-folder { padding: 0; }
   background: transparent; border-top: 1px solid #202634;
 }
 .studio-grip-h.dock:hover, .studio-grip-h.dock:active { background: var(--accent, #7c5cff); }
+/* ---- dashboard hierarchy: persistent left rail ---- */
+.studio-dash-layout { display: flex; flex: 1; min-height: 0; }
+.studio-rail {
+  flex: 0 0 164px; display: flex; flex-direction: column; gap: 2px;
+  padding: 12px 8px; border-right: 1px solid #1c2130; background: #0e1118;
+  overflow-y: auto;
+}
+.studio-rail-item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  border: 0; background: none; color: #9aa4b8; font: inherit; font-size: 13px;
+  padding: 8px 10px; border-radius: 8px; cursor: pointer; text-align: left;
+}
+.studio-rail-item i { font-size: 15px; opacity: .85; }
+.studio-rail-item:hover { background: rgba(255,255,255,.05); color: #cdd4e4; }
+.studio-rail-item.on { background: var(--accent, #7c5cff); color: #fff; }
+.studio-rail-item.on i { opacity: 1; }
+.studio-dash-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+
+/* ---- editor breadcrumb ---- */
+.studio-crumbs { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.studio-crumb { border: 0; background: none; color: #9aa4b8; font: inherit; font-size: 13px; padding: 0; cursor: pointer; white-space: nowrap; }
+button.studio-crumb:hover { color: #fff; text-decoration: underline; }
+.studio-crumb.current { color: #e8ecf4; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.studio-crumb.dim { color: #5a6378; }
+.studio-crumbs .bi-chevron-right { font-size: 10px; color: #3a4256; }
+.studio-crumb-tag {
+  font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  padding: 2px 7px; border-radius: 8px; margin-left: 6px; flex: none;
+  background: rgba(124,92,255,.16); color: #b7a5ff; border: 1px solid rgba(124,92,255,.3);
+}
+
+@media (max-width: 720px) {
+  .studio-rail { flex-basis: 52px; }
+  .studio-rail-item { justify-content: center; padding: 10px 6px; }
+  .studio-rail-item span { display: none; }
+}
