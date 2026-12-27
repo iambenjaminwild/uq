@@ -3,6 +3,7 @@ import type { ChartNote, ChartPhrase } from './api';
 import { beatToSec, spbFor } from './chartUtils';
 import {
   deleteSelected, detectKey, duplicateNotes, flatNotes, insertNote, mergeSelected, moveNotes,
+  clonePhrases, previewNotes,
   normalizeBpmPlan, notesAtBeat, nudgeMs, paintPitches, quantizeToKey, redistributeLineText,
   diffChartPhrases, repeatLastBar, rescaleBeats, resizeNote, secToBeat, snapBeat, splitNoteAt,
 } from './studioLogic';
@@ -53,6 +54,33 @@ describe('resizeNote', () => {
     const out = resizeNote(p, { phrase: 0, note: 0 }, 'end', -99);
     expect(out[0].notes[0].duration).toBe(0.25);
   });
+
+describe('previewNotes', () => {
+  it('restores from base then applies — repeated calls never drift', () => {
+    const p = phrases([[4, 2, 12, 'la'], [8, 2, 14, 'lo']]);
+    const work = clonePhrases(p);
+    const refs = [{ phrase: 0, note: 0 }, { phrase: 0, note: 1 }];
+    const apply = (db: number) => previewNotes(p, work, refs, n => {
+      n.start = Math.max(0, n.start + db);
+    });
+    apply(10); apply(10); apply(10);
+    // same delta applied thrice → identical result each time (no accumulation)
+    expect(work[0].notes[0].start).toBe(14);
+    expect(work[0].notes[1].start).toBe(18);
+    // untouched fields come back intact
+    expect(work[0].notes[0].pitch).toBe(12);
+    expect(p[0].notes[0].start).toBe(4); // base never mutates
+  });
+  it('restores other fields too — a pitch edit then a plain move resets it', () => {
+    const p = phrases([[4, 2, 12, 'la']]);
+    const work = clonePhrases(p);
+    const refs = [{ phrase: 0, note: 0 }];
+    previewNotes(p, work, refs, n => { n.pitch = 99; });
+    previewNotes(p, work, refs, n => { n.start += 2; });
+    expect(work[0].notes[0].pitch).toBe(12);
+    expect(work[0].notes[0].start).toBe(6);
+  });
+});
 });
 
 describe('splitNoteAt', () => {

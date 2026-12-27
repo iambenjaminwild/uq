@@ -81,6 +81,19 @@ const eachRef = (refs: Iterable<NoteRef>, phrases: ChartPhrase[], fn: (n: ChartN
 };
 
 /** Move a selection in time (beats) and/or pitch (semitones). Returns a new tree. */
+/** In-place drag preview — restores each touched note from `base` then
+ *  applies fn, so a pointermove costs O(#refs) instead of a full
+ *  clonePhrases. The caller re-renders with a shallow copy ([...work]). */
+export function previewNotes(base: ChartPhrase[], work: ChartPhrase[], refs: Iterable<NoteRef>, fn: (n: ChartNote) => void): void {
+  for (const r of refs) {
+    const src = base[r.phrase]?.notes[r.note];
+    const dst = work[r.phrase]?.notes[r.note];
+    if (!src || !dst) continue;
+    Object.assign(dst, src);
+    fn(dst);
+  }
+}
+
 export function moveNotes(phrases: ChartPhrase[], refs: Iterable<NoteRef>, dBeats: number, dPitch: number): ChartPhrase[] {
   const next = clonePhrases(phrases);
   eachRef(refs, next, n => {
