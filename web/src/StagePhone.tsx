@@ -95,7 +95,12 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
   const [color, setColor] = useState(() => stageIdGet('uq-stage-color') || COLORS[0]);
   const [avatar, setAvatar] = useState(() => stageIdGet('uq-stage-avatar') || AVATARS[0]);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(() => stageIdGet('uq-stage-avatar-url'));
-  const [micMode, setMicMode] = useState<StageMicMode>(() => (stageIdGet('uq-stage-micmode') as StageMicMode) || 'phone');
+  const [micMode, setMicMode] = useState<StageMicMode>(() => {
+    const stored = stageIdGet('uq-stage-micmode') as StageMicMode;
+    // 'none' is never persisted (audience is a per-party choice) — treat a
+    // stale value as phone so joins always land as a player card, not a chip.
+    return stored && stored !== 'none' ? stored : 'phone';
+  });
   const [myId, setMyId] = useState<string>(() => stageIdOr('uq-stage-pid', () => storedPlayerId() || ''));
   const [joined, setJoined] = useState(false);
   const [err, setErr] = useState('');
@@ -923,7 +928,7 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
   const pickSetupMic = (m: StageMicMode) => {
     if (!me) return;
     setMicMode(m);
-    stageIdSet('uq-stage-micmode', m);
+    if (m !== 'none') stageIdSet('uq-stage-micmode', m);
     void api.stagePlayer(me.id, { micMode: m });
     if (m === 'none') {
       if (me.role !== 'audience') void api.stagePlayerRole(me.id, 'audience').catch(() => {});

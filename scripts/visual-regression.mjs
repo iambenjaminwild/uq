@@ -173,6 +173,10 @@ async function main() {
     const browser = await chromium.launch();
     const tv = await browser.newPage({ viewport: { width: 1600, height: 900 } });
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    // Playwright's default action timeout is unbounded — a locator that never
+    // matches hangs the whole job. Bound every action so CI fails, not waits.
+    tv.setDefaultTimeout(20_000);
+    phone.setDefaultTimeout(20_000);
     for (const pg of [tv, phone]) await pg.addInitScript(() => {});
 
     const freeze = async pg => { try { await pg.addStyleTag({ content: FREEZE_CSS }); } catch { /* nav pending */ } };

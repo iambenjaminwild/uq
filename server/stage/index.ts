@@ -685,7 +685,17 @@ export class StageRoom {
       if (opts.avatar) existing.avatar = opts.avatar.slice(0, 8);
       if (opts.avatarUrl !== undefined) existing.avatarUrl = this.state.settings.safeMode ? null : opts.avatarUrl;
       if (opts.avatarFrame) existing.avatarFrame = opts.avatarFrame;
-      if (opts.micMode && existing.role === 'player') existing.micMode = opts.micMode;
+      if (opts.micMode && opts.micMode !== 'none') {
+        if (existing.role === 'player') existing.micMode = opts.micMode;
+        else if (this.activePlayers().length < this.getEffectiveMaxPlayers()) {
+          // Rejoin with a real mic promotes a previous Audience seat back to
+          // player — matching by name/pid must not silently strand someone in
+          // the audience of a fresh lobby.
+          existing.role = 'player';
+          existing.micMode = opts.micMode;
+          existing.ready = false;
+        }
+      }
       if (opts.uqPlayerId) existing.uqPlayerId = opts.uqPlayerId;
       existing.lastSeen = now;
       this.ensureVip();
