@@ -155,6 +155,7 @@ async function main() {
       UQ_STAGE_CODE: 'VREG',
       UQ_VERSION: 'vreg',
     },
+    detached: true,
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   server.stdout.on('data', () => {});
@@ -249,6 +250,9 @@ async function main() {
     // SIGKILL + destroy the stdout pipe — a surviving grandchild holding the
     // pipe open would otherwise keep this process alive (hung the CI job).
     try { server.stdout?.destroy(); } catch { /* noop */ }
+    // detached:true made a process group — kill the whole npx→tsx→node tree,
+    // not just the wrapper, or a surviving grandchild holds the stdout pipe.
+    try { process.kill(-server.pid, 'SIGKILL'); } catch { /* noop */ }
     try { server.kill('SIGKILL'); } catch { /* noop */ }
   }
   fs.rmSync(tmp, { recursive: true, force: true });

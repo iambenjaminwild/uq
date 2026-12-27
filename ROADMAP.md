@@ -162,7 +162,7 @@ editor users, not a bespoke toy.
 
 - [ ] **Theming debt → token set.** `--surface`/`--on-surface`/`--edge`/`--accent` once, derive themes; contrast check in CI.
   - public: One set of named colours powering every theme, so new looks are quick and always readable.
-- [ ] **Accessibility floor.** WCAG 2.5.8 24×24 targets; automated axe pass on join / lobby / select / singing / Studio screens as build failures.
+- [x] **Accessibility floor.** WCAG 2.5.8 24×24 targets; automated axe pass on join / lobby / select / singing / Studio screens as build failures. **Shipped** — `scripts/a11y-check.mjs` runs axe-core (WCAG 2.2 A/AA incl. `target-size`) over phone-join / phone-setup-avatar / tv-lobby / tv-select and fails CI on serious+critical; fixed the 10 blocking findings (icon-button + select names, A-Z rail + chip target sizes, light-theme muted-text contrast — `--st-muted` was 4.02:1).
   - public: Minimum tap-target sizes plus automated checks so every screen stays usable for everyone.
 - [ ] **Release cadence.** Weekly train, patch releases only for regressions (v0.7.0–v0.7.6 shipped in ~2 days — too hot).
   - internal: yes

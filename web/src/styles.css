@@ -4287,6 +4287,8 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   background: rgba(167, 139, 250, .2); font-size: 1.625rem; color: #c4b5fd;
 }
 .stage-howto-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stage-howto-body .muted { color: #d7dbe8; }
+.stage-light .stage-howto-body .muted { color: var(--st-muted); }
 .stage-howto-body strong { font-size: 1.0625rem; }
 .stage-howto-dots { display: flex; gap: 5px; margin-left: auto; }
 .stage-howto-dots span {
@@ -9041,6 +9043,7 @@ html.a11y-contrast .stage-mo-label span {
 .stage-az-rail button {
   border: none; background: none; color: rgba(255,255,255,.55);
   font-size: .68rem; font-weight: 800; padding: 2px 7px; cursor: pointer; border-radius: 6px;
+  min-width: 24px; min-height: 24px;
 }
 .stage-az-rail button:hover { color: #fff; background: rgba(255,255,255,.12); }
 .stage-az-rail button.on { color: #f472b6; }
@@ -9532,7 +9535,7 @@ html.a11y-contrast .stage-mo-label span {
 /* Palette from the mockups — applied to the light theme tokens */
 .stage-tv-root.stage-light {
   --st-text: #260A3D;
-  --st-muted: #806D91;
+  --st-muted: #6B5680;
   --st-line: rgba(38, 10, 61, .14);
   --st-card: #F3ECFA;
   --uq-grad: linear-gradient(110deg, #ed29b5 0%, #a900e8 55%, #7100e8 100%);
