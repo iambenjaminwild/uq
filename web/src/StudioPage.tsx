@@ -2146,6 +2146,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       }) },
       { label: 'Media bin', icon: 'bi-collection', run: go(() => setCfgP({ bin: !cfg.bin })) },
       { label: 'Inspector', icon: 'bi-layout-sidebar-inset-reverse', run: go(() => setCfgP({ insp: !cfg.insp })) },
+      { label: 'Focus mode', hint: 'F', icon: 'bi-fullscreen', run: go(() => setCfgP({ focus: !cfg.focus })) },
+      { label: 'Dock inspector right', icon: 'bi-layout-sidebar-inset-reverse', run: go(() => setCfgP({ inspDock: 'right' })) },
+      { label: 'Dock inspector bottom', icon: 'bi-layout-sidebar-inset', run: go(() => setCfgP({ inspDock: 'bottom' })) },
       { label: 'Virtual keyboard', icon: 'bi-music-note', run: go(() => setCfgP({ keys: !cfg.keys })) },
       { label: 'Follow playhead', icon: 'bi-arrow-right-square', run: go(() => setCfgP({ follow: !cfg.follow })) },
       { label: 'Preview: stage', icon: 'bi-display', run: go(() => setCfgP({ preview: 'stage' })) },
@@ -2219,6 +2222,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       else if (e.key === 's' && !mod) { doSplit(); }
       else if (e.key === 'm' && !mod) { doMerge(); }
       // tool keys — preset-driven; Smart is the default and Esc returns to it
+      else if (!mod && e.key.toLowerCase() === 'f' && !stepRec) { setCfgP({ focus: !cfg.focus }); }
       else if (!mod && toolByKey[e.key.toLowerCase()]) { setTool(toolByKey[e.key.toLowerCase()]); }
       else if (e.key === 'r' && !mod) { if (reviewIdx == null) reviewStep(1); else setReviewIdx(null); }
       else if (e.key === 'n' && !mod && reviewIdx != null) { reviewStep(1); }
@@ -2285,7 +2289,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [selRefs, phrases]);
 
   return (
-    <div className={`studio-root ${cfg.theme === 'light' ? 'light' : ''} ${cfg.density === 'compact' ? 'compact' : ''} ${dragOver ? 'dropping' : ''}`}
+    <div className={`studio-root ${cfg.theme === 'light' ? 'light' : ''} ${cfg.density === 'compact' ? 'compact' : ''} ${dragOver ? 'dropping' : ''} ${cfg.focus ? 'focus' : ''}`}
       onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragOver(true); } }}
       onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(false); }}
       onDrop={e => {
@@ -2425,6 +2429,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Preview monitor', icon: 'bi-display', checked: cfg.preview !== 'off', onClick: () => setCfgP({ preview: cfg.preview === 'off' ? 'stage' : 'off' }) },
           { label: 'Virtual keyboard', icon: 'bi-music-note', checked: cfg.keys, onClick: () => setCfgP({ keys: !cfg.keys }) },
           { label: 'Vertical tool rail', icon: 'bi-layout-sidebar', checked: cfg.toolrail, onClick: () => setCfgP({ toolrail: !cfg.toolrail }) },
+          { label: 'Focus mode', icon: 'bi-fullscreen', hint: 'F', checked: cfg.focus, onClick: () => setCfgP({ focus: !cfg.focus }) },
+          { label: 'Inspector: dock right', icon: 'bi-layout-sidebar-inset-reverse', checked: (cfg.inspDock ?? 'right') === 'right', onClick: () => setCfgP({ inspDock: 'right' }) },
+          { label: 'Inspector: dock bottom', icon: 'bi-layout-sidebar-inset', checked: cfg.inspDock === 'bottom', onClick: () => setCfgP({ inspDock: 'bottom' }) },
           { label: 'Fold empty rows', icon: 'bi-arrows-collapse', checked: cfg.fold, onClick: () => setCfgP({ fold: !cfg.fold }) },
           { label: 'Scale shading', icon: 'bi-music-note-list', checked: cfg.scale, onClick: () => setCfgP({ scale: !cfg.scale }) },
           { label: 'Follow playhead', icon: 'bi-arrow-right-square', checked: cfg.follow, onClick: () => setCfgP({ follow: !cfg.follow }) },
@@ -2432,7 +2439,6 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { sep: true },
           { label: 'Row height: auto', checked: cfg.rowH === 0, onClick: () => setCfgP({ rowH: 0 }) },
           ...([18, 22, 28] as const).map(h => ({ label: `Row height: ${h}px`, checked: cfg.rowH === h, onClick: () => setCfgP({ rowH: h }) })),
-          { sep: true },
           { sep: true },
           ...(['uq', 'resolve', 'bandlab'] as const).map(k => ({
             label: `Keymap: ${KEYMAP_LABEL[k]}`, checked: cfg.keymap === k,
@@ -2551,6 +2557,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             setDraftOffer(null);
           }}>Discard</button>
         </div>
+      )}
+
+      {cfg.focus && (
+        <button type="button" className="studio-focus-exit" onClick={() => setCfgP({ focus: false })}
+          title="Exit focus mode (F)">
+          <i className="bi bi-fullscreen-exit" /> Focus
+        </button>
       )}
 
       {err && <div className="studio-banner error"><i className="bi bi-exclamation-triangle" /> {err}</div>}
@@ -2733,7 +2746,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         );
       })()}
 
-      <div className="studio-work">
+      <div className={`studio-work${cfg.inspDock === 'bottom' && cfg.insp ? ' dock-bottom' : ''}`}>
         {cfg.toolrail && (
           <div className="studio-toolrail" role="toolbar" aria-label="Edit tools" aria-orientation="vertical">
             {TOOLS.map(t => (
@@ -2949,17 +2962,30 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         </div>
         {cfg.insp && (
           <>
-            <div className="studio-grip-v" role="separator" aria-orientation="vertical" title="Drag to resize inspector"
-              onPointerDown={e => {
-                e.preventDefault();
-                const x0 = e.clientX, w0 = cfg.inspW ?? 260;
-                const mv = (ev: PointerEvent) => setCfgP({ inspW: Math.max(180, Math.min(560, w0 - (ev.clientX - x0))) });
-                const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
-                window.addEventListener('pointermove', mv);
-                window.addEventListener('pointerup', up);
-              }} />
+            {cfg.inspDock === 'bottom' ? (
+              <div className="studio-grip-h dock" role="separator" aria-orientation="horizontal" title="Drag to resize inspector"
+                onPointerDown={e => {
+                  e.preventDefault();
+                  const y0 = e.clientY, h0 = cfg.inspH ?? 220;
+                  const mv = (ev: PointerEvent) => setCfgP({ inspH: Math.max(140, Math.min(480, h0 - (ev.clientY - y0))) });
+                  const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+                  window.addEventListener('pointermove', mv);
+                  window.addEventListener('pointerup', up);
+                }} />
+            ) : (
+              <div className="studio-grip-v" role="separator" aria-orientation="vertical" title="Drag to resize inspector"
+                onPointerDown={e => {
+                  e.preventDefault();
+                  const x0 = e.clientX, w0 = cfg.inspW ?? 260;
+                  const mv = (ev: PointerEvent) => setCfgP({ inspW: Math.max(180, Math.min(560, w0 - (ev.clientX - x0))) });
+                  const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+                  window.addEventListener('pointermove', mv);
+                  window.addEventListener('pointerup', up);
+                }} />
+            )}
             <StudioInspector
-              width={cfg.inspW ?? 260}
+              width={cfg.inspDock === 'bottom' ? 0 : (cfg.inspW ?? 260)}
+              height={cfg.inspDock === 'bottom' ? (cfg.inspH ?? 220) : undefined}
               song={song} chart={chart} phrases={phrases} selRefs={selRefs}
               bpm={bpm} gapMs={gapMs} dur={dur} keyInfo={keyInfo} lowConf={LOW_CONF}
               hasAudio={!!audioSrc} hasVideo={!!videoSrc}
@@ -4066,10 +4092,12 @@ function StudioBin({ width, song, bpm, noteCount, dur, videoSrc, videoGapS, drop
 
 /** Right-side inspector — properties of the selected note(s), or a chart
  *  summary when nothing is selected. Field edits commit straight to the chart. */
-function StudioInspector({ width, song, chart, phrases, selRefs, bpm, gapMs, dur, keyInfo, lowConf,
+function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, gapMs, dur, keyInfo, lowConf,
   hasAudio, hasVideo,
   onPatch, onPatchPhrase, nudgeSel, shiftSel, doQuantize, doMerge, doSplit, doDelete, onClose }: {
   width: number;
+  /** docked-bottom mode — panel spans the work row, sized by height */
+  height?: number;
   song: Song | null; chart: EditableSongChart | null; phrases: ChartPhrase[];
   selRefs: NoteRef[]; bpm: number; gapMs: number; dur: number;
   keyInfo: { label: string } | null; lowConf: number;
@@ -4103,7 +4131,8 @@ function StudioInspector({ width, song, chart, phrases, selRefs, bpm, gapMs, dur
   };
   const TABS: [Tab, string][] = [['note', 'Note'], ['phrase', 'Phrase'], ['chart', 'Chart'], ['audio', 'Audio']];
   return (
-    <aside className="studio-insp" style={{ flexBasis: width }}>
+    <aside className={`studio-insp${height != null ? ' bottom' : ''}`}
+      style={height != null ? { flexBasis: '100%', height } : { flexBasis: width }}>
       <div className="studio-bin-head">
         <strong>Inspector</strong>
         <button type="button" className="icon-btn" onClick={onClose} title="Close inspector" aria-label="Close inspector">
