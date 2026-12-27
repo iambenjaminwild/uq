@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, mediaUrl } from './api';
 import type { ChartNote, ChartPart, ChartPhrase, EditableSongChart, LyricFinding, Song, VideoCandidate } from './api';
 import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbFor, censorWindowsSec, inCensorWindow } from './chartUtils';
+import { bumpMetric, markPublish } from './studioMetrics';
 import { startMicCapture, type MicCaptureHandle } from './stagePitch';
 import {
   SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, draftKey, draftKeyProject, flatNotes,
@@ -192,6 +193,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [publishQuery, setPublishQuery] = useState('');
   const [preflight, setPreflight] = useState<{ id: string; song: Song | null } | null>(null);
   const [gateReason, setGateReason] = useState('');
+  const gateCountedRef = useRef(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -616,6 +618,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const undo = useCallback(() => {
     setPast(p => {
       if (!p.length) return p;
+      bumpMetric('undos');
       const prev = p[p.length - 1];
       setFuture(f => [{ phrases, bpm, gapMs }, ...f]);
       setPhrases(prev.phrases); setBpm(prev.bpm); setGapMs(prev.gapMs);
@@ -641,6 +644,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const undoTo = useCallback((i: number) => {
     setPast(p => {
       if (i < 0 || i >= p.length) return p;
+      bumpMetric('undos');
       const target = p[i];
       setFuture(f => [{ phrases, bpm, gapMs }, ...p.slice(i + 1).reverse(), ...f]);
       setPhrases(target.phrases); setBpm(target.bpm); setGapMs(target.gapMs);
@@ -792,6 +796,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const s = await api.song(targetId).catch(() => null);
       if (s) setSong(s);
       setDirty(false);
+      markPublish();
       setNotice(`Published to “${s ? `${s.artist} — ${s.title}` : targetId}” — the library chart was updated.`);
     } catch (e) {
       setErr((e as Error).message);
@@ -811,6 +816,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const openPreflight = async (targetId: string) => {
     setPublishOpen(false);
     setGateReason('');
+    gateCountedRef.current = false;
     setPreflight({ id: targetId, song: targetId === effSongId ? song : null });
     if (targetId !== effSongId || !song) {
       const s = await api.song(targetId).catch(() => null);
@@ -2937,6 +2943,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 {row(notes ? 'ok' : 'block', notes ? 'bi-check-circle-fill' : 'bi-x-octagon-fill',
                   notes ? `${notes} notes across ${phrases.length} lines` : 'Empty chart — nothing to publish')}
                 {gateBlocks.map((g, i) => row('block', g.icon, g.text))}
+                {gateBlocks.length > 0 && !gateCountedRef.current && (gateCountedRef.current = true, bumpMetric('gateBlocks'), null)}
                 {row('info', 'bi-arrow-right-circle',
                   s ? <>Replaces the chart on <strong>{s.artist} — {s.title}</strong> · media untouched</> : 'Loading target song…')}
                 {s && !s.hasAudio && row('warn', 'bi-volume-mute', 'Target song has no audio file — singers can\'t perform it yet')}

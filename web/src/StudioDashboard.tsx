@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, mediaUrl } from './api';
+import { loadMetrics, markImport } from './studioMetrics';
 import type { AudioStatus, BackgroundStatus, Playlist, Song, SongFileEntry, SongHealthReport, SongHealthRow, SongIssueId, StudioProjectSummary, VideoStatus } from './api';
 import { loadStudioCfg, saveStudioCfg, type StudioLibView } from './studioCfg';
 import type { StudioDraft } from './studioLogic';
@@ -74,6 +75,7 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
     setBusy(true); setErr(''); setErrFix('');
     try {
       const r = await api.importStudioProject(file);
+      markImport();
       if (r.warnings?.length) {
         setNote(`Imported “${file.name}” — ${r.warnings.length} file${r.warnings.length === 1 ? '' : 's'} skipped: ` +
           r.warnings.map(w => `${w.file} (${w.reason})`).join('; '));
@@ -744,6 +746,32 @@ const SEV_RANK = { err: 0, warn: 1, info: 2 } as const;
 const fmtMs = (ms: number | null | undefined) =>
   ms == null ? '—' : `${Math.floor(ms / 60000)}:${String(Math.round(ms / 1000) % 60).padStart(2, '0')}`;
 
+/** Workflow metrics — the three counters from the roadmap: how long from a
+ *  project's first import to its first publish, how many undos per publish,
+ *  how often the publish quality gates have to block. */
+function StudioMetricsCard() {
+  const [m] = useState(loadMetrics);
+  const fmtDur = (ms: number) => {
+    const min = Math.round(ms / 60000);
+    return min < 60 ? `${min}m` : `${Math.floor(min / 60)}h ${min % 60}m`;
+  };
+  return (
+    <div className="studio-hl-summary studio-metrics">
+      <span className="muted"><i className="bi bi-speedometer2" /> Workflow</span>
+      <span><b>{m.imports}</b> import{m.imports === 1 ? '' : 's'}</span>
+      <span title="Time from first project import to first publish">
+        first publish <b>{m.firstPublishMs != null ? fmtDur(m.firstPublishMs) : '—'}</b>
+      </span>
+      <span title="Undo actions per publish — high means charts get reworked a lot">
+        <b>{m.publishes ? (m.undos / m.publishes).toFixed(1) : m.undos}</b> undo{m.publishes ? 's/publish' : 's'}
+      </span>
+      <span title="Publish attempts the quality gates blocked" className={m.gateBlocks ? 'studio-hl-warn-txt' : ''}>
+        <b>{m.gateBlocks}</b> gate block{m.gateBlocks === 1 ? '' : 's'}
+      </span>
+    </div>
+  );
+}
+
 /** Catalog health — every song with measurable chart metrics, flagged first. */
 function HealthTab() {
   const [report, setReport] = useState<SongHealthReport | null>(null);
@@ -896,6 +924,7 @@ function HealthTab() {
         </div>
         {err && <div className="studio-err">{err}</div>}
         {note && <div className="studio-note">{note}</div>}
+        <StudioMetricsCard />
         {report && (
           <div className="studio-hl-summary">
             <span><b>{total - flagged}</b> clean</span>
