@@ -153,6 +153,7 @@ export class RelayHost {
         && (st.status === 'reconnecting' || st.status === 'registering' || st.status === 'connecting')) {
       this.deps.io.emit('toast', { text: '🌐 Online join lost — tap "Same Wi-Fi? Use local join" under the QR for guests in the room' });
     }
+    if (st.status !== this.prevPushedStatus) console.log('[relay] status →', st.status, st.code ? `room ${st.code}` : '');
     this.prevPushedStatus = st.status;
     this.deps.io.emit('relay:status', st);
   }

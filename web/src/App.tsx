@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { TEXT_SCALES, applyHighContrast, applyTextScale, migrateLegacyTextToggle, textScale as savedTextScale } from './a11y';
 import { io } from 'socket.io-client';
 import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerCareer, type CareerBadge, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type SongHealthReport, type SongIssueId, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters, type RelayStatus } from './api';
+import { reportError, diagSummary } from './diag';
 import { ensurePreviewMix, setPreviewGainDb } from './previewMix';
 import { loadVocalRange, saveVocalRange, clearVocalRange, songInRange, type VocalRange } from './vocalRange';
 import { midiToNoteName, startMicCapture } from './stagePitch';
@@ -180,6 +181,7 @@ export class ErrorBoundary extends Component<
   static getDerivedStateFromError(error: Error) { return { error }; }
   componentDidCatch(err: Error, info: ErrorInfo) {
     console.error('UltraQueue render error:', err, info.componentStack);
+    reportError('render', err, { componentStack: info.componentStack?.slice(0, 2000) });
   }
   render() {
     if (!this.state.error) return this.props.children;
@@ -191,8 +193,12 @@ export class ErrorBoundary extends Component<
           The app hit an unexpected error — your queue and party state are safe on the server.
         </p>
         <code className="err-detail">{String(this.state.error.message || this.state.error)}</code>
+        <code className="err-detail muted">{diagSummary(this.state.error)}</code>
         <div className="actions" style={{ justifyContent: 'center' }}>
           <button className="btn" onClick={() => this.setState({ error: null })}>Try again</button>
+          <button className="btn" onClick={() => void navigator.clipboard?.writeText(diagSummary(this.state.error) + '\n' + (this.state.error?.stack ?? '')).catch(() => {})}>
+            <i className="bi bi-clipboard" /> Copy diagnostics
+          </button>
           <button className="btn primary" onClick={() => location.reload()}>
             <i className="bi bi-arrow-clockwise" /> Reload UltraQueue
           </button>
