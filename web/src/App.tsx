@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { TEXT_SCALES, applyHighContrast, applyTextScale, migrateLegacyTextToggle, textScale as savedTextScale } from './a11y';
 import { io } from 'socket.io-client';
 import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerCareer, type CareerBadge, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type SongHealthReport, type SongIssueId, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters, type RelayStatus } from './api';
+import { ensurePreviewMix, setPreviewGainDb } from './previewMix';
 import { ImportWizard } from './ImportWizard';
 import { SongEditorModal } from './SongEditorModal';
 import { StudioPage } from './StudioPage';
@@ -346,6 +347,8 @@ export default function App() {
   const [mediaDur, setMediaDur] = useState(0);
   const previewRef = useRef<Song | null>(null);
   previewRef.current = preview;
+  // per-song loudness offset (dB) — measured once server-side via ffmpeg
+  const lufsCache = useRef(new Map<string, number | null>());
   const modeRef = useRef<'snippet' | 'full'>('snippet');
   const forceZeroRef = useRef(false);
   const startRef = useRef(0);
@@ -366,6 +369,21 @@ export default function App() {
     startRef.current = 0;
     setPreviewPlaying(autoplay);
     a.src = mediaUrl(s.id, 'audio');
+    // loudness normalisation — route the preview through the shared gain node
+    // and aim for −16 LUFS so quiet/loud masters land at the same level
+    const mix = ensurePreviewMix(a);
+    if (mix) {
+      void mix.ctx.resume().catch(() => {});
+      const cached = lufsCache.current.get(s.id);
+      if (cached !== undefined) setPreviewGainDb(a, cached ?? 0);
+      else {
+        api.loudness(s.id).then(r => {
+          const db = r.lufs == null ? 0 : Math.max(-15, Math.min(12, -16 - r.lufs));
+          lufsCache.current.set(s.id, r.lufs == null ? null : db);
+          if (previewRef.current?.id === s.id) setPreviewGainDb(a, db);
+        }).catch(() => lufsCache.current.set(s.id, null));
+      }
+    }
     if (autoplay) a.play().catch(() => setPreviewPlaying(false));
   };
 
