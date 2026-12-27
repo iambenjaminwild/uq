@@ -1,0 +1,10 @@
+{
+  "$comment": "Bundle + media budgets for web/dist — budgets are signals, not targets: fix size by splitting or lazy-loading, not by bumping the number. gzipKb applies to the gzipped file; each=true means every matched file must fit individually, otherwise the sum is compared.",
+  "rules": [
+    { "label": "entry JS chunk", "match": "^assets/index-.*\\.js$", "gzipKb": 470 },
+    { "label": "lazy JS chunk", "match": "^assets/(?!index-).*\\.js$", "gzipKb": 360, "each": true },
+    { "label": "CSS chunk", "match": "^assets/.*\\.css$", "gzipKb": 115, "each": true },
+    { "label": "all JS (gzipped total)", "match": "^assets/.*\\.js$", "gzipKb": 820 },
+    { "label": "video bytes", "match": ".*\\.(mp4|webm|mov)$", "mb": 34 }
+  ]
+}

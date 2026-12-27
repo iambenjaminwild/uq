@@ -9,6 +9,7 @@
     "dev:server": "tsx watch server/index.ts",
     "dev:web": "vite web",
     "build": "vite build web",
+    "budgets": "node scripts/check-bundle-budgets.mjs",
     "start": "tsx server/index.ts",
     "desktop:dev": "npm --prefix desktop run dev",
     "desktop:build": "npm --prefix desktop run pack",
