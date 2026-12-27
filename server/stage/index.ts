@@ -440,6 +440,40 @@ export class StageRoom {
     return Object.keys(this.state.skipVotes ?? {}).length;
   }
 
+  /** Restore a persisted session after a host restart. Players keep their
+    * seats but come back `connected:false` so the lobby shows "reconnecting…"
+    * until each phone re-claims its socket; phases that can't resume mid-flight
+    * (singing, votes, minigames) drop everyone safely back to the lobby. */
+  restore(snap: StageState): StageState {
+    const CANT_RESUME = new Set<StagePhase>([
+      'countdown', 'singing', 'battle-vote', 'bracket', 'trivia',
+      'minigame-pick', 'minigame-lobby', 'uqlive',
+    ]);
+    const phase = CANT_RESUME.has(snap.phase) ? 'lobby' : snap.phase;
+    const keepResults = phase === 'results' || phase === 'awards';
+    this.clearCountdown();
+    this.clearBattleTimers();
+    this.state = {
+      ...this.makeFreshState(snap.settings),
+      code: snap.code || this.state.code,
+      phase,
+      introSeen: snap.introSeen ?? true,
+      playStyle: snap.playStyle ?? 'party',
+      mode: snap.mode,
+      difficulty: snap.difficulty,
+      players: (snap.players ?? []).map(p => ({ ...p, connected: false, lastSeen: Date.now() })),
+      carousel: snap.carousel ? { ...snap.carousel, controlledBy: null } : this.state.carousel,
+      results: keepResults ? snap.results : null,
+      awards: keepResults ? (snap.awards ?? null) : null,
+      roundNumber: snap.roundNumber ?? 0,
+      sessionSongCount: snap.sessionSongCount ?? 0,
+      active: true,
+      hostRestartedAt: Date.now(),
+    };
+    this.emit();
+    return this.snapshot();
+  }
+
   /** Close the TV stage so UQ hides the live Stage banner. The room is
     * wiped — reopening is a fresh lobby, and every phone rejoins from
     * scratch instead of inheriting ghost seats from last session. */
@@ -447,6 +481,7 @@ export class StageRoom {
     this.clearCountdown();
     this.clearBattleTimers();
     this.state.active = false;
+    this.state.hostRestartedAt = null;
     this.state.phase = 'menu';
     this.state.playingSongId = null;
     this.state.paused = false;

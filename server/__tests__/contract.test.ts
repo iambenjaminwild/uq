@@ -191,4 +191,28 @@ describe('stage contract', () => {
       wireRoundTrip(s);
     });
   });
+
+  it('restore() revives a session: players kept offline, dead phases drop to lobby', () => {
+    const room = new StageRoom(() => {});
+    room.openTV();
+    const j = room.join({ name: 'Ben', micMode: 'phone', bypassCode: true });
+    expect(j.ok).toBe(true);
+    if (!j.ok) return;
+    room.startSong({ songId: 'a/b.txt', singers: [{ playerId: j.player.id, part: 1 }], countdownMs: 1500 });
+    const saved = room.snapshot();
+    expect(saved.phase).toBe('countdown');
+
+    const reborn = new StageRoom(() => {});
+    const st = reborn.restore(saved);
+    assertWireState(st, 'restored');
+    expect(st.active).toBe(true);
+    expect(st.phase).toBe('lobby'); // countdown can't resume across a restart
+    expect(st.hostRestartedAt).toBeGreaterThan(0);
+    expect(st.playingSongId).toBeNull();
+    expect(st.activeSingers).toHaveLength(0);
+    expect(st.players).toHaveLength(1);
+    expect(st.players[0].name).toBe('Ben');
+    expect(st.players[0].connected).toBe(false); // waits for stage:hello reclaim
+    wireRoundTrip(st);
+  });
 });

@@ -425,6 +425,9 @@ export interface StageState {
   skipVotes?: Record<string, true>;
   /** Snapshot-computed: votes required to force a skip (majority of non-singers, min 2) */
   skipVotesNeed?: number;
+  /** Set when this state was restored after a host restart — clients may show
+   *  a "welcome back" affordance; absent on normal sessions */
+  hostRestartedAt?: number | null;
 }
 
 export interface SessionPlayerStats {

@@ -464,6 +464,9 @@ export interface StageState {
   skipVotes?: Record<string, true>;
   /** Votes required to force a skip (majority of non-singers, min 2) */
   skipVotesNeed?: number;
+  /** Set when this state was restored after a host restart — clients may show
+   *  a "welcome back" affordance; absent on normal sessions */
+  hostRestartedAt?: number | null;
 }
 export type UqLiveScene = 'intro' | 'podiums' | 'wheel' | 'pick-song' | 'challenge' | 'finale-vote' | 'finale-sing' | 'finale-reveal' | 'champion' | 'ended';
 export type UqLiveJackpotLevel = 'easy' | 'medium' | 'hard' | 'impossible';
