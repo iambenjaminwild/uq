@@ -4703,6 +4703,19 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             </div>
           )}
 
+          {stage.results.entries.length >= 2 && (() => {
+            const ease = 1 - Math.pow(1 - resultsRevealT, 2.2);
+            const room = stage.results.entries.reduce((s, e) => s + e.total, 0);
+            const avgAcc = Math.round(stage.results.entries.reduce((s, e) => s + e.accuracy, 0) / stage.results.entries.length);
+            return (
+              <div className="stage-results-trn-pill stage-room-pill">
+                <i className="bi bi-people-fill" /> ROOM SCORE&nbsp;
+                <strong>{Math.round(room * ease).toLocaleString()}</strong>
+                <span className="muted">· avg {avgAcc}%</span>
+              </div>
+            );
+          })()}
+
           {(() => {
             const tEntries = stage.results.entries;
             const lastMatch = stage.tournament?.rounds.flat().find(m =>
