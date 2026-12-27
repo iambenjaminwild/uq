@@ -21,8 +21,8 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [x] **Family mode.** One toggle = instrumental + beep + masked lyrics, PIN to exit. **Shipped v0.7.5**
 - [x] **Track chip on TV.** "Instrumental" / "Guide" badge in the singing HUD. **Shipped v0.7.5**
 - [x] **Phone reconnect affordance.** Visible reconnecting state + manual retry. **Shipped v0.7.5**
-- [ ] **Fairness in party mode.** Round-robin queueing + per-player song cap.
-- [ ] **Everyone Sings scoring.** Normalise per-seat scores by note count; combined room score.
+- [x] **Fairness in party mode.** Round-robin queueing + per-player song cap. **Shipped** — `party.fairness` re-sorts the queue round-robin by `addedBy` (everyone's first song before anyone's second, votes break ties); `queue.maxPerSinger` (0–20, settings UI) enforced on both queue-add paths including pending requests, 429 with a friendly error.
+- [x] **Everyone Sings scoring.** Normalise per-seat scores by note count; combined room score. **Shipped** — per-seat scores are already weight-normalised to 0–10000 by that part's total note weight; results screen now shows a "ROOM SCORE" pill (summed totals + average accuracy, counts up with the reveal) whenever ≥2 seats scored.
 - [ ] **TV lyric reflow at huge text.** `tvTextScale` zooms everything; reflow long lines by measured width.
 - [ ] **Feature flags for stage modes.** Trivia/minigames/UQ Live gated so a bad mode can be killed without rollback.
 - [ ] **Audience participation without a mic.** Skip votes + "next up" vote.
