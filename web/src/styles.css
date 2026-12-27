@@ -10043,6 +10043,19 @@ html.a11y-contrast .stage-mo-label span {
 .stage-light .stage-mg-lobby-seat.in,
 .stage-phone-root .stage-mg-lobby-seat.in { border-color: #86d9a8; color: #15803d; background: #e7f7ee; }
 
+/* The Hit List — light (TV) + always-light (phone) */
+.stage-light .stage-hl-team,
+.stage-phone-root .stage-hl-team { background: #f3ecfa; color: #260a3d; }
+.stage-light .stage-hl-team.in,
+.stage-phone-root .stage-hl-team.in { background: color-mix(in srgb, var(--tcol) 16%, #f3ecfa); }
+.stage-phone-root .stage-hl-pad input { background: #f3ecfa; border-color: transparent; color: #260a3d; }
+.stage-phone-root .stage-hl-col .stage-select-filter { background: #f3ecfa; border-color: var(--border); color: #260a3d; max-width: none; }
+.stage-light .stage-hl-col .stage-select-filter { background: #fff; border-color: var(--st-line); color: var(--st-text); }
+.stage-phone-root .stage-hl-myteam { color: #260a3d; background: #f3ecfa; }
+.stage-light .stage-hl-myteam { color: var(--st-text); background: var(--st-card); }
+.stage-light .stage-hl-buzz-win,
+.stage-phone-root .stage-hl-buzz-win { color: #260a3d; }
+
 /* ---- Mode select: mockup pass 2 — flat icons + divider, big vote CTA ---- */
 .stage-mode-ic {
   width: auto; height: auto; padding: 6px 22px 6px 0;
