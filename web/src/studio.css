@@ -42,6 +42,38 @@
 .studio-head .studio-notice + .studio-head-actions,
 .studio-head .studio-dirty + .studio-head-actions { margin-left: 0; }
 
+/* page tabs — Resolve-style panel presets, centred in the title bar */
+.studio-pages {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+  margin-right: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border: 1px solid #1c2130;
+  border-radius: 7px;
+  padding: 2px;
+  background: #0d1017;
+  flex-shrink: 1;
+  min-width: 0;
+}
+.studio-page-tab {
+  padding: 4px 10px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #8b93a7;
+  font-size: 12px;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.studio-page-tab:hover:not(:disabled) { color: #e8ecf4; background: #1a1f2e; }
+.studio-page-tab.on { background: #2a3752; color: #e8ecf4; }
+.studio-page-tab:disabled { opacity: 0.4; cursor: default; }
+.studio-pages ~ .studio-notice,
+.studio-pages ~ .studio-dirty { margin-left: 0; }
+
 .studio-import { cursor: pointer; }
 .studio-import input { display: none; }
 
