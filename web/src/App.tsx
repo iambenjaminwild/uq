@@ -268,6 +268,7 @@ export default function App() {
   };
   const [studioView, setStudioView] = useState(parseStudioHash);
   const [stageLive, setStageLive] = useState<StageState | null>(null);
+  const [challenge, setChallenge] = useState<{ week: string; startsAt: number; endsAt: number; song: Song | null; board: { singer: string; score: number; plays: number }[] } | null>(null);
   const [showMic] = useState(() => location.hash === '#mic');
   const [showRoadmap, setShowRoadmap] = useState(() => location.hash === '#roadmap');
   const [showOverlay, setShowOverlay] = useState(() => location.hash === '#overlay');
@@ -289,6 +290,15 @@ export default function App() {
     };
     window.addEventListener('hashchange', syncHash);
     return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
+
+  // Weekly challenge card — one song, one board, refreshes on mount + hourly
+  useEffect(() => {
+    let alive = true;
+    const load = () => api.challenge().then(c => { if (alive) setChallenge(c); }).catch(() => {});
+    load();
+    const iv = setInterval(load, 60 * 60 * 1000);
+    return () => { alive = false; clearInterval(iv); };
   }, []);
 
   // Track active UQ Stage room so guests on phones see a one-tap Join Stage banner
@@ -1067,6 +1077,36 @@ export default function App() {
               }}
             >
               <i className="bi bi-box-arrow-up-right" /> TV Window
+            </button>
+          </div>
+        </div>
+      )}
+
+      {challenge?.song && !showStage && !showPlay && (
+        <div className="stage-live-banner challenge-banner">
+          <div className="stage-live-info">
+            <span className="stage-live-pill challenge-pill">
+              <i className="bi bi-trophy-fill" /> {challenge.week}
+            </span>
+            <div className="stage-live-meta">
+              <strong>Weekly Challenge · {challenge.song.artist} — {challenge.song.title}</strong>
+              <span>
+                {challenge.board.length > 0
+                  ? challenge.board.slice(0, 3).map((b, i) => `${['🥇', '🥈', '🥉'][i]} ${b.singer} ${b.score.toLocaleString()}`).join('  ')
+                  : 'No scores yet this week — be the first'}
+              </span>
+            </div>
+          </div>
+          <div className="stage-live-actions">
+            <button className="stage-live-cta"
+              onClick={() => api.queueAdd(voterId(), voterName() || 'Guest', challenge.song!.id)
+                .then(r => showToast(r.pending ? `Requested "${challenge.song!.title}" — awaiting host approval` : `Queued "${challenge.song!.title}"`))
+                .catch(() => showToast('Queue failed'))}>
+              <i className="bi bi-music-note" /> Queue it
+            </button>
+            <button className="stage-live-tv-btn desktop-only-btn" title="Song details"
+              onClick={() => setSelected(challenge.song)}>
+              <i className="bi bi-info-circle" />
             </button>
           </div>
         </div>

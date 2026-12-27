@@ -4635,6 +4635,52 @@ app.post('/api/party/name', (req, res) => {
 
 app.get('/api/players', (_req, res) => res.json({ players: players.list(), codeRequired: joinCodeRequired }));
 
+// ---------- challenge of the week ----------
+// One deterministic song per ISO week; the board is each singer's best score
+// on that song inside the week, from the merged UQ + USDX history.
+function isoWeekId(d = new Date()) {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const day = (t.getUTCDay() + 6) % 7; // Mon = 0
+  t.setUTCDate(t.getUTCDate() - day + 3); // the week's Thursday sets the ISO year
+  const firstThu = new Date(Date.UTC(t.getUTCFullYear(), 0, 4));
+  const week = 1 + Math.round((t.getTime() - firstThu.getTime()) / 604800000);
+  return `${t.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+}
+function weekBounds(d = new Date()) {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const day = (t.getUTCDay() + 6) % 7;
+  const start = new Date(t);
+  start.setUTCDate(t.getUTCDate() - day);
+  start.setUTCHours(0, 0, 0, 0);
+  return { start: start.getTime(), end: start.getTime() + 604800000 };
+}
+app.get('/api/challenge', (_req, res) => {
+  const week = isoWeekId();
+  const { start, end } = weekBounds();
+  const ids = library.songs.filter(s => s.hasAudio || s.hasVideo).map(s => s.id).sort();
+  if (!ids.length) return res.json({ week, startsAt: start, endsAt: end, song: null, board: [] });
+  // FNV-1a over the week id → stable pick for everyone on the same library
+  let h = 0x811c9dc5;
+  for (const ch of week) { h ^= ch.charCodeAt(0); h = Math.imul(h, 0x01000193); }
+  const songId = ids[(h >>> 0) % ids.length];
+  const song = library.song(songId);
+  const best = new Map<string, { score: number; plays: number }>();
+  for (const e of combinedHistory()) {
+    if (e.songId !== songId || e.at < start || e.at >= end) continue;
+    const singer = (e.singer ?? '').trim();
+    if (!singer) continue;
+    const cur = best.get(singer) ?? { score: 0, plays: 0 };
+    cur.plays += 1;
+    if ((e.score ?? 0) > cur.score) cur.score = e.score ?? 0;
+    best.set(singer, cur);
+  }
+  const board = [...best.entries()]
+    .map(([singer, b]) => ({ singer, score: b.score, plays: b.plays }))
+    .sort((a, b) => b.score - a.score || a.singer.localeCompare(b.singer))
+    .slice(0, 20);
+  res.json({ week, startsAt: start, endsAt: end, song: song ? publicSong(song) : null, board });
+});
+
 app.get('/api/leaderboard', (_req, res) => {
   const board = players.leaderboard();
   const usdx = usdxScores.statsByPlayer();
