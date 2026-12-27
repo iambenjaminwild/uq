@@ -764,6 +764,24 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [phrases, bpm, gapMs]);
 
   const keyInfo = useMemo(() => detectKey(phrases), [phrases]);
+  // Scale lock — pitch edits snap to the detected key. Mirrors quantizeToKey's
+  // ±6-semitone nearest-member search for single-pitch call sites.
+  const scaleLockOn = cfg.scaleLock === true && !!keyInfo;
+  const snapPitch = useCallback((p: number): number => {
+    const r = Math.round(p);
+    if (!scaleLockOn || !keyInfo) return r;
+    if (keyInfo.scale.has((((r + 48) % 12) + 12) % 12)) return r;
+    let best = r, bd = Infinity;
+    for (let d = -6; d <= 6; d++) {
+      const c = r + d;
+      if (c < PITCH_MIN || c > PITCH_MAX) continue;
+      if (!keyInfo.scale.has((((c + 48) % 12) + 12) % 12)) continue;
+      if (Math.abs(d) < bd) { bd = Math.abs(d); best = c; }
+    }
+    return best;
+  }, [scaleLockOn, keyInfo]);
+  const snapRefs = useCallback((next: ChartPhrase[], refs: Iterable<NoteRef>): ChartPhrase[] =>
+    scaleLockOn && keyInfo ? quantizeToKey(next, refs, keyInfo) : next, [scaleLockOn, keyInfo]);
 
   /** Whole-song note marks for the minimap scrollbar (seconds + pitch). */
   const miniNotes = useMemo(() => {
@@ -870,8 +888,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
   const shiftSel = useCallback((semis: number) => {
     if (!selRefs.length) return;
-    commit(moveNotes(phrases, selRefs, 0, semis));
-  }, [selRefs, phrases, commit]);
+    commit(snapRefs(moveNotes(phrases, selRefs, 0, semis), selRefs));
+  }, [selRefs, phrases, commit, snapRefs]);
 
   const resizeSel = useCallback((dir: 1 | -1) => {
     if (!selRefs.length) return;
@@ -883,8 +901,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
   const moveSel = useCallback((dBeats: number, dPitch: number) => {
     if (!selRefs.length) return;
-    commit(moveNotes(phrases, selRefs, dBeats, dPitch));
-  }, [selRefs, phrases, commit]);
+    const out = moveNotes(phrases, selRefs, dBeats, dPitch);
+    commit(dPitch ? snapRefs(out, selRefs) : out);
+  }, [selRefs, phrases, commit, snapRefs]);
 
   // ---- publish / import / export ---------------------------------------
   const publishToSong = async (targetId: string, overrideReason?: string, opts?: { versionName?: string; backupPhrases?: ChartPhrase[] }) => {
@@ -1824,7 +1843,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const beat = Math.max(0, secToBeat(secAtX(x), bpm, gapMs));
     const start = snap ? snapBeat(beat, snap) : beat;
     const ins = insertNote(phrases, {
-      start, duration: snap || 1, pitch: Math.round(pitchAtY(y)),
+      start, duration: snap || 1, pitch: snapPitch(pitchAtY(y)),
       type: pencilType, text: '', id: undefined,
     });
     drawRef.current = { orig: phrases, base: ins.phrases, ref: ins.ref, moved: false };
@@ -1837,15 +1856,16 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
    *  length) then advances; Space rests; Backspace undoes (the keyboard
    *  handler above maps Backspace to `undo` while armed). */
   const stepNote = useCallback((p: number) => {
-    playNote(p + 48);
+    const sp = snapPitch(p);
+    playNote(sp + 48);
     const dur = snap || 1;
     const start = snap ? snapBeat(secToBeat(playT, bpm, gapMs), snap) : secToBeat(playT, bpm, gapMs);
-    const ins = insertNote(phrases, { start, duration: dur, pitch: p, type: pencilType, text: '', id: undefined });
+    const ins = insertNote(phrases, { start, duration: dur, pitch: sp, type: pencilType, text: '', id: undefined });
     commit(ins.phrases);
     const nid = ins.phrases[ins.ref.phrase]?.notes[ins.ref.note]?.id;
     if (nid) setSel(new Set([nid]));
     seek(beatToSec(start + dur, bpm, gapMs));
-  }, [snap, playT, bpm, gapMs, phrases, pencilType, commit, seek]);
+  }, [snap, playT, bpm, gapMs, phrases, pencilType, commit, seek, snapPitch]);
 
   // Latest key-action handler for Web MIDI — noteOn routes exactly like a
   // keys-dock press: step/record modes write a note, audition just plays it.
@@ -2046,7 +2066,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     }
     if (tool === 'brush') {
       const changes = new Map<string, { ref: NoteRef; pitch: number }>();
-      if (hit) changes.set(refKey(hit.n), { ref: { phrase: hit.n.phrase, note: hit.n.note }, pitch: Math.round(pitch) });
+      if (hit) changes.set(refKey(hit.n), { ref: { phrase: hit.n.phrase, note: hit.n.note }, pitch: snapPitch(pitch) });
       paintRef.current = { orig: phrases, changes };
       if (changes.size) setPhrases(paintPitches(phrases, changes.values()));
       setFrame(f => f + 1);
@@ -2155,7 +2175,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     if (pt) {
       const hit = hitNote(x, y);
       if (hit) {
-        pt.changes.set(refKey(hit.n), { ref: { phrase: hit.n.phrase, note: hit.n.note }, pitch: Math.round(pitch) });
+        pt.changes.set(refKey(hit.n), { ref: { phrase: hit.n.phrase, note: hit.n.note }, pitch: snapPitch(pitch) });
         setPhrases(paintPitches(pt.orig, pt.changes.values()));
       }
       setFrame(f => f + 1);
@@ -2317,7 +2337,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const drag = dragRef.current;
     if (drag) {
       dragRef.current = null;
-      if (drag.moved) commit(phrases, { label: 'Move notes' }, drag.orig);
+      if (drag.moved) commit(snapRefs(phrases, drag.refs), { label: 'Move notes' }, drag.orig);
       return;
     }
     if (marqueeRef.current) {
@@ -2972,6 +2992,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           <button type="button" className="btn small" onClick={() => nudgeSel(10)} disabled={!sel.size} title="Nudge +10ms (⇧→)">10ms›</button>
           <button type="button" className="btn small" onClick={doQuantize} disabled={!sel.size || !keyInfo} title={keyInfo ? `Snap pitches to ${keyInfo.label}` : 'Detect key first'}>
             <i className="bi bi-magic" /> {keyInfo ? keyInfo.label : 'Quantize'}
+          </button>
+          <button type="button" className={`btn small${scaleLockOn ? ' primary' : ''}`} disabled={!keyInfo}
+            title={keyInfo ? `Scale lock — pitch edits stay inside ${keyInfo.label}` : 'Scale lock — needs a detected key'}
+            onClick={() => setCfgP({ scaleLock: !cfg.scaleLock })}>
+            <i className="bi bi-music-note-list" /> Lock
           </button>
         </div>
         <div className="studio-tools-group">
@@ -4827,15 +4852,13 @@ function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, ga
               ))}
             </div>
           ))}
-          {first.confidence != null && (
-            field('Confidence', (
-              <div className={`studio-insp-conf${first.confidence < lowConf ? ' low' : ''}`}>
-                <input type="range" min={0} max={1} step={0.01} value={first.confidence}
-                  onChange={e => onPatch(n => { n.confidence = Number(e.target.value); })} />
-                <span>{(first.confidence * 100).toFixed(0)}%{first.confidence < lowConf ? ' · review' : ''}</span>
-              </div>
-            ))
-          )}
+          {field('Confidence', (
+            <div className={`studio-insp-conf${first.confidence != null && first.confidence < lowConf ? ' low' : ''}`}>
+              <input type="range" min={0} max={1} step={0.01} value={first.confidence ?? 1}
+                onChange={e => onPatch(n => { n.confidence = Number(e.target.value); })} />
+              <span>{first.confidence != null ? `${(first.confidence * 100).toFixed(0)}%` : 'manual'}{first.confidence != null && first.confidence < lowConf ? ' · review' : ''}</span>
+            </div>
+          ))}
           <button type="button" className="studio-bin-add" disabled={!hasAudio && !hasVideo}
             title="Detect each selected note's pitch from the audio (YIN on the full mix — stems queued in the roadmap)"
             onClick={onFitPitch}>

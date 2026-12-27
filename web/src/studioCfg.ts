@@ -42,6 +42,8 @@ export interface StudioCfg {
   fold: boolean;
   /** scale: shade rows outside the detected key signature */
   scale: boolean;
+  /** scale lock: pitch edits snap into the detected key signature */
+  scaleLock?: boolean;
   /** comfortable (default) or compact chrome scale */
   density: 'comfortable' | 'compact';
   /** preview monitor detached into a floating card */
@@ -101,6 +103,7 @@ export function loadStudioCfg(): StudioCfg {
       toolrail: raw.toolrail !== false, // on by default — tools auto-show on the side
       fold: raw.fold === true,
       scale: raw.scale === true,
+      scaleLock: raw.scaleLock === true,
       density: raw.density === 'compact' ? 'compact' : 'comfortable',
       previewFloat: raw.previewFloat === true,
       eq: raw.eq && typeof raw.eq === 'object'
