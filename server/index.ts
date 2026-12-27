@@ -1657,6 +1657,20 @@ app.get('/api/library/:id/files', (req, res) => {
   }
 });
 
+/** Raw download of one file inside a song's folder — powers the media-card
+ *  previews (thumbs, waveforms, durations) in the files modal. */
+app.get('/api/library/:id/files/:name', (req, res) => {
+  const ultPath = songUltPath(String(req.params.id));
+  if (!ultPath) return res.status(404).json({ error: 'song not found' });
+  const dir = path.dirname(ultPath);
+  const name = String(req.params.name);
+  const file = path.resolve(dir, name);
+  if (!file.startsWith(dir + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    return res.status(404).json({ error: 'file not found' });
+  }
+  streamFile(req, res, file);
+});
+
 /** Upload any asset into a song's folder (image, video, audio, whatever). */
 app.post('/api/library/:id/files', requirePin, express.raw({ type: '*/*', limit: '120mb' }), (req, res) => {
   const s = library.song(String(req.params.id));

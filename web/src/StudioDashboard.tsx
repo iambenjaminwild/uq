@@ -1274,6 +1274,90 @@ function MediaTab({ songs }: { songs: Song[] }) {
   );
 }
 
+const songFileUrl = (songId: string, name: string) =>
+  `/api/library/${encodeURIComponent(songId)}/files/${encodeURIComponent(name)}`;
+
+const fmtDur = (s: number) => {
+  const m = Math.floor(s / 60), r = Math.round(s % 60);
+  return `${m}:${String(r).padStart(2, '0')}`;
+};
+
+/** Real media preview per file kind — image thumb + dimensions, video first
+ *  frame + dims/duration, audio mini-waveform + duration (<25 MB decode cap).
+ *  Everything lazy: thumbs only fetch once the modal row is mounted. */
+function MediaThumb({ songId, f }: { songId: string; f: SongFileEntry }) {
+  const url = songFileUrl(songId, f.name);
+  const [meta, setMeta] = useState('');
+  const [wave, setWave] = useState<Float32Array | null>(null);
+  const cvRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (f.kind !== 'audio' || f.size > 25e6) return;
+    let alive = true;
+    fetch(url).then(r => { if (!r.ok) throw new Error('x'); return r.arrayBuffer(); })
+      .then(buf => new AudioContext().decodeAudioData(buf))
+      .then(ab => {
+        if (!alive) return;
+        const ch0 = ab.getChannelData(0);
+        const B = 120, per = Math.floor(ab.length / B), peaks = new Float32Array(B);
+        for (let b = 0; b < B; b++) {
+          let m = 0;
+          for (let i = b * per; i < (b + 1) * per && i < ab.length; i += 8) m = Math.max(m, Math.abs(ch0[i]));
+          peaks[b] = m;
+        }
+        setWave(peaks); setMeta(fmtDur(ab.duration));
+      }).catch(() => {});
+    return () => { alive = false; };
+  }, [url, f.kind, f.size]);
+
+  useEffect(() => {
+    const cv = cvRef.current;
+    if (!cv || !wave) return;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = 'rgba(130,170,255,0.85)';
+    const h = cv.height;
+    for (let x = 0; x < wave.length; x++) {
+      const hh = Math.max(1, wave[x] * h);
+      ctx.fillRect(x * (cv.width / wave.length), (h - hh) / 2, Math.max(1, cv.width / wave.length - 0.5), hh);
+    }
+  }, [wave]);
+
+  if (f.kind === 'image') {
+    return (
+      <div className="studio-file-thumb">
+        <img src={url} alt=""
+          onLoad={e => { const im = e.currentTarget; setMeta(`${im.naturalWidth}×${im.naturalHeight}`); }} />
+        {meta && <span className="studio-file-dims">{meta}</span>}
+      </div>
+    );
+  }
+  if (f.kind === 'video') {
+    return (
+      <div className="studio-file-thumb">
+        <video src={url} muted preload="metadata"
+          onLoadedMetadata={e => {
+            const v = e.currentTarget;
+            setMeta(`${v.videoWidth}×${v.videoHeight} · ${fmtDur(v.duration)}`);
+          }} />
+        {meta && <span className="studio-file-dims">{meta}</span>}
+      </div>
+    );
+  }
+  if (f.kind === 'audio') {
+    return (
+      <div className="studio-file-thumb audio">
+        {wave
+          ? <canvas ref={cvRef} width={120} height={36} />
+          : <i className="bi bi-file-earmark-music" />}
+        {meta && <span className="studio-file-dims">{meta}</span>}
+      </div>
+    );
+  }
+  return null;
+}
+
 /** File-manager view of one song's folder — list assets, upload more,
  *  point chart tags (#COVER/#VIDEO/etc.) at files, delete strays. */
 function SongFilesModal({ song, onClose }: { song: Song; onClose: () => void }) {
@@ -1319,6 +1403,7 @@ function SongFilesModal({ song, onClose }: { song: Song; onClose: () => void }) 
         <div className="studio-files-list">
           {files.map(f => (
             <div key={f.name} className="studio-files-row">
+              <MediaThumb songId={song.id} f={f} />
               <i className={`bi ${kindIcon(f.kind)}`} />
               <span className="studio-files-name" title={f.name}>{f.name}</span>
               {tagFor(f.name) && <span className="studio-hl-chip ok">{tagFor(f.name)}</span>}

@@ -1250,3 +1250,11 @@ div.studio-folder { padding: 0; }
 .studio-marker-colors { display: flex; gap: 6px; }
 .studio-marker-swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
 .studio-marker-swatch.on { border-color: #fff; }
+
+/* media-card thumbnails in the files modal */
+.studio-file-thumb { position: relative; width: 64px; height: 40px; flex: none; border-radius: 5px; overflow: hidden; background: rgba(255,255,255,0.05); display: grid; place-items: center; }
+.studio-file-thumb img, .studio-file-thumb video { width: 100%; height: 100%; object-fit: cover; }
+.studio-file-thumb.audio { width: 120px; }
+.studio-file-thumb.audio canvas { width: 100%; height: 100%; }
+.studio-file-thumb .bi { font-size: 20px; opacity: .5; }
+.studio-file-dims { position: absolute; left: 0; right: 0; bottom: 0; font-size: 9px; line-height: 1.4; padding: 0 3px; background: rgba(5,8,14,.72); color: #c8d2e8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
