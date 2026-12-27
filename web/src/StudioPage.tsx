@@ -4,7 +4,7 @@ import type { ChartNote, ChartPart, ChartPhrase, EditableSongChart, LyricFinding
 import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbFor, censorWindowsSec, inCensorWindow } from './chartUtils';
 import { bumpMetric, markPublish } from './studioMetrics';
 import type { StudioMarker, StudioVersion } from './api';
-import { startMicCapture, midiToNoteName, type MicCaptureHandle } from './stagePitch';
+import { startMicCapture, midiToNoteName, detectYinPitch, type MicCaptureHandle } from './stagePitch';
 import {
   SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, diffChartPhrases, draftKey, draftKeyProject, flatNotes,
   insertNote, duplicateNotes, paintPitches, newNoteId,
@@ -1777,7 +1777,54 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       if (access) access.onstatechange = null;
     };
   }, [cfg.midi]); // eslint-disable-line react-hooks/exhaustive-deps
-
+  // ---- fit pitch to detected audio -------------------------------------
+  // Runs YIN over the decoded song audio inside each selected note's time
+  // span and sets pitch to the median reading. Rough on a full mix (no
+  // stems yet) but instantly rescues flat/all-C4 drafts.
+  const audioBufRef = useRef<AudioBuffer | null>(null);
+  const fitPitchSel = useCallback(async () => {
+    if (!selRefs.length) return;
+    const url = audioSrc || videoSrc;
+    if (!url) { setNotice('No audio to analyse — link an audio or video file first.'); return; }
+    setSmartBusy('Detecting pitch…');
+    try {
+      if (!audioBufRef.current) {
+        const buf = await fetch(url).then(r => { if (!r.ok) throw new Error(`audio ${r.status}`); return r.arrayBuffer(); });
+        audioBufRef.current = await new AudioContext().decodeAudioData(buf);
+      }
+      const ab = audioBufRef.current;
+      const ch0 = ab.getChannelData(0);
+      const ch1 = ab.numberOfChannels > 1 ? ab.getChannelData(1) : ch0;
+      const sr = ab.sampleRate;
+      const WIN = 4096, HOP = 2048;
+      const next = clonePhrases(phrases);
+      let done = 0, skipped = 0;
+      for (const r of selRefs) {
+        const n = next[r.phrase]?.notes[r.note];
+        if (!n) continue;
+        const i0 = Math.max(0, Math.floor(beatToSec(n.start, bpm, gapMs) * sr));
+        const i1 = Math.min(ab.length, Math.ceil(beatToSec(n.start + n.duration, bpm, gapMs) * sr));
+        const midis: number[] = [];
+        for (let i = i0; i + WIN <= i1; i += HOP) {
+          const win = new Float32Array(WIN);
+          for (let j = 0; j < WIN; j++) win[j] = (ch0[i + j] + ch1[i + j]) * 0.5;
+          const rd = detectYinPitch(win, sr, 0.008);
+          if (rd.midi != null && rd.clarity > 0.55) midis.push(rd.midi);
+        }
+        if (midis.length) {
+          midis.sort((a, b) => a - b);
+          n.pitch = Math.round(midis[Math.floor(midis.length / 2)]) - 48;
+          done++;
+        } else skipped++;
+      }
+      commit(next, { label: `Fit pitch (${done} notes)` });
+      setNotice(`Fit pitch: ${done} note(s) updated${skipped ? `, ${skipped} skipped (no clear pitch)` : ''} — runs on the full mix until stems land.`);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setSmartBusy('');
+    }
+  }, [selRefs, phrases, bpm, gapMs, audioSrc, videoSrc, commit]);
   const stepRest = useCallback(() => {
     const dur = snap || 1;
     const start = snap ? snapBeat(secToBeat(playT, bpm, gapMs), snap) : secToBeat(playT, bpm, gapMs);
@@ -2179,6 +2226,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       { label: 'Duplicate selected notes', hint: 'Ctrl+D', icon: 'bi-front', run: go(doDuplicate), disabled: !sel.size },
       { label: 'Repeat last bar at playhead', icon: 'bi-arrow-repeat', run: go(doRepeatBar), disabled: !flat.length },
       { label: 'Add section marker at playhead', icon: 'bi-bookmark-plus', run: go(addMarker) },
+      { label: 'Fit pitch to vocal (selected)', icon: 'bi-soundwave', run: go(() => void fitPitchSel()), disabled: !selRefs.length || (!audioSrc && !videoSrc) },
       { label: 'Version history', icon: 'bi-clock-history', run: go(() => setVersionsOpen(true)), disabled: !project },
       { label: 'Save chart version', icon: 'bi-bookmark-plus', run: go(() => setVersionsOpen(true)), disabled: !project || !flat.length },
       { label: 'Undo', hint: 'Ctrl+Z', icon: 'bi-arrow-counterclockwise', run: go(undo), disabled: !past.length },
@@ -3089,6 +3137,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               doMerge={doMerge} doSplit={doSplit} doDelete={doDelete}
               eq={cfg.eq} mixGain={cfg.mixGain} tempo={cfg.tempo}
               onMixChange={patch => setCfgP(patch)}
+              onFitPitch={() => void fitPitchSel()}
               onClose={() => setCfgP({ insp: false })} />
           </>
         )}
@@ -4188,7 +4237,7 @@ function StudioBin({ width, song, bpm, noteCount, dur, videoSrc, videoGapS, drop
 /** Right-side inspector — properties of the selected note(s), or a chart
  *  summary when nothing is selected. Field edits commit straight to the chart. */
 function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, gapMs, dur, keyInfo, lowConf,
-  hasAudio, hasVideo, eq, mixGain, tempo, onMixChange,
+  hasAudio, hasVideo, eq, mixGain, tempo, onMixChange, onFitPitch,
   onPatch, onPatchPhrase, nudgeSel, shiftSel, doQuantize, doMerge, doSplit, doDelete, onClose }: {
   width: number;
   /** docked-bottom mode — panel spans the work row, sized by height */
@@ -4204,6 +4253,7 @@ function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, ga
   eq?: { low: number; mid: number; high: number };
   mixGain?: number; tempo?: number;
   onMixChange: (patch: { eq?: { low: number; mid: number; high: number }; mixGain?: number; tempo?: number }) => void;
+  onFitPitch: () => void;
   onClose: () => void;
 }) {
   type Tab = 'note' | 'phrase' | 'chart' | 'audio';
@@ -4380,8 +4430,9 @@ function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, ga
               </div>
             ))
           )}
-          <button type="button" className="studio-bin-add" disabled
-            title="Fit pitch to vocal — needs a separated vocal stem (queued in the roadmap)">
+          <button type="button" className="studio-bin-add" disabled={!hasAudio && !hasVideo}
+            title="Detect each selected note's pitch from the audio (YIN on the full mix — stems queued in the roadmap)"
+            onClick={onFitPitch}>
             <i className="bi bi-soundwave" /> Fit pitch to vocal
           </button>
         </>
@@ -4400,6 +4451,11 @@ function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, ga
             <button type="button" className="studio-bin-add" onClick={doSplit}><i className="bi bi-scissors" /> Split at playhead</button>
             <button type="button" className="studio-bin-add danger" onClick={doDelete}><i className="bi bi-trash" /> Delete</button>
           </div>
+          <button type="button" className="studio-bin-add" disabled={!hasAudio && !hasVideo}
+            title="Detect each selected note's pitch from the audio (YIN on the full mix — stems queued in the roadmap)"
+            onClick={onFitPitch}>
+            <i className="bi bi-soundwave" /> Fit pitch to vocal
+          </button>
         </>
       )}
     </aside>
