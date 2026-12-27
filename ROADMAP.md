@@ -21,7 +21,7 @@ Card copy conventions: `  - public: …` gives a plain-language summary shown on
 - [x] **Shared package, not copy-sync.** Extract `stage-shared` (protocol types, `stageTrackMix`, song helpers) into one package consumed by both repos, or generate protocol types from a single JSON schema. Keep the drift job as a guard, not the mechanism. **Shipped v0.7.6** — `web/src/stage-contract.ts` single-sources the whole stage type surface + `STAGE_CAPS`; uq's `api.ts` and server re-export from it; uq-play syncs it verbatim and its `api.ts` re-exports (removed ~510 duplicated lines incl. drifted `revealEndsAt`/`connected`/`hostId` fields). Still open: `stageTrackMix`/song helpers and a real shared package layout.
 - [ ] **Contract tests against a pinned host.** Nightly job running the e2e spec against a real `uq` build at `UQ_REF` (fake host stays for speed).
   - public: Run the phone/TV test suite against a real host build every night so the two never silently drift apart.
-- [ ] **Observability.** Client error boundary reporting build version + per-room diagnostic id; host-side logs for relay disconnects.
+- [x] **Observability.** Client error boundary reports build version + per-load diagnostic id, copyable in one tap, and POSTs crashes to a host-side ring (`GET /api/diag`); window error/unhandledrejection hooks feed it; host logs every relay status transition. **Shipped**
   - public: Better crash and disconnect reporting so a weird night leaves a trail we can actually debug from.
 
 ## Stage

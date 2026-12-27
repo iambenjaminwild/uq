@@ -106,6 +106,10 @@ const relayConfig = {
 };
 let relayHost: RelayHost | null = null;
 
+/** Crash/report ring — client error boundary + window hooks POST here;
+ *  GET /api/diag lets the host read what went wrong on remote phones. */
+const diagLog: { at: number; ip: string; [k: string]: unknown }[] = [];
+
 /** Direct LAN phone join — on by default. The desktop wizard's "Online only"
  *  mode sets UQ_LAN_JOIN=false: /api/stage/join then refuses direct callers,
  *  while relay seats (x-uq-player) and host-side/loopback joins still work. */
@@ -3000,6 +3004,24 @@ app.get('/api/artist-image', async (req, res) => {
 });
 
 let lastPushAt: number | null = null;
+
+app.post('/api/diag', (req, res) => {
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  if (typeof b.msg !== 'string' || typeof b.diag !== 'string') { res.status(400).json({ error: 'bad diag' }); return; }
+  diagLog.push({
+    at: Date.now(), ip: req.ip ?? '',
+    v: String(b.v ?? '').slice(0, 20), diag: String(b.diag).slice(0, 40),
+    kind: String(b.kind ?? '').slice(0, 40), msg: b.msg.slice(0, 500),
+    stack: typeof b.stack === 'string' ? b.stack.slice(0, 4000) : undefined,
+    url: String(b.url ?? '').slice(0, 200), ua: String(b.ua ?? '').slice(0, 160),
+    player: b.player ? String(b.player).slice(0, 40) : undefined,
+  });
+  if (diagLog.length > 50) diagLog.splice(0, diagLog.length - 50);
+  res.json({ ok: true });
+});
+app.get('/api/diag', (_req, res) => {
+  res.json({ v: APP_VERSION, reports: diagLog.slice().reverse() });
+});
 
 app.get('/api/status', (_req, res) => {
   const pqPath = path.join(config.playlistsDir, 'Party Queue.upl');

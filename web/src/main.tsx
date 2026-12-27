@@ -1,6 +1,10 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App, { ErrorBoundary } from './App';
+import { reportError } from './diag';
+
+window.addEventListener('error', e => reportError('window', e.error ?? e.message));
+window.addEventListener('unhandledrejection', e => reportError('unhandledrejection', e.reason));
 
 // service worker: cache the app shell so the page survives NAS hiccups
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
