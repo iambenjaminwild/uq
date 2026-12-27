@@ -816,7 +816,7 @@ function maybeAutoAdvance(prevState: string | undefined, state: string) {
 
 // ---------- API ----------
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, songs: library.songs.length, scanning: library.scanning });
+  res.json({ ok: true, v: APP_VERSION, songs: library.songs.length, scanning: library.scanning });
 });
 
 // Support bundle — non-sensitive state a user can paste into a bug report.
