@@ -817,7 +817,39 @@ div.studio-folder { padding: 0; }
 .studio-lyr-ops { display: flex; gap: 5px; }
 
 /* ---- settings modal / segmented ---- */
-.studio-settings { max-width: 420px; }
+.studio-settings { max-width: 640px; width: 90vw; }
+.studio-settings-body { display: flex; gap: 16px; min-height: 280px; }
+.studio-settings-nav {
+  display: flex; flex-direction: column; gap: 2px; min-width: 120px;
+  border-right: 1px solid #232a3a; padding-right: 10px;
+}
+.studio-settings-nav button {
+  display: flex; align-items: center; gap: 8px;
+  border: none; background: transparent; color: #9aa4b8;
+  font: inherit; font-size: 13px; text-align: left;
+  padding: 7px 10px; border-radius: 7px; cursor: pointer;
+}
+.studio-settings-nav button:hover { background: #1a2030; color: #e8ecf4; }
+.studio-settings-nav button.on { background: #232a3a; color: #e8ecf4; }
+.studio-settings-page { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; max-height: 62vh; }
+.studio-keymaps { display: flex; gap: 8px; }
+.studio-keymap {
+  flex: 1; display: flex; flex-direction: column; gap: 4px; align-items: flex-start;
+  border: 1px solid #2a3145; border-radius: 9px; background: #10131a;
+  color: #9aa4b8; font: inherit; padding: 10px 12px; cursor: pointer;
+}
+.studio-keymap.on { border-color: #6d8dff; background: #1a2236; color: #e8ecf4; }
+.studio-keymap-keys { font-family: ui-monospace, monospace; font-size: 11px; color: #6f7890; letter-spacing: 0.2em; }
+.studio-keymap-table { font-size: 12px; }
+.studio-keymap-table th.cur, .studio-keymap-table td.cur { background: #1a2236; color: #e8ecf4; }
+.studio-keymap-table kbd {
+  background: #232a3a; border-radius: 4px; padding: 1px 6px;
+  font-size: 11px; font-family: ui-monospace, monospace;
+}
+@media (max-width: 620px) {
+  .studio-settings-body { flex-direction: column; }
+  .studio-settings-nav { flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid #232a3a; padding: 0 0 8px; min-width: 0; }
+}
 .studio-seg { display: flex; gap: 0; border: 1px solid #2a3145; border-radius: 9px; overflow: hidden; }
 .studio-seg button { flex: 1; border: 0; background: #10131a; color: #9aa4b8; font: inherit; font-size: 13px; padding: 9px 12px; cursor: pointer; }
 .studio-seg button.on { background: #232a3a; color: #e8ecf4; }
