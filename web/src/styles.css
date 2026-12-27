@@ -6575,6 +6575,20 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   animation: stage-hl-buzzpulse .8s ease-in-out infinite;
 }
 .stage-hl-lockout-note { display: block; font-size: .75rem; opacity: .7; margin-top: 6px; font-weight: 600; }
+.stage-hl-modes { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.stage-hl-progress { height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; margin-top: 10px; }
+.stage-hl-progress i { display: block; height: 100%; background: linear-gradient(90deg, #ed29b5, #a900e8); transition: width .5s linear; }
+.stage-hl-score-main { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+.stage-hl-score-main em { font-style: normal; font-size: .66rem; opacity: .62; font-weight: 600;
+  max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-hl-score.locked { opacity: .5; }
+.stage-hl-ans-guess { display: flex; flex-direction: column; gap: 2px; align-items: flex-end; font-size: .85rem; }
+.stage-hl-ans-guess .ok { color: #4ade80; }
+.stage-hl-ans-guess .no { color: rgba(255,255,255,.45); text-decoration: line-through; }
+.stage-light .stage-hl-ans-guess .no,
+.stage-phone-root .stage-hl-ans-guess .no { color: rgba(38,10,61,.42); }
+.stage-light .stage-hl-ans-guess .ok { color: #15803d; }
+.stage-light .stage-hl-progress { background: var(--st-line); }
 .stage-light .stage-hl-ans, .stage-light .stage-hl-score { background: #fff; }
 .stage-light .stage-hl-score-rank { color: var(--st-muted); }
 .stage-phone-filters-box {
