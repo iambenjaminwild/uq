@@ -2975,7 +2975,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         )}
         <div className="studio-tools-group ts-opts">
           {tool === 'pencil' && (
-            <span className="ts-opt">Brush
+            <span className="ts-opt">Draw
               {([[':', 'Normal'], ['*', 'Golden'], ['F', 'Freestyle']] as const).map(([t, lbl]) => (
                 <button key={t} type="button" className={`ts-chip${pencilType === t ? ' on' : ''}`}
                   onClick={() => setPencilType(t)}>{lbl}</button>
@@ -2983,6 +2983,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             </span>
           )}
           {tool === 'lyric' && <span className="muted small">click a note → type its syllable · Tab steps · a trailing “-” joins to the next note</span>}
+          {tool === 'brush' && <span className="muted small">drag a melody line — notes under the cursor take the painted row</span>}
           <span className="ts-opt">Rows
             {([0, 18, 22, 28] as const).map(h => (
               <button key={h} type="button" className={`ts-chip${cfg.rowH === h ? ' on' : ''}`}
