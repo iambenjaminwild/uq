@@ -123,6 +123,8 @@ export interface StudioProject {
   phrases: ChartPhrase[];
   createdAt: number;
   updatedAt: number;
+  /** reasons recorded when publish quality gates were overridden */
+  publishGate?: { at: number; reason: string }[];
 }
 
 export interface SongFileEntry {
@@ -782,7 +784,7 @@ export const api = {
     req<{ ok: boolean; id: string }>('POST', '/api/studio/projects', data),
   studioProject: (id: string) =>
     req<{ id: string; project: StudioProject }>('GET', `/api/studio/projects/${encodeURIComponent(id)}`),
-  saveStudioProject: (id: string, data: Partial<StudioProject> & { published?: boolean }) =>
+  saveStudioProject: (id: string, data: Partial<StudioProject> & { published?: boolean; publishOverride?: string }) =>
     req<{ ok: boolean; id: string }>('PUT', `/api/studio/projects/${encodeURIComponent(id)}`, data),
   deleteStudioProject: (id: string) =>
     req('DELETE', `/api/studio/projects/${encodeURIComponent(id)}`),

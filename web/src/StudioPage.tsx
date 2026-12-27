@@ -191,6 +191,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [publishSongs, setPublishSongs] = useState<Song[] | null>(null);
   const [publishQuery, setPublishQuery] = useState('');
   const [preflight, setPreflight] = useState<{ id: string; song: Song | null } | null>(null);
+  const [gateReason, setGateReason] = useState('');
   const [openMenu, setOpenMenu] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -761,7 +762,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [selRefs, phrases, commit]);
 
   // ---- publish / import / export ---------------------------------------
-  const publishToSong = async (targetId: string) => {
+  const publishToSong = async (targetId: string, overrideReason?: string) => {
     if (!chart) return;
     if (!phrases.some(p => p.notes.length)) {
       setErr('Nothing to publish — the draft has no notes yet. Publishing an empty chart would wipe the target song\'s lyrics.');
@@ -782,7 +783,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       // can tell "Published" from "Edited since publish".
       if (project) {
         if (project.songId !== targetId) setProject({ ...project, songId: targetId });
-        void api.saveStudioProject(project.id, { songId: targetId, published: true });
+        void api.saveStudioProject(project.id, {
+          songId: targetId, published: true,
+          ...(overrideReason ? { publishOverride: overrideReason } : {}),
+        });
       }
       setEffSongId(targetId);
       const s = await api.song(targetId).catch(() => null);
@@ -806,6 +810,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
    *  "replace this song's chart" write. */
   const openPreflight = async (targetId: string) => {
     setPublishOpen(false);
+    setGateReason('');
     setPreflight({ id: targetId, song: targetId === effSongId ? song : null });
     if (targetId !== effSongId || !song) {
       const s = await api.song(targetId).catch(() => null);
@@ -2906,8 +2911,21 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         const notes = phrases.reduce((n, p) => n + p.notes.length, 0);
         const golden = phrases.reduce((n, p) => n + p.notes.filter(x => x.type === '*').length, 0);
         const lowConf = phrases.reduce((n, p) => n + p.notes.filter(x => x.confidence != null && x.confidence < 0.5).length, 0);
+        const confRated = phrases.reduce((n, p) => n + p.notes.filter(x => x.confidence != null).length, 0);
         const explicitN = countExplicit(phrases);
         const s = preflight.song;
+        // quality gates — publishing past these needs an explicit reason,
+        // recorded on the project's publishGate history
+        const hasLyrics = phrases.some(p => p.notes.some(n => n.text.trim() && n.text !== '~'));
+        const audioDur = peaksRef.current?.dur ?? mediaEl()?.duration ?? 0;
+        const chartEndS = flat.length
+          ? beatToSec(flat[flat.length - 1].start + flat[flat.length - 1].duration, bpm, gapMs) : 0;
+        const endsEarly = audioDur > 0 && chartEndS < audioDur - 15;
+        const lowConfShare = confRated ? lowConf / confRated : 0;
+        const gateBlocks: { icon: string; text: string }[] = [];
+        if (notes && !hasLyrics) gateBlocks.push({ icon: 'bi-chat-square-text', text: 'No lyric text on any note — singers get a silent chart' });
+        if (endsEarly) gateBlocks.push({ icon: 'bi-scissors', text: `Chart ends ${Math.round(audioDur - chartEndS)}s before the audio (${fmtSec(chartEndS)} of ${fmtSec(audioDur)})` });
+        if (confRated && lowConfShare > 0.3) gateBlocks.push({ icon: 'bi-flag-fill', text: `${Math.round(lowConfShare * 100)}% of rated notes are low-confidence — review before publishing` });
         const row = (cls: 'ok' | 'warn' | 'block' | 'info', icon: string, text: React.ReactNode) => (
           <li className={cls}><i className={`bi ${icon}`} /><span>{text}</span></li>
         );
@@ -2918,6 +2936,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               <ul className="studio-preflight-list">
                 {row(notes ? 'ok' : 'block', notes ? 'bi-check-circle-fill' : 'bi-x-octagon-fill',
                   notes ? `${notes} notes across ${phrases.length} lines` : 'Empty chart — nothing to publish')}
+                {gateBlocks.map((g, i) => row('block', g.icon, g.text))}
                 {row('info', 'bi-arrow-right-circle',
                   s ? <>Replaces the chart on <strong>{s.artist} — {s.title}</strong> · media untouched</> : 'Loading target song…')}
                 {s && !s.hasAudio && row('warn', 'bi-volume-mute', 'Target song has no audio file — singers can\'t perform it yet')}
@@ -2928,15 +2947,30 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 {golden > 0 && row('info', 'bi-star', `${golden} golden note${golden === 1 ? '' : 's'}`)}
                 {row('info', 'bi-clock-history', `BPM ${bpm} · gap ${gapMs} ms`)}
               </ul>
+              {gateBlocks.length > 0 && (
+                <div className="studio-gate-override">
+                  <label className="small muted" htmlFor="gate-reason">Override — why is this chart safe to publish?</label>
+                  <input id="gate-reason" className="inp" value={gateReason}
+                    onChange={e => setGateReason(e.target.value)}
+                    placeholder="e.g. instrumental outro — chart intentionally ends early" />
+                </div>
+              )}
               <div className="modal-actions">
                 <button type="button" className="btn" onClick={() => { setPreflight(null); openPublishPicker(); }}>
                   <i className="bi bi-arrow-left-right" /> Different song…
                 </button>
                 <button type="button" className="btn" onClick={() => setPreflight(null)}>Cancel</button>
-                <button type="button" className="btn primary" disabled={!notes || publishing || !s}
-                  onClick={() => { const id = preflight.id; setPreflight(null); void publishToSong(id); }}>
-                  {publishing ? <span className="spinner" /> : <i className="bi bi-cloud-arrow-up" />} Publish
-                </button>
+                {gateBlocks.length > 0 ? (
+                  <button type="button" className="btn warn" disabled={!notes || publishing || !s || !gateReason.trim()}
+                    onClick={() => { const id = preflight.id; const why = gateReason.trim(); setPreflight(null); void publishToSong(id, why); }}>
+                    {publishing ? <span className="spinner" /> : <i className="bi bi-exclamation-triangle" />} Publish anyway
+                  </button>
+                ) : (
+                  <button type="button" className="btn primary" disabled={!notes || publishing || !s}
+                    onClick={() => { const id = preflight.id; setPreflight(null); void publishToSong(id); }}>
+                    {publishing ? <span className="spinner" /> : <i className="bi bi-cloud-arrow-up" />} Publish
+                  </button>
+                )}
               </div>
             </div>
           </div>
