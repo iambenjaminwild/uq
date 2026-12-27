@@ -1125,10 +1125,14 @@ export const api = {
   stageTriviaNext: (seconds = 14) => req<StageState>('POST', '/api/stage/trivia/next', { seconds }),
   stageHitListTeam: (playerId: string, teamId: string | null) =>
     req<StageState>('POST', '/api/stage/hitlist/team', { playerId, teamId }),
+  stageHitListName: (playerId: string, teamId: string, name: string | null) =>
+    req<StageState>('POST', '/api/stage/hitlist/name', { playerId, teamId, name }),
   stageHitListBuzz: (playerId: string, latencyMs?: number) =>
     req<StageState>('POST', '/api/stage/hitlist/buzz', { playerId, latencyMs }),
   stageHitListAnswer: (playerId: string, songGuess: string, artistGuess: string) =>
     req<StageState>('POST', '/api/stage/hitlist/answer', { playerId, songGuess, artistGuess }),
+  stageHitListTyping: (playerId: string, songGuess: string, artistGuess: string) =>
+    req<StageState>('POST', '/api/stage/hitlist/typing', { playerId, songGuess, artistGuess }),
   stageHitListSkip: (playerId: string) =>
     req<StageState>('POST', '/api/stage/hitlist/skip', { playerId }),
   stageHitListReveal: () => req<StageState>('POST', '/api/stage/hitlist/reveal', {}),

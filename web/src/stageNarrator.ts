@@ -658,6 +658,39 @@ export const TONY_QUIPS = {
     `Roll the clip! Daaa-da-da-daaa, swing and a miss! Almost nailed ${answer}!`,
   ]),
 
+  hitlistIntro: (collectionName: string, teamCount: number) => pickFresh('hitlistIntro', [
+    `Welcome to The Hit List! ${teamCount > 1 ? `${teamCount} sides go head to head over ${collectionName}` : `Time to raid ${collectionName}`} — five-second teasers, buzzers, intros and a chart rundown. Good luck!`,
+    `It's The Hit List, live from ${collectionName}! Buzz fast, type faster, and may the best ears win!`,
+    `The Hit List is on! Every clip comes from ${collectionName} — fingers on those buzzers, teams!`,
+  ]),
+  hitlistRound: (kind: string, n: number) => kind === 'five' ? pickFresh('hlFive', [
+    `Round ${n}: Five-Second Challenge! All you get is five seconds — type the song and the artist!`,
+    `Five seconds only for round ${n}! Blink and you'll miss it — get typing!`,
+  ]) : kind === 'buzzer' ? pickFresh('hlBuzzer', [
+    `Round ${n}: Buzzer Round! First to buzz names the tune — wrong answers get locked out!`,
+    `Buzzer round, number ${n}! Hit your phone the second you know it!`,
+  ]) : kind === 'intros' ? pickFresh('hlIntros', [
+    `Round ${n}: Intro Round! Name it from the intro alone — the whole clip is just the opening!`,
+    `Intro round! No hooks, no chorus — just the first bars. Who knows it?`,
+  ]) : pickFresh('hlChart', [
+    `Round ${n}: Chart Rundown! Rapid-fire clips, points dropping fast — type the song and artist!`,
+    `Chart Rundown time! Ten rapid hits — lock in before the points drain away!`,
+  ]),
+  hitlistBuzz: (teamName: string) => pickFresh('hitlistBuzz', [
+    `${teamName} buzzes in! Ten seconds — make it count!`,
+    `${teamName} hits the buzzer first! Song and artist, quick!`,
+    `Buzz! ${teamName} is on the clock — think fast!`,
+  ]),
+  hitlistDuel: (leadName: string, otherName: string) => pickFresh('hitlistDuel', [
+    `Head to head! ${leadName} leads, so they go first — miss or skip and ${otherName} steals the floor!`,
+    `It's a showdown! ${leadName} is up first — one slip and ${otherName} takes it!`,
+  ]),
+  hitlistChampion: (teamName: string, score: number) => pickFresh('hitlistChamp', [
+    `${teamName} conquers The Hit List with ${score.toLocaleString()} points! Absolute golden ears!`,
+    `Your Hit List champions: ${teamName}, on ${score.toLocaleString()} points! Somebody buy them a trophy!`,
+    `What a run! ${teamName} takes The Hit List — ${score.toLocaleString()} points of pure music genius!`,
+  ]),
+
   passTheMic: (nextName: string) => pickFresh('passTheMic', [
     `Pass the mic! ${nextName}, you're up right now!`,
     `Hot potato! Hand it over — ${nextName}, take the spotlight!`,

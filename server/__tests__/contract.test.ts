@@ -217,3 +217,78 @@ describe('stage contract', () => {
     wireRoundTrip(st);
   });
 });
+
+describe('hitlist duel + typing + lobby names', () => {
+  const mkRoom = () => {
+    const room = new StageRoom(() => {});
+    room.openTV();
+    const a = room.join({ name: 'Ana', micMode: 'phone', bypassCode: true });
+    const b = room.join({ name: 'Bo', micMode: 'phone', bypassCode: true });
+    if (!a.ok || !b.ok) throw new Error('join failed');
+    return { room, a: a.player.id, b: b.player.id };
+  };
+  const mkRounds = (n = 5) => Array.from({ length: n }, (_, i) => ({
+    kind: 'chart' as const, songId: `s${i}`, title: `Song ${i}`, artist: 'Artist',
+    clipFromSec: 10, clipSecs: 8,
+  }));
+  const mkTeams = (a: string, b: string) => ([
+    { id: 'team-1', name: 'A-Team', color: '#ec4899', playerIds: [a] },
+    { id: 'team-2', name: 'B-Team', color: '#f59e0b', playerIds: [b] },
+  ]);
+
+  it('two-team chart rounds start a duel with the leader on the clock', () => {
+    const { room, a, b } = mkRoom();
+    const st = room.startHitList({ collectionId: 'c', collectionName: 'C', rounds: mkRounds(), teams: mkTeams(a, b) });
+    const r = st.hitlist!.rounds[0];
+    expect(r.duelTurn).toBe('team-1'); // leader (tie → first team)
+    // non-turn team cannot answer
+    room.hitlistAnswer(b, 'Song 0', 'Artist');
+    expect(room.snapshot().hitlist!.rounds[0].answers['team-2']).toBeUndefined();
+    // wrong answer hands the turn over with a fresh window
+    const s2 = room.hitlistAnswer(a, 'zzz', 'zzz');
+    const r2 = s2.hitlist!.rounds[0];
+    expect(r2.duelTurn).toBe('team-2');
+    expect(r2.endsAt).toBeGreaterThan(Date.now());
+    // steal team lands it → round reveals immediately
+    const s3 = room.hitlistAnswer(b, 'Song 0', 'Artist');
+    expect(s3.hitlist!.rounds[0].revealed).toBe(true);
+    expect(s3.hitlist!.teams.find(t => t.id === 'team-2')!.score).toBeGreaterThan(0);
+  });
+
+  it('duel skip passes control to the other team', () => {
+    const { room, a, b } = mkRoom();
+    room.startHitList({ collectionId: 'c', collectionName: 'C', rounds: mkRounds(), teams: mkTeams(a, b) });
+    room.hitlistSkip(a);
+    const r = room.snapshot().hitlist!.rounds[0];
+    expect(r.duelTurn).toBe('team-2');
+    expect(r.answers['team-1'].skipped).toBe(true);
+    // off-turn team can't skip
+    room.hitlistSkip(a);
+    expect(room.snapshot().hitlist!.rounds[0].answers['team-2']).toBeUndefined();
+    // second team's skip reveals (both answered/skipped)
+    room.hitlistSkip(b);
+    expect(room.snapshot().hitlist!.rounds[0].revealed).toBe(true);
+  });
+
+  it('typing echoes per-team to the wire state', () => {
+    const { room, a } = mkRoom();
+    room.startHitList({ collectionId: 'c', collectionName: 'C', rounds: mkRounds(), teams: mkTeams(a, a) });
+    const st = room.hitlistTyping(a, 'Boh', 'Que');
+    expect(st.hitlist!.rounds[0].typing?.['team-1']).toEqual({ songGuess: 'Boh', artistGuess: 'Que' });
+  });
+
+  it('lobby renames carry through snapshot; member or VIP only', () => {
+    const { room, a, b } = mkRoom();
+    room.setPhase('minigame-pick');
+    room.selectMiniGame('hitlist');
+    room.hitlistTeamPick(a, 'team-1');
+    const st = room.hitlistTeamName(a, 'team-1', 'Vinyl Countdown');
+    expect(st.minigameLobby?.hitlistNames?.['team-1']).toBe('Vinyl Countdown');
+    // non-member non-VIP can't rename
+    room.hitlistTeamName(b, 'team-1', 'Nope');
+    expect(room.snapshot().minigameLobby?.hitlistNames?.['team-1']).toBe('Vinyl Countdown');
+    // blank clears
+    room.hitlistTeamName(a, 'team-1', '');
+    expect(room.snapshot().minigameLobby?.hitlistNames?.['team-1']).toBeUndefined();
+  });
+});

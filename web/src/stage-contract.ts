@@ -413,6 +413,10 @@ export interface StageHitListRound {
   buzzEndsAt?: number | null;
   /** teamId → lockout-until timestamp after a wrong buzz */
   lockouts: Record<string, number>;
+  /** teamId → live (unlocked) typing echo for the TV's SONG/ARTIST fields */
+  typing?: Record<string, { songGuess?: string; artistGuess?: string }>;
+  /** Chart Rundown head-to-head: the team allowed to answer right now (two-team games) */
+  duelTurn?: string | null;
 }
 
 export interface StageHitListState {
@@ -530,7 +534,7 @@ export interface StageState {
   battleVote: StageBattleVote | null;
   tournament: StageTournament | null;
   activeMiniGame?: StageMiniGameKind | null;
-  minigameLobby?: { kind: StageMiniGameKind; ready: Record<string, true>; hitlistPicks?: Record<string, string> } | null;
+  minigameLobby?: { kind: StageMiniGameKind; ready: Record<string, true>; hitlistPicks?: Record<string, string>; hitlistNames?: Record<string, string> } | null;
   trivia?: StageTriviaState | null;
   /** The Hit List — team music-guessing over a collection */
   hitlist?: StageHitListState | null;

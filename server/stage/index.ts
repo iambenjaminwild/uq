@@ -393,6 +393,7 @@ export class StageRoom {
             kind: this.state.minigameLobby.kind,
             ready: { ...this.state.minigameLobby.ready },
             hitlistPicks: this.state.minigameLobby.hitlistPicks ? { ...this.state.minigameLobby.hitlistPicks } : undefined,
+            hitlistNames: this.state.minigameLobby.hitlistNames ? { ...this.state.minigameLobby.hitlistNames } : undefined,
           }
         : null,
       songRecord: this.state.songRecord ? { ...this.state.songRecord } : null,
@@ -2191,7 +2192,13 @@ export class StageRoom {
     r.buzzWinner = null;
     r.buzzEndsAt = null;
     r.lockouts = {};
+    r.typing = {};
     r.clipPausedAt = null;
+    // Chart Rundown head-to-head — with exactly two teams the leader answers
+    // first; a miss or a skip hands control to the other team.
+    r.duelTurn = r.kind === 'chart' && hl.teams.length === 2
+      ? [...hl.teams].sort((a, b) => b.score - a.score)[0].id
+      : null;
     const isBuzz = r.kind === 'buzzer' || r.kind === 'intros';
     const windowMs = isBuzz ? r.clipSecs * 1000 : (r.clipSecs + HITLIST_TYPE_WINDOW_MS / 1000) * 1000;
     r.endsAt = now + windowMs;
@@ -2251,6 +2258,39 @@ export class StageRoom {
     return this.snapshot();
   }
 
+  /** Lobby team rename — VIP or a member of that team; blank restores the default. */
+  hitlistTeamName(playerId: string, teamId: string, name: string | null): StageState {
+    const lobby = this.state.minigameLobby;
+    if (this.state.phase !== 'minigame-lobby' || lobby?.kind !== 'hitlist') return this.snapshot();
+    const me = this.state.players.find(p => p.id === playerId);
+    if (!me) return this.snapshot();
+    const tid = String(teamId).slice(0, 24);
+    const member = lobby.hitlistPicks?.[playerId] === tid;
+    if (!me.vip && !member) return this.snapshot();
+    lobby.hitlistNames ??= {};
+    const clean = String(name ?? '').trim().slice(0, 28);
+    if (clean) lobby.hitlistNames[tid] = clean;
+    else delete lobby.hitlistNames[tid];
+    this.emit();
+    return this.snapshot();
+  }
+
+  /** Live typing echo — the TV shows the answering team's guess as they type. */
+  hitlistTyping(playerId: string, songGuess: string, artistGuess: string): StageState {
+    const hl = this.state.hitlist;
+    const r = hl?.rounds[hl.index];
+    if (!hl || !r || this.state.phase !== 'hitlist' || r.revealed || hl.finished) return this.snapshot();
+    const team = this.hitlistTeamOf(playerId);
+    if (!team) return this.snapshot();
+    r.typing ??= {};
+    r.typing[team.id] = {
+      songGuess: String(songGuess ?? '').trim().slice(0, 80) || undefined,
+      artistGuess: String(artistGuess ?? '').trim().slice(0, 80) || undefined,
+    };
+    this.emit();
+    return this.snapshot();
+  }
+
   /** Buzzed team's answer window ran out — hand the mic back (no lockout). */
   private hitlistBuzzTimeout(): void {
     const r = this.state.hitlist?.rounds[this.state.hitlist.index];
@@ -2288,6 +2328,8 @@ export class StageRoom {
     if (!team || r.answers[team.id]) return this.snapshot();
     const isBuzz = r.kind === 'buzzer' || r.kind === 'intros';
     if (isBuzz && r.buzzWinner !== team.id) return this.snapshot();
+    // chart duel — only the team on the clock may answer
+    if (r.kind === 'chart' && r.duelTurn && r.duelTurn !== team.id) return this.snapshot();
     const sg = String(songGuess ?? '').trim().slice(0, 80);
     const ag = String(artistGuess ?? '').trim().slice(0, 80);
     if (!sg && !ag) return this.snapshot();
@@ -2325,7 +2367,26 @@ export class StageRoom {
 
     // all-play rounds: reveal once every team has answered or skipped
     if (hl.teams.every(t => r.answers[t.id])) this.revealHitList();
-    else this.emit();
+    else if (r.kind === 'chart' && r.duelTurn === team.id && points > 0) {
+      // duel — a correct answer ends the round on the spot
+      this.revealHitList();
+    } else if (r.kind === 'chart' && r.duelTurn === team.id && points === 0) {
+      // duel — wrong answer hands the turn to the other team with a fresh window
+      const other = hl.teams.find(t => t.id !== team.id);
+      if (other) {
+        r.duelTurn = other.id;
+        r.endsAt = now + HITLIST_TYPE_WINDOW_MS;
+        this.clearHitlistTimer();
+        this.hitlistTimer = setTimeout(() => {
+          this.hitlistTimer = null;
+          const cur = this.state.hitlist;
+          if (this.state.phase === 'hitlist' && cur === hl && cur.rounds[cur.index] === r && !r.revealed) {
+            this.revealHitList();
+          }
+        }, HITLIST_TYPE_WINDOW_MS);
+        this.emit();
+      }
+    } else this.emit();
     return this.snapshot();
   }
 
@@ -2336,10 +2397,29 @@ export class StageRoom {
     if (!hl || !r || this.state.phase !== 'hitlist' || r.revealed || r.kind !== 'chart') return this.snapshot();
     const team = this.hitlistTeamOf(playerId);
     if (!team || team.skips <= 0 || r.answers[team.id]) return this.snapshot();
+    // duel — only the team on the clock may pass
+    if (r.duelTurn && r.duelTurn !== team.id) return this.snapshot();
     team.skips -= 1;
     r.answers[team.id] = { skipped: true, song: false, artist: false, points: 0, at: Date.now() };
-    if (hl.teams.every(t => r.answers[t.id])) this.revealHitList();
-    else this.emit();
+    if (hl.teams.every(t => r.answers[t.id])) {
+      this.revealHitList();
+    } else if (r.duelTurn === team.id) {
+      // duel — a skip hands the turn to the other team with a fresh window
+      const other = hl.teams.find(t => t.id !== team.id);
+      if (other) {
+        r.duelTurn = other.id;
+        r.endsAt = Date.now() + HITLIST_TYPE_WINDOW_MS;
+        this.clearHitlistTimer();
+        this.hitlistTimer = setTimeout(() => {
+          this.hitlistTimer = null;
+          const cur = this.state.hitlist;
+          if (this.state.phase === 'hitlist' && cur === hl && cur.rounds[cur.index] === r && !r.revealed) {
+            this.revealHitList();
+          }
+        }, HITLIST_TYPE_WINDOW_MS);
+      }
+    }
+    this.emit();
     return this.snapshot();
   }
 
