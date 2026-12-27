@@ -1185,19 +1185,19 @@ export default function App() {
                 </button>
               </div>
               <div className="filter-row">
-                <select className="chip" value={lang} onChange={e => setLang(e.target.value)}>
+                <select className="chip" aria-label="Filter by language" value={lang} onChange={e => setLang(e.target.value)}>
                   <option value="">All languages</option>
                   {facets.langs.map(l => <option key={l} value={l}>{l}</option>)}
                 </select>
-                <select className="chip" value={genre} onChange={e => setGenre(e.target.value)}>
+                <select className="chip" aria-label="Filter by genre" value={genre} onChange={e => setGenre(e.target.value)}>
                   <option value="">All genres</option>
                   {facets.genres.map(g => <option key={g} value={g}>{g}</option>)}
                 </select>
-                <select className="chip" value={decade} onChange={e => setDecade(e.target.value)}>
+                <select className="chip" aria-label="Filter by decade" value={decade} onChange={e => setDecade(e.target.value)}>
                   <option value="">All decades</option>
                   {facets.decades.map(d => <option key={d} value={d}>{d}</option>)}
                 </select>
-                <select className="chip" value={tag} onChange={e => setTag(e.target.value)}>
+                <select className="chip" aria-label="Filter by tag" value={tag} onChange={e => setTag(e.target.value)}>
                   <option value="">All tags</option>
                   {facets.tags.map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
@@ -1206,7 +1206,7 @@ export default function App() {
                   onClick={() => setRangeTest(true)}>
                   <i className="bi bi-music-note-beamed" /> {vocalRange ? `${midiToNoteName(vocalRange.lo + 48)}–${midiToNoteName(vocalRange.hi + 48)}` : 'My range'}
                 </button>
-                <select className="chip" value={sort} onChange={e => setSort(e.target.value as SortMode)}>
+                <select className="chip" aria-label="Sort songs" value={sort} onChange={e => setSort(e.target.value as SortMode)}>
                   <option value="title">Title A–Z</option>
                   <option value="artist">Artist A–Z</option>
                   <option value="votes">Most voted</option>
@@ -7552,6 +7552,8 @@ function SongCard({ song, hasDuet, votes, queued, sung, fav, selectMode, checked
         {!cover && <span className="cover-ph">{ph.initials}</span>}
         {song.hasAudio && !selectMode && (
           <button className={`play-fab ${previewActive && previewPlaying ? 'playing' : ''}`}
+            aria-label={previewActive && previewPlaying ? `Pause ${song.title} preview` : `Preview ${song.title}`}
+            title={previewActive && previewPlaying ? 'Pause preview' : 'Play preview'}
             onClick={e => { e.stopPropagation(); onPreview(); }}>
             <i className={`bi ${previewActive && previewPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
           </button>

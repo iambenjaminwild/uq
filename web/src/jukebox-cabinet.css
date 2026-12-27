@@ -298,11 +298,11 @@
 .jb3-search { padding: 9px 12px; border-radius: 10px; font-size: .9rem; border: 1.5px solid #e2d4bc; background: #fff; color: #2a1a12; outline: none; }
 .jb3-search:focus { border-color: #c8382b; }
 .jb3-az { display: flex; flex-wrap: wrap; gap: 2px; }
-.jb3-az button { border: 0; background: none; padding: 3px 6px; border-radius: 5px; font-size: .68rem; font-weight: 800; color: #9a8468; cursor: pointer; }
+.jb3-az button { border: 0; background: none; padding: 3px 6px; border-radius: 5px; font-size: .68rem; font-weight: 800; color: #9a8468; cursor: pointer; min-width: 24px; min-height: 24px; }
 .jb3-az button:hover, .jb3-az button:focus-visible { color: #c8382b; background: #f5ead3; outline: none; }
 .jb3-az button.off { opacity: .3; pointer-events: none; }
 .jb3-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.jb3-chips button { padding: 4px 12px; border-radius: 20px; border: 1.5px solid #e2d4bc; background: #fffdf7; font-size: .72rem; font-weight: 700; color: #6b5847; cursor: pointer; }
+.jb3-chips button { padding: 5px 12px; border-radius: 20px; border: 1.5px solid #e2d4bc; background: #fffdf7; font-size: .72rem; font-weight: 700; color: #6b5847; cursor: pointer; min-height: 24px; }
 .jb3-chips button.on { background: #c8382b; border-color: #c8382b; color: #fff; }
 .jb3-drawer-grid {
   flex: 1; overflow-y: auto; overflow-x: hidden;
