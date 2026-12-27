@@ -33,6 +33,7 @@ import { chartQuality } from './chartQuality.js';
 import { initLoudness, cachedLoudness, measureLoudness, storeLoudness } from './loudness.js';
 import { zipBuild, unzipEntries, type ZipEntry } from './zip.js';
 import { sniffBytes } from './sniff.js';
+import { createJoinThrottle } from './joinThrottle.js';
 import { StageRoom, normArtist, type StageResultEntry } from './stage.js';
 import type { StageTournament } from './stage/types.js';
 import { SongHealth } from './health.js';
@@ -4791,6 +4792,13 @@ let qrWritePending = false;
 // singer is actually in the room. Rotates every 30 min.
 const JOIN_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no ambiguous chars
 let joinCode = '';
+const joinThrottle = createJoinThrottle({
+  onTrip: () => {
+    rotateJoinCode();
+    try { stageRoom.rotateCode(); } catch { /* stage not up yet */ }
+    console.log('[join] brute-force trip — rotated room + join codes');
+  },
+});
 function rotateJoinCode() {
   joinCode = Array.from({ length: 4 },
     () => JOIN_CODE_ALPHABET[Math.floor(Math.random() * JOIN_CODE_ALPHABET.length)]).join('');
@@ -4890,9 +4898,18 @@ app.post('/api/players', (req, res) => {
     return res.status(400).json({ error: 'name required' });
   }
   if (joinCodeRequired) {
+    const ip = req.ip ?? req.socket.remoteAddress ?? '?';
+    const wait = joinThrottle.retryAfterSec(ip);
+    if (wait != null) {
+      res.setHeader('Retry-After', String(wait));
+      return res.status(429).json({ error: `Too many wrong codes — try again in ${wait}s`, codeRequired: true });
+    }
     const given = typeof code === 'string' ? code.trim().toUpperCase() : '';
-    if (given !== joinCode)
+    if (given !== joinCode) {
+      joinThrottle.miss(ip);
       return res.status(403).json({ error: 'Wrong room code — check the TV', codeRequired: true });
+    }
+    joinThrottle.hit(ip);
   }
   const created = players.create(name.trim(), typeof color === 'string' ? color : undefined, host.approval);
   syncUsdxPlayers();
@@ -6658,6 +6675,14 @@ app.post('/api/stage/join', (req, res) => {
     role: role ?? (b.micMode === 'none' ? 'audience' : 'player'),
   }) : null;
   const uqAvatar = uq?.hasAvatar ? `/api/players/${encodeURIComponent(uq.id)}/avatar?v=${Date.now().toString(36)}` : undefined;
+  const joinIp = req.ip ?? req.socket.remoteAddress ?? '?';
+  if (!b.bypassCode) {
+    const wait = joinThrottle.retryAfterSec(joinIp);
+    if (wait != null) {
+      res.setHeader('Retry-After', String(wait));
+      return res.status(429).json({ error: `Too many wrong codes — try again in ${wait}s` });
+    }
+  }
   const r = stageRoom.join({
     code: b.code,
     playerId: b.playerId,
@@ -6671,7 +6696,12 @@ app.post('/api/stage/join', (req, res) => {
     bypassCode: !!b.bypassCode,
     uqPlayerId: uq?.id ?? null,
   });
-  if (!r.ok) return res.status(400).json({ error: r.error });
+  if (!r.ok) {
+    // only code mismatches count toward brute-force misses
+    if (!b.bypassCode && /code does not match/i.test(r.error)) joinThrottle.miss(joinIp);
+    return res.status(400).json({ error: r.error });
+  }
+  if (!b.bypassCode) joinThrottle.hit(joinIp);
   res.json({ ...r, uqPlayer: uq ?? null });
 });
 
