@@ -67,14 +67,24 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
   const [moveFor, setMoveFor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const [note, setNote] = useState('');
 
+  const [errFix, setErrFix] = useState('');
   const importUqsp = async (file: File) => {
-    setBusy(true); setErr('');
+    setBusy(true); setErr(''); setErrFix('');
     try {
       const r = await api.importStudioProject(file);
+      if (r.warnings?.length) {
+        setNote(`Imported “${file.name}” — ${r.warnings.length} file${r.warnings.length === 1 ? '' : 's'} skipped: ` +
+          r.warnings.map(w => `${w.file} (${w.reason})`).join('; '));
+      }
       load();
       location.hash = `#studio/proj/${encodeURIComponent(r.id)}`;
-    } catch (e) { setErr((e as Error).message); }
+    } catch (e) {
+      const err = e as Error & { file?: string; fix?: string };
+      setErr(`${file.name}: ${err.message}${err.file ? ` — ${err.file}` : ''}`);
+      if (err.fix) setErrFix(err.fix);
+    }
     finally { setBusy(false); }
   };
 
@@ -206,7 +216,8 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
         </div>
       </div>
       <div className="studio-dash-main">
-        {err && <div className="studio-err">{err}</div>}
+        {err && <div className="studio-err">{err}{errFix && <div className="studio-err-fix muted small">Fix: {errFix}</div>}</div>}
+        {note && <div className="studio-note">{note}</div>}
         <p className="muted small" style={{ margin: '0 0 8px' }}>
           Projects are working drafts — they autosave as you edit and never touch your library until you
           <strong> Publish</strong>, which writes the chart onto a library song.
@@ -815,6 +826,29 @@ function HealthTab() {
     load();
   };
 
+  /** One pass over every mechanical issue — overlap trims + BPM normalization.
+   *  Censor stays per-row (it changes lyric text, a taste call). */
+  const [fixQueue, setFixQueue] = useState<{ done: number; total: number } | null>(null);
+  const fixAllSafe = async () => {
+    if (!report || fixQueue) return;
+    const jobs: { r: SongHealthRow; op: 'normalize-bpm' | 'auto-fix' }[] = [];
+    for (const r of report.issues) {
+      if (r.issues.includes('bpm-normalize')) jobs.push({ r, op: 'normalize-bpm' });
+      if (r.issues.includes('overlaps')) jobs.push({ r, op: 'auto-fix' });
+    }
+    if (!jobs.length) return;
+    setErr(''); setNote('');
+    let ok = 0; const fails: string[] = [];
+    for (const j of jobs) {
+      setFixQueue({ done: ok + fails.length, total: jobs.length });
+      try { await api.songChartFix(j.r.id, j.op); ok++; }
+      catch { fails.push(`${j.r.artist} — ${j.r.title}`); }
+    }
+    setFixQueue(null);
+    setNote(`Fixed ${ok} issue${ok === 1 ? '' : 's'}${fails.length ? ` — ${fails.length} failed: ${fails.slice(0, 3).join('; ')}${fails.length > 3 ? '…' : ''}` : ''}.`);
+    load();
+  };
+
   const probing = !!report && report.probing.done < report.probing.total;
   useEffect(() => {
     if (!probing) return;
@@ -885,6 +919,20 @@ function HealthTab() {
                   {chartQueue
                     ? <><i className="bi bi-arrow-repeat spinning" /> Auto-charting {chartQueue.done}/{chartQueue.total}…</>
                     : <><i className="bi bi-stars" /> Needs chart: auto-draft {needs}</>}
+                </button>
+              );
+            })()}
+            {(() => {
+              const count = report.issues.reduce((n, r) =>
+                n + (r.issues.includes('bpm-normalize') ? 1 : 0) + (r.issues.includes('overlaps') ? 1 : 0), 0);
+              if (!count && !fixQueue) return null;
+              return (
+                <button type="button" className="btn small" disabled={!!fixQueue}
+                  title="Trim overlaps + normalize off-band BPM on every flagged song (timing-preserving; censor stays per-row)"
+                  onClick={() => void fixAllSafe()}>
+                  {fixQueue
+                    ? <><i className="bi bi-arrow-repeat spinning" /> Fixing {fixQueue.done}/{fixQueue.total}…</>
+                    : <><i className="bi bi-magic" /> Fix all safe issues ({count})</>}
                 </button>
               );
             })()}

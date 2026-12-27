@@ -788,21 +788,26 @@ export const api = {
     req('DELETE', `/api/studio/projects/${encodeURIComponent(id)}`),
   studioProjectExportUrl: (id: string) =>
     `/api/studio/projects/${encodeURIComponent(id)}/export`,
-  importStudioProject: async (file: File): Promise<{ ok: boolean; id: string; songId: string | null }> => {
+  importStudioProject: async (file: File): Promise<{ ok: boolean; id: string; songId: string | null; warnings?: { file: string; reason: string }[] }> => {
     const headers: Record<string, string> = { 'content-type': 'application/octet-stream' };
     const pin = localStorage.getItem('uq-host-pin');
     if (pin) headers['x-uq-pin'] = pin;
     const player = playerId();
     if (player) headers['x-uq-player'] = player;
-    const res = await fetch('/api/studio/projects/import', { method: 'POST', headers, body: file });
+    const res = await fetch(`/api/studio/projects/import?name=${encodeURIComponent(file.name)}`, { method: 'POST', headers, body: file });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       if (res.status === 403 && (data as { error?: string }).error === 'host-pin') {
         window.dispatchEvent(new CustomEvent('uq-need-pin'));
       }
-      throw new Error((data as { error?: string; message?: string }).message || (data as { error?: string }).error || `Import failed (${res.status})`);
+      const e = new Error(
+        (data as { error?: string; message?: string }).message || (data as { error?: string }).error || `Import failed (${res.status})`
+      ) as Error & { file?: string; fix?: string };
+      const d = data as { file?: string; fix?: string };
+      e.file = d.file; e.fix = d.fix;
+      throw e;
     }
-    return data as { ok: boolean; id: string; songId: string | null };
+    return data as { ok: boolean; id: string; songId: string | null; warnings?: { file: string; reason: string }[] };
   },
   songFiles: (id: string) =>
     req<{ dir: string; files: SongFileEntry[]; tags: Record<string, string | null> }>('GET', `/api/library/${encodeURIComponent(id)}/files`),

@@ -4286,15 +4286,23 @@ app.get('/api/studio/projects/:id/export', (req, res) => {
 });
 
 app.post('/api/studio/projects/import', requirePin, express.raw({ type: '*/*', limit: '80mb' }), (req, res) => {
+  // Row-level failures: every 400 names the member that broke and a suggested fix.
+  const fail = (status: number, error: string, file?: string, fix?: string) =>
+    res.status(status).json({ error, file, fix });
+  const warnings: { file: string; reason: string }[] = [];
   try {
     const body = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body ?? '');
-    if (!body.length) return res.status(400).json({ error: 'empty upload' });
-    const entries = unzipEntries(body);
+    if (!body.length) return fail(400, 'empty upload', undefined, 'nothing reached the server — try the export again');
+    let entries;
+    try { entries = unzipEntries(body); }
+    catch { return fail(400, 'unreadable archive', undefined, 'not a valid zip — export a fresh .uqsp from Studio'); }
     const projEntry = entries.find(e => e.name === 'project.json');
-    if (!projEntry) return res.status(400).json({ error: 'not a .uqsp bundle (no project.json)' });
-    const proj = JSON.parse(projEntry.data.toString('utf8')) as StudioProject;
+    if (!projEntry) return fail(400, 'not a .uqsp bundle', 'project.json', 'export the project from Studio — this zip has no project record');
+    let proj: StudioProject;
+    try { proj = JSON.parse(projEntry.data.toString('utf8')) as StudioProject; }
+    catch { return fail(400, 'corrupt project record', 'project.json', 'project.json is not valid JSON — re-export from the source Studio'); }
     if (!proj || proj.v !== 1 || !Array.isArray(proj.phrases)) {
-      return res.status(400).json({ error: 'unsupported or corrupt project.json' });
+      return fail(400, 'unsupported project record', 'project.json', 'made by an incompatible version — update the exporting Studio');
     }
 
     // Rebuild the library song when media is bundled and it isn't already here.
@@ -4329,6 +4337,11 @@ app.post('/api/studio/projects/import', requirePin, express.raw({ type: '*/*', l
       }
     }
 
+    // Row-level media diagnostics — anything bundled but skipped lands here.
+    if (audioEntry && !chartEntry) warnings.push({ file: 'chart.txt', reason: 'missing — bundled audio was skipped (no chart to attach it to)' });
+    if (!audioEntry) warnings.push({ file: 'media/', reason: 'no audio bundled — the project opens as a draft without a linked song' });
+    for (const e of entries) if (/^media\//.test(e.name) && !e.data.length) warnings.push({ file: e.name, reason: 'empty member — skipped' });
+
     // Write the project — dedupe the name when a same-path project exists.
     let name = (proj.name || 'Imported project').trim().slice(0, 120);
     let folder = typeof proj.folder === 'string' ? proj.folder.trim().slice(0, 80) : '';
@@ -4348,9 +4361,9 @@ app.post('/api/studio/projects/import', requirePin, express.raw({ type: '*/*', l
     };
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(filePath, JSON.stringify(out, null, 1));
-    res.json({ ok: true, id, songId });
+    res.json({ ok: true, id, songId, warnings: warnings.length ? warnings : undefined });
   } catch (e) {
-    res.status(400).json({ error: `import failed: ${(e as Error).message}` });
+    fail(400, `import failed: ${(e as Error).message}`);
   }
 });
 
