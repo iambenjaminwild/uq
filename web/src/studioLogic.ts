@@ -420,3 +420,23 @@ export function redistributeLineText(notes: ChartNote[], text: string): ChartNot
   });
   return out;
 }
+
+/** Diff two charts by stable note id. `before` is the snapshot, `after` the
+ *  live chart — added/removed count notes entering/leaving, changed counts
+ *  shared ids whose timing, pitch or lyric moved. Notes without ids fall back
+ *  to a start+pitch+text key so old charts still diff sensibly. */
+export function diffChartPhrases(before: ChartPhrase[], after: ChartPhrase[]): { added: number; removed: number; changed: number } {
+  const key = (n: ChartNote) => n.id ?? `${n.start}|${n.pitch}|${n.text}`;
+  const sig = (n: ChartNote) => `${n.start}|${n.duration}|${n.pitch}|${n.type}|${n.text}`;
+  const aMap = new Map<string, string>();
+  for (const p of before) for (const n of p.notes) aMap.set(key(n), sig(n));
+  const bMap = new Map<string, string>();
+  for (const p of after) for (const n of p.notes) bMap.set(key(n), sig(n));
+  let added = 0, removed = 0, changed = 0;
+  for (const [k, v] of bMap) {
+    if (!aMap.has(k)) added++;
+    else if (aMap.get(k) !== v) changed++;
+  }
+  for (const k of aMap.keys()) if (!bMap.has(k)) removed++;
+  return { added, removed, changed };
+}

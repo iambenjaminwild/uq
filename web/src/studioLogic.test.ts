@@ -4,7 +4,7 @@ import { beatToSec, spbFor } from './chartUtils';
 import {
   deleteSelected, detectKey, duplicateNotes, flatNotes, insertNote, mergeSelected, moveNotes,
   normalizeBpmPlan, notesAtBeat, nudgeMs, paintPitches, quantizeToKey, redistributeLineText,
-  repeatLastBar, rescaleBeats, resizeNote, secToBeat, snapBeat, splitNoteAt,
+  diffChartPhrases, repeatLastBar, rescaleBeats, resizeNote, secToBeat, snapBeat, splitNoteAt,
 } from './studioLogic';
 
 const phrases = (notes: [number, number, number, string][]): ChartPhrase[] => [{
@@ -272,5 +272,29 @@ describe('redistributeLineText', () => {
 
   it('empty text clears notes', () => {
     expect(redistributeLineText(mk(['a', 'b']), '  ').map(n => n.text)).toEqual(['', '']);
+  });
+});
+
+describe('diffChartPhrases', () => {
+  const mk = (id: string, start = 0, pitch = 60, text = 'la'): ChartNote =>
+    ({ id, start, duration: 4, pitch, type: ':', text });
+  const ph = (notes: ChartNote[]): ChartPhrase[] => [{ id: 'p1', notes, part: 1 }];
+
+  it('counts added/removed/changed by stable id', () => {
+    const before = ph([mk('a'), mk('b', 4), mk('c', 8)]);
+    const after = ph([mk('a'), mk('b', 4, 62), mk('d', 12)]);
+    expect(diffChartPhrases(before, after)).toEqual({ added: 1, removed: 1, changed: 1 });
+  });
+
+  it('identical charts diff empty', () => {
+    const p = ph([mk('a'), mk('b', 4)]);
+    expect(diffChartPhrases(p, p)).toEqual({ added: 0, removed: 0, changed: 0 });
+  });
+
+  it('id-less notes diff by position+content key', () => {
+    const before = ph([{ start: 0, duration: 4, pitch: 60, type: ':', text: 'la' }]);
+    const after = ph([{ start: 0, duration: 4, pitch: 60, type: ':', text: 'lo' }]);
+    const d = diffChartPhrases(before, after);
+    expect(d.added + d.removed).toBe(2);
   });
 });

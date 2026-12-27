@@ -3,10 +3,10 @@ import { api, mediaUrl } from './api';
 import type { ChartNote, ChartPart, ChartPhrase, EditableSongChart, LyricFinding, Song, VideoCandidate } from './api';
 import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbFor, censorWindowsSec, inCensorWindow } from './chartUtils';
 import { bumpMetric, markPublish } from './studioMetrics';
-import type { StudioMarker } from './api';
+import type { StudioMarker, StudioVersion } from './api';
 import { startMicCapture, type MicCaptureHandle } from './stagePitch';
 import {
-  SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, draftKey, draftKeyProject, flatNotes,
+  SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, diffChartPhrases, draftKey, draftKeyProject, flatNotes,
   insertNote, duplicateNotes, paintPitches, newNoteId,
   mergeSelected, moveNotes, normalizeBpmPlan, notesAtBeat, nudgeMs,
   quantizeToKey, redistributeLineText, refKey, rescaleBeats, resizeNote,
@@ -167,6 +167,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [draftOffer, setDraftOffer] = useState<StudioDraft | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [markers, setMarkers] = useState<StudioMarker[]>([]);
+  const [versions, setVersions] = useState<StudioVersion[]>([]);
+  const [versionsOpen, setVersionsOpen] = useState(false);
   const markerDragRef = useRef<{ id: string; mode: 'l' | 'r' | 'move'; startBeat: number; orig: StudioMarker; moved: boolean } | null>(null);
   const [markerEdit, setMarkerEdit] = useState<{ id: string; x: number; y: number } | null>(null);
   const [snap, setSnap] = useState<SnapUnits>(1);
@@ -286,6 +288,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           });
           setPhrases(p.phrases);
           setMarkers(p.markers ?? []); markersLoadedRef.current = true;
+          setVersions(p.versions ?? []);
           setBpm(p.bpm || 120);
           setGapMs(p.gapMs ?? 0);
           setSel(new Set()); setPast([]); setFuture([]); setDirty(false);
@@ -659,6 +662,33 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [phrases, bpm, gapMs]);
 
   /** Jump back to the state before `past[i]` — undoes it and every later action. */
+  // ---- chart version history -------------------------------------------
+  // Named snapshots on the project record (not undo-tree: they survive
+  // sessions). Restore goes through commit() so it stays undoable.
+  const persistVersions = useCallback((vs: StudioVersion[]) => {
+    setVersions(vs);
+    if (project) void api.saveStudioProject(project.id, { versions: vs }).catch(() => {});
+  }, [project]);
+
+  const saveVersion = useCallback((name: string) => {
+    const v: StudioVersion = {
+      id: `v-${Math.random().toString(36).slice(2, 9)}`,
+      name: name.trim().slice(0, 60) || 'Version',
+      at: Date.now(),
+      notes: flat.length,
+      phrases: clonePhrases(phrases),
+      markers: markers.length ? markers.map(m => ({ ...m })) : undefined,
+    };
+    persistVersions([...versions, v].slice(-20));
+    setNotice(`Saved version "${v.name}" (${v.notes} notes)`);
+  }, [flat.length, phrases, markers, versions, persistVersions]);
+
+  const restoreVersion = useCallback((v: StudioVersion) => {
+    commit(clonePhrases(v.phrases), { label: `Restored "${v.name}"` });
+    setMarkers(v.markers ? v.markers.map(m => ({ ...m })) : []);
+    setNotice(`Restored version "${v.name}"`, true);
+  }, [commit]);
+
   const undoTo = useCallback((i: number) => {
     setPast(p => {
       if (i < 0 || i >= p.length) return p;
@@ -818,8 +848,17 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       // can tell "Published" from "Edited since publish".
       if (project) {
         if (project.songId !== targetId) setProject({ ...project, songId: targetId });
+        const snap: StudioVersion = {
+          id: `v-${Math.random().toString(36).slice(2, 9)}`,
+          name: `Published ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+          at: Date.now(), notes: flat.length,
+          phrases: clonePhrases(phrases),
+          markers: markers.length ? markers.map(m => ({ ...m })) : undefined,
+        };
+        const nextVersions = [...versions, snap].slice(-20);
+        setVersions(nextVersions);
         void api.saveStudioProject(project.id, {
-          songId: targetId, published: true,
+          songId: targetId, published: true, versions: nextVersions,
           ...(overrideReason ? { publishOverride: overrideReason } : {}),
         });
       }
@@ -2071,6 +2110,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       { label: 'Duplicate selected notes', hint: 'Ctrl+D', icon: 'bi-front', run: go(doDuplicate), disabled: !sel.size },
       { label: 'Repeat last bar at playhead', icon: 'bi-arrow-repeat', run: go(doRepeatBar), disabled: !flat.length },
       { label: 'Add section marker at playhead', icon: 'bi-bookmark-plus', run: go(addMarker) },
+      { label: 'Version history', icon: 'bi-clock-history', run: go(() => setVersionsOpen(true)), disabled: !project },
+      { label: 'Save chart version', icon: 'bi-bookmark-plus', run: go(() => setVersionsOpen(true)), disabled: !project || !flat.length },
       { label: 'Undo', hint: 'Ctrl+Z', icon: 'bi-arrow-counterclockwise', run: go(undo), disabled: !past.length },
       { label: 'Redo', hint: 'Ctrl+Y', icon: 'bi-arrow-clockwise', run: go(redo), disabled: !future.length },
       { label: 'Edit history', icon: 'bi-clock-history', run: go(() => setOpenMenu('hist')), disabled: !past.length },
@@ -2323,6 +2364,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Export TXT', icon: 'bi-box-arrow-up', onClick: exportTxt },
           { sep: true },
           { label: 'Save as project…', icon: 'bi-folder-plus', disabled: !flat.length, onClick: () => void saveAsProject() },
+          { label: 'Save version…', icon: 'bi-bookmark-plus', disabled: !project || !flat.length, onClick: () => setVersionsOpen(true) },
+          { label: 'Version history…', icon: 'bi-clock-history', disabled: !project, onClick: () => setVersionsOpen(true) },
           { label: 'Publish to library', icon: 'bi-cloud-arrow-up', hint: 'Ctrl+S', disabled: !chart || (!!effSongId && !dirty), onClick: () => void publish() },
           { label: 'Publish to a different song…', icon: 'bi-arrow-left-right', disabled: !chart, onClick: openPublishPicker },
           { sep: true },
@@ -3136,6 +3179,17 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       })()}
 
       {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
+
+      {versionsOpen && (
+        <VersionsModal
+          versions={versions}
+          phrases={phrases}
+          onSave={saveVersion}
+          onRestore={v => { restoreVersion(v); setVersionsOpen(false); }}
+          onDelete={id => persistVersions(versions.filter(v => v.id !== id))}
+          onClose={() => setVersionsOpen(false)}
+        />
+      )}
 
       {pasteOpen && (
         <PasteLyrics
@@ -4285,6 +4339,73 @@ function LyricsMonitor({ phrases, bpm, gapMs, playT }: {
 
 /** Searchable command palette — Ctrl+K. Fuzzy-ish filter over every tool,
  *  action and toggle; ↑↓ + Enter to run, Esc to close. */
+/** Named chart snapshots — list with live diff vs the open chart, save a new
+ *  one, restore (undoable) or delete. Versions persist on the project record,
+ *  and publish auto-snapshots so every release is recoverable. */
+function VersionsModal({ versions, phrases, onSave, onRestore, onDelete, onClose }: {
+  versions: StudioVersion[];
+  phrases: ChartPhrase[];
+  onSave: (name: string) => void;
+  onRestore: (v: StudioVersion) => void;
+  onDelete: (id: string) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState('');
+  const rows = [...versions].sort((a, b) => b.at - a.at);
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal studio-versions" onClick={e => e.stopPropagation()}>
+        <div className="studio-versions-head">
+          <strong>Version history</strong>
+          <span className="dim">{rows.length} saved · keeps the last 20</span>
+        </div>
+        <div className="studio-versions-save">
+          <input
+            value={name}
+            placeholder="Name this version…"
+            onChange={e => setName(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter' && name.trim()) { onSave(name); setName(''); } }}
+            autoFocus
+          />
+          <button type="button" className="btn small" disabled={!name.trim()}
+            onClick={() => { onSave(name); setName(''); }}>
+            <i className="bi bi-bookmark-plus" /> Save current
+          </button>
+        </div>
+        {!rows.length && <div className="dim" style={{ padding: '12px 0' }}>No versions yet — name and save one above, or publish (auto-snapshots).</div>}
+        <ul className="studio-versions-list">
+          {rows.map(v => {
+            const d = diffChartPhrases(v.phrases, phrases);
+            const same = !d.added && !d.removed && !d.changed;
+            return (
+              <li key={v.id} className="studio-versions-row">
+                <div className="studio-versions-info">
+                  <strong>{v.name}</strong>
+                  <span className="dim">
+                    {new Date(v.at).toLocaleDateString()} {new Date(v.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    {' · '}{v.notes} notes
+                    {same ? ' · identical to current' : ` · vs current: +${d.added} −${d.removed} ~${d.changed}`}
+                  </span>
+                </div>
+                <div className="studio-versions-actions">
+                  <button type="button" className="btn small" disabled={same}
+                    title={same ? 'Identical to the current chart' : 'Load this snapshot (undoable)'}
+                    onClick={() => onRestore(v)}>
+                    <i className="bi bi-arrow-counterclockwise" /> Restore
+                  </button>
+                  <button type="button" className="btn small danger" onClick={() => onDelete(v.id)}>
+                    <i className="bi bi-trash" />
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 function CommandPalette({ commands, onClose }: {
   commands: { label: string; hint?: string; icon?: string; disabled?: boolean; run: () => void }[];
   onClose: () => void;
