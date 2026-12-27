@@ -76,18 +76,23 @@ const leadSplit = t => {
   const m = /^\*\*([^*]+)\*\*[.:]?\s*(.*)$/.exec(t);
   return m ? { lead: m[1].trim(), rest: m[2].trim() } : { lead: null, rest: t };
 };
+// Public cards stay short: title + the `public:` one-liner (or a trimmed first
+// sentence when no public line exists). Internal notes + sub-bullets never
+// reach the page — they carry file paths and internals users shouldn't see.
+const trimDetail = s => {
+  const first = s.split(/(?<=[.!?])\s+/)[0] ?? s;
+  return first.length > 160 ? first.slice(0, 157).trimEnd() + '…' : first;
+};
 const card = i => {
   const { lead, rest } = leadSplit(i.text);
-  const detail = i.public !== undefined ? i.public : rest;
+  const detail = i.public !== undefined ? i.public : trimDetail(rest);
   const body = lead
     ? `<strong class="card-title">${inl(lead)}</strong>${detail ? `<span class="card-detail">${inl(detail)}</span>` : ''}`
     : `<span class="card-text">${inl(detail)}</span>`;
   return `
       <li class="card${i.done ? ' done' : ''}">
         <span class="tick" aria-hidden="true">${i.done ? '<i class="bi bi-check-lg"></i>' : ''}</span>
-        <span class="card-body">${body}
-          ${i.subs.length ? `<ul class="subs">${i.subs.map(s => `<li>${inl(s)}</li>`).join('')}</ul>` : ''}
-        </span>
+        <span class="card-body">${body}</span>
         ${i.shipped ? `<span class="tag">${i.shipped}</span>` : ''}
       </li>`;
 };
@@ -332,10 +337,9 @@ const html = `<!DOCTYPE html>
   .card.done .tick { border-color: var(--good); background: rgba(52,211,153,.14); }
   .card-body { flex: 1; min-width: 0; }
   .card-title { display: block; font-weight: 650; }
-  .card-detail { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); font-weight: 400; }
-  .subs { list-style: none; margin-top: 5px; padding-left: 10px; border-left: 2px solid var(--line);
-    font-size: 12px; color: var(--muted); }
-  .subs li { margin: 3px 0; }
+  .card-detail { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    overflow: hidden; margin-top: 2px; font-size: 12px; color: var(--muted); font-weight: 400; }
+  .card-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .tag { flex-shrink: 0; font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
     background: rgba(52,211,153,.16); color: var(--good); margin-top: 1px; }
 
