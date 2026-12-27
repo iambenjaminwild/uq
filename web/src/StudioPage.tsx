@@ -6,7 +6,7 @@ import { bumpMetric, markPublish } from './studioMetrics';
 import type { StudioMarker, StudioVersion } from './api';
 import { startMicCapture, midiToNoteName, detectYinPitch, type MicCaptureHandle } from './stagePitch';
 import {
-  SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, diffChartPhrases, draftKey, draftKeyProject, flatNotes,
+  SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, diffChartPhrases, diffChartDetail, draftKey, draftKeyProject, flatNotes,
   insertNote, duplicateNotes, paintPitches, newNoteId, previewNotes,
   PITCH_MIN, PITCH_MAX, MIN_NOTE_DUR,
   mergeSelected, moveNotes, normalizeBpmPlan, notesAtBeat, nudgeMs,
@@ -203,9 +203,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishSongs, setPublishSongs] = useState<Song[] | null>(null);
   const [publishQuery, setPublishQuery] = useState('');
-  const [preflight, setPreflight] = useState<{ id: string; song: Song | null } | null>(null);
-  const [gateReason, setGateReason] = useState('');
-  const gateCountedRef = useRef(false);
+  /** The Publish page replaces the editor surface — Resolve-style action
+   *  page, not a modal. `pubTarget` overrides the linked song (Different
+   *  song… flow); null = publish to effSongId. */
+  const [publishPage, setPublishPage] = useState(false);
+  const [pubTarget, setPubTarget] = useState<{ id: string; song: Song | null } | null>(null);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -866,7 +868,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [selRefs, phrases, commit]);
 
   // ---- publish / import / export ---------------------------------------
-  const publishToSong = async (targetId: string, overrideReason?: string) => {
+  const publishToSong = async (targetId: string, overrideReason?: string, opts?: { versionName?: string; backupPhrases?: ChartPhrase[] }) => {
     if (!chart) return;
     if (!phrases.some(p => p.notes.length)) {
       setErr('Nothing to publish — the draft has no notes yet. Publishing an empty chart would wipe the target song\'s lyrics.');
@@ -887,14 +889,26 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       // can tell "Published" from "Edited since publish".
       if (project) {
         if (project.songId !== targetId) setProject({ ...project, songId: targetId });
-        const snap: StudioVersion = {
+        const snaps: StudioVersion[] = [];
+        // "Back up original chart" — freeze the library's pre-publish chart so
+        // an accidental overwrite is one restore away.
+        if (opts?.backupPhrases?.length) {
+          snaps.push({
+            id: `v-${Math.random().toString(36).slice(2, 9)}`,
+            name: `Original — pre-publish ${new Date().toLocaleDateString()}`,
+            at: Date.now(), notes: opts.backupPhrases.reduce((n, p) => n + p.notes.length, 0),
+            phrases: opts.backupPhrases,
+          });
+        }
+        snaps.push({
           id: `v-${Math.random().toString(36).slice(2, 9)}`,
-          name: `Published ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+          name: opts?.versionName?.trim().slice(0, 60)
+            || `Published ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
           at: Date.now(), notes: flat.length,
           phrases: clonePhrases(phrases),
           markers: markers.length ? markers.map(m => ({ ...m })) : undefined,
-        };
-        const nextVersions = [...versions, snap].slice(-20);
+        });
+        const nextVersions = [...versions, ...snaps].slice(-20);
         setVersions(nextVersions);
         void api.saveStudioProject(project.id, {
           songId: targetId, published: true, versions: nextVersions,
@@ -916,14 +930,16 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
   const publish = async () => {
     if (!chart) return;
-    if (!effSongId) { openPublishPicker(); return; }
-    void openPreflight(effSongId);
+    setPubTarget(null); // reset to the linked song
+    setPublishPage(true);
+    setCfgP({ insp: false, bin: false }); // the page wants the full width
   };
 
   /** Page presets — Resolve-style pages: each is a panel preset over the
-   *  same project, not a separate document. Publish is an action tab. */
+   *  same project, not a separate document. Publish is its own page. */
   const applyPage = (id: 'lyrics' | 'pitch' | 'timing' | 'video' | 'review' | 'publish') => {
     if (id === 'publish') { void publish(); return; }
+    setPublishPage(false);
     if (reviewIdx != null) setReviewIdx(null);
     switch (id) {
       case 'lyrics': setCfgP({ view: 'lyrics', insp: false, bin: false, preview: 'off' }); break;
@@ -933,7 +949,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       case 'review': setCfgP({ view: 'roll', insp: false, bin: false }); reviewStep(1); break;
     }
   };
-  const activePage = reviewIdx != null ? 'review'
+  const activePage = publishPage ? 'publish' : reviewIdx != null ? 'review'
     : cfg.view === 'lyrics' ? 'lyrics'
     : cfg.view === 'table' ? 'timing'
     : cfg.preview === 'video' ? 'video'
@@ -946,16 +962,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     setNotice('Layout reset');
   };
 
-  /** Pre-flight panel — summarise the chart + target before the irreversible
-   *  "replace this song's chart" write. */
-  const openPreflight = async (targetId: string) => {
+  /** Publish to a different song — point the Publish page at `targetId`
+   *  instead of the linked one. */
+  const openPubTarget = async (targetId: string) => {
     setPublishOpen(false);
-    setGateReason('');
-    gateCountedRef.current = false;
-    setPreflight({ id: targetId, song: targetId === effSongId ? song : null });
+    setPubTarget({ id: targetId, song: targetId === effSongId ? song : null });
+    setPublishPage(true);
     if (targetId !== effSongId || !song) {
       const s = await api.song(targetId).catch(() => null);
-      setPreflight(p => (p && p.id === targetId) ? { ...p, song: s } : p);
+      setPubTarget(p => (p && p.id === targetId) ? { ...p, song: s } : p);
     }
   };
 
@@ -964,6 +979,20 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     setPublishQuery('');
     if (!publishSongs) {
       api.library().then(r => setPublishSongs(r.songs)).catch(e => setErr((e as Error).message));
+    }
+  };
+
+  /** "Save as draft" on the Publish page — flush the in-progress chart to the
+   *  project record (or park the song editor's work as a new project). */
+  const saveDraft = async () => {
+    if (project) {
+      try {
+        await api.saveStudioProject(project.id, { phrases, bpm, gapMs, markers });
+        setDirty(false);
+        setNotice('Draft saved to the project — nothing published.');
+      } catch (e) { setErr((e as Error).message); }
+    } else {
+      await saveAsProject();
     }
   };
 
@@ -2401,7 +2430,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       }
       if (e.key === ' ') { e.preventDefault(); togglePlay(); }
       else if (e.key === 'Escape') {
-        if (reviewIdx != null) setReviewIdx(null);
+        if (publishPage) setPublishPage(false);
+        else if (reviewIdx != null) setReviewIdx(null);
         else if (tool !== 'smart') setTool('smart');
         else if (sel.size) setSel(new Set());
         else onClose();
@@ -2464,7 +2494,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, dur, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, paletteOpen, publish, reviewIdx, reviewStep, tool, stepRec, stepOctave, stepNote, stepRest, toolByKey, doCopy, doPaste, doDuplicate]);
+  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, dur, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, paletteOpen, publish, publishPage, reviewIdx, reviewStep, tool, stepRec, stepOctave, stepNote, stepRest, toolByKey, doCopy, doPaste, doDuplicate]);
 
   // cleanup mic/audio on unmount
   useEffect(() => () => {
@@ -2947,7 +2977,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         )}
         <div className="studio-tools-group ts-opts">
           {tool === 'pencil' && (
-            <span className="ts-opt">Brush
+            <span className="ts-opt">Draw
               {([[':', 'Normal'], ['*', 'Golden'], ['F', 'Freestyle']] as const).map(([t, lbl]) => (
                 <button key={t} type="button" className={`ts-chip${pencilType === t ? ' on' : ''}`}
                   onClick={() => setPencilType(t)}>{lbl}</button>
@@ -2955,6 +2985,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             </span>
           )}
           {tool === 'lyric' && <span className="muted small">click a note → type its syllable · Tab steps · a trailing “-” joins to the next note</span>}
+          {tool === 'brush' && <span className="muted small">drag a melody line — notes under the cursor take the painted row</span>}
           <span className="ts-opt">Rows
             {([0, 18, 22, 28] as const).map(h => (
               <button key={h} type="button" className={`ts-chip${cfg.rowH === h ? ' on' : ''}`}
@@ -3113,7 +3144,26 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 }} />
             </div>
           )}
-          {cfg.view === 'table' ? (
+          {publishPage ? (
+            <PublishPage
+              phrases={phrases} flat={flat} bpm={bpm} gapMs={gapMs}
+              chart={chart} project={project} publishing={publishing} dirty={dirty}
+              targetSong={pubTarget ? pubTarget.song : song}
+              targetId={(pubTarget?.id ?? effSongId) ?? null}
+              audioDur={peaksRef.current?.dur ?? mediaEl()?.duration ?? 0}
+              explicitCount={explicitCount}
+              lyricFindings={lyricCheck && lyricCheck !== 'loading' ? lyricCheck.findings.length : null}
+              versions={versions}
+              onPublish={(id, reason, opts) => void publishToSong(id, reason, opts)}
+              onSaveDraft={() => void saveDraft()}
+              onPickTarget={openPublishPicker}
+              onReview={() => { setPublishPage(false); reviewStep(1); }}
+              onLyricCheck={runLyricCheck}
+              onRestoreVersion={restoreVersion}
+              onDeleteVersion={id => persistVersions(versions.filter(v => v.id !== id))}
+              onClose={() => setPublishPage(false)}
+            />
+          ) : cfg.view === 'table' ? (
             <NotesTableView
               flat={flat} phrases={phrases} bpm={bpm} gapMs={gapMs}
               sel={sel} playT={playT}
@@ -3402,7 +3452,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 return !q || `${s.artist} ${s.title}`.toLowerCase().includes(q);
               }).slice(0, 80).map(s => (
                 <button key={s.id} type="button" className="studio-song-hit" disabled={publishing}
-                  onClick={() => void openPreflight(s.id)}>
+                  onClick={() => void openPubTarget(s.id)}>
                   <strong>{s.artist} — {s.title}</strong>
                   <span className="muted small">{s.hasAudio ? '' : 'no audio · '}{s.video ? 'video · ' : ''}{s.cover ? 'cover' : 'no cover'}</span>
                 </button>
@@ -3413,77 +3463,6 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           </div>
         </div>
       )}
-
-      {preflight && (() => {
-        const notes = phrases.reduce((n, p) => n + p.notes.length, 0);
-        const golden = phrases.reduce((n, p) => n + p.notes.filter(x => x.type === '*').length, 0);
-        const lowConf = phrases.reduce((n, p) => n + p.notes.filter(x => x.confidence != null && x.confidence < 0.5).length, 0);
-        const confRated = phrases.reduce((n, p) => n + p.notes.filter(x => x.confidence != null).length, 0);
-        const explicitN = countExplicit(phrases);
-        const s = preflight.song;
-        // quality gates — publishing past these needs an explicit reason,
-        // recorded on the project's publishGate history
-        const hasLyrics = phrases.some(p => p.notes.some(n => n.text.trim() && n.text !== '~'));
-        const audioDur = peaksRef.current?.dur ?? mediaEl()?.duration ?? 0;
-        const chartEndS = flat.length
-          ? beatToSec(flat[flat.length - 1].start + flat[flat.length - 1].duration, bpm, gapMs) : 0;
-        const endsEarly = audioDur > 0 && chartEndS < audioDur - 15;
-        const lowConfShare = confRated ? lowConf / confRated : 0;
-        const gateBlocks: { icon: string; text: string }[] = [];
-        if (notes && !hasLyrics) gateBlocks.push({ icon: 'bi-chat-square-text', text: 'No lyric text on any note — singers get a silent chart' });
-        if (endsEarly) gateBlocks.push({ icon: 'bi-scissors', text: `Chart ends ${Math.round(audioDur - chartEndS)}s before the audio (${fmtSec(chartEndS)} of ${fmtSec(audioDur)})` });
-        if (confRated && lowConfShare > 0.3) gateBlocks.push({ icon: 'bi-flag-fill', text: `${Math.round(lowConfShare * 100)}% of rated notes are low-confidence — review before publishing` });
-        const row = (cls: 'ok' | 'warn' | 'block' | 'info', icon: string, text: React.ReactNode) => (
-          <li className={cls}><i className={`bi ${icon}`} /><span>{text}</span></li>
-        );
-        return (
-          <div className="modal-backdrop" onClick={() => setPreflight(null)}>
-            <div className="modal studio-preflight" onClick={e => e.stopPropagation()}>
-              <h3><i className="bi bi-clipboard-check" /> Publish checklist</h3>
-              <ul className="studio-preflight-list">
-                {row(notes ? 'ok' : 'block', notes ? 'bi-check-circle-fill' : 'bi-x-octagon-fill',
-                  notes ? `${notes} notes across ${phrases.length} lines` : 'Empty chart — nothing to publish')}
-                {gateBlocks.map((g, i) => row('block', g.icon, g.text))}
-                {gateBlocks.length > 0 && !gateCountedRef.current && (gateCountedRef.current = true, bumpMetric('gateBlocks'), null)}
-                {row('info', 'bi-arrow-right-circle',
-                  s ? <>Replaces the chart on <strong>{s.artist} — {s.title}</strong> · media untouched</> : 'Loading target song…')}
-                {s && !s.hasAudio && row('warn', 'bi-volume-mute', 'Target song has no audio file — singers can\'t perform it yet')}
-                {s && !s.hasCover && row('info', 'bi-image', 'No cover art on the target song')}
-                {explicitN > 0 && row('warn', 'bi-exclamation-triangle', `${explicitN} explicit word${explicitN === 1 ? '' : 's'} — consider censoring before publish`)}
-                {lowConf > 0 && row('warn', 'bi-flag', `${lowConf} low-confidence note${lowConf === 1 ? '' : 's'} — worth a review pass`)}
-                {chart?.duet && row('info', 'bi-people', 'Duet chart — publishes both parts')}
-                {golden > 0 && row('info', 'bi-star', `${golden} golden note${golden === 1 ? '' : 's'}`)}
-                {row('info', 'bi-clock-history', `BPM ${bpm} · gap ${gapMs} ms`)}
-              </ul>
-              {gateBlocks.length > 0 && (
-                <div className="studio-gate-override">
-                  <label className="small muted" htmlFor="gate-reason">Override — why is this chart safe to publish?</label>
-                  <input id="gate-reason" className="inp" value={gateReason}
-                    onChange={e => setGateReason(e.target.value)}
-                    placeholder="e.g. instrumental outro — chart intentionally ends early" />
-                </div>
-              )}
-              <div className="modal-actions">
-                <button type="button" className="btn" onClick={() => { setPreflight(null); openPublishPicker(); }}>
-                  <i className="bi bi-arrow-left-right" /> Different song…
-                </button>
-                <button type="button" className="btn" onClick={() => setPreflight(null)}>Cancel</button>
-                {gateBlocks.length > 0 ? (
-                  <button type="button" className="btn warn" disabled={!notes || publishing || !s || !gateReason.trim()}
-                    onClick={() => { const id = preflight.id; const why = gateReason.trim(); setPreflight(null); void publishToSong(id, why); }}>
-                    {publishing ? <span className="spinner" /> : <i className="bi bi-exclamation-triangle" />} Publish anyway
-                  </button>
-                ) : (
-                  <button type="button" className="btn primary" disabled={!notes || publishing || !s}
-                    onClick={() => { const id = preflight.id; setPreflight(null); void publishToSong(id); }}>
-                    {publishing ? <span className="spinner" /> : <i className="bi bi-cloud-arrow-up" />} Publish
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
 
       {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
 
@@ -5176,6 +5155,223 @@ function PasteLyrics({ targets, phrases, onApply, onClose }: {
             onClick={() => onApply(rows.filter(r => r.line).map(r => [r.i, r.line!] as [number, string]))}>
             Apply {rows.filter(r => r.line).length} line{rows.filter(r => r.line).length === 1 ? '' : 's'}
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Publish page — Resolve-style action page replacing the editor surface:
+ *  pre-flight checklist + changes-since-publish on the left, target card +
+ *  version history on the right. */
+function PublishPage({ phrases, flat, bpm, gapMs, chart, project, publishing, dirty,
+  targetSong, targetId, audioDur, explicitCount, lyricFindings, versions,
+  onPublish, onSaveDraft, onPickTarget, onReview, onLyricCheck, onRestoreVersion, onDeleteVersion, onClose }: {
+  phrases: ChartPhrase[]; flat: FlatNote[]; bpm: number; gapMs: number;
+  chart: EditableSongChart | null; project: { id: string; name: string; folder?: string; songId: string | null } | null;
+  publishing: boolean; dirty: boolean;
+  targetSong: Song | null; targetId: string | null;
+  audioDur: number;
+  explicitCount: number; lyricFindings: number | null;
+  versions: StudioVersion[];
+  onPublish: (id: string, reason: string | undefined, opts?: { versionName?: string; backupPhrases?: ChartPhrase[] }) => void;
+  onSaveDraft: () => void;
+  onPickTarget: () => void;
+  onReview: () => void;
+  onLyricCheck: () => void;
+  onRestoreVersion: (v: StudioVersion) => void;
+  onDeleteVersion: (id: string) => void;
+  onClose: () => void;
+}) {
+  const [published, setPublished] = useState<'loading' | EditableSongChart | null | 'none'>('loading');
+  const [verName, setVerName] = useState('');
+  const [backupOrig, setBackupOrig] = useState(true);
+  const [reason, setReason] = useState('');
+
+  useEffect(() => {
+    if (!targetId) { setPublished('none'); return; }
+    let alive = true;
+    setPublished('loading');
+    api.songChart(targetId)
+      .then(c => { if (alive) setPublished(c); })
+      .catch(() => { if (alive) setPublished(null); });
+    return () => { alive = false; };
+  }, [targetId]);
+
+  const notes = flat.length;
+  const golden = flat.filter(n => n.type === '*').length;
+  const lowConf = flat.filter(n => n.confidence != null && n.confidence < 0.5).length;
+  const confRated = flat.filter(n => n.confidence != null).length;
+  const hasLyrics = phrases.some(p => p.notes.some(n => n.text.trim() && n.text !== '~'));
+  const chartEndS = flat.length ? beatToSec(flat[flat.length - 1].start + flat[flat.length - 1].duration, bpm, gapMs) : 0;
+  const endsEarly = audioDur > 0 && chartEndS < audioDur - 15;
+  const lowConfShare = confRated ? lowConf / confRated : 0;
+
+  const gateBlocks: { icon: string; text: string }[] = [];
+  if (!targetId) gateBlocks.push({ icon: 'bi-link-45deg', text: 'No target song — pick the library song this chart replaces' });
+  if (notes && !hasLyrics) gateBlocks.push({ icon: 'bi-chat-square-text', text: 'No lyric text on any note — singers get a silent chart' });
+  if (endsEarly) gateBlocks.push({ icon: 'bi-scissors', text: `Chart ends ${Math.round(audioDur - chartEndS)}s before the audio (${fmtSec(chartEndS)} of ${fmtSec(audioDur)})` });
+  if (confRated && lowConfShare > 0.3) gateBlocks.push({ icon: 'bi-flag-fill', text: `${Math.round(lowConfShare * 100)}% of rated notes are low-confidence — review before publishing` });
+  const gated = gateBlocks.length > 0;
+  const gateBumped = useRef(false);
+  useEffect(() => {
+    if (gated && !gateBumped.current) { gateBumped.current = true; bumpMetric('gateBlocks'); }
+  }, [gated]);
+
+  const diff = published && published !== 'loading' && published !== 'none'
+    ? diffChartDetail(published.phrases, phrases) : null;
+  const diffTotal = diff ? diff.added + diff.removed + diff.retimed + diff.repitched + diff.retexted : 0;
+
+  const lastPublishAt = [...versions].sort((a, b) => b.at - a.at)[0]?.at;
+  const rel = (ts: number) => {
+    const m = Math.max(0, Math.round((Date.now() - ts) / 60000));
+    if (m < 1) return 'just now';
+    if (m < 60) return `${m} min ago`;
+    const h = Math.round(m / 60);
+    if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`;
+    const d = Math.round(h / 24);
+    return `${d} day${d === 1 ? '' : 's'} ago`;
+  };
+
+  const check = (cls: 'ok' | 'warn' | 'block', text: React.ReactNode, action?: { label: string; run: () => void }) => (
+    <li className={`studio-pub-check ${cls}`}>
+      <i className={`bi ${cls === 'ok' ? 'bi-check-circle-fill' : cls === 'block' ? 'bi-x-octagon-fill' : 'bi-exclamation-triangle-fill'}`} />
+      <span className="studio-pub-check-text">{text}</span>
+      {action && <button type="button" className="studio-bin-mini" onClick={action.run}>{action.label}</button>}
+    </li>
+  );
+
+  return (
+    <div className="studio-publish" role="region" aria-label="Publish">
+      <header className="studio-publish-head">
+        <h2>Publish to library</h2>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Back to editor"><i className="bi bi-x-lg" /></button>
+      </header>
+      <div className="studio-publish-grid">
+        <div className="studio-publish-col">
+          <section className="studio-card">
+            <h3>Pre-flight checklist</h3>
+            <ul className="studio-pub-checklist">
+              {check(notes ? 'ok' : 'block', notes ? `Notes: ${notes} across ${phrases.length} lines` : 'Empty chart — nothing to publish')}
+              {check(targetId ? 'ok' : 'block', targetId
+                ? `Target: ${targetSong ? `${targetSong.artist} — ${targetSong.title}` : 'loading…'}`
+                : 'No target song picked')}
+              {check(targetSong ? (targetSong.hasAudio ? 'ok' : 'warn') : 'warn',
+                targetSong ? (targetSong.hasAudio ? 'Audio attached' : 'No audio file — singers can\'t perform it') : 'Media: waiting for target')}
+              {check(explicitCount ? 'warn' : 'ok', `Explicit words: ${explicitCount}`)}
+              {check(lowConf ? 'warn' : 'ok', `Low-confidence notes: ${lowConf}`,
+                lowConf ? { label: 'Review', run: onReview } : undefined)}
+              {check(lyricFindings ? 'warn' : 'ok',
+                lyricFindings != null ? `Lyric check: ${lyricFindings} difference${lyricFindings === 1 ? '' : 's'}` : 'Lyric check: not run yet',
+                { label: 'Open', run: onLyricCheck })}
+              {chart?.duet && check('ok', 'Duet chart — publishes both parts')}
+              {golden > 0 && check('ok', `${golden} golden note${golden === 1 ? '' : 's'}`)}
+              {gateBlocks.map((g, i) => (
+                <li key={i} className="studio-pub-check block">
+                  <i className={`bi bi-slash-octagon-fill`} /><span className="studio-pub-check-text">{g.text}</span>
+                </li>
+              ))}
+            </ul>
+            {gated && notes > 0 && (
+              <div className="studio-gate-override">
+                <label className="small muted" htmlFor="pub-gate-reason">Override — why is this chart safe to publish?</label>
+                <input id="pub-gate-reason" className="inp" value={reason} onChange={e => setReason(e.target.value)}
+                  placeholder="e.g. instrumental outro — chart intentionally ends early" />
+              </div>
+            )}
+          </section>
+
+          <section className="studio-card">
+            <h3>Changes since last publish</h3>
+            {published === 'loading' && <p className="muted small">Loading the published chart…</p>}
+            {published === 'none' && <p className="muted small">Pick a target song to compare against its published chart.</p>}
+            {published === null && <p className="muted small">No published chart on the target yet — this publish writes the first version.</p>}
+            {diff && (
+              <>
+                <div className="studio-diff-tiles">
+                  <div className="studio-diff-tile add"><b>+{diff.added}</b><span>notes</span></div>
+                  <div className="studio-diff-tile del"><b>−{diff.removed}</b><span>removed</span></div>
+                  <div className="studio-diff-tile time"><b>{diff.retimed}</b><span>retimed</span></div>
+                  <div className="studio-diff-tile pitch"><b>{diff.repitched}</b><span>pitch changes</span></div>
+                  <div className="studio-diff-tile lyric"><b>{diff.retexted}</b><span>lyric edits</span></div>
+                </div>
+                {diffTotal > 0 && (
+                  <div className="studio-diff-bar" aria-hidden="true">
+                    {([['add', diff.added], ['del', diff.removed], ['time', diff.retimed], ['pitch', diff.repitched], ['lyric', diff.retexted]] as const)
+                      .filter(([, n]) => n > 0)
+                      .map(([k, n]) => <span key={k} className={`studio-diff-seg ${k}`} style={{ flexGrow: n }} />)}
+                  </div>
+                )}
+                {diffTotal === 0 && <p className="muted small">No changes — the chart matches the published version.</p>}
+              </>
+            )}
+          </section>
+        </div>
+
+        <div className="studio-publish-col side">
+          <section className="studio-card studio-pub-target">
+            <h3>Publish target</h3>
+            <div className="studio-pub-song">
+              {targetId && <img src={mediaUrl(targetId, 'cover', 160)} alt="" className="studio-pub-cover"
+                onError={e => { (e.currentTarget as HTMLImageElement).style.visibility = 'hidden'; }} />}
+              <div>
+                <strong>{targetSong ? `${targetSong.artist} — ${targetSong.title}` : targetId ? 'Loading…' : 'No song picked'}</strong>
+                <span className="muted small">
+                  {targetId
+                    ? `Library${lastPublishAt ? ` · Published ${rel(lastPublishAt)}` : ' · linked'}`
+                    : 'Draft — not in the library yet'}
+                </span>
+              </div>
+            </div>
+            <button type="button" className="studio-bin-mini" onClick={onPickTarget}>
+              <i className="bi bi-arrow-left-right" /> {targetId ? 'Different song…' : 'Choose a song…'}
+            </button>
+            <label className="studio-field">
+              <span>Version name</span>
+              <input className="inp" value={verName} onChange={e => setVerName(e.target.value)}
+                placeholder={`v${versions.length + 1} — what changed?`} />
+            </label>
+            <label className="studio-check">
+              <input type="checkbox" checked={backupOrig} onChange={e => setBackupOrig(e.target.checked)} />
+              Back up original chart <em className="muted">(restorable)</em>
+            </label>
+            <button type="button" className={`btn ${gated ? 'warn' : 'primary'} studio-pub-go`}
+              disabled={!notes || publishing || !targetId || !targetSong || (gated && !reason.trim())}
+              onClick={() => onPublish(targetId!, gated ? reason.trim() : undefined, {
+                versionName: verName || undefined,
+                backupPhrases: backupOrig && published && published !== 'loading' && published !== 'none' ? clonePhrases(published.phrases) : undefined,
+              })}>
+              {publishing ? <span className="spinner" /> : <i className="bi bi-cloud-arrow-up" />}
+              {gated ? ' Publish anyway' : ' Publish to library'}
+            </button>
+            <button type="button" className="btn studio-pub-draft" disabled={publishing} onClick={onSaveDraft}>
+              <i className="bi bi-save" /> Save as draft
+            </button>
+            {dirty && <span className="muted small">unsaved edits — saved as part of publish</span>}
+          </section>
+
+          <section className="studio-card">
+            <h3>Version history</h3>
+            {!versions.length && <p className="muted small">No versions yet — publishing snapshots the chart here.</p>}
+            <ul className="studio-pub-versions">
+              {[...versions].sort((a, b) => b.at - a.at).map(v => {
+                const d = diffChartPhrases(v.phrases, phrases);
+                const same = !d.added && !d.removed && !d.changed;
+                return (
+                  <li key={v.id} className="studio-pub-ver">
+                    <div className="studio-pub-ver-info">
+                      <strong>{v.name}</strong>
+                      <span className="dim">{rel(v.at)}{same ? ' · identical to current' : ` · +${d.added} −${d.removed} ~${d.changed}`}</span>
+                    </div>
+                    <span className="studio-pub-ver-actions">
+                      <button type="button" className="studio-bin-mini" onClick={() => onRestoreVersion(v)}>Restore</button>
+                      <button type="button" className="studio-bin-mini danger" onClick={() => onDeleteVersion(v.id)}>Delete</button>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         </div>
       </div>
     </div>

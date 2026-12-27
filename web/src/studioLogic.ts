@@ -453,3 +453,25 @@ export function diffChartPhrases(before: ChartPhrase[], after: ChartPhrase[]): {
   for (const k of aMap.keys()) if (!bMap.has(k)) removed++;
   return { added, removed, changed };
 }
+
+/** Finer diff for the publish page: splits "changed" into retimed (start or
+ *  duration), repitched and retexted so the summary can say "+14 notes ·
+ *  6 retimed · 3 pitch changes". Same keying as diffChartPhrases. */
+export function diffChartDetail(before: ChartPhrase[], after: ChartPhrase[]):
+  { added: number; removed: number; retimed: number; repitched: number; retexted: number } {
+  const key = (n: ChartNote) => n.id ?? `${n.start}|${n.pitch}|${n.text}`;
+  const aMap = new Map<string, ChartNote>();
+  for (const p of before) for (const n of p.notes) aMap.set(key(n), n);
+  const bMap = new Map<string, ChartNote>();
+  for (const p of after) for (const n of p.notes) bMap.set(key(n), n);
+  let added = 0, removed = 0, retimed = 0, repitched = 0, retexted = 0;
+  for (const [k, b] of bMap) {
+    const a = aMap.get(k);
+    if (!a) { added++; continue; }
+    if (a.start !== b.start || a.duration !== b.duration) retimed++;
+    if (a.pitch !== b.pitch) repitched++;
+    if (a.text !== b.text || a.type !== b.type) retexted++;
+  }
+  for (const k of aMap.keys()) if (!bMap.has(k)) removed++;
+  return { added, removed, retimed, repitched, retexted };
+}
