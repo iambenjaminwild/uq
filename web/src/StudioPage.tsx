@@ -2997,7 +2997,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         </div>
       </div>
 
-      {reviewIdx != null && reviewQueue.length > 0 && (() => {
+      {!publishPage && reviewIdx != null && reviewQueue.length > 0 && (() => {
         const i = Math.min(reviewIdx, reviewQueue.length - 1);
         const it = reviewQueue[i];
         const n = phrases[it.phrase]?.notes[it.note];
@@ -3022,7 +3022,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       })()}
 
       <div className={`studio-work${cfg.inspDock === 'bottom' && cfg.insp ? ' dock-bottom' : ''}`}>
-        {cfg.toolrail && (
+        {cfg.toolrail && !publishPage && (
           <div className="studio-toolrail" role="toolbar" aria-label="Edit tools" aria-orientation="vertical">
             {TOOLS.map(t => (
               <button key={t.id} type="button"
@@ -3034,7 +3034,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             ))}
           </div>
         )}
-        {cfg.bin && (
+        {cfg.bin && !publishPage && (
           <>
             <StudioBin
               width={cfg.binW ?? 230}
@@ -3062,7 +3062,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           </>
         )}
         <div className="studio-center">
-          {(cfg.preview !== 'off' || videoSrc) && (
+          {(cfg.preview !== 'off' || videoSrc) && !publishPage && (
             <div className={`studio-viewer${cfg.preview === 'off' ? ' hidden' : ''}${cfg.previewFloat && cfg.preview !== 'off' ? ' floating' : ''}`}
               style={cfg.previewFloat && cfg.preview !== 'off'
                 ? { left: floatPos?.x ?? 80, top: floatPos?.y ?? 80, height: viewerH || 260, width: 520 }
@@ -3289,7 +3289,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             />
           )}
         </div>
-        {cfg.insp && (
+        {cfg.insp && !publishPage && (
           <>
             {cfg.inspDock === 'bottom' ? (
               <div className="studio-grip-h dock" role="separator" aria-orientation="horizontal" title="Drag to resize inspector"
