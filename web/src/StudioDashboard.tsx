@@ -26,10 +26,10 @@ export function StudioDashboard({ songs, onClose }: { songs: Song[]; onClose: ()
         </div>
       </header>
       <div className="studio-dash-layout">
-        <nav className="studio-rail" role="tablist" aria-label="Studio sections">
+        <nav className="studio-dash-rail" role="tablist" aria-label="Studio sections">
           {(['projects', 'playlists', 'health', 'media', 'library'] as Tab[]).map(t => (
             <button key={t} type="button" role="tab" aria-selected={tab === t}
-              className={`studio-rail-item ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>
+              className={`studio-dash-rail-item ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>
               <i className={`bi ${t === 'projects' ? 'bi-kanban' : t === 'playlists' ? 'bi-list-music' : t === 'health' ? 'bi-heart-pulse' : t === 'media' ? 'bi-collection-play' : 'bi-vinyl'}`} />
               <span>{t === 'projects' ? 'Projects' : t === 'playlists' ? 'Playlists' : t === 'health' ? 'Health' : t === 'media' ? 'Media' : 'Song Library'}</span>
             </button>
@@ -228,6 +228,16 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
           Projects are working drafts — they autosave as you edit and never touch your library until you
           <strong> Publish</strong>, which writes the chart onto a library song.
         </p>
+        {projects.length > 0 && (
+          <div className="studio-dash-stats">
+            <span><strong>{projects.length}</strong> project{projects.length === 1 ? '' : 's'}</span>
+            <span><strong>{projects.filter(p => p.status === 'draft').length}</strong> drafts</span>
+            <span><strong>{projects.filter(p => p.status === 'edited').length}</strong> edited</span>
+            <span><strong>{projects.filter(p => p.status === 'published').length}</strong> published</span>
+            <span className="sep" />
+            <span><strong>{songs.length}</strong> songs in library</span>
+          </div>
+        )}
         <DraftsRow songs={songs} projects={projects} />
         {!projects.length && (
           <div className="studio-empty">
@@ -240,7 +250,10 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
           <div key={p.id} className="studio-proj-row">
             <button type="button" className="studio-proj-open" title="Open project"
               onClick={() => { location.hash = `#studio/proj/${encodeURIComponent(p.id)}`; }}>
-              <i className="bi bi-music-note-list" />
+              {(() => { const s = p.songId ? songs.find(x => x.id === p.songId) : null;
+                return s?.cover
+                  ? <img className="studio-proj-cover" src={mediaUrl(s.id, 'cover', 48)} alt="" width={28} height={28} />
+                  : <i className="bi bi-music-note-list" />; })()}
               <span className="studio-proj-name">{p.name}</span>
               <span className={`studio-status ${p.status}`}>
                 {p.status === 'published' ? 'Published' : p.status === 'edited' ? 'Edited' : 'Draft'}
