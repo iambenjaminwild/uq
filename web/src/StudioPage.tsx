@@ -199,6 +199,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     setPast(p => p.length && !p[p.length - 1].label ? [...p.slice(0, -1), { ...p[p.length - 1], label: msg }] : p);
   }, []);
   const [smartBusy, setSmartBusy] = useState('');
+  /** demucs ML-stem status for the linked song — when `ready`, layer cuts
+   *  (instrumental/vocals monitor + M/S lanes) use real stems not mid/side. */
+  const [stemsSt, setStemsSt] = useState<{ available: boolean; ready: boolean; job: { status: string; error?: string } | null } | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishSongs, setPublishSongs] = useState<Song[] | null>(null);
@@ -409,6 +412,28 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     return () => window.clearInterval(t);
   }, [savedAt]);
 
+  // ML stems — check availability/ready on song load, poll while a job runs.
+  useEffect(() => {
+    if (!effSongId || dropMedia) { setStemsSt(null); return; }
+    let alive = true, timer: number | undefined;
+    const tick = () => {
+      api.studioStems(effSongId).then(s => {
+        if (!alive) return;
+        setStemsSt(prev => {
+          if (!prev?.ready && s.ready && prev?.job?.status === 'running')
+            setNotice('ML stems ready — vocal/instrumental layers now use the real stems');
+          return s;
+        });
+        if (s.job && (s.job.status === 'queued' || s.job.status === 'running'))
+          timer = window.setTimeout(tick, 5000);
+        else if (s.job?.status === 'failed' && s.job.error)
+          setNotice(`Stem separation failed — ${s.job.error}`);
+      }).catch(() => {});
+    };
+    tick();
+    return () => { alive = false; if (timer) window.clearTimeout(timer); };
+  }, [effSongId, dropMedia]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ---- media: dropped files + linked-song audio/video --------------------
   const videoSrc = dropMedia?.kind === 'video' ? dropMedia.url
     : (song?.hasVideo && effSongId ? mediaUrl(effSongId, 'video') : undefined);
@@ -417,7 +442,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const audioSrc = dropMedia?.kind === 'audio' ? dropMedia.url
     : (song?.hasAudio && effSongId
       ? (keyShift !== 0 || layer !== 'mix'
-        ? `/media/audio/${encodeURIComponent(effSongId)}/render?semitones=${keyShift}&layer=${layer}`
+        ? `/media/audio/${encodeURIComponent(effSongId)}/render?semitones=${keyShift}&layer=${layer}&stems=${stemsSt?.ready ? 1 : 0}`
         : mediaUrl(effSongId, 'audio'))
       : undefined);
 
@@ -2706,6 +2731,22 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Resync lyrics (LRCLIB)', icon: 'bi-arrow-repeat', disabled: !effSongId || !!smartBusy, onClick: () => void doResyncLrclib() },
           { label: 'Paste lyrics…', icon: 'bi-clipboard-plus', disabled: !phrases.length, onClick: () => setPasteOpen(true) },
           { label: 'Hum capture…', icon: 'bi-mic-fill', onClick: () => setHumOpen(true) },
+          { sep: true },
+          { label: stemsSt?.job && (stemsSt.job.status === 'queued' || stemsSt.job.status === 'running')
+              ? 'Separating stems…'
+              : stemsSt?.ready ? 'ML stems ready' : 'Separate stems (Demucs)',
+            icon: 'bi-soundwave', checked: !!stemsSt?.ready,
+            hint: stemsSt?.available === false ? 'demucs not installed' : stemsSt?.ready ? 'layers use stems' : undefined,
+            disabled: !effSongId || !!dropMedia || stemsSt?.available === false || !!stemsSt?.ready
+              || (stemsSt?.job?.status === 'queued' || stemsSt?.job?.status === 'running'),
+            onClick: () => {
+              if (!effSongId) return;
+              setNotice('Separating stems — this can take a few minutes on CPU');
+              api.studioSeparateStems(effSongId)
+                .then(r => setStemsSt(s => s ? { ...s, job: r.job } : s))
+                .then(() => api.studioStems(effSongId)).then(s => setStemsSt(s))
+                .catch(e => setNotice((e as Error).message));
+            } },
           { sep: true },
           { label: 'Normalize BPM → 70–180', icon: 'bi-speedometer2', disabled: !normalizeBpmPlan(bpm), onClick: doNormalizeBpm },
           { label: 'Double BPM (×2)', icon: 'bi-chevron-double-right', onClick: () => doRescaleBpm(2) },
