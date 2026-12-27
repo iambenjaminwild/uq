@@ -11447,3 +11447,14 @@ html.obs-mode, html.obs-mode body, html.obs-mode #root {
 }
 .obs-idle-msg { font-size: 14px; opacity: 0.9; }
 .obs-idle-msg b { letter-spacing: 0.08em; }
+.stage-ghost-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.6);
+  border: 1px dashed rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  padding: 3px 10px;
+}
