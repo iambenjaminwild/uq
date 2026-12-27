@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SMART_PLAYLISTS } from './stagePhoneBits';
+import { SMART_PLAYLISTS, micHealth } from './stagePhoneBits';
 import { songPlayable } from './stageSongs';
 import type { SelectSong } from './stageSongs';
 import type { Song } from './api';
@@ -67,5 +67,36 @@ describe('songPlayable', () => {
     expect(songPlayable(slim as unknown as Song)).toBe(true);
     const slimNoLyrics = { ...slim, health: ['no-lyrics'] };
     expect(songPlayable(slimNoLyrics as unknown as Song)).toBe(false);
+  });
+});
+
+describe('micHealth', () => {
+  const win = (rms: number, midi: number | null = null, n = 90) =>
+    Array.from({ length: n }, () => ({ rms, midi }));
+
+  it('stays silent on a short window', () => {
+    expect(micHealth(win(0.5, 60, 10))).toBeNull();
+  });
+
+  it('flags sustained silence as quiet', () => {
+    expect(micHealth(win(0.002))).toBe('quiet');
+  });
+
+  it('flags a pegged meter with no steady tone as clipping', () => {
+    expect(micHealth(win(0.4, null))).toBe('clipping');
+    const messy = Array.from({ length: 90 }, (_, i) => ({ rms: 0.4, midi: 55 + (i % 13) * 2 }));
+    expect(micHealth(messy)).toBe('clipping');
+  });
+
+  it('flags a loud steady tone as feedback', () => {
+    expect(micHealth(win(0.15, 64))).toBe('feedback');
+    // but a voice-like loud take with drift is just clipping-or-fine, not feedback
+    const drift = Array.from({ length: 90 }, (_, i) => ({ rms: 0.15, midi: 60 + (i % 20) * 0.3 }));
+    expect(micHealth(drift)).not.toBe('feedback');
+  });
+
+  it('healthy singing reports nothing', () => {
+    const sing = Array.from({ length: 90 }, (_, i) => ({ rms: 0.08, midi: 60 + Math.sin(i / 5) * 3 }));
+    expect(micHealth(sing)).toBeNull();
   });
 });

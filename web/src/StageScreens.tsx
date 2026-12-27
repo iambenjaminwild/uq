@@ -16,7 +16,7 @@ import type {
   StageTrackMode,
   StageTwistKind,
 } from './api';
-import { useLiveTel, useMicReading } from './liveTel';
+import { useLiveTel, useMicReading, subscribeMic, getMicReading } from './liveTel';
 import { beatToSec } from './chartUtils';
 import { midiToNoteName } from './stagePitch';
 import type { SelectSong } from './stageSongs';
@@ -29,6 +29,7 @@ import {
   REACTIONS,
   SMART_PLAYLISTS,
   AvMedia,
+  micHealth,
 } from './stagePhoneBits';
 import { UQ_CHARACTERS } from './uqCharacters';
 import { CARD_BACKGROUNDS, equippedUnlock } from './stageQuests';
@@ -280,8 +281,36 @@ const MicMeterRow = memo(function MicMeterRow({ onStop }: { onStop: () => void }
       <div className="stage-mic-bar"><div style={{ width: `${Math.min(100, Math.round(rms * 420))}%` }} /></div>
       <strong>{midiToNoteName(midi)}</strong>
       <button type="button" className="btn small" onClick={onStop}>Stop</button>
+      <MicHealth />
     </div>
   );
+});
+
+/* Rolling ~2 s window of mic readings → quiet / clipping / feedback hints.
+ *  Subscribes imperatively so the 60 Hz stream never re-renders — state is
+ *  re-evaluated at 4 Hz off the buffered window. */
+const MicHealth = memo(function MicHealth({ muted }: { muted?: boolean }) {
+  const bufRef = useRef<{ rms: number; midi: number | null }[]>([]);
+  const [health, setHealth] = useState<ReturnType<typeof micHealth>>(null);
+  useEffect(() => {
+    if (muted) { bufRef.current = []; setHealth(null); return; }
+    const buf = bufRef.current;
+    buf.length = 0;
+    const off = subscribeMic(() => {
+      const r = getMicReading();
+      buf.push({ rms: r.rms, midi: r.midi });
+      if (buf.length > 120) buf.shift();
+    });
+    const tick = window.setInterval(() => setHealth(micHealth(buf)), 250);
+    return () => { off(); window.clearInterval(tick); buf.length = 0; };
+  }, [muted]);
+  if (!health) return null;
+  const text = health === 'feedback'
+    ? 'Feedback? Move the phone away from the TV.'
+    : health === 'clipping'
+      ? 'Clipping — back off the mic or lower Boost.'
+      : "Can't hear you — get closer or raise Boost.";
+  return <div className={`stage-mic-health ${health}`}>{text}</div>;
 });
 
 const VoxMicLevel = memo(function VoxMicLevel({ muted }: { muted: boolean }) {
@@ -2410,6 +2439,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
           {amSingingWithPhone && (
             <div className="stage-vox-controls">
               <VoxMicLevel muted={micMuted} />
+              <MicHealth muted={micMuted || !micStreaming} />
               <PitchGuide muted={micMuted} />
 
               <div className="actions" style={{ justifyContent: 'center', margin: '10px 0 0', flexWrap: 'wrap' }}>

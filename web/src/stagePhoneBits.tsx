@@ -30,6 +30,23 @@ export const SMART_PLAYLISTS: SmartPlaylist[] = [
   { id: 'fresh', icon: 'bi-stars',             label: 'Fresh Cuts',   sort: (a, b) => (b.modified ?? 0) - (a.modified ?? 0) },
 ];
 
+export type MicHealthState = 'quiet' | 'clipping' | 'feedback' | null;
+
+/** Classify a ~2 s window of mic readings into a health hint. `feedback` wins
+ *  (a loud, unnaturally steady tone is the classic TV→phone loop), then
+ *  `clipping` (meter pegged), then `quiet` (nothing coming through at all). */
+export function micHealth(win: readonly { rms: number; midi: number | null }[]): MicHealthState {
+  if (win.length < 30) return null;
+  const loud = win.filter(r => r.rms >= 0.12);
+  if (loud.length >= win.length * 0.8) {
+    const voiced = win.filter(r => r.midi != null).map(r => r.midi as number);
+    if (voiced.length >= win.length * 0.7 && Math.max(...voiced) - Math.min(...voiced) <= 1) return 'feedback';
+  }
+  if (win.filter(r => r.rms >= 0.23).length >= win.length * 0.7) return 'clipping';
+  if (win.filter(r => r.rms < 0.006).length >= win.length * 0.95) return 'quiet';
+  return null;
+}
+
 export const MODE_OPTIONS: { id: StageMode; icon: string; name: string; desc: string; playersLabel: string; wip?: boolean }[] = [
   { id: 'karaoke', icon: 'bi-mic-fill', name: 'One at a Time (Solos)', desc: 'Classic solo spotlight', playersLabel: '1–8 Players · + Audience' },
   { id: 'duets', icon: 'bi-people-fill', name: 'Duets Only', desc: 'Split P1 / P2 / Both tracks', playersLabel: '2–8 Players · + Audience' },
