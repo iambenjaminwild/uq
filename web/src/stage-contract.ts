@@ -19,11 +19,11 @@ export const STAGE_CAPS = [
 
 export type StageCap = (typeof STAGE_CAPS)[number];
 
-export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'minigame-lobby' | 'trivia' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards' | 'uqlive';
+export type StagePhase = 'menu' | 'lobby' | 'intro' | 'mode-select' | 'minigame-pick' | 'minigame-lobby' | 'trivia' | 'hitlist' | 'select' | 'battle-vote' | 'bracket' | 'countdown' | 'singing' | 'results' | 'awards' | 'uqlive';
 /** Vocal track mix while singing — instrumental/guide are mid/side vocal-reduce until stems land. */
 export type StageTrackMode = 'original' | 'instrumental' | 'guide';
 export type StageMode = 'karaoke' | 'duets' | 'duel' | 'battle' | 'minigames' | 'uqlive' | 'practice';
-export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars' | 'finish-lyric' | 'medley';
+export type StageMiniGameKind = 'trivia' | 'pass-the-mic' | 'blind-bars' | 'finish-lyric' | 'medley' | 'hitlist';
 export type StageDifficulty = 'easy' | 'medium' | 'hard';
 export type StageMicMode = 'phone' | 'tv-1' | 'tv-2' | 'tv-3' | 'tv-4' | 'none';
 export type StagePlayStyle = 'party' | 'manual';
@@ -168,6 +168,7 @@ export interface StageModeOptions {
   medley: { songs: number; sliceSec: number; filter: string };
   finishLyric: { everyNth: number; vocals: 'mute' | 'faint'; songs: number };
   blindBars: { difficulty: 'mild' | 'standard' | 'hardcore' };
+  hitlist: { teamMode: 'solo' | 'pairs' | 'teams'; chartSongs: number };
   battle: { voteSecs: number; optionsPerVote: number; bracketSize: number };
   singing: { difficulty: StageDifficulty; autoRotate: boolean; noFail: boolean };
 }
@@ -354,6 +355,76 @@ export interface StageCollectionMeta {
   custom: boolean;
 }
 
+
+export type StageHitListRoundKind = 'five' | 'buzzer' | 'intros' | 'chart';
+
+/** Fixed lobby team shells — must match server/hitlist.ts makeTeamShells(). */
+export const HITLIST_TEAMS = [
+  { id: 'team-1', name: 'The Trebles', color: '#ec4899' },
+  { id: 'team-2', name: 'Golden Ears', color: '#f59e0b' },
+  { id: 'team-3', name: 'Chart Toppers', color: '#22d3ee' },
+  { id: 'team-4', name: 'One-Hit Wonders', color: '#a3e635' },
+] as const;
+
+export interface StageHitListAnswer {
+  songGuess?: string;
+  artistGuess?: string;
+  /** skipped via the team's one Chart Rundown pass */
+  skipped?: boolean;
+  song: boolean;
+  artist: boolean;
+  points: number;
+  at: number;
+}
+
+export interface StageHitListTeam {
+  id: string;
+  name: string;
+  color: string;
+  playerIds: string[];
+  score: number;
+  /** Chart Rundown passes remaining (starts at 1) */
+  skips: number;
+}
+
+export interface StageHitListRound {
+  kind: StageHitListRoundKind;
+  songId: string;
+  /** Spoiler fields — only trusted on the client AFTER `revealed` */
+  title: string;
+  artist: string;
+  hasCover?: boolean;
+  clipFromSec: number;
+  clipSecs: number;
+  startedAt: number;
+  endsAt: number | null;
+  /** set when a buzz pauses the clip — endsAt shifts by the paused window on resume */
+  clipPausedAt?: number | null;
+  /** how much of the clip had actually played when the buzz landed */
+  clipPlayedMs?: number;
+  revealed: boolean;
+  /** teamId → locked answer */
+  answers: Record<string, StageHitListAnswer>;
+  /** server-stamped, latency-adjusted buzz log (buzzer/intros) */
+  buzzes: { playerId: string; teamId: string; at: number }[];
+  /** teamId currently holding answer rights (buzzer/intros) */
+  buzzWinner?: string | null;
+  /** deadline for the buzzed team's answer */
+  buzzEndsAt?: number | null;
+  /** teamId → lockout-until timestamp after a wrong buzz */
+  lockouts: Record<string, number>;
+}
+
+export interface StageHitListState {
+  id: string;
+  collectionId: string;
+  collectionName: string;
+  teams: StageHitListTeam[];
+  rounds: StageHitListRound[];
+  index: number;
+  finished: boolean;
+}
+
 export interface StageCarouselState {
   songId: string | null;
   query: string;
@@ -459,8 +530,10 @@ export interface StageState {
   battleVote: StageBattleVote | null;
   tournament: StageTournament | null;
   activeMiniGame?: StageMiniGameKind | null;
-  minigameLobby?: { kind: StageMiniGameKind; ready: Record<string, true> } | null;
+  minigameLobby?: { kind: StageMiniGameKind; ready: Record<string, true>; hitlistPicks?: Record<string, string> } | null;
   trivia?: StageTriviaState | null;
+  /** The Hit List — team music-guessing over a collection */
+  hitlist?: StageHitListState | null;
   /** Selector shelves — evaluated host-side, empty/absent on old hosts */
   collections?: StageCollectionMeta[];
   awards?: StageAwardsState | null;

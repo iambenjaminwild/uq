@@ -6515,6 +6515,68 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   opacity: 0.65;
   font-weight: 700;
 }
+
+/* ---------- The Hit List ---------- */
+/* phone: team pick in the lobby */
+.stage-hl-col { display: flex; align-items: center; gap: 8px; justify-content: center; margin: 8px 0; flex-wrap: wrap; }
+.stage-hl-warn { color: #f59e0b; font-weight: 700; font-size: .75rem; }
+.stage-hl-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.stage-hl-team {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 8px;
+  border-radius: 14px; border: 2px solid var(--tcol, rgba(255,255,255,.15));
+  background: rgba(255,255,255,.04); color: #fff; cursor: pointer; position: relative;
+}
+.stage-hl-team.in { background: color-mix(in srgb, var(--tcol) 22%, transparent); }
+.stage-hl-team .bi-check-circle-fill { position: absolute; top: 6px; right: 8px; color: var(--tcol); }
+/* phone: in-game */
+.stage-hl-myteam {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  font-weight: 800; padding: 8px; border-radius: 12px;
+  border: 1.5px solid; margin: 8px 0;
+}
+.stage-hl-myteam-dot { width: 10px; height: 10px; border-radius: 50%; }
+.stage-hl-pad { display: grid; gap: 8px; }
+.stage-hl-pad input {
+  padding: 12px; border-radius: 12px; font-size: 1rem;
+  border: 1.5px solid var(--border, rgba(255,255,255,.2));
+  background: var(--bg2, rgba(255,255,255,.06)); color: inherit;
+}
+.stage-hl-buzz {
+  min-height: 96px; font-size: 1.4rem !important; border-radius: 20px;
+  background: linear-gradient(135deg, #eab308, #f97316) !important;
+  animation: stage-hl-buzzpulse 1.1s ease-in-out infinite;
+}
+.stage-hl-buzz:disabled { animation: none; filter: grayscale(.6); }
+@keyframes stage-hl-buzzpulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.03); } }
+/* TV: score strip + reveal + buzz banner */
+.stage-hl-scores {
+  display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;
+  padding: 10px 4px;
+}
+.stage-hl-score {
+  display: flex; align-items: center; gap: 8px; padding: 8px 16px;
+  border-radius: 999px; border: 2px solid var(--tcol);
+  background: rgba(255,255,255,.05); font-weight: 700;
+}
+.stage-hl-score.live { box-shadow: 0 0 18px var(--tcol); background: color-mix(in srgb, var(--tcol) 24%, transparent); }
+.stage-hl-score-rank { color: rgba(255,255,255,.5); font-size: .8rem; }
+.stage-hl-score-pts { font-variant-numeric: tabular-nums; }
+.stage-hl-skip-pill { font-size: .68rem; opacity: .7; }
+.stage-hl-reveal { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; justify-content: center; }
+.stage-hl-cover { width: 200px; height: 200px; border-radius: 18px; object-fit: cover; box-shadow: 0 16px 44px rgba(0,0,0,.45); }
+.stage-hl-answers { display: grid; gap: 8px; min-width: 240px; }
+.stage-hl-ans {
+  display: flex; justify-content: space-between; gap: 12px; padding: 8px 14px;
+  border-radius: 10px; border-left: 4px solid var(--tcol); background: rgba(255,255,255,.06);
+}
+.stage-hl-buzz-win {
+  margin-top: 14px; padding: 10px 20px; border-radius: 999px; font-weight: 800; font-size: 1.05rem;
+  border: 2px solid var(--tcol); background: color-mix(in srgb, var(--tcol) 20%, transparent);
+  animation: stage-hl-buzzpulse .8s ease-in-out infinite;
+}
+.stage-hl-lockout-note { display: block; font-size: .75rem; opacity: .7; margin-top: 6px; font-weight: 600; }
+.stage-light .stage-hl-ans, .stage-light .stage-hl-score { background: #fff; }
+.stage-light .stage-hl-score-rank { color: var(--st-muted); }
 .stage-phone-filters-box {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -1123,6 +1123,16 @@ export const api = {
     req<StageState>('POST', '/api/stage/trivia/guess', { playerId, name, guess }),
   stageTriviaReveal: () => req<StageState>('POST', '/api/stage/trivia/reveal', {}),
   stageTriviaNext: (seconds = 14) => req<StageState>('POST', '/api/stage/trivia/next', { seconds }),
+  stageHitListTeam: (playerId: string, teamId: string | null) =>
+    req<StageState>('POST', '/api/stage/hitlist/team', { playerId, teamId }),
+  stageHitListBuzz: (playerId: string, latencyMs?: number) =>
+    req<StageState>('POST', '/api/stage/hitlist/buzz', { playerId, latencyMs }),
+  stageHitListAnswer: (playerId: string, songGuess: string, artistGuess: string) =>
+    req<StageState>('POST', '/api/stage/hitlist/answer', { playerId, songGuess, artistGuess }),
+  stageHitListSkip: (playerId: string) =>
+    req<StageState>('POST', '/api/stage/hitlist/skip', { playerId }),
+  stageHitListReveal: () => req<StageState>('POST', '/api/stage/hitlist/reveal', {}),
+  stageHitListNext: () => req<StageState>('POST', '/api/stage/hitlist/next', {}),
   stageMiniGameEnd: () => req<StageState>('POST', '/api/stage/minigame/end', {}),
   collections: () => req<{ collections: StageCollectionMeta[] }>('GET', '/api/collections'),
   collectionSongs: (id: string) =>

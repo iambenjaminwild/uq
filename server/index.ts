@@ -39,6 +39,7 @@ import { sniffBytes } from './sniff.js';
 import { createJoinThrottle } from './joinThrottle.js';
 import { StageRoom, normArtist, type StageResultEntry, type StageState } from './stage.js';
 import { CollectionsRepo, evaluateAll, evalCollection, type Collection, type CollectionCtx } from './collections.js';
+import { planRounds, clipSpec, buildHitListTeams, HITLIST_MIN_SONGS } from './hitlist.js';
 import type { StageTournament } from './stage/types.js';
 import { SongHealth } from './health.js';
 import { UQ_LIVE_BUMPERS } from './uqlive.js';
@@ -7355,7 +7356,7 @@ function buildTriviaQuestions(count = 6, formats?: string[]): import('./stage.js
 
 app.post('/api/stage/minigame/select', (req, res) => {
   const raw = req.body?.kind;
-  const kind = raw === 'trivia' || raw === 'pass-the-mic' || raw === 'blind-bars' || raw === 'finish-lyric' || raw === 'medley' ? raw : null;
+  const kind = raw === 'trivia' || raw === 'pass-the-mic' || raw === 'blind-bars' || raw === 'finish-lyric' || raw === 'medley' || raw === 'hitlist' ? raw : null;
   // Every pick lands on the pre-game lobby first — devices sync to a ready
   // screen; the VIP then fires /begin once everyone's in.
   res.json(stageRoom.selectMiniGame(kind));
@@ -7369,7 +7370,7 @@ app.post('/api/stage/minigame/ready', (req, res) => {
 });
 
 /** Leave the lobby and actually start the picked mini-game. */
-app.post('/api/stage/minigame/begin', (_req, res) => {
+app.post('/api/stage/minigame/begin', (req, res) => {
   const snap = stageRoom.snapshot();
   const kind = snap.phase === 'minigame-lobby' ? snap.minigameLobby?.kind ?? snap.activeMiniGame : snap.activeMiniGame;
   if (!kind) return res.status(400).json({ error: 'No mini-game selected' });
@@ -7389,6 +7390,33 @@ app.post('/api/stage/minigame/begin', (_req, res) => {
       mo.sliceSec,
       firstRec ? { score: firstRec.score, playerName: firstRec.playerName } : null,
     ));
+  }
+  if (kind === 'hitlist') {
+    const mo = snap.settings.modeOptions.hitlist ?? { teamMode: 'teams' as const, chartSongs: 8 };
+    const cols = evalCollections();
+    const wantId = String(req.body?.collectionId ?? '') || snap.carousel.collection || '';
+    const col = wantId
+      ? cols.find(c => c.id === wantId)
+      : cols.find(c => c.songIds.length >= HITLIST_MIN_SONGS) ?? cols[0];
+    if (!col || col.songIds.length < HITLIST_MIN_SONGS) {
+      return res.status(400).json({ error: `The Hit List needs ${HITLIST_MIN_SONGS}+ songs in a collection — pick a bigger shelf.` });
+    }
+    const plan = planRounds(col.songIds, { chart: mo.chartSongs });
+    const players = snap.players.filter(p => p.role !== 'audience');
+    const picks = snap.minigameLobby?.hitlistPicks ?? {};
+    const teams = buildHitListTeams(mo.teamMode, players, picks);
+    if (!teams.length) return res.status(400).json({ error: 'The Hit List needs at least one player.' });
+    const rounds = plan.map(p => {
+      const s = library.song(p.songId)!;
+      const spec = clipSpec(p.kind, s.lengthMs ?? 0);
+      return {
+        kind: p.kind, songId: s.id, title: s.title, artist: s.artist,
+        hasCover: !!s.hasCover, clipFromSec: spec.fromSec, clipSecs: spec.secs,
+      };
+    });
+    return res.json(stageRoom.startHitList({
+      collectionId: col.id, collectionName: col.name, rounds, teams,
+    }));
   }
   // finish-lyric, pass-the-mic & blind-bars are song pickers/modifiers —
   // the lobby exits to the song-select phase where the VIP picks or rolls.
@@ -7529,6 +7557,34 @@ app.post('/api/stage/trivia/reveal', (_req, res) => {
 
 app.post('/api/stage/trivia/next', (req, res) => {
   res.json(stageRoom.nextTriviaQuestion(stageRoom.snapshot().settings.modeOptions.trivia.secondsPerQuestion));
+});
+
+// ---------- The Hit List ----------
+app.post('/api/stage/hitlist/team', (req, res) => {
+  const b = req.body ?? {};
+  res.json(stageRoom.hitlistTeamPick(String(b.playerId ?? ''), b.teamId ? String(b.teamId) : null));
+});
+
+app.post('/api/stage/hitlist/buzz', (req, res) => {
+  const b = req.body ?? {};
+  res.json(stageRoom.hitlistBuzz(String(b.playerId ?? ''), b.latencyMs));
+});
+
+app.post('/api/stage/hitlist/answer', (req, res) => {
+  const b = req.body ?? {};
+  res.json(stageRoom.hitlistAnswer(String(b.playerId ?? ''), String(b.songGuess ?? ''), String(b.artistGuess ?? '')));
+});
+
+app.post('/api/stage/hitlist/skip', (req, res) => {
+  res.json(stageRoom.hitlistSkip(String(req.body?.playerId ?? '')));
+});
+
+app.post('/api/stage/hitlist/reveal', (_req, res) => {
+  res.json(stageRoom.revealHitList());
+});
+
+app.post('/api/stage/hitlist/next', (_req, res) => {
+  res.json(stageRoom.nextHitListRound());
 });
 
 app.post('/api/stage/minigame/end', (_req, res) => {

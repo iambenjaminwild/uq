@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api, type StageModeOptions, type StageState, type StageTriviaFormat } from './api';
 
-export type ModeOptionsTab = 'singing' | 'battle' | 'trivia' | 'pass-the-mic' | 'medley' | 'finish-lyric' | 'blind-bars' | 'tv';
+export type ModeOptionsTab = 'singing' | 'battle' | 'trivia' | 'pass-the-mic' | 'medley' | 'finish-lyric' | 'blind-bars' | 'hitlist' | 'tv';
 
 const TABS: { id: ModeOptionsTab; label: string; icon: string }[] = [
   { id: 'tv', label: 'TV Display', icon: 'bi-tv-fill' },
@@ -12,6 +12,7 @@ const TABS: { id: ModeOptionsTab; label: string; icon: string }[] = [
   { id: 'medley', label: 'Medley Blitz', icon: 'bi-lightning-charge-fill' },
   { id: 'finish-lyric', label: 'Finish the Lyric', icon: 'bi-chat-quote-fill' },
   { id: 'blind-bars', label: 'Blind Bars', icon: 'bi-eye-slash-fill' },
+  { id: 'hitlist', label: 'The Hit List', icon: 'bi-boombox-fill' },
 ];
 
 const FORMATS: { id: StageTriviaFormat; label: string }[] = [
@@ -225,6 +226,18 @@ export function ModeOptionsDrawer({
               <Chip on={mo.blindBars.difficulty === 'standard'} disabled={!canEdit} onClick={() => set('blindBars', { difficulty: 'standard' })}>Standard · 10s</Chip>
               <Chip on={mo.blindBars.difficulty === 'hardcore'} disabled={!canEdit} onClick={() => set('blindBars', { difficulty: 'hardcore' })}>Hardcore · whole chorus</Chip>
             </Row>
+          )}
+          {tab === 'hitlist' && mo.hitlist && (
+            <>
+              <Row title="Teams" hint="Teams mode lets phones pick a side in the lobby">
+                <Chip on={mo.hitlist.teamMode === 'solo'} disabled={!canEdit} onClick={() => set('hitlist', { teamMode: 'solo' })}>Everyone solo</Chip>
+                <Chip on={mo.hitlist.teamMode === 'pairs'} disabled={!canEdit} onClick={() => set('hitlist', { teamMode: 'pairs' })}>Pairs</Chip>
+                <Chip on={mo.hitlist.teamMode === 'teams'} disabled={!canEdit} onClick={() => set('hitlist', { teamMode: 'teams' })}>Pick teams</Chip>
+              </Row>
+              <Row title="Chart Rundown" hint="Rapid-fire finale — points fall after 5s">
+                {[5, 8, 10].map(n => <Chip key={n} on={mo.hitlist.chartSongs === n} disabled={!canEdit} onClick={() => set('hitlist', { chartSongs: n })}>{n} songs</Chip>)}
+              </Row>
+            </>
           )}
         </div>
       </div>
