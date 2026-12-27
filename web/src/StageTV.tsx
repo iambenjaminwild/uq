@@ -15,6 +15,7 @@ import {
   type StageState,
   type StageSurpriseKind,
   type StageTrackMode,
+  type StageTriviaState,
 } from './api';
 import { StageBracket, StageTournamentSetup, bracketRecord } from './StageBracket';
 import Jukebox from './Jukebox';
@@ -822,7 +823,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   useEffect(() => {
     const ducked = new Map<HTMLAudioElement, number>();
     return onTonySpeaking(speaking => {
-      const els = [modeselBgmRef.current, previewAudioRef.current, triviaAudioRef.current, introMusicRef.current];
+      const els = [modeselBgmRef.current, previewAudioRef.current, triviaAudioRef.current, introMusicRef.current, triviaBgmRef.current];
       if (speaking) {
         for (const el of els) {
           if (el && !el.paused && !ducked.has(el)) { ducked.set(el, el.volume); el.volume = Math.min(el.volume, el.volume * 0.22); }
@@ -883,7 +884,20 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
   // Phase 4 Music Trivia Blitz: audio clip playback + Tony Treble Q&A narration + SFX
   const TRIVIA_CLIP_S = 9;
+  // "Backwards clip" mode: forced by settings, or a dice roll on medium/hard so
+  // name-that-tune stays hard — deterministic per question so TV + replay agree.
+  const isTriviaReversed = (trv: StageTriviaState, st: StageState | null): boolean => {
+    if (st?.settings.modeOptions?.trivia.backwardsAudio) return true;
+    const diff = st?.difficulty;
+    if (diff === 'easy') return false;
+    let h = 0;
+    const key = `${trv.id}:${trv.index}`;
+    for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+    return diff === 'hard' ? h % 2 === 0 : h % 3 === 0; // hard ~50%, medium ~33%
+  };
   const triviaAudioRef = useRef<HTMLAudioElement | null>(null);
+  const triviaBgmRef = useRef<HTMLAudioElement | null>(null);
+  const triviaReplayRef = useRef<(() => void) | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const revStopRef = useRef<(() => void) | null>(null);
   const lastTriviaKeyRef = useRef('');
@@ -912,10 +926,14 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       return;
     }
 
+    const bgmPause = () => { triviaBgmRef.current?.pause(); };
+    const bgmResume = () => { if (stage?.phase === 'trivia' && !trv.finished) void triviaBgmRef.current?.play().catch(() => {}); };
+
     const playTriviaClip = (songId: string, vol: number, onDone?: () => void) => {
       const a = triviaAudioRef.current;
       if (!a) { onDone?.(); return; }
       setTriviaAudioBlocked(false);
+      bgmPause();
       revStopRef.current?.(); revStopRef.current = null;
       a.pause();
       a.src = mediaUrl(songId, 'audio');
@@ -927,6 +945,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         if (done) return;
         done = true;
         a.ontimeupdate = null; a.onended = null;
+        bgmResume();
         onDone?.();
       };
       const tryPlay = () => {
@@ -950,8 +969,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     const playReversedClip = async (songId: string, onDone?: () => void) => {
       try {
         revStopRef.current?.();
+        bgmPause();
         const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (!AC) { setTriviaAudioBlocked(true); onDone?.(); return; }
+        if (!AC) { setTriviaAudioBlocked(true); bgmResume(); onDone?.(); return; }
         const ctx = (audioCtxRef.current ??= new AC());
         if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
         const raw = await fetch(mediaUrl(songId, 'audio')).then(r => r.arrayBuffer());
@@ -968,25 +988,30 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         const node = ctx.createBufferSource();
         node.buffer = seg;
         node.connect(ctx.destination);
-        node.onended = () => { revStopRef.current = null; onDone?.(); };
+        node.onended = () => { revStopRef.current = null; bgmResume(); onDone?.(); };
         revStopRef.current = () => { try { node.stop(); } catch { /* ignore */ } };
         node.start();
         setTriviaAudioBlocked(false);
-      } catch { setTriviaAudioBlocked(true); onDone?.(); }
+      } catch { setTriviaAudioBlocked(true); bgmResume(); onDone?.(); }
     };
 
+    const reversed = q.kind === 'audio' && isTriviaReversed(trv, stage);
     if (!trv.revealed) {
       setTriviaCloseMissClip(null);
       if (q.kind === 'audio' && q.hasAudio) {
         // Clip FIRST, Tony reads the question after — never talk over the tune.
         const ask = () => speakTony(TONY_QUIPS.triviaPrompt(q.kind, q.prompt, trv.index + 1), 'hype');
         triviaAudioRef.current?.pause();
-        if (stage?.settings.modeOptions?.trivia.backwardsAudio) {
+        triviaReplayRef.current = reversed
+          ? () => void playReversedClip(q.songId)
+          : () => playTriviaClip(q.songId, 0.78);
+        if (reversed) {
           void playReversedClip(q.songId, ask);
         } else {
           playTriviaClip(q.songId, 0.78, ask);
         }
       } else {
+        triviaReplayRef.current = null;
         speakTony(TONY_QUIPS.triviaPrompt(q.kind, q.prompt, trv.index + 1), 'hype');
         triviaAudioRef.current?.pause();
         revStopRef.current?.(); revStopRef.current = null;
@@ -1568,6 +1593,32 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       window.removeEventListener('keydown', tryPlay);
     };
   }, [stage?.phase]);
+
+  // Trivia Blitz ambience — low loop while quizzing; the clip players pause it
+  // so it never plays under name-that-tune audio, and Tony ducks it when he speaks.
+  useEffect(() => {
+    const el = triviaBgmRef.current;
+    if (stage?.phase !== 'trivia' || stage?.trivia?.finished) {
+      if (el && !el.paused) { el.pause(); }
+      return;
+    }
+    let bgm = el;
+    if (!bgm) {
+      bgm = new Audio('/stage/trivia-bgm.mp3');
+      bgm.loop = true;
+      bgm.volume = 0.13;
+      bgm.preload = 'auto';
+      triviaBgmRef.current = bgm;
+    }
+    const tryPlay = () => { void bgm.play().catch(() => {}); };
+    tryPlay();
+    window.addEventListener('pointerdown', tryPlay);
+    window.addEventListener('keydown', tryPlay);
+    return () => {
+      window.removeEventListener('pointerdown', tryPlay);
+      window.removeEventListener('keydown', tryPlay);
+    };
+  }, [stage?.phase, stage?.trivia?.finished]);
 
   // Hold-to-accelerate carousel stepping (press-and-hold the arrows or a remote)
   const holdTimer = useRef<number | null>(null);
@@ -3702,6 +3753,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                         <span /><span /><span /><span /><span />
                       </div>
                     )}
+                    {!trv.revealed && isTriviaReversed(trv, stage) && (
+                      <div className="stage-trivia-video-tag">🔁 CLIP PLAYED BACKWARDS</div>
+                    )}
                     <strong>{trv.revealed ? `${q.title} — ${q.artist}` : 'Listen closely to the clip!'}</strong>
                     {q.hasAudio && (
                       <button
@@ -3709,6 +3763,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                         className="stage-trivia-ghost"
                         style={{ marginTop: 10 }}
                         onClick={() => {
+                          if (triviaReplayRef.current) { triviaReplayRef.current(); return; }
                           const a = triviaAudioRef.current;
                           if (!a) return;
                           a.volume = 0.78;
@@ -3798,10 +3853,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       const ans = trv.answers[sc.playerId];
                       const hasAns = typedGuessKind ? !!ans?.guess : ans?.optionIdx != null;
                       return (
-                        <div key={sc.playerId} className="stage-trivia-pchip">
-                          <span className="stage-trivia-pavatar" style={{ background: sc.color || '#7900e8' }}>
-                            {sc.avatar || '🎤'}
-                          </span>
+                        <div key={sc.playerId} className="stage-trivia-pchip" style={{ '--pcol': sc.color || '#7900e8' } as React.CSSProperties}>
+                          <StageAvatar name={sc.name} avatar={sc.avatar} avatarUrl={sc.avatarUrl} size="sm" />
                           <span className="stage-trivia-pname">
                             {sc.name}
                             <em>{sc.score.toLocaleString()}</em>

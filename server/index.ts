@@ -133,16 +133,19 @@ const distDir = resolveWebDir(process.env.UQ_WEB_DIR, ROOT);
 setTxtBackupDir(path.join(UQ_DATA_DIR, '.ultraqueue-txt-backups'));
 const llmConfig: { enabled: boolean; baseUrl: string; model: string; key: string } =
   { enabled: false, baseUrl: '', model: '', key: '' };
-const ELEVENLABS_MALE_VOICES = [
-  { id: 'IKne3meq5aSn9XLyUdCD', name: 'Charlie (Australian, energetic)' },
-  { id: 'JBFqnCBsd6RMkjVDRZzb', name: 'George (British, warm host)' },
-  { id: 'N2lVS1w4EtoT3dr4eOWO', name: 'Callum (Charismatic showman)' },
-  { id: 'TX3LPaxmHKxFdv7VOQHJ', name: 'Liam (Friendly announcer)' },
-  { id: 'pNInz6obpgDQGcFmaJgB', name: 'Adam (Deep radio voice)' },
+// UQ LIVE! cast narrator voices — English voices with character accents.
+const ELEVENLABS_VOICES = [
+  { id: 'IKne3meq5aSn9XLyUdCD', name: 'Tony 🦁 · Australian host' },
+  { id: 'XrExE9yKIg1WjnnlVkGX', name: 'Riley 🦊 · Yorkshire' },
+  { id: 'sUwUXDH6UxBV2WsrS6bs', name: 'Bao 🐼 · Chinese' },
+  { id: '1yDXKNtyiAtDljYHKmZy', name: 'Toby 🐢 · Irish' },
+  { id: 'a5zfmqTslZJBP0jutmVY', name: 'Mia 🐰 · Korean' },
+  { id: 'WgrgaDh1Uaehv9m08FmC', name: 'Kiki 🐨 · Australian' },
+  { id: 'mNovOP4mNeHAKXtmGMB0', name: 'Pip 🐧 · American' },
 ];
 const elevenLabsConfig: { key: string; voiceId: string } = {
   key: '',
-  voiceId: ELEVENLABS_MALE_VOICES[0].id,
+  voiceId: ELEVENLABS_VOICES[0].id,
 };
 /** Resolve ElevenLabs API key from env, local .env, or saved host settings (never sent to browser). */
 function getElevenLabsApiKey(): string {
@@ -3122,7 +3125,7 @@ app.get('/api/settings', (_req, res) => {
     elevenLabs: {
       keySet: !!getElevenLabsApiKey(),
       voiceId: elevenLabsConfig.voiceId,
-      voices: ELEVENLABS_MALE_VOICES,
+      voices: ELEVENLABS_VOICES,
     },
     integrations: { ...integrations },
     labs: { ...labs },
@@ -6744,7 +6747,7 @@ app.post('/api/stage/narrator-tts', async (req, res) => {
   if (!text) return res.status(400).json({ error: 'text required' });
   const apiKey = getElevenLabsApiKey();
   res.setHeader('X-UQ-Keyset', apiKey ? '1' : '0');
-  const voiceId = String(req.body?.voiceId ?? elevenLabsConfig.voiceId ?? ELEVENLABS_MALE_VOICES[0].id).trim();
+  const voiceId = String(req.body?.voiceId ?? elevenLabsConfig.voiceId ?? ELEVENLABS_VOICES[0].id).trim();
   const hash = crypto.createHash('sha1')
     .update(`${voiceId}::${JSON.stringify(TONY_VOICE_SETTINGS)}::${text}`)
     .digest('hex');
@@ -7071,7 +7074,7 @@ function buildTriviaQuestions(count = 6, formats?: string[]): import('./stage.js
       const initials = song.artist.trim().split(/\s+/).map(w => w[0]?.toUpperCase() || '').join('.') + '.';
       const wordCount = song.artist.trim().split(/\s+/).length;
       clues = [
-        { label: 'Era', value: decade },
+        { label: 'Song Era', value: decade },
         { label: 'Genre', value: genre },
         { label: 'Language', value: lang },
         { label: 'Name Clue', value: `${wordCount === 1 ? '1 word' : `${wordCount} words`} · Starts with "${song.artist.trim()[0]?.toUpperCase() || '?'}" (${initials})` },
@@ -8011,7 +8014,7 @@ const NARRATOR_WARM_LINES = [
 async function warmNarratorCache(): Promise<void> {
   const apiKey = getElevenLabsApiKey();
   if (!apiKey) return;
-  const voiceId = String(elevenLabsConfig.voiceId ?? ELEVENLABS_MALE_VOICES[0].id).trim();
+  const voiceId = String(elevenLabsConfig.voiceId ?? ELEVENLABS_VOICES[0].id).trim();
   let made = 0;
   for (const text of NARRATOR_WARM_LINES) {
     try {

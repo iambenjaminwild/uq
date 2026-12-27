@@ -719,6 +719,9 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
     voteNowMs,
     wantSeat,
   } = ctx;
+  // Optimistic trivia pick — marked instantly on tap so the tap feels real,
+  // keyed by question so a stale pick never leaks into the next question.
+  const [triviaPick, setTriviaPick] = useState<{ key: string; idx?: number; label: string } | null>(null);
   return (
     <>
       {joined && stage?.intermission && (
@@ -1526,6 +1529,9 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
           : '📅 RELEASE YEAR';
         const sortedScores = Object.values(trv.scores).sort((a, b) => b.score - a.score);
         const myRank = sortedScores.findIndex(s => s.playerId === me.id) + 1;
+        const pickKey = `${trv.id}:${trv.index}`;
+        const pendingPick = !myAns && triviaPick && triviaPick.key === pickKey ? triviaPick : null;
+        const buzz = (ms = 30) => { try { navigator.vibrate?.(ms); } catch { /* ignore */ } };
 
         if (trv.finished) {
           return (
@@ -1592,6 +1598,11 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
               </div>
             )}
 
+            {pendingPick && !trv.revealed && (
+              <div className="stage-phone-match-pill hot" style={{ textAlign: 'center' }}>
+                ✓ {pendingPick.idx != null ? `Picked: ${pendingPick.label}` : `Locked in: ${pendingPick.label}`} — sending…
+              </div>
+            )}
             {myAns && !trv.revealed && (() => {
               const art = myAns.guess
                 ? songs.find(sg => sg.artist.trim().toLowerCase() === myAns.guess!.toLowerCase() && sg.hasCover)
@@ -1620,27 +1631,27 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
             )}
 
             {q.kind === 'spotle' || q.kind === 'cover' ? (
-              !myAns && !trv.revealed && (
-                <SpotleGuess songs={songs} onGuess={g => void api.stageTriviaGuess(me.id, me.name, g)} />
+              !myAns && !pendingPick && !trv.revealed && (
+                <SpotleGuess songs={songs} onGuess={g => { buzz(40); setTriviaPick({ key: pickKey, label: g }); void api.stageTriviaGuess(me.id, me.name, g); }} />
               )
             ) : q.kind === 'year' ? (
-              !myAns && !trv.revealed && (
-                <YearGuess songs={songs} onGuess={g => void api.stageTriviaGuess(me.id, me.name, g)} />
+              !myAns && !pendingPick && !trv.revealed && (
+                <YearGuess songs={songs} onGuess={g => { buzz(40); setTriviaPick({ key: pickKey, label: g }); void api.stageTriviaGuess(me.id, me.name, g); }} />
               )
             ) : (
               <div className="stage-phone-trivia-grid">
                 {q.options.map((opt, idx) => {
-                  const picked = myAns?.optionIdx === idx;
+                  const picked = myAns?.optionIdx === idx || pendingPick?.idx === idx;
                   const isCorrect = trv.revealed && idx === q.correctIdx;
                   const isWrongPick = trv.revealed && picked && idx !== q.correctIdx;
                   return (
                     <button
                       key={idx}
                       type="button"
-                      disabled={!!myAns || trv.revealed}
+                      disabled={!!myAns || !!pendingPick || trv.revealed}
                       className={`stage-phone-trivia-btn${picked ? ' picked' : ''}${isCorrect ? ' correct' : ''}${isWrongPick ? ' wrong' : ''}`}
                       style={{ '--ocol': optColors[idx % optColors.length] } as React.CSSProperties}
-                      onClick={() => void api.stageTriviaAnswer(me.id, me.name, idx)}
+                      onClick={() => { buzz(); setTriviaPick({ key: pickKey, idx, label: opt }); void api.stageTriviaAnswer(me.id, me.name, idx); }}
                     >
                       <span className="stage-trivia-letter">{optLetters[idx]}</span>
                       <span className="grow" style={{ textAlign: 'left' }}>{opt}</span>
@@ -1656,6 +1667,14 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
 
             {isVip && (
               <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn small"
+                  title="End Trivia and return to mini-games"
+                  onClick={() => { if (window.confirm('End Trivia Blitz for everyone?')) void api.stageMiniGameEnd(); }}
+                >
+                  <i className="bi bi-x-lg" /> End
+                </button>
                 {!trv.revealed ? (
                   <button type="button" className="btn small primary" style={{ flex: 1, justifyContent: 'center' }} onClick={() => void api.stageTriviaReveal()}>
                     Reveal Now
