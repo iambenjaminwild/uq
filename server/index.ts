@@ -29,6 +29,7 @@ import { updateUltTags, setTxtBackupDir, timedLyrics, backupOriginal, type Timed
 import { autoFixPhrases, autoFixSummary, censorPhrases } from '../web/src/chartUtils.js';
 import { normalizeBpmPlan, rescaleBeats } from '../web/src/studioLogic.js';
 import { decodeUlt } from './encoding.js';
+import { chartQuality } from './chartQuality.js';
 import { zipBuild, unzipEntries, type ZipEntry } from './zip.js';
 import { StageRoom, normArtist, type StageResultEntry } from './stage.js';
 import type { StageTournament } from './stage/types.js';
@@ -2432,6 +2433,23 @@ const BACKUP_PARTS: Record<string, string> = {
   trashMeta: '.ultraqueue-trash.json',
 };
 const AVATARS_DIR = path.join(UQ_DATA_DIR, '.ultraqueue-avatars');
+
+/** Per-chart quality score for a song + its linked variant copies. */
+app.get('/api/library/:id/quality', (req, res) => {
+  const s = library.song(String(req.params.id));
+  if (!s) return res.status(404).json({ error: 'not found' });
+  const ids = [s.id, ...(s.variantIds ?? [])];
+  const charts = ids.map(id => {
+    const t = library.song(id);
+    const ultPath = t ? songUltPath(id) : null;
+    if (!t || !ultPath || !fs.existsSync(ultPath)) return null;
+    try {
+      const q = chartQuality(decodeUlt(fs.readFileSync(ultPath)), t.lengthMs ?? t.estLengthMs ?? null, !!t.explicit);
+      return { id, title: t.title, artist: t.artist, ...q };
+    } catch { return null; }
+  }).filter(Boolean);
+  res.json({ charts });
+});
 
 app.get('/api/backup/parts', (_req, res) => {
   const parts = Object.entries(BACKUP_PARTS).map(([key, file]) => {
