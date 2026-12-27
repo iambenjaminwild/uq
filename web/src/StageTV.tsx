@@ -2606,6 +2606,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             <i className="bi bi-sliders" /> Settings
           </button>
           )}
+          {stage.phase !== 'select' && (
+          <button
+            type="button"
+            className="stage-hdr-btn"
+            title="Copy the OBS browser-source overlay URL (transparent now-playing card)"
+            onClick={() => void navigator.clipboard?.writeText(`${location.origin}${location.pathname}#overlay`)}
+          >
+            <i className="bi bi-broadcast-pin" /> Overlay
+          </button>
+          )}
           {stage.phase !== 'select' && stage.tournament && stage.phase !== 'bracket' && (
             <button type="button" className="stage-hdr-btn active" onClick={() => void api.stagePhase('bracket')}>
               <i className="bi bi-trophy-fill" /> Bracket

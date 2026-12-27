@@ -11,6 +11,7 @@ import { SongEditorModal } from './SongEditorModal';
 import { StudioPage } from './StudioPage';
 import { RoadmapPage } from './RoadmapPage';
 import { StudioDashboard } from './StudioDashboard';
+import { StreamerOverlay } from './StreamerOverlay';
 import { StudioSongPicker } from './StudioSongPicker';
 import { StageTV } from './StageTV';
 import { StagePhone } from './StagePhone';
@@ -269,6 +270,7 @@ export default function App() {
   const [stageLive, setStageLive] = useState<StageState | null>(null);
   const [showMic] = useState(() => location.hash === '#mic');
   const [showRoadmap, setShowRoadmap] = useState(() => location.hash === '#roadmap');
+  const [showOverlay, setShowOverlay] = useState(() => location.hash === '#overlay');
   const [showNowPlaying, setShowNowPlaying] = useState(false);
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
   const [turnMsg, setTurnMsg] = useState('');
@@ -282,6 +284,7 @@ export default function App() {
       setShowStage(location.hash === '#stage');
       setShowPlay(/^#play\b/.test(location.hash));
       setShowRoadmap(location.hash === '#roadmap');
+      setShowOverlay(location.hash === '#overlay');
       setStudioView(parseStudioHash());
     };
     window.addEventListener('hashchange', syncHash);
@@ -970,6 +973,10 @@ export default function App() {
         onClose={() => window.close()} />
     );
   }
+
+  // OBS overlay route — renders alone so browser sources get a clean
+  // transparent page instead of the full app chrome.
+  if (showOverlay) return <StreamerOverlay songs={songs ?? []} />;
 
   return (
     <div className="app">
