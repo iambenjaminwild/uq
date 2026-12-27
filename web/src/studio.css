@@ -1235,3 +1235,10 @@ div.studio-folder { padding: 0; }
 .studio-root.light .studio-table th { background: #f4f6fa; color: #5a6478; border-bottom-color: #d8deea; }
 .studio-root.light .studio-table td { border-bottom-color: #e4e8f0; }
 .studio-root.light .studio-table tbody tr:focus { background: #e9eef8; }
+
+/* publish quality-gate override */
+.studio-gate-override { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.studio-gate-override .inp { width: 100%; }
+.studio-preflight .btn.warn { border-color: #ffb020; color: #ffb020; }
+.studio-preflight .btn.warn:disabled { opacity: .5; }
+.studio-err-fix { margin-top: 4px; opacity: .85; }

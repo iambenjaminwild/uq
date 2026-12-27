@@ -4045,6 +4045,7 @@ interface StudioProject {
   /** Fingerprint of the phrases at last publish — compared against the live
    *  chart to tell "Published" from "Edited since publish" on the dashboard. */
   publishedFp?: string;
+  publishGate?: { at: number; reason: string }[];
 }
 
 const studioSlug = (s: string) => s.replace(/[\\/:*?"<>|#%&{}$!'@+=`~\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'project';
@@ -4193,6 +4194,10 @@ app.put('/api/studio/projects/:id', (req, res) => {
   // "published" flag — the editor sends it right after writing the chart to a
   // library song; we stamp the fingerprint of the chart as published.
   if (b.published === true) proj.publishedFp = chartFp(proj.phrases);
+  // quality-gate overrides — "published anyway" with a recorded reason
+  if (typeof b.publishOverride === 'string' && b.publishOverride.trim()) {
+    (proj.publishGate ??= []).push({ at: Date.now(), reason: b.publishOverride.trim().slice(0, 200) });
+  }
   proj.updatedAt = Date.now();
   // Renaming or moving writes a new file and removes the old one. Only do it
   // when the request actually sent a name/folder — autosave PUTs don't, and
