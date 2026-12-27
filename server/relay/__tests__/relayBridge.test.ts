@@ -13,8 +13,12 @@ function makeBridge() {
 
   // minimal io stand-in — the bridge wraps .emit
   const emitted: { event: string; data: unknown }[] = [];
+  const roomEmitted: { room: string; event: string; data: unknown }[] = [];
   const io = {
     emit(event: string, data: unknown) { emitted.push({ event, data }); return true; },
+    to(room: string) {
+      return { emit(event: string, data: unknown) { roomEmitted.push({ room, event, data }); return true; } };
+    },
   } as unknown as SocketIOServer;
 
   const sockets: StageSocketLike[] = [];
@@ -36,7 +40,7 @@ function makeBridge() {
 
   const bridge = new RelayBridge({ client, io, registerStageSocket, requests, joinRoom });
   bridge.attach();
-  return { bridge, clientSend, clientSendEnv, emitted, sockets, handlers, registerStageSocket, joinRoom, requests, io };
+  return { bridge, clientSend, clientSendEnv, emitted, roomEmitted, sockets, handlers, registerStageSocket, joinRoom, requests, io };
 }
 
 const msg = (type: string, playerId: string, payload: unknown, id = 'env1') =>
@@ -123,6 +127,30 @@ describe('RelayBridge inbound', () => {
     ] }));
     expect(spy).toHaveBeenCalledTimes(2);
     expect(spy).toHaveBeenNthCalledWith(1, expect.objectContaining({ playerId: 'p_0123abcd', midi: 60.2 }));
+  });
+
+  it('pitch conf reaches the frame as clarity + rms (calibration/level meter need it)', () => {
+    const sock = joinPlayer(b);
+    const spy = vi.fn();
+    sock.on('stage:pitch', spy);
+    b.bridge.handleMessage(msg('pitch', 'p_0123abcd', { frames: [
+      { t: 0, midi: 60.2, conf: 0.42 },
+    ] }));
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ clarity: 0.42, rms: 0.42 }));
+  });
+
+  it('socket.to(room) fans out to the io room — the stage:pitch TV path needs it', () => {
+    const sock = joinPlayer(b);
+    // mirror of the real index.ts handler: TVs subscribed → socket.to('uq-stage-tv')
+    sock.on('stage:pitch', (frame: unknown) => {
+      sock.to!('uq-stage-tv').emit('stage:pitch', frame);
+    });
+    b.bridge.handleMessage(msg('pitch', 'p_0123abcd', { frames: [{ t: 0, midi: 64, conf: 0.9 }] }));
+    expect(b.roomEmitted).toContainEqual({
+      room: 'uq-stage-tv',
+      event: 'stage:pitch',
+      data: expect.objectContaining({ playerId: 'p_0123abcd', midi: 64 }),
+    });
   });
 
   it('left fires disconnect so the ghost-seat reaper owns the seat', () => {
