@@ -4,7 +4,7 @@ import type { ChartNote, ChartPart, ChartPhrase, EditableSongChart, LyricFinding
 import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbFor, censorWindowsSec, inCensorWindow } from './chartUtils';
 import { bumpMetric, markPublish } from './studioMetrics';
 import type { StudioMarker, StudioVersion } from './api';
-import { startMicCapture, type MicCaptureHandle } from './stagePitch';
+import { startMicCapture, midiToNoteName, type MicCaptureHandle } from './stagePitch';
 import {
   SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, diffChartPhrases, draftKey, draftKeyProject, flatNotes,
   insertNote, duplicateNotes, paintPitches, newNoteId,
@@ -232,6 +232,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [keysOpen, setKeysOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
+  const [humOpen, setHumOpen] = useState(false);
   const [reviewIdx, setReviewIdx] = useState<number | null>(null);
   const [tool, setTool] = useState<StudioTool>('smart');
   const [pencilType, setPencilType] = useState<ChartNote['type']>(':');
@@ -2144,6 +2145,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       { label: reviewIdx != null ? 'Exit review mode' : `Review ${reviewQueue.length} flagged notes`, hint: 'R', icon: 'bi-check2-square', run: go(() => reviewIdx == null ? reviewStep(1) : setReviewIdx(null)), disabled: !reviewQueue.length },
       { label: 'Check lyrics', icon: 'bi-card-checklist', run: go(runLyricCheck) },
       { label: 'Paste lyrics onto phrases', icon: 'bi-clipboard-plus', run: go(() => setPasteOpen(true)), disabled: !phrases.length },
+      { label: 'Hum capture — record notes by singing', icon: 'bi-mic-fill', run: go(() => setHumOpen(true)) },
       { label: 'Quantize pitches to key', icon: 'bi-magic', run: go(doQuantize), disabled: !sel.size || !keyInfo },
       { label: 'Nudge selection −10ms', icon: 'bi-arrow-left', run: go(() => nudgeSel(-10)), disabled: !sel.size },
       { label: 'Nudge selection +10ms', icon: 'bi-arrow-right', run: go(() => nudgeSel(10)), disabled: !sel.size },
@@ -2436,6 +2438,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Check timing (auto-gap)', icon: 'bi-clipboard2-pulse', disabled: !effSongId || !!smartBusy, onClick: () => void doAutoGap() },
           { label: 'Resync lyrics (LRCLIB)', icon: 'bi-arrow-repeat', disabled: !effSongId || !!smartBusy, onClick: () => void doResyncLrclib() },
           { label: 'Paste lyrics…', icon: 'bi-clipboard-plus', disabled: !phrases.length, onClick: () => setPasteOpen(true) },
+          { label: 'Hum capture…', icon: 'bi-mic-fill', onClick: () => setHumOpen(true) },
           { sep: true },
           { label: 'Normalize BPM → 70–180', icon: 'bi-speedometer2', disabled: !normalizeBpmPlan(bpm), onClick: doNormalizeBpm },
           { label: 'Double BPM (×2)', icon: 'bi-chevron-double-right', onClick: () => doRescaleBpm(2) },
@@ -3244,6 +3247,19 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           onRestore={v => { restoreVersion(v); setVersionsOpen(false); }}
           onDelete={id => persistVersions(versions.filter(v => v.id !== id))}
           onClose={() => setVersionsOpen(false)}
+        />
+      )}
+
+      {humOpen && (
+        <HumCapture
+          bpm={bpm} gapMs={gapMs} snap={snap} atBeat={playT ? secToBeat(playT, bpm, gapMs) : 0}
+          onInsert={phrase => {
+            const next = [...phrases, phrase].sort((a, b) => (a.notes[0]?.start ?? 0) - (b.notes[0]?.start ?? 0));
+            commit(next, { label: `Hum capture (${phrase.notes.length} notes)` });
+            setSel(new Set(phrase.notes.map(n => n.id!).filter(Boolean)));
+            setHumOpen(false);
+          }}
+          onClose={() => setHumOpen(false)}
         />
       )}
 
@@ -4547,6 +4563,116 @@ function CommandPalette({ commands, onClose }: {
 /** Paste-lyrics — maps a pasted text block onto target phrases (the ones
  *  containing selected notes, or every phrase) via redistributeLineText.
  *  Rows preview the mapping and flag word-count ≠ note-count lines. */
+/** Hum capture — record pitched singing into a phrase. Streams YIN readings
+ *  from the mic, segments contiguous same-pitch runs into notes (min 100 ms),
+ *  quantizes to the snap grid and inserts at the playhead. */
+function HumCapture({ bpm, gapMs, snap, atBeat, onInsert, onClose }: {
+  bpm: number; gapMs: number; snap: SnapUnits; atBeat: number;
+  onInsert: (phrase: ChartPhrase) => void;
+  onClose: () => void;
+}) {
+  const [rec, setRec] = useState(false);
+  const [live, setLive] = useState<number | null>(null);
+  const [lyric, setLyric] = useState('hum');
+  const [err, setErr] = useState('');
+  const [summary, setSummary] = useState<{ notes: number; durS: number; lo: number; hi: number } | null>(null);
+  const segsRef = useRef<{ start: number; dur: number; pitch: number }[]>([]);
+  const readingsRef = useRef<{ t: number; midi: number }[]>([]);
+  const micRefL = useRef<MicCaptureHandle | null>(null);
+  const rafRef = useRef(0);
+  const t0Ref = useRef(0);
+
+  const stop = useCallback(() => {
+    cancelAnimationFrame(rafRef.current);
+    micRefL.current?.stop(); micRefL.current = null;
+    setRec(false); setLive(null);
+    // Segment contiguous same-pitch runs into candidate notes.
+    const MIN_S = 0.1, GAP_S = 0.18;
+    const segs: { start: number; dur: number; pitch: number }[] = [];
+    let cur: { start: number; last: number; pitch: number } | null = null;
+    for (const r of readingsRef.current) {
+      const p = Math.round(r.midi) - 48;
+      if (cur && p === cur.pitch && r.t - cur.last <= GAP_S) cur.last = r.t;
+      else {
+        if (cur && cur.last - cur.start >= MIN_S) segs.push({ start: cur.start, dur: cur.last - cur.start, pitch: cur.pitch });
+        cur = { start: r.t, last: r.t, pitch: p };
+      }
+    }
+    if (cur && cur.last - cur.start >= MIN_S) segs.push({ start: cur.start, dur: cur.last - cur.start, pitch: cur.pitch });
+    segsRef.current = segs;
+    if (segs.length) {
+      setSummary({
+        notes: segs.length,
+        durS: segs[segs.length - 1].start + segs[segs.length - 1].dur - segs[0].start,
+        lo: Math.min(...segs.map(g => g.pitch)), hi: Math.max(...segs.map(g => g.pitch)),
+      });
+    } else {
+      setSummary(null);
+      setErr('No pitched notes detected — hum a melody and try again.');
+    }
+  }, []);
+
+  const start = useCallback(async () => {
+    setErr(''); setSummary(null); segsRef.current = []; readingsRef.current = [];
+    try {
+      const h = await startMicCapture({ gain: 2.2 });
+      micRefL.current = h;
+      t0Ref.current = performance.now();
+      const loop = () => {
+        const r = h.getLatest(0);
+        setLive(r.midi);
+        if (r.midi != null) readingsRef.current.push({ t: (r.t - t0Ref.current) / 1000, midi: r.midi });
+        rafRef.current = requestAnimationFrame(loop);
+      };
+      rafRef.current = requestAnimationFrame(loop);
+      setRec(true);
+    } catch (e) { setErr((e as Error).message); }
+  }, []);
+
+  useEffect(() => () => { cancelAnimationFrame(rafRef.current); micRefL.current?.stop(); }, []);
+
+  const insert = () => {
+    const q = (b: number) => Math.max(0, snapBeat(b, snap));
+    const notes: ChartNote[] = segsRef.current.map((g, i) => ({
+      id: `n-${Math.random().toString(36).slice(2, 9)}`,
+      start: q(atBeat + secToBeat(g.start, bpm, 0)),
+      duration: Math.max(1, q(secToBeat(g.dur, bpm, 0)) || 1),
+      pitch: g.pitch, type: ':',
+      text: i === 0 ? (lyric.trim() || 'hum') : '~',
+    }));
+    onInsert({ id: `p-${Date.now().toString(36)}`, part: 'both', notes });
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal studio-hum" onClick={e => e.stopPropagation()}>
+        <strong>Hum capture</strong>
+        <p className="dim small">Sing or hum a melody — pitched runs become notes at the playhead, snapped to the grid.</p>
+        <div className="studio-hum-live">
+          {rec
+            ? <><i className="bi bi-record-fill studio-rec-dot" /> {live != null ? midiToNoteName(live) : 'listening…'}</>
+            : summary
+              ? <><i className="bi bi-check2" /> {summary.notes} notes · {summary.durS.toFixed(1)}s · {pitchLabel(summary.lo)}–{pitchLabel(summary.hi)}</>
+              : <span className="dim">Not recording</span>}
+        </div>
+        {err && <div className="studio-banner error small"><i className="bi bi-exclamation-triangle" /> {err}</div>}
+        <label className="studio-insp-field">
+          <span>Lyric for the phrase</span>
+          <input className="studio-insp-input" value={lyric} onChange={e => setLyric(e.target.value)} />
+        </label>
+        <div className="studio-hum-actions">
+          {!rec
+            ? <button type="button" className="btn small danger" onClick={() => void start()}><i className="bi bi-record" /> Record</button>
+            : <button type="button" className="btn small" onClick={stop}><i className="bi bi-stop-fill" /> Stop</button>}
+          <button type="button" className="btn small primary" disabled={!summary || rec}
+            onClick={insert}><i className="bi bi-plus-lg" /> Insert {summary ? `${summary.notes} notes` : ''}</button>
+          <button type="button" className="btn small ghost" onClick={onClose}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function PasteLyrics({ targets, phrases, onApply, onClose }: {
   targets: { i: number; notes: number }[];
   phrases: ChartPhrase[];
