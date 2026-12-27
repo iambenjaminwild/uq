@@ -718,7 +718,10 @@ function saveUsdxBase() {
 }
 function usdxNormLevel(songId: string | null | undefined): number | null {
   if (!songId) return null;
-  const l = cachedLoudness(songId);
+  const s = library.song(songId);
+  const ultPath = s && songUltPath(s.id);
+  const audioPath = ultPath && s?.audio ? path.join(path.dirname(ultPath), s.audio) : undefined;
+  const l = cachedLoudness(songId, audioPath ?? undefined);
   if (!l) return null;
   const db = Math.max(-15, Math.min(12, -16 - l.lufs));
   return Math.max(10, Math.min(100, Math.round(usdxBaseLevel * Math.pow(10, db / 20))));
@@ -2513,14 +2516,16 @@ app.get('/api/library/:id/quality', (req, res) => {
 app.get('/api/library/:id/loudness', async (req, res) => {
   const s = library.song(String(req.params.id));
   if (!s) return res.status(404).json({ error: 'not found' });
-  const hit = cachedLoudness(s.id);
-  if (hit) return res.json({ ...hit, songId: s.id });
   const ultPath = songUltPath(s.id);
   const audioPath = ultPath && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
+  if (audioPath && fs.existsSync(audioPath)) {
+    const hit = cachedLoudness(s.id, audioPath);
+    if (hit) return res.json({ ...hit, songId: s.id });
+  }
   if (!audioPath || !fs.existsSync(audioPath)) return res.json({ songId: s.id, lufs: null, peakDb: null });
   const l = await measureLoudness(audioPath);
   if (!l) return res.json({ songId: s.id, lufs: null, peakDb: null });
-  storeLoudness(s.id, l);
+  storeLoudness(s.id, l, audioPath);
   res.json({ ...l, songId: s.id });
 });
 
