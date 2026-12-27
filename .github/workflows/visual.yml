@@ -52,14 +52,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if git diff --quiet; then
+          # PNGs are gitignored locally — force-add first so the diff check sees them
+          git add -f docs/visual-baseline
+          if git diff --cached --quiet; then
             echo "baselines already current — nothing to do"; exit 0
           fi
           BR="chore/visual-baseline"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$BR"
-          git add -f docs/visual-baseline
           git commit -m "Regenerate visual baselines"
           git push -f origin "$BR"
           if gh pr list --state open --head "$BR" --json number --jq length | grep -q '^[1-9]'; then
