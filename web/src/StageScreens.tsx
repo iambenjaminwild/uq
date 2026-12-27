@@ -1,7 +1,7 @@
 /** Phase screens for the stage phone — the big phase ternary extracted from
  *  StagePhone.tsx so the controller bundle lazy-loads it as a separate chunk.
  *  All shared state/actions arrive via the `ctx` bag built in StagePhone. */
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   mediaUrl,
@@ -17,6 +17,7 @@ import type {
   StageTwistKind,
 } from './api';
 import { useLiveTel, useMicReading } from './liveTel';
+import { beatToSec } from './chartUtils';
 import { midiToNoteName } from './stagePitch';
 import type { SelectSong } from './stageSongs';
 import { stageIdSet } from './stageIdentity';
@@ -55,30 +56,82 @@ export function EndSessionButton({ onEnd }: { onEnd: () => void }) {
 }
 import { getSocket } from './useParty';
 
-const LiveLyricCard = memo(function LiveLyricCard() {
+const LiveLyricCard = memo(function LiveLyricCard({ songId }: { songId?: string | null }) {
   const t = useLiveTel(x => x);
-  if (!t?.lyric) return null;
+  const [open, setOpen] = useState(false);
+  const [sheet, setSheet] = useState<{ t: number; end: number; text: string; part: 1 | 2 | 'both' }[] | null>(null);
+  const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
+
+  // Full lyric sheet: fetch the chart once expanded, convert phrases to
+  // second-anchored lines, keep the current line centred while it plays.
+  useEffect(() => { setSheet(null); }, [songId]);
+  useEffect(() => {
+    if (!open || !songId || sheet) return;
+    let alive = true;
+    api.songChart(songId).then(ch => {
+      if (!alive) return;
+      setSheet(ch.phrases.filter(p => p.notes.length).map(ph => {
+        const n0 = ph.notes[0];
+        const nL = ph.notes[ph.notes.length - 1];
+        return {
+          t: beatToSec(n0.start, ch.bpm, ch.gapMs),
+          end: beatToSec(nL.start + nL.duration, ch.bpm, ch.gapMs),
+          text: ph.notes.map(n => n.text).join(''),
+          part: ph.part,
+        };
+      }));
+    }).catch(() => { if (alive) setSheet([]); });
+    return () => { alive = false; };
+  }, [open, songId, sheet]);
+
+  const posS = t?.posS ?? 0;
+  const curIdx = sheet ? sheet.findIndex(l => posS <= l.end) : -1;
+  useEffect(() => {
+    if (open && curIdx >= 0) rowRefs.current[curIdx]?.scrollIntoView({ block: 'center' });
+  }, [open, curIdx]);
+
+  if (!songId && !t?.lyric && !open) return null;
   return (
-    <div className="stage-phone-lyric-card">
-      <div className="muted small">NOW SINGING</div>
-      {t.lyricWords?.length ? (
-        <div className="stage-phone-lyric-line">
-          {t.lyricWords.map((w, i) => {
-            const sung = t.posS > w.e + 0.05;
-            const singing = !sung && t.posS >= w.s - 0.05;
-            return (
-              <span key={i} className={`plw${sung ? ' sung' : singing ? ' singing' : ''}`}>{w.t}</span>
-            );
-          })}
+    <div className={`stage-phone-lyric-card${open ? ' expanded' : ''}`}>
+      <button type="button" className="stage-phone-lyric-hd" disabled={!songId}
+        onClick={() => setOpen(v => !v)} title={open ? 'Back to the current line' : 'Open the full lyric sheet'}>
+        <span className="muted small">NOW SINGING</span>
+        {songId && <i className={`bi ${open ? 'bi-chevron-up' : 'bi-music-note-list'}`} />}
+      </button>
+      {open ? (
+        <div className="stage-lyric-sheet">
+          {!sheet ? <div className="muted small">Loading lyrics…</div>
+            : sheet.length === 0 ? <div className="muted small">No lyric lines in this chart.</div>
+            : sheet.map((l, i) => (
+              <div key={i} ref={el => { rowRefs.current[i] = el; }}
+                className={`stage-sheet-line${i === curIdx ? ' cur' : ''}${l.end < posS ? ' past' : ''}`}>
+                {l.part !== 'both' && <span className="stage-sheet-part">{l.part === 1 ? 'P1' : 'P2'}</span>}
+                {l.text}
+              </div>
+            ))}
         </div>
-      ) : (
-        <strong>{t.lyric}</strong>
-      )}
-      {t.lyricStart != null && t.lyricEnd != null && t.lyricEnd > t.lyricStart && (
-        <div className="stage-phone-lyric-progress">
-          <div style={{ width: `${Math.round(Math.max(0, Math.min(1, (t.posS - t.lyricStart) / (t.lyricEnd - t.lyricStart))) * 100)}%` }} />
-        </div>
-      )}
+      ) : t ? (
+        <>
+          {t.lyricWords?.length ? (
+            <div className="stage-phone-lyric-line">
+              {t.lyricWords.map((w, i) => {
+                const sung = t.posS > w.e + 0.05;
+                const singing = !sung && t.posS >= w.s - 0.05;
+                return (
+                  <span key={i} className={`plw${sung ? ' sung' : singing ? ' singing' : ''}`}>{w.t}</span>
+                );
+              })}
+            </div>
+          ) : (
+            <strong>{t.lyric || 'Instrumental…'}</strong>
+          )}
+          {t.lyricStart != null && t.lyricEnd != null && t.lyricEnd > t.lyricStart && (
+            <div className="stage-phone-lyric-progress">
+              <div style={{ width: `${Math.round(Math.max(0, Math.min(1, (t.posS - t.lyricStart) / (t.lyricEnd - t.lyricStart))) * 100)}%` }} />
+            </div>
+          )}
+        </>
+      ) : null}
     </div>
   );
 });
@@ -2405,7 +2458,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
             </div>
           )}
 
-          <LiveLyricCard />
+          <LiveLyricCard songId={stage.playingSongId} />
           <LiveScores />
 
           {/* Audience Emoji Reactions */}

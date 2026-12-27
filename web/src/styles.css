@@ -11458,3 +11458,52 @@ html.obs-mode, html.obs-mode body, html.obs-mode #root {
   border-radius: 999px;
   padding: 3px 10px;
 }
+
+/* ── Second-screen lyric sheet ─────────────────────────────────────────── */
+.stage-phone-lyric-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+.stage-phone-lyric-hd:disabled { cursor: default; }
+.stage-lyric-sheet {
+  margin-top: 10px;
+  max-height: 52vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.stage-sheet-line {
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  opacity: 0.55;
+  transition: opacity 0.2s ease, background 0.2s ease;
+}
+.stage-sheet-line.past { opacity: 0.3; }
+.stage-sheet-line.cur {
+  opacity: 1;
+  background: color-mix(in srgb, var(--accent, #7c5cff) 22%, transparent);
+  font-weight: 800;
+}
+.stage-sheet-part {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  background: rgba(255, 255, 255, 0.14);
+  vertical-align: 2px;
+}

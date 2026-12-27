@@ -34,7 +34,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [x] **Ghost replay.** Race your previous best with a faint second pitch trace. *(folded into Practice mode upgrade — shipped there)*
 - [ ] **Challenge of the week.** One song, one leaderboard, weekly reset.
 - [x] **Warm-up / range test.** Two-minute calibration; feeds the vocal-range profile. **Shipped** — the vocal-range warm-up (`RangeTestModal`, ~20 s sung-low→high capture) writes the `uq-vocal-range` profile the songs browser uses for badges + sort.
-- [ ] **Second-screen lyric sheet.** Tablet view, next line highlighted (or scrollable lyrics in the controller).
+- [x] **Second-screen lyric sheet.** Tablet view, next line highlighted (or scrollable lyrics in the controller). *Shipped: the phone's live-lyric card expands into a full scrollable lyric sheet (fetches the chart, phrase-per-line with P1/P2 pills, current line highlighted + auto-centred, past lines dimmed) — available even during instrumental breaks.*
 
 ## UQ Play
 
