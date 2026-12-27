@@ -28,6 +28,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { cachedLoudness, measureLoudness, storeLoudness } from './loudness.js';
 import { timedLyrics } from './ult.js';
 import { decodeUlt } from './encoding.js';
 import { parseUltToStructured } from './importer.js';
@@ -231,6 +232,7 @@ export class SongHealth {
       if (this.needsProbe(s)) return true;
       if (this.needsChartEnd(s)) return true;
       if (this.needsChart(s)) return true;
+      if (this.needsLoudness(s)) return true;
       return false;
     });
     this.probing = { done: 0, total: this.probeQueue.length };
@@ -245,6 +247,16 @@ export class SongHealth {
       const rec = this.cache.probes[s.id];
       return !rec || rec.size !== st.size || rec.mtime !== st.mtimeMs;
     } catch { return false; }
+  }
+
+  /** Loudness measured once per audio file; re-measured when the file's mtime
+      is newer than the cached reading (re-import / replaced audio). */
+  private needsLoudness(s: Song): boolean {
+    const ap = this.audioPath(s);
+    if (!ap) return false;
+    const l = cachedLoudness(s.id);
+    if (!l) return true;
+    try { return fs.statSync(ap).mtimeMs > l.at; } catch { return false; }
   }
 
   private needsChartEnd(s: Song): boolean {
@@ -322,6 +334,10 @@ export class SongHealth {
               const st = fs.statSync(ap);
               const ms = await probeMs(ap);
               if (ms != null) this.cache.probes[s.id] = { ms, size: st.size, mtime: st.mtimeMs };
+              if (this.needsLoudness(s)) {
+                const l = await measureLoudness(ap);
+                if (l) storeLoudness(s.id, l);
+              }
             }
             if (this.needsChartEnd(s)) {
               const st = fs.statSync(this.songUltPath(s));
