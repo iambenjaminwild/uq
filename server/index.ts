@@ -31,6 +31,7 @@ import { normalizeBpmPlan, rescaleBeats } from '../web/src/studioLogic.js';
 import { decodeUlt } from './encoding.js';
 import { chartQuality } from './chartQuality.js';
 import { initLoudness, cachedLoudness, measureLoudness, storeLoudness } from './loudness.js';
+import { initFingerprint } from './fingerprint.js';
 import { AUDIO_LAYERS, KEY_SHIFT_RANGE, renderAudio, type AudioLayer } from './keyshift.js';
 import { zipBuild, unzipEntries, type ZipEntry } from './zip.js';
 import { sniffBytes } from './sniff.js';
@@ -125,6 +126,7 @@ const isLoopback = (req: express.Request) =>
 const UQ_DATA_DIR = resolveDataDir(process.env.UQ_DATA_DIR, config.songsDir);
 const settingsPath = path.join(UQ_DATA_DIR, '.ultraqueue.json');
 initLoudness(UQ_DATA_DIR);
+initFingerprint(UQ_DATA_DIR);
 // Built frontend dir — UQ_WEB_DIR override (desktop bundles it in resources)
 const distDir = resolveWebDir(process.env.UQ_WEB_DIR, ROOT);
 setTxtBackupDir(path.join(UQ_DATA_DIR, '.ultraqueue-txt-backups'));

@@ -757,6 +757,7 @@ const ISSUE_META: Record<SongIssueId, { label: string; sev: 'err' | 'warn' | 'in
   'low-conf':      { label: 'low confidence',sev: 'info', hint: 'Auto-pitched notes below the 0.65 review threshold' },
   'unverified':    { label: 'unverified',    sev: 'info', hint: 'Timing never reviewed in the editor' },
   'explicit-words':{ label: 'explicit lyrics',sev: 'info', hint: 'Lyrics contain explicit words — Censor masks them as f***, timings untouched' },
+  'duplicate':     { label: 'duplicate audio',sev: 'warn', hint: 'Audio fingerprint matches another song — same recording twice in the library' },
 };
 const SEV_RANK = { err: 0, warn: 1, info: 2 } as const;
 
@@ -1262,6 +1263,27 @@ function MediaTab({ songs }: { songs: Song[] }) {
         })}
         {songs.length > 400 && rows.length === 400 && (
           <div className="muted small" style={{ padding: '6px 10px' }}>Showing first 400 matches — refine the filter.</div>
+        )}
+        {!!health?.dupes?.length && (
+          <>
+            <div className="studio-dash-head" style={{ marginTop: 18 }}>
+              <h3><i className="bi bi-files" /> Duplicate audio</h3>
+              <span className="muted small">Fingerprint-identical recordings — delete or merge a copy</span>
+            </div>
+            {health.dupes.map((g, gi) => (
+              <div key={gi} className="studio-hl-row studio-dupe-group">
+                <span className="studio-hl-chips">
+                  {g.songs.map(s => (
+                    <button key={s.id} type="button" className="studio-hl-chip warn studio-dupe-song"
+                      title="Open in the editor"
+                      onClick={() => { location.hash = `#studio/song/${encodeURIComponent(s.id)}`; }}>
+                      {s.artist} — {s.title}
+                    </button>
+                  ))}
+                </span>
+              </div>
+            ))}
+          </>
         )}
         {!!health?.orphans.length && (
           <>
