@@ -8328,7 +8328,7 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
     setAudioJob({ songId: song.id, artist: song.artist, title: song.title, status: 'queued' });
   });
 
-  const useVideo = (ytid: string, download: boolean) => act(async () => {
+  const applyVideo = (ytid: string, download: boolean) => act(async () => {
     setVideoFlash('updating');
     const r = await api.setVideo(song.id, ytid, download);
     setVidPick(null);
@@ -8761,8 +8761,8 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
                         </div>
                       </div>
                       <div className="vid-pick-btns">
-                        <button className="btn small" onClick={() => useVideo(r.id, false)} disabled={busy} title="USDX streams it from YouTube">Stream</button>
-                        <button className="btn small primary" onClick={() => useVideo(r.id, true)} disabled={busy} title="Save the file so it plays offline">Download</button>
+                        <button className="btn small" onClick={() => applyVideo(r.id, false)} disabled={busy} title="USDX streams it from YouTube">Stream</button>
+                        <button className="btn small primary" onClick={() => applyVideo(r.id, true)} disabled={busy} title="Save the file so it plays offline">Download</button>
                       </div>
                     </div>
                   ))}

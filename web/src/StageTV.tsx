@@ -1165,7 +1165,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     const ev = stage?.uqLive?.lastEvent;
     if (!ev || ev.id === lastUqEventRef.current) return;
     lastUqEventRef.current = ev.id;
-    const clean = ev.text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}⚡✌️❔📺🎡👑🎯💸🥷🎙️🎶⚔️❓🔥🔔⏰📞🗳️✅❌💰😬🏆🥈❔]+/gu, '').trim();
+    // oxlint-disable-next-line no-misleading-character-class — trailing \uFE0F strips stray variation selectors after base emoji
+    const clean = ev.text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}⚡✌❔📺🎡👑🎯💸🥷🎙🎶⚔❓🔥🔔⏰📞🗳✅❌💰😬🏆🥈\uFE0F]+/gu, '').trim();
     const line = uqLiveTonyLine(ev.kind, ev.vars, clean);
     if (line) speakTony(line, ev.tone === 'bad' ? 'sass' : ev.tone === 'gold' ? 'cheer' : 'hype');
   }, [stage?.uqLive?.lastEvent]);

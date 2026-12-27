@@ -23,6 +23,8 @@ jobs:
             desktop/package-lock.json
       - run: npm ci
       - run: npm --prefix desktop ci
+      - name: Lint
+        run: npx oxlint web/src server
       - name: Typecheck
         run: |
           npx tsc --noEmit -p .
