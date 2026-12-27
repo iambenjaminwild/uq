@@ -1242,3 +1242,11 @@ div.studio-folder { padding: 0; }
 .studio-preflight .btn.warn { border-color: #ffb020; color: #ffb020; }
 .studio-preflight .btn.warn:disabled { opacity: .5; }
 .studio-err-fix { margin-top: 4px; opacity: .85; }
+
+/* section-marker editor popover */
+.studio-marker-menu { padding: 8px; min-width: 220px; display: flex; flex-direction: column; gap: 6px; }
+.studio-marker-menu .inp { width: 100%; }
+.studio-marker-presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.studio-marker-colors { display: flex; gap: 6px; }
+.studio-marker-swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
+.studio-marker-swatch.on { border-color: #fff; }

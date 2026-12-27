@@ -4046,6 +4046,7 @@ interface StudioProject {
    *  chart to tell "Published" from "Edited since publish" on the dashboard. */
   publishedFp?: string;
   publishGate?: { at: number; reason: string }[];
+  markers?: { id: string; label: string; startBeat: number; endBeat: number; color: string }[];
 }
 
 const studioSlug = (s: string) => s.replace(/[\\/:*?"<>|#%&{}$!'@+=`~\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'project';
@@ -4191,6 +4192,17 @@ app.put('/api/studio/projects/:id', (req, res) => {
   if (typeof b.duetP2 === 'string') proj.duetP2 = b.duetP2;
   if (b.meta && typeof b.meta === 'object') proj.meta = b.meta as Record<string, string>;
   if (Array.isArray(b.phrases)) proj.phrases = b.phrases as importer.ChartPhrase[];
+  if (Array.isArray(b.markers)) {
+    proj.markers = (b.markers as Record<string, unknown>[])
+      .filter(m => m && Number.isFinite(m.startBeat) && Number.isFinite(m.endBeat))
+      .slice(0, 64)
+      .map(m => ({
+        id: typeof m.id === 'string' && m.id ? m.id : `m-${Math.random().toString(36).slice(2, 8)}`,
+        label: String(m.label ?? 'Section').slice(0, 40),
+        startBeat: Number(m.startBeat), endBeat: Number(m.endBeat),
+        color: String(m.color ?? '#4d8dff').slice(0, 24),
+      }));
+  }
   // "published" flag — the editor sends it right after writing the chart to a
   // library song; we stamp the fingerprint of the chart as published.
   if (b.published === true) proj.publishedFp = chartFp(proj.phrases);
