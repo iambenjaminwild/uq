@@ -101,6 +101,8 @@ export interface StageSocketLike {
   id: string;
   on(event: string, cb: Handler): unknown;
   emit(event: string, ...args: unknown[]): unknown;
+  /** socket.io room-targeted emit — stage:pitch fans out to 'uq-stage-tv' */
+  to?(room: string): { emit(event: string, ...args: unknown[]): unknown };
   broadcast: { emit(event: string, ...args: unknown[]): unknown };
   join?(room: string): void;
   leave?(room: string): void;
@@ -138,6 +140,17 @@ export class RelaySocket implements StageSocketLike {
       return this.bridge.sendStateTo(this.playerId, args[0]);
     }
     return this.bridge.sendAction(this.playerId, event, args[0]);
+  }
+
+  /** socket.io-style room emit — LAN rooms are real io rooms; relay players
+   *  never join rooms so this only fans out to the LAN side. */
+  to(room: string): { emit(event: string, ...args: unknown[]): unknown } {
+    return {
+      emit: (event: string, ...args: unknown[]) => {
+        this.bridge.emitToRoom(room, event, args[0]);
+        return true;
+      },
+    };
   }
 
   /** Socket.IO-style broadcast: everyone EXCEPT this socket. */
@@ -320,14 +333,17 @@ export class RelayBridge {
         const socket = this.sockets.get(pid);
         if (!socket) return;
         const skew = this.rttHalf.get(pid) ?? 0;
-        const frames = (msg.payload as { frames?: { t?: number; midi?: number | null }[] }).frames ?? [];
+        const frames = (msg.payload as { frames?: { t?: number; midi?: number | null; conf?: number }[] }).frames ?? [];
         for (const f of frames.slice(0, 60)) {
+          const conf = typeof f.conf === 'number' ? Math.max(0, Math.min(1, f.conf)) : 0;
           // compensite sender-clock skew: relay ping/pong RTT/2 per player
           socket.fire('stage:pitch', {
             playerId: pid,
             midi: typeof f.midi === 'number' ? f.midi : null,
-            clarity: 1,
-            rms: 0,
+            // the wire only carries one `conf` — feed it to both consumers
+            // (clarity gates scoring, rms drives calibration + level meter)
+            clarity: conf,
+            rms: conf,
             latencyMs: skew,
             t: typeof f.t === 'number' ? f.t : Date.now(),
           });
@@ -389,6 +405,12 @@ export class RelayBridge {
 
   sendAction(playerId: string, name: string, data: unknown): boolean {
     return this.deps.client.send('send', { to: playerId, action: { name, data } });
+  }
+
+  /** socket.to(room).emit equivalent — LAN-side room fanout (e.g. uq-stage-tv). */
+  emitToRoom(room: string, event: string, data: unknown): void {
+    (this.deps.io as unknown as { to?: (r: string) => { emit: (e: string, d: unknown) => unknown } })
+      .to?.(room)?.emit(event, data);
   }
 
   sendStateTo(playerId: string, snap: unknown): boolean {
