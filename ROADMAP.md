@@ -88,7 +88,7 @@ editor users, not a bespoke toy.
 **Code unblocks (do these first)**
 
 - [x] **Stable note ids.** `ChartNote.id` is the selection key; `idIndex` resolves to position refs against the current tree — inserts/splits can no longer shift a selection.
-- [ ] **Patch-based undo.** `clonePhrases` deep-copies the whole chart per op — fine at 222 notes, heavy at thousands mid-drag. Preview drags transiently; commit one command on pointer-up.
+- [x] **Patch-based undo.** `clonePhrases` deep-copies the whole chart per op — fine at 222 notes, heavy at thousands mid-drag. Preview drags transiently; commit one command on pointer-up. **Shipped** — drag previews mutate a per-gesture `work` clone in place via `previewNotes` (restore-from-base + apply, O(#dragged) per frame); one `commit` on pointer-up keeps undo snapshots pristine.
 - [x] **Split text rule.** `splitNoteAt` keeps the syllable whole on the first half; second becomes a `~` melisma continuation with a fresh id.
 - [x] **Blade minimum.** Split + resize share `MIN_NOTE_DUR` 0.25 — a snapped 1/16 note (dur 1) splits at its middle.
 

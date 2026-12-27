@@ -7,7 +7,8 @@ import type { StudioMarker, StudioVersion } from './api';
 import { startMicCapture, midiToNoteName, detectYinPitch, type MicCaptureHandle } from './stagePitch';
 import {
   SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, diffChartPhrases, draftKey, draftKeyProject, flatNotes,
-  insertNote, duplicateNotes, paintPitches, newNoteId,
+  insertNote, duplicateNotes, paintPitches, newNoteId, previewNotes,
+  PITCH_MIN, PITCH_MAX, MIN_NOTE_DUR,
   mergeSelected, moveNotes, normalizeBpmPlan, notesAtBeat, nudgeMs,
   quantizeToKey, redistributeLineText, refKey, rescaleBeats, resizeNote,
   secToBeat, snapBeat, splitNoteAt, repeatLastBar, BAR_UNITS, type FlatNote, type NoteRef,
@@ -42,6 +43,9 @@ interface DragState {
   orig: ChartPhrase[];
   /** phrases the preview ops apply to — differs from orig after Alt-duplicate */
   base: ChartPhrase[];
+  /** per-gesture scratch clone — preview ops mutate in place (patch-based
+   *  undo keeps previews at O(#dragged notes) per frame) */
+  work: ChartPhrase[];
   startBeat: number;
   startPitch: number;
   moved: boolean;
@@ -1896,7 +1900,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         }
         const refs = applyClickSelect(hit.n, e);
         if (refs.length) {
-          dragRef.current = { mode: 'move', refs, orig: phrases, base: phrases, startBeat: beat, startPitch: Math.round(pitch), moved: false };
+          dragRef.current = { mode: 'move', refs, orig: phrases, base: phrases, work: clonePhrases(phrases), startBeat: beat, startPitch: Math.round(pitch), moved: false };
         }
       } else if (x >= GUTTER_W) {
         pencilDown(x, y);
@@ -1943,6 +1947,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           refs: dragRefs,
           orig: phrases,
           base,
+          work: clonePhrases(base),
           startBeat: beat,
           startPitch: Math.round(pitch),
           moved: false,
@@ -2066,14 +2071,22 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       drag.moved = true;
       if (drag.mode === 'move') {
         const dp = Math.round(pitch) - drag.startPitch;
-        setPhrases(moveNotes(drag.base, drag.refs, db, dp));
-      } else if (drag.refs.length === 1) {
-        setPhrases(resizeNote(drag.base, drag.refs[0], drag.mode === 'l' ? 'start' : 'end', db));
+        previewNotes(drag.base, drag.work, drag.refs, n => {
+          n.start = Math.max(0, n.start + db);
+          n.pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, n.pitch + dp));
+        });
       } else {
-        let out = drag.base;
-        for (const r of drag.refs) out = resizeNote(out, r, drag.mode === 'l' ? 'start' : 'end', db);
-        setPhrases(out);
+        previewNotes(drag.base, drag.work, drag.refs, n => {
+          if (drag.mode === 'l') {
+            const end = n.start + n.duration;
+            n.start = Math.max(0, Math.min(end - MIN_NOTE_DUR, n.start + db));
+            n.duration = end - n.start;
+          } else {
+            n.duration = Math.max(MIN_NOTE_DUR, n.duration + db);
+          }
+        });
       }
+      setPhrases([...drag.work]);
       setFrame(f => f + 1);
       return;
     }
