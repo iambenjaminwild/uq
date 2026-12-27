@@ -18,6 +18,7 @@ import {
 import { ensureTrackMix, type CensorAudioMode, type TrackMixHandle } from './stageTrackMix';
 import { censorWindowsSec, inCensorWindow } from './chartUtils';
 import { getSocket } from './useParty';
+import { reportError } from './diag';
 import { loadGhostTraces, saveGhostTraces, type GhostTrace } from './stageGhost';
 import type { StageModeOptions } from './api';
 import {
@@ -211,6 +212,14 @@ export function StageSingingCanvas({
   const scorerRef = useRef<StageScorer | null>(null);
   const tracksRef = useRef<{ track1: StageTrack; track2: StageTrack; endS: number } | null>(null);
   const phonePitchRef = useRef<Map<string, { midi: number | null; rms: number; latencyMs: number; at: number }>>(new Map());
+  // Transport-gap grace: last *fresh non-null* midi per player + when a gap began.
+  // A wifi hiccup between phones and the TV shows up as the freshest frame going
+  // stale; holding the sung pitch ~220ms past the 280ms staleness window stops a
+  // brief blip from eating a held note, without forgiving real silence (a fresh
+  // midi:null frame still clears the hold immediately).
+  const pitchHoldRef = useRef<Map<string, { midi: number; at: number }>>(new Map());
+  const pitchGapRef = useRef<Map<string, number>>(new Map());
+  const gapReportedRef = useRef<Set<string>>(new Set());
   const micMetaRef = useRef<Map<string, { vol: number; lost: boolean }>>(new Map());
   const trailRef = useRef<Map<string, { x: number; y: number; hit: boolean; t: number }[]>>(new Map());
   const ghostRecRef = useRef<Map<string, { t: number; p: number }[]>>(new Map());
@@ -1078,11 +1087,40 @@ export function StageSingingCanvas({
             vol = localMicRef.current[ch]?.rms ?? 0;
           } else if (micSrc.micMode === 'phone') {
             const pm = phonePitchRef.current.get(pid);
-            pitchMap.set(s.playerId, pm && nowPerf - pm.at < 280 ? pm.midi : null);
-            vol = pm && nowPerf - pm.at < 1200 ? pm.rms : 0;
+            const age = pm ? nowPerf - pm.at : Infinity;
+            let midi: number | null = null;
+            if (pm && age < 280) {
+              midi = pm.midi;
+              const gapLastAt = pitchGapRef.current.get(s.playerId);
+              if (gapLastAt !== undefined) {
+                // Gap recovered mid-song — report once per player per song so
+                // dropped-frame stats are visible in /api/diag, not anecdotal.
+                const gapMs = pm.at - gapLastAt;
+                if (gapMs > 400 && !gapReportedRef.current.has(s.playerId)) {
+                  gapReportedRef.current.add(s.playerId);
+                  reportError('pitch-gap', new Error('phone pitch frames stalled'), {
+                    player: s.name ?? s.playerId, gapMs: Math.round(gapMs), songT: Math.round(evalT * 10) / 10,
+                  });
+                }
+                pitchGapRef.current.delete(s.playerId);
+              }
+              if (pm.midi != null) pitchHoldRef.current.set(s.playerId, { midi: pm.midi, at: pm.at });
+              else pitchHoldRef.current.delete(s.playerId);
+            } else if (pm) {
+              // Stale frame: hold the last sung pitch through short transport
+              // gaps (280–500ms), then treat as silence. Mark gap start with the
+              // dead frame's arrival stamp so recovery can measure the gap.
+              if (age < 500) {
+                const hold = pitchHoldRef.current.get(s.playerId);
+                if (hold && pm.at - hold.at < 400) midi = hold.midi;
+              }
+              if (!pitchGapRef.current.has(s.playerId)) pitchGapRef.current.set(s.playerId, pm.at);
+            }
+            pitchMap.set(s.playerId, midi);
+            vol = pm && age < 1200 ? pm.rms : 0;
             // 2.5s grace: mobile WS hiccups/reconnects blip past 1.5s often —
             // the 📵 flag flickered on healthy phones mid-song
-            lost = !pm || nowPerf - pm.at > 2500;
+            lost = !pm || age > 2500;
           } else {
             pitchMap.set(s.playerId, null);
           }

@@ -12,8 +12,8 @@ Card copy conventions: `  - public: …` gives a plain-language summary shown on
   - internal: yes
 - [ ] `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets for the uq-play deploy job
   - internal: yes
-- [ ] Pitch-frame drop investigation
-  - public: Track down why the mic occasionally drops pitch frames so scoring never stutters mid-song.
+- [x] Pitch-frame drop investigation
+  - public: Track down why the mic occasionally drops pitch frames so scoring never stutters mid-song. **Shipped** — three fixes: the phone's emit throttle (26ms inside a 24ms poll) halved the real frame rate to ~21Hz, now ~40Hz; the TV holds the last sung pitch through short transport gaps (280–500ms) so a wifi blip no longer eats a held note — real silence still misses correctly; and mid-song pitch gaps now self-report to `/api/diag` (kind `pitch-gap`, gapMs + song position) instead of being anecdotal.
 
 ## Architecture & contract
 
