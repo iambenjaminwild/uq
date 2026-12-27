@@ -40,7 +40,9 @@ function parse(src) {
     if (sub && item) {
       const t = sub[1].trim();
       const pub = /^public:\s*(.+)$/i.exec(t);
-      if (pub) item.public = pub[1].trim(); else item.subs.push(t);
+      if (pub) { item.public = pub[1].trim(); continue; }
+      if (/^internal:/i.test(t)) { item.internal = true; continue; }
+      item.subs.push(t);
       continue;
     }
     if (/^\|.*\|$/.test(line)) {
@@ -68,7 +70,7 @@ const inl = s => esc(s)
 const doc = parse(md);
 let open = 0, done = 0;
 for (const s of doc.sections) for (const b of s.blocks) if (b.type === 'items')
-  for (const i of b.items) (i.done ? done++ : open++);
+  for (const i of b.items) if (!i.internal) (i.done ? done++ : open++);
 
 const leadSplit = t => {
   const m = /^\*\*([^*]+)\*\*[.:]?\s*(.*)$/.exec(t);
@@ -91,14 +93,14 @@ const card = i => {
 };
 
 const cols = doc.sections.map(s => {
-  const items = s.blocks.flatMap(b => b.type === 'items' ? b.items : []);
+  const items = s.blocks.flatMap(b => b.type === 'items' ? b.items.filter(i => !i.internal) : []);
   const n = items.filter(i => i.done).length;
   const inner = s.blocks.map(b => {
     if (b.type === 'group') return `<h3 class="grp">${inl(b.title)}</h3>`;
     if (b.type === 'prose') return b.lines.map(l => `<p class="prose">${inl(l)}</p>`).join('\n');
     if (b.type === 'table') return `<table>${b.rows.map((r, ri) =>
       `<tr>${r.map(c => ri === 0 ? `<th>${inl(c)}</th>` : `<td>${inl(c)}</td>`).join('')}</tr>`).join('')}</table>`;
-    return `<ul class="cards">${b.items.map(card).join('')}</ul>`;
+    return `<ul class="cards">${b.items.filter(i => !i.internal).map(card).join('')}</ul>`;
   }).join('\n');
   return `    <section class="col">
       <h2>${inl(s.title)}<span class="n">${n}/${items.length}</span></h2>
