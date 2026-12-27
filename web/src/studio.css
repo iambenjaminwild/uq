@@ -1335,3 +1335,5 @@ button.studio-crumb:hover { color: #fff; text-decoration: underline; }
   .studio-rail-item { justify-content: center; padding: 10px 6px; }
   .studio-rail-item span { display: none; }
 }
+/* monitor mix sliders in the inspector's Audio tab */
+.studio-mix-val { float: right; font-size: 10px; color: #8fa2ff; font-weight: 600; }
