@@ -1269,3 +1269,33 @@ div.studio-folder { padding: 0; }
 .studio-versions-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .studio-versions-info .dim { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .studio-versions-actions { display: flex; gap: 6px; flex: none; }
+/* ---- focus mode: roll maximised, chrome hidden (F / View menu) ---- */
+.studio-root.focus .studio-actions,
+.studio-root.focus .studio-tools:not(.studio-transport):not(.studio-actions),
+.studio-root.focus .studio-bin,
+.studio-root.focus .studio-insp,
+.studio-root.focus .studio-grip-v,
+.studio-root.focus .studio-grip-h,
+.studio-root.focus .studio-toolrail,
+.studio-root.focus .keys-dock { display: none !important; }
+.studio-focus-exit {
+  position: absolute; top: 52px; right: 14px; z-index: 40;
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 10px; border-radius: 14px; font-size: 11px;
+  background: rgba(10,14,22,.82); color: #cdd4e4;
+  border: 1px solid rgba(255,255,255,.14); cursor: pointer;
+}
+.studio-focus-exit:hover { border-color: var(--accent, #7c5cff); color: #fff; }
+
+/* ---- inspector docked to the bottom edge ---- */
+.studio-work.dock-bottom { flex-wrap: wrap; align-content: stretch; }
+.studio-work.dock-bottom .studio-insp.bottom {
+  flex: 0 0 100%; width: 100%;
+  border-left: none; border-top: 1px solid #202634;
+  overflow-y: auto;
+}
+.studio-grip-h.dock {
+  flex: 0 0 100%; height: 5px; cursor: ns-resize;
+  background: transparent; border-top: 1px solid #202634;
+}
+.studio-grip-h.dock:hover, .studio-grip-h.dock:active { background: var(--accent, #7c5cff); }

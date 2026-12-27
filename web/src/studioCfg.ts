@@ -46,6 +46,12 @@ export interface StudioCfg {
   density: 'comfortable' | 'compact';
   /** preview monitor detached into a floating card */
   previewFloat: boolean;
+  /** focus mode — roll maximised, chrome (tools/bin/inspector/keys) hidden */
+  focus?: boolean;
+  /** inspector dock edge — right sidebar or bottom panel */
+  inspDock?: 'right' | 'bottom';
+  /** inspector height px when docked bottom (drag-resizable) */
+  inspH?: number;
 }
 
 export type StudioKeymap = 'uq' | 'resolve' | 'bandlab';
@@ -64,6 +70,9 @@ export function loadStudioCfg(): StudioCfg {
       binW: Number.isFinite(raw.binW) ? Math.max(160, Math.min(520, Number(raw.binW))) : undefined,
       insp: raw.insp === true,
       inspW: Number.isFinite(raw.inspW) ? Math.max(180, Math.min(560, Number(raw.inspW))) : undefined,
+      focus: raw.focus === true,
+      inspDock: raw.inspDock === 'bottom' ? 'bottom' : 'right',
+      inspH: Number.isFinite(raw.inspH) ? Math.max(140, Math.min(480, Number(raw.inspH))) : undefined,
       preview: raw.preview === 'stage' || raw.preview === 'video' || raw.preview === 'lyrics' ? raw.preview : 'off',
       audioSource: raw.audioSource === 'audio' || raw.audioSource === 'video' ? raw.audioSource : 'auto',
       censorAudio: raw.censorAudio === 'mute' || raw.censorAudio === 'beep' ? raw.censorAudio : 'off',
