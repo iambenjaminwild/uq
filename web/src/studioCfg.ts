@@ -64,6 +64,8 @@ export interface StudioCfg {
   keyShift?: number;
   /** playback layer — mid/side cut: full mix, instrumental, or vocal pass */
   layer?: 'mix' | 'instrumental' | 'vocals';
+  /** collapsed lane headers (true = lane hidden) */
+  lanes?: { wave?: boolean; markers?: boolean };
   /** Web MIDI input — external keyboards drive the keys dock / step entry */
   midi?: boolean;
 }
@@ -108,6 +110,9 @@ export function loadStudioCfg(): StudioCfg {
       tempo: Number.isFinite(raw.tempo) ? Math.max(0.8, Math.min(1.1, Number(raw.tempo))) : undefined,
       keyShift: Number.isInteger(raw.keyShift) && raw.keyShift !== 0 && Math.abs(Number(raw.keyShift)) <= 6 ? Number(raw.keyShift) : undefined,
       layer: raw.layer === 'instrumental' || raw.layer === 'vocals' ? raw.layer : 'mix',
+      lanes: raw.lanes && typeof raw.lanes === 'object'
+        ? { wave: raw.lanes.wave === true, markers: raw.lanes.markers === true }
+        : undefined,
     };
   } catch {
     return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true, rowH: 0, keys: false, keymap: 'uq', toolrail: true, fold: false, scale: false, density: 'comfortable', previewFloat: false };

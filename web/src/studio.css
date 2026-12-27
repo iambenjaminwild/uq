@@ -431,6 +431,58 @@
   pointer-events: none;
 }
 
+/* track headers — lane names + collapse toggles over the empty gutter strip */
+.studio-rail {
+  position: absolute;
+  left: 0; top: 0;
+  width: 64px;
+  pointer-events: none;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+}
+.studio-rail-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 3px 4px;
+  overflow: hidden;
+  border-bottom: 1px solid rgba(42, 49, 69, 0.55);
+  background: rgba(12, 14, 19, 0.72);
+  pointer-events: none;
+}
+.studio-rail-row.off { border-bottom-style: dashed; }
+.studio-rail-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #7c86a0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.studio-rail-row.off .studio-rail-name { color: #4c5569; }
+.studio-rail-row.dim .studio-rail-name { opacity: 0.6; }
+.studio-rail-btn {
+  pointer-events: auto;
+  border: 0;
+  background: none;
+  color: #8d97b3;
+  font-size: 11px;
+  padding: 0 2px;
+  cursor: pointer;
+  line-height: 1;
+}
+.studio-rail-btn:hover { color: #e8ecf4; }
+.studio-root.light .studio-rail-row { background: rgba(244, 246, 250, 0.8); border-color: rgba(196, 204, 221, 0.6); }
+.studio-root.light .studio-rail-name { color: #67718c; }
+.studio-root.light .studio-rail-btn { color: #67718c; }
+.studio-root.light .studio-rail-btn:hover { color: #1d2436; }
+
 .studio-foot {
   display: flex;
   align-items: center;

@@ -1242,8 +1242,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [rowsTD]);
 
   // Waveform strip shrinks on short canvases so the roll keeps usable height.
-  const wavH = () => Math.min(WAV_H, Math.max(34, Math.round(sizeRef.current.h * 0.24)));
-  const markerH = () => (markers.length ? MARKER_H : 0);
+  const wavH = () => (cfg.lanes?.wave ? 0 : Math.min(WAV_H, Math.max(34, Math.round(sizeRef.current.h * 0.24))));
+  const markerH = () => (markers.length && !cfg.lanes?.markers ? MARKER_H : 0);
   const rollTop = () => wavH() + RULER_H + markerH();
   const rollH = () => Math.max(48, sizeRef.current.h - rollTop());
   const xOf = (sec: number) => GUTTER_W + (sec - scrollS) * pxSec;
@@ -2658,6 +2658,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Scale shading', icon: 'bi-music-note-list', checked: cfg.scale, onClick: () => setCfgP({ scale: !cfg.scale }) },
           { label: 'Follow playhead', icon: 'bi-arrow-right-square', checked: cfg.follow, onClick: () => setCfgP({ follow: !cfg.follow }) },
           { label: 'Compact density', icon: 'bi-arrows-angle-contract', checked: cfg.density === 'compact', onClick: () => setCfgP({ density: cfg.density === 'compact' ? 'comfortable' : 'compact' }) },
+          { label: 'Waveform lane', icon: 'bi-soundwave', checked: !cfg.lanes?.wave, onClick: () => setCfgP({ lanes: { ...cfg.lanes, wave: !cfg.lanes?.wave } }) },
+          { label: 'Marker lane', icon: 'bi-bookmark', checked: !cfg.lanes?.markers, onClick: () => setCfgP({ lanes: { ...cfg.lanes, markers: !cfg.lanes?.markers } }) },
           { label: 'Phone review layout', icon: 'bi-phone', checked: cfg.mobileReview === true, onClick: () => setCfgP({ mobileReview: !cfg.mobileReview }) },
           { sep: true },
           { label: 'Row height: auto', checked: cfg.rowH === 0, onClick: () => setCfgP({ rowH: 0 }) },
@@ -3156,6 +3158,27 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 onContextMenu={onContextMenu}
               />
               <canvas ref={overlayRef} className="studio-overlay" />
+              <div className="studio-rail" aria-label="Track headers">
+                <div className={`studio-rail-row${cfg.lanes?.wave ? ' off' : ''}`}
+                  style={{ height: cfg.lanes?.wave ? 18 : wavH() }}>
+                  <span className="studio-rail-name"><i className="bi bi-soundwave" /> Wave</span>
+                  <button type="button" className="studio-rail-btn" title={cfg.lanes?.wave ? 'Show waveform lane' : 'Hide waveform lane'}
+                    onClick={() => setCfgP({ lanes: { ...cfg.lanes, wave: !cfg.lanes?.wave } })}>
+                    <i className={`bi ${cfg.lanes?.wave ? 'bi-eye' : 'bi-eye-slash'}`} />
+                  </button>
+                </div>
+                <div className="studio-rail-row dim" style={{ height: RULER_H }}>
+                  <span className="studio-rail-name"><i className="bi bi-stopwatch" /> Timeline</span>
+                </div>
+                <div className={`studio-rail-row${cfg.lanes?.markers ? ' off' : ''}`}
+                  style={{ height: cfg.lanes?.markers ? 18 : Math.max(18, markerH()) }}>
+                  <span className="studio-rail-name"><i className="bi bi-bookmark" /> Markers{markers.length ? ` ${markers.length}` : ''}</span>
+                  <button type="button" className="studio-rail-btn" title={cfg.lanes?.markers ? 'Show marker lane' : 'Hide marker lane'}
+                    onClick={() => setCfgP({ lanes: { ...cfg.lanes, markers: !cfg.lanes?.markers } })}>
+                    <i className={`bi ${cfg.lanes?.markers ? 'bi-eye' : 'bi-eye-slash'}`} />
+                  </button>
+                </div>
+              </div>
               {lyricEdit && (() => {
                 const r = idIndex.get(lyricEdit);
                 const fn = r ? flat.find(f => f.id === lyricEdit) : null;
