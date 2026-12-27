@@ -1149,6 +1149,28 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     return out;
   }, [phrases]);
 
+  /** Phone-width layout flag — the roll is unusable on small screens; the
+   *  review surface swaps in automatically (or via cfg override). */
+  const [phoneW, setPhoneW] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 700px)');
+    const on = () => setPhoneW(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  const mobileReview = phoneW || cfg.mobileReview === true;
+
+  /** Direct syllable patch for the mobile review rows — no stepping. */
+  const patchNoteText = (r: { phrase: number; note: number }, text: string) => {
+    const cur = phrases[r.phrase]?.notes[r.note];
+    if (!cur || cur.text === text) return;
+    const next = clonePhrases(phrases);
+    const n = next[r.phrase].notes[r.note];
+    n.text = (n.text.startsWith('~') ? '~' : '') + text.trim();
+    commit(next, { label: 'Edit syllable' });
+  };
+
   const reviewStep = useCallback((dir: number) => {
     if (!reviewQueue.length) { setReviewIdx(null); return; }
     const i = reviewIdx == null ? (dir >= 0 ? 0 : reviewQueue.length - 1)
@@ -2611,6 +2633,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Scale shading', icon: 'bi-music-note-list', checked: cfg.scale, onClick: () => setCfgP({ scale: !cfg.scale }) },
           { label: 'Follow playhead', icon: 'bi-arrow-right-square', checked: cfg.follow, onClick: () => setCfgP({ follow: !cfg.follow }) },
           { label: 'Compact density', icon: 'bi-arrows-angle-contract', checked: cfg.density === 'compact', onClick: () => setCfgP({ density: cfg.density === 'compact' ? 'comfortable' : 'compact' }) },
+          { label: 'Phone review layout', icon: 'bi-phone', checked: cfg.mobileReview === true, onClick: () => setCfgP({ mobileReview: !cfg.mobileReview }) },
           { sep: true },
           { label: 'Row height: auto', checked: cfg.rowH === 0, onClick: () => setCfgP({ rowH: 0 }) },
           ...([18, 22, 28] as const).map(h => ({ label: `Row height: ${h}px`, checked: cfg.rowH === h, onClick: () => setCfgP({ rowH: h }) })),
@@ -3078,6 +3101,20 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               }}
               onSeek={sec => seek(sec)}
               onEdit={fn => editNoteText(fn)}
+            />
+          ) : cfg.view === 'roll' && mobileReview ? (
+            <MobileReview
+              flat={flat}
+              flags={reviewQueue}
+              bpm={bpm} gapMs={gapMs} playT={playT} playing={playing}
+              hasAudio={!!audioSrc} explicitCount={explicitCount} dirty={dirty}
+              onTogglePlay={togglePlay}
+              onSeek={sec => seek(sec)}
+              onPlayFrom={sec => playFromSec(sec)}
+              onPatchText={patchNoteText}
+              onUploadMedia={() => mediaInputRef.current?.click()}
+              onCensor={doCensor}
+              onPublish={() => void publish()}
             />
           ) : cfg.view === 'roll' ? (
             <div className="studio-main" ref={wrapRef}>
@@ -3639,6 +3676,78 @@ function StudioSettings({ cfg, onPatch, onClose, onShowShortcuts }: {
         <div className="modal-actions">
           <button type="button" className="btn primary" onClick={onClose}>Done</button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Phone review surface — no piano roll: play the chart, walk the flagged
+ *  notes, fix syllables inline, censor, upload media, approve + publish. */
+function MobileReview({ flat, flags, bpm, gapMs, playT, playing, hasAudio, explicitCount, dirty, onTogglePlay, onSeek, onPlayFrom, onPatchText, onUploadMedia, onCensor, onPublish }: {
+  flat: FlatNote[];
+  flags: { phrase: number; note: number; id: string; reason: string }[];
+  bpm: number; gapMs: number; playT: number; playing: boolean; hasAudio: boolean;
+  explicitCount: number; dirty: boolean;
+  onTogglePlay: () => void; onSeek: (sec: number) => void; onPlayFrom: (sec: number) => void;
+  onPatchText: (r: { phrase: number; note: number }, text: string) => void;
+  onUploadMedia: () => void; onCensor: () => void; onPublish: () => void;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const flagKey = new Set(flags.map(f => f.id));
+  const reasonOf = new Map(flags.map(f => [f.id, f.reason]));
+  const rows = showAll ? flat : flat.filter(n => n.id && flagKey.has(n.id));
+  return (
+    <div className="studio-main studio-mreview" role="region" aria-label="Mobile review">
+      <div className="mreview-head">
+        <button type="button" className="btn small primary" disabled={!hasAudio} onClick={onTogglePlay}>
+          <i className={`bi ${playing ? 'bi-pause-fill' : 'bi-play-fill'}`} /> {playing ? 'Pause' : 'Play'}
+        </button>
+        <span className="mreview-pos">{fmtSec(playT)}</span>
+        <span className="mreview-flags">
+          {flags.length} flagged note{flags.length === 1 ? '' : 's'}
+          {!flags.length && ' — chart looks clean'}
+        </span>
+        {flags.length > 0 && (
+          <button type="button" className="btn small ghost" onClick={() => setShowAll(v => !v)}>
+            {showAll ? 'Flagged only' : 'All notes'}
+          </button>
+        )}
+      </div>
+      <div className="mreview-list">
+        {rows.map(n => {
+          const t = beatToSec(n.start, bpm, gapMs);
+          const now = playT >= t && playT < beatToSec(n.start + n.duration, bpm, gapMs);
+          return (
+            <div key={n.id ?? `${n.phrase}-${n.note}`} className={`mreview-row ${now ? 'now' : ''}`}
+              onClick={() => onSeek(t)}>
+              <span className="mreview-time">{fmtSec(t)}</span>
+              <input key={`${n.id}:${n.text}`} className="mreview-syl" defaultValue={n.text.replace(/^~/, '')}
+                onClick={e => e.stopPropagation()}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') { onPatchText(n, e.currentTarget.value); e.currentTarget.blur(); }
+                }}
+                onBlur={e => onPatchText(n, e.currentTarget.value)} />
+              <span className="mreview-note">{pitchName(n.pitch)}</span>
+              {n.id && reasonOf.has(n.id) && <span className="mreview-reason">{reasonOf.get(n.id)}</span>}
+              <button type="button" className="icon-btn" title="Play from here"
+                onClick={e => { e.stopPropagation(); onPlayFrom(t); }}>
+                <i className="bi bi-play" />
+              </button>
+            </div>
+          );
+        })}
+        {!rows.length && <div className="mreview-empty muted">Nothing flagged — every note passes the checks.</div>}
+      </div>
+      <div className="mreview-foot">
+        <button type="button" className="btn small ghost" onClick={onUploadMedia}>
+          <i className="bi bi-file-earmark-arrow-up" /> Media
+        </button>
+        <button type="button" className="btn small ghost" disabled={!explicitCount} onClick={onCensor}>
+          <i className="bi bi-eye-slash" /> Censor{explicitCount ? ` ${explicitCount}` : ''}
+        </button>
+        <button type="button" className="btn small primary" onClick={onPublish}>
+          <i className="bi bi-cloud-arrow-up" /> {dirty ? 'Publish…' : 'Publish'}
+        </button>
       </div>
     </div>
   );

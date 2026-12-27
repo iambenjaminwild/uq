@@ -48,6 +48,8 @@ export interface StudioCfg {
   previewFloat: boolean;
   /** focus mode — roll maximised, chrome (tools/bin/inspector/keys) hidden */
   focus?: boolean;
+  /** force the phone review layout even on desktop (narrow viewports apply it automatically) */
+  mobileReview?: boolean;
   /** inspector dock edge — right sidebar or bottom panel */
   inspDock?: 'right' | 'bottom';
   /** inspector height px when docked bottom (drag-resizable) */
@@ -79,6 +81,7 @@ export function loadStudioCfg(): StudioCfg {
       insp: raw.insp === true,
       inspW: Number.isFinite(raw.inspW) ? Math.max(180, Math.min(560, Number(raw.inspW))) : undefined,
       focus: raw.focus === true,
+      mobileReview: raw.mobileReview === true,
       inspDock: raw.inspDock === 'bottom' ? 'bottom' : 'right',
       inspH: Number.isFinite(raw.inspH) ? Math.max(140, Math.min(480, Number(raw.inspH))) : undefined,
       midi: raw.midi === true,
