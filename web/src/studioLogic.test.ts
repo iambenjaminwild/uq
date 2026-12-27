@@ -4,7 +4,7 @@ import { beatToSec, spbFor } from './chartUtils';
 import {
   deleteSelected, detectKey, duplicateNotes, flatNotes, insertNote, mergeSelected, moveNotes,
   normalizeBpmPlan, notesAtBeat, nudgeMs, paintPitches, quantizeToKey, redistributeLineText,
-  rescaleBeats, resizeNote, secToBeat, snapBeat, splitNoteAt,
+  repeatLastBar, rescaleBeats, resizeNote, secToBeat, snapBeat, splitNoteAt,
 } from './studioLogic';
 
 const phrases = (notes: [number, number, number, string][]): ChartPhrase[] => [{
@@ -88,6 +88,30 @@ describe('splitNoteAt', () => {
     const out = splitNoteAt(p, { phrase: 0, note: 0 }, 0.5);
     expect(out[0].notes).toHaveLength(2);
     expect(out[0].notes[0].duration).toBe(0.5);
+  });
+});
+
+describe('repeatLastBar', () => {
+  it('copies the previous bar\'s notes into the current bar, offsets preserved', () => {
+    const p = phrases([[4, 4, 12, 'la'], [10, 2, 14, 'lo']]); // bar 1 (units 0-15)
+    const out = repeatLastBar(p, 16);                        // playhead at bar 2 start
+    expect(out).toBeTruthy();
+    const notes = out!.phrases[0].notes;
+    expect(notes).toHaveLength(4);
+    expect(notes[2].start).toBe(20);
+    expect(notes[3].start).toBe(26);
+    expect(notes[2].text).toBe('la');
+    expect(out!.ids).toHaveLength(2);
+    expect(notes[2].id).not.toBe(notes[0].id);
+  });
+  it('mid-bar playhead still targets the containing bar', () => {
+    const p = phrases([[0, 4, 12, 'la']]);
+    const out = repeatLastBar(p, 20); // inside bar 2 → copies bar 1 into bar 2
+    expect(out!.phrases[0].notes[1].start).toBe(16);
+  });
+  it('returns null in the first bar or when the previous bar is empty', () => {
+    expect(repeatLastBar(phrases([[0, 4, 12, 'la']]), 4)).toBeNull();
+    expect(repeatLastBar(phrases([[20, 4, 12, 'la']]), 48)).toBeNull(); // bar 3 empty
   });
 });
 

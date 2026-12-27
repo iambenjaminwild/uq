@@ -8,7 +8,7 @@ import {
   insertNote, duplicateNotes, paintPitches, newNoteId,
   mergeSelected, moveNotes, normalizeBpmPlan, notesAtBeat, nudgeMs,
   quantizeToKey, redistributeLineText, refKey, rescaleBeats, resizeNote,
-  secToBeat, snapBeat, splitNoteAt, type FlatNote, type NoteRef,
+  secToBeat, snapBeat, splitNoteAt, repeatLastBar, type FlatNote, type NoteRef,
   type SnapUnits, type StudioDraft,
 } from './studioLogic';
 import { autoFixPhrases, autoFixSummary, countExplicit, censorPhrases } from './chartUtils';
@@ -722,6 +722,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     setSel(new Set(ids));
     setNotice(`Duplicated ${out.refs.length} note${out.refs.length === 1 ? '' : 's'}`);
   }, [selRefs, phrases, commit]);
+
+  const doRepeatBar = useCallback(() => {
+    const out = repeatLastBar(phrases, secToBeat(playT, bpm, gapMs));
+    if (!out) { setNotice('No notes in the previous bar'); return; }
+    commit(out.phrases);
+    setSel(new Set(out.ids));
+    setNotice(`Repeated last bar — ${out.ids.length} note${out.ids.length === 1 ? '' : 's'}`);
+  }, [phrases, playT, bpm, gapMs, commit]);
 
   const doQuantize = useCallback(() => {
     if (!keyInfo || !selRefs.length) return;
@@ -1944,6 +1952,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       { label: 'Copy selected notes', hint: 'Ctrl+C', icon: 'bi-clipboard', run: go(doCopy), disabled: !sel.size },
       { label: 'Paste at playhead', hint: 'Ctrl+V', icon: 'bi-clipboard-check', run: go(doPaste), disabled: !flat.length },
       { label: 'Duplicate selected notes', hint: 'Ctrl+D', icon: 'bi-front', run: go(doDuplicate), disabled: !sel.size },
+      { label: 'Repeat last bar at playhead', icon: 'bi-arrow-repeat', run: go(doRepeatBar), disabled: !flat.length },
       { label: 'Undo', hint: 'Ctrl+Z', icon: 'bi-arrow-counterclockwise', run: go(undo), disabled: !past.length },
       { label: 'Redo', hint: 'Ctrl+Y', icon: 'bi-arrow-clockwise', run: go(redo), disabled: !future.length },
       { label: 'Edit history', icon: 'bi-clock-history', run: go(() => setOpenMenu('hist')), disabled: !past.length },
@@ -1995,7 +2004,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [tool, sel.size, doSplit, doMerge, doDelete, undo, redo, past.length, future.length,
     playing, audioSrc, videoSrc, togglePlay, playFromSel, loopS, playT, micOn, reviewIdx,
     reviewQueue.length, reviewStep, runLyricCheck, doQuantize, keyInfo, nudgeSel, shiftSel,
-    cfg.bin, cfg.insp, cfg.keys, cfg.follow, cfg.view, cfg.fold, cfg.scale, selRefs, phrases, dur, publish, onClose]);
+    cfg.bin, cfg.insp, cfg.keys, cfg.follow, cfg.view, cfg.fold, cfg.scale, selRefs, phrases, dur, publish, onClose,
+    flat.length, doCopy, doPaste, doDuplicate, doRepeatBar]);
 
   const toolByKey = useMemo(() => {
     const rev: Record<string, StudioTool> = {};
@@ -2215,6 +2225,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Copy', icon: 'bi-clipboard', hint: '⌘C', disabled: !sel.size, onClick: doCopy },
           { label: 'Paste at playhead', icon: 'bi-clipboard-check', hint: '⌘V', disabled: !flat.length, onClick: doPaste },
           { label: 'Duplicate', icon: 'bi-front', hint: '⌘D', disabled: !sel.size, onClick: doDuplicate },
+          { label: 'Repeat last bar', icon: 'bi-arrow-repeat', disabled: !flat.length, onClick: doRepeatBar },
           { sep: true },
           { label: 'Nudge −10ms', hint: '⇧←', disabled: !sel.size, onClick: () => nudgeSel(-10) },
           { label: 'Nudge +10ms', hint: '⇧→', disabled: !sel.size, onClick: () => nudgeSel(10) },
