@@ -195,6 +195,7 @@ editor users, not a bespoke toy.
 
 ## Site & docs
 
-- [ ] **Roadmap page cards.** Public roadmap (`/roadmap` on the site) shows the full internal note — file paths, timings, internals — and cards render out of line. Render only the `public:` line per item (fall back to the bold title), keep cards aligned to a fixed grid row height, and cap card text so long notes don't stretch the grid.
+- [x] **Roadmap page cards.** Public roadmap (`/roadmap` on the site) shows the full internal note — file paths, timings, internals — and cards render out of line. Render only the `public:` line per item (fall back to the bold title), keep cards aligned to a fixed grid row height, and cap card text so long notes don't stretch the grid. **Shipped #281** — cards render title + `public:` line only, clamped to 2 lines.
 - [ ] **Auto-reload after update.** When the server is updated the open page/TV keeps running the old bundle until manually refreshed. Poll the build/version (etag on index.html or `/api/version`) and toast "Update ready — tap to reload", auto-reloading the TV/Stage when idle.
   - public: The app reloads itself after an update instead of running the old version until you refresh.
+- [ ] **Collections selector screen.** Collections currently sit as a shelf above the carousel in the main song selector — move them to a dedicated collection-selector screen (pick a collection first, then its songs), styled/auto-generated collection art (generated mosaic/branded cards rather than plain cover thumbs), D-pad/remote navigable like the other stage screens.
