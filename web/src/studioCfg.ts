@@ -52,6 +52,12 @@ export interface StudioCfg {
   inspDock?: 'right' | 'bottom';
   /** inspector height px when docked bottom (drag-resizable) */
   inspH?: number;
+  /** 3-band monitor EQ in dB — applied to the playback mix graph */
+  eq?: { low: number; mid: number; high: number };
+  /** monitor output gain 0–1.5 */
+  mixGain?: number;
+  /** playback tempo multiplier 0.8–1.1 (pitch preserved) */
+  tempo?: number;
 }
 
 export type StudioKeymap = 'uq' | 'resolve' | 'bandlab';
@@ -85,6 +91,11 @@ export function loadStudioCfg(): StudioCfg {
       scale: raw.scale === true,
       density: raw.density === 'compact' ? 'compact' : 'comfortable',
       previewFloat: raw.previewFloat === true,
+      eq: raw.eq && typeof raw.eq === 'object'
+        ? { low: Math.max(-12, Math.min(12, Number(raw.eq.low) || 0)), mid: Math.max(-12, Math.min(12, Number(raw.eq.mid) || 0)), high: Math.max(-12, Math.min(12, Number(raw.eq.high) || 0)) }
+        : undefined,
+      mixGain: Number.isFinite(raw.mixGain) ? Math.max(0, Math.min(1.5, Number(raw.mixGain))) : undefined,
+      tempo: Number.isFinite(raw.tempo) ? Math.max(0.8, Math.min(1.1, Number(raw.tempo))) : undefined,
     };
   } catch {
     return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true, rowH: 0, keys: false, keymap: 'uq', toolrail: false, fold: false, scale: false, density: 'comfortable', previewFloat: false };

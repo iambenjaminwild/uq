@@ -22,6 +22,10 @@ export type CensorAudioMode = 'off' | 'mute' | 'beep';
 
 export interface TrackMixHandle {
   setMode: (mode: TrackMixMode) => void;
+  /** 3-band EQ gains in dB (−12…+12): low shelf 200 Hz, peaking 1 kHz, high shelf 4 kHz. */
+  setEQ: (low: number, mid: number, high: number) => void;
+  /** Master output gain, linear (0–1.5). */
+  setGain: (g: number) => void;
   /** Duck/beep while a censored window is under the playhead. */
   setCensor: (on: boolean) => void;
   /** 'off' | 'mute' (silence) | 'beep' (duck + 1 kHz tone) */
@@ -82,16 +86,25 @@ export function attachTrackMix(el: HTMLMediaElement, mode: TrackMixMode, censorM
     const ctx = new AudioContext();
     const src = ctx.createMediaElementSource(el);
 
-    // Post-mix censor duck — sits between the vocal-mix merge and destination.
+    // Post-mix censor duck — sits between the vocal-mix merge and the EQ bus.
     const censor = ctx.createGain();
-    censor.connect(ctx.destination);
+    // Output bus: 3-band EQ → master gain → destination. Everything (dry,
+    // wet, censor beep) funnels through here so Studio's mixer shapes the
+    // whole monitor feed, not just the programme audio.
+    const eqLow = ctx.createBiquadFilter(); eqLow.type = 'lowshelf'; eqLow.frequency.value = 200;
+    const eqMid = ctx.createBiquadFilter(); eqMid.type = 'peaking'; eqMid.frequency.value = 1000; eqMid.Q.value = 1;
+    const eqHigh = ctx.createBiquadFilter(); eqHigh.type = 'highshelf'; eqHigh.frequency.value = 4000;
+    const master = ctx.createGain();
+    censor.connect(eqLow);
+    eqLow.connect(eqMid); eqMid.connect(eqHigh); eqHigh.connect(master);
+    master.connect(ctx.destination);
     const beepGain = ctx.createGain();
     beepGain.gain.value = 0;
     const beepOsc = ctx.createOscillator();
     beepOsc.type = 'sine';
     beepOsc.frequency.value = 1000;
     beepOsc.connect(beepGain);
-    beepGain.connect(ctx.destination);
+    beepGain.connect(eqLow);
     beepOsc.start();
 
     const dry = ctx.createGain();
@@ -148,8 +161,13 @@ export function attachTrackMix(el: HTMLMediaElement, mode: TrackMixMode, censorM
       ramp(censor.gain, mix, censorOn ? 0.03 : 0.09);
       ramp(beepGain.gain, beep, censorOn ? 0.03 : 0.09);
     };
+    const clampDb = (v: number) => Math.max(-12, Math.min(12, v));
     return {
       setMode,
+      setEQ: (low, mid, high) => {
+        ramp(eqLow.gain, clampDb(low)); ramp(eqMid.gain, clampDb(mid)); ramp(eqHigh.gain, clampDb(high));
+      },
+      setGain: g => { ramp(master.gain, Math.max(0, Math.min(1.5, g))); },
       setCensor: on => { if (on !== censorOn) { censorOn = on; applyCensor(); } },
       setCensorMode: m => { if (m !== censorMode_) { censorMode_ = m; if (censorOn) applyCensor(); } },
       resume: () => { if (ctx.state === 'suspended') void ctx.resume().catch(() => {}); },

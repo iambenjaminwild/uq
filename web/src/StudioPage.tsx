@@ -455,15 +455,36 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const censorWinRef = useRef<[number, number][]>([]);
   const censorOnRef = useRef(false);
   const censorAudioRef = useRef(cfg.censorAudio); censorAudioRef.current = cfg.censorAudio;
+  const eqRef = useRef({ low: 0, mid: 0, high: 0 }); eqRef.current = cfg.eq ?? { low: 0, mid: 0, high: 0 };
+  const gainRef = useRef(1); gainRef.current = cfg.mixGain ?? 1;
   useEffect(() => {
     censorWinRef.current = censorWindowsSec(phrases, bpm, gapMs);
   }, [phrases, bpm, gapMs]);
   useEffect(() => {
     const els = [audioRef.current, videoRef.current].filter((e): e is HTMLMediaElement => !!e);
-    const on = (e: Event) => { ensureTrackMix(e.currentTarget as HTMLMediaElement, 'original', censorAudioRef.current); };
-    for (const el of els) { el.addEventListener('play', on); if (!el.paused) ensureTrackMix(el, 'original', censorAudioRef.current); }
+    const on = (e: Event) => {
+      const h = ensureTrackMix(e.currentTarget as HTMLMediaElement, 'original', censorAudioRef.current);
+      if (h) { const eq = eqRef.current; h.setEQ(eq.low, eq.mid, eq.high); h.setGain(gainRef.current); }
+    };
+    for (const el of els) { el.addEventListener('play', on); if (!el.paused) { const h = ensureTrackMix(el, 'original', censorAudioRef.current); if (h) { const eq = eqRef.current; h.setEQ(eq.low, eq.mid, eq.high); h.setGain(gainRef.current); } } }
     return () => els.forEach(el => el.removeEventListener('play', on));
   }, [audioSrc, videoSrc, effSongId]);
+  // Monitor mix — EQ + output gain ride the track-mix graph on both elements.
+  useEffect(() => {
+    const eq = cfg.eq ?? { low: 0, mid: 0, high: 0 };
+    for (const el of [audioRef.current, videoRef.current]) {
+      const h = trackMixOf(el);
+      if (h) { h.setEQ(eq.low, eq.mid, eq.high); h.setGain(cfg.mixGain ?? 1); }
+    }
+  }, [cfg.eq, cfg.mixGain]);
+  // Practice tempo — playbackRate with pitch preserved (karaoke slowdown).
+  useEffect(() => {
+    const t = cfg.tempo ?? 1;
+    for (const el of [audioRef.current, videoRef.current]) {
+      if (!el) continue;
+      el.playbackRate = t; el.preservesPitch = true;
+    }
+  }, [cfg.tempo, audioSrc, videoSrc]);
   useEffect(() => {
     for (const el of [audioRef.current, videoRef.current]) trackMixOf(el)?.setCensorMode(cfg.censorAudio);
     if (cfg.censorAudio === 'off' && censorOnRef.current) {
@@ -3014,6 +3035,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               }}
               nudgeSel={nudgeSel} shiftSel={shiftSel} doQuantize={doQuantize}
               doMerge={doMerge} doSplit={doSplit} doDelete={doDelete}
+              eq={cfg.eq} mixGain={cfg.mixGain} tempo={cfg.tempo}
+              onMixChange={patch => setCfgP(patch)}
               onClose={() => setCfgP({ insp: false })} />
           </>
         )}
@@ -4100,7 +4123,7 @@ function StudioBin({ width, song, bpm, noteCount, dur, videoSrc, videoGapS, drop
 /** Right-side inspector — properties of the selected note(s), or a chart
  *  summary when nothing is selected. Field edits commit straight to the chart. */
 function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, gapMs, dur, keyInfo, lowConf,
-  hasAudio, hasVideo,
+  hasAudio, hasVideo, eq, mixGain, tempo, onMixChange,
   onPatch, onPatchPhrase, nudgeSel, shiftSel, doQuantize, doMerge, doSplit, doDelete, onClose }: {
   width: number;
   /** docked-bottom mode — panel spans the work row, sized by height */
@@ -4113,6 +4136,9 @@ function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, ga
   onPatchPhrase: (pi: number, fn: (p: ChartPhrase) => void) => void;
   nudgeSel: (ms: number) => void; shiftSel: (semis: number) => void;
   doQuantize: () => void; doMerge: () => void; doSplit: () => void; doDelete: () => void;
+  eq?: { low: number; mid: number; high: number };
+  mixGain?: number; tempo?: number;
+  onMixChange: (patch: { eq?: { low: number; mid: number; high: number }; mixGain?: number; tempo?: number }) => void;
   onClose: () => void;
 }) {
   type Tab = 'note' | 'phrase' | 'chart' | 'audio';
@@ -4215,6 +4241,31 @@ function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, ga
             <div className="studio-insp-kv"><span>Duration</span><b>{fmtSec(dur)}</b></div>
             <div className="studio-insp-kv"><span>Loudness</span><b className="muted">not measured</b></div>
           </div>
+
+          <div className="studio-bin-sect">Monitor mix</div>
+          {([['low', 'Low · 200 Hz'], ['mid', 'Mid · 1 kHz'], ['high', 'High · 4 kHz']] as const).map(([band, label]) => (
+            <label key={band} className="studio-insp-field">
+              <span>{label} <b className="studio-mix-val">{((eq ?? {})[band] ?? 0) > 0 ? '+' : ''}{((eq ?? {})[band] ?? 0)} dB</b></span>
+              <input type="range" min={-12} max={12} step={1} value={(eq ?? {})[band] ?? 0}
+                onChange={e => onMixChange({ eq: { low: 0, mid: 0, high: 0, ...(eq ?? {}), [band]: Number(e.target.value) } })} />
+            </label>
+          ))}
+          <label className="studio-insp-field">
+            <span>Output gain <b className="studio-mix-val">{Math.round((mixGain ?? 1) * 100)}%</b></span>
+            <input type="range" min={0} max={1.5} step={0.05} value={mixGain ?? 1}
+              onChange={e => onMixChange({ mixGain: Number(e.target.value) })} />
+          </label>
+          <label className="studio-insp-field">
+            <span>Practice tempo <b className="studio-mix-val">{Math.round((tempo ?? 1) * 100)}%{tempo && tempo !== 1 ? ' (pitch kept)' : ''}</b></span>
+            <input type="range" min={0.8} max={1.1} step={0.02} value={tempo ?? 1}
+              onChange={e => onMixChange({ tempo: Number(e.target.value) })} />
+          </label>
+          {(eq?.low || eq?.mid || eq?.high || (mixGain != null && mixGain !== 1) || (tempo != null && tempo !== 1)) && (
+            <button type="button" className="studio-bin-mini"
+              onClick={() => onMixChange({ eq: { low: 0, mid: 0, high: 0 }, mixGain: 1, tempo: 1 })}>
+              Reset mix
+            </button>
+          )}
         </>
       )}
 
