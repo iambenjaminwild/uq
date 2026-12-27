@@ -7718,6 +7718,17 @@ function registerStageSocketHandlers(socket: Socket) {
     io.emit('stage:control', { action, value: cmd.value, at: Date.now() });
   });
 
+  // UQ Stage: audience skip votes — a majority of non-singing joined players
+  // (min 2) forces the same stage:control skip the VIP button sends
+  socket.on('stage:skip-vote', ({ voterId }: { voterId?: string }) => {
+    const st = stageRoom.castSkipVote(String(voterId ?? ''));
+    const needed = stageRoom.skipVotesNeeded();
+    if (stageRoom.skipVotesCount() >= needed) {
+      io.emit('stage:control', { action: 'skip', value: 0, at: Date.now() });
+    }
+    void st;
+  });
+
   // UQ Stage: audience emoji reactions straight to the TV stage
   let lastStageReact = 0;
   socket.on('stage:react', ({ emoji, from, cheer }: { emoji?: string; from?: string; cheer?: string }) => {

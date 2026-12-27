@@ -387,6 +387,8 @@ export class StageRoom {
       // reporting it, so screens drop the card without another event
       intermission: this.state.intermission && this.state.intermission.endsAt > Date.now()
         ? { ...this.state.intermission } : null,
+      skipVotes: { ...(this.state.skipVotes ?? {}) },
+      skipVotesNeed: this.skipVotesNeeded(),
       effectiveMaxPlayers: this.getEffectiveMaxPlayers(),
     };
   }
@@ -413,6 +415,29 @@ export class StageRoom {
     this.state.lastSongTonight = !!on;
     this.emit();
     return this.snapshot();
+  }
+
+  /** Audience members not currently singing can vote to skip the song.
+      Returns the number of votes needed once the threshold is reached —
+      caller emits the actual skip (the room doesn't own the control bus). */
+  castSkipVote(voterId: string): StageState {
+    if (this.state.phase !== 'singing' || !this.state.playingSongId) return this.snapshot();
+    const id = String(voterId || '').trim();
+    if (!id || this.state.activeSingers.some(s => s.playerId === id)) return this.snapshot();
+    (this.state.skipVotes ??= {})[id] = true;
+    this.emit();
+    return this.snapshot();
+  }
+
+  /** Votes needed to skip: majority of joined players who aren't singing (min 2). */
+  skipVotesNeeded(): number {
+    const singingIds = new Set(this.state.activeSingers.map(s => s.playerId));
+    const eligible = this.state.players.filter(p => !singingIds.has(p.id)).length;
+    return Math.max(2, Math.ceil(eligible / 2));
+  }
+
+  skipVotesCount(): number {
+    return Object.keys(this.state.skipVotes ?? {}).length;
   }
 
   /** Close the TV stage so UQ hides the live Stage banner. The room is
@@ -881,6 +906,7 @@ export class StageRoom {
       this.state.countdownEndsAt = null;
       this.state.startedAt = null;
       this.state.paused = false;
+      this.state.skipVotes = {};
       if (phase === 'lobby' || phase === 'menu') {
         this.state.results = null;
       }
@@ -1570,6 +1596,7 @@ export class StageRoom {
     this.state.surpriseVotes = {};
     const finalSong = !!this.state.lastSongTonight;
     this.state.lastSongTonight = false; // consumed — re-flag for an encore
+    this.state.skipVotes = {}; // song over — pending skip votes die with it
     this.state.results = {
       ...results,
       practice,

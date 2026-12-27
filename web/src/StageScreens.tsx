@@ -2578,6 +2578,28 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
             );
           })()}
 
+          {/* Audience skip vote — majority of non-singing players (min 2) skips the song */}
+          {!amSinging && stage.phase === 'singing' && (() => {
+            const votes = Object.keys(stage.skipVotes ?? {}).length;
+            const need = stage.skipVotesNeed ?? 2;
+            const mine = !!(stage.skipVotes ?? {})[me.id];
+            return (
+              <div className="settings-card stage-twist-card">
+                <h4 className="settings-card-title">⏭️ Not feeling this one?</h4>
+                <button
+                  type="button"
+                  className={`stage-twist-btn${mine ? ' picked' : ''}`}
+                  disabled={mine}
+                  onClick={() => getSocket().emit('stage:skip-vote', { voterId: me.id })}
+                >
+                  <span>⏭️</span>
+                  <strong>{mine ? 'Vote counted!' : 'Vote to skip'}</strong>
+                  <small>{votes}/{need} needed</small>
+                </button>
+              </div>
+            );
+          })()}
+
           {/* Optional Live Audience Party Twists (Secret Sabotage) for non-singers */}
           {!amSinging && stage.phase === 'singing' && stage.settings.audienceTwistsEnabled && (() => {
             const cdLeft = Math.max(0, Math.ceil((twistCooldownUntil - Date.now()) / 1000));

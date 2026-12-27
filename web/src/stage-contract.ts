@@ -460,6 +460,10 @@ export interface StageState {
   intermission?: { endsAt: number } | null;
   /** VIP flagged the next sung song as the night's finale */
   lastSongTonight?: boolean;
+  /** Audience skip votes for the current song, keyed by voter id */
+  skipVotes?: Record<string, true>;
+  /** Votes required to force a skip (majority of non-singers, min 2) */
+  skipVotesNeed?: number;
 }
 export type UqLiveScene = 'intro' | 'podiums' | 'wheel' | 'pick-song' | 'challenge' | 'finale-vote' | 'finale-sing' | 'finale-reveal' | 'champion' | 'ended';
 export type UqLiveJackpotLevel = 'easy' | 'medium' | 'hard' | 'impossible';
