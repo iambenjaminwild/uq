@@ -51,7 +51,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [x] **Editing performance.** Viewport-capped note range, canvas layers (grid/notes/playhead). **Shipped v0.7.6** — binary-search window on sorted `flat` (draw loop, marquee, hit-test all bounded by visible range); playhead/marquee/mic-trail moved to an overlay canvas so 60fps playback no longer repaints the whole roll.
 - [x] **Non-colour confidence.** Low-confidence notes get a corner-notch marker in addition to the outline — readable without colour.
 - [x] **Keyboard discoverability.** `?` overlay + searchable command palette. **Shipped v0.7.5 / v0.7.9** — Ctrl+K, 42 commands, disabled-aware.
-- [ ] **Round-trip guarantees.** Import → edit → export UltraStar TXT fixture test asserting byte-level semantics (timings, golden flags, duet markers, BPM).
+- [x] **Round-trip guarantees.** `server/roundTrip.test.ts` — parse→serialize→parse preserves note signatures (type/start/dur/pitch/text), golden+freestyle flags, `~` continuations, duet parts, BPM/GAP; serialize is a fixed point; `mergeEditableUlt` keeps media/unknown headers while rewriting the chart.
 - [x] **Persistent save status.** "Saved · Ns ago" / "Unsaved changes" footer chip driven by last-edit vs last-save timestamps — clears on autosave.
 - [x] **Undo toasts for destructive actions.** Delete/erase/censor/import/resync show a toast with a working Undo button; autosave toasts removed (footer save chip covers it) so they can't clobber the prompt.
 - [x] **Undo history panel.** Clock icon by undo/redo (or Edit menu → Edit history…) lists every action since load — labels back-filled from the commit's notice; clicking an entry jumps back to just before it.
