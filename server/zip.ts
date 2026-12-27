@@ -79,7 +79,9 @@ export function zipBuild(files: ZipEntry[]): Buffer {
   return Buffer.concat([...locals, cd, eocd]);
 }
 
-export function unzipEntries(buf: Buffer): ZipEntry[] {
+export function unzipEntries(buf: Buffer, opts?: { maxEntryBytes?: number; maxTotalBytes?: number }): ZipEntry[] {
+  const maxEntry = opts?.maxEntryBytes ?? 256 * 1024 * 1024;
+  const maxTotal = opts?.maxTotalBytes ?? 512 * 1024 * 1024;
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65536); i--) {
     if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
@@ -88,21 +90,31 @@ export function unzipEntries(buf: Buffer): ZipEntry[] {
   const count = buf.readUInt16LE(eocd + 10);
   let off = buf.readUInt32LE(eocd + 16);
   const out: ZipEntry[] = [];
+  let total = 0;
   for (let i = 0; i < count; i++) {
     if (off + 46 > buf.length || buf.readUInt32LE(off) !== 0x02014b50) break;
     const method = buf.readUInt16LE(off + 10);
     const csize = buf.readUInt32LE(off + 20);
+    const usize = buf.readUInt32LE(off + 24);
     const nameLen = buf.readUInt16LE(off + 28);
     const extraLen = buf.readUInt16LE(off + 30);
     const commentLen = buf.readUInt16LE(off + 32);
     const localOff = buf.readUInt32LE(off + 42);
     const name = buf.toString('utf8', off + 46, off + 46 + nameLen);
+    // Decompressed-size guard before inflate — a crafted zip bomb could
+    // otherwise allocate its usize many times over the compressed bytes.
+    if (usize > maxEntry) throw new Error(`zip entry "${name}" exceeds the ${Math.round(maxEntry / 1048576)} MB decompressed limit`);
+    total += usize;
+    if (total > maxTotal) throw new Error(`archive exceeds the ${Math.round(maxTotal / 1048576)} MB decompressed limit`);
     if (localOff + 30 > buf.length || buf.readUInt32LE(localOff) !== 0x04034b50) break;
     const lNameLen = buf.readUInt16LE(localOff + 26);
     const lExtraLen = buf.readUInt16LE(localOff + 28);
     const dataOff = localOff + 30 + lNameLen + lExtraLen;
     const raw = buf.subarray(dataOff, Math.min(dataOff + csize, buf.length));
-    const data = method === 8 ? zlib.inflateRawSync(raw) : Buffer.from(raw);
+    // usize in the directory can lie — cap the actual inflate too.
+    const data = method === 8
+      ? zlib.inflateRawSync(raw, { maxOutputLength: maxEntry })
+      : Buffer.from(raw);
     out.push({ name, data });
     off += 46 + nameLen + extraLen + commentLen;
   }

@@ -32,6 +32,7 @@ import { decodeUlt } from './encoding.js';
 import { chartQuality } from './chartQuality.js';
 import { initLoudness, cachedLoudness, measureLoudness, storeLoudness } from './loudness.js';
 import { zipBuild, unzipEntries, type ZipEntry } from './zip.js';
+import { sniffBytes } from './sniff.js';
 import { StageRoom, normArtist, type StageResultEntry } from './stage.js';
 import type { StageTournament } from './stage/types.js';
 import { SongHealth } from './health.js';
@@ -1614,9 +1615,14 @@ app.post('/api/library/:id/audio/upload', requirePin, express.raw({ type: '*/*',
   if (!Buffer.isBuffer(buf) || buf.length < 1024) {
     return res.status(400).json({ error: 'Uploaded audio file is empty or too small' });
   }
+  const sniffed = sniffBytes(buf);
+  if (sniffed.kind !== 'audio' && sniffed.kind !== 'unknown') {
+    return res.status(415).json({ error: `Uploaded bytes look like ${sniffed.mime}, not audio` });
+  }
   const origName = path.basename(String(req.query.name ?? 'audio.mp3'));
   const extRaw = path.extname(origName).toLowerCase();
-  const ext = AUDIO_EXTS.has(extRaw) ? extRaw : '.mp3';
+  const ext = sniffed.ext && AUDIO_EXTS.has(sniffed.ext) ? sniffed.ext
+    : AUDIO_EXTS.has(extRaw) ? extRaw : '.mp3';
   const baseName = fileSafe(path.basename(origName, extRaw)) || fileSafe(`${s.artist} - ${s.title}`) || 'audio';
   const file = `${baseName}${ext}`;
   const dest = path.join(path.dirname(ultPath), file);
@@ -1681,6 +1687,10 @@ app.post('/api/library/:id/files', requirePin, express.raw({ type: '*/*', limit:
   if (!s || !ultPath) return res.status(404).json({ error: 'song not found' });
   const buf = req.body as Buffer;
   if (!Buffer.isBuffer(buf) || !buf.length) return res.status(400).json({ error: 'empty upload' });
+  const sniffed = sniffBytes(buf);
+  if (sniffed.kind === 'markup') {
+    return res.status(415).json({ error: `${sniffed.mime} uploads are not allowed — markup can run scripts when served back` });
+  }
   let name = path.basename(String(req.query.name ?? 'asset.bin')).replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim();
   if (!name || name.startsWith('.')) return res.status(400).json({ error: 'bad file name' });
   const dir = path.dirname(ultPath);
@@ -2138,6 +2148,10 @@ app.post('/api/library/:id/video/upload', requirePin, express.raw({ type: '*/*',
   const buf = req.body as Buffer;
   if (!Buffer.isBuffer(buf) || buf.length < 4096) {
     return res.status(400).json({ error: 'Uploaded video file is empty or too small' });
+  }
+  const sniffed = sniffBytes(buf);
+  if (sniffed.kind !== 'video' && sniffed.kind !== 'unknown') {
+    return res.status(415).json({ error: `Uploaded bytes look like ${sniffed.mime}, not video` });
   }
   const origName = path.basename(String(req.query.name ?? 'video.mp4'));
   const extRaw = path.extname(origName).toLowerCase();
@@ -4447,7 +4461,11 @@ app.post('/api/studio/projects/import', requirePin, express.raw({ type: '*/*', l
     if (!body.length) return fail(400, 'empty upload', undefined, 'nothing reached the server — try the export again');
     let entries;
     try { entries = unzipEntries(body); }
-    catch { return fail(400, 'unreadable archive', undefined, 'not a valid zip — export a fresh .uqsp from Studio'); }
+    catch (e) {
+      const msg = (e as Error).message;
+      if (msg.includes('decompressed limit')) return fail(413, msg, undefined, 'archive is too large when unpacked — export without bundled media');
+      return fail(400, 'unreadable archive', undefined, 'not a valid zip — export a fresh .uqsp from Studio');
+    }
     const projEntry = entries.find(e => e.name === 'project.json');
     if (!projEntry) return fail(400, 'not a .uqsp bundle', 'project.json', 'export the project from Studio — this zip has no project record');
     let proj: StudioProject;

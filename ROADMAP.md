@@ -159,6 +159,6 @@ editor users, not a bespoke toy.
 - [ ] **Streamer mode.** Transparent OBS browser source: now-playing, pitch line, score + chat-command queueing.
 - [ ] **Desktop packaging.** Signed build with local network discovery.
 - [x] **Fuzz the parsers.** Property-based parse→serialise→parse stability for UltraStar TXT + all chart transforms. **Shipped** — `server/fuzz.test.ts`: seeded-LCG 300-case note-level round-trips on both server `parseUltToStructured` and client `parseUltClient` pairs, fixed-point serialize check, plus 100 cases of random move/resize/split/rescale sequences verified against the int-quantized write contract. Documented contracts: BPM ≤300 & >60 only (the #BPM≤240 ×4 ambiguity is inherent to the format), GAP ≥0, empty phrases dropped.
-- [ ] **Upload hardening.** MIME sniffed from bytes, decompressed-size cap, reject SVG covers.
+- [x] **Upload hardening.** MIME sniffed from bytes, decompressed-size cap, reject SVG covers. **Shipped** — `server/sniff.ts` magic-byte sniffer (audio/video/image/markup/archive kinds); audio+video uploads 415 on mismatched kinds and prefer the sniffed extension; generic file uploads reject SVG/HTML markup (cover XSS vector); `unzipEntries` enforces 256 MB/entry + 512 MB/total decompressed caps both declared (`usize`) and actual (`maxOutputLength`).
 - [ ] **Studio access control.** Auth + CSRF + roles if Studio is ever reachable beyond localhost.
 - [ ] **Perf budgets in CI.** Bundle per route, video bytes, Lighthouse floor on TV + phone.
