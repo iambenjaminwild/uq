@@ -410,8 +410,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   // ---- media: dropped files + linked-song audio/video --------------------
   const videoSrc = dropMedia?.kind === 'video' ? dropMedia.url
     : (song?.hasVideo && effSongId ? mediaUrl(effSongId, 'video') : undefined);
+  const keyShift = cfg.keyShift ?? 0;
   const audioSrc = dropMedia?.kind === 'audio' ? dropMedia.url
-    : (song?.hasAudio && effSongId ? mediaUrl(effSongId, 'audio') : undefined);
+    : (song?.hasAudio && effSongId
+      ? (keyShift !== 0 ? `/media/audio/${encodeURIComponent(effSongId)}/shifted?semitones=${keyShift}` : mediaUrl(effSongId, 'audio'))
+      : undefined);
 
   const loadMediaFile = (file: File) => {
     const kind = file.type.startsWith('video/') || /\.(mp4|webm|mkv|mov|avi|mpg|mpeg)$/i.test(file.name) ? 'video' : 'audio';
@@ -433,21 +436,25 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const src = cfg.audioSource ?? 'auto';
     const a = audioRef.current, v = videoRef.current;
     const hasV = !!videoSrc && !!v, hasA = !!audioSrc && !!a;
+    // Key-shifted audio must drive — the video's own track can't be transposed.
+    if (keyShift !== 0 && hasA) return a;
     if (src === 'audio' && hasA) return a;
     if (src === 'video' && hasV) return v;
     return (hasV ? v : null) || a;
-  }, [cfg.audioSource, videoSrc, audioSrc]);
+  }, [cfg.audioSource, videoSrc, audioSrc, keyShift]);
   // The element actually driving playback right now — differs from mediaEl()'s
   // preference when a source was swapped mid-play, so transport + rAF read this.
   const activeEl = useCallback((): HTMLMediaElement | null => {
     const a = audioRef.current, v = videoRef.current;
     const aOn = !!(a && !a.paused), vOn = !!(v && !v.paused);
-    if (aOn && vOn) return (cfg.audioSource ?? 'auto') === 'video' ? v : a;
-    if (vOn) return v;
+    if (aOn && vOn) return (cfg.audioSource ?? 'auto') === 'video' && keyShift === 0 ? v : a;
+    if (vOn) return keyShift !== 0 && a && audioSrc ? a : v;
     if (aOn) return a;
     return mediaEl();
-  }, [mediaEl, cfg.audioSource]);
+  }, [mediaEl, cfg.audioSource, keyShift, audioSrc]);
   const activeElRef = useRef(activeEl); activeElRef.current = activeEl;
+  const keyShiftRef = useRef(keyShift); keyShiftRef.current = keyShift;
+  const playTRef = useRef(playT); playTRef.current = playT;
   // playing = any media element currently playing — a muted follower video
   // pausing must not flip state while the audio driver is still going.
   const syncPlaying = useCallback(() => {
@@ -508,13 +515,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   useEffect(() => {
     const v = videoRef.current;
     if (!v || !videoSrc) return;
-    const audioDrives = cfg.audioSource === 'audio' && !!audioSrc;
+    const audioDrives = (cfg.audioSource === 'audio' || keyShift !== 0) && !!audioSrc;
     v.muted = audioDrives;
     if (!audioDrives) return;
     if (playing && v.paused) void v.play().catch(() => {});
     if (!playing && !v.paused) v.pause();
     if (Math.abs(v.currentTime - playT) > 0.4) v.currentTime = playT;
-  }, [playT, playing, cfg.audioSource, audioSrc, videoSrc]);
+  }, [playT, playing, cfg.audioSource, audioSrc, videoSrc, keyShift]);
 
   const seek = (sec: number) => {
     const t = Math.max(0, sec);
@@ -595,13 +602,16 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         const a = activeElRef.current();
         if (r.midi != null && a) {
           const t = a.currentTime;
+          // Key-shifted playback: the singer sings `keyShift` above the chart,
+          // so pull the detected note back down to overlay the unshifted roll.
+          const sung = r.midi - 48 - keyShiftRef.current;
           const target = notesAtBeat(phrasesRef.current, secToBeat(t, bpmRef.current, gapRef.current))
             .map(rr => phrasesRef.current[rr.phrase].notes[rr.note].pitch)
-            .sort((x, y) => Math.abs(x - (r.midi! - 48)) - Math.abs(y - (r.midi! - 48)))[0];
-          const hit = target != null && Math.abs(r.midi - 48 - target) <= 1;
-          micTrailRef.current.push({ t, midi: r.midi - 48, hit });
+            .sort((x, y) => Math.abs(x - sung) - Math.abs(y - sung))[0];
+          const hit = target != null && Math.abs(sung - target) <= 1;
+          micTrailRef.current.push({ t, midi: sung, hit });
           if (micTrailRef.current.length > 400) micTrailRef.current.shift();
-          setMicNow({ midi: r.midi - 48, hit });
+          setMicNow({ midi: sung, hit });
           if (target != null) { acc.total++; if (hit) acc.hit++; setMicAcc({ ...acc }); }
         }
         raf = requestAnimationFrame(loop);
@@ -1836,7 +1846,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const audioBufRef = useRef<AudioBuffer | null>(null);
   const fitPitchSel = useCallback(async () => {
     if (!selRefs.length) return;
-    const url = audioSrc || videoSrc;
+    // Analyse the ORIGINAL audio — under key shift `audioSrc` is the transposed
+    // render, which would write shifted pitches into the chart.
+    const url = (keyShift !== 0 && effSongId && song?.hasAudio ? mediaUrl(effSongId, 'audio') : audioSrc) || videoSrc;
     if (!url) { setNotice('No audio to analyse — link an audio or video file first.'); return; }
     setSmartBusy('Detecting pitch…');
     try {
@@ -2489,7 +2501,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         onPlay={syncPlaying}
         onPause={syncPlaying}
         onEnded={syncPlaying}
-        onLoadedMetadata={() => setFrame(f => f + 1)}
+        onLoadedMetadata={e => {
+          const el = e.currentTarget;
+          // A key-shift swap remounts the element at t=0 — restore position
+          // (and playback) so a mid-song key change doesn't lose your place.
+          if (Math.abs(el.currentTime - playTRef.current) > 0.3) el.currentTime = playTRef.current;
+          if (playing) void el.play().catch(() => {});
+          setFrame(f => f + 1);
+        }}
       />
       <header className="studio-head">
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Back">
@@ -3237,7 +3256,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               }}
               nudgeSel={nudgeSel} shiftSel={shiftSel} doQuantize={doQuantize}
               doMerge={doMerge} doSplit={doSplit} doDelete={doDelete}
-              eq={cfg.eq} mixGain={cfg.mixGain} tempo={cfg.tempo}
+              eq={cfg.eq} mixGain={cfg.mixGain} tempo={cfg.tempo} keyShift={keyShift}
               onMixChange={patch => setCfgP(patch)}
               onFitPitch={() => void fitPitchSel()}
               onClose={() => setCfgP({ insp: false })} />
@@ -4514,7 +4533,7 @@ function StudioBin({ width, song, bpm, noteCount, dur, videoSrc, videoGapS, drop
 /** Right-side inspector — properties of the selected note(s), or a chart
  *  summary when nothing is selected. Field edits commit straight to the chart. */
 function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, gapMs, dur, keyInfo, lowConf,
-  hasAudio, hasVideo, eq, mixGain, tempo, onMixChange, onFitPitch,
+  hasAudio, hasVideo, eq, mixGain, tempo, keyShift, onMixChange, onFitPitch,
   onPatch, onPatchPhrase, nudgeSel, shiftSel, doQuantize, doMerge, doSplit, doDelete, onClose }: {
   width: number;
   /** docked-bottom mode — panel spans the work row, sized by height */
@@ -4528,8 +4547,8 @@ function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, ga
   nudgeSel: (ms: number) => void; shiftSel: (semis: number) => void;
   doQuantize: () => void; doMerge: () => void; doSplit: () => void; doDelete: () => void;
   eq?: { low: number; mid: number; high: number };
-  mixGain?: number; tempo?: number;
-  onMixChange: (patch: { eq?: { low: number; mid: number; high: number }; mixGain?: number; tempo?: number }) => void;
+  mixGain?: number; tempo?: number; keyShift?: number;
+  onMixChange: (patch: { eq?: { low: number; mid: number; high: number }; mixGain?: number; tempo?: number; keyShift?: number }) => void;
   onFitPitch: () => void;
   onClose: () => void;
 }) {
@@ -4652,9 +4671,20 @@ function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, ga
             <input type="range" min={0.8} max={1.1} step={0.02} value={tempo ?? 1}
               onChange={e => onMixChange({ tempo: Number(e.target.value) })} />
           </label>
-          {(eq?.low || eq?.mid || eq?.high || (mixGain != null && mixGain !== 1) || (tempo != null && tempo !== 1)) && (
+          <label className="studio-insp-field">
+            <span>Key shift <b className="studio-mix-val">{(keyShift ?? 0) > 0 ? '+' : ''}{keyShift ?? 0} st{(keyShift ?? 0) !== 0 ? ` (C → ${midiToNoteName(60 + (keyShift ?? 0))})` : ''}</b></span>
+            <input type="range" min={-6} max={6} step={1} value={keyShift ?? 0}
+              onChange={e => onMixChange({ keyShift: Number(e.target.value) })} />
+          </label>
+          {(keyShift ?? 0) !== 0 && (
+            <div className="muted small">
+              Plays a transposed render (tempo kept); the sing track adjusts so pitches still match the chart.
+              {!hasAudio ? ' Needs a linked audio file.' : ''}
+            </div>
+          )}
+          {(eq?.low || eq?.mid || eq?.high || (mixGain != null && mixGain !== 1) || (tempo != null && tempo !== 1) || (keyShift ?? 0) !== 0) && (
             <button type="button" className="studio-bin-mini"
-              onClick={() => onMixChange({ eq: { low: 0, mid: 0, high: 0 }, mixGain: 1, tempo: 1 })}>
+              onClick={() => onMixChange({ eq: { low: 0, mid: 0, high: 0 }, mixGain: 1, tempo: 1, keyShift: 0 })}>
               Reset mix
             </button>
           )}

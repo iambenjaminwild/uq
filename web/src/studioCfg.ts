@@ -60,6 +60,8 @@ export interface StudioCfg {
   mixGain?: number;
   /** playback tempo multiplier 0.8–1.1 (pitch preserved) */
   tempo?: number;
+  /** key shift in semitones −6…+6 — server-transposed audio for sing-along */
+  keyShift?: number;
   /** Web MIDI input — external keyboards drive the keys dock / step entry */
   midi?: boolean;
 }
@@ -102,6 +104,7 @@ export function loadStudioCfg(): StudioCfg {
         : undefined,
       mixGain: Number.isFinite(raw.mixGain) ? Math.max(0, Math.min(1.5, Number(raw.mixGain))) : undefined,
       tempo: Number.isFinite(raw.tempo) ? Math.max(0.8, Math.min(1.1, Number(raw.tempo))) : undefined,
+      keyShift: Number.isInteger(raw.keyShift) && raw.keyShift !== 0 && Math.abs(Number(raw.keyShift)) <= 6 ? Number(raw.keyShift) : undefined,
     };
   } catch {
     return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true, rowH: 0, keys: false, keymap: 'uq', toolrail: true, fold: false, scale: false, density: 'comfortable', previewFloat: false };
