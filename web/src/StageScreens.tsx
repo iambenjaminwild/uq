@@ -1514,6 +1514,23 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                     )}
                     {tooSmall && <span className="stage-hl-warn">needs 12+ songs</span>}
                   </div>
+                  <div className="stage-hl-col">
+                    <span className="muted small">Teams</span>
+                    {isVip ? (
+                      <div className="stage-hl-modes">
+                        {([['solo', 'Everyone solo'], ['pairs', 'Pairs'], ['teams', 'Pick sides']] as const).map(([m, label]) => (
+                          <button
+                            key={m}
+                            type="button"
+                            className={`stage-chip${teamMode === m ? ' active' : ''}`}
+                            onClick={() => void api.stageSettings({ modeOptions: { hitlist: { teamMode: m } } })}
+                          >{label}</button>
+                        ))}
+                      </div>
+                    ) : (
+                      <strong>{teamMode === 'solo' ? 'Everyone solo' : teamMode === 'pairs' ? 'Pairs' : 'Pick sides'}</strong>
+                    )}
+                  </div>
                   {teamMode === 'teams' && (
                     <div className="stage-hl-teams">
                       {HITLIST_TEAMS.map(t => {

@@ -156,6 +156,11 @@ function ModeClipart({ id }: { id: StageMode }) {
   );
 }
 
+function fmtClock(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
 function roundLabel(roundIdx: number, totalRounds: number): string {
   const fromEnd = totalRounds - 1 - roundIdx;
   if (fromEnd === 0) return '🏆 Grand Final';
@@ -3979,7 +3984,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   </button>
                   <div className={`stage-trivia-timer${secsLeft <= 4 ? ' urgent' : ''}`}>
                     <span>TIME LEFT</span>
-                    <strong>00:{String(secsLeft).padStart(2, '0')}</strong>
+                    <strong>{fmtClock(msLeft)}</strong>
                     <i
                       className="stage-trivia-timer-ring"
                       style={{ background: `conic-gradient(#ed29b5 ${(msLeft / totalMs) * 360}deg, rgba(38,10,61,.12) 0)` }}
@@ -4116,10 +4121,14 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                         return (
                           <div key={t.id} className="stage-hl-ans" style={{ '--tcol': t.color } as React.CSSProperties}>
                             <strong>{t.name}</strong>
-                            <span>
+                            <span className="stage-hl-ans-guess">
                               {a?.skipped ? '⏭ skipped'
                                 : !a ? '—'
-                                : <>{a.song ? '🎵' : ''}{a.artist ? ' 🎤' : ''} +{a.points.toLocaleString()}</>}
+                                : <>
+                                    <span className={a.song ? 'ok' : 'no'}>{a.song ? '✓' : '✗'} {a.songGuess || '—'}</span>
+                                    <span className={a.artist ? 'ok' : 'no'}>{a.artist ? '✓' : '✗'} {a.artistGuess || '—'}</span>
+                                    <b>+{a.points.toLocaleString()}</b>
+                                  </>}
                             </span>
                           </div>
                         );
@@ -4151,6 +4160,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                         <i className="bi bi-music-note-beamed" /> {r.kind === 'five' ? 'That was 5 seconds… GO!' : 'GO! GO! GO!'}
                       </div>
                     )}
+                    <div className="stage-hl-progress" aria-hidden="true">
+                      <i style={{ width: `${Math.max(0, Math.min(100, (1 - msLeft / Math.max(1, (r.endsAt ?? 0) - r.startedAt)) * 100))}%` }} />
+                    </div>
                   </div>
                 )}
               </div>
@@ -4158,18 +4170,28 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
             {/* team scores strip */}
             <div className="stage-hl-scores">
-              {sorted.map((t, i) => (
+              {sorted.map((t, i) => {
+                const members = t.playerIds
+                  .map(id => stage.players.find(p => p.id === id)?.name)
+                  .filter(Boolean)
+                  .join(' · ');
+                const locked = (r.lockouts[t.id] ?? 0) > nowMs;
+                return (
                 <div
                   key={t.id}
-                  className={`stage-hl-score${r.buzzWinner === t.id ? ' live' : ''}`}
+                  className={`stage-hl-score${r.buzzWinner === t.id ? ' live' : ''}${locked ? ' locked' : ''}`}
                   style={{ '--tcol': t.color } as React.CSSProperties}
                 >
                   <span className="stage-hl-score-rank">#{i + 1}</span>
-                  <strong>{t.name}</strong>
+                  <span className="stage-hl-score-main">
+                    <strong>{t.name}{locked ? ' 🔒' : ''}</strong>
+                    {members && <em>{members}</em>}
+                  </span>
                   <span className="stage-hl-score-pts">{t.score.toLocaleString()}</span>
                   {r.kind === 'chart' && t.skips > 0 && <span className="stage-hl-skip-pill">⏭ skip left</span>}
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             <footer className="stage-trivia-foot">
@@ -4182,7 +4204,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   </button>
                   <div className={`stage-trivia-timer${msLeft <= 4000 ? ' urgent' : ''}`}>
                     <span>{r.buzzWinner ? 'ANSWER IN' : 'TIME LEFT'}</span>
-                    <strong>00:{String(Math.ceil(msLeft / 1000)).padStart(2, '0')}</strong>
+                    <strong>{fmtClock(msLeft)}</strong>
                   </div>
                 </>
               ) : (
