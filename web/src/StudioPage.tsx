@@ -3,13 +3,14 @@ import { api, mediaUrl } from './api';
 import type { ChartNote, ChartPart, ChartPhrase, EditableSongChart, LyricFinding, Song, VideoCandidate } from './api';
 import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbFor, censorWindowsSec, inCensorWindow } from './chartUtils';
 import { bumpMetric, markPublish } from './studioMetrics';
+import type { StudioMarker } from './api';
 import { startMicCapture, type MicCaptureHandle } from './stagePitch';
 import {
   SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, draftKey, draftKeyProject, flatNotes,
   insertNote, duplicateNotes, paintPitches, newNoteId,
   mergeSelected, moveNotes, normalizeBpmPlan, notesAtBeat, nudgeMs,
   quantizeToKey, redistributeLineText, refKey, rescaleBeats, resizeNote,
-  secToBeat, snapBeat, splitNoteAt, repeatLastBar, type FlatNote, type NoteRef,
+  secToBeat, snapBeat, splitNoteAt, repeatLastBar, BAR_UNITS, type FlatNote, type NoteRef,
   type SnapUnits, type StudioDraft,
 } from './studioLogic';
 import { autoFixPhrases, autoFixSummary, countExplicit, censorPhrases } from './chartUtils';
@@ -21,6 +22,8 @@ import './studio.css';
 
 const WAV_H = 86;
 const RULER_H = 26;
+const MARKER_H = 20;
+const MARKER_COLORS = ['#4d8dff', '#32d78c', '#ffb020', '#ff5d6d', '#b06bff', '#22c3d6'];
 const GUTTER_W = 72;
 /** Computer-key → semitone map for step record (two-row piano layout). */
 const STEP_KEYMAP: Record<string, number> = {
@@ -163,6 +166,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [nowTick, setNowTick] = useState(Date.now());
   const [draftOffer, setDraftOffer] = useState<StudioDraft | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
+  const [markers, setMarkers] = useState<StudioMarker[]>([]);
+  const markerDragRef = useRef<{ id: string; mode: 'l' | 'r' | 'move'; startBeat: number; orig: StudioMarker; moved: boolean } | null>(null);
+  const [markerEdit, setMarkerEdit] = useState<{ id: string; x: number; y: number } | null>(null);
   const [snap, setSnap] = useState<SnapUnits>(1);
   const [past, setPast] = useState<Snapshot[]>([]);
   const [future, setFuture] = useState<Snapshot[]>([]);
@@ -279,6 +285,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             phrases: p.phrases, rawTxt: '',
           });
           setPhrases(p.phrases);
+          setMarkers(p.markers ?? []); markersLoadedRef.current = true;
           setBpm(p.bpm || 120);
           setGapMs(p.gapMs ?? 0);
           setSel(new Set()); setPast([]); setFuture([]); setDirty(false);
@@ -373,6 +380,17 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     }, 1200);
     return () => window.clearTimeout(t);
   }, [phrases, bpm, gapMs, dirty, chart, songId, project, past, future, cfg.autosave]);
+
+  // Section markers persist to the project record (not part of the chart
+  // undo tree — they're timeline metadata, like loop points).
+  const markersLoadedRef = useRef(false);
+  useEffect(() => {
+    if (!project || !markersLoadedRef.current) return;
+    const t = window.setTimeout(() => {
+      void api.saveStudioProject(project.id, { markers }).catch(() => {});
+    }, 600);
+    return () => window.clearTimeout(t);
+  }, [markers, project]);
 
   // refresh the "Saved …s ago" label
   useEffect(() => {
@@ -736,6 +754,19 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     setNotice(`Repeated last bar — ${out.ids.length} note${out.ids.length === 1 ? '' : 's'}`);
   }, [phrases, playT, bpm, gapMs, commit]);
 
+  const addMarker = useCallback(() => {
+    const at = Math.max(0, Math.floor(secToBeat(playT, bpm, gapMs) / BAR_UNITS) * BAR_UNITS);
+    const labels = ['Verse', 'Chorus', 'Bridge', 'Intro', 'Outro', 'Hook'];
+    const used = new Set(markers.map(m => m.label));
+    const label = labels.find(l => !used.has(l)) ?? `Section ${markers.length + 1}`;
+    setMarkers(ms => [...ms, {
+      id: `m-${Date.now().toString(36)}`,
+      label, startBeat: at, endBeat: at + BAR_UNITS,
+      color: MARKER_COLORS[ms.length % MARKER_COLORS.length],
+    }].sort((a, b) => a.startBeat - b.startBeat));
+    setNotice(`Marker “${label}” at ${fmtSec(beatToSec(at, bpm, gapMs))} — drag edges to resize, double-click to edit`);
+  }, [markers, playT, bpm, gapMs]);
+
   const doQuantize = useCallback(() => {
     if (!keyInfo || !selRefs.length) return;
     commit(quantizeToKey(phrases, selRefs, keyInfo));
@@ -1086,7 +1117,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
   // Waveform strip shrinks on short canvases so the roll keeps usable height.
   const wavH = () => Math.min(WAV_H, Math.max(34, Math.round(sizeRef.current.h * 0.24)));
-  const rollH = () => Math.max(48, sizeRef.current.h - wavH() - RULER_H);
+  const markerH = () => (markers.length ? MARKER_H : 0);
+  const rollTop = () => wavH() + RULER_H + markerH();
+  const rollH = () => Math.max(48, sizeRef.current.h - rollTop());
   const xOf = (sec: number) => GUTTER_W + (sec - scrollS) * pxSec;
   const secAtX = (x: number) => scrollS + (x - GUTTER_W) / pxSec;
   // Row for pitch p spans [wavH+RULER+(i-1)*rowH, ...+i*rowH] where i is its
@@ -1100,16 +1133,16 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         i = 0;
         for (const q of rowsTD) { if (q <= pitch) break; i++; }
       }
-      return wavH() + RULER_H + i * rowH();
+      return rollTop() + i * rowH();
     }
-    return wavH() + RULER_H + ((pitchBounds.hi - pitch) / (pitchBounds.hi - pitchBounds.lo + 1)) * rollH();
+    return rollTop() + ((pitchBounds.hi - pitch) / (pitchBounds.hi - pitchBounds.lo + 1)) * rollH();
   };
   const pitchAtY = (y: number) => {
     if (cfg.fold) {
-      const i = Math.min(rowsTD.length - 1, Math.max(0, Math.floor(((y - wavH() - RULER_H) / rollH()) * rowsTD.length)));
+      const i = Math.min(rowsTD.length - 1, Math.max(0, Math.floor(((y - rollTop()) / rollH()) * rowsTD.length)));
       return rowsTD[i];
     }
-    return pitchBounds.hi - ((y - wavH() - RULER_H) / rollH()) * (pitchBounds.hi - pitchBounds.lo + 1);
+    return pitchBounds.hi - ((y - rollTop()) / rollH()) * (pitchBounds.hi - pitchBounds.lo + 1);
   };
 
   const noteRect = (n: FlatNote) => {
@@ -1225,9 +1258,38 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     }
     ctx.restore();
 
+    // section markers lane — labelled regions between ruler and roll
+    if (markerH()) {
+      const my = wavH() + RULER_H;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(GUTTER_W, my, w - GUTTER_W, markerH()); ctx.clip();
+      ctx.fillStyle = pal.rulerBg;
+      ctx.fillRect(GUTTER_W, my, w - GUTTER_W, markerH());
+      ctx.font = '10px system-ui';
+      for (const m of markers) {
+        const xa = Math.max(GUTTER_W, xOf(beatToSec(m.startBeat, bpm, gapMs)));
+        const xb = Math.min(w, xOf(beatToSec(m.endBeat, bpm, gapMs)));
+        if (xb <= GUTTER_W || xa >= w) continue;
+        ctx.fillStyle = m.color + '44';
+        ctx.fillRect(xa, my + 2, xb - xa, markerH() - 4);
+        ctx.fillStyle = m.color;
+        ctx.fillRect(xa, my + 2, 2, markerH() - 4);
+        ctx.fillRect(xb - 2, my + 2, 2, markerH() - 4);
+        if (xb - xa > 26) {
+          ctx.save();
+          ctx.beginPath(); ctx.rect(xa + 4, my, xb - xa - 8, markerH()); ctx.clip();
+          ctx.fillText(m.label, xa + 6, my + markerH() - 7);
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+      ctx.fillStyle = pal.tick;
+      ctx.fillRect(GUTTER_W, my + markerH() - 1, w - GUTTER_W, 1);
+    }
+
     // roll rows
     ctx.save();
-    ctx.beginPath(); ctx.rect(GUTTER_W, wavH() + RULER_H, w - GUTTER_W, rollH()); ctx.clip();
+    ctx.beginPath(); ctx.rect(GUTTER_W, rollTop(), w - GUTTER_W, rollH()); ctx.clip();
     const scaleOn = cfg.scale && keyInfo;
     for (let ri = 0; ri < rowsTD.length; ri++) {
       const p = rowsTD[ri];
@@ -1235,7 +1297,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const pc = ((midi % 12) + 12) % 12;
       const isBlack = [1, 3, 6, 8, 10].includes(pc);
       const isC = pc === 0;
-      const y = wavH() + RULER_H + (ri - 1) * rowH();
+      const y = rollTop() + (ri - 1) * rowH();
       ctx.fillStyle = isC ? pal.laneC : isBlack ? pal.laneBlack : pal.laneWhite;
       ctx.fillRect(GUTTER_W, y, w - GUTTER_W, rowH());
       if (scaleOn && !keyInfo!.scale.has(pc)) {
@@ -1250,7 +1312,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const x = xOf(beatToSec(u, bpm, gapMs));
       if (x < GUTTER_W - 2) continue;
       ctx.strokeStyle = u % barU === 0 ? pal.gridBar : pal.gridBeat;
-      ctx.beginPath(); ctx.moveTo(x, wavH() + RULER_H); ctx.lineTo(x, h); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x, rollTop()); ctx.lineTo(x, h); ctx.stroke();
     }
     // phrase separators
     ctx.strokeStyle = pal.phraseSep;
@@ -1261,7 +1323,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const next = phrases[pi + 1];
       const b = next?.notes.length ? (last.start + last.duration + next.notes[0].start) / 2 : last.start + last.duration;
       const x = xOf(beatToSec(b, bpm, gapMs));
-      ctx.beginPath(); ctx.moveTo(x, wavH() + RULER_H); ctx.lineTo(x, h); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x, rollTop()); ctx.lineTo(x, h); ctx.stroke();
     });
     ctx.setLineDash([]);
 
@@ -1314,13 +1376,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     // key gutter — piano keys: each semitone row is a key slice, white rows
     // span the full gutter, black rows are narrower; C rows carry the label
     ctx.fillStyle = pal.gutterBg;
-    ctx.fillRect(0, wavH() + RULER_H, GUTTER_W, rollH());
+    ctx.fillRect(0, rollTop(), GUTTER_W, rollH());
     const BLACK_PC = new Set([1, 3, 6, 8, 10]);
     {
-      const rt = wavH() + RULER_H, rh = rowH();
+      const rt = rollTop(), rh = rowH();
       for (let ri = 0; ri < rowsTD.length; ri++) {
         const p = rowsTD[ri];
-        const y0 = wavH() + RULER_H + (ri - 1) * rh;
+        const y0 = rollTop() + (ri - 1) * rh;
         if (y0 + rh < rt || y0 > rt + rollH()) continue;
         const midi = p + 48;
         const pc = ((midi % 12) + 12) % 12;
@@ -1346,7 +1408,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       }
     }
     ctx.strokeStyle = pal.gutterLn;
-    ctx.beginPath(); ctx.moveTo(GUTTER_W - 0.5, wavH() + RULER_H); ctx.lineTo(GUTTER_W - 0.5, h); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(GUTTER_W - 0.5, rollTop()); ctx.lineTo(GUTTER_W - 0.5, h); ctx.stroke();
     ctx.fillStyle = pal.gutterBg;
     ctx.fillRect(0, wavH(), GUTTER_W, RULER_H);
     ctx.fillStyle = pal.secLabel;
@@ -1382,7 +1444,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#5b8cff';
 
     ctx.save();
-    ctx.beginPath(); ctx.rect(GUTTER_W, wavH() + RULER_H, w - GUTTER_W, rollH()); ctx.clip();
+    ctx.beginPath(); ctx.rect(GUTTER_W, rollTop(), w - GUTTER_W, rollH()); ctx.clip();
 
     // marquee
     const mq = marqueeRef.current;
@@ -1427,7 +1489,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         const x = xOf(beatToSec(sb, bpm, gapMs));
         ctx.strokeStyle = accent;
         ctx.setLineDash([3, 3]);
-        ctx.beginPath(); ctx.moveTo(x, wavH() + RULER_H); ctx.lineTo(x, wavH() + RULER_H + rollH()); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x, rollTop()); ctx.lineTo(x, rollTop() + rollH()); ctx.stroke();
         ctx.setLineDash([]);
       }
     }
@@ -1456,7 +1518,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
       ctx.fillStyle = pal.playhead;
       ctx.beginPath();
-      ctx.moveTo(px - 5, wavH() + RULER_H); ctx.lineTo(px + 5, wavH() + RULER_H); ctx.lineTo(px, wavH() + RULER_H + 7);
+      ctx.moveTo(px - 5, rollTop()); ctx.lineTo(px + 5, rollTop()); ctx.lineTo(px, rollTop() + 7);
       ctx.closePath(); ctx.fill();
     }
   });
@@ -1530,9 +1592,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const rect = cv.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
+    if (markerH() && y >= wavH() + RULER_H && y < rollTop() && x >= GUTTER_W) {
+      const beat = secToBeat(secAtX(x), bpm, gapMs);
+      const m = markers.find(mk => beat >= mk.startBeat - 0.5 && beat <= mk.endBeat + 0.5);
+      if (m) setMarkerEdit({ id: m.id, x: e.clientX, y: e.clientY });
+      return;
+    }
     const hit = hitNote(x, y);
     if (hit) { editNoteText(hit.n); return; }
-    if (tool !== 'smart' || y < wavH() + RULER_H || x < GUTTER_W) return;
+    if (tool !== 'smart' || y < rollTop() || x < GUTTER_W) return;
     const beat = Math.max(0, snap ? snapBeat(secToBeat(secAtX(x), bpm, gapMs), snap) : secToBeat(secAtX(x), bpm, gapMs));
     const ins = insertNote(phrases, {
       start: beat, duration: snap || 1, pitch: Math.round(pitchAtY(y)),
@@ -1628,8 +1696,20 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       return;
     }
 
+    // section-marker lane — edges resize, body drags, click seeks
+    if (markerH() && y < rollTop() && x >= GUTTER_W) {
+      const m = markers.find(mk => beat >= mk.startBeat - 0.5 && beat <= mk.endBeat + 0.5);
+      if (m) {
+        const xa = xOf(beatToSec(m.startBeat, bpm, gapMs));
+        const xb = xOf(beatToSec(m.endBeat, bpm, gapMs));
+        const mode = Math.abs(x - xa) <= 5 ? 'l' : Math.abs(x - xb) <= 5 ? 'r' : 'move';
+        markerDragRef.current = { id: m.id, mode, startBeat: beat, orig: { ...m }, moved: false };
+      }
+      return; // lane swallows clicks — no roll tool dispatch below the ruler
+    }
+
     // piano gutter — click/drag the keys to audition the row
-    if (x < GUTTER_W && y >= wavH() + RULER_H) {
+    if (x < GUTTER_W && y >= rollTop()) {
       const p = Math.round(pitch);
       gutterRef.current = p;
       setAudPitch(p);
@@ -1762,6 +1842,12 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       return;
     }
 
+    const mk = markerDragRef.current;
+    if (mk) {
+      markerDragRef.current = null;
+      if (!mk.moved) seek(beatToSec(mk.orig.startBeat, bpm, gapMs));
+      return;
+    }
     const dr = drawRef.current;
     if (dr) {
       const end = snap ? snapBeat(beat, snap) : beat;
@@ -1797,6 +1883,26 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       return;
     }
 
+    const md = markerDragRef.current;
+    if (md) {
+      const dB = snap ? snapBeat(beat - md.startBeat, snap) : beat - md.startBeat;
+      if (Math.abs(dB) > 0.01) {
+        md.moved = true;
+        setMarkers(ms => ms.map(m => {
+          if (m.id !== md.id) return m;
+          if (md.mode === 'move') {
+            const len = md.orig.endBeat - md.orig.startBeat;
+            const st = Math.max(0, md.orig.startBeat + dB);
+            return { ...m, startBeat: st, endBeat: st + len };
+          }
+          return md.mode === 'l'
+            ? { ...m, startBeat: Math.min(md.orig.endBeat - 1, md.orig.startBeat + dB) }
+            : { ...m, endBeat: Math.max(md.orig.startBeat + 1, md.orig.endBeat + dB) };
+        }));
+        setFrame(f => f + 1);
+      }
+      return;
+    }
     const drag = dragRef.current;
     if (drag) {
       const rawDb = beat - drag.startBeat;
@@ -1836,7 +1942,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     }
 
     // no gesture active — track the cursor for the snap ghost
-    const inRoll = x >= GUTTER_W && y >= wavH() + RULER_H;
+    const inRoll = x >= GUTTER_W && y >= rollTop();
     const next = inRoll ? { beat, pitch } : null;
     const prevH = hoverRef.current;
     if ((next == null) !== (prevH == null) || (next && prevH && (next.beat !== prevH.beat || next.pitch !== prevH.pitch))) {
@@ -1964,6 +2070,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       { label: 'Paste at playhead', hint: 'Ctrl+V', icon: 'bi-clipboard-check', run: go(doPaste), disabled: !flat.length },
       { label: 'Duplicate selected notes', hint: 'Ctrl+D', icon: 'bi-front', run: go(doDuplicate), disabled: !sel.size },
       { label: 'Repeat last bar at playhead', icon: 'bi-arrow-repeat', run: go(doRepeatBar), disabled: !flat.length },
+      { label: 'Add section marker at playhead', icon: 'bi-bookmark-plus', run: go(addMarker) },
       { label: 'Undo', hint: 'Ctrl+Z', icon: 'bi-arrow-counterclockwise', run: go(undo), disabled: !past.length },
       { label: 'Redo', hint: 'Ctrl+Y', icon: 'bi-arrow-clockwise', run: go(redo), disabled: !future.length },
       { label: 'Edit history', icon: 'bi-clock-history', run: go(() => setOpenMenu('hist')), disabled: !past.length },
@@ -2016,7 +2123,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     playing, audioSrc, videoSrc, togglePlay, playFromSel, loopS, playT, micOn, reviewIdx,
     reviewQueue.length, reviewStep, runLyricCheck, doQuantize, keyInfo, nudgeSel, shiftSel,
     cfg.bin, cfg.insp, cfg.keys, cfg.follow, cfg.view, cfg.fold, cfg.scale, selRefs, phrases, dur, publish, onClose,
-    flat.length, doCopy, doPaste, doDuplicate, doRepeatBar]);
+    flat.length, doCopy, doPaste, doDuplicate, doRepeatBar, addMarker]);
 
   const toolByKey = useMemo(() => {
     const rev: Record<string, StudioTool> = {};
@@ -2237,6 +2344,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Paste at playhead', icon: 'bi-clipboard-check', hint: '⌘V', disabled: !flat.length, onClick: doPaste },
           { label: 'Duplicate', icon: 'bi-front', hint: '⌘D', disabled: !sel.size, onClick: doDuplicate },
           { label: 'Repeat last bar', icon: 'bi-arrow-repeat', disabled: !flat.length, onClick: doRepeatBar },
+          { label: 'Add section marker', icon: 'bi-bookmark-plus', onClick: addMarker },
           { sep: true },
           { label: 'Nudge −10ms', hint: '⇧←', disabled: !sel.size, onClick: () => nudgeSel(-10) },
           { label: 'Nudge +10ms', hint: '⇧→', disabled: !sel.size, onClick: () => nudgeSel(10) },
@@ -2340,6 +2448,49 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           </div>
         </>
       )}
+
+      {markerEdit && (() => {
+        const m = markers.find(mk => mk.id === markerEdit.id);
+        if (!m) return null;
+        const set = (patch: Partial<StudioMarker>) =>
+          setMarkers(ms => ms.map(mk => mk.id === m.id ? { ...mk, ...patch } : mk));
+        return (
+          <>
+            <div className="studio-menu-backdrop" onClick={() => setMarkerEdit(null)} />
+            <div className="studio-menu-drop studio-marker-menu" style={{ left: markerEdit.x, top: markerEdit.y }}>
+              <input autoFocus className="inp" value={m.label} placeholder="Section name"
+                onChange={e => set({ label: e.target.value })}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === 'Escape') setMarkerEdit(null); }} />
+              <div className="studio-marker-presets">
+                {['Verse', 'Chorus', 'Bridge', 'Intro', 'Outro', 'Hook'].map(l => (
+                  <button key={l} type="button" className={`btn small${m.label === l ? ' primary' : ''}`}
+                    onClick={() => set({ label: l })}>{l}</button>
+                ))}
+              </div>
+              <div className="studio-marker-colors">
+                {MARKER_COLORS.map(c => (
+                  <button key={c} type="button" className={`studio-marker-swatch${m.color === c ? ' on' : ''}`}
+                    style={{ background: c }} aria-label={`Colour ${c}`}
+                    onClick={() => set({ color: c })} />
+                ))}
+              </div>
+              <div className="studio-menu-sep" />
+              <button type="button" className="studio-menu-item" onClick={() => {
+                seek(beatToSec(m.startBeat, bpm, gapMs)); setMarkerEdit(null);
+              }}>
+                <i className="bi bi-skip-start-fill" /><span className="studio-menu-label">Jump to {m.label}</span>
+                <span className="studio-menu-hint">{fmtSec(beatToSec(m.startBeat, bpm, gapMs))}</span>
+              </button>
+              <button type="button" className="studio-menu-item danger" onClick={() => {
+                setMarkers(ms => ms.filter(mk => mk.id !== m.id)); setMarkerEdit(null);
+                setNotice(`Marker “${m.label}” deleted`);
+              }}>
+                <i className="bi bi-trash" /><span className="studio-menu-label">Delete marker</span>
+              </button>
+            </div>
+          </>
+        );
+      })()}
 
       {draftOffer && (
         <div className="studio-banner">

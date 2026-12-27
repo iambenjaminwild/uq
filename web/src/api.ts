@@ -109,6 +109,16 @@ export interface StudioProjectSummary {
   status: 'draft' | 'edited' | 'published';
 }
 
+/** Named section region on the project timeline (Verse / Chorus / …) —
+ *  ULT beat units, project-side (USDX has no section concept). */
+export interface StudioMarker {
+  id: string;
+  label: string;
+  startBeat: number;
+  endBeat: number;
+  color: string;
+}
+
 export interface StudioProject {
   v: 1;
   name: string;
@@ -125,6 +135,7 @@ export interface StudioProject {
   updatedAt: number;
   /** reasons recorded when publish quality gates were overridden */
   publishGate?: { at: number; reason: string }[];
+  markers?: StudioMarker[];
 }
 
 export interface SongFileEntry {
