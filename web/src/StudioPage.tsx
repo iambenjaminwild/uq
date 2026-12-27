@@ -189,6 +189,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [micNow, setMicNow] = useState<{ midi: number | null; hit: boolean; rms?: number; peak?: number } | null>(null);
   const [floatPos, setFloatPos] = useState<{ x: number; y: number } | null>(null);
   const [viewerH, setViewerH] = useState(0);
+  const [viewerW, setViewerW] = useState(520);
   const [videoOpen, setVideoOpen] = useState(false);
   const [notice, setNoticeState] = useState('');
   const [noticeUndo, setNoticeUndo] = useState(false);
@@ -598,6 +599,16 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const a = activeEl();
     if (a?.paused) void a.play().catch(() => {});
   }, [activeEl]); // seek is stable (refs only)
+
+  // When the DRIVING element ends, stop any muted follower too — otherwise a
+  // longer video keeps rolling past the song end and drives the playhead.
+  const onMediaEnded = useCallback((e: React.SyntheticEvent<HTMLMediaElement>) => {
+    const el = e.currentTarget;
+    if (el === mediaEl()) {
+      for (const o of [audioRef.current, videoRef.current]) if (o && o !== el && !o.paused) o.pause();
+    }
+    syncPlaying();
+  }, [mediaEl, syncPlaying]);
 
   // rAF: playhead + loop + metronome
   useEffect(() => {
@@ -2616,7 +2627,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         src={audioSrc}
         onPlay={syncPlaying}
         onPause={syncPlaying}
-        onEnded={syncPlaying}
+        onEnded={onMediaEnded}
         onLoadedMetadata={e => {
           const el = e.currentTarget;
           // A key-shift swap remounts the element at t=0 — restore position
@@ -3166,7 +3177,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           {(cfg.preview !== 'off' || videoSrc) && !publishPage && (
             <div className={`studio-viewer${cfg.preview === 'off' ? ' hidden' : ''}${cfg.previewFloat && cfg.preview !== 'off' ? ' floating' : ''}`}
               style={cfg.previewFloat && cfg.preview !== 'off'
-                ? { left: floatPos?.x ?? 80, top: floatPos?.y ?? 80, height: viewerH || 260, width: 520 }
+                ? { left: floatPos?.x ?? 80, top: floatPos?.y ?? 80, height: viewerH || 260, width: viewerW }
                 : cfg.preview !== 'off' && viewerH ? { height: viewerH } : undefined}>
               <div className={`studio-viewer-bar${cfg.previewFloat ? ' drag' : ''}`}
                 onPointerDown={e => {
@@ -3229,7 +3240,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                     preload="auto"
                     onPlay={syncPlaying}
                     onPause={syncPlaying}
-                    onEnded={syncPlaying}
+                    onEnded={onMediaEnded}
                     onLoadedMetadata={() => setFrame(f => f + 1)}
                   />
                 )}
@@ -3238,8 +3249,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 onPointerDown={e => {
                   e.preventDefault();
                   const pane = (e.currentTarget as HTMLElement).closest('.studio-viewer') as HTMLElement;
-                  const y0 = e.clientY, h0 = pane?.offsetHeight ?? 260;
-                  const mv = (ev: PointerEvent) => setViewerH(Math.max(170, Math.min(window.innerHeight * 0.75, h0 + ev.clientY - y0)));
+                  const x0 = e.clientX, y0 = e.clientY;
+                  const w0 = pane?.offsetWidth ?? 520, h0 = pane?.offsetHeight ?? 260;
+                  const floating = cfg.previewFloat;
+                  const mv = (ev: PointerEvent) => {
+                    setViewerH(Math.max(170, Math.min(window.innerHeight * 0.75, h0 + ev.clientY - y0)));
+                    if (floating) setViewerW(Math.max(320, Math.min(window.innerWidth - 40, w0 + ev.clientX - x0)));
+                  };
                   const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
                   window.addEventListener('pointermove', mv);
                   window.addEventListener('pointerup', up);
@@ -4998,6 +5014,13 @@ function LyricsMonitor({ phrases, bpm, gapMs, playT }: {
     .map((p, i) => ({
       i,
       text: p.notes.map(n => n.text.replace(/^~/, '')).join(' ').replace(/\s+-\s*$/, '').trim(),
+      words: p.notes
+        .map(n => ({
+          t: n.text.replace(/^~/, ''),
+          a: beatToSec(n.start, bpm, gapMs),
+          b: beatToSec(n.start + Math.max(0.5, n.duration), bpm, gapMs),
+        }))
+        .filter(w => w.t.trim()),
       a: p.notes.length ? beatToSec(p.notes[0].start, bpm, gapMs) : Infinity,
       b: p.notes.length ? beatToSec(p.notes[p.notes.length - 1].start + p.notes[p.notes.length - 1].duration, bpm, gapMs) : -Infinity,
     }))
@@ -5008,9 +5031,25 @@ function LyricsMonitor({ phrases, bpm, gapMs, playT }: {
   const next = nextIdx >= 0 && nextIdx < lines.length ? lines[nextIdx] : null;
   return (
     <div className="lyr-mon">
-      {cur ? <div className="lyr-cur">{cur.text}</div>
-        : <div className="lyr-cur idle">{next ? '…' : 'No lyrics in this chart'}</div>}
-      {next && <div className="lyr-next">{next.text}</div>}
+      {cur ? (
+        <div className="lyr-cur" key={cur.i}>
+          {cur.words.map((w, wi) => {
+            // Karaoke fill — the word brightens left-to-right across its note
+            const f = Math.max(0, Math.min(1, (playT - w.a) / Math.max(0.05, w.b - w.a)));
+            return (
+              <span key={wi}>
+                <span className={`lyr-word${f >= 1 ? ' sung' : ''}`} style={{ '--wp': `${f * 100}%` } as React.CSSProperties}>
+                  {w.t}
+                </span>
+                {' '}
+              </span>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="lyr-cur idle">{next ? '…' : 'No lyrics in this chart'}</div>
+      )}
+      {next && <div className="lyr-next" key={`n${next.i}`}>{next.text}</div>}
     </div>
   );
 }

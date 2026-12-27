@@ -1261,10 +1261,20 @@ div.studio-folder { padding: 0; }
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 12px; padding: 20px; text-align: center; overflow: hidden;
 }
-.lyr-cur { font-size: clamp(18px, 3.2vw, 34px); font-weight: 700; letter-spacing: .01em; }
+.lyr-cur { font-size: clamp(18px, 3.2vw, 34px); font-weight: 700; letter-spacing: .01em; animation: lyr-line-in .32s ease both; }
 .lyr-cur.idle { color: var(--st-faint); font-weight: 400; }
-.lyr-next { font-size: clamp(12px, 1.6vw, 18px); color: #6a7488; }
+.lyr-next { font-size: clamp(12px, 1.6vw, 18px); color: #6a7488; animation: lyr-line-in .32s ease both; }
 .studio-root.light .lyr-cur.idle, .studio-root.light .lyr-next { color: #8a93a8; }
+@keyframes lyr-line-in { from { opacity: 0; transform: translateY(10px); } }
+.lyr-word {
+  display: inline-block; white-space: pre;
+  color: transparent;
+  background-image: linear-gradient(90deg, #fff var(--wp, 0%), rgba(255,255,255,.38) var(--wp, 0%));
+  -webkit-background-clip: text; background-clip: text;
+}
+.studio-root.light .lyr-word {
+  background-image: linear-gradient(90deg, #14161d var(--wp, 0%), rgba(20,22,29,.35) var(--wp, 0%));
+}
 
 /* inspector tabs + phrase/audio fields */
 .studio-insp-tabs {
@@ -1382,7 +1392,12 @@ div.studio-folder { padding: 0; }
 
 /* ---- floating preview monitor ---- */
 .studio-viewer.floating { position: fixed; z-index: 60; border: 1px solid #2a3247; border-radius: 10px; box-shadow: 0 14px 44px rgba(0,0,0,.55); overflow: hidden; background: #141824; }
-.studio-viewer.floating .studio-viewer-grip { top: auto; bottom: -2px; cursor: se-resize; }
+.studio-viewer.floating .studio-viewer-grip {
+  top: auto; left: auto; bottom: 0; right: 0; width: 20px; height: 20px;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, rgba(255,255,255,.25) 50%);
+  border-bottom-right-radius: 10px;
+}
 .studio-viewer-bar.drag { cursor: grab; }
 .studio-viewer-bar.drag:active { cursor: grabbing; }
 /* ---- notes table view ---- */
