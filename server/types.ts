@@ -59,6 +59,9 @@ export interface Song {
   modified: number;
   /** number of note lines in the file (difficulty hint) */
   noteCount: number;
+  /** lowest / highest chart pitch (USDX semitone units, 0 = C3) — for range matching */
+  pitchLo?: number | null;
+  pitchHi?: number | null;
   /** true if the title carries a [DUET]/(DUET) marker */
   duet?: boolean;
   /** ids of other library songs that are versions of the same song */

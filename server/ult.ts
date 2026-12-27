@@ -71,10 +71,12 @@ function findByPattern(dir: string, re: RegExp, exts: Set<string>): string | nul
   return null;
 }
 
-function parseNotes(rest: string): { count: number; lyrics: string[]; lastBeat: number } {
+function parseNotes(rest: string): { count: number; lyrics: string[]; lastBeat: number; pitchLo: number | null; pitchHi: number | null } {
   const lyrics: string[] = [];
   let count = 0;
   let lastBeat = 0;
+  let pitchLo = Infinity, pitchHi = -Infinity;
+  const pitch = (v: number) => { if (Number.isFinite(v)) { pitchLo = Math.min(pitchLo, v); pitchHi = Math.max(pitchHi, v); } };
   let curPhrase: string[] = [];
   const flush = () => {
     const joined = curPhrase.join('').replace(/\s+/g, ' ').trim();
@@ -91,6 +93,7 @@ function parseNotes(rest: string): { count: number; lyrics: string[]; lastBeat: 
       count++;
       const tokens = line.trim().split(/\s+/);
       lastBeat = Math.max(lastBeat, Number(tokens[0]) + Number(tokens[1]) || 0);
+      pitch(Number(tokens[2]));
       lyrics.push(tokens.length > 6 ? tokens.slice(6).join(' ') : '');
       continue;
     }
@@ -99,6 +102,7 @@ function parseNotes(rest: string): { count: number; lyrics: string[]; lastBeat: 
     if (m) {
       count++;
       lastBeat = Math.max(lastBeat, +m[1] + +m[2]);
+      pitch(Number(m[3]));
       let txt = (m[4] ?? '').slice(1);
       const lead = /^(-?\d+) (-?\d+) (.*)$/.exec(txt);
       if (lead) txt = lead[3];
@@ -106,7 +110,7 @@ function parseNotes(rest: string): { count: number; lyrics: string[]; lastBeat: 
     }
   }
   flush();
-  return { count, lyrics, lastBeat };
+  return { count, lyrics, lastBeat, pitchLo: Number.isFinite(pitchLo) ? pitchLo : null, pitchHi: Number.isFinite(pitchHi) ? pitchHi : null };
 }
 
 export function parseUltFile(ultPath: string, songsDir: string): Song | null {
@@ -159,7 +163,7 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
     : [];
 
   const bpm = tags['BPM'] ? Number.parseFloat(tags['BPM']) : NaN;
-  const { count: noteCount, lyrics, lastBeat } = parseNotes(rest);
+  const { count: noteCount, lyrics, lastBeat, pitchLo, pitchHi } = parseNotes(rest);
   // Fallback duration when the optional #LENGTH tag is absent: chart-end in
   // seconds = #GAP + lastBeat × spb, where spb = 60/(bpm*4) for ¼-beat units.
   const lengthTag = parseMs(tags['LENGTH']);
@@ -208,6 +212,8 @@ export function parseUltFile(ultPath: string, songsDir: string): Song | null {
     hasVideo: video !== null,
     modified: fs.statSync(ultPath).mtimeMs,
     noteCount,
+    pitchLo,
+    pitchHi,
   };
 }
 
