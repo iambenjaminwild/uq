@@ -4054,6 +4054,10 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   display: flex; flex-direction: column; gap: 14px;
   max-width: 540px; width: 100%; margin: 0 auto;
 }
+/* flex-shrink fires before overflow in a column — without this, a short
+   viewport (mobile Safari chrome, ~180px lost) squishes every child
+   instead of letting the body scroll. */
+.stage-phone-body > * { flex-shrink: 0; }
 .stage-code-input {
   width: 100%; text-align: center;
   font-size: 2.375rem !important; font-weight: 900; letter-spacing: .28em; text-transform: uppercase;

@@ -51,7 +51,7 @@ Card copy conventions: `  - public: …` gives a plain-language summary shown on
 - [ ] **Host reconnect grace.** Resumable host session token; DO stays alive through a grace window with "host is restarting" state on phones.
   - public: If the host app restarts mid-party, give it a moment to come back before kicking everyone off the stage.
 - [x] **Battery discipline.** Pause capture on `visibilitychange`, throttle backgrounded pitch frames, wake lock during singing. **Shipped** — capture only exists while actively singing (`amSingingWithPhone` gates `micStreaming`); wake lock scoped to `joined`; keep-alive revives on visibility/focus/pageshow/touch/socket-reconnect with flatline + mic-lost-telemetry restart (screen-off singing is deliberate, not a leak — rAF-side rendering throttles itself when backgrounded).
-- [ ] **Visual regression.** Wire the 390px phone screenshots into Playwright snapshots.
+- [x] **Visual regression.** `scripts/visual-regression.mjs` pixel-diffs 7 shots (5×TV 1600×900 + phone-join/controller at 390px) against committed baselines — `visual.yml` gates PRs, dispatch job regenerates baselines on the CI runner and opens a PR. Fixed room code (`UQ_STAGE_CODE`), animations frozen, sharp raw-pixel diff at 1% tolerance. **Shipped** — first baseline PR seeds via dispatch
   - public: Automatically compare screenshots of every screen so a styling change can never accidentally break the layout.
 
 ## Studio

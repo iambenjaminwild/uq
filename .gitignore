@@ -23,3 +23,5 @@ landing/uq
 # TypeScript incremental build cache
 *.tsbuildinfo
 landing/roadmap.html
+docs/visual-baseline/.diff/
+docs/visual-baseline/*.png
