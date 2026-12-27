@@ -9,6 +9,10 @@ export interface RoadmapItem {
   subs: string[];
   /** Version extracted from a trailing "**Shipped vX.Y.Z**" marker, if any. */
   shipped?: string;
+  /** `  - public:` override — plain-language card copy for non-technical users. */
+  public?: string;
+  /** `  - internal:` — dev/ops item hidden from user-facing boards by default. */
+  internal?: boolean;
 }
 
 export type RoadmapBlock =
@@ -74,7 +78,13 @@ export function parseRoadmap(md: string): RoadmapDoc {
       continue;
     }
     const sub = /^\s{2,}- \s*(.*)$/.exec(raw);
-    if (sub && item) { item.subs.push(sub[1].trim()); continue; }
+    if (sub && item) {
+      const t = sub[1].trim();
+      const pub = /^public:\s*(.+)$/i.exec(t);
+      if (pub) { item.public = pub[1].trim(); continue; }
+      if (/^internal:/i.test(t)) { item.internal = true; continue; }
+      item.subs.push(t); continue;
+    }
 
     if (/^\|.*\|$/.test(line)) {
       const cells = line.slice(1, -1).split('|').map(c => c.trim());

@@ -32,7 +32,7 @@ function Card({ item, section, onOpen }: { item: RoadmapItem; section: string; o
     <button type="button" className={`rm-card ${item.done ? 'done' : ''}`} onClick={onOpen}
       aria-label={`${section}: ${item.text}`}>
       <span className="rm-check" aria-hidden>{item.done ? '✓' : ''}</span>
-      <span className="rm-card-text">{md(item.text)}</span>
+      <span className="rm-card-text">{item.public ? md(item.public) : md(item.text)}</span>
       <span className="rm-card-meta">
         {item.shipped && <span className="rm-tag ship">{item.shipped}</span>}
         {item.subs.length > 0 && <span className="rm-tag">+{item.subs.length}</span>}
@@ -41,11 +41,12 @@ function Card({ item, section, onOpen }: { item: RoadmapItem; section: string; o
   );
 }
 
-function Column({ sec, filter, onOpen }: {
-  sec: RoadmapSection; filter: Filter;
+function Column({ sec, filter, showInternal, onOpen }: {
+  sec: RoadmapSection; filter: Filter; showInternal: boolean;
   onOpen: (item: RoadmapItem) => void;
 }) {
-  const items = sec.blocks.flatMap(b => b.type === 'items' ? b.items : []);
+  const items = sec.blocks.flatMap(b => b.type === 'items' ? b.items : [])
+    .filter(i => showInternal || !i.internal);
   const done = items.filter(i => i.done).length;
   const visible = (i: RoadmapItem) => filter === 'all' || (filter === 'done') === i.done;
   return (
@@ -88,6 +89,7 @@ export function RoadmapPage({ onClose }: { onClose: () => void }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [detail, setDetail] = useState<{ item: RoadmapItem; section: string } | null>(null);
   const [q, setQ] = useState('');
+  const [showInternal, setShowInternal] = useState(false);
 
   const needle = q.trim().toLowerCase();
   const sections = useMemo(() => {
@@ -117,11 +119,14 @@ export function RoadmapPage({ onClose }: { onClose: () => void }) {
             <button key={f} type="button" className={`rm-chip ${filter === f ? 'on' : ''}`}
               onClick={() => setFilter(f)}>{f === 'all' ? 'All' : f === 'open' ? 'Open' : 'Shipped'}</button>
           ))}
+          <button type="button" className={`rm-chip dev${showInternal ? ' on' : ''}`}
+            title="Show internal dev/ops items (secrets, release process, permissions)"
+            onClick={() => setShowInternal(v => !v)}>Dev</button>
         </div>
       </header>
       <div className="rm-board">
         {sections.map((s, i) => (
-          <Column key={i} sec={s} filter={filter}
+          <Column key={i} sec={s} filter={filter} showInternal={showInternal}
             onOpen={item => setDetail({ item, section: s.title })} />
         ))}
         {!sections.length && <p className="muted rm-empty">No items match.</p>}

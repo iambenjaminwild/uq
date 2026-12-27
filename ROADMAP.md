@@ -2,11 +2,16 @@
 
 Captured from the product audit. Items ship in batches; checked items are done.
 
+Card copy conventions: `  - public: …` gives a plain-language summary shown on the public board instead of the technical text; `  - internal: …` marks dev/ops items hidden from the board (in-app board shows them behind the "Dev" toggle).
+
 ## Standing backlog (pre-roadmap)
 
 - [ ] Stem separation + per-stem rights/licensing flow
+  - internal: yes
 - [ ] PR D permissions pass
+  - internal: yes
 - [ ] `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets for the uq-play deploy job
+  - internal: yes
 - [ ] Pitch-frame drop investigation
   - public: Track down why the mic occasionally drops pitch frames so scoring never stutters mid-song.
 
@@ -160,6 +165,7 @@ editor users, not a bespoke toy.
 - [ ] **Accessibility floor.** WCAG 2.5.8 24×24 targets; automated axe pass on join / lobby / select / singing / Studio screens as build failures.
   - public: Minimum tap-target sizes plus automated checks so every screen stays usable for everyone.
 - [ ] **Release cadence.** Weekly train, patch releases only for regressions (v0.7.0–v0.7.6 shipped in ~2 days — too hot).
+  - internal: yes
 - [ ] **Split the giant files.** `styles.css` ~473 KB, `App.tsx` ~532 KB, `StageTV.tsx` ~290 KB, `StageScreens.tsx` ~142 KB, `StudioPage.tsx` ~131 KB, `StagePhone.tsx` ~102 KB — they slow reviews, builds and AI edits. Split by feature (Studio roll / inspector / dashboard; Stage lobby / select / singing) and scope CSS per route.
   - public: Break up the biggest source files so changes are faster to make, review, and less likely to collide.
 - [ ] **Budgets are signals, not targets.** The uq-play CSS budget went 24→28 KB gz to fit new sheets — split or lazy-load instead of bumping the number.
@@ -167,6 +173,7 @@ editor users, not a bespoke toy.
 - [x] **Roadmap board page.** Render ROADMAP.md as a live board page (grouped sections, checkbox state, per-item detail) generated from the markdown so it always tracks the file — no second source of truth. Two surfaces: in-app `#roadmap` board (`?raw` import, search + filters) and public `roadmap.html` generated into the site by `scripts/build-roadmap-page.mjs` in the docs workflow; footer links on every landing page. **Shipped v0.7.8**
 - [x] **Roadmap page polish.** Kanban columns live (horizontal scroll, fixed 330px cols); cards show bold lead + demoted technical detail; `  - public: <text>` sub-lines override card copy for non-technical summaries — all technical items annotated.
 - [ ] **Request a feature / report an issue.** Hero buttons on roadmap.html → GitHub issues (enhancement/bug labels) shipped. Still open: real admin surface to accept/reject/merge requests with status sync — backlog, not next release.
+  - public: Suggest features and report bugs straight from the roadmap page — requests land as trackable issues.
 - [ ] **String extraction.** Message catalogue for help/user-facing prose.
   - public: Pull all the app’s text into one catalogue so it can be translated and kept consistent.
 - [ ] **True offline mode.** Library + covers + last N songs playable without network.

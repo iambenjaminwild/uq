@@ -75,3 +75,18 @@ describe('roadmapStats', () => {
     expect(s).toEqual({ open: 4, done: 1, total: 5 });
   });
 });
+
+describe('public:/internal: sub-lines', () => {
+  it('public: overrides card copy and never lands in subs', () => {
+    const doc = parseRoadmap('# R\n## S\n- [ ] **Tech.** jargon detail\n  - public: friendly copy\n');
+    const it = doc.sections[0].blocks[0].type === 'items' ? doc.sections[0].blocks[0].items[0] : null as never;
+    expect(it.public).toBe('friendly copy');
+    expect(it.subs).toHaveLength(0);
+  });
+  it('internal: marks the item without polluting subs', () => {
+    const doc = parseRoadmap('# R\n## S\n- [ ] **Ops.** secret thing\n  - internal: yes\n');
+    const it = doc.sections[0].blocks[0].type === 'items' ? doc.sections[0].blocks[0].items[0] : null as never;
+    expect(it.internal).toBe(true);
+    expect(it.subs).toHaveLength(0);
+  });
+});
