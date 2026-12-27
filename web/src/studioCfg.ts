@@ -65,7 +65,7 @@ export interface StudioCfg {
   /** playback layer — mid/side cut: full mix, instrumental, or vocal pass */
   layer?: 'mix' | 'instrumental' | 'vocals';
   /** collapsed lane headers (true = lane hidden) */
-  lanes?: { wave?: boolean; markers?: boolean };
+  lanes?: { wave?: boolean; markers?: boolean; lock?: boolean; waveMute?: boolean };
   /** Web MIDI input — external keyboards drive the keys dock / step entry */
   midi?: boolean;
 }
@@ -111,7 +111,7 @@ export function loadStudioCfg(): StudioCfg {
       keyShift: Number.isInteger(raw.keyShift) && raw.keyShift !== 0 && Math.abs(Number(raw.keyShift)) <= 6 ? Number(raw.keyShift) : undefined,
       layer: raw.layer === 'instrumental' || raw.layer === 'vocals' ? raw.layer : 'mix',
       lanes: raw.lanes && typeof raw.lanes === 'object'
-        ? { wave: raw.lanes.wave === true, markers: raw.lanes.markers === true }
+        ? { wave: raw.lanes.wave === true, markers: raw.lanes.markers === true, lock: raw.lanes.lock === true, waveMute: raw.lanes.waveMute === true }
         : undefined,
     };
   } catch {

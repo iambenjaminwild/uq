@@ -474,6 +474,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const censorAudioRef = useRef(cfg.censorAudio); censorAudioRef.current = cfg.censorAudio;
   const eqRef = useRef({ low: 0, mid: 0, high: 0 }); eqRef.current = cfg.eq ?? { low: 0, mid: 0, high: 0 };
   const gainRef = useRef(1); gainRef.current = cfg.mixGain ?? 1;
+  const muteRef = useRef(false); muteRef.current = cfg.lanes?.waveMute === true;
+  const monGain = () => gainRef.current * lufsGainRef.current * (muteRef.current ? 0 : 1);
   // Loudness normalisation — measured LUFS folded into monitor gain so quiet
   // and loud masters preview at the same level (target −16, same as previews).
   const lufsGainRef = useRef(1);
@@ -485,7 +487,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       if (!alive || r.lufs == null) return;
       lufsGainRef.current = Math.pow(10, Math.max(-15, Math.min(12, -16 - r.lufs)) / 20);
       for (const el of [audioRef.current, videoRef.current])
-        trackMixOf(el)?.setGain(gainRef.current * lufsGainRef.current);
+        trackMixOf(el)?.setGain(monGain());
     }).catch(() => {});
     return () => { alive = false; };
   }, [effSongId]);
@@ -496,9 +498,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const els = [audioRef.current, videoRef.current].filter((e): e is HTMLMediaElement => !!e);
     const on = (e: Event) => {
       const h = ensureTrackMix(e.currentTarget as HTMLMediaElement, 'original', censorAudioRef.current);
-      if (h) { const eq = eqRef.current; h.setEQ(eq.low, eq.mid, eq.high); h.setGain(gainRef.current * lufsGainRef.current); }
+      if (h) { const eq = eqRef.current; h.setEQ(eq.low, eq.mid, eq.high); h.setGain(monGain()); }
     };
-    for (const el of els) { el.addEventListener('play', on); if (!el.paused) { const h = ensureTrackMix(el, 'original', censorAudioRef.current); if (h) { const eq = eqRef.current; h.setEQ(eq.low, eq.mid, eq.high); h.setGain(gainRef.current * lufsGainRef.current); } } }
+    for (const el of els) { el.addEventListener('play', on); if (!el.paused) { const h = ensureTrackMix(el, 'original', censorAudioRef.current); if (h) { const eq = eqRef.current; h.setEQ(eq.low, eq.mid, eq.high); h.setGain(monGain()); } } }
     return () => els.forEach(el => el.removeEventListener('play', on));
   }, [audioSrc, videoSrc, effSongId]);
   // Monitor mix — EQ + output gain ride the track-mix graph on both elements.
@@ -506,9 +508,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const eq = cfg.eq ?? { low: 0, mid: 0, high: 0 };
     for (const el of [audioRef.current, videoRef.current]) {
       const h = trackMixOf(el);
-      if (h) { h.setEQ(eq.low, eq.mid, eq.high); h.setGain((cfg.mixGain ?? 1) * lufsGainRef.current); }
+      if (h) { h.setEQ(eq.low, eq.mid, eq.high); h.setGain(monGain()); }
+      else if (el) el.muted = muteRef.current;
     }
-  }, [cfg.eq, cfg.mixGain]);
+  }, [cfg.eq, cfg.mixGain, cfg.lanes?.waveMute]);
   // Practice tempo — playbackRate with pitch preserved (karaoke slowdown).
   useEffect(() => {
     const t = cfg.tempo ?? 1;
@@ -536,7 +539,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const v = videoRef.current;
     if (!v || !videoSrc) return;
     const audioDrives = (cfg.audioSource === 'audio' || keyShift !== 0) && !!audioSrc;
-    v.muted = audioDrives;
+    v.muted = audioDrives || muteRef.current;
     if (!audioDrives) return;
     if (playing && v.paused) void v.play().catch(() => {});
     if (!playing && !v.paused) v.pause();
@@ -683,14 +686,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     if (Number.isFinite(first)) playFromSec(beatToSec(first, bpm, gapMs));
   }, [selRefs, phrases, bpm, gapMs, playFromSec]);
 
-  const commit = useCallback((next: ChartPhrase[], opts?: { bpm?: number; gapMs?: number; label?: string }, prevPhrases?: ChartPhrase[]) => {
+  const commit = useCallback((next: ChartPhrase[], opts?: { bpm?: number; gapMs?: number; label?: string; force?: boolean }, prevPhrases?: ChartPhrase[]) => {
+    if (cfg.lanes?.lock && !opts?.force) { setNotice('Notes lane is locked — unlock it in the track header', true); return; }
     setPast(p => [...p.slice(-99), { phrases: prevPhrases ?? phrases, bpm, gapMs, label: opts?.label }]);
     setFuture([]);
     setPhrases(next);
     if (opts?.bpm != null) setBpm(opts.bpm);
     if (opts?.gapMs != null) setGapMs(opts.gapMs);
     setDirty(true); setEditAt(Date.now());
-  }, [phrases, bpm, gapMs]);
+  }, [phrases, bpm, gapMs, cfg.lanes?.lock]);
 
   const undo = useCallback(() => {
     setPast(p => {
@@ -740,7 +744,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [flat.length, phrases, markers, versions, persistVersions]);
 
   const restoreVersion = useCallback((v: StudioVersion) => {
-    commit(clonePhrases(v.phrases), { label: `Restored "${v.name}"` });
+    commit(clonePhrases(v.phrases), { label: `Restored "${v.name}"`, force: true });
     setMarkers(v.markers ? v.markers.map(m => ({ ...m })) : []);
     setNotice(`Restored version "${v.name}"`, true);
   }, [commit]);
@@ -1735,6 +1739,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
   /** Open the inline syllable editor on a note (keeps the ~ continuation marker). */
   const editNoteText = (fn: FlatNote) => {
+    if (cfg.lanes?.lock) { setNotice('Notes lane is locked — unlock it in the track header', true); return; }
     if (fn.id) setLyricEdit(fn.id);
   };
 
@@ -1987,6 +1992,21 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     }
 
     const hit = hitNote(x, y);
+
+    // Locked Notes lane — selection, marquee, pan/zoom and gutter audition stay
+    // live; anything that would mutate the chart refuses with a notice instead
+    // of starting a drag whose commit would be rejected at pointerup.
+    if (cfg.lanes?.lock && tool !== 'hand' && tool !== 'zoom') {
+      if (hit) applyClickSelect(hit.n, e);
+      else {
+        marqueeRef.current = { aBeat: beat, bBeat: beat, aPitch: pitch, bPitch: pitch };
+        if (!e.shiftKey) setSel(new Set());
+      }
+      if (tool === 'blade' || tool === 'pencil' || tool === 'glue' || tool === 'erase' || tool === 'brush' || tool === 'lyric') {
+        setNotice('Notes lane is locked — unlock it in the track header', true);
+      }
+      return;
+    }
 
     // ---- tool dispatch --------------------------------------------------
     if (tool === 'blade') {
@@ -3225,13 +3245,48 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               />
               <canvas ref={overlayRef} className="studio-overlay" />
               <div className="studio-rail" aria-label="Track headers">
-                <div className={`studio-rail-row${cfg.lanes?.wave ? ' off' : ''}`}
+                <div className={`studio-rail-row col${cfg.lanes?.wave ? ' off' : ''}`}
                   style={{ height: cfg.lanes?.wave ? 18 : wavH() }}>
-                  <span className="studio-rail-name"><i className="bi bi-soundwave" /> Wave</span>
-                  <button type="button" className="studio-rail-btn" title={cfg.lanes?.wave ? 'Show waveform lane' : 'Hide waveform lane'}
-                    onClick={() => setCfgP({ lanes: { ...cfg.lanes, wave: !cfg.lanes?.wave } })}>
-                    <i className={`bi ${cfg.lanes?.wave ? 'bi-eye' : 'bi-eye-slash'}`} />
-                  </button>
+                  <div className="studio-rail-head">
+                    <span className="studio-rail-name"><i className="bi bi-soundwave" /> Wave</span>
+                    <span className="studio-rail-btns">
+                      <button type="button" className={`studio-rail-btn${cfg.lanes?.waveMute ? ' on' : ''}`}
+                        title={cfg.lanes?.waveMute ? 'Unmute monitor' : 'Mute monitor'}
+                        onClick={() => setCfgP({ lanes: { ...cfg.lanes, waveMute: !cfg.lanes?.waveMute } })}>
+                        <i className={`bi ${cfg.lanes?.waveMute ? 'bi-volume-mute-fill' : 'bi-volume-up'}`} />
+                      </button>
+                      <button type="button" className="studio-rail-btn" title={cfg.lanes?.wave ? 'Show waveform lane' : 'Hide waveform lane'}
+                        onClick={() => setCfgP({ lanes: { ...cfg.lanes, wave: !cfg.lanes?.wave } })}>
+                        <i className={`bi ${cfg.lanes?.wave ? 'bi-eye' : 'bi-eye-slash'}`} />
+                      </button>
+                    </span>
+                  </div>
+                  {!cfg.lanes?.wave && wavH() >= 60 && (
+                    <div className="studio-rail-sub">
+                      <div className="studio-rail-line">
+                        <span className="studio-rail-name sm" title="Vocal"><i className="bi bi-mic" /></span>
+                        <span className="studio-rail-btns">
+                          <button type="button" className={`studio-rail-btn lt${layer === 'instrumental' ? ' on' : ''}`}
+                            title={layer === 'instrumental' ? 'Unmute vocals (mid/side cut)' : 'Mute vocals (mid/side cut)'}
+                            onClick={() => setCfgP({ layer: layer === 'instrumental' ? 'mix' : 'instrumental' })}>M</button>
+                          <button type="button" className={`studio-rail-btn lt${layer === 'vocals' ? ' on' : ''}`}
+                            title={layer === 'vocals' ? 'Back to full mix' : 'Solo vocals (mid/side cut)'}
+                            onClick={() => setCfgP({ layer: layer === 'vocals' ? 'mix' : 'vocals' })}>S</button>
+                        </span>
+                      </div>
+                      <div className="studio-rail-line">
+                        <span className="studio-rail-name sm" title="Instrumental"><i className="bi bi-music-note" /></span>
+                        <span className="studio-rail-btns">
+                          <button type="button" className={`studio-rail-btn lt${layer === 'vocals' ? ' on' : ''}`}
+                            title={layer === 'vocals' ? 'Unmute instrumental (mid/side cut)' : 'Mute instrumental (mid/side cut)'}
+                            onClick={() => setCfgP({ layer: layer === 'vocals' ? 'mix' : 'vocals' })}>M</button>
+                          <button type="button" className={`studio-rail-btn lt${layer === 'instrumental' ? ' on' : ''}`}
+                            title={layer === 'instrumental' ? 'Back to full mix' : 'Solo instrumental (mid/side cut)'}
+                            onClick={() => setCfgP({ layer: layer === 'instrumental' ? 'mix' : 'instrumental' })}>S</button>
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <div className="studio-rail-row dim" style={{ height: RULER_H }}>
                   <span className="studio-rail-name"><i className="bi bi-stopwatch" /> Timeline</span>
@@ -3242,6 +3297,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                   <button type="button" className="studio-rail-btn" title={cfg.lanes?.markers ? 'Show marker lane' : 'Hide marker lane'}
                     onClick={() => setCfgP({ lanes: { ...cfg.lanes, markers: !cfg.lanes?.markers } })}>
                     <i className={`bi ${cfg.lanes?.markers ? 'bi-eye' : 'bi-eye-slash'}`} />
+                  </button>
+                </div>
+                <div className={`studio-rail-row grow${cfg.lanes?.lock ? ' locked' : ''}`}>
+                  <span className="studio-rail-name"><i className="bi bi-music-note-list" /> Notes</span>
+                  <button type="button" className={`studio-rail-btn${cfg.lanes?.lock ? ' on' : ''}`}
+                    title={cfg.lanes?.lock ? 'Unlock notes lane (edits blocked)' : 'Lock notes lane against edits'}
+                    onClick={() => setCfgP({ lanes: { ...cfg.lanes, lock: !cfg.lanes?.lock } })}>
+                    <i className={`bi ${cfg.lanes?.lock ? 'bi-lock-fill' : 'bi-unlock'}`} />
                   </button>
                 </div>
               </div>

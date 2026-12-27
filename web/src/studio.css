@@ -435,7 +435,7 @@
 /* track headers — lane names + collapse toggles over the empty gutter strip */
 .studio-rail {
   position: absolute;
-  left: 0; top: 0;
+  left: 0; top: 0; bottom: 0;
   width: 64px;
   pointer-events: none;
   z-index: 4;
@@ -479,6 +479,20 @@
   line-height: 1;
 }
 .studio-rail-btn:hover { color: #e8ecf4; }
+.studio-rail-btn.on { color: #f0abfc; }
+.studio-rail-btn.lt {
+  font-family: inherit; font-size: 9px; font-weight: 800; width: 14px; padding: 0;
+}
+.studio-rail-row.col { flex-direction: column; align-items: stretch; gap: 3px; }
+.studio-rail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 2px; }
+.studio-rail-btns { display: inline-flex; gap: 2px; }
+.studio-rail-sub { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
+.studio-rail-line { display: flex; align-items: center; justify-content: space-between; gap: 2px; }
+.studio-rail-name.sm { font-size: 8px; font-weight: 600; opacity: .9; }
+.studio-rail-row.grow {
+  flex: 1; background: transparent; border-bottom: 0; align-items: flex-start;
+}
+.studio-rail-row.locked .studio-rail-name { color: #f0abfc; }
 .studio-root.light .studio-rail-row { background: rgba(244, 246, 250, 0.8); border-color: rgba(196, 204, 221, 0.6); }
 .studio-root.light .studio-rail-name { color: #67718c; }
 .studio-root.light .studio-rail-btn { color: #67718c; }
