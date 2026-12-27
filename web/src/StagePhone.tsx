@@ -212,7 +212,7 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
   const [showFilters, setShowFilters] = useState(false);
   const [visibleCount, setVisibleCount] = useState(400);
   // Re-window the list when the filter set changes so the first rows are the matches
-  useEffect(() => { setVisibleCount(400); }, [query, filter, genreFilter, langFilter, decadeFilter, sortBy, smartListId]);
+  useEffect(() => { setVisibleCount(400); }, [query, filter, genreFilter, langFilter, decadeFilter, sortBy, smartListId, stage?.carousel.collection]);
   const [playFormat, setPlayFormat] = useState<'solo' | 'duet' | 'all'>('solo');
   // Per-song vocal mix — null follows the room setting
   const [songTrackMode, setSongTrackMode] = useState<StageTrackMode | null>(null);
@@ -978,7 +978,11 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
   const playableSongs = useMemo(() => {
     const smart = SMART_PLAYLISTS.find(p => p.id === smartListId) ?? null;
     const q = query.trim().toLowerCase();
+    const colIds = stage?.carousel.collection
+      ? new Set(stage.collections?.find(c => c.id === stage.carousel.collection)?.songIds ?? [])
+      : null;
     const list = allPlayableSongs.filter(s => {
+      if (colIds && !colIds.has(s.id) && !s.variantIds.some(v => colIds.has(v))) return false;
       if (smart?.test && !smart.test(s)) return false;
       if (filter === 'duets' && !s.duetAvailable) return false;
       if (filter === 'solos' && s.duetAvailable) return false;
@@ -1015,7 +1019,7 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
       sorted.sort((a, b) => a.title.localeCompare(b.title));
     }
     return sorted;
-  }, [allPlayableSongs, query, filter, genreFilter, langFilter, decadeFilter, sortBy, smartListId]);
+  }, [allPlayableSongs, query, filter, genreFilter, langFilter, decadeFilter, sortBy, smartListId, stage?.carousel.collection, stage?.collections]);
 
   // Reset pagination whenever search or filters change
   useEffect(() => {
@@ -1124,7 +1128,7 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
     setPlayFormat(duetAllowed && hasTwoPlayers && (modeWantsTwo || songIsDuet) ? 'duet' : 'solo');
   }, [focusedSong?.id, focusedSong?.duetAvailable, stage?.mode, stage?.players.length]);
 
-  const mirrorToTv = useCallback((patch: { songId?: string | null; query?: string; filter?: 'all' | 'duets' | 'imported' }) => {
+  const mirrorToTv = useCallback((patch: { songId?: string | null; query?: string; filter?: 'all' | 'duets' | 'imported'; collection?: string | null }) => {
     getSocket().emit('stage:carousel', {
       ...patch,
       controlledBy: me?.name ?? name,

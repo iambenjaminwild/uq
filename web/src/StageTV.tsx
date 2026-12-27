@@ -1423,7 +1423,11 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     const q = stage.carousel.query.trim().toLowerCase();
     const g = stage.carousel.genre ?? '';
     const dec = stage.carousel.decade ?? '';
+    const colIds = stage.carousel.collection
+      ? new Set(stage.collections?.find(c => c.id === stage.carousel.collection)?.songIds ?? [])
+      : null;
     return base.filter(s => {
+      if (colIds && !colIds.has(s.id) && !s.variantIds.some(v => colIds.has(v))) return false;
       if (f === 'duets' && !s.duetAvailable) return false;
       if (f === 'imported' && !s.tags.some(t => t.toLowerCase() === 'imported')) return false;
       if (f === 'favorites' && !s.variantIds.some(v => favIds.has(v)) && !favIds.has(s.id)) return false;
@@ -1438,7 +1442,17 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       }
       return true;
     });
-  }, [songs, stage?.carousel.filter, stage?.carousel.query, stage?.carousel.genre, stage?.carousel.decade, favIds]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [songs, stage?.carousel.filter, stage?.carousel.query, stage?.carousel.genre, stage?.carousel.decade, stage?.carousel.collection, stage?.collections, favIds]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Collections shelf — evaluated host-side, embedded in StageState
+  const collections = useMemo(
+    () => (stage?.collections ?? []).filter(c => c.songIds.length > 0),
+    [stage?.collections],
+  );
+  const activeCollection = useMemo(
+    () => collections.find(c => c.id === stage?.carousel.collection) ?? null,
+    [collections, stage?.carousel.collection],
+  );
 
   // Library songs excluded from song select (no audio/video, or lyric-less charts)
   const hiddenSongCount = useMemo(
@@ -1803,11 +1817,12 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     return pick;
   }, [usdxRemote, engineOverride, queueEngine, usdxReady]);
 
-  const launchNextQueuedSong = useCallback(async () => {
-    if (!nextQueued) return;
+  const launchNextQueuedSong = useCallback(async (pick?: { item: QueueItem; song: Song }) => {
+    const sel = pick ?? nextQueued;
+    if (!sel) return;
     setQueueAutoSecs(null);
     previewAudioRef.current?.pause();
-    const { item, song } = nextQueued;
+    const { item, song } = sel;
     warnForSong(song);
     if (engineFor(song.id) === 'usdx' && !usdxReady) {
       setEngineErr("USDX isn't on its song browser — playing on Stage instead.");
@@ -1842,6 +1857,22 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     playSongSelect();
     void api.stageStart({ songId: song.id, singers: singers.length ? singers : undefined });
   }, [nextQueued, stage?.players, stage?.mode, engineFor, usdxReady]);
+
+  // Collection actions — bulk-queue the shelf (shuffled or in order) then launch
+  // the first song straight away (nextQueued is stale until the party push lands).
+  const collectionPlay = useCallback(async (shuffle: boolean) => {
+    const col = activeCollection;
+    if (!col) return;
+    const ids = [...col.songIds].slice(0, 60);
+    if (shuffle) for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+    await api.queueAddBulk(ids).catch(() => {});
+    const song = songs.find(s => s.id === ids[0]);
+    if (!song) return;
+    void launchNextQueuedSong({ item: { songId: song.id, addedBy: 'collection' } as QueueItem, song });
+  }, [activeCollection, songs, launchNextQueuedSong]);
 
   // Secret mission reveals: Tony reads them out after the results quip
   const lastMissionRevealRef = useRef<number | null>(null);
@@ -3992,6 +4023,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               {stage.carousel.filter !== 'all' && (
                 <span className="stage-chip active">Filter: {stage.carousel.filter}</span>
               )}
+              {activeCollection && (
+                <button
+                  type="button"
+                  className="stage-chip active"
+                  title="Clear the collection filter"
+                  onClick={() => void api.stageCarousel({ collection: null })}
+                >
+                  <i className={`bi ${activeCollection.icon ?? 'bi-collection'}`} /> {activeCollection.name} ×
+                </button>
+              )}
               {!!stage.carousel.genre && (
                 <span className="stage-chip active">Genre: {stage.carousel.genre}</span>
               )}
@@ -4170,6 +4211,71 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               )}
             </div>
           </div>
+
+          {collections.length > 0 && (
+            <div className="stage-coll-shelf" role="listbox" aria-label="Collections" aria-orientation="horizontal">
+              {collections.map(c => {
+                const on = activeCollection?.id === c.id;
+                const covers = (c.covers ?? []).slice(0, 4);
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="option"
+                    aria-selected={on}
+                    className={`stage-coll-card${on ? ' active' : ''}`}
+                    title={`${c.name} — ${c.songIds.length} songs · tap to ${on ? 'show everything' : 'narrow the picker'}`}
+                    onClick={() => { void api.stageCarousel({ collection: on ? null : c.id }); playUiTick('select'); }}
+                  >
+                    <span className={`stage-coll-mosaic${covers.length === 1 ? ' single' : ''}`}>
+                      {covers.length
+                        ? covers.map(id => <img key={id} src={mediaUrl(id, 'cover', 120)} alt="" loading="lazy" />)
+                        : <i className={`bi ${c.icon ?? 'bi-collection'}`} />}
+                    </span>
+                    <span className="stage-coll-meta">
+                      <span className="stage-coll-name">
+                        {c.pinned && <i className="bi bi-pin-angle-fill" />}
+                        {c.name}
+                      </span>
+                      <span className="stage-coll-count">{c.songIds.length} songs</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {activeCollection && (
+            <div className="stage-coll-actions" role="toolbar" aria-label="Collection actions">
+              <span className="stage-coll-actions-label">
+                <i className={`bi ${activeCollection.icon ?? 'bi-collection'}`} />
+                {activeCollection.name}
+              </span>
+              <button type="button" onClick={() => void collectionPlay(true)}>
+                <i className="bi bi-shuffle" /> Play shuffled
+              </button>
+              <button type="button" onClick={() => void collectionPlay(false)}>
+                <i className="bi bi-list-ol" /> In order
+              </button>
+              <button type="button" onClick={() => void api.queueAddBulk(activeCollection.songIds.slice(0, 60))}>
+                <i className="bi bi-plus-square" /> Queue all
+              </button>
+              <button
+                type="button"
+                title="Jump to a random song in this collection"
+                onClick={() => {
+                  const ids = activeCollection.songIds;
+                  if (!ids.length) return;
+                  getSocket().emit('stage:carousel', { songId: ids[Math.floor(Math.random() * ids.length)], controlledBy: 'TV' });
+                  playUiTick('select');
+                }}
+              >
+                <i className="bi bi-dice-3" /> Random
+              </button>
+              <button type="button" className="stage-coll-clear" onClick={() => void api.stageCarousel({ collection: null })}>
+                <i className="bi bi-x-lg" /> Show all
+              </button>
+            </div>
+          )}
 
           {playableSongs.length === 0 ? (
             <div className="stage-empty-roster" style={{ maxWidth: 520, margin: 'auto' }}>

@@ -17,7 +17,7 @@ import { Library, type Config } from './library.js';
 import { Party } from './party.js';
 import { resolveMedia, streamFile } from './media.js';
 import {
-  listPlaylists, parsePlaylist, playlistFileName, writePlaylist,
+  listPlaylists, parsePlaylist, playlistFileName, serializePlaylist, writePlaylist,
 } from './playlists.js';
 import { UsdbClient, Store, ytdlpAudio } from './usdb.js';
 import * as importer from './importer.js';
@@ -38,6 +38,7 @@ import { zipBuild, unzipEntries, type ZipEntry } from './zip.js';
 import { sniffBytes } from './sniff.js';
 import { createJoinThrottle } from './joinThrottle.js';
 import { StageRoom, normArtist, type StageResultEntry, type StageState } from './stage.js';
+import { CollectionsRepo, evaluateAll, evalCollection, type Collection, type CollectionCtx } from './collections.js';
 import type { StageTournament } from './stage/types.js';
 import { SongHealth } from './health.js';
 import { UQ_LIVE_BUMPERS } from './uqlive.js';
@@ -272,6 +273,7 @@ const songHealth = new SongHealth(path.resolve(config.songsDir), UQ_DATA_DIR);
   library.scan = () => {
     const r = baseScan();
     try { songHealth.onScan(library); } catch { /* non-fatal */ }
+    try { pushCollections(); } catch { /* non-fatal */ }
     return r;
   };
 }
@@ -4750,6 +4752,214 @@ app.get('/api/challenge', (_req, res) => {
   res.json({ week, startsAt: start, endsAt: end, song: song ? publicSong(song) : null, board });
 });
 
+// ---------- collections ----------
+// Smart/auto shelves for the Stage song selector + The Hit List. Generated
+// shelves (decades, artists, genres, soundtracks, behaviour) rebuild on each
+// read from the live library; host pin/hide/rename/add/remove are overrides
+// stored in .ultraqueue-collections.json.
+const collectionsRepo = new CollectionsRepo(UQ_DATA_DIR);
+
+function collectionCtx(): CollectionCtx {
+  const plays = new Map<string, number>();
+  const lastSungAt = new Map<string, number>();
+  for (const e of combinedHistory()) {
+    if (!e.songId) continue;
+    plays.set(e.songId, (plays.get(e.songId) ?? 0) + 1);
+    lastSungAt.set(e.songId, Math.max(lastSungAt.get(e.songId) ?? 0, e.at));
+  }
+  const votes = new Map<string, number>();
+  for (const [songId, vs] of Object.entries(party.state.votes)) votes.set(songId, vs.length);
+  // plays/votes/lastSung are keyed on the sung song id — duet/variant copies
+  // share the stat so a collection counts the song, not the file.
+  for (const s of library.songs) {
+    for (const vid of s.variantIds ?? []) {
+      if (!plays.has(s.id) && plays.has(vid)) plays.set(s.id, plays.get(vid)!);
+      if (!lastSungAt.has(s.id) && lastSungAt.has(vid)) lastSungAt.set(s.id, lastSungAt.get(vid)!);
+    }
+  }
+  const best = new Map<string, { score: number; player: string; date: number }>();
+  for (const [k, v] of bestBySong) best.set(k, v);
+  return { songs: library.songs, plays, lastSungAt, votes, best, now: Date.now() };
+}
+
+function evalCollections() {
+  return evaluateAll(collectionsRepo.data.collections, collectionsRepo.data.overrides, collectionCtx());
+}
+
+/** Re-evaluate the shelves and push them into the shared StageState so TV and
+ *  every phone (incl. relayed hosts) narrow the picker on the same collection. */
+function pushCollections() {
+  try {
+    const cols = evalCollections().map(c => ({
+      id: c.id, name: c.name, kind: c.kind, icon: c.icon,
+      songIds: c.songIds,
+      covers: c.songIds.filter(id => library.song(id)?.hasCover).slice(0, 4),
+      matched: c.matched, pinned: c.pinned, custom: c.custom,
+    }));
+    stageRoom.setCollections(cols);
+  } catch { /* stage may not be up yet */ }
+}
+// Library stats change over the night (plays, votes, "sung tonight") — re-eval
+// on a slow tick; setCollections() sig-checks and only emits on real change.
+setInterval(pushCollections, 45_000).unref();
+setTimeout(pushCollections, 8_000).unref();
+
+app.get('/api/collections', (_req, res) => {
+  const cols = evalCollections().map(c => ({
+    ...c,
+    count: c.songIds.length,
+    covers: c.songIds.filter(id => library.song(id)?.hasCover).slice(0, 4),
+  }));
+  res.json({ collections: cols });
+});
+
+app.get('/api/collections/:id/songs', (req, res) => {
+  const col = evalCollections().find(c => c.id === req.params.id);
+  if (!col) return res.status(404).json({ error: 'collection not found' });
+  res.json({ collection: col, songs: col.songIds.map(id => publicSong(library.song(id) ?? null)).filter(Boolean) });
+});
+
+const COLLECTION_FIELDS = new Set(['year', 'decade', 'artist', 'genre', 'language', 'tag', 'album', 'duet', 'neverSung', 'sungTonight', 'plays', 'bestScore', 'bpm', 'difficulty', 'length']);
+const COLLECTION_OPS = new Set(['eq', 'ne', 'in', 'gte', 'lte', 'contains', 'range']);
+
+app.post('/api/collections', (req, res) => {
+  const b = req.body ?? {};
+  const name = String(b.name ?? '').trim().slice(0, 60);
+  if (!name) return res.status(400).json({ error: 'name required' });
+  const kind = b.kind === 'pack' ? 'pack' : b.kind === 'manual' ? 'manual' : 'auto';
+  const col: Collection = {
+    id: `custom:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    name,
+    kind,
+    ...(typeof b.icon === 'string' ? { icon: b.icon.slice(0, 40) } : {}),
+    ...(b.match === 'any' ? { match: 'any' as const } : {}),
+    ...(typeof b.minSongs === 'number' ? { minSongs: Math.max(0, Math.min(50, Math.round(b.minSongs))) } : {}),
+  };
+  if (kind === 'auto') {
+    const rules = Array.isArray(b.rules) ? b.rules.filter((r: { field?: string; op?: string }) =>
+      r && COLLECTION_FIELDS.has(String(r.field)) && COLLECTION_OPS.has(String(r.op))) : [];
+    if (!rules.length) return res.status(400).json({ error: 'at least one valid rule required' });
+    col.rules = rules.slice(0, 12).map((r: { field: string; op: string; value: unknown }) => ({
+      field: r.field, op: r.op,
+      value: Array.isArray(r.value) ? r.value.slice(0, 30) : (typeof r.value === 'boolean' || typeof r.value === 'number' ? r.value : String(r.value).slice(0, 120)),
+    })) as Collection['rules'];
+  } else if (kind === 'pack') {
+    const entries = Array.isArray(b.entries) ? b.entries.map((e: unknown) => String(e).slice(0, 220)).filter((e: string) => e.includes(':')) : [];
+    if (!entries.length) return res.status(400).json({ error: 'entries like "Artist : Title" required' });
+    col.entries = entries.slice(0, 500);
+  } else {
+    const ids: string[] = Array.isArray(b.songIds) ? b.songIds.map((x: unknown) => String(x)) : [];
+    col.songIds = ids.filter(id => library.song(id));
+  }
+  collectionsRepo.data.collections.push(col);
+  collectionsRepo.save();
+  pushCollections();
+  res.json({ ok: true, collection: evalCollections().find(c => c.id === col.id) ?? col });
+});
+
+app.patch('/api/collections/:id', (req, res) => {
+  const b = req.body ?? {};
+  const custom = collectionsRepo.data.collections.find(c => c.id === req.params.id);
+  const ov = collectionsRepo.data.overrides[req.params.id] ??= {};
+  if (typeof b.pinned === 'boolean') ov.pinned = b.pinned;
+  if (typeof b.hidden === 'boolean') ov.hidden = b.hidden;
+  if (typeof b.name === 'string' && b.name.trim()) ov.name = b.name.trim().slice(0, 60);
+  if (Array.isArray(b.add)) ov.add = [...new Set([...(ov.add ?? []), ...b.add.map((x: unknown) => String(x))])].filter(id => library.song(id)).slice(0, 500);
+  if (Array.isArray(b.remove)) ov.remove = [...new Set([...(ov.remove ?? []), ...b.remove.map((x: unknown) => String(x))])].slice(0, 500);
+  if (Array.isArray(b.unremove)) ov.remove = (ov.remove ?? []).filter(id => !b.unremove.includes(id));
+  if (Array.isArray(b.unadd)) ov.add = (ov.add ?? []).filter(id => !b.unadd.includes(id));
+  if (custom) {
+    if (b.rules && custom.kind === 'auto') {
+      const rules = b.rules.filter((r: { field?: string; op?: string }) => r && COLLECTION_FIELDS.has(String(r.field)) && COLLECTION_OPS.has(String(r.op)));
+      if (rules.length) custom.rules = rules;
+    }
+    if (Array.isArray(b.songIds) && custom.kind === 'manual') custom.songIds = b.songIds.map((x: unknown) => String(x)).filter((id: string) => library.song(id));
+    if (Array.isArray(b.entries) && custom.kind === 'pack') custom.entries = b.entries.map((e: unknown) => String(e).slice(0, 220)).filter((e: string) => e.includes(':'));
+    if (typeof b.name === 'string' && b.name.trim()) { custom.name = b.name.trim().slice(0, 60); delete ov.name; }
+  }
+  collectionsRepo.save();
+  pushCollections();
+  res.json({ ok: true, collection: evalCollections().find(c => c.id === req.params.id) ?? null });
+});
+
+app.delete('/api/collections/:id', (req, res) => {
+  const i = collectionsRepo.data.collections.findIndex(c => c.id === req.params.id);
+  if (i === -1) return res.status(404).json({ error: 'only custom collections can be deleted — hide generated ones instead' });
+  collectionsRepo.data.collections.splice(i, 1);
+  delete collectionsRepo.data.overrides[req.params.id];
+  collectionsRepo.save();
+  pushCollections();
+  res.json({ ok: true });
+});
+
+/** Curated pack import — "Artist : Title" lines; reports N of M in the library. */
+app.post('/api/collections/import', (req, res) => {
+  const b = req.body ?? {};
+  const text = String(b.text ?? '');
+  const entries = text.split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(l => l && !l.startsWith('#') && l.includes(':'));
+  if (!entries.length) return res.status(400).json({ error: 'no "Artist : Title" lines found' });
+  const name = String(b.name ?? 'Imported Pack').trim().slice(0, 60) || 'Imported Pack';
+  const col: Collection = {
+    id: `pack:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    name, kind: 'pack', entries: entries.slice(0, 500),
+  };
+  collectionsRepo.data.collections.push(col);
+  collectionsRepo.save();
+  pushCollections();
+  const direct = evalCollection(col, collectionCtx());
+  const evaluated = evalCollections().find(c => c.id === col.id);
+  res.json({
+    ok: true,
+    collection: evaluated ?? { ...col, songIds: [...direct.ids], matched: direct.matched, pinned: false, custom: true },
+    total: entries.length,
+    matched: direct.matched ?? 0,
+    visible: !!evaluated,
+  });
+});
+
+/** Export a manual/pack collection as a .upl playlist. */
+app.get('/api/collections/:id/export.upl', (req, res) => {
+  const col = collectionsRepo.data.collections.find(c => c.id === req.params.id);
+  const evaluated = evalCollections().find(c => c.id === req.params.id);
+  if (!col && !evaluated) return res.status(404).json({ error: 'not found' });
+  const entries = (evaluated?.songIds ?? [])
+    .map(id => library.song(id))
+    .filter((s): s is NonNullable<typeof s> => !!s)
+    .map(s => ({ artist: s.artist, title: s.title }));
+  const name = col?.name ?? evaluated?.name ?? 'collection';
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${playlistFileName(name)}"`);
+  res.send(serializePlaylist(name, false, entries));
+});
+
+/** Coverage-based suggestions for the "Suggest collections" host tool. */
+app.get('/api/collections/suggest', (_req, res) => {
+  const c = collectionCtx();
+  const byDecade = new Map<string, number>();
+  const byArtist = new Map<string, { n: number; label: string }>();
+  const byGenre = new Map<string, { n: number; label: string }>();
+  for (const s of c.songs) {
+    if (/^\d{4}$/.test(s.year || '')) {
+      const d = `${Math.floor(Number(s.year) / 10) * 10}s`;
+      byDecade.set(d, (byDecade.get(d) ?? 0) + 1);
+    }
+    const a = normArtist(s.artist);
+    if (a) { const e = byArtist.get(a) ?? { n: 0, label: s.artist.trim() }; e.n++; byArtist.set(a, e); }
+    for (const g of (s.genre || '').split(/[,;/]/).map(x => x.trim()).filter(Boolean)) {
+      const k = g.toLowerCase();
+      const e = byGenre.get(k) ?? { n: 0, label: g }; e.n++; byGenre.set(k, e);
+    }
+  }
+  const suggestions = [
+    ...[...byDecade.entries()].map(([d, n]) => ({ type: 'decade', label: `${d} Classics`, count: n, id: `auto:decade:${d}` })),
+    ...[...byArtist.entries()].map(([a, e]) => ({ type: 'artist', label: `${e.label} Essentials`, count: e.n, id: `auto:artist:${a}` })),
+    ...[...byGenre.entries()].map(([g, e]) => ({ type: 'genre', label: e.label, count: e.n, id: `auto:genre:${g}` })),
+  ].sort((a, b) => b.count - a.count).slice(0, 24);
+  res.json({ suggestions });
+});
+
 app.get('/api/leaderboard', (_req, res) => {
   const board = players.leaderboard();
   const usdx = usdxScores.statsByPlayer();
@@ -7391,6 +7601,7 @@ app.post('/api/stage/carousel', (req, res) => {
     ...(['all', 'duets', 'imported', 'favorites'].includes(b.filter) ? { filter: b.filter } : {}),
     ...(typeof b.genre === 'string' ? { genre: b.genre.slice(0, 40) } : {}),
     ...(typeof b.decade === 'string' ? { decade: b.decade.slice(0, 10) } : {}),
+    ...(b.collection !== undefined ? { collection: b.collection ? String(b.collection).slice(0, 60) : null } : {}),
     ...(b.controlledBy !== undefined ? { controlledBy: b.controlledBy ? String(b.controlledBy).slice(0, 30) : null } : {}),
   }));
 });
@@ -7883,7 +8094,7 @@ function registerStageSocketHandlers(socket: Socket) {
   });
 
   // UQ Stage: live carousel glide from phone to TV without HTTP roundtrip lag
-  socket.on('stage:carousel', (patch: { songId?: string | null; query?: string; filter?: 'all' | 'duets' | 'imported' | 'favorites'; genre?: string; decade?: string; controlledBy?: string | null }) => {
+  socket.on('stage:carousel', (patch: { songId?: string | null; query?: string; filter?: 'all' | 'duets' | 'imported' | 'favorites'; genre?: string; decade?: string; collection?: string | null; controlledBy?: string | null }) => {
     if (!patch || typeof patch !== 'object') return;
     stageRoom.updateCarousel({
       ...(patch.songId !== undefined ? { songId: patch.songId ? String(patch.songId) : null } : {}),
@@ -7891,6 +8102,7 @@ function registerStageSocketHandlers(socket: Socket) {
       ...(['all', 'duets', 'imported', 'favorites'].includes(String(patch.filter)) ? { filter: patch.filter } : {}),
       ...(typeof patch.genre === 'string' ? { genre: patch.genre.slice(0, 40) } : {}),
       ...(typeof patch.decade === 'string' ? { decade: patch.decade.slice(0, 10) } : {}),
+      ...(patch.collection !== undefined ? { collection: patch.collection ? String(patch.collection).slice(0, 60) : null } : {}),
       ...(patch.controlledBy !== undefined ? { controlledBy: patch.controlledBy ? String(patch.controlledBy).slice(0, 30) : null } : {}),
     });
   });
