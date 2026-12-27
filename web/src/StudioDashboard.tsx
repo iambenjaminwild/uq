@@ -815,6 +815,29 @@ function HealthTab() {
     load();
   };
 
+  /** One pass over every mechanical issue — overlap trims + BPM normalization.
+   *  Censor stays per-row (it changes lyric text, a taste call). */
+  const [fixQueue, setFixQueue] = useState<{ done: number; total: number } | null>(null);
+  const fixAllSafe = async () => {
+    if (!report || fixQueue) return;
+    const jobs: { r: SongHealthRow; op: 'normalize-bpm' | 'auto-fix' }[] = [];
+    for (const r of report.issues) {
+      if (r.issues.includes('bpm-normalize')) jobs.push({ r, op: 'normalize-bpm' });
+      if (r.issues.includes('overlaps')) jobs.push({ r, op: 'auto-fix' });
+    }
+    if (!jobs.length) return;
+    setErr(''); setNote('');
+    let ok = 0; const fails: string[] = [];
+    for (const j of jobs) {
+      setFixQueue({ done: ok + fails.length, total: jobs.length });
+      try { await api.songChartFix(j.r.id, j.op); ok++; }
+      catch { fails.push(`${j.r.artist} — ${j.r.title}`); }
+    }
+    setFixQueue(null);
+    setNote(`Fixed ${ok} issue${ok === 1 ? '' : 's'}${fails.length ? ` — ${fails.length} failed: ${fails.slice(0, 3).join('; ')}${fails.length > 3 ? '…' : ''}` : ''}.`);
+    load();
+  };
+
   const probing = !!report && report.probing.done < report.probing.total;
   useEffect(() => {
     if (!probing) return;
@@ -885,6 +908,20 @@ function HealthTab() {
                   {chartQueue
                     ? <><i className="bi bi-arrow-repeat spinning" /> Auto-charting {chartQueue.done}/{chartQueue.total}…</>
                     : <><i className="bi bi-stars" /> Needs chart: auto-draft {needs}</>}
+                </button>
+              );
+            })()}
+            {(() => {
+              const count = report.issues.reduce((n, r) =>
+                n + (r.issues.includes('bpm-normalize') ? 1 : 0) + (r.issues.includes('overlaps') ? 1 : 0), 0);
+              if (!count && !fixQueue) return null;
+              return (
+                <button type="button" className="btn small" disabled={!!fixQueue}
+                  title="Trim overlaps + normalize off-band BPM on every flagged song (timing-preserving; censor stays per-row)"
+                  onClick={() => void fixAllSafe()}>
+                  {fixQueue
+                    ? <><i className="bi bi-arrow-repeat spinning" /> Fixing {fixQueue.done}/{fixQueue.total}…</>
+                    : <><i className="bi bi-magic" /> Fix all safe issues ({count})</>}
                 </button>
               );
             })()}

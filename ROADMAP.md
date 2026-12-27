@@ -58,7 +58,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [x] **Pre-flight publish checklist.** Note count, empty-chart guard, explicit words, missing media, chart version, diff summary. **Shipped v0.7.5** (chart-version row still open)
 - [ ] **Row-level import errors.** Which `.uqsp`/media file failed and why, with a suggested fix.
 - [x] **Health: severity first.** Blocking / Warning / Info grouping. **Shipped v0.7.5**
-- [ ] **Bulk safe fixes.** "Fix all safe issues" with a preview count.
+- [x] **Bulk safe fixes.** Health summary bar: "Fix all safe issues (N)" — sequential overlap trims + BPM normalization with live progress + per-song failure list. Censor stays per-row (it changes lyric text).
 - [ ] **Media cards with real previews.** Waveform/filmstrip thumb + size/dimensions/duration.
 - [ ] **Hierarchy.** Persistent left rail (Projects/Library/Health/Media/Settings); editor gets breadcrumb `Library › Song › Draft v3`.
 - [x] **Project status chips.** Draft / Needs review / Published + last-edited time. **Shipped v0.7.5** (Needs-review flag still open)
