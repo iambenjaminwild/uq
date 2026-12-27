@@ -136,6 +136,18 @@ export interface StudioProject {
   /** reasons recorded when publish quality gates were overridden */
   publishGate?: { at: number; reason: string }[];
   markers?: StudioMarker[];
+  versions?: StudioVersion[];
+}
+
+/** Named chart snapshot — freezes phrases (and section markers) so a later
+ *  pass can diff against or restore to it. Publish auto-snapshots. */
+export interface StudioVersion {
+  id: string;
+  name: string;
+  at: number;
+  notes: number;
+  phrases: ChartPhrase[];
+  markers?: StudioMarker[];
 }
 
 export interface SongFileEntry {

@@ -4061,6 +4061,13 @@ interface StudioProject {
   publishedFp?: string;
   publishGate?: { at: number; reason: string }[];
   markers?: { id: string; label: string; startBeat: number; endBeat: number; color: string }[];
+  /** Named chart snapshots (max 20) — "Save version" freezes the current
+   *  phrases; publish auto-snapshots so every release is recoverable. */
+  versions?: {
+    id: string; name: string; at: number; notes: number;
+    phrases: importer.ChartPhrase[];
+    markers?: { id: string; label: string; startBeat: number; endBeat: number; color: string }[];
+  }[];
 }
 
 const studioSlug = (s: string) => s.replace(/[\\/:*?"<>|#%&{}$!'@+=`~\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'project';
@@ -4215,6 +4222,19 @@ app.put('/api/studio/projects/:id', (req, res) => {
         label: String(m.label ?? 'Section').slice(0, 40),
         startBeat: Number(m.startBeat), endBeat: Number(m.endBeat),
         color: String(m.color ?? '#4d8dff').slice(0, 24),
+      }));
+  }
+  if (Array.isArray(b.versions)) {
+    proj.versions = (b.versions as Record<string, unknown>[])
+      .filter(v => v && Array.isArray(v.phrases))
+      .slice(-20)
+      .map(v => ({
+        id: typeof v.id === 'string' && v.id ? v.id : `v-${Math.random().toString(36).slice(2, 8)}`,
+        name: String(v.name ?? 'Version').slice(0, 60),
+        at: Number.isFinite(v.at) ? Number(v.at) : Date.now(),
+        notes: Number.isFinite(v.notes) ? Number(v.notes) : 0,
+        phrases: v.phrases as importer.ChartPhrase[],
+        markers: Array.isArray(v.markers) ? v.markers as StudioProject['markers'] : undefined,
       }));
   }
   // "published" flag — the editor sends it right after writing the chart to a
