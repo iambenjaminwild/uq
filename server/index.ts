@@ -701,6 +701,42 @@ function sendUsdxCommand(action: 'play' | 'stop' | 'pause' | 'skip' | 'continue'
     `ts=${Math.floor(Date.now() / 1000)}\n`);
 }
 
+/** Per-song loudness normalisation for USDX playback. The patched binary
+ *  accepts absolute 0-100 volume levels, so we scale the host's chosen base
+ *  level by the measured LUFS offset (target −16 LUFS, same as previews).
+ *  Volume is its own one-shot command file and USDX polls it every 500 ms —
+ *  it has to land at least one poll cycle before play. */
+const USDX_BASE_FILE = path.join(UQ_DATA_DIR, '.ultraqueue-usdx-base.json');
+let usdxBaseLevel = 80;
+try {
+  usdxBaseLevel = Math.min(100, Math.max(0,
+    Number((JSON.parse(fs.readFileSync(USDX_BASE_FILE, 'utf8')) as { level?: number }).level)));
+  if (!Number.isFinite(usdxBaseLevel)) usdxBaseLevel = 80;
+} catch { /* default 80 */ }
+function saveUsdxBase() {
+  try { fs.writeFileSync(USDX_BASE_FILE, JSON.stringify({ level: usdxBaseLevel })); } catch { /* ignore */ }
+}
+function usdxNormLevel(songId: string | null | undefined): number | null {
+  if (!songId) return null;
+  const l = cachedLoudness(songId);
+  if (!l) return null;
+  const db = Math.max(-15, Math.min(12, -16 - l.lufs));
+  return Math.max(10, Math.min(100, Math.round(usdxBaseLevel * Math.pow(10, db / 20))));
+}
+/** Volume-first launch: normalised level one poll cycle ahead of play/start. */
+async function sendUsdxSongCommand(
+  action: 'play' | 'start', artist: string, title: string,
+  p1 = '', p2 = '', avatar: string | null = null,
+  songId?: string | null, extra?: Record<string, string>,
+) {
+  const level = usdxNormLevel(songId);
+  if (level != null) {
+    sendUsdxCommand('volume', '', '', '', '', null, { level: String(level) });
+    await new Promise(r => setTimeout(r, 650));
+  }
+  sendUsdxCommand(action, artist, title, p1, p2, avatar, extra);
+}
+
 // Auto-play the UQ queue in USDX: when the bridge reports a song finished
 // (playing -> idle), wait for the score screen then start the queue head.
 const AUTOQUEUE_FILE = path.join(UQ_DATA_DIR, '.ultraqueue-autoqueue.json');
@@ -758,8 +794,8 @@ function maybeAutoAdvance(prevState: string | undefined, state: string) {
     const head = party.snapshot(library).queue[0];
     if (!head?.song) return;
     const singer = players.canonical(head.addedBy);
-    sendUsdxCommand('play', head.song.artist, head.song.title,
-      singer ? (singer.usdxName || singer.name) : head.addedBy);
+    void sendUsdxSongCommand('play', head.song.artist, head.song.title,
+      singer ? (singer.usdxName || singer.name) : head.addedBy, '', null, head.songId);
     recordSung(head.song, head.song.artist, head.song.title, head.addedBy, Date.now(), undefined, head.duetPartner);
     party.queueRemove(head.songId);
   }, AUTO_ADVANCE_DELAY_MS);
@@ -4755,6 +4791,8 @@ app.post('/api/usdx/command', requirePin, (req, res) => {
     const v = Math.round(Number(level));
     if (!Number.isFinite(v) || v < 0 || v > 100)
       return res.status(400).json({ error: 'level must be 0-100' });
+    usdxBaseLevel = v;
+    saveUsdxBase();
     sendUsdxCommand('volume', '', '', '', '', null, { level: String(v) });
     return res.json({ ok: true });
   }
@@ -4768,7 +4806,7 @@ app.post('/api/usdx/command', requirePin, (req, res) => {
       if (!s) return res.status(404).json({ error: 'song not found' });
       a = s.artist; t = s.title;
     }
-    sendUsdxCommand('start', a, t);
+    void sendUsdxSongCommand('start', a, t, '', '', null, songId ? String(songId) : null);
     return res.json({ ok: true });
   }
   if (action === 'medley' || action === 'duetshuffle' || action === 'party' || action === 'tournament') {
@@ -4832,8 +4870,8 @@ app.post('/api/usdx/command', requirePin, (req, res) => {
       }
     }
   }
-  sendUsdxCommand('play', a, t, playerName,
-    typeof p2 === 'string' ? p2 : '', avatar);
+  void sendUsdxSongCommand('play', a, t, playerName,
+    typeof p2 === 'string' ? p2 : '', avatar, songId ? String(songId) : null);
   recordSung(songId ? library.song(String(songId)) ?? null : null, a, t, playerName);
   res.json({ ok: true });
 });

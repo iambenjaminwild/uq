@@ -167,7 +167,7 @@ export function attachTrackMix(el: HTMLMediaElement, mode: TrackMixMode, censorM
       setEQ: (low, mid, high) => {
         ramp(eqLow.gain, clampDb(low)); ramp(eqMid.gain, clampDb(mid)); ramp(eqHigh.gain, clampDb(high));
       },
-      setGain: g => { ramp(master.gain, Math.max(0, Math.min(1.5, g))); },
+      setGain: g => { ramp(master.gain, Math.max(0, Math.min(4, g))); },
       setCensor: on => { if (on !== censorOn) { censorOn = on; applyCensor(); } },
       setCensorMode: m => { if (m !== censorMode_) { censorMode_ = m; if (censorOn) applyCensor(); } },
       resume: () => { if (ctx.state === 'suspended') void ctx.resume().catch(() => {}); },

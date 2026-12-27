@@ -474,6 +474,21 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const censorAudioRef = useRef(cfg.censorAudio); censorAudioRef.current = cfg.censorAudio;
   const eqRef = useRef({ low: 0, mid: 0, high: 0 }); eqRef.current = cfg.eq ?? { low: 0, mid: 0, high: 0 };
   const gainRef = useRef(1); gainRef.current = cfg.mixGain ?? 1;
+  // Loudness normalisation — measured LUFS folded into monitor gain so quiet
+  // and loud masters preview at the same level (target −16, same as previews).
+  const lufsGainRef = useRef(1);
+  useEffect(() => {
+    lufsGainRef.current = 1;
+    if (!effSongId) return;
+    let alive = true;
+    api.loudness(effSongId).then(r => {
+      if (!alive || r.lufs == null) return;
+      lufsGainRef.current = Math.pow(10, Math.max(-15, Math.min(12, -16 - r.lufs)) / 20);
+      for (const el of [audioRef.current, videoRef.current])
+        trackMixOf(el)?.setGain(gainRef.current * lufsGainRef.current);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [effSongId]);
   useEffect(() => {
     censorWinRef.current = censorWindowsSec(phrases, bpm, gapMs);
   }, [phrases, bpm, gapMs]);
@@ -481,9 +496,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const els = [audioRef.current, videoRef.current].filter((e): e is HTMLMediaElement => !!e);
     const on = (e: Event) => {
       const h = ensureTrackMix(e.currentTarget as HTMLMediaElement, 'original', censorAudioRef.current);
-      if (h) { const eq = eqRef.current; h.setEQ(eq.low, eq.mid, eq.high); h.setGain(gainRef.current); }
+      if (h) { const eq = eqRef.current; h.setEQ(eq.low, eq.mid, eq.high); h.setGain(gainRef.current * lufsGainRef.current); }
     };
-    for (const el of els) { el.addEventListener('play', on); if (!el.paused) { const h = ensureTrackMix(el, 'original', censorAudioRef.current); if (h) { const eq = eqRef.current; h.setEQ(eq.low, eq.mid, eq.high); h.setGain(gainRef.current); } } }
+    for (const el of els) { el.addEventListener('play', on); if (!el.paused) { const h = ensureTrackMix(el, 'original', censorAudioRef.current); if (h) { const eq = eqRef.current; h.setEQ(eq.low, eq.mid, eq.high); h.setGain(gainRef.current * lufsGainRef.current); } } }
     return () => els.forEach(el => el.removeEventListener('play', on));
   }, [audioSrc, videoSrc, effSongId]);
   // Monitor mix — EQ + output gain ride the track-mix graph on both elements.
@@ -491,7 +506,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const eq = cfg.eq ?? { low: 0, mid: 0, high: 0 };
     for (const el of [audioRef.current, videoRef.current]) {
       const h = trackMixOf(el);
-      if (h) { h.setEQ(eq.low, eq.mid, eq.high); h.setGain(cfg.mixGain ?? 1); }
+      if (h) { h.setEQ(eq.low, eq.mid, eq.high); h.setGain((cfg.mixGain ?? 1) * lufsGainRef.current); }
     }
   }, [cfg.eq, cfg.mixGain]);
   // Practice tempo — playbackRate with pitch preserved (karaoke slowdown).
