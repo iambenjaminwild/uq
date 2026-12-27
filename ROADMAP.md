@@ -73,11 +73,11 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [x] **Snap feedback.** Hover ghost on the roll — pencil previews the snapped note, blade previews the cut line; snap select in the actions bar (1/4, 1/8, 1/16, off).
 - [x] **Notes table view.** View → Notes table: one row per note (line/time/dur/syllable/note/type/conf), roving tabindex arrows + Home/End, Enter/Space selects, E edits the syllable, P plays from the note, `aria-live` selection announcements.
 - [ ] **Mobile review mode.** Play chart, confidence flags, fix syllable/censor/upload media, approve publish — no piano roll on phones.
-- [ ] **Measure it.** Three local counters: import→first publish time, undo actions per publish, checklist blocks.
+- [x] **Measure it.** `studioMetrics.ts` localStorage counters — imports, first-import→first-publish latency, undos, publishes, gate blocks; shown as a 'Workflow' strip on the Health tab.
 - [ ] **Real stem separation.** Run Demucs as a worker; store `vocals` + `no_vocals` per song. Unlocks: clean instrumental mode, a true vocal waveform lane in Studio (lanes render blank today), and much better auto-chart pitch — YIN currently reads the full mix. Health gets a "No stems" row with a batch queue like "Needs chart".
 - [ ] **Chart version history.** Named versions on top of autosave: diff view (notes added / moved / retimed) + restore. Makes auto-chart safe to re-run and gives A/B compare against the original chart.
 - [ ] **Key & tempo shift.** ±6 semitones and 80–100% tempo on the instrumental, chart pitch reference shifted to match — most-requested karaoke feature; doubles as a practice tool.
-- [ ] **Quality gate on publish.** Block publishing when the chart has no lyrics, ends early relative to the audio, or leaves more than a set share of notes below the confidence threshold — with explicit override + recorded reason.
+- [x] **Quality gate on publish.** Preflight blocks on no-lyric-text / chart ending >15s early / >30% rated notes low-confidence; override needs a typed reason recorded on `project.publishGate[]`.
 - [ ] **Equaliser & mixer tools.** Per-track EQ and gain in Studio, applied at playback.
 
 ### DAW-grade editor (spec'd for the next version)
