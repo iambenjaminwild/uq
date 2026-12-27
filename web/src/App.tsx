@@ -5064,11 +5064,11 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
         </>
       )}
       <p className="muted" style={{ fontSize: '0.8125rem' }}>
-        Deleted songs move here — they purge automatically after 30 days.
+        Deleted songs, files, orphan folders and Studio projects move here — they purge automatically after 30 days.
       </p>
       {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
       {!trash ? <SkeletonRows count={2} /> : trash.length === 0 ? (
-        <div className="empty"><i className="bi bi-trash" />Trash is empty — deleted songs land here for 30 days.</div>
+        <div className="empty"><i className="bi bi-trash" />Trash is empty — deleted songs, files and projects land here for 30 days.</div>
       ) : (
         <div className="list">
           {trash.map(t => (

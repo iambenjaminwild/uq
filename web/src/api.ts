@@ -219,7 +219,8 @@ export interface DuetRequest {
 }
 
 export interface TrashItem {
-  folder: string; title: string; artist: string; deletedAt: number; daysLeft: number;
+  folder: string; kind?: 'song' | 'orphan' | 'file' | 'project';
+  title: string; artist: string; deletedAt: number; daysLeft: number;
 }
 
 export interface PartyState {
