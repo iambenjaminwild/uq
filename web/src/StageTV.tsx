@@ -51,6 +51,7 @@ import { StageUqLive } from './StageUqLive';
 import QRCode from 'qrcode';
 import { ModeOptionsDrawer, type ModeOptionsTab } from './StageModeOptions';
 import { dedupeSongs, songPlayable } from './stageSongs';
+import { installStageDpad } from './stageDpad';
 import { UQ_CHARACTERS } from './uqCharacters';
 
 interface ModeCardDef {
@@ -1964,6 +1965,12 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     return () => window.removeEventListener('keydown', onKey);
   }, [stage?.phase, playableSongs, carouselIdx, frontSong, launchSelectedSong]);
 
+  // 10-foot D-pad nav — arrows / remote / gamepad move real DOM focus in the
+  // phases that don't own arrow keys (mode-select + select handle their own).
+  const dpadPhase = !!stage && ['menu', 'lobby', 'minigame-pick', 'minigame-lobby', 'battle-vote', 'bracket', 'results', 'awards', 'trivia'].includes(stage.phase);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => installStageDpad(dpadPhase, () => rootRef.current ?? document), [dpadPhase]);
+
   const playingSong = useMemo(
     () => (stage?.playingSongId ? songs.find(s => s.id === stage.playingSongId) ?? null : null),
     [songs, stage?.playingSongId],
@@ -2482,7 +2489,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const streamMode = stage.settings.streamMode ?? 'off';
 
   return (
-    <div className={`stage-tv-root${lightMode ? ' stage-light' : ''}`} style={tvZoomStyle(stage.settings.tvTextScale)}>
+    <div ref={rootRef} className={`stage-tv-root${lightMode ? ' stage-light' : ''}`} style={tvZoomStyle(stage.settings.tvTextScale)}>
       <div className="stage-tv-glow" aria-hidden="true" />
       {stage.intermission && (() => {
         const leftMs = Math.max(0, stage.intermission.endsAt - nowMs);
