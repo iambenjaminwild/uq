@@ -56,7 +56,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [x] **Undo toasts for destructive actions.** Delete/erase/censor/import/resync show a toast with a working Undo button; autosave toasts removed (footer save chip covers it) so they can't clobber the prompt.
 - [x] **Undo history panel.** Clock icon by undo/redo (or Edit menu → Edit history…) lists every action since load — labels back-filled from the commit's notice; clicking an entry jumps back to just before it.
 - [x] **Pre-flight publish checklist.** Note count, empty-chart guard, explicit words, missing media, chart version, diff summary. **Shipped v0.7.5** (chart-version row still open)
-- [ ] **Row-level import errors.** Which `.uqsp`/media file failed and why, with a suggested fix.
+- [x] **Row-level import errors.** Structured `{error, file, fix}` on `.uqsp` import (empty/unreadable/missing or bad project.json) + `warnings[]` for skipped media; dashboard renders the named file + Fix hint.
 - [x] **Health: severity first.** Blocking / Warning / Info grouping. **Shipped v0.7.5**
 - [x] **Bulk safe fixes.** Health summary bar: "Fix all safe issues (N)" — sequential overlap trims + BPM normalization with live progress + per-song failure list. Censor stays per-row (it changes lyric text).
 - [ ] **Media cards with real previews.** Waveform/filmstrip thumb + size/dimensions/duration.
@@ -68,7 +68,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [x] **Zoom to fit / zoom to selection.** `Shift+Z` fits the selection span, or the whole song when nothing is selected (palette: "Zoom to fit").
 - [ ] **Distinct audio layers.** Vocal vs instrumental waveform by colour AND vertical offset, mute/solo per layer.
 - [x] **Marquee selection + multi-edit.** Drag-box select → drag moves, edges resize, ↑/↓ transpose, Del deletes; inspector shows "N notes selected" with bulk edit fields.
-- [x] **Copy/paste/duplicate.** `Ctrl+C` copies the selection, `Ctrl+V` pastes at the playhead (relative offsets preserved), `Ctrl+D` duplicates offset by the selection span. Edit menu + palette. ("repeat last bar" still open)
+- [x] **Copy/paste/duplicate.** `Ctrl+C` copies the selection, `Ctrl+V` pastes at the playhead (relative offsets preserved), `Ctrl+D` duplicates offset by the selection span. Edit menu + palette. (repeat last bar shipped — Edit menu + palette, copies the previous bar into the playhead's bar)
 - [ ] **Inline syllable editing.** Double-click a note, edit on the roll. *(subsumed by Lyric tool + Tab stepping below)*
 - [x] **Snap feedback.** Hover ghost on the roll — pencil previews the snapped note, blade previews the cut line; snap select in the actions bar (1/4, 1/8, 1/16, off).
 - [x] **Notes table view.** View → Notes table: one row per note (line/time/dur/syllable/note/type/conf), roving tabindex arrows + Home/End, Enter/Space selects, E edits the syllable, P plays from the note, `aria-live` selection announcements.
@@ -87,10 +87,10 @@ editor users, not a bespoke toy.
 
 **Code unblocks (do these first)**
 
-- [ ] **Stable note ids.** `NoteRef` is `phrase:note` by index — inserting a note (Pencil, Blade) shifts every later index and breaks selection + undo. Give notes durable ids.
+- [x] **Stable note ids.** `ChartNote.id` is the selection key; `idIndex` resolves to position refs against the current tree — inserts/splits can no longer shift a selection.
 - [ ] **Patch-based undo.** `clonePhrases` deep-copies the whole chart per op — fine at 222 notes, heavy at thousands mid-drag. Preview drags transiently; commit one command on pointer-up.
-- [ ] **Split text rule.** `splitNoteAt` cuts the syllable mid-word ("We're" → "We'"+"~re"). Default: text stays on the first note, second becomes a `~` continuation; split text only on explicit ask.
-- [ ] **Blade minimum.** Splits blocked within 0.25 beats of an edge while resize uses `MIN_DUR` 0.5 — align so a snapped 1/16 can always be split.
+- [x] **Split text rule.** `splitNoteAt` keeps the syllable whole on the first half; second becomes a `~` melisma continuation with a fresh id.
+- [x] **Blade minimum.** Split + resize share `MIN_NOTE_DUR` 0.25 — a snapped 1/16 note (dur 1) splits at its middle.
 
 **Tool system** — default is Smart; a tool key locks a tool; `Esc` returns to Smart.
 

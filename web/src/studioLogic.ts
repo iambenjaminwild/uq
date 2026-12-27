@@ -40,6 +40,29 @@ export const SNAP_CHOICES: { div: SnapUnits; label: string }[] = [
 export const snapBeat = (beat: number, div: SnapUnits): number =>
   div ? Math.round(beat / div) * div : beat;
 
+export const BAR_UNITS = 16; // one 4/4 bar in ULT 1/16-note units
+
+/** Copy the notes of the bar before `atBeat` into the bar at `atBeat` —
+ *  classic "repeat last bar" for a repeating chorus line. Returns the new
+ *  tree + the inserted note ids, or null when the source bar is empty. */
+export function repeatLastBar(phrases: ChartPhrase[], atBeat: number): { phrases: ChartPhrase[]; ids: string[] } | null {
+  const dstBar = Math.max(0, Math.floor(atBeat / BAR_UNITS));
+  const srcLo = (dstBar - 1) * BAR_UNITS;
+  if (srcLo < 0) return null;
+  const src = phrases.flatMap(ph => ph.notes).filter(n => n.start >= srcLo && n.start < dstBar * BAR_UNITS);
+  if (!src.length) return null;
+  const dstLo = dstBar * BAR_UNITS;
+  let next = phrases;
+  const ids: string[] = [];
+  for (const n of src.sort((a, b) => a.start - b.start)) {
+    const ins = insertNote(next, { ...n, start: n.start - srcLo + dstLo, id: newNoteId() });
+    next = ins.phrases;
+    const id = next[ins.ref.phrase]?.notes[ins.ref.note]?.id;
+    if (id) ids.push(id);
+  }
+  return { phrases: next, ids };
+}
+
 export const clonePhrases = (phrases: ChartPhrase[]): ChartPhrase[] =>
   phrases.map(p => ({ ...p, notes: p.notes.map(n => ({ ...n })) }));
 
