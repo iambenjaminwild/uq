@@ -29,6 +29,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { cachedLoudness, measureLoudness, storeLoudness } from './loudness.js';
+import {
+  cachedFingerprint, fingerprintAvailable, fingerprintFile,
+  findDupeGroups, pruneFingerprints, storeFingerprint,
+} from './fingerprint.js';
 import { timedLyrics } from './ult.js';
 import { decodeUlt } from './encoding.js';
 import { parseUltToStructured } from './importer.js';
@@ -39,7 +43,7 @@ import type { Library } from './library.js';
 export type SongIssueId =
   | 'no-audio' | 'audio-short' | 'no-lyrics' | 'video-missing' | 'unverified'
   | 'ends-early' | 'bpm-bad' | 'bpm-normalize' | 'overlaps' | 'low-conf'
-  | 'explicit-words';
+  | 'explicit-words' | 'duplicate';
 
 export interface SongHealthDetail {
   issues: SongIssueId[];
@@ -50,6 +54,8 @@ export interface SongHealthDetail {
   timingReviewed: boolean;
   /** deep chart metrics — present once the background pass has analyzed the file */
   chart?: ChartMetrics | null;
+  /** song ids whose audio fingerprint matches this song's (chromaprint dupes) */
+  dupeOf?: string[];
 }
 
 /** Timing/pitch metrics parsed from the chart text — used for the "will this song play right?" flags. */
@@ -99,6 +105,9 @@ export class SongHealth {
   private probeRunning = false;
   probing = { done: 0, total: 0 };
   orphans: OrphanDir[] = [];
+  private dupeMap = new Map<string, string[]>();
+  private dupeGroups: string[][] | null = null;
+  private dupesDirty = true;
 
   constructor(songsDir: string, dataDir: string) {
     this.songsDir = songsDir;
@@ -135,6 +144,7 @@ export class SongHealth {
   detail(song: Song): SongHealthDetail {
     const issues: SongIssueId[] = [];
     if (!song.hasAudio) issues.push('no-audio');
+    if (this.dupeMap.has(song.id)) issues.push('duplicate');
     if ((song.noteCount ?? 0) === 0) issues.push('no-lyrics');
     if (song.videoRef && !song.hasVideo) issues.push('video-missing');
     if (!this.timingReviewed(song)) issues.push('unverified');
@@ -175,7 +185,10 @@ export class SongHealth {
         issues.push('ends-early');
       }
     }
-    return { issues, audioMs, expectedMs, timingReviewed: this.timingReviewed(song), chart: ch };
+    return {
+      issues, audioMs, expectedMs, timingReviewed: this.timingReviewed(song), chart: ch,
+      dupeOf: this.dupeMap.get(song.id),
+    };
   }
 
   /** Cached deep-chart analysis — null until the background pass has run. */
@@ -227,12 +240,16 @@ export class SongHealth {
     for (const k of Object.keys(this.cache.chartEnds)) if (!seen.has(k)) delete this.cache.chartEnds[k];
     for (const k of Object.keys(this.cache.charts)) if (!seen.has(k)) delete this.cache.charts[k];
     for (const k of Object.keys(this.cache.reviewed)) if (!seen.has(k)) delete this.cache.reviewed[k];
+    pruneFingerprints(seen);
+    this.dupesDirty = true;
+    this.recomputeDupes(lib);
 
     this.probeQueue = lib.songs.filter(s => {
       if (this.needsProbe(s)) return true;
       if (this.needsChartEnd(s)) return true;
       if (this.needsChart(s)) return true;
       if (this.needsLoudness(s)) return true;
+      if (this.needsFingerprint(s)) return true;
       return false;
     });
     this.probing = { done: 0, total: this.probeQueue.length };
@@ -255,6 +272,13 @@ export class SongHealth {
     const ap = this.audioPath(s);
     if (!ap) return false;
     return !cachedLoudness(s.id, ap);
+  }
+
+  /** Fingerprinted once per audio file for dupe detection (needs fpcalc). */
+  private needsFingerprint(s: Song): boolean {
+    const ap = this.audioPath(s);
+    if (!ap) return false;
+    return !cachedFingerprint(s.id, ap);
   }
 
   private needsChartEnd(s: Song): boolean {
@@ -321,6 +345,7 @@ export class SongHealth {
   private async runProbes(): Promise<void> {
     if (this.probeRunning) return;
     this.probeRunning = true;
+    const fpOk = await fingerprintAvailable();
     try {
       const workers = Array.from({ length: 3 }, async () => {
         for (;;) {
@@ -335,6 +360,10 @@ export class SongHealth {
               if (this.needsLoudness(s)) {
                 const l = await measureLoudness(ap);
                 if (l) storeLoudness(s.id, l, ap);
+              }
+              if (fpOk && this.needsFingerprint(s)) {
+                const fp = await fingerprintFile(ap);
+                if (fp) { storeFingerprint(s.id, fp, ap); this.dupesDirty = true; }
               }
             }
             if (this.needsChartEnd(s)) {
@@ -357,8 +386,26 @@ export class SongHealth {
       await Promise.all(workers);
     } finally {
       this.probeRunning = false;
+      this.dupesDirty = true;
       this.scheduleSave();
     }
+  }
+
+  /** Pairwise fingerprint pass — groups songs sharing the same audio. */
+  private recomputeDupes(lib: Library): void {
+    const fps = new Map<string, number[]>();
+    for (const s of lib.songs) {
+      const ap = this.audioPath(s);
+      if (!ap) continue;
+      const f = cachedFingerprint(s.id, ap);
+      if (f) fps.set(s.id, f.fp);
+    }
+    this.dupeGroups = findDupeGroups(fps);
+    this.dupeMap = new Map();
+    for (const g of this.dupeGroups) {
+      for (const id of g) this.dupeMap.set(id, g.filter(x => x !== id));
+    }
+    this.dupesDirty = false;
   }
 
   /** Find folders holding media files but no chart — songs that never got scanned. */
@@ -386,6 +433,7 @@ export class SongHealth {
 
   /** `all` returns every song (catalog mode); default keeps it to flagged rows. */
   summary(lib: Library, all = false) {
+    if (this.dupesDirty) this.recomputeDupes(lib);
     const rows = lib.songs.map(s => ({ s, d: this.detail(s) }));
     const flagged = rows.filter(x => x.d.issues.length);
     const counts = {} as Record<SongIssueId, number>;
@@ -408,8 +456,15 @@ export class SongHealth {
           timingReviewed: x.d.timingReviewed, chart: x.d.chart ?? null,
           selectable: !noMedia && !noLyrics,
           selectReason: noMedia ? 'no audio or video file' : noLyrics ? 'chart has no lyrics' : null,
+          dupeOf: x.d.dupeOf ?? null,
         };
       }),
+      dupes: (this.dupeGroups ?? []).map(g => ({
+        songs: g.map(id => {
+          const s = lib.song(id);
+          return s ? { id: s.id, artist: s.artist, title: s.title } : { id, artist: '', title: id };
+        }),
+      })),
       orphans: this.orphans,
     };
   }

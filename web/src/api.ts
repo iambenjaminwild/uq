@@ -56,7 +56,7 @@ export interface Song {
 export type SongIssueId =
   | 'no-audio' | 'audio-short' | 'no-lyrics' | 'video-missing' | 'unverified'
   | 'ends-early' | 'bpm-bad' | 'bpm-normalize' | 'overlaps' | 'low-conf'
-  | 'explicit-words';
+  | 'explicit-words' | 'duplicate';
 
 export interface SongHealthChart {
   bpm: number | null;
@@ -79,6 +79,8 @@ export interface SongHealthRow {
   /** Mirrors songPlayable — whether the song shows in Stage/controller song select. */
   selectable: boolean;
   selectReason: string | null;
+  /** Sibling song ids sharing the same audio fingerprint (chromaprint). */
+  dupeOf?: string[] | null;
 }
 export interface SongHealthReport {
   probing: { done: number; total: number };
@@ -87,6 +89,8 @@ export interface SongHealthReport {
   /** Songs hidden from song select (no media / no lyrics). */
   hiddenFromSelect?: number;
   issues: SongHealthRow[];
+  /** Groups of songs whose audio fingerprints match (same recording). */
+  dupes?: { songs: { id: string; artist: string; title: string }[] }[];
   orphans: { dir: string; files: string[] }[];
 }
 
