@@ -24,3 +24,4 @@ landing/uq
 *.tsbuildinfo
 landing/roadmap.html
 docs/visual-baseline/.diff/
+docs/visual-baseline/*.png

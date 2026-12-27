@@ -59,7 +59,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$BR"
-          git add docs/visual-baseline
+          git add -f docs/visual-baseline
           git commit -m "Regenerate visual baselines"
           git push -f origin "$BR"
           if gh pr list --state open --head "$BR" --json number --jq length | grep -q '^[1-9]'; then
