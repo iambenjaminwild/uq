@@ -1723,7 +1723,13 @@ app.delete('/api/library/:id/files/:name', requirePin, (req, res) => {
   if (!name || /\.(txt|ult)$/i.test(name)) return res.status(400).json({ error: 'chart files cannot be deleted here' });
   const fp = path.join(path.dirname(ultPath), name);
   if (!fs.existsSync(fp)) return res.status(404).json({ error: 'file not found' });
-  fs.rmSync(fp);
+  try {
+    const folder = trashMove(fp, `file-${path.basename(path.dirname(ultPath))}-${name}`);
+    trashMeta[folder] = { kind: 'file', title: name, artist: `${s.artist} — ${s.title}`, dir: path.dirname(s.id), name, deletedAt: Date.now() };
+    saveTrashMeta();
+  } catch (e) {
+    return res.status(500).json({ error: `trash failed: ${(e as Error).message}` });
+  }
   library.scan();
   res.json({ ok: true });
 });
@@ -1990,7 +1996,9 @@ app.post('/api/library-orphans/delete', requirePin, (req, res) => {
   const orphan = songHealth.orphans.find(o => o.dir === dir);
   if (!orphan || !abs.startsWith(root + path.sep)) return res.status(404).json({ error: 'not an orphan folder' });
   try {
-    fs.rmSync(abs, { recursive: true, force: true });
+    const folder = trashMove(abs, `orphan-${path.basename(abs)}`);
+    trashMeta[folder] = { kind: 'orphan', title: path.basename(abs), artist: `orphan folder · ${orphan.files.length} file${orphan.files.length === 1 ? '' : 's'}`, dir, deletedAt: Date.now() };
+    saveTrashMeta();
     library.scan();
     res.json({ ok: true });
   } catch (e) {
@@ -2255,7 +2263,7 @@ app.delete('/api/library/:id/variants', (req, res) => {
 const TRASH_DIR = path.join(UQ_DATA_DIR, '.ultraqueue-trash');
 const TRASH_META_FILE = path.join(UQ_DATA_DIR, '.ultraqueue-trash.json');
 const TRASH_KEEP_MS = 30 * 24 * 3600 * 1000;
-interface TrashMeta { [folder: string]: { title?: string; artist?: string; deletedAt: number } }
+interface TrashMeta { [folder: string]: { title?: string; artist?: string; deletedAt: number; kind?: 'song' | 'orphan' | 'file' | 'project'; dir?: string; name?: string; rel?: string } }
 let trashMeta: TrashMeta = {};
 try {
   const raw = JSON.parse(fs.readFileSync(TRASH_META_FILE, 'utf8')) as TrashMeta;
@@ -2269,6 +2277,27 @@ function trashFolders(): string[] {
     return fs.readdirSync(TRASH_DIR, { withFileTypes: true })
       .filter(e => e.isDirectory()).map(e => e.name);
   } catch { return []; }
+}
+/** Move `src` (file or dir) into the trash under `base`, unique-suffixed if needed. Returns the trash folder name. */
+function trashMove(src: string, base: string): string {
+  fs.mkdirSync(TRASH_DIR, { recursive: true });
+  let folder = base.replace(/[^\w.()\-]+/g, '-').slice(0, 80) || 'item';
+  if (fs.existsSync(path.join(TRASH_DIR, folder))) folder = `${folder}-${Date.now()}`;
+  const target = path.join(TRASH_DIR, folder);
+  const isFile = fs.statSync(src).isFile();
+  if (isFile) { fs.mkdirSync(target, { recursive: true }); }
+  try {
+    fs.renameSync(src, isFile ? path.join(target, path.basename(src)) : target);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EXDEV') {
+      fs.cpSync(src, isFile ? path.join(target, path.basename(src)) : target, { recursive: true });
+      fs.rmSync(src, { recursive: true, force: true });
+    } else {
+      if (isFile) fs.rmSync(target, { recursive: true, force: true });
+      throw err;
+    }
+  }
+  return folder;
 }
 /** Permanently delete anything in the trash older than the retention window. */
 function purgeTrash() {
@@ -2329,7 +2358,7 @@ app.get('/api/trash', (_req, res) => {
     const m = trashMeta[f];
     const deletedAt = m?.deletedAt ?? (() => { try { return fs.statSync(path.join(TRASH_DIR, f)).birthtimeMs; } catch { return 0; } })();
     return {
-      folder: f, title: m?.title ?? f, artist: m?.artist ?? '',
+      folder: f, kind: m?.kind ?? 'song', title: m?.title ?? f, artist: m?.artist ?? '',
       deletedAt, daysLeft: Math.max(0, Math.ceil((TRASH_KEEP_MS - (Date.now() - deletedAt)) / 86400000)),
     };
   }).sort((a, b) => b.deletedAt - a.deletedAt);
@@ -2342,10 +2371,36 @@ app.post('/api/trash/restore', requirePin, (req, res) => {
     return res.status(400).json({ error: 'invalid folder' });
   }
   const src = path.join(TRASH_DIR, folder);
-  const dest = path.join(path.resolve(config.songsDir), folder.replace(/-\d{13}$/, ''));
   if (!fs.existsSync(src)) return res.status(404).json({ error: 'not in trash' });
-  if (fs.existsSync(dest)) return res.status(409).json({ error: 'a folder with that name already exists in the library' });
-  try { fs.renameSync(src, dest); } catch (e) {
+  const m = trashMeta[folder];
+  const kind = m?.kind ?? 'song';
+  let dest: string;
+  let inner: string | null = null;
+  const root = path.resolve(config.songsDir);
+  if (kind === 'file' && m?.dir && m?.name) {
+    const songDir = path.resolve(root, m.dir);
+    if (!songDir.startsWith(root + path.sep) || !fs.existsSync(songDir)) {
+      return res.status(409).json({ error: 'song folder no longer exists' });
+    }
+    inner = path.join(src, m.name);
+    dest = path.join(songDir, m.name);
+    if (!fs.existsSync(inner)) return res.status(404).json({ error: 'file missing from trash entry' });
+  } else if (kind === 'project' && m?.rel) {
+    inner = path.join(src, path.basename(m.rel));
+    dest = path.join(STUDIO_PROJECTS_DIR, m.rel);
+    if (!fs.existsSync(inner)) return res.status(404).json({ error: 'file missing from trash entry' });
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+  } else {
+    dest = path.join(root, kind === 'orphan' && m?.dir ? m.dir : folder.replace(/-\d{13}$/, ''));
+  }
+  if (!path.resolve(dest).startsWith(root + path.sep) && kind !== 'project') {
+    return res.status(400).json({ error: 'invalid restore target' });
+  }
+  if (kind === 'project' && !path.resolve(dest).startsWith(path.resolve(STUDIO_PROJECTS_DIR) + path.sep)) {
+    return res.status(400).json({ error: 'invalid restore target' });
+  }
+  if (fs.existsSync(dest)) return res.status(409).json({ error: 'a file or folder with that name already exists' });
+  try { fs.renameSync(inner ?? src, dest); fs.rmSync(src, { recursive: true, force: true }); } catch (e) {
     return res.status(500).json({ error: `restore failed: ${(e as Error).message}` });
   }
   delete trashMeta[folder];
@@ -2438,6 +2493,9 @@ setInterval(runAutoBackup, 3600 * 1000).unref();
 
 app.post('/api/backup/restore', requirePin, (req, res) => {
   if (req.body?.app !== 'ultraqueue') return res.status(400).json({ error: 'not an UltraQueue backup' });
+  if (typeof req.body.format !== 'number' || req.body.format > 1) {
+    return res.status(400).json({ error: `unsupported backup format ${req.body?.format ?? 'unknown'} — update the server first` });
+  }
   const parts = (req.body.parts ?? {}) as Record<string, unknown>;
   const restored: string[] = [];
   for (const [key, file] of Object.entries(BACKUP_PARTS)) {
@@ -4273,7 +4331,15 @@ app.put('/api/studio/projects/:id', (req, res) => {
 app.delete('/api/studio/projects/:id', (req, res) => {
   const filePath = studioProjectPath(req.params.id);
   if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'not found' });
-  fs.rmSync(filePath);
+  const proj = readStudioProject(filePath);
+  const rel = path.relative(STUDIO_PROJECTS_DIR, filePath);
+  try {
+    const folder = trashMove(filePath, `proj-${rel.replace(/\.uqs\.json$/, '')}`);
+    trashMeta[folder] = { kind: 'project', title: proj?.name ?? req.params.id, artist: 'Studio project', rel, deletedAt: Date.now() };
+    saveTrashMeta();
+  } catch (e) {
+    return res.status(500).json({ error: `trash failed: ${(e as Error).message}` });
+  }
   let d = path.dirname(filePath);
   while (d !== STUDIO_PROJECTS_DIR && d.startsWith(STUDIO_PROJECTS_DIR)) {
     try { fs.rmdirSync(d); } catch { break; }
