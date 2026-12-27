@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   mediaUrl,
@@ -1448,6 +1448,29 @@ export function StageSingingCanvas({
 
   const lyricsHidden = finishLyricActive || activeTwist?.kind === 'lyrics-vanish';
 
+  // Lyric reflow: the lyric footer is flex-shrink:0, so at high TV text scale
+  // wrapped lines can grow it past the viewport. Measure the rendered height
+  // and shrink --lyricfit until the block fits its share of the screen.
+  const lyricsStageRef = useRef<HTMLElement | null>(null);
+  const lyricFitKey =
+    activeLyricRows.map(r => r.phrase.text).join('\n') + '|' + (nextPhrase?.text ?? '') +
+    '|' + (instrumentalBreak ? '1' : '') + '|' + (lyricsHidden ? '1' : '') + '|' + textScale;
+  useLayoutEffect(() => {
+    const fit = () => {
+      const el = lyricsStageRef.current;
+      if (!el) return;
+      const parentH = el.parentElement?.clientHeight ?? window.innerHeight;
+      const budget = Math.max(140, parentH * 0.42);
+      el.style.setProperty('--lyricfit', '1');
+      for (let f = 1; f > 0.5 && el.scrollHeight > budget; f -= 0.06) {
+        el.style.setProperty('--lyricfit', f.toFixed(2));
+      }
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [lyricFitKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <div
       className={`stage-sing-root${isDuet ? ' is-duet' : ''}${isHeadToHead ? ' is-versus' : ''}`}
@@ -1880,7 +1903,7 @@ export function StageSingingCanvas({
       </div>
 
       {/* Bottom Karaoke Word-by-Word Lyrics Bar */}
-      <footer className={`stage-lyrics-stage${lyricsHidden ? ' finish-lyric-blank' : ''}${activeTwist?.kind === 'golden-rush' ? ' golden-rush' : ''}`}>
+      <footer ref={lyricsStageRef} className={`stage-lyrics-stage${lyricsHidden ? ' finish-lyric-blank' : ''}${activeTwist?.kind === 'golden-rush' ? ' golden-rush' : ''}`}>
         {leadIn && (
           <div className="stage-lyric-leadin" aria-label="Next line starting">
             {[1, 2, 3].map(d => <span key={d} className={`lead-dot${leadIn.lit >= d ? ' lit' : ''}`} />)}
