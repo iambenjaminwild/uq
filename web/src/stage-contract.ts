@@ -14,6 +14,7 @@ export const STAGE_CAPS = [
   'playerManage',
   'minigameLobby',
   'familyMode',
+  'collections',
 ] as const;
 
 export type StageCap = (typeof STAGE_CAPS)[number];
@@ -337,12 +338,30 @@ export interface StageResults {
   finalSong?: boolean;
 }
 
+
+/** A selector shelf — builtin smart playlist, generated auto shelf, curated
+ *  pack import, or host-made manual list. Evaluated on the host. */
+export interface StageCollectionMeta {
+  id: string;
+  name: string;
+  kind: 'builtin' | 'auto' | 'pack' | 'manual';
+  icon?: string;
+  songIds: string[];
+  covers?: string[];
+  /** pack: entries that matched the library */
+  matched?: number;
+  pinned: boolean;
+  custom: boolean;
+}
+
 export interface StageCarouselState {
   songId: string | null;
   query: string;
   filter: 'all' | 'duets' | 'imported' | 'favorites';
   genre: string;
   decade: string;
+  /** Active collections-shelf id — every surface narrows the picker to it */
+  collection?: string | null;
   controlledBy: string | null;
   updatedAt: number;
 }
@@ -442,6 +461,8 @@ export interface StageState {
   activeMiniGame?: StageMiniGameKind | null;
   minigameLobby?: { kind: StageMiniGameKind; ready: Record<string, true> } | null;
   trivia?: StageTriviaState | null;
+  /** Selector shelves — evaluated host-side, empty/absent on old hosts */
+  collections?: StageCollectionMeta[];
   awards?: StageAwardsState | null;
   medley?: StageMedleyState | null;
   finishLyric?: StageMedleyState | null;

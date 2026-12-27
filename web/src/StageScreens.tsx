@@ -2123,6 +2123,30 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                   ))}
                 </div>
 
+                {/* Collections — host-evaluated shelves; picking one narrows the
+                    picker here AND highlights it on the TV (shared carousel state) */}
+                {(stage?.caps?.includes('collections') ?? false) && (stage?.collections?.length ?? 0) > 0 && (
+                  <div className="stage-phone-smart-lists stage-phone-coll-lists">
+                    {stage!.collections!.map(c => {
+                      const on = stage!.carousel.collection === c.id;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          className={`chip${on ? ' active' : ''}`}
+                          onClick={() => getSocket().emit('stage:carousel', {
+                            collection: on ? null : c.id,
+                            controlledBy: me?.name ?? name,
+                          })}
+                        >
+                          <i className={`bi ${c.icon ?? 'bi-collection'}`} /> {c.name}
+                          <span className="stage-coll-chip-n">{c.songIds.length}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {showFilters && (
                   <div className="stage-phone-filters-box">
                     <div className="stage-phone-mode-list">

@@ -41,6 +41,7 @@ import type {
   StagePredictionResult,
   StageResults,
   StageCarouselState,
+  StageCollectionMeta,
   StageBattleOption,
   StageBattleVote,
   StageTournamentSlot,
@@ -1040,6 +1041,17 @@ export class StageRoom {
     this.emit();
     return this.snapshot();
   }
+
+  /** Push the host-evaluated selector shelves into the shared state so every
+   *  surface (TV + phones, incl. relayed hosts) sees the same collections. */
+  setCollections(cols: StageCollectionMeta[]): void {
+    const sig = JSON.stringify(cols);
+    if (sig === this._collectionsSig) return;
+    this._collectionsSig = sig;
+    this.state.collections = cols;
+    this.emit();
+  }
+  private _collectionsSig = '';
 
   /** Start a Jackbox-style audience song vote showdown (2–3 songs race on TV). */
   startBattleVote(opts: {

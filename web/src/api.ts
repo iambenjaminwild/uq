@@ -604,6 +604,23 @@ export interface Labs {
   mic: boolean; photos: boolean; teams: boolean; sharecard: boolean; predict: boolean; autoplay: boolean;
 }
 
+/** A selector shelf — builtin smart playlist, generated auto shelf, curated
+ *  pack import, or host-made manual list. */
+export interface StageCollectionMeta {
+  id: string;
+  name: string;
+  kind: 'builtin' | 'auto' | 'pack' | 'manual';
+  icon?: string;
+  songIds: string[];
+  count?: number;
+  /** first ≤4 covered song ids for the mosaic card */
+  covers?: string[];
+  /** pack: entries that matched the library */
+  matched?: number;
+  pinned: boolean;
+  custom: boolean;
+}
+
 export interface HistoryEntry {
   songId: string | null;
   title: string;
@@ -1107,6 +1124,18 @@ export const api = {
   stageTriviaReveal: () => req<StageState>('POST', '/api/stage/trivia/reveal', {}),
   stageTriviaNext: (seconds = 14) => req<StageState>('POST', '/api/stage/trivia/next', { seconds }),
   stageMiniGameEnd: () => req<StageState>('POST', '/api/stage/minigame/end', {}),
+  collections: () => req<{ collections: StageCollectionMeta[] }>('GET', '/api/collections'),
+  collectionSongs: (id: string) =>
+    req<{ collection: StageCollectionMeta; songs: Song[] }>('GET', `/api/collections/${encodeURIComponent(id)}/songs`),
+  collectionCreate: (body: { name: string; kind?: 'auto' | 'pack' | 'manual'; rules?: unknown[]; entries?: string[]; songIds?: string[]; match?: 'all' | 'any'; minSongs?: number; icon?: string }) =>
+    req<{ ok: boolean; collection: StageCollectionMeta }>('POST', '/api/collections', body),
+  collectionPatch: (id: string, body: { pinned?: boolean; hidden?: boolean; name?: string; add?: string[]; remove?: string[]; unremove?: string[]; unadd?: string[]; rules?: unknown[]; songIds?: string[]; entries?: string[] }) =>
+    req<{ ok: boolean; collection: StageCollectionMeta | null }>('PATCH', `/api/collections/${encodeURIComponent(id)}`, body),
+  collectionDelete: (id: string) => req<{ ok: boolean }>('DELETE', `/api/collections/${encodeURIComponent(id)}`),
+  collectionImport: (name: string, text: string) =>
+    req<{ ok: boolean; collection: StageCollectionMeta; total: number; matched: number; visible: boolean }>('POST', '/api/collections/import', { name, text }),
+  collectionSuggest: () =>
+    req<{ suggestions: { type: string; label: string; count: number; id: string }[] }>('GET', '/api/collections/suggest'),
   stageQrUrl: (code: string) => `/api/stage/qr.png?code=${encodeURIComponent(code)}`,
   stageJoinInfo: () => req<{ code: string; joinUrl: string; lanUrl?: string | null; lanJoin?: boolean; relay?: RelayJoinInfo | null }>('GET', '/api/stage/join-info'),
   relayStatus: () => req<RelayStatus>('GET', '/api/relay'),

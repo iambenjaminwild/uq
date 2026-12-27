@@ -101,6 +101,7 @@ describe('stage contract', () => {
   it('pins STAGE_CAPS — renaming a cap silently breaks every client gate', () => {
     expect([...STAGE_CAPS].sort()).toEqual([
       'censor',
+      'collections',
       'familyMode',
       'minigameLobby',
       'playerManage',
