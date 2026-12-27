@@ -246,7 +246,10 @@ async function main() {
 
     await browser.close();
   } finally {
-    server.kill('SIGTERM');
+    // SIGKILL + destroy the stdout pipe — a surviving grandchild holding the
+    // pipe open would otherwise keep this process alive (hung the CI job).
+    try { server.stdout?.destroy(); } catch { /* noop */ }
+    try { server.kill('SIGKILL'); } catch { /* noop */ }
   }
   fs.rmSync(tmp, { recursive: true, force: true });
 
@@ -257,10 +260,12 @@ async function main() {
     console.error(`\nVISUAL REGRESSION — ${diffs.length} shot(s) over ${TOLERANCE}%:`);
     for (const d of diffs) console.error(`  ${d.file}: ${d.pct.toFixed(2)}%`);
     console.error('Actuals saved to docs/visual-baseline/.diff — re-shoot via visual.yml if intentional.');
-    process.exit(1);
+    exitCode = 1;
   }
   console.log(`\ndone — ${results.length - diffs.length - missing.length} shot(s) matched`
     + (missing.length ? `, ${missing.length} lacked baselines` : ''));
 }
 
-main().catch(e => { console.error(e); process.exit(1); });
+let exitCode = 0;
+main().then(() => process.exit(exitCode)).catch(e => { console.error(e); process.exit(1); });
+// process.exit forces teardown even if a spawned handle lingers.
