@@ -743,7 +743,9 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
           setMicReading(r);
           if (!streamToTv || !myId) return;
           const now = performance.now();
-          if (now - lastEmit >= 26) {
+          // ≥20ms keeps every 24ms poll eligible (~40Hz); the old ≥26ms
+          // threshold skipped every other tick, halving the frame rate.
+          if (now - lastEmit >= 20) {
             lastEmit = now;
             getSocket().emit('stage:pitch', {
               playerId: myId,
