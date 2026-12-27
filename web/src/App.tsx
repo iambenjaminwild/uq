@@ -4,6 +4,8 @@ import { TEXT_SCALES, applyHighContrast, applyTextScale, migrateLegacyTextToggle
 import { io } from 'socket.io-client';
 import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerCareer, type CareerBadge, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type SongHealthReport, type SongIssueId, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters, type RelayStatus } from './api';
 import { ensurePreviewMix, setPreviewGainDb } from './previewMix';
+import { loadVocalRange, saveVocalRange, clearVocalRange, songInRange, type VocalRange } from './vocalRange';
+import { midiToNoteName, startMicCapture } from './stagePitch';
 import { ImportWizard } from './ImportWizard';
 import { SongEditorModal } from './SongEditorModal';
 import { StudioPage } from './StudioPage';
@@ -20,7 +22,7 @@ import './jukebox-cabinet.css';
 import './jukebox-photo.css';
 
 type Tab = 'songs' | 'artists' | 'albums' | 'history' | 'playlists' | 'store' | 'players' | 'boards';
-type SortMode = 'title' | 'artist' | 'year' | 'bpm' | 'votes' | 'newest';
+type SortMode = 'title' | 'artist' | 'year' | 'bpm' | 'votes' | 'newest' | 'range';
 type ViewMode = 'grid' | 'list' | 'stack';
 
 /** USDX rating tiers (same thresholds as TScreenScore) indexed 0-7. */
@@ -225,6 +227,8 @@ export default function App() {
   const [tag, setTag] = useState('');
   const [favOnly, setFavOnly] = useState(false);
   const [sort, setSort] = useState<SortMode>('title');
+  const [vocalRange, setVocalRange] = useState<VocalRange | null>(loadVocalRange);
+  const [rangeTest, setRangeTest] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkPlaylist, setBulkPlaylist] = useState('');
@@ -845,11 +849,15 @@ export default function App() {
         case 'bpm': return (b.bpm ?? -1) - (a.bpm ?? -1);
         case 'newest': return b.modified - a.modified;
         case 'votes': return (party?.votes[b.id]?.count ?? 0) - (party?.votes[a.id]?.count ?? 0);
+        case 'range': {
+          const rank = (x: Song) => { const r = songInRange(x, vocalRange); return r === true ? 0 : r === null ? 1 : 2; };
+          return rank(a) - rank(b) || cleanName(a.title).localeCompare(cleanName(b.title));
+        }
         default: return cleanName(a.title).localeCompare(cleanName(b.title)) || cleanName(a.artist).localeCompare(cleanName(b.artist));
       }
     };
     return [...list].sort(cmp);
-  }, [songs, query, lang, genre, decade, tag, favOnly, sort, favorites, party]);
+  }, [songs, query, lang, genre, decade, tag, favOnly, sort, favorites, party, vocalRange]);
 
   // Desktop keyboard shortcuts: / focuses search, arrows walk the song list,
   // Enter opens, Q queues the focused song. Skips while typing or a sheet is up.
@@ -1141,6 +1149,10 @@ export default function App() {
                   {facets.tags.map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
                 <button className={`chip ${favOnly ? 'active' : ''}`} onClick={() => setFavOnly(f => !f)}><i className="bi bi-star" /> Favorites</button>
+                <button className={`chip ${vocalRange ? 'active' : ''}`} title={vocalRange ? `Your range: ${midiToNoteName(vocalRange.lo + 48)}–${midiToNoteName(vocalRange.hi + 48)} — tap to retest` : 'Measure your vocal range — badges songs that fit'}
+                  onClick={() => setRangeTest(true)}>
+                  <i className="bi bi-music-note-beamed" /> {vocalRange ? `${midiToNoteName(vocalRange.lo + 48)}–${midiToNoteName(vocalRange.hi + 48)}` : 'My range'}
+                </button>
                 <select className="chip" value={sort} onChange={e => setSort(e.target.value as SortMode)}>
                   <option value="title">Title A–Z</option>
                   <option value="artist">Artist A–Z</option>
@@ -1148,6 +1160,7 @@ export default function App() {
                   <option value="newest">Recently added</option>
                   <option value="year">Year</option>
                   <option value="bpm">BPM</option>
+                  {vocalRange && <option value="range">In my range</option>}
                 </select>
                 <button className={`chip ${selectMode ? 'active' : ''}`}
                   onClick={() => { setSelectMode(m => !m); setChecked(new Set()); }}>
@@ -1234,6 +1247,7 @@ export default function App() {
                     checked={checked.has(s.id)}
                     previewActive={preview?.id === s.id}
                     previewPlaying={previewPlaying}
+                    inRange={songInRange(s, vocalRange)}
                     onCheck={() => toggleCheck(s.id)}
                     onOpen={() => { ensureName(); setSelected(s); }}
                     onPreview={() => togglePreview(s)}
@@ -1255,6 +1269,7 @@ export default function App() {
                     checked={checked.has(s.id)}
                     previewActive={preview?.id === s.id}
                     previewPlaying={previewPlaying}
+                    inRange={songInRange(s, vocalRange)}
                     onCheck={() => toggleCheck(s.id)}
                     onOpen={() => { ensureName(); setSelected(s); }}
                     onPreview={() => togglePreview(s)}
@@ -1412,6 +1427,13 @@ export default function App() {
         </div>
       )}
 
+      {rangeTest && (
+        <RangeTestModal
+          range={vocalRange}
+          onSaved={r => { setVocalRange(r); setRangeTest(false); }}
+          onCleared={() => { setVocalRange(null); setRangeTest(false); }}
+          onClose={() => setRangeTest(false)} />
+      )}
       {selected && (
         <SongModal
           song={selected}
@@ -7458,10 +7480,10 @@ function SkeletonStoreRows({ count = 6 }: { count?: number }) {
   );
 }
 
-function SongCard({ song, hasDuet, votes, queued, sung, fav, selectMode, checked, previewActive, previewPlaying, onCheck, onOpen, onPreview }: {
+function SongCard({ song, hasDuet, votes, queued, sung, fav, selectMode, checked, previewActive, previewPlaying, inRange, onCheck, onOpen, onPreview }: {
   song: Song; hasDuet?: boolean; votes: number; queued: boolean; sung?: boolean; fav: boolean;
   selectMode: boolean; checked: boolean;
-  previewActive: boolean; previewPlaying: boolean;
+  previewActive: boolean; previewPlaying: boolean; inRange?: boolean | null;
   onCheck: () => void; onOpen: () => void; onPreview: () => void;
 }) {
   const cover = song.hasCover ? mediaUrl(song.id, 'cover') : undefined;
@@ -7490,6 +7512,7 @@ function SongCard({ song, hasDuet, votes, queued, sung, fav, selectMode, checked
           {song.duet && <span className="badge duet"><i className="bi bi-people-fill" /> DUET</span>}
           {!song.duet && hasDuet && <span className="badge duet alt" title="A duet version is also available"><i className="bi bi-people" /> + DUET</span>}
           {!song.hasAudio && <span className="badge noaudio" title="No audio file — open the song to find it"><i className="bi bi-volume-mute" /> NO AUDIO</span>}
+          {inRange === true && <span className="badge range" title="Song's pitch range fits inside your tested vocal range"><i className="bi bi-music-note" /> IN RANGE</span>}
           {song.health?.includes('audio-short') && <span className="badge noaudio" title="Audio file is much shorter than the chart expects — song may cut off early"><i className="bi bi-scissors" /> SHORT FILE</span>}
           {song.health?.includes('no-lyrics') && <span className="badge noaudio" title="Chart has no lyrics/notes — can't be sung"><i className="bi bi-mic-mute" /> NO LYRICS</span>}
           {song.explicit && <span className="badge explicit">EXPLICIT</span>}
@@ -7958,7 +7981,7 @@ function coverPh(seed: string): { style: React.CSSProperties; initials: string }
 function SongRow({ song, hasDuet, votes, queued, sung, fav, selectMode, checked, previewActive, previewPlaying, onCheck, onOpen, onPreview }: {
   song: Song; hasDuet?: boolean; votes: number; queued: boolean; sung?: boolean; fav: boolean;
   selectMode: boolean; checked: boolean;
-  previewActive: boolean; previewPlaying: boolean;
+  previewActive: boolean; previewPlaying: boolean; inRange?: boolean | null;
   onCheck: () => void; onOpen: () => void; onPreview: () => void;
 }) {
   const cover = song.hasCover ? mediaUrl(song.id, 'cover') : undefined;
@@ -11440,6 +11463,88 @@ function MicPage() {
         </>
       )}
       <a className="muted small" href="#" onClick={e => { e.preventDefault(); stop(); location.hash = ''; }}>← back to UltraQueue</a>
+    </div>
+  );
+}
+
+/** 15s vocal warm-up — captures the mic, tracks the lowest/highest
+ *  confident pitches, and saves them as the singer's range profile. */
+function RangeTestModal({ range, onSaved, onCleared, onClose }: {
+  range: VocalRange | null;
+  onSaved: (r: VocalRange) => void; onCleared: () => void; onClose: () => void;
+}) {
+  const [running, setRunning] = useState(false);
+  const [secs, setSecs] = useState(15);
+  const [cur, setCur] = useState<number | null>(null);
+  const [lo, setLo] = useState<number | null>(null);
+  const [hi, setHi] = useState<number | null>(null);
+  const [err, setErr] = useState('');
+  const capRef = useRef<{ stop: () => void } | null>(null);
+  const timerRef = useRef(0);
+
+  const stop = () => {
+    window.clearInterval(timerRef.current);
+    capRef.current?.stop(); capRef.current = null;
+    setRunning(false);
+  };
+  useEffect(() => stop, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const start = async () => {
+    setErr(''); setLo(null); setHi(null); setCur(null); setSecs(15);
+    try {
+      const h = await startMicCapture({ gain: 2.2 });
+      capRef.current = h;
+      setRunning(true);
+      const t0 = Date.now();
+      timerRef.current = window.setInterval(() => {
+        const r = h.getLatest(0);
+        if (r.midi != null && r.clarity > 0.5) {
+          const p = Math.round(r.midi - 48);
+          setCur(p);
+          setLo(v => (v == null || p < v ? p : v));
+          setHi(v => (v == null || p > v ? p : v));
+        }
+        const left = 15 - (Date.now() - t0) / 1000;
+        setSecs(Math.max(0, Math.ceil(left)));
+        if (left <= 0) stop();
+      }, 60);
+    } catch (e) { setErr((e as Error).message); }
+  };
+
+  const name = (p: number | null) => p == null ? '—' : midiToNoteName(p + 48);
+  const measured = lo != null && hi != null;
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" style={{ maxWidth: 420 }} onClick={e => e.stopPropagation()}>
+        <div className="sheet-head">
+          <span className="sheet-title"><i className="bi bi-music-note-beamed" /> Test your range</span>
+          <button className="icon-btn" onClick={onClose}><i className="bi bi-x-lg" /></button>
+        </div>
+        <p className="muted small">
+          Sing from your lowest comfortable note up to your highest — a slow slide works best.
+          Songs whose whole chart fits inside your range get an <strong>IN RANGE</strong> badge.
+        </p>
+        {range && !running && (
+          <p className="muted small">Saved range: <strong>{name(range.lo)} – {name(range.hi)}</strong></p>
+        )}
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', margin: '14px 0', fontSize: '1.1rem' }}>
+          <span style={{ minWidth: 96 }}>{running ? `${secs}s` : measured ? 'Done' : 'Ready'}</span>
+          <strong style={{ fontSize: '1.6rem', minWidth: 64 }}>{name(cur)}</strong>
+          <span className="muted small">low <strong>{name(lo)}</strong> · high <strong>{name(hi)}</strong></span>
+        </div>
+        {err && <div className="notice err">{err}</div>}
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          {range && !running && <button className="btn small" onClick={onCleared}>Clear range</button>}
+          {running
+            ? <button className="btn small" onClick={stop}>Finish early</button>
+            : <button className="btn small primary" onClick={() => void start()}><i className="bi bi-mic" /> {measured ? 'Retest' : 'Start (15s)'}</button>}
+          {measured && !running && (
+            <button className="btn small primary" onClick={() => onSaved(saveVocalRange(lo, hi))}>
+              <i className="bi bi-check-lg" /> Save range
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
