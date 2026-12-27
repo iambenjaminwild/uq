@@ -1337,3 +1337,10 @@ button.studio-crumb:hover { color: #fff; text-decoration: underline; }
 }
 /* monitor mix sliders in the inspector's Audio tab */
 .studio-mix-val { float: right; font-size: 10px; color: #8fa2ff; font-weight: 600; }
+
+/* hum capture modal */
+.studio-hum { min-width: 380px; }
+.studio-hum-live { display: flex; align-items: center; gap: 8px; padding: 10px 12px; margin: 10px 0; border-radius: 8px; background: rgba(255,255,255,.05); font-size: 14px; min-height: 40px; }
+.studio-rec-dot { color: #ef4444; animation: uqPulse 1s infinite; }
+@keyframes uqPulse { 50% { opacity: .35; } }
+.studio-hum-actions { display: flex; gap: 8px; margin-top: 12px; }
