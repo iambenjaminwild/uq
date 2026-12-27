@@ -142,7 +142,7 @@ editor users, not a bespoke toy.
 
 - [ ] **Loudness normalisation.** Measure each track once (integrated LUFS + true peak), store, and apply a gain offset at playback so the TV doesn't jump volume between songs. EBU R128 uses −23 LUFS reference — pick one internal target and apply it everywhere. Pairs with the Studio EQ/mixer tools. *Partially shipped: `server/loudness.ts` measures via ffmpeg ebur128 (cached `.ultraqueue-loudness.json`, `GET /api/library/:id/loudness`); the health probe queue batch-measures every song on scan (re-measures when the audio file's mtime is newer than the cached reading); app previews normalise to −16 LUFS through a shared `previewMix` gain node (±12 dB clamp). Still open: apply to USDX playback / studio monitor.*
 - [x] **Vocal range profile.** 20s warm-up → comfortable range → tag + sort songs by "in your range". **Shipped** — `parseNotes` emits `pitchLo/pitchHi`; `vocalRange.ts` localStorage profile; RangeTestModal mic warm-up; songs-toolbar "My range" chip + "In my range" sort + per-song `rangeFit` badge.
-- [ ] **Input health.** Live level meter, too-quiet/clipping hint, feedback warning before the song. *Partially shipped: Studio mic-preview level meter (EMA-smoothed, quiet/clip classes + hint title) — stage-side before-song check still open.*
+- [x] **Input health.** Live level meter, too-quiet/clipping hint, feedback warning before the song. *Shipped: Studio mic-preview meter (EMA-smoothed quiet/clip classes); stage phone `micHealth` classifier — rolling ~2 s window of pitch readings → quiet / clipping / feedback hints shown under the test meter and live in the singing HUD.*
 
 ## Cross-cutting
 

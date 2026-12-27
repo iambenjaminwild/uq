@@ -3993,6 +3993,8 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .stage-mic-bar { flex: 1; height: 10px; border-radius: 999px; background: rgba(255,255,255,.12); overflow: hidden; }
 .stage-mic-bar.lg { height: 14px; }
 .stage-mic-bar > div { height: 100%; background: linear-gradient(90deg, #22c55e, #facc15, #ec4899); transition: width 40ms linear; }
+.stage-mic-health { flex-basis: 100%; font-size: 0.75rem; font-weight: 600; color: #facc15; }
+.stage-mic-health.clipping, .stage-mic-health.feedback { color: #f87171; }
 
 /* Phone Stage Controller */
 .stage-phone-root {
