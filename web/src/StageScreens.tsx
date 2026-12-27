@@ -1255,7 +1255,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
               </div>
             )}
             <div className="stage-phone-vote-cards">
-              {MODE_OPTIONS.map(m => {
+              {MODE_OPTIONS.filter(m => !(stage.settings.disabledModes ?? []).includes(m.id)).map(m => {
                 const picked = mv ? myVote === m.id : stage.mode === m.id;
                 const canTap = !!mv || isVip;
                 return (

@@ -549,6 +549,10 @@ export class StageRoom {
       if (patch.safeMode) for (const p of this.state.players) p.avatarUrl = null; // scrub photo avatars already seated
     }
     if (patch.cheerEnabled !== undefined) this.state.settings.cheerEnabled = !!patch.cheerEnabled;
+    if (Array.isArray(patch.disabledModes)) {
+      const valid: StageMode[] = ['karaoke', 'duets', 'duel', 'battle', 'minigames', 'uqlive', 'practice'];
+      this.state.settings.disabledModes = patch.disabledModes.filter((m: unknown): m is StageMode => valid.includes(m as StageMode));
+    }
     if (typeof patch.tvTextScale === 'number' && Number.isFinite(patch.tvTextScale)) {
       this.state.settings.tvTextScale = Math.max(1, Math.min(1.5, patch.tvTextScale));
     }
@@ -811,6 +815,7 @@ export class StageRoom {
   }
 
   setMode(mode: StageMode, difficulty?: StageDifficulty): StageState {
+    if (this.state.settings.disabledModes?.includes(mode)) return this.snapshot();
     this.state.mode = mode;
     if (difficulty) this.state.difficulty = difficulty;
     if (mode !== 'minigames') {
@@ -889,6 +894,7 @@ export class StageRoom {
     const mv = this.state.modeVote;
     if (this.state.phase !== 'mode-select' || !mv || mv.winnerMode) return this.snapshot();
     if (!['karaoke', 'duets', 'duel', 'battle', 'minigames', 'uqlive'].includes(mode)) return this.snapshot();
+    if (this.state.settings.disabledModes?.includes(mode)) return this.snapshot();
     const cleanId = String(voterId || '').trim() || `anon-${Math.random().toString(36).slice(2, 6)}`;
     mv.votes[cleanId] = mode;
     mv.voterNames[cleanId] = cleanStageName(voterName) || 'Player';
@@ -912,7 +918,8 @@ export class StageRoom {
     const mv = this.state.modeVote;
     if (!mv || mv.winnerMode) return this.snapshot();
     this.clearBattleTimers();
-    const candidates: StageMode[] = ['karaoke', 'duets', 'duel', 'battle', 'minigames', 'uqlive'];
+    const candidates: StageMode[] = (['karaoke', 'duets', 'duel', 'battle', 'minigames', 'uqlive'] as StageMode[])
+      .filter(m => !this.state.settings.disabledModes?.includes(m));
     const counts = new Map<StageMode, number>(candidates.map(m => [m, 0]));
     for (const m of Object.values(mv.votes)) {
       if (counts.has(m)) counts.set(m, (counts.get(m) ?? 0) + 1);

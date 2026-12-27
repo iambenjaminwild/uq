@@ -172,6 +172,9 @@ export interface StageSettings {
    *  settings can't be weakened again until family mode is switched off
    *  with the host PIN. */
   familyMode?: boolean;
+  /** Feature flags — disabled modes vanish from mode-select and are rejected
+      by /api/stage/mode, so a bad mode can be killed without a rollback. */
+  disabledModes?: StageMode[];
 }
 
 export interface StageModeVote {

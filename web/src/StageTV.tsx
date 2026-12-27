@@ -1533,6 +1533,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const soloLocked = (id: StageMode) => micSingers < 2 && (id === 'battle' || id === 'duel');
   const modeLocked = (id: StageMode) => phoneLocked(id) || soloLocked(id);
   const mgPhoneLocked = (kind: StageMiniGameKind) => manualMode && !hasPhones && kind === 'trivia';
+  // Feature flags — killed modes don't get a card (or a vote slot) at all
+  const disabledModes = stage?.settings.disabledModes ?? [];
+  const modeCards = MODE_CARDS.filter(m => !disabledModes.includes(m.id));
 
   // Mode-select ambience — royalty-free loop, quiet under the card grid
   const modeselBgmRef = useRef<HTMLAudioElement | null>(null);
@@ -1914,13 +1917,13 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     if (stage?.phase !== 'mode-select') return;
     const onKey = (e: KeyboardEvent) => {
       const cols = 3;
-      const last = MODE_CARDS.length - 1;
+      const last = modeCards.length - 1;
       if (e.key === 'ArrowRight') { setModeFocusIdx(i => Math.min(last, i + 1)); playUiTick('move'); }
       else if (e.key === 'ArrowLeft') { setModeFocusIdx(i => Math.max(0, i - 1)); playUiTick('move'); }
       else if (e.key === 'ArrowDown') { setModeFocusIdx(i => Math.min(last, i + cols)); playUiTick('move'); }
       else if (e.key === 'ArrowUp') { setModeFocusIdx(i => Math.max(0, i - cols)); playUiTick('move'); }
       else if (e.key === 'Enter') {
-        const m = MODE_CARDS[modeFocusIdx];
+        const m = modeCards[modeFocusIdx];
         if (m && !m.soon && !modeLocked(m.id)) { playConfirmClick(); enterMode(m.id); }
       } else return;
       e.preventDefault();
@@ -3012,7 +3015,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             </div>
 
             <div className="stage-modesel-grid">
-              {MODE_CARDS.map((m, idx) => {
+              {modeCards.map((m, idx) => {
                 const modeVotes = mv ? Object.values(mv.votes).filter(v => v === m.id).length : 0;
                 const pct = totalVotes > 0 ? Math.round((modeVotes / totalVotes) * 100) : 0;
                 const isWinner = mv?.winnerMode === m.id;
@@ -3065,13 +3068,13 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                 </button>
               ) : (
                 <>
-                  {!uqLaunchOpen && MODE_CARDS[modeFocusIdx] && !MODE_CARDS[modeFocusIdx].soon && !modeLocked(MODE_CARDS[modeFocusIdx].id) && (
+                  {!uqLaunchOpen && modeCards[modeFocusIdx] && !modeCards[modeFocusIdx].soon && !modeLocked(modeCards[modeFocusIdx].id) && (
                     <button
                       type="button"
-                      className={`stage-big-btn${MODE_CARDS[modeFocusIdx].id === 'uqlive' ? ' gold' : ''}`}
-                      onClick={() => { playConfirmClick(); enterMode(MODE_CARDS[modeFocusIdx].id); }}
+                      className={`stage-big-btn${modeCards[modeFocusIdx].id === 'uqlive' ? ' gold' : ''}`}
+                      onClick={() => { playConfirmClick(); enterMode(modeCards[modeFocusIdx].id); }}
                     >
-                      <i className="bi bi-play-fill" /> Start {MODE_CARDS[modeFocusIdx].name} →
+                      <i className="bi bi-play-fill" /> Start {modeCards[modeFocusIdx].name} →
                     </button>
                   )}
                   {uqLaunchOpen && (

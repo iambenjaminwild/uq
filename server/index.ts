@@ -6450,6 +6450,7 @@ app.patch('/api/stage/settings', (req, res) => {
     tvTextScale: typeof b.tvTextScale === 'number' ? b.tvTextScale : undefined,
     trackMode: ['original', 'instrumental', 'guide'].includes(b.trackMode) ? b.trackMode : undefined,
     familyMode: b.familyMode !== undefined ? !!b.familyMode : undefined,
+    disabledModes: Array.isArray(b.disabledModes) ? b.disabledModes : undefined,
     modeOptions: b.modeOptions && typeof b.modeOptions === 'object' ? b.modeOptions : undefined,
     }, { pinOk: pinOk(req) }));
   } catch (e) {
@@ -6773,6 +6774,8 @@ app.post('/api/stage/mode', (req, res) => {
   const b = req.body ?? {};
   const mode = ['karaoke', 'duets', 'duel', 'battle', 'minigames', 'uqlive'].includes(b.mode) ? b.mode : 'karaoke';
   const diff = ['easy', 'medium', 'hard'].includes(b.difficulty) ? b.difficulty : undefined;
+  if (stageRoom.snapshot().settings.disabledModes?.includes(mode))
+    return res.status(409).json({ error: 'that game mode is disabled' });
   res.json(stageRoom.setMode(mode, diff));
 });
 
@@ -7141,6 +7144,8 @@ app.post('/api/stage/uqlive/:action', (req, res) => {
   let r: unknown;
   switch (action) {
     case 'start':
+      if (stageRoom.snapshot().settings.disabledModes?.includes('uqlive'))
+        return res.status(409).json({ error: 'UQ LIVE! is disabled' });
       r = stageRoom.startUqLive(b.config, pid || null);
       break;
     case 'end':
