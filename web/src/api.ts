@@ -869,6 +869,7 @@ export const api = {
   rejectRequest: (id: string) => req('DELETE', `/api/party/requests/${encodeURIComponent(id)}`),
   trash: () => req<{ items: TrashItem[] }>('GET', '/api/trash'),
   restoreTrash: (folder: string) => req('POST', '/api/trash/restore', { folder }),
+  chartQuality: (id: string) => req<{ charts: { id: string; title: string; artist: string; score: number; notes: number; lyricPct: number; coverage: number | null; overlaps: number; explicit: boolean }[] }>('GET', `/api/library/${encodeURIComponent(id)}/quality`),
   deleteTrash: (folder: string) => req('DELETE', `/api/trash/${encodeURIComponent(folder)}`),
   backupParts: () => req<{ parts: { key: string; size: number }[] }>('GET', '/api/backup/parts'),
   backupExport: (parts: string[]) =>

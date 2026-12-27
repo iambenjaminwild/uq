@@ -8011,6 +8011,7 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [variants, setVariants] = useState<Song[]>([]);
+  const [quality, setQuality] = useState<{ id: string; score: number }[]>([]);
   const [manualIds, setManualIds] = useState<string[]>([]);
   const [fixingCover, setFixingCover] = useState(false);
   const [audioJob, setAudioJob] = useState<MediaJob | null>(null);
@@ -8103,8 +8104,9 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
     const ids = song.variantIds ?? [];
     if (ids.length) {
       Promise.all(ids.map(id => api.song(id).catch(() => null)))
-        .then(list => setVariants([song, ...list.filter((s): s is Song => !!s)]));
-    }
+        .then(list => setVariants([song, ...list.filter((x): x is Song => !!x)]));
+      api.chartQuality(song.id).then(r => setQuality(r.charts)).catch(() => setQuality([]));
+    } else setQuality([]);
     setManualIds(song.manualVariantIds ?? []);
   }, [song.id]);
 
@@ -8455,6 +8457,11 @@ function SongModal({ song, allSongs, party, fav, sung, playerActive, playerPlayi
                         ? `${v.artist} - ${v.title}`.slice(0, 40)
                         : v.id === song.id ? 'This copy' : 'Other copy'}
                   {manualIds.includes(v.id) && <i className="bi bi-link-45deg" style={{ marginLeft: 4 }} />}
+                  {(() => { const q = quality.find(x => x.id === v.id); if (!q) return null;
+                    const best = quality.length > 1 && q.score === Math.max(...quality.map(x => x.score));
+                    return <span className="muted" style={{ marginLeft: 6, fontSize: '0.72rem' }} title={`Chart quality score ${q.score}/100`}>
+                      {q.score}{best && <i className="bi bi-star-fill" style={{ marginLeft: 3, color: 'var(--accent, #f5b942)' }} />}
+                    </span>; })()}
                 </button>
               ))}
             </div>
