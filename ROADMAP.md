@@ -8,13 +8,16 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [ ] PR D permissions pass
 - [ ] `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets for the uq-play deploy job
 - [ ] Pitch-frame drop investigation
+  - public: Track down why the mic occasionally drops pitch frames so scoring never stutters mid-song.
 
 ## Architecture & contract
 
 - [x] **Version the contract, not just the code.** Two shipped bugs came from drift, not logic (`songPlayable` hiding audio-only songs when old hosts omit `hasAudio`; `connect(merge,1)` index error silently leaving original vocals). `caps` ship in stage state + relay hello → `host-status`; phone degrades features not listed. **Shipped v0.7.5**
 - [x] **Shared package, not copy-sync.** Extract `stage-shared` (protocol types, `stageTrackMix`, song helpers) into one package consumed by both repos, or generate protocol types from a single JSON schema. Keep the drift job as a guard, not the mechanism. **Shipped v0.7.6** — `web/src/stage-contract.ts` single-sources the whole stage type surface + `STAGE_CAPS`; uq's `api.ts` and server re-export from it; uq-play syncs it verbatim and its `api.ts` re-exports (removed ~510 duplicated lines incl. drifted `revealEndsAt`/`connected`/`hostId` fields). Still open: `stageTrackMix`/song helpers and a real shared package layout.
 - [ ] **Contract tests against a pinned host.** Nightly job running the e2e spec against a real `uq` build at `UQ_REF` (fake host stays for speed).
+  - public: Run the phone/TV test suite against a real host build every night so the two never silently drift apart.
 - [ ] **Observability.** Client error boundary reporting build version + per-room diagnostic id; host-side logs for relay disconnects.
+  - public: Better crash and disconnect reporting so a weird night leaves a trail we can actually debug from.
 
 ## Stage
 
@@ -30,6 +33,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [x] **End-of-night recap.** Wrap-up screen (top scores, most-sung artist, best duet, funniest stat) + shareable card via `shareCard.ts`. **Shipped** — Party Awards ceremony wraps the night on TV (MVP, streaks, golden, comeback, crowd-favourite cards + confetti); `/api/labs/recap` aggregates the last ~16h (top scores, most-sung, genres, reactions); phones render + share the `shareCard.ts` night-recap PNG.
 - [x] **Persistent profiles.** Local-first singer profiles (name + device id): lifetime stats, best score per song. **Shipped** — `stageCareers` persists name-keyed careers (songs sung, totals, best score/streak/accuracy, best song), per-song stage records, career badges + unlockable avatar frames; `/api/stage/career` + forget-me.
 - [ ] **10-foot navigation.** Focus-based D-pad nav (arrow keys, remote, gamepad) across lobby, song select and settings — visible focus ring + TV-safe margins. The Android wrapper in-repo makes an Android TV uqstage build a natural next step.
+  - public: Drive the whole night from the couch — remote or gamepad arrows across lobby, song pick, and settings.
 - [x] **Practice mode upgrade.** Loop a phrase, slow it down, play a guide tone, no scoring. Pair with a ghost trace of your previous best on the same song. *Shipped: practice bar already had slowdown (0.7–1×), guide-tone default, phrase loop and no-scoring; ghost replay added — every run records a ~12 Hz folded-pitch trace persisted per (song, singer-name) on the TV (`uq-ghost:*`, best score wins), practice mode draws it as a faint trace behind the live ribbon + a ghost chip on the practice bar.*
 - [x] **Ghost replay.** Race your previous best with a faint second pitch trace. *(folded into Practice mode upgrade — shipped there)*
 - [x] **Challenge of the week.** One song, one leaderboard, weekly reset. *Shipped: `GET /api/challenge` picks a deterministic song per ISO week (FNV-1a over `YYYY-Www` across sorted song ids) and builds each singer's best-score board for the week from the merged UQ+USDX history; a challenge banner on the app home shows the song, top-3 board and a one-tap Queue it.*
@@ -40,8 +44,10 @@ Captured from the product audit. Items ship in batches; checked items are done.
 
 - [x] **Room-code brute force.** Per-IP join throttling, lockout after misses, code rotation at a failed-attempt threshold. **Shipped** — `server/joinThrottle.ts` sliding-window guard (8 misses/60s per IP → 429 + Retry-After; 40 misses/5min globally trips rotation on a 2min cooldown); wired into `POST /api/players` (joinCode gate) and `POST /api/stage/join` (wrong-code misses only); `stageRoom.rotateCode()` rotates the TV code without touching players/phase.
 - [ ] **Host reconnect grace.** Resumable host session token; DO stays alive through a grace window with "host is restarting" state on phones.
+  - public: If the host app restarts mid-party, give it a moment to come back before kicking everyone off the stage.
 - [x] **Battery discipline.** Pause capture on `visibilitychange`, throttle backgrounded pitch frames, wake lock during singing. **Shipped** — capture only exists while actively singing (`amSingingWithPhone` gates `micStreaming`); wake lock scoped to `joined`; keep-alive revives on visibility/focus/pageshow/touch/socket-reconnect with flatline + mic-lost-telemetry restart (screen-off singing is deliberate, not a leak — rAF-side rendering throttles itself when backgrounded).
 - [ ] **Visual regression.** Wire the 390px phone screenshots into Playwright snapshots.
+  - public: Automatically compare screenshots of every screen so a styling change can never accidentally break the layout.
 
 ## Studio
 
@@ -75,6 +81,7 @@ Captured from the product audit. Items ship in batches; checked items are done.
 - [x] **Mobile review mode.** Play chart, confidence flags, fix syllable/censor/upload media, approve publish — no piano roll on phones. **Shipped** — `MobileReview` surface swaps in for the roll at ≤700 px (or View → Phone review layout): flagged-note list with reason chips, inline syllable edits (undoable), per-row play-from, media upload, censor, publish-to-pre-flight footer.
 - [x] **Measure it.** `studioMetrics.ts` localStorage counters — imports, first-import→first-publish latency, undos, publishes, gate blocks; shown as a 'Workflow' strip on the Health tab.
 - [ ] **Real stem separation.** Run Demucs as a worker; store `vocals` + `no_vocals` per song. Unlocks: clean instrumental mode, a true vocal waveform lane in Studio (lanes render blank today), and much better auto-chart pitch — YIN currently reads the full mix. Health gets a "No stems" row with a batch queue like "Needs chart".
+  - public: Split each song into vocals and instrumental for a true karaoke mix, a vocal-only waveform, and better auto-charting.
 - [x] **Chart version history.** Named snapshots on the project record (cap 20, markers included) with live diff vs current chart (+added −removed ~changed by stable note id), undoable restore, delete; publish auto-snapshots.
 - [x] **Key & tempo shift.** ±6 semitones via `GET /media/audio/:id/shifted?semitones=n` — ffmpeg `asetrate`/`aresample`/`atempo` render cached under `data/.cache/key-shifts`, tempo preserved; 80–110% tempo via `playbackRate`+`preservesPitch` (Practice tempo slider). Key shift forces the audio element to drive (video follows muted), the YIN sing track transposes back down so detected pitches still overlay the unshifted chart, and fit-pitch analyses the original file. Audio tab → Monitor mix.
 - [x] **Quality gate on publish.** Preflight blocks on no-lyric-text / chart ending >15s early / >30% rated notes low-confidence; override needs a typed reason recorded on `project.publishGate[]`.
@@ -133,6 +140,7 @@ editor users, not a bespoke toy.
 ## Library & content ops
 
 - [ ] **Fingerprint dedupe.** Chromaprint/AcoustID grouping; Health merges/retires.
+  - public: Detect when the same song exists twice in the library (different rips, duplicates) and merge them.
 - [x] **Trash instead of delete.** `.ultraqueue-trash` + meta, 30-day auto-purge, restore with traversal guards — covers whole-song deletes, per-file media deletes, orphan folders and Studio projects (`kind` field routes restore). Settings ▸ Library & Backup lists all kinds.
 - [x] **Backup bundle.** Settings ▸ Library & Backup: per-part export (`/api/backup/export` JSON bundle incl. avatars) + restore, daily auto-backup into `.ultraqueue-backups/` (keeps 30). Restore rejects bundles with a newer `format` than the server understands.
 - [x] **Chart quality score.** `GET /api/library/:id/quality` scores the song + each linked variant 0–100 (lyric coverage 40, end coverage 30, overlap penalty 20, note density 10); the variant picker shows the score on each chip and stars the best copy.
@@ -141,24 +149,34 @@ editor users, not a bespoke toy.
 ## Sound & singing
 
 - [ ] **Loudness normalisation.** Measure each track once (integrated LUFS + true peak), store, and apply a gain offset at playback so the TV doesn't jump volume between songs. EBU R128 uses −23 LUFS reference — pick one internal target and apply it everywhere. Pairs with the Studio EQ/mixer tools. *Partially shipped: `server/loudness.ts` measures via ffmpeg ebur128 (cached `.ultraqueue-loudness.json`, `GET /api/library/:id/loudness`); the health probe queue batch-measures every song on scan (re-measures when the audio file's mtime is newer than the cached reading); app previews normalise to −16 LUFS through a shared `previewMix` gain node (±12 dB clamp). Still open: apply to USDX playback / studio monitor.*
+  - public: Measure every track once and auto-level volume so the TV never blasts or whispers between songs.
 - [x] **Vocal range profile.** 20s warm-up → comfortable range → tag + sort songs by "in your range". **Shipped** — `parseNotes` emits `pitchLo/pitchHi`; `vocalRange.ts` localStorage profile; RangeTestModal mic warm-up; songs-toolbar "My range" chip + "In my range" sort + per-song `rangeFit` badge.
 - [x] **Input health.** Live level meter, too-quiet/clipping hint, feedback warning before the song. *Shipped: Studio mic-preview meter (EMA-smoothed quiet/clip classes); stage phone `micHealth` classifier — rolling ~2 s window of pitch readings → quiet / clipping / feedback hints shown under the test meter and live in the singing HUD.*
 
 ## Cross-cutting
 
 - [ ] **Theming debt → token set.** `--surface`/`--on-surface`/`--edge`/`--accent` once, derive themes; contrast check in CI.
+  - public: One set of named colours powering every theme, so new looks are quick and always readable.
 - [ ] **Accessibility floor.** WCAG 2.5.8 24×24 targets; automated axe pass on join / lobby / select / singing / Studio screens as build failures.
+  - public: Minimum tap-target sizes plus automated checks so every screen stays usable for everyone.
 - [ ] **Release cadence.** Weekly train, patch releases only for regressions (v0.7.0–v0.7.6 shipped in ~2 days — too hot).
 - [ ] **Split the giant files.** `styles.css` ~473 KB, `App.tsx` ~532 KB, `StageTV.tsx` ~290 KB, `StageScreens.tsx` ~142 KB, `StudioPage.tsx` ~131 KB, `StagePhone.tsx` ~102 KB — they slow reviews, builds and AI edits. Split by feature (Studio roll / inspector / dashboard; Stage lobby / select / singing) and scope CSS per route.
+  - public: Break up the biggest source files so changes are faster to make, review, and less likely to collide.
 - [ ] **Budgets are signals, not targets.** The uq-play CSS budget went 24→28 KB gz to fit new sheets — split or lazy-load instead of bumping the number.
+  - public: Keep the app lean by shrinking or lazy-loading code instead of just raising the size limits.
 - [x] **Roadmap board page.** Render ROADMAP.md as a live board page (grouped sections, checkbox state, per-item detail) generated from the markdown so it always tracks the file — no second source of truth. Two surfaces: in-app `#roadmap` board (`?raw` import, search + filters) and public `roadmap.html` generated into the site by `scripts/build-roadmap-page.mjs` in the docs workflow; footer links on every landing page. **Shipped v0.7.8**
-- [ ] **Roadmap page polish.** Kanban columns live (horizontal scroll, fixed 330px cols); cards show bold lead + demoted technical detail; `  - public: <text>` sub-lines override card copy for non-technical summaries. Still open: annotate the most technical items with `public:` lines.
+- [x] **Roadmap page polish.** Kanban columns live (horizontal scroll, fixed 330px cols); cards show bold lead + demoted technical detail; `  - public: <text>` sub-lines override card copy for non-technical summaries — all technical items annotated.
 - [ ] **Request a feature / report an issue.** Hero buttons on roadmap.html → GitHub issues (enhancement/bug labels) shipped. Still open: real admin surface to accept/reject/merge requests with status sync — backlog, not next release.
 - [ ] **String extraction.** Message catalogue for help/user-facing prose.
+  - public: Pull all the app’s text into one catalogue so it can be translated and kept consistent.
 - [ ] **True offline mode.** Library + covers + last N songs playable without network.
+  - public: Keep the party going with no internet — library, covers, and recent songs all work offline.
 - [x] **Streamer mode.** Transparent OBS browser source: now-playing, pitch line, score + chat-command queueing. *Partially shipped: `#overlay` route is a transparent spectator page (OBS browser source) — now-playing card with live lyric, per-singer score/streak chips and a 5 s pitch trail via `stage:pitch`; results + idle join-code cards; "Overlay" button on the Stage TV header copies the URL. Still open: chat-command queueing.*
 - [ ] **Desktop packaging.** Signed build with local network discovery.
+  - public: A proper installable app that finds TVs and phones on the local network automatically.
 - [x] **Fuzz the parsers.** Property-based parse→serialise→parse stability for UltraStar TXT + all chart transforms. **Shipped** — `server/fuzz.test.ts`: seeded-LCG 300-case note-level round-trips on both server `parseUltToStructured` and client `parseUltClient` pairs, fixed-point serialize check, plus 100 cases of random move/resize/split/rescale sequences verified against the int-quantized write contract. Documented contracts: BPM ≤300 & >60 only (the #BPM≤240 ×4 ambiguity is inherent to the format), GAP ≥0, empty phrases dropped.
 - [x] **Upload hardening.** MIME sniffed from bytes, decompressed-size cap, reject SVG covers. **Shipped** — `server/sniff.ts` magic-byte sniffer (audio/video/image/markup/archive kinds); audio+video uploads 415 on mismatched kinds and prefer the sniffed extension; generic file uploads reject SVG/HTML markup (cover XSS vector); `unzipEntries` enforces 256 MB/entry + 512 MB/total decompressed caps both declared (`usize`) and actual (`maxOutputLength`).
 - [ ] **Studio access control.** Auth + CSRF + roles if Studio is ever reachable beyond localhost.
+  - public: Login and permissions for the Studio editor before it can ever be reached from outside your machine.
 - [ ] **Perf budgets in CI.** Bundle per route, video bytes, Lighthouse floor on TV + phone. *Partially shipped: `perf-budgets.json` + `scripts/check-bundle-budgets.mjs` gate gzip sizes per chunk (entry ≤470K, lazy ≤360K, CSS ≤115K, JS total ≤820K) + video bytes ≤34 MB — wired into CI after the build; `npm run budgets` locally. Still open: per-route splitting, Lighthouse floor.*
+  - public: Automatic size and speed checks on every change so the app never gets heavier or slower without noticing.
