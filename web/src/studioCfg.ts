@@ -46,6 +46,8 @@ export interface StudioCfg {
   scaleLock?: boolean;
   /** note length for new notes in ULT units — 0/undefined follows Snap */
   noteLen?: number;
+  /** keys dock folded to its mode bar (dock visibility itself is `keys`) */
+  keysFold?: boolean;
   /** comfortable (default) or compact chrome scale */
   density: 'comfortable' | 'compact';
   /** preview monitor detached into a floating card */
@@ -111,6 +113,7 @@ export function loadStudioCfg(): StudioCfg {
       scale: raw.scale === true,
       scaleLock: raw.scaleLock === true,
       noteLen: Number.isFinite(raw.noteLen) ? Math.max(0, Math.min(64, Number(raw.noteLen))) : undefined,
+      keysFold: raw.keysFold === true,
       density: raw.density === 'compact' ? 'compact' : 'comfortable',
       previewFloat: raw.previewFloat === true,
       eq: raw.eq && typeof raw.eq === 'object'
