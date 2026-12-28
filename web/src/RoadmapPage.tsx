@@ -68,7 +68,9 @@ function Column({ sec, filter, showInternal, onOpen }: {
               ))}
             </div>
           );
-          const list = b.items.filter(visible);
+          // Open items float to the top of each block; done cards sink
+          // (stable sort keeps source order within each half).
+          const list = b.items.filter(visible).sort((a, c) => Number(a.done) - Number(c.done));
           if (!list.length) return null;
           return (
             <div key={bi} className="rm-items">
