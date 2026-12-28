@@ -706,6 +706,16 @@ export const TONY_QUIPS = {
     `Head to head! ${leadName} leads, so they go first — miss or skip and ${otherName} steals the floor!`,
     `It's a showdown! ${leadName} is up first — one slip and ${otherName} takes it!`,
   ]),
+  hitlistSteal: (teamName: string) => pickFresh('hitlistSteal', [
+    `That's a miss — the floor goes to ${teamName}! Steal those points!`,
+    `No good! ${teamName}, it's yours — fresh window, make it count!`,
+    `Turnover! ${teamName} takes control — this is their chance!`,
+  ]),
+  hitlistLockout: (teamName: string) => pickFresh('hitlistLockout', [
+    `${teamName} is locked out! Wrong call — back in next clip!`,
+    `Ouch — ${teamName} sits this one out! Ice those buzzer fingers!`,
+    `${teamName} guessed wrong — locked out till the next round!`,
+  ]),
   hitlistChampion: (teamName: string, score: number) => pickFresh('hitlistChamp', [
     `${teamName} conquers The Hit List with ${score.toLocaleString()} points! Absolute golden ears!`,
     `Your Hit List champions: ${teamName}, on ${score.toLocaleString()} points! Somebody buy them a trophy!`,

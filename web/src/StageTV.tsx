@@ -1223,10 +1223,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   useEffect(() => {
     const hl = stage?.hitlist;
     if (stage?.phase !== 'hitlist' || !hl) { hitlistNarrRef.current = {}; return; }
-    const seen = hitlistNarrRef.current as { id?: string; round?: number; buzz?: string | null; reveal?: number; sing?: number; done?: boolean };
+    const seen = hitlistNarrRef.current as { id?: string; round?: number; buzz?: string | null; reveal?: number; sing?: number; duel?: string | null; locks?: Set<string>; done?: boolean };
     const r = hl.rounds[hl.index];
     if (seen.id !== hl.id) {
-      seen.id = hl.id; seen.round = undefined; seen.buzz = undefined; seen.reveal = undefined; seen.sing = undefined; seen.done = undefined;
+      seen.id = hl.id; seen.round = undefined; seen.buzz = undefined; seen.reveal = undefined; seen.sing = undefined; seen.duel = undefined; seen.locks = undefined; seen.done = undefined;
       speakTony(TONY_QUIPS.hitlistIntro(hl.collectionName, hl.teams.length), 'intro');
     }
     if (!r) return;
@@ -1243,6 +1243,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       seen.buzz = undefined;
       seen.reveal = undefined;
       seen.sing = undefined;
+      seen.duel = undefined;
+      seen.locks = new Set();
       if (r.duelTurn) {
         const lead = hl.teams.find(t => t.id === r.duelTurn);
         const other = hl.teams.find(t => t.id !== r.duelTurn);
@@ -1266,6 +1268,20 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       seen.buzz = r.buzzWinner;
       const t = hl.teams.find(x => x.id === r.buzzWinner);
       if (t) speakTony(TONY_QUIPS.hitlistBuzz(t.name), 'hype');
+    }
+    // duel steal — the on-clock team missed or passed, the other takes over
+    if (r.duelTurn && seen.duel !== undefined && seen.duel !== r.duelTurn) {
+      const t = hl.teams.find(x => x.id === r.duelTurn);
+      if (t) speakTony(TONY_QUIPS.hitlistSteal(t.name), 'hype');
+    }
+    seen.duel = r.duelTurn ?? null;
+    // lockout — a buzzed team burned its answer window
+    for (const tid of Object.keys(r.lockouts ?? {})) {
+      if (!seen.locks?.has(tid)) {
+        seen.locks?.add(tid);
+        const t = hl.teams.find(x => x.id === tid);
+        if (t) speakTony(TONY_QUIPS.hitlistLockout(t.name), 'hype');
+      }
     }
   }, [stage?.phase, stage?.hitlist, nowMs]);
 
