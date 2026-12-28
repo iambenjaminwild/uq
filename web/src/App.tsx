@@ -1,4 +1,4 @@
-import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { TEXT_SCALES, applyHighContrast, applyTextScale, migrateLegacyTextToggle, textScale as savedTextScale } from './a11y';
 import { io } from 'socket.io-client';
@@ -9,7 +9,9 @@ import { loadVocalRange, saveVocalRange, clearVocalRange, songInRange, type Voca
 import { midiToNoteName, startMicCapture } from './stagePitch';
 import { ImportWizard } from './ImportWizard';
 import { SongEditorModal } from './SongEditorModal';
-import { StudioPage } from './StudioPage';
+// Studio is a heavy surface (~300 KB source incl. the clip timeline and
+// mixer) — keep it out of the entry chunk so the library page stays fast.
+const StudioPage = lazy(() => import('./StudioPage').then(m => ({ default: m.StudioPage })));
 import { RoadmapPage } from './RoadmapPage';
 import { StudioDashboard } from './StudioDashboard';
 import { StreamerOverlay } from './StreamerOverlay';
@@ -1571,14 +1573,16 @@ export default function App() {
         />
       )}
       {(studioView.songId || studioView.projectId) && (
-        <StudioPage
-          songId={studioView.songId ?? undefined}
-          projectId={studioView.projectId ?? undefined}
-          onClose={() => {
-            setStudioView({ dash: true, songId: null, projectId: null });
-            location.hash = '#studio';
-          }}
-        />
+        <Suspense fallback={null}>
+          <StudioPage
+            songId={studioView.songId ?? undefined}
+            projectId={studioView.projectId ?? undefined}
+            onClose={() => {
+              setStudioView({ dash: true, songId: null, projectId: null });
+              location.hash = '#studio';
+            }}
+          />
+        </Suspense>
       )}
       {showWelcome && (
         <WelcomeModal
