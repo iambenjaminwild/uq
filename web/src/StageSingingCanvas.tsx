@@ -16,6 +16,7 @@ import {
   type StageTwistKind,
 } from './api';
 import { ensureTrackMix, type CensorAudioMode, type TrackMixHandle } from './stageTrackMix';
+import type { StudioTimeline } from './studioTimeline';
 import { censorWindowsSec, inCensorWindow } from './chartUtils';
 import { getSocket } from './useParty';
 import { reportError } from './diag';
@@ -525,16 +526,36 @@ export function StageSingingCanvas({
   censorAudioRef.current = censorAudio;
   const censorWinRef = useRef<[number, number][]>([]);
   const censorOnRef = useRef(false);
+  // Studio's saved Singer bus — the guide-vocal level set on the Mix page is
+  // what a singer hears in guide mode (project.timeline.mix via the server).
+  const savedMixRef = useRef<StudioTimeline['mix'] | null>(null);
+  const applySavedMix = () => {
+    const h = mixRef.current;
+    const singer = savedMixRef.current?.buses?.find(b => b.id === 'singer');
+    if (h && singer) h.setGuideLevel((singer.guideLevel ?? 0.15) * (singer.gain ?? 1));
+  };
+  useEffect(() => {
+    savedMixRef.current = null;
+    if (!song?.id) return;
+    let alive = true;
+    api.studioTrackMix(song.id)
+      .then(r => { if (alive) { savedMixRef.current = r.mix; applySavedMix(); } })
+      .catch(() => {});
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [song?.id]);
   useEffect(() => {
     const a = audioRef.current;
     if (!a) return;
     const ensure = () => {
       mixRef.current ??= ensureTrackMix(a, trackModeRef.current, censorAudioRef.current);
+      applySavedMix();
       mixRef.current?.resume();
     };
     a.addEventListener('play', ensure);
     if (!a.paused) ensure();
     return () => a.removeEventListener('play', ensure);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     mixRef.current?.setMode(trackMode);

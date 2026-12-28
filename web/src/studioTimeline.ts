@@ -305,6 +305,50 @@ export function trackLaneHeights(tl: StudioTimeline): {
   };
 }
 
+// -- mix -------------------------------------------------------------------
+
+/** Centre frequency of each EQ band, lowest→highest. */
+export const EQ_BANDS = [60, 230, 910, 3600, 8000, 14000] as const;
+
+export function stripFor(tl: StudioTimeline, trackId: string): StudioMixStrip | undefined {
+  return tl.mix.strips.find(s => s.trackId === trackId);
+}
+
+export function busFor(tl: StudioTimeline, id: StudioBus['id']): StudioBus | undefined {
+  return tl.mix.buses.find(b => b.id === id);
+}
+
+export function updateStrip(tl: StudioTimeline, trackId: string, patch: Partial<Omit<StudioMixStrip, 'trackId'>>): StudioTimeline {
+  return { ...tl, mix: { ...tl.mix, strips: tl.mix.strips.map(s => (s.trackId === trackId ? { ...s, ...patch } : s)) } };
+}
+
+export function updateBus(tl: StudioTimeline, id: StudioBus['id'], patch: Partial<Omit<StudioBus, 'id'>>): StudioTimeline {
+  return { ...tl, mix: { ...tl.mix, buses: tl.mix.buses.map(b => (b.id === id ? { ...b, ...patch } : b)) } };
+}
+
+/** Fold the strip's 6-band EQ onto the monitor graph's 3 bands. */
+export function eq6To3(eq: number[]): { low: number; mid: number; high: number } {
+  const avg = (a: number, b: number) => Math.round(((eq[a] ?? 0) + (eq[b] ?? 0)) / 2);
+  return { low: avg(0, 1), mid: avg(2, 3), high: avg(4, 5) };
+}
+
+/** Track type the monitor feed actually plays under a stem layer —
+ *  its strip EQ/gain is what shapes the audible channel. */
+export function audibleTrackType(layer: StemLayer): StudioTrackType {
+  return layer === 'vocals' ? 'vocalStem' : layer === 'instrumental' ? 'instrumental' : 'original';
+}
+
+/** What the monitor hears: audible strip EQ folded to 3 bands, and strip ×
+ *  preview × master gain. The Singer bus doesn't feed the editor monitor —
+ *  it's what a singer hears on Stage. */
+export function mixForLayer(tl: StudioTimeline, layer: StemLayer): { eq: { low: number; mid: number; high: number }; gain: number } {
+  const strip = stripFor(tl, audibleTrackType(layer));
+  return {
+    eq: eq6To3(strip?.eq ?? []),
+    gain: (strip?.gain ?? 1) * (busFor(tl, 'preview')?.gain ?? 1) * (busFor(tl, 'master')?.gain ?? 1),
+  };
+}
+
 /** Primary video clip = first clip on a video-type track. */
 export function videoClip(tl: StudioTimeline): StudioClip | undefined {
   const ids = trackIdsOf(tl, 'video');

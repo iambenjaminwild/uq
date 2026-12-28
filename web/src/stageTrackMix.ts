@@ -26,6 +26,11 @@ export interface TrackMixHandle {
   setEQ: (low: number, mid: number, high: number) => void;
   /** Master output gain, linear (0–1.5). */
   setGain: (g: number) => void;
+  /** Guide-mode vocal bleed 0–1 — Studio's Singer bus default (0.15 = hardcoded
+   *  legacy level). Applies instantly in guide mode, on next mode switch otherwise. */
+  setGuideLevel: (level: number) => void;
+  /** Post-mix RMS level 0–~1 for meters — 0 before first poll. */
+  getLevel: () => number;
   /** Duck/beep while a censored window is under the playhead. */
   setCensor: (on: boolean) => void;
   /** 'off' | 'mute' (silence) | 'beep' (duck + 1 kHz tone) */
@@ -95,8 +100,13 @@ export function attachTrackMix(el: HTMLMediaElement, mode: TrackMixMode, censorM
     const eqMid = ctx.createBiquadFilter(); eqMid.type = 'peaking'; eqMid.frequency.value = 1000; eqMid.Q.value = 1;
     const eqHigh = ctx.createBiquadFilter(); eqHigh.type = 'highshelf'; eqHigh.frequency.value = 4000;
     const master = ctx.createGain();
+    const meter = ctx.createAnalyser();
+    meter.fftSize = 512;
+    meter.smoothingTimeConstant = 0.75;
+    const meterBuf = new Float32Array(meter.fftSize);
     censor.connect(eqLow);
     eqLow.connect(eqMid); eqMid.connect(eqHigh); eqHigh.connect(master);
+    master.connect(meter);
     master.connect(ctx.destination);
     const beepGain = ctx.createGain();
     beepGain.gain.value = 0;
@@ -133,9 +143,13 @@ export function attachTrackMix(el: HTMLMediaElement, mode: TrackMixMode, censorM
       p.setValueAtTime(p.value, t);
       p.linearRampToValueAtTime(v, t + s);
     };
+    // 'guide' dry gain is adjustable — Studio's saved Singer bus feeds it.
+    let guideLevel = MIX.guide[0];
+    let curMode = mode;
     const setMode = (m: TrackMixMode) => {
+      curMode = m;
       const [d, w, c] = MIX[m];
-      ramp(dry.gain, d);
+      ramp(dry.gain, m === 'guide' ? guideLevel : d);
       ramp(wet.gain, w);
       ramp(cLR.gain, -c);
       ramp(cRL.gain, -c);
@@ -168,6 +182,16 @@ export function attachTrackMix(el: HTMLMediaElement, mode: TrackMixMode, censorM
         ramp(eqLow.gain, clampDb(low)); ramp(eqMid.gain, clampDb(mid)); ramp(eqHigh.gain, clampDb(high));
       },
       setGain: g => { ramp(master.gain, Math.max(0, Math.min(4, g))); },
+      setGuideLevel: (level: number) => {
+        guideLevel = Math.max(0, Math.min(1, level));
+        if (curMode === 'guide') ramp(dry.gain, guideLevel);
+      },
+      getLevel: () => {
+        meter.getFloatTimeDomainData(meterBuf);
+        let sum = 0;
+        for (let i = 0; i < meterBuf.length; i++) sum += meterBuf[i] * meterBuf[i];
+        return Math.sqrt(sum / meterBuf.length);
+      },
       setCensor: on => { if (on !== censorOn) { censorOn = on; applyCensor(); } },
       setCensorMode: m => { if (m !== censorMode_) { censorMode_ = m; if (censorOn) applyCensor(); } },
       resume: () => { if (ctx.state === 'suspended') void ctx.resume().catch(() => {}); },

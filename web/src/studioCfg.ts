@@ -1,7 +1,7 @@
 /** UQ Studio local preferences — theme, default view, library layout.
  *  Studio keeps its own light/dark independent of the main app theme. */
 export type StudioThemeName = 'dark' | 'light';
-export type StudioEditorView = 'roll' | 'lyrics' | 'table';
+export type StudioEditorView = 'roll' | 'lyrics' | 'table' | 'mix';
 export type StudioLibView = 'list' | 'grid' | 'meta';
 
 export type StudioPreviewMode = 'off' | 'stage' | 'video' | 'lyrics';
@@ -91,7 +91,7 @@ export function loadStudioCfg(): StudioCfg {
     const raw = JSON.parse(localStorage.getItem(KEY) || '{}') as Partial<StudioCfg>;
     return {
       theme: raw.theme === 'light' ? 'light' : 'dark',
-      view: raw.view === 'lyrics' || raw.view === 'table' ? raw.view : 'roll',
+      view: raw.view === 'lyrics' || raw.view === 'table' || raw.view === 'mix' ? raw.view : 'roll',
       follow: raw.follow !== false,
       libView: raw.libView === 'grid' || raw.libView === 'meta' ? raw.libView : 'list',
       bin: raw.bin === true,
