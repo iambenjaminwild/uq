@@ -1,5 +1,6 @@
 // Shared types extracted from index.ts for route modules.
 import type * as importer from '../importer.js';
+import type { StudioMarker, StudioTimeline } from '../../web/src/studioTimeline.js';
 
 export interface ArtistInfo { title: string; extract: string; thumbnail?: string; artist: string }
 
@@ -21,12 +22,15 @@ export interface StudioProject {
    *  chart to tell "Published" from "Edited since publish" on the dashboard. */
   publishedFp?: string;
   publishGate?: { at: number; reason: string }[];
-  markers?: { id: string; label: string; startBeat: number; endBeat: number; color: string }[];
+  markers?: StudioMarker[];
   /** Named chart snapshots (max 20) — "Save version" freezes the current
    *  phrases; publish auto-snapshots so every release is recoverable. */
   versions?: {
     id: string; name: string; at: number; notes: number;
     phrases: importer.ChartPhrase[];
-    markers?: { id: string; label: string; startBeat: number; endBeat: number; color: string }[];
+    markers?: StudioMarker[];
   }[];
+  /** Shared multi-track timeline (tracks/clips/markers/mix) — migrated on
+   *  read so every fetched project carries a complete v1 model. */
+  timeline?: StudioTimeline;
 }
