@@ -1070,7 +1070,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   };
 
   /** Page presets — Resolve-style pages: each is a panel preset over the
-   *  same project, not a separate document. Publish is its own page. */
+   *  same project, not a separate document. Publish is its own page.
+   *  Video forces previewFloat off — the monitor is the page's main pane,
+   *  not a floating card (a persisted float must not pop it out on open). */
   const applyPage = (id: 'lyrics' | 'pitch' | 'timing' | 'video' | 'review' | 'publish') => {
     if (id === 'publish') { void publish(); return; }
     setPublishPage(false);
@@ -1079,8 +1081,19 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       case 'lyrics': setCfgP({ view: 'lyrics', insp: false, bin: false, preview: 'off' }); break;
       case 'pitch': setCfgP({ view: 'roll', insp: true, bin: false, preview: 'off' }); break;
       case 'timing': setCfgP({ view: 'table', insp: false, bin: false, preview: 'off' }); break;
-      case 'video': setCfgP({ view: 'roll', preview: 'video', bin: false, insp: false }); break;
+      case 'video': setCfgP({ view: 'roll', preview: 'video', bin: false, insp: false, previewFloat: false }); break;
       case 'review': setCfgP({ view: 'roll', insp: false, bin: false }); reviewStep(1); break;
+    }
+  };
+  /** Workspace presets — how elements sit on screen on top of the current
+   *  view (which panels show, dock sides, monitor placement). Never touch
+   *  cfg.view — page tabs do that. */
+  const applyWorkspace = (id: 'editing' | 'focus' | 'workbench' | 'monitor') => {
+    switch (id) {
+      case 'editing': setCfgP({ bin: false, insp: true, inspDock: 'right', previewFloat: false }); break;
+      case 'focus': setCfgP({ bin: false, insp: false, preview: 'off', previewFloat: false, keys: false, fold: false }); break;
+      case 'workbench': setCfgP({ bin: true, insp: true, inspDock: 'right', preview: cfg.preview === 'off' ? 'stage' : cfg.preview, previewFloat: false }); break;
+      case 'monitor': setCfgP({ bin: false, insp: false, preview: 'stage', previewFloat: false }); break;
     }
   };
   const activePage = publishPage ? 'publish' : reviewIdx != null ? 'review'
@@ -3041,12 +3054,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Studio settings…', icon: 'bi-gear', onClick: () => setSettingsOpen(true) },
         ]} />
         <StudioMenu name="Workspace" open={openMenu === 'ws'} onOpen={() => setOpenMenu('ws')} onClose={() => setOpenMenu(null)} items={[
-          { label: 'Page: Lyrics', icon: 'bi-card-text', checked: activePage === 'lyrics', onClick: () => applyPage('lyrics') },
-          { label: 'Page: Pitch', icon: 'bi-music-note-list', checked: activePage === 'pitch', onClick: () => applyPage('pitch') },
-          { label: 'Page: Timing', icon: 'bi-table', checked: activePage === 'timing', onClick: () => applyPage('timing') },
-          { label: 'Page: Video', icon: 'bi-film', checked: activePage === 'video', onClick: () => applyPage('video') },
-          { label: 'Page: Review', icon: 'bi-check2-square', checked: activePage === 'review', disabled: !reviewQueue.length && reviewIdx == null, onClick: () => applyPage('review') },
-          { label: 'Page: Publish', icon: 'bi-cloud-arrow-up', onClick: () => applyPage('publish') },
+          { label: 'Editing', icon: 'bi-pencil-square', onClick: () => applyWorkspace('editing') },
+          { label: 'Focus — canvas only', icon: 'bi-aspect-ratio', onClick: () => applyWorkspace('focus') },
+          { label: 'Workbench — bin + inspector', icon: 'bi-layout-sidebar-inset', onClick: () => applyWorkspace('workbench') },
+          { label: 'Monitor — stage preview', icon: 'bi-display', onClick: () => applyWorkspace('monitor') },
           { sep: true },
           { label: 'Reset layout', icon: 'bi-arrow-counterclockwise', onClick: resetLayout },
         ]} />
@@ -3393,7 +3404,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               }} />
           </>
         )}
-        <div className="studio-center">
+        <div className={`studio-center${activePage === 'video' ? ' video-main' : ''}`}>
           {(cfg.preview !== 'off' || videoSrc) && !publishPage && (
             <div className={`studio-viewer${cfg.preview === 'off' ? ' hidden' : ''}${cfg.previewFloat && cfg.preview !== 'off' ? ' floating' : ''}`}
               style={cfg.previewFloat && cfg.preview !== 'off'
@@ -3463,6 +3474,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                     onEnded={onMediaEnded}
                     onLoadedMetadata={() => setFrame(f => f + 1)}
                   />
+                )}
+                {cfg.preview === 'video' && !videoSrc && (
+                  <div className="studio-viewer-empty">
+                    <i className="bi bi-film" />
+                    <span>No music video attached</span>
+                    <button type="button" className="btn small"
+                      onClick={() => mediaInputRef.current?.click()}>Add media</button>
+                  </div>
                 )}
               </div>
               <div className="studio-viewer-grip"
