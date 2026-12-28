@@ -1,0 +1,68 @@
+//! wasm-bindgen surface — thin serde-wasm-bindgen wrappers over the pure
+//! functions. Enabled by `--features wasm`; the Vite side loads this behind
+//! the `?core=wasm` flag (Rust 4).
+use wasm_bindgen::prelude::*;
+
+fn js<T: serde::Serialize>(v: &T) -> JsValue {
+    serde_wasm_bindgen::to_value(v).unwrap_or(JsValue::NULL)
+}
+
+#[wasm_bindgen(js_name = parseUlt)]
+pub fn parse_ult_js(txt: &str, duration_s: Option<f64>) -> JsValue {
+    js(&crate::ultrastar::parse_ult(txt, duration_s))
+}
+
+#[wasm_bindgen(js_name = normText)]
+pub fn norm_text_js(s: &str) -> String {
+    crate::matching::norm_text(s)
+}
+
+#[wasm_bindgen(js_name = normGuess)]
+pub fn norm_guess_js(s: &str) -> String {
+    crate::matching::norm_guess(s)
+}
+
+#[wasm_bindgen(js_name = matchTitle)]
+pub fn match_title_js(guess: &str, title: &str) -> bool {
+    crate::matching::match_title(guess, title)
+}
+
+#[wasm_bindgen(js_name = matchArtist)]
+pub fn match_artist_js(guess: &str, artist: &str) -> bool {
+    crate::matching::match_artist(guess, artist)
+}
+
+#[wasm_bindgen(js_name = scoreAnswer)]
+pub fn score_answer_js(song_guess: &str, artist_guess: &str, title: &str, artist: &str) -> JsValue {
+    js(&crate::scoring::score_answer(song_guess, artist_guess, title, artist))
+}
+
+#[wasm_bindgen(js_name = buzzerPoints)]
+pub fn buzzer_points_js(elapsed_ms: f64, clip_ms: f64, max: f64, floor: f64) -> i64 {
+    crate::scoring::buzzer_points(elapsed_ms, clip_ms, max, floor)
+}
+
+#[wasm_bindgen(js_name = chartPoints)]
+pub fn chart_points_js(elapsed_ms: f64) -> i64 {
+    crate::scoring::chart_points(elapsed_ms)
+}
+
+#[wasm_bindgen(js_name = evalCollection)]
+pub fn eval_collection_js(col: JsValue, ctx: JsValue) -> Result<JsValue, JsValue> {
+    let col: crate::types::Collection =
+        serde_wasm_bindgen::from_value(col).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let ctx: crate::types::CollectionCtx =
+        serde_wasm_bindgen::from_value(ctx).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    Ok(js(&crate::collections::eval_collection(&col, &ctx)))
+}
+
+#[wasm_bindgen(js_name = matchRule)]
+pub fn match_rule_js(song: JsValue, ctx: JsValue, rule: JsValue) -> Result<bool, JsValue> {
+    let s: crate::types::CollectionSong =
+        serde_wasm_bindgen::from_value(song).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let ctx: crate::types::CollectionCtx =
+        serde_wasm_bindgen::from_value(ctx).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let r: crate::types::CollectionRule =
+        serde_wasm_bindgen::from_value(rule).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    Ok(crate::collections::match_rule(&s, &ctx, &r))
+}

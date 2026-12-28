@@ -42,3 +42,31 @@ jobs:
         run: node scripts/check-jukebox-clips.mjs
       - name: Bundle size budgets
         run: node scripts/check-bundle-budgets.mjs
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates
+      - name: Rust tests
+        run: cargo test --workspace --manifest-path crates/Cargo.toml
+      - name: WASM build
+        run: cargo build -p uq-core --target wasm32-unknown-unknown --features wasm --release --manifest-path crates/Cargo.toml
+      - name: Install deps for diff scripts
+        run: npm ci
+      - name: Build conformance CLI
+        run: cargo build -p uq-core --bin uqcore-cli --manifest-path crates/Cargo.toml
+      - name: TS↔Rust differential conformance
+        run: npx tsx scripts/uqcore-diff.ts
+      - name: Generated TS types match declarations
+        run: node scripts/uqcore-types-check.mjs
