@@ -6,6 +6,7 @@ import { loadStudioCfg, saveStudioCfg, type StudioLibView } from './studioCfg';
 import type { StudioDraft } from './studioLogic';
 import { idbAll, idbDel } from './studioDb';
 import { StudioSearch } from './StudioSearch';
+import './studio.css';
 
 type Tab = 'projects' | 'playlists' | 'health' | 'media' | 'library';
 
