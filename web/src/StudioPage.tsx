@@ -213,6 +213,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [publishPage, setPublishPage] = useState(false);
   const [pubTarget, setPubTarget] = useState<{ id: string; song: Song | null } | null>(null);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [menuStrip, setMenuStrip] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -2638,6 +2639,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         }}
       />
       <header className="studio-head">
+        <button type="button" className={`icon-btn ${menuStrip ? 'on' : ''}`} title="Menus — File, Edit, Tools, View, Workspace, Playback (all commands also in the Ctrl+K palette)"
+          aria-label="Menus" aria-expanded={menuStrip}
+          onClick={() => setMenuStrip(v => !v)}>
+          <i className="bi bi-list" />
+        </button>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Back">
           <i className="bi bi-arrow-left" />
         </button>
@@ -2655,6 +2661,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             {bpm ? `${bpm} bpm` : ''}{keyInfo ? ` · ${keyInfo.label}` : ''}
           </span>
         </div>
+        <nav className="studio-pages" role="tablist" aria-label="Pages">
+          {([['lyrics', 'Lyrics'], ['pitch', 'Pitch'], ['timing', 'Timing'], ['video', 'Video'], ['review', 'Review'], ['publish', 'Publish']] as const).map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={activePage === id}
+              className={`studio-page-tab ${activePage === id ? 'on' : ''}`}
+              disabled={id === 'review' && !reviewQueue.length && reviewIdx == null}
+              onClick={() => applyPage(id)}>{label}</button>
+          ))}
+        </nav>
         {notice && <span className="studio-notice">{notice}
           {noticeUndo && <button type="button" className="studio-notice-undo" disabled={!past.length} onClick={undo}>Undo</button>}
         </span>}
@@ -2686,8 +2700,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         </div>
       </header>
 
-      {openMenu && <div className="studio-menu-backdrop" onClick={() => setOpenMenu(null)} />}
-      <nav className="studio-menubar">
+      {(openMenu || menuStrip) && <div className="studio-menu-backdrop" onClick={() => { setOpenMenu(null); setMenuStrip(false); }} />}
+      {menuStrip && (
+      <nav className="studio-menubar studio-menubar-strip">
         <StudioMenu name="File" open={openMenu === 'file'} onOpen={() => setOpenMenu('file')} onClose={() => setOpenMenu(null)} items={[
           { label: 'Open Studio dashboard', icon: 'bi-grid', onClick: onClose },
           { sep: true },
@@ -2739,7 +2754,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: explicitCount ? `Censor words (${explicitCount})` : 'Censor explicit words', icon: 'bi-eye-slash', disabled: !explicitCount, onClick: doCensor },
           { sep: true },
           { label: 'Check timing (auto-gap)', icon: 'bi-clipboard2-pulse', disabled: !effSongId || !!smartBusy, onClick: () => void doAutoGap() },
+          { label: 'Check lyrics', icon: 'bi-card-checklist', onClick: runLyricCheck },
           { label: 'Resync lyrics (LRCLIB)', icon: 'bi-arrow-repeat', disabled: !effSongId || !!smartBusy, onClick: () => void doResyncLrclib() },
+          { label: reviewIdx != null ? 'Exit review mode' : 'Review mode', icon: 'bi-check2-square',
+            checked: reviewIdx != null, disabled: !reviewQueue.length, hint: 'R',
+            onClick: () => { if (reviewIdx == null) reviewStep(1); else setReviewIdx(null); } },
+          { label: 'Scale lock', icon: 'bi-music-note-list', checked: scaleLockOn, disabled: !keyInfo,
+            onClick: () => setCfgP({ scaleLock: !cfg.scaleLock }) },
           { label: 'Paste lyrics…', icon: 'bi-clipboard-plus', disabled: !phrases.length, onClick: () => setPasteOpen(true) },
           { label: 'Hum capture…', icon: 'bi-mic-fill', onClick: () => setHumOpen(true) },
           { sep: true },
@@ -2831,16 +2852,12 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Censor audio: mute', icon: 'bi-volume-mute', checked: cfg.censorAudio === 'mute', onClick: () => setCfgP({ censorAudio: 'mute' }) },
           { label: 'Censor audio: beep', icon: 'bi-broadcast', checked: cfg.censorAudio === 'beep', onClick: () => setCfgP({ censorAudio: 'beep' }) },
         ]} />
+        <button type="button" className="studio-menu-btn studio-palette-btn" title="Command palette — every command, searchable"
+          onClick={() => { setMenuStrip(false); setOpenMenu(null); setPaletteOpen(true); }}>
+          <i className="bi bi-terminal" /> ⌘K
+        </button>
       </nav>
-
-      <nav className="studio-pages" role="tablist" aria-label="Pages">
-        {([['lyrics', 'Lyrics'], ['pitch', 'Pitch'], ['timing', 'Timing'], ['video', 'Video'], ['review', 'Review'], ['publish', 'Publish']] as const).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={activePage === id}
-            className={`studio-page-tab ${activePage === id ? 'on' : ''}`}
-            disabled={id === 'review' && !reviewQueue.length && reviewIdx == null}
-            onClick={() => applyPage(id)}>{label}</button>
-        ))}
-      </nav>
+      )}
 
       {noteMenu && (
         <>
@@ -3020,61 +3037,29 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             )}
           </span>
           <span className="studio-sep" />
+          <button type="button" className="icon-btn" onClick={doSplit} title="Split note at playhead (S)"><i className="bi bi-scissors" /></button>
+          <button type="button" className="icon-btn" onClick={doMerge} disabled={sel.size < 2} title="Merge selected notes (M)"><i className="bi bi-union" /></button>
+          <button type="button" className="icon-btn danger" onClick={doDelete} disabled={!sel.size} title="Delete selected (Del)"><i className="bi bi-trash" /></button>
+          <span className="studio-sep" />
+          <button type="button" className={`icon-btn ${reviewIdx != null ? 'on' : ''}`} disabled={!reviewQueue.length}
+            onClick={() => { if (reviewIdx == null) reviewStep(1); else setReviewIdx(null); }}
+            title={`Review mode — step through ${reviewQueue.length || 'low-confidence, overlapping and tight-gap'} notes (R · N/P to step · Esc to exit)`}>
+            <i className="bi bi-check2-square" />
+          </button>
+          {reviewQueue.length > 0 && <span className="studio-acc" title="Flagged notes">{reviewQueue.length}</span>}
+          <button type="button" className={`icon-btn ${cfg.bin ? 'on' : ''}`} onClick={() => setCfgP({ bin: !cfg.bin })} title="Media bin — project assets and imported files">
+            <i className="bi bi-collection" />
+          </button>
+          <button type="button" className={`icon-btn ${cfg.insp ? 'on' : ''}`} onClick={() => setCfgP({ insp: !cfg.insp })} title="Inspector — selected note & asset properties">
+            <i className="bi bi-layout-sidebar-inset-reverse" />
+          </button>
+          <span className="studio-sep" />
           <button type="button" className="icon-btn" onClick={() => setPxSec(z => Math.max(16, z / 1.3))} title="Zoom out"><i className="bi bi-zoom-out" /></button>
           <button type="button" className="icon-btn" onClick={() => setPxSec(z => Math.min(400, z * 1.3))} title="Zoom in"><i className="bi bi-zoom-in" /></button>
         </div>
       </div>
 
-      {/* Actions bar — every control labelled (was the unlabeled icon row). */}
-      <div className="studio-tools studio-actions">
-        <div className="studio-tools-group">
-          <label className="studio-snap">Snap
-            <select value={snap} onChange={e => setSnap(Number(e.target.value) as SnapUnits)}>
-              {SNAP_CHOICES.map(c => <option key={c.div} value={c.div}>{c.label}</option>)}
-            </select>
-          </label>
-          <button type="button" className="btn small" onClick={doSplit} title="Split note at playhead (S)"><i className="bi bi-scissors" /> Split</button>
-          <button type="button" className="btn small" onClick={doMerge} disabled={sel.size < 2} title="Merge selected notes (M)"><i className="bi bi-union" /> Merge</button>
-          <button type="button" className="btn small danger" onClick={doDelete} disabled={!sel.size} title="Delete selected (Del)"><i className="bi bi-trash" /> Delete</button>
-        </div>
-        <div className="studio-tools-group">
-          <button type="button" className="btn small" onClick={() => shiftSel(-1)} disabled={!sel.size} title="Down a semitone (↓)">−♯</button>
-          <button type="button" className="btn small" onClick={() => shiftSel(1)} disabled={!sel.size} title="Up a semitone (↑)">+♯</button>
-          <button type="button" className="btn small" onClick={() => nudgeSel(-10)} disabled={!sel.size} title="Nudge −10ms (⇧←)">‹10ms</button>
-          <button type="button" className="btn small" onClick={() => nudgeSel(10)} disabled={!sel.size} title="Nudge +10ms (⇧→)">10ms›</button>
-          <button type="button" className="btn small" onClick={doQuantize} disabled={!sel.size || !keyInfo} title={keyInfo ? `Snap pitches to ${keyInfo.label}` : 'Detect key first'}>
-            <i className="bi bi-magic" /> {keyInfo ? keyInfo.label : 'Quantize'}
-          </button>
-          <button type="button" className={`btn small${scaleLockOn ? ' primary' : ''}`} disabled={!keyInfo}
-            title={keyInfo ? `Scale lock — pitch edits stay inside ${keyInfo.label}` : 'Scale lock — needs a detected key'}
-            onClick={() => setCfgP({ scaleLock: !cfg.scaleLock })}>
-            <i className="bi bi-music-note-list" /> Lock
-          </button>
-        </div>
-        <div className="studio-tools-group">
-          <button type="button" className={`btn small ${reviewIdx != null ? 'primary' : ''}`} disabled={!reviewQueue.length}
-            onClick={() => { if (reviewIdx == null) reviewStep(1); else setReviewIdx(null); }}
-            title="Review mode — step through low-confidence, overlapping and tight-gap notes (R · N/P to step · Esc to exit)">
-            <i className="bi bi-check2-square" /> Review{reviewQueue.length ? ` ${reviewQueue.length}` : ''}
-          </button>
-          <button type="button" className="btn small" title="Check lyrics — flag missing, mistimed or inaccurate lines vs reference lyrics"
-            onClick={runLyricCheck}>
-            <i className="bi bi-card-checklist" /> Lyrics
-          </button>
-          <button type="button" className="btn small" disabled={!song || !effSongId} title="Music video — find & link a YouTube video" onClick={() => setVideoOpen(true)}>
-            <i className="bi bi-film" /> Video
-          </button>
-        </div>
-        <div className="studio-tools-group studio-tools-right">
-          <button type="button" className={`btn small ${cfg.bin ? 'primary' : ''}`} onClick={() => setCfgP({ bin: !cfg.bin })} title="Media bin — project assets and imported files">
-            <i className="bi bi-collection" /> Bin
-          </button>
-          <button type="button" className={`btn small ${cfg.insp ? 'primary' : ''}`} onClick={() => setCfgP({ insp: !cfg.insp })} title="Inspector — selected note & asset properties">
-            <i className="bi bi-layout-sidebar-inset-reverse" /> Inspector
-          </button>
-        </div>
-      </div>
-
+      {/* Context bar — active tool + its options (Snap, brush chips, Scale lock). */}
       <div className="studio-toolstrip" role="toolbar" aria-label="Edit tools">
         {!cfg.toolrail && (
         <div className="studio-tools-group">
@@ -3089,6 +3074,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         </div>
         )}
         <div className="studio-tools-group ts-opts">
+          <label className="studio-snap">Snap
+            <select value={snap} onChange={e => setSnap(Number(e.target.value) as SnapUnits)}>
+              {SNAP_CHOICES.map(c => <option key={c.div} value={c.div}>{c.label}</option>)}
+            </select>
+          </label>
           {tool === 'pencil' && (
             <span className="ts-opt">Draw
               {([[':', 'Normal'], ['*', 'Golden'], ['F', 'Freestyle']] as const).map(([t, lbl]) => (
@@ -3099,13 +3089,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           )}
           {tool === 'lyric' && <span className="muted small">click a note → type its syllable · Tab steps · a trailing “-” joins to the next note</span>}
           {tool === 'brush' && <span className="muted small">drag a melody line — notes under the cursor take the painted row</span>}
-          <span className="ts-opt">Rows
-            {([0, 18, 22, 28] as const).map(h => (
-              <button key={h} type="button" className={`ts-chip${cfg.rowH === h ? ' on' : ''}`}
-                title={h ? `Fixed ${h}px note rows` : 'Auto-fit rows to the chart'}
-                onClick={() => setCfgP({ rowH: h })}>{h || 'Auto'}</button>
-            ))}
-          </span>
+          {(tool === 'pencil' || tool === 'brush' || tool === 'lyric') && (
+            <button type="button" className={`ts-chip${scaleLockOn ? ' on' : ''}`} disabled={!keyInfo}
+              title={keyInfo ? `Scale lock — pitch edits stay inside ${keyInfo.label}` : 'Scale lock — needs a detected key'}
+              onClick={() => setCfgP({ scaleLock: !cfg.scaleLock })}>
+              <i className="bi bi-music-note-list" /> Scale lock
+            </button>
+          )}
         </div>
       </div>
 
