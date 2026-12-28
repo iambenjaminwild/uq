@@ -6,6 +6,7 @@ import {
   clonePhrases, previewNotes,
   normalizeBpmPlan, notesAtBeat, nudgeMs, paintPitches, quantizeToKey, redistributeLineText,
   diffChartDetail, diffChartPhrases, repeatLastBar, rescaleBeats, resizeNote, secToBeat, snapBeat, splitNoteAt,
+  laneHeights, laneTops, pitchFitRange, rollRows,
 } from './studioLogic';
 
 const phrases = (notes: [number, number, number, string][]): ChartPhrase[] => [{
@@ -390,5 +391,76 @@ describe('suggestSections', () => {
 
   it('returns nothing for an empty chart', () => {
     expect(suggestSections([], 120, 0)).toEqual([]);
+  });
+});
+
+describe('laneHeights / laneTops', () => {
+  it('stacks ruler → lyrics → roll → vocal → instr → markers with the roll filling the remainder', () => {
+    const h = laneHeights(undefined, false);
+    const t = laneTops(h, 932);
+    expect(t.rollTop).toBe(26 + 32);           // ruler + lyrics
+    expect(t.vocalTop).toBe(t.rollTop + t.rollH);
+    expect(t.instrTop).toBe(t.vocalTop + 56);
+    expect(t.markerTop).toBe(t.instrTop + 56); // no film lane
+    expect(t.markerTop + 20).toBe(932);        // rows sum to the canvas exactly
+  });
+
+  it('reserves the filmstrip lane only when the video preset is on', () => {
+    expect(laneHeights(undefined, false).filmH).toBe(0);
+    expect(laneHeights(undefined, true).filmH).toBe(48);
+    const t = laneTops(laneHeights(undefined, true), 932);
+    expect(t.markerTop).toBe(t.filmTop + 48);
+  });
+
+  it('keeps collapsed lanes at the slim strip on both rail and canvas', () => {
+    const h = laneHeights({ vocal: true, instr: true, markers: true }, false);
+    expect(h.vocalH).toBe(18);
+    expect(h.instrH).toBe(18);
+    expect(h.markerH).toBe(18);
+    const t = laneTops(h, 932);
+    expect(t.markerTop + 18).toBe(932); // still sums exactly — no desync
+  });
+
+  it('honours drag-resized lane heights', () => {
+    const h = laneHeights({ vocalH: 80, lyricH: 40 }, false);
+    expect(h.lyricH).toBe(40);
+    expect(h.vocalH).toBe(80);
+  });
+});
+
+describe('pitchFitRange / rollRows', () => {
+  it('fits note pitches with ±3 semitones padding', () => {
+    // short roll: below the minimum-span floor, so the ±3 range survives
+    const r = pitchFitRange([10, 14], 0, 60, 180);
+    expect(r).toEqual({ lo: 7, hi: 17 });
+  });
+
+  it('tall rolls widen short ranges to the minimum clickable span', () => {
+    const r = pitchFitRange([10, 14], 0, 700, 900);
+    expect(r.hi - r.lo).toBeGreaterThanOrEqual(15); // min span at 900px canvas
+    expect(10).toBeGreaterThanOrEqual(r.lo);
+    expect(14).toBeLessThanOrEqual(r.hi);
+  });
+
+  it('widens a narrow range so rows stay clickable', () => {
+    const r = pitchFitRange([12], 0, 700, 900);
+    expect(r.hi - r.lo).toBeGreaterThanOrEqual(6); // min span for a tall roll
+    expect(12).toBeGreaterThanOrEqual(r.lo);
+    expect(12).toBeLessThanOrEqual(r.hi);
+  });
+
+  it('returns the default span for an empty chart', () => {
+    expect(pitchFitRange([], 0, 700, 900)).toEqual({ lo: 6, hi: 30 });
+  });
+
+  it('fixed rowH keeps every note on screen', () => {
+    const r = pitchFitRange([0, 28], 22, 200, 400);
+    expect(r.lo).toBeLessThanOrEqual(0);
+    expect(r.hi).toBeGreaterThanOrEqual(28);
+  });
+
+  it('fold mode keeps only rows that contain notes', () => {
+    expect(rollRows([4, 4, 9, 14], 0, 20, true)).toEqual([14, 9, 4]);
+    expect(rollRows([4, 9], 0, 5, false)).toEqual([5, 4, 3, 2, 1, 0]);
   });
 });

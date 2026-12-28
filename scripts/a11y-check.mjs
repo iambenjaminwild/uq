@@ -154,6 +154,17 @@ async function main() {
     await tv.waitForTimeout(1800);
     blocking += await audit(tv, 'tv-select');
 
+    // Studio shell: pitch page at 1440×900
+    const { songs: libSongs } = await api('/api/library').catch(() => ({ songs: [] }));
+    const song = libSongs?.find(s => s.hasAudio) ?? libSongs?.[0];
+    if (song?.id) {
+      const { id: projId } = await api('/api/studio/projects', { name: 'A11y Baseline', songId: song.id });
+      await tv.setViewportSize({ width: 1440, height: 900 });
+      await tv.goto(`${BASE}/#studio/proj/${encodeURIComponent(projId)}`);
+      await tv.waitForTimeout(2500);
+      blocking += await audit(tv, 'studio-pitch');
+    } else console.warn('  ! studio audit skipped — no songs in fixture library');
+
     await browser.close();
   } finally {
     try { server.stdout?.destroy(); } catch { /* noop */ }

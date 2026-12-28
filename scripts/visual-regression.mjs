@@ -222,6 +222,35 @@ async function main() {
       await check(tv, 'tv-results');
     }
 
+    // ---- Studio pages (1920×1080 + 1440×900) ----
+    // A project seeded from a fixture song; low-confidence notes give the
+    // roll something to flag and keep the Review page enabled.
+    const { id: projId } = song?.id
+      ? await api('/api/studio/projects', { name: 'Visual Baseline', songId: song.id })
+      : await api('/api/studio/projects', { name: 'Visual Baseline' });
+    const projRes = await api(`/api/studio/projects/${encodeURIComponent(projId)}`);
+    const proj = projRes.project;
+    proj.phrases?.forEach(p => p.notes.forEach((n, i) => { if (i % 5 === 0) n.confidence = 0.3; }));
+    await fetch(`${BASE}/api/studio/projects/${encodeURIComponent(projId)}`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(proj),
+    });
+
+    const studio = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    studio.setDefaultTimeout(20_000);
+    await studio.goto(`${BASE}/#studio/proj/${encodeURIComponent(projId)}`);
+    await studio.waitForTimeout(2500);
+    await freeze(studio);
+    for (const vp of [{ w: 1920, h: 1080, tag: '1920' }, { w: 1440, h: 900, tag: '1440' }]) {
+      if (vp.tag === '1440') { await studio.setViewportSize({ width: vp.w, height: vp.h }); await studio.waitForTimeout(800); await freeze(studio); }
+      for (const tab of ['Pitch', 'Lyrics', 'Timing', 'Video', 'Review', 'Publish']) {
+        await studio.getByRole('tab', { name: tab, exact: true }).click();
+        await studio.waitForTimeout(1100);
+        await freeze(studio);
+        await check(studio, `studio-${tab.toLowerCase()}-${vp.tag}`);
+      }
+    }
+    await studio.close();
+
     // ---- phone (390px — the surface the rail bug clipped on) ----
     await phone.goto(`${BASE}/#play`);
     await phone.waitForTimeout(1500);

@@ -16,6 +16,11 @@
   --st-faint: #78829a;     /* hints, placeholders */
   --st-accent: #7c5cff;
 
+  /* Re-scope app vars for the dark shell — under a light app theme these
+   * would otherwise inherit light values (dim text invisible on dark). */
+  --bg: #0c0e13; --bg2: #10131a; --bg3: #161a24;
+  --border: #1c2130; --text: #e8ecf4; --muted: #b4bacb;
+
   /* layout */
   position: fixed;
   inset: 0;
@@ -522,8 +527,8 @@
   text-overflow: ellipsis;
   min-width: 0;
 }
-.studio-rail-row.off .studio-rail-name { color: #4c5569; }
-.studio-rail-row.dim .studio-rail-name { opacity: 0.6; }
+.studio-rail-row.off .studio-rail-name { color: var(--st-faint); }
+.studio-rail-row.dim .studio-rail-name { color: var(--st-faint); }
 .studio-rail-btn {
   border: 0;
   background: none;
@@ -560,6 +565,8 @@
 .studio-rail-row.locked .studio-rail-name { color: #f0abfc; }
 .studio-root.light .studio-rail-row { background: rgba(244, 246, 250, 0.8); border-color: rgba(196, 204, 221, 0.6); }
 .studio-root.light .studio-rail-name { color: #67718c; }
+.studio-root.light .studio-rail-row.dim .studio-rail-name { color: #545c70; }
+.studio-root.light .studio-rail-row.off .studio-rail-name { color: #5a6070; }
 .studio-root.light .studio-rail-btn { color: #67718c; }
 .studio-root.light .studio-rail-btn:hover { color: #1d2436; }
 
@@ -1029,7 +1036,7 @@ div.studio-folder { padding: 0; }
 .studio-root.light .studio-sep { background: #ccd3e2; }
 .studio-root.light .btn.small, .studio-root.light .icon-btn { background: #e6eaf2; color: #1a2233; border-color: #c4ccdd; }
 .studio-root.light .btn.small.primary { background: #4d8dff; color: #fff; border-color: transparent; }
-.studio-root.light .muted, .studio-root.light .muted.small { color: #6b7590; }
+.studio-root.light .muted, .studio-root.light .muted.small { color: #5a6070; }
 .studio-root.light .studio-notice { color: #1f7a48; }
 .studio-root.light .studio-dirty { color: #b56a00; }
 .studio-root.light .studio-snap select, .studio-root.light input, .studio-root.light select { background: #ffffff; color: #1a2233; border-color: #c4ccdd; }
