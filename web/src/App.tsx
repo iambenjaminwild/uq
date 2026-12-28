@@ -12,7 +12,6 @@ import { SongEditorModal } from './SongEditorModal';
 // Studio is a heavy surface (~300 KB source incl. the clip timeline and
 // mixer) — keep it out of the entry chunk so the library page stays fast.
 const StudioPage = lazy(() => import('./StudioPage').then(m => ({ default: m.StudioPage })));
-import { RoadmapPage } from './RoadmapPage';
 import { StudioDashboard } from './StudioDashboard';
 import { StreamerOverlay } from './StreamerOverlay';
 import { StudioSongPicker } from './StudioSongPicker';
@@ -277,7 +276,7 @@ export default function App() {
   const [studioView, setStudioView] = useState(parseStudioHash);
   const [stageLive, setStageLive] = useState<StageState | null>(null);
   const [showMic] = useState(() => location.hash === '#mic');
-  const [showRoadmap, setShowRoadmap] = useState(() => location.hash === '#roadmap');
+
   const [showOverlay, setShowOverlay] = useState(() => location.hash === '#overlay');
   const [showNowPlaying, setShowNowPlaying] = useState(false);
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
@@ -291,7 +290,6 @@ export default function App() {
       setShowJumbo(location.hash === '#jumbo');
       setShowStage(location.hash === '#stage');
       setShowPlay(/^#play\b/.test(location.hash));
-      setShowRoadmap(location.hash === '#roadmap');
       setShowOverlay(location.hash === '#overlay');
       setStudioView(parseStudioHash());
     };
@@ -1555,14 +1553,6 @@ export default function App() {
         />
       )}
       {showMic && <MicPage />}
-      {showRoadmap && (
-        <RoadmapPage
-          onClose={() => {
-            setShowRoadmap(false);
-            if (location.hash === '#roadmap') history.replaceState(null, '', location.pathname + location.search);
-          }}
-        />
-      )}
       {studioView.dash && (
         <StudioDashboard
           songs={songs ?? []}
@@ -3963,10 +3953,7 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
                     location.hash = `#studio/song/${encodeURIComponent(id)}`;
                     onClose();
                   }} />
-                  <button type="button" className="btn ghost" style={{ marginTop: 10 }}
-                    onClick={() => { location.hash = '#roadmap'; onClose(); }}>
-                    <i className="bi bi-kanban" /> Roadmap board
-                  </button>
+
                 </div>
               </div>
             )}
