@@ -3,7 +3,7 @@ import { api, mediaUrl } from './api';
 import type { ChartNote, ChartPart, ChartPhrase, EditableSongChart, LyricFinding, Song, VideoCandidate } from './api';
 import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbFor, censorWindowsSec, inCensorWindow, suggestSections } from './chartUtils';
 import { bumpMetric, markPublish } from './studioMetrics';
-import type { StudioMarker, StudioVersion } from './api';
+import type { StudioMarker, StudioRenderJob, StudioVersion } from './api';
 import { startMicCapture, midiToNoteName, detectYinPitch, type MicCaptureHandle } from './stagePitch';
 import {
   SNAP_CHOICES, clonePhrases, deleteSelected, detectKey, diffChartPhrases, diffChartDetail, draftKey, draftKeyProject, flatNotes,
@@ -596,6 +596,17 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   // and loud masters preview at the same level (target −16, same as previews).
   const lufsGainRef = useRef(1);
   const [songLufs, setSongLufs] = useState<number | null>(null);
+  const [renderJobs, setRenderJobs] = useState<StudioRenderJob[]>([]);
+  useEffect(() => {
+    if (!publishPage) return;
+    let alive = true;
+    const tick = () => api.studioRenderJobs()
+      .then(r => { if (alive) setRenderJobs(r.jobs.slice(0, 6)); })
+      .catch(() => {});
+    tick();
+    const t = setInterval(tick, 2500);
+    return () => { alive = false; clearInterval(t); };
+  }, [publishPage]);
   useEffect(() => {
     lufsGainRef.current = 1;
     setSongLufs(null);
@@ -1156,7 +1167,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [selRefs, phrases, commit, snapRefs]);
 
   // ---- publish / import / export ---------------------------------------
-  const publishToSong = async (targetId: string, overrideReason?: string, opts?: { versionName?: string; backupPhrases?: ChartPhrase[] }) => {
+  const publishToSong = async (targetId: string, overrideReason?: string, opts?: { versionName?: string; backupPhrases?: ChartPhrase[]; renders?: ('video' | 'instrumental')[] }) => {
     if (!chart) return;
     if (!phrases.some(p => p.notes.length)) {
       setErr('Nothing to publish — the draft has no notes yet. Publishing an empty chart would wipe the target song\'s lyrics.');
@@ -1211,7 +1222,21 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       if (s) setSong(s);
       setDirty(false);
       markPublish();
-      setNotice(`Published to “${s ? `${s.artist} — ${s.title}` : targetId}” — the library chart was updated.`);
+      let notice = `Published to “${s ? `${s.artist} — ${s.title}` : targetId}” — the library chart was updated.`;
+      // Render presets — ffmpeg flattens the edit list server-side, async.
+      if (opts?.renders?.length && project) {
+        const failed: string[] = [];
+        for (const kind of opts.renders) {
+          try {
+            await api.studioRender(project.id, {
+              kind,
+              ...(kind === 'instrumental' ? { targetLufs: busFor(timeline, 'master')?.targetLufs } : {}),
+            });
+          } catch (e) { failed.push(`${kind}: ${(e as Error).message}`); }
+        }
+        notice += failed.length ? ` Render failed to start (${failed.join('; ')})` : ' Renders queued — see the queue card.';
+      }
+      setNotice(notice);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -3795,6 +3820,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               explicitCount={explicitCount}
               lyricFindings={lyricCheck && lyricCheck !== 'loading' ? lyricCheck.findings.length : null}
               versions={versions}
+              hasVideoEdit={timeline.clips.some(c => trackOf(timeline, 'video')?.id === c.trackId && c.out > c.in)}
+              masterLufs={busFor(timeline, 'master')?.targetLufs ?? -14}
+              renderJobs={renderJobs}
               onPublish={(id, reason, opts) => void publishToSong(id, reason, opts)}
               onSaveDraft={() => void saveDraft()}
               onPickTarget={openPublishPicker}
@@ -6002,6 +6030,7 @@ function PasteLyrics({ targets, phrases, onApply, onClose }: {
  *  version history on the right. */
 function PublishPage({ phrases, flat, bpm, gapMs, chart, project, publishing, dirty,
   targetSong, targetId, audioDur, explicitCount, lyricFindings, versions,
+  hasVideoEdit, masterLufs, renderJobs,
   onPublish, onSaveDraft, onPickTarget, onReview, onLyricCheck, onRestoreVersion, onDeleteVersion, onClose }: {
   phrases: ChartPhrase[]; flat: FlatNote[]; bpm: number; gapMs: number;
   chart: EditableSongChart | null; project: { id: string; name: string; folder?: string; songId: string | null } | null;
@@ -6010,7 +6039,9 @@ function PublishPage({ phrases, flat, bpm, gapMs, chart, project, publishing, di
   audioDur: number;
   explicitCount: number; lyricFindings: number | null;
   versions: StudioVersion[];
-  onPublish: (id: string, reason: string | undefined, opts?: { versionName?: string; backupPhrases?: ChartPhrase[] }) => void;
+  /** Video clips exist on the timeline → the flatten preset is offered. */
+  hasVideoEdit: boolean; masterLufs: number; renderJobs: StudioRenderJob[];
+  onPublish: (id: string, reason: string | undefined, opts?: { versionName?: string; backupPhrases?: ChartPhrase[]; renders?: ('video' | 'instrumental')[] }) => void;
   onSaveDraft: () => void;
   onPickTarget: () => void;
   onReview: () => void;
@@ -6023,6 +6054,8 @@ function PublishPage({ phrases, flat, bpm, gapMs, chart, project, publishing, di
   const [verName, setVerName] = useState('');
   const [backupOrig, setBackupOrig] = useState(true);
   const [reason, setReason] = useState('');
+  const [renderVideo, setRenderVideo] = useState(hasVideoEdit);
+  const [renderInstr, setRenderInstr] = useState(false);
 
   useEffect(() => {
     if (!targetId) { setPublished('none'); return; }
@@ -6171,11 +6204,23 @@ function PublishPage({ phrases, flat, bpm, gapMs, chart, project, publishing, di
               <input type="checkbox" checked={backupOrig} onChange={e => setBackupOrig(e.target.checked)} />
               Back up original chart <em className="muted">(restorable)</em>
             </label>
+            <div className="studio-pub-renders">
+              <span className="small muted">Render on publish</span>
+              <label className="studio-check">
+                <input type="checkbox" checked={renderVideo} disabled={!hasVideoEdit} onChange={e => setRenderVideo(e.target.checked)} />
+                Flattened video <em className="muted">{hasVideoEdit ? 'mp4 — edit list baked in, attaches as #VIDEO' : '— no video clips on the timeline'}</em>
+              </label>
+              <label className="studio-check">
+                <input type="checkbox" checked={renderInstr} onChange={e => setRenderInstr(e.target.checked)} />
+                Instrumental mp3 <em className="muted">loudness-normalised to {masterLufs.toFixed(0)} LUFS</em>
+              </label>
+            </div>
             <button type="button" className={`btn ${gated ? 'warn' : 'primary'} studio-pub-go`}
               disabled={!notes || publishing || !targetId || !targetSong || (gated && !reason.trim())}
               onClick={() => onPublish(targetId!, gated ? reason.trim() : undefined, {
                 versionName: verName || undefined,
                 backupPhrases: backupOrig && published && published !== 'loading' && published !== 'none' ? clonePhrases(published.phrases) : undefined,
+                renders: [...(renderVideo && hasVideoEdit ? ['video' as const] : []), ...(renderInstr ? ['instrumental' as const] : [])],
               })}>
               {publishing ? <span className="spinner" /> : <i className="bi bi-cloud-arrow-up" />}
               {gated ? ' Publish anyway' : ' Publish to library'}
@@ -6208,6 +6253,29 @@ function PublishPage({ phrases, flat, bpm, gapMs, chart, project, publishing, di
               })}
             </ul>
           </section>
+
+          {renderJobs.length > 0 && (
+            <section className="studio-card">
+              <h3>Render queue</h3>
+              <ul className="studio-pub-versions">
+                {renderJobs.map(j => (
+                  <li key={j.id} className="studio-pub-ver">
+                    <div className="studio-pub-ver-info">
+                      <strong>{j.label}</strong>
+                      <span className="dim">
+                        {j.status === 'done' ? `done — ${j.outFile ?? ''}`
+                          : j.status === 'failed' ? `failed — ${j.error ?? 'render error'}`
+                          : j.status === 'running' ? `rendering… ${j.pct}%` : 'queued'}
+                      </span>
+                    </div>
+                    {(j.status === 'running' || j.status === 'queued') && (
+                      <span className="studio-render-bar"><span style={{ width: `${j.pct}%` }} /></span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
       </div>
     </div>

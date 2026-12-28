@@ -146,6 +146,20 @@ export interface StudioProject {
 
 /** Named chart snapshot — freezes phrases (and section markers) so a later
  *  pass can diff against or restore to it. Publish auto-snapshots. */
+/** Server-side publish render job — progress pushed over 'studio:render'. */
+export interface StudioRenderJob {
+  id: string;
+  kind: 'video' | 'instrumental';
+  projectId: string;
+  songId: string;
+  label: string;
+  status: 'queued' | 'running' | 'done' | 'failed';
+  pct: number;
+  error?: string;
+  outFile?: string;
+  startedAt: number;
+}
+
 export interface StudioVersion {
   id: string;
   name: string;
@@ -840,6 +854,10 @@ export const api = {
     req<{ projectId?: string; mix: StudioTimeline['mix'] | null }>('GET', `/api/studio/track-mix?songId=${encodeURIComponent(songId)}`),
   studioProjectExportUrl: (id: string) =>
     `/api/studio/projects/${encodeURIComponent(id)}/export`,
+  /** Publish renders — ffmpeg flattens the timeline's edit list server-side. */
+  studioRenderJobs: () => req<{ jobs: StudioRenderJob[] }>('GET', '/api/studio/render-jobs'),
+  studioRender: (projectId: string, body: { kind: 'video' | 'instrumental'; attachVideo?: boolean; targetLufs?: number }) =>
+    req<{ ok: boolean; job: StudioRenderJob }>('POST', `/api/studio/projects/${encodeURIComponent(projectId)}/render`, body),
   importStudioProject: async (file: File): Promise<{ ok: boolean; id: string; songId: string | null; warnings?: { file: string; reason: string }[] }> => {
     const headers: Record<string, string> = { 'content-type': 'application/octet-stream' };
     const pin = localStorage.getItem('uq-host-pin');

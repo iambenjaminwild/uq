@@ -4,7 +4,9 @@ import { decodeUlt } from '../encoding.js';
 import * as importer from '../importer.js';
 import { resolveMedia } from '../media.js';
 import { state } from '../state.js';
+import { listRenderJobs, newRenderJob, renderJobBusy, runInstrumentalRender, runVideoRender, type RenderJob } from '../studioRender.js';
 import { requestStems, stemJobStatus, stemSet, stemsAvailable } from '../stems.js';
+import { backupOriginal, updateUltTags } from '../ult.js';
 import { defaultTimeline, migrateTimeline, seedMediaClips } from '../../web/src/studioTimeline.js';
 import { unzipEntries, zipBuild, type ZipEntry } from '../zip.js';
 import express from 'express';
@@ -13,7 +15,7 @@ import path from 'node:path';
 import type { RouteDeps } from '../index.js';
 
 export function registerStudioRoutes(d: RouteDeps): void {
-const { STUDIO_PROJECTS_DIR, UQ_DATA_DIR, app, chartFp, config, host, library, listStudioProjects, matchPhrasesToSynced, normLyricWords, probeDurationSec, readStudioProject, requirePin, saveTrashMeta, server, songUltPath, studioIdFor, studioProjectPath, studioSlug, trashMove } = d;
+const { STUDIO_PROJECTS_DIR, UQ_DATA_DIR, app, broadcastParty, chartFp, config, fileSafe, host, io, library, listStudioProjects, lyricsCache, matchPhrasesToSynced, normLyricWords, probeDurationSec, readStudioProject, requirePin, saveTrashMeta, server, songUltPath, studioIdFor, studioProjectPath, studioSlug, trashMove } = d;
 
 app.get('/api/studio/projects', (_req, res) => {
   res.json({ projects: listStudioProjects() });
@@ -437,6 +439,56 @@ app.post('/api/studio/stems', requirePin, async (req, res) => {
   const file = resolveMedia(config.songsDir, song, 'audio');
   if (!file) return res.status(404).json({ error: 'audio not found' });
   res.json({ ok: true, job: requestStems(UQ_DATA_DIR, song.id, file) });
+});
+
+// ---- Publish renders (PR5) — ffmpeg flattens the edit list on publish only;
+// the project keeps its non-destructive clips. Jobs push over 'studio:render'.
+app.get('/api/studio/render-jobs', (_req, res) => {
+  res.json({ jobs: listRenderJobs() });
+});
+
+app.post('/api/studio/projects/:id/render', requirePin, async (req, res) => {
+  const filePath = studioProjectPath(req.params.id);
+  if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'project not found' });
+  const proj = readStudioProject(filePath);
+  if (!proj) return res.status(500).json({ error: 'corrupt project' });
+  const kind = req.body?.kind === 'instrumental' ? 'instrumental' : 'video';
+  const songId = proj.songId;
+  if (!songId) return res.status(400).json({ error: 'project is not linked to a library song' });
+  const s = library.song(songId);
+  const ultPath = songUltPath(songId);
+  if (!s || !ultPath) return res.status(404).json({ error: 'song not found' });
+  if (renderJobBusy(songId, kind)) return res.status(409).json({ error: `${kind} render already running` });
+  const dir = path.dirname(ultPath);
+  proj.timeline = migrateTimeline(proj.timeline, {});
+  seedTimelineMedia(proj); // fold song media in for projects never opened on Video
+  const tl = proj.timeline;
+  const job = newRenderJob(kind, req.params.id, songId,
+    `${proj.name} — ${kind === 'video' ? 'flattened video' : 'instrumental mp3'}`);
+  const emit = (j: RenderJob) => io.emit('studio:render', j);
+  res.status(202).json({ ok: true, job });
+  if (kind === 'video') {
+    void runVideoRender({ emit }, job, tl, dir, s.audio ?? null, s.cover ? path.join(dir, s.cover) : null,
+      { ultPath: req.body?.attachVideo === false ? null : ultPath },
+      tags => {
+        backupOriginal(ultPath);
+        if (!updateUltTags(ultPath, tags)) return;
+        lyricsCache.delete(songId);
+        library.scan();
+        broadcastParty();
+        io.emit('library:updated', { ids: [songId] });
+      });
+  } else {
+    const audioFile = s.audio;
+    if (!audioFile) { job.status = 'failed'; job.error = 'song has no audio'; emit(job); return; }
+    const stems = stemSet(UQ_DATA_DIR, songId, resolveMedia(config.songsDir, s, 'audio') ?? '');
+    const targetLufs = Number.isFinite(Number(req.body?.targetLufs))
+      ? Math.max(-60, Math.min(0, Number(req.body.targetLufs)))
+      : (tl.mix.buses.find(b => b.id === 'master')?.targetLufs ?? -14);
+    const base = fileSafe(path.basename(audioFile, path.extname(audioFile))) || 'audio';
+    void runInstrumentalRender({ emit }, job, dir, audioFile, stems?.instrumental ?? null,
+      targetLufs, `${base}-instrumental.mp3`);
+  }
 });
 
 }
