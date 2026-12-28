@@ -71,7 +71,7 @@ describe('migrateTimeline', () => {
     tl.tracks.push({ id: 't-x', type: 'bogus' as never, name: 'X', color: '#fff', mute: false, solo: false, lock: false, height: 0 });
     const revived = migrateTimeline(JSON.parse(JSON.stringify(tl)));
     expect(revived.tracks.map(t => t.type)).toEqual(TRACK_ORDER);
-    expect(revived.tracks.every(t => t.type !== 'bogus')).toBe(true);
+    expect(revived.tracks.some(t => t.id === 't-x')).toBe(false);
     // strips were rebuilt for the re-inserted track
     expect(revived.mix.strips.find(s => s.trackId === 'pitch')).toEqual({ trackId: 'pitch', gain: 1, pan: 0, eq: [0, 0, 0, 0, 0, 0] });
   });
@@ -110,7 +110,7 @@ describe('migrateTimeline', () => {
     const tl = defaultTimeline({ markers: LEGACY_MARKERS });
     const sent = JSON.parse(JSON.stringify(tl));
     sent.clips.push({ id: 'c-user', trackId: 'video', mediaId: 'clip2.mp4', start: 12, in: 1, out: 30, offset: -0.2 });
-    sent.tracks.find(t => t.type === 'video').solo = true;
+    sent.tracks.find((t: { type: string }) => t.type === 'video').solo = true;
     const revived = migrateTimeline(sent);
     expect(revived.clips).toHaveLength(1 + tl.clips.length);
     expect(revived.clips.find(c => c.id === 'c-user')).toMatchObject({ start: 12, in: 1, out: 30, offset: -0.2 });
