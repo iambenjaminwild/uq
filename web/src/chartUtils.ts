@@ -114,33 +114,25 @@ export function extractDuetNames(artist: string): [string, string] | null {
   return [a.slice(0, 28), b.slice(0, 28)];
 }
 
+const phraseStartSec = (ph: ChartPhrase, bpm: number, gapMs: number) =>
+  ph.notes.length ? beatToSec(ph.notes[0].start, bpm, gapMs) : 0;
+const phraseEndSec = (ph: ChartPhrase, bpm: number, gapMs: number) => {
+  if (!ph.notes.length) return 0;
+  const last = ph.notes[ph.notes.length - 1];
+  return beatToSec(last.start + last.duration, bpm, gapMs);
+};
+const normPhrase = (ph: ChartPhrase) =>
+  ph.notes.map(n => n.text).join('').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
 /**
- * Smart duet part assignment (mirrors server/importer.ts):
- * - Groups phrases into stanzas by timing pauses (>= 2.2s) or 4-line blocks
- * - Marks repeated chorus/hook stanzas & explicit (Both)/All: cues as 'both'
- * - Alternates non-chorus verses between P1 and P2, splits bridges cleanly
+ * Group phrases into stanzas: timing pauses (>= ~2.2s scaled to the median
+ * gap) or 4-line blocks, then merge single trailing lines back up.
  */
-export function smartAutoAssignDuet(phrases: ChartPhrase[], bpm = 120, gapMs = 0): ChartPhrase[] {
-  if (phrases.length === 0) return phrases;
-  if (phrases.length === 1) return [{ ...phrases[0], part: 'both' }];
-
-  const startSec = (ph: ChartPhrase) => ph.notes.length ? beatToSec(ph.notes[0].start, bpm, gapMs) : 0;
-  const endSec = (ph: ChartPhrase) => {
-    if (!ph.notes.length) return 0;
-    const last = ph.notes[ph.notes.length - 1];
-    return beatToSec(last.start + last.duration, bpm, gapMs);
-  };
-  const norm = (ph: ChartPhrase) => ph.notes.map(n => n.text).join('').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-
-  const norms = phrases.map(norm);
-  const counts = new Map<string, number>();
-  for (const t of norms) {
-    if (t.length >= 6) counts.set(t, (counts.get(t) ?? 0) + 1);
-  }
-
+export function groupStanzas(phrases: ChartPhrase[], bpm = 120, gapMs = 0): number[][] {
+  if (!phrases.length) return [];
   const gaps: number[] = [];
   for (let i = 1; i < phrases.length; i++) {
-    gaps.push(Math.max(0, startSec(phrases[i]) - endSec(phrases[i - 1])));
+    gaps.push(Math.max(0, phraseStartSec(phrases[i], bpm, gapMs) - phraseEndSec(phrases[i - 1], bpm, gapMs)));
   }
   const sortedGaps = [...gaps].sort((a, b) => a - b);
   const medianGap = sortedGaps[Math.floor(sortedGaps.length / 2)] ?? 0.4;
@@ -162,12 +154,64 @@ export function smartAutoAssignDuet(phrases: ChartPhrase[], bpm = 120, gapMs = 0
   const grouped: number[][] = [];
   for (const st of stanzas) {
     const prev = grouped[grouped.length - 1];
-    if (prev && st.length === 1 && prev.length < 4 && startSec(phrases[st[0]]) - endSec(phrases[prev[prev.length - 1]]) < stanzaBreakS) {
+    if (prev && st.length === 1 && prev.length < 4
+        && phraseStartSec(phrases[st[0]], bpm, gapMs) - phraseEndSec(phrases[prev[prev.length - 1]], bpm, gapMs) < stanzaBreakS) {
       prev.push(st[0]);
     } else {
       grouped.push([...st]);
     }
   }
+  return grouped;
+}
+
+/**
+ * Suggest section markers from lyric structure: stanzas whose lines repeat
+ * elsewhere read as choruses, a lone stanza wedged between choruses reads as
+ * a bridge, everything else is a verse.
+ */
+export function suggestSections(phrases: ChartPhrase[], bpm = 120, gapMs = 0):
+    { label: string; startBeat: number; endBeat: number }[] {
+  const grouped = groupStanzas(phrases, bpm, gapMs);
+  if (!grouped.length) return [];
+  const norms = phrases.map(normPhrase);
+  const counts = new Map<string, number>();
+  for (const t of norms) {
+    if (t.length >= 6) counts.set(t, (counts.get(t) ?? 0) + 1);
+  }
+  const isChorus = grouped.map(idxs => {
+    const repeated = idxs.filter(i => (counts.get(norms[i]) ?? 0) >= 2).length;
+    return repeated >= Math.max(1, Math.ceil(idxs.length * 0.5)) && (grouped.length >= 3 || repeated === idxs.length);
+  });
+  let chorusN = 0;
+  return grouped.map((idxs, si) => {
+    let label: string;
+    if (isChorus[si]) label = chorusN++ ? `Chorus ${chorusN}` : 'Chorus';
+    else if (si > 0 && si < grouped.length - 1 && idxs.length <= 2
+        && isChorus[si - 1] && isChorus[si + 1]) label = 'Bridge';
+    else label = 'Verse';
+    const first = phrases[idxs[0]], last = phrases[idxs[idxs.length - 1]];
+    const lastN = last.notes[last.notes.length - 1];
+    return { label, startBeat: first.notes[0].start, endBeat: lastN.start + lastN.duration };
+  });
+}
+
+/**
+ * Smart duet part assignment (mirrors server/importer.ts):
+ * - Groups phrases into stanzas by timing pauses (>= 2.2s) or 4-line blocks
+ * - Marks repeated chorus/hook stanzas & explicit (Both)/All: cues as 'both'
+ * - Alternates non-chorus verses between P1 and P2, splits bridges cleanly
+ */
+export function smartAutoAssignDuet(phrases: ChartPhrase[], bpm = 120, gapMs = 0): ChartPhrase[] {
+  if (phrases.length === 0) return phrases;
+  if (phrases.length === 1) return [{ ...phrases[0], part: 'both' }];
+
+  const norms = phrases.map(normPhrase);
+  const counts = new Map<string, number>();
+  for (const t of norms) {
+    if (t.length >= 6) counts.set(t, (counts.get(t) ?? 0) + 1);
+  }
+
+  const grouped = groupStanzas(phrases, bpm, gapMs);
 
   const parts: ChartPart[] = new Array<ChartPart>(phrases.length).fill(1);
   let nextVerseSinger: 1 | 2 = 1;
