@@ -1,4 +1,5 @@
 import type { ChartNote, ChartPart, ChartPhrase } from './api';
+import { parseUltWasm } from './uqCore';
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
@@ -571,6 +572,9 @@ export function serializeUltClient(opts: {
 }
 
 export function parseUltClient(txt: string, durationS?: number): { bpm?: number; gapMs?: number; duet?: boolean; duetP1?: string; duetP2?: string; phrases: ChartPhrase[] } {
+  // ?core=wasm — the Rust uq-core port when loaded (uqCore.ts).
+  const w = parseUltWasm(txt, durationS);
+  if (w) return w;
   const headers: Record<string, string> = {};
   const rawPhrases: { part: 1 | 2; notes: ChartNote[] }[] = [];
   let curPart: 1 | 2 = 1;

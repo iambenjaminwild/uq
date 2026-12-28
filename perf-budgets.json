@@ -27,6 +27,11 @@
       "label": "video bytes",
       "match": ".*\\.(mp4|webm|mov)$",
       "mb": 34
+    },
+    {
+      "label": "uq-core wasm (+glue)",
+      "match": "^wasm/uq_core",
+      "gzipKb": 520
     }
   ]
 }
