@@ -47,6 +47,11 @@ pub fn chart_points_js(elapsed_ms: f64) -> i64 {
     crate::scoring::chart_points(elapsed_ms)
 }
 
+#[wasm_bindgen(js_name = singPoints)]
+pub fn sing_points_js(accuracy_pct: f64, max: f64) -> i64 {
+    crate::scoring::sing_points(accuracy_pct, max)
+}
+
 #[wasm_bindgen(js_name = evalCollection)]
 pub fn eval_collection_js(col: JsValue, ctx: JsValue) -> Result<JsValue, JsValue> {
     let col: crate::types::Collection =

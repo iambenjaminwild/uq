@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  matchTitle, matchArtist, scoreAnswer, buzzerPoints, chartPoints,
+  matchTitle, matchArtist, scoreAnswer, buzzerPoints, chartPoints, singPoints,
   buildHitListTeams, planRounds, clipSpec, normGuess,
 } from '../server/hitlist';
 import { artistGuessMatches } from '../server/stage/util';
@@ -117,6 +117,8 @@ for (const el of [0, 500, 2500, 5000, 9999, 10000, 15000])
   check(`buzzerPoints ${el}`, buzzerPoints(el, 10000), rust({ op: 'buzzerPoints', elapsedMs: el, clipMs: 10000, max: 1200, floor: 400 }));
 for (const el of [0, 4999, 5000, 7000, 12000, 30000])
   check(`chartPoints ${el}`, chartPoints(el), rust({ op: 'chartPoints', elapsedMs: el }));
+for (const acc of [0, 37.5, 82.4, 100, 140, NaN])
+  check(`singPoints ${acc}`, singPoints(acc), rust({ op: 'singPoints', accuracyPct: acc, max: 600 }));
 
 for (const s of ['  Héllo   WÖRLD ', 'Beyoncé', 'The Beatles', 'AC/DC', "Don't Stop", 'Ündër']) {
   check(`normText ${s}`, normText(s), rust({ op: 'normText', s }));
@@ -163,7 +165,7 @@ for (const seed of [1, 7, 42, 999]) {
   const tsPlan = planRounds(IDS, {}, lcg(seed));
   check(`planRounds seed ${seed}`, tsPlan, rust({ op: 'planRounds', songIds: IDS, seed }));
 }
-for (const kind of ['five', 'buzzer', 'intros', 'chart'] as const) {
+for (const kind of ['five', 'buzzer', 'intros', 'chart', 'sing'] as const) {
   for (const len of [0, 60_000, 200_000, 400_000])
     check(`clipSpec ${kind} ${len}`, clipSpec(kind, len), rust({ op: 'clipSpec', kind, lengthMs: len }));
 }

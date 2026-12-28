@@ -24,7 +24,7 @@ pub use matching::{
     norm_guess, norm_text, norm_title, song_key,
 };
 pub use scoring::{
-    buzz_at, buzz_winner, buzzer_points, chart_points, score_answer, trivia_points,
+    buzz_at, buzz_winner, buzzer_points, chart_points, score_answer, sing_points, trivia_points,
     HitListBuzz, HITLIST_ANSWER_WINDOW_MS, HITLIST_MAX_LATENCY_MS, HITLIST_MIN_SONGS,
     HITLIST_TYPE_WINDOW_MS, HITLIST_WRONG_LOCKOUT_MS,
 };

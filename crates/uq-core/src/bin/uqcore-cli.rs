@@ -85,6 +85,9 @@ fn main() {
             op["max"].as_f64().unwrap_or(1200.0), op["floor"].as_f64().unwrap_or(400.0),
         )),
         "chartPoints" => json!(chart_points(op["elapsedMs"].as_f64().unwrap_or(0.0))),
+        "singPoints" => json!(sing_points(
+            op["accuracyPct"].as_f64().unwrap_or(0.0), op["max"].as_f64().unwrap_or(600.0),
+        )),
         "buildTeams" => {
             let players: Vec<HitListPlayer> =
                 serde_json::from_value(op["players"].clone()).expect("players");
@@ -115,6 +118,7 @@ fn main() {
                 "buzzer" => HitListRoundKind::Buzzer,
                 "intros" => HitListRoundKind::Intros,
                 "chart" => HitListRoundKind::Chart,
+                "sing" => HitListRoundKind::Sing,
                 _ => HitListRoundKind::Five,
             };
             let (from, secs) = clip_spec(kind, op["lengthMs"].as_f64().unwrap_or(0.0));
