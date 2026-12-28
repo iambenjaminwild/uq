@@ -95,13 +95,14 @@ pub fn match_title(guess: &str, title: &str) -> bool {
     if g == want {
         return true;
     }
-    // ≥40% leading-substring ("bohemian rhaps") — not a single generic word
-    if want.starts_with(&g)
-        && g.chars().count() >= std::cmp::max(5, (want.chars().count() as f64 * 0.4).floor() as usize)
-    {
+    // ≥40% leading-substring ("bohemian rhaps") — not a single generic word.
+    // JS .length counts UTF-16 units — match that, not code points.
+    let g_len = g.encode_utf16().count();
+    let want_len = want.encode_utf16().count();
+    if want.starts_with(&g) && g_len >= std::cmp::max(5, (want_len as f64 * 0.4).floor() as usize) {
         return true;
     }
-    if g.starts_with(&want) && want.chars().count() >= 4 {
+    if g.starts_with(&want) && want_len >= 4 {
         let tail = g[want.len()..].trim();
         if QUALIFIER_TAIL.is_match(tail) {
             return true;

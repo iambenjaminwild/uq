@@ -131,6 +131,9 @@ fn main() {
         "normText" => json!(norm_text(op["s"].as_str().unwrap_or(""))),
         "normArtist" => json!(norm_artist(op["s"].as_str().unwrap_or(""))),
         "normTitle" => json!(norm_title(op["s"].as_str().unwrap_or(""))),
+        "normGuess" => json!(norm_guess(op["s"].as_str().unwrap_or(""))),
+        "looseEq" => json!(loose_eq(op["guess"].as_str().unwrap_or(""), op["answer"].as_str().unwrap_or(""))),
+        "artistGuessMatches" => json!(artist_guess_matches(op["guess"].as_str().unwrap_or(""), op["answer"].as_str().unwrap_or(""))),
         "songKey" => json!(song_key(op["artist"].as_str().unwrap_or(""), op["title"].as_str().unwrap_or(""))),
         other => {
             eprintln!("unknown op: {other}");
