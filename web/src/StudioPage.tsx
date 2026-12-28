@@ -2038,7 +2038,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     if (tool !== 'smart' || y < rollTop() || y >= vocalTop() || x < GUTTER_W) return;
     const beat = Math.max(0, snap ? snapBeat(secToBeat(secAtX(x), bpm, gapMs), snap) : secToBeat(secAtX(x), bpm, gapMs));
     const ins = insertNote(phrases, {
-      start: beat, duration: snap || 1, pitch: Math.round(pitchAtY(y)),
+      start: beat, duration: insLen(), pitch: Math.round(pitchAtY(y)),
       type: ':', text: '', id: undefined,
     });
     commit(ins.phrases);
@@ -2077,12 +2077,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     return refs;
   };
 
+  /** New-note length — explicit Length chip or fall back to the snap grid. */
+  const insLen = () => cfg.noteLen || snap || 1;
+
   /** Pencil draw — insert at the snapped point, drag extends the tail. */
   const pencilDown = (x: number, y: number) => {
     const beat = Math.max(0, secToBeat(secAtX(x), bpm, gapMs));
     const start = snap ? snapBeat(beat, snap) : beat;
     const ins = insertNote(phrases, {
-      start, duration: snap || 1, pitch: snapPitch(pitchAtY(y)),
+      start, duration: insLen(), pitch: snapPitch(pitchAtY(y)),
       type: pencilType, text: '', id: undefined,
     });
     drawRef.current = { orig: phrases, base: ins.phrases, ref: ins.ref, moved: false };
@@ -2097,14 +2100,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const stepNote = useCallback((p: number) => {
     const sp = snapPitch(p);
     playNote(sp + 48);
-    const dur = snap || 1;
+    const dur = insLen();
     const start = snap ? snapBeat(secToBeat(playT, bpm, gapMs), snap) : secToBeat(playT, bpm, gapMs);
     const ins = insertNote(phrases, { start, duration: dur, pitch: sp, type: pencilType, text: '', id: undefined });
     commit(ins.phrases);
     const nid = ins.phrases[ins.ref.phrase]?.notes[ins.ref.note]?.id;
     if (nid) setSel(new Set([nid]));
     seek(beatToSec(start + dur, bpm, gapMs));
-  }, [snap, playT, bpm, gapMs, phrases, pencilType, commit, seek, snapPitch]);
+  }, [snap, cfg.noteLen, playT, bpm, gapMs, phrases, pencilType, commit, seek, snapPitch]);
 
   // Latest key-action handler for Web MIDI — noteOn routes exactly like a
   // keys-dock press: step/record modes write a note, audition just plays it.
@@ -2204,10 +2207,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     }
   }, [selRefs, phrases, bpm, gapMs, audioSrc, videoSrc, commit]);
   const stepRest = useCallback(() => {
-    const dur = snap || 1;
+    const dur = insLen();
     const start = snap ? snapBeat(secToBeat(playT, bpm, gapMs), snap) : secToBeat(playT, bpm, gapMs);
     seek(beatToSec(start + dur, bpm, gapMs));
-  }, [snap, playT, bpm, gapMs, seek]);
+  }, [snap, cfg.noteLen, playT, bpm, gapMs, seek]);
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return; // right-click opens the note menu, never starts a drag
@@ -3299,6 +3302,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               {([[':', 'Normal'], ['*', 'Golden'], ['F', 'Freestyle']] as const).map(([t, lbl]) => (
                 <button key={t} type="button" className={`ts-chip${pencilType === t ? ' on' : ''}`}
                   onClick={() => setPencilType(t)}>{lbl}</button>
+              ))}
+            </span>
+          )}
+          {(tool === 'pencil' || tool === 'brush' || tool === 'lyric') && (
+            <span className="ts-opt">Len
+              {([[0, 'Snap'], [1, '1/16'], [2, '1/8'], [4, '1/4'], [8, '1/2'], [16, 'Bar']] as const).map(([v, lbl]) => (
+                <button key={v} type="button" className={`ts-chip${(cfg.noteLen ?? 0) === v ? ' on' : ''}`}
+                  title={v ? `New notes are ${lbl} long` : 'New-note length follows Snap'}
+                  onClick={() => setCfgP({ noteLen: v })}>{lbl}</button>
               ))}
             </span>
           )}
