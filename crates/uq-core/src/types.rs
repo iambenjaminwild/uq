@@ -326,6 +326,7 @@ pub enum HitListRoundKind {
     Buzzer,
     Intros,
     Chart,
+    Sing,
 }
 
 impl HitListRoundKind {
@@ -335,6 +336,7 @@ impl HitListRoundKind {
             HitListRoundKind::Buzzer => "buzzer",
             HitListRoundKind::Intros => "intros",
             HitListRoundKind::Chart => "chart",
+            HitListRoundKind::Sing => "sing",
         }
     }
 }

@@ -331,6 +331,7 @@ fn plan_rounds_shape() {
     assert_eq!(plan.iter().filter(|r| r.kind == HitListRoundKind::Five).count(), 2);
     assert_eq!(plan.iter().filter(|r| r.kind == HitListRoundKind::Buzzer).count(), 2);
     assert_eq!(plan.iter().filter(|r| r.kind == HitListRoundKind::Intros).count(), 1);
+    assert_eq!(plan.iter().filter(|r| r.kind == HitListRoundKind::Sing).count(), 1);
     assert_eq!(plan.iter().filter(|r| r.kind == HitListRoundKind::Chart).count(), 8);
     // too few songs → empty
     let short: Vec<String> = (0..5).map(|i| format!("s{i}")).collect();
@@ -345,6 +346,15 @@ fn clip_spec_lengths() {
     // 100*0.28 = 28.000000000000004 in both JS and Rust floats
     let (from, secs) = clip_spec(HitListRoundKind::Chart, 100_000.0);
     assert!((from - 28.0).abs() < 1e-9 && secs == 8.0);
+    let (from, secs) = clip_spec(HitListRoundKind::Sing, 200_000.0);
+    assert!((from - 60.0).abs() < 1e-9 && secs == 12.0); // capped at 60
+}
+
+#[test]
+fn sing_points_scale() {
+    assert_eq!(sing_points(82.4, 600.0), 494);
+    assert_eq!(sing_points(140.0, 600.0), 600); // clamped
+    assert_eq!(sing_points(f64::NAN, 600.0), 0);
 }
 
 // ---------- merge editable ----------

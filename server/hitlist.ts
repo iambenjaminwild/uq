@@ -10,7 +10,7 @@
 import { normText, normArtist, looseEq } from './collections.js';
 import { artistGuessMatches } from './stage/util.js';
 
-export type HitListRoundKind = 'five' | 'buzzer' | 'intros' | 'chart';
+export type HitListRoundKind = 'five' | 'buzzer' | 'intros' | 'chart' | 'sing';
 
 export const HITLIST_MIN_SONGS = 12;
 /** Max calibrated-latency credit applied to a buzz (clamps cheating/bugs). */
@@ -21,6 +21,10 @@ export const HITLIST_WRONG_LOCKOUT_MS = 5000;
 export const HITLIST_ANSWER_WINDOW_MS = 10_000;
 /** Answer window for all-play rounds once the clip ends. */
 export const HITLIST_TYPE_WINDOW_MS = 15_000;
+/** Sing It Back: after the listen clip, the section replays while teams sing it back — this window covers the replay plus a settle tail. */
+export const HITLIST_SING_WINDOW_MS = 20_000;
+/** Bonus cap for a perfect sing-back (team's best member accuracy). */
+export const HITLIST_SING_MAX_PTS = 600;
 
 // ---------- answer matching ----------
 
@@ -103,6 +107,12 @@ export function chartPoints(elapsedMs: number): number {
   return Math.max(100, Math.round(800 - over / 20)); // −50/s after grace
 }
 
+/** Sing It Back bonus — linear on the team's best member accuracy (0–100). */
+export function singPoints(accuracyPct: number, max = HITLIST_SING_MAX_PTS): number {
+  const acc = Number.isFinite(accuracyPct) ? Math.max(0, Math.min(100, accuracyPct)) : 0;
+  return Math.round((acc / 100) * max);
+}
+
 // ---------- teams ----------
 
 export interface HitListTeamSeed { id: string; name: string; color: string; playerIds: string[] }
@@ -178,7 +188,7 @@ function shuffled<T>(arr: T[], rng: () => number): T[] {
 }
 
 /** Build the show order from a collection: 2× five-second, 2× buzzer,
- *  1× intros, then a Chart Rundown block over whatever's left (≤10). */
+ *  1× intros, 1× sing-it-back, then a Chart Rundown block over whatever's left (≤10). */
 export function planRounds(songIds: string[], opts: { chart?: number } = {}, rng: () => number = Math.random): HitListRoundPlan[] {
   const pool = shuffled([...new Set(songIds)], rng);
   if (pool.length < HITLIST_MIN_SONGS) return [];
@@ -189,6 +199,7 @@ export function planRounds(songIds: string[], opts: { chart?: number } = {}, rng
   take('five', 2);
   take('buzzer', 2);
   take('intros', 1);
+  take('sing', 1);
   take('chart', Math.min(opts.chart ?? 8, pool.length));
   return plan;
 }
@@ -201,5 +212,8 @@ export function clipSpec(kind: HitListRoundKind, lengthMs: number): { fromSec: n
     case 'buzzer': return { fromSec: Math.min(50, len * 0.28), secs: 18 };
     case 'intros': return { fromSec: 0, secs: 15 };
     case 'chart':  return { fromSec: Math.min(50, len * 0.28), secs: 8 };
+    // Sing It Back: the section doubles as listen clip AND sing-along replay —
+    // 12s is roughly a chorus; skip the cold open so the lyric is already rolling.
+    case 'sing':   return { fromSec: Math.min(60, len * 0.35), secs: 12 };
   }
 }

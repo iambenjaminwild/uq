@@ -64,6 +64,16 @@ pub fn chart_points(elapsed_ms: f64) -> i64 {
     (js_round(800.0 - over / 20.0) as i64).max(100)
 }
 
+/// hitlist.singPoints — Sing It Back: straight slice of the max by pitch accuracy.
+pub fn sing_points(accuracy_pct: f64, max: f64) -> i64 {
+    let acc = if accuracy_pct.is_finite() {
+        accuracy_pct.max(0.0).min(100.0)
+    } else {
+        0.0
+    };
+    js_round(acc / 100.0 * max) as i64
+}
+
 /// hitlist.scoreAnswer — song point + artist point + both bonus.
 pub fn score_answer(song_guess: &str, artist_guess: &str, title: &str, artist: &str) -> ScoreResult {
     let song_ok = match_title(song_guess, title);

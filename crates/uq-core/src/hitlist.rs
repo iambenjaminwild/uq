@@ -117,8 +117,8 @@ fn shuffled(arr: &[String], rng: &mut dyn FnMut() -> f64) -> Vec<String> {
     a
 }
 
-/// Build the show order: 2× five-second, 2× buzzer, 1× intros, then a Chart
-/// Rundown block over whatever's left (≤ chart, default 8).
+/// Build the show order: 2× five-second, 2× buzzer, 1× intros, 1× sing-it-back,
+/// then a Chart Rundown block over whatever's left (≤ chart, default 8).
 pub fn plan_rounds(
     song_ids: &[String],
     chart: Option<usize>,
@@ -143,6 +143,7 @@ pub fn plan_rounds(
     take(HitListRoundKind::Five, 2, &mut pool, &mut plan);
     take(HitListRoundKind::Buzzer, 2, &mut pool, &mut plan);
     take(HitListRoundKind::Intros, 1, &mut pool, &mut plan);
+    take(HitListRoundKind::Sing, 1, &mut pool, &mut plan);
     let n = chart.unwrap_or(8).min(pool.len());
     take(HitListRoundKind::Chart, n, &mut pool, &mut plan);
     plan
@@ -157,5 +158,8 @@ pub fn clip_spec(kind: HitListRoundKind, length_ms: f64) -> (f64, f64) {
         HitListRoundKind::Buzzer => (from, 18.0),
         HitListRoundKind::Intros => (0.0, 15.0),
         HitListRoundKind::Chart => (from, 8.0),
+        // Sing It Back: the section doubles as listen clip AND sing-along
+        // replay — 12s, further in than the hook clip so the lyric is rolling.
+        HitListRoundKind::Sing => ((len * 0.35).min(60.0), 12.0),
     }
 }
