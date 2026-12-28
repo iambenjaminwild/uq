@@ -48,6 +48,8 @@ export interface StudioCfg {
   noteLen?: number;
   /** keys dock folded to its mode bar (dock visibility itself is `keys`) */
   keysFold?: boolean;
+  /** compact karaoke monitor strip overlaid at the bottom of the roll */
+  lyrMon?: boolean;
   /** comfortable (default) or compact chrome scale */
   density: 'comfortable' | 'compact';
   /** preview monitor detached into a floating card */
@@ -114,6 +116,7 @@ export function loadStudioCfg(): StudioCfg {
       scaleLock: raw.scaleLock === true,
       noteLen: Number.isFinite(raw.noteLen) ? Math.max(0, Math.min(64, Number(raw.noteLen))) : undefined,
       keysFold: raw.keysFold === true,
+      lyrMon: raw.lyrMon === true,
       density: raw.density === 'compact' ? 'compact' : 'comfortable',
       previewFloat: raw.previewFloat === true,
       eq: raw.eq && typeof raw.eq === 'object'
