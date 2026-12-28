@@ -108,7 +108,10 @@ const cols = PUBLIC_SECTIONS.map(s => {
     if (b.type === 'prose') return b.lines.map(l => `<p class="prose">${inl(l)}</p>`).join('\n');
     if (b.type === 'table') return `<table>${b.rows.map((r, ri) =>
       `<tr>${r.map(c => ri === 0 ? `<th>${inl(c)}</th>` : `<td>${inl(c)}</td>`).join('')}</tr>`).join('')}</table>`;
-    return `<ul class="cards">${b.items.filter(i => !i.internal).map(card).join('')}</ul>`;
+    // Open items float to the top of each block; done cards sink (stable —
+    // source order is preserved within each half and within group sections).
+    const cards = b.items.filter(i => !i.internal).sort((a, c) => Number(a.done) - Number(c.done));
+    return `<ul class="cards">${cards.map(card).join('')}</ul>`;
   }).join('\n');
   return `    <section class="col">
       <h2>${inl(s.title)}<span class="n">${n}/${items.length}</span></h2>
@@ -316,10 +319,12 @@ const html = `<!DOCTYPE html>
   .gen { font-size: 12px; color: var(--muted); margin-top: 10px; }
   .gen a { color: var(--muted); }
 
-  /* board */
-  .board { display: flex; gap: 14px; overflow-x: auto; padding: 26px 0 50px;
-    align-items: flex-start; scroll-snap-type: x proximity; }
-  .col { flex: 0 0 330px; scroll-snap-align: start;
+  /* board — masonry: sections pack into as many ~330px columns as fit, so a
+     very long column no longer sits beside mostly-empty ones (dead space
+     only ever remains under the last short column). DOM order flows down
+     each column then across. */
+  .board { columns: 330px; column-gap: 14px; padding: 26px 0 50px; }
+  .col { break-inside: avoid; margin-bottom: 14px;
     background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px 16px 12px; }
   .col > h2 { font-size: 15px; display: flex; justify-content: space-between; align-items: baseline; letter-spacing: .01em; }
   .col > h2 .n { font-size: 11.5px; color: var(--muted); font-weight: 500; }
@@ -420,7 +425,7 @@ const html = `<!DOCTYPE html>
     .foot-cols { grid-template-columns: repeat(2, minmax(0,1fr)); }
   }
   @media (max-width: 760px) {
-    .col { flex-basis: min(82vw, 330px); }
+    .board { columns: 1; }
   }
   @media (max-width: 640px) {
     .nav-links a:not(.btn) { display: none; }
