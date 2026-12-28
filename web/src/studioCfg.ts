@@ -105,7 +105,7 @@ export function loadStudioCfg(): StudioCfg {
       keys: raw.keys === true,
       keymap: raw.keymap === 'resolve' || raw.keymap === 'bandlab' ? raw.keymap : 'uq',
       toolrail: raw.toolrail !== false, // on by default — tools auto-show on the side
-      fold: raw.fold === true,
+      fold: raw.fold !== false,
       scale: raw.scale === true,
       scaleLock: raw.scaleLock === true,
       density: raw.density === 'compact' ? 'compact' : 'comfortable',
@@ -130,7 +130,7 @@ export function loadStudioCfg(): StudioCfg {
         : undefined,
     };
   } catch {
-    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true, rowH: 0, keys: false, keymap: 'uq', toolrail: true, fold: false, scale: false, density: 'comfortable', previewFloat: false };
+    return { theme: 'dark', view: 'roll', follow: true, libView: 'list', bin: false, insp: false, preview: 'off', audioSource: 'auto', censorAudio: 'off', autosave: true, rowH: 0, keys: false, keymap: 'uq', toolrail: true, fold: true, scale: false, density: 'comfortable', previewFloat: false };
   }
 }
 

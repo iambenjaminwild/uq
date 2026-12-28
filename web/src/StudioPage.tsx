@@ -1542,14 +1542,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       ctx.stroke();
       if (isBar) {
         ctx.fillStyle = pal.barLabel;
-        ctx.fillText(`${u / barU + 1}`, x + 3, 12);
+        ctx.fillText(`${u / barU + 1}`, Math.max(GUTTER_W + 3, x + 3), 12);
       }
     }
     for (let s = Math.floor(secAtX(GUTTER_W)); s <= secAtX(w); s++) {
       if (s % 5 !== 0) continue;
       const x = xOf(s);
       ctx.fillStyle = pal.secLabel;
-      ctx.fillText(fmtSec(s), x + 3, RULER_H - 4);
+      ctx.fillText(fmtSec(s), Math.max(GUTTER_W + 3, x + 3), RULER_H - 4);
     }
     if (loopS) {
       ctx.fillStyle = accent;
@@ -1783,8 +1783,19 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         ctx.lineWidth = isSel ? 1.6 : 1.4;
         ctx.stroke();
       }
-      if (lowConf && r.w > 8 && r.h > 5) {
-        // corner notch — shape cue for low confidence, readable without colour
+      if (lowConf && r.w > 10 && r.h > 5) {
+        // diagonal hatch + corner notch — shape cues readable without colour
+        ctx.save();
+        ctx.beginPath(); ctx.rect(r.x, r.y + 1, r.w, r.h - 2); ctx.clip();
+        ctx.strokeStyle = pal.lowConf;
+        ctx.globalAlpha = 0.35;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let hx = r.x - r.h; hx < r.x + r.w; hx += 6) {
+          ctx.moveTo(hx, r.y + r.h); ctx.lineTo(hx + r.h, r.y);
+        }
+        ctx.stroke();
+        ctx.restore();
         ctx.fillStyle = pal.lowConf;
         ctx.beginPath();
         ctx.moveTo(r.x + r.w - 8, r.y + 1);
