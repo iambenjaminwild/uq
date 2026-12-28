@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChartNote, ChartPhrase } from './api';
-import { beatToSec, spbFor } from './chartUtils';
+import { beatToSec, spbFor, suggestSections } from './chartUtils';
 import {
   deleteSelected, detectKey, duplicateNotes, flatNotes, insertNote, mergeSelected, moveNotes,
   clonePhrases, previewNotes,
@@ -348,5 +348,47 @@ describe('diffChartDetail', () => {
     const before = ph([mk('a'), mk('b', 4)]);
     const after = ph([mk('a')]);
     expect(diffChartDetail(before, after)).toEqual({ added: 0, removed: 1, retimed: 0, repitched: 0, retexted: 0 });
+  });
+});
+
+describe('suggestSections', () => {
+  // unit grid: 4 units = 1 beat, 120bpm → 1s = 8 units. Phrases inside a
+  // stanza sit 1s apart; stanzas are separated by ~5s of silence.
+  const line = (id: string, startU: number, text: string): ChartPhrase => ({
+    id, part: 1,
+    notes: [
+      { start: startU, duration: 4, pitch: 60, type: ':' as const, text },
+      { start: startU + 4, duration: 4, pitch: 62, type: ':' as const, text },
+    ],
+  });
+  const stanza = (base: string, startU: number, texts: string[]) =>
+    texts.map((t, i) => line(`${base}-${i}`, startU + i * 16, t));
+
+  it('labels repeated stanzas Chorus and unique stanzas Verse', () => {
+    const ph = [
+      ...stanza('v1', 0, ['walk out the door', 'turn around now', 'youre not welcome']),
+      ...stanza('c1', 80, ['I will survive', 'as long as I know how to love', 'I know Ill stay alive']),
+      ...stanza('v2', 160, ['it took all the strength', 'not to fall apart', 'trying hard to mend']),
+      ...stanza('c2', 240, ['I will survive', 'as long as I know how to love', 'I know Ill stay alive']),
+    ];
+    const out = suggestSections(ph, 120, 0);
+    expect(out.map(s => s.label)).toEqual(['Verse', 'Chorus', 'Verse', 'Chorus 2']);
+    expect(out[0].startBeat).toBe(0);
+    expect(out[0].endBeat).toBe(40);
+    expect(out[1].startBeat).toBe(80);
+  });
+
+  it('names a lone stanza wedged between choruses Bridge', () => {
+    const ph = [
+      ...stanza('c1', 0, ['I will survive', 'as long as I know how to love', 'I know Ill stay alive']),
+      ...stanza('b', 80, ['spare change for the night']),
+      ...stanza('c2', 160, ['I will survive', 'as long as I know how to love', 'I know Ill stay alive']),
+    ];
+    const out = suggestSections(ph, 120, 0);
+    expect(out.map(s => s.label)).toEqual(['Chorus', 'Bridge', 'Chorus 2']);
+  });
+
+  it('returns nothing for an empty chart', () => {
+    expect(suggestSections([], 120, 0)).toEqual([]);
   });
 });

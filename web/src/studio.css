@@ -464,6 +464,13 @@
   min-height: 100px;
   position: relative;
   overflow: hidden;
+  display: flex;
+}
+.studio-canvas-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
 }
 .studio-main canvas {
   position: absolute;
@@ -476,44 +483,48 @@
   pointer-events: none;
 }
 
-/* track headers — lane names + collapse toggles over the empty gutter strip */
+/* track headers — one row per lane, 160-180px wide, a real column beside the
+   canvas (previously a 64px overlay that overlapped the canvas gutter labels) */
 .studio-rail {
-  position: absolute;
-  left: 0; top: 0; bottom: 0;
-  width: 64px;
-  pointer-events: none;
+  position: relative;
+  width: 168px;
+  flex: none;
   z-index: 4;
   display: flex;
   flex-direction: column;
+  border-right: 1px solid var(--st-border);
+  background: var(--st-surface);
+  user-select: none;
 }
 .studio-rail-row {
+  position: relative;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 2px;
-  padding: 3px 4px;
+  padding: 3px 6px;
   overflow: hidden;
   border-bottom: 1px solid rgba(42, 49, 69, 0.55);
   background: rgba(12, 14, 19, 0.72);
-  pointer-events: none;
 }
 .studio-rail-row.off { border-bottom-style: dashed; }
 .studio-rail-name {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: #7c86a0;
   white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 .studio-rail-row.off .studio-rail-name { color: #4c5569; }
 .studio-rail-row.dim .studio-rail-name { opacity: 0.6; }
 .studio-rail-btn {
-  pointer-events: auto;
   border: 0;
   background: none;
   color: #8d97b3;
@@ -521,7 +532,17 @@
   padding: 0 2px;
   cursor: pointer;
   line-height: 1;
+  min-width: 18px;
+  min-height: 18px;
 }
+.studio-rail-size {
+  position: absolute;
+  left: 0; right: 0; bottom: -3px;
+  height: 7px;
+  cursor: ns-resize;
+  z-index: 5;
+}
+.studio-rail-size:hover { background: rgba(124, 92, 255, 0.3); }
 .studio-rail-btn:hover { color: var(--st-text); }
 .studio-rail-btn.on { color: #f0abfc; }
 .studio-rail-btn.lt {

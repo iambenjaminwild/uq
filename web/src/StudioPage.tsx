@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, mediaUrl } from './api';
 import type { ChartNote, ChartPart, ChartPhrase, EditableSongChart, LyricFinding, Song, VideoCandidate } from './api';
-import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbFor, censorWindowsSec, inCensorWindow } from './chartUtils';
+import { beatToSec, fmtSec, parseUltClient, pitchLabel, serializeUltClient, spbFor, censorWindowsSec, inCensorWindow, suggestSections } from './chartUtils';
 import { bumpMetric, markPublish } from './studioMetrics';
 import type { StudioMarker, StudioVersion } from './api';
 import { startMicCapture, midiToNoteName, detectYinPitch, type MicCaptureHandle } from './stagePitch';
@@ -21,7 +21,13 @@ import { playNote } from './stageSfx';
 import { idbGet, idbPut, idbDel } from './studioDb';
 import './studio.css';
 
-const WAV_H = 86;
+const LYRIC_LANE_H = 32;
+const STEM_LANE_H = 56;
+const RAIL_W = 168;
+/** Collapsed lane strips keep this height so rail rows track the canvas. */
+const COLLAPSE_H = 18;
+/** Video filmstrip lane (Video page preset only). */
+const FILM_H = 48;
 const RULER_H = 26;
 const MARKER_H = 20;
 const MARKER_COLORS = ['#4d8dff', '#32d78c', '#ffb020', '#ff5d6d', '#b06bff', '#22c3d6'];
@@ -223,6 +229,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [dropMedia, setDropMedia] = useState<{ url: string; kind: 'audio' | 'video'; name: string } | null>(null);
   const dropUrlRef = useRef<string | null>(null);
   const peaksRef = useRef<{ mid: Float32Array; side: Float32Array; dur: number } | null>(null);
+  /** ML-stem waveforms for the vocal/instrumental lanes — null until stems ready */
+  const vocalPkRef = useRef<{ mid: Float32Array; dur: number } | null>(null);
+  const instrPkRef = useRef<{ mid: Float32Array; dur: number } | null>(null);
+  const filmThumbsRef = useRef<Map<number, HTMLCanvasElement>>(new Map());
+  const filmPendRef = useRef<Set<number>>(new Set());
+  const filmQueueRef = useRef<number[]>([]);
+  const filmVidRef = useRef<HTMLVideoElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const marqueeRef = useRef<Marquee | null>(null);
   const scrubRef = useRef<{ kind: 'scrub' | 'loop'; x0: number } | null>(null);
@@ -239,6 +252,21 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     saveStudioCfg(next);
     return next;
   });
+  /** Drag-resize a lane strip from its track-header row's bottom edge. */
+  const railResize = (key: 'lyricH' | 'vocalH' | 'instrH' | 'filmH', orig: number) => (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const clamp = key === 'lyricH' ? (v: number) => Math.max(24, Math.min(64, v))
+      : key === 'filmH' ? (v: number) => Math.max(28, Math.min(120, v))
+      : (v: number) => Math.max(28, Math.min(160, v));
+    const move = (ev: PointerEvent) => {
+      const px = clamp(Math.round(orig + ev.clientY - startY));
+      setCfg(c => { const next = { ...c, lanes: { ...c.lanes, [key]: px } }; saveStudioCfg(next); return next; });
+    };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -359,6 +387,18 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     return () => { alive = false; };
   }, [song?.id, song?.hasAudio, effSongId, dropMedia]);
 
+  // Real stem waveforms for the vocal/instrumental lanes — only fetched once
+  // demucs has run; without stems the lanes draw the mid/side cut instead.
+  useEffect(() => {
+    vocalPkRef.current = null; instrPkRef.current = null;
+    if (!effSongId || !song?.hasAudio || !stemsSt?.ready || dropMedia) return;
+    let alive = true;
+    const base = `/media/audio/${encodeURIComponent(effSongId)}/render?stems=1`;
+    decodePeaks(`${base}&layer=vocals`).then(p => { if (alive) { vocalPkRef.current = p; setFrame(f => f + 1); } }).catch(() => {});
+    decodePeaks(`${base}&layer=instrumental`).then(p => { if (alive) { instrPkRef.current = p; setFrame(f => f + 1); } }).catch(() => {});
+    return () => { alive = false; };
+  }, [effSongId, song?.hasAudio, stemsSt?.ready, dropMedia]);
+
   // ---- draft autosave --------------------------------------------------
   useEffect(() => {
     if (!dirty || !chart || cfg.autosave === false) return;
@@ -463,6 +503,17 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     setDropMedia(null); setPlayT(0); setPlaying(false);
   };
 
+  // Filmstrip thumbnails — a dedicated off-DOM video element seeks to each
+  // visible slot and paints into cached canvases (one seek at a time).
+  useEffect(() => {
+    filmThumbsRef.current.clear(); filmPendRef.current.clear(); filmQueueRef.current = [];
+    if (!videoSrc) { filmVidRef.current = null; return; }
+    const v = document.createElement('video');
+    v.muted = true; v.preload = 'auto'; v.src = videoSrc;
+    filmVidRef.current = v;
+    return () => { v.removeAttribute('src'); v.load(); filmVidRef.current = null; };
+  }, [videoSrc]);
+
   // ---- audio transport -------------------------------------------------
   const mediaEl = useCallback((): HTMLMediaElement | null => {
     const src = cfg.audioSource ?? 'auto';
@@ -501,7 +552,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const censorAudioRef = useRef(cfg.censorAudio); censorAudioRef.current = cfg.censorAudio;
   const eqRef = useRef({ low: 0, mid: 0, high: 0 }); eqRef.current = cfg.eq ?? { low: 0, mid: 0, high: 0 };
   const gainRef = useRef(1); gainRef.current = cfg.mixGain ?? 1;
-  const muteRef = useRef(false); muteRef.current = cfg.lanes?.waveMute === true;
+  const muteRef = useRef(false);
   const monGain = () => gainRef.current * lufsGainRef.current * (muteRef.current ? 0 : 1);
   // Loudness normalisation — measured LUFS folded into monitor gain so quiet
   // and loud masters preview at the same level (target −16, same as previews).
@@ -538,7 +589,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       if (h) { h.setEQ(eq.low, eq.mid, eq.high); h.setGain(monGain()); }
       else if (el) el.muted = muteRef.current;
     }
-  }, [cfg.eq, cfg.mixGain, cfg.lanes?.waveMute]);
+  }, [cfg.eq, cfg.mixGain]);
   // Practice tempo — playbackRate with pitch preserved (karaoke slowdown).
   useEffect(() => {
     const t = cfg.tempo ?? 1;
@@ -911,6 +962,20 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     }].sort((a, b) => a.startBeat - b.startBeat));
     setNotice(`Marker “${label}” at ${fmtSec(beatToSec(at, bpm, gapMs))} — drag edges to resize, double-click to edit`);
   }, [markers, playT, bpm, gapMs]);
+
+  /** Fill the markers lane from lyric structure — repeated stanzas read as
+   *  choruses, lone stanzas between them as bridges (see suggestSections). */
+  const suggestMarkers = useCallback(() => {
+    const secs = suggestSections(phrases, bpm, gapMs);
+    if (!secs.length) { setNotice('No lyric structure to suggest sections from', true); return; }
+    if (markers.length && !window.confirm(`Replace ${markers.length} existing marker${markers.length === 1 ? '' : 's'} with ${secs.length} suggested sections?`)) return;
+    setMarkers(secs.map((s, i) => ({
+      id: `m-${Date.now().toString(36)}-${i}`,
+      label: s.label, startBeat: s.startBeat, endBeat: s.endBeat,
+      color: MARKER_COLORS[i % MARKER_COLORS.length],
+    })));
+    setNotice(`Suggested ${secs.length} section${secs.length === 1 ? '' : 's'} from lyric structure — drag edges to fine-tune`);
+  }, [phrases, bpm, gapMs, markers]);
 
   const doQuantize = useCallback(() => {
     if (!keyInfo || !selRefs.length) return;
@@ -1309,6 +1374,54 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     flat.length ? beatToSec(flat[flat.length - 1].start + flat[flat.length - 1].duration, bpm, gapMs) + 4 : 30,
     30,
   );
+  // Lane model (top→bottom): ruler / lyrics / pitch roll / vocal stem /
+  // instrumental stem / markers. Each non-roll lane is a fixed-height strip
+  // the matching track-header row can collapse or drag-resize. Collapsed
+  // lanes stay a slim strip so header rows always line up with canvas lanes.
+  const lyricH = () => (cfg.lanes?.lyrics ? COLLAPSE_H : (cfg.lanes?.lyricH ?? LYRIC_LANE_H));
+  const vocalH = () => (cfg.lanes?.vocal ? COLLAPSE_H : (cfg.lanes?.vocalH ?? STEM_LANE_H));
+  const instrH = () => (cfg.lanes?.instr ? COLLAPSE_H : (cfg.lanes?.instrH ?? STEM_LANE_H));
+  const markerH = () => (cfg.lanes?.markers ? COLLAPSE_H : MARKER_H);
+  /** Filmstrip lane only exists on the Video page preset with a video source. */
+  const filmOn = cfg.preview === 'video' && !!videoSrc;
+  const filmH = () => (!filmOn ? 0 : cfg.lanes?.video ? COLLAPSE_H : (cfg.lanes?.filmH ?? FILM_H));
+  const rollTop = () => RULER_H + lyricH();
+  const rollH = () => Math.max(48, sizeRef.current.h - rollTop() - vocalH() - instrH() - filmH() - markerH());
+  const vocalTop = () => rollTop() + rollH();
+  const instrTop = () => vocalTop() + vocalH();
+  const filmTop = () => instrTop() + instrH();
+  const markerTop = () => filmTop() + filmH();
+
+  /** Filmstrip decode pump — one seek at a time through the request queue. */
+  const pumpFilm = () => {
+    const v = filmVidRef.current;
+    const sec = filmQueueRef.current[0];
+    if (!v || sec == null) return;
+    const onSeek = () => {
+      v.removeEventListener('seeked', onSeek);
+      const fh = 96, cw = v.videoHeight ? Math.round(fh * v.videoWidth / v.videoHeight) : 171;
+      const c = document.createElement('canvas');
+      c.width = cw; c.height = fh;
+      c.getContext('2d')?.drawImage(v, 0, 0, cw, fh);
+      filmThumbsRef.current.set(sec, c);
+      filmPendRef.current.delete(sec);
+      filmQueueRef.current.shift();
+      setFrame(f => f + 1);
+      pumpFilm();
+    };
+    v.addEventListener('seeked', onSeek);
+    try { v.currentTime = sec; } catch {
+      filmPendRef.current.delete(sec); filmQueueRef.current.shift();
+    }
+  };
+  const grabFilm = (sec: number) => {
+    if (!filmVidRef.current || filmThumbsRef.current.has(sec) || filmPendRef.current.has(sec)) return;
+    if (filmQueueRef.current.length > 60) return; // bound the backlog
+    filmPendRef.current.add(sec);
+    filmQueueRef.current.push(sec);
+    if (filmQueueRef.current.length === 1) pumpFilm();
+  };
+
   const pitchBounds = useMemo(() => {
     if (!flat.length) return { lo: 6, hi: 30 };
     let lo = Infinity, hi = -Infinity;
@@ -1317,7 +1430,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     if (cfg.rowH > 0) {
       // Fixed row height: size the visible pitch span to the chosen pixels,
       // but never so tight that chart notes fall off the roll.
-      const rollPx = Math.max(48, sizeRef.current.h - Math.min(WAV_H, Math.max(34, Math.round(sizeRef.current.h * 0.24))) - RULER_H);
+      const rollPx = Math.max(48, sizeRef.current.h - RULER_H - lyricH() - vocalH() - instrH() - filmH() - markerH());
       const span = Math.max(hi - lo, Math.floor(rollPx / cfg.rowH) - 1);
       const mid = Math.round((lo + hi) / 2);
       lo = Math.floor(mid - span / 2); hi = lo + span;
@@ -1345,14 +1458,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     return m;
   }, [rowsTD]);
 
-  // Waveform strip shrinks on short canvases so the roll keeps usable height.
-  const wavH = () => (cfg.lanes?.wave ? 0 : Math.min(WAV_H, Math.max(34, Math.round(sizeRef.current.h * 0.24))));
-  const markerH = () => (markers.length && !cfg.lanes?.markers ? MARKER_H : 0);
-  const rollTop = () => wavH() + RULER_H + markerH();
-  const rollH = () => Math.max(48, sizeRef.current.h - rollTop());
+
   const xOf = (sec: number) => GUTTER_W + (sec - scrollS) * pxSec;
   const secAtX = (x: number) => scrollS + (x - GUTTER_W) / pxSec;
-  // Row for pitch p spans [wavH+RULER+(i-1)*rowH, ...+i*rowH] where i is its
+  // Row for pitch p spans [rollTop+(i-1)*rowH, ...+i*rowH] where i is its
   // index in rowsTD — yOf(p) returns that row's bottom edge. Off-set pitches
   // (a click above/below in fold mode) clamp to the nearest row.
   const rowH = () => rollH() / rowsTD.length;
@@ -1412,49 +1521,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       ctx.fillRect(xOf(loopS.a), 0, xOf(loopS.b) - xOf(loopS.a), h);
     }
 
-    // waveform strip
-    ctx.save();
-    ctx.beginPath(); ctx.rect(GUTTER_W, 0, w - GUTTER_W, wavH()); ctx.clip();
-    ctx.fillStyle = pal.waveBg;
-    ctx.fillRect(GUTTER_W, 0, w - GUTTER_W, wavH());
-    const pk = peaksRef.current;
-    if (pk) {
-      const draw = (arr: Float32Array, color: string, scale: number, cy: number) => {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        const n = arr.length;
-        const x0 = Math.max(GUTTER_W, xOf(0));
-        const x1 = Math.min(w, xOf(pk.dur));
-        for (let x = Math.floor(x0); x < x1; x++) {
-          const t = secAtX(x + 0.5);
-          const i = Math.floor((t / pk.dur) * n);
-          if (i < 0 || i >= n) continue;
-          const a = arr[i] * scale;
-          ctx.moveTo(x, cy - a);
-          ctx.lineTo(x, cy + a);
-        }
-        ctx.stroke();
-      };
-      // Two layers, vertically offset: vocal-ish centre band on top,
-      // instrumental (stereo side) band below — matches the Audio tab's
-      // Layer picker's mid/side cut.
-      draw(pk.mid, pal.waveMain, wavH() * 0.22, wavH() * 0.27);
-      draw(pk.side, pal.waveGhost, wavH() * 0.22, wavH() * 0.73);
-    } else {
-      ctx.fillStyle = pal.waveMsg;
-      ctx.font = '11px system-ui';
-      ctx.fillText(song?.hasAudio ? 'Decoding waveform…' : 'No audio for this song', GUTTER_W + 10, wavH() / 2);
-    }
-    ctx.restore();
-    ctx.fillStyle = pal.divider;
-    ctx.fillRect(0, wavH() - 1, w, 1);
-
     // ruler: ticks every ULT beat (4 units), bars every 16, time labels
     ctx.save();
-    ctx.beginPath(); ctx.rect(GUTTER_W, wavH(), w - GUTTER_W, RULER_H); ctx.clip();
+    ctx.beginPath(); ctx.rect(GUTTER_W, 0, w - GUTTER_W, RULER_H); ctx.clip();
     ctx.fillStyle = pal.rulerBg;
-    ctx.fillRect(GUTTER_W, wavH(), w - GUTTER_W, RULER_H);
+    ctx.fillRect(GUTTER_W, 0, w - GUTTER_W, RULER_H);
     const beatU = 4;                 // one ULT beat = 4 units
     const barU = 16;                 // one bar = 4 beats
     const startBeat = Math.max(0, Math.floor(secToBeat(secAtX(GUTTER_W), bpm, gapMs)));
@@ -1466,33 +1537,152 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const isBar = u % barU === 0;
       ctx.strokeStyle = isBar ? pal.tickBar : pal.tick;
       ctx.beginPath();
-      ctx.moveTo(x, wavH() + (isBar ? 4 : 14));
-      ctx.lineTo(x, wavH() + RULER_H);
+      ctx.moveTo(x, isBar ? 4 : 14);
+      ctx.lineTo(x, RULER_H);
       ctx.stroke();
       if (isBar) {
         ctx.fillStyle = pal.barLabel;
-        ctx.fillText(`${u / barU + 1}`, x + 3, wavH() + 12);
+        ctx.fillText(`${u / barU + 1}`, x + 3, 12);
       }
     }
     for (let s = Math.floor(secAtX(GUTTER_W)); s <= secAtX(w); s++) {
       if (s % 5 !== 0) continue;
       const x = xOf(s);
       ctx.fillStyle = pal.secLabel;
-      ctx.fillText(fmtSec(s), x + 3, wavH() + RULER_H - 4);
+      ctx.fillText(fmtSec(s), x + 3, RULER_H - 4);
     }
     if (loopS) {
       ctx.fillStyle = accent;
       for (const [t, tag] of [[loopS.a, 'A'], [loopS.b, 'B']] as const) {
         const x = xOf(t);
-        ctx.fillRect(x - 1, wavH(), 2, RULER_H);
-        ctx.fillText(tag, x + 3, wavH() + RULER_H - 4);
+        ctx.fillRect(x - 1, 0, 2, RULER_H);
+        ctx.fillText(tag, x + 3, RULER_H - 4);
       }
     }
     ctx.restore();
 
-    // section markers lane — labelled regions between ruler and roll
-    if (markerH()) {
-      const my = wavH() + RULER_H;
+    // lyrics lane — syllable text laid out along the timeline above the roll
+    if (lyricH()) {
+      const ly = RULER_H;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(GUTTER_W, ly, w - GUTTER_W, lyricH()); ctx.clip();
+      ctx.fillStyle = pal.waveBg;
+      ctx.fillRect(GUTTER_W, ly, w - GUTTER_W, lyricH());
+      if (!cfg.lanes?.lyrics) {
+      ctx.font = '600 11px system-ui';
+      ctx.fillStyle = pal.noteText;
+      let lastX = GUTTER_W;
+      for (const n of flat) {
+        const x = xOf(beatToSec(n.start, bpm, gapMs));
+        if (x < lastX - 1) continue;
+        if (x >= w) break;
+        const txt = n.text.replace(/^~/, '');
+        const xw = Math.max(0, xOf(beatToSec(n.start + n.duration, bpm, gapMs)) - x - 3);
+        if (xw < 8) continue;
+        ctx.save();
+        ctx.beginPath(); ctx.rect(Math.max(x + 1, GUTTER_W), ly, xw, lyricH()); ctx.clip();
+        ctx.fillText(txt, x + 1, ly + lyricH() / 2 + 4);
+        ctx.restore();
+        lastX = x + Math.min(xw + 3, ctx.measureText(txt).width + 4);
+      }
+      }
+      ctx.restore();
+      ctx.fillStyle = pal.tick;
+      ctx.fillRect(GUTTER_W, RULER_H + lyricH() - 1, w - GUTTER_W, 1);
+      ctx.fillStyle = pal.gutterBg;
+      ctx.fillRect(0, ly, GUTTER_W, lyricH());
+    }
+
+    // stem lanes — real ML stems when separated, mid/side cut otherwise;
+    // collapsed lanes draw as a dim strip so they match their header row
+    const drawStem = (top: number, hgt: number, arr: Float32Array | null, dur: number, color: string) => {
+      if (hgt <= COLLAPSE_H) {
+        ctx.fillStyle = pal.waveBg;
+        ctx.fillRect(GUTTER_W, top, w - GUTTER_W, hgt);
+        ctx.fillStyle = pal.divider;
+        ctx.fillRect(GUTTER_W, top + hgt - 1, w - GUTTER_W, 1);
+        ctx.fillStyle = pal.gutterBg;
+        ctx.fillRect(0, top, GUTTER_W, hgt);
+        return;
+      }
+      ctx.save();
+      ctx.beginPath(); ctx.rect(GUTTER_W, top, w - GUTTER_W, hgt); ctx.clip();
+      ctx.fillStyle = pal.waveBg;
+      ctx.fillRect(GUTTER_W, top, w - GUTTER_W, hgt);
+      if (arr && dur > 0) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        const n = arr.length;
+        const cy = top + hgt / 2;
+        const x0 = Math.max(GUTTER_W, xOf(0));
+        const x1 = Math.min(w, xOf(dur));
+        for (let x = Math.floor(x0); x < x1; x++) {
+          const t = secAtX(x + 0.5);
+          const i = Math.floor((t / dur) * n);
+          if (i < 0 || i >= n) continue;
+          const a = arr[i] * hgt * 0.46;
+          ctx.moveTo(x, cy - a);
+          ctx.lineTo(x, cy + a);
+        }
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = pal.waveMsg;
+        ctx.font = '11px system-ui';
+        ctx.fillText(song?.hasAudio || dropMedia ? 'Decoding waveform…' : 'No audio', GUTTER_W + 10, top + hgt / 2 + 4);
+      }
+      ctx.restore();
+      ctx.fillStyle = pal.divider;
+      ctx.fillRect(GUTTER_W, top + hgt - 1, w - GUTTER_W, 1);
+      ctx.fillStyle = pal.gutterBg;
+      ctx.fillRect(0, top, GUTTER_W, hgt);
+    };
+    const mixPk = peaksRef.current;
+    if (vocalH()) {
+      const pk = vocalPkRef.current;
+      drawStem(vocalTop(), vocalH(), pk ? pk.mid : mixPk?.mid ?? null, pk?.dur ?? mixPk?.dur ?? 0, pal.waveMain);
+    }
+    if (instrH()) {
+      const pk = instrPkRef.current;
+      drawStem(instrTop(), instrH(), pk ? pk.mid : mixPk?.side ?? null, pk?.dur ?? mixPk?.dur ?? 0, pal.waveGhost);
+    }
+
+    // video filmstrip lane — Video page preset only; thumbnails decode async
+    if (filmH() > COLLAPSE_H) {
+      const fy = filmTop(), fh = filmH();
+      ctx.save();
+      ctx.beginPath(); ctx.rect(GUTTER_W, fy, w - GUTTER_W, fh); ctx.clip();
+      ctx.fillStyle = pal.rulerBg;
+      ctx.fillRect(GUTTER_W, fy, w - GUTTER_W, fh);
+      const slot = Math.max(0.5, Math.ceil((64 / pxSec) * 2) / 2); // ~64px-wide frames
+      const s0 = Math.floor(secAtX(GUTTER_W) / slot) * slot;
+      for (let s = s0; ; s += slot) {
+        const x = xOf(s);
+        if (x > w || s > dur + slot) break;
+        const tw = Math.max(8, xOf(s + slot) - x - 1);
+        const th = filmThumbsRef.current.get(s);
+        if (th) {
+          const ar = tw / (fh - 4), sar = th.width / th.height;
+          let sw = th.width, sh = th.height, sx0 = 0, sy0 = 0;
+          if (sar > ar) { sw = th.height * ar; sx0 = (th.width - sw) / 2; }
+          else { sh = th.width / ar; sy0 = (th.height - sh) / 2; }
+          ctx.drawImage(th, sx0, sy0, sw, sh, x, fy + 2, tw, fh - 4);
+        } else {
+          ctx.fillStyle = 'rgba(255,255,255,0.04)';
+          ctx.fillRect(x, fy + 2, tw, fh - 4);
+          grabFilm(s);
+        }
+      }
+      ctx.restore();
+      ctx.fillStyle = pal.divider;
+      ctx.fillRect(GUTTER_W, fy + fh - 1, w - GUTTER_W, 1);
+      ctx.fillStyle = pal.gutterBg;
+      ctx.fillRect(0, fy, GUTTER_W, fh);
+    }
+
+    // section markers lane — labelled regions below the stem lanes
+    if (markerH() > COLLAPSE_H) {
+      const my = markerTop();
       ctx.save();
       ctx.beginPath(); ctx.rect(GUTTER_W, my, w - GUTTER_W, markerH()); ctx.clip();
       ctx.fillStyle = pal.rulerBg;
@@ -1517,6 +1707,16 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       ctx.restore();
       ctx.fillStyle = pal.tick;
       ctx.fillRect(GUTTER_W, my + markerH() - 1, w - GUTTER_W, 1);
+      ctx.fillStyle = pal.gutterBg;
+      ctx.fillRect(0, my, GUTTER_W, markerH());
+    } else {
+      const my = markerTop();
+      ctx.fillStyle = pal.rulerBg;
+      ctx.fillRect(GUTTER_W, my, w - GUTTER_W, markerH());
+      ctx.fillStyle = pal.tick;
+      ctx.fillRect(GUTTER_W, my + markerH() - 1, w - GUTTER_W, 1);
+      ctx.fillStyle = pal.gutterBg;
+      ctx.fillRect(0, my, GUTTER_W, markerH());
     }
 
     // roll rows
@@ -1544,7 +1744,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const x = xOf(beatToSec(u, bpm, gapMs));
       if (x < GUTTER_W - 2) continue;
       ctx.strokeStyle = u % barU === 0 ? pal.gridBar : pal.gridBeat;
-      ctx.beginPath(); ctx.moveTo(x, rollTop()); ctx.lineTo(x, h); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x, rollTop()); ctx.lineTo(x, vocalTop()); ctx.stroke();
     }
     // phrase separators
     ctx.strokeStyle = pal.phraseSep;
@@ -1555,7 +1755,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const next = phrases[pi + 1];
       const b = next?.notes.length ? (last.start + last.duration + next.notes[0].start) / 2 : last.start + last.duration;
       const x = xOf(beatToSec(b, bpm, gapMs));
-      ctx.beginPath(); ctx.moveTo(x, rollTop()); ctx.lineTo(x, h); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x, rollTop()); ctx.lineTo(x, vocalTop()); ctx.stroke();
     });
     ctx.setLineDash([]);
 
@@ -1640,18 +1840,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       }
     }
     ctx.strokeStyle = pal.gutterLn;
-    ctx.beginPath(); ctx.moveTo(GUTTER_W - 0.5, rollTop()); ctx.lineTo(GUTTER_W - 0.5, h); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(GUTTER_W - 0.5, rollTop()); ctx.lineTo(GUTTER_W - 0.5, vocalTop()); ctx.stroke();
     ctx.fillStyle = pal.gutterBg;
-    ctx.fillRect(0, wavH(), GUTTER_W, RULER_H);
-    ctx.fillStyle = pal.secLabel;
-    ctx.font = '10px system-ui';
-    ctx.fillText('beat', 8, wavH() + RULER_H - 6);
-    ctx.fillStyle = pal.gutterBg;
-    ctx.fillRect(0, 0, GUTTER_W, wavH());
-    ctx.fillStyle = pal.barLabel;
-    ctx.fillText('vocal', 8, 16);
-    ctx.fillStyle = pal.secLabel;
-    ctx.fillText('ghost', 8, wavH() - 8);
+    ctx.fillRect(0, 0, GUTTER_W, RULER_H);
   // playT/marquee/mic trail live on the overlay layer — they must not force
   // a full roll repaint every animation frame.
   }, [flat, phrases, sel, selPitches, loopS, scrollS, pxSec, bpm, gapMs, pitchBounds, rowsTD, pitchIdx, keyInfo, frame, cfg.theme, cfg.fold, cfg.scale, song?.hasAudio, audPitch]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1825,7 +2016,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const rect = cv.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    if (markerH() && y >= wavH() + RULER_H && y < rollTop() && x >= GUTTER_W) {
+    if (markerH() && y >= markerTop() && y < markerTop() + markerH() && x >= GUTTER_W) {
       const beat = secToBeat(secAtX(x), bpm, gapMs);
       const m = markers.find(mk => beat >= mk.startBeat - 0.5 && beat <= mk.endBeat + 0.5);
       if (m) setMarkerEdit({ id: m.id, x: e.clientX, y: e.clientY });
@@ -1833,7 +2024,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     }
     const hit = hitNote(x, y);
     if (hit) { editNoteText(hit.n); return; }
-    if (tool !== 'smart' || y < rollTop() || x < GUTTER_W) return;
+    if (tool !== 'smart' || y < rollTop() || y >= vocalTop() || x < GUTTER_W) return;
     const beat = Math.max(0, snap ? snapBeat(secToBeat(secAtX(x), bpm, gapMs), snap) : secToBeat(secAtX(x), bpm, gapMs));
     const ins = insertNote(phrases, {
       start: beat, duration: snap || 1, pitch: Math.round(pitchAtY(y)),
@@ -2021,14 +2212,23 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const beat = secToBeat(secAtX(x), bpm, gapMs);
     const pitch = pitchAtY(y);
 
-    if (y < wavH() + RULER_H && x >= GUTTER_W) {
-      scrubRef.current = { kind: e.shiftKey || y < wavH() ? 'scrub' : 'loop', x0: x };
-      if (y < wavH()) seek(secAtX(x));
+    // ruler — drag makes a loop (shift scrubs); lyrics + stem lanes scrub-seek
+    if (y < RULER_H && x >= GUTTER_W) {
+      scrubRef.current = { kind: e.shiftKey ? 'scrub' : 'loop', x0: x };
+      return;
+    }
+    const inLyrics = lyricH() > 0 && y >= RULER_H && y < RULER_H + lyricH();
+    const inStem = (vocalH() > 0 && y >= vocalTop() && y < vocalTop() + vocalH())
+      || (instrH() > 0 && y >= instrTop() && y < instrTop() + instrH())
+      || (filmH() > 0 && y >= filmTop() && y < filmTop() + filmH());
+    if ((inLyrics || inStem) && x >= GUTTER_W) {
+      scrubRef.current = { kind: 'scrub', x0: x };
+      seek(secAtX(x));
       return;
     }
 
     // section-marker lane — edges resize, body drags, click seeks
-    if (markerH() && y < rollTop() && x >= GUTTER_W) {
+    if (markerH() && y >= markerTop() && y < markerTop() + markerH() && x >= GUTTER_W) {
       const m = markers.find(mk => beat >= mk.startBeat - 0.5 && beat <= mk.endBeat + 0.5);
       if (m) {
         const xa = xOf(beatToSec(m.startBeat, bpm, gapMs));
@@ -2040,7 +2240,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     }
 
     // piano gutter — click/drag the keys to audition the row
-    if (x < GUTTER_W && y >= rollTop()) {
+    if (x < GUTTER_W && y >= rollTop() && y < vocalTop()) {
       const p = Math.round(pitch);
       gutterRef.current = p;
       setAudPitch(p);
@@ -2297,7 +2497,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     }
 
     // no gesture active — track the cursor for the snap ghost
-    const inRoll = x >= GUTTER_W && y >= rollTop();
+    const inRoll = x >= GUTTER_W && y >= rollTop() && y < vocalTop();
     const next = inRoll ? { beat, pitch } : null;
     const prevH = hoverRef.current;
     if ((next == null) !== (prevH == null) || (next && prevH && (next.beat !== prevH.beat || next.pitch !== prevH.pitch))) {
@@ -2426,6 +2626,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       { label: 'Duplicate selected notes', hint: 'Ctrl+D', icon: 'bi-front', run: go(doDuplicate), disabled: !sel.size },
       { label: 'Repeat last bar at playhead', icon: 'bi-arrow-repeat', run: go(doRepeatBar), disabled: !flat.length },
       { label: 'Add section marker at playhead', icon: 'bi-bookmark-plus', run: go(addMarker) },
+      { label: 'Suggest sections from lyrics', icon: 'bi-magic', run: go(suggestMarkers), disabled: !phrases.length },
       { label: 'Fit pitch to vocal (selected)', icon: 'bi-soundwave', run: go(() => void fitPitchSel()), disabled: !selRefs.length || (!audioSrc && !videoSrc) },
       { label: 'Version history', icon: 'bi-clock-history', run: go(() => setVersionsOpen(true)), disabled: !project },
       { label: 'Save chart version', icon: 'bi-bookmark-plus', run: go(() => setVersionsOpen(true)), disabled: !project || !flat.length },
@@ -2486,7 +2687,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     playing, audioSrc, videoSrc, togglePlay, playFromSel, loopS, playT, micOn, reviewIdx,
     reviewQueue.length, reviewStep, runLyricCheck, doQuantize, keyInfo, nudgeSel, shiftSel,
     cfg.bin, cfg.insp, cfg.keys, cfg.follow, cfg.view, cfg.fold, cfg.scale, selRefs, phrases, dur, publish, onClose,
-    flat.length, doCopy, doPaste, doDuplicate, doRepeatBar, addMarker]);
+    flat.length, doCopy, doPaste, doDuplicate, doRepeatBar, addMarker, suggestMarkers]);
 
   const toolByKey = useMemo(() => {
     const rev: Record<string, StudioTool> = {};
@@ -2740,6 +2941,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Duplicate', icon: 'bi-front', hint: '⌘D', disabled: !sel.size, onClick: doDuplicate },
           { label: 'Repeat last bar', icon: 'bi-arrow-repeat', disabled: !flat.length, onClick: doRepeatBar },
           { label: 'Add section marker', icon: 'bi-bookmark-plus', onClick: addMarker },
+          { label: 'Suggest sections from lyrics', icon: 'bi-magic', disabled: !phrases.length, onClick: suggestMarkers },
           { sep: true },
           { label: 'Nudge −10ms', hint: '⇧←', disabled: !sel.size, onClick: () => nudgeSel(-10) },
           { label: 'Nudge +10ms', hint: '⇧→', disabled: !sel.size, onClick: () => nudgeSel(10) },
@@ -2808,7 +3010,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { label: 'Scale shading', icon: 'bi-music-note-list', checked: cfg.scale, onClick: () => setCfgP({ scale: !cfg.scale }) },
           { label: 'Follow playhead', icon: 'bi-arrow-right-square', checked: cfg.follow, onClick: () => setCfgP({ follow: !cfg.follow }) },
           { label: 'Compact density', icon: 'bi-arrows-angle-contract', checked: cfg.density === 'compact', onClick: () => setCfgP({ density: cfg.density === 'compact' ? 'comfortable' : 'compact' }) },
-          { label: 'Waveform lane', icon: 'bi-soundwave', checked: !cfg.lanes?.wave, onClick: () => setCfgP({ lanes: { ...cfg.lanes, wave: !cfg.lanes?.wave } }) },
+          { label: 'Lyrics lane', icon: 'bi-chat-left-text', checked: !cfg.lanes?.lyrics, onClick: () => setCfgP({ lanes: { ...cfg.lanes, lyrics: !cfg.lanes?.lyrics } }) },
+          { label: 'Vocal stem lane', icon: 'bi-mic', checked: !cfg.lanes?.vocal, onClick: () => setCfgP({ lanes: { ...cfg.lanes, vocal: !cfg.lanes?.vocal } }) },
+          { label: 'Instrumental lane', icon: 'bi-music-note', checked: !cfg.lanes?.instr, onClick: () => setCfgP({ lanes: { ...cfg.lanes, instr: !cfg.lanes?.instr } }) },
           { label: 'Marker lane', icon: 'bi-bookmark', checked: !cfg.lanes?.markers, onClick: () => setCfgP({ lanes: { ...cfg.lanes, markers: !cfg.lanes?.markers } }) },
           { label: 'Phone review layout', icon: 'bi-phone', checked: cfg.mobileReview === true, onClick: () => setCfgP({ mobileReview: !cfg.mobileReview }) },
           { sep: true },
@@ -3302,7 +3506,99 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               onPublish={() => void publish()}
             />
           ) : cfg.view === 'roll' ? (
-            <div className="studio-main" ref={wrapRef}>
+            <div className="studio-main">
+              <div className="studio-rail" style={{ width: RAIL_W }} aria-label="Track headers">
+                <div className="studio-rail-row dim" style={{ height: RULER_H }}>
+                  <span className="studio-rail-name"><i className="bi bi-stopwatch" /> Timeline</span>
+                </div>
+                <div className={`studio-rail-row${cfg.lanes?.lyrics ? ' off' : ''}`}
+                  style={{ height: lyricH() }}>
+                  <span className="studio-rail-name"><i className="bi bi-chat-left-text" /> Lyrics</span>
+                  <span className="studio-rail-btns">
+                    <button type="button" className="studio-rail-btn" title={cfg.lanes?.lyrics ? 'Show lyrics lane' : 'Hide lyrics lane'}
+                      onClick={() => setCfgP({ lanes: { ...cfg.lanes, lyrics: !cfg.lanes?.lyrics } })}>
+                      <i className={`bi ${cfg.lanes?.lyrics ? 'bi-eye' : 'bi-eye-slash'}`} />
+                    </button>
+                  </span>
+                  {!cfg.lanes?.lyrics && (
+                    <div className="studio-rail-size" title="Drag to resize"
+                      onPointerDown={railResize('lyricH', lyricH())} />
+                  )}
+                </div>
+                <div className={`studio-rail-row grow${cfg.lanes?.lock ? ' locked' : ''}`}>
+                  <span className="studio-rail-name"><i className="bi bi-music-note-list" /> Pitch</span>
+                  <button type="button" className={`studio-rail-btn${cfg.lanes?.lock ? ' on' : ''}`}
+                    title={cfg.lanes?.lock ? 'Unlock pitch lane (edits blocked)' : 'Lock pitch lane against edits'}
+                    onClick={() => setCfgP({ lanes: { ...cfg.lanes, lock: !cfg.lanes?.lock } })}>
+                    <i className={`bi ${cfg.lanes?.lock ? 'bi-lock-fill' : 'bi-unlock'}`} />
+                  </button>
+                </div>
+                <div className={`studio-rail-row${cfg.lanes?.vocal ? ' off' : ''}`}
+                  style={{ height: vocalH() }}>
+                  <span className="studio-rail-name" title="Vocal stem"><i className="bi bi-mic" /> Vocal stem</span>
+                  <span className="studio-rail-btns">
+                    <button type="button" className={`studio-rail-btn lt${layer === 'instrumental' ? ' on' : ''}`}
+                      title={layer === 'instrumental' ? 'Unmute vocals' : 'Mute vocals'}
+                      onClick={() => setCfgP({ layer: layer === 'instrumental' ? 'mix' : 'instrumental' })}>M</button>
+                    <button type="button" className={`studio-rail-btn lt${layer === 'vocals' ? ' on' : ''}`}
+                      title={layer === 'vocals' ? 'Back to full mix' : 'Solo vocals'}
+                      onClick={() => setCfgP({ layer: layer === 'vocals' ? 'mix' : 'vocals' })}>S</button>
+                    <button type="button" className="studio-rail-btn" title={cfg.lanes?.vocal ? 'Show vocal stem lane' : 'Hide vocal stem lane'}
+                      onClick={() => setCfgP({ lanes: { ...cfg.lanes, vocal: !cfg.lanes?.vocal } })}>
+                      <i className={`bi ${cfg.lanes?.vocal ? 'bi-eye' : 'bi-eye-slash'}`} />
+                    </button>
+                  </span>
+                  {!cfg.lanes?.vocal && (
+                    <div className="studio-rail-size" title="Drag to resize"
+                      onPointerDown={railResize('vocalH', vocalH())} />
+                  )}
+                </div>
+                <div className={`studio-rail-row${cfg.lanes?.instr ? ' off' : ''}`}
+                  style={{ height: instrH() }}>
+                  <span className="studio-rail-name" title="Instrumental"><i className="bi bi-music-note" /> Instrumental</span>
+                  <span className="studio-rail-btns">
+                    <button type="button" className={`studio-rail-btn lt${layer === 'vocals' ? ' on' : ''}`}
+                      title={layer === 'vocals' ? 'Unmute instrumental' : 'Mute instrumental'}
+                      onClick={() => setCfgP({ layer: layer === 'vocals' ? 'mix' : 'vocals' })}>M</button>
+                    <button type="button" className={`studio-rail-btn lt${layer === 'instrumental' ? ' on' : ''}`}
+                      title={layer === 'instrumental' ? 'Back to full mix' : 'Solo instrumental'}
+                      onClick={() => setCfgP({ layer: layer === 'instrumental' ? 'mix' : 'instrumental' })}>S</button>
+                    <button type="button" className="studio-rail-btn" title={cfg.lanes?.instr ? 'Show instrumental lane' : 'Hide instrumental lane'}
+                      onClick={() => setCfgP({ lanes: { ...cfg.lanes, instr: !cfg.lanes?.instr } })}>
+                      <i className={`bi ${cfg.lanes?.instr ? 'bi-eye' : 'bi-eye-slash'}`} />
+                    </button>
+                  </span>
+                  {!cfg.lanes?.instr && (
+                    <div className="studio-rail-size" title="Drag to resize"
+                      onPointerDown={railResize('instrH', instrH())} />
+                  )}
+                </div>
+                {filmOn && (
+                  <div className={`studio-rail-row${cfg.lanes?.video ? ' off' : ''}`}
+                    style={{ height: filmH() }}>
+                    <span className="studio-rail-name" title="Video filmstrip"><i className="bi bi-film" /> Video</span>
+                    <span className="studio-rail-btns">
+                      <button type="button" className="studio-rail-btn" title={cfg.lanes?.video ? 'Show filmstrip lane' : 'Hide filmstrip lane'}
+                        onClick={() => setCfgP({ lanes: { ...cfg.lanes, video: !cfg.lanes?.video } })}>
+                        <i className={`bi ${cfg.lanes?.video ? 'bi-eye' : 'bi-eye-slash'}`} />
+                      </button>
+                    </span>
+                    {!cfg.lanes?.video && (
+                      <div className="studio-rail-size" title="Drag to resize"
+                        onPointerDown={railResize('filmH', filmH())} />
+                    )}
+                  </div>
+                )}
+                <div className={`studio-rail-row${cfg.lanes?.markers || !markers.length ? ' off' : ''}`}
+                  style={{ height: markerH() }}>
+                  <span className="studio-rail-name"><i className="bi bi-bookmark" /> Markers{markers.length ? ` ${markers.length}` : ''}</span>
+                  <button type="button" className="studio-rail-btn" title={cfg.lanes?.markers ? 'Show marker lane' : 'Hide marker lane'}
+                    onClick={() => setCfgP({ lanes: { ...cfg.lanes, markers: !cfg.lanes?.markers } })}>
+                    <i className={`bi ${cfg.lanes?.markers ? 'bi-eye' : 'bi-eye-slash'}`} />
+                  </button>
+                </div>
+              </div>
+              <div className="studio-canvas-wrap" ref={wrapRef}>
               <canvas
                 ref={canvasRef}
                 style={{ cursor: TOOL_CURSOR[tool] }}
@@ -3316,70 +3612,6 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 onContextMenu={onContextMenu}
               />
               <canvas ref={overlayRef} className="studio-overlay" />
-              <div className="studio-rail" aria-label="Track headers">
-                <div className={`studio-rail-row col${cfg.lanes?.wave ? ' off' : ''}`}
-                  style={{ height: cfg.lanes?.wave ? 18 : wavH() }}>
-                  <div className="studio-rail-head">
-                    <span className="studio-rail-name"><i className="bi bi-soundwave" /> Wave</span>
-                    <span className="studio-rail-btns">
-                      <button type="button" className={`studio-rail-btn${cfg.lanes?.waveMute ? ' on' : ''}`}
-                        title={cfg.lanes?.waveMute ? 'Unmute monitor' : 'Mute monitor'}
-                        onClick={() => setCfgP({ lanes: { ...cfg.lanes, waveMute: !cfg.lanes?.waveMute } })}>
-                        <i className={`bi ${cfg.lanes?.waveMute ? 'bi-volume-mute-fill' : 'bi-volume-up'}`} />
-                      </button>
-                      <button type="button" className="studio-rail-btn" title={cfg.lanes?.wave ? 'Show waveform lane' : 'Hide waveform lane'}
-                        onClick={() => setCfgP({ lanes: { ...cfg.lanes, wave: !cfg.lanes?.wave } })}>
-                        <i className={`bi ${cfg.lanes?.wave ? 'bi-eye' : 'bi-eye-slash'}`} />
-                      </button>
-                    </span>
-                  </div>
-                  {!cfg.lanes?.wave && wavH() >= 60 && (
-                    <div className="studio-rail-sub">
-                      <div className="studio-rail-line">
-                        <span className="studio-rail-name sm" title="Vocal"><i className="bi bi-mic" /></span>
-                        <span className="studio-rail-btns">
-                          <button type="button" className={`studio-rail-btn lt${layer === 'instrumental' ? ' on' : ''}`}
-                            title={layer === 'instrumental' ? 'Unmute vocals (mid/side cut)' : 'Mute vocals (mid/side cut)'}
-                            onClick={() => setCfgP({ layer: layer === 'instrumental' ? 'mix' : 'instrumental' })}>M</button>
-                          <button type="button" className={`studio-rail-btn lt${layer === 'vocals' ? ' on' : ''}`}
-                            title={layer === 'vocals' ? 'Back to full mix' : 'Solo vocals (mid/side cut)'}
-                            onClick={() => setCfgP({ layer: layer === 'vocals' ? 'mix' : 'vocals' })}>S</button>
-                        </span>
-                      </div>
-                      <div className="studio-rail-line">
-                        <span className="studio-rail-name sm" title="Instrumental"><i className="bi bi-music-note" /></span>
-                        <span className="studio-rail-btns">
-                          <button type="button" className={`studio-rail-btn lt${layer === 'vocals' ? ' on' : ''}`}
-                            title={layer === 'vocals' ? 'Unmute instrumental (mid/side cut)' : 'Mute instrumental (mid/side cut)'}
-                            onClick={() => setCfgP({ layer: layer === 'vocals' ? 'mix' : 'vocals' })}>M</button>
-                          <button type="button" className={`studio-rail-btn lt${layer === 'instrumental' ? ' on' : ''}`}
-                            title={layer === 'instrumental' ? 'Back to full mix' : 'Solo instrumental (mid/side cut)'}
-                            onClick={() => setCfgP({ layer: layer === 'instrumental' ? 'mix' : 'instrumental' })}>S</button>
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-                <div className="studio-rail-row dim" style={{ height: RULER_H }}>
-                  <span className="studio-rail-name"><i className="bi bi-stopwatch" /> Timeline</span>
-                </div>
-                <div className={`studio-rail-row${cfg.lanes?.markers ? ' off' : ''}`}
-                  style={{ height: cfg.lanes?.markers ? 18 : Math.max(18, markerH()) }}>
-                  <span className="studio-rail-name"><i className="bi bi-bookmark" /> Markers{markers.length ? ` ${markers.length}` : ''}</span>
-                  <button type="button" className="studio-rail-btn" title={cfg.lanes?.markers ? 'Show marker lane' : 'Hide marker lane'}
-                    onClick={() => setCfgP({ lanes: { ...cfg.lanes, markers: !cfg.lanes?.markers } })}>
-                    <i className={`bi ${cfg.lanes?.markers ? 'bi-eye' : 'bi-eye-slash'}`} />
-                  </button>
-                </div>
-                <div className={`studio-rail-row grow${cfg.lanes?.lock ? ' locked' : ''}`}>
-                  <span className="studio-rail-name"><i className="bi bi-music-note-list" /> Notes</span>
-                  <button type="button" className={`studio-rail-btn${cfg.lanes?.lock ? ' on' : ''}`}
-                    title={cfg.lanes?.lock ? 'Unlock notes lane (edits blocked)' : 'Lock notes lane against edits'}
-                    onClick={() => setCfgP({ lanes: { ...cfg.lanes, lock: !cfg.lanes?.lock } })}>
-                    <i className={`bi ${cfg.lanes?.lock ? 'bi-lock-fill' : 'bi-unlock'}`} />
-                  </button>
-                </div>
-              </div>
               {lyricEdit && (() => {
                 const r = idIndex.get(lyricEdit);
                 const fn = r ? flat.find(f => f.id === lyricEdit) : null;
@@ -3411,6 +3643,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 onScroll={setScrollS}
                 mini={miniNotes} playT={playT}
               />
+              </div>
             </div>
           ) : (
             <LyricsView
