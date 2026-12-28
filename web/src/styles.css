@@ -12161,3 +12161,6 @@ html.obs-mode, html.obs-mode body, html.obs-mode #root {
   .challenge-banner .stage-live-info { flex-wrap: wrap; row-gap: 6px; }
   .challenge-banner .stage-live-actions { justify-content: flex-end; }
 }
+
+/* Studio marker sections → practice loops */
+.stage-loop-chip { font-size: 11px; padding: 4px 9px; }
