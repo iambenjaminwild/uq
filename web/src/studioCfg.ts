@@ -44,6 +44,8 @@ export interface StudioCfg {
   scale: boolean;
   /** scale lock: pitch edits snap into the detected key signature */
   scaleLock?: boolean;
+  /** note length for new notes in ULT units — 0/undefined follows Snap */
+  noteLen?: number;
   /** comfortable (default) or compact chrome scale */
   density: 'comfortable' | 'compact';
   /** preview monitor detached into a floating card */
@@ -108,6 +110,7 @@ export function loadStudioCfg(): StudioCfg {
       fold: raw.fold !== false,
       scale: raw.scale === true,
       scaleLock: raw.scaleLock === true,
+      noteLen: Number.isFinite(raw.noteLen) ? Math.max(0, Math.min(64, Number(raw.noteLen))) : undefined,
       density: raw.density === 'compact' ? 'compact' : 'comfortable',
       previewFloat: raw.previewFloat === true,
       eq: raw.eq && typeof raw.eq === 'object'
