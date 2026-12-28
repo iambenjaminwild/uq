@@ -504,11 +504,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   /** Markers → cuts: split whichever video clip spans each section boundary,
    *  so clips line up with the chart's named sections before a render. */
   const doSplitAtMarkers = () => {
+    // `markers` state is fresher than tl.markers (mirrored on save) — cut
+    // against the live list so just-added markers count.
     setTimeline(tl => {
       const videoTrack = trackOf(tl, 'video');
       if (!videoTrack) return tl;
       const cuts = new Set<number>();
-      for (const m of tl.markers) {
+      for (const m of markers) {
         cuts.add(beatToSec(m.startBeat, bpm, gapMs));
         cuts.add(beatToSec(m.endBeat, bpm, gapMs));
       }
@@ -3786,7 +3788,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                   <StagePreview phrases={phrases} bpm={bpm} gapMs={gapMs} playT={playT}
                     dur={dur} micOn={micOn} micNow={micNow} micAcc={micAcc}
                     song={song} playing={playing} onTogglePlay={togglePlay}
-                    videoSrc={videoSrc} videoGapS={vclipGap()}
+                    videoSrc={videoSrc} videoGapS={videoClip(timeline) ? vclipGap() : (chart?.videoGapS ?? 0)}
                     onSkip={() => {
                       const nxt = phrases.find(p => p.notes.length && beatToSec(p.notes[0].start, bpm, gapMs) > playT + 0.4);
                       if (nxt) seek(beatToSec(nxt.notes[0].start, bpm, gapMs));
@@ -3820,7 +3822,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                   <StagePreview phrases={phrases} bpm={bpm} gapMs={gapMs} playT={playT}
                     dur={dur} micOn={micOn} micNow={micNow} micAcc={micAcc}
                     song={song} playing={playing} onTogglePlay={togglePlay}
-                    videoSrc={videoSrc} videoGapS={vclipGap()}
+                    videoSrc={videoSrc} videoGapS={videoClip(timeline) ? vclipGap() : (chart?.videoGapS ?? 0)}
                     onSkip={() => {
                       const nxt = phrases.find(p => p.notes.length && beatToSec(p.notes[0].start, bpm, gapMs) > playT + 0.4);
                       if (nxt) seek(beatToSec(nxt.notes[0].start, bpm, gapMs));
@@ -3902,11 +3904,12 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               onBus={patchBus}
               sections={secLufs}
               secBusy={secBusy}
-              onMeasureSections={() => void measureSections()}
+              onMeasureSections={project ? () => void measureSections() : undefined}
             />
           ) : activePage === 'video' ? (
             <StudioVideoTimeline
               timeline={timeline}
+              markers={markers}
               bpm={bpm} gapMs={gapMs} dur={dur}
               playT={playT} loopS={loopS}
               pxSec={pxSec} scrollS={scrollS}
