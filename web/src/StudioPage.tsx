@@ -3207,7 +3207,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           <button type="button" className="icon-btn" onClick={() => seek(Math.max(0, playT - 5))} disabled={!audioSrc && !videoSrc} title="Rewind 5s" aria-label="Rewind 5 seconds">
             <i className="bi bi-rewind" />
           </button>
-          <button type="button" className="icon-btn" onClick={togglePlay} disabled={!audioSrc && !videoSrc} aria-label="Play/pause">
+          <button type="button" className="icon-btn" onClick={togglePlay} disabled={!audioSrc && !videoSrc} title="Play/pause (Space)" aria-label="Play/pause">
             <i className={`bi ${playing ? 'bi-pause-fill' : 'bi-play-fill'}`} />
           </button>
           <button type="button" className="icon-btn" onClick={stopPlay} disabled={!audioSrc && !videoSrc} title="Stop — back to start" aria-label="Stop">
