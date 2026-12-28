@@ -3014,6 +3014,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           { sep: true },
           { label: 'Media bin', icon: 'bi-collection', checked: cfg.bin, onClick: () => setCfgP({ bin: !cfg.bin }) },
           { label: 'Preview monitor', icon: 'bi-display', checked: cfg.preview !== 'off', onClick: () => setCfgP({ preview: cfg.preview === 'off' ? 'stage' : 'off' }) },
+          { label: 'Lyric monitor strip', icon: 'bi-chat-square-quote', checked: cfg.lyrMon === true, onClick: () => setCfgP({ lyrMon: !cfg.lyrMon }) },
           { label: 'Virtual keyboard', icon: 'bi-music-note', checked: cfg.keys, onClick: () => setCfgP({ keys: !cfg.keys }) },
           { label: 'MIDI input', icon: 'bi-usb-symbol', checked: !!cfg.midi, onClick: () => setCfgP({ midi: !cfg.midi }) },
           { label: 'Vertical tool rail', icon: 'bi-layout-sidebar', checked: cfg.toolrail, onClick: () => setCfgP({ toolrail: !cfg.toolrail }) },
@@ -3666,6 +3667,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 onScroll={setScrollS}
                 mini={miniNotes} playT={playT}
               />
+              {cfg.lyrMon && (
+                <div className="studio-lyrmon" role="status" aria-label="Lyric monitor">
+                  <LyricsMonitor phrases={phrases} bpm={bpm} gapMs={gapMs} playT={playT} compact />
+                  <button type="button" className="icon-btn lyrmon-close" title="Hide lyric monitor"
+                    aria-label="Hide lyric monitor" onClick={() => setCfgP({ lyrMon: false })}>
+                    <i className="bi bi-x" />
+                  </button>
+                </div>
+              )}
               </div>
             </div>
           ) : (
@@ -5262,8 +5272,8 @@ function KeysDock({ keysMode, stepOctave, selPitches, folded, onKey, onSetMode, 
 
 /** Clean karaoke lyric view for the monitor — current line big, next line
  *  dimmed underneath, no singing-HUD chrome. */
-function LyricsMonitor({ phrases, bpm, gapMs, playT }: {
-  phrases: ChartPhrase[]; bpm: number; gapMs: number; playT: number;
+function LyricsMonitor({ phrases, bpm, gapMs, playT, compact }: {
+  phrases: ChartPhrase[]; bpm: number; gapMs: number; playT: number; compact?: boolean;
 }) {
   const lines = phrases
     .map((p, i) => ({
@@ -5285,7 +5295,7 @@ function LyricsMonitor({ phrases, bpm, gapMs, playT }: {
   const cur = curIdx >= 0 ? lines[curIdx] : null;
   const next = nextIdx >= 0 && nextIdx < lines.length ? lines[nextIdx] : null;
   return (
-    <div className="lyr-mon">
+    <div className={`lyr-mon${compact ? ' compact' : ''}`}>
       {cur ? (
         <div className="lyr-cur" key={cur.i}>
           {cur.words.map((w, wi) => {

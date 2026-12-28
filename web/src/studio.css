@@ -1304,6 +1304,23 @@ div.studio-folder { padding: 0; }
 .studio-root.light .kb:active, .studio-root.light .kb.on { background: linear-gradient(#6f8fe8, #4060b8); }
 .studio-root.light .keys-bar .ts-chip.rec.on { color: #c22840; border-color: #e28a9a; background: rgba(220,60,80,.10); }
 
+/* compact lyric monitor — karaoke strip overlaid on the roll (~22% height) */
+.studio-lyrmon {
+  position: absolute; left: 61px; right: 8px; bottom: 20px;
+  height: 22%; min-height: 64px; max-height: 160px;
+  background: rgba(12, 14, 19, 0.78);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--st-border);
+  border-radius: 8px;
+  z-index: 5;
+  display: flex; align-items: stretch; overflow: hidden;
+}
+.studio-lyrmon .lyr-mon { flex: 1; padding: 6px 34px 6px 14px; gap: 4px; }
+.studio-lyrmon .lyr-cur { font-size: clamp(13px, 1.5vw, 20px); }
+.studio-lyrmon .lyr-next { font-size: clamp(10px, 1.2vw, 14px); }
+.studio-lyrmon .lyrmon-close { position: absolute; top: 4px; right: 4px; z-index: 1; }
+.studio-root.light .studio-lyrmon { background: rgba(233, 237, 244, 0.86); }
+
 /* ---- lyrics monitor (clean karaoke view) ---- */
 .lyr-mon {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
