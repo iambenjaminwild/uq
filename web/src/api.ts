@@ -790,6 +790,7 @@ export const api = {
     duetP2?: string;
     phrases?: ChartPhrase[];
     rawTxt?: string;
+    videoGapS?: number;
   }) => req<{ ok: boolean; song: Song }>('PUT', `/api/library/${encodeURIComponent(id)}/chart`, body),
   analyzeSongLyrics: (id: string, body: { text: string; bpm?: number; gapMs?: number; duet?: boolean }) =>
     req<GeneratedChart>('POST', `/api/library/${encodeURIComponent(id)}/analyze-lyrics`, body),
@@ -1241,6 +1242,24 @@ export const api = {
         window.dispatchEvent(new CustomEvent('uq-need-pin'));
       }
       throw new Error((data as { error?: string; message?: string }).message || (data as { error?: string }).error || `Upload failed (${res.status})`);
+    }
+    return data as { ok: boolean; file: string; song: Song | null };
+  },
+
+  videoPoster: async (songId: string, jpeg: Blob): Promise<{ ok: boolean; file: string; song: Song | null }> => {
+    const headers: Record<string, string> = { 'content-type': 'application/octet-stream' };
+    const pin = localStorage.getItem('uq-host-pin');
+    if (pin) headers['x-uq-pin'] = pin;
+    const res = await fetch(
+      `/api/library/${encodeURIComponent(songId)}/video/poster`,
+      { method: 'POST', headers, body: jpeg },
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 403 && (data as { error?: string }).error === 'host-pin') {
+        window.dispatchEvent(new CustomEvent('uq-need-pin'));
+      }
+      throw new Error((data as { error?: string; message?: string }).message || (data as { error?: string }).error || `Poster save failed (${res.status})`);
     }
     return data as { ok: boolean; file: string; song: Song | null };
   },

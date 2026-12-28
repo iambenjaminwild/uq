@@ -1293,6 +1293,8 @@ export function mergeEditableUlt(
     duetP1?: string;
     duetP2?: string;
     phrases: ChartPhrase[];
+    /** Studio timeline → #VIDEOGAP on publish (primary video clip's gap). */
+    videoGapS?: number;
   },
 ): string {
   const existingHeaders: [string, string][] = [];
@@ -1318,6 +1320,9 @@ export function mergeEditableUlt(
     ['DUETSINGERP1', opts.duet ? (opts.duetP1?.trim() || 'P1') : null],
     ['DUETSINGERP2', opts.duet ? (opts.duetP2?.trim() || 'P2') : null],
   ]);
+  if (opts.videoGapS !== undefined && Number.isFinite(opts.videoGapS)) {
+    overrides.set('VIDEOGAP', String(Math.round(opts.videoGapS * 1000) / 1000));
+  }
 
   const mapFields: [keyof typeof opts.meta, string][] = [
     ['artist', 'ARTIST'], ['title', 'TITLE'], ['album', 'ALBUM'], ['year', 'YEAR'],

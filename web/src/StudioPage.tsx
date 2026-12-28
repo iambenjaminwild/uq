@@ -22,8 +22,9 @@ import { ensureTrackMix, trackMixOf } from './stageTrackMix';
 import { playNote } from './stageSfx';
 import { idbGet, idbPut, idbDel } from './studioDb';
 import { useStudioShared, type Snapshot } from './studioShared';
-import { defaultTimeline, layerFromTracks, trackLaneHeights, trackOf, updateTrack, busFor, stripFor, updateBus, updateStrip, mixForLayer, audibleTrackType, type StudioTrack, type StudioTrackType } from './studioTimeline';
+import { defaultTimeline, layerFromTracks, trackLaneHeights, trackOf, updateTrack, busFor, stripFor, updateBus, updateStrip, mixForLayer, audibleTrackType, updateClip, splitClip, deleteClip, addClip, clipVideoGapSec, clipMediaSec, videoClip, type StudioClip, type StudioTrack, type StudioTrackType } from './studioTimeline';
 import { MiniMixer, StudioMixPage } from './StudioMix';
+import { StudioVideoTimeline } from './StudioVideoTimeline';
 import './studio.css';
 
 const RAIL_W = 168;
@@ -265,6 +266,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [keysOpen, setKeysOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [miniMixOpen, setMiniMixOpen] = useState<false | { top: number; right: number }>(false);
+  const [selClip, setSelClip] = useState<string | null>(null);
+  const [stageOverlay, setStageOverlay] = useState(false);
+  const [safeArea, setSafeArea] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [humOpen, setHumOpen] = useState(false);
   const [reviewIdx, setReviewIdx] = useState<number | null>(null);
@@ -491,6 +495,19 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     setTimeline(tl => updateStrip(tl, trackId, patch));
   const patchBus = (id: 'singer' | 'preview' | 'master', patch: Parameters<typeof updateBus>[2]) =>
     setTimeline(tl => updateBus(tl, id, patch));
+  const patchClip = (id: string, patch: Partial<StudioClip>) =>
+    setTimeline(tl => updateClip(tl, id, patch));
+  const doSplitClip = (id: string, atSec: number) =>
+    setTimeline(tl => splitClip(tl, id, atSec));
+  const doDeleteClip = (id: string) =>
+    setTimeline(tl => deleteClip(tl, id));
+  /** Primary video clip's #VIDEOGAP — what Stage adds to song time to get
+   *  video media time. Used everywhere the <video> element meets playT. */
+  const vclipGap = () => {
+    const c = videoClip(timeline);
+    return c ? clipVideoGapSec(c) : 0;
+  };
+  const vgapRef = useRef(0); vgapRef.current = vclipGap();
   const audioSrc = dropMedia?.kind === 'audio' ? dropMedia.url
     : (song?.hasAudio && effSongId
       ? (keyShift !== 0 || layer !== 'mix'
@@ -519,10 +536,18 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     filmThumbsRef.current.clear(); filmPendRef.current.clear(); filmQueueRef.current = [];
     if (!videoSrc) { filmVidRef.current = null; return; }
     const v = document.createElement('video');
-    v.muted = true; v.preload = 'auto'; v.src = videoSrc;
+    v.muted = true; v.preload = 'auto';
+    // Filmstrip decode rides the low-res proxy when the video is a library
+    // song file — scrubbing a 1080p+ source is otherwise heavy. Dropped
+    // media (blob:) has no server proxy and decodes direct.
+    const proxy = !dropMedia && effSongId && song?.hasVideo
+      ? `/media/video/${encodeURIComponent(effSongId)}/proxy`
+      : null;
+    v.src = proxy ?? videoSrc;
+    if (proxy) v.addEventListener('error', () => { if (v.src !== videoSrc) v.src = videoSrc; }, { once: true });
     filmVidRef.current = v;
     return () => { v.removeAttribute('src'); v.load(); filmVidRef.current = null; };
-  }, [videoSrc]);
+  }, [videoSrc]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- audio transport -------------------------------------------------
   const mediaEl = useCallback((): HTMLMediaElement | null => {
@@ -637,13 +662,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     if (!audioDrives) return;
     if (playing && v.paused) void v.play().catch(() => {});
     if (!playing && !v.paused) v.pause();
-    if (Math.abs(v.currentTime - playT) > 0.4) v.currentTime = playT;
+    const wantV = Math.max(0, playT + vgapRef.current);
+    if (Math.abs(v.currentTime - wantV) > 0.4) v.currentTime = wantV;
   }, [playT, playing, cfg.audioSource, audioSrc, videoSrc, keyShift]);
 
   const seek = (sec: number) => {
     const t = Math.max(0, sec);
     const el = activeElRef.current();
-    if (el) el.currentTime = t;
+    // The <video> element's clock is MEDIA time; playT is song time.
+    if (el) el.currentTime = el === videoRef.current ? Math.max(0, t + vgapRef.current) : t;
     setPlayT(t);
   };
   const togglePlay = useCallback(() => {
@@ -658,7 +685,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     });
   }, [activeEl, audioSrc, videoSrc]);
   const stopPlay = useCallback(() => {
-    for (const el of [audioRef.current, videoRef.current]) if (el) { el.pause(); el.currentTime = 0; }
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current.currentTime = 0; }
+    if (videoRef.current) { videoRef.current.pause(); videoRef.current.currentTime = Math.max(0, vgapRef.current); }
     setPlaying(false);
     setPlayT(0);
   }, []);
@@ -667,6 +695,101 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const a = activeEl();
     if (a?.paused) void a.play().catch(() => {});
   }, [activeEl]); // seek is stable (refs only)
+
+  // J/K/L shuttle (video page). J steps the clock backwards on an interval —
+  // browsers can't play media in reverse; L raises playbackRate 1→2→4; K stops.
+  const shuttleSt = useRef<{ rate: number; iv: number | null }>({ rate: 0, iv: null });
+  const shuttleRef = useRef<(dir: -1 | 0 | 1) => void>(() => {});
+  shuttleRef.current = (dir: -1 | 0 | 1) => {
+    const sh = shuttleSt.current;
+    const el = activeElRef.current();
+    if (sh.iv) { window.clearInterval(sh.iv); sh.iv = null; }
+    if (dir === 0 || !el) {
+      sh.rate = 0;
+      if (el) { el.playbackRate = 1; el.pause(); }
+      return;
+    }
+    const sameDir = Math.sign(sh.rate) === dir && sh.rate !== 0;
+    sh.rate = sameDir ? Math.min(4, Math.abs(sh.rate) * 2) * dir : dir;
+    if (sh.rate >= 1) {
+      el.playbackRate = sh.rate;
+      if (el.paused) void el.play().catch(() => {});
+    } else {
+      el.pause(); el.playbackRate = 1;
+      sh.iv = window.setInterval(() => {
+        const t = Math.max(0, playTRef.current + sh.rate * 0.05);
+        el.currentTime = el === videoRef.current ? Math.max(0, t + vgapRef.current) : t;
+        setPlayT(t);
+      }, 50);
+    }
+  };
+
+  /** Poster frame — grab the current video frame and save it as the song's
+   *  cover art (server writes cover.jpg + updates the #COVER tag). */
+  const [posterBusy, setPosterBusy] = useState(false);
+  const capturePoster = async () => {
+    const v = videoRef.current;
+    if (!v || !effSongId || posterBusy) return;
+    if (!v.videoWidth) { setNotice('No video frame yet — start playback first.'); return; }
+    setPosterBusy(true);
+    try {
+      const c = document.createElement('canvas');
+      c.width = v.videoWidth; c.height = v.videoHeight;
+      c.getContext('2d')?.drawImage(v, 0, 0);
+      const blob = await new Promise<Blob | null>(r => c.toBlob(r, 'image/jpeg', 0.9));
+      if (!blob) throw new Error('frame capture failed');
+      await api.videoPoster(effSongId, blob);
+      setNotice('Poster frame saved as the song cover.');
+    } catch (e) {
+      setNotice(`Poster capture failed — ${(e as Error).message}`);
+    } finally { setPosterBusy(false); }
+  };
+
+  /** Auto-sync — cross-correlate the video's audio envelope against the MP3
+   *  envelope and fold the best lag into the clip's gap. */
+  const [syncBusy, setSyncBusy] = useState(false);
+  const autoSyncVideo = async () => {
+    const c = videoClip(timeline);
+    if (!c || !videoSrc || !peaksRef.current || syncBusy) return;
+    setSyncBusy(true);
+    setNotice('Matching the video audio against the MP3…');
+    try {
+      const v = await decodePeaks(videoSrc, 4096);
+      const a = peaksRef.current;
+      const rate = v.mid.length / v.dur; // buckets per second — same bucketing as `a` if durations match
+      const aRate = a.mid.length / a.dur;
+      const r = Math.min(rate, aRate);
+      const nV = Math.min(v.mid.length, Math.floor(v.dur * r));
+      const nA = Math.min(a.mid.length, Math.floor(a.dur * r));
+      // subsample both envelopes to the common rate
+      const env = (arr: Float32Array, n: number, step: number) => {
+        const out = new Float32Array(n);
+        for (let i = 0; i < n; i++) out[i] = arr[Math.min(arr.length - 1, Math.floor(i * step))];
+        return out;
+      };
+      const ev = env(v.mid, nV, v.mid.length / nV);
+      const ea = env(a.mid, nA, a.mid.length / nA);
+      // xcorr over ±60 s — videoT = songT + gap → media leads by gap buckets
+      const maxLag = Math.min(Math.floor(60 * r), nV - 1, nA - 1);
+      let bestLag = 0, bestScore = -Infinity;
+      for (let lag = -maxLag; lag <= maxLag; lag++) {
+        let score = 0, cnt = 0;
+        const i0 = Math.max(0, lag), i1 = Math.min(nV, nA + lag);
+        for (let i = i0; i < i1; i++) { score += ev[i] * ea[i - lag]; cnt++; }
+        if (cnt > r * 5 && score / cnt > bestScore) { bestScore = score / cnt; bestLag = lag; }
+      }
+      const gap = bestLag / r;
+      // in - start + offset = gap while keeping the slip (offset): positive
+      // gap lands on `in` (video ahead), negative lands on `start` (delayed).
+      patchClip(c.id, {
+        in: Math.max(0, gap - c.offset),
+        start: Math.max(0, c.offset - gap),
+      });
+      setNotice(`Auto-sync — video offset set to ${gap >= 0 ? '+' : ''}${gap.toFixed(2)}s (#VIDEOGAP). Nudge the clip for fine tuning.`);
+    } catch {
+      setNotice('Auto-sync failed — could not decode the video audio track.');
+    } finally { setSyncBusy(false); }
+  };
 
   // When the DRIVING element ends, stop any muted follower too — otherwise a
   // longer video keeps rolling past the song end and drives the playhead.
@@ -686,7 +809,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const tick = () => {
       const a = activeEl();
       if (a) {
-        const t = a.currentTime;
+        // video clock = media time → convert back to song time
+        const t = Math.max(0, a.currentTime - (a === videoRef.current ? vgapRef.current : 0));
         setPlayT(t);
         // Censor masked '*' syllables — duck/beep only inside their windows
         {
@@ -1045,6 +1169,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         meta: chart.meta, bpm, gapMs,
         duet: chart.duet, duetP1: chart.duetP1, duetP2: chart.duetP2,
         phrases,
+        // The timeline's primary video clip is the #VIDEOGAP source — edits
+        // made on the Video page (drag/trim/slip) publish into the tag.
+        ...(videoClip(timeline) ? { videoGapS: vclipGap() } : {}),
       });
       localStorage.removeItem(draftKey(targetId));
       void idbDel(draftKey(targetId));
@@ -1679,11 +1806,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       ctx.fillRect(GUTTER_W, fy, w - GUTTER_W, fh);
       const slot = Math.max(0.5, Math.ceil((64 / pxSec) * 2) / 2); // ~64px-wide frames
       const s0 = Math.floor(secAtX(GUTTER_W) / slot) * slot;
+      const vclip = videoClip(timeline); // thumbs are keyed in MEDIA seconds
       for (let s = s0; ; s += slot) {
         const x = xOf(s);
         if (x > w || s > dur + slot) break;
         const tw = Math.max(8, xOf(s + slot) - x - 1);
-        const th = filmThumbsRef.current.get(s);
+        const msec = vclip ? clipMediaSec(vclip, s) : s;
+        const th = filmThumbsRef.current.get(msec);
         if (th) {
           const ar = tw / (fh - 4), sar = th.width / th.height;
           let sw = th.width, sh = th.height, sx0 = 0, sy0 = 0;
@@ -1693,7 +1822,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         } else {
           ctx.fillStyle = 'rgba(255,255,255,0.04)';
           ctx.fillRect(x, fy + 2, tw, fh - 4);
-          grabFilm(s);
+          grabFilm(msec);
         }
       }
       ctx.restore();
@@ -2786,9 +2915,48 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         if (e.key === 'x') { setStepOctave(o => Math.min(3, o + 1)); return; }
       }
       if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+      else if (activePage === 'video' && !mod) {
+        // Video page transport — NLE-style: frame step, J/K/L shuttle,
+        // I/O loop marks, S splits the selected (or V1) clip at the
+        // playhead, Delete removes the selected clip.
+        const FRAME = 1 / 30;
+        const dirKey = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+        if (dirKey) {
+          e.preventDefault();
+          seek(playT + dirKey * (e.shiftKey ? 1 : FRAME));
+        } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          // prev/next edit point — clip edges, phrase boundaries, markers
+          const pts = [
+            0, dur,
+            ...timeline.clips.flatMap(c => [c.start, c.start + (c.out - c.in)]),
+            ...phrases.filter(ph => ph.notes.length).map(ph => beatToSec(ph.notes[0].start, bpm, gapMs)),
+          ].sort((a, b) => a - b);
+          const next = e.key === 'ArrowDown'
+            ? pts.find(s => s > playT + 0.001)
+            : [...pts].reverse().find(s => s < playT - 0.001);
+          if (next != null) seek(next);
+        } else if (e.key === 'j' || e.key === 'l' || e.key === 'k') {
+          e.preventDefault();
+          shuttleRef.current(e.key === 'j' ? -1 : e.key === 'l' ? 1 : 0);
+        } else if (e.key === 'i' || e.key === 'o') {
+          e.preventDefault();
+          if (e.key === 'i') setLoopS(l => ({ a: playT, b: Math.max(playT + 0.5, l && l.b > playT ? l.b : playT + 4) }));
+          else setLoopS(l => (l && playT > l.a) ? { ...l, b: playT } : { a: Math.max(0, playT - 4), b: playT });
+        } else if (e.key === 's') {
+          e.preventDefault();
+          const target = selClip
+            ?? timeline.clips.find(c => c.trackId === 'video' && playT > c.start && playT < c.start + (c.out - c.in))?.id
+            ?? null;
+          if (target) { doSplitClip(target, playT); setSelClip(target); }
+        } else if (e.key === 'Delete' || e.key === 'Backspace') {
+          if (selClip) { e.preventDefault(); doDeleteClip(selClip); setSelClip(null); }
+        }
+      }
       else if (e.key === 'Escape') {
         if (publishPage) setPublishPage(false);
         else if (reviewIdx != null) setReviewIdx(null);
+        else if (selClip) setSelClip(null);
         else if (tool !== 'smart') setTool('smart');
         else if (sel.size) setSel(new Set());
         else onClose();
@@ -2851,7 +3019,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, dur, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, paletteOpen, publish, publishPage, reviewIdx, reviewStep, tool, stepRec, stepOctave, stepNote, stepRest, toolByKey, doCopy, doPaste, doDuplicate]);
+  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, dur, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, paletteOpen, publish, publishPage, reviewIdx, reviewStep, tool, stepRec, stepOctave, stepNote, stepRest, toolByKey, doCopy, doPaste, doDuplicate, activePage, selClip, timeline]);
 
   // cleanup mic/audio on unmount
   useEffect(() => () => {
@@ -3503,6 +3671,30 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                   <i className="bi bi-chat-quote" /> Lyrics
                 </button>
                 <span className="sv-fill" />
+                {activePage === 'video' && cfg.preview === 'video' && (
+                  <>
+                    <button type="button" className={`icon-btn${stageOverlay ? ' on' : ''}`}
+                      title="Stage view — lyrics rendered over the video the way the TV shows them"
+                      onClick={() => setStageOverlay(v => !v)}>
+                      <i className="bi bi-chat-square-text" />
+                    </button>
+                    <button type="button" className={`icon-btn${safeArea ? ' on' : ''}`}
+                      title="TV safe areas — 90% action safe, 80% title safe"
+                      onClick={() => setSafeArea(v => !v)}>
+                      <i className="bi bi-aspect-ratio" />
+                    </button>
+                    <button type="button" className="icon-btn" disabled={!videoSrc}
+                      title="Poster frame — use this frame as the song's cover art"
+                      onClick={() => void capturePoster()}>
+                      <i className="bi bi-image" />
+                    </button>
+                    <button type="button" className="icon-btn" disabled={!videoSrc || !audioSrc || syncBusy}
+                      title="Auto-sync — match the video's audio against the MP3 and set the clip offset"
+                      onClick={() => void autoSyncVideo()}>
+                      <i className={`bi ${syncBusy ? 'bi-hourglass-split' : 'bi-magic'}`} />
+                    </button>
+                  </>
+                )}
                 <span className="sv-time mono muted small">{fmtSec(playT)}</span>
                 <button type="button" className="icon-btn" title={cfg.previewFloat ? 'Dock monitor' : 'Detach monitor into a floating window'}
                   onClick={() => setCfgP({ previewFloat: !cfg.previewFloat })}>
@@ -3539,12 +3731,40 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                     onLoadedMetadata={() => setFrame(f => f + 1)}
                   />
                 )}
-                {cfg.preview === 'video' && !videoSrc && (
+                {cfg.preview === 'video' && videoClip(timeline)?.mediaId === 'fallback:cover' && !videoSrc && effSongId && song?.cover && (
+                  <div className="sv-fallback-frame">
+                    <img src={mediaUrl(effSongId, 'cover')} alt="" aria-hidden="true" />
+                  </div>
+                )}
+                {cfg.preview === 'video' && safeArea && (videoSrc || videoClip(timeline)?.mediaId === 'fallback:cover') && <div className="sv-safe" />}
+                {cfg.preview === 'video' && stageOverlay && (videoSrc || videoClip(timeline)?.mediaId === 'fallback:cover') && (
+                  <div className="sv-stage-lyrics">
+                    <LyricsMonitor phrases={phrases} bpm={bpm} gapMs={gapMs} playT={playT} compact />
+                  </div>
+                )}
+                {cfg.preview === 'video' && !videoSrc && videoClip(timeline)?.mediaId !== 'fallback:cover' && (
                   <div className="studio-viewer-empty">
+                    {effSongId && song?.cover && (
+                      <img className="sv-cover-fallback" src={mediaUrl(effSongId, 'cover')} alt="" aria-hidden="true" />
+                    )}
                     <i className="bi bi-film" />
                     <span>No music video attached</span>
-                    <button type="button" className="btn small"
-                      onClick={() => mediaInputRef.current?.click()}>Add media</button>
+                    <div className="row" style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
+                      <button type="button" className="btn small"
+                        onClick={() => mediaInputRef.current?.click()}>Add media</button>
+                      {effSongId && song?.cover && (
+                        <button type="button" className="btn small ghost"
+                          title="Cover fallback — a blurred-cover clip fills the video track"
+                          onClick={() => {
+                            const vt = trackOf(timeline, 'video');
+                            if (!vt) return;
+                            setTimeline(tl => addClip(tl, {
+                              trackId: vt.id, mediaId: 'fallback:cover',
+                              start: 0, in: 0, out: Math.max(1, dur), offset: 0,
+                            }));
+                          }}>Use cover as background</button>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -3592,6 +3812,45 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               onStrip={patchStrip}
               onTrack={patchTrack}
               onBus={patchBus}
+            />
+          ) : activePage === 'video' ? (
+            <StudioVideoTimeline
+              timeline={timeline}
+              bpm={bpm} gapMs={gapMs} dur={dur}
+              playT={playT} loopS={loopS}
+              pxSec={pxSec} scrollS={scrollS}
+              peaksFor={type =>
+                type === 'vocalStem' ? (vocalPkRef.current ?? peaksRef.current)
+                : type === 'instrumental' ? (instrPkRef.current ?? peaksRef.current)
+                : peaksRef.current}
+              filmThumb={s => filmThumbsRef.current.get(s)}
+              queueFilm={grabFilm}
+              mediaDurFor={clip =>
+                clip.trackId === 'video' ? (videoRef.current?.duration || dur)
+                : (peaksRef.current?.dur || dur)}
+              selClip={selClip}
+              onSelectClip={setSelClip}
+              onSeek={seek}
+              onSetLoop={setLoopS}
+              onPatchClip={patchClip}
+              onSplitClip={doSplitClip}
+              onDeleteClip={doDeleteClip}
+              onSetScroll={setScrollS}
+              onSetPxSec={setPxSec}
+              lyricRegions={phrases.filter(ph => ph.notes.length).map(ph => ({
+                a: beatToSec(ph.notes[0].start, bpm, gapMs),
+                b: beatToSec(ph.notes[ph.notes.length - 1].start + ph.notes[ph.notes.length - 1].duration, bpm, gapMs),
+              }))}
+              snapPoints={[
+                0, dur, playT,
+                ...markers.flatMap(m => [beatToSec(m.startBeat, bpm, gapMs), beatToSec(m.endBeat, bpm, gapMs)]),
+                ...phrases.filter(ph => ph.notes.length).flatMap(ph => [
+                  beatToSec(ph.notes[0].start, bpm, gapMs),
+                  beatToSec(ph.notes[ph.notes.length - 1].start + ph.notes[ph.notes.length - 1].duration, bpm, gapMs),
+                ]),
+                ...timeline.clips.flatMap(c => [c.start, c.start + (c.out - c.in)]),
+              ]}
+              snapGridS={snap ? snap * spbFor(bpm) : null}
             />
           ) : cfg.view === 'table' ? (
             <NotesTableView

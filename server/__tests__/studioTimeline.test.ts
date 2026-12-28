@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clipMediaSec,
+  deleteClip,
+  splitClip,
+  updateClip,
   STUDIO_TIMELINE_V,
   TRACK_ORDER,
   clipVideoGapSec,
@@ -138,5 +142,63 @@ describe('seedMediaClips', () => {
     seedMediaClips(tl, { audio: 'song.mp3', startSec: 1, endSec: 190 });
     expect(oc.in).toBe(5);
     expect(oc.out).toBe(190);
+  });
+});
+
+describe('clip editing (PR4)', () => {
+  it('encodes a negative #VIDEOGAP as a delayed clip start', () => {
+    const tl = defaultTimeline({ video: 'v.mp4', videoGapSec: -0.5, durSec: 180 });
+    const vc = videoClip(tl)!;
+    expect(vc.start).toBe(0.5);
+    expect(vc.in).toBe(0);
+    expect(clipVideoGapSec(vc)).toBe(-0.5);
+  });
+
+  it('encodes a positive #VIDEOGAP as a source trim-in', () => {
+    const tl = defaultTimeline({ video: 'v.mp4', videoGapSec: 2.5, durSec: 180 });
+    const vc = videoClip(tl)!;
+    expect(vc.start).toBe(0);
+    expect(vc.in).toBe(2.5);
+    expect(clipVideoGapSec(vc)).toBe(2.5);
+  });
+
+  it('clipMediaSec maps song time through trim + slip', () => {
+    const clip = { id: 'c', trackId: 'video', mediaId: 'v', start: 4, in: 2, out: 30, offset: 0.5 };
+    // mediaT = in + (t - start) + offset
+    expect(clipMediaSec(clip, 4)).toBe(2.5);
+    expect(clipMediaSec(clip, 10)).toBe(8.5);
+  });
+
+  it('splitClip divides media range at the split point', () => {
+    const tl = defaultTimeline({ video: 'v.mp4', durSec: 100 });
+    const vc = videoClip(tl)!;
+    const tl2 = splitClip(tl, vc.id, 40);
+    expect(tl2.clips).toHaveLength(2);
+    const [l, r] = tl2.clips;
+    expect(l).toMatchObject({ id: vc.id, start: 0, in: 0, out: 40 });
+    expect(r).toMatchObject({ start: 40, in: 40, out: 100 });
+    // outside the clip → no-op
+    expect(splitClip(tl, vc.id, 0)).toBe(tl);
+    expect(splitClip(tl, vc.id, 99.999)).toBe(tl);
+  });
+
+  it('updateClip keeps edges ordered and non-negative', () => {
+    const tl = defaultTimeline({ video: 'v.mp4', durSec: 100 });
+    const vc = videoClip(tl)!;
+    const tl2 = updateClip(tl, vc.id, { start: -3, in: -1 });
+    const c = tl2.clips[0];
+    expect(c.start).toBe(0);
+    expect(c.in).toBe(0);
+    const tl3 = updateClip(tl, vc.id, { out: 0.001 });
+    expect(tl3.clips[0].out).toBeGreaterThan(tl3.clips[0].in);
+  });
+
+  it('deleteClip removes only the target', () => {
+    const tl = defaultTimeline({ video: 'v.mp4', audio: 'a.mp3', durSec: 100 });
+    const vc = videoClip(tl)!;
+    const tl2 = deleteClip(tl, vc.id);
+    expect(tl2.clips).toHaveLength(1);
+    expect(videoClip(tl2)).toBeUndefined();
+    expect(originalClip(tl2)).toBeTruthy();
   });
 });
