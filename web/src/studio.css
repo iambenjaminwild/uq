@@ -416,6 +416,12 @@
   border-bottom: 1px solid var(--st-elev-2);
 }
 .studio-viewer.hidden { display: none; }
+/* Video page — the monitor IS the page (Resolve Edit-page style): video gets
+   the big share of the column, the pitch roll lives underneath as a strip. */
+.studio-center.video-main .studio-viewer {
+  flex: 3 2 0; height: auto; max-height: none; min-height: 220px;
+}
+.studio-center.video-main .studio-main { flex: 2 3 0; }
 .studio-viewer-bar {
   display: flex; align-items: center; gap: 6px;
   padding: 5px 10px; flex-shrink: 0;
@@ -440,6 +446,12 @@
   object-fit: contain; background: #000;
 }
 .studio-viewer-video.on { display: block; }
+.studio-viewer-empty {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; color: #8fa0c0; font-size: 12.5px;
+}
+.studio-viewer-empty > .bi { font-size: 22px; opacity: .6; }
 .studio-viewer-grip {
   position: absolute; left: 0; right: 0; bottom: -3px; height: 7px;
   cursor: ns-resize; z-index: 8;
