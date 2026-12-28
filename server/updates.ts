@@ -211,7 +211,7 @@ async function step(name: string, file: string, args: string[]) {
 
 /* --------------------------- update rollback ---------------------------- */
 
-interface RollbackPoint { sha: string; version: string; at: number }
+interface RollbackPoint { version: string; tag: string; sha?: string; at: number }
 
 // Lives in the repo root so it survives git checkouts AND tarball overlays —
 // both update paths leave unknown files alone.
@@ -220,6 +220,7 @@ const rollbackPath = () => path.join(repoRoot(), '.uq-rollback.json');
 export interface RollbackInfo {
   available: boolean;
   sha?: string;
+  tag?: string;
   version?: string;
   at?: number;
   reason?: string;
@@ -228,22 +229,37 @@ export interface RollbackInfo {
 export function rollbackInfo(): RollbackInfo {
   let point: RollbackPoint | null = null;
   try {
-    const p = JSON.parse(fs.readFileSync(rollbackPath(), 'utf8')) as RollbackPoint;
-    if (p?.sha) point = p;
+    const p = JSON.parse(fs.readFileSync(rollbackPath(), 'utf8')) as Partial<RollbackPoint>;
+    // legacy points have no tag — derive from the version (v0.12.0-style tags)
+    if (p?.version) point = { tag: `v${p.version}`, ...p } as RollbackPoint;
   } catch { /* no snapshot yet */ }
   if (!point) return { available: false, reason: 'No pre-update snapshot yet — install one update first.' };
-  if (!fs.existsSync(path.join(repoRoot(), '.git'))) {
-    return { available: false, reason: `This install has no git checkout — reinstall the ${point.version} release tarball to roll back.`, version: point.version };
-  }
-  return { available: true, sha: point.sha, version: point.version, at: point.at };
+  return { available: true, sha: point.sha, tag: point.tag, version: point.version, at: point.at };
 }
 
 async function recordRollbackPoint(): Promise<void> {
   try {
-    const { stdout } = await run('git', ['rev-parse', 'HEAD'], { cwd: repoRoot() });
-    const point: RollbackPoint = { sha: stdout.trim(), version: currentVersion(), at: Date.now() };
+    const version = currentVersion();
+    let sha: string | undefined;
+    try {
+      const { stdout } = await run('git', ['rev-parse', 'HEAD'], { cwd: repoRoot() });
+      sha = stdout.trim();
+    } catch { /* non-git install — the tag tarball path still rolls back */ }
+    const point: RollbackPoint = { sha, version, tag: `v${version}`, at: Date.now() };
     fs.writeFileSync(rollbackPath(), JSON.stringify(point));
-  } catch { /* non-git tree or no git binary — rollback simply won't be offered */ }
+  } catch { /* unwritable tree — rollback won't be offered */ }
+}
+
+/** Download a release tarball and overlay it on the working tree. */
+async function overlayRelease(tarball: string) {
+  job.step = 'download';
+  push(`downloading ${tarball}`);
+  const res = await fetch(tarball);
+  if (!res.ok) throw new Error(`download failed: HTTP ${res.status}`);
+  const tmp = path.join(repoRoot(), '.uq-update.tgz');
+  fs.writeFileSync(tmp, Buffer.from(await res.arrayBuffer()));
+  await step('extract', 'tar', ['-xzf', tmp, '--strip-components=1', '-C', repoRoot()]);
+  fs.rmSync(tmp, { force: true });
 }
 
 export async function rollbackUpdate(): Promise<{ started: boolean; error?: string }> {
@@ -257,8 +273,16 @@ export async function rollbackUpdate(): Promise<{ started: boolean; error?: stri
   job.version = info.version;
   job.startedAt = Date.now();
   try {
-    push(`rolling back to ${info.version ?? info.sha.slice(0, 7)}`);
-    await step('git reset', 'git', ['reset', '--hard', info.sha]);
+    push(`rolling back to ${info.version ?? info.sha?.slice(0, 7) ?? 'previous release'}`);
+    if (info.sha && fs.existsSync(path.join(repoRoot(), '.git'))) {
+      await step('git reset', 'git', ['reset', '--hard', info.sha]);
+    } else if (info.tag) {
+      // Docker / tarball installs have no git checkout — overlay the previous
+      // release tarball instead (same path installUpdate takes).
+      await overlayRelease(archiveTarballUrl(info.tag));
+    } else {
+      throw new Error('snapshot has no sha or release tag to restore');
+    }
     await step('installing dependencies', 'npm', ['ci', '--include=dev']);
     await step('building web app', 'npm', ['run', 'build']);
     job.state = 'needs-restart';
@@ -293,14 +317,7 @@ export async function installUpdate(): Promise<{ started: boolean; error?: strin
     if (fs.existsSync(path.join(repoRoot(), '.git'))) {
       await step('git pull', 'git', ['pull', '--ff-only']);
     } else {
-      job.step = 'download';
-      push(`downloading ${rel.tarball}`);
-      const res = await fetch(rel.tarball);
-      if (!res.ok) throw new Error(`download failed: HTTP ${res.status}`);
-      const tmp = path.join(repoRoot(), '.uq-update.tgz');
-      fs.writeFileSync(tmp, Buffer.from(await res.arrayBuffer()));
-      await step('extract', 'tar', ['-xzf', tmp, '--strip-components=1', '-C', repoRoot()]);
-      fs.rmSync(tmp, { force: true });
+      await overlayRelease(rel.tarball);
     }
 
     // --include=dev: vite/tsc are devDeps but the build needs them, and
