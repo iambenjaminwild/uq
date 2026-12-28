@@ -325,7 +325,11 @@
     .dl-btns .btn { width: 100%; justify-content: center; }
     .bridge-head { flex-direction: row; }
     .bridge-logo { width: 58px; }
+    .hero-dl .btn { justify-content: center; }
   }
+  .hero-dl { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 26px; }
+  .hero-dl-btn { font-size: 15.5px; padding: 14px 26px; }
+  .hero-dl-hint { flex-basis: 100%; font-size: 13px; color: var(--muted); margin: 0; }
 </style>
 <script src="theme.js"></script>
 <script>
@@ -393,13 +397,18 @@
       in one window); patched USDX adds the live bridge; or self-host the server on Docker,
       a NAS or a Raspberry Pi.
     </p>
+    <div class="hero-dl">
+      <a class="btn btn-primary hero-dl-btn" id="heroDl" href="#options"><i class="bi bi-download"></i><span id="heroDlLabel">Download UQ Stage</span></a>
+      <a class="btn btn-ghost" href="#options">All download options</a>
+      <p class="hero-dl-hint" id="heroDlHint">Choose your platform below.</p>
+    </div>
   </div>
 </header>
 
 <section style="padding-top:8px">
   <div class="wrap">
 
-    <div class="dl-tabs" role="tablist" aria-label="Download options">
+    <div class="dl-tabs" id="options" role="tablist" aria-label="Download options">
       <button type="button" class="dl-tab active" data-dl-tab="uqstage" role="tab" aria-selected="true">
         <i class="bi bi-tv"></i> UQ Stage
       </button>
@@ -699,6 +708,40 @@ document.querySelectorAll('.copy').forEach(btn => {
     });
   });
 });
+// Hero CTA — point the primary button at the right UQ Stage build for the
+// visitor's device. Falls back to scrolling to the option tabs.
+(function () {
+  const GH = 'https://github.com/iambenjaminwild/uq/releases/latest/download/';
+  const ua = navigator.userAgent || '';
+  const plat = (navigator.userAgentData && navigator.userAgentData.platform) || '';
+  const is = (re) => re.test(plat) || re.test(ua);
+  let href = '#options', label = 'Download UQ Stage', hint = 'Choose your platform below.', icon = 'bi-download';
+  if (is(/Android/i)) {
+    href = GH + 'ultraqueue.apk';
+    label = 'Get the Android companion app';
+    hint = 'The phone app is for guests — the host still needs the desktop app or a self-hosted server below.';
+    icon = 'bi-android2';
+  } else if (is(/iPhone|iPad|iOS/i)) {
+    label = 'Download UQ Stage for your computer';
+    hint = 'No install needed on iPhone — guests join from the browser. Grab the desktop app for the host machine below.';
+  } else if (is(/Win/i)) {
+    href = GH + 'UQ-Stage-win-x64.exe';
+    label = 'Download for Windows';
+    hint = 'UQ Stage for Windows x64 — NSIS installer (.exe).';
+  } else if (is(/Mac/i)) {
+    href = GH + 'UQ-Stage-mac-arm64.dmg';
+    label = 'Download for macOS';
+    hint = 'UQ Stage for Apple Silicon (.dmg). Unsigned build — see the note in the macOS card below.';
+  } else if (is(/Linux|X11|CrOS/i)) {
+    label = 'Self-host or grab a build';
+    hint = 'No UQ Stage desktop build for Linux yet — Docker / self-host works everywhere, and patched USDX ships an AppImage below.';
+  }
+  const btn = document.getElementById('heroDl');
+  btn.href = href;
+  btn.querySelector('i').className = 'bi ' + icon;
+  document.getElementById('heroDlLabel').textContent = label;
+  document.getElementById('heroDlHint').textContent = hint;
+})();
 </script>
 </body>
 </html>
