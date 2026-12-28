@@ -758,6 +758,7 @@ const ISSUE_META: Record<SongIssueId, { label: string; sev: 'err' | 'warn' | 'in
   'unverified':    { label: 'unverified',    sev: 'info', hint: 'Timing never reviewed in the editor' },
   'explicit-words':{ label: 'explicit lyrics',sev: 'info', hint: 'Lyrics contain explicit words — Censor masks them as f***, timings untouched' },
   'duplicate':     { label: 'duplicate audio',sev: 'warn', hint: 'Audio fingerprint matches another song — same recording twice in the library' },
+  'no-stems':      { label: 'no stems',      sev: 'info', hint: 'No vocal/instrumental stem separation — stems improve pitch-fit and Stage layers; queue Separate stems' },
 };
 const SEV_RANK = { err: 0, warn: 1, info: 2 } as const;
 
@@ -844,6 +845,17 @@ function HealthTab() {
     } catch (e) { setErr((e as Error).message); } finally { setBusyKey(null); }
   };
 
+  /** Queue demucs stem separation for one song (host CPU, one job at a time). */
+  const separateStems = async (r: SongHealthRow) => {
+    if (busyKey) return;
+    setBusyKey(`${r.id}:stems`); setNote(''); setErr('');
+    try {
+      await api.studioSeparateStems(r.id);
+      setNote(`${r.artist} — ${r.title}: stem separation queued`);
+      setTimeout(load, 4000);
+    } catch (e) { setErr((e as Error).message); } finally { setBusyKey(null); }
+  };
+
   /** One song through the full pipeline → Studio draft in "Auto drafts". */
   const autoChart = async (r: SongHealthRow) => {
     if (busyKey) return;
@@ -870,6 +882,22 @@ function HealthTab() {
     setChartQueue(null);
     setNote(`Auto-chart finished — ${ok} draft${ok === 1 ? '' : 's'} in “Auto drafts”${failed ? `, ${failed} failed (no lyrics found or no audio)` : ''}. Review under Projects.`);
     load();
+  };
+
+  /** Queue demucs separation on every audio song that lacks stems — the
+   *  server serialises the jobs anyway, we just feed them in. */
+  const [stemQueue, setStemQueue] = useState<{ done: number; total: number } | null>(null);
+  const separateAllStems = async () => {
+    const todo = (report?.issues ?? []).filter(r => r.issues.includes('no-stems'));
+    if (!todo.length || stemQueue) return;
+    setErr(''); setNote('');
+    let ok = 0, failed = 0;
+    for (const r of todo) {
+      setStemQueue({ done: ok + failed, total: todo.length });
+      try { await api.studioSeparateStems(r.id); ok++; } catch { failed++; }
+    }
+    setStemQueue(null);
+    setNote(`Stem separation queued for ${ok} song${ok === 1 ? '' : 's'}${failed ? `, ${failed} failed` : ''} — demucs runs one at a time on the host.`);
   };
 
   /** One pass over every mechanical issue — overlap trims + BPM normalization.
@@ -956,6 +984,19 @@ function HealthTab() {
             )}
             {(report.counts['ends-early'] ?? 0) > 0 && <span className="studio-hl-warn-txt"><b>{report.counts['ends-early']}</b> likely too fast</span>}
             {(report.counts['bpm-normalize'] ?? 0) > 0 && <span className="studio-hl-warn-txt"><b>{report.counts['bpm-normalize']}</b> off-band BPM</span>}
+            {(() => {
+              const noStems = report.issues.filter(r => r.issues.includes('no-stems')).length;
+              if (!noStems && !stemQueue) return null;
+              return (
+                <button type="button" className="btn small" disabled={!!stemQueue}
+                  title="Queue demucs vocal/instrumental separation on every song that lacks stems — improves pitch-fit and Stage layers"
+                  onClick={() => void separateAllStems()}>
+                  {stemQueue
+                    ? <><i className="bi bi-arrow-repeat spinning" /> Queuing stems {stemQueue.done}/{stemQueue.total}…</>
+                    : <><i className="bi bi-soundwave" /> Separate stems ({noStems})</>}
+                </button>
+              );
+            })()}
             {(() => {
               const needs = report.issues.filter(r => r.issues.includes('no-lyrics') && r.audioMs != null).length;
               if (!needs && !chartQueue) return null;
@@ -1046,6 +1087,13 @@ function HealthTab() {
                     title="Trim overlaps, drop empty notes, clean lyric artifacts"
                     onClick={() => void quickFix(r, 'auto-fix')}>
                     {busyKey === `${r.id}:auto-fix` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-magic" />} Auto-fix
+                  </button>
+                )}
+                {r.issues.includes('no-stems') && (
+                  <button type="button" className="btn small" disabled={!!busyKey}
+                    title="Queue demucs separation — vocal + instrumental stems (host CPU)"
+                    onClick={() => void separateStems(r)}>
+                    {busyKey === `${r.id}:stems` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-soundwave" />} Stems
                   </button>
                 )}
                 {r.issues.includes('explicit-words') && (
