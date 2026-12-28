@@ -3690,8 +3690,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           {cfg.keys && (
             <KeysDock
               keysMode={keysMode} stepOctave={stepOctave} selPitches={selPitches}
+              folded={cfg.keysFold}
               onKey={p => { if (stepRec) stepNote(p); else playNote(p + 48); }}
               onSetMode={m => { setKeysMode(m); if (m === 'record' && !playing) togglePlay(); }}
+              onFold={() => setCfgP({ keysFold: !cfg.keysFold })}
             />
           )}
         </div>
@@ -5197,18 +5199,20 @@ function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, ga
 /** On-screen keyboard dock — two octaves (C3–C5, chart pitches 0–24).
  *  Click plays the note; with Step REC armed each key writes a note at the
  *  playhead at the current snap length and advances (DAW step entry). */
-function KeysDock({ keysMode, stepOctave, selPitches, onKey, onSetMode }: {
+function KeysDock({ keysMode, stepOctave, selPitches, folded, onKey, onSetMode, onFold }: {
   keysMode: 'audition' | 'step' | 'record';
   stepOctave: number;
   selPitches: Set<number>;
+  folded?: boolean;
   onKey: (pitch: number) => void;
   onSetMode: (m: 'audition' | 'step' | 'record') => void;
+  onFold: () => void;
 }) {
   const stepRec = keysMode !== 'audition';
   const BLACK = new Set([1, 3, 6, 8, 10]);
   const whites: number[] = [];
   const blacks: { p: number; afterWhite: number }[] = [];
-  for (let p = 0; p <= 24; p++) {
+  for (let p = 0; p <= 48; p++) {
     const pc = ((p + 48) % 12 + 12) % 12;
     if (BLACK.has(pc)) blacks.push({ p, afterWhite: whites.length });
     else whites.push(p);
@@ -5229,8 +5233,13 @@ function KeysDock({ keysMode, stepOctave, selPitches, onKey, onSetMode }: {
           ))}
         </span>
         {stepRec && <span className="muted small">octave C{3 + stepOctave} · Space rest · ⌫ undo · Z/X shift</span>}
+        <button type="button" className="studio-rail-btn keys-fold" title={folded ? 'Expand keyboard' : 'Collapse to mode bar'}
+          aria-label={folded ? 'Expand keyboard' : 'Collapse keyboard'} aria-expanded={!folded}
+          onClick={onFold}>
+          <i className={`bi ${folded ? 'bi-chevron-down' : 'bi-chevron-up'}`} />
+        </button>
       </div>
-      <div className="keys-row" role="group" aria-label="Virtual keyboard">
+      {!folded && <div className="keys-row" role="group" aria-label="Virtual keyboard">
         {whites.map(p => (
           <button key={p} type="button"
             className={`kw${selPitches.has(p) ? ' on' : ''}`}
@@ -5246,7 +5255,7 @@ function KeysDock({ keysMode, stepOctave, selPitches, onKey, onSetMode }: {
             onPointerDown={e => { e.preventDefault(); onKey(p); }}
             aria-label={pitchLabel(p)} />
         ))}
-      </div>
+      </div>}
     </div>
   );
 }
