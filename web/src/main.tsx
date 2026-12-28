@@ -2,6 +2,8 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App, { ErrorBoundary } from './App';
 import { reportError } from './diag';
+import { initUqCore, benchCore, wasmCoreWanted } from './uqCore';
+import { parseUltClient } from './chartUtils';
 
 window.addEventListener('error', e => reportError('window', e.error ?? e.message));
 window.addEventListener('unhandledrejection', e => reportError('unhandledrejection', e.reason));
@@ -15,6 +17,13 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
       .then(reg => (reg.active ?? reg.waiting ?? reg.installing)?.postMessage({ type: 'PRECACHE' }))
       .catch(() => {});
   }
+}
+
+// Rust uq-core WASM — opt-in via ?core=wasm; &bench logs TS-vs-wasm timings.
+if (wasmCoreWanted()) {
+  initUqCore().then(w => {
+    if (w && new URLSearchParams(location.search).has('bench')) benchCore(parseUltClient);
+  });
 }
 
 createRoot(document.getElementById('root')!).render(
