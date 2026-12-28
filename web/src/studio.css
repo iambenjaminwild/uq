@@ -28,25 +28,32 @@
   user-select: none;
 }
 
+/* Slim chrome per the approved mockup: one 44px title bar (crumbs + centred
+   page tabs + publish actions) + one 44px transport/actions bar. The classic
+   menu bar lives behind the hamburger; every command is also in ⌘K. */
 .studio-head {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
+  gap: 10px;
+  height: 44px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--st-border);
   background: var(--st-surface);
+  flex: none;
 }
 .studio-title {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  max-width: 30vw;
 }
 .studio-title strong { font-size: 14px; letter-spacing: 0.02em; }
 .studio-title .muted {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 46vw;
+  max-width: 28vw;
 }
 .studio-notice { color: #7fd6a0; font-size: 12px; margin-left: auto; }
 .studio-dirty { color: #e8b23c; font-size: 12px; margin-left: auto; }
@@ -58,27 +65,33 @@
 }
 .studio-head .studio-notice + .studio-head-actions,
 .studio-head .studio-dirty + .studio-head-actions { margin-left: 0; }
+.studio-head .icon-btn.on { color: var(--st-text); background: var(--st-elev-3); }
+.studio-transport .icon-btn.on { color: #fff; background: rgba(124,92,255,.22); }
+.studio-transport .icon-btn.danger:hover { background: rgba(255,90,110,.14); }
 
-/* page tabs — Resolve-style page strip between the menubar and workspace */
+/* page tabs — centred in the title bar; shrinks and scrolls rather than
+   overlapping the crumbs or the publish actions at narrow widths */
 .studio-pages {
   display: flex;
   align-items: stretch;
   gap: 0;
-  padding: 0 12px;
+  margin: 0 auto;
+  min-width: 0;
+  flex: 0 1 auto;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
-  border-bottom: 1px solid var(--st-border);
-  background: var(--st-panel);
-  flex: none;
+  align-self: stretch;
+  background: transparent;
 }
 .studio-page-tab {
   position: relative;
-  padding: 10px 18px 9px;
+  padding: 0 15px;
   border: none;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: #8b93a7;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   font-family: inherit;
   white-space: nowrap;
@@ -87,10 +100,23 @@
 .studio-page-tab:hover:not(:disabled) { color: var(--st-text); background: var(--st-panel-2); }
 .studio-page-tab.on {
   color: var(--st-text);
-  background: #141926;
   border-bottom-color: var(--accent, var(--st-accent));
 }
 .studio-page-tab:disabled { opacity: 0.4; cursor: default; }
+
+/* hamburger menu deck — the classic menubar as a popover */
+.studio-menubar.studio-menubar-strip {
+  position: absolute;
+  top: calc(44px + 4px);
+  left: 8px;
+  z-index: 32;
+  padding: 6px 8px;
+  border: 1px solid var(--st-border);
+  border-radius: 10px;
+  background: var(--st-elev);
+  box-shadow: 0 14px 40px rgba(0,0,0,.45);
+}
+.studio-palette-btn { margin-left: auto; }
 
 .studio-import { cursor: pointer; }
 .studio-import input { display: none; }
@@ -143,20 +169,17 @@
   background: var(--st-panel);
   flex-wrap: wrap;
 }
-/* transport bar — playback/timing/history, fixed 44px per the DAW rhythm */
+/* transport bar — playback/timing/history/quick actions, fixed 44px */
 .studio-transport {
-  min-height: 44px;
+  height: 44px;
   padding-top: 4px;
   padding-bottom: 4px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: none;
 }
-/* actions bar — split/merge/pitch/review/panels, every control labelled */
-.studio-actions {
-  min-height: 40px;
-  padding-top: 4px;
-  padding-bottom: 4px;
-  background: var(--st-panel);
-  border-bottom-color: #181c28;
-}
+.studio-transport::-webkit-scrollbar { display: none; }
 .studio-tools-group {
   display: inline-flex;
   align-items: center;
@@ -200,7 +223,10 @@
   column-gap: 16px;
   row-gap: 4px;
   flex-wrap: wrap;
-  padding: 4px 12px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 3px 12px;
+  overflow: hidden;
   border-bottom: 1px solid var(--st-border);
   background: var(--st-panel);
 }
@@ -966,7 +992,7 @@ div.studio-folder { padding: 0; }
 .studio-root.light .modal .list-item .s, .studio-root.light .modal .section-title + .muted { color: #6b7590; }
 .studio-root.light .studio-head, .studio-root.light .studio-tools, .studio-root.light .studio-foot,
 .studio-root.light .studio-lyr-head { background: #eef1f7; border-color: #d3d9e8; }
-.studio-root.light .studio-actions { background: #e9edf5; border-bottom-color: #d3d9e8; }
+.studio-root.light .studio-menubar-strip { background: #eef1f7; border-color: #d3d9e8; box-shadow: 0 14px 40px rgba(30,40,80,.18); }
 .studio-root.light .studio-menubar { background: #e9edf5; border-color: #d3d9e8; }
 .studio-root.light .studio-pages { background: #eef1f7; border-color: #d3d9e8; }
 .studio-root.light .studio-page-tab { color: #6b7590; }
@@ -1452,8 +1478,8 @@ div.studio-folder { padding: 0; }
 .studio-versions-info .dim { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .studio-versions-actions { display: flex; gap: 6px; flex: none; }
 /* ---- focus mode: roll maximised, chrome hidden (F / View menu) ---- */
-.studio-root.focus .studio-actions,
-.studio-root.focus .studio-tools:not(.studio-transport):not(.studio-actions),
+.studio-root.focus .studio-toolstrip,
+.studio-root.focus .studio-tools:not(.studio-transport),
 .studio-root.focus .studio-bin,
 .studio-root.focus .studio-insp,
 .studio-root.focus .studio-grip-v,
