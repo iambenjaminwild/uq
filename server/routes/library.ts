@@ -152,6 +152,7 @@ app.put('/api/library/:id/chart', (req, res) => {
         duetP1: typeof b.duetP1 === 'string' ? b.duetP1 : undefined,
         duetP2: typeof b.duetP2 === 'string' ? b.duetP2 : undefined,
         phrases,
+        videoGapS: Number.isFinite(Number(b.videoGapS)) ? Number(b.videoGapS) : undefined,
       });
     } else {
       return res.status(400).json({ error: 'phrases or rawTxt required' });
@@ -974,6 +975,30 @@ app.post('/api/library/:id/video/upload', requirePin, express.raw({ type: '*/*',
     backupOriginal(ultPath);
     if (!updateUltTags(ultPath, { VIDEO: file })) return res.status(500).json({ error: 'failed to write file' });
     videoSpecs.delete(s.id); saveVideoSpecs();
+    lyricsCache.delete(s.id);
+    library.scan();
+    broadcastParty();
+    io.emit('library:updated', { ids: [s.id] });
+    res.json({ ok: true, file, song: publicSong(library.song(s.id) ?? null) });
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+// Poster frame — Studio's "use this frame as the cover" button posts a
+// JPEG grabbed off the <video> element; it becomes the song's cover art.
+app.post('/api/library/:id/video/poster', requirePin, express.raw({ type: '*/*', limit: '12mb' }), (req, res) => {
+  const s = library.song(String(req.params.id));
+  const ultPath = songUltPath(String(req.params.id));
+  if (!s || !ultPath) return res.status(404).json({ error: 'song not found' });
+  const buf = req.body as Buffer;
+  if (!Buffer.isBuffer(buf) || buf.length < 2000 || buf[0] !== 0xff || buf[1] !== 0xd8) {
+    return res.status(400).json({ error: 'expected a JPEG frame' });
+  }
+  const file = 'cover.jpg';
+  try {
+    fs.writeFileSync(path.join(path.dirname(ultPath), file), buf);
+    backupOriginal(ultPath);
+    if (!updateUltTags(ultPath, { COVER: file })) return res.status(500).json({ error: 'failed to write file' });
     lyricsCache.delete(s.id);
     library.scan();
     broadcastParty();

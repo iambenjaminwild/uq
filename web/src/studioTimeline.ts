@@ -127,23 +127,32 @@ export interface TimelineSeed {
   durSec?: number;
 }
 
+/** #VIDEOGAP → clip fields. Positive gap = video media runs AHEAD of the
+ *  song clock (Stage: videoT = songT + gap) — a source trim, so it lands on
+ *  clip.in. Negative gap = video delayed — lands on clip.start. */
+function gapToClip(gap: number): { start: number; in: number } {
+  return gap >= 0 ? { start: 0, in: gap } : { start: -gap, in: 0 };
+}
+
 /** Fresh timeline: the seven canonical tracks, clips from the seed, empty
  *  markers (or the project's legacy set), unity mix. */
 export function defaultTimeline(seed: TimelineSeed = {}): StudioTimeline {
   const tracks = TRACK_ORDER.map(defTrack);
   const clips: StudioClip[] = [];
   if (seed.video) {
+    const g = gapToClip(seed.videoGapSec ?? 0);
     clips.push({
       id: 'clip-video-0', trackId: 'video', mediaId: seed.video,
-      start: Math.max(0, seed.videoGapSec ?? 0), in: 0,
-      out: Math.max(0, seed.durSec ?? 0), offset: 0,
+      start: g.start, in: g.in,
+      out: Math.max(g.in, seed.durSec ?? 0), offset: 0,
     });
   }
   if (seed.audio) {
+    const inS = Math.max(0, seed.startSec ?? 0);
     clips.push({
       id: 'clip-original-0', trackId: 'original', mediaId: seed.audio,
-      start: 0, in: Math.max(0, seed.startSec ?? 0),
-      out: Math.max(0, seed.endSec ?? seed.durSec ?? 0), offset: 0,
+      start: 0, in: inS,
+      out: Math.max(inS, seed.endSec ?? seed.durSec ?? 0), offset: 0,
     });
   }
   return {
@@ -368,10 +377,11 @@ export function seedMediaClips(tl: StudioTimeline, seed: TimelineSeed): void {
   if (seed.video && !videoClip(tl)) {
     const trackId = tl.tracks.find(t => t.type === 'video')?.id;
     if (trackId) {
+      const g = gapToClip(seed.videoGapSec ?? 0);
       tl.clips.push({
         id: newId('c'), trackId, mediaId: seed.video,
-        start: Math.max(0, seed.videoGapSec ?? 0), in: 0,
-        out: Math.max(0, seed.durSec ?? 0), offset: 0,
+        start: g.start, in: g.in,
+        out: Math.max(g.in, seed.durSec ?? 0), offset: 0,
       });
     }
   }
@@ -392,9 +402,54 @@ export function seedMediaClips(tl: StudioTimeline, seed: TimelineSeed): void {
   }
 }
 
-/** #VIDEOGAP — when the video begins on the song timeline, seconds. */
+/** #VIDEOGAP — media clock minus timeline position: positive = the video
+ *  runs ahead of the song (Stage plays videoT = songT + gap); negative =
+ *  the clip starts later on the timeline. */
 export function clipVideoGapSec(clip: StudioClip): number {
-  return clip.start + clip.offset;
+  return clip.in - clip.start + clip.offset;
+}
+
+/** Media-file time a clip shows at song time t — playhead inside a clip maps
+ *  through trim + slip: mediaT = clip.in + (t - clip.start) + clip.offset. */
+export function clipMediaSec(clip: StudioClip, songSec: number): number {
+  return clip.in + (songSec - clip.start) + clip.offset;
+}
+
+/** Immutable clip patch. Trim edges stay ordered (in ≤ out) and in bounds. */
+export function updateClip(tl: StudioTimeline, clipId: string, patch: Partial<StudioClip>): StudioTimeline {
+  return {
+    ...tl,
+    clips: tl.clips.map(c => {
+      if (c.id !== clipId) return c;
+      const n = { ...c, ...patch };
+      n.start = Math.max(0, n.start);
+      n.in = Math.max(0, n.in);
+      n.out = Math.max(n.in + 0.02, n.out);
+      return n;
+    }),
+  };
+}
+
+/** Split a clip at a song-time position. The right half keeps the media
+ *  in/out range shifted by the split point; returns a new timeline. */
+export function splitClip(tl: StudioTimeline, clipId: string, atSec: number): StudioTimeline {
+  const i = tl.clips.findIndex(c => c.id === clipId);
+  const c = tl.clips[i];
+  if (!c || atSec <= c.start + 0.02 || atSec >= c.start + (c.out - c.in) - 0.02) return tl;
+  const cut = atSec - c.start;
+  const right: StudioClip = { ...c, id: newId('c'), start: atSec, in: c.in + cut };
+  const clips = [...tl.clips];
+  clips.splice(i, 1, { ...c, out: c.in + cut }, right);
+  return { ...tl, clips };
+}
+
+export function deleteClip(tl: StudioTimeline, clipId: string): StudioTimeline {
+  return { ...tl, clips: tl.clips.filter(c => c.id !== clipId) };
+}
+
+/** Append a clip to a track. */
+export function addClip(tl: StudioTimeline, clip: Omit<StudioClip, 'id'>): StudioTimeline {
+  return { ...tl, clips: [...tl.clips, { ...clip, id: newId('c') }] };
 }
 
 /** Primary original-audio clip → #START/#END (seconds; 0 out = file end). */
