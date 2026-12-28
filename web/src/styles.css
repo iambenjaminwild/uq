@@ -6588,6 +6588,13 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .stage-light .stage-hl-ans-guess .no,
 .stage-phone-root .stage-hl-ans-guess .no { color: rgba(38,10,61,.42); }
 .stage-light .stage-hl-ans-guess .ok { color: #15803d; }
+.stage-hl-crowd {
+  grid-column: 1 / -1; text-align: center; font-weight: 800; font-size: .95rem;
+  padding: 8px 16px; border-radius: 999px; margin-top: 6px;
+  background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.16);
+  color: rgba(255,255,255,.85);
+}
+.stage-light .stage-hl-crowd { background: rgba(124,58,237,.08); border-color: rgba(76,29,149,.2); color: var(--st-text); }
 .stage-light .stage-hl-progress { background: var(--st-line); }
 .stage-light .stage-hl-ans, .stage-light .stage-hl-score { background: #fff; }
 .stage-light .stage-hl-score-rank { color: var(--st-muted); }
