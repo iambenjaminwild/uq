@@ -3304,7 +3304,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           {TOOLS.map(t => (
             <button key={t.id} type="button"
               className={`ts-tool${tool === t.id ? ' on' : ''}`}
-              title={`${t.label} — ${t.hint}`}
+              title={`${t.label} (${toolKeyOf(cfg.keymap, t.id) || 'Esc'}) — ${t.hint}`}
               onClick={() => setTool(t.id)}>
               <i className={`bi ${t.icon}`} /><span className="ts-label">{t.label}</span><kbd>{toolKeyOf(cfg.keymap, t.id)}</kbd>
             </button>
