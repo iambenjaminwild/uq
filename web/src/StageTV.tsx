@@ -2126,9 +2126,50 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     return () => window.removeEventListener('keydown', onKey);
   }, [stage?.phase, modeFocusIdx]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Collections screen — D-pad grid nav (arrows move, Enter picks, Esc/Back returns)
+  const [collScreen, setCollScreen] = useState(false);
+  const [collFocusIdx, setCollFocusIdx] = useState(0);
+  const collectionsCount = stage?.collections?.length ?? 0;
+  useEffect(() => {
+    if (stage?.phase !== 'select' || !collectionsCount) setCollScreen(false);
+  }, [stage?.phase, collectionsCount]);
+  // opening the screen seeds focus on the active shelf (or the first tile)
+  useEffect(() => {
+    if (!collScreen) return;
+    const idx = stage?.collections?.findIndex(c => c.id === stage.carousel.collection) ?? -1;
+    setCollFocusIdx(Math.max(0, idx));
+  }, [collScreen]); // eslint-disable-line react-hooks/exhaustive-deps
+  // D-pad nav moves real DOM focus; Enter on a tile is its native click (so no
+  // double-fire) — Escape/Backspace leave the screen.
+  useEffect(() => {
+    if (!collScreen || stage?.phase !== 'select') return;
+    const cols = 4;
+    const onKey = (e: KeyboardEvent) => {
+      const last = collectionsCount - 1;
+      if (e.key === 'ArrowRight') { setCollFocusIdx(i => Math.min(last, i + 1)); playUiTick('move'); }
+      else if (e.key === 'ArrowLeft') { setCollFocusIdx(i => Math.max(0, i - 1)); playUiTick('move'); }
+      else if (e.key === 'ArrowDown') { setCollFocusIdx(i => Math.min(last, i + cols)); playUiTick('move'); }
+      else if (e.key === 'ArrowUp') { setCollFocusIdx(i => Math.max(0, i - cols)); playUiTick('move'); }
+      else if (e.key === 'Escape' || e.key === 'Backspace') {
+        setCollScreen(false);
+      } else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [collScreen, collectionsCount, stage?.phase]);
+  // keep the focused tile in view + give it real DOM focus so Enter activates it
+  useEffect(() => {
+    if (!collScreen) return;
+    const el = document.querySelector<HTMLElement>('.stage-coll-tile.focus');
+    el?.scrollIntoView({ block: 'nearest' });
+    el?.focus({ preventScroll: true });
+  }, [collScreen, collFocusIdx]);
+
   // Keyboard fallback on the TV (ArrowLeft / ArrowRight / Enter in Song Select)
   useEffect(() => {
-    if (stage?.phase !== 'select' || !playableSongs.length) return;
+    if (stage?.phase !== 'select' || !playableSongs.length || collScreen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight') {
         const next = playableSongs[(carouselIdx + 1) % playableSongs.length];
@@ -4561,6 +4602,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             >
               <i className="bi bi-shuffle" /> Surprise Me
             </button>
+            {collections.length > 0 && (
+              <button
+                type="button"
+                className={`stage-shelf-chip${collScreen || stage.carousel.collection ? ' active' : ''}`}
+                title="Browse collections — pick a shelf, then its songs"
+                onClick={() => { setCollScreen(v => !v); playUiTick('select'); }}
+              >
+                <i className="bi bi-collection-fill" /> Collections
+              </button>
+            )}
             <span className="stage-shelf-sep" aria-hidden="true" />
             <div className="stage-hdr-more-wrap">
               <button
@@ -4647,39 +4698,52 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             </div>
           </div>
 
-          {collections.length > 0 && (
-            <div className="stage-coll-shelf" role="listbox" aria-label="Collections" aria-orientation="horizontal">
-              {collections.map(c => {
-                const on = activeCollection?.id === c.id;
-                const covers = (c.covers ?? []).slice(0, 4);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    role="option"
-                    aria-selected={on}
-                    className={`stage-coll-card${on ? ' active' : ''}`}
-                    title={`${c.name} — ${c.songIds.length} songs · tap to ${on ? 'show everything' : 'narrow the picker'}`}
-                    onClick={() => { void api.stageCarousel({ collection: on ? null : c.id }); playUiTick('select'); }}
-                  >
-                    <span className={`stage-coll-mosaic${covers.length === 1 ? ' single' : ''}`}>
-                      {covers.length
-                        ? covers.map(id => <img key={id} src={mediaUrl(id, 'cover', 120)} alt="" loading="lazy" />)
-                        : <i className={`bi ${c.icon ?? 'bi-collection'}`} />}
-                    </span>
-                    <span className="stage-coll-meta">
-                      <span className="stage-coll-name">
-                        {c.pinned && <i className="bi bi-pin-angle-fill" />}
-                        {c.name}
+          {collScreen && collections.length > 0 && (
+            <div className="stage-coll-screen">
+              <div className="stage-coll-screen-head">
+                <span className="stage-eyebrow">COLLECTIONS — PICK A SHELF</span>
+                <button type="button" className="stage-shelf-chip" onClick={() => setCollScreen(false)}>
+                  <i className="bi bi-x-lg" /> Back to all songs
+                </button>
+              </div>
+              <div className="stage-coll-grid" role="listbox" aria-label="Collections">
+                {collections.map((c, i) => {
+                  const on = activeCollection?.id === c.id;
+                  const covers = (c.covers ?? []).slice(0, 4);
+                  const hue = [...c.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 0);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      role="option"
+                      aria-selected={on}
+                      className={`stage-coll-tile${on ? ' active' : ''}${i === collFocusIdx ? ' focus' : ''}`}
+                      onClick={() => { void api.stageCarousel({ collection: on ? null : c.id }); setCollScreen(false); playConfirmClick(); }}
+                    >
+                      <span
+                        className={`stage-coll-tile-art${covers.length === 1 ? ' single' : ''}`}
+                        style={{ background: `linear-gradient(150deg, hsl(${hue} 72% 46%), hsl(${(hue + 42) % 360} 74% 26%))` }}
+                      >
+                        {covers.length
+                          ? covers.map(id => <img key={id} src={mediaUrl(id, 'cover', 200)} alt="" loading="lazy" />)
+                          : <i className={`bi ${c.icon ?? 'bi-collection'}`} />}
                       </span>
-                      <span className="stage-coll-count">{c.songIds.length} songs</span>
-                    </span>
-                  </button>
-                );
-              })}
+                      <span className="stage-coll-tile-meta">
+                        <span className="stage-coll-tile-name">
+                          {c.pinned && <i className="bi bi-pin-angle-fill" />}
+                          {c.name}
+                        </span>
+                        <span className="stage-coll-tile-count">
+                          {c.songIds.length} songs{on ? ' · showing now' : ''}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
-          {activeCollection && (
+          {!collScreen && activeCollection && (
             <div className="stage-coll-actions" role="toolbar" aria-label="Collection actions">
               <span className="stage-coll-actions-label">
                 <i className={`bi ${activeCollection.icon ?? 'bi-collection'}`} />
@@ -4712,7 +4776,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             </div>
           )}
 
-          {playableSongs.length === 0 ? (
+          {collScreen ? null : playableSongs.length === 0 ? (
             <div className="stage-empty-roster" style={{ maxWidth: 520, margin: 'auto' }}>
               <i className="bi bi-music-note-list" />
               <h3>No matching songs</h3>
