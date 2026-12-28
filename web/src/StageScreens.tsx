@@ -2013,6 +2013,9 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
         };
         const myTeam = hl.teams.find(t => t.playerIds.includes(me.id)) ?? null;
         const myAns = myTeam ? r.answers[myTeam.id] : undefined;
+        const crowdAns = !myTeam ? r.crowdGuesses?.[me.id] : undefined;
+        const crowdGuesses = Object.values(r.crowdGuesses ?? {});
+        const crowdHits = crowdGuesses.filter(g => g.song).length;
         const isBuzz = r.kind === 'buzzer' || r.kind === 'intros';
         const lockUntil = myTeam ? (r.lockouts[myTeam.id] ?? 0) : 0;
         const lockedOut = lockUntil > voteNowMs;
@@ -2023,7 +2026,9 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
         const myRank = myTeam ? sortedTeams.findIndex(t => t.id === myTeam.id) + 1 : 0;
         const duelTeam = r.duelTurn ? hl.teams.find(t => t.id === r.duelTurn) ?? null : null;
         const myTurn = !r.duelTurn || myTeam?.id === r.duelTurn;
-        const sendTyping = (song: string, artist: string) => void api.stageHitListTyping(me.id, song, artist);
+        const sendTyping = myTeam
+          ? (song: string, artist: string) => void api.stageHitListTyping(me.id, song, artist)
+          : undefined;
         const colIds = (() => {
           const col = stage.collections?.find(c => c.id === hl.collectionId);
           return col ? new Set(col.songIds) : null;
@@ -2046,6 +2051,9 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                   {myRank === 1 ? '👑 YOUR TEAM WON!' : myTeam ? `#${myRank} — ${myTeam.name}` : 'Final Standings'}
                 </h2>
                 {myTeam && <p className="muted">Final score: {myTeam.score.toLocaleString()} pts</p>}
+                {!myTeam && hl.crowd && hl.crowd.plays > 0 && (
+                  <p className="muted">👥 The crowd called {hl.crowd.hits} of {hl.crowd.plays} guesses</p>
+                )}
                 <div style={{ display: 'grid', gap: 6, marginTop: 10 }}>
                   {sortedTeams.map((t, i) => (
                     <div key={t.id} className="stage-mg-lobby-seat in" style={{ borderLeft: `4px solid ${t.color}` }}>
@@ -2076,7 +2084,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                 {myRank > 0 && <span className="muted small"> · #{myRank}</span>}
               </div>
             )}
-            {!myTeam && <p className="muted small" style={{ textAlign: 'center' }}>You&apos;re in the audience — watch the TV!</p>}
+            {!myTeam && <p className="muted small" style={{ textAlign: 'center' }}>Playing along with the crowd — no points, just glory!</p>}
 
             {r.revealed ? (
               <div className="settings-card" style={{ textAlign: 'center' }}>
@@ -2090,6 +2098,26 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                   </p>
                 )}
                 {!myAns && myTeam && <p className="muted">Your team didn&apos;t answer</p>}
+                {crowdAns && (
+                  <p>
+                    {crowdAns.song || crowdAns.artist ? '🎉 You called it!' : 'Not this time!'}
+                    {crowdAns.song ? ' 🎵' : ''}{crowdAns.artist ? ' 🎤' : ''}
+                  </p>
+                )}
+                {crowdGuesses.length > 0 && (
+                  <p className="muted small">👥 The crowd: {crowdHits} of {crowdGuesses.length} called the song</p>
+                )}
+              </div>
+            ) : !myTeam ? (
+              <div className="settings-card">
+                <div className="stage-eyebrow" style={{ textAlign: 'center' }}>
+                  {crowdAns ? '✓ GUESS IN' : `👥 PLAY ALONG — TYPE THE SONG + ARTIST · ${secsLeft}s`}
+                </div>
+                {crowdAns ? (
+                  <p style={{ textAlign: 'center' }}>“{crowdAns.songGuess ?? '—'}” / “{crowdAns.artistGuess ?? '—'}”</p>
+                ) : (
+                  <HitListPad songs={colSongs} deadline={r.endsAt} onSubmit={submitAnswer} />
+                )}
               </div>
             ) : iHoldBuzz ? (
               <div className="settings-card">

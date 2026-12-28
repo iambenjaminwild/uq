@@ -2167,10 +2167,11 @@ export class StageRoom {
       collectionId: opts.collectionId,
       collectionName: opts.collectionName,
       teams: opts.teams.map(t => ({ ...t, playerIds: [...t.playerIds], score: 0, skips: 1 })),
+      crowd: { hits: 0, plays: 0 },
       rounds: opts.rounds.map(r => ({
         ...r,
         startedAt: 0, endsAt: null, revealed: false,
-        answers: {}, buzzes: [], buzzWinner: null, buzzEndsAt: null, lockouts: {},
+        answers: {}, buzzes: [], buzzWinner: null, buzzEndsAt: null, lockouts: {}, crowdGuesses: {},
       })),
       index: 0,
       finished: false,
@@ -2193,6 +2194,7 @@ export class StageRoom {
     r.buzzEndsAt = null;
     r.lockouts = {};
     r.typing = {};
+    r.crowdGuesses = {};
     r.clipPausedAt = null;
     // Chart Rundown head-to-head — with exactly two teams the leader answers
     // first; a miss or a skip hands control to the other team.
@@ -2325,15 +2327,29 @@ export class StageRoom {
     const r = hl?.rounds[hl.index];
     if (!hl || !r || this.state.phase !== 'hitlist' || r.revealed || hl.finished) return this.snapshot();
     const team = this.hitlistTeamOf(playerId);
-    if (!team || r.answers[team.id]) return this.snapshot();
-    const isBuzz = r.kind === 'buzzer' || r.kind === 'intros';
-    if (isBuzz && r.buzzWinner !== team.id) return this.snapshot();
-    // chart duel — only the team on the clock may answer
-    if (r.kind === 'chart' && r.duelTurn && r.duelTurn !== team.id) return this.snapshot();
     const sg = String(songGuess ?? '').trim().slice(0, 80);
     const ag = String(artistGuess ?? '').trim().slice(0, 80);
     if (!sg && !ag) return this.snapshot();
     const now = Date.now();
+    if (!team) {
+      // audience guess-along — seated players not on a team can call it too
+      // (no points; the reveal tallies how many of the crowd nailed it)
+      if (!this.state.players.some(p => p.id === playerId)) return this.snapshot();
+      r.crowdGuesses ??= {};
+      if (r.crowdGuesses[playerId]) return this.snapshot();
+      const base = scoreAnswer(sg, ag, r.title, r.artist);
+      r.crowdGuesses[playerId] = {
+        songGuess: sg || undefined, artistGuess: ag || undefined,
+        song: base.song, artist: base.artist, points: 0, at: now,
+      };
+      this.emit();
+      return this.snapshot();
+    }
+    if (r.answers[team.id]) return this.snapshot();
+    const isBuzz = r.kind === 'buzzer' || r.kind === 'intros';
+    if (isBuzz && r.buzzWinner !== team.id) return this.snapshot();
+    // chart duel — only the team on the clock may answer
+    if (r.kind === 'chart' && r.duelTurn && r.duelTurn !== team.id) return this.snapshot();
     const base = scoreAnswer(sg, ag, r.title, r.artist);
     let points = base.points;
     if (isBuzz) {
@@ -2432,6 +2448,13 @@ export class StageRoom {
     r.buzzWinner = null;
     r.buzzEndsAt = null;
     r.endsAt = Date.now();
+    // crowd tally — how many audience guesses called the song
+    const crowdGuesses = Object.values(r.crowdGuesses ?? {});
+    if (crowdGuesses.length) {
+      hl.crowd ??= { hits: 0, plays: 0 };
+      hl.crowd.plays += crowdGuesses.length;
+      hl.crowd.hits += crowdGuesses.filter(g => g.song).length;
+    }
     this.emit();
     // auto-advance a beat after the reveal
     this.hitlistTimer = setTimeout(() => {

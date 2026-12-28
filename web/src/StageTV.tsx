@@ -4157,6 +4157,11 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   </div>
                 ))}
               </div>
+              {hl.crowd && hl.crowd.plays > 0 && (
+                <div className="stage-hl-crowd" style={{ marginTop: 10 }}>
+                  👥 THE CROWD — {hl.crowd.hits} of {hl.crowd.plays} guesses called it all game
+                </div>
+              )}
               <div className="stage-results-actions">
                 <button type="button" className="stage-big-btn" onClick={() => void api.stageMiniGameEnd().then(() => api.stagePhase('minigame-pick'))}>
                   <i className="bi bi-controller" /> Mini-Game Lobby
@@ -4253,6 +4258,16 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                           </div>
                         );
                       })}
+                      {(() => {
+                        const cg = Object.values(r.crowdGuesses ?? {});
+                        if (!cg.length) return null;
+                        const hits = cg.filter(g => g.song).length;
+                        return (
+                          <div className="stage-hl-crowd">
+                            👥 THE CROWD — {hits} of {cg.length} called it
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 ) : isBuzz && !winTeam ? (

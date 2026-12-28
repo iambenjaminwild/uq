@@ -417,6 +417,8 @@ export interface StageHitListRound {
   typing?: Record<string, { songGuess?: string; artistGuess?: string }>;
   /** Chart Rundown head-to-head: the team allowed to answer right now (two-team games) */
   duelTurn?: string | null;
+  /** playerId → audience guess-along (players not on a team — no points) */
+  crowdGuesses?: Record<string, StageHitListAnswer>;
 }
 
 export interface StageHitListState {
@@ -424,6 +426,8 @@ export interface StageHitListState {
   collectionId: string;
   collectionName: string;
   teams: StageHitListTeam[];
+  /** cumulative audience tally across the game — songs correctly called by crowd members */
+  crowd?: { hits: number; plays: number };
   rounds: StageHitListRound[];
   index: number;
   finished: boolean;

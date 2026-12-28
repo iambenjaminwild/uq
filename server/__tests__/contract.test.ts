@@ -277,6 +277,29 @@ describe('hitlist duel + typing + lobby names', () => {
     expect(st.hitlist!.rounds[0].typing?.['team-1']).toEqual({ songGuess: 'Boh', artistGuess: 'Que' });
   });
 
+  it('audience players guess along — crowd tally on reveal, no points', () => {
+    const { room, a, b } = mkRoom();
+    const c = room.join({ name: 'Crowd', micMode: 'phone', bypassCode: true });
+    if (!c.ok) throw new Error('join failed');
+    const cid = c.player.id;
+    room.startHitList({ collectionId: 'c', collectionName: 'C', rounds: mkRounds(), teams: mkTeams(a, b) });
+    // crowd members answer during duel rounds without holding the turn
+    const s1 = room.hitlistAnswer(cid, 'Song 0', 'Artist');
+    const r1 = s1.hitlist!.rounds[0];
+    expect(r1.crowdGuesses?.[cid]?.song).toBe(true);
+    expect(r1.answers[cid]).toBeUndefined();
+    expect(s1.hitlist!.teams.every(t => t.score === 0)).toBe(true);
+    // a second guess doesn't overwrite the first
+    room.hitlistAnswer(cid, 'Other', 'X');
+    expect(room.snapshot().hitlist!.rounds[0].crowdGuesses?.[cid]?.songGuess).toBe('Song 0');
+    // players with no seat can't crowd-guess
+    room.hitlistAnswer('ghost', 'Song 0', 'Artist');
+    expect(room.snapshot().hitlist!.rounds[0].crowdGuesses?.['ghost']).toBeUndefined();
+    // reveal tallies the crowd
+    room.revealHitList();
+    expect(room.snapshot().hitlist!.crowd).toEqual({ hits: 1, plays: 1 });
+  });
+
   it('lobby renames carry through snapshot; member or VIP only', () => {
     const { room, a, b } = mkRoom();
     room.setPhase('minigame-pick');
