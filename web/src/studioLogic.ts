@@ -490,7 +490,7 @@ export interface StudioLanesCfg {
    *  header rows and canvas lanes never desync */
   lyrics?: boolean; vocal?: boolean; instr?: boolean; video?: boolean; markers?: boolean;
   /** drag-resized heights (px) */
-  lyricH?: number; vocalH?: number; instrH?: number; filmH?: number;
+  lyricH?: number; vocalH?: number; instrH?: number; filmH?: number; markerH?: number;
 }
 
 /** Heights of the fixed lanes; the roll takes whatever canvas height remains. */
@@ -501,7 +501,7 @@ export function laneHeights(lanes: StudioLanesCfg | undefined, filmOn: boolean) 
     vocalH: lanes?.vocal ? COLLAPSE_H : (lanes?.vocalH ?? STEM_LANE_H),
     instrH: lanes?.instr ? COLLAPSE_H : (lanes?.instrH ?? STEM_LANE_H),
     filmH,
-    markerH: lanes?.markers ? COLLAPSE_H : MARKER_H,
+    markerH: lanes?.markers ? COLLAPSE_H : (lanes?.markerH ?? MARKER_H),
   };
 }
 

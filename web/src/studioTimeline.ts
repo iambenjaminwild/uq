@@ -269,6 +269,42 @@ function trackIdsOf(tl: StudioTimeline, type: StudioTrackType): Set<string> {
   return new Set(tl.tracks.filter(t => t.type === type).map(t => t.id));
 }
 
+/** First track of a type — canonical tracks are singletons. */
+export function trackOf(tl: StudioTimeline, type: StudioTrackType): StudioTrack | undefined {
+  return tl.tracks.find(t => t.type === type);
+}
+
+/** Immutable track patch — returns a new timeline for React state. */
+export function updateTrack(tl: StudioTimeline, trackId: string, patch: Partial<StudioTrack>): StudioTimeline {
+  return { ...tl, tracks: tl.tracks.map(t => (t.id === trackId ? { ...t, ...patch } : t)) };
+}
+
+/** Playback stem layer derived from track mute/solo — what the monitor and
+ *  Stage mix path consume ('mix' = both stems audible). */
+export type StemLayer = 'mix' | 'instrumental' | 'vocals';
+export function layerFromTracks(tl: StudioTimeline): StemLayer {
+  const vocal = trackOf(tl, 'vocalStem');
+  const instr = trackOf(tl, 'instrumental');
+  if (vocal?.solo) return 'vocals';
+  if (instr?.solo) return 'instrumental';
+  if (vocal?.mute && !instr?.mute) return 'instrumental';
+  if (instr?.mute && !vocal?.mute) return 'vocals';
+  return 'mix';
+}
+
+/** Track heights keyed the way studioLogic.laneHeights names its lanes —
+ *  merges over the visibility prefs so a resized lane height persists in
+ *  the project, not in user-global config. */
+export function trackLaneHeights(tl: StudioTimeline): {
+  lyricH?: number; vocalH?: number; instrH?: number; filmH?: number; markerH?: number;
+} {
+  const h = (type: StudioTrackType) => trackOf(tl, type)?.height || undefined;
+  return {
+    lyricH: h('lyrics'), vocalH: h('vocalStem'), instrH: h('instrumental'),
+    filmH: h('video'), markerH: h('markers'),
+  };
+}
+
 /** Primary video clip = first clip on a video-type track. */
 export function videoClip(tl: StudioTimeline): StudioClip | undefined {
   const ids = trackIdsOf(tl, 'video');

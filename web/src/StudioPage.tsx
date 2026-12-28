@@ -21,6 +21,8 @@ import { loadStudioCfg, saveStudioCfg, STUDIO_PALS, type StudioCfg, type StudioE
 import { ensureTrackMix, trackMixOf } from './stageTrackMix';
 import { playNote } from './stageSfx';
 import { idbGet, idbPut, idbDel } from './studioDb';
+import { useStudioShared, type Snapshot } from './studioShared';
+import { defaultTimeline, layerFromTracks, trackLaneHeights, trackOf, updateTrack, type StudioTrack, type StudioTrackType } from './studioTimeline';
 import './studio.css';
 
 const RAIL_W = 168;
@@ -83,8 +85,6 @@ const KEYMAP_LABEL: Record<string, string> = { uq: 'UQ', resolve: 'Resolve-like'
 const toolKeyOf = (preset: string, tool: StudioTool): string =>
   preset === 'uq' ? (TOOLS.find(t => t.id === tool)?.key ?? '') : (KEYMAPS[preset as 'resolve' | 'bandlab']?.[tool]?.toUpperCase() ?? '');
 interface Marquee { aBeat: number; bBeat: number; aPitch: number; bPitch: number; }
-/** Undo/redo unit — smart tools can change bpm/gap alongside notes. */
-interface Snapshot { phrases: ChartPhrase[]; bpm: number; gapMs: number; label?: string; }
 
 interface MenuItem {
   label?: string;
@@ -169,20 +169,21 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [editAt, setEditAt] = useState<number | null>(null);
   const [nowTick, setNowTick] = useState(Date.now());
   const [draftOffer, setDraftOffer] = useState<StudioDraft | null>(null);
-  const [sel, setSel] = useState<Set<string>>(new Set());
   const [markers, setMarkers] = useState<StudioMarker[]>([]);
   const [versions, setVersions] = useState<StudioVersion[]>([]);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const markerDragRef = useRef<{ id: string; mode: 'l' | 'r' | 'move'; startBeat: number; orig: StudioMarker; moved: boolean } | null>(null);
   const [markerEdit, setMarkerEdit] = useState<{ id: string; x: number; y: number } | null>(null);
   const [snap, setSnap] = useState<SnapUnits>(1);
-  const [past, setPast] = useState<Snapshot[]>([]);
-  const [future, setFuture] = useState<Snapshot[]>([]);
-  const [pxSec, setPxSec] = useState(72);
-  const [scrollS, setScrollS] = useState(0);
-  const [playT, setPlayT] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [loopS, setLoopS] = useState<{ a: number; b: number } | null>(null);
+  // Shared store — playhead/range/selection/undo + the project timeline.
+  // Every page reads this same object, so switching pages keeps it all.
+  const shared = useStudioShared();
+  const {
+    sel, setSel, past, setPast, future, setFuture,
+    pxSec, setPxSec, scrollS, setScrollS,
+    playT, setPlayT, playing, setPlaying,
+    loopS, setLoopS, timeline, setTimeline,
+  } = shared;
   const [metro, setMetro] = useState(false);
   const [micOn, setMicOn] = useState(false);
   const [micAcc, setMicAcc] = useState<{ hit: number; total: number } | null>(null);
@@ -246,17 +247,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     saveStudioCfg(next);
     return next;
   });
-  /** Drag-resize a lane strip from its track-header row's bottom edge. */
-  const railResize = (key: 'lyricH' | 'vocalH' | 'instrH' | 'filmH', orig: number) => (e: React.PointerEvent) => {
+  /** Drag-resize a lane strip from its track-header row's bottom edge —
+   *  writes the timeline track height (per-project), not user-global cfg. */
+  const railResize = (type: StudioTrackType, orig: number) => (e: React.PointerEvent) => {
     e.preventDefault();
     const startY = e.clientY;
-    const clamp = key === 'lyricH' ? (v: number) => Math.max(24, Math.min(64, v))
-      : key === 'filmH' ? (v: number) => Math.max(28, Math.min(120, v))
+    const clamp = type === 'lyrics' ? (v: number) => Math.max(24, Math.min(64, v))
+      : type === 'video' ? (v: number) => Math.max(28, Math.min(120, v))
       : (v: number) => Math.max(28, Math.min(160, v));
-    const move = (ev: PointerEvent) => {
-      const px = clamp(Math.round(orig + ev.clientY - startY));
-      setCfg(c => { const next = { ...c, lanes: { ...c.lanes, [key]: px } }; saveStudioCfg(next); return next; });
-    };
+    const move = (ev: PointerEvent) => patchTrack(type, { height: clamp(Math.round(orig + ev.clientY - startY)) });
     const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -322,6 +321,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           });
           setPhrases(p.phrases);
           setMarkers(p.markers ?? []); markersLoadedRef.current = true;
+          setTimeline(p.timeline ?? defaultTimeline());
           setVersions(p.versions ?? []);
           setBpm(p.bpm || 120);
           setGapMs(p.gapMs ?? 0);
@@ -430,16 +430,18 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     return () => window.clearTimeout(t);
   }, [phrases, bpm, gapMs, dirty, chart, songId, project, past, future, cfg.autosave]);
 
-  // Section markers persist to the project record (not part of the chart
-  // undo tree — they're timeline metadata, like loop points).
+  // Section markers + the shared timeline persist to the project record
+  // (not part of the chart undo tree — they're timeline metadata). The
+  // legacy `markers` field is still sent so older reads stay consistent;
+  // timeline.markers is synced into the payload since it is canonical.
   const markersLoadedRef = useRef(false);
   useEffect(() => {
     if (!project || !markersLoadedRef.current) return;
     const t = window.setTimeout(() => {
-      void api.saveStudioProject(project.id, { markers }).catch(() => {});
+      void api.saveStudioProject(project.id, { markers, timeline: { ...timeline, markers } }).catch(() => {});
     }, 600);
     return () => window.clearTimeout(t);
-  }, [markers, project]);
+  }, [markers, timeline, project]);
 
   // refresh the "Saved …s ago" label
   useEffect(() => {
@@ -474,7 +476,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const videoSrc = dropMedia?.kind === 'video' ? dropMedia.url
     : (song?.hasVideo && effSongId ? mediaUrl(effSongId, 'video') : undefined);
   const keyShift = cfg.keyShift ?? 0;
-  const layer = cfg.layer ?? 'mix';
+  const layer = layerFromTracks(timeline);
+  // Track headers write the project timeline (per-project), not user-global
+  // cfg — mute/solo feed `layer` above, lock gates note edits below.
+  const pitchLocked = trackOf(timeline, 'pitch')?.lock === true;
+  const patchTrack = (type: StudioTrackType, patch: Partial<StudioTrack>) =>
+    setTimeline(tl => {
+      const t = trackOf(tl, type);
+      return t ? updateTrack(tl, t.id, patch) : tl;
+    });
   const audioSrc = dropMedia?.kind === 'audio' ? dropMedia.url
     : (song?.hasAudio && effSongId
       ? (keyShift !== 0 || layer !== 'mix'
@@ -752,6 +762,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const selPitches = useMemo(() =>
     new Set(flat.filter(f => sel.has(refKey(f))).map(f => f.pitch)),
   [flat, sel]);
+  /** Earliest selected note's time — marks where the selection lands on the
+   *  shared timeline (ruler + filmstrip) so a pick on one page shows its
+   *  video time on every page that renders a time axis. */
+  const selTimeS = useMemo(() => {
+    if (!selRefs.length) return null;
+    const first = Math.min(...selRefs.map(r => phrases[r.phrase]?.notes[r.note]?.start ?? Infinity));
+    return Number.isFinite(first) ? beatToSec(first, bpm, gapMs) : null;
+  }, [selRefs, phrases, bpm, gapMs]);
   // Drop ids whose notes no longer exist so the count/status stay honest.
   useEffect(() => {
     setSel(s => {
@@ -769,14 +787,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [selRefs, phrases, bpm, gapMs, playFromSec]);
 
   const commit = useCallback((next: ChartPhrase[], opts?: { bpm?: number; gapMs?: number; label?: string; force?: boolean }, prevPhrases?: ChartPhrase[]) => {
-    if (cfg.lanes?.lock && !opts?.force) { setNotice('Notes lane is locked — unlock it in the track header', true); return; }
+    if (pitchLocked && !opts?.force) { setNotice('Notes lane is locked — unlock it in the track header', true); return; }
     setPast(p => [...p.slice(-99), { phrases: prevPhrases ?? phrases, bpm, gapMs, label: opts?.label }]);
     setFuture([]);
     setPhrases(next);
     if (opts?.bpm != null) setBpm(opts.bpm);
     if (opts?.gapMs != null) setGapMs(opts.gapMs);
     setDirty(true); setEditAt(Date.now());
-  }, [phrases, bpm, gapMs, cfg.lanes?.lock]);
+  }, [phrases, bpm, gapMs, pitchLocked]);
 
   const undo = useCallback(() => {
     setPast(p => {
@@ -1387,7 +1405,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   // lanes stay a slim strip so header rows always line up with canvas lanes.
   // Heights/tops math lives in studioLogic (unit-tested there).
   const filmOn = cfg.preview === 'video' && !!videoSrc;
-  const laneHs = laneHeights(cfg.lanes, filmOn);
+  const laneHs = laneHeights({ ...cfg.lanes, ...trackLaneHeights(timeline) }, filmOn);
   const lyricH = () => laneHs.lyricH;
   const vocalH = () => laneHs.vocalH;
   const instrH = () => laneHs.instrH;
@@ -1935,6 +1953,22 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     }
     ctx.restore();
 
+    // selection time — where the picked note lands on the shared timeline
+    if (selTimeS != null) {
+      const sx = xOf(selTimeS);
+      if (sx >= GUTTER_W && sx <= w) {
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, h); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.moveTo(sx - 4, 0); ctx.lineTo(sx + 4, 0); ctx.lineTo(sx, 6);
+        ctx.closePath(); ctx.fill();
+      }
+    }
+
     // playhead
     const px = xOf(playT);
     if (px >= GUTTER_W && px <= w) {
@@ -1988,7 +2022,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
   /** Open the inline syllable editor on a note (keeps the ~ continuation marker). */
   const editNoteText = (fn: FlatNote) => {
-    if (cfg.lanes?.lock) { setNotice('Notes lane is locked — unlock it in the track header', true); return; }
+    if (pitchLocked) { setNotice('Notes lane is locked — unlock it in the track header', true); return; }
     if (fn.id) setLyricEdit(fn.id);
   };
 
@@ -2269,7 +2303,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     // Locked Notes lane — selection, marquee, pan/zoom and gutter audition stay
     // live; anything that would mutate the chart refuses with a notice instead
     // of starting a drag whose commit would be rejected at pointerup.
-    if (cfg.lanes?.lock && tool !== 'hand' && tool !== 'zoom') {
+    if (pitchLocked && tool !== 'hand' && tool !== 'zoom') {
       if (hit) applyClickSelect(hit.n, e);
       else {
         marqueeRef.current = { aBeat: beat, bBeat: beat, aPitch: pitch, bPitch: pitch };
@@ -3558,7 +3592,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 </div>
                 <div className={`studio-rail-row${cfg.lanes?.lyrics ? ' off' : ''}`}
                   style={{ height: lyricH() }}>
-                  <span className="studio-rail-name"><i className="bi bi-chat-left-text" /> Lyrics</span>
+                  <span className="studio-rail-name"><i className="bi bi-chat-left-text" style={{ color: trackOf(timeline, 'lyrics')?.color }} /> {trackOf(timeline, 'lyrics')?.name ?? 'Lyrics'}</span>
                   <span className="studio-rail-btns">
                     <button type="button" className="studio-rail-btn" title={cfg.lanes?.lyrics ? 'Show lyrics lane' : 'Hide lyrics lane'}
                       onClick={() => setCfgP({ lanes: { ...cfg.lanes, lyrics: !cfg.lanes?.lyrics } })}>
@@ -3567,27 +3601,27 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                   </span>
                   {!cfg.lanes?.lyrics && (
                     <div className="studio-rail-size" title="Drag to resize"
-                      onPointerDown={railResize('lyricH', lyricH())} />
+                      onPointerDown={railResize('lyrics', lyricH())} />
                   )}
                 </div>
-                <div className={`studio-rail-row grow${cfg.lanes?.lock ? ' locked' : ''}`}>
-                  <span className="studio-rail-name"><i className="bi bi-music-note-list" /> Pitch</span>
-                  <button type="button" className={`studio-rail-btn${cfg.lanes?.lock ? ' on' : ''}`}
-                    title={cfg.lanes?.lock ? 'Unlock pitch lane (edits blocked)' : 'Lock pitch lane against edits'}
-                    onClick={() => setCfgP({ lanes: { ...cfg.lanes, lock: !cfg.lanes?.lock } })}>
-                    <i className={`bi ${cfg.lanes?.lock ? 'bi-lock-fill' : 'bi-unlock'}`} />
+                <div className={`studio-rail-row grow${pitchLocked ? ' locked' : ''}`}>
+                  <span className="studio-rail-name"><i className="bi bi-music-note-list" style={{ color: trackOf(timeline, 'pitch')?.color }} /> {trackOf(timeline, 'pitch')?.name ?? 'Pitch'}</span>
+                  <button type="button" className={`studio-rail-btn${pitchLocked ? ' on' : ''}`}
+                    title={pitchLocked ? 'Unlock pitch lane (edits blocked)' : 'Lock pitch lane against edits'}
+                    onClick={() => patchTrack('pitch', { lock: !pitchLocked })}>
+                    <i className={`bi ${pitchLocked ? 'bi-lock-fill' : 'bi-unlock'}`} />
                   </button>
                 </div>
                 <div className={`studio-rail-row${cfg.lanes?.vocal ? ' off' : ''}`}
                   style={{ height: vocalH() }}>
-                  <span className="studio-rail-name" title="Vocal stem"><i className="bi bi-mic" /> Vocal stem</span>
+                  <span className="studio-rail-name" title="Vocal stem"><i className="bi bi-mic" style={{ color: trackOf(timeline, 'vocalStem')?.color }} /> {trackOf(timeline, 'vocalStem')?.name ?? 'Vocal stem'}</span>
                   <span className="studio-rail-btns">
-                    <button type="button" className={`studio-rail-btn lt${layer === 'instrumental' ? ' on' : ''}`}
-                      title={layer === 'instrumental' ? 'Unmute vocals' : 'Mute vocals'}
-                      onClick={() => setCfgP({ layer: layer === 'instrumental' ? 'mix' : 'instrumental' })}>M</button>
-                    <button type="button" className={`studio-rail-btn lt${layer === 'vocals' ? ' on' : ''}`}
-                      title={layer === 'vocals' ? 'Back to full mix' : 'Solo vocals'}
-                      onClick={() => setCfgP({ layer: layer === 'vocals' ? 'mix' : 'vocals' })}>S</button>
+                    <button type="button" className={`studio-rail-btn lt${trackOf(timeline, 'vocalStem')?.mute ? ' on' : ''}`}
+                      title={trackOf(timeline, 'vocalStem')?.mute ? 'Unmute vocals' : 'Mute vocals'}
+                      onClick={() => patchTrack('vocalStem', { mute: !trackOf(timeline, 'vocalStem')?.mute })}>M</button>
+                    <button type="button" className={`studio-rail-btn lt${trackOf(timeline, 'vocalStem')?.solo ? ' on' : ''}`}
+                      title={trackOf(timeline, 'vocalStem')?.solo ? 'Back to full mix' : 'Solo vocals'}
+                      onClick={() => patchTrack('vocalStem', { solo: !trackOf(timeline, 'vocalStem')?.solo })}>S</button>
                     <button type="button" className="studio-rail-btn" title={cfg.lanes?.vocal ? 'Show vocal stem lane' : 'Hide vocal stem lane'}
                       onClick={() => setCfgP({ lanes: { ...cfg.lanes, vocal: !cfg.lanes?.vocal } })}>
                       <i className={`bi ${cfg.lanes?.vocal ? 'bi-eye' : 'bi-eye-slash'}`} />
@@ -3595,19 +3629,19 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                   </span>
                   {!cfg.lanes?.vocal && (
                     <div className="studio-rail-size" title="Drag to resize"
-                      onPointerDown={railResize('vocalH', vocalH())} />
+                      onPointerDown={railResize('vocalStem', vocalH())} />
                   )}
                 </div>
                 <div className={`studio-rail-row${cfg.lanes?.instr ? ' off' : ''}`}
                   style={{ height: instrH() }}>
-                  <span className="studio-rail-name" title="Instrumental"><i className="bi bi-music-note" /> Instrumental</span>
+                  <span className="studio-rail-name" title="Instrumental"><i className="bi bi-music-note" style={{ color: trackOf(timeline, 'instrumental')?.color }} /> {trackOf(timeline, 'instrumental')?.name ?? 'Instrumental'}</span>
                   <span className="studio-rail-btns">
-                    <button type="button" className={`studio-rail-btn lt${layer === 'vocals' ? ' on' : ''}`}
-                      title={layer === 'vocals' ? 'Unmute instrumental' : 'Mute instrumental'}
-                      onClick={() => setCfgP({ layer: layer === 'vocals' ? 'mix' : 'vocals' })}>M</button>
-                    <button type="button" className={`studio-rail-btn lt${layer === 'instrumental' ? ' on' : ''}`}
-                      title={layer === 'instrumental' ? 'Back to full mix' : 'Solo instrumental'}
-                      onClick={() => setCfgP({ layer: layer === 'instrumental' ? 'mix' : 'instrumental' })}>S</button>
+                    <button type="button" className={`studio-rail-btn lt${trackOf(timeline, 'instrumental')?.mute ? ' on' : ''}`}
+                      title={trackOf(timeline, 'instrumental')?.mute ? 'Unmute instrumental' : 'Mute instrumental'}
+                      onClick={() => patchTrack('instrumental', { mute: !trackOf(timeline, 'instrumental')?.mute })}>M</button>
+                    <button type="button" className={`studio-rail-btn lt${trackOf(timeline, 'instrumental')?.solo ? ' on' : ''}`}
+                      title={trackOf(timeline, 'instrumental')?.solo ? 'Back to full mix' : 'Solo instrumental'}
+                      onClick={() => patchTrack('instrumental', { solo: !trackOf(timeline, 'instrumental')?.solo })}>S</button>
                     <button type="button" className="studio-rail-btn" title={cfg.lanes?.instr ? 'Show instrumental lane' : 'Hide instrumental lane'}
                       onClick={() => setCfgP({ lanes: { ...cfg.lanes, instr: !cfg.lanes?.instr } })}>
                       <i className={`bi ${cfg.lanes?.instr ? 'bi-eye' : 'bi-eye-slash'}`} />
@@ -3615,13 +3649,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                   </span>
                   {!cfg.lanes?.instr && (
                     <div className="studio-rail-size" title="Drag to resize"
-                      onPointerDown={railResize('instrH', instrH())} />
+                      onPointerDown={railResize('instrumental', instrH())} />
                   )}
                 </div>
                 {filmOn && (
                   <div className={`studio-rail-row${cfg.lanes?.video ? ' off' : ''}`}
                     style={{ height: filmH() }}>
-                    <span className="studio-rail-name" title="Video filmstrip"><i className="bi bi-film" /> Video</span>
+                    <span className="studio-rail-name" title="Video filmstrip"><i className="bi bi-film" style={{ color: trackOf(timeline, 'video')?.color }} /> {trackOf(timeline, 'video')?.name ?? 'Video'}</span>
                     <span className="studio-rail-btns">
                       <button type="button" className="studio-rail-btn" title={cfg.lanes?.video ? 'Show filmstrip lane' : 'Hide filmstrip lane'}
                         onClick={() => setCfgP({ lanes: { ...cfg.lanes, video: !cfg.lanes?.video } })}>
@@ -3630,13 +3664,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                     </span>
                     {!cfg.lanes?.video && (
                       <div className="studio-rail-size" title="Drag to resize"
-                        onPointerDown={railResize('filmH', filmH())} />
+                        onPointerDown={railResize('video', filmH())} />
                     )}
                   </div>
                 )}
                 <div className={`studio-rail-row${cfg.lanes?.markers || !markers.length ? ' off' : ''}`}
                   style={{ height: markerH() }}>
-                  <span className="studio-rail-name"><i className="bi bi-bookmark" /> Markers{markers.length ? ` ${markers.length}` : ''}</span>
+                  <span className="studio-rail-name"><i className="bi bi-bookmark" style={{ color: trackOf(timeline, 'markers')?.color }} /> {trackOf(timeline, 'markers')?.name ?? 'Markers'}{markers.length ? ` ${markers.length}` : ''}</span>
                   <button type="button" className="studio-rail-btn" title={cfg.lanes?.markers ? 'Show marker lane' : 'Hide marker lane'}
                     onClick={() => setCfgP({ lanes: { ...cfg.lanes, markers: !cfg.lanes?.markers } })}>
                     <i className={`bi ${cfg.lanes?.markers ? 'bi-eye' : 'bi-eye-slash'}`} />
