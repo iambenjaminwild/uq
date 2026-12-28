@@ -68,8 +68,11 @@ const inl = s => esc(s)
   .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" rel="noopener">$1</a>');
 
 const doc = parse(md);
+// The standing-backlog section stays in ROADMAP.md for the repo but isn't
+// part of the public board.
+const PUBLIC_SECTIONS = doc.sections.filter(s => !/^standing backlog/i.test(s.title));
 let open = 0, done = 0;
-for (const s of doc.sections) for (const b of s.blocks) if (b.type === 'items')
+for (const s of PUBLIC_SECTIONS) for (const b of s.blocks) if (b.type === 'items')
   for (const i of b.items) if (!i.internal) (i.done ? done++ : open++);
 
 const leadSplit = t => {
@@ -97,7 +100,7 @@ const card = i => {
       </li>`;
 };
 
-const cols = doc.sections.map(s => {
+const cols = PUBLIC_SECTIONS.map(s => {
   const items = s.blocks.flatMap(b => b.type === 'items' ? b.items.filter(i => !i.internal) : []);
   const n = items.filter(i => i.done).length;
   const inner = s.blocks.map(b => {
@@ -191,7 +194,7 @@ const html = `<!DOCTYPE html>
   code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px;
          padding: 1px 6px; font-size: .88em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   .wrap { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
-  .board-wrap { padding: 0 24px; }
+  .board-wrap { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
 
   /* nav */
   .site-nav {
@@ -314,7 +317,7 @@ const html = `<!DOCTYPE html>
   .gen a { color: var(--muted); }
 
   /* board */
-  .board { display: flex; gap: 14px; overflow-x: auto; padding: 26px 2px 50px;
+  .board { display: flex; gap: 14px; overflow-x: auto; padding: 26px 0 50px;
     align-items: flex-start; scroll-snap-type: x proximity; }
   .col { flex: 0 0 330px; scroll-snap-align: start;
     background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px 16px 12px; }
