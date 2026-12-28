@@ -2073,7 +2073,7 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
 
         return (
           <main className="stage-phone-body">
-            <div className="stage-eyebrow" style={{ textAlign: 'center' }}>
+            <div className="stage-eyebrow stage-hl-kind" data-kind={r.kind} style={{ textAlign: 'center' }}>
               {KIND_L[r.kind]} · {hl.collectionName} · Round {hl.index + 1}/{hl.rounds.length}
             </div>
 
@@ -2084,7 +2084,12 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                 {myRank > 0 && <span className="muted small"> · #{myRank}</span>}
               </div>
             )}
-            {!myTeam && <p className="muted small" style={{ textAlign: 'center' }}>Playing along with the crowd — no points, just glory!</p>}
+            {!myTeam && (
+              <p className="muted small" style={{ textAlign: 'center' }}>
+                Playing along with the crowd — no points, just glory!
+                {hl.crowd && hl.crowd.plays > 0 && <> · {hl.crowd.hits}/{hl.crowd.plays} called so far</>}
+              </p>
+            )}
 
             {r.revealed ? (
               <div className="settings-card" style={{ textAlign: 'center' }}>
