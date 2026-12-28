@@ -3786,6 +3786,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                   <StagePreview phrases={phrases} bpm={bpm} gapMs={gapMs} playT={playT}
                     dur={dur} micOn={micOn} micNow={micNow} micAcc={micAcc}
                     song={song} playing={playing} onTogglePlay={togglePlay}
+                    videoSrc={videoSrc} videoGapS={vclipGap()}
                     onSkip={() => {
                       const nxt = phrases.find(p => p.notes.length && beatToSec(p.notes[0].start, bpm, gapMs) > playT + 0.4);
                       if (nxt) seek(beatToSec(nxt.notes[0].start, bpm, gapMs));
@@ -3811,10 +3812,20 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                   </div>
                 )}
                 {cfg.preview === 'video' && safeArea && (videoSrc || videoClip(timeline)?.mediaId === 'fallback:cover') && <div className="sv-safe" />}
-                {cfg.preview === 'video' && stageOverlay && (videoSrc || videoClip(timeline)?.mediaId === 'fallback:cover') && (
-                  <div className="sv-stage-lyrics">
-                    <LyricsMonitor phrases={phrases} bpm={bpm} gapMs={gapMs} playT={playT} compact />
-                  </div>
+                {/* Stage view — the actual Stage surface composited in the monitor:
+                    video lives in the background layer under the scrim, lanes and
+                    lyrics on top. Distinct from the 'lyrics' overlay — this is what
+                    the TV shows. */}
+                {cfg.preview === 'video' && stageOverlay && (
+                  <StagePreview phrases={phrases} bpm={bpm} gapMs={gapMs} playT={playT}
+                    dur={dur} micOn={micOn} micNow={micNow} micAcc={micAcc}
+                    song={song} playing={playing} onTogglePlay={togglePlay}
+                    videoSrc={videoSrc} videoGapS={vclipGap()}
+                    onSkip={() => {
+                      const nxt = phrases.find(p => p.notes.length && beatToSec(p.notes[0].start, bpm, gapMs) > playT + 0.4);
+                      if (nxt) seek(beatToSec(nxt.notes[0].start, bpm, gapMs));
+                    }}
+                    onClose={() => setStageOverlay(false)} />
                 )}
                 {cfg.preview === 'video' && !videoSrc && videoClip(timeline)?.mediaId !== 'fallback:cover' && (
                   <div className="studio-viewer-empty">
@@ -4835,15 +4846,31 @@ function LyricsView({ phrases, bpm, gapMs, sel, playT, onPick, onSeek, onEditLin
 /** Stage preview window — mimics the UQ Stage playing surface: score bar at
  *  the top, the current phrase's pitch lanes with a live mic cursor, and the
  *  karaoke lyric lines. It's a playback preview — clicks pass through. */
-function StagePreview({ phrases, bpm, gapMs, playT, dur, micOn, micNow, micAcc, song, playing, onTogglePlay, onSkip, onClose }: {
+function StagePreview({ phrases, bpm, gapMs, playT, dur, micOn, micNow, micAcc, song, playing, onTogglePlay, onSkip, onClose, videoSrc, videoGapS = 0 }: {
   phrases: ChartPhrase[]; bpm: number; gapMs: number; playT: number; dur: number;
   micOn: boolean; micNow: { midi: number | null; hit: boolean; rms?: number; peak?: number } | null;
   micAcc: { hit: number; total: number } | null;
   song: Song | null; playing: boolean;
   onTogglePlay: () => void; onSkip: () => void; onClose: () => void;
+  /** Stage parity: the music video is a BACKGROUND layer under the scrim
+   *  (video media-time = song-time + #VIDEOGAP), not the foreground. */
+  videoSrc?: string | null; videoGapS?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pitchWinRef = useRef<{ min: number; max: number } | null>(null);
+  const bgVideoRef = useRef<HTMLVideoElement | null>(null);
+  // Keep the background video chasing song-time — same VIDEOGAP mapping the
+  // monitor uses, with drift correction like Stage's own sync loop.
+  useEffect(() => {
+    const v = bgVideoRef.current;
+    if (!v) return;
+    const want = Math.max(0, playT + videoGapS);
+    if (Math.abs(v.currentTime - want) > 0.28) {
+      try { v.currentTime = want; } catch { /* not seekable yet */ }
+    }
+    if (playing && v.paused) void v.play().catch(() => {});
+    else if (!playing && !v.paused) v.pause();
+  }, [playT, playing, videoGapS, videoSrc]);
 
   const startOf = (ph: ChartPhrase) => ph.notes.length ? beatToSec(ph.notes[0].start, bpm, gapMs) : Infinity;
   const endOf = (ph: ChartPhrase) => ph.notes.length
@@ -5009,6 +5036,9 @@ function StagePreview({ phrases, bpm, gapMs, playT, dur, micOn, micNow, micAcc, 
       <div className="stage-sing-root">
         <div className="stage-sing-bg">
           {cover && <div className="stage-sing-cover-bg" style={{ backgroundImage: `url("${cover}")` }} />}
+          {videoSrc && (
+            <video ref={bgVideoRef} key={videoSrc} src={videoSrc} muted playsInline preload="auto" />
+          )}
           <div className="stage-sing-scrim" />
         </div>
         <header className="stage-sing-hud">
