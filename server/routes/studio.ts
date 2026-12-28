@@ -1,0 +1,389 @@
+import type { StudioProject } from './types.js';
+// Routes extracted from server/index.ts — verbatim move, no functional change.
+import { decodeUlt } from '../encoding.js';
+import * as importer from '../importer.js';
+import { resolveMedia } from '../media.js';
+import { state } from '../state.js';
+import { requestStems, stemJobStatus, stemSet, stemsAvailable } from '../stems.js';
+import { unzipEntries, zipBuild, type ZipEntry } from '../zip.js';
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { RouteDeps } from '../index.js';
+
+export function registerStudioRoutes(d: RouteDeps): void {
+const { STUDIO_PROJECTS_DIR, UQ_DATA_DIR, app, chartFp, config, host, library, listStudioProjects, matchPhrasesToSynced, normLyricWords, probeDurationSec, readStudioProject, requirePin, saveTrashMeta, server, songUltPath, studioIdFor, studioProjectPath, studioSlug, trashMove } = d;
+
+app.get('/api/studio/projects', (_req, res) => {
+  res.json({ projects: listStudioProjects() });
+});
+app.post('/api/studio/projects', async (req, res) => {
+  const { name, folder, songId } = req.body ?? {};
+  if (!name || typeof name !== 'string' || !name.trim()) return res.status(400).json({ error: 'name required' });
+  const proj: StudioProject = {
+    v: 1,
+    name: name.trim().slice(0, 120),
+    folder: typeof folder === 'string' ? folder.trim().slice(0, 80) : '',
+    songId: typeof songId === 'string' && library.song(songId) ? songId : null,
+    bpm: 120, gapMs: 0,
+    duet: false, duetP1: 'P1', duetP2: 'P2',
+    meta: {}, phrases: [],
+    createdAt: Date.now(), updatedAt: Date.now(),
+  };
+  // Seed from the linked song's chart when one is given.
+  if (proj.songId) {
+    const ultPath = songUltPath(proj.songId);
+    if (ultPath && fs.existsSync(ultPath)) {
+      try {
+        const s = library.song(proj.songId)!;
+        const audioPath = s.hasAudio && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
+        const probed = audioPath && fs.existsSync(audioPath) ? await probeDurationSec(audioPath) : null;
+        const parsed = importer.parseUltToStructured(decodeUlt(fs.readFileSync(ultPath)), {
+          durationS: probed ?? (s.lengthMs ? s.lengthMs / 1000 : undefined),
+        });
+        proj.bpm = parsed.bpm;
+        proj.gapMs = parsed.gapMs;
+        proj.duet = parsed.duet;
+        proj.duetP1 = parsed.duetP1;
+        proj.duetP2 = parsed.duetP2;
+        proj.phrases = parsed.phrases;
+        const h = parsed.headers;
+        proj.meta = { ARTIST: h['ARTIST'] ?? '', TITLE: h['TITLE'] ?? '' };
+      } catch { /* start blank */ }
+    }
+  }
+  const id = proj.folder ? `${studioSlug(proj.folder)}/${studioSlug(proj.name)}` : studioSlug(proj.name);
+  const filePath = studioProjectPath(id);
+  if (!filePath) return res.status(400).json({ error: 'bad name' });
+  if (fs.existsSync(filePath)) return res.status(409).json({ error: 'project exists' });
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, JSON.stringify(proj, null, 1));
+  res.json({ ok: true, id });
+});
+app.get('/api/studio/projects/:id', (req, res) => {
+  const filePath = studioProjectPath(req.params.id);
+  if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'not found' });
+  const proj = readStudioProject(filePath);
+  if (!proj) return res.status(500).json({ error: 'corrupt project' });
+  res.json({ id: studioIdFor(filePath), project: proj });
+});
+app.put('/api/studio/projects/:id', (req, res) => {
+  const filePath = studioProjectPath(req.params.id);
+  if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'not found' });
+  const proj = readStudioProject(filePath);
+  if (!proj) return res.status(500).json({ error: 'corrupt project' });
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  if (typeof b.name === 'string' && b.name.trim()) proj.name = b.name.trim().slice(0, 120);
+  if (typeof b.folder === 'string') proj.folder = b.folder.trim().slice(0, 80);
+  if (typeof b.songId === 'string' || b.songId === null) proj.songId = typeof b.songId === 'string' && library.song(b.songId) ? b.songId : null;
+  if (Number.isFinite(b.bpm)) proj.bpm = Number(b.bpm);
+  if (Number.isFinite(b.gapMs)) proj.gapMs = Number(b.gapMs);
+  if (typeof b.duet === 'boolean') proj.duet = b.duet;
+  if (typeof b.duetP1 === 'string') proj.duetP1 = b.duetP1;
+  if (typeof b.duetP2 === 'string') proj.duetP2 = b.duetP2;
+  if (b.meta && typeof b.meta === 'object') proj.meta = b.meta as Record<string, string>;
+  if (Array.isArray(b.phrases)) proj.phrases = b.phrases as importer.ChartPhrase[];
+  if (Array.isArray(b.markers)) {
+    proj.markers = (b.markers as Record<string, unknown>[])
+      .filter(m => m && Number.isFinite(m.startBeat) && Number.isFinite(m.endBeat))
+      .slice(0, 64)
+      .map(m => ({
+        id: typeof m.id === 'string' && m.id ? m.id : `m-${Math.random().toString(36).slice(2, 8)}`,
+        label: String(m.label ?? 'Section').slice(0, 40),
+        startBeat: Number(m.startBeat), endBeat: Number(m.endBeat),
+        color: String(m.color ?? '#4d8dff').slice(0, 24),
+      }));
+  }
+  if (Array.isArray(b.versions)) {
+    proj.versions = (b.versions as Record<string, unknown>[])
+      .filter(v => v && Array.isArray(v.phrases))
+      .slice(-20)
+      .map(v => ({
+        id: typeof v.id === 'string' && v.id ? v.id : `v-${Math.random().toString(36).slice(2, 8)}`,
+        name: String(v.name ?? 'Version').slice(0, 60),
+        at: Number.isFinite(v.at) ? Number(v.at) : Date.now(),
+        notes: Number.isFinite(v.notes) ? Number(v.notes) : 0,
+        phrases: v.phrases as importer.ChartPhrase[],
+        markers: Array.isArray(v.markers) ? v.markers as StudioProject['markers'] : undefined,
+      }));
+  }
+  // "published" flag — the editor sends it right after writing the chart to a
+  // library song; we stamp the fingerprint of the chart as published.
+  if (b.published === true) proj.publishedFp = chartFp(proj.phrases);
+  // quality-gate overrides — "published anyway" with a recorded reason
+  if (typeof b.publishOverride === 'string' && b.publishOverride.trim()) {
+    (proj.publishGate ??= []).push({ at: Date.now(), reason: b.publishOverride.trim().slice(0, 200) });
+  }
+  proj.updatedAt = Date.now();
+  // Renaming or moving writes a new file and removes the old one. Only do it
+  // when the request actually sent a name/folder — autosave PUTs don't, and
+  // recomputing the path here broke on case-insensitive filesystems when the
+  // on-disk folder casing differed from studioSlug(folder) → permanent 409.
+  const wantsMove = typeof b.name === 'string' || typeof b.folder === 'string';
+  const id = proj.folder ? `${studioSlug(proj.folder)}/${studioSlug(proj.name)}` : studioSlug(proj.name);
+  const nextPath = wantsMove ? studioProjectPath(id) : filePath;
+  if (!nextPath) return res.status(400).json({ error: 'bad name' });
+  if (nextPath !== filePath) {
+    if (fs.existsSync(nextPath)) return res.status(409).json({ error: 'project exists' });
+    fs.mkdirSync(path.dirname(nextPath), { recursive: true });
+    fs.writeFileSync(nextPath, JSON.stringify(proj, null, 1));
+    fs.rmSync(filePath);
+    // prune now-empty folder dirs
+    let d = path.dirname(filePath);
+    while (d !== STUDIO_PROJECTS_DIR && d.startsWith(STUDIO_PROJECTS_DIR)) {
+      try { fs.rmdirSync(d); } catch { break; }
+      d = path.dirname(d);
+    }
+  } else {
+    fs.writeFileSync(nextPath, JSON.stringify(proj, null, 1));
+  }
+  res.json({ ok: true, id: nextPath === filePath ? studioIdFor(filePath) : id });
+});
+app.delete('/api/studio/projects/:id', (req, res) => {
+  const filePath = studioProjectPath(req.params.id);
+  if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'not found' });
+  const proj = readStudioProject(filePath);
+  const rel = path.relative(STUDIO_PROJECTS_DIR, filePath);
+  try {
+    const folder = trashMove(filePath, `proj-${rel.replace(/\.uqs\.json$/, '')}`);
+    state.trashMeta[folder] = { kind: 'project', title: proj?.name ?? req.params.id, artist: 'Studio project', rel, deletedAt: Date.now() };
+    saveTrashMeta();
+  } catch (e) {
+    return res.status(500).json({ error: `trash failed: ${(e as Error).message}` });
+  }
+  let d = path.dirname(filePath);
+  while (d !== STUDIO_PROJECTS_DIR && d.startsWith(STUDIO_PROJECTS_DIR)) {
+    try { fs.rmdirSync(d); } catch { break; }
+    d = path.dirname(d);
+  }
+  res.json({ ok: true });
+});
+app.get('/api/studio/projects/:id/export', (req, res) => {
+  const filePath = studioProjectPath(req.params.id);
+  if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'not found' });
+  const proj = readStudioProject(filePath);
+  if (!proj) return res.status(500).json({ error: 'corrupt project' });
+  try {
+    const song = proj.songId ? library.song(proj.songId) : null;
+    const ultPath = song ? songUltPath(song.id) : null;
+    const songDir = ultPath ? path.dirname(ultPath) : null;
+    const files: ZipEntry[] = [
+      { name: 'manifest.json', data: Buffer.from(JSON.stringify({
+        v: 1, kind: 'uqsp', app: 'UltraQueue Studio', name: proj.name, exportedAt: Date.now(),
+      }, null, 1)) },
+      { name: 'project.json', data: fs.readFileSync(filePath) },
+    ];
+    const mp3 = song?.audio || 'song.mp3';
+    const cover = song?.cover || undefined;
+    const video = song?.video || undefined;
+    files.push({ name: 'chart.txt', data: Buffer.from(importer.serializeStructuredToUlt({
+      artist: proj.meta.ARTIST || song?.artist || 'Unknown',
+      title: proj.meta.TITLE || song?.title || proj.name,
+      bpm: proj.bpm, gapMs: proj.gapMs, mp3, cover, video,
+      year: proj.meta.YEAR, genre: proj.meta.GENRE, language: proj.meta.LANGUAGE,
+      edition: proj.meta.EDITION, tags: proj.meta.TAGS, creator: proj.meta.CREATOR, comment: proj.meta.COMMENT,
+      duet: proj.duet ? { p1: proj.duetP1, p2: proj.duetP2 } : undefined,
+      phrases: proj.phrases,
+    })) });
+    if (songDir) {
+      for (const f of [song?.audio, song?.cover, song?.video]) {
+        if (!f) continue;
+        const fp = path.join(songDir, f);
+        if (path.dirname(fp) === songDir && fs.existsSync(fp)) {
+          files.push({ name: `media/${path.basename(f)}`, data: fs.readFileSync(fp) });
+        }
+      }
+    }
+    const zip = zipBuild(files);
+    res.set({
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="${studioSlug(proj.name)}.uqsp"`,
+      'Content-Length': String(zip.length),
+    });
+    res.send(zip);
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+app.post('/api/studio/projects/import', requirePin, express.raw({ type: '*/*', limit: '80mb' }), (req, res) => {
+  // Row-level failures: every 400 names the member that broke and a suggested fix.
+  const fail = (status: number, error: string, file?: string, fix?: string) =>
+    res.status(status).json({ error, file, fix });
+  const warnings: { file: string; reason: string }[] = [];
+  try {
+    const body = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body ?? '');
+    if (!body.length) return fail(400, 'empty upload', undefined, 'nothing reached the server — try the export again');
+    let entries;
+    try { entries = unzipEntries(body); }
+    catch (e) {
+      const msg = (e as Error).message;
+      if (msg.includes('decompressed limit')) return fail(413, msg, undefined, 'archive is too large when unpacked — export without bundled media');
+      return fail(400, 'unreadable archive', undefined, 'not a valid zip — export a fresh .uqsp from Studio');
+    }
+    const projEntry = entries.find(e => e.name === 'project.json');
+    if (!projEntry) return fail(400, 'not a .uqsp bundle', 'project.json', 'export the project from Studio — this zip has no project record');
+    let proj: StudioProject;
+    try { proj = JSON.parse(projEntry.data.toString('utf8')) as StudioProject; }
+    catch { return fail(400, 'corrupt project record', 'project.json', 'project.json is not valid JSON — re-export from the source Studio'); }
+    if (!proj || proj.v !== 1 || !Array.isArray(proj.phrases)) {
+      return fail(400, 'unsupported project record', 'project.json', 'made by an incompatible version — update the exporting Studio');
+    }
+
+    // Rebuild the library song when media is bundled and it isn't already here.
+    let songId: string | null = typeof proj.songId === 'string' && library.song(proj.songId) ? proj.songId : null;
+    const chartEntry = entries.find(e => e.name === 'chart.txt');
+    const audioEntry = entries.find(e => /^media\/.+\.(mp3|ogg|m4a|opus|wav|flac)$/i.test(e.name));
+    if (!songId && chartEntry && audioEntry) {
+      const staging = importer.stagingDir(UQ_DATA_DIR);
+      const audioTmp = path.join(staging, `uqsp-audio-${Date.now()}${path.extname(audioEntry.name)}`);
+      fs.writeFileSync(audioTmp, audioEntry.data);
+      let coverTmp: string | null = null;
+      let videoTmp: string | null = null;
+      const coverEntry = entries.find(e => /^media\/.+\.(jpe?g|png|webp)$/i.test(e.name));
+      const videoEntry = entries.find(e => /^media\/.+\.(mp4|webm|mkv|avi|mov)$/i.test(e.name));
+      if (coverEntry) { coverTmp = audioTmp + '.cover' + path.extname(coverEntry.name); fs.writeFileSync(coverTmp, coverEntry.data); }
+      if (videoEntry) { videoTmp = audioTmp + '.video' + path.extname(videoEntry.name); fs.writeFileSync(videoTmp, videoEntry.data); }
+      // Retarget the chart's media tags at the canonical writeSong filenames.
+      let txt = chartEntry.data.toString('utf8');
+      txt = txt.replace(/^#MP3:.*$/m, '#MP3:song.mp3');
+      if (coverTmp) txt = /^#COVER:.*$/m.test(txt) ? txt.replace(/^#COVER:.*$/m, '#COVER:cover.jpg') : txt.replace(/^(#MP3:.*$)/m, '$1\n#COVER:cover.jpg');
+      if (videoTmp) txt = /^#VIDEO:.*$/m.test(txt) ? txt.replace(/^#VIDEO:.*$/m, '#VIDEO:video.mp4') : txt.replace(/^(#MP3:.*$)/m, '$1\n#VIDEO:video.mp4');
+      const artist = proj.meta.ARTIST || 'Unknown';
+      const title = proj.meta.TITLE || proj.name;
+      const dirName = `${artist} - ${title}`.replace(/[\\/:*?"<>|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+      if (dirName && library.song(dirName)) {
+        songId = dirName; // song already in the library — just link it
+        for (const t of [audioTmp, coverTmp, videoTmp]) { if (t) fs.rmSync(t, { force: true }); }
+      } else {
+        const w = importer.writeSong({ songsDir: config.songsDir, artist, title, audioTmp, coverTmp, videoTmp, txt });
+        songId = w.id;
+        library.scan();
+      }
+    }
+
+    // Row-level media diagnostics — anything bundled but skipped lands here.
+    if (audioEntry && !chartEntry) warnings.push({ file: 'chart.txt', reason: 'missing — bundled audio was skipped (no chart to attach it to)' });
+    if (!audioEntry) warnings.push({ file: 'media/', reason: 'no audio bundled — the project opens as a draft without a linked song' });
+    for (const e of entries) if (/^media\//.test(e.name) && !e.data.length) warnings.push({ file: e.name, reason: 'empty member — skipped' });
+
+    // Write the project — dedupe the name when a same-path project exists.
+    let name = (proj.name || 'Imported project').trim().slice(0, 120);
+    let folder = typeof proj.folder === 'string' ? proj.folder.trim().slice(0, 80) : '';
+    let id = folder ? `${studioSlug(folder)}/${studioSlug(name)}` : studioSlug(name);
+    for (let i = 2; studioProjectPath(id) && fs.existsSync(studioProjectPath(id)!); i++) {
+      name = `${(proj.name || 'Imported project').trim().slice(0, 110)} (${i})`;
+      id = folder ? `${studioSlug(folder)}/${studioSlug(name)}` : studioSlug(name);
+    }
+    const filePath = studioProjectPath(id)!;
+    const out: StudioProject = {
+      v: 1, name, folder, songId,
+      bpm: proj.bpm || 120, gapMs: proj.gapMs || 0,
+      duet: !!proj.duet, duetP1: proj.duetP1 || 'P1', duetP2: proj.duetP2 || 'P2',
+      meta: proj.meta && typeof proj.meta === 'object' ? proj.meta : {},
+      phrases: proj.phrases,
+      createdAt: Date.now(), updatedAt: Date.now(),
+    };
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify(out, null, 1));
+    res.json({ ok: true, id, songId, warnings: warnings.length ? warnings : undefined });
+  } catch (e) {
+    fail(400, `import failed: ${(e as Error).message}`);
+  }
+});
+app.post('/api/studio/lyric-check', async (req, res) => {
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  const phrases = Array.isArray(b.phrases) ? b.phrases as importer.ChartPhrase[] : null;
+  if (!phrases) return res.status(400).json({ error: 'phrases required' });
+  const song = typeof b.songId === 'string' ? library.song(b.songId) : null;
+  const meta = (b.meta && typeof b.meta === 'object' ? b.meta : {}) as Record<string, string>;
+  const artist = meta.ARTIST || song?.artist || '';
+  const title = meta.TITLE || song?.title || '';
+  const bpm = Math.max(50, Math.min(300, Number(b.bpm) || 120));
+  const gapMs = Number(b.gapMs) || 0;
+  const spb = 60 / (bpm * 16);
+  const toS = (beat: number) => gapMs / 1000 + beat * spb;
+
+  interface Finding {
+    kind: 'missing-line' | 'text-mismatch' | 'off-time' | 'unmatched-phrase' | 'low-confidence';
+    sec: number; phraseIdx?: number; text: string; detail?: string; refText?: string;
+  }
+  const findings: Finding[] = [];
+
+  // Low-confidence notes — reference-independent, always checked.
+  phrases.forEach((ph, pi) => ph.notes.forEach(n => {
+    if (n.confidence != null && n.confidence < 0.65) {
+      findings.push({ kind: 'low-confidence', sec: toS(n.start), phraseIdx: pi, text: n.text || '(note)', detail: `confidence ${(n.confidence * 100).toFixed(0)}%` });
+    }
+  }));
+
+  if (!artist || !title) {
+    return res.json({ source: 'none', reason: 'no artist/title to look up', findings });
+  }
+  try {
+    const durationS = Number(b.durationS) || (song?.lengthMs ? song.lengthMs / 1000 : undefined) || 200;
+    const auto = await importer.fetchAutoLyrics({
+      artist, title, album: meta.ALBUM || song?.album, durationS,
+      tmpDir: importer.stagingDir(UQ_DATA_DIR),
+    });
+    const synced = auto.synced ? auto.lines.filter(l => l.startS != null && l.text.trim().length > 1) : [];
+    if (!synced.length) return res.json({ source: 'none', reason: 'no synced lyrics found', findings });
+
+    const matches = matchPhrasesToSynced(phrases, synced);
+    const matchedLines = new Set(matches.map(m => m.lineIdx));
+    const matchedPhrases = new Set(matches.map(m => m.phraseIdx));
+
+    // Lines the reference has that the chart doesn't → likely missing lines.
+    synced.forEach((l, li) => {
+      if (!matchedLines.has(li)) {
+        findings.push({ kind: 'missing-line', sec: l.startS!, text: l.text.trim(), detail: 'reference lyric has no chart line here' });
+      }
+    });
+
+    for (const m of matches) {
+      const ph = phrases[m.phraseIdx];
+      const chartText = ph.notes.map(n => n.text).join('').trim();
+      // Words present but clearly different text → inaccurate line.
+      if (m.score < 0.9) {
+        findings.push({ kind: 'text-mismatch', sec: toS(m.beat), phraseIdx: m.phraseIdx, text: chartText, refText: m.text, detail: `word match ${(m.score * 100).toFixed(0)}%` });
+      }
+      // Matched but starts notably early/late → timing drift.
+      const drift = toS(m.beat) - m.refS;
+      if (Math.abs(drift) > 0.45) {
+        findings.push({ kind: 'off-time', sec: toS(m.beat), phraseIdx: m.phraseIdx, text: chartText, detail: `${drift > 0 ? '+' : ''}${drift.toFixed(1)}s vs reference` });
+      }
+    }
+
+    // Phrases with real words that matched nothing → possibly wrong/duplicated lines.
+    phrases.forEach((ph, pi) => {
+      if (!ph.notes.length || matchedPhrases.has(pi)) return;
+      const text = ph.notes.map(n => n.text).join('').trim();
+      if (normLyricWords(text).length < 2) return; // melisma/hums — fine
+      findings.push({ kind: 'unmatched-phrase', sec: toS(ph.notes[0].start), phraseIdx: pi, text, detail: 'no matching line in reference lyrics' });
+    });
+
+    findings.sort((a, b) => a.sec - b.sec);
+    res.json({ source: auto.source || 'lrclib', findings });
+  } catch (e) {
+    res.status(502).json({ error: `lyric lookup failed: ${(e as Error).message}`, findings });
+  }
+});
+app.get('/api/studio/stems/:songId', async (req, res) => {
+  const song = library.song(String(req.params.songId));
+  if (!song) return res.status(404).json({ error: 'song not found' });
+  const file = resolveMedia(config.songsDir, song, 'audio');
+  res.json({
+    available: await stemsAvailable(),
+    ready: !!(file && stemSet(UQ_DATA_DIR, song.id, file)),
+    job: stemJobStatus(song.id),
+  });
+});
+app.post('/api/studio/stems', requirePin, async (req, res) => {
+  const song = library.song(String(req.body?.songId ?? ''));
+  if (!song) return res.status(404).json({ error: 'song not found' });
+  if (!(await stemsAvailable())) return res.status(503).json({ error: 'demucs not installed on the host' });
+  const file = resolveMedia(config.songsDir, song, 'audio');
+  if (!file) return res.status(404).json({ error: 'audio not found' });
+  res.json({ ok: true, job: requestStems(UQ_DATA_DIR, song.id, file) });
+});
+
+}

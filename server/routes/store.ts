@@ -1,0 +1,222 @@
+// Routes extracted from server/index.ts — verbatim move, no functional change.
+import { STORE_COUNTRIES, getChart, getCountryChart } from '../charts.js';
+import type { StoreSong } from '../usdb.js';
+import type { RouteDeps } from '../index.js';
+
+export function registerStoreRoutes(d: RouteDeps): void {
+const { app, config, findPreview, library, ownsSong, store, storeSearchLoose, usdb } = d;
+
+app.get('/api/store/status', async (_req, res) => {
+  res.json(store.status());
+});
+app.post('/api/store/login', async (_req, res) => {
+  try {
+    const ok = await store.ensureLogin();
+    res.json({ ok });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+app.get('/api/store/search', async (req, res) => {
+  const { artist, title, order, start } = req.query as Record<string, string>;
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required — set usdbUser/usdbPass in config.json or USDX_USDB_USER/USDX_USDB_PASS' });
+    }
+    const page = Math.max(0, Number(start ?? 0) || 0);
+    const q = String((req.query as Record<string, string>).q ?? '').trim();
+    if (q) {
+      // free text: match artist or title, artist hits first
+      const [a, t] = await Promise.all([
+        storeSearchLoose({ interpret: q }, order, page),
+        storeSearchLoose({ title: q }, order, page),
+      ]);
+      const seen = new Set<number>();
+      const songs = [...a.songs, ...t.songs].filter(x => !seen.has(x.id) && seen.add(x.id));
+      return res.json({ songs, total: (a.total ?? 0) + (t.total ?? 0), page, pageSize: 50,
+        more: a.songs.length >= 50 || t.songs.length >= 50 });
+    }
+    const filters: Record<string, string> = {};
+    if (artist) filters.interpret = artist;
+    if (title) filters.title = title;
+    // structured filters — USDB list fields (edition ~ country/region)
+    for (const k of ['edition', 'language', 'genre', 'year', 'creator'] as const) {
+      const v = String(req.query[k] ?? '').trim();
+      if (v) filters[k] = v;
+    }
+    const result = await storeSearchLoose(filters, order, page);
+    res.json({ ...result, page, pageSize: 50 });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+app.get('/api/store/song/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    const [txt, det] = await Promise.all([
+      usdb.getTxt(id).catch(() => null),
+      usdb.detail(id).catch(() => ({ coverUrl: null, pageUrls: [] as string[] })),
+    ]);
+    res.json({
+      id,
+      txt: txt ? txt.slice(0, 200_000) : null,
+      coverUrl: det.coverUrl,
+      pageUrls: det.pageUrls,
+      job: store.jobs.get(id) ?? null,
+    });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+app.get('/api/store/cover/:id', async (req, res) => {
+  const buf = await usdb.cover(Number(req.params.id));
+  if (!buf) return res.status(404).end();
+  res.set('content-type', 'image/jpeg').send(buf);
+});
+app.get('/api/store/featured', async (req, res) => {
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    const order = ['rating', 'views', 'lastchange', 'id'].includes(String(req.query.order))
+      ? String(req.query.order) : 'lastchange';
+    const limit = Math.min(48, Math.max(1, Number(req.query.limit) || 24));
+    const { songs } = await usdb.listSongs({ order, start: 0, limit });
+    res.json({ songs });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+app.get('/api/store/browse', async (req, res) => {
+  const year = String(req.query.year ?? '');
+  const start = Math.max(0, Number(req.query.start) || 0);
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    if (!/^\d{4}$/.test(year)) return res.status(400).json({ error: 'year must be YYYY' });
+    const result = await usdb.listSongs({
+      order: 'rating', start: start * 50, limit: 50,
+      filters: { year },
+    });
+    res.json({ ...result, year, page: start, pageSize: 50 });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+app.get('/api/store/countries', (_req, res) => {
+  res.json({ countries: STORE_COUNTRIES });
+});
+app.get('/api/store/browse-country', async (req, res) => {
+  const code = String(req.query.country ?? '').trim().toLowerCase();
+  const mode = String(req.query.mode ?? 'usdb').trim().toLowerCase();
+  const start = Math.max(0, Number(req.query.start) || 0);
+  const country = STORE_COUNTRIES.find(c => c.code === code);
+  if (!country) return res.status(400).json({ error: 'unknown country code' });
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    if (mode === 'chart') {
+      return res.json(await getCountryChart(usdb, country.code));
+    }
+    // Non-English markets have rich language-tagged catalogs; English markets use regional editions
+    let filters: Record<string, string> = country.language
+      ? { language: country.language }
+      : country.edition ? { edition: country.edition } : { edition: country.name };
+    let filterUsed = country.language ? `language: ${country.language}` : `edition: ${filters.edition}`;
+    let result = await usdb.listSongs({ order: 'rating', start: start * 50, limit: 50, filters });
+    // Fallback: if edition query returned nothing on page 0, try full country name as edition
+    if (start === 0 && result.songs.length === 0 && !country.language && country.edition !== country.name) {
+      filters = { edition: country.name };
+      filterUsed = `edition: ${country.name}`;
+      result = await usdb.listSongs({ order: 'rating', start: 0, limit: 50, filters });
+    }
+    res.json({ ...result, country, filterUsed, page: start, pageSize: 50 });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+app.get('/api/store/artists', async (_req, res) => {
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    // usdb has no artist index — build the directory by unioning three big
+    // listings (most viewed, top rated, newest) so the grid is a broad
+    // cross-section of the catalog, not just chart-topper names.
+    const pages = await Promise.all([
+      usdb.listSongs({ order: 'views', start: 0, limit: 100 }),
+      usdb.listSongs({ order: 'rating', start: 0, limit: 100 }),
+      usdb.listSongs({ order: 'lastchange', start: 0, limit: 100 }),
+    ]);
+    const counts = new Map<string, { count: number; sampleId: number }>();
+    for (const s of pages.flatMap(p => p.songs)) {
+      const key = s.artist.trim();
+      if (!key || /[&+]|\bduet\b|\bvs\.?\b/i.test(key)) continue; // skip collab credits
+      const cur = counts.get(key) ?? { count: 0, sampleId: s.id };
+      cur.count++;
+      counts.set(key, cur);
+    }
+    const artists = [...counts.entries()]
+      .map(([artist, v]) => ({ artist, ...v }))
+      .sort((a, b) => b.count - a.count || a.artist.localeCompare(b.artist))
+      .slice(0, 60);
+    res.json({ artists });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+app.get('/api/store/chart', async (req, res) => {
+  const type = ['singles', 'songs', 'albums'].includes(String(req.query.type))
+    ? (req.query.type as 'singles' | 'songs' | 'albums')
+    : 'songs';
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    res.json(await getChart(usdb, type));
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+app.post('/api/store/cancel/:id', (req, res) => {
+  res.json({ ok: store.cancel(Number(req.params.id)) });
+});
+app.delete('/api/store/jobs', (_req, res) => {
+  store.clearFinished();
+  res.json({ ok: true, jobs: [...store.jobs.values()] });
+});
+app.get('/api/store/preview-audio', async (req, res) => {
+  const artist = String(req.query.artist ?? '').trim();
+  const title = String(req.query.title ?? '').trim();
+  if (!artist || !title) return res.status(400).json({ error: 'artist and title required' });
+  const url = await findPreview(artist, title);
+  if (!url) return res.status(404).json({ error: 'no preview available' });
+  res.redirect(302, url);
+});
+app.post('/api/store/download/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  const body = (req.body ?? {}) as { song?: StoreSong; force?: boolean };
+  if (body.song && !body.force && ownsSong(body.song.artist ?? '', body.song.title ?? '')) {
+    return res.status(409).json({ error: 'Already in your library' });
+  }
+  try {
+    let loggedIn: boolean;
+    // offline: queue anyway, the job holds until usdb is reachable
+    try { loggedIn = await store.ensureLogin(); } catch { loggedIn = true; }
+    if (!loggedIn) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    const { song } = (req.body ?? {}) as { song?: StoreSong };
+    const job = store.enqueue(id, song && typeof song === 'object' ? song : undefined);
+    res.json({ job });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+app.get('/api/store/jobs', (_req, res) => {
+  res.json({ jobs: [...store.jobs.values()] });
+});
+
+}
