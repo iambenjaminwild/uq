@@ -1159,6 +1159,8 @@ export const api = {
     req<StageState>('POST', '/api/stage/hitlist/typing', { playerId, songGuess, artistGuess }),
   stageHitListSkip: (playerId: string) =>
     req<StageState>('POST', '/api/stage/hitlist/skip', { playerId }),
+  stageHitListSing: (scores: Record<string, number>) =>
+    req<StageState>('POST', '/api/stage/hitlist/sing', { scores }),
   stageHitListReveal: () => req<StageState>('POST', '/api/stage/hitlist/reveal', {}),
   stageHitListNext: () => req<StageState>('POST', '/api/stage/hitlist/next', {}),
   stageMiniGameEnd: () => req<StageState>('POST', '/api/stage/minigame/end', {}),

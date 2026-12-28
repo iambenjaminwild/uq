@@ -485,6 +485,9 @@ app.post('/api/stage/hitlist/typing', (req, res) => {
 app.post('/api/stage/hitlist/skip', (req, res) => {
   res.json(stageRoom.hitlistSkip(String(req.body?.playerId ?? '')));
 });
+app.post('/api/stage/hitlist/sing', (req, res) => {
+  res.json(stageRoom.hitlistSingReport(req.body?.scores));
+});
 app.post('/api/stage/hitlist/reveal', (_req, res) => {
   res.json(stageRoom.revealHitList());
 });

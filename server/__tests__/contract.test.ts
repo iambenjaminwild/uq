@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { StageRoom } from '../stage/index.js';
 import { STAGE_CAPS } from '../stage/util.js';
 import type {
@@ -313,5 +313,50 @@ describe('hitlist duel + typing + lobby names', () => {
     // blank clears
     room.hitlistTeamName(a, 'team-1', '');
     expect(room.snapshot().minigameLobby?.hitlistNames?.['team-1']).toBeUndefined();
+  });
+
+  it('sing-it-back: report folds best-member bonus into scores + answers', () => {
+    const { room, a, b } = mkRoom();
+    const rounds = [
+      { kind: 'sing' as const, songId: 's0', title: 'Song 0', artist: 'Artist', clipFromSec: 60, clipSecs: 12 },
+      { kind: 'chart' as const, songId: 's1', title: 'Song 1', artist: 'Artist', clipFromSec: 10, clipSecs: 8 },
+      { kind: 'chart' as const, songId: 's2', title: 'Song 2', artist: 'Artist', clipFromSec: 10, clipSecs: 8 },
+    ];
+    const st = room.startHitList({ collectionId: 'c', collectionName: 'C', rounds, teams: mkTeams(a, b) });
+    const r0 = st.hitlist!.rounds[0];
+    // window = listen clip + sing window
+    expect(r0.endsAt).toBe(r0.startedAt + 12_000 + 20_000);
+    // report before the sing window opens is ignored
+    expect(room.hitlistSingReport({ 'team-1': 90 }).hitlist!.rounds[0].singScores).toBeUndefined();
+    // typed guesses still score normally during a sing round
+    room.hitlistAnswer(a, 'Song 0', 'Artist');
+    expect(room.snapshot().hitlist!.rounds[0].answers['team-1'].points).toBe(1000);
+    // both teams answering does NOT early-reveal — the sing window still runs
+    room.hitlistAnswer(b, 'zzz', 'zzz');
+    expect(room.snapshot().hitlist!.rounds[0].revealed).toBe(false);
+    // move the clock past the listen clip into the sing window
+    const t = Date.now();
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => t + 14_000);
+    try {
+      const s = room.hitlistSingReport({ 'team-1': 83.44, 'team-2': 41 });
+      const r = s.hitlist!.rounds[0];
+      expect(r.singScores).toEqual({ 'team-1': 83.4, 'team-2': 41 });
+      // team-1 already had 1000 typed pts → +83.4% of 600 bonus
+      const a1 = r.answers['team-1'];
+      expect(a1.singBonus).toBe(500);
+      expect(a1.points).toBe(1500);
+      // team-2 had no answer — a bonus-only row is created
+      const b1 = r.answers['team-2'];
+      expect(b1.singBonus).toBe(246);
+      expect(b1.points).toBe(246);
+      const hl = s.hitlist!;
+      expect(hl.teams.find(x => x.id === 'team-1')!.score).toBe(1500);
+      expect(hl.teams.find(x => x.id === 'team-2')!.score).toBe(246);
+      // a second report is ignored (idempotent per round)
+      room.hitlistSingReport({ 'team-1': 10, 'team-2': 10 });
+      expect(room.snapshot().hitlist!.rounds[0].singScores).toEqual({ 'team-1': 83.4, 'team-2': 41 });
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -78,8 +78,8 @@ import { pickMedleySinger, type MedleySinger } from './modes/medley.js';
 import { tallyBattleVotes } from './modes/battle.js';
 import { buildTriviaScores, scoreTriviaAnswer } from './modes/trivia.js';
 import {
-  buzzAt, buzzerPoints, chartPoints, scoreAnswer,
-  HITLIST_ANSWER_WINDOW_MS, HITLIST_TYPE_WINDOW_MS, HITLIST_WRONG_LOCKOUT_MS,
+  buzzAt, buzzerPoints, chartPoints, scoreAnswer, singPoints,
+  HITLIST_ANSWER_WINDOW_MS, HITLIST_SING_WINDOW_MS, HITLIST_TYPE_WINDOW_MS, HITLIST_WRONG_LOCKOUT_MS,
 } from '../hitlist.js';
 import { cleanStageName, stageName } from './nameRules.js';
 
@@ -2201,8 +2201,11 @@ export class StageRoom {
     r.duelTurn = r.kind === 'chart' && hl.teams.length === 2
       ? [...hl.teams].sort((a, b) => b.score - a.score)[0].id
       : null;
+    r.singScores = undefined;
     const isBuzz = r.kind === 'buzzer' || r.kind === 'intros';
-    const windowMs = isBuzz ? r.clipSecs * 1000 : (r.clipSecs + HITLIST_TYPE_WINDOW_MS / 1000) * 1000;
+    const windowMs = isBuzz ? r.clipSecs * 1000
+      : r.kind === 'sing' ? r.clipSecs * 1000 + HITLIST_SING_WINDOW_MS
+      : (r.clipSecs + HITLIST_TYPE_WINDOW_MS / 1000) * 1000;
     r.endsAt = now + windowMs;
     this.emit();
     this.clearHitlistTimer();
@@ -2381,8 +2384,9 @@ export class StageRoom {
       return this.snapshot();
     }
 
-    // all-play rounds: reveal once every team has answered or skipped
-    if (hl.teams.every(t => r.answers[t.id])) this.revealHitList();
+    // all-play rounds: reveal once every team has answered or skipped —
+    // except Sing It Back, where the sing window runs to its own deadline.
+    if (r.kind !== 'sing' && hl.teams.every(t => r.answers[t.id])) this.revealHitList();
     else if (r.kind === 'chart' && r.duelTurn === team.id && points > 0) {
       // duel — a correct answer ends the round on the spot
       this.revealHitList();
@@ -2433,6 +2437,37 @@ export class StageRoom {
             this.revealHitList();
           }
         }, HITLIST_TYPE_WINDOW_MS);
+      }
+    }
+    this.emit();
+    return this.snapshot();
+  }
+
+  /** TV-reported Sing It Back scores — best-member accuracy per team, posted
+   *  once the sing window closes. Folded into team scores + answer rows. */
+  hitlistSingReport(scores: unknown): StageState {
+    const hl = this.state.hitlist;
+    const r = hl?.rounds[hl.index];
+    if (!hl || !r || this.state.phase !== 'hitlist' || r.revealed || hl.finished) return this.snapshot();
+    if (r.kind !== 'sing' || r.singScores) return this.snapshot();
+    // The sing window only opens once the listen clip has finished.
+    if (Date.now() < r.startedAt + r.clipSecs * 1000) return this.snapshot();
+    const map = (scores && typeof scores === 'object' ? scores : {}) as Record<string, unknown>;
+    r.singScores = {};
+    for (const t of hl.teams) {
+      const acc = typeof map[t.id] === 'number' && Number.isFinite(map[t.id])
+        ? Math.max(0, Math.min(100, map[t.id] as number))
+        : 0;
+      r.singScores[t.id] = Math.round(acc * 10) / 10;
+      const bonus = singPoints(r.singScores[t.id]);
+      if (bonus <= 0) continue;
+      t.score += bonus;
+      const a = r.answers[t.id];
+      if (a) {
+        a.singBonus = bonus;
+        a.points += bonus;
+      } else {
+        r.answers[t.id] = { song: false, artist: false, points: bonus, singBonus: bonus, at: Date.now() };
       }
     }
     this.emit();

@@ -672,6 +672,9 @@ export const TONY_QUIPS = {
   ]) : kind === 'intros' ? pickFresh('hlIntros', [
     `Round ${n}: Intro Round! Name it from the intro alone — the whole clip is just the opening!`,
     `Intro round! No hooks, no chorus — just the first bars. Who knows it?`,
+  ]) : kind === 'sing' ? pickFresh('hlSing', [
+    `Round ${n}: Sing It Back! Listen close — then every team sings the section back. Best voice takes the bonus!`,
+    `Sing It Back for round ${n}! Hear the clip, then grab your mics — the best rendition wins bonus points!`,
   ]) : pickFresh('hlChart', [
     `Round ${n}: Chart Rundown! Rapid-fire clips, points dropping fast — type the song and artist!`,
     `Chart Rundown time! Ten rapid hits — lock in before the points drain away!`,
@@ -680,6 +683,11 @@ export const TONY_QUIPS = {
     `${teamName} buzzes in! Ten seconds — make it count!`,
     `${teamName} hits the buzzer first! Song and artist, quick!`,
     `Buzz! ${teamName} is on the clock — think fast!`,
+  ]),
+  hitlistSingNow: () => pickFresh('hlSingNow', [
+    `Mics up — SING IT BACK! The TV is scoring every note!`,
+    `Now sing it back! Louder! The scoreboard is listening!`,
+    `Everybody sing — pitch perfect earns the big bonus!`,
   ]),
   hitlistReveal: (hits: number, teamCount: number) => hits === 0 ? pickFresh('hlRevNone', [
     `Nobody got that one! Ouch — The Hit List strikes back!`,

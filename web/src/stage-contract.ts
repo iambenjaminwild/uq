@@ -356,7 +356,7 @@ export interface StageCollectionMeta {
 }
 
 
-export type StageHitListRoundKind = 'five' | 'buzzer' | 'intros' | 'chart';
+export type StageHitListRoundKind = 'five' | 'buzzer' | 'intros' | 'chart' | 'sing';
 
 /** Fixed lobby team shells — must match server/hitlist.ts makeTeamShells(). */
 export const HITLIST_TEAMS = [
@@ -374,6 +374,8 @@ export interface StageHitListAnswer {
   song: boolean;
   artist: boolean;
   points: number;
+  /** Sing It Back bonus folded into `points` after the sing window (subset). */
+  singBonus?: number;
   at: number;
 }
 
@@ -419,6 +421,8 @@ export interface StageHitListRound {
   duelTurn?: string | null;
   /** playerId → audience guess-along (players not on a team — no points) */
   crowdGuesses?: Record<string, StageHitListAnswer>;
+  /** teamId → best-member sing-back accuracy 0–100, reported by the TV scorer */
+  singScores?: Record<string, number>;
 }
 
 export interface StageHitListState {

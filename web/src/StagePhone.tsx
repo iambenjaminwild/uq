@@ -513,12 +513,23 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
         : [...l, { text: m.text, bonus: m.bonus, done: m.done }]);
     }
   }, [stage?.phase, stage?.results, me]);
+  const [voteNowMs, setVoteNowMs] = useState(Date.now());
+  // Hit List "Sing It Back" — team members sing along during the replay window;
+  // phone-mic players stream exactly like a song (gate is state-derived).
+  const hlRound = stage?.phase === 'hitlist' ? stage.hitlist?.rounds[stage.hitlist.index] : null;
+  const inHitlistSing = !!(
+    hlRound && hlRound.kind === 'sing' && !hlRound.revealed && me &&
+    voteNowMs >= hlRound.startedAt + hlRound.clipSecs * 1000 &&
+    voteNowMs < (hlRound.endsAt ?? 0) &&
+    stage?.hitlist?.teams.some(t => t.playerIds.includes(me.id))
+  );
   const amSinging = !!(
     stage &&
-    (stage.phase === 'countdown' || stage.phase === 'singing') &&
+    ((stage.phase === 'countdown' || stage.phase === 'singing') &&
     me &&
     (stage.activeSingers.some(s => s.playerId === me.id)
       || (stage.activeMiniGame === 'pass-the-mic' && passToMe))
+    || inHitlistSing)
   );
   const amSingingWithPhone = !!(amSinging && me?.micMode === 'phone');
 
@@ -1144,9 +1155,8 @@ export function StagePhone({ songs, onClose, themePref, onThemePref, headerActio
     } catch { /* ignore */ }
   }, [me?.name, name]);
 
-  const [voteNowMs, setVoteNowMs] = useState(Date.now());
   useEffect(() => {
-    if (stage?.phase !== 'battle-vote' && stage?.phase !== 'mode-select' && stage?.phase !== 'trivia') return;
+    if (stage?.phase !== 'battle-vote' && stage?.phase !== 'mode-select' && stage?.phase !== 'trivia' && stage?.phase !== 'hitlist') return;
     setVoteNowMs(Date.now());
     const t = window.setInterval(() => setVoteNowMs(Date.now()), 200);
     return () => window.clearInterval(t);

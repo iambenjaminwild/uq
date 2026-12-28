@@ -2010,7 +2010,9 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
         const KIND_L: Record<string, string> = {
           five: '⚡ 5-SECOND CHALLENGE', buzzer: '🔔 BUZZER ROUND',
           intros: '🎬 INTRO ROUND', chart: '📈 CHART RUNDOWN',
+          sing: '🎤 SING IT BACK',
         };
+        const singNow = r.kind === 'sing' && !r.revealed && voteNowMs >= r.startedAt + r.clipSecs * 1000;
         const myTeam = hl.teams.find(t => t.playerIds.includes(me.id)) ?? null;
         const myAns = myTeam ? r.answers[myTeam.id] : undefined;
         const crowdAns = !myTeam ? r.crowdGuesses?.[me.id] : undefined;
@@ -2091,6 +2093,12 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
               </p>
             )}
 
+            {singNow && (
+              <div className="stage-hl-singnow">
+                🎤 SING IT BACK — {me?.micMode === 'phone' ? 'your phone mic is live, the TV is scoring you!' : 'the TV is scoring every voice!'}
+              </div>
+            )}
+
             {r.revealed ? (
               <div className="settings-card" style={{ textAlign: 'center' }}>
                 <div className="stage-eyebrow">IT WAS…</div>
@@ -2100,6 +2108,12 @@ export default function PhoneScreens({ ctx }: { ctx: PhoneCtx }) {
                     {myAns.skipped ? 'You skipped that one'
                       : <>{myAns.song ? '🎵 song ✓ ' : ''}{myAns.artist ? '🎤 artist ✓ ' : ''}
                         {myAns.points > 0 ? `+${myAns.points.toLocaleString()} pts` : 'No points'}</>}
+                    {(myAns.singBonus ?? 0) > 0 && <em className="stage-hl-singbonus-sm">🎤 sing bonus +{myAns.singBonus}</em>}
+                  </p>
+                )}
+                {r.kind === 'sing' && r.singScores && Object.values(r.singScores).some(v => v > 0) && (
+                  <p className="muted small">
+                    🎤 {hl.teams.map(t => `${t.name} ${Math.round(r.singScores?.[t.id] ?? 0)}%`).join(' · ')}
                   </p>
                 )}
                 {!myAns && myTeam && <p className="muted">Your team didn&apos;t answer</p>}

@@ -17,7 +17,8 @@ import {
   type StageTrackMode,
   type StageTriviaState,
 } from './api';
-import { HITLIST_TEAMS } from './stage-contract';
+import { HITLIST_TEAMS, type StageActiveSinger } from './stage-contract';
+import { buildStageTracks, StageScorer, type StageTrack } from './stageEngine';
 import { StageBracket, StageTournamentSetup, bracketRecord } from './StageBracket';
 import Jukebox from './Jukebox';
 import { getSocket, type UsdxNow } from './useParty';
@@ -1051,6 +1052,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   // holds the buzzer, resumes after a wrong answer, stops on reveal.
   const hitlistAudioRef = useRef<HTMLAudioElement | null>(null);
   const hitlistPlayPosRef = useRef(0);
+  const hitlistClipDoneRef = useRef(false);
   const lastHitlistKeyRef = useRef('');
   useEffect(() => {
     const hl = stage?.hitlist;
@@ -1061,7 +1063,12 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       return;
     }
     const a = (hitlistAudioRef.current ??= new Audio());
-    const key = `${hl.id}:${hl.index}`;
+    // Sing It Back plays the same section twice: once to listen, then a karaoke
+    // replay while teams sing it back — the sub-phase rides on the state's
+    // startedAt clock, not a client-side timer.
+    const singSub = r.kind === 'sing' ? (nowMs >= r.startedAt + r.clipSecs * 1000 ? 'sing' : 'listen') : '';
+    const roundKey = `${hl.id}:${hl.index}`;
+    const key = `${roundKey}:${singSub}`;
     if (r.buzzWinner) {
       if (!a.paused) {
         hitlistPlayPosRef.current = a.currentTime;
@@ -1070,42 +1077,156 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       return;
     }
     if (lastHitlistKeyRef.current !== key) {
+      const isNewSrc = !lastHitlistKeyRef.current.startsWith(`${roundKey}:`);
       lastHitlistKeyRef.current = key;
+      hitlistClipDoneRef.current = false;
       hitlistPlayPosRef.current = r.clipFromSec;
-      a.pause();
-      a.src = r.kind === 'intros'
-        ? `/media/audio/${encodeURIComponent(r.songId)}/render?layer=instrumental`
-        : mediaUrl(r.songId, 'audio');
       const end = r.clipFromSec + r.clipSecs;
-      a.ontimeupdate = () => { if (a.currentTime >= end) a.pause(); };
+      a.ontimeupdate = () => { if (a.currentTime >= end) { a.pause(); hitlistClipDoneRef.current = true; } };
       a.onended = null;
-      let sought = false;
-      const go = () => {
-        if (!sought && Number.isFinite(a.duration)) {
-          sought = true;
-          try { a.currentTime = Math.min(hitlistPlayPosRef.current, Math.max(0, a.duration - 1)); } catch { /* ignore */ }
-        }
-        void a.play().catch(() => {});
-      };
-      a.onloadedmetadata = go;
-      a.oncanplay = go;
-      a.load();
+      if (isNewSrc) {
+        a.pause();
+        a.src = r.kind === 'intros'
+          ? `/media/audio/${encodeURIComponent(r.songId)}/render?layer=instrumental`
+          : mediaUrl(r.songId, 'audio');
+        let sought = false;
+        const go = () => {
+          if (!sought && Number.isFinite(a.duration)) {
+            sought = true;
+            try { a.currentTime = Math.min(hitlistPlayPosRef.current, Math.max(0, a.duration - 1)); } catch { /* ignore */ }
+          }
+          void a.play().catch(() => {});
+        };
+        a.onloadedmetadata = go;
+        a.oncanplay = go;
+        a.load();
+        return;
+      }
+      // Same section, replayed — just seek back to the section start.
+      try { a.currentTime = r.clipFromSec; } catch { /* ignore */ }
+      void a.play().catch(() => {});
       return;
     }
-    // resume after a wrong/forfeited buzz
-    try { a.currentTime = hitlistPlayPosRef.current; } catch { /* ignore */ }
-    void a.play().catch(() => {});
-  }, [stage?.phase, stage?.hitlist]);
+    // resume after a wrong/forfeited buzz — only while actually paused, and never
+    // rewind a clip that already finished (a state emit mid-clip must not restart it)
+    if (a.paused && !hitlistClipDoneRef.current) {
+      try { a.currentTime = hitlistPlayPosRef.current; } catch { /* ignore */ }
+      void a.play().catch(() => {});
+    }
+  }, [stage?.phase, stage?.hitlist, nowMs]);
+
+  // Sing It Back — during the replay window the TV scores every team member's
+  // pitch against the song's chart notes (same StageScorer karaoke uses), then
+  // posts best-member accuracy per team for the bonus.
+  const hlSingRef = useRef<{ key: string; scorer: StageScorer | null; track: StageTrack | null; posted: boolean } | null>(null);
+  const hlPhonePitchRef = useRef(new Map<string, { midi: number | null; latencyMs: number; at: number }>());
+  const [hlSingLive, setHlSingLive] = useState<Record<string, number> | null>(null);
+  const [hlSingTrack, setHlSingTrack] = useState<{ key: string; track: StageTrack } | null>(null);
+  useEffect(() => {
+    const hl = stage?.hitlist;
+    const r = hl?.rounds[hl.index];
+    if (stage?.phase !== 'hitlist' || !hl || !r || r.kind !== 'sing' || hl.finished) {
+      hlSingRef.current = null;
+      // hlSingLive isn't cleared — it only renders inside an active sing window,
+      // and the first tick of a new window overwrites it.
+      return;
+    }
+    const key = `${hl.id}:${hl.index}`;
+    if (!hlSingRef.current || hlSingRef.current.key !== key) {
+      hlSingRef.current = { key, scorer: null, track: null, posted: false };
+      const roundTeams = hl.teams;
+      const players = stage?.players ?? [];
+      void api.songChart(r.songId).then(chart => {
+        const cur = hlSingRef.current;
+        if (!cur || cur.key !== key) return;
+        try {
+          const { track1, track2 } = buildStageTracks(chart);
+          const singers: StageActiveSinger[] = roundTeams.flatMap(t =>
+            t.playerIds.map(pid => {
+              const p = players.find(pl => pl.id === pid);
+              return {
+                playerId: pid, name: p?.name ?? pid, color: t.color,
+                avatar: p?.avatar, avatarUrl: p?.avatarUrl, avatarFrame: p?.avatarFrame,
+                part: 1 as const, micMode: p?.micMode ?? 'none',
+              };
+            }));
+          cur.scorer = new StageScorer({
+            singers, track1, track2,
+            difficulty: stage?.settings?.modeOptions?.singing?.difficulty ?? 'standard',
+          });
+          cur.track = track1;
+          setHlSingTrack({ key, track: track1 });
+        } catch { /* no chart — the round still plays, bonus just stays 0 */ }
+      }).catch(() => {});
+    }
+    if (r.revealed) return;
+    const sock = getSocket();
+    sock.emit('stage:tv-sub');
+    const onPitch = (msg: { playerId?: string; midi?: number | null; latencyMs?: number }) => {
+      if (!msg?.playerId) return;
+      hlPhonePitchRef.current.set(msg.playerId, {
+        midi: typeof msg.midi === 'number' ? msg.midi : null,
+        latencyMs: typeof msg.latencyMs === 'number' ? msg.latencyMs : 0,
+        at: performance.now(),
+      });
+    };
+    sock.on('stage:pitch', onPitch);
+    const iv = window.setInterval(() => {
+      const cur = hlSingRef.current;
+      if (!cur?.scorer || !cur.track || r.revealed) return;
+      const now = Date.now();
+      const singAt = r.startedAt + r.clipSecs * 1000;
+      if (now < singAt) return;
+      // Score off the audio element's real position when it's playing so clock
+      // drift between state time and media time can't skew the note window.
+      const a = hitlistAudioRef.current;
+      const posS = a && !a.paused && Number.isFinite(a.currentTime) && a.currentTime > 0
+        ? a.currentTime
+        : Math.min(r.clipFromSec + r.clipSecs, r.clipFromSec + (now - singAt) / 1000);
+      const pitchMap = new Map<string, number | null>();
+      const lagMap = new Map<string, number>();
+      const nowPerf = performance.now();
+      for (const t of hl.teams) {
+        for (const pid of t.playerIds) {
+          const p = stage?.players.find(pl => pl.id === pid);
+          if (p?.micMode?.startsWith('tv-')) {
+            const ch = Math.max(0, Math.min(3, Number(p.micMode.slice(3)) - 1));
+            pitchMap.set(pid, localMicRef.current[ch]?.midi ?? null);
+          } else if (p?.micMode === 'phone') {
+            const pm = hlPhonePitchRef.current.get(pid);
+            pitchMap.set(pid, pm && nowPerf - pm.at < 500 ? pm.midi : null);
+            if (pm?.latencyMs) lagMap.set(pid, Math.max(-0.4, Math.min(0.5, pm.latencyMs / 1000)));
+          } else pitchMap.set(pid, null);
+        }
+      }
+      const live = cur.scorer.tick(posS, pitchMap, lagMap);
+      const perTeam: Record<string, number> = {};
+      for (const t of hl.teams) {
+        perTeam[t.id] = Math.max(0, ...live.filter(l => t.playerIds.includes(l.playerId)).map(l => Math.round(l.accuracy)));
+      }
+      setHlSingLive(perTeam);
+      // Post once the replay has fully run its course — well inside endsAt so
+      // the report lands before the server's reveal timer fires.
+      if (!cur.posted && now >= singAt + r.clipSecs * 1000 + 1200) {
+        cur.posted = true;
+        void api.stageHitListSing(perTeam).catch(() => {});
+      }
+    }, 80);
+    return () => {
+      window.clearInterval(iv);
+      sock.off('stage:pitch', onPitch);
+    };
+  }, [stage?.phase, stage?.hitlist, stage?.players, stage?.settings?.modeOptions?.singing?.difficulty]);
 
   // The Hit List: Tony Treble calls the game — intro, round kinds, buzzes, duel, champion
   const hitlistNarrRef = useRef<Record<string, unknown>>({});
   useEffect(() => {
     const hl = stage?.hitlist;
     if (stage?.phase !== 'hitlist' || !hl) { hitlistNarrRef.current = {}; return; }
-    const seen = hitlistNarrRef.current as { id?: string; round?: number; buzz?: string | null; reveal?: number; done?: boolean };
+    const seen = hitlistNarrRef.current as { id?: string; round?: number; buzz?: string | null; reveal?: number; sing?: number; done?: boolean };
     const r = hl.rounds[hl.index];
     if (seen.id !== hl.id) {
-      seen.id = hl.id; seen.round = undefined; seen.buzz = undefined; seen.reveal = undefined; seen.done = undefined;
+      seen.id = hl.id; seen.round = undefined; seen.buzz = undefined; seen.reveal = undefined; seen.sing = undefined; seen.done = undefined;
       speakTony(TONY_QUIPS.hitlistIntro(hl.collectionName, hl.teams.length), 'intro');
     }
     if (!r) return;
@@ -1121,6 +1242,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       seen.round = hl.index;
       seen.buzz = undefined;
       seen.reveal = undefined;
+      seen.sing = undefined;
       if (r.duelTurn) {
         const lead = hl.teams.find(t => t.id === r.duelTurn);
         const other = hl.teams.find(t => t.id !== r.duelTurn);
@@ -1135,12 +1257,17 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       speakTony(TONY_QUIPS.hitlistReveal(hits, hl.teams.length), 'cheer');
       return;
     }
+    if (r.kind === 'sing' && !r.revealed && seen.sing !== hl.index && nowMs >= r.startedAt + r.clipSecs * 1000) {
+      seen.sing = hl.index;
+      speakTony(TONY_QUIPS.hitlistSingNow(), 'hype');
+      return;
+    }
     if (r.buzzWinner && seen.buzz !== r.buzzWinner) {
       seen.buzz = r.buzzWinner;
       const t = hl.teams.find(x => x.id === r.buzzWinner);
       if (t) speakTony(TONY_QUIPS.hitlistBuzz(t.name), 'hype');
     }
-  }, [stage?.phase, stage?.hitlist]);
+  }, [stage?.phase, stage?.hitlist, nowMs]);
 
   // Party Awards Ceremony: fanfare + Tony Treble announcing each trophy
   useEffect(() => {
@@ -4172,14 +4299,15 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         const r = hl.rounds[hl.index];
         if (!r) return null;
         const KIND_LABEL: Record<string, string> = {
-          five: '5-SECOND CHALLENGE', buzzer: 'BUZZER ROUND', intros: 'INTRO ROUND', chart: 'CHART RUNDOWN',
+          five: '5-SECOND CHALLENGE', buzzer: 'BUZZER ROUND', intros: 'INTRO ROUND', chart: 'CHART RUNDOWN', sing: 'SING IT BACK',
         };
         const KIND_ICON: Record<string, string> = {
-          five: 'bi bi-stopwatch-fill', buzzer: 'bi bi-bell-fill', intros: 'bi bi-film', chart: 'bi bi-bar-chart-fill',
+          five: 'bi bi-stopwatch-fill', buzzer: 'bi bi-bell-fill', intros: 'bi bi-film', chart: 'bi bi-bar-chart-fill', sing: 'bi bi-mic-fill',
         };
         const KIND_TAG: Record<string, string> = {
           five: 'Five seconds — type song + artist!', buzzer: 'Buzz first, answer fast — wrong guesses lock you out!',
           intros: 'Name it from the opening bars alone!', chart: 'Rapid fire — the pot drops every song!',
+          sing: 'Hear it — then every team sings it back for bonus points!',
         };
         const isBuzz = r.kind === 'buzzer' || r.kind === 'intros';
         const sorted = [...hl.teams].sort((a, b) => b.score - a.score);
@@ -4232,6 +4360,12 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         }
 
         const duelTeam = r.duelTurn ? hl.teams.find(t => t.id === r.duelTurn) ?? null : null;
+        const singAt = r.kind === 'sing' ? r.startedAt + r.clipSecs * 1000 : null;
+        const singingNow = singAt != null && nowMs >= singAt;
+        const singPosS = singAt != null ? r.clipFromSec + Math.max(0, (nowMs - singAt) / 1000) : 0;
+        const singTrack = hlSingTrack && hlSingTrack.key === `${hl.id}:${hl.index}` ? hlSingTrack.track : null;
+        const singPhrase = singTrack?.phrases.find(p => singPosS >= p.startS - 0.1 && singPosS <= p.endS + 0.3)
+          ?? singTrack?.phrases.find(p => p.startS > singPosS) ?? null;
         const chartTotal = hl.rounds.filter(x => x.kind === 'chart').length;
         const chartDone = hl.rounds.slice(0, hl.index).filter(x => x.kind === 'chart').length;
         const chartLeft = Math.max(0, chartTotal - chartDone);
@@ -4269,6 +4403,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   ? `${r.artist} — ${r.title}`
                   : winTeam ? `${winTeam.name} buzzed in!`
                   : duelTeam ? `${duelTeam.name} is on the clock!`
+                  : r.kind === 'sing' ? (singingNow ? '🎤 SING IT BACK!' : 'Listen close — you sing this back next!')
                   : r.kind === 'five' ? 'What was that?! Type the song + artist!'
                   : r.kind === 'intros' ? 'Name it from the intro alone!'
                   : r.kind === 'chart' ? 'Name the song and the artist!'
@@ -4318,6 +4453,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                                     <span className={a.artist ? 'ok' : 'no'}>{a.artist ? '✓' : '✗'} {a.artistGuess || '—'}</span>
                                     <b>+{a.points.toLocaleString()}</b>
                                   </>}
+                              {(r.singScores?.[t.id] ?? 0) > 0 && (
+                                <span className="stage-hl-singbonus">🎤 sang {Math.round(r.singScores![t.id])}%{a?.singBonus ? ` · +${a.singBonus}` : ''}</span>
+                              )}
                             </span>
                           </div>
                         );
@@ -4374,6 +4512,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                         // answer rights — the clip is paused, so say name-it not playing.
                         if (isBuzz) return 'Name it — song + artist!';
                         const clipDone = nowMs >= r.startedAt + (r.clipSecs ?? 0) * 1000;
+                        if (r.kind === 'sing') return singingNow ? '🎤 SING NOW — every note is scored!' : 'Clip playing — get ready to sing it back!';
                         if (r.kind === 'five') return clipDone ? 'Clip done — type song + artist!' : 'Clip playing…';
                         if (r.kind === 'chart') {
                           // chartPoints decays 5s after ROUND START — the pot
@@ -4404,6 +4543,29 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                           <span>Both +300 bonus</span>
                         </div>
                       </>
+                    ) : r.kind === 'sing' ? (
+                      <div className="stage-hl-singbox">
+                        {singingNow ? (
+                          <>
+                            <div className="stage-hl-sing-lyric">
+                              {singPhrase ? `“${singPhrase.text}”` : 'Sing along with the TV!'}
+                            </div>
+                            <div className="stage-hl-sing-teams">
+                              {hl.teams.map(t => (
+                                <div key={t.id} className="stage-hl-sing-team" style={{ '--tcol': t.color } as React.CSSProperties}>
+                                  <strong>{t.name}</strong>
+                                  <span className="stage-hl-sing-bar"><i style={{ width: `${Math.min(100, hlSingLive?.[t.id] ?? 0)}%` }} /></span>
+                                  <b>{hlSingLive?.[t.id] ?? 0}%</b>
+                                </div>
+                              ))}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="stage-hl-answercard">
+                            <i className="bi bi-ear-fill" /> LISTEN — YOU SING THIS BACK!
+                          </div>
+                        )}
+                      </div>
                     ) : (
                       <div className="stage-hl-answercard">
                         <i className="bi bi-phone-fill" /> ANSWER ON YOUR PHONE

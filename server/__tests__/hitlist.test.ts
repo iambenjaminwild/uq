@@ -15,6 +15,7 @@ import {
   pairTeams,
   planRounds,
   scoreAnswer,
+  singPoints,
   soloTeams,
 } from '../hitlist.js';
 
@@ -91,6 +92,19 @@ describe('hitlist scoring curves', () => {
     expect(clipSpec('five', 200_000).secs).toBe(5);
     expect(clipSpec('buzzer', 200_000).fromSec).toBeGreaterThan(10);
     expect(clipSpec('chart', 200_000).secs).toBe(8);
+    // sing section doubles as listen clip + sing-along replay — 12s, past the cold open
+    const s = clipSpec('sing', 200_000);
+    expect(s.secs).toBe(12);
+    expect(s.fromSec).toBeGreaterThan(30);
+  });
+
+  it('sing bonus scales linearly and clamps', () => {
+    expect(singPoints(0)).toBe(0);
+    expect(singPoints(50)).toBe(300);
+    expect(singPoints(100)).toBe(600);
+    expect(singPoints(150)).toBe(600);
+    expect(singPoints(-5)).toBe(0);
+    expect(singPoints(NaN)).toBe(0);
   });
 });
 
@@ -156,18 +170,19 @@ describe('hitlist round planning', () => {
     expect(planRounds(['a', 'a', 'a'])).toEqual([]);
   });
 
-  it('plans 2 five + 2 buzzer + 1 intros + a chart block', () => {
+  it('plans 2 five + 2 buzzer + 1 intros + 1 sing + a chart block', () => {
     const plan = planRounds(ids, { chart: 8 }, () => 0.42);
     expect(plan.filter(p => p.kind === 'five')).toHaveLength(2);
     expect(plan.filter(p => p.kind === 'buzzer')).toHaveLength(2);
     expect(plan.filter(p => p.kind === 'intros')).toHaveLength(1);
+    expect(plan.filter(p => p.kind === 'sing')).toHaveLength(1);
     expect(plan.filter(p => p.kind === 'chart')).toHaveLength(8);
     expect(new Set(plan.map(p => p.songId)).size).toBe(plan.length); // no repeats
   });
 
   it('shrinks the chart block to what is left', () => {
     const plan = planRounds(ids.slice(0, 13));
-    expect(plan.filter(p => p.kind === 'chart')).toHaveLength(8); // 13 - 5
+    expect(plan.filter(p => p.kind === 'chart')).toHaveLength(7); // 13 - 6
     expect(plan).toHaveLength(13);
   });
 });
