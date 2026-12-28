@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { TEXT_SCALES, applyHighContrast, applyTextScale, migrateLegacyTextToggle, textScale as savedTextScale } from './a11y';
 import { io } from 'socket.io-client';
 import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerCareer, type CareerBadge, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type SongHealthReport, type SongIssueId, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters, type RelayStatus } from './api';
-import { reportError, diagSummary } from './diag';
+import { reportError, diagSummary, APP_VERSION } from './diag';
 import { ensurePreviewMix, setPreviewGainDb } from './previewMix';
 import { loadVocalRange, saveVocalRange, clearVocalRange, songInRange, type VocalRange } from './vocalRange';
 import { midiToNoteName, startMicCapture } from './stagePitch';
@@ -690,6 +690,34 @@ export default function App() {
     s.on('toast', cb);
     return () => { s.off('toast', cb); };
   }, []);
+
+  // Update check — the server bumps its version on each release; when the open
+  // page runs an older bundle, toast "tap to reload" and auto-reload the Stage
+  // TV while it sits idle (menu/select/lobby — never mid-song).
+  const [updateReady, setUpdateReady] = useState(false);
+  const updateIdleRef = useRef(false);
+  updateIdleRef.current = showStage
+    ? !!stageLive && ['menu', 'lobby', 'select', 'mode-select', 'minigame-pick'].includes(stageLive.phase)
+    : false;
+  useEffect(() => {
+    let dead = false;
+    const check = async () => {
+      try {
+        const r = await fetch('/api/health', { cache: 'no-store' });
+        if (!r.ok) return;
+        const d = await r.json() as { v?: string };
+        if (!d.v || d.v === APP_VERSION || dead) return;
+        setUpdateReady(true);
+        // the TV can safely reload itself between songs
+        if (updateIdleRef.current) window.setTimeout(() => { if (!dead) location.reload(); }, 1500);
+      } catch { /* offline / dev — ignore */ }
+    };
+    void check();
+    const iv = window.setInterval(check, 90_000);
+    const onVis = () => { if (document.visibilityState === 'visible') void check(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { dead = true; window.clearInterval(iv); document.removeEventListener('visibilitychange', onVis); };
+  }, []);
   // encore — enough guests hit encore on the last result; host can requeue
   const [encoreReq, setEncoreReq] = useState<{ songId: string | null; artist: string; title: string; count: number } | null>(null);
   useEffect(() => {
@@ -1346,6 +1374,11 @@ export default function App() {
       )}
 
       {toast && <div className="toast">{toast}</div>}
+      {updateReady && (
+        <button type="button" className="toast update-toast" onClick={() => location.reload()}>
+          <i className="bi bi-arrow-clockwise" /> Update ready — tap to reload
+        </button>
+      )}
 
       {encoreReq && amHost && (
         <div className="encore-banner">
