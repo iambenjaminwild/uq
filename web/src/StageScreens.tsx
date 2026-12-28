@@ -3509,7 +3509,7 @@ function HitListPad({ songs, deadline, onSubmit, onType }: {
       <datalist id="stage-hl-artists">
         {artists.map(a => <option key={a} value={a} />)}
       </datalist>
-      <button type="submit" className="stage-big-btn" disabled={!song.trim() && !artist.trim()}>
+      <button type="submit" className="stage-big-btn gold" disabled={!song.trim() && !artist.trim()}>
         <i className="bi bi-lock-fill" /> Lock it in{left != null ? ` (${left}s)` : ''}
       </button>
     </form>
