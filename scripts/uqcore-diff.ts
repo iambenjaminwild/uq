@@ -9,9 +9,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   matchTitle, matchArtist, scoreAnswer, buzzerPoints, chartPoints,
-  buildHitListTeams, planRounds, clipSpec,
+  buildHitListTeams, planRounds, clipSpec, normGuess,
 } from '../server/hitlist';
-import { evalCollection } from '../server/collections';
+import { artistGuessMatches } from '../server/stage/util';
+import { evalCollection, looseEq } from '../server/collections';
 import {
   parseUltToStructured, serializeStructuredToUlt, mergeEditableUlt,
 } from '../server/importer';
@@ -125,6 +126,17 @@ for (const s of ['  Héllo   WÖRLD ', 'Beyoncé', 'The Beatles', 'AC/DC', "Don'
 check('songKey', songKey('The Queen', 'Bohemian Rhapsody (Remastered)'),
   rust({ op: 'songKey', artist: 'The Queen', title: 'Bohemian Rhapsody (Remastered)' }));
 
+for (const s of ['Song Title (feat. X)', 'The Answer [Live]', 'Beyoncé (Deluxe)', 'AC/DC - Live'])
+  check(`normGuess ${s}`, normGuess(s), rust({ op: 'normGuess', s }));
+const GUESS_PAIRS: [string, string][] = [
+  ['the beatles', 'Beatles'], ['BTS', 'BTS (방탄소년단)'], ['Elvis Presley', 'Elvis Presley vs JXL'],
+  ['AC DC', 'AC/DC'], ['gunsnroses', "Guns N' Roses"], ['abba', 'Queen'], ['beyonce', 'Beyoncé'],
+];
+for (const [g, a] of GUESS_PAIRS) {
+  check(`looseEq ${g}→${a}`, looseEq(g, a), rust({ op: 'looseEq', guess: g, answer: a }));
+  check(`artistGuessMatches ${g}→${a}`, artistGuessMatches(g, a), rust({ op: 'artistGuessMatches', guess: g, answer: a }));
+}
+
 // ---------- teams / planning ----------
 
 const PLAYERS = [
@@ -236,6 +248,63 @@ for (const [i, col] of COLLECTIONS.entries()) {
   const ts = evalCollection(col as never, CTX as never);
   check(`collection ${i} ${JSON.stringify(col.rules ?? col.kind)}`, { ids: [...ts.ids].sort(), matched: ts.matched },
     rust({ op: 'evalCollection', collection: col, ctx: RS_CTX }));
+}
+
+// ---------- cross-impl fuzz: TS-serialise → Rust-parse AND back ----------
+// Same seeded generator as server/fuzz.test.ts — charts serialized by one
+// implementation must parse byte-semantically on the other.
+
+const SYLLABLES = ['la', 'lo', 'yeah', 'a', 'I', "don't", 'B*******', 'Ångström', 'tilde~mid', 'e', 'na-na', 'x'];
+function genChart(rnd: () => number) {
+  const phrases = [];
+  const nPhrases = 1 + Math.floor(rnd() * 6);
+  let beat = Math.floor(rnd() * 8);
+  for (let p = 0; p < nPhrases; p++) {
+    const nNotes = Math.floor(rnd() * 12);
+    const notes = [];
+    for (let i = 0; i < nNotes; i++) {
+      beat += Math.floor(rnd() * 6);
+      const roll = rnd();
+      let text = SYLLABLES[Math.floor(rnd() * SYLLABLES.length)];
+      if (rnd() < 0.2) text = '~' + text;
+      notes.push({ start: beat, duration: 1 + Math.floor(rnd() * 8), pitch: -12 + Math.floor(rnd() * 60), type: roll < 0.7 ? ':' : roll < 0.9 ? '*' : 'F', text });
+      beat += notes[i].duration;
+    }
+    const pr = rnd();
+    phrases.push({ id: `p${p}`, part: pr < 0.6 ? 'both' : pr < 0.8 ? 1 : 2, notes });
+    beat += 1 + Math.floor(rnd() * 8);
+  }
+  return phrases;
+}
+const fuzzSig = (phrases) => phrases.filter(p => p.notes.length)
+  .map(p => p.notes.map(n => `${n.type}@${n.start}+${n.duration}p${n.pitch}=${n.text}`));
+
+const FUZZ_CASES = 40;
+const fuzzRnd = lcg(0x9e3779b9);
+for (let c = 0; c < FUZZ_CASES; c++) {
+  const phrases = genChart(fuzzRnd);
+  const bpm = 61 + fuzzRnd() * 239, gapMs = Math.floor(fuzzRnd() * 60000), duet = fuzzRnd() < 0.3;
+  const want = JSON.stringify(canon(fuzzSig(phrases)));
+
+  // TS serialises → Rust parses
+  const tsTxt = serializeStructuredToUlt({
+    artist: 'Fuzz', title: `Case ${c}`, mp3: 'song.mp3', bpm, gapMs, phrases,
+    duet: duet ? { p1: 'P1', p2: 'P2' } : undefined,
+  });
+  const rsParsed = rust({ op: 'parseUlt', txt: tsTxt });
+  const rsSig = rsParsed.phrases.map(p => p.notes.map(n => `${n.type}@${n.start}+${n.duration}p${n.pitch}=${n.text}`));
+  check(`cross ts→rs ${c}`, JSON.parse(want), rsSig);
+
+  // Rust serialises → TS parses
+  const rsTxt = rust({
+    op: 'serializeUlt', artist: 'Fuzz', title: `Case ${c}`, mp3: 'song.mp3',
+    bpm, gapMs, phrases, duet: duet ? { p1: 'P1', p2: 'P2' } : null,
+  });
+  const tsParsed = parseUltToStructured(rsTxt);
+  check(`cross rs→ts ${c}`, JSON.parse(want), canon(fuzzSig(tsParsed.phrases)));
+
+  // And the serialised texts themselves must be identical
+  check(`cross txt ${c}`, tsTxt, rsTxt);
 }
 
 console.log(`\n${pass} identical, ${fail} differ`);
