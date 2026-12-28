@@ -510,7 +510,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   const [tvContrast, setTvContrast] = useState(tvHighContrast);
   const [stageTheme, setStageTheme] = useState<StageThemePref>(tvTheme);
   // Menu-side phases follow the theme; lyrics/pitch/results stay dark in both.
-  const THEMED_PHASES = ['menu', 'lobby', 'mode-select', 'minigame-pick', 'minigame-lobby', 'select', 'battle-vote', 'bracket', 'results', 'awards', 'trivia'];
+  const THEMED_PHASES = ['menu', 'lobby', 'mode-select', 'minigame-pick', 'minigame-lobby', 'select', 'battle-vote', 'bracket', 'results', 'awards', 'trivia', 'hitlist'];
   const CHROMELESS_PHASES = ['intro', 'countdown', 'singing', 'results', 'awards', 'trivia', 'uqlive'];
   useEffect(() => restoreDeviceDisplay, []);
   const [stage, setStage] = useState<StageState | null>(null);
@@ -4317,7 +4317,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       <i className="bi bi-bell-fill" />
                       <strong>BUZZ IN ON YOUR PHONE!</strong>
                     </div>
-                    <div className="stage-trivia-wave stage-hl-wave" aria-hidden="true">
+                    <div className="stage-trivia-bars stage-hl-wave" aria-hidden="true">
                       {[14, 26, 38, 30, 44, 34, 22, 40, 28, 18].map((h, i) => (
                         <span key={i} style={{ height: `${h * 1.9}px`, animationDelay: `${i * 0.07}s` }} />
                       ))}
@@ -4339,7 +4339,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       </svg>
                       <strong>{Math.ceil(msLeft / 1000)}</strong>
                     </div>
-                    <div className="stage-trivia-wave stage-hl-wave" aria-hidden="true">
+                    <div className="stage-trivia-bars stage-hl-wave" aria-hidden="true">
                       {[14, 26, 38, 30, 44, 34, 22, 40, 28, 18].map((h, i) => (
                         <span key={i} style={{ height: `${h * 1.9}px`, animationDelay: `${i * 0.07}s` }} />
                       ))}

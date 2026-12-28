@@ -10497,6 +10497,7 @@ html.a11y-contrast .stage-mo-label span {
 .stage-phone-root .stage-hl-buzz-win { color: #260a3d; }
 
 /* ---- Hit List TV redesign: light theme ---- */
+.stage-light .stage-hl-team-name,
 .stage-phone-root .stage-hl-team-name {
   background:#fff;
   color:#260a3d;
@@ -10545,6 +10546,7 @@ html.a11y-contrast .stage-mo-label span {
 .stage-light .stage-hl-tower-pot {
   color:#b45309;
   border-color:#f59e0b;
+  text-shadow:none;
 }
 
 .stage-light .stage-hl-ring .track {
