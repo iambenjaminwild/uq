@@ -22,7 +22,8 @@ import { ensureTrackMix, trackMixOf } from './stageTrackMix';
 import { playNote } from './stageSfx';
 import { idbGet, idbPut, idbDel } from './studioDb';
 import { useStudioShared, type Snapshot } from './studioShared';
-import { defaultTimeline, layerFromTracks, trackLaneHeights, trackOf, updateTrack, type StudioTrack, type StudioTrackType } from './studioTimeline';
+import { defaultTimeline, layerFromTracks, trackLaneHeights, trackOf, updateTrack, busFor, stripFor, updateBus, updateStrip, mixForLayer, audibleTrackType, type StudioTrack, type StudioTrackType } from './studioTimeline';
+import { MiniMixer, StudioMixPage } from './StudioMix';
 import './studio.css';
 
 const RAIL_W = 168;
@@ -263,6 +264,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [miniMixOpen, setMiniMixOpen] = useState<false | { top: number; right: number }>(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [humOpen, setHumOpen] = useState(false);
   const [reviewIdx, setReviewIdx] = useState<number | null>(null);
@@ -485,6 +487,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const t = trackOf(tl, type);
       return t ? updateTrack(tl, t.id, patch) : tl;
     });
+  const patchStrip = (trackId: string, patch: Parameters<typeof updateStrip>[2]) =>
+    setTimeline(tl => updateStrip(tl, trackId, patch));
+  const patchBus = (id: 'singer' | 'preview' | 'master', patch: Parameters<typeof updateBus>[2]) =>
+    setTimeline(tl => updateBus(tl, id, patch));
   const audioSrc = dropMedia?.kind === 'audio' ? dropMedia.url
     : (song?.hasAudio && effSongId
       ? (keyShift !== 0 || layer !== 'mix'
@@ -554,19 +560,25 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const censorWinRef = useRef<[number, number][]>([]);
   const censorOnRef = useRef(false);
   const censorAudioRef = useRef(cfg.censorAudio); censorAudioRef.current = cfg.censorAudio;
-  const eqRef = useRef({ low: 0, mid: 0, high: 0 }); eqRef.current = cfg.eq ?? { low: 0, mid: 0, high: 0 };
-  const gainRef = useRef(1); gainRef.current = cfg.mixGain ?? 1;
+  // Monitor mix derives from project.timeline.mix — the audible channel's
+  // strip EQ (folded 6→3) and strip × preview × master gain (see mixForLayer).
+  const monMix = mixForLayer(timeline, layer);
+  const eqRef = useRef({ low: 0, mid: 0, high: 0 }); eqRef.current = monMix.eq;
+  const gainRef = useRef(1); gainRef.current = monMix.gain;
   const muteRef = useRef(false);
   const monGain = () => gainRef.current * lufsGainRef.current * (muteRef.current ? 0 : 1);
   // Loudness normalisation — measured LUFS folded into monitor gain so quiet
   // and loud masters preview at the same level (target −16, same as previews).
   const lufsGainRef = useRef(1);
+  const [songLufs, setSongLufs] = useState<number | null>(null);
   useEffect(() => {
     lufsGainRef.current = 1;
+    setSongLufs(null);
     if (!effSongId) return;
     let alive = true;
     api.loudness(effSongId).then(r => {
       if (!alive || r.lufs == null) return;
+      setSongLufs(r.lufs);
       lufsGainRef.current = Math.pow(10, Math.max(-15, Math.min(12, -16 - r.lufs)) / 20);
       for (const el of [audioRef.current, videoRef.current])
         trackMixOf(el)?.setGain(monGain());
@@ -587,13 +599,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [audioSrc, videoSrc, effSongId]);
   // Monitor mix — EQ + output gain ride the track-mix graph on both elements.
   useEffect(() => {
-    const eq = cfg.eq ?? { low: 0, mid: 0, high: 0 };
+    const eq = eqRef.current;
     for (const el of [audioRef.current, videoRef.current]) {
       const h = trackMixOf(el);
       if (h) { h.setEQ(eq.low, eq.mid, eq.high); h.setGain(monGain()); }
       else if (el) el.muted = muteRef.current;
     }
-  }, [cfg.eq, cfg.mixGain]);
+  }, [timeline]);
   // Practice tempo — playbackRate with pitch preserved (karaoke slowdown).
   useEffect(() => {
     const t = cfg.tempo ?? 1;
@@ -1091,7 +1103,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
    *  same project, not a separate document. Publish is its own page.
    *  Video forces previewFloat off — the monitor is the page's main pane,
    *  not a floating card (a persisted float must not pop it out on open). */
-  const applyPage = (id: 'lyrics' | 'pitch' | 'timing' | 'video' | 'review' | 'publish') => {
+  const applyPage = (id: 'lyrics' | 'pitch' | 'timing' | 'video' | 'mix' | 'review' | 'publish') => {
     if (id === 'publish') { void publish(); return; }
     setPublishPage(false);
     if (reviewIdx != null) setReviewIdx(null);
@@ -1100,6 +1112,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       case 'pitch': setCfgP({ view: 'roll', insp: true, bin: false, preview: 'off' }); break;
       case 'timing': setCfgP({ view: 'table', insp: false, bin: false, preview: 'off' }); break;
       case 'video': setCfgP({ view: 'roll', preview: 'video', bin: false, insp: false, previewFloat: false }); break;
+      case 'mix': setCfgP({ view: 'mix', insp: false, bin: false, preview: 'off' }); break;
       case 'review': setCfgP({ view: 'roll', insp: false, bin: false }); reviewStep(1); break;
     }
   };
@@ -1117,6 +1130,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const activePage = publishPage ? 'publish' : reviewIdx != null ? 'review'
     : cfg.view === 'lyrics' ? 'lyrics'
     : cfg.view === 'table' ? 'timing'
+    : cfg.view === 'mix' ? 'mix'
     : cfg.preview === 'video' ? 'video'
     : 'pitch';
   const resetLayout = () => {
@@ -2921,7 +2935,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           </span>
         </div>
         <nav className="studio-pages" role="tablist" aria-label="Pages">
-          {([['lyrics', 'Lyrics'], ['pitch', 'Pitch'], ['timing', 'Timing'], ['video', 'Video'], ['review', 'Review'], ['publish', 'Publish']] as const).map(([id, label]) => (
+          {([['lyrics', 'Lyrics'], ['pitch', 'Pitch'], ['timing', 'Timing'], ['video', 'Video'], ['mix', 'Mix'], ['review', 'Review'], ['publish', 'Publish']] as const).map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={activePage === id}
               className={`studio-page-tab ${activePage === id ? 'on' : ''}`}
               disabled={id === 'review' && !reviewQueue.length && reviewIdx == null}
@@ -3257,6 +3271,22 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           <button type="button" className={`btn small ${micOn ? 'primary' : ''}`} onClick={() => setMicOn(m => !m)} title="Preview as singer — live pitch over the chart">
             <i className="bi bi-mic" /> Preview
           </button>
+          {(activePage === 'pitch' || activePage === 'video') && (
+            <>
+              <button type="button" className={`btn small${miniMixOpen ? ' primary' : ''}`}
+                title="Mini mixer — track levels, mute, solo"
+                onClick={e => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setMiniMixOpen(v => v ? false : { top: r.bottom, right: window.innerWidth - r.right });
+                }}>
+                <i className="bi bi-sliders" />
+              </button>
+              {miniMixOpen && (
+                <MiniMixer timeline={timeline} anchor={miniMixOpen}
+                  onStrip={patchStrip} onTrack={patchTrack} onClose={() => setMiniMixOpen(false)} />
+              )}
+            </>
+          )}
           {micOn && (
             <span className={`studio-mic-level${(micNow?.peak ?? 0) > 0.5 ? ' clip' : (micNow?.rms ?? 0) > 0 && (micNow?.rms ?? 0) < 0.012 ? ' quiet' : ''}`}
               title={(micNow?.peak ?? 0) > 0.5 ? 'Input clipping — move further from the mic'
@@ -3554,6 +3584,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               onDeleteVersion={id => persistVersions(versions.filter(v => v.id !== id))}
               onClose={() => setPublishPage(false)}
             />
+          ) : cfg.view === 'mix' ? (
+            <StudioMixPage
+              timeline={timeline}
+              meter={() => trackMixOf(audioRef.current ?? videoRef.current)?.getLevel() ?? 0}
+              lufs={songLufs}
+              onStrip={patchStrip}
+              onTrack={patchTrack}
+              onBus={patchBus}
+            />
           ) : cfg.view === 'table' ? (
             <NotesTableView
               flat={flat} phrases={phrases} bpm={bpm} gapMs={gapMs}
@@ -3826,8 +3865,24 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               }}
               nudgeSel={nudgeSel} shiftSel={shiftSel} doQuantize={doQuantize}
               doMerge={doMerge} doSplit={doSplit} doDelete={doDelete}
-              eq={cfg.eq} mixGain={cfg.mixGain} tempo={cfg.tempo} keyShift={keyShift} layer={layer}
-              onMixChange={patch => setCfgP(patch)}
+              eq={monMix.eq} mixGain={monMix.gain} tempo={cfg.tempo} keyShift={keyShift} layer={layer}
+              onMixChange={patch => {
+                // Mix fields live on the project timeline — layer maps to
+                // stem M/S, EQ to the audible strip, gain to the Master bus.
+                if (patch.layer) {
+                  if (patch.layer === 'vocals') { patchTrack('instrumental', { mute: true }); patchTrack('vocalStem', { mute: false, solo: false }); }
+                  else if (patch.layer === 'instrumental') { patchTrack('vocalStem', { mute: true }); patchTrack('instrumental', { mute: false, solo: false }); }
+                  else { patchTrack('vocalStem', { mute: false, solo: false }); patchTrack('instrumental', { mute: false, solo: false }); }
+                }
+                if (patch.eq) {
+                  const a = audibleTrackType(layer);
+                  const t = trackOf(timeline, a);
+                  if (t) patchStrip(t.id, { eq: [patch.eq.low, patch.eq.low, patch.eq.mid, patch.eq.mid, patch.eq.high, patch.eq.high] });
+                }
+                if (patch.mixGain != null) patchBus('master', { gain: patch.mixGain });
+                const { layer: _l, eq: _e, mixGain: _g, ...rest } = patch;
+                if (Object.keys(rest).length) setCfgP(rest);
+              }}
               onFitPitch={() => void fitPitchSel()}
               onClose={() => setCfgP({ insp: false })} />
           </>

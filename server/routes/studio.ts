@@ -18,6 +18,19 @@ const { STUDIO_PROJECTS_DIR, UQ_DATA_DIR, app, chartFp, config, host, library, l
 app.get('/api/studio/projects', (_req, res) => {
   res.json({ projects: listStudioProjects() });
 });
+// The song's saved mix — Stage reads the Singer bus so a guide-vocal level
+// set in Studio is what a singer hears. Newest project linked to the song wins.
+app.get('/api/studio/track-mix', (req, res) => {
+  const songId = typeof req.query.songId === 'string' ? req.query.songId : '';
+  if (!songId) return res.status(400).json({ error: 'songId required' });
+  const match = listStudioProjects()
+    .filter(p => p.songId === songId)
+    .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  if (!match) return res.json({ mix: null });
+  const filePath = studioProjectPath(match.id);
+  const proj = filePath ? readStudioProject(filePath) : null;
+  res.json({ projectId: match.id, mix: proj?.timeline?.mix ?? null });
+});
 app.post('/api/studio/projects', async (req, res) => {
   const { name, folder, songId } = req.body ?? {};
   if (!name || typeof name !== 'string' || !name.trim()) return res.status(400).json({ error: 'name required' });

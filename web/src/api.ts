@@ -834,6 +834,9 @@ export const api = {
     req<{ ok: boolean; id: string }>('PUT', `/api/studio/projects/${encodeURIComponent(id)}`, data),
   deleteStudioProject: (id: string) =>
     req('DELETE', `/api/studio/projects/${encodeURIComponent(id)}`),
+  /** The linked project's saved mix — Stage reads the Singer bus from it. */
+  studioTrackMix: (songId: string) =>
+    req<{ projectId?: string; mix: StudioTimeline['mix'] | null }>('GET', `/api/studio/track-mix?songId=${encodeURIComponent(songId)}`),
   studioProjectExportUrl: (id: string) =>
     `/api/studio/projects/${encodeURIComponent(id)}/export`,
   importStudioProject: async (file: File): Promise<{ ok: boolean; id: string; songId: string | null; warnings?: { file: string; reason: string }[] }> => {

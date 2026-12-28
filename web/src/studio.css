@@ -1784,3 +1784,65 @@ button.studio-crumb:hover { color: #fff; text-decoration: underline; }
 @media (max-width: 860px) {
   .studio-publish-grid { grid-template-columns: 1fr; }
 }
+
+/* ---- Mix page (Fairlight-style strips over project.timeline.mix) ------- */
+.studio-mix { flex-direction: column; overflow: auto; }
+.mix-console {
+  display: flex; gap: 10px; padding: 14px; flex: 1; min-height: 0;
+  align-items: stretch; overflow-x: auto;
+}
+.mix-strips { display: flex; gap: 8px; flex: 1; min-width: 0; }
+.mix-buses { display: flex; gap: 8px; flex: none; border-left: 1px solid var(--st-border); padding-left: 10px; }
+.mix-strip {
+  width: 108px; flex: none; display: flex; flex-direction: column; align-items: stretch;
+  gap: 6px; padding: 8px 8px 10px; border-radius: 8px;
+  background: var(--st-panel); border: 1px solid var(--st-border);
+}
+.mix-strip-name {
+  font-size: 12px; font-weight: 600; text-align: center; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; padding-top: 4px;
+  border-top: 3px solid transparent; border-radius: 2px;
+}
+.mix-strip-name.bus { color: var(--st-dim); }
+.mix-eq { display: flex; flex-direction: column; gap: 2px; }
+.mix-eq-band { display: flex; align-items: center; gap: 4px; }
+.mix-eq-band input[type='range'] { flex: 1; min-width: 0; height: 10px; accent-color: var(--st-accent); }
+.mix-eq-label { font-size: 9px; color: var(--st-faint); width: 24px; text-align: right; flex: none; }
+.mix-pan { display: flex; flex-direction: column; gap: 2px; }
+.mix-pan input[type='range'] { height: 10px; accent-color: var(--st-accent); }
+.mix-pan .mix-eq-label { width: auto; text-align: center; }
+.mix-strip-ms { display: flex; gap: 4px; justify-content: center; }
+.mix-strip-fader { display: flex; gap: 6px; align-items: stretch; justify-content: center; flex: 1; min-height: 120px; }
+.mix-fader {
+  writing-mode: vertical-lr; direction: rtl;
+  width: 18px; height: 100%; accent-color: var(--st-accent); cursor: ns-resize;
+}
+.mix-meter {
+  width: 6px; align-self: stretch; border-radius: 3px; overflow: hidden;
+  background: var(--st-panel-2); display: flex; flex-direction: column-reverse;
+}
+.mix-meter-fill {
+  background: linear-gradient(to top, #4ade80 0%, #4ade80 70%, #fbbf24 88%, #f87171 100%);
+  transition: height 60ms linear;
+}
+.mix-strip-gain { font-size: 11px; color: var(--st-dim); text-align: center; font-variant-numeric: tabular-nums; }
+.mix-lufs {
+  font-size: 12px; font-weight: 700; text-align: center; padding: 3px 4px;
+  border-radius: 4px; background: var(--st-panel-2); color: var(--st-dim);
+  font-variant-numeric: tabular-nums;
+}
+.mix-lufs.over { color: #f87171; }
+.mix-hint { padding: 0 14px 10px; margin: 0; }
+
+/* ---- mini mixer popover ------------------------------------------------- */
+.mini-mix {
+  position: fixed; z-index: 60; width: 300px;
+  background: var(--st-elev); border: 1px solid var(--st-border-2); border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5); padding: 8px 10px 10px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.mini-mix-head { display: flex; align-items: center; justify-content: space-between; }
+.mini-mix-row { display: flex; align-items: center; gap: 6px; }
+.mini-mix-name { width: 84px; flex: none; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini-mix-row input[type='range'] { flex: 1; min-width: 0; accent-color: var(--st-accent); }
+.mini-mix-val { width: 44px; flex: none; font-size: 11px; color: var(--st-dim); text-align: right; font-variant-numeric: tabular-nums; }
