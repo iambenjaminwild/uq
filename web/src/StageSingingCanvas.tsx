@@ -16,8 +16,8 @@ import {
   type StageTwistKind,
 } from './api';
 import { ensureTrackMix, type CensorAudioMode, type TrackMixHandle } from './stageTrackMix';
-import type { StudioTimeline } from './studioTimeline';
-import { censorWindowsSec, inCensorWindow } from './chartUtils';
+import type { StudioMarker, StudioTimeline } from './studioTimeline';
+import { beatToSec, censorWindowsSec, inCensorWindow } from './chartUtils';
 import { getSocket } from './useParty';
 import { reportError } from './diag';
 import { loadGhostTraces, saveGhostTraces, type GhostTrace } from './stageGhost';
@@ -529,6 +529,8 @@ export function StageSingingCanvas({
   // Studio's saved Singer bus — the guide-vocal level set on the Mix page is
   // what a singer hears in guide mode (project.timeline.mix via the server).
   const savedMixRef = useRef<StudioTimeline['mix'] | null>(null);
+  /** Studio marker sections — practice mode offers them as loop regions. */
+  const [studioMarkers, setStudioMarkers] = useState<StudioMarker[]>([]);
   const applySavedMix = () => {
     const h = mixRef.current;
     const singer = savedMixRef.current?.buses?.find(b => b.id === 'singer');
@@ -538,8 +540,9 @@ export function StageSingingCanvas({
     savedMixRef.current = null;
     if (!song?.id) return;
     let alive = true;
+    setStudioMarkers([]);
     api.studioTrackMix(song.id)
-      .then(r => { if (alive) { savedMixRef.current = r.mix; applySavedMix(); } })
+      .then(r => { if (alive) { savedMixRef.current = r.mix; applySavedMix(); setStudioMarkers(r.markers ?? []); } })
       .catch(() => {});
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1842,6 +1845,20 @@ export function StageSingingCanvas({
             >
               <i className="bi bi-arrow-repeat" /> {loopRegion ? 'Looping' : 'Loop phrase'}
             </button>
+            {chart && studioMarkers.map(m => {
+              const a = Math.max(0, beatToSec(m.startBeat, chart.bpm, chart.gapMs) - 0.2);
+              const b = beatToSec(m.endBeat, chart.bpm, chart.gapMs) + 0.2;
+              if (b - a < 0.5) return null;
+              const active = !!loopRegion && Math.abs(loopRegion.startS - a) < 0.05 && Math.abs(loopRegion.endS - b) < 0.05;
+              return (
+                <button key={m.id} type="button"
+                  className={`stage-ctrl-btn stage-loop-chip${active ? ' active' : ''}`}
+                  title={`Loop ${m.label} — ${Math.round(b - a)}s`}
+                  onClick={() => setLoopRegion(active ? null : { startS: a, endS: b })}>
+                  <i className="bi bi-bookmark-fill" /> {m.label}
+                </button>
+              );
+            })}
             {ghostFor.length > 0 && (
               <span className="stage-ghost-chip" title="Faint trace on the lanes — your previous best run on this device">
                 <i className="bi bi-ghost" /> {ghostFor.map(g => `${g.name} ${g.score.toLocaleString()}`).join(' · ')}

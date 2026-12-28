@@ -23,7 +23,7 @@ import { playNote } from './stageSfx';
 import { idbGet, idbPut, idbDel } from './studioDb';
 import { useStudioShared, type Snapshot } from './studioShared';
 import { defaultTimeline, layerFromTracks, trackLaneHeights, trackOf, updateTrack, busFor, stripFor, updateBus, updateStrip, mixForLayer, audibleTrackType, updateClip, splitClip, deleteClip, addClip, clipVideoGapSec, clipMediaSec, videoClip, type StudioClip, type StudioTrack, type StudioTrackType } from './studioTimeline';
-import { MiniMixer, StudioMixPage } from './StudioMix';
+import { MiniMixer, StudioMixPage, type SectionLufs } from './StudioMix';
 import { StudioVideoTimeline } from './StudioVideoTimeline';
 import './studio.css';
 
@@ -501,6 +501,27 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     setTimeline(tl => splitClip(tl, id, atSec));
   const doDeleteClip = (id: string) =>
     setTimeline(tl => deleteClip(tl, id));
+  /** Markers → cuts: split whichever video clip spans each section boundary,
+   *  so clips line up with the chart's named sections before a render. */
+  const doSplitAtMarkers = () => {
+    setTimeline(tl => {
+      const videoTrack = trackOf(tl, 'video');
+      if (!videoTrack) return tl;
+      const cuts = new Set<number>();
+      for (const m of tl.markers) {
+        cuts.add(beatToSec(m.startBeat, bpm, gapMs));
+        cuts.add(beatToSec(m.endBeat, bpm, gapMs));
+      }
+      let out = tl;
+      for (const at of [...cuts].sort((a, b) => a - b)) {
+        const c = out.clips.find(c => c.trackId === videoTrack.id
+          && at > c.start + 0.01 && at < c.start + (c.out - c.in) - 0.01);
+        if (c) out = splitClip(out, c.id, at);
+      }
+      return out;
+    });
+    setNotice('Clips split at markers');
+  };
   /** Primary video clip's #VIDEOGAP — what Stage adds to song time to get
    *  video media time. Used everywhere the <video> element meets playT. */
   const vclipGap = () => {
@@ -596,6 +617,19 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   // and loud masters preview at the same level (target −16, same as previews).
   const lufsGainRef = useRef(1);
   const [songLufs, setSongLufs] = useState<number | null>(null);
+  const [secLufs, setSecLufs] = useState<SectionLufs[] | null>(null);
+  const [secBusy, setSecBusy] = useState(false);
+  /** Mix page: measure each marker section's integrated LUFS server-side and
+   *  compare it to the Master bus target. */
+  const measureSections = async () => {
+    if (!project || secBusy) return;
+    setSecBusy(true);
+    try {
+      const r = await api.studioSectionLoudness(project.id);
+      setSecLufs(r.sections);
+    } catch (e) { setNotice(`Section check failed: ${(e as Error).message}`, true); }
+    finally { setSecBusy(false); }
+  };
   const [renderJobs, setRenderJobs] = useState<StudioRenderJob[]>([]);
   useEffect(() => {
     if (!publishPage) return;
@@ -610,6 +644,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   useEffect(() => {
     lufsGainRef.current = 1;
     setSongLufs(null);
+    setSecLufs(null);
     if (!effSongId) return;
     let alive = true;
     api.loudness(effSongId).then(r => {
@@ -1257,6 +1292,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
    *  not a floating card (a persisted float must not pop it out on open). */
   const applyPage = (id: 'lyrics' | 'pitch' | 'timing' | 'video' | 'mix' | 'review' | 'publish') => {
     if (id === 'publish') { void publish(); return; }
+    // Per-page layouts — stash the outgoing page's panel sizes, then restore
+    // whatever the incoming page last used (defaults on first visit).
+    const stash = { binW: cfg.binW, inspW: cfg.inspW, viewerH: viewerH || undefined, viewerW };
+    const saved = cfg.pageSizes?.[id];
+    if (saved) { setViewerH(saved.viewerH ?? 0); setViewerW(saved.viewerW ?? 520); }
+    setCfgP({
+      pageSizes: { ...cfg.pageSizes, [activePage]: stash },
+      ...(saved && { binW: saved.binW, inspW: saved.inspW }),
+    });
     setPublishPage(false);
     if (reviewIdx != null) setReviewIdx(null);
     switch (id) {
@@ -1287,9 +1331,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     : 'pitch';
   const resetLayout = () => {
     if (reviewIdx != null) setReviewIdx(null);
+    // Reset drops the current page's saved sizes too — other pages keep theirs.
+    const pageSizes = { ...cfg.pageSizes };
+    delete pageSizes[activePage];
+    setViewerH(0); setViewerW(520);
     setCfgP({ view: 'roll', bin: false, insp: false, preview: 'off', focus: false,
       inspDock: 'right', density: 'comfortable', rowH: 0, keys: false,
-      toolrail: false, fold: false, previewFloat: false });
+      toolrail: false, fold: false, previewFloat: false,
+      binW: undefined, inspW: undefined, pageSizes });
     setNotice('Layout reset');
   };
 
@@ -3840,6 +3889,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               onStrip={patchStrip}
               onTrack={patchTrack}
               onBus={patchBus}
+              sections={secLufs}
+              secBusy={secBusy}
+              onMeasureSections={() => void measureSections()}
             />
           ) : activePage === 'video' ? (
             <StudioVideoTimeline
@@ -3863,6 +3915,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               onPatchClip={patchClip}
               onSplitClip={doSplitClip}
               onDeleteClip={doDeleteClip}
+              onSplitAtMarkers={doSplitAtMarkers}
               onSetScroll={setScrollS}
               onSetPxSec={setPxSec}
               lyricRegions={phrases.filter(ph => ph.notes.length).map(ph => ({

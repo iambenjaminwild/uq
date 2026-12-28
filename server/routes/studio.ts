@@ -8,6 +8,8 @@ import { listRenderJobs, newRenderJob, renderJobBusy, runInstrumentalRender, run
 import { requestStems, stemJobStatus, stemSet, stemsAvailable } from '../stems.js';
 import { backupOriginal, updateUltTags } from '../ult.js';
 import { defaultTimeline, migrateTimeline, seedMediaClips } from '../../web/src/studioTimeline.js';
+import { beatToSec } from '../../web/src/chartUtils.js';
+import { measureLoudness } from '../loudness.js';
 import { unzipEntries, zipBuild, type ZipEntry } from '../zip.js';
 import express from 'express';
 import fs from 'node:fs';
@@ -31,7 +33,30 @@ app.get('/api/studio/track-mix', (req, res) => {
   if (!match) return res.json({ mix: null });
   const filePath = studioProjectPath(match.id);
   const proj = filePath ? readStudioProject(filePath) : null;
-  res.json({ projectId: match.id, mix: proj?.timeline?.mix ?? null });
+  res.json({ projectId: match.id, mix: proj?.timeline?.mix ?? null, markers: proj?.timeline?.markers ?? [] });
+});
+
+/** Per-marker integrated loudness — "does the chorus sit at target while the
+ *  verse sags". Sequential ffmpeg slices; the Mix page compares each against
+ *  the Master bus target. */
+app.get('/api/studio/section-loudness', async (req, res) => {
+  const projectId = typeof req.query.projectId === 'string' ? req.query.projectId : '';
+  const filePath = projectId ? studioProjectPath(projectId) : null;
+  const proj = filePath ? readStudioProject(filePath) : null;
+  if (!proj) return res.status(404).json({ error: 'project not found' });
+  const song = proj.songId ? library.song(proj.songId) : null;
+  const ultPath = song ? songUltPath(song.id) : null;
+  const audioPath = song?.hasAudio && song.audio && ultPath ? path.join(path.dirname(ultPath), song.audio) : null;
+  if (!audioPath || !fs.existsSync(audioPath)) return res.status(400).json({ error: 'song has no audio file' });
+  const sections: { id: string; label: string; startS: number; endS: number; lufs: number | null; peakDb: number | null }[] = [];
+  const markers = [...(proj.timeline?.markers ?? [])].sort((a, b) => a.startBeat - b.startBeat);
+  for (const m of markers) {
+    const startS = beatToSec(m.startBeat, proj.bpm, proj.gapMs);
+    const endS = Math.max(startS + 0.5, beatToSec(m.endBeat, proj.bpm, proj.gapMs));
+    const l = await measureLoudness(audioPath, { ss: startS, t: endS - startS });
+    sections.push({ id: m.id, label: m.label, startS, endS, lufs: l?.lufs ?? null, peakDb: l?.peakDb ?? null });
+  }
+  res.json({ sections });
 });
 app.post('/api/studio/projects', async (req, res) => {
   const { name, folder, songId } = req.body ?? {};

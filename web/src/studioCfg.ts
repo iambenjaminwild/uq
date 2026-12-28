@@ -22,6 +22,10 @@ export interface StudioCfg {
   insp: boolean;
   /** inspector width px (drag-resizable) */
   inspW?: number;
+  /** Per-page panel sizes — each Resolve-style page remembers its own bin /
+   *  inspector / viewer dimensions. Keyed by page id (lyrics|pitch|timing|
+   *  video|mix|review); Reset layout clears the current page's entry. */
+  pageSizes?: Partial<Record<string, { binW?: number; inspW?: number; viewerH?: number; viewerW?: number }>>;
   /** preview monitor pane — Stage surface or the music video */
   preview: StudioPreviewMode;
   /** which element drives the timeline when both MP3 and video exist */
@@ -136,6 +140,16 @@ export function loadStudioCfg(): StudioCfg {
             instrH: Number.isFinite(raw.lanes.instrH) ? Math.max(28, Math.min(160, Number(raw.lanes.instrH))) : undefined,
             filmH: Number.isFinite(raw.lanes.filmH) ? Math.max(28, Math.min(120, Number(raw.lanes.filmH))) : undefined,
           }
+        : undefined,
+      pageSizes: raw.pageSizes && typeof raw.pageSizes === 'object'
+        ? Object.fromEntries(Object.entries(raw.pageSizes)
+            .filter(([k, v]) => typeof k === 'string' && k.length <= 16 && v && typeof v === 'object')
+            .map(([k, v]) => { const s = v ?? {}; return [k, {
+              binW: Number.isFinite(s.binW) ? Math.max(160, Math.min(520, Number(s.binW))) : undefined,
+              inspW: Number.isFinite(s.inspW) ? Math.max(180, Math.min(560, Number(s.inspW))) : undefined,
+              viewerH: Number.isFinite(s.viewerH) ? Math.max(120, Math.min(1200, Number(s.viewerH))) : undefined,
+              viewerW: Number.isFinite(s.viewerW) ? Math.max(200, Math.min(1600, Number(s.viewerW))) : undefined,
+            }]; }))
         : undefined,
     };
   } catch {

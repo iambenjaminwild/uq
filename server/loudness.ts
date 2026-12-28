@@ -44,10 +44,12 @@ export function cachedLoudness(songId: string, audioPath?: string): Loudness | n
 }
 
 /** Measure integrated loudness + true peak with ffmpeg's ebur128 filter. ~2s per minute of audio. */
-export function measureLoudness(filePath: string): Promise<Loudness | null> {
+export function measureLoudness(filePath: string, range?: { ss: number; t: number }): Promise<Loudness | null> {
   return new Promise(resolve => {
     const child = spawn('ffmpeg', [
-      '-nostats', '-i', filePath,
+      '-nostats',
+      ...(range ? ['-ss', String(Math.max(0, range.ss)), '-t', String(Math.max(0.1, range.t))] : []),
+      '-i', filePath,
       '-af', 'ebur128=peak=true',
       '-f', 'null', '-',
     ], { stdio: ['ignore', 'ignore', 'pipe'] });

@@ -117,7 +117,14 @@ function BusStrip({ bus, label, level, lufs, onBus }: {
   );
 }
 
-export function StudioMixPage({ timeline, meter, lufs, onStrip, onTrack, onBus }: MixProps) {
+export interface SectionLufs { id: string; label: string; startS: number; endS: number; lufs: number | null; peakDb: number | null }
+
+export function StudioMixPage({ timeline, meter, lufs, onStrip, onTrack, onBus, sections, secBusy, onMeasureSections }: MixProps & {
+  /** Marker-section loudness check — measured server-side on demand. */
+  sections?: SectionLufs[] | null;
+  secBusy?: boolean;
+  onMeasureSections?: () => void;
+}) {
   const [level, setLevel] = useState(0);
   useEffect(() => {
     if (!meter) return;
@@ -153,9 +160,43 @@ export function StudioMixPage({ timeline, meter, lufs, onStrip, onTrack, onBus }
         singer hears (instrumental + guide vocal); Preview is the editor monitor.
         The mix saves with the project.
       </p>
+      <div className="mix-sections">
+        <div className="mix-sections-head">
+          <span className="mix-sections-label">Section loudness</span>
+          <button type="button" className="btn ghost small" disabled={secBusy || !timeline.markers.length}
+            title={timeline.markers.length ? 'Measure integrated LUFS per marker section' : 'Add markers on the timeline first'}
+            onClick={onMeasureSections}>
+            <i className={`bi ${secBusy ? 'bi-arrow-repeat spin' : 'bi-speedometer2'}`} />
+            {secBusy ? ' Measuring…' : sections ? ' Re-measure' : ' Measure sections'}
+          </button>
+        </div>
+        {!!sections?.length && (
+          <table className="mix-sections-table">
+            <thead><tr><th>Section</th><th>Range</th><th>LUFS</th><th>Δ target</th></tr></thead>
+            <tbody>
+              {sections.map(s => {
+                const target = busFor(timeline, 'master')?.targetLufs ?? -14;
+                const delta = s.lufs != null ? s.lufs - target : null;
+                return (
+                  <tr key={s.id} className={delta != null && Math.abs(delta) > 2 ? 'off' : ''}>
+                    <td>{s.label}</td>
+                    <td className="muted">{fmtSec2(s.startS)}–{fmtSec2(s.endS)}</td>
+                    <td>{s.lufs != null ? s.lufs.toFixed(1) : '—'}</td>
+                    <td className={delta != null && Math.abs(delta) > 2 ? 'warn' : 'muted'}>
+                      {delta != null ? `${delta >= 0 ? '+' : ''}${delta.toFixed(1)}` : '—'}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
     </div>
   );
 }
+
+const fmtSec2 = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 /** Compact popover — level + M/S per audio track, for Pitch and Video pages.
  *  Rendered `position: fixed` under the anchor because the transport bar

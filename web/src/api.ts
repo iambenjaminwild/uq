@@ -849,9 +849,13 @@ export const api = {
     req<{ ok: boolean; id: string }>('PUT', `/api/studio/projects/${encodeURIComponent(id)}`, data),
   deleteStudioProject: (id: string) =>
     req('DELETE', `/api/studio/projects/${encodeURIComponent(id)}`),
-  /** The linked project's saved mix — Stage reads the Singer bus from it. */
+  /** The linked project's saved mix + markers — Stage reads the Singer bus
+   *  and, in practice mode, offers marker sections as loop regions. */
   studioTrackMix: (songId: string) =>
-    req<{ projectId?: string; mix: StudioTimeline['mix'] | null }>('GET', `/api/studio/track-mix?songId=${encodeURIComponent(songId)}`),
+    req<{ projectId?: string; mix: StudioTimeline['mix'] | null; markers?: StudioMarker[] }>('GET', `/api/studio/track-mix?songId=${encodeURIComponent(songId)}`),
+  /** Per-marker integrated loudness for the Mix page's section check. */
+  studioSectionLoudness: (projectId: string) =>
+    req<{ sections: { id: string; label: string; startS: number; endS: number; lufs: number | null; peakDb: number | null }[] }>('GET', `/api/studio/section-loudness?projectId=${encodeURIComponent(projectId)}`),
   studioProjectExportUrl: (id: string) =>
     `/api/studio/projects/${encodeURIComponent(id)}/export`,
   /** Publish renders — ffmpeg flattens the timeline's edit list server-side. */
