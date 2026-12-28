@@ -25,3 +25,7 @@ landing/uq
 landing/roadmap.html
 docs/visual-baseline/.diff/
 docs/visual-baseline/*.png
+
+# Rust workspace (uq-core)
+crates/target/
+crates/uq-core/bindings/
