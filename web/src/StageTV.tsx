@@ -876,7 +876,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       stage?.phase !== 'countdown'
       && stage?.phase !== 'battle-vote'
       && stage?.phase !== 'mode-select'
+      && stage?.phase !== 'minigame-pick'
       && stage?.phase !== 'trivia'
+      && stage?.phase !== 'hitlist'
       && !stage?.intermission
     ) return;
     setNowMs(Date.now());
@@ -4346,7 +4348,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     </div>
                     <div className="stage-hl-clipnote">
                       <i className="bi bi-volume-up-fill" />
-                      {r.kind === 'intros' ? 'Intro playing' : r.kind === 'five' ? 'That was 5 seconds…' : 'Clip playing'}
+                      {r.kind === 'intros' ? 'Intro playing…' : r.kind === 'five' ? 'Clip done — type song + artist!' : 'Clip playing…'}
                       {r.kind === 'chart' && ' · points drop after 5 seconds'}
                     </div>
                     {activeTeam ? (
@@ -4435,10 +4437,14 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   <button type="button" className="stage-trivia-ghost" onClick={() => void api.stageHitListReveal()}>
                     <i className="bi bi-eye-fill" /> Reveal now · {Object.keys(r.answers).length}/{hl.teams.length} in
                   </button>
-                  <div className={`stage-trivia-timer${msLeft <= 4000 ? ' urgent' : ''}`}>
-                    <span>{r.buzzWinner ? 'ANSWER IN' : 'TIME LEFT'}</span>
-                    <strong>{fmtClock(msLeft)}</strong>
-                  </div>
+                  {/* Footer clock only when the centre ring isn't on screen
+                      (buzz rounds show a progress bar until someone buzzes). */}
+                  {isBuzz && !winTeam && (
+                    <div className={`stage-trivia-timer${msLeft <= 4000 ? ' urgent' : ''}`}>
+                      <span>TIME LEFT</span>
+                      <strong>{fmtClock(msLeft)}</strong>
+                    </div>
+                  )}
                 </>
               ) : (
                 <>
