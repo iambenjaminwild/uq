@@ -56,7 +56,7 @@ export interface Song {
 export type SongIssueId =
   | 'no-audio' | 'audio-short' | 'no-lyrics' | 'video-missing' | 'unverified'
   | 'ends-early' | 'bpm-bad' | 'bpm-normalize' | 'overlaps' | 'low-conf'
-  | 'explicit-words' | 'duplicate';
+  | 'explicit-words' | 'duplicate' | 'no-stems';
 
 export interface SongHealthChart {
   bpm: number | null;

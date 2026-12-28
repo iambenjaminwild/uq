@@ -2160,18 +2160,27 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   // span and sets pitch to the median reading. Rough on a full mix (no
   // stems yet) but instantly rescues flat/all-C4 drafts.
   const audioBufRef = useRef<AudioBuffer | null>(null);
-  const fitPitchSel = useCallback(async () => {
-    if (!selRefs.length) return;
+  const audioBufUrlRef = useRef<string | null>(null);
+  const fitPitchRefs = useCallback(async (refs: NoteRef[], sourceLabel = 'notes') => {
+    if (!refs.length) return;
     // Analyse the ORIGINAL audio — under key shift / layer cut `audioSrc` is a
     // rendered variant, which would write shifted (or vocal-less) pitches into
-    // the chart.
-    const url = (effSongId && song?.hasAudio && audioSrc !== dropMedia?.url ? mediaUrl(effSongId, 'audio') : audioSrc) || videoSrc;
+    // the chart. Once demucs has run, the vocal stem gives a much cleaner
+    // fundamental than the full mix.
+    const url = dropMedia?.url
+      ?? (effSongId && song?.hasAudio
+          ? (stemsSt?.ready
+              ? `/media/audio/${encodeURIComponent(effSongId)}/render?layer=vocals&stems=1`
+              : mediaUrl(effSongId, 'audio'))
+          : audioSrc)
+      ?? videoSrc;
     if (!url) { setNotice('No audio to analyse — link an audio or video file first.'); return; }
     setSmartBusy('Detecting pitch…');
     try {
-      if (!audioBufRef.current) {
+      if (!audioBufRef.current || audioBufUrlRef.current !== url) {
         const buf = await fetch(url).then(r => { if (!r.ok) throw new Error(`audio ${r.status}`); return r.arrayBuffer(); });
         audioBufRef.current = await new AudioContext().decodeAudioData(buf);
+        audioBufUrlRef.current = url;
       }
       const ab = audioBufRef.current;
       const ch0 = ab.getChannelData(0);
@@ -2180,7 +2189,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const WIN = 4096, HOP = 2048;
       const next = clonePhrases(phrases);
       let done = 0, skipped = 0;
-      for (const r of selRefs) {
+      for (const r of refs) {
         const n = next[r.phrase]?.notes[r.note];
         if (!n) continue;
         const i0 = Math.max(0, Math.floor(beatToSec(n.start, bpm, gapMs) * sr));
@@ -2199,13 +2208,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         } else skipped++;
       }
       commit(next, { label: `Fit pitch (${done} notes)` });
-      setNotice(`Fit pitch: ${done} note(s) updated${skipped ? `, ${skipped} skipped (no clear pitch)` : ''} — runs on the full mix until stems land.`);
+      setNotice(`Fit pitch: ${done} note(s) updated${skipped ? `, ${skipped} skipped (no clear pitch)` : ''} — analysed the ${stemsSt?.ready ? 'vocal stem' : 'full mix'}.`);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
       setSmartBusy('');
     }
-  }, [selRefs, phrases, bpm, gapMs, audioSrc, videoSrc, commit]);
+  }, [phrases, bpm, gapMs, audioSrc, videoSrc, dropMedia, effSongId, song?.hasAudio, stemsSt?.ready, commit]);
+
+  const fitPitchSel = useCallback(() => { void fitPitchRefs(selRefs); }, [fitPitchRefs, selRefs]);
   const stepRest = useCallback(() => {
     const dur = insLen();
     const start = snap ? snapBeat(secToBeat(playT, bpm, gapMs), snap) : secToBeat(playT, bpm, gapMs);
@@ -2813,6 +2824,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, []);
 
   const lowConfCount = flat.filter(n => typeof n.confidence === 'number' && n.confidence < LOW_CONF).length;
+  /** Charts imported without pitch work sit on a single row — flag them so
+   *  the user reaches for Auto-pitch / Pitch brush instead of wondering why
+   *  the roll looks like a ruler. */
+  const noPitchData = flat.length > 0 && flat.every(n => n.pitch === flat[0].pitch);
+  /** Every low-confidence note ref — the review-mode batch target. */
+  const lowConfRefs = useMemo(() => flat
+    .filter(n => typeof n.confidence === 'number' && n.confidence < LOW_CONF)
+    .map(n => ({ phrase: n.phrase, note: n.note })), [flat]);
 
   // paste-lyrics targets — phrases containing selected notes, or all phrases
   const pasteTargets = useMemo(() => {
@@ -3344,6 +3363,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             <button type="button" className="btn small" disabled={i === reviewQueue.length - 1} onClick={() => reviewStep(1)} title="Next issue (N)">
               Next <i className="bi bi-chevron-right" />
             </button>
+            <button type="button" className="btn small" disabled={!lowConfRefs.length || !!smartBusy}
+              title="Re-detect pitch for every low-confidence note (vocal stem when separated)"
+              onClick={() => void fitPitchRefs(lowConfRefs)}>
+              <i className="bi bi-soundwave" /> Fit all low-confidence ({lowConfRefs.length})
+            </button>
             <button type="button" className="btn small ghost" onClick={() => setReviewIdx(null)} title="Exit review (Esc)">
               Done <kbd>Esc</kbd>
             </button>
@@ -3667,6 +3691,21 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 onScroll={setScrollS}
                 mini={miniNotes} playT={playT}
               />
+              {noPitchData && (
+                <div className="studio-nopitch" role="status">
+                  <i className="bi bi-music-note-beamed" />
+                  <span>Chart has no pitch data — every note sits on one row.</span>
+                  <button type="button" className="btn small" disabled={!audioSrc && !videoSrc || !!smartBusy}
+                    title="Detect pitch for the whole chart from the audio"
+                    onClick={() => void fitPitchRefs(flat.map(n => ({ phrase: n.phrase, note: n.note })))}>
+                    <i className="bi bi-soundwave" /> Auto-pitch
+                  </button>
+                  <button type="button" className="btn small" title="Paint pitches by hand with the Pitch brush"
+                    onClick={() => setTool('brush')}>
+                    <i className="bi bi-brush" /> Paint pitch
+                  </button>
+                </div>
+              )}
               {cfg.lyrMon && (
                 <div className="studio-lyrmon" role="status" aria-label="Lyric monitor">
                   <LyricsMonitor phrases={phrases} bpm={bpm} gapMs={gapMs} playT={playT} compact />
@@ -5175,7 +5214,7 @@ function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, ga
             </div>
           ))}
           <button type="button" className="studio-bin-add" disabled={!hasAudio && !hasVideo}
-            title="Detect each selected note's pitch from the audio (YIN on the full mix — stems queued in the roadmap)"
+            title="Detect each selected note's pitch from the audio (YIN on the vocal stem when separated)"
             onClick={onFitPitch}>
             <i className="bi bi-soundwave" /> Fit pitch to vocal
           </button>
@@ -5196,7 +5235,7 @@ function StudioInspector({ width, height, song, chart, phrases, selRefs, bpm, ga
             <button type="button" className="studio-bin-add danger" onClick={doDelete}><i className="bi bi-trash" /> Delete</button>
           </div>
           <button type="button" className="studio-bin-add" disabled={!hasAudio && !hasVideo}
-            title="Detect each selected note's pitch from the audio (YIN on the full mix — stems queued in the roadmap)"
+            title="Detect each selected note's pitch from the audio (YIN on the vocal stem when separated)"
             onClick={onFitPitch}>
             <i className="bi bi-soundwave" /> Fit pitch to vocal
           </button>

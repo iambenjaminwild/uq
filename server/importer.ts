@@ -844,8 +844,14 @@ function yinPitchWindow(pcm: Float32Array, startSample: number, lenSamples: numb
   return { pitch, confidence };
 }
 
-/** Estimate pitch for a note span by sampling 3 frames and taking median pitch. */
-function estimateNotePitch(pcm: Float32Array, sr: number, startS: number, endS: number): { pitch: number; confidence: number } | null {
+/**
+ * Estimate pitch for a note span by sampling 3 frames and taking median pitch.
+ * Confidence is calibrated: the *median* frame clarity (one noisy probe can
+ * no longer drag a stable note under the 0.65 review bar), plus a boost when
+ * the frames agree on pitch — a consistent detection run is what makes an
+ * auto-chart trustworthy.
+ */
+export function estimateNotePitch(pcm: Float32Array, sr: number, startS: number, endS: number): { pitch: number; confidence: number } | null {
   const dur = Math.max(0.06, endS - startS);
   const probes = [startS + dur * 0.25, startS + dur * 0.5, startS + dur * 0.72];
   const hits: { pitch: number; confidence: number }[] = [];
@@ -857,8 +863,11 @@ function estimateNotePitch(pcm: Float32Array, sr: number, startS: number, endS: 
   if (!hits.length) return null;
   hits.sort((a, b) => a.pitch - b.pitch);
   const mid = hits[Math.floor(hits.length / 2)];
-  const avgConf = hits.reduce((a, b) => a + b.confidence, 0) / hits.length;
-  return { pitch: mid.pitch, confidence: Math.round(avgConf * 100) / 100 };
+  const confs = hits.map(h => h.confidence).sort((a, b) => a - b);
+  const medConf = confs[Math.floor(confs.length / 2)];
+  const spread = hits[hits.length - 1].pitch - hits[0].pitch;
+  const confidence = Math.min(1, medConf + (spread <= 1 ? 0.12 : spread <= 2 ? 0.05 : 0));
+  return { pitch: mid.pitch, confidence: Math.round(confidence * 100) / 100 };
 }
 
 /**

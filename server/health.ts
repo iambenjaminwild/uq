@@ -34,6 +34,7 @@ import {
   findDupeGroups, pruneFingerprints, storeFingerprint,
 } from './fingerprint.js';
 import { timedLyrics } from './ult.js';
+import { stemSet } from './stems.js';
 import { decodeUlt } from './encoding.js';
 import { parseUltToStructured } from './importer.js';
 import { countExplicit } from '../web/src/chartUtils.js';
@@ -43,7 +44,7 @@ import type { Library } from './library.js';
 export type SongIssueId =
   | 'no-audio' | 'audio-short' | 'no-lyrics' | 'video-missing' | 'unverified'
   | 'ends-early' | 'bpm-bad' | 'bpm-normalize' | 'overlaps' | 'low-conf'
-  | 'explicit-words' | 'duplicate';
+  | 'explicit-words' | 'duplicate' | 'no-stems';
 
 export interface SongHealthDetail {
   issues: SongIssueId[];
@@ -98,6 +99,7 @@ export interface OrphanDir { dir: string; files: string[] }
 
 export class SongHealth {
   private songsDir: string;
+  private dataDir: string;
   private file: string;
   private cache: HealthCache = { probes: {}, chartEnds: {}, charts: {}, reviewed: {} };
   private saveTimer: NodeJS.Timeout | null = null;
@@ -111,6 +113,7 @@ export class SongHealth {
 
   constructor(songsDir: string, dataDir: string) {
     this.songsDir = songsDir;
+    this.dataDir = dataDir;
     this.file = path.join(dataDir, '.ultraqueue-health.json');
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Partial<HealthCache>;
@@ -185,6 +188,9 @@ export class SongHealth {
         issues.push('ends-early');
       }
     }
+    // ML stems unlock the vocal lane, pitch-fit on the real vocal and stem
+    // layers in Stage — flag until demucs has produced them.
+    if (ap && !stemSet(this.dataDir, song.id, ap)) issues.push('no-stems');
     return {
       issues, audioMs, expectedMs, timingReviewed: this.timingReviewed(song), chart: ch,
       dupeOf: this.dupeMap.get(song.id),

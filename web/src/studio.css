@@ -1321,6 +1321,22 @@ div.studio-folder { padding: 0; }
 .studio-lyrmon .lyrmon-close { position: absolute; top: 4px; right: 4px; z-index: 1; }
 .studio-root.light .studio-lyrmon { background: rgba(233, 237, 244, 0.86); }
 
+.studio-nopitch {
+  position: absolute; left: 61px; top: 34px;
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px;
+  background: rgba(12, 14, 19, 0.88);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--st-border);
+  border-left: 3px solid #f0b13c;
+  border-radius: 8px;
+  color: var(--st-text);
+  font-size: 12.5px;
+  z-index: 6;
+}
+.studio-nopitch > i { color: #f0b13c; }
+.studio-root.light .studio-nopitch { background: rgba(233, 237, 244, 0.92); color: var(--st-text); }
+
 /* ---- lyrics monitor (clean karaoke view) ---- */
 .lyr-mon {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
