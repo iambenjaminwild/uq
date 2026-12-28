@@ -681,6 +681,19 @@ export const TONY_QUIPS = {
     `${teamName} hits the buzzer first! Song and artist, quick!`,
     `Buzz! ${teamName} is on the clock — think fast!`,
   ]),
+  hitlistReveal: (hits: number, teamCount: number) => hits === 0 ? pickFresh('hlRevNone', [
+    `Nobody got that one! Ouch — The Hit List strikes back!`,
+    `Blank boards all around! That one got away from everybody!`,
+    `Zero for ${teamCount}! The clip wins this round!`,
+  ]) : hits >= teamCount ? pickFresh('hlRevAll', [
+    `Every team called it! Golden ears across the board!`,
+    `Clean sweep — everybody knew that one! Points for the house!`,
+    `${teamCount} for ${teamCount}! Nobody misses a beat tonight!`,
+  ]) : pickFresh('hlRevSome', [
+    `${hits} of ${teamCount} teams got that one — that split the room!`,
+    `${hits} out of ${teamCount} called it! The rest are still humming!`,
+    `Points for ${hits === 1 ? 'one team' : `${hits} teams`} — the rest will want that one back!`,
+  ]),
   hitlistDuel: (leadName: string, otherName: string) => pickFresh('hitlistDuel', [
     `Head to head! ${leadName} leads, so they go first — miss or skip and ${otherName} steals the floor!`,
     `It's a showdown! ${leadName} is up first — one slip and ${otherName} takes it!`,

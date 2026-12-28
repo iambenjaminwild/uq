@@ -1102,10 +1102,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   useEffect(() => {
     const hl = stage?.hitlist;
     if (stage?.phase !== 'hitlist' || !hl) { hitlistNarrRef.current = {}; return; }
-    const seen = hitlistNarrRef.current as { id?: string; round?: number; buzz?: string | null; done?: boolean };
+    const seen = hitlistNarrRef.current as { id?: string; round?: number; buzz?: string | null; reveal?: number; done?: boolean };
     const r = hl.rounds[hl.index];
     if (seen.id !== hl.id) {
-      seen.id = hl.id; seen.round = undefined; seen.buzz = undefined; seen.done = undefined;
+      seen.id = hl.id; seen.round = undefined; seen.buzz = undefined; seen.reveal = undefined; seen.done = undefined;
       speakTony(TONY_QUIPS.hitlistIntro(hl.collectionName, hl.teams.length), 'intro');
     }
     if (!r) return;
@@ -1120,12 +1120,19 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     if (seen.round !== hl.index) {
       seen.round = hl.index;
       seen.buzz = undefined;
+      seen.reveal = undefined;
       if (r.duelTurn) {
         const lead = hl.teams.find(t => t.id === r.duelTurn);
         const other = hl.teams.find(t => t.id !== r.duelTurn);
         if (lead && other) { speakTony(TONY_QUIPS.hitlistDuel(lead.name, other.name), 'hype'); return; }
       }
       speakTony(TONY_QUIPS.hitlistRound(r.kind, hl.index + 1), 'hype');
+      return;
+    }
+    if (r.revealed && seen.reveal !== hl.index) {
+      seen.reveal = hl.index;
+      const hits = hl.teams.filter(t => r.answers[t.id]?.song).length;
+      speakTony(TONY_QUIPS.hitlistReveal(hits, hl.teams.length), 'cheer');
       return;
     }
     if (r.buzzWinner && seen.buzz !== r.buzzWinner) {
@@ -4167,6 +4174,13 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         const KIND_LABEL: Record<string, string> = {
           five: '5-SECOND CHALLENGE', buzzer: 'BUZZER ROUND', intros: 'INTRO ROUND', chart: 'CHART RUNDOWN',
         };
+        const KIND_ICON: Record<string, string> = {
+          five: 'bi bi-stopwatch-fill', buzzer: 'bi bi-bell-fill', intros: 'bi bi-film', chart: 'bi bi-bar-chart-fill',
+        };
+        const KIND_TAG: Record<string, string> = {
+          five: 'Five seconds — type song + artist!', buzzer: 'Buzz first, answer fast — wrong guesses lock you out!',
+          intros: 'Name it from the opening bars alone!', chart: 'Rapid fire — the pot drops every song!',
+        };
         const isBuzz = r.kind === 'buzzer' || r.kind === 'intros';
         const sorted = [...hl.teams].sort((a, b) => b.score - a.score);
         const winTeam = r.buzzWinner ? hl.teams.find(t => t.id === r.buzzWinner) : null;
@@ -4233,11 +4247,18 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         const ringFrac = Math.max(0, Math.min(1, msLeft / ringTotal));
 
         return (
-          <main className="stage-trivia-wrap stage-hl-wrap">
+          <main className="stage-trivia-wrap stage-hl-wrap" data-kind={r.kind}>
             <div className="stage-trivia-brand">
               <span className="stage-wordmark">U<em>Q</em> STAGE</span>
             </div>
-            <div className="stage-trivia-kind">{KIND_LABEL[r.kind]} · {hl.collectionName.toUpperCase()}</div>
+            <div className="stage-trivia-kind"><i className={KIND_ICON[r.kind]} /> {KIND_LABEL[r.kind]} · {hl.collectionName.toUpperCase()}</div>
+            {!r.revealed && nowMs - r.startedAt < 1500 && (
+              <div className="stage-hl-slam" aria-hidden="true">
+                <i className={KIND_ICON[r.kind]} />
+                <strong>{KIND_LABEL[r.kind]}</strong>
+                <span>{KIND_TAG[r.kind]}</span>
+              </div>
+            )}
 
             <header className="stage-trivia-head">
               <div className="stage-eyebrow">
@@ -4393,6 +4414,11 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               </div>
 
               <div className="stage-hl-rail">
+                {!r.revealed && hl.crowd && hl.crowd.plays > 0 && (
+                  <div className="stage-hl-crowd-live">
+                    👥 CROWD — {hl.crowd.hits} of {hl.crowd.plays} called so far
+                  </div>
+                )}
                 {isBuzz && !r.revealed && hl.teams.filter(t => (r.lockouts[t.id] ?? 0) > nowMs).map(t => (
                   <div key={t.id} className="stage-hl-lockcard">
                     <i className="bi bi-lock-fill" /> {t.name} · locked out
@@ -4421,7 +4447,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
 
             {/* team scores strip */}
             <div className="stage-hl-scores">
-              {sorted.map((t, i) => {
+              {(() => { const lead = sorted[0]?.score ?? 0; return sorted.map((t, i) => {
                 const members = memberNames(t);
                 const locked = (r.lockouts[t.id] ?? 0) > nowMs;
                 const live = r.buzzWinner === t.id || r.duelTurn === t.id;
@@ -4435,12 +4461,13 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   <span className="stage-hl-score-main">
                     <strong>{t.name}{locked ? ' 🔒' : ''}</strong>
                     {members && <em>{members}</em>}
+                    <span className="stage-hl-score-bar"><i style={{ width: `${lead > 0 ? Math.round((t.score / lead) * 100) : 0}%` }} /></span>
                   </span>
                   <span className="stage-hl-score-pts">{t.score.toLocaleString()}</span>
                   {r.kind === 'chart' && t.skips > 0 && <span className="stage-hl-skip-pill">⏭ skip left</span>}
                 </div>
                 );
-              })}
+              }); })()}
             </div>
 
             <footer className="stage-trivia-foot">
@@ -5603,6 +5630,32 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                         </>
                       )}
                     </div>
+                    {resultsStep >= 1 && entry.worstLines && entry.worstLines.length > 0 && (
+                      <div className="stage-worstlines">
+                        <div className="stage-worstlines-title"><i className="bi bi-bandaid" /> Where it slipped</div>
+                        {entry.worstLines.map((w, i) => (
+                          <div key={i} className="stage-worstline">
+                            <span className="stage-worstline-time">{Math.floor(w.startS / 60)}:{String(Math.floor(w.startS % 60)).padStart(2, '0')}</span>
+                            <span className="stage-worstline-text">“{w.text.length > 52 ? w.text.slice(0, 52) + '…' : w.text}”</span>
+                            <span className="stage-worstline-acc">{Math.round(w.accuracy)}%</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {resultsStep >= 1 && (() => {
+                      const w = entry.worstLines ?? [];
+                      const missHeavy = !!j && j.miss > j.perfect + j.great;
+                      const tip = missHeavy
+                        ? 'More misses than hits — Practice mode will pin those lines down.'
+                        : entry.accuracy < 50
+                          ? 'Rough take — try it again with guide vocals switched on.'
+                          : w.length > 0
+                            ? (w.every(x => x.startS < 60)
+                              ? 'Cold start — the opening lines cost you. Lock in from the first note.'
+                              : 'Those were the gap — loop them in Practice mode next time.')
+                            : null;
+                      return tip ? <div className="stage-result-tip"><i className="bi bi-lightbulb" /> {tip}</div> : null;
+                    })()}
                     {resultsStep >= 2 && (awards.get(entry.playerId)?.length ?? 0) > 0 && (
                       <div className="stage-fun-awards">
                         {awards.get(entry.playerId)!.map(a => <span key={a} className="stage-fun-award">{a}</span>)}
