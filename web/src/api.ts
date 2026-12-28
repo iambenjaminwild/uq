@@ -117,14 +117,10 @@ export interface StudioProjectSummary {
 }
 
 /** Named section region on the project timeline (Verse / Chorus / …) —
- *  ULT beat units, project-side (USDX has no section concept). */
-export interface StudioMarker {
-  id: string;
-  label: string;
-  startBeat: number;
-  endBeat: number;
-  color: string;
-}
+ *  ULT beat units, project-side (USDX has no section concept). Canonical
+ *  definition lives in studioTimeline.js with the shared timeline model. */
+export type { StudioMarker, StudioTimeline } from './studioTimeline.js';
+import type { StudioMarker, StudioTimeline } from './studioTimeline.js';
 
 export interface StudioProject {
   v: 1;
@@ -144,6 +140,8 @@ export interface StudioProject {
   publishGate?: { at: number; reason: string }[];
   markers?: StudioMarker[];
   versions?: StudioVersion[];
+  /** shared multi-track timeline — migrated server-side on every read */
+  timeline?: StudioTimeline;
 }
 
 /** Named chart snapshot — freezes phrases (and section markers) so a later

@@ -28,6 +28,7 @@ import { checkUpdates, installUpdate, rollbackUpdate, rollbackInfo, updateJob, R
 import { updateUltTags, setTxtBackupDir, timedLyrics, backupOriginal, type TimedLyrics } from './ult.js';
 import { autoFixPhrases, autoFixSummary, censorPhrases } from '../web/src/chartUtils.js';
 import { normalizeBpmPlan, rescaleBeats } from '../web/src/studioLogic.js';
+import { migrateTimeline } from '../web/src/studioTimeline.js';
 import { decodeUlt } from './encoding.js';
 import { chartQuality } from './chartQuality.js';
 import { initLoudness, cachedLoudness, measureLoudness, storeLoudness } from './loudness.js';
@@ -1813,7 +1814,12 @@ function studioProjectPath(id: string): string | null {
 function readStudioProject(filePath: string): StudioProject | null {
   try {
     const p = JSON.parse(fs.readFileSync(filePath, 'utf8')) as StudioProject;
-    return p && p.v === 1 && Array.isArray(p.phrases) ? p : null;
+    if (!p || p.v !== 1 || !Array.isArray(p.phrases)) return null;
+    // Shared timeline is canonical from v0.14 — older/slimmer projects get a
+    // migrated model on read (markers seed carries the legacy top-level set).
+    p.timeline = migrateTimeline(p.timeline, { markers: p.markers });
+    p.markers = p.timeline.markers;
+    return p;
   } catch {
     return null;
   }

@@ -5,6 +5,7 @@ import * as importer from '../importer.js';
 import { resolveMedia } from '../media.js';
 import { state } from '../state.js';
 import { requestStems, stemJobStatus, stemSet, stemsAvailable } from '../stems.js';
+import { defaultTimeline, migrateTimeline, seedMediaClips } from '../../web/src/studioTimeline.js';
 import { unzipEntries, zipBuild, type ZipEntry } from '../zip.js';
 import express from 'express';
 import fs from 'node:fs';
@@ -29,6 +30,7 @@ app.post('/api/studio/projects', async (req, res) => {
     duet: false, duetP1: 'P1', duetP2: 'P2',
     meta: {}, phrases: [],
     createdAt: Date.now(), updatedAt: Date.now(),
+    timeline: defaultTimeline({}),
   };
   // Seed from the linked song's chart when one is given.
   if (proj.songId) {
@@ -65,8 +67,38 @@ app.get('/api/studio/projects/:id', (req, res) => {
   if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'not found' });
   const proj = readStudioProject(filePath);
   if (!proj) return res.status(500).json({ error: 'corrupt project' });
+  seedTimelineMedia(proj);
   res.json({ id: studioIdFor(filePath), project: proj });
 });
+
+/** Fold the linked song's media into the timeline as clips. #VIDEOGAP/#START/
+ *  #END live only in the chart headers (the Song record doesn't carry them),
+ *  so they're scraped with tag regexes rather than a full chart parse. */
+function seedTimelineMedia(proj: StudioProject): void {
+  const song = proj.songId ? library.song(proj.songId) : null;
+  if (!song) return;
+  const h: Record<string, string> = {};
+  const ultPath = songUltPath(song.id);
+  if (ultPath && fs.existsSync(ultPath)) {
+    try {
+      const raw = decodeUlt(fs.readFileSync(ultPath));
+      for (const tag of ['VIDEOGAP', 'START', 'END'] as const) {
+        const m = new RegExp(`^#${tag}:(.+)$`, 'm').exec(raw);
+        if (m) h[tag] = m[1].trim();
+      }
+    } catch { /* tags stay empty */ }
+  }
+  const sec = (t: unknown): number | undefined => { const v = parseFloat(String(t ?? '').replace(',', '.')); return Number.isFinite(v) ? v : undefined; };
+  if (!proj.timeline) return;
+  seedMediaClips(proj.timeline, {
+    video: song.video || undefined,
+    videoGapSec: sec(h['VIDEOGAP']),
+    audio: song.audio || undefined,
+    startSec: song.startMs != null ? song.startMs / 1000 : sec(h['START']),
+    endSec: song.endMs != null ? song.endMs / 1000 : sec(h['END']),
+    durSec: song.lengthMs ? song.lengthMs / 1000 : undefined,
+  });
+}
 app.put('/api/studio/projects/:id', (req, res) => {
   const filePath = studioProjectPath(req.params.id);
   if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'not found' });
@@ -93,6 +125,10 @@ app.put('/api/studio/projects/:id', (req, res) => {
         startBeat: Number(m.startBeat), endBeat: Number(m.endBeat),
         color: String(m.color ?? '#4d8dff').slice(0, 24),
       }));
+    if (proj.timeline) proj.timeline.markers = proj.markers;
+  }
+  if (b.timeline && typeof b.timeline === 'object') {
+    proj.timeline = migrateTimeline(b.timeline, { markers: proj.markers });
   }
   if (Array.isArray(b.versions)) {
     proj.versions = (b.versions as Record<string, unknown>[])
@@ -163,6 +199,7 @@ app.get('/api/studio/projects/:id/export', (req, res) => {
   if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'not found' });
   const proj = readStudioProject(filePath);
   if (!proj) return res.status(500).json({ error: 'corrupt project' });
+  seedTimelineMedia(proj);
   try {
     const song = proj.songId ? library.song(proj.songId) : null;
     const ultPath = song ? songUltPath(song.id) : null;
@@ -171,7 +208,7 @@ app.get('/api/studio/projects/:id/export', (req, res) => {
       { name: 'manifest.json', data: Buffer.from(JSON.stringify({
         v: 1, kind: 'uqsp', app: 'UltraQueue Studio', name: proj.name, exportedAt: Date.now(),
       }, null, 1)) },
-      { name: 'project.json', data: fs.readFileSync(filePath) },
+      { name: 'project.json', data: Buffer.from(JSON.stringify(proj, null, 1)) },
     ];
     const mp3 = song?.audio || 'song.mp3';
     const cover = song?.cover || undefined;
@@ -281,6 +318,9 @@ app.post('/api/studio/projects/import', requirePin, express.raw({ type: '*/*', l
       duet: !!proj.duet, duetP1: proj.duetP1 || 'P1', duetP2: proj.duetP2 || 'P2',
       meta: proj.meta && typeof proj.meta === 'object' ? proj.meta : {},
       phrases: proj.phrases,
+      markers: Array.isArray(proj.markers) ? proj.markers : undefined,
+      versions: Array.isArray(proj.versions) ? proj.versions : undefined,
+      timeline: migrateTimeline(proj.timeline, { markers: proj.markers }),
       createdAt: Date.now(), updatedAt: Date.now(),
     };
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
