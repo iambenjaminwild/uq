@@ -11,10 +11,11 @@
  *  clip's mapping is exactly Stage's videoT = songT + #VIDEOGAP). */
 import { useMemo, useRef, useState } from 'react';
 import {
-  clipMediaSec, clipVideoGapSec, trackOf,
+  clipVideoGapSec, trackOf,
   type StudioClip, type StudioTimeline, type StudioTrack, type StudioTrackType,
 } from './studioTimeline';
 import { beatToSec } from './chartUtils';
+import type { StudioMarker } from './studioTimeline';
 
 const LANES: { type: StudioTrackType; label: string }[] = [
   { type: 'markers', label: 'Markers' },
@@ -38,6 +39,9 @@ interface DragState {
 
 export interface VideoTimelineProps {
   timeline: StudioTimeline;
+  /** live marker list — tl.markers only syncs on save, so edits render laggy
+   *  without this (canonically `markers` state in StudioPage) */
+  markers: StudioMarker[];
   bpm: number; gapMs: number; dur: number;
   playT: number; loopS: { a: number; b: number } | null;
   pxSec: number; scrollS: number;
@@ -79,7 +83,6 @@ export function StudioVideoTimeline(p: VideoTimelineProps) {
   const w = Math.max(1, (scrollRef.current?.clientWidth ?? 800));
   const xOf = (s: number) => (s - scrollS) * pxSec;
   const secAtX = (x: number) => scrollS + x / pxSec;
-  const clipAt = (id: string | null) => timeline.clips.find(c => c.id === id) ?? null;
   const shown = (c: StudioClip) => (dragClip && dragClip.id === c.id ? dragClip : c);
 
   /** Snap a timeline second to points + grid within SNAP_PX. */
@@ -209,7 +212,7 @@ export function StudioVideoTimeline(p: VideoTimelineProps) {
               <span className="vtl-rail-name" title={t.name}>
                 <em>{label}</em> {t.name}
               </span>
-              {type === 'markers' && p.onSplitAtMarkers && timeline.markers.length > 0 && (
+              {type === 'markers' && p.onSplitAtMarkers && p.markers.length > 0 && (
                 <button type="button" className="vtl-rail-btn" title="Split video clips at every marker boundary"
                   onClick={p.onSplitAtMarkers}><i className="bi bi-scissors" /></button>
               )}
@@ -236,7 +239,7 @@ export function StudioVideoTimeline(p: VideoTimelineProps) {
           {p.loopS && (
             <div className="vtl-loop" style={{ left: xOf(p.loopS.a), width: Math.max(2, (p.loopS.b - p.loopS.a) * pxSec) }} />
           )}
-          {timeline.markers.map(m => {
+          {p.markers.map(m => {
             const a = beatToSec(m.startBeat, p.bpm, p.gapMs);
             const b = beatToSec(m.endBeat, p.bpm, p.gapMs);
             return <div key={m.id} className="vtl-ruler-marker" title={m.label}
@@ -251,7 +254,7 @@ export function StudioVideoTimeline(p: VideoTimelineProps) {
           return (
             <div key={type} className={`vtl-lane${t.mute ? ' off' : ''}`} style={{ height: h }}
               onPointerDown={e => { if (e.target === e.currentTarget) p.onSelectClip(null); }}>
-              {type === 'markers' && timeline.markers.map(m => {
+              {type === 'markers' && p.markers.map(m => {
                 const a = beatToSec(m.startBeat, p.bpm, p.gapMs);
                 const b = beatToSec(m.endBeat, p.bpm, p.gapMs);
                 return <span key={m.id} className="vtl-marker" title={m.label}

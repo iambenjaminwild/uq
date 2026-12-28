@@ -163,7 +163,7 @@ export function StudioMixPage({ timeline, meter, lufs, onStrip, onTrack, onBus, 
       <div className="mix-sections">
         <div className="mix-sections-head">
           <span className="mix-sections-label">Section loudness</span>
-          <button type="button" className="btn ghost small" disabled={secBusy || !timeline.markers.length}
+          <button type="button" className="btn ghost small" disabled={secBusy || !timeline.markers.length || !onMeasureSections}
             title={timeline.markers.length ? 'Measure integrated LUFS per marker section' : 'Add markers on the timeline first'}
             onClick={onMeasureSections}>
             <i className={`bi ${secBusy ? 'bi-arrow-repeat spin' : 'bi-speedometer2'}`} />
