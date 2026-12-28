@@ -475,3 +475,74 @@ export function diffChartDetail(before: ChartPhrase[], after: ChartPhrase[]):
   for (const k of aMap.keys()) if (!bMap.has(k)) removed++;
   return { added, removed, retimed, repitched, retexted };
 }
+
+/* ---------- pitch-roll lane layout (extracted for unit tests) ---------- */
+
+export const RULER_H = 26;
+export const COLLAPSE_H = 18;
+export const LYRIC_LANE_H = 32;
+export const STEM_LANE_H = 56;
+export const FILM_H = 48;
+export const MARKER_H = 20;
+
+export interface StudioLanesCfg {
+  /** collapse flags — a collapsed lane renders as a COLLAPSE_H strip so
+   *  header rows and canvas lanes never desync */
+  lyrics?: boolean; vocal?: boolean; instr?: boolean; video?: boolean; markers?: boolean;
+  /** drag-resized heights (px) */
+  lyricH?: number; vocalH?: number; instrH?: number; filmH?: number;
+}
+
+/** Heights of the fixed lanes; the roll takes whatever canvas height remains. */
+export function laneHeights(lanes: StudioLanesCfg | undefined, filmOn: boolean) {
+  const filmH = !filmOn ? 0 : lanes?.video ? COLLAPSE_H : (lanes?.filmH ?? FILM_H);
+  return {
+    lyricH: lanes?.lyrics ? COLLAPSE_H : (lanes?.lyricH ?? LYRIC_LANE_H),
+    vocalH: lanes?.vocal ? COLLAPSE_H : (lanes?.vocalH ?? STEM_LANE_H),
+    instrH: lanes?.instr ? COLLAPSE_H : (lanes?.instrH ?? STEM_LANE_H),
+    filmH,
+    markerH: lanes?.markers ? COLLAPSE_H : MARKER_H,
+  };
+}
+
+/** Top offsets of every lane; the roll fills the gap between ruler+lyrics
+ *  and the stem/marker stack (min 48px). */
+export function laneTops(h: ReturnType<typeof laneHeights>, canvasH: number) {
+  const rollTop = RULER_H + h.lyricH;
+  const rollH = Math.max(48, canvasH - rollTop - h.vocalH - h.instrH - h.filmH - h.markerH);
+  const vocalTop = rollTop + rollH;
+  const instrTop = vocalTop + h.vocalH;
+  const filmTop = instrTop + h.instrH;
+  const markerTop = filmTop + h.filmH;
+  return { rollTop, rollH, vocalTop, instrTop, filmTop, markerTop };
+}
+
+/** Visible pitch range: note min/max ±3 semitones, widened to keep rows
+ *  clickable (auto) or sized to a fixed row height. */
+export function pitchFitRange(pitches: number[], rowH: number, rollPx: number, canvasH: number): { lo: number; hi: number } {
+  if (!pitches.length) return { lo: 6, hi: 30 };
+  let lo = Infinity, hi = -Infinity;
+  for (const p of pitches) { lo = Math.min(lo, p); hi = Math.max(hi, p); }
+  lo = Math.floor(lo - 3); hi = Math.ceil(hi + 3);
+  if (rowH > 0) {
+    // Fixed row height: size the visible pitch span to the chosen pixels,
+    // but never so tight that chart notes fall off the roll.
+    const span = Math.max(hi - lo, Math.floor(rollPx / rowH) - 1);
+    const mid = Math.round((lo + hi) / 2);
+    lo = Math.floor(mid - span / 2); hi = lo + span;
+  } else {
+    // Keep note rows clickable: cap the pitch span so rows stay ≥ ~7px
+    const minSpan = Math.min(15, Math.max(6, Math.floor(Math.max(60, canvasH - 112) / 7)));
+    if (hi - lo < minSpan) { const pad = Math.ceil((minSpan - (hi - lo)) / 2); lo -= pad; hi += pad; }
+  }
+  return { lo, hi };
+}
+
+/** Rows rendered top→bottom: folded mode keeps only pitches that contain
+ *  notes; otherwise the full pitchFitRange span. */
+export function rollRows(pitches: number[], lo: number, hi: number, fold: boolean): number[] {
+  if (fold && pitches.length) return [...new Set(pitches)].sort((a, b) => b - a);
+  const r: number[] = [];
+  for (let p = hi; p >= lo; p--) r.push(p);
+  return r;
+}

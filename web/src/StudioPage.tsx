@@ -12,6 +12,8 @@ import {
   mergeSelected, moveNotes, normalizeBpmPlan, notesAtBeat, nudgeMs,
   quantizeToKey, redistributeLineText, refKey, rescaleBeats, resizeNote,
   secToBeat, snapBeat, splitNoteAt, repeatLastBar, BAR_UNITS, type FlatNote, type NoteRef,
+  laneHeights, laneTops, pitchFitRange, rollRows,
+  RULER_H, COLLAPSE_H, LYRIC_LANE_H, STEM_LANE_H, FILM_H, MARKER_H,
   type SnapUnits, type StudioDraft,
 } from './studioLogic';
 import { autoFixPhrases, autoFixSummary, countExplicit, censorPhrases } from './chartUtils';
@@ -21,15 +23,7 @@ import { playNote } from './stageSfx';
 import { idbGet, idbPut, idbDel } from './studioDb';
 import './studio.css';
 
-const LYRIC_LANE_H = 32;
-const STEM_LANE_H = 56;
 const RAIL_W = 168;
-/** Collapsed lane strips keep this height so rail rows track the canvas. */
-const COLLAPSE_H = 18;
-/** Video filmstrip lane (Video page preset only). */
-const FILM_H = 48;
-const RULER_H = 26;
-const MARKER_H = 20;
 const MARKER_COLORS = ['#4d8dff', '#32d78c', '#ffb020', '#ff5d6d', '#b06bff', '#22c3d6'];
 const GUTTER_W = 72;
 /** Computer-key → semitone map for step record (two-row piano layout). */
@@ -1378,19 +1372,22 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   // instrumental stem / markers. Each non-roll lane is a fixed-height strip
   // the matching track-header row can collapse or drag-resize. Collapsed
   // lanes stay a slim strip so header rows always line up with canvas lanes.
-  const lyricH = () => (cfg.lanes?.lyrics ? COLLAPSE_H : (cfg.lanes?.lyricH ?? LYRIC_LANE_H));
-  const vocalH = () => (cfg.lanes?.vocal ? COLLAPSE_H : (cfg.lanes?.vocalH ?? STEM_LANE_H));
-  const instrH = () => (cfg.lanes?.instr ? COLLAPSE_H : (cfg.lanes?.instrH ?? STEM_LANE_H));
-  const markerH = () => (cfg.lanes?.markers ? COLLAPSE_H : MARKER_H);
-  /** Filmstrip lane only exists on the Video page preset with a video source. */
+  // Heights/tops math lives in studioLogic (unit-tested there).
   const filmOn = cfg.preview === 'video' && !!videoSrc;
-  const filmH = () => (!filmOn ? 0 : cfg.lanes?.video ? COLLAPSE_H : (cfg.lanes?.filmH ?? FILM_H));
-  const rollTop = () => RULER_H + lyricH();
-  const rollH = () => Math.max(48, sizeRef.current.h - rollTop() - vocalH() - instrH() - filmH() - markerH());
-  const vocalTop = () => rollTop() + rollH();
-  const instrTop = () => vocalTop() + vocalH();
-  const filmTop = () => instrTop() + instrH();
-  const markerTop = () => filmTop() + filmH();
+  const laneHs = laneHeights(cfg.lanes, filmOn);
+  const lyricH = () => laneHs.lyricH;
+  const vocalH = () => laneHs.vocalH;
+  const instrH = () => laneHs.instrH;
+  const markerH = () => laneHs.markerH;
+  /** Filmstrip lane only exists on the Video page preset with a video source. */
+  const filmH = () => laneHs.filmH;
+  const tops = () => laneTops(laneHs, sizeRef.current.h);
+  const rollTop = () => tops().rollTop;
+  const rollH = () => tops().rollH;
+  const vocalTop = () => tops().vocalTop;
+  const instrTop = () => tops().instrTop;
+  const filmTop = () => tops().filmTop;
+  const markerTop = () => tops().markerTop;
 
   /** Filmstrip decode pump — one seek at a time through the request queue. */
   const pumpFilm = () => {
@@ -1422,36 +1419,17 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     if (filmQueueRef.current.length === 1) pumpFilm();
   };
 
-  const pitchBounds = useMemo(() => {
-    if (!flat.length) return { lo: 6, hi: 30 };
-    let lo = Infinity, hi = -Infinity;
-    for (const n of flat) { lo = Math.min(lo, n.pitch); hi = Math.max(hi, n.pitch); }
-    lo = Math.floor(lo - 3); hi = Math.ceil(hi + 3);
-    if (cfg.rowH > 0) {
-      // Fixed row height: size the visible pitch span to the chosen pixels,
-      // but never so tight that chart notes fall off the roll.
-      const rollPx = Math.max(48, sizeRef.current.h - RULER_H - lyricH() - vocalH() - instrH() - filmH() - markerH());
-      const span = Math.max(hi - lo, Math.floor(rollPx / cfg.rowH) - 1);
-      const mid = Math.round((lo + hi) / 2);
-      lo = Math.floor(mid - span / 2); hi = lo + span;
-    } else {
-      // Keep note rows clickable: cap the pitch span so rows stay ≥ ~7px on short rolls
-      const minSpan = Math.min(15, Math.max(6, Math.floor(Math.max(60, sizeRef.current.h - 112) / 7)));
-      if (hi - lo < minSpan) { const pad = Math.ceil((minSpan - (hi - lo)) / 2); lo -= pad; hi += pad; }
-    }
-    return { lo, hi };
-  }, [flat, frame, cfg.rowH]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pitchBounds = useMemo(
+    () => pitchFitRange(flat.map(n => n.pitch), cfg.rowH, rollH(), sizeRef.current.h),
+    [flat, frame, cfg.rowH], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   /** Rows rendered on the roll, top→bottom. Fold mode keeps only pitches
    *  that contain notes; otherwise the full pitchBounds span. */
-  const rowsTD = useMemo(() => {
-    if (cfg.fold && flat.length) {
-      return [...new Set(flat.map(n => n.pitch))].sort((a, b) => b - a);
-    }
-    const r: number[] = [];
-    for (let p = pitchBounds.hi; p >= pitchBounds.lo; p--) r.push(p);
-    return r;
-  }, [cfg.fold, flat, pitchBounds]);
+  const rowsTD = useMemo(
+    () => rollRows(flat.map(n => n.pitch), pitchBounds.lo, pitchBounds.hi, cfg.fold),
+    [cfg.fold, flat, pitchBounds],
+  );
   const pitchIdx = useMemo(() => {
     const m = new Map<number, number>();
     rowsTD.forEach((p, i) => m.set(p, i));
@@ -3649,6 +3627,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               <div className="studio-canvas-wrap" ref={wrapRef}>
               <canvas
                 ref={canvasRef}
+                id="studio-canvas"
+                aria-label="Pitch roll editor"
                 style={{ cursor: TOOL_CURSOR[tool] }}
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
@@ -4718,7 +4698,10 @@ function StudioScrollbar({ scrollS, spanS, viewW, pxSec, onScroll, mini, playT }
         jumpTo(e.clientX);
       }}
       onPointerMove={e => { if (e.buttons === 1) jumpTo(e.clientX); }}
-      role="scrollbar" aria-orientation="horizontal"
+      role="scrollbar" aria-orientation="horizontal" aria-controls="studio-canvas"
+      aria-valuemin={0} aria-valuemax={Math.round(max * 100) / 100}
+      aria-valuenow={Math.round(scrollS * 100) / 100}
+      aria-label="Timeline position"
     >
       <canvas ref={canvasRef} className="studio-minimap" />
       <span className="studio-scrollbar-thumb" style={{ left: `${left}%`, width: `${thumbW}%` }} />
