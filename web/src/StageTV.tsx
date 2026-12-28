@@ -4348,8 +4348,22 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                     </div>
                     <div className="stage-hl-clipnote">
                       <i className="bi bi-volume-up-fill" />
-                      {r.kind === 'intros' ? 'Intro playing…' : r.kind === 'five' ? 'Clip done — type song + artist!' : 'Clip playing…'}
-                      {r.kind === 'chart' && ' · points drop after 5 seconds'}
+                      {(() => {
+                        // Buzzer/intros reach this branch only after a team holds
+                        // answer rights — the clip is paused, so say name-it not playing.
+                        if (isBuzz) return 'Name it — song + artist!';
+                        const clipDone = nowMs >= r.startedAt + (r.clipSecs ?? 0) * 1000;
+                        if (r.kind === 'five') return clipDone ? 'Clip done — type song + artist!' : 'Clip playing…';
+                        if (r.kind === 'chart') {
+                          // chartPoints decays 5s after ROUND START — the pot
+                          // starts dropping while the 8s clip is still playing.
+                          const dropping = nowMs >= r.startedAt + 5000;
+                          return clipDone ? 'Clip done — the pot is dropping!'
+                            : dropping ? 'Clip playing — the pot is dropping!'
+                            : 'Clip playing… · pot starts dropping in 5s';
+                        }
+                        return clipDone ? 'Clip done' : 'Clip playing…';
+                      })()}
                     </div>
                     {activeTeam ? (
                       <>
