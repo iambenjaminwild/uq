@@ -14,7 +14,7 @@ import {
   secToBeat, snapBeat, splitNoteAt, repeatLastBar, BAR_UNITS, type FlatNote, type NoteRef,
   laneHeights, laneTops, pitchFitRange, rollRows,
   RULER_H, COLLAPSE_H, LYRIC_LANE_H, STEM_LANE_H, FILM_H, MARKER_H,
-  type SnapUnits, type StudioDraft, phrasesFromLyrics,
+  type SnapUnits, type StudioDraft, phrasesFromLyrics, phrasesFp, draftDiff,
 } from './studioLogic';
 import { autoFixPhrases, autoFixSummary, countExplicit, censorPhrases } from './chartUtils';
 import { loadStudioCfg, saveStudioCfg, STUDIO_PALS, type StudioCfg, type StudioEditorView } from './studioCfg';
@@ -25,7 +25,7 @@ import { useStudioShared, type Snapshot } from './studioShared';
 import { defaultTimeline, layerFromTracks, trackLaneHeights, trackOf, updateTrack, busFor, stripFor, updateBus, updateStrip, mixForLayer, audibleTrackType, updateClip, splitClip, deleteClip, addClip, clipVideoGapSec, clipMediaSec, videoClip, type StudioClip, type StudioTrack, type StudioTrackType } from './studioTimeline';
 import { MiniMixer, StudioMixPage, type SectionLufs } from './StudioMix';
 import { StudioVideoTimeline } from './StudioVideoTimeline';
-import { StudioLoadShell, StudioStepChips, StudioErrorCard, StudioEmptyChart } from './StudioShell';
+import { StudioLoadShell, StudioStepChips, StudioErrorCard, StudioEmptyChart, StudioDraftCompare } from './StudioShell';
 import {
   initLoadState, markStep, waitingOn, takeStudioPrefetch, STUDIO_STEP_ORDER, composeSaveErr,
   classifyLoadError, type StudioLoadErr, type StudioLoadSt, type StudioStepKey, type StudioStepSt,
@@ -202,6 +202,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [editAt, setEditAt] = useState<number | null>(null);
   const [nowTick, setNowTick] = useState(Date.now());
   const [draftOffer, setDraftOffer] = useState<StudioDraft | null>(null);
+  const [draftCompare, setDraftCompare] = useState(false);
   const [markers, setMarkers] = useState<StudioMarker[]>([]);
   const [versions, setVersions] = useState<StudioVersion[]>([]);
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -396,7 +397,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             const d = await idbGet<StudioDraft>(draftKeyProject(projectId)).catch(() => undefined);
             if (!alive) return;
             mark('draft', 'done');
-            if (d && d.at > p.updatedAt && JSON.stringify(d.phrases) !== JSON.stringify(p.phrases)) setDraftOffer(d);
+            if (d && d.at > p.updatedAt && phrasesFp(d.phrases) !== phrasesFp(p.phrases)) setDraftOffer(d);
             else if (d && d.at <= p.updatedAt) void idbDel(draftKeyProject(projectId));
           })();
           if (p.songId) {
@@ -441,7 +442,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           if (!alive) return;
           mark('draft', 'done');
           if (!d) return;
-          if (JSON.stringify(d.phrases) !== JSON.stringify(ch.phrases)) setDraftOffer(d);
+          if (phrasesFp(d.phrases) !== phrasesFp(ch.phrases)) setDraftOffer(d);
           else { void idbDel(key); try { localStorage.removeItem(key); } catch { /* ignore */ } }
         })();
       })
@@ -3659,20 +3660,35 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
       {draftOffer && (
         <div className="studio-banner">
-          <span>Unsaved draft from {new Date(draftOffer.at).toLocaleString()}</span>
+          {(() => {
+            const dd = draftDiff(phrases, draftOffer.phrases);
+            const n = dd.added + dd.removed + dd.changed;
+            return (
+              <span>Unsaved draft from {new Date(draftOffer.at).toLocaleString()}
+                {n > 0 && <em className="muted"> — {n} note{n === 1 ? '' : 's'} differ{n === 1 ? 's' : ''}
+                  {[dd.added && `+${dd.added}`, dd.removed && `−${dd.removed}`, dd.changed && `${dd.changed} changed`].filter(Boolean).join(' · ')}
+                </em>}
+              </span>
+            );
+          })()}
           <button type="button" className="btn small primary" onClick={() => {
             setPhrases(draftOffer.phrases);
             setBpm(draftOffer.bpm); setGapMs(draftOffer.gapMs);
             setPast(draftOffer.past ?? []); setFuture(draftOffer.future ?? []);
-            setDraftOffer(null); setDirty(true); setEditAt(Date.now());
+            setDraftOffer(null); setDraftCompare(false); setDirty(true); setEditAt(Date.now());
             if (draftOffer.past?.length) setNotice(`Restored with ${draftOffer.past.length} undo steps`);
           }}>Restore draft</button>
+          <button type="button" className="btn small" onClick={() => setDraftCompare(true)}>Compare</button>
           <button type="button" className="btn small ghost" onClick={() => {
             const key = songId ? draftKey(songId) : project ? draftKeyProject(project.id) : projectId ? draftKeyProject(projectId) : null;
             if (key) { void idbDel(key); try { localStorage.removeItem(key); } catch { /* ignore */ } }
-            setDraftOffer(null);
+            setDraftOffer(null); setDraftCompare(false);
           }}>Discard</button>
         </div>
+      )}
+      {draftOffer && draftCompare && (
+        <StudioDraftCompare diff={draftDiff(phrases, draftOffer.phrases)}
+          onClose={() => setDraftCompare(false)} />
       )}
 
       {cfg.focus && (

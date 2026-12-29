@@ -6,7 +6,7 @@ import {
   clonePhrases, previewNotes,
   normalizeBpmPlan, notesAtBeat, nudgeMs, paintPitches, quantizeToKey, redistributeLineText,
   diffChartDetail, diffChartPhrases, repeatLastBar, rescaleBeats, resizeNote, secToBeat, snapBeat, splitNoteAt,
-  laneHeights, laneTops, pitchFitRange, rollRows, phrasesFromLyrics,
+  laneHeights, laneTops, pitchFitRange, rollRows, phrasesFromLyrics, phrasesFp, draftDiff,
 } from './studioLogic';
 
 const phrases = (notes: [number, number, number, string][]): ChartPhrase[] => [{
@@ -481,5 +481,49 @@ describe('phrasesFromLyrics', () => {
 
   it('empty input → empty output', () => {
     expect(phrasesFromLyrics('  \n \n').length).toBe(0);
+  });
+});
+
+describe('phrasesFp', () => {
+  const ph = (notes: Partial<ChartNote>[]): ChartPhrase[] => [{ notes: notes.map((n, i) => ({ start: i * 4, duration: 2, pitch: 60, type: ':' as const, text: `w${i}`, ...n })) }];
+
+  it('is stable for identical charts regardless of optional fields', () => {
+    const a = ph([{ text: 'la', id: 'n1' }]);
+    const b = ph([{ text: 'la', id: 'n2', confidence: 0.9 }]);
+    expect(phrasesFp(a)).toBe(phrasesFp(b));
+  });
+
+  it('changes when a note is retimed, repitched or reworded', () => {
+    const base = ph([{ text: 'la' }]);
+    expect(phrasesFp(ph([{ text: 'la', start: 99 }]))).not.toBe(phrasesFp(base));
+    expect(phrasesFp(ph([{ text: 'la', pitch: 72 }]))).not.toBe(phrasesFp(base));
+    expect(phrasesFp(ph([{ text: 'lo' }]))).not.toBe(phrasesFp(base));
+    expect(phrasesFp(ph([{ text: 'la' }, { text: 'x' }]))).not.toBe(phrasesFp(base));
+  });
+});
+
+describe('draftDiff', () => {
+  const mk = (id: string, over: Partial<ChartNote> = {}): ChartPhrase[] =>
+    [{ notes: [{ id, start: 0, duration: 4, pitch: 60, type: ':' as const, text: id, ...over }] }];
+
+  it('counts added, removed and changed notes by id', () => {
+    const saved = [...mk('a'), ...mk('b')];
+    const draft = [...mk('a', { pitch: 72 }), ...mk('c')];
+    const d = draftDiff(saved, draft);
+    expect(d).toMatchObject({ added: 1, removed: 1, changed: 1 });
+    expect(d.samples[0].from).toContain('"a"');
+  });
+
+  it('is all-zero for identical charts', () => {
+    const d = draftDiff(mk('a'), mk('a'));
+    expect(d.added + d.removed + d.changed).toBe(0);
+  });
+
+  it('falls back to position keys when notes have no ids', () => {
+    const bare = (t: string, start = 0): ChartPhrase[] => [{ notes: [{ start, duration: 4, pitch: 60, type: ':' as const, text: t }] }];
+    // rewording without ids shows as remove+add; a pure retime stays a change
+    expect(draftDiff(bare('x'), bare('y'))).toMatchObject({ added: 1, removed: 1, changed: 0 });
+    expect(draftDiff(bare('x'), bare('x', 8)).changed).toBe(1);
+    expect(draftDiff(bare('x'), bare('x')).changed).toBe(0);
   });
 });

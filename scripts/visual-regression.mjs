@@ -316,6 +316,33 @@ async function main() {
       await freeze(pg);
       await check(pg, `studio-savefail-${theme}`);
       await pg.close();
+
+      // ---- draft-found: seed an IndexedDB draft newer than the project →
+      // recovery banner with Restore / Compare / Discard.
+      const pg2 = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+      pg2.setDefaultTimeout(20_000);
+      await pg2.addInitScript((t, projId) => {
+        localStorage.setItem('uq-studio-cfg', JSON.stringify({ theme: t }));
+        const req = indexedDB.open('uq-studio', 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('drafts');
+        req.onsuccess = () => {
+          req.result.transaction('drafts', 'readwrite').objectStore('drafts').put({
+            at: Date.now() + 60_000, bpm: 120, gapMs: 0,
+            duet: false, duetP1: 'P1', duetP2: 'P2',
+            phrases: [{ notes: [
+              { start: 0, duration: 4, pitch: 60, type: ':', text: 'draft' },
+              { start: 8, duration: 4, pitch: 62, type: ':', text: 'lyrics' },
+            ] }],
+            past: [], future: [],
+          }, `uq-studio-draft:proj:${projId}`);
+        };
+      }, theme, emptyProjId);
+      await pg2.goto(`${BASE}/#studio/proj/${encodeURIComponent(emptyProjId)}`);
+      await pg2.waitForSelector('.studio-banner:has-text("Unsaved draft")', { timeout: 15000 });
+      await pg2.waitForTimeout(400);
+      await freeze(pg2);
+      await check(pg2, `studio-draftfound-${theme}`);
+      await pg2.close();
     }
 
     // ---- phone (390px — the surface the rail bug clipped on) ----
