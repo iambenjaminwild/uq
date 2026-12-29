@@ -125,7 +125,7 @@ export function requestClientJobCancel(key: string): void {
 /** Merge server + client jobs into one sorted tray list, hiding finished
  *  jobs once they've had their moment. */
 export function mergeTrayJobs(server: StudioJob[], client: TrayJob[], now = Date.now()): TrayJob[] {
-  const rows: TrayJob[] = server.map(j => ({
+  const rows: TrayJob[] = server.map((j): TrayJob => ({
     key: `srv-${j.id}`, kind: j.kind, label: j.label, status: j.status,
     pct: j.pct, detail: j.detail, error: j.error,
     cancellable: j.cancellable && !j.cancelRequested,
