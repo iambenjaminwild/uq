@@ -7,6 +7,8 @@ export interface UsdbConfig {
   baseUrl: string;
   user?: string;
   pass?: string;
+  /** real client identity sent to usdb — version + contact URL */
+  userAgent?: string;
 }
 
 export interface StoreSong {
@@ -82,8 +84,11 @@ export class UsdbClient {
   private async req(path: string, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers);
     if (this.cookies.size) headers.set('cookie', this.cookieHeader());
-    headers.set('user-agent', 'UltraQueue/0.1 (+usdb companion)');
-    const res = await fetch(this.cfg.baseUrl + path, { ...init, headers, redirect: 'follow' });
+    headers.set('user-agent', this.cfg.userAgent ?? 'UltraQueue (+https://github.com/iambenjaminwild/uq)');
+    const res = await fetch(this.cfg.baseUrl + path, {
+      ...init, headers, redirect: 'follow',
+      signal: AbortSignal.any([...(init.signal ? [init.signal] : []), AbortSignal.timeout(30_000)]),
+    });
     this.storeCookies(res);
     return res;
   }
@@ -198,6 +203,36 @@ function safeName(s: string): string {
   return s.replace(/[\\/:*?"<>|\u001f-]/g, '').trim() || 'song';
 }
 
+/** Insert or replace a #TAG: line inside the header block (before the first
+ *  note line). UltraStar readers expect all headers up top — a tag appended
+ *  after the song body is ignored by stricter parsers. */
+export function upsertHeaderTag(txt: string, tagLine: string): string {
+  const key = tagLine.slice(1, tagLine.indexOf(':')).toUpperCase();
+  const re = new RegExp(`^#${key}:.*$`, 'm');
+  if (re.test(txt)) return txt.replace(re, tagLine);
+  const lines = txt.split(/\r?\n/);
+  let i = 0;
+  while (i < lines.length && lines[i].startsWith('#')) i++;
+  lines.splice(i, 0, tagLine);
+  return lines.join('\n');
+}
+
+/** Collision-safe install dir: the exact "Artist - Title" folder when free,
+ *  else "Artist - Title (usdb-12345)" then -2, -3… so a second version by a
+ *  different creator never overwrites the existing chart. */
+export function uniqueInstallDir(songsDir: string, dirName: string, usdbId: number): string {
+  let dir = path.join(songsDir, dirName);
+  if (!fs.existsSync(dir)) return dir;
+  dir = path.join(songsDir, `${dirName} (usdb-${usdbId})`);
+  for (let n = 2; fs.existsSync(dir); n++) dir = path.join(songsDir, `${dirName} (usdb-${usdbId}-${n})`);
+  return dir;
+}
+
+/** Single-source audio grab can't outlive this — a hung yt-dlp must not stall the queue. */
+const YTDLP_TIMEOUT_MS = 5 * 60 * 1000;
+/** A whole download job (chart + cover + media fallbacks) gets this long. */
+const JOB_TIMEOUT_MS = 20 * 60 * 1000;
+
 export function ytdlpAudio(
   url: string, outBase: string,
   onProgress?: (pct: number) => void,
@@ -205,6 +240,7 @@ export function ytdlpAudio(
 ): Promise<string | null> {
   return new Promise((resolve) => {
     const child = spawn('yt-dlp', [
+      '--socket-timeout', '30',
       '-f', 'bestaudio/best', '-x', '--audio-format', 'mp3',
       '--newline', '--no-playlist', '-o', `${outBase}.%(ext)s`, url,
     ]);
@@ -220,9 +256,11 @@ export function ytdlpAudio(
     };
     child.stdout.on('data', onData);
     child.stderr.on('data', onData);
+    const timeout = setTimeout(() => child.kill('SIGKILL'), YTDLP_TIMEOUT_MS);
     const onAbort = () => child.kill('SIGKILL');
     signal?.addEventListener('abort', onAbort, { once: true });
     child.on('close', (code) => {
+      clearTimeout(timeout);
       signal?.removeEventListener('abort', onAbort);
       if (code !== 0 || signal?.aborted) return resolve(null);
       for (const ext of ['mp3', 'm4a', 'ogg', 'opus', 'webm']) {
@@ -237,7 +275,7 @@ export function ytdlpAudio(
 
 async function directDownload(url: string, dest: string): Promise<boolean> {
   try {
-    const res = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0' } });
+    const res = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(60_000) });
     if (!res.ok || !res.body) return false;
     fs.writeFileSync(dest, Buffer.from(await res.arrayBuffer()));
     return true;
@@ -375,6 +413,8 @@ export class Store {
       if (!job || job.status === 'cancelled') { this.queue.shift(); continue; }
       const ac = new AbortController();
       this.aborts.set(id, ac);
+      let timedOut = false;
+      const jobTimer = setTimeout(() => { timedOut = true; ac.abort(); }, JOB_TIMEOUT_MS);
       let held = false;
       try {
         job.status = 'fetching';
@@ -397,7 +437,12 @@ export class Store {
           job.message = (e as Error).message;
         }
       } finally {
+        clearTimeout(jobTimer);
         job.progress = null;
+      }
+      if (timedOut && !held) {
+        job.status = 'error';
+        job.message = 'download timed out — try again';
       }
       if (held) {
         // keep it at the head of the queue and retry once reconnected
@@ -444,21 +489,25 @@ export class Store {
       ? rawTitle.replace(/\s*[\[\(]\s*duet\s*[\]\)]\s*/gi, ' ').replace(/\s+/g, ' ').trim()
       : rawTitle;
     const dirName = `${safeName(artist)} - ${safeName(rawTitle)}`;
-    const dir = path.join(this.songsDir, dirName);
-    fs.mkdirSync(dir, { recursive: true });
+    // Stage everything under a hidden temp dir the scanner skips ('._' prefix);
+    // only rename into the library once the whole payload is complete, so a
+    // cancel/failure/restart never leaves a half-finished song folder.
+    const staging = path.join(this.songsDir, `._uq-dl-${id}-${Date.now().toString(36)}`);
+    fs.rmSync(staging, { recursive: true, force: true });
+    fs.mkdirSync(staging, { recursive: true });
+    let txtOut = txt;
+    let installed = false;
+    try {
 
     // --- txt file (keep original headers; ensure audio/cover tags) ---
     const txtName = `${dirName}.txt`;
-    const txtPath = path.join(dir, txtName);
-    let txtOut = txt;
+    const txtPath = path.join(staging, txtName);
     if (isDuet) {
       txtOut = txtOut.replace(/^#TITLE:.*$/m, `#TITLE:${tagTitle}`);
       const tags = (headers['TAGS'] || '').split(/[,;]/).map(t => t.trim()).filter(Boolean);
       if (!tags.some(t => t.toLowerCase() === 'duet')) tags.push('duet');
       const tagsLine = tags.join(', ');
-      txtOut = /^#TAGS:/m.test(txtOut)
-        ? txtOut.replace(/^#TAGS:.*$/m, `#TAGS:${tagsLine}`)
-        : txtOut.replace(/^(#TITLE:.*)$/m, `$1\n#TAGS:${tagsLine}`);
+      txtOut = upsertHeaderTag(txtOut, `#TAGS:${tagsLine}`);
     }
 
     // --- cover ---
@@ -466,10 +515,8 @@ export class Store {
     const coverBuf = await this.client.cover(id);
     if (!coverBuf && !(await this.online())) throw new TransientError('connection lost');
     const coverName = 'cover.jpg';
-    if (coverBuf) fs.writeFileSync(path.join(dir, coverName), coverBuf);
-    if (!headers['COVER'] && coverBuf) {
-      txtOut = txtOut.replace(/^(#COVER:.*)$/m, '') + `\n#COVER:${coverName}`;
-    }
+    if (coverBuf) fs.writeFileSync(path.join(staging, coverName), coverBuf);
+    if (!headers['COVER'] && coverBuf) txtOut = upsertHeaderTag(txtOut, `#COVER:${coverName}`);
 
     // --- media ---
     job.status = 'downloading';
@@ -491,6 +538,7 @@ export class Store {
     } catch { /* detail optional */ }
 
     let audioFile: string | null = null;
+    let audioSource: string | null = null;
     const audioTag = headers['MP3'] || headers['AUDIO'] || headers['INSTRUMENTAL'] || headers['VOCALS'];
     const wantAudioName = audioTag && !/^https?:/i.test(audioTag) ? audioTag : `${dirName}.mp3`;
 
@@ -501,12 +549,12 @@ export class Store {
     };
     for (const url of [...new Set(mediaCandidates)]) {
       if (/\.(mp3|ogg|oga|opus|m4a|aac|flac|wav)(\?|$)/i.test(url)) {
-        const dest = path.join(dir, path.basename(new URL(url).pathname) || wantAudioName);
-        if (await directDownload(url, dest)) { audioFile = path.basename(dest); break; }
+        const dest = path.join(staging, path.basename(new URL(url).pathname) || wantAudioName);
+        if (await directDownload(url, dest)) { audioFile = path.basename(dest); audioSource = url; break; }
       } else {
-        const outBase = path.join(dir, path.basename(wantAudioName).replace(/\.[^.]+$/, ''));
+        const outBase = path.join(staging, path.basename(wantAudioName).replace(/\.[^.]+$/, ''));
         const got = await ytdlpAudio(url, outBase, onProgress, signal);
-        if (got) { audioFile = path.basename(got); break; }
+        if (got) { audioFile = path.basename(got); audioSource = url; break; }
       }
       if (signal.aborted) break;
     }
@@ -516,9 +564,9 @@ export class Store {
     // last resort: YouTube search (same trick ultrastar-cli uses)
     if (!audioFile && !signal.aborted) {
       job.message = 'searching YouTube…';
-      const outBase = path.join(dir, path.basename(wantAudioName).replace(/\.[^.]+$/, ''));
+      const outBase = path.join(staging, path.basename(wantAudioName).replace(/\.[^.]+$/, ''));
       const got = await ytdlpAudio(`ytsearch1:${artist} ${rawTitle}`, outBase, onProgress, signal);
-      if (got) audioFile = path.basename(got);
+      if (got) { audioFile = path.basename(got); audioSource = 'youtube-search'; }
       if (!audioFile && !signal.aborted && !(await this.online())) throw new TransientError('connection lost');
     }
 
@@ -526,10 +574,7 @@ export class Store {
     if (audioFile) {
       const existing = parseTxtHeaders(txtOut);
       const tag = existing['MP3'] ? 'MP3' : existing['AUDIO'] ? 'AUDIO' : 'MP3';
-      if (existing[tag] !== audioFile) {
-        const re = new RegExp(`^#${tag}:.*$`, 'm');
-        txtOut = re.test(txtOut) ? txtOut.replace(re, `#${tag}:${audioFile}`) : `#${tag}:${audioFile}\n` + txtOut;
-      }
+      if (existing[tag] !== audioFile) txtOut = upsertHeaderTag(txtOut, `#${tag}:${audioFile}`);
     } else {
       job.message = 'no audio found — chart only';
     }
@@ -541,7 +586,7 @@ export class Store {
     if (audioFile) {
       job.message = 'checking timing…';
       try {
-        const pcm = await decodeAudioPcm(path.join(dir, audioFile));
+        const pcm = await decodeAudioPcm(path.join(staging, audioFile));
         if (pcm) {
           const a = analyzeTempoAndGap(pcm, 16000);
           const parsed = parseUltToStructured(txtOut);
@@ -552,9 +597,7 @@ export class Store {
             const drift = a.gapMs - firstNoteMs;
             if (drift > 800 && drift < 30_000) {
               const newGap = Math.max(0, Math.round(parsed.gapMs + drift));
-              txtOut = /^#GAP:.*$/m.test(txtOut)
-                ? txtOut.replace(/^#GAP:.*$/m, `#GAP:${newGap}`)
-                : `#GAP:${newGap}\n` + txtOut;
+              txtOut = upsertHeaderTag(txtOut, `#GAP:${newGap}`);
               timingNote = ` · GAP auto-fixed +${Math.round(drift)}ms`;
             } else if (drift >= 30_000) {
               timingNote = ' · timing looks off — check in editor';
@@ -565,7 +608,26 @@ export class Store {
     }
 
     fs.writeFileSync(txtPath, txtOut, 'utf8');
+
+    // Provenance sidecar — owned-match, upgrades and update checks all read it.
+    fs.writeFileSync(path.join(staging, '.ultraqueue-store.json'), JSON.stringify({
+      usdbId: id,
+      creator: job.song?.creator ?? '',
+      rating: job.song?.rating ?? '',
+      downloadedAt: new Date().toISOString(),
+      audioSource,
+    }, null, 1));
+
+    // Atomic publish: rename the complete staging dir into the library. A
+    // collision never overwrites — the uniqueInstallDir fallback keeps both.
+    const dest = uniqueInstallDir(this.songsDir, dirName, id);
+    fs.renameSync(staging, dest);
+    installed = true;
+
     job.status = 'done';
     job.message = (audioFile ? `done: ${audioFile}` : 'done (no audio found)') + timingNote;
+    } finally {
+      if (!installed) fs.rmSync(staging, { recursive: true, force: true });
+    }
   }
 }

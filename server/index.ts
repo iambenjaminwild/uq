@@ -284,7 +284,7 @@ party.fairness = state.savedQueueFairness;
 const players = new Players(config.songsDir, UQ_DATA_DIR);
 const usdxScores = new UsdxScores(config.songsDir, UQ_DATA_DIR);
 setImmediate(rebuildBestBySong);
-const usdb = new UsdbClient(storeConfig);
+const usdb = new UsdbClient({ ...storeConfig, userAgent: `UltraQueue/${APP_VERSION} (+https://github.com/iambenjaminwild/uq/issues)` });
 const store = new Store(usdb, config.songsDir, path.join(UQ_DATA_DIR, '.ultraqueue-downloads.json'));
 const app = express();
 app.use(express.json({ limit: '25mb' })); // backups can carry avatars + history
