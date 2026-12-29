@@ -1,4 +1,5 @@
 import { STUDIO_STEP_LABEL, STUDIO_STEP_ORDER, type StudioStepSt } from './studioLoad';
+import { loadStudioCfg } from './studioCfg';
 
 /** Footer chips — one per pipeline step, shared by the skeleton shell and the
  *  live footer while background steps are still running. */
@@ -35,7 +36,8 @@ export function StudioLoadShell({ title, coverUrl, steps, slowSteps }: {
   slowSteps?: string[] | null;
 }) {
   return (
-    <div className="studio-root studio-loading" aria-busy="true" aria-label="Studio — loading">
+    <div className={`studio-root studio-loading${loadStudioCfg().theme === 'light' ? ' light' : ''}`}
+      aria-busy="true" aria-label="Studio — loading">
       <header className="studio-head">
         <span className="icon-btn" aria-hidden="true"><i className="bi bi-list" /></span>
         <span className="icon-btn" aria-hidden="true"><i className="bi bi-arrow-left" /></span>
