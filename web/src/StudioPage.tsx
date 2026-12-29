@@ -27,7 +27,7 @@ import { MiniMixer, StudioMixPage, type SectionLufs } from './StudioMix';
 import { StudioVideoTimeline } from './StudioVideoTimeline';
 import { StudioLoadShell, StudioStepChips, StudioErrorCard, StudioEmptyChart } from './StudioShell';
 import {
-  initLoadState, markStep, waitingOn, takeStudioPrefetch, STUDIO_STEP_ORDER,
+  initLoadState, markStep, waitingOn, takeStudioPrefetch, STUDIO_STEP_ORDER, composeSaveErr,
   classifyLoadError, type StudioLoadErr, type StudioLoadSt, type StudioStepKey, type StudioStepSt,
 } from './studioLoad';
 import './studio.css';
@@ -198,6 +198,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [gapMs, setGapMs] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
   const [editAt, setEditAt] = useState<number | null>(null);
   const [nowTick, setNowTick] = useState(Date.now());
   const [draftOffer, setDraftOffer] = useState<StudioDraft | null>(null);
@@ -539,41 +540,72 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [effSongId, song?.hasAudio, stemsReady, dropMedia, mark]);
 
   // ---- draft autosave --------------------------------------------------
-  useEffect(() => {
-    if (!dirty || !chart || cfg.autosave === false) return;
-    const t = window.setTimeout(() => {
-      if (project && !readOnly) {
-        api.saveStudioProject(project.id, {
-          bpm, gapMs, duet: chart.duet, duetP1: chart.duetP1, duetP2: chart.duetP2,
-          meta: {
-            ARTIST: chart.meta.artist, TITLE: chart.meta.title, ALBUM: chart.meta.album,
-            YEAR: chart.meta.year, GENRE: chart.meta.genre, LANGUAGE: chart.meta.language,
-            EDITION: chart.meta.edition, TAGS: chart.meta.tags, CREATOR: chart.meta.creator,
-            COMMENT: chart.meta.comment,
-          },
-          phrases,
-        }).then(() => { setSaveErr(null); setSavedAt(Date.now()); setEditAt(null); })
-          .catch(e => setSaveErr((e as Error).message));
-      }
-      // Crash-recovery snapshot in IndexedDB — carries undo history so a
-      // reload restores the chart AND the edit trail (localStorage couldn't
-      // hold the stacks). Fall back to localStorage if IDB is unavailable.
-      const key = project ? draftKeyProject(project.id) : songId ? draftKey(songId) : null;
-      if (key && !readOnly) {
-        const d: StudioDraft = {
-          at: Date.now(), bpm, gapMs,
-          duet: chart.duet, duetP1: chart.duetP1, duetP2: chart.duetP2,
-          phrases, past: past.slice(-50), future: future.slice(0, 50),
-        };
-        idbPut(key, d)
-          .then(() => { setSavedAt(d.at); setEditAt(null); })
-          .catch(() => {
-            try { localStorage.setItem(key, JSON.stringify({ ...d, past: undefined, future: undefined })); } catch { /* quota */ }
-          });
-      }
-    }, 1200);
-    return () => window.clearTimeout(t);
+  // saveNow is shared by the debounce and the error banner's Retry — it runs
+  // the server write and the IndexedDB draft snapshot independently so a
+  // host outage still keeps a local draft (and vice versa).
+  const saveNow = useCallback(() => {
+    if (!dirty || !chart || cfg.autosave === false || readOnly) return;
+    setSaving(true);
+    // Edits made while a save is in flight must not lose their unsaved
+    // marker — only clear editAt when it predates this save attempt.
+    const saveBegan = Date.now();
+    const clearEdit = () => setEditAt(t => (t != null && t <= saveBegan ? null : t));
+    const tasks: Promise<void>[] = [];
+    let serverErr: string | null = null;
+    if (project) {
+      tasks.push(api.saveStudioProject(project.id, {
+        bpm, gapMs, duet: chart.duet, duetP1: chart.duetP1, duetP2: chart.duetP2,
+        meta: {
+          ARTIST: chart.meta.artist, TITLE: chart.meta.title, ALBUM: chart.meta.album,
+          YEAR: chart.meta.year, GENRE: chart.meta.genre, LANGUAGE: chart.meta.language,
+          EDITION: chart.meta.edition, TAGS: chart.meta.tags, CREATOR: chart.meta.creator,
+          COMMENT: chart.meta.comment,
+        },
+        phrases,
+      }).then(() => { setSavedAt(Date.now()); clearEdit(); })
+        .catch(e => { serverErr = (e as Error).message; }));
+    }
+    // Crash-recovery snapshot in IndexedDB — carries undo history so a
+    // reload restores the chart AND the edit trail (localStorage couldn't
+    // hold the stacks). Fall back to localStorage if IDB is unavailable.
+    const key = project ? draftKeyProject(project.id) : songId ? draftKey(songId) : null;
+    let draftKept = false;
+    let draftErr: string | null = null;
+    if (key) {
+      const d: StudioDraft = {
+        at: Date.now(), bpm, gapMs,
+        duet: chart.duet, duetP1: chart.duetP1, duetP2: chart.duetP2,
+        phrases, past: past.slice(-50), future: future.slice(0, 50),
+      };
+      tasks.push(idbPut(key, d)
+        .then(() => { draftKept = true; setSavedAt(d.at); clearEdit(); })
+        .catch(e => {
+          try {
+            localStorage.setItem(key, JSON.stringify({ ...d, past: undefined, future: undefined }));
+            draftKept = true; setSavedAt(d.at); clearEdit();
+          } catch { draftErr = (e as Error).message; }
+        }));
+    }
+    void Promise.all(tasks).then(() => {
+      setSaving(false);
+      setSaveErr(composeSaveErr(serverErr, draftKept, draftErr));
+    });
   }, [phrases, bpm, gapMs, dirty, chart, songId, project, past, future, cfg.autosave, readOnly]);
+
+  useEffect(() => {
+    if (!dirty || !chart || cfg.autosave === false || readOnly) return;
+    const t = window.setTimeout(saveNow, 1200);
+    return () => window.clearTimeout(t);
+  }, [saveNow, dirty, chart, cfg.autosave, readOnly]);
+
+  // Warn before closing the tab with unsaved edits — the autosave debounce
+  // may not have flushed yet.
+  useEffect(() => {
+    if (editAt == null) return;
+    const on = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', on);
+    return () => window.removeEventListener('beforeunload', on);
+  }, [editAt]);
 
   // Section markers + the shared timeline persist to the project record
   // (not part of the chart undo tree — they're timeline metadata). The
@@ -3651,7 +3683,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       )}
 
       {err && <div className="studio-banner error"><i className="bi bi-exclamation-triangle" /> {err}</div>}
-      {saveErr && <div className="studio-banner error"><i className="bi bi-cloud-slash" /> Save failed — {saveErr}</div>}
+      {saveErr && (
+        <div className="studio-banner error" role="alert"><i className="bi bi-cloud-slash" /> Save failed — {saveErr}
+          <button type="button" className="btn small" style={{ marginLeft: 8 }} disabled={saving}
+            onClick={saveNow}>
+            <i className="bi bi-arrow-clockwise" /> Retry
+          </button>
+        </div>
+      )}
       {readOnly === 'newer-version' && (
         <div className="studio-banner warn"><i className="bi bi-arrow-up-circle" />
           Made by a newer Studio — opened read-only. Update UQ to edit this project.
@@ -4470,7 +4509,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           <i className={`bi ${TOOLS.find(t => t.id === tool)?.icon}`} /> {TOOLS.find(t => t.id === tool)?.hint}
         </span>
         <span className={`small studio-savestate${editAt ? ' dirty' : ''}`}>
-          {editAt
+          {saving
+            ? 'Saving…'
+            : editAt
             ? 'Unsaved changes'
             : savedAt
               ? (nowTick - savedAt < 60000 ? `Saved ${Math.max(0, Math.round((nowTick - savedAt) / 1000))}s ago` : `Saved ${Math.floor((nowTick - savedAt) / 60000)}m ago`)
