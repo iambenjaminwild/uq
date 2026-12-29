@@ -762,6 +762,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     setDropMedia(null); setPlayT(0); setPlaying(false);
   };
 
+  // Warm the scrub proxy as soon as a library video song loads — the encode
+  // can take a minute, so kick it during chart/audio setup instead of the
+  // first filmstrip request. HEAD still triggers the build server-side.
+  useEffect(() => {
+    if (dropMedia || !effSongId || !song?.hasVideo) return;
+    void fetch(`/media/video/${encodeURIComponent(effSongId)}/proxy`, { method: 'HEAD' })
+      .catch(() => { /* proxy optional — filmstrip falls back to the source */ });
+  }, [dropMedia, effSongId, song?.hasVideo]);
+
   // Filmstrip thumbnails — a dedicated off-DOM video element seeks to each
   // visible slot and paints into cached canvases (one seek at a time).
   useEffect(() => {

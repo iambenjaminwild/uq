@@ -5,11 +5,15 @@ import { AUDIO_LAYERS, KEY_SHIFT_RANGE, renderAudio, type AudioLayer } from '../
 import { resolveMedia, streamFile } from '../media.js';
 import { stemSet } from '../stems.js';
 import { spawn } from 'node:child_process';
+import { dedupe } from '../asyncDedupe.js';
 
 import type { RouteDeps } from '../index.js';
 
 export function registerMediaRoutes(d: RouteDeps): void {
 const { UQ_DATA_DIR, app, config, fileSafe, labOn, library, mediaHandler, micStreamClients } = d;
+
+/** One ffmpeg proxy build per output file at a time (see dedupe). */
+const proxyInflight = new Map<string, Promise<boolean>>();
 
 app.get('/media/audio/:id/render', async (req, res) => {
   const song = library.song(req.params.id);
@@ -59,7 +63,9 @@ app.get('/media/video/:id/proxy', async (req, res) => {
   }
   fs.mkdirSync(dir, { recursive: true });
   const tmp = `${out}.tmp.mp4`;
-  const ok = await new Promise<boolean>(resolve => {
+  // Dedupe — a filmstrip retry (or a second Studio window) while the first
+  // encode runs must not spawn a parallel ffmpeg.
+  const ok = await dedupe(proxyInflight, out, () => new Promise<boolean>(resolve => {
     let done = false;
     const finish = (v: boolean) => { if (!done) { done = true; resolve(v); } };
     const child = spawn('ffmpeg', ['-y', '-v', 'error', '-i', file,
@@ -68,7 +74,7 @@ app.get('/media/video/:id/proxy', async (req, res) => {
     child.on('close', code => finish(code === 0 && fs.existsSync(tmp)));
     child.on('error', () => finish(false));
     setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } finish(false); }, 120_000).unref();
-  });
+  }));
   if (!ok) { try { fs.unlinkSync(tmp); } catch { /* partial */ } return res.status(503).json({ error: 'ffmpeg unavailable' }); }
   fs.renameSync(tmp, out);
   streamFile(req, res, out);
