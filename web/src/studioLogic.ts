@@ -229,6 +229,35 @@ export function retimeNotes(phrases: ChartPhrase[], refs: Iterable<NoteRef>, k: 
   return next;
 }
 
+/** Snap each selected note's start to the nearest vocal onset within
+ *  `tolS` seconds — syllables land on real attacks instead of the grid.
+ *  `onsets` are seconds; duration is preserved so the note's end slides too. */
+export function snapNotesToOnsets(
+  phrases: ChartPhrase[], refs: Iterable<NoteRef>, onsets: number[],
+  realBpm: number, gapMs: number, tolS = 0.15,
+): { phrases: ChartPhrase[]; snapped: number } {
+  const sorted = [...onsets].sort((a, b) => a - b);
+  const next = clonePhrases(phrases);
+  const spb = spbFor(realBpm);
+  let snapped = 0;
+  eachRef(refs, next, n => {
+    const t = gapMs / 1000 + n.start * spb;
+    // binary search for the nearest onset
+    let lo = 0, hi = sorted.length - 1, best = -1, bestD = tolS;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const d = Math.abs(sorted[mid] - t);
+      if (d < bestD) { bestD = d; best = mid; }
+      if (sorted[mid] < t) lo = mid + 1; else hi = mid - 1;
+    }
+    if (best >= 0) {
+      n.start = Math.max(0, (sorted[best] - gapMs / 1000) / spb);
+      snapped++;
+    }
+  });
+  return { phrases: next, snapped };
+}
+
 /** Slip whole lines: every note of each phrase touched by `refs` slides by
  *  `dBeats` — the lyric line moves as one while neighbouring lines stay.
  *  Clamped per line so its first note never crosses 0. */
