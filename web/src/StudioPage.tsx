@@ -25,7 +25,8 @@ import { useStudioShared, type Snapshot } from './studioShared';
 import { defaultTimeline, layerFromTracks, trackLaneHeights, trackOf, updateTrack, busFor, stripFor, updateBus, updateStrip, mixForLayer, audibleTrackType, updateClip, splitClip, deleteClip, addClip, clipVideoGapSec, clipMediaSec, videoClip, type StudioClip, type StudioTrack, type StudioTrackType } from './studioTimeline';
 import { MiniMixer, StudioMixPage, type SectionLufs } from './StudioMix';
 import { StudioVideoTimeline } from './StudioVideoTimeline';
-import { StudioLoadShell, StudioStepChips, StudioErrorCard, StudioEmptyChart, StudioDraftCompare } from './StudioShell';
+import { StudioLoadShell, StudioStepChips, StudioErrorCard, StudioEmptyChart, StudioDraftCompare, StudioJobsTrayMount } from './StudioShell';
+import { beginClientJob } from './studioJobs';
 import {
   initLoadState, markStep, waitingOn, takeStudioPrefetch, STUDIO_STEP_ORDER, composeSaveErr,
   classifyLoadError, type StudioLoadErr, type StudioLoadSt, type StudioStepKey, type StudioStepSt,
@@ -2636,10 +2637,12 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       ?? videoSrc;
     if (!url) { setNotice('No audio to analyse — link an audio or video file first.'); return; }
     setSmartBusy('Detecting pitch…');
+    const job = beginClientJob(`Fit pitch — ${refs.length} note(s)`, 'fit-pitch');
     try {
       if (!audioBufRef.current || audioBufUrlRef.current !== url) {
         const buf = await fetch(url).then(r => { if (!r.ok) throw new Error(`audio ${r.status}`); return r.arrayBuffer(); });
-        audioBufRef.current = await new AudioContext().decodeAudioData(buf);
+        // OfflineAudioContext — a plain AudioContext leaks a device slot.
+        audioBufRef.current = await new OfflineAudioContext(2, 1, 44100).decodeAudioData(buf);
         audioBufUrlRef.current = url;
       }
       const ab = audioBufRef.current;
@@ -2648,16 +2651,18 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const sr = ab.sampleRate;
       const WIN = 4096, HOP = 2048;
       const next = clonePhrases(phrases);
-      let done = 0, skipped = 0;
+      let done = 0, skipped = 0, i = 0;
       for (const r of refs) {
+        job.progress(Math.round(i++ / refs.length * 100));
+        if (job.cancelled()) { setNotice('Fit pitch cancelled — no notes changed.'); return; }
         const n = next[r.phrase]?.notes[r.note];
         if (!n) continue;
         const i0 = Math.max(0, Math.floor(beatToSec(n.start, bpm, gapMs) * sr));
         const i1 = Math.min(ab.length, Math.ceil(beatToSec(n.start + n.duration, bpm, gapMs) * sr));
         const midis: number[] = [];
-        for (let i = i0; i + WIN <= i1; i += HOP) {
+        for (let wi = i0; wi + WIN <= i1; wi += HOP) {
           const win = new Float32Array(WIN);
-          for (let j = 0; j < WIN; j++) win[j] = (ch0[i + j] + ch1[i + j]) * 0.5;
+          for (let j = 0; j < WIN; j++) win[j] = (ch0[wi + j] + ch1[wi + j]) * 0.5;
           const rd = detectYinPitch(win, sr, 0.008);
           if (rd.midi != null && rd.clarity > 0.55) midis.push(rd.midi);
         }
@@ -2668,8 +2673,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         } else skipped++;
       }
       commit(next, { label: `Fit pitch (${done} notes)` });
+      job.done();
       setNotice(`Fit pitch: ${done} note(s) updated${skipped ? `, ${skipped} skipped (no clear pitch)` : ''} — analysed the ${stemsSt?.ready ? 'vocal stem' : 'full mix'}.`);
     } catch (e) {
+      job.fail((e as Error).message);
       setErr((e as Error).message);
     } finally {
       setSmartBusy('');
@@ -4563,6 +4570,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       </div>
 
       <footer className="studio-foot">
+        <StudioJobsTrayMount />
         {stepsRunning && <StudioStepChips steps={loadSt.steps}
           onRetry={k => { mark(k as StudioStepKey, 'wait'); setStepRetry(r => ({ ...r, [k]: (r[k] ?? 0) + 1 })); }} />}
         <span className="muted small studio-tool-hint">

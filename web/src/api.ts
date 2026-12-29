@@ -153,11 +153,30 @@ export interface StudioRenderJob {
   projectId: string;
   songId: string;
   label: string;
-  status: 'queued' | 'running' | 'done' | 'failed';
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
   pct: number;
   error?: string;
   outFile?: string;
   startedAt: number;
+  doneAt?: number;
+}
+
+/** One normalized row of the jobs tray — renders, stems, auto-chart and
+ *  section-loudness folded into a single list by the server. */
+export interface StudioJob {
+  id: string;
+  kind: 'render' | 'stems' | 'auto-chart' | 'section-loudness';
+  label: string;
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+  pct: number | null;
+  detail?: string;
+  error?: string;
+  songId?: string;
+  projectId?: string;
+  cancellable: boolean;
+  startedAt: number;
+  doneAt?: number;
+  cancelRequested?: boolean;
 }
 
 export interface StudioVersion {
@@ -874,6 +893,9 @@ export const api = {
   studioRenderJobs: () => req<{ jobs: StudioRenderJob[] }>('GET', '/api/studio/render-jobs'),
   studioRender: (projectId: string, body: { kind: 'video' | 'instrumental'; attachVideo?: boolean; targetLufs?: number }) =>
     req<{ ok: boolean; job: StudioRenderJob }>('POST', `/api/studio/projects/${encodeURIComponent(projectId)}/render`, body),
+  /** Unified jobs tray — renders + stems + auto-chart + section-loudness. */
+  studioJobs: () => req<{ jobs: StudioJob[] }>('GET', '/api/studio/jobs'),
+  studioJobCancel: (id: string) => req<{ ok: boolean }>('POST', '/api/studio/jobs/cancel', { id }),
   importStudioProject: async (file: File): Promise<{ ok: boolean; id: string; songId: string | null; warnings?: { file: string; reason: string }[] }> => {
     const headers: Record<string, string> = { 'content-type': 'application/octet-stream' };
     const pin = localStorage.getItem('uq-host-pin');

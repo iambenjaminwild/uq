@@ -12,6 +12,7 @@ import { playlistFileName, serializePlaylist } from '../playlists.js';
 import { sniffBytes } from '../sniff.js';
 import { normArtist } from '../stage.js';
 import { state } from '../state.js';
+import { jobCancelled, newStudioJob, patchJob } from '../studioJobs.js';
 import { backupOriginal, updateUltTags } from '../ult.js';
 import { ytdlpAudio } from '../usdb.js';
 import express from 'express';
@@ -220,7 +221,10 @@ app.post('/api/library/:id/auto-chart', requirePin, async (req, res) => {
   if (!s || !ultPath) return res.status(404).json({ error: 'not found' });
   const audioPath = s.hasAudio && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
   if (!audioPath || !fs.existsSync(audioPath)) return res.status(400).json({ error: 'song has no audio file' });
+  // Registered as a native tray job — long pipeline, cancellable between stages.
+  const job = newStudioJob('auto-chart', `Auto-chart — ${s.artist} — ${s.title}`, { songId: s.id });
   try {
+    patchJob(job, { status: 'running', detail: 'fetching lyrics' });
     const durationS = (s.lengthMs ?? s.estLengthMs)
       ? Math.round((s.lengthMs ?? s.estLengthMs)! / 1000)
       : Math.round((await probeDurationSec(audioPath)) ?? 200);
@@ -229,6 +233,8 @@ app.post('/api/library/:id/auto-chart', requirePin, async (req, res) => {
       url: s.youtubeId ? `https://www.youtube.com/watch?v=${s.youtubeId}` : '',
       tmpDir: importer.stagingDir(UQ_DATA_DIR),
     });
+    if (jobCancelled(job)) { patchJob(job, { status: 'cancelled' }); return res.status(409).json({ error: 'cancelled' }); }
+    patchJob(job, { detail: 'analysing tempo + pitch' });
     const chart = await importer.buildStructuredChart({
       lines: auto.lines,
       source: auto.source === 'none' ? 'blank' : auto.source,
@@ -237,6 +243,8 @@ app.post('/api/library/:id/auto-chart', requirePin, async (req, res) => {
       audioPath,
       duet: !!s.duet,
     });
+    if (jobCancelled(job)) { patchJob(job, { status: 'cancelled' }); return res.status(409).json({ error: 'cancelled' }); }
+    patchJob(job, { detail: 'writing draft' });
     // Dedupe project names — repeated runs suffix " (auto) 2", " 3", …
     const baseName = `${s.artist} - ${s.title} (auto)`;
     let name = baseName, id = '', filePath: string | null = null;
@@ -246,7 +254,7 @@ app.post('/api/library/:id/auto-chart', requirePin, async (req, res) => {
       if (cand && !fs.existsSync(cand)) { id = candId; filePath = cand; break; }
       name = `${baseName} ${i + 2}`;
     }
-    if (!filePath || !id) return res.status(409).json({ error: 'could not allocate a project name' });
+    if (!filePath || !id) { patchJob(job, { status: 'failed', error: 'could not allocate a project name' }); return res.status(409).json({ error: 'could not allocate a project name' }); }
     const proj: StudioProject = {
       v: 1, name, folder: 'Auto drafts', songId: s.id,
       bpm: chart.bpm, gapMs: chart.gapMs,
@@ -261,6 +269,7 @@ app.post('/api/library/:id/auto-chart', requirePin, async (req, res) => {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(filePath, JSON.stringify(proj, null, 1));
     const notes = chart.phrases.flatMap(p => p.notes);
+    patchJob(job, { status: 'done', pct: 100, detail: undefined });
     res.json({
       ok: true, id, name,
       source: chart.source, synced: chart.synced, pitchAnalyzed: chart.pitchAnalyzed,
@@ -268,6 +277,7 @@ app.post('/api/library/:id/auto-chart', requirePin, async (req, res) => {
       lowConf: notes.filter(n => (n.confidence ?? 1) < 0.65).length,
     });
   } catch (e) {
+    patchJob(job, { status: 'failed', error: (e as Error).message });
     res.status(500).json({ error: (e as Error).message });
   }
 });

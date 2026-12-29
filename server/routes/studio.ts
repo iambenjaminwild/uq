@@ -5,6 +5,7 @@ import * as importer from '../importer.js';
 import { resolveMedia } from '../media.js';
 import { state } from '../state.js';
 import { listRenderJobs, newRenderJob, renderJobBusy, runInstrumentalRender, runVideoRender, type RenderJob } from '../studioRender.js';
+import { cancelStudioJob, jobCancelled, listStudioJobs, newStudioJob, patchJob, setStudioJobEmit } from '../studioJobs.js';
 import { requestStems, stemJobStatus, stemSet, stemsAvailable } from '../stems.js';
 import { backupOriginal, updateUltTags } from '../ult.js';
 import { defaultTimeline, migrateTimeline, seedMediaClips } from '../../web/src/studioTimeline.js';
@@ -114,6 +115,7 @@ function peaksFor(file: string, layer: string, dataDir: string): Promise<PeaksPa
 
 export function registerStudioRoutes(d: RouteDeps): void {
 const { STUDIO_PROJECTS_DIR, UQ_DATA_DIR, app, broadcastParty, chartFp, config, fileSafe, host, io, library, listStudioProjects, lyricsCache, matchPhrasesToSynced, normLyricWords, probeDurationSec, readStudioProject, requirePin, saveTrashMeta, server, songUltPath, studioIdFor, studioProjectPath, studioSlug, trashMove } = d;
+setStudioJobEmit(j => io.emit('studio:job', j));
 
 app.get('/api/studio/projects', (_req, res) => {
   res.json({ projects: listStudioProjects() });
@@ -167,13 +169,35 @@ app.get('/api/studio/section-loudness', async (req, res) => {
   if (!audioPath || !fs.existsSync(audioPath)) return res.status(400).json({ error: 'song has no audio file' });
   const sections: { id: string; label: string; startS: number; endS: number; lufs: number | null; peakDb: number | null }[] = [];
   const markers = [...(proj.timeline?.markers ?? [])].sort((a, b) => a.startBeat - b.startBeat);
+  const job = newStudioJob('section-loudness', `Section loudness — ${proj.name}`, { projectId });
+  patchJob(job, { status: 'running', pct: 0 });
+  let i = 0;
   for (const m of markers) {
+    if (jobCancelled(job)) {
+      patchJob(job, { status: 'cancelled' });
+      return res.status(409).json({ error: 'cancelled', sections });
+    }
     const startS = beatToSec(m.startBeat, proj.bpm, proj.gapMs);
     const endS = Math.max(startS + 0.5, beatToSec(m.endBeat, proj.bpm, proj.gapMs));
+    patchJob(job, { detail: m.label });
     const l = await measureLoudness(audioPath, { ss: startS, t: endS - startS });
     sections.push({ id: m.id, label: m.label, startS, endS, lufs: l?.lufs ?? null, peakDb: l?.peakDb ?? null });
+    patchJob(job, { pct: Math.round(++i / markers.length * 100) });
   }
+  patchJob(job, { status: 'done', pct: 100 });
   res.json({ sections });
+});
+
+// ---- Unified jobs tray (PR6) — one list over render/stem/auto-chart/
+// section-loudness jobs, plus a single cancel route.
+app.get('/api/studio/jobs', (_req, res) => {
+  res.json({ jobs: listStudioJobs() });
+});
+app.post('/api/studio/jobs/cancel', requirePin, (req, res) => {
+  const id = String(req.body?.id ?? '');
+  if (!id) return res.status(400).json({ error: 'id required' });
+  if (!cancelStudioJob(id)) return res.status(409).json({ error: 'job not found or already finished' });
+  res.json({ ok: true });
 });
 app.post('/api/studio/projects', async (req, res) => {
   const { name, folder, songId } = req.body ?? {};
