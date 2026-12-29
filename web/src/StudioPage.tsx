@@ -14,7 +14,7 @@ import {
   secToBeat, snapBeat, splitNoteAt, repeatLastBar, BAR_UNITS, type FlatNote, type NoteRef,
   laneHeights, laneTops, pitchFitRange, rollRows,
   RULER_H, COLLAPSE_H, LYRIC_LANE_H, STEM_LANE_H, FILM_H, MARKER_H,
-  type SnapUnits, type StudioDraft,
+  type SnapUnits, type StudioDraft, phrasesFromLyrics,
 } from './studioLogic';
 import { autoFixPhrases, autoFixSummary, countExplicit, censorPhrases } from './chartUtils';
 import { loadStudioCfg, saveStudioCfg, STUDIO_PALS, type StudioCfg, type StudioEditorView } from './studioCfg';
@@ -25,12 +25,14 @@ import { useStudioShared, type Snapshot } from './studioShared';
 import { defaultTimeline, layerFromTracks, trackLaneHeights, trackOf, updateTrack, busFor, stripFor, updateBus, updateStrip, mixForLayer, audibleTrackType, updateClip, splitClip, deleteClip, addClip, clipVideoGapSec, clipMediaSec, videoClip, type StudioClip, type StudioTrack, type StudioTrackType } from './studioTimeline';
 import { MiniMixer, StudioMixPage, type SectionLufs } from './StudioMix';
 import { StudioVideoTimeline } from './StudioVideoTimeline';
-import { StudioLoadShell, StudioStepChips } from './StudioShell';
+import { StudioLoadShell, StudioStepChips, StudioErrorCard, StudioEmptyChart } from './StudioShell';
 import {
   initLoadState, markStep, waitingOn, takeStudioPrefetch, STUDIO_STEP_ORDER,
-  type StudioLoadSt, type StudioStepKey, type StudioStepSt,
+  classifyLoadError, type StudioLoadErr, type StudioLoadSt, type StudioStepKey, type StudioStepSt,
 } from './studioLoad';
 import './studio.css';
+
+const TERMINAL_STEPS: ReadonlySet<StudioStepSt> = new Set(['done', 'skip', 'err']);
 
 const RAIL_W = 168;
 const MARKER_COLORS = ['#4d8dff', '#32d78c', '#ffb020', '#ff5d6d', '#b06bff', '#22c3d6'];
@@ -175,6 +177,18 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [liveMsg, setLiveMsg] = useState('');
   const [loadTitle, setLoadTitle] = useState<string | undefined>();
   const [loadCover, setLoadCover] = useState<string | undefined>();
+  // PR2 — split error slots: loadErr is fatal (error card replaces the page),
+  // err stays the transient ops banner, saveErr is save-failures only.
+  const [loadErr, setLoadErr] = useState<StudioLoadErr | null>(null);
+  const [saveErr, setSaveErr] = useState<string | null>(null);
+  const [readOnly, setReadOnly] = useState<'newer-version' | 'other-tab' | null>(null);
+  const [emptyChart, setEmptyChart] = useState(false);
+  const [lyricsPasteOpen, setLyricsPasteOpen] = useState(false);
+  const [noPitchOff, setNoPitchOff] = useState(false);
+  const [noAudioOff, setNoAudioOff] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
+  const tabIdRef = useRef(typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36));
+  const tabBcRef = useRef<BroadcastChannel | null>(null);
   const readyAnnouncedRef = useRef(false);
   const mark = useCallback((key: StudioStepKey, st: StudioStepSt) => {
     queueMicrotask(() => setLoadSt(s => markStep(s, key, st)));
@@ -322,7 +336,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   // project/chart request and the linked-song request run in parallel.
   useEffect(() => {
     let alive = true;
-    setErr(''); setSlowLoad(false); setLiveMsg('');
+    setErr(''); setLoadErr(null); setSaveErr(null); setSlowLoad(false); setLiveMsg('');
+    setReadOnly(null); setEmptyChart(false); setNoPitchOff(false); setNoAudioOff(false);
     setLoadSt(initLoadState());
     readyAnnouncedRef.current = false;
     mark('chart', 'run');
@@ -342,27 +357,33 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       // Project mode: the .uqs file is the source of truth; the linked song
       // (if any) only supplies audio + title.
       api.studioProject(projectId)
-        .then(async ({ id, project: p }) => {
+        .then(async ({ id, project: p, readOnly: ro }) => {
           if (!alive) return;
           setProject({ id, name: p.name, folder: p.folder, songId: p.songId });
+          setReadOnly(ro ?? null);
           setEffSongId(p.songId ?? undefined);
           setSong(null);
+          // Newer-version records may carry fields we don't know and lack
+          // ones we expect — read everything defensively.
+          const m = p.meta ?? {};
+          const phrases = Array.isArray(p.phrases) ? p.phrases : [];
           setChart({
             meta: {
-              artist: p.meta['ARTIST'] ?? '', title: p.meta['TITLE'] ?? '',
-              album: p.meta['ALBUM'] ?? '', year: p.meta['YEAR'] ?? '',
-              genre: p.meta['GENRE'] ?? '', language: p.meta['LANGUAGE'] ?? '',
-              edition: p.meta['EDITION'] ?? '', tags: p.meta['TAGS'] ?? '',
-              creator: p.meta['CREATOR'] ?? '', comment: p.meta['COMMENT'] ?? '',
+              artist: m['ARTIST'] ?? '', title: m['TITLE'] ?? '',
+              album: m['ALBUM'] ?? '', year: m['YEAR'] ?? '',
+              genre: m['GENRE'] ?? '', language: m['LANGUAGE'] ?? '',
+              edition: m['EDITION'] ?? '', tags: m['TAGS'] ?? '',
+              creator: m['CREATOR'] ?? '', comment: m['COMMENT'] ?? '',
             },
-            bpm: p.bpm, gapMs: p.gapMs, videoGapS: 0,
-            duet: p.duet, duetP1: p.duetP1, duetP2: p.duetP2,
-            phrases: p.phrases, rawTxt: '',
+            bpm: p.bpm ?? 120, gapMs: p.gapMs ?? 0, videoGapS: 0,
+            duet: p.duet ?? false, duetP1: p.duetP1 ?? 'P1', duetP2: p.duetP2 ?? 'P2',
+            phrases, rawTxt: '',
           });
-          setPhrases(p.phrases);
+          setPhrases(phrases);
           setMarkers(p.markers ?? []); markersLoadedRef.current = true;
           setTimeline(p.timeline ?? defaultTimeline());
           setVersions(p.versions ?? []);
+          setEmptyChart(!phrases.length);
           setBpm(p.bpm || 120);
           setGapMs(p.gapMs ?? 0);
           setSel(new Set()); setPast([]); setFuture([]); setDirty(false);
@@ -385,11 +406,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             try { songStep(await songP); } catch { if (alive) songStep(null); }
           } else { mark('audio', 'skip'); mark('video', 'skip'); }
         })
-        .catch(e => { if (alive) { setErr((e as Error).message || 'Failed to load project'); mark('chart', 'err'); } });
+        .catch(e => { if (alive) { setLoadErr(classifyLoadError(e)); mark('chart', 'err'); } });
       return () => { alive = false; window.clearTimeout(slow); };
     }
     if (!songId) {
-      setErr('No song or project selected');
+      setLoadErr({ kind: 'generic', title: 'Nothing to open', detail: 'No song or project was selected — pick one from the Studio dashboard.' });
       mark('chart', 'err');
       return () => { alive = false; window.clearTimeout(slow); };
     }
@@ -423,9 +444,26 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           else { void idbDel(key); try { localStorage.removeItem(key); } catch { /* ignore */ } }
         })();
       })
-      .catch(e => { if (alive) { setErr((e as Error).message || 'Failed to load song'); mark('chart', 'err'); } });
+      .catch(e => {
+        if (!alive) return;
+        const er = e as { status?: number };
+        if (er.status === 404) {
+          // No .txt yet — not an error: land on a blank chart with the
+          // empty-state card (auto-chart / import / paste / start blank).
+          setChart({
+            meta: { artist: '', title: '', album: '', year: '', genre: '', language: '', edition: '', tags: '', creator: '', comment: '' },
+            bpm: 120, gapMs: 0, videoGapS: 0, duet: false, duetP1: '', duetP2: '', phrases: [], rawTxt: '',
+          });
+          setPhrases([]);
+          setSel(new Set()); setPast([]); setFuture([]); setDirty(false);
+          setEmptyChart(true);
+          mark('chart', 'done'); mark('draft', 'skip');
+          return;
+        }
+        setLoadErr(classifyLoadError(e)); mark('chart', 'err');
+      });
     return () => { alive = false; window.clearTimeout(slow); };
-  }, [songId, projectId, mark]);
+  }, [songId, projectId, mark, reloadTick, setPast, setSel, setFuture, setTimeline]);
 
   // Ready announcement — live region + focus to the roll when the pipeline lands
   useEffect(() => {
@@ -436,6 +474,33 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     setLiveMsg(`Studio ready — ${name}`);
     requestAnimationFrame(() => canvasRef.current?.focus());
   }, [loadSt.phase, song, project]);
+
+  // Offline error card — auto-retry the moment the host is reachable again.
+  useEffect(() => {
+    if (loadErr?.kind !== 'offline') return;
+    const on = () => { setLoadErr(null); setLiveMsg('Connection restored — loading again'); setReloadTick(t => t + 1); };
+    window.addEventListener('online', on);
+    return () => window.removeEventListener('online', on);
+  }, [loadErr?.kind]);
+
+  // Same project open in another tab — newcomer gets a read-only banner and
+  // may Take over; the incumbent goes read-only when it loses the claim.
+  useEffect(() => {
+    if (!projectId && !songId) return;
+    if (typeof BroadcastChannel === 'undefined') return;
+    const key = projectId ? `p:${projectId}` : `s:${songId}`;
+    const bc = new BroadcastChannel('uq-studio-open');
+    tabBcRef.current = bc;
+    bc.onmessage = ev => {
+      const m = ev.data as { t?: string; key?: string; tab?: string };
+      if (m.key !== key || m.tab === tabIdRef.current) return;
+      if (m.t === 'claim') bc.postMessage({ t: 'ack', key, tab: tabIdRef.current });
+      else if (m.t === 'ack') setReadOnly(ro => ro ?? 'other-tab');
+      else if (m.t === 'steal') { setReadOnly('other-tab'); setNotice('Opened in another tab — this copy is now read-only', true); }
+    };
+    bc.postMessage({ t: 'claim', key, tab: tabIdRef.current });
+    return () => { bc.close(); tabBcRef.current = null; };
+  }, [projectId, songId, setNotice]);
 
   useEffect(() => {
     const src = dropMedia?.url ?? (song?.hasAudio && effSongId ? mediaUrl(effSongId, 'audio') : undefined);
@@ -477,7 +542,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   useEffect(() => {
     if (!dirty || !chart || cfg.autosave === false) return;
     const t = window.setTimeout(() => {
-      if (project) {
+      if (project && !readOnly) {
         api.saveStudioProject(project.id, {
           bpm, gapMs, duet: chart.duet, duetP1: chart.duetP1, duetP2: chart.duetP2,
           meta: {
@@ -487,14 +552,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
             COMMENT: chart.meta.comment,
           },
           phrases,
-        }).then(() => { setErr(''); setSavedAt(Date.now()); setEditAt(null); })
-          .catch(e => setErr((e as Error).message));
+        }).then(() => { setSaveErr(null); setSavedAt(Date.now()); setEditAt(null); })
+          .catch(e => setSaveErr((e as Error).message));
       }
       // Crash-recovery snapshot in IndexedDB — carries undo history so a
       // reload restores the chart AND the edit trail (localStorage couldn't
       // hold the stacks). Fall back to localStorage if IDB is unavailable.
       const key = project ? draftKeyProject(project.id) : songId ? draftKey(songId) : null;
-      if (key) {
+      if (key && !readOnly) {
         const d: StudioDraft = {
           at: Date.now(), bpm, gapMs,
           duet: chart.duet, duetP1: chart.duetP1, duetP2: chart.duetP2,
@@ -508,7 +573,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       }
     }, 1200);
     return () => window.clearTimeout(t);
-  }, [phrases, bpm, gapMs, dirty, chart, songId, project, past, future, cfg.autosave]);
+  }, [phrases, bpm, gapMs, dirty, chart, songId, project, past, future, cfg.autosave, readOnly]);
 
   // Section markers + the shared timeline persist to the project record
   // (not part of the chart undo tree — they're timeline metadata). The
@@ -1281,6 +1346,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   // ---- publish / import / export ---------------------------------------
   const publishToSong = async (targetId: string, overrideReason?: string, opts?: { versionName?: string; backupPhrases?: ChartPhrase[]; renders?: ('video' | 'instrumental')[] }) => {
     if (!chart) return;
+    if (readOnly) { setErr(readOnly === 'newer-version' ? 'Read-only — this project was made by a newer Studio. Update UQ to edit it.' : 'Read-only — this project is open in another tab. Use Take over to edit here.'); return; }
     if (!phrases.some(p => p.notes.length)) {
       setErr('Nothing to publish — the draft has no notes yet. Publishing an empty chart would wipe the target song\'s lyrics.');
       return;
@@ -3200,9 +3266,32 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       .map(i => ({ i, notes: phrases[i].notes.length }));
   }, [selRefs, phrases]);
 
+  // Empty-state signals for the banners: no pitch data at all, no audio.
+  const noPitch = useMemo(() => flat.length > 0 && flat.every(n => !(n.pitch > 0)), [flat]);
+  // Only once the audio step settles — a pending linked-song fetch must not
+  // flash the "no audio" banner before it resolves.
+  const noAudio = !!(chart && !audioSrc && !videoSrc && TERMINAL_STEPS.has(loadSt.steps.audio));
+
+  const doAutoChart = () => {
+    if (!effSongId) return;
+    setSmartBusy('Auto-charting — lyrics, tempo and pitch…');
+    api.songAutoChart(effSongId)
+      .then(r => { setSmartBusy(''); location.hash = `#studio/proj/${encodeURIComponent(r.id)}`; })
+      .catch(e => { setSmartBusy(''); setErr((e as Error).message); });
+  };
+
+  // Fatal load error — the typed card replaces the page; Retry re-runs the
+  // pipeline (offline kinds also auto-retry on the window 'online' event).
+  if (!chart && loadErr) {
+    return <StudioErrorCard err={loadErr}
+      onRetry={() => { setLoadErr(null); setReloadTick(t => t + 1); }}
+      onBack={() => { location.hash = '#studio'; }}
+      reconnecting={loadErr.kind === 'offline' && navigator.onLine === false} />;
+  }
+
   // Skeleton chrome while the pipeline runs — same frame as the editor so the
   // swap is seamless; `slowLoad` (8s) names the steps still in flight.
-  if (!chart && !err) {
+  if (!chart) {
     return <StudioLoadShell title={loadTitle} coverUrl={loadCover} steps={loadSt.steps}
       slowSteps={slowLoad ? waitingOn(loadSt) : null} />;
   }
@@ -3562,6 +3651,42 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       )}
 
       {err && <div className="studio-banner error"><i className="bi bi-exclamation-triangle" /> {err}</div>}
+      {saveErr && <div className="studio-banner error"><i className="bi bi-cloud-slash" /> Save failed — {saveErr}</div>}
+      {readOnly === 'newer-version' && (
+        <div className="studio-banner warn"><i className="bi bi-arrow-up-circle" />
+          Made by a newer Studio — opened read-only. Update UQ to edit this project.
+        </div>
+      )}
+      {readOnly === 'other-tab' && (
+        <div className="studio-banner warn"><i className="bi bi-window-stack" />
+          This project is open in another tab — read-only here.
+          <button type="button" className="btn small" style={{ marginLeft: 8 }}
+            onClick={() => { tabBcRef.current?.postMessage({ t: 'steal', key: projectId ? `p:${projectId}` : `s:${songId}`, tab: tabIdRef.current }); setReadOnly(null); }}>
+            Take over
+          </button>
+        </div>
+      )}
+      {noPitch && !noPitchOff && (
+        <div className="studio-banner info"><i className="bi bi-graph-up" />
+          No pitch data — notes play at a fixed tone. Use Fit pitch on a selection or auto-chart to map the melody.
+          <button type="button" className="icon-btn" style={{ marginLeft: 'auto' }} onClick={() => setNoPitchOff(true)} aria-label="Dismiss"><i className="bi bi-x" /></button>
+        </div>
+      )}
+      {noAudio && !noAudioOff && (
+        <div className="studio-banner info"><i className="bi bi-volume-mute" />
+          No audio linked —
+          {effSongId ? (
+            <>
+              <button type="button" className="btn small" onClick={() => audioUploadRef.current?.click()}><i className="bi bi-upload" /> Upload audio</button>
+              {song?.hasVideo && <button type="button" className="btn small" onClick={doAudioFromVideo}><i className="bi bi-film" /> From video</button>}
+              <button type="button" className="btn small" onClick={doAudioFromYouTube}><i className="bi bi-youtube" /> YouTube</button>
+            </>
+          ) : (
+            <button type="button" className="btn small" onClick={() => mediaInputRef.current?.click()}><i className="bi bi-upload" /> Load a file</button>
+          )}
+          <button type="button" className="icon-btn" style={{ marginLeft: 'auto' }} onClick={() => setNoAudioOff(true)} aria-label="Dismiss"><i className="bi bi-x" /></button>
+        </div>
+      )}
       {smartBusy && (
         <div className="studio-banner info studio-busy" role="status" aria-live="polite">
           <span className="spinner" /> {smartBusy}
@@ -3799,6 +3924,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           </>
         )}
         <div className={`studio-center${activePage === 'video' ? ' video-main' : ''}`}>
+          {emptyChart && (
+            <StudioEmptyChart
+              hasAudio={!!song?.hasAudio}
+              busy={smartBusy}
+              onAutoChart={song?.hasAudio ? doAutoChart : undefined}
+              onImport={() => importInputRef.current?.click()}
+              onPaste={() => setLyricsPasteOpen(true)}
+              onBlank={() => { commit(insertNote(phrases, { id: newNoteId(), start: 0, duration: 8, pitch: 60, type: ':' as const, text: 'la' }).phrases, { label: 'Start blank' }); setEmptyChart(false); }} />
+          )}
           {(cfg.preview !== 'off' || videoSrc) && !publishPage && (
             <div className={`studio-viewer${cfg.preview === 'off' ? ' hidden' : ''}${cfg.previewFloat && cfg.preview !== 'off' ? ' floating' : ''}`}
               style={cfg.previewFloat && cfg.preview !== 'off'
@@ -4476,6 +4610,29 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           }}
           onClose={() => setHumOpen(false)}
         />
+      )}
+
+      {lyricsPasteOpen && (
+        <div className="modal-backdrop" onClick={() => setLyricsPasteOpen(false)}>
+          <div className="modal paste-lyr" onClick={e => e.stopPropagation()}>
+            <div className="studio-bin-head">
+              <strong>Paste lyrics</strong>
+              <button type="button" className="icon-btn" onClick={() => setLyricsPasteOpen(false)} aria-label="Close"><i className="bi bi-x" /></button>
+            </div>
+            <p className="muted small paste-lyr-sub">
+              Each non-empty line becomes a phrase; every word gets a note on a fixed pitch —
+              retime and repitch afterwards.
+            </p>
+            <LyricsPasteCreate onApply={text => {
+              const out = phrasesFromLyrics(text);
+              if (!out.length) return;
+              commit(out, { label: 'Paste lyrics' });
+              setEmptyChart(false);
+              setLyricsPasteOpen(false);
+              setNotice(`Created ${out.length} phrases from pasted lyrics`, true);
+            }} onClose={() => setLyricsPasteOpen(false)} />
+          </div>
+        </div>
       )}
 
       {pasteOpen && (
@@ -6453,5 +6610,32 @@ function PublishPage({ phrases, flat, bpm, gapMs, chart, project, publishing, di
         </div>
       </div>
     </div>
+  );
+}
+
+
+/** Empty-chart paste path: raw lyrics → starter phrases (one phrase per line,
+ *  one note per word). Live count preview under the textarea. */
+function LyricsPasteCreate({ onApply, onClose }: { onApply: (text: string) => void; onClose: () => void }) {
+  const [text, setText] = useState('');
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  const words = lines.reduce((a, l) => a + l.split(/\s+/).filter(Boolean).length, 0);
+  return (
+    <>
+      <textarea
+        className="paste-lyr-input"
+        rows={8}
+        autoFocus
+        placeholder={"Paste the song's lyrics here — one line per phrase…"}
+        value={text}
+        onChange={e => setText(e.target.value)} />
+      <p className="muted small">{lines.length ? `${lines.length} phrases · ${words} notes` : 'Nothing pasted yet'}</p>
+      <div className="modal-actions">
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn primary" disabled={!lines.length} onClick={() => onApply(text)}>
+          Create {lines.length} phrase{lines.length === 1 ? '' : 's'}
+        </button>
+      </div>
+    </>
   );
 }

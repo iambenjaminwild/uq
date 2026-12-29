@@ -6,7 +6,7 @@ import {
   clonePhrases, previewNotes,
   normalizeBpmPlan, notesAtBeat, nudgeMs, paintPitches, quantizeToKey, redistributeLineText,
   diffChartDetail, diffChartPhrases, repeatLastBar, rescaleBeats, resizeNote, secToBeat, snapBeat, splitNoteAt,
-  laneHeights, laneTops, pitchFitRange, rollRows,
+  laneHeights, laneTops, pitchFitRange, rollRows, phrasesFromLyrics,
 } from './studioLogic';
 
 const phrases = (notes: [number, number, number, string][]): ChartPhrase[] => [{
@@ -462,5 +462,24 @@ describe('pitchFitRange / rollRows', () => {
   it('fold mode keeps only rows that contain notes', () => {
     expect(rollRows([4, 4, 9, 14], 0, 20, true)).toEqual([14, 9, 4]);
     expect(rollRows([4, 9], 0, 5, false)).toEqual([5, 4, 3, 2, 1, 0]);
+  });
+});
+
+describe('phrasesFromLyrics', () => {
+  it('builds one phrase per non-empty line, one note per word', () => {
+    const out = phrasesFromLyrics('hello bright world\n\nsing it loud');
+    expect(out.length).toBe(2);
+    expect(out[0].notes.map(n => n.text)).toEqual(['hello', 'bright', 'world']);
+    expect(out[1].notes.map(n => n.text)).toEqual(['sing', 'it', 'loud']);
+  });
+
+  it('packs notes by beatsPerNote and spaces phrases a bar apart', () => {
+    const out = phrasesFromLyrics('a b\nc');
+    expect(out[0].notes[1].start - out[0].notes[0].start).toBe(4);
+    expect(out[1].notes[0].start).toBe(out[0].notes[1].start + out[0].notes[1].duration + 16);
+  });
+
+  it('empty input → empty output', () => {
+    expect(phrasesFromLyrics('  \n \n').length).toBe(0);
   });
 });
