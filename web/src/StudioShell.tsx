@@ -1,4 +1,5 @@
 import { STUDIO_STEP_LABEL, STUDIO_STEP_ORDER, type StudioStepSt } from './studioLoad';
+import type { DraftDiff } from './studioLogic';
 import { loadStudioCfg } from './studioCfg';
 
 /** Footer chips — one per pipeline step, shared by the skeleton shell and the
@@ -174,6 +175,46 @@ export function StudioEmptyChart({ hasAudio, busy, onAutoChart, onImport, onPast
         {onImport && <button type="button" className="btn" onClick={onImport} disabled={!!busy}><i className="bi bi-file-earmark-arrow-up" /> Import TXT</button>}
         {onPaste && <button type="button" className="btn" onClick={onPaste} disabled={!!busy}><i className="bi bi-clipboard-plus" /> Paste lyrics</button>}
         {onBlank && <button type="button" className="btn secondary" onClick={onBlank} disabled={!!busy}><i className="bi bi-plus-square" /> Start blank</button>}
+      </div>
+    </div>
+  );
+}
+
+/** Draft-vs-saved compare — opened from the draft banner's Compare button;
+ *  lists the counts plus a sample of what the draft would change. */
+export function StudioDraftCompare({ diff, onClose }: { diff: DraftDiff; onClose: () => void }) {
+  const rows: [string, number, string][] = [
+    ['Added by the draft', diff.added, '#5dbb63'],
+    ['Removed by the draft', diff.removed, '#e05555'],
+    ['Changed by the draft', diff.changed, '#d9a441'],
+  ];
+  return (
+    <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label="Compare draft with saved chart">
+      <div className="modal studio-diff" onClick={e => e.stopPropagation()}>
+        <h3><i className="bi bi-file-earmark-diff" /> Draft vs saved</h3>
+        <div className="studio-diff-counts">
+          {rows.map(([label, n, color]) => (
+            <div key={label} className="studio-diff-count">
+              <b style={{ color }}>{n}</b><span>{label}</span>
+            </div>
+          ))}
+        </div>
+        {diff.samples.length > 0 && (
+          <table className="studio-diff-table">
+            <thead><tr><th>Saved</th><th></th><th>Draft</th></tr></thead>
+            <tbody>
+              {diff.samples.map((r, i) => (
+                <tr key={i}><td>{r.from}</td><td><i className="bi bi-arrow-right" /></td><td>{r.to}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {diff.samples.length === 0 && diff.added + diff.removed + diff.changed === 0 && (
+          <p className="muted small">The draft and the saved chart are identical.</p>
+        )}
+        <div className="studio-modal-actions">
+          <button type="button" className="btn" onClick={onClose}>Close</button>
+        </div>
       </div>
     </div>
   );

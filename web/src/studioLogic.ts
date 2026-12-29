@@ -406,6 +406,63 @@ export interface StudioDraft {
 export const draftKey = (songId: string): string => `uq-studio-draft:${songId}`;
 export const draftKeyProject = (projectId: string): string => `uq-studio-draft:proj:${projectId}`;
 
+/** Deterministic fingerprint of a chart's notes — replaces JSON.stringify
+ *  compares: same song data always hashes the same regardless of key order
+ *  or stray optional fields, and the compare is O(n) without building two
+ *  serialisations of a 3,000-note chart. */
+export function phrasesFp(phrases: ChartPhrase[]): string {
+  let h = 5381, h2 = 0x811c9dc5;
+  const mix = (v: number | string | undefined) => {
+    const t = String(v ?? '');
+    for (let i = 0; i < t.length; i++) {
+      h = ((h << 5) + h + t.charCodeAt(i)) | 0;
+      h2 = Math.imul(h2 ^ t.charCodeAt(i), 0x01000193);
+    }
+    h = (h + 7) | 0; h2 ^= 0x9e3779b9;
+  };
+  for (const p of phrases) {
+    for (const n of p.notes) {
+      mix(n.start); mix(n.duration); mix(n.pitch); mix(n.type); mix(n.text);
+    }
+    mix('|'); // phrase boundary
+  }
+  return `${(h >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
+}
+
+/** Note-level diff between the saved chart and a recovered draft — the
+ *  banner reports "N notes differ" and the Compare view lists what moved.
+ *  Notes match by stable id when present, else by position (start+text). */
+export interface DraftDiff {
+  added: number;
+  removed: number;
+  changed: number;
+  /** first few changed notes for the compare view — what the draft makes of them */
+  samples: { from: string; to: string }[];
+}
+
+export function draftDiff(saved: ChartPhrase[], draft: ChartPhrase[]): DraftDiff {
+  const sig = (n: ChartNote, i: number) => n.id ?? `pos:${n.text}:${i}`;
+  const body = (n: ChartNote) => `${n.start}|${n.duration}|${n.pitch}|${n.type}|${n.text ?? ''}`;
+  const savedMap = new Map<string, ChartNote>();
+  saved.forEach((p, pi) => p.notes.forEach((n, ni) => savedMap.set(sig(n, pi * 100000 + ni), n)));
+  const draftMap = new Map<string, ChartNote>();
+  draft.forEach((p, pi) => p.notes.forEach((n, ni) => draftMap.set(sig(n, pi * 100000 + ni), n)));
+  let added = 0, removed = 0, changed = 0;
+  const samples: DraftDiff['samples'] = [];
+  for (const [k, n] of draftMap) {
+    const o = savedMap.get(k);
+    if (!o) { added++; continue; }
+    if (body(o) === body(n)) continue;
+    changed++;
+    if (samples.length < 8) {
+      const label = (x: ChartNote) => `"${x.text ?? '—'}" @${Math.round(x.start)}`;
+      samples.push({ from: label(o), to: label(n) });
+    }
+  }
+  for (const k of savedMap.keys()) if (!draftMap.has(k)) removed++;
+  return { added, removed, changed, samples };
+}
+
 /** Re-map an edited line's text onto its notes.
  *  Equal counts → 1:1. Fewer words than notes → words land on the first note
  *  of evenly-sized groups and the rest become `~` melisma continuations
