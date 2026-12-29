@@ -8,6 +8,7 @@ import { ensurePreviewMix, setPreviewGainDb } from './previewMix';
 import { loadVocalRange, saveVocalRange, clearVocalRange, songInRange, type VocalRange } from './vocalRange';
 import { midiToNoteName, startMicCapture } from './stagePitch';
 import { ImportWizard } from './ImportWizard';
+import { CollectionsView } from './CollectionsView';
 import { SongEditorModal } from './SongEditorModal';
 // Studio is a heavy surface (~300 KB source incl. the clip timeline and
 // mixer) — keep it out of the entry chunk so the library page stays fast.
@@ -25,7 +26,7 @@ import './styles.css';
 import './jukebox-cabinet.css';
 import './jukebox-photo.css';
 
-type Tab = 'songs' | 'artists' | 'albums' | 'history' | 'playlists' | 'store' | 'players' | 'boards';
+type Tab = 'songs' | 'artists' | 'albums' | 'history' | 'playlists' | 'collections' | 'store' | 'players' | 'boards';
 type SortMode = 'title' | 'artist' | 'year' | 'bpm' | 'votes' | 'newest' | 'range';
 type ViewMode = 'grid' | 'list' | 'stack';
 
@@ -938,7 +939,7 @@ export default function App() {
   useEffect(() => {
     const el = mainRef.current;
     if (!el) return;
-    const order: Tab[] = ['songs', 'artists', 'albums', 'history', 'playlists', 'store'];
+    const order: Tab[] = ['songs', 'artists', 'albums', 'history', 'playlists', 'collections', 'store'];
     let sx = 0, sy = 0;
     const start = (e: TouchEvent) => {
       if ((e.target as HTMLElement).closest('.queue-sheet, .modal, .modal-backdrop, .chip-row, .filter-row, .lb-table, .np-stage, .stack-carousel')) return;
@@ -1060,6 +1061,12 @@ export default function App() {
             <button className={`tab icon-only ${tab === 'playlists' ? 'active' : ''}`}
               title="Playlists" onClick={() => setTab('playlists')}>
               <i className="bi bi-music-note-list" /><span className="tab-label">Playlists</span>
+            </button>
+          )}
+          {!hiddenTabs.has('collections') && (
+            <button className={`tab icon-only ${tab === 'collections' ? 'active' : ''}`}
+              title="Collections" aria-label="Collections" onClick={() => setTab('collections')}>
+              <i className="bi bi-collection" /><span className="tab-label">Collections</span>
             </button>
           )}
           {!hiddenTabs.has('store') && (
@@ -1329,6 +1336,7 @@ export default function App() {
           <HistoryView entries={historyEntries} songs={songs}
             onOpen={s => { ensureName(); setSelected(s); }} />
         )}
+        {tab === 'collections' && <CollectionsView songs={songs} />}
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected}
           favorites={favorites} activePlayer={activePlayer} onToast={showToast} />}
         {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} shareCard={labs.enabled && labs.sharecard} crown={party?.crown} />}
@@ -3729,7 +3737,7 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
                   <h3 className="settings-card-title"><i className="bi bi-layout-three-columns" /> Main Menu Tabs</h3>
                   <p className="muted small" style={{ margin: '0 0 8px' }}>Choose which tabs appear in the top bar.</p>
                   <div className="actions" style={{ margin: 0 }}>
-                    {([['artists', 'Artists'], ['albums', 'Albums'], ['history', 'History'], ['playlists', 'Playlists'], ['store', 'Store']] as const)
+                    {([['artists', 'Artists'], ['albums', 'Albums'], ['history', 'History'], ['playlists', 'Playlists'], ['collections', 'Collections'], ['store', 'Store']] as const)
                       .map(([key, label]) => (
                         <label key={key} className="chip" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
                           title={`${hiddenTabs.has(key) ? 'Show' : 'Hide'} the ${label} tab`}>

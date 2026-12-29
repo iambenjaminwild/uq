@@ -1956,8 +1956,8 @@ function collectionCtx(): CollectionCtx {
   return { songs: library.songs, plays, lastSungAt, votes, best, now: Date.now() };
 }
 
-function evalCollections() {
-  return evaluateAll(collectionsRepo.data.collections, collectionsRepo.data.overrides, collectionCtx());
+function evalCollections(manage = false) {
+  return evaluateAll(collectionsRepo.data.collections, collectionsRepo.data.overrides, collectionCtx(), manage);
 }
 
 /** Re-evaluate the shelves and push them into the shared StageState so TV and
@@ -1965,7 +1965,7 @@ function evalCollections() {
 function pushCollections() {
   try {
     const cols = evalCollections().map(c => ({
-      id: c.id, name: c.name, kind: c.kind, icon: c.icon,
+      id: c.id, name: c.name, kind: c.kind, icon: c.icon, coverVersion: c.coverVersion,
       songIds: c.songIds,
       covers: c.songIds.filter(id => library.song(id)?.hasCover).slice(0, 4),
       matched: c.matched, pinned: c.pinned, custom: c.custom,
