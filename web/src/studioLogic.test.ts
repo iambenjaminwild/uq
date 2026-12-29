@@ -7,7 +7,7 @@ import {
   normalizeBpmPlan, notesAtBeat, nudgeMs, paintPitches, quantizeToKey, redistributeLineText,
   diffChartDetail, diffChartPhrases, repeatLastBar, rescaleBeats, resizeNote, secToBeat, snapBeat, splitNoteAt,
   laneHeights, laneTops, pitchFitRange, rollRows, phrasesFromLyrics, phrasesFp, draftDiff,
-  retimeNotes, rippleFrom, slipLines, snapNotesToOnsets,
+  retimeNotes, rippleFrom, slipLines, snapNotesToOnsets, pubGhostNotes, gainForLufs,
 } from './studioLogic';
 
 const phrases = (notes: [number, number, number, string][]): ChartPhrase[] => [{
@@ -621,5 +621,33 @@ describe('snapNotesToOnsets', () => {
     const out = snapNotesToOnsets(p, [{ phrase: 0, note: 0 }], [0.45], 120, 500);
     expect(out.snapped).toBe(1);
     expect(out.phrases[0].notes[0].start).toBe(0);
+  });
+});
+
+describe('pubGhostNotes', () => {
+  it('returns only published notes with no exact draft match', () => {
+    const pub = phrases([[0, 4, 60, 'a'], [8, 4, 62, 'b'], [16, 4, 64, 'c']]);
+    const cur = phrases([[0, 4, 60, 'a'], [8, 4, 64, 'b']]);
+    const out = pubGhostNotes(pub, cur);
+    expect(out.map(n => `${n.start}:${n.pitch}`)).toEqual(['8:62', '16:64']);
+  });
+
+  it('is empty when the draft matches the published chart', () => {
+    const pub = phrases([[0, 4, 60, 'a']]);
+    expect(pubGhostNotes(pub, pub)).toEqual([]);
+  });
+});
+
+describe('gainForLufs', () => {
+  it('converts a LUFS delta into the matching fader gain', () => {
+    // −17 LUFS song against a −14 target → +3 dB ≈ ×1.413
+    expect(gainForLufs(-17, -14)).toBeCloseTo(1.413, 2);
+    // −10 LUFS song against −14 → −4 dB ≈ ×0.631
+    expect(gainForLufs(-10, -14)).toBeCloseTo(0.631, 2);
+  });
+
+  it('clamps to the fader range', () => {
+    expect(gainForLufs(-40, -14)).toBe(1.5);
+    expect(gainForLufs(0, -30)).toBeCloseTo(0.0316, 3);
   });
 });

@@ -229,6 +229,21 @@ export function retimeNotes(phrases: ChartPhrase[], refs: Iterable<NoteRef>, k: 
   return next;
 }
 
+/** Published notes with no exact (start/duration/pitch) match in `current` —
+ *  the ghost overlay shows where the published chart diverges from this
+ *  draft, not notes that already line up. */
+export function pubGhostNotes(published: ChartPhrase[], current: ChartPhrase[]): FlatNote[] {
+  const cur = new Set(flatNotes(current).map(n => `${n.start}:${n.duration}:${n.pitch}`));
+  return flatNotes(published).filter(n => !cur.has(`${n.start}:${n.duration}:${n.pitch}`));
+}
+
+/** Master-bus gain that lands a measured loudness on `targetLufs`, clamped
+ *  to the fader's 0.01–1.5 range. Inverse of the mix page's
+ *  `est = lufs + 20·log10(gain)` readout. */
+export function gainForLufs(lufs: number, targetLufs: number): number {
+  return Math.max(0.01, Math.min(1.5, Math.pow(10, (targetLufs - lufs) / 20)));
+}
+
 /** Snap each selected note's start to the nearest vocal onset within
  *  `tolS` seconds — syllables land on real attacks instead of the grid.
  *  `onsets` are seconds; duration is preserved so the note's end slides too. */
