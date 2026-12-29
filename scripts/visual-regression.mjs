@@ -294,6 +294,28 @@ async function main() {
         await check(pg, `studio-${tag}-${theme}`);
         await pg.close();
       }
+
+      // ---- save-failed: PUTs 500, Start blank edits the chart, autosave
+      // fires after the 1.2s debounce → persistent error banner + Retry.
+      const pg = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+      pg.setDefaultTimeout(20_000);
+      await pg.addInitScript(t => {
+        localStorage.setItem('uq-studio-cfg', JSON.stringify({ theme: t }));
+        const orig = window.fetch.bind(window);
+        window.fetch = (input, init) => {
+          const url = typeof input === 'string' ? input : input.url;
+          if ((init?.method ?? 'GET') === 'PUT' && url.includes('/api/studio/projects/'))
+            return Promise.resolve(new Response('{"error":"write blocked"}', { status: 500, headers: { 'content-type': 'application/json' } }));
+          return orig(input, init);
+        };
+      }, theme);
+      await pg.goto(`${BASE}/#studio/proj/${encodeURIComponent(emptyProjId)}`);
+      await pg.waitForSelector('.studio-empty-chart', { timeout: 10000 });
+      await pg.click('.studio-empty-chart .btn.secondary');
+      await pg.waitForSelector('.studio-banner.error', { timeout: 15000 });
+      await freeze(pg);
+      await check(pg, `studio-savefail-${theme}`);
+      await pg.close();
     }
 
     // ---- phone (390px — the surface the rail bug clipped on) ----

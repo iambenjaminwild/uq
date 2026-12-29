@@ -125,3 +125,13 @@ export function classifyLoadError(e: unknown): StudioLoadErr {
     return { kind: 'offline', title: "Can't reach the host", detail: 'UQ may be closed or still starting — retry when it is back.' };
   return { kind: 'generic', title: 'Failed to load', detail: er.message || 'Something went wrong while loading.' };
 }
+
+/** Compose the persistent save-error banner text from the three failure
+ *  channels — server write, draft snapshot, fallback — so the message always
+ *  says whether a local copy survived. */
+export function composeSaveErr(serverErr: string | null, draftKept: boolean, draftErr: string | null): string | null {
+  if (serverErr && draftErr) return `${serverErr} — and no local draft could be kept (${draftErr})`;
+  if (serverErr) return `${serverErr}${draftKept ? ' — draft kept locally' : ''}`;
+  if (draftErr) return `Local draft could not be saved — ${draftErr}`;
+  return null;
+}

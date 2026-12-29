@@ -3,6 +3,7 @@ import {
   initLoadState, markStep, phaseOf, waitingOn,
   prefetchStudio, takeStudioPrefetch, STUDIO_STEP_ORDER, classifyLoadError,
   type StudioLoadSt,
+  composeSaveErr,
 } from './studioLoad';
 
 const stepsOf = (s: StudioLoadSt) => s.steps;
@@ -126,5 +127,23 @@ describe('classifyLoadError', () => {
 
   it('maps anything else → generic', () => {
     expect(classifyLoadError({ status: 500, message: 'boom' }).kind).toBe('generic');
+  });
+});
+
+describe('composeSaveErr', () => {
+  it('reports the server failure with a kept draft note', () => {
+    expect(composeSaveErr('timeout', true, null)).toBe('timeout — draft kept locally');
+  });
+  it('reports the server failure alone when no draft survived', () => {
+    expect(composeSaveErr('timeout', false, null)).toBe('timeout');
+  });
+  it('names both failures when server and draft fallback failed', () => {
+    expect(composeSaveErr('timeout', false, 'quota')).toBe('timeout — and no local draft could be kept (quota)');
+  });
+  it('surfaces an IDB+fallback failure on its own', () => {
+    expect(composeSaveErr(null, false, 'quota')).toBe('Local draft could not be saved — quota');
+  });
+  it('is null when everything saved', () => {
+    expect(composeSaveErr(null, true, null)).toBeNull();
   });
 });
