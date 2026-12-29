@@ -283,7 +283,7 @@ async function main() {
       for (const [tag, url] of [
         ['error', `${BASE}/#studio/proj/no-such-project`],
         ['empty', `${BASE}/#studio/proj/${encodeURIComponent(emptyProjId)}`],
-      ] as const) {
+      ]) {
         const pg = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
         pg.setDefaultTimeout(20_000);
         await pg.addInitScript(t => localStorage.setItem('uq-studio-cfg', JSON.stringify({ theme: t })), theme);
