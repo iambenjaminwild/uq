@@ -11,8 +11,9 @@ import { ImportWizard } from './ImportWizard';
 import { SongEditorModal } from './SongEditorModal';
 // Studio is a heavy surface (~300 KB source incl. the clip timeline and
 // mixer) — keep it out of the entry chunk so the library page stays fast.
-const StudioPage = lazy(() => import('./StudioPage').then(m => ({ default: m.StudioPage })));
 import { StudioDashboard } from './StudioDashboard';
+import { StudioLoadShell } from './StudioShell';
+const StudioPage = lazy(() => import('./StudioPage').then(m => ({ default: m.StudioPage })));
 import { StreamerOverlay } from './StreamerOverlay';
 import { StudioSongPicker } from './StudioSongPicker';
 import { StageTV } from './StageTV';
@@ -1563,7 +1564,7 @@ export default function App() {
         />
       )}
       {(studioView.songId || studioView.projectId) && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<StudioLoadShell />}>
           <StudioPage
             songId={studioView.songId ?? undefined}
             projectId={studioView.projectId ?? undefined}

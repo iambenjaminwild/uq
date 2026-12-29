@@ -25,6 +25,11 @@ import { useStudioShared, type Snapshot } from './studioShared';
 import { defaultTimeline, layerFromTracks, trackLaneHeights, trackOf, updateTrack, busFor, stripFor, updateBus, updateStrip, mixForLayer, audibleTrackType, updateClip, splitClip, deleteClip, addClip, clipVideoGapSec, clipMediaSec, videoClip, type StudioClip, type StudioTrack, type StudioTrackType } from './studioTimeline';
 import { MiniMixer, StudioMixPage, type SectionLufs } from './StudioMix';
 import { StudioVideoTimeline } from './StudioVideoTimeline';
+import { StudioLoadShell, StudioStepChips } from './StudioShell';
+import {
+  initLoadState, markStep, waitingOn, takeStudioPrefetch, STUDIO_STEP_ORDER,
+  type StudioLoadSt, type StudioStepKey, type StudioStepSt,
+} from './studioLoad';
 import './studio.css';
 
 const RAIL_W = 168;
@@ -163,6 +168,17 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [effSongId, setEffSongId] = useState<string | undefined>(songId);
   const [chart, setChart] = useState<EditableSongChart | null>(null);
   const [err, setErr] = useState('');
+  // Explicit load pipeline — `phase` derives from per-step states (see
+  // studioLoad.ts); the skeleton shell + footer chips read this same object.
+  const [loadSt, setLoadSt] = useState<StudioLoadSt>(initLoadState);
+  const [slowLoad, setSlowLoad] = useState(false);
+  const [liveMsg, setLiveMsg] = useState('');
+  const [loadTitle, setLoadTitle] = useState<string | undefined>();
+  const [loadCover, setLoadCover] = useState<string | undefined>();
+  const readyAnnouncedRef = useRef(false);
+  const mark = useCallback((key: StudioStepKey, st: StudioStepSt) => {
+    queueMicrotask(() => setLoadSt(s => markStep(s, key, st)));
+  }, []);
   const [phrases, setPhrases] = useState<ChartPhrase[]>([]);
   const [bpm, setBpm] = useState(120);
   const [gapMs, setGapMs] = useState(0);
@@ -301,9 +317,27 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [frame, setFrame] = useState(0);
 
   // ---- data load -------------------------------------------------------
+  // Explicit step pipeline (studioLoad.ts): the dashboard hands over header
+  // data + an already-running song fetch via takeStudioPrefetch, so the
+  // project/chart request and the linked-song request run in parallel.
   useEffect(() => {
     let alive = true;
-    setErr('');
+    setErr(''); setSlowLoad(false); setLiveMsg('');
+    setLoadSt(initLoadState());
+    readyAnnouncedRef.current = false;
+    mark('chart', 'run');
+    const slow = window.setTimeout(() => { if (alive) setSlowLoad(true); }, 8000);
+    const hint = takeStudioPrefetch(projectId ? `proj:${projectId}` : `song:${songId ?? ''}`);
+    setLoadTitle(hint?.artist ? `${hint.artist} — ${hint.title ?? ''}` : hint?.title);
+    setLoadCover(hint?.coverSongId ? mediaUrl(hint.coverSongId, 'cover', 48) : undefined);
+    const songStep = (s: Song | null) => {
+      if (!alive) return;
+      if (s) {
+        setSong(s);
+        mark('audio', 'done');
+        mark('video', s.hasVideo ? 'done' : 'skip');
+      } else { mark('audio', 'err'); mark('video', 'err'); }
+    };
     if (projectId) {
       // Project mode: the .uqs file is the source of truth; the linked song
       // (if any) only supplies audio + title.
@@ -332,33 +366,47 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           setBpm(p.bpm || 120);
           setGapMs(p.gapMs ?? 0);
           setSel(new Set()); setPast([]); setFuture([]); setDirty(false);
+          mark('chart', 'done');
           // A draft newer than the saved project file means the last autosave
           // never reached disk (crash/closed tab) — offer to restore it.
+          mark('draft', 'run');
           void (async () => {
             const d = await idbGet<StudioDraft>(draftKeyProject(projectId)).catch(() => undefined);
-            if (!alive || !d) return;
-            if (d.at > p.updatedAt && JSON.stringify(d.phrases) !== JSON.stringify(p.phrases)) setDraftOffer(d);
-            else if (d.at <= p.updatedAt) void idbDel(draftKeyProject(projectId));
+            if (!alive) return;
+            mark('draft', 'done');
+            if (d && d.at > p.updatedAt && JSON.stringify(d.phrases) !== JSON.stringify(p.phrases)) setDraftOffer(d);
+            else if (d && d.at <= p.updatedAt) void idbDel(draftKeyProject(projectId));
           })();
           if (p.songId) {
-            try { const s = await api.song(p.songId); if (alive) setSong(s); } catch { /* audio-less */ }
-          }
+            mark('audio', 'run'); mark('video', 'run');
+            const songP = hint?.songId === p.songId && hint.song
+              ? hint.song
+              : api.song(p.songId).catch(() => null);
+            try { songStep(await songP); } catch { if (alive) songStep(null); }
+          } else { mark('audio', 'skip'); mark('video', 'skip'); }
         })
-        .catch(e => { if (alive) setErr((e as Error).message || 'Failed to load project'); });
-      return () => { alive = false; };
+        .catch(e => { if (alive) { setErr((e as Error).message || 'Failed to load project'); mark('chart', 'err'); } });
+      return () => { alive = false; window.clearTimeout(slow); };
     }
-    if (!songId) { setErr('No song or project selected'); return () => { alive = false; }; }
-    Promise.all([api.song(songId), api.songChart(songId)])
-      .then(([s, ch]) => {
+    if (!songId) {
+      setErr('No song or project selected');
+      mark('chart', 'err');
+      return () => { alive = false; window.clearTimeout(slow); };
+    }
+    mark('audio', 'run'); mark('video', 'run');
+    void (hint?.song ?? api.song(songId).catch(() => null)).then(songStep);
+    api.songChart(songId)
+      .then(ch => {
         if (!alive) return;
-        setSong(s);
         setChart(ch);
         setPhrases(ch.phrases);
         setBpm(ch.bpm || 120);
         setGapMs(ch.gapMs ?? 0);
         setSel(new Set()); setPast([]); setFuture([]); setDirty(false);
+        mark('chart', 'done');
         // Recovery check — IndexedDB draft (with undo stacks), then legacy
         // localStorage drafts from before the IDB switch.
+        mark('draft', 'run');
         void (async () => {
           const key = draftKey(songId);
           let d = await idbGet<StudioDraft>(key).catch(() => undefined);
@@ -368,36 +416,62 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               if (raw) d = JSON.parse(raw) as StudioDraft;
             } catch { /* ignore */ }
           }
-          if (!alive || !d) return;
+          if (!alive) return;
+          mark('draft', 'done');
+          if (!d) return;
           if (JSON.stringify(d.phrases) !== JSON.stringify(ch.phrases)) setDraftOffer(d);
           else { void idbDel(key); try { localStorage.removeItem(key); } catch { /* ignore */ } }
         })();
       })
-      .catch(e => { if (alive) setErr((e as Error).message || 'Failed to load song'); });
-    return () => { alive = false; };
-  }, [songId, projectId]);
+      .catch(e => { if (alive) { setErr((e as Error).message || 'Failed to load song'); mark('chart', 'err'); } });
+    return () => { alive = false; window.clearTimeout(slow); };
+  }, [songId, projectId, mark]);
+
+  // Ready announcement — live region + focus to the roll when the pipeline lands
+  useEffect(() => {
+    if (loadSt.phase !== 'ready' || readyAnnouncedRef.current) return;
+    readyAnnouncedRef.current = true;
+    setSlowLoad(false);
+    const name = song ? `${song.artist} — ${song.title}` : project?.name ?? 'project';
+    setLiveMsg(`Studio ready — ${name}`);
+    requestAnimationFrame(() => canvasRef.current?.focus());
+  }, [loadSt.phase, song, project]);
 
   useEffect(() => {
     const src = dropMedia?.url ?? (song?.hasAudio && effSongId ? mediaUrl(effSongId, 'audio') : undefined);
-    if (!src) { peaksRef.current = null; return; }
+    if (!src) {
+      peaksRef.current = null;
+      if (song?.id || dropMedia === null) mark('peaks', 'skip');
+      return;
+    }
     let alive = true;
+    mark('peaks', 'run');
     decodePeaks(src)
-      .then(p => { if (alive) { peaksRef.current = p; setFrame(f => f + 1); } })
-      .catch(() => {});
+      .then(p => { if (alive) { peaksRef.current = p; mark('peaks', 'done'); setFrame(f => f + 1); } })
+      .catch(() => { if (alive) mark('peaks', 'err'); });
     return () => { alive = false; };
-  }, [song?.id, song?.hasAudio, effSongId, dropMedia]);
+  }, [song?.id, song?.hasAudio, effSongId, dropMedia, mark]);
 
   // Real stem waveforms for the vocal/instrumental lanes — only fetched once
   // demucs has run; without stems the lanes draw the mid/side cut instead.
+  const stemsReady = stemsSt?.ready;
   useEffect(() => {
     vocalPkRef.current = null; instrPkRef.current = null;
-    if (!effSongId || !song?.hasAudio || !stemsSt?.ready || dropMedia) return;
-    let alive = true;
+    if (!effSongId || !song?.hasAudio || dropMedia) { mark('stems', 'skip'); return; }
+    if (!stemsReady) { if (stemsReady === false) mark('stems', 'skip'); return; }
+    let alive = true, left = 2, failed = false;
+    mark('stems', 'run');
+    const settle = (p: typeof peaksRef.current, ref: typeof vocalPkRef, ok: boolean) => {
+      if (!alive) return;
+      if (ok && p) { ref.current = p; setFrame(f => f + 1); }
+      else failed = true;
+      if (--left === 0) mark('stems', failed ? 'err' : 'done');
+    };
     const base = `/media/audio/${encodeURIComponent(effSongId)}/render?stems=1`;
-    decodePeaks(`${base}&layer=vocals`).then(p => { if (alive) { vocalPkRef.current = p; setFrame(f => f + 1); } }).catch(() => {});
-    decodePeaks(`${base}&layer=instrumental`).then(p => { if (alive) { instrPkRef.current = p; setFrame(f => f + 1); } }).catch(() => {});
+    decodePeaks(`${base}&layer=vocals`).then(p => settle(p, vocalPkRef, true)).catch(() => settle(null, vocalPkRef, false));
+    decodePeaks(`${base}&layer=instrumental`).then(p => settle(p, instrPkRef, true)).catch(() => settle(null, instrPkRef, false));
     return () => { alive = false; };
-  }, [effSongId, song?.hasAudio, stemsSt?.ready, dropMedia]);
+  }, [effSongId, song?.hasAudio, stemsReady, dropMedia, mark]);
 
   // ---- draft autosave --------------------------------------------------
   useEffect(() => {
@@ -458,7 +532,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
 
   // ML stems — check availability/ready on song load, poll while a job runs.
   useEffect(() => {
-    if (!effSongId || dropMedia) { setStemsSt(null); return; }
+    if (!effSongId || dropMedia) { setStemsSt(null); mark('stems', 'skip'); return; }
+    mark('stems', 'run');
     let alive = true, timer: number | undefined;
     const tick = () => {
       api.studioStems(effSongId).then(s => {
@@ -476,7 +551,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     };
     tick();
     return () => { alive = false; if (timer) window.clearTimeout(timer); };
-  }, [effSongId, dropMedia]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [effSongId, dropMedia, mark]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- media: dropped files + linked-song audio/video --------------------
   const videoSrc = dropMedia?.kind === 'video' ? dropMedia.url
@@ -3125,8 +3200,18 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       .map(i => ({ i, notes: phrases[i].notes.length }));
   }, [selRefs, phrases]);
 
+  // Skeleton chrome while the pipeline runs — same frame as the editor so the
+  // swap is seamless; `slowLoad` (8s) names the steps still in flight.
+  if (!chart && !err) {
+    return <StudioLoadShell title={loadTitle} coverUrl={loadCover} steps={loadSt.steps}
+      slowSteps={slowLoad ? waitingOn(loadSt) : null} />;
+  }
+
+  const stepsRunning = STUDIO_STEP_ORDER.some(k => loadSt.steps[k] === 'run');
+
   return (
     <div className={`studio-root ${cfg.theme === 'light' ? 'light' : ''} ${cfg.density === 'compact' ? 'compact' : ''} ${dragOver ? 'dropping' : ''} ${cfg.focus ? 'focus' : ''}`}
+      aria-busy={stepsRunning || undefined}
       onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragOver(true); } }}
       onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(false); }}
       onDrop={e => {
@@ -3138,6 +3223,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         else if (/^(audio|video)\//.test(f.type) || /\.(mp3|m4a|ogg|opus|wav|flac|aac|webm|mp4|mkv|mov|avi|mpg|mpeg)$/i.test(f.name)) loadMediaFile(f);
         else setErr(`Can't drop “${f.name}” — use a chart (.txt) or audio/video file.`);
       }}>
+      <div className="studio-live-msg" role="status" aria-live="polite">{liveMsg}</div>
       <audio
         ref={audioRef}
         key={`${effSongId}:${audioSrc ?? ''}`}
@@ -4074,6 +4160,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               <canvas
                 ref={canvasRef}
                 id="studio-canvas"
+                tabIndex={-1}
                 aria-label="Pitch roll editor"
                 style={{ cursor: TOOL_CURSOR[tool] }}
                 onPointerDown={onPointerDown}
@@ -4244,6 +4331,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       </div>
 
       <footer className="studio-foot">
+        {stepsRunning && <StudioStepChips steps={loadSt.steps} />}
         <span className="muted small studio-tool-hint">
           <i className={`bi ${TOOLS.find(t => t.id === tool)?.icon}`} /> {TOOLS.find(t => t.id === tool)?.hint}
         </span>

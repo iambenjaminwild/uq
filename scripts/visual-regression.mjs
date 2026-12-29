@@ -251,6 +251,30 @@ async function main() {
     }
     await studio.close();
 
+    // ---- Studio loading skeleton (dark + light) ----
+    // A fetch shim holds the project/song endpoints open so the load-state
+    // shell is observable; the seeded cfg drives the light-theme variant.
+    for (const theme of ['dark', 'light']) {
+      const loadPg = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+      loadPg.setDefaultTimeout(20_000);
+      await loadPg.addInitScript(t => {
+        localStorage.setItem('uq-studio-cfg', JSON.stringify({ theme: t }));
+        const of = window.fetch.bind(window);
+        window.fetch = (u, ...a) => {
+          const url = String(u);
+          if (url.includes('/api/studio/project') || url.includes('/api/song/'))
+            return new Promise(r => setTimeout(() => r(of(u, ...a)), 60000));
+          return of(u, ...a);
+        };
+      }, theme);
+      await loadPg.goto(`${BASE}/#studio/proj/${encodeURIComponent(projId)}`);
+      await loadPg.waitForSelector('.studio-loading', { timeout: 8000 });
+      await loadPg.waitForTimeout(400);
+      await freeze(loadPg);
+      await check(loadPg, `studio-loading-${theme}`);
+      await loadPg.close();
+    }
+
     // ---- phone (390px — the surface the rail bug clipped on) ----
     await phone.goto(`${BASE}/#play`);
     await phone.waitForTimeout(1500);

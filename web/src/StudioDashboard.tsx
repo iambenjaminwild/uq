@@ -5,8 +5,29 @@ import type { AudioStatus, BackgroundStatus, Playlist, Song, SongFileEntry, Song
 import { loadStudioCfg, saveStudioCfg, type StudioLibView } from './studioCfg';
 import type { StudioDraft } from './studioLogic';
 import { idbAll, idbDel } from './studioDb';
+import { prefetchStudio } from './studioLoad';
 import { StudioSearch } from './StudioSearch';
 import './studio.css';
+
+// Dashboard → page handoff: stash instant header data + an already-running
+// song fetch so StudioPage parallelises instead of fetching song after chart.
+function openSongInStudio(s: { id: string; title: string; artist: string; cover?: string | null }) {
+  prefetchStudio(`song:${s.id}`, {
+    title: s.title, artist: s.artist, songId: s.id,
+    coverSongId: s.cover ? s.id : undefined,
+    song: api.song(s.id).catch(() => null),
+  });
+  location.hash = `#studio/song/${encodeURIComponent(s.id)}`;
+}
+
+function openProjectInStudio(p: { id: string; name: string; songId?: string | null }) {
+  prefetchStudio(`proj:${p.id}`, {
+    title: p.name, songId: p.songId,
+    coverSongId: p.songId ?? undefined,
+    song: p.songId ? api.song(p.songId).catch(() => null) : undefined,
+  });
+  location.hash = `#studio/proj/${encodeURIComponent(p.id)}`;
+}
 
 type Tab = 'projects' | 'playlists' | 'health' | 'media' | 'library';
 
@@ -86,6 +107,7 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
           r.warnings.map(w => `${w.file} (${w.reason})`).join('; '));
       }
       load();
+      prefetchStudio(`proj:${r.id}`, { title: file.name.replace(/\.[^.]+$/, '') });
       location.hash = `#studio/proj/${encodeURIComponent(r.id)}`;
     } catch (e) {
       const err = e as Error & { file?: string; fix?: string };
@@ -250,7 +272,7 @@ function ProjectsTab({ songs }: { songs: Song[] }) {
         {shown.map(p => (
           <div key={p.id} className="studio-proj-row">
             <button type="button" className="studio-proj-open" title="Open project"
-              onClick={() => { location.hash = `#studio/proj/${encodeURIComponent(p.id)}`; }}>
+              onClick={() => openProjectInStudio(p)}>
               {(() => { const s = p.songId ? songs.find(x => x.id === p.songId) : null;
                 return s?.cover
                   ? <img className="studio-proj-cover" src={mediaUrl(s.id, 'cover', 48)} alt="" width={28} height={28} />
@@ -366,9 +388,18 @@ function DraftsRow({ songs, projects }: { songs: Song[]; projects: StudioProject
           <span className="studio-draft-name">{titleOf(d)}</span>
           <span className="muted small">{new Date(d.draft.at).toLocaleString()}</span>
           <button type="button" className="btn small" onClick={() => {
-            location.hash = d.projectId
-              ? `#studio/project/${encodeURIComponent(d.projectId)}`
-              : `#studio/song/${encodeURIComponent(d.songId ?? '')}`;
+            if (d.projectId) {
+              prefetchStudio(`proj:${d.projectId}`, { title: titleOf(d) });
+              location.hash = `#studio/proj/${encodeURIComponent(d.projectId)}`;
+            } else {
+              const sg = d.songId ? songs.find(x => x.id === d.songId) : undefined;
+              prefetchStudio(`song:${d.songId}`, {
+                title: titleOf(d), songId: d.songId,
+                song: d.songId ? api.song(d.songId).catch(() => null) : undefined,
+                coverSongId: sg?.cover ? sg.id : undefined,
+              });
+              location.hash = `#studio/song/${encodeURIComponent(d.songId ?? '')}`;
+            }
           }}>
             Open
           </button>
@@ -631,9 +662,16 @@ function LibraryTab({ songs }: { songs: Song[] }) {
     catch (e) { setErr((e as Error).message); }
   };
 
-  const open = (s: Song) => { location.hash = `#studio/song/${encodeURIComponent(s.id)}`; };
+  const open = openSongInStudio;
   const toProject = (s: Song) => void api.createStudioProject({ name: `${s.artist} — ${s.title}`, songId: s.id })
-    .then(r => { location.hash = `#studio/proj/${encodeURIComponent(r.id)}`; })
+    .then(r => {
+      prefetchStudio(`proj:${r.id}`, {
+        title: `${s.artist} — ${s.title}`, songId: s.id,
+        coverSongId: s.cover ? s.id : undefined,
+        song: Promise.resolve(s),
+      });
+      location.hash = `#studio/proj/${encodeURIComponent(r.id)}`;
+    })
     .catch(e => setErr((e as Error).message));
   const fmtLen = (s: Song) => {
     const ms = s.lengthMs ?? s.estLengthMs;
@@ -1112,7 +1150,7 @@ function HealthTab() {
                   </button>
                 )}
                 <button type="button" className="btn small" title="Open chart in Studio"
-                  onClick={() => { location.hash = `#studio/song/${encodeURIComponent(r.id)}`; }}>
+                  onClick={() => openSongInStudio(r)}>
                   <i className="bi bi-soundwave" /> Edit
                 </button>
               </span>
@@ -1303,7 +1341,7 @@ function MediaTab({ songs }: { songs: Song[] }) {
                   <i className="bi bi-folder2-open" /> Files
                 </button>
                 <button type="button" className="btn small" title="Open in the editor — video/audio tools live there"
-                  onClick={() => { location.hash = `#studio/song/${encodeURIComponent(s.id)}`; }}>
+                  onClick={() => openSongInStudio(s)}>
                   <i className="bi bi-soundwave" /> Edit
                 </button>
               </span>
@@ -1325,7 +1363,7 @@ function MediaTab({ songs }: { songs: Song[] }) {
                   {g.songs.map(s => (
                     <button key={s.id} type="button" className="studio-hl-chip warn studio-dupe-song"
                       title="Open in the editor"
-                      onClick={() => { location.hash = `#studio/song/${encodeURIComponent(s.id)}`; }}>
+                      onClick={() => openSongInStudio(s)}>
                       {s.artist} — {s.title}
                     </button>
                   ))}
