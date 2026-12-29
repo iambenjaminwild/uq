@@ -7,7 +7,7 @@ import {
   normalizeBpmPlan, notesAtBeat, nudgeMs, paintPitches, quantizeToKey, redistributeLineText,
   diffChartDetail, diffChartPhrases, repeatLastBar, rescaleBeats, resizeNote, secToBeat, snapBeat, splitNoteAt,
   laneHeights, laneTops, pitchFitRange, rollRows, phrasesFromLyrics, phrasesFp, draftDiff,
-  retimeNotes, rippleFrom, slipLines,
+  retimeNotes, rippleFrom, slipLines, snapNotesToOnsets,
 } from './studioLogic';
 
 const phrases = (notes: [number, number, number, string][]): ChartPhrase[] => [{
@@ -590,5 +590,36 @@ describe('slipLines', () => {
     const p = multi([[[1, 2], [6, 2]]]);
     const out = slipLines(p, [{ phrase: 0, note: 0 }], -10);
     expect(out[0].notes.map(n => n.start)).toEqual([0, 5]);
+  });
+});
+
+describe('snapNotesToOnsets', () => {
+  it('snaps each selected note to its nearest onset', () => {
+    const p = phrases([[16, 4, 60, 'a'], [48, 4, 60, 'b']]);
+    const out = snapNotesToOnsets(p, [{ phrase: 0, note: 0 }, { phrase: 0, note: 1 }], [0.55, 1.5], 120, 0);
+    expect(out.snapped).toBe(2);
+    expect(out.phrases[0].notes[0].start).toBeCloseTo(17.6);
+    expect(out.phrases[0].notes[1].start).toBeCloseTo(48);
+  });
+
+  it('leaves notes alone when no onset is within tolerance', () => {
+    const p = phrases([[16, 4, 60, 'a']]);
+    const out = snapNotesToOnsets(p, [{ phrase: 0, note: 0 }], [0.8], 120, 0);
+    expect(out.snapped).toBe(0);
+    expect(out.phrases[0].notes[0].start).toBe(16);
+  });
+
+  it('honours the gap offset', () => {
+    const p = phrases([[16, 4, 60, 'a']]);
+    const out = snapNotesToOnsets(p, [{ phrase: 0, note: 0 }], [1.05], 120, 500);
+    expect(out.snapped).toBe(1);
+    expect(out.phrases[0].notes[0].start).toBeCloseTo(17.6);
+  });
+
+  it('clamps to beat 0 when the onset precedes the gap', () => {
+    const p = phrases([[0, 4, 60, 'a']]);
+    const out = snapNotesToOnsets(p, [{ phrase: 0, note: 0 }], [0.45], 120, 500);
+    expect(out.snapped).toBe(1);
+    expect(out.phrases[0].notes[0].start).toBe(0);
   });
 });

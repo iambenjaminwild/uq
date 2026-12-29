@@ -11,7 +11,7 @@ import {
   PITCH_MIN, PITCH_MAX, MIN_NOTE_DUR,
   mergeSelected, moveNotes, normalizeBpmPlan, notesAtBeat, nudgeMs,
   quantizeToKey, redistributeLineText, refKey, rescaleBeats, resizeNote,
-  retimeNotes, rippleFrom, slipLines,
+  retimeNotes, rippleFrom, slipLines, snapNotesToOnsets,
   secToBeat, snapBeat, splitNoteAt, repeatLastBar, BAR_UNITS, type FlatNote, type NoteRef,
   laneHeights, laneTops, pitchFitRange, rollRows,
   RULER_H, COLLAPSE_H, LYRIC_LANE_H, STEM_LANE_H, FILM_H, MARKER_H,
@@ -28,6 +28,7 @@ import { MiniMixer, StudioMixPage, type SectionLufs } from './StudioMix';
 import { StudioVideoTimeline } from './StudioVideoTimeline';
 import { StudioLoadShell, StudioStepChips, StudioErrorCard, StudioEmptyChart, StudioDraftCompare, StudioJobsTrayMount } from './StudioShell';
 import { beginClientJob } from './studioJobs';
+import { detectOnsets, pitchCurve } from './vocalAnalysis';
 import {
   initLoadState, markStep, waitingOn, takeStudioPrefetch, STUDIO_STEP_ORDER, composeSaveErr,
   classifyLoadError, type StudioLoadErr, type StudioLoadSt, type StudioStepKey, type StudioStepSt,
@@ -1948,6 +1949,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     return { x: x0, y, w: Math.max(NOTE_MIN_PX, x1 - x0), h: rowH() };
   };
 
+  // Pitch-curve underlay state — populated by the effect below `vocalBuf`
+  // (declared here so the draw pass can read it).
+  const [curvePts, setCurvePts] = useState<{ t: number; midi: number | null }[] | null>(null);
+  const curveReqRef = useRef(0);
+
   // ---- drawing ----------------------------------------------------------
   useEffect(() => {
     const cv = canvasRef.current;
@@ -2224,6 +2230,25 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       ctx.beginPath(); ctx.moveTo(x, rollTop()); ctx.lineTo(x, vocalTop()); ctx.stroke();
     });
     ctx.setLineDash([]);
+
+    // pitch-curve underlay — the vocal's YIN contour behind the notes
+    if (cfg.curve && curvePts?.length) {
+      ctx.strokeStyle = pal.waveMain;
+      ctx.lineWidth = 1.4;
+      ctx.globalAlpha = 0.8;
+      ctx.beginPath();
+      let pen = false;
+      for (const p of curvePts) {
+        if (p.midi == null) { pen = false; continue; }
+        const x = xOf(p.t);
+        const y = yOf(p.midi - 48) - rowH() / 2;
+        if (x < GUTTER_W - 24 || x > w + 24) { pen = false; continue; }
+        if (pen) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+        pen = true;
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
 
     // notes — binary-search the visible window instead of scanning all of `flat`
     const viewLoB = secToBeat(secAtX(GUTTER_W), bpm, gapMs);
@@ -2643,12 +2668,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   // stems yet) but instantly rescues flat/all-C4 drafts.
   const audioBufRef = useRef<AudioBuffer | null>(null);
   const audioBufUrlRef = useRef<string | null>(null);
-  const fitPitchRefs = useCallback(async (refs: NoteRef[], sourceLabel = 'notes') => {
-    if (!refs.length) return;
-    // Analyse the ORIGINAL audio — under key shift / layer cut `audioSrc` is a
-    // rendered variant, which would write shifted (or vocal-less) pitches into
-    // the chart. Once demucs has run, the vocal stem gives a much cleaner
-    // fundamental than the full mix.
+  /** Decoded analysis buffer — the vocal stem when separated, else the song
+   *  audio (never the rendered layer/key-shift variant, which would skew
+   *  pitch detection). Cached per url in `audioBufRef`. */
+  const vocalBuf = useCallback(async (): Promise<AudioBuffer | null> => {
     const url = dropMedia?.url
       ?? (effSongId && song?.hasAudio
           ? (stemsSt?.ready
@@ -2656,22 +2679,28 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               : mediaUrl(effSongId, 'audio'))
           : audioSrc)
       ?? videoSrc;
-    if (!url) { setNotice('No audio to analyse — link an audio or video file first.'); return; }
+    if (!url) return null;
+    if (!audioBufRef.current || audioBufUrlRef.current !== url) {
+      const buf = await fetch(url).then(r => { if (!r.ok) throw new Error(`audio ${r.status}`); return r.arrayBuffer(); });
+      // OfflineAudioContext — a plain AudioContext leaks a device slot.
+      audioBufRef.current = await new OfflineAudioContext(2, 1, 44100).decodeAudioData(buf);
+      audioBufUrlRef.current = url;
+    }
+    return audioBufRef.current;
+  }, [dropMedia, effSongId, song?.hasAudio, stemsSt?.ready, audioSrc, videoSrc]);
+
+  const fitPitchRefs = useCallback(async (refs: NoteRef[], sourceLabel = 'notes', base: ChartPhrase[] = phrases) => {
+    if (!refs.length) return;
     setSmartBusy('Detecting pitch…');
     const job = beginClientJob(`Fit pitch — ${refs.length} note(s)`, 'fit-pitch');
     try {
-      if (!audioBufRef.current || audioBufUrlRef.current !== url) {
-        const buf = await fetch(url).then(r => { if (!r.ok) throw new Error(`audio ${r.status}`); return r.arrayBuffer(); });
-        // OfflineAudioContext — a plain AudioContext leaks a device slot.
-        audioBufRef.current = await new OfflineAudioContext(2, 1, 44100).decodeAudioData(buf);
-        audioBufUrlRef.current = url;
-      }
-      const ab = audioBufRef.current;
+      const ab = await vocalBuf();
+      if (!ab) { job.done(); setNotice('No audio to analyse — link an audio or video file first.'); return; }
       const ch0 = ab.getChannelData(0);
       const ch1 = ab.numberOfChannels > 1 ? ab.getChannelData(1) : ch0;
       const sr = ab.sampleRate;
       const WIN = 4096, HOP = 2048;
-      const next = clonePhrases(phrases);
+      const next = clonePhrases(base);
       let done = 0, skipped = 0, i = 0;
       for (const r of refs) {
         job.progress(Math.round(i++ / refs.length * 100));
@@ -2702,9 +2731,73 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     } finally {
       setSmartBusy('');
     }
-  }, [phrases, bpm, gapMs, audioSrc, videoSrc, dropMedia, effSongId, song?.hasAudio, stemsSt?.ready, commit]);
+  }, [phrases, bpm, gapMs, vocalBuf, stemsSt?.ready, commit]);
 
   const fitPitchSel = useCallback(() => { void fitPitchRefs(selRefs); }, [fitPitchRefs, selRefs]);
+
+  /** Snap selected note starts to real vocal onsets (150ms window). */
+  const snapOnsetsSel = useCallback(async () => {
+    if (!selRefs.length) return;
+    setSmartBusy('Detecting onsets…');
+    const job = beginClientJob(`Onset snap — ${selRefs.length} note(s)`, 'onset-snap');
+    try {
+      const ab = await vocalBuf();
+      if (!ab) { job.done(); setNotice('No audio to analyse — link an audio or video file first.'); return; }
+      const ch1 = ab.numberOfChannels > 1 ? ab.getChannelData(1) : ab.getChannelData(0);
+      const onsets = detectOnsets(ab.getChannelData(0), ch1, ab.sampleRate);
+      const { phrases: next, snapped } = snapNotesToOnsets(phrases, selRefs, onsets, bpm, gapMs, 0.15);
+      if (snapped) commit(next, { label: `Snap to onsets (${snapped})` });
+      job.done(`${snapped}/${selRefs.length} snapped`);
+      setNotice(snapped
+        ? `Snapped ${snapped} note(s) to vocal onsets`
+        : 'No onsets within 150ms of the selected notes');
+    } catch (e) {
+      job.fail((e as Error).message);
+      setErr((e as Error).message);
+    } finally {
+      setSmartBusy('');
+    }
+  }, [selRefs, phrases, bpm, gapMs, vocalBuf, commit, setNotice]);
+
+  /** Fit note to curve: onset-snap the starts, then fit pitches over the
+   *  snapped tree — the one-shot "match the vocal" pass for a line. The
+   *  pitch pass owns the job + commit. */
+  const fitCurveSel = useCallback(async () => {
+    if (!selRefs.length) return;
+    setSmartBusy('Fitting to vocal…');
+    try {
+      const ab = await vocalBuf();
+      if (!ab) { setNotice('No audio to analyse — link an audio or video file first.'); return; }
+      const ch1 = ab.numberOfChannels > 1 ? ab.getChannelData(1) : ab.getChannelData(0);
+      const onsets = detectOnsets(ab.getChannelData(0), ch1, ab.sampleRate);
+      const { phrases: snappedTree } = snapNotesToOnsets(phrases, selRefs, onsets, bpm, gapMs, 0.15);
+      void fitPitchRefs(selRefs, 'notes', snappedTree);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setSmartBusy('');
+    }
+  }, [selRefs, phrases, bpm, gapMs, vocalBuf, fitPitchRefs, setNotice]);
+
+  // Pitch-curve underlay — YIN contour of the vocal (stem when separated),
+  // computed over the visible window only, debounced while scrolling.
+  useEffect(() => {
+    if (!cfg.curve) return;
+    const req = ++curveReqRef.current;
+    const t = setTimeout(() => {
+      void (async () => {
+        const ab = await vocalBuf().catch(() => null);
+        if (!ab || curveReqRef.current !== req) return;
+        const a = Math.max(0, scrollS - 0.5);
+        const b = Math.min(ab.duration, scrollS + sizeRef.current.w / pxSec + 0.5);
+        const pts = pitchCurve(ab.getChannelData(0),
+          ab.numberOfChannels > 1 ? ab.getChannelData(1) : ab.getChannelData(0),
+          ab.sampleRate, a, b);
+        if (curveReqRef.current === req) setCurvePts(pts);
+      })();
+    }, 250);
+    return () => clearTimeout(t);
+  }, [cfg.curve, scrollS, pxSec, vocalBuf]);
   const stepRest = useCallback(() => {
     const dur = insLen();
     const start = snap ? snapBeat(secToBeat(playT, bpm, gapMs), snap) : secToBeat(playT, bpm, gapMs);
@@ -3140,7 +3233,12 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       { label: 'Repeat last bar at playhead', icon: 'bi-arrow-repeat', run: go(doRepeatBar), disabled: !flat.length },
       { label: 'Add section marker at playhead', icon: 'bi-bookmark-plus', run: go(addMarker) },
       { label: 'Suggest sections from lyrics', icon: 'bi-magic', run: go(suggestMarkers), disabled: !phrases.length },
-      { label: 'Fit pitch to vocal (selected)', icon: 'bi-soundwave', run: go(() => void fitPitchSel()), disabled: !selRefs.length || (!audioSrc && !videoSrc) },
+      { label: 'Fit pitch to vocal (selected)', icon: 'bi-soundwave', run: go(fitPitchSel), disabled: !selRefs.length || (!audioSrc && !videoSrc) },
+      // oxlint-disable-next-line react/refs — audio-analysis callbacks legitimately read the decoded-buffer ref inside their async body
+      { label: 'Snap selection to vocal onsets', icon: 'bi-magnet', run: go(snapOnsetsSel), disabled: !selRefs.length || (!audioSrc && !videoSrc) },
+      // oxlint-disable-next-line react/refs — same false-positive ref-read taint via vocalBuf
+      { label: 'Fit note to curve (selected)', icon: 'bi-bezier2', run: go(fitCurveSel), disabled: !selRefs.length || (!audioSrc && !videoSrc) },
+      { label: 'Pitch-curve underlay', icon: 'bi-graph-up', run: go(() => setCfgP({ curve: !cfg.curve })) },
       { label: 'Version history', icon: 'bi-clock-history', run: go(() => setVersionsOpen(true)), disabled: !project },
       { label: 'Save chart version', icon: 'bi-bookmark-plus', run: go(() => setVersionsOpen(true)), disabled: !project || !flat.length },
       { label: 'Undo', hint: 'Ctrl+Z', icon: 'bi-arrow-counterclockwise', run: go(undo), disabled: !past.length },
