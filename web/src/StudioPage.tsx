@@ -140,7 +140,9 @@ function StudioMenu({ name, items, open, onOpen, onClose }: {
 function decodePeaks(url: string, buckets = 4096): Promise<{ mid: Float32Array; side: Float32Array; dur: number }> {
   return fetch(url)
     .then(r => { if (!r.ok) throw new Error(`audio ${r.status}`); return r.arrayBuffer(); })
-    .then(buf => new AudioContext().decodeAudioData(buf))
+    // OfflineAudioContext decodes without owning an audio device slot — a
+    // plain AudioContext per call leaks one context for the page's lifetime.
+    .then(buf => new OfflineAudioContext(2, 1, 44100).decodeAudioData(buf))
     .then(ab => {
       const ch = ab.numberOfChannels;
       const l = ab.getChannelData(0);
@@ -162,6 +164,18 @@ function decodePeaks(url: string, buckets = 4096): Promise<{ mid: Float32Array; 
       }
       return { mid, side, dur: ab.duration };
     });
+}
+
+interface Peaks { mid: Float32Array; side: Float32Array; dur: number }
+
+/** Server-side waveform overview — ffmpeg decodes once into a cached
+ *  4096-bucket record; a coarse request paints instantly while the hi-res
+ *  upgrade refines the lane without a full download + local decode. */
+async function fetchPeaks(songId: string, layer: 'mix' | 'vocals' | 'instrumental', buckets: number): Promise<Peaks> {
+  const r = await fetch(`/api/studio/peaks?song=${encodeURIComponent(songId)}&layer=${layer}&buckets=${buckets}`);
+  if (!r.ok) throw new Error(`peaks ${r.status}`);
+  const d = await r.json() as { mid: number[]; side: number[]; dur: number };
+  return { mid: Float32Array.from(d.mid), side: Float32Array.from(d.side), dur: d.dur };
 }
 
 export function StudioPage({ songId, projectId, onClose }: { songId?: string; projectId?: string; onClose: () => void }) {
@@ -203,6 +217,11 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const [nowTick, setNowTick] = useState(Date.now());
   const [draftOffer, setDraftOffer] = useState<StudioDraft | null>(null);
   const [draftCompare, setDraftCompare] = useState(false);
+  // Retry counters per load step — an err chip in the footer bumps its key.
+  const [stepRetry, setStepRetry] = useState<Record<string, number>>({});
+  const [peaksRefining, setPeaksRefining] = useState(false);
+  const peaksRetry = stepRetry['peaks'] ?? 0;
+  const stemsRetry = stepRetry['stems'] ?? 0;
   const [markers, setMarkers] = useState<StudioMarker[]>([]);
   const [versions, setVersions] = useState<StudioVersion[]>([]);
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -505,19 +524,34 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   }, [projectId, songId, setNotice]);
 
   useEffect(() => {
-    const src = dropMedia?.url ?? (song?.hasAudio && effSongId ? mediaUrl(effSongId, 'audio') : undefined);
-    if (!src) {
-      peaksRef.current = null;
+    peaksRef.current = null;
+    if (dropMedia?.url) {
+      // Local file — the server can't see it, decode in the page.
+      let alive = true;
+      mark('peaks', 'run');
+      decodePeaks(dropMedia.url)
+        .then(p => { if (alive) { peaksRef.current = p; mark('peaks', 'done'); setFrame(f => f + 1); } })
+        .catch(() => { if (alive) mark('peaks', 'err'); });
+      return () => { alive = false; };
+    }
+    if (!song?.hasAudio || !effSongId) {
       if (song?.id || dropMedia === null) mark('peaks', 'skip');
       return;
     }
     let alive = true;
     mark('peaks', 'run');
-    decodePeaks(src)
-      .then(p => { if (alive) { peaksRef.current = p; mark('peaks', 'done'); setFrame(f => f + 1); } })
+    queueMicrotask(() => setPeaksRefining(false));
+    // Coarse overview first — the server's cached 4096 decode pools down
+    // instantly; the full-res response upgrades the same lane when it lands.
+    fetchPeaks(effSongId, 'mix', 512)
+      .then(p => { if (alive) { peaksRef.current = p; mark('peaks', 'done'); setFrame(f => f + 1); setPeaksRefining(true); } })
       .catch(() => { if (alive) mark('peaks', 'err'); });
+    fetchPeaks(effSongId, 'mix', 4096)
+      .then(p => { if (alive) { peaksRef.current = p; setFrame(f => f + 1); } })
+      .catch(() => { /* low-res already painted — upgrade is best-effort */ })
+      .finally(() => { if (alive) { setPeaksRefining(false); setFrame(f => f + 1); } });
     return () => { alive = false; };
-  }, [song?.id, song?.hasAudio, effSongId, dropMedia, mark]);
+  }, [song?.id, song?.hasAudio, effSongId, dropMedia, mark, peaksRetry]);
 
   // Real stem waveforms for the vocal/instrumental lanes — only fetched once
   // demucs has run; without stems the lanes draw the mid/side cut instead.
@@ -528,17 +562,16 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     if (!stemsReady) { if (stemsReady === false) mark('stems', 'skip'); return; }
     let alive = true, left = 2, failed = false;
     mark('stems', 'run');
-    const settle = (p: typeof peaksRef.current, ref: typeof vocalPkRef, ok: boolean) => {
+    const settle = (p: Peaks | null, ref: typeof vocalPkRef, ok: boolean) => {
       if (!alive) return;
       if (ok && p) { ref.current = p; setFrame(f => f + 1); }
       else failed = true;
       if (--left === 0) mark('stems', failed ? 'err' : 'done');
     };
-    const base = `/media/audio/${encodeURIComponent(effSongId)}/render?stems=1`;
-    decodePeaks(`${base}&layer=vocals`).then(p => settle(p, vocalPkRef, true)).catch(() => settle(null, vocalPkRef, false));
-    decodePeaks(`${base}&layer=instrumental`).then(p => settle(p, instrPkRef, true)).catch(() => settle(null, instrPkRef, false));
+    fetchPeaks(effSongId, 'vocals', 4096).then(p => settle(p, vocalPkRef, true)).catch(() => settle(null, vocalPkRef, false));
+    fetchPeaks(effSongId, 'instrumental', 4096).then(p => settle(p, instrPkRef, true)).catch(() => settle(null, instrPkRef, false));
     return () => { alive = false; };
-  }, [effSongId, song?.hasAudio, stemsReady, dropMedia, mark]);
+  }, [effSongId, song?.hasAudio, stemsReady, dropMedia, mark, stemsRetry]);
 
   // ---- draft autosave --------------------------------------------------
   // saveNow is shared by the debounce and the error banner's Retry — it runs
@@ -2046,6 +2079,15 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       const pk = instrPkRef.current;
       drawStem(instrTop(), instrH(), pk ? pk.mid : mixPk?.side ?? null, pk?.dur ?? mixPk?.dur ?? 0, pal.waveGhost);
     }
+    // Lane progress — the coarse wave is already painted while the 4096
+    // upgrade is in flight.
+    if (peaksRefining && vocalH() > COLLAPSE_H) {
+      ctx.fillStyle = pal.waveMsg;
+      ctx.font = '11px system-ui';
+      ctx.textAlign = 'right';
+      ctx.fillText('Refining waveform…', w - 10, vocalTop() + 14);
+      ctx.textAlign = 'left';
+    }
 
     // video filmstrip lane — Video page preset only; thumbnails decode async
     if (filmH() > COLLAPSE_H) {
@@ -3329,7 +3371,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       slowSteps={slowLoad ? waitingOn(loadSt) : null} />;
   }
 
-  const stepsRunning = STUDIO_STEP_ORDER.some(k => loadSt.steps[k] === 'run');
+  // Keep chips visible for err steps too — a failed step is a retry chip.
+  const stepsRunning = STUDIO_STEP_ORDER.some(k => loadSt.steps[k] === 'run' || loadSt.steps[k] === 'err');
 
   return (
     <div className={`studio-root ${cfg.theme === 'light' ? 'light' : ''} ${cfg.density === 'compact' ? 'compact' : ''} ${dragOver ? 'dropping' : ''} ${cfg.focus ? 'focus' : ''}`}
@@ -4520,7 +4563,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       </div>
 
       <footer className="studio-foot">
-        {stepsRunning && <StudioStepChips steps={loadSt.steps} />}
+        {stepsRunning && <StudioStepChips steps={loadSt.steps}
+          onRetry={k => { mark(k as StudioStepKey, 'wait'); setStepRetry(r => ({ ...r, [k]: (r[k] ?? 0) + 1 })); }} />}
         <span className="muted small studio-tool-hint">
           <i className={`bi ${TOOLS.find(t => t.id === tool)?.icon}`} /> {TOOLS.find(t => t.id === tool)?.hint}
         </span>

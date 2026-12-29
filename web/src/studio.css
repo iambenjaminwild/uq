@@ -1985,7 +1985,7 @@ button.studio-crumb:hover { color: #fff; text-decoration: underline; }
 .studio-step.done { color: var(--st-muted); }
 .studio-step.done i { color: #3ecf8e; }
 .studio-step.err { color: #f87171; border-color: #f8717155; }
-.studio-step.skip { opacity: .55; }
+.studio-step.skip { color: var(--st-dim); background: transparent; border-style: dashed; }
 .studio-live-msg {
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap;
