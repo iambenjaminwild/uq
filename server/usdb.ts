@@ -220,6 +220,38 @@ export function upsertHeaderTag(txt: string, tagLine: string): string {
 /** Collision-safe install dir: the exact "Artist - Title" folder when free,
  *  else "Artist - Title (usdb-12345)" then -2, -3… so a second version by a
  *  different creator never overwrites the existing chart. */
+export interface AudioVerify {
+  confidence: 'high' | 'ok' | 'low';
+  /** audio first-sound − chart first-note time (ms); >0 = audio starts late */
+  driftMs: number;
+  /** measured tempo ÷ chart tempo; ~0.5/2 = detector octave artefact */
+  tempoRatio: number;
+  /** audio length ÷ expected chart span */
+  durationRatio: number;
+  notes: string[];
+}
+
+/** Sanity-check a downloaded recording against the chart it was timed to.
+ *  A last-resort YouTube search can return a live cut, radio edit or a
+ *  different speed — flag those instead of silently installing. */
+export function verifyStoreAudio(
+  analysis: { bpm: number; gapMs: number; durationS: number },
+  chart: { bpm: number; firstNoteMs: number; expectedLenMs: number },
+): AudioVerify {
+  const driftMs = Math.round(analysis.gapMs - chart.firstNoteMs);
+  const tempoRatio = analysis.bpm / Math.max(1, chart.bpm);
+  const durationRatio = (analysis.durationS * 1000) / Math.max(1, chart.expectedLenMs);
+  // tempo detectors often land an octave out — 0.5x/2x still counts as a match
+  const tempoOk = (r: number) => (r > 0.95 && r < 1.05) || (r > 0.47 && r < 0.53) || (r > 1.9 && r < 2.1);
+  const notes: string[] = [];
+  if (!tempoOk(tempoRatio)) notes.push(`tempo ${Math.round(tempoRatio * 100)}% of chart`);
+  if (durationRatio < 0.8 || durationRatio > 1.6) notes.push(`length ${Math.round(durationRatio * 100)}% of chart span`);
+  if (driftMs > 800) notes.push(`audio starts ${Math.round(driftMs)}ms late`);
+  else if (driftMs < -800) notes.push(`audio starts ${Math.round(-driftMs)}ms early`);
+  const confidence = notes.length === 0 ? 'high' : (tempoOk(tempoRatio) && durationRatio >= 0.8 && durationRatio <= 1.6) ? 'ok' : 'low';
+  return { confidence, driftMs, tempoRatio, durationRatio, notes };
+}
+
 export function uniqueInstallDir(songsDir: string, dirName: string, usdbId: number): string {
   let dir = path.join(songsDir, dirName);
   if (!fs.existsSync(dir)) return dir;
@@ -583,6 +615,7 @@ export class Store {
     // actually got starts its first sound after the chart expects vocals to start,
     // the file lost the intro the chart was timed to — pull #GAP forward to match.
     let timingNote = '';
+    let audioCheck: AudioVerify | null = null;
     if (audioFile) {
       job.message = 'checking timing…';
       try {
@@ -590,17 +623,25 @@ export class Store {
         if (pcm) {
           const a = analyzeTempoAndGap(pcm, 16000);
           const parsed = parseUltToStructured(txtOut);
-          const firstBeat = Math.min(...parsed.phrases.flatMap(p => p.notes.map(n => n.start)));
+          const beats = parsed.phrases.flatMap(p => p.notes.map(n => n.start));
+          const firstBeat = Math.min(...beats);
+          const lastEndBeat = Math.max(...parsed.phrases.flatMap(p => p.notes.map(n => n.start + n.duration)));
           if (Number.isFinite(firstBeat)) {
             const spbMs = 60000 / (Math.max(50, Math.min(300, parsed.bpm || 120)) * 16);
             const firstNoteMs = parsed.gapMs + firstBeat * spbMs;
-            const drift = a.gapMs - firstNoteMs;
-            if (drift > 800 && drift < 30_000) {
-              const newGap = Math.max(0, Math.round(parsed.gapMs + drift));
+            const expectedLenMs = parsed.gapMs + (Number.isFinite(lastEndBeat) ? lastEndBeat * spbMs : 0);
+            audioCheck = verifyStoreAudio(a, { bpm: parsed.bpm || 120, firstNoteMs, expectedLenMs });
+            const drift = audioCheck.driftMs;
+            if (Math.abs(drift) > 800 && Math.abs(drift) < 30_000) {
+              // late-starting audio lost the intro; early starts push #GAP negative (legal in USDX)
+              const newGap = Math.round(parsed.gapMs + drift);
               txtOut = upsertHeaderTag(txtOut, `#GAP:${newGap}`);
-              timingNote = ` · GAP auto-fixed +${Math.round(drift)}ms`;
-            } else if (drift >= 30_000) {
+              timingNote = ` · GAP auto-fixed ${drift > 0 ? '+' : ''}${Math.round(drift)}ms`;
+            } else if (Math.abs(drift) >= 30_000) {
               timingNote = ' · timing looks off — check in editor';
+            }
+            if (audioCheck.confidence === 'low') {
+              timingNote += ` · audio low confidence (${audioCheck.notes.join('; ')})`;
             }
           }
         }
@@ -616,6 +657,7 @@ export class Store {
       rating: job.song?.rating ?? '',
       downloadedAt: new Date().toISOString(),
       audioSource,
+      ...(audioCheck ? { audioCheck } : {}),
     }, null, 1));
 
     // Atomic publish: rename the complete staging dir into the library. A

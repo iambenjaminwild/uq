@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { Store, uniqueInstallDir, upsertHeaderTag, type DownloadJob } from '../usdb.js';
+import { Store, uniqueInstallDir, upsertHeaderTag, verifyStoreAudio, type DownloadJob } from '../usdb.js';
 
 const TXT = [
   '#ARTIST:A-ha',
@@ -101,5 +101,29 @@ describe('Store.download install', () => {
     } finally {
       fs.rmSync(dir, { recursive: true });
     }
+  });
+});
+
+describe('verifyStoreAudio', () => {
+  const chart = { bpm: 120, firstNoteMs: 2000, expectedLenMs: 210_000 };
+  it('is high confidence when length, tempo and start all line up', () => {
+    const v = verifyStoreAudio({ bpm: 120, gapMs: 2100, durationS: 220 }, chart);
+    expect(v.confidence).toBe('high');
+  });
+  it('flags a wrong recording (live cut: tempo + length off) as low', () => {
+    const v = verifyStoreAudio({ bpm: 96, gapMs: 40_000, durationS: 360 }, chart);
+    expect(v.confidence).toBe('low');
+    expect(v.notes.join(' ')).toContain('tempo');
+    expect(v.notes.join(' ')).toContain('length');
+  });
+  it('accepts half-time detector readings as a tempo match', () => {
+    const v = verifyStoreAudio({ bpm: 60, gapMs: 2000, durationS: 220 }, chart);
+    expect(v.confidence).toBe('high');
+  });
+  it('reports early starts, not just late ones', () => {
+    const v = verifyStoreAudio({ bpm: 120, gapMs: 500, durationS: 220 }, chart);
+    expect(v.driftMs).toBe(-1500);
+    expect(v.notes[0]).toContain('early');
+    expect(v.confidence).toBe('ok');
   });
 });
