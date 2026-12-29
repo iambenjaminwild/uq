@@ -11,6 +11,7 @@ import {
   PITCH_MIN, PITCH_MAX, MIN_NOTE_DUR,
   mergeSelected, moveNotes, normalizeBpmPlan, notesAtBeat, nudgeMs,
   quantizeToKey, redistributeLineText, refKey, rescaleBeats, resizeNote,
+  retimeNotes, rippleFrom, slipLines,
   secToBeat, snapBeat, splitNoteAt, repeatLastBar, BAR_UNITS, type FlatNote, type NoteRef,
   laneHeights, laneTops, pitchFitRange, rollRows,
   RULER_H, COLLAPSE_H, LYRIC_LANE_H, STEM_LANE_H, FILM_H, MARKER_H,
@@ -1409,6 +1410,26 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     const out = moveNotes(phrases, selRefs, dBeats, dPitch);
     commit(dPitch ? snapRefs(out, selRefs) : out);
   }, [selRefs, phrases, commit, snapRefs]);
+
+  /** Slip: slide the whole line(s) touched by the selection — neighbours stay. */
+  const slipSel = useCallback((dBeats: number) => {
+    if (!selRefs.length) return;
+    commit(slipLines(phrases, selRefs, dBeats));
+  }, [selRefs, phrases, commit]);
+
+  /** Ripple: from the earliest selected note, everything downstream shifts. */
+  const rippleSel = useCallback((dBeats: number) => {
+    if (!selRefs.length) return;
+    const first = Math.min(...selRefs.map(r => phrases[r.phrase]?.notes[r.note]?.start ?? Infinity));
+    if (!Number.isFinite(first)) return;
+    commit(rippleFrom(phrases, first, dBeats));
+  }, [selRefs, phrases, commit]);
+
+  /** Retime: stretch/compress the selection around its earliest note. */
+  const retimeSel = useCallback((k: number) => {
+    if (!selRefs.length) return;
+    commit(retimeNotes(phrases, selRefs, k));
+  }, [selRefs, phrases, commit]);
 
   // ---- publish / import / export ---------------------------------------
   const publishToSong = async (targetId: string, overrideReason?: string, opts?: { versionName?: string; backupPhrases?: ChartPhrase[]; renders?: ('video' | 'instrumental')[] }) => {
@@ -3137,6 +3158,12 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       { label: 'Quantize pitches to key', icon: 'bi-magic', run: go(doQuantize), disabled: !sel.size || !keyInfo },
       { label: 'Nudge selection −10ms', icon: 'bi-arrow-left', run: go(() => nudgeSel(-10)), disabled: !sel.size },
       { label: 'Nudge selection +10ms', icon: 'bi-arrow-right', run: go(() => nudgeSel(10)), disabled: !sel.size },
+      { label: 'Slip line(s) −snap', hint: '⌥←', icon: 'bi-arrow-bar-left', run: go(() => slipSel(-(snap || 1))), disabled: !sel.size },
+      { label: 'Slip line(s) +snap', hint: '⌥→', icon: 'bi-arrow-bar-right', run: go(() => slipSel(snap || 1)), disabled: !sel.size },
+      { label: 'Ripple from selection −snap', hint: '⌥⇧←', icon: 'bi-signpost-split', run: go(() => rippleSel(-(snap || 1))), disabled: !sel.size },
+      { label: 'Ripple from selection +snap', hint: '⌥⇧→', icon: 'bi-signpost-split', run: go(() => rippleSel(snap || 1)), disabled: !sel.size },
+      { label: 'Retime selection ×½', icon: 'bi-arrows-angle-contract', run: go(() => retimeSel(0.5)), disabled: !sel.size },
+      { label: 'Retime selection ×2', icon: 'bi-arrows-angle-expand', run: go(() => retimeSel(2)), disabled: !sel.size },
       { label: 'Pitch selection −1 semitone', icon: 'bi-arrow-down', run: go(() => shiftSel(-1)), disabled: !sel.size },
       { label: 'Pitch selection +1 semitone', icon: 'bi-arrow-up', run: go(() => shiftSel(1)), disabled: !sel.size },
       { label: 'Step record', icon: 'bi-record-circle', run: go(() => setStepRec(v => !v)) },
@@ -3304,7 +3331,9 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
         const dir = e.key === 'ArrowLeft' ? -1 : 1;
-        if (e.shiftKey) nudgeSel(dir * 10);
+        if (e.altKey && e.shiftKey) rippleSel(dir * (snap || 1));
+        else if (e.altKey) slipSel(dir * (snap || 1));
+        else if (e.shiftKey) nudgeSel(dir * 10);
         else if (sel.size) moveSel(dir * (snap || 1), 0);
         else seek(playT + dir * 1);
       }
@@ -3318,7 +3347,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, dur, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, playFromSel, keysOpen, paletteOpen, publish, publishPage, reviewIdx, reviewStep, tool, stepRec, stepOctave, stepNote, stepRest, toolByKey, doCopy, doPaste, doDuplicate, activePage, selClip, timeline]);
+  }, [sel, selRefs, phrases, playT, loopS, snap, bpm, gapMs, flat, dur, onClose, togglePlay, undo, redo, doDelete, doSplit, doMerge, nudgeSel, shiftSel, moveSel, resizeSel, slipSel, rippleSel, playFromSel, keysOpen, paletteOpen, publish, publishPage, reviewIdx, reviewStep, tool, stepRec, stepOctave, stepNote, stepRest, toolByKey, doCopy, doPaste, doDuplicate, activePage, selClip, timeline]);
 
   // cleanup mic/audio on unmount
   useEffect(() => () => {
@@ -4793,6 +4822,8 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                   ['⌘A', 'Select all notes'],
                   ['← / →', 'Move selected by snap (seek when none)'],
                   ['⇧← / ⇧→', 'Nudge ±10 ms'],
+                  ['⌥← / ⌥→', 'Slip whole line(s) ±snap'],
+                  ['⌥⇧← / ⌥⇧→', 'Ripple from selection ±snap'],
                   ['↑ / ↓', 'Transpose ±1 semitone'],
                   ['⇧↑ / ⇧↓', 'Transpose ±1 octave'],
                 ]],

@@ -197,6 +197,54 @@ export function nudgeMs(phrases: ChartPhrase[], refs: Iterable<NoteRef>, ms: num
   return moveNotes(phrases, refs, ms / 1000 / spbFor(bpm), 0);
 }
 
+/** Ripple: every note starting at/after `atBeat` shifts by `dBeats` —
+ *  inserting or removing time mid-chart carries all downstream lines along.
+ *  The delta is clamped so no note lands before 0. */
+export function rippleFrom(phrases: ChartPhrase[], atBeat: number, dBeats: number): ChartPhrase[] {
+  let minStart = Infinity;
+  for (const ph of phrases) for (const n of ph.notes) {
+    if (n.start >= atBeat - 1e-6) minStart = Math.min(minStart, n.start);
+  }
+  if (!Number.isFinite(minStart)) return phrases;
+  const d = Math.max(dBeats, -minStart);
+  const next = clonePhrases(phrases);
+  for (const ph of next) for (const n of ph.notes) {
+    if (n.start >= atBeat - 1e-6) n.start += d;
+  }
+  return next;
+}
+
+/** Retime: scale a selection's timing by `k` around its earliest note —
+ *  a line that runs too slow/fast stretches or compresses in place. */
+export function retimeNotes(phrases: ChartPhrase[], refs: Iterable<NoteRef>, k: number): ChartPhrase[] {
+  if (!(k > 0) || k === 1) return phrases;
+  const refList = [...refs];
+  const anchor = Math.min(...refList.map(r => phrases[r.phrase]?.notes[r.note]?.start ?? Infinity));
+  if (!Number.isFinite(anchor)) return phrases;
+  const next = clonePhrases(phrases);
+  eachRef(refList, next, n => {
+    n.start = anchor + (n.start - anchor) * k;
+    n.duration = Math.max(MIN_NOTE_DUR, n.duration * k);
+  });
+  return next;
+}
+
+/** Slip whole lines: every note of each phrase touched by `refs` slides by
+ *  `dBeats` — the lyric line moves as one while neighbouring lines stay.
+ *  Clamped per line so its first note never crosses 0. */
+export function slipLines(phrases: ChartPhrase[], refs: Iterable<NoteRef>, dBeats: number): ChartPhrase[] {
+  const touched = [...new Set([...refs].map(r => r.phrase))];
+  const next = clonePhrases(phrases);
+  for (const pi of touched) {
+    const ph = next[pi];
+    if (!ph?.notes.length) continue;
+    const minStart = Math.min(...ph.notes.map(n => n.start));
+    const d = Math.max(dBeats, -minStart);
+    for (const n of ph.notes) n.start += d;
+  }
+  return next;
+}
+
 const MAJ_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
 const MIN_PROFILE = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
 const MAJ_SCALE = [0, 2, 4, 5, 7, 9, 11];
