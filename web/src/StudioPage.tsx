@@ -11,7 +11,7 @@ import {
   PITCH_MIN, PITCH_MAX, MIN_NOTE_DUR,
   mergeSelected, moveNotes, normalizeBpmPlan, notesAtBeat, nudgeMs,
   quantizeToKey, redistributeLineText, refKey, rescaleBeats, resizeNote,
-  retimeNotes, rippleFrom, slipLines, snapNotesToOnsets,
+  retimeNotes, rippleFrom, slipLines, snapNotesToOnsets, pubGhostNotes,
   secToBeat, snapBeat, splitNoteAt, repeatLastBar, BAR_UNITS, type FlatNote, type NoteRef,
   laneHeights, laneTops, pitchFitRange, rollRows,
   RULER_H, COLLAPSE_H, LYRIC_LANE_H, STEM_LANE_H, FILM_H, MARKER_H,
@@ -1840,6 +1840,23 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     setPlayT(startS);
   }, [reviewIdx, reviewQueue, phrases, bpm, gapMs, pxSec]);
 
+  // Test-sing verdict for the review bar — the mic trail lives in a ref, so
+  // a half-second poll turns it into renderable state.
+  const [reviewSingAcc, setReviewSingAcc] = useState<number | null>(null);
+  useEffect(() => {
+    if (!micOn || reviewIdx == null) return;
+    const t = window.setInterval(() => {
+      const it = reviewQueue[Math.min(reviewIdx, reviewQueue.length - 1)];
+      const n = it && phrases[it.phrase]?.notes[it.note];
+      if (!n) { setReviewSingAcc(null); return; }
+      const t0 = beatToSec(n.start, bpm, gapMs) - 0.1;
+      const t1 = beatToSec(n.start + n.duration, bpm, gapMs) + 0.15;
+      const pts = micTrailRef.current.filter(p => p.t >= t0 && p.t <= t1);
+      setReviewSingAcc(pts.length >= 3 ? pts.filter(p => p.hit).length / pts.length : null);
+    }, 500);
+    return () => window.clearInterval(t);
+  }, [micOn, reviewIdx, reviewQueue, phrases, bpm, gapMs]);
+
   const dur = Math.max(
     peaksRef.current?.dur ?? 0,
     mediaEl()?.duration ?? 0,
@@ -1953,6 +1970,23 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   // (declared here so the draw pass can read it).
   const [curvePts, setCurvePts] = useState<{ t: number; midi: number | null }[] | null>(null);
   const curveReqRef = useRef(0);
+
+  // Ghost overlay — the linked song's published chart behind the draft,
+  // so a rework shows exactly what it would change.
+  const [pubChart, setPubChart] = useState<ChartPhrase[] | null>(null);
+  useEffect(() => {
+    // `ghosts` below gates on cfg.ghost, so a stale fetch result is harmless —
+    // only fetch while the overlay is on and a song is linked.
+    if (!cfg.ghost || !effSongId) return;
+    let alive = true;
+    api.songChart(effSongId)
+      .then(c => { if (alive) setPubChart(c?.phrases ?? null); })
+      .catch(() => { if (alive) setPubChart(null); });
+    return () => { alive = false; };
+  }, [cfg.ghost, effSongId]);
+  const ghosts = useMemo(
+    () => (cfg.ghost && pubChart ? pubGhostNotes(pubChart, phrases) : []),
+    [cfg.ghost, pubChart, phrases]);
 
   // ---- drawing ----------------------------------------------------------
   useEffect(() => {
@@ -2247,6 +2281,24 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
         pen = true;
       }
       ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // published-chart ghosts — dashed outlines where the library chart
+    // diverges from this draft (matched notes skip the overlay entirely)
+    for (const n of ghosts) {
+      const r = noteRect(n);
+      if (r.x + r.w < GUTTER_W || r.x > w || r.w <= 0 || r.h <= 2) continue;
+      ctx.fillStyle = pal.waveGhost;
+      ctx.beginPath();
+      ctx.roundRect(r.x, r.y + 1, r.w, r.h - 2, Math.max(0, Math.min(4, r.h / 2 - 0.5)));
+      ctx.fill();
+      ctx.strokeStyle = pal.waveMain;
+      ctx.globalAlpha = 0.6;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
       ctx.globalAlpha = 1;
     }
 
@@ -3239,6 +3291,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
       // oxlint-disable-next-line react/refs — same false-positive ref-read taint via vocalBuf
       { label: 'Fit note to curve (selected)', icon: 'bi-bezier2', run: go(fitCurveSel), disabled: !selRefs.length || (!audioSrc && !videoSrc) },
       { label: 'Pitch-curve underlay', icon: 'bi-graph-up', run: go(() => setCfgP({ curve: !cfg.curve })) },
+      { label: 'Ghost published chart', icon: 'bi-ghost', run: go(() => setCfgP({ ghost: !cfg.ghost })), disabled: !effSongId },
       { label: 'Version history', icon: 'bi-clock-history', run: go(() => setVersionsOpen(true)), disabled: !project },
       { label: 'Save chart version', icon: 'bi-bookmark-plus', run: go(() => setVersionsOpen(true)), disabled: !project || !flat.length },
       { label: 'Undo', hint: 'Ctrl+Z', icon: 'bi-arrow-counterclockwise', run: go(undo), disabled: !past.length },
@@ -4108,6 +4161,19 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               onClick={() => void fitPitchRefs(lowConfRefs)}>
               <i className="bi bi-soundwave" /> Fit all low-confidence ({lowConfRefs.length})
             </button>
+            <button type="button" className={`btn small${micOn ? ' primary' : ''}`}
+              title="Test sing — mic preview on and play from this note; the chip scores your pitch against it"
+              onClick={() => {
+                if (!micOn && n) playFromSec(beatToSec(n.start, bpm, gapMs));
+                setMicOn(m => !m);
+              }}>
+              <i className="bi bi-mic" /> Test sing
+            </button>
+            {micOn && n && reviewSingAcc != null && (
+              <span className="studio-review-sing" title="Share of frames where your pitch sat within ±1 semitone of this note">
+                {Math.round(reviewSingAcc * 100)}% in tune
+              </span>
+            )}
             <button type="button" className="btn small ghost" onClick={() => setReviewIdx(null)} title="Exit review (Esc)">
               Done <kbd>Esc</kbd>
             </button>

@@ -159,6 +159,7 @@
 .studio-review-info strong { color: var(--st-text); }
 .studio-review-info em { color: #fbbf24; font-style: normal; }
 .studio-review-info .mono { color: var(--st-muted); overflow: hidden; text-overflow: ellipsis; }
+.studio-review-sing { color: #37c49a; font-weight: 600; white-space: nowrap; }
 .studio-root.light .studio-review-bar { background: #e6eaf2; border-color: #c4ccdd; }
 .studio-root.light .studio-review-info strong { color: #1a2233; }
 .studio-root.light .studio-review-info em { color: #b26a00; }

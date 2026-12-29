@@ -8,6 +8,7 @@ import {
   EQ_BANDS, busFor, stripFor, trackOf,
   type StudioBus, type StudioMixStrip, type StudioTimeline, type StudioTrack,
 } from './studioTimeline';
+import { gainForLufs } from './studioLogic';
 
 const AUDIO_TRACKS = ['vocalStem', 'instrumental', 'original', 'video'] as const;
 
@@ -99,6 +100,13 @@ function BusStrip({ bus, label, level, lufs, onBus }: {
           <div className={`mix-lufs${over ? ' over' : ''}`} title={est != null ? `Estimated ${est.toFixed(1)} LUFS` : 'No loudness measurement for this song'}>
             {est != null ? `${est.toFixed(1)} LUFS` : '— LUFS'}
           </div>
+          {lufs != null && (
+            <button type="button" className="btn ghost small mix-norm"
+              title={`Set the master gain so the song lands on ${(bus.targetLufs ?? -14).toFixed(0)} LUFS`}
+              onClick={() => onBus(bus.id, { gain: gainForLufs(lufs, bus.targetLufs ?? -14) })}>
+              → {(bus.targetLufs ?? -14).toFixed(0)} LUFS
+            </button>
+          )}
           <label className="mix-pan" title="Loudness target">
             <span className="mix-eq-label">Target {(bus.targetLufs ?? -14).toFixed(0)}</span>
             <input type="range" min={-30} max={-6} step={1} value={bus.targetLufs ?? -14}

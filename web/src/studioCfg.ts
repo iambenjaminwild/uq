@@ -50,6 +50,8 @@ export interface StudioCfg {
   scaleLock?: boolean;
   /** pitch-curve underlay — YIN contour of the vocal behind the notes */
   curve?: boolean;
+  /** ghost overlay — the song's published chart behind the draft notes */
+  ghost?: boolean;
   /** note length for new notes in ULT units — 0/undefined follows Snap */
   noteLen?: number;
   /** keys dock folded to its mode bar (dock visibility itself is `keys`) */
@@ -121,6 +123,7 @@ export function loadStudioCfg(): StudioCfg {
       scale: raw.scale === true,
       scaleLock: raw.scaleLock === true,
       curve: raw.curve === true,
+      ghost: raw.ghost === true,
       noteLen: Number.isFinite(raw.noteLen) ? Math.max(0, Math.min(64, Number(raw.noteLen))) : undefined,
       keysFold: raw.keysFold === true,
       lyrMon: raw.lyrMon === true,
