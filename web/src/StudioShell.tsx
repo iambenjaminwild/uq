@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { STUDIO_STEP_LABEL, STUDIO_STEP_ORDER, type StudioStepSt } from './studioLoad';
+import { useStudioJobs, type TrayJob } from './studioJobs';
 import type { DraftDiff } from './studioLogic';
 import { loadStudioCfg } from './studioCfg';
 
@@ -34,6 +36,59 @@ export function StudioStepChips({ steps, onRetry }: { steps: Record<string, Stud
       })}
     </span>
   );
+}
+
+/** Jobs tray — one queue over server jobs (renders, stems, auto-chart,
+ *  section-loudness) and client jobs (fit-pitch). A footer button opens a
+ *  popover with per-job progress + Cancel. Mounted on every Studio page so
+ *  work started anywhere stays visible. */
+export function StudioJobsTray({ jobs, onCancel }: { jobs: TrayJob[]; onCancel: (j: TrayJob) => void }) {
+  const [open, setOpen] = useState(false);
+  const active = jobs.filter(j => j.status === 'queued' || j.status === 'running').length;
+  if (!jobs.length) return null;
+  return (
+    <span className="studio-jobs">
+      <button type="button" className={`studio-jobs-btn${active ? ' busy' : ''}`}
+        title="Background jobs" onClick={() => setOpen(o => !o)}>
+        <i className={`bi bi-gear-wide-connected${active ? ' studio-spin' : ''}`} />
+        {' '}Jobs{active ? ` (${active})` : ''}
+      </button>
+      {open && (
+        <span className="studio-jobs-pop" role="dialog" aria-label="Background jobs">
+          {jobs.map(j => (
+            <span key={j.key} className={`studio-job ${j.status}`}>
+              <span className="studio-job-info">
+                <strong>{j.label}</strong>
+                <em>
+                  {j.cancelling ? 'cancelling…'
+                    : j.status === 'running' ? `${j.detail ?? 'working…'}${j.pct != null ? ` · ${j.pct}%` : ''}`
+                    : j.status === 'queued' ? 'queued'
+                    : j.status === 'done' ? 'done'
+                    : j.status === 'cancelled' ? 'cancelled'
+                    : `failed — ${j.error ?? 'error'}`}
+                </em>
+              </span>
+              {(j.status === 'running' || j.status === 'queued') && (
+                <span className={`studio-job-bar${j.pct == null ? ' indet' : ''}`}>
+                  <span style={j.pct != null ? { width: `${j.pct}%` } : undefined} />
+                </span>
+              )}
+              {j.cancellable && (
+                <button type="button" className="studio-job-cancel" title="Cancel this job"
+                  onClick={() => onCancel(j)}>Cancel</button>
+              )}
+            </span>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Self-wired tray — polls the server registry itself. Drop it anywhere. */
+export function StudioJobsTrayMount() {
+  const { jobs, cancel } = useStudioJobs();
+  return <StudioJobsTray jobs={jobs} onCancel={cancel} />;
 }
 
 /** Skeleton chrome shown while the Studio module chunk loads (Suspense

@@ -4,7 +4,7 @@
 // re-imported audio re-separates. Requires the `demucs` binary
 // (pipx install demucs / brew demucs); absent → inert and layers keep the
 // mid/side fallback.
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,7 +12,7 @@ import path from 'node:path';
 export interface StemSet { vocals: string; instrumental: string }
 export interface StemJob {
   songId: string;
-  status: 'queued' | 'running' | 'done' | 'failed';
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
   error?: string;
   at: number;
 }
@@ -24,6 +24,8 @@ const MODEL = 'htdemucs_ft';
 let demucsOk: boolean | null = null; // null = not probed
 const jobs = new Map<string, StemJob>();
 let running = false;
+let currentChild: ChildProcess | null = null;
+let currentSongId: string | null = null;
 const queue: { key: string; songId: string; audioPath: string; dataDir: string }[] = [];
 
 /** One-shot binary check — cached. */
@@ -62,6 +64,24 @@ export function stemJobStatus(songId: string): StemJob | null {
   return jobs.get(songId) ?? null;
 }
 
+export function listStemJobs(): StemJob[] {
+  return [...jobs.values()].sort((a, b) => b.at - a.at).slice(0, 40);
+}
+
+/** Dequeue a pending separation or kill the running demucs child. */
+export function cancelStemJob(songId: string): boolean {
+  const job = jobs.get(songId);
+  if (!job || (job.status !== 'queued' && job.status !== 'running')) return false;
+  job.status = 'cancelled';
+  job.at = Date.now();
+  const qi = queue.findIndex(q => q.songId === songId);
+  if (qi >= 0) queue.splice(qi, 1);
+  if (currentSongId === songId && currentChild) {
+    try { currentChild.kill('SIGKILL'); } catch { /* done */ }
+  }
+  return true;
+}
+
 /** Queue a separation — no-op if already cached, running, or demucs missing. */
 export function requestStems(dataDir: string, songId: string, audioPath: string): StemJob {
   const existing = jobs.get(songId);
@@ -84,25 +104,29 @@ async function pumpQueue(): Promise<void> {
   const next = queue.shift();
   if (!next) return;
   running = true;
+  currentSongId = next.songId;
   const job = jobs.get(next.songId);
-  if (job) { job.status = 'running'; job.at = Date.now(); }
+  if (job && job.status !== 'cancelled') { job.status = 'running'; job.at = Date.now(); }
   try {
-    await separate(next.key, next.audioPath);
-    if (job) { job.status = 'done'; job.at = Date.now(); }
+    await separate(next.key, next.audioPath, c => { currentChild = c; });
+    if (job && job.status !== 'cancelled') { job.status = 'done'; job.at = Date.now(); }
   } catch (e) {
-    if (job) { job.status = 'failed'; job.error = (e as Error).message; job.at = Date.now(); }
+    if (job && job.status !== 'cancelled') { job.status = 'failed'; job.error = (e as Error).message; job.at = Date.now(); }
   } finally {
     running = false;
+    currentChild = null;
+    currentSongId = null;
     pruneStems(next.dataDir);
     void pumpQueue();
   }
 }
 
-function separate(outDir: string, audioPath: string): Promise<void> {
+function separate(outDir: string, audioPath: string, onChild?: (c: ChildProcess) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const tmpBase = `${outDir}.work-${process.pid}`;
     fs.mkdirSync(tmpBase, { recursive: true });
     const child = spawn('demucs', ['-n', MODEL, '--two-stems=vocals', '-o', tmpBase, audioPath]);
+    onChild?.(child);
     const kill = setTimeout(() => { try { child.kill(); } catch { /* done */ } }, SEPARATE_TIMEOUT_MS);
     kill.unref();
     let err = '';

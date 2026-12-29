@@ -26,15 +26,29 @@ export interface RenderJob {
   projectId: string;
   songId: string;
   label: string;
-  status: 'queued' | 'running' | 'done' | 'failed';
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
   pct: number;
   error?: string;
   outFile?: string;
   startedAt: number;
+  doneAt?: number;
 }
 
 const jobs = new Map<string, RenderJob>();
+const children = new Map<string, import('node:child_process').ChildProcess>();
+const cancelledJobs = new Set<string>();
 const MAX_JOBS = 40;
+
+/** Kill a running render's ffmpeg (or cancel it while still queued). */
+export function cancelRenderJob(id: string): boolean {
+  const job = jobs.get(id);
+  if (!job || (job.status !== 'queued' && job.status !== 'running')) return false;
+  cancelledJobs.add(id);
+  const child = children.get(id);
+  if (child) { try { child.kill('SIGKILL'); } catch { /* done */ } }
+  else job.status = 'cancelled'; // still queued — the runner never spawned
+  return true;
+}
 
 export function listRenderJobs(): RenderJob[] {
   return [...jobs.values()].sort((a, b) => b.startedAt - a.startedAt).slice(0, MAX_JOBS);
@@ -52,16 +66,20 @@ function remember(job: RenderJob): RenderJob {
 }
 
 function setStatus(deps: RenderDeps, job: RenderJob, status: RenderJob['status'], patch?: Partial<RenderJob>): void {
+  if (status === 'done' || status === 'failed' || status === 'cancelled') {
+    patch = { ...patch, doneAt: Date.now() };
+  }
   Object.assign(job, { status }, patch);
   deps.emit(job);
 }
 
-interface FfRunOpts { totalSec: number; onPct: (pct: number) => void }
+interface FfRunOpts { totalSec: number; onPct: (pct: number) => void; onChild?: (c: import('node:child_process').ChildProcess) => void }
 
 /** Spawn ffmpeg, parsing `-progress` for completion %. Resolves ok/fail. */
 function ff(args: string[], opts: FfRunOpts, timeoutMs = 30 * 60_000): Promise<boolean> {
   return new Promise(resolve => {
     const child = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-nostats', '-progress', 'pipe:1', ...args]);
+    opts.onChild?.(child);
     let buf = '';
     child.stdout.on('data', d => {
       buf += String(d);
@@ -160,7 +178,13 @@ export async function runVideoRender(
 
   setStatus(deps, job, 'running', { pct: 1 });
   const ok = await ff(videoArgs(plan, mediaPaths, fillSrc, audioPath && fs.existsSync(audioPath) ? audioPath : null, outPath),
-    { totalSec: plan.totalSec, onPct: pct => { job.pct = pct; deps.emit(job); } });
+    { totalSec: plan.totalSec, onPct: pct => { job.pct = pct; deps.emit(job); }, onChild: c => { children.set(job.id, c); } });
+  children.delete(job.id);
+  if (cancelledJobs.delete(job.id)) {
+    try { fs.rmSync(outPath, { force: true }); } catch { /* partial output */ }
+    setStatus(deps, job, 'cancelled');
+    return job;
+  }
   if (!ok || !fs.existsSync(outPath)) { setStatus(deps, job, 'failed', { error: 'ffmpeg render failed' }); return job; }
   if (attach.ultPath) applyTags?.({ VIDEO: outFile, VIDEOGAP: '0' });
   setStatus(deps, job, 'done', { pct: 100, outFile });
@@ -180,7 +204,13 @@ export async function runInstrumentalRender(
     : `pan=stereo|c0=c0-c1|c1=c1-c0,loudnorm=I=${targetLufs.toFixed(1)}:TP=-1.5:LRA=11`;
   setStatus(deps, job, 'running', { pct: 1 });
   const ok = await ff(['-i', src, '-vn', '-af', af, '-codec:a', 'libmp3lame', '-q:a', '3', outPath],
-    { totalSec: 0, onPct: () => {} });
+    { totalSec: 0, onPct: () => {}, onChild: c => { children.set(job.id, c); } });
+  children.delete(job.id);
+  if (cancelledJobs.delete(job.id)) {
+    try { fs.rmSync(outPath, { force: true }); } catch { /* partial output */ }
+    setStatus(deps, job, 'cancelled');
+    return job;
+  }
   if (!ok || !fs.existsSync(outPath)) { setStatus(deps, job, 'failed', { error: 'ffmpeg render failed' }); return job; }
   setStatus(deps, job, 'done', { pct: 100, outFile });
   return job;

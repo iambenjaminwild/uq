@@ -6,6 +6,7 @@ import { loadStudioCfg, saveStudioCfg, type StudioLibView } from './studioCfg';
 import type { StudioDraft } from './studioLogic';
 import { idbAll, idbDel } from './studioDb';
 import { prefetchStudio } from './studioLoad';
+import { StudioJobsTrayMount } from './StudioShell';
 import { StudioSearch } from './StudioSearch';
 import './studio.css';
 
@@ -46,6 +47,7 @@ export function StudioDashboard({ songs, onClose }: { songs: Song[]; onClose: ()
           <i className="bi bi-soundwave" /> UQ Studio
           <span className="muted small">projects · playlists · charts</span>
         </div>
+        <StudioJobsTrayMount />
       </header>
       <div className="studio-dash-layout">
         <nav className="studio-dash-rail" role="tablist" aria-label="Studio sections">
