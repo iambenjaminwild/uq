@@ -12,9 +12,105 @@ import { beatToSec } from '../../web/src/chartUtils.js';
 import { measureLoudness } from '../loudness.js';
 import { unzipEntries, zipBuild, type ZipEntry } from '../zip.js';
 import express from 'express';
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { RouteDeps } from '../index.js';
+
+/** Cached multi-resolution waveform overview — one ffmpeg decode per
+ *  audio file at canonical 4096 buckets, lower-resolution requests are
+ *  max-pooled down from the cache so the client can paint a coarse wave
+ *  instantly and upgrade without re-decoding. */
+const PEAK_BUCKETS = 4096;
+const peaksCacheDir = (dataDir: string) => path.join(dataDir, 'studio-peaks');
+const peaksKey = (file: string, layer: string): string | null => {
+  try {
+    const st = fs.statSync(file);
+    return crypto.createHash('sha1').update(`${file}|${st.mtimeMs}|${st.size}|${layer}`).digest('hex');
+  } catch { return null; }
+};
+
+interface PeaksPayload { mid: number[]; side: number[]; dur: number; buckets: number }
+
+const peaksInflight = new Map<string, Promise<PeaksPayload | null>>();
+
+function decodePeaksFfmpeg(file: string): Promise<PeaksPayload | null> {
+  return new Promise(resolve => {
+    const child = spawn('ffmpeg', [
+      '-v', 'error', '-i', file,
+      '-ac', '2', '-ar', '48000', '-f', 'f32le', '-',
+    ], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const chunks: Buffer[] = [];
+    const timer = setTimeout(() => { child.kill('SIGKILL'); resolve(null); }, 120_000);
+    const pcm = child.stdout;
+    if (!pcm) { clearTimeout(timer); resolve(null); return; }
+    pcm.on('data', (d: Buffer) => chunks.push(d));
+    child.on('error', () => { clearTimeout(timer); resolve(null); });
+    child.on('close', code => {
+      clearTimeout(timer);
+      if (code !== 0 || !chunks.length) return resolve(null);
+      const buf = Buffer.concat(chunks);
+      const frames = Math.floor(buf.length / 8); // stereo f32 pairs
+      if (!frames) return resolve(null);
+      const f32 = new Float32Array(buf.buffer, buf.byteOffset, frames * 2);
+      const mid = Array.from({ length: PEAK_BUCKETS }, () => 0);
+      const side = Array.from({ length: PEAK_BUCKETS }, () => 0);
+      const per = frames / PEAK_BUCKETS;
+      for (let b = 0; b < PEAK_BUCKETS; b++) {
+        const s0 = Math.floor(b * per);
+        const e0 = Math.min(frames, Math.floor((b + 1) * per));
+        let mMax = 0, sMax = 0;
+        for (let i = s0; i < e0; i += 4) {
+          const l = f32[i * 2], r = f32[i * 2 + 1];
+          const m = Math.abs((l + r) * 0.5), sd = Math.abs((l - r) * 0.5);
+          if (m > mMax) mMax = m;
+          if (sd > sMax) sMax = sd;
+        }
+        mid[b] = Math.round(mMax * 1000) / 1000;
+        side[b] = Math.round(sMax * 1000) / 1000;
+      }
+      resolve({ mid, side, dur: frames / 48000, buckets: PEAK_BUCKETS });
+    });
+  });
+}
+
+/** Max-pool a canonical peaks record down to fewer buckets. */
+export function poolPeaks(p: PeaksPayload, buckets: number): PeaksPayload {
+  if (buckets >= p.buckets) return p;
+  const per = p.buckets / buckets;
+  const pick = (src: number[]) => Array.from({ length: buckets }, (_, b) => {
+    let m = 0;
+    for (let i = Math.floor(b * per); i < Math.min(p.buckets, Math.floor((b + 1) * per)); i++) if (src[i] > m) m = src[i];
+    return m;
+  });
+  return { ...p, mid: pick(p.mid), side: pick(p.side), buckets };
+}
+
+function peaksFor(file: string, layer: string, dataDir: string): Promise<PeaksPayload | null> {
+  const key = peaksKey(file, layer);
+  if (!key) return Promise.resolve(null);
+  const cacheFile = path.join(peaksCacheDir(dataDir), `${key}.json`);
+  try {
+    const cached = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) as PeaksPayload;
+    if (cached.buckets === PEAK_BUCKETS) return Promise.resolve(cached);
+  } catch { /* miss — compute */ }
+  const existing = peaksInflight.get(key);
+  if (existing) return existing;
+  const job = decodePeaksFfmpeg(file).then(p => {
+    peaksInflight.delete(key);
+    if (p) {
+      try {
+        fs.mkdirSync(peaksCacheDir(dataDir), { recursive: true });
+        fs.writeFileSync(cacheFile, JSON.stringify(p));
+      } catch { /* cache write is best-effort */ }
+    }
+    return p;
+  });
+  peaksInflight.set(key, job);
+  return job;
+}
+
 
 export function registerStudioRoutes(d: RouteDeps): void {
 const { STUDIO_PROJECTS_DIR, UQ_DATA_DIR, app, broadcastParty, chartFp, config, fileSafe, host, io, library, listStudioProjects, lyricsCache, matchPhrasesToSynced, normLyricWords, probeDurationSec, readStudioProject, requirePin, saveTrashMeta, server, songUltPath, studioIdFor, studioProjectPath, studioSlug, trashMove } = d;
@@ -39,6 +135,27 @@ app.get('/api/studio/track-mix', (req, res) => {
 /** Per-marker integrated loudness — "does the chorus sit at target while the
  *  verse sags". Sequential ffmpeg slices; the Mix page compares each against
  *  the Master bus target. */
+app.get('/api/studio/peaks', async (req, res) => {
+  const songId = typeof req.query.song === 'string' ? req.query.song : '';
+  const song = songId ? library.song(songId) : null;
+  if (!song) return res.status(404).json({ error: 'song not found' });
+  const layer = String(req.query.layer ?? 'mix');
+  if (!['mix', 'vocals', 'instrumental'].includes(layer))
+    return res.status(400).json({ error: 'layer must be mix|vocals|instrumental' });
+  const file = resolveMedia(config.songsDir, song, 'audio');
+  if (!file) return res.status(404).json({ error: 'song has no audio' });
+  let src = file;
+  if (layer !== 'mix') {
+    const stems = stemSet(UQ_DATA_DIR, song.id, file);
+    if (!stems) return res.status(409).json({ error: 'stems not ready' });
+    src = layer === 'vocals' ? stems.vocals : stems.instrumental;
+  }
+  const buckets = Math.min(PEAK_BUCKETS, Math.max(64, parseInt(String(req.query.buckets ?? PEAK_BUCKETS), 10) || PEAK_BUCKETS));
+  const p = await peaksFor(src, layer, UQ_DATA_DIR);
+  if (!p) return res.status(503).json({ error: 'peaks unavailable — ffmpeg failed or is missing' });
+  res.json(poolPeaks(p, buckets));
+});
+
 app.get('/api/studio/section-loudness', async (req, res) => {
   const projectId = typeof req.query.projectId === 'string' ? req.query.projectId : '';
   const filePath = projectId ? studioProjectPath(projectId) : null;

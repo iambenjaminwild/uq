@@ -4,21 +4,31 @@ import { loadStudioCfg } from './studioCfg';
 
 /** Footer chips — one per pipeline step, shared by the skeleton shell and the
  *  live footer while background steps are still running. */
-export function StudioStepChips({ steps }: { steps: Record<string, StudioStepSt> }) {
+export function StudioStepChips({ steps, onRetry }: { steps: Record<string, StudioStepSt>; onRetry?: (step: string) => void }) {
   return (
     <span className="studio-steps" aria-label="Loading steps">
       {STUDIO_STEP_ORDER.map(k => {
         const st = steps[k] ?? 'wait';
+        const label = `${STUDIO_STEP_LABEL[k]} — ${
+          st === 'wait' ? 'queued' : st === 'run' ? 'loading' : st === 'done' ? 'done' : st === 'skip' ? 'not needed' : 'failed'}`;
+        const icon = `bi ${
+          st === 'done' ? 'bi-check-circle-fill'
+          : st === 'err' ? 'bi-exclamation-triangle-fill'
+          : st === 'skip' ? 'bi-dash-circle'
+          : st === 'run' ? 'bi-arrow-repeat studio-spin'
+          : 'bi-circle'}`;
+        // Failed steps become a retry chip instead of failing silently.
+        if (st === 'err' && onRetry) {
+          return (
+            <button key={k} type="button" className={`studio-step ${st} studio-step-retry`}
+              title={`${label} — click to retry`} onClick={() => onRetry(k)}>
+              <i className={icon} /> {STUDIO_STEP_LABEL[k]} · retry
+            </button>
+          );
+        }
         return (
-          <span key={k} className={`studio-step ${st}`} title={`${STUDIO_STEP_LABEL[k]} — ${
-            st === 'wait' ? 'queued' : st === 'run' ? 'loading' : st === 'done' ? 'done' : st === 'skip' ? 'not needed' : 'failed'}`}>
-            <i className={`bi ${
-              st === 'done' ? 'bi-check-circle-fill'
-              : st === 'err' ? 'bi-exclamation-triangle-fill'
-              : st === 'skip' ? 'bi-dash-circle'
-              : st === 'run' ? 'bi-arrow-repeat studio-spin'
-              : 'bi-circle'}`} />
-            {STUDIO_STEP_LABEL[k]}
+          <span key={k} className={`studio-step ${st}`} title={label}>
+            <i className={icon} /> {STUDIO_STEP_LABEL[k]}
           </span>
         );
       })}
