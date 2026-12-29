@@ -43,6 +43,27 @@ const ctx = (songs: Song[], extra?: Partial<CollectionCtx>): CollectionCtx => ({
   ...extra,
 });
 
+describe('collection management', () => {
+  const manual: Collection = { id: 'custom:1', kind: 'manual', name: 'Party', songIds: [] };
+  it('keeps empty collections editable without showing them on Stage', () => {
+    expect(evaluateAll([manual], {}, ctx([]), true).find(c => c.id === manual.id))
+      .toMatchObject({ custom: true, onStage: false, songIds: [] });
+    expect(evaluateAll([manual], {}, ctx([]))).toEqual([]);
+  });
+
+  it('keeps artwork and membership across hiding and restoring a shelf', () => {
+    const library = ctx([song({ id: 'one' })]);
+    const overrides = { [manual.id]: { hidden: true, add: ['one'], coverVersion: 42 } };
+    const defs = [{ ...manual, minSongs: 1 }];
+    expect(evaluateAll(defs, overrides, library).some(c => c.id === manual.id)).toBe(false);
+    expect(evaluateAll(defs, overrides, library, true).find(c => c.id === manual.id))
+      .toMatchObject({ hidden: true, onStage: false, coverVersion: 42 });
+    overrides[manual.id].hidden = false;
+    expect(evaluateAll(defs, overrides, library).find(c => c.id === manual.id))
+      .toMatchObject({ coverVersion: 42, songIds: ['one'] });
+  });
+});
+
 describe('normalisation', () => {
   it('folds case, accents and feat. credits', () => {
     expect(normArtist('Beyoncé')).toBe('beyonce');

@@ -4948,10 +4948,10 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       onClick={() => { void api.stageCarousel({ collection: on ? null : c.id }); setCollScreen(false); playConfirmClick(); }}
                     >
                       <span
-                        className={`stage-coll-tile-art${covers.length === 1 ? ' single' : ''}`}
+                        className={`stage-coll-tile-art${c.coverVersion || covers.length === 1 ? ' single' : ''}`}
                         style={{ background: `linear-gradient(150deg, hsl(${hue} 72% 46%), hsl(${(hue + 42) % 360} 74% 26%))` }}
                       >
-                        {covers.length
+                        {c.coverVersion ? <img src={`/api/collections/${encodeURIComponent(c.id)}/cover?v=${c.coverVersion}`} alt="" loading="lazy" /> : covers.length
                           ? covers.map(id => <img key={id} src={mediaUrl(id, 'cover', 200)} alt="" loading="lazy" />)
                           : <i className={`bi ${c.icon ?? 'bi-collection'}`} />}
                       </span>

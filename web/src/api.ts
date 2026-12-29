@@ -650,6 +650,9 @@ export interface Labs {
 /** A selector shelf — builtin smart playlist, generated auto shelf, curated
  *  pack import, or host-made manual list. */
 export interface StageCollectionMeta {
+  coverVersion?: number;
+  hidden?: boolean;
+  onStage?: boolean;
   id: string;
   name: string;
   kind: 'builtin' | 'auto' | 'pack' | 'manual';
@@ -1199,6 +1202,9 @@ export const api = {
   stageHitListNext: () => req<StageState>('POST', '/api/stage/hitlist/next', {}),
   stageMiniGameEnd: () => req<StageState>('POST', '/api/stage/minigame/end', {}),
   collections: () => req<{ collections: StageCollectionMeta[] }>('GET', '/api/collections'),
+  manageCollections: () => req<{ collections: StageCollectionMeta[] }>('GET', '/api/collections?manage=1'),
+  collectionCover: (id: string, image: string | null) =>
+    req<{ ok: boolean }>('PUT', `/api/collections/${encodeURIComponent(id)}/cover`, { image }),
   collectionSongs: (id: string) =>
     req<{ collection: StageCollectionMeta; songs: Song[] }>('GET', `/api/collections/${encodeURIComponent(id)}/songs`),
   collectionCreate: (body: { name: string; kind?: 'auto' | 'pack' | 'manual'; rules?: unknown[]; entries?: string[]; songIds?: string[]; match?: 'all' | 'any'; minSongs?: number; icon?: string }) =>

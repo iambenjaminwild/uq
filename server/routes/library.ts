@@ -16,6 +16,8 @@ import { jobCancelled, newStudioJob, patchJob } from '../studioJobs.js';
 import { backupOriginal, updateUltTags } from '../ult.js';
 import { ytdlpAudio } from '../usdb.js';
 import express from 'express';
+import sharp from 'sharp';
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import https from 'node:https';
@@ -1520,8 +1522,43 @@ app.get('/api/artist-image', async (req, res) => {
     res.status(502).json({ error: `image lookup failed: ${(e as Error).message}` });
   }
 });
-app.get('/api/collections', (_req, res) => {
-  const cols = evalCollections().map(c => ({
+const coverDir = path.join(UQ_DATA_DIR, '.ultraqueue-collection-art');
+const coverFile = (id: string) => path.join(coverDir, createHash('sha256').update(id).digest('hex') + '.jpg');
+app.get('/api/collections/:id/cover', (req, res) => {
+  if (!collectionsRepo.data.overrides[req.params.id]?.coverVersion) return res.sendStatus(404);
+  res.sendFile(coverFile(req.params.id));
+});
+app.put('/api/collections/:id/cover', requirePin, async (req, res) => {
+  const id = req.params.id;
+  const image = req.body?.image;
+  let jpg: Buffer | undefined;
+  if (image !== null) {
+    if (typeof image !== 'string' || image.length > 12_000_000) return res.status(400).json({ error: 'Invalid image size' });
+    const data = /^data:image\/(?:jpeg|png|webp);base64,(.+)$/.exec(image);
+    if (!data) return res.status(400).json({ error: 'Choose a JPEG, PNG or WebP image' });
+    try {
+      const input = sharp(Buffer.from(data[1], 'base64'), { limitInputPixels: 40_000_000 });
+      if (!['jpeg', 'png', 'webp'].includes((await input.metadata()).format)) throw new Error();
+      jpg = await input.rotate().resize(640, 640).jpeg({ quality: 88 }).toBuffer();
+    } catch { return res.status(400).json({ error: 'Cannot read this image' }); }
+  }
+  if (!evalCollections(true).some(c => c.id === id)) return res.status(404).json({ error: 'Collection not found' });
+  const ov = collectionsRepo.data.overrides[id] ??= {};
+  if (jpg) {
+    fs.mkdirSync(coverDir, { recursive: true });
+    fs.writeFileSync(coverFile(id) + '.tmp', jpg);
+    fs.renameSync(coverFile(id) + '.tmp', coverFile(id));
+    ov.coverVersion = Date.now();
+  } else {
+    fs.rmSync(coverFile(id), { force: true });
+    delete ov.coverVersion;
+  }
+  collectionsRepo.save();
+  pushCollections();
+  res.json({ ok: true });
+});
+app.get('/api/collections', (req, res) => {
+  const cols = evalCollections(req.query.manage === '1').map(c => ({
     ...c,
     count: c.songIds.length,
     covers: c.songIds.filter(id => library.song(id)?.hasCover).slice(0, 4),
@@ -1533,7 +1570,7 @@ app.get('/api/collections/:id/songs', (req, res) => {
   if (!col) return res.status(404).json({ error: 'collection not found' });
   res.json({ collection: col, songs: col.songIds.map(id => publicSong(library.song(id) ?? null)).filter(Boolean) });
 });
-app.post('/api/collections', (req, res) => {
+app.post('/api/collections', requirePin, (req, res) => {
   const b = req.body ?? {};
   const name = String(b.name ?? '').trim().slice(0, 60);
   if (!name) return res.status(400).json({ error: 'name required' });
@@ -1567,7 +1604,7 @@ app.post('/api/collections', (req, res) => {
   pushCollections();
   res.json({ ok: true, collection: evalCollections().find(c => c.id === col.id) ?? col });
 });
-app.patch('/api/collections/:id', (req, res) => {
+app.patch('/api/collections/:id', requirePin, (req, res) => {
   const b = req.body ?? {};
   const custom = collectionsRepo.data.collections.find(c => c.id === req.params.id);
   const ov = collectionsRepo.data.overrides[req.params.id] ??= {};
@@ -1591,16 +1628,17 @@ app.patch('/api/collections/:id', (req, res) => {
   pushCollections();
   res.json({ ok: true, collection: evalCollections().find(c => c.id === req.params.id) ?? null });
 });
-app.delete('/api/collections/:id', (req, res) => {
+app.delete('/api/collections/:id', requirePin, (req, res) => {
   const i = collectionsRepo.data.collections.findIndex(c => c.id === req.params.id);
   if (i === -1) return res.status(404).json({ error: 'only custom collections can be deleted — hide generated ones instead' });
+  if (collectionsRepo.data.overrides[req.params.id]?.coverVersion) fs.rmSync(coverFile(req.params.id), { force: true });
   collectionsRepo.data.collections.splice(i, 1);
   delete collectionsRepo.data.overrides[req.params.id];
   collectionsRepo.save();
   pushCollections();
   res.json({ ok: true });
 });
-app.post('/api/collections/import', (req, res) => {
+app.post('/api/collections/import', requirePin, (req, res) => {
   const b = req.body ?? {};
   const text = String(b.text ?? '');
   const entries = text.split(/\r?\n/)

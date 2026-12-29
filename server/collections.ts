@@ -48,6 +48,7 @@ export interface Collection {
 }
 
 export interface CollectionOverride {
+  coverVersion?: number;
   pinned?: boolean;
   hidden?: boolean;
   name?: string;
@@ -56,6 +57,9 @@ export interface CollectionOverride {
 }
 
 export interface EvaluatedCollection {
+  coverVersion?: number;
+  hidden?: boolean;
+  onStage?: boolean;
   id: string;
   name: string;
   kind: CollectionKind;
@@ -296,18 +300,19 @@ export function evaluateAll(
   custom: Collection[],
   overrides: Record<string, CollectionOverride>,
   ctx: CollectionCtx,
+  manage = false,
 ): EvaluatedCollection[] {
   const all = [...builtinCollections(), ...generatedCollections(ctx), ...custom];
   const byId = new Map(ctx.songs.map(s => [s.id, s]));
   const out: EvaluatedCollection[] = [];
   for (const col of all) {
     const ov = overrides[col.id];
-    if (ov?.hidden) continue;
+    if (ov?.hidden && !manage) continue;
     const { ids, matched } = evalCollection(col, ctx);
     for (const id of ov?.remove ?? []) ids.delete(id);
     for (const id of ov?.add ?? []) if (byId.has(id)) ids.add(id);
     const min = col.minSongs ?? MIN_SONGS;
-    if (ids.size < min && min > 0) continue;
+    if (ids.size < min && !manage) continue;
     // votes override for top-voted; sorted kinds get their order, rest alphabetical
     let ordered: Song[] = [...ids].map(id => byId.get(id)!).filter(Boolean);
     if (col.id === 'builtin:top-voted') ordered = ordered.filter(s => (ctx.votes.get(s.id) ?? 0) > 0)
@@ -317,8 +322,11 @@ export function evaluateAll(
       ordered = sortFn ? ordered.sort((a, b) => sortFn(a, b, ctx)) : ordered.sort((a, b) => a.title.localeCompare(b.title));
     }
     if (col.id === 'auto:top20' || col.id === 'builtin:fresh-cuts') ordered = ordered.slice(0, col.id === 'auto:top20' ? 20 : 40);
-    if (!ordered.length) continue;
+    const onStage = !ov?.hidden && ids.size >= min && ordered.length > 0;
+    if (!onStage && !manage) continue;
     out.push({
+      ...(manage ? { hidden: !!ov?.hidden, onStage } : {}),
+      ...(ov?.coverVersion ? { coverVersion: ov.coverVersion } : {}),
       id: col.id,
       name: ov?.name || col.name,
       kind: col.kind,
