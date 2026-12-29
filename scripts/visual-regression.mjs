@@ -321,7 +321,7 @@ async function main() {
       // recovery banner with Restore / Compare / Discard.
       const pg2 = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
       pg2.setDefaultTimeout(20_000);
-      await pg2.addInitScript((t, projId) => {
+      await pg2.addInitScript(({ t, projId }) => {
         localStorage.setItem('uq-studio-cfg', JSON.stringify({ theme: t }));
         const req = indexedDB.open('uq-studio', 1);
         req.onupgradeneeded = () => req.result.createObjectStore('drafts');
@@ -336,7 +336,7 @@ async function main() {
             past: [], future: [],
           }, `uq-studio-draft:proj:${projId}`);
         };
-      }, theme, emptyProjId);
+      }, { t: theme, projId: emptyProjId });
       await pg2.goto(`${BASE}/#studio/proj/${encodeURIComponent(emptyProjId)}`);
       await pg2.waitForSelector('.studio-banner:has-text("Unsaved draft")', { timeout: 15000 });
       await pg2.waitForTimeout(400);
