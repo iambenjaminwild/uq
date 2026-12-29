@@ -7,6 +7,7 @@ import {
   normalizeBpmPlan, notesAtBeat, nudgeMs, paintPitches, quantizeToKey, redistributeLineText,
   diffChartDetail, diffChartPhrases, repeatLastBar, rescaleBeats, resizeNote, secToBeat, snapBeat, splitNoteAt,
   laneHeights, laneTops, pitchFitRange, rollRows, phrasesFromLyrics, phrasesFp, draftDiff,
+  retimeNotes, rippleFrom, slipLines,
 } from './studioLogic';
 
 const phrases = (notes: [number, number, number, string][]): ChartPhrase[] => [{
@@ -525,5 +526,69 @@ describe('draftDiff', () => {
     expect(draftDiff(bare('x'), bare('y'))).toMatchObject({ added: 1, removed: 1, changed: 0 });
     expect(draftDiff(bare('x'), bare('x', 8)).changed).toBe(1);
     expect(draftDiff(bare('x'), bare('x')).changed).toBe(0);
+  });
+});
+
+const multi = (lines: [number, number][][]): ChartPhrase[] =>
+  lines.map((notes, i) => ({
+    id: `p-${i}`, part: 1,
+    notes: notes.map(([start, duration], j) => ({
+      start, duration, pitch: 60, type: ':' as const, text: `n${i}-${j}`,
+    })),
+  }));
+
+describe('rippleFrom', () => {
+  it('shifts only notes at/after the point, downstream lines included', () => {
+    const p = multi([[[0, 2], [4, 2]], [[8, 2], [12, 2]]]);
+    const out = rippleFrom(p, 8, 4);
+    expect(out[0].notes.map(n => n.start)).toEqual([0, 4]);
+    expect(out[1].notes.map(n => n.start)).toEqual([12, 16]);
+  });
+
+  it('clamps the delta so nothing crosses 0', () => {
+    const p = multi([[[2, 2], [10, 2]]]);
+    const out = rippleFrom(p, 2, -20);
+    expect(out[0].notes.map(n => n.start)).toEqual([0, 8]);
+  });
+
+  it('returns the same tree when nothing is at/after the point', () => {
+    const p = multi([[[0, 2]]]);
+    expect(rippleFrom(p, 99, 4)).toBe(p);
+  });
+});
+
+describe('retimeNotes', () => {
+  it('scales starts and durations around the earliest selected note', () => {
+    const p = multi([[[4, 2], [8, 2]], [[20, 4]]]);
+    const out = retimeNotes(p, [{ phrase: 0, note: 0 }, { phrase: 0, note: 1 }], 2);
+    expect(out[0].notes.map(n => [n.start, n.duration])).toEqual([[4, 4], [12, 4]]);
+    expect(out[1].notes[0].start).toBe(20); // untouched line stays
+  });
+
+  it('floors durations at MIN_NOTE_DUR', () => {
+    const p = multi([[[4, 1]]]);
+    const out = retimeNotes(p, [{ phrase: 0, note: 0 }], 0.1);
+    expect(out[0].notes[0].duration).toBe(0.25);
+  });
+
+  it('rejects non-positive factors', () => {
+    const p = multi([[[4, 2]]]);
+    expect(retimeNotes(p, [{ phrase: 0, note: 0 }], 0)).toBe(p);
+    expect(retimeNotes(p, [{ phrase: 0, note: 0 }], -2)).toBe(p);
+  });
+});
+
+describe('slipLines', () => {
+  it('moves every note of each touched phrase, leaving other lines', () => {
+    const p = multi([[[0, 2], [4, 2]], [[8, 2]]]);
+    const out = slipLines(p, [{ phrase: 0, note: 1 }], 2);
+    expect(out[0].notes.map(n => n.start)).toEqual([2, 6]);
+    expect(out[1].notes[0].start).toBe(8);
+  });
+
+  it('clamps per line so the first note never crosses 0', () => {
+    const p = multi([[[1, 2], [6, 2]]]);
+    const out = slipLines(p, [{ phrase: 0, note: 0 }], -10);
+    expect(out[0].notes.map(n => n.start)).toEqual([0, 5]);
   });
 });
