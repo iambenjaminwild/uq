@@ -485,7 +485,7 @@ describe('phrasesFromLyrics', () => {
 });
 
 describe('phrasesFp', () => {
-  const ph = (notes: Partial<ChartNote>[]): ChartPhrase[] => [{ notes: notes.map((n, i) => ({ start: i * 4, duration: 2, pitch: 60, type: ':' as const, text: `w${i}`, ...n })) }];
+  const ph = (notes: Partial<ChartNote>[]): ChartPhrase[] => [{ id: 'p1', part: 1, notes: notes.map((n, i) => ({ start: i * 4, duration: 2, pitch: 60, type: ':' as const, text: `w${i}`, ...n })) }];
 
   it('is stable for identical charts regardless of optional fields', () => {
     const a = ph([{ text: 'la', id: 'n1' }]);
@@ -504,7 +504,7 @@ describe('phrasesFp', () => {
 
 describe('draftDiff', () => {
   const mk = (id: string, over: Partial<ChartNote> = {}): ChartPhrase[] =>
-    [{ notes: [{ id, start: 0, duration: 4, pitch: 60, type: ':' as const, text: id, ...over }] }];
+    [{ id: 'p1', part: 1, notes: [{ id, start: 0, duration: 4, pitch: 60, type: ':' as const, text: id, ...over }] }];
 
   it('counts added, removed and changed notes by id', () => {
     const saved = [...mk('a'), ...mk('b')];
@@ -520,7 +520,7 @@ describe('draftDiff', () => {
   });
 
   it('falls back to position keys when notes have no ids', () => {
-    const bare = (t: string, start = 0): ChartPhrase[] => [{ notes: [{ start, duration: 4, pitch: 60, type: ':' as const, text: t }] }];
+    const bare = (t: string, start = 0): ChartPhrase[] => [{ id: 'p1', part: 1, notes: [{ start, duration: 4, pitch: 60, type: ':' as const, text: t }] }];
     // rewording without ids shows as remove+add; a pure retime stays a change
     expect(draftDiff(bare('x'), bare('y'))).toMatchObject({ added: 1, removed: 1, changed: 0 });
     expect(draftDiff(bare('x'), bare('x', 8)).changed).toBe(1);
