@@ -275,6 +275,27 @@ async function main() {
       await loadPg.close();
     }
 
+    // ---- Studio error + empty states (dark + light) ----
+    // 404 project → typed error card; a phraseless project → the empty-chart
+    // card with the four chart-starting actions.
+    const { id: emptyProjId } = await api('/api/studio/projects', { name: 'Empty Baseline' });
+    for (const theme of ['dark', 'light']) {
+      for (const [tag, url] of [
+        ['error', `${BASE}/#studio/proj/no-such-project`],
+        ['empty', `${BASE}/#studio/proj/${encodeURIComponent(emptyProjId)}`],
+      ]) {
+        const pg = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+        pg.setDefaultTimeout(20_000);
+        await pg.addInitScript(t => localStorage.setItem('uq-studio-cfg', JSON.stringify({ theme: t })), theme);
+        await pg.goto(url);
+        await pg.waitForSelector(tag === 'error' ? '.studio-errcard' : '.studio-empty-chart', { timeout: 10000 });
+        await pg.waitForTimeout(400);
+        await freeze(pg);
+        await check(pg, `studio-${tag}-${theme}`);
+        await pg.close();
+      }
+    }
+
     // ---- phone (390px — the surface the rail bug clipped on) ----
     await phone.goto(`${BASE}/#play`);
     await phone.waitForTimeout(1500);

@@ -283,6 +283,14 @@ export interface PartyState {
   accTraj?: Record<string, { t: number; acc: number }[]>;
 }
 
+/** Error thrown by `req` — carries the HTTP status + parsed error body so
+ *  callers can type failures (404 → not-found, 422 → corrupt, host-pin, …). */
+export interface ApiError extends Error {
+  status?: number;
+  apiError?: string;
+  body?: Record<string, unknown>;
+}
+
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
   if (body) headers['Content-Type'] = 'application/json';
@@ -300,7 +308,11 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
     // host-gated action: surface the PIN prompt instead of a bare error
     if (res.status === 403 && (err as { error?: string }).error === 'host-pin')
       window.dispatchEvent(new CustomEvent('uq-need-pin'));
-    throw new Error((err as { error?: string }).error ?? res.statusText);
+    const e = new Error((err as { error?: string }).error ?? res.statusText) as ApiError;
+    e.status = res.status;
+    e.apiError = (err as { error?: string }).error;
+    e.body = err as Record<string, unknown>;
+    throw e;
   }
   return res.json() as Promise<T>;
 }
@@ -844,7 +856,7 @@ export const api = {
   createStudioProject: (data: { name: string; folder?: string; songId?: string }) =>
     req<{ ok: boolean; id: string }>('POST', '/api/studio/projects', data),
   studioProject: (id: string) =>
-    req<{ id: string; project: StudioProject }>('GET', `/api/studio/projects/${encodeURIComponent(id)}`),
+    req<{ id: string; project: StudioProject; readOnly?: 'newer-version' }>('GET', `/api/studio/projects/${encodeURIComponent(id)}`),
   saveStudioProject: (id: string, data: Partial<StudioProject> & { published?: boolean; publishOverride?: string }) =>
     req<{ ok: boolean; id: string }>('PUT', `/api/studio/projects/${encodeURIComponent(id)}`, data),
   deleteStudioProject: (id: string) =>

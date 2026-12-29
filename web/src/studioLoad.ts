@@ -83,3 +83,45 @@ export function takeStudioPrefetch(key: string): StudioPrefetch | undefined {
   if (h) prefetches.delete(key);
   return h;
 }
+
+// ---- typed load errors ---------------------------------------------------
+// One discriminated model for the load pipeline so the error card can pick
+// the right icon, copy and recovery action. `apiError`/`status` arrive on
+// ApiError from api.ts; a missing status means the request never reached the
+// host (offline).
+
+export type StudioErrorKind = 'not-found' | 'corrupt' | 'newer-version' | 'offline' | 'pin' | 'generic';
+
+export interface StudioLoadErr {
+  kind: StudioErrorKind;
+  title: string;
+  detail?: string;
+  file?: string;
+  fix?: string;
+}
+
+interface ErrLike {
+  status?: number;
+  apiError?: string;
+  body?: Record<string, unknown>;
+  message?: string;
+}
+
+export function classifyLoadError(e: unknown): StudioLoadErr {
+  const er = (e ?? {}) as ErrLike;
+  const body = er.body ?? {};
+  if (er.apiError === 'host-pin' || er.status === 403)
+    return { kind: 'pin', title: 'PIN required', detail: 'The host requires a PIN for edits — enter it to continue.' };
+  if (er.status === 404)
+    return { kind: 'not-found', title: 'Not found', detail: 'This project or song is gone — it may have been renamed or deleted.' };
+  if (er.status === 422 || er.apiError === 'corrupt project')
+    return {
+      kind: 'corrupt', title: 'Project file is corrupt',
+      file: typeof body.file === 'string' ? body.file : undefined,
+      fix: typeof body.fix === 'string' ? body.fix : 'Restore from an autosaved draft or re-export the project.',
+      detail: er.message,
+    };
+  if (er.status == null)
+    return { kind: 'offline', title: "Can't reach the host", detail: 'UQ may be closed or still starting — retry when it is back.' };
+  return { kind: 'generic', title: 'Failed to load', detail: er.message || 'Something went wrong while loading.' };
+}

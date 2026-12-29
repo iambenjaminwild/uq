@@ -105,6 +105,17 @@ app.post('/api/studio/projects', async (req, res) => {
 app.get('/api/studio/projects/:id', (req, res) => {
   const filePath = studioProjectPath(req.params.id);
   if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'not found' });
+  let parsed: StudioProject | null = null;
+  try { parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as StudioProject; } catch { /* handled below */ }
+  if (!parsed || !Array.isArray(parsed.phrases))
+    return res.status(422).json({
+      error: 'corrupt project', file: path.basename(filePath),
+      fix: 'the project file is not valid JSON — restore from an autosaved draft (Studio → Unsaved drafts) or re-export it',
+    });
+  // Schema versions past ours: serve the raw record read-only — the user can
+  // view it but writes could silently drop fields the newer Studio added.
+  if (parsed.v !== 1)
+    return res.json({ id: studioIdFor(filePath), project: parsed, readOnly: 'newer-version' });
   const proj = readStudioProject(filePath);
   if (!proj) return res.status(500).json({ error: 'corrupt project' });
   seedTimelineMedia(proj);

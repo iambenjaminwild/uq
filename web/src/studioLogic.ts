@@ -546,3 +546,23 @@ export function rollRows(pitches: number[], lo: number, hi: number, fold: boolea
   for (let p = hi; p >= lo; p--) r.push(p);
   return r;
 }
+
+/** Plain pasted lyrics → starter phrases: one phrase per non-empty line, one
+ *  note per word on a fixed pitch so the user only has to retime/repitch.
+ *  Words are packed `beatsPerNote` apart; phrases sit a bar apart. */
+export function phrasesFromLyrics(text: string, opts?: { startBeat?: number; beatsPerNote?: number; pitch?: number }): ChartPhrase[] {
+  const pitch = opts?.pitch ?? 60;
+  const per = opts?.beatsPerNote ?? 4;
+  let beat = opts?.startBeat ?? 0;
+  const out: ChartPhrase[] = [];
+  for (const raw of text.split('\n')) {
+    const words = raw.trim().split(/\s+/).filter(Boolean);
+    if (!words.length) continue;
+    const notes: ChartNote[] = words.map((w, i) => ({
+      id: newNoteId(), start: beat + i * per, duration: per, pitch, type: ':' as const, text: w,
+    }));
+    beat += words.length * per + 16; // one empty bar between phrases
+    out.push({ id: `p-${Date.now().toString(36)}-${out.length}`, part: 'both', notes });
+  }
+  return out;
+}

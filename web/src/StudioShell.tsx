@@ -112,3 +112,69 @@ export function StudioLoadShell({ title, coverUrl, steps, slowSteps }: {
     </div>
   );
 }
+
+const ERR_ICON: Record<string, string> = {
+  'not-found': 'bi-search',
+  'corrupt': 'bi-file-earmark-x',
+  'newer-version': 'bi-arrow-up-circle',
+  'offline': 'bi-wifi-off',
+  'pin': 'bi-shield-lock',
+  'generic': 'bi-exclamation-triangle',
+};
+
+/** Fatal load error — replaces the page chrome. Typed by studioLoad's
+ *  classifyLoadError so each failure gets the right icon + recovery path. */
+export function StudioErrorCard({ err, onRetry, onBack, reconnecting }: {
+  err: { kind: string; title: string; detail?: string; file?: string; fix?: string };
+  onRetry?: () => void;
+  onBack?: () => void;
+  reconnecting?: boolean;
+}) {
+  return (
+    <div className="studio-root studio-loading">
+      <div className="studio-errwrap" role="alert">
+        <div className="studio-errcard">
+          <i className={`bi ${ERR_ICON[err.kind] ?? ERR_ICON.generic}`} />
+          <h2>{err.title}</h2>
+          {err.detail && <p className="muted">{err.detail}</p>}
+          {err.file && <p className="studio-err-file"><code>{err.file}</code></p>}
+          {err.fix && <p className="studio-err-fix">{err.fix}</p>}
+          <div className="studio-err-actions">
+            {onRetry && <button type="button" className="btn primary" onClick={onRetry}>Retry</button>}
+            {onBack && <button type="button" className="btn" onClick={onBack}>Back to Studio</button>}
+          </div>
+          {reconnecting && <p className="studio-err-wait"><i className="bi bi-arrow-repeat studio-spin" /> Waiting for connection — will retry automatically</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Empty-chart state — the canvas is up but has no notes yet; the four
+ *  chart-starting paths sit on one card so a fresh project isn't a void. */
+export function StudioEmptyChart({ hasAudio, busy, onAutoChart, onImport, onPaste, onBlank }: {
+  hasAudio: boolean;
+  busy?: string | null;
+  onAutoChart?: () => void;
+  onImport?: () => void;
+  onPaste?: () => void;
+  onBlank?: () => void;
+}) {
+  return (
+    <div className="studio-empty-chart" role="status">
+      <i className="bi bi-music-note-list" />
+      <h3>No chart yet</h3>
+      <p className="muted small">Start from audio, an existing file, pasted lyrics — or a blank page.</p>
+      <div className="studio-empty-actions">
+        {hasAudio && onAutoChart && (
+          <button type="button" className="btn primary" onClick={onAutoChart} disabled={!!busy}>
+            <i className="bi bi-stars" /> {busy === 'auto-chart' ? 'Auto-charting…' : 'Auto-chart'}
+          </button>
+        )}
+        {onImport && <button type="button" className="btn" onClick={onImport} disabled={!!busy}><i className="bi bi-file-earmark-arrow-up" /> Import TXT</button>}
+        {onPaste && <button type="button" className="btn" onClick={onPaste} disabled={!!busy}><i className="bi bi-clipboard-plus" /> Paste lyrics</button>}
+        {onBlank && <button type="button" className="btn secondary" onClick={onBlank} disabled={!!busy}><i className="bi bi-plus-square" /> Start blank</button>}
+      </div>
+    </div>
+  );
+}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   initLoadState, markStep, phaseOf, waitingOn,
-  prefetchStudio, takeStudioPrefetch, STUDIO_STEP_ORDER,
+  prefetchStudio, takeStudioPrefetch, STUDIO_STEP_ORDER, classifyLoadError,
   type StudioLoadSt,
 } from './studioLoad';
 
@@ -100,5 +100,31 @@ describe('prefetchStudio / takeStudioPrefetch', () => {
     const b = markStep(a, 'chart', 'done');
     expect(stepsOf(a).chart).toBe('wait');
     expect(stepsOf(b).chart).toBe('done');
+  });
+});
+
+describe('classifyLoadError', () => {
+  it('maps 404 → not-found', () => {
+    expect(classifyLoadError({ status: 404, apiError: 'not found', message: 'not found' }).kind).toBe('not-found');
+  });
+
+  it('maps 422/corrupt → corrupt with file + fix from the body', () => {
+    const e = classifyLoadError({ status: 422, apiError: 'corrupt project', body: { file: 'x.uqs.json', fix: 're-export it' } });
+    expect(e.kind).toBe('corrupt');
+    expect(e.file).toBe('x.uqs.json');
+    expect(e.fix).toBe('re-export it');
+  });
+
+  it('maps host-pin/403 → pin', () => {
+    expect(classifyLoadError({ status: 403, apiError: 'host-pin' }).kind).toBe('pin');
+    expect(classifyLoadError({ apiError: 'host-pin' }).kind).toBe('pin');
+  });
+
+  it('maps a missing status → offline (request never reached the host)', () => {
+    expect(classifyLoadError(new TypeError('Failed to fetch')).kind).toBe('offline');
+  });
+
+  it('maps anything else → generic', () => {
+    expect(classifyLoadError({ status: 500, message: 'boom' }).kind).toBe('generic');
   });
 });
