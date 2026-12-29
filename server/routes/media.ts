@@ -4,7 +4,7 @@ import path from 'node:path';
 import { AUDIO_LAYERS, KEY_SHIFT_RANGE, renderAudio, type AudioLayer } from '../keyshift.js';
 import { resolveMedia, streamFile } from '../media.js';
 import { stemSet } from '../stems.js';
-import { spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { dedupe } from '../asyncDedupe.js';
 
 import type { RouteDeps } from '../index.js';
@@ -61,22 +61,25 @@ app.get('/media/video/:id/proxy', async (req, res) => {
   if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= fs.statSync(file).mtimeMs) {
     return streamFile(req, res, out);
   }
-  fs.mkdirSync(dir, { recursive: true });
-  const tmp = `${out}.tmp.mp4`;
-  // Dedupe — a filmstrip retry (or a second Studio window) while the first
-  // encode runs must not spawn a parallel ffmpeg.
-  const ok = await dedupe(proxyInflight, out, () => new Promise<boolean>(resolve => {
-    let done = false;
-    const finish = (v: boolean) => { if (!done) { done = true; resolve(v); } };
-    const child = spawn('ffmpeg', ['-y', '-v', 'error', '-i', file,
-      '-vf', 'scale=480:-2', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '32',
-      '-an', '-movflags', '+faststart', tmp]);
-    child.on('close', code => finish(code === 0 && fs.existsSync(tmp)));
-    child.on('error', () => finish(false));
-    setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } finish(false); }, 120_000).unref();
-  }));
-  if (!ok) { try { fs.unlinkSync(tmp); } catch { /* partial */ } return res.status(503).json({ error: 'ffmpeg unavailable' }); }
-  fs.renameSync(tmp, out);
+  // The shared build owns the temporary file through publication, not just encoding.
+  const ok = await dedupe(proxyInflight, out, async () => {
+    const tmp = `${out}.tmp.mp4`;
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      await new Promise<void>((resolve, reject) => {
+        execFile('ffmpeg', ['-y', '-v', 'error', '-i', file,
+          '-vf', 'scale=480:-2', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '32',
+          '-an', '-movflags', '+faststart', tmp], { timeout: 120_000, killSignal: 'SIGKILL' },
+        err => err ? reject(err) : resolve());
+      });
+      fs.renameSync(tmp, out);
+      return true;
+    } catch {
+      try { fs.unlinkSync(tmp); } catch { /* no partial file */ }
+      return false;
+    }
+  });
+  if (!ok) return res.status(503).json({ error: 'proxy unavailable' });
   streamFile(req, res, out);
 });
 
