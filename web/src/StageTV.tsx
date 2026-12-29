@@ -832,7 +832,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   useEffect(() => {
     const ducked = new Map<HTMLAudioElement, number>();
     return onTonySpeaking(speaking => {
-      const els = [modeselBgmRef.current, previewAudioRef.current, triviaAudioRef.current, introMusicRef.current, triviaBgmRef.current, hitlistAudioRef.current];
+      const els = [modeselBgmRef.current, previewAudioRef.current, triviaAudioRef.current, introMusicRef.current, triviaBgmRef.current];
       if (speaking) {
         for (const el of els) {
           if (el && !el.paused && !ducked.has(el)) { ducked.set(el, el.volume); el.volume = Math.min(el.volume, el.volume * 0.22); }
@@ -1060,6 +1060,8 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     if (stage?.phase !== 'hitlist' || !hl || !r || hl.finished || r.revealed) {
       hitlistAudioRef.current?.pause();
       lastHitlistKeyRef.current = '';
+      hitlistClipDoneRef.current = false;
+      setTonySongActive(stage?.phase === 'singing');
       return;
     }
     const a = (hitlistAudioRef.current ??= new Audio());
@@ -1074,6 +1076,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
         hitlistPlayPosRef.current = a.currentTime;
         a.pause();
       }
+      setTonySongActive(false);
       return;
     }
     if (lastHitlistKeyRef.current !== key) {
@@ -1081,9 +1084,27 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       lastHitlistKeyRef.current = key;
       hitlistClipDoneRef.current = false;
       hitlistPlayPosRef.current = r.clipFromSec;
+      // Never talk over a playing clip — silence Tony until the track pauses/ends.
+      setTonySongActive(true);
       const end = r.clipFromSec + r.clipSecs;
-      a.ontimeupdate = () => { if (a.currentTime >= end) { a.pause(); hitlistClipDoneRef.current = true; } };
-      a.onended = null;
+      const finishClip = () => {
+        if (hitlistClipDoneRef.current) return;
+        a.pause();
+        hitlistClipDoneRef.current = true;
+        setTonySongActive(false);
+        // Rounds with a post-clip typing window get Tony's prompt once the
+        // track stops — never over the clip itself (same rule as Trivia).
+        if (r.kind === 'five' || r.kind === 'chart') {
+          if (r.duelTurn) {
+            const lead = hl.teams.find(t => t.id === r.duelTurn);
+            const other = hl.teams.find(t => t.id !== r.duelTurn);
+            if (lead && other) { speakTony(TONY_QUIPS.hitlistDuel(lead.name, other.name), 'hype'); return; }
+          }
+          speakTony(TONY_QUIPS.hitlistRound(r.kind, hl.index + 1), 'hype');
+        }
+      };
+      a.ontimeupdate = () => { if (a.currentTime >= end) finishClip(); };
+      a.onended = finishClip;
       if (isNewSrc) {
         a.pause();
         a.src = r.kind === 'intros'
@@ -1110,6 +1131,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     // resume after a wrong/forfeited buzz — only while actually paused, and never
     // rewind a clip that already finished (a state emit mid-clip must not restart it)
     if (a.paused && !hitlistClipDoneRef.current) {
+      setTonySongActive(true);
       try { a.currentTime = hitlistPlayPosRef.current; } catch { /* ignore */ }
       void a.play().catch(() => {});
     }
@@ -1218,16 +1240,17 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     };
   }, [stage?.phase, stage?.hitlist, stage?.players, stage?.settings?.modeOptions?.singing?.difficulty]);
 
-  // The Hit List: Tony Treble calls the game — intro, round kinds, buzzes, duel, champion
+  // The Hit List: Tony Treble calls the game — only in silent windows (buzz,
+  // reveal, post-clip duel steal, champion). Round prompts fire after the clip
+  // ends in the clip driver above so Tony never talks over a playing track.
   const hitlistNarrRef = useRef<Record<string, unknown>>({});
   useEffect(() => {
     const hl = stage?.hitlist;
     if (stage?.phase !== 'hitlist' || !hl) { hitlistNarrRef.current = {}; return; }
-    const seen = hitlistNarrRef.current as { id?: string; round?: number; buzz?: string | null; reveal?: number; sing?: number; duel?: string | null; locks?: Set<string>; done?: boolean };
+    const seen = hitlistNarrRef.current as { id?: string; round?: number; buzz?: string | null; reveal?: number; duel?: string | null; done?: boolean };
     const r = hl.rounds[hl.index];
     if (seen.id !== hl.id) {
-      seen.id = hl.id; seen.round = undefined; seen.buzz = undefined; seen.reveal = undefined; seen.sing = undefined; seen.duel = undefined; seen.locks = undefined; seen.done = undefined;
-      speakTony(TONY_QUIPS.hitlistIntro(hl.collectionName, hl.teams.length), 'intro');
+      seen.id = hl.id; seen.round = undefined; seen.buzz = undefined; seen.reveal = undefined; seen.duel = undefined; seen.done = undefined;
     }
     if (!r) return;
     if (hl.finished) {
@@ -1242,26 +1265,13 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       seen.round = hl.index;
       seen.buzz = undefined;
       seen.reveal = undefined;
-      seen.sing = undefined;
-      seen.duel = undefined;
-      seen.locks = new Set();
-      if (r.duelTurn) {
-        const lead = hl.teams.find(t => t.id === r.duelTurn);
-        const other = hl.teams.find(t => t.id !== r.duelTurn);
-        if (lead && other) { speakTony(TONY_QUIPS.hitlistDuel(lead.name, other.name), 'hype'); return; }
-      }
-      speakTony(TONY_QUIPS.hitlistRound(r.kind, hl.index + 1), 'hype');
+      seen.duel = r.duelTurn ?? null;
       return;
     }
     if (r.revealed && seen.reveal !== hl.index) {
       seen.reveal = hl.index;
       const hits = hl.teams.filter(t => r.answers[t.id]?.song).length;
       speakTony(TONY_QUIPS.hitlistReveal(hits, hl.teams.length), 'cheer');
-      return;
-    }
-    if (r.kind === 'sing' && !r.revealed && seen.sing !== hl.index && nowMs >= r.startedAt + r.clipSecs * 1000) {
-      seen.sing = hl.index;
-      speakTony(TONY_QUIPS.hitlistSingNow(), 'hype');
       return;
     }
     if (r.buzzWinner && seen.buzz !== r.buzzWinner) {
@@ -1275,15 +1285,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
       if (t) speakTony(TONY_QUIPS.hitlistSteal(t.name), 'hype');
     }
     seen.duel = r.duelTurn ?? null;
-    // lockout — a buzzed team burned its answer window
-    for (const tid of Object.keys(r.lockouts ?? {})) {
-      if (!seen.locks?.has(tid)) {
-        seen.locks?.add(tid);
-        const t = hl.teams.find(x => x.id === tid);
-        if (t) speakTony(TONY_QUIPS.hitlistLockout(t.name), 'hype');
-      }
-    }
-  }, [stage?.phase, stage?.hitlist, nowMs]);
+  }, [stage?.phase, stage?.hitlist]);
 
   // Party Awards Ceremony: fanfare + Tony Treble announcing each trophy
   useEffect(() => {
