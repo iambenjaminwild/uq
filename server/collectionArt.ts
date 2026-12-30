@@ -73,6 +73,66 @@ function hexLuminance(hex: string): number {
   return 0.2126 * chan(n >> 16) + 0.7152 * chan(n >> 8) + 0.0722 * chan(n);
 }
 
+export type CoverTemplate =
+  | 'auto'
+  | 'britpop'
+  | 'soundtrack'
+  | 'rock'
+  | 'dance'
+  | 'duet'
+  | 'decade'
+  | 'minimal';
+
+export const COVER_TEMPLATES: CoverTemplate[] = [
+  'auto', 'britpop', 'soundtrack', 'rock', 'dance', 'duet', 'decade', 'minimal',
+];
+
+export interface CoverQuality {
+  score: number;
+  contrastRatio: number;
+  warnings: string[];
+}
+
+export function applyTemplateSpec(spec: CoverSpec, template?: CoverTemplate | string | null): CoverSpec {
+  if (!template || template === 'auto') return spec;
+  if (template === 'britpop') return { ...spec, bg1: '#012169', bg2: '#0b1533', accent: '#ffccd5', kicker: spec.kicker === 'COLLECTION' ? 'BRITPOP' : spec.kicker };
+  if (template === 'soundtrack') return { ...spec, bg1: '#1c1208', bg2: '#3b2408', accent: '#ffd166', kicker: spec.kicker === 'COLLECTION' ? 'SOUNDTRACK' : spec.kicker };
+  if (template === 'rock') return { ...spec, bg1: '#18090c', bg2: '#6b0f1a', accent: '#ff6b6b', kicker: spec.kicker === 'COLLECTION' ? 'ROCK' : spec.kicker };
+  if (template === 'dance') return { ...spec, bg1: '#140533', bg2: '#0b5d7a', accent: '#72efdd', kicker: spec.kicker === 'COLLECTION' ? 'DANCE FLOOR' : spec.kicker };
+  if (template === 'duet') return { ...spec, bg1: '#2d0b28', bg2: '#7a1c4b', accent: '#ffb3c6', kicker: spec.kicker === 'COLLECTION' ? 'DUETS' : spec.kicker };
+  if (template === 'minimal') return { ...spec, bg1: '#0f172a', bg2: '#1e293b', accent: '#e2e8f0' };
+  return spec;
+}
+
+export function contrastRatio(hexA: string, hexB: string): number {
+  if (!HEX.test(hexA) || !HEX.test(hexB)) return 1;
+  const la = hexLuminance(hexA);
+  const lb = hexLuminance(hexB);
+  const hi = Math.max(la, lb);
+  const lo = Math.min(la, lb);
+  return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+}
+
+export function scoreCoverSpec(spec: CoverSpec): CoverQuality {
+  const warnings: string[] = [];
+  const accentVsBg = contrastRatio(spec.accent, spec.bg2);
+  const whiteVsBg = contrastRatio('#ffffff', spec.bg2);
+  let score = 100;
+  if (accentVsBg < 4.5) {
+    score -= accentVsBg < 3 ? 30 : 15;
+    warnings.push(`Low accent contrast (${accentVsBg}:1)`);
+  }
+  if (whiteVsBg < 4.5) {
+    score -= 20;
+    warnings.push(`Title may be hard to read on ${spec.bg2}`);
+  }
+  if (!spec.kicker || spec.kicker.trim().length > 16) {
+    score -= 10;
+    warnings.push('Kicker label length out of range');
+  }
+  return { score: Math.max(0, score), contrastRatio: accentVsBg, warnings };
+}
+
 /** Validate an LLM-supplied spec; any bad or unreadable field falls back. */
 export function sanitizeSpec(raw: unknown, name: string): CoverSpec {
   const base = fallbackSpec(name);

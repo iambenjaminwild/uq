@@ -175,3 +175,20 @@
   0%, 100% { transform: scale(1) rotate(0deg); opacity: .9; }
   50% { transform: scale(1.18) rotate(14deg); opacity: 1; }
 }
+.uq-create-wizard {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border, #2e3340);
+  background: var(--bg2, #151822);
+}
+.uq-inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.875rem;
+  color: var(--text2, #cbd5e1);
+  cursor: pointer;
+}
+.uq-inline-check input[type="checkbox"] {
+  accent-color: var(--accent, #ec4899);
+}

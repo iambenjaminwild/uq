@@ -3,7 +3,7 @@ import type { ArtistInfo, StudioProject } from './types.js';
 import { autoFixPhrases, autoFixSummary, censorPhrases } from '../../web/src/chartUtils.js';
 import { normalizeBpmPlan, rescaleBeats } from '../../web/src/studioLogic.js';
 import { chartQuality } from '../chartQuality.js';
-import { fallbackSpec, isArtistCollection, renderCover, sanitizeSpec } from '../collectionArt.js';
+import { applyTemplateSpec, fallbackSpec, isArtistCollection, renderCover, sanitizeSpec, scoreCoverSpec } from '../collectionArt.js';
 import { evalCollection, genreKey, isCollectionSort, type Collection } from '../collections.js';
 import { decodeUlt } from '../encoding.js';
 import * as importer from '../importer.js';
@@ -1597,6 +1597,12 @@ app.post('/api/collections/:id/cover/ai', requirePin, async (req, res) => {
     spec = sanitizeSpec(llmJson(reply), col.name);
   } catch { /* deterministic fallback still produces a cover */ }
 
+  const reqTemplate = typeof (req.body as { template?: unknown } | undefined)?.template === 'string'
+    ? String((req.body as { template?: string }).template)
+    : 'auto';
+  spec = applyTemplateSpec(spec, reqTemplate);
+  const quality = scoreCoverSpec(spec);
+
   let artistImage: Buffer | null = null;
   if (artist) {
     const url = await lookupArtistImage(artist).catch(() => null);
@@ -1613,16 +1619,35 @@ app.post('/api/collections/:id/cover/ai', requirePin, async (req, res) => {
   try {
     const jpg = await renderCover({ name: col.name, spec, artistImage });
     fs.mkdirSync(coverDir, { recursive: true });
-    fs.writeFileSync(coverFile(col.id) + '.tmp', jpg);
-    fs.renameSync(coverFile(col.id) + '.tmp', coverFile(col.id));
+    const target = coverFile(col.id);
+    if (fs.existsSync(target)) {
+      try { fs.copyFileSync(target, target + '.prev'); } catch { /* best-effort history */ }
+    }
+    fs.writeFileSync(target + '.tmp', jpg);
+    fs.renameSync(target + '.tmp', target);
     const ov = collectionsRepo.data.overrides[col.id] ??= {};
     ov.coverVersion = Date.now();
     collectionsRepo.save();
     pushCollections();
-    res.json({ ok: true, coverVersion: ov.coverVersion, artist: artist ?? null });
+    res.json({ ok: true, coverVersion: ov.coverVersion, artist: artist ?? null, quality, canRestore: fs.existsSync(target + '.prev') });
   } catch (e) {
     res.status(502).json({ error: `cover render failed: ${(e as Error).message}` });
   }
+});
+app.post('/api/collections/:id/cover/restore', requirePin, (req, res) => {
+  const id = req.params.id;
+  const target = coverFile(id);
+  const prev = target + '.prev';
+  if (!fs.existsSync(prev)) return res.status(404).json({ error: 'No previous cover to restore' });
+  const tmp = target + '.tmp';
+  fs.copyFileSync(prev, tmp);
+  fs.renameSync(tmp, target);
+  fs.rmSync(prev, { force: true });
+  const ov = collectionsRepo.data.overrides[id] ??= {};
+  ov.coverVersion = Date.now();
+  collectionsRepo.save();
+  pushCollections();
+  res.json({ ok: true, coverVersion: ov.coverVersion });
 });
 app.get('/api/collections', (req, res) => {
   const manage = req.query.manage === '1';

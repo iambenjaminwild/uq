@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { bigToken, coverTitle, detectCoverTheme, fallbackSpec, isArtistCollection, renderCover, sanitizeSpec, wrapName } from '../collectionArt.js';
+import {
+  applyTemplateSpec,
+  bigToken,
+  contrastRatio,
+  coverTitle,
+  detectCoverTheme,
+  fallbackSpec,
+  isArtistCollection,
+  renderCover,
+  sanitizeSpec,
+  scoreCoverSpec,
+  wrapName,
+} from '../collectionArt.js';
 
 describe('collectionArt', () => {
   it('fallbackSpec is deterministic per name', () => {
@@ -78,5 +90,23 @@ describe('collectionArt', () => {
   it('escapes markup-unsafe names in the themed svg', async () => {
     const jpg = await renderCover({ name: 'R&B <Hits> & "More"', spec: fallbackSpec('x') });
     expect(jpg.length).toBeGreaterThan(1000);
+  });
+
+  it('applies cover templates without overriding custom kickers', () => {
+    const base = fallbackSpec('My Mix');
+    expect(applyTemplateSpec(base, 'britpop').bg1).toBe('#012169');
+    expect(applyTemplateSpec(base, 'britpop').kicker).toBe('BRITPOP');
+    expect(applyTemplateSpec({ ...base, kicker: 'INDIE' }, 'rock').kicker).toBe('INDIE');
+    expect(applyTemplateSpec(base, 'auto')).toEqual(base);
+  });
+
+  it('scores high-contrast specs highly and flags low contrast', () => {
+    expect(contrastRatio('#ffffff', '#000000')).toBe(21);
+    const good = scoreCoverSpec(fallbackSpec('Britpop'));
+    expect(good.score).toBeGreaterThanOrEqual(85);
+    expect(good.warnings).toEqual([]);
+    const bad = scoreCoverSpec({ bg1: '#222222', bg2: '#333333', accent: '#3a3a3a', motif: '♪', kicker: 'LOW' });
+    expect(bad.score).toBeLessThan(80);
+    expect(bad.warnings.length).toBeGreaterThan(0);
   });
 });

@@ -44,6 +44,12 @@ export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: 
   const [adding, setAdding] = useState(false);
   const [limit, setLimit] = useState(60);
   const [name, setName] = useState<string | null>(null);
+  const [newSort, setNewSort] = useState<StageCollectionMeta['sort']>('curated');
+  const [newPinned, setNewPinned] = useState(false);
+  const [coverTemplate, setCoverTemplate] = useState('auto');
+  const [coverQuality, setCoverQuality] = useState<Record<string, { score: number; contrastRatio: number; warnings: string[] }>>({});
+  const [canRestore, setCanRestore] = useState<Record<string, boolean>>({});
+  const [batchProgress, setBatchProgress] = useState<string>('');
   const item = items.find(c => c.id === id);
   const members = useMemo(() => new Set(item?.songIds), [item]);
   const needle = query.trim().toLowerCase();
@@ -125,12 +131,38 @@ export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: 
   function toggleSelected(next: string) {
     setSelected(current => current.includes(next) ? current.filter(value => value !== next) : [...current, next]);
   }
+  async function batchAiCovers() {
+    if (!selected.length || busy) return;
+    setBusy(true); setError('');
+    const targets = [...selected];
+    let done = 0, failed = 0;
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        const cid = targets[i];
+        setBatchProgress(`Generating ${i + 1}/${targets.length}…`);
+        setGeneratingCoverId(cid);
+        try {
+          const r = await api.collectionCoverAi(cid, coverTemplate);
+          if (r.quality) setCoverQuality(prev => ({ ...prev, [cid]: r.quality! }));
+          if (r.canRestore) setCanRestore(prev => ({ ...prev, [cid]: true }));
+          done++;
+        } catch { failed++; }
+      }
+      await refresh();
+      setSelected([]);
+      if (failed) setError(`Generated ${done} cover${done === 1 ? '' : 's'}; ${failed} failed.`);
+    } finally {
+      setBatchProgress('');
+      setGeneratingCoverId(null);
+      setBusy(false);
+    }
+  }
   function updateGenerator(key: CollectionGenerator, value: boolean) {
     return save(() => api.collectionGenerators({ [key]: value }));
   }
   return <section className="uq-collections" aria-busy={busy}>
     {error && <p role="alert">{error} <button className="btn small" onClick={() => save()}>Reload</button></p>}
-    {name !== null && <form className="uq-collection-row" onSubmit={e => {
+    {name !== null && <form className="uq-collection-row uq-create-wizard" onSubmit={e => {
       e.preventDefault();
       if (!name.trim() || busy) return;
       void save(async () => {
@@ -139,12 +171,35 @@ export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: 
           setName(null);
         } else {
           const result = await api.collectionCreate({ name: name.trim(), kind: 'manual', minSongs: 1 });
+          if (newSort !== 'curated' || newPinned) {
+            await api.collectionPatch(result.collection.id, {
+              ...(newSort !== 'curated' ? { sort: newSort } : {}),
+              ...(newPinned ? { pinned: true } : {}),
+            });
+          }
+          setNewSort('curated'); setNewPinned(false);
           open(result.collection.id, true);
         }
       });
     }}>
       <input aria-label="Collection name" placeholder="Collection name" maxLength={60} value={name}
         onChange={e => setName(e.target.value)} />
+      {!item && <>
+        <label className="uq-sort-choice">Order
+          <select aria-label="New collection order" value={newSort ?? 'curated'} onChange={e => setNewSort(e.target.value as StageCollectionMeta['sort'])}>
+            <option value="curated">Curated</option>
+            <option value="title">Title</option>
+            <option value="rating">Rating</option>
+            <option value="plays">Most played</option>
+            <option value="recent">Recently sung</option>
+            <option value="shuffle">Shuffle</option>
+          </select>
+        </label>
+        <label className="uq-inline-check">
+          <input type="checkbox" checked={newPinned} onChange={e => setNewPinned(e.target.checked)} />
+          <span>Pin to Stage</span>
+        </label>
+      </>}
       <button className="btn primary" disabled={busy || !name.trim()}>{item ? 'Save name' : 'Create'}</button>
       <button className="btn" type="button" disabled={busy} onClick={() => setName(null)}>Cancel</button>
     </form>}
@@ -195,6 +250,9 @@ export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: 
         <button className="btn small" disabled={busy} onClick={() => void bulk('pin')}>{allSelectedPinned ? 'Unpin' : 'Pin'}</button>
         <button className="btn small" disabled={busy} onClick={() => void bulk('merge')}>Merge</button>
         <button className="btn small" disabled={busy || !selectedItems.some(c => c.custom)} onClick={() => void bulk('delete')}>Delete</button>
+        {aiCover && <button className="btn small" disabled={busy} onClick={() => void batchAiCovers()}>
+          <i className="bi bi-stars" /> {batchProgress || 'AI Covers'}
+        </button>}
         <button className="btn small" disabled={busy} onClick={downloadUpl}>Export .upl</button>
         <button className="btn ghost small" disabled={busy} onClick={() => setSelected([])}>Clear selection</button>
       </div>}
@@ -281,15 +339,47 @@ export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: 
                   if (file) void save(async () => api.collectionCover(id, await readCover(file)));
                 }} />
             </label>
-            {aiCover && <button className="btn small" disabled={busy}
-              title={item.coverVersion ? 'Replace the current image with a refreshed, high-contrast AI cover' : 'Generate a high-contrast AI cover'}
-              onClick={() => save(async () => {
-                setGeneratingCoverId(id);
-                try { await api.collectionCoverAi(id); }
-                finally { setGeneratingCoverId(cur => (cur === id ? null : cur)); }
-              })}>
-              <i className="bi bi-stars" /> {generatingCoverId === item.id ? 'Generating…' : item.coverVersion ? 'Replace with AI cover' : 'AI cover'}
-            </button>}
+            {aiCover && <>
+              <label className="uq-sort-choice">Style
+                <select aria-label="AI cover style" value={coverTemplate} disabled={busy}
+                  onChange={e => setCoverTemplate(e.target.value)}>
+                  <option value="auto">Auto</option>
+                  <option value="britpop">Britpop</option>
+                  <option value="soundtrack">Soundtrack</option>
+                  <option value="rock">Rock</option>
+                  <option value="dance">Dance</option>
+                  <option value="duet">Duets</option>
+                  <option value="minimal">Minimal</option>
+                </select>
+              </label>
+              <button className="btn small" disabled={busy}
+                title={item.coverVersion ? 'Replace the current image with a refreshed, high-contrast AI cover' : 'Generate a high-contrast AI cover'}
+                onClick={() => save(async () => {
+                  setGeneratingCoverId(id);
+                  try {
+                    const r = await api.collectionCoverAi(id, coverTemplate);
+                    if (r.quality) setCoverQuality(prev => ({ ...prev, [id]: r.quality! }));
+                    if (r.canRestore) setCanRestore(prev => ({ ...prev, [id]: true }));
+                  } finally { setGeneratingCoverId(cur => (cur === id ? null : cur)); }
+                })}>
+                <i className="bi bi-stars" /> {generatingCoverId === item.id ? 'Generating…' : item.coverVersion ? 'Replace with AI cover' : 'AI cover'}
+              </button>
+              {coverQuality[item.id] && (
+                <span className={`uq-status ${coverQuality[item.id].score >= 85 ? 'on-stage' : 'too-small'}`}
+                  title={[`Contrast ${coverQuality[item.id].contrastRatio}:1`, ...coverQuality[item.id].warnings].join(' · ')}>
+                  Quality {coverQuality[item.id].score}/100
+                </span>
+              )}
+            </>}
+            {canRestore[item.id] && (
+              <button className="btn small" disabled={busy}
+                onClick={() => save(async () => {
+                  await api.collectionCoverRestore(id);
+                  setCanRestore(prev => ({ ...prev, [id]: false }));
+                })}>
+                <i className="bi bi-arrow-counterclockwise" /> Restore previous
+              </button>
+            )}
             {item.coverVersion && <button className="btn small" disabled={busy} onClick={() => save(() => api.collectionCover(id, null))}>Reset image</button>}
             <button className="btn small" disabled={busy} onClick={() => setName(item.name)}><i className="bi bi-pencil" /> Rename</button>
             {item.custom && <button className="btn small" disabled={busy} onClick={() => {
@@ -302,6 +392,15 @@ export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: 
       <div className="uq-collection-row uq-member-toolbar">
         <input type="search" aria-label="Search songs" placeholder={adding ? 'Search the library' : 'Search this collection'}
           value={query} onChange={e => { setQuery(e.target.value); setLimit(60); }} />
+        {adding && matches.length > 0 && (
+          <button className="btn small" disabled={busy}
+            onClick={() => {
+              const ids = matches.slice(0, limit).map(s => s.id);
+              void patch({ add: ids, unremove: ids });
+            }}>
+            Add {Math.min(matches.length, limit)} shown
+          </button>
+        )}
         <button className="btn" onClick={() => open(id, !adding)}>{adding ? 'View collection' : 'Add songs'}</button>
       </div>
       {!matches.length && <p className="muted">{!adding && !members.size ? 'No songs yet. Choose Add songs to get started.' : 'No matching songs.'}</p>}
