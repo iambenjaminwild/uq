@@ -86,7 +86,7 @@ class MainActivity : Activity() {
         private const val PROXY_ORIGIN = "https://uqapp.local"
         private const val UQ_PORT = 8484
         private const val REPO = "iambenjaminwild/uq"
-        private const val APK_ASSET = "ultraqueue.apk"
+        private const val APK_ASSET = BuildConfig.APK_ASSET
 
         /** JS bootstrap injected into proxied HTML — redirects stateful calls
          *  (fetch/XHR/sendBeacon/socket.io) at the real server origin so
@@ -165,7 +165,7 @@ return v.call(this,u,o);};}});
             }
         }
         val caption = TextView(this).apply {
-            text = "U L T R A Q U E U E"
+            text = if (BuildConfig.UQ_STAGE_ONLY) "U Q   S T A G E   ·   T V" else "U L T R A Q U E U E"
             textSize = 13f
             setTextColor(Color.parseColor("#a99ecb"))
             gravity = Gravity.CENTER
@@ -504,12 +504,8 @@ return v.call(this,u,o);};}});
         wv.loadUrl(targetUrl)
     }
 
-    /** True on Android TV / Google TV (Leanback) devices — boots straight into UQ Stage. */
-    private fun isTvDevice(): Boolean {
-        val uiMode = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
-        return uiMode?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
-            || packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
-    }
+    /** True only on the dedicated UQ Stage Android TV build (uqstage-tv.apk). */
+    private fun isTvDevice(): Boolean = BuildConfig.UQ_STAGE_ONLY
 
     /** Forward a GET/HEAD from the virtual origin to the real server. */
     private fun proxyGet(target: String, reqHeaders: Map<String, String>): WebResourceResponse {

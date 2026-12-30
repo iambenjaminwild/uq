@@ -1,27 +1,31 @@
-# Android TV & Google TV
+# Android TV & Google TV (UQ Stage)
 
-The same `ultraqueue.apk` published on every GitHub release works on both
-Android phones and **Android TV / Google TV** devices (Nvidia Shield, Chromecast
-with Google TV, Sony/TCL Google TVs, Fire TV with sideloading, etc.).
+Android TV / Google TV has its **own separate APK** — **`uqstage-tv.apk`**
+(`uk.co.benjaminwild.ultraqueue.tv`), dedicated to **UQ Stage only**.
 
-## What's different on TV
+- **`ultraqueue.apk` (Android Phone):** connects guests' phones to your full
+  hosted UltraQueue server (browse, vote, queue, phone mic).
+- **`uqstage-tv.apk` (Android TV / Google TV):** dedicated TV display app that
+  launches straight into UQ Stage (`/#stage`) in fullscreen mode (Nvidia
+  Shield, Chromecast with Google TV, Sony/TCL Google TVs, Fire TV sideload).
+
+## What's included in `uqstage-tv.apk`
 
 - **Leanback launcher & banner:** declares `LEANBACK_LAUNCHER` with a 320×180 TV
-  banner so UQ appears cleanly in the TV home-screen app row.
-- **Auto-launches UQ Stage:** on TV devices, the app opens `/#stage` directly in
-  immersive fullscreen mode with `FLAG_KEEP_SCREEN_ON` so the display never
-  dims or sleeps mid-song.
+  banner so **UQ Stage** appears cleanly in the TV home-screen app row.
+- **UQ Stage-only fullscreen boot:** opens `/#stage` directly in immersive
+  fullscreen mode with `FLAG_KEEP_SCREEN_ON` so the display never dims or sleeps
+  mid-song.
 - **D-pad remote support:**
   - Press **`Menu`** on the TV remote at any time to open the server setup
     screen and switch UltraQueue servers.
   - Pressing **`Back`** when at the top level requires a **double-press within
     2.5 seconds** to exit, preventing stray remote taps from ending a party.
-- **WebView bridge:** `window.UQAndroid.isTv()` lets the web UI know it is
-  running on a TV box.
+- **WebView bridge:** `window.UQAndroid.isTv()` returns `true` on the TV build.
 
-## Installing (`ultraqueue.apk`)
+## Installing (`uqstage-tv.apk`)
 
-1. Download `ultraqueue.apk` from the
+1. Download `uqstage-tv.apk` from the
    [latest GitHub release](https://github.com/iambenjaminwild/uq/releases/latest).
 2. Enable **Install unknown apps** for your file manager, Downloader app, or
    ADB shell on the TV.
@@ -29,7 +33,7 @@ with Google TV, Sony/TCL Google TVs, Fire TV with sideloading, etc.).
 
 ```bash
 adb connect <tv-ip>:5555
-adb install -r ultraqueue.apk
+adb install -r uqstage-tv.apk
 ```
 
 Or open the APK directly via a USB drive / Downloader app on the TV.

@@ -30,6 +30,23 @@ android {
 
     buildFeatures { buildConfig true }
 
+    flavorDimensions 'device'
+    productFlavors {
+        phone {
+            dimension 'device'
+            buildConfigField 'boolean', 'UQ_STAGE_ONLY', 'false'
+            buildConfigField 'String', 'APK_ASSET', '"ultraqueue.apk"'
+            resValue 'string', 'app_name', 'UltraQueue'
+        }
+        tv {
+            dimension 'device'
+            applicationIdSuffix '.tv'
+            buildConfigField 'boolean', 'UQ_STAGE_ONLY', 'true'
+            buildConfigField 'String', 'APK_ASSET', '"uqstage-tv.apk"'
+            resValue 'string', 'app_name', 'UQ Stage'
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
