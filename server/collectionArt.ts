@@ -3,7 +3,7 @@
  *  genres and themes get bespoke artwork (Union Jack for Britpop, film strips
  *  for Soundtracks, disco ball for Dance/Party, lightning bolt for Rock,
  *  synthwave sun/grid for decades, etc.) with crisp, high-contrast typography. */
-import sharp from 'sharp';
+import sharp, { type OverlayOptions } from 'sharp';
 
 export interface CoverSpec {
   bg1: string;
@@ -415,15 +415,61 @@ ${lines.map((l, i) => `<text x="48" y="${firstY + i * lineGap}" font-family="${F
 </svg>`;
 }
 
+/** Scrim + kicker SVG used when a transparent artist logo replaces the text title. */
+function artistLogoOverlaySvg(spec: CoverSpec): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0.34" stop-color="${spec.bg1}" stop-opacity="0"/>
+  <stop offset="0.68" stop-color="#05070d" stop-opacity="0.78"/>
+  <stop offset="1" stop-color="#05070d" stop-opacity="0.95"/>
+</linearGradient></defs>
+<rect width="640" height="640" fill="url(#g)"/>
+<rect x="255" y="408" width="26" height="5" rx="2.5" fill="${spec.accent}"/>
+<text x="291" y="415" font-family="${FONT}" font-size="16" font-weight="700" fill="${spec.accent}" letter-spacing="2.4">${esc(spec.kicker)}</text>
+</svg>`;
+}
+
 export async function renderCover(opts: {
   name: string;
   spec: CoverSpec;
   artistImage?: Buffer | null;
+  artistLogo?: Buffer | null;
 }): Promise<Buffer> {
+  let logoBuf: Buffer | null = null;
+  let logoLeft = 100;
+  let logoTop = 434;
+  if (opts.artistLogo) {
+    try {
+      const rendered = await sharp(opts.artistLogo)
+        .resize(440, 156, { fit: 'inside' })
+        .png()
+        .toBuffer({ resolveWithObject: true });
+      logoBuf = rendered.data;
+      logoLeft = Math.round((640 - rendered.info.width) / 2);
+      logoTop = Math.round(434 + (156 - rendered.info.height) / 2);
+    } catch {
+      logoBuf = null;
+    }
+  }
+
   if (opts.artistImage) {
+    const composites: OverlayOptions[] = [
+      { input: Buffer.from(logoBuf ? artistLogoOverlaySvg(opts.spec) : artistOverlaySvg(opts.name, opts.spec)) },
+    ];
+    if (logoBuf) composites.push({ input: logoBuf, left: logoLeft, top: logoTop });
     return sharp(opts.artistImage)
       .resize(640, 640, { fit: 'cover' })
-      .composite([{ input: Buffer.from(artistOverlaySvg(opts.name, opts.spec)) }])
+      .composite(composites)
+      .jpeg({ quality: 90 })
+      .toBuffer();
+  }
+  if (logoBuf) {
+    const bgSvg = themedSvg('', opts.spec);
+    return sharp(Buffer.from(bgSvg))
+      .composite([
+        { input: Buffer.from(artistLogoOverlaySvg(opts.spec)) },
+        { input: logoBuf, left: logoLeft, top: logoTop },
+      ])
       .jpeg({ quality: 90 })
       .toBuffer();
   }

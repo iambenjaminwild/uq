@@ -109,4 +109,19 @@ describe('collectionArt', () => {
     expect(bad.score).toBeLessThan(80);
     expect(bad.warnings.length).toBeGreaterThan(0);
   });
+
+  it('composites a transparent artist logo PNG into a 640×640 jpeg', async () => {
+    const sharp = (await import('sharp')).default;
+    const logo = await sharp({
+      create: { width: 320, height: 100, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 0 } },
+    })
+      .composite([{ input: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="100"><text x="160" y="70" text-anchor="middle" font-size="60" fill="#ffffff">OASIS</text></svg>') }])
+      .png()
+      .toBuffer();
+    const jpg = await renderCover({ name: 'Oasis Essentials', spec: fallbackSpec('Britpop'), artistLogo: logo });
+    const meta = await sharp(jpg).metadata();
+    expect(meta.format).toBe('jpeg');
+    expect(meta.width).toBe(640);
+    expect(meta.height).toBe(640);
+  });
 });
