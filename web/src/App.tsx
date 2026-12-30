@@ -10064,6 +10064,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
   const [popularSongs, setPopularSongs] = useState<StoreSong[] | null>(null);
   const [chartPage, setChartPage] = useState<{ type: 'singles' | 'songs' | 'albums'; data: StoreChart | null; loading: boolean; error: string } | null>(null);
   const [storeArtists, setStoreArtists] = useState<{ artist: string; count: number; sampleId: number }[] | null>(null);
+  const [artistIndexing, setArtistIndexing] = useState(false);
   const [countries, setCountries] = useState<StoreCountry[]>([]);
   const [countryPick, setCountryPick] = useState('');
   const [countrySections, setCountrySections] = useState<Record<string, {
@@ -10162,9 +10163,21 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
       api.storeFeatured('lastchange', 24).then(r => setFeatured(r.songs)).catch(() => setFeatured([]));
       api.storeFeatured('rating', 20).then(r => setTopRated(r.songs)).catch(() => setTopRated([]));
       api.storeFeatured('views', 20).then(r => setPopularSongs(r.songs)).catch(() => setPopularSongs([]));
-      api.storeArtists().then(r => setStoreArtists(r.artists)).catch(() => setStoreArtists([]));
+      api.storeArtists().then(r => { setStoreArtists(r.artists); setArtistIndexing(!r.complete); }).catch(() => setStoreArtists([]));
     }
   }, [status?.loggedIn, result]);
+
+  // The server-side artist index builds incrementally — poll while it fills in.
+  useEffect(() => {
+    if (!artistIndexing || result || storePage !== 'artists') return;
+    const t = setInterval(() => {
+      api.storeArtists().then(r => {
+        setStoreArtists(r.artists);
+        setArtistIndexing(!r.complete);
+      }).catch(() => setArtistIndexing(false));
+    }, 4000);
+    return () => clearInterval(t);
+  }, [artistIndexing, result, storePage]);
 
   const loadGlobalChart = async (code: string) => {
     setGlobalChartCode(code);
@@ -10881,6 +10894,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
               <h1 className="page-title" style={{ margin: '0 0 4px' }}>Artists on USDB</h1>
               <p className="muted small" style={{ margin: 0 }}>
                 Explore popular karaoke artists or search any artist directly on USDB.
+                {artistIndexing && ' Indexing the catalogue in the background — more artists appear as the scan fills in.'}
               </p>
             </div>
           </div>
