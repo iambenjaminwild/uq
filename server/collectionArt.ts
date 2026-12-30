@@ -56,9 +56,23 @@ export function wrapName(name: string, per = 20): string[] {
   return lines.filter(Boolean);
 }
 
-/** Genre/themed art: gradient + motif glyph + name. */
+/** Short bold token that deserves the whole canvas — a decade ("1980s" → "80s")
+ *  or a count ("Top 100" → "100"). Returns null when nothing fits. */
+export function bigToken(name: string): string | null {
+  const dec = name.match(/\b(?:19|20)?['’]?(\d0)\s*['’]?s\b/i);
+  if (dec) return `${dec[1]}s`;
+  const top = name.match(/\btop\s*(\d{1,3})\b/i) ?? name.match(/\b(\d{1,3})\s*(?:hits|songs|tracks)\b/i);
+  if (top) return top[1];
+  return null;
+}
+
+/** Genre/themed art: gradient + giant token or motif glyph + name. */
 function themedSvg(name: string, spec: CoverSpec): string {
-  const lines = wrapName(name);
+  const lines = wrapName(name, 16);
+  const token = bigToken(name);
+  const hero = token
+    ? `<text x="320" y="376" text-anchor="middle" font-family="sans-serif" font-size="280" font-weight="800" fill="${spec.accent}" opacity="0.92">${esc(token)}</text>`
+    : `<text x="320" y="330" text-anchor="middle" font-family="sans-serif" font-size="200" fill="${spec.accent}" opacity="0.9">${esc(spec.motif)}</text>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640">
 <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
 <stop offset="0" stop-color="${spec.bg1}"/><stop offset="1" stop-color="${spec.bg2}"/>
@@ -66,24 +80,26 @@ function themedSvg(name: string, spec: CoverSpec): string {
 <rect width="640" height="640" fill="url(#g)"/>
 <circle cx="530" cy="110" r="210" fill="${spec.accent}" opacity="0.14"/>
 <circle cx="90" cy="560" r="150" fill="#ffffff" opacity="0.08"/>
-<text x="320" y="330" text-anchor="middle" font-family="sans-serif" font-size="200" fill="${spec.accent}" opacity="0.9">${esc(spec.motif)}</text>
-<text x="48" y="${500 - (lines.length - 1) * 56 - 22}" font-family="sans-serif" font-size="20" font-weight="600" letter-spacing="4" fill="${spec.accent}">${esc(spec.kicker)}</text>
-${lines.map((l, i) => `<text x="48" y="${500 + i * 56}" font-family="sans-serif" font-size="46" font-weight="700" fill="#ffffff">${esc(l)}</text>`).join('')}
+${hero}
+${(() => { const base = 588; const first = base - (lines.length - 1) * 76;
+    return `<text x="48" y="${first - 76}" font-family="sans-serif" font-size="26" font-weight="700" letter-spacing="5" fill="${spec.accent}">${esc(spec.kicker)}</text>`
+      + lines.map((l, i) => `<text x="48" y="${first + i * 76}" font-family="sans-serif" font-size="64" font-weight="800" fill="#ffffff">${esc(l)}</text>`).join('');
+  })()}
 </svg>`;
 }
 
 /** Artist art: full-bleed photo + bottom gradient + name band. */
 function artistOverlaySvg(name: string, spec: CoverSpec): string {
-  const lines = wrapName(name);
-  const y = 640 - 48 - (lines.length - 1) * 56;
+  const lines = wrapName(name, 16);
+  const y = 640 - 44 - (lines.length - 1) * 76;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640">
 <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0.42" stop-color="${spec.bg1}" stop-opacity="0"/>
 <stop offset="1" stop-color="${spec.bg1}" stop-opacity="0.94"/>
 </linearGradient></defs>
 <rect width="640" height="640" fill="url(#g)"/>
-<text x="48" y="${y - 22}" font-family="sans-serif" font-size="20" font-weight="600" letter-spacing="4" fill="${spec.accent}">${esc(spec.kicker)}</text>
-${lines.map((l, i) => `<text x="48" y="${y + i * 56}" font-family="sans-serif" font-size="46" font-weight="700" fill="#ffffff">${esc(l)}</text>`).join('')}
+<text x="48" y="${y - 76}" font-family="sans-serif" font-size="26" font-weight="700" letter-spacing="5" fill="${spec.accent}">${esc(spec.kicker)}</text>
+${lines.map((l, i) => `<text x="48" y="${y + i * 76}" font-family="sans-serif" font-size="64" font-weight="800" fill="#ffffff">${esc(l)}</text>`).join('')}
 </svg>`;
 }
 

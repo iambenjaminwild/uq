@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fallbackSpec, renderCover, sanitizeSpec, wrapName } from '../collectionArt.js';
+import { bigToken, fallbackSpec, renderCover, sanitizeSpec, wrapName } from '../collectionArt.js';
 
 describe('collectionArt', () => {
   it('fallbackSpec is deterministic per name', () => {
@@ -27,6 +27,16 @@ describe('collectionArt', () => {
     const lines = wrapName('A Very Long Collection Name That Keeps Going And Going');
     expect(lines.length).toBe(2);
     expect(lines[1].length).toBeLessThanOrEqual(20);
+  });
+
+  it('bigToken extracts decades and counts', () => {
+    expect(bigToken('1980s Classics')).toBe('80s');
+    expect(bigToken("90's Hits")).toBe('90s');
+    expect(bigToken('2000s Throwback')).toBe('00s');
+    expect(bigToken('Top 100')).toBe('100');
+    expect(bigToken('50 Songs')).toBe('50');
+    expect(bigToken('Duets')).toBeNull();
+    expect(bigToken('Rock Anthems')).toBeNull();
   });
 
   it('renders a themed 640×640 jpeg without an artist photo', async () => {
