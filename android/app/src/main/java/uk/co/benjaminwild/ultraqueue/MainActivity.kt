@@ -71,6 +71,7 @@ class MainActivity : Activity() {
     private var updateReceiver: BroadcastReceiver? = null
     private var apkDownloadId = -1L
     private var lastBackPressMs = 0L
+    private var setupCanCancel = false
 
     /** Real server base, e.g. "http://192.168.1.20:8484" — proxy target when in proxy mode. */
     @Volatile private var realBase = ""
@@ -139,6 +140,7 @@ return v.call(this,u,o);};}});
     /** Server address setup screen — UQ wordmark, manual entry, Wi-Fi scan. */
     private fun showSetup(canCancel: Boolean = false, errorNote: String? = null) {
         proxyMode = false
+        setupCanCancel = canCancel
         webView?.destroy()
         webView = null
         val d = resources.displayMetrics.density
@@ -744,6 +746,10 @@ return v.call(this,u,o);};}});
 
     override fun onBackPressed() {
         val wv = webView
+        if (wv == null && setupCanCancel && !serverUrl.isNullOrBlank()) {
+            serverUrl?.let { showWeb(it) }
+            return
+        }
         if (wv != null && wv.canGoBack()) {
             wv.goBack()
             return

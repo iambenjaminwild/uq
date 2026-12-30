@@ -87,6 +87,7 @@
 .bi-sun-fill::before { content: "\f5a1"; }
 .bi-tag-fill::before { content: "\f5af"; }
 .bi-tag::before { content: "\f5b0"; }
+.bi-terminal::before { content: "\f5c3"; }
 .bi-thermometer-half::before { content: "\f5cd"; }
 .bi-tv::before { content: "\f5ed"; }
 .bi-wifi-off::before { content: "\f61b"; }

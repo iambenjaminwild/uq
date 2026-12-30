@@ -4389,6 +4389,8 @@ function SettingsStagePanel() {
     getAppVersion?: () => string;
     getReleaseTag?: () => string;
     checkForUpdate?: () => void;
+    isTv?: () => boolean;
+    getApkAsset?: () => string;
   } }).UQAndroid;
 
   useEffect(() => {
@@ -4721,9 +4723,10 @@ function SettingsStagePanel() {
 
       {androidBridge && (
         <div className="settings-card">
-          <div className="settings-card-title">Android App</div>
+          <div className="settings-card-title">{androidBridge.isTv?.() ? 'UQ Stage TV App' : 'Android App (UltraQueue)'}</div>
           <p className="muted small" style={{ marginTop: 0 }}>
             {androidBridge.getAppVersion?.() ? <>App v{androidBridge.getAppVersion()}{androidBridge.getReleaseTag?.() && androidBridge.getReleaseTag() !== 'dev' ? ` (from release ${androidBridge.getReleaseTag()})` : ''} · </> : null}
+            {androidBridge.getApkAsset?.() ? <>Build: <code>{androidBridge.getApkAsset()}</code> · </> : null}
             Server: <code>{androidBridge.getServerUrl?.() || location.origin}</code>
           </p>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
