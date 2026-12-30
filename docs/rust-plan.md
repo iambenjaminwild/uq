@@ -40,7 +40,9 @@ Criteria required before flipping `?core=wasm` to default:
 - **Future native option:** Re-evaluate `napi-rs` or a stateful in-WASM library index only if profiling shows collection evaluation or library scanning exceeding 100 ms on 50k+ song libraries.
 
 ## 4. Follow-Up Milestones
-- **PR 2 (Parity):** Align `genre_key` / `language_key` / curated `pack` order in `crates/uq-core/src/collections.rs` and expand `scripts/uqcore-diff.ts`.
-- **PR 3 (Server spike):** Opt-in `UQ_RUST_COLLECTIONS=1` WASM loader in `server/` with timing logs and TS fallback.
-- **PR 4 (Size + CI):** Add `wasm-opt`, `cargo clippy`, `cargo audit`/`deny`, and size budget check (< 520 KB gz) to CI.
-- **PR 5 (Release):** Ensure release workflow builds and packages `web/public/wasm`.
+- ✅ **PR 1 (Bench + Decision Doc, #420):** `scripts/bench-uqcore.ts` and this doc.
+- ✅ **PR 2 (Parity, #421):** Aligned `genre_key` / `language_key` / curated `pack` order in `crates/uq-core/src/collections.rs`; `278 identical, 0 differ` in `scripts/uqcore-diff.ts`.
+- ✅ **PR 3 (Server spike, #422):** Opt-in `UQ_RUST_COLLECTIONS=1` loader (`server/collectionsRust.ts`) with automatic TS fallback.
+- ⏳ **PR 4 (Size + CI, #423):** `opt-level = "z"`, `wasm-opt -Oz`, `cargo clippy`, and 520 KB gz budget check in CI.
+- ✅ **PR 5 (Release, #424):** `.github/workflows/release.yml` verifies `web/public/wasm` and attaches `uq-core-wasm.tar.gz` to every GitHub release.
+- ✅ **PR 6 (Clippy + `LibraryIndex`, #425):** Fixed all 13 `cargo clippy` warnings (`-D warnings` clean) and added stateful `LibraryIndex` (`loadLibraryIndex`, `evalIndexed`, `clearLibraryIndex`).

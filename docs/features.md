@@ -25,7 +25,7 @@ and the **patched build** from `tools/usdx-patch`.
 | Autopilot (auto-queue when empty) | — | — | — |
 | Queue ETA | — | — | — |
 | Store multi-page browse, structured filters & 20 countries | ✅ | ✅ | Dedicated Featured, Charts, Artists, Countries, Years & New pages |
-| Store previews, tolerant search, offline/resilient downloads | ✅ | ✅ | usdb account |
+| Store previews, tolerant search, offline/resilient downloads | ✅ | ✅ | usdb account; grouped status panel, audio check confidence chips, retry/timing recovery, bulk select & queue-owned |
 | YouTube → Song Importer wizard | ✅ | ✅ | yt-dlp + ffmpeg; auto metadata, synced lyrics, pitch scan, Solo/Duet/Both |
 | Mobile Song & Lyrics Editor + Smart Timing Fix | ✅ | ✅ | Custom touch controls, Smart Fix, 2-Point Anchor Sync, LRCLIB resync & Change Video |
 | Cover art fetch | ✅ | ✅ | Internet |
@@ -63,18 +63,18 @@ and the **patched build** from `tools/usdx-patch`.
 | UQ Stage — wireless phone mics, TV USB/SingStar mics & 5s Calibration | — | — | Browser YIN pitch streaming, iOS boost, stereo L+R split, 5s clap sync wizard |
 | UQ Stage — Duets, 1v1 Pitch Duels, Song Battles & Brackets | — | — | Crowd song vote showdowns + 2–8 player elimination brackets |
 | UQ Stage — Party Mini-Games & The Hit List | — | — | Music Trivia Blitz, Finish the Lyric, Medley Blitz, Pass the Mic, Blind Bars + collection-powered team guessing game |
-| UQ Stage — Collections selector shelves | — | — | Smart/manual shelves, generator controls, ordering, covers, bulk management and `.upl` export |
+| UQ Stage — Collections selector shelves | — | — | Smart/manual shelves, vertical Carousel / Grid toggle, generator controls, ordering, covers, bulk management and `.upl` export |
 | UQ Stage — UQ LIVE! game show | — | — | Tony-hosted prize wheel, Casting Call character select (7 characters + Random), single-player + computer contestants, lifelines & Sing for the Jackpot finale |
 | UQ Stage — Jukebox mode | — | — | Fullscreen real-footage jukebox: mechanism clips play under crossfading zone views (window/speaker/selector/arch), COIN shuffle & REJECT |
-| UQ Studio — chart editor | — | — | Dashboard at `#studio` (projects, playlist manager, catalog **Health** tab with measurable chart metrics, song library with list/grid/metadata views) + piano-roll editor: waveform + ghost pitch, drag/split/merge/quantize, smart tools (auto-gap check, LRCLIB resync, normalize/rescale BPM, chart shift), audio/video preview + local file drop, lyrics-lines view, own light/dark theme, resizable project bin + inspector panel, lyric-check vs synced reference lyrics, drafts + publish to any library song, `.uqsp` project export/import bundles, per-song file manager. See [UQ Studio](guide/studio.md) |
+| UQ Studio — chart editor | — | — | Dashboard at `#studio` (projects, playlist manager, catalog **Health** tab, two-pane Media **File Manager** with inline song inspector) + piano-roll editor: waveform + ghost pitch, drag/split/merge/quantize, smart tools (auto-gap check, LRCLIB resync, normalize/rescale BPM, chart shift), audio/video preview + local file drop, lyrics-lines view, own light/dark theme, resizable project bin + inspector panel, lyric-check vs synced reference lyrics, drafts + publish to any library song, `.uqsp` project export/import bundles. See [UQ Studio](guide/studio.md) |
 | UQ Stage — Vocal track mode | — | — | Original / Instrumental / Guide per song or room-wide, live mid-song switching on one audio graph (mid/side vocal-reduce until stems land) |
 | UQ Stage — Live Audience Party Twists & End-of-Night Party Awards | — | — | 10s Blind Bars / Speed-Up / Confetti Hype + 6-award Tony Treble ceremony |
 | UQ Stage — Persistent Career Stats, Badges, Avatar Frames & Records | — | — | Lifetime stats, 10 badges, 6 avatar frames, *"Beat Record!"* TV callouts |
 | UQ Stage — Mid-Song Surprises & Secret Missions | — | — | Golden Rush, Lyrics Vanish, Blind Bars, Speed-Up; private phone missions revealed for party points |
 | UQ Stage — Crowd Games | — | — | Audience calls the winner / over-under, votes Tony's next surprise; comeback & photo-finish callouts |
 | UQ Stage — One player identity with the UQ roster | — | — | Stage joins link/create UQ players; colour & photo sync; Stage career on UQ profiles |
-| Collections — Smart shelves, bulk management & AI covers | — | — | Sort modes, bulk hide/pin/merge/export, bespoke genre artwork (Britpop, Soundtracks, Rock, Dance, Duets, decades), accent contrast guard, animated generation state |
-| Android TV / Google TV Leanback app | — | — | Same APK adds `LEANBACK_LAUNCHER` + TV banner and auto-opens `/#stage` on TV devices |
+| Collections — Smart shelves, wizard, bulk management & AI covers | — | — | Create wizard, sort modes, bulk hide/pin/merge/export/batch AI covers, template picker, restore previous cover, contrast quality scoring, bespoke genre artwork (Britpop, Soundtracks, Rock, Dance, Duets, decades), animated generation state |
+| Android TV / Google TV Leanback app | — | — | Fullscreen immersive mode, `LEANBACK_LAUNCHER` + TV banner, `KEYCODE_MENU` setup trigger, auto-opens `/#stage` on TV devices |
 | UQ Stage — Online join (hosted relay) | — | — | Off by default; outbound-only WSS to `play.benjaminwild.co.uk` — guests on any network join with a 4-char code on an HTTPS page. See [Online join](guide/online-join.md) |
 | UQ Stage — Per-song engine (Stage or USDX) & shared TV | — | ✅ | Up Next *Plays on* picker + Queue Engine setting; Stage TV shows the Jumbotron while USDX sings |
 | Synced player favourites | ✅ | — | Starred songs synced across devices |
