@@ -778,7 +778,10 @@ export const api = {
       `/api/store/browse-country?country=${encodeURIComponent(country)}&start=${page}`),
   storeCountryChart: (country: string) =>
     req<StoreChart>('GET', `/api/store/browse-country?country=${encodeURIComponent(country)}&mode=chart`),
-  storeArtists: () => req<{ artists: { artist: string; count: number; sampleId: number }[] }>('GET', '/api/store/artists'),
+  storeArtists: () => req<{
+    artists: { artist: string; count: number; sampleId: number }[];
+    artistCount: number; complete: boolean; indexing: boolean; total: number | null;
+  }>('GET', '/api/store/artists'),
   storeChart: (type: 'singles' | 'songs' | 'albums' = 'songs') =>
     req<StoreChart>('GET', `/api/store/chart?type=${type}`),
   storeCancel: (id: number) => req<{ ok: boolean }>('POST', `/api/store/cancel/${id}`),
