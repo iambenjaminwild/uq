@@ -10358,6 +10358,10 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
   const allJobs = [...(status?.jobs ?? []), ...heldJobs];
   const jobFor = (id: number) => allJobs.find(j => j.id === id);
   const [chips, setChips] = useState<{ duet: boolean; golden: boolean; video: boolean }>({ duet: false, golden: false, video: false });
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [notice, setNotice] = useState('');
   const searchGroups = useMemo(() => groupVersions(result?.songs ?? []), [result]);
   const visibleGroups = useMemo(() => {
     if (!chips.duet && !chips.golden && !chips.video) return searchGroups;
@@ -10365,8 +10369,28 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
       (!chips.duet || s.duet) && (!chips.golden || hasGoldenNotes(s)) && (!chips.video || s.video);
     return searchGroups.filter(g => g.versions.some(match));
   }, [searchGroups, chips]);
+  const togglePick = (key: string) => setPicked(p => {
+    const n = new Set(p);
+    if (n.has(key)) n.delete(key); else n.add(key);
+    return n;
+  });
+  const downloadMany = async () => {
+    const chosen = searchGroups.filter(g => picked.has(g.key)).map(g => g.versions[0]);
+    if (!chosen.length || batchBusy) return;
+    setBatchBusy(true);
+    let queued = 0, owned = 0, failed = 0;
+    for (const s of chosen) {
+      if (installedIds.has(s.id) || owns(s.artist, s.title)) { owned++; continue; }
+      try { await api.storeDownload(s.id, s); queued++; } catch { failed++; }
+    }
+    setBatchBusy(false); setSelecting(false); setPicked(new Set());
+    setNotice(`Queued ${queued} download${queued === 1 ? '' : 's'}` +
+      (owned ? ` · skipped ${owned} already in library` : '') + (failed ? ` · ${failed} failed` : ''));
+    await refreshStatus();
+  };
   const renderGroup = ({ key, versions }: ReturnType<typeof groupVersions>[number]) => (
-    <StoreSongRow key={key} versions={versions} jobFor={jobFor} installedIds={installedIds} owns={owns} pv={pv} download={download} updates={updates} />
+    <StoreSongRow key={key} versions={versions} jobFor={jobFor} installedIds={installedIds} owns={owns} pv={pv}
+      download={download} updates={updates} selecting={selecting} picked={picked.has(key)} onPick={() => togglePick(key)} />
   );
   const jobs = [...allJobs].sort((a, b) => {
     const rank = (s: string) => ({ downloading: 0, fetching: 1, waiting: 2, queued: 3, done: 4, error: 5, cancelled: 6 }[s] ?? 7);
@@ -10514,7 +10538,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
         </div>
       )}
       {(result || chartPage) && (
-        <button className="btn small store-back" onClick={() => { setResult(null); setArtistPage(null); setChartPage(null); setPage(0); }}>
+        <button className="btn small store-back" onClick={() => { setResult(null); setArtistPage(null); setChartPage(null); setPage(0); setSelecting(false); setPicked(new Set()); }}>
           <i className="bi bi-arrow-left" /> {chartPage ? 'Charts' : storePage === 'artists' ? 'Artists' : 'Back'}
         </button>
       )}
@@ -10642,6 +10666,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
           )}
         </div>
         {error && <div className="notice error">{error}</div>}
+        {notice && <div className="notice" role="status">{notice}</div>}
       </div>
 
       {searching && !result ? (
@@ -11263,6 +11288,13 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
               <button key={k} type="button" className={`chip${chips[k] ? ' active' : ''}`}
                 onClick={() => setChips(c => ({ ...c, [k]: !c[k] }))}>{label}</button>
             ))}
+            <button type="button" className={`chip${selecting ? ' active' : ''}`}
+              onClick={() => { setSelecting(v => !v); setPicked(new Set()); }}>Select</button>
+            {selecting && picked.size > 0 && (
+              <button type="button" className="btn small primary" disabled={batchBusy} onClick={downloadMany}>
+                {batchBusy ? 'Queueing…' : `Download ${picked.size}`}
+              </button>
+            )}
             <button className="btn small" disabled={result.page === 0 || searching} onClick={() => search(result.page - 1)}>← Prev</button>
             <button className="btn small" disabled={searching || !(result.more ?? result.songs.length >= result.pageSize)} onClick={() => search(result.page + 1)}>Next →</button>
           </div>
@@ -11425,11 +11457,12 @@ function StoreHero({ slides, jobFor, owns, pv, onArtist, onDownload }: {
   );
 }
 
-function StoreSongRow({ versions, jobFor, installedIds, owns, pv, download, updates }: {
+function StoreSongRow({ versions, jobFor, installedIds, owns, pv, download, updates, selecting, picked, onPick }: {
   installedIds: Set<number | undefined>;
   versions: StoreSong[]; jobFor: (id: number) => StoreJob | undefined;
   owns: (artist: string, title: string) => boolean; pv: ReturnType<typeof useStorePreview>;
   download: (id: number, song: StoreSong) => void; updates?: Set<number>;
+  selecting?: boolean; picked?: boolean; onPick?: () => void;
 }) {
   const [selected, setSelected] = useState<number>();
   const song = versions.find(s => s.id === selected) ?? versions[0];
@@ -11440,6 +11473,13 @@ function StoreSongRow({ versions, jobFor, installedIds, owns, pv, download, upda
   const downloading = job && !['done', 'error', 'cancelled'].includes(job.status);
   return (
     <div className={`store-row${owned && !job ? ' owned' : ''}`}>
+      {selecting && (
+        <button type="button" role="checkbox" aria-checked={!!picked}
+          aria-label={`Select ${song.artist} — ${song.title}`}
+          className={`store-pick${picked ? ' on' : ''}`} onClick={onPick}>
+          <i className={`bi ${picked ? 'bi-check-circle-fill' : 'bi-circle'}`} />
+        </button>
+      )}
       <PreviewCover key={song.id} src={api.storeCoverUrl(song.id)} seed={song.artist || song.title}
         state={pv.stateFor(song.artist, song.title)} onClick={() => pv.toggle(song.artist, song.title, song.audioUrl)} />
       <div className="grow">

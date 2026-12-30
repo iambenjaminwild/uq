@@ -2358,6 +2358,8 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .badge.update { color: var(--accent, #818cf8); border-color: color-mix(in srgb, var(--accent, #818cf8) 35%, transparent); display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; align-self: center; }
 .store-row.owned .store-cover { opacity: .7; }
 .store-row.owned .t { color: var(--muted); }
+.store-pick { background: none; border: 0; color: var(--muted); font-size: 1.15rem; align-self: center; cursor: pointer; padding: 4px; }
+.store-pick.on { color: var(--accent); }
 
 /* ---------- Store: 10-second previews ---------- */
 .store-pv {
