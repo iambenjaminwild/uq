@@ -1,4 +1,8 @@
 import type { Song } from './types.js';
+import {
+  createContext, nextTrack, peekNext, prevTrack, refreshContext, reshuffle,
+  type PlayContext, type PlayOrder, type PlayRepeat, type PlaySource, type TrackRef,
+} from '../web/src/playContext.js';
 
 export interface Vote {
   voterId: string;
@@ -67,6 +71,18 @@ export interface DuetRequest {
   at: number;
 }
 
+/** Continue-playing plan for the host: when enabled, a PlayContext decides
+  what follows the current song. Persisted with the stage session and
+  broadcast inside the party snapshot. */
+export interface AutoplayState {
+  enabled: boolean;
+  source: PlaySource | null;
+  /** serialised playContext — cursor/seed/history drive skip/previous */
+  context: PlayContext | null;
+  /** resolved preview for clients (queue always wins over these) */
+  upNext: string[];
+}
+
 export interface PartyState {
   /** songIds in play order */
   queue: QueueItem[];
@@ -86,10 +102,16 @@ export interface PartyState {
   battle: Battle | null;
   /** outstanding duet invitations */
   duetRequests: DuetRequest[];
+  /** continue-playing plan — fills in when the singer queue runs dry */
+  autoplay: AutoplayState;
 }
 
 export class Party {
-  state: PartyState = { queue: [], votes: {}, nowPlaying: null, nowPlayingAt: null, voters: {}, pendingRequests: [], swapRequests: [], battle: null, duetRequests: [] };
+  state: PartyState = { queue: [], votes: {}, nowPlaying: null, nowPlayingAt: null, voters: {}, pendingRequests: [], swapRequests: [], battle: null, duetRequests: [], autoplay: { enabled: false, source: null, context: null, upNext: [] } };
+  /** Wired by the server: resolves a PlaySource to playable tracks.
+    Returns tracks plus whether the source forces sequential order
+    (playlist FixedOrder). */
+  resolveAutoplayTracks: (source: PlaySource) => { tracks: TrackRef[]; fixedOrder: boolean } = () => ({ tracks: [], fixedOrder: false });
   /** round-robin ordering: everyone's first song before anyone's second */
   fairness = false;
   listeners = new Set<() => void>();
@@ -406,6 +428,102 @@ export class Party {
     this.emit();
   }
 
+  // ---------- continue playing (autoplay) ----------
+
+  private refreshUpNext() {
+    const ctx = this.state.autoplay.context;
+    this.state.autoplay.upNext = ctx ? peekNext(ctx, 20).map(t => t.id) : [];
+  }
+
+  /** Enable/reconfigure autoplay. A source is resolved immediately;
+    repeat/order come from the request unless the source forces
+    sequential (playlist FixedOrder). */
+  autoplaySet(cfg: { source?: PlaySource | null; order?: PlayOrder; repeat?: PlayRepeat; enabled?: boolean }): AutoplayState | string {
+    const ap = this.state.autoplay;
+    if (cfg.source !== undefined) {
+      if (cfg.source === null) {
+        ap.source = null;
+        ap.context = null;
+      } else {
+        const { tracks, fixedOrder } = this.resolveAutoplayTracks(cfg.source);
+        const order = fixedOrder ? 'sequential' : (cfg.order ?? ap.context?.order ?? 'shuffle');
+        ap.context = tracks.length
+          ? createContext(cfg.source, tracks, { order, repeat: cfg.repeat ?? 'all' })
+          : null;
+        ap.source = cfg.source;
+        if (!tracks.length) return 'source has no playable songs';
+      }
+    } else if (cfg.order && ap.context) {
+      if (cfg.order === 'shuffle') {
+        ap.context = { ...reshuffle(ap.context), order: 'shuffle' };
+      } else {
+        ap.context = { ...ap.context, order: 'sequential', seq: [...ap.context.seq].sort((a, b) => a - b) };
+      }
+    }
+    if (cfg.repeat !== undefined && ap.context) ap.context = { ...ap.context, repeat: cfg.repeat };
+    if (cfg.enabled !== undefined) ap.enabled = cfg.enabled;
+    this.refreshUpNext();
+    this.emit();
+    return ap;
+  }
+
+  /** Next pick — advances the context and returns the next track id
+    (or null). Only for enabled autoplay; the queue always wins. */
+  autoplayNext(): string | null {
+    const ap = this.state.autoplay;
+    if (!ap.enabled || !ap.context) return null;
+    const r = nextTrack(ap.context);
+    ap.context = r.ctx;
+    this.refreshUpNext();
+    this.emit();
+    return r.track?.id ?? null;
+  }
+
+  autoplayPrevious(): string | null {
+    const ap = this.state.autoplay;
+    if (!ap.context) return null;
+    const r = prevTrack(ap.context);
+    if (!r.track) return null;
+    ap.context = r.ctx;
+    this.refreshUpNext();
+    this.emit();
+    return r.track.id;
+  }
+
+  autoplayReshuffle(): boolean {
+    const ap = this.state.autoplay;
+    if (!ap.context) return false;
+    ap.context = reshuffle(ap.context);
+    this.refreshUpNext();
+    this.emit();
+    return true;
+  }
+
+  /** Mark the currently-playing track inside the context (singers take
+    songs the context had planned). */
+  autoplaySeek(songId: string): void {
+    const ap = this.state.autoplay;
+    if (!ap.context) return;
+    const idx = ap.context.snapshot.findIndex(t => t.id === songId);
+    if (idx < 0) return;
+    const pos = ap.context.seq.indexOf(idx);
+    if (pos >= 0 && pos !== ap.context.cursor) {
+      ap.context = { ...ap.context, cursor: pos };
+      this.refreshUpNext();
+      this.emit();
+    }
+  }
+
+  /** Reconcile the context after a library rescan — removed songs leave
+    the plan, new songs in a live source join it. */
+  autoplayRefresh(tracks: TrackRef[]): void {
+    const ap = this.state.autoplay;
+    if (!ap.context) return;
+    ap.context = refreshContext(ap.context, tracks);
+    this.refreshUpNext();
+    this.emit();
+  }
+
   /** Snapshot for clients: queue resolved against library. */
   snapshot(library: { song(id: string): Song | undefined }) {
     return {
@@ -446,6 +564,15 @@ export class Party {
       duetRequests: this.state.duetRequests
         .map(r => ({ ...r, song: library.song(r.songId) ?? null }))
         .filter(r => r.song !== null),
+      autoplay: {
+        enabled: this.state.autoplay.enabled,
+        source: this.state.autoplay.source,
+        order: this.state.autoplay.context?.order ?? null,
+        repeat: this.state.autoplay.context?.repeat ?? null,
+        upNext: this.state.autoplay.upNext
+          .map(id => ({ songId: id, song: library.song(id) ?? null }))
+          .filter(u => u.song !== null),
+      },
     };
   }
 }

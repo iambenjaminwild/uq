@@ -15,6 +15,7 @@ export const STAGE_CAPS = [
   'minigameLobby',
   'familyMode',
   'collections',
+  'autoplay',
 ] as const;
 
 export type StageCap = (typeof STAGE_CAPS)[number];
