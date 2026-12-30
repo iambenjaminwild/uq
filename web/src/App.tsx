@@ -9,7 +9,7 @@ import { loadVocalRange, saveVocalRange, clearVocalRange, songInRange, type Voca
 import { midiToNoteName, startMicCapture } from './stagePitch';
 import { ImportWizard } from './ImportWizard';
 import { CollectionsView } from './CollectionsView';
-import { groupVersions, hasGoldenNotes, versionLabel } from './storeVersions';
+import { artistMatches, groupVersions, hasGoldenNotes, versionLabel } from './storeVersions';
 import { StoreRevisionDialog } from './StoreRevisionDialog';
 import { WantDialog } from './WantDialog';
 import { SongEditorModal } from './SongEditorModal';
@@ -10364,12 +10364,21 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
     search(0, a, t);
   };
 
+  const [artistSort, setArtistSort] = useState<'rating' | 'views' | 'newest' | 'title'>('rating');
+  // 'title' sorts the loaded page client-side; the rest map to USDB orders
+  const orderForSort = (s: typeof artistSort) => s === 'newest' ? 'id' : s === 'title' ? 'rating' : s;
+  const fetchArtistPage = (name: string, sort: typeof artistSort, p = 0) =>
+    api.storeSearch(name, '', p, {}, orderForSort(sort))
+      .then(r => { setResult(r); setPage(p); })
+      .catch(e => setError((e as Error).message));
   const searchArtist = (name: string) => {
     setArtistPage(name);
     setArtist(name); setTitle(''); setResult(null); setPage(0); setError('');
-    api.storeSearch(name, '', 0)
-      .then(r => { setResult(r); setPage(0); })
-      .catch(e => setError((e as Error).message));
+    void fetchArtistPage(name, artistSort);
+  };
+  const changeArtistSort = (sort: typeof artistSort) => {
+    setArtistSort(sort);
+    if (artistPage) { setResult(null); setError(''); void fetchArtistPage(artistPage, sort); }
   };
 
   const [su, setSu] = useState('');
@@ -10432,7 +10441,17 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [batchBusy, setBatchBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  const searchGroups = useMemo(() => groupVersions(result?.songs ?? []), [result]);
+  const searchGroups = useMemo(() => {
+    // artist pages show only whole-word artist hits — USDB's loose match
+    // would return "Gabbani" for "ABBA"
+    const songs = artistPage
+      ? (result?.songs ?? []).filter(s => artistMatches(artistPage, s.artist))
+      : (result?.songs ?? []);
+    const groups = groupVersions(songs);
+    if (artistPage && artistSort === 'title')
+      groups.sort((a, b) => a.versions[0].title.localeCompare(b.versions[0].title));
+    return groups;
+  }, [result, artistPage, artistSort]);
   const visibleGroups = useMemo(() => {
     if (!chips.duet && !chips.golden && !chips.video) return searchGroups;
     const match = (s: StoreSong) =>
@@ -10614,8 +10633,9 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
       )}
       <div className="store-pill-search">
         <i className="bi bi-search" />
-        <input placeholder="Search usdb — title or 'artist - title'" value={q} onChange={e => setQ(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && pillSearch()} />
+        <input placeholder="Search USDB — title, artist, or 'artist - title'" value={q} onChange={e => setQ(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && pillSearch()}
+          aria-label="Search the USDB catalog" />
         <button className={`btn small${filtersOpen || hasFilters(filters) ? ' primary' : ''}`}
           title="Search filters (country, language, genre, year, creator)"
           onClick={() => setFiltersOpen(v => !v)}>
@@ -11378,8 +11398,21 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
                 {batchBusy ? 'Queueing…' : `Download ${picked.size}`}
               </button>
             )}
-            <button className="btn small" disabled={result.page === 0 || searching} onClick={() => search(result.page - 1)}>← Prev</button>
-            <button className="btn small" disabled={searching || !(result.more ?? result.songs.length >= result.pageSize)} onClick={() => search(result.page + 1)}>Next →</button>
+            {artistPage && (
+              <label className="store-sort">Sort
+                <select value={artistSort} onChange={e => changeArtistSort(e.target.value as typeof artistSort)}
+                  aria-label="Sort artist results">
+                  <option value="rating">Top rated</option>
+                  <option value="views">Most viewed</option>
+                  <option value="newest">Newest</option>
+                  <option value="title">Title A–Z</option>
+                </select>
+              </label>
+            )}
+            <button className="btn small" disabled={result.page === 0 || searching}
+              onClick={() => artistPage ? fetchArtistPage(artistPage, artistSort, result.page - 1) : search(result.page - 1)}>← Prev</button>
+            <button className="btn small" disabled={searching || !(result.more ?? result.songs.length >= result.pageSize)}
+              onClick={() => artistPage ? fetchArtistPage(artistPage, artistSort, result.page + 1) : search(result.page + 1)}>Next →</button>
           </div>
           {visibleGroups.map(renderGroup)}
           {result.songs.length === 0 && <div className="empty">No songs found.</div>}
@@ -11450,18 +11483,20 @@ function StoreHero({ slides, jobFor, owns, pv, onArtist, onDownload }: {
   onDownload: (id: number, song?: StoreSong) => void;
 }) {
   const [idx, setIdx] = useState(0);
+  const [paused, setPaused] = useState(false);
   const swipeX = useRef<number | null>(null);
   const count = slides.length;
   useEffect(() => {
-    if (count < 2) return;
+    if (count < 2 || paused) return;
     const t = setInterval(() => setIdx(i => (i + 1) % count), 6000);
     return () => clearInterval(t);
-  }, [count]);
+  }, [count, paused]);
   const slide = slides[Math.min(idx, count - 1)];
 
   return (
     <div
       className="store-hero-slider"
+      role="group" aria-roledescription="carousel" aria-label="Featured in the UQ Store"
       onTouchStart={e => { swipeX.current = e.touches[0]?.clientX ?? null; }}
       onTouchEnd={e => {
         if (swipeX.current == null || count < 2) return;
@@ -11529,9 +11564,15 @@ function StoreHero({ slides, jobFor, owns, pv, onArtist, onDownload }: {
           <button className="hero-arrow prev" onClick={() => setIdx(i => (i - 1 + count) % count)} aria-label="Previous"><i className="bi bi-chevron-left" /></button>
           <button className="hero-arrow next" onClick={() => setIdx(i => (i + 1) % count)} aria-label="Next"><i className="bi bi-chevron-right" /></button>
           <div className="hero-dots">
+            <button className="hero-dot hero-pause" onClick={() => setPaused(p => !p)}
+              aria-label={paused ? 'Resume slide rotation' : 'Pause slide rotation'} aria-pressed={paused}
+              title={paused ? 'Resume' : 'Pause'}>
+              <i className={`bi ${paused ? 'bi-play-fill' : 'bi-pause-fill'}`} />
+            </button>
             {slides.map((sl, i) => (
               <button key={sl === 'welcome' ? 'w' : sl.id} className={`hero-dot ${i === idx ? 'active' : ''}`}
-                onClick={() => setIdx(i)} aria-label={`Slide ${i + 1}`} />
+                onClick={() => setIdx(i)} aria-label={`Slide ${i + 1}`}
+                aria-current={i === idx || undefined} />
             ))}
           </div>
         </>

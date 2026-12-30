@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { groupVersions, versionLabel } from './storeVersions';
+import { describe, expect, it } from 'vitest';
+import { artistMatches, groupVersions, versionLabel } from './storeVersions';
 
 const song = {
   id: 1, title: 'Moon', artist: 'River', creator: 'Chris', language: 'English',
@@ -17,4 +17,26 @@ it('groups duet versions, discards repeated IDs and keeps the highest rating fir
 it('keeps non-Latin artists and different recordings separate', () => {
   const groups = groupVersions(['東京', '京都', '京都'].map((artist, id) => ({ ...song, artist, id })));
   expect(groups.map(g => g.versions.length)).toEqual([1, 2]);
+});
+
+describe('artistMatches', () => {
+  it('matches exact artists, case- and accent-insensitively', () => {
+    expect(artistMatches('ABBA', 'Abba')).toBe(true);
+    expect(artistMatches('beyonce', 'Beyoncé')).toBe(true);
+    expect(artistMatches('Björk', 'Bjork')).toBe(true);
+  });
+  it('rejects substring-only hits like ABBA inside Gabbani', () => {
+    expect(artistMatches('ABBA', 'Gabbani')).toBe(false);
+    expect(artistMatches('Madonna', 'MadonnaX')).toBe(false);
+  });
+  it('matches whole words inside longer credits', () => {
+    expect(artistMatches('ABBA', 'ABBA Gold')).toBe(true);
+    expect(artistMatches('Queen', 'Queen & David Bowie')).toBe(true);
+    expect(artistMatches('Queen', 'Queensrÿche')).toBe(false);
+  });
+  it('rejects empty input and regex-special names safely', () => {
+    expect(artistMatches('', 'ABBA')).toBe(false);
+    expect(artistMatches('ABBA', '')).toBe(false);
+    expect(artistMatches('a+c', 'a+c band')).toBe(true);
+  });
 });
