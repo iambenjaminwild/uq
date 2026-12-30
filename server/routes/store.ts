@@ -1,4 +1,6 @@
 // Routes extracted from server/index.ts — verbatim move, no functional change.
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { STORE_COUNTRIES, getChart, getCountryChart } from '../charts.js';
 import type { StoreSong } from '../usdb.js';
@@ -149,6 +151,41 @@ app.get('/api/store/browse-country', async (req, res) => {
     res.status(502).json({ error: (e as Error).message });
   }
 });
+// Which Store downloads have a newer chart revision on USDB. One getTxt per
+// unique usdbId, paced by the shared request limiter, cached for 30 min.
+const UPDATES_TTL = 30 * 60_000;
+let updates = { at: 0, changed: [] as number[], checking: false };
+app.get('/api/store/updates', (_req, res) => {
+  if (!updates.checking && Date.now() - updates.at > UPDATES_TTL) {
+    updates.checking = true;
+    void (async () => {
+      const changed = new Set<number>();
+      try {
+        if (await store.ensureLogin()) {
+          const sources = new Map<number, string>();
+          for (const s of library.songs) {
+            if (!s.usdbId || sources.has(s.usdbId)) continue;
+            try {
+              const file = d.songUltPath(s.id);
+              const raw = file && fs.readFileSync(path.join(path.dirname(file), '.ultraqueue-store.json'), 'utf8');
+              const src = raw && JSON.parse(raw);
+              if (src?.usdbId === s.usdbId && src.chartFile === path.basename(file!) && typeof src.sourceHash === 'string')
+                sources.set(s.usdbId, src.sourceHash);
+            } catch { /* no provenance sidecar */ }
+          }
+          for (const [id, sourceHash] of sources) {
+            try {
+              const remote = await usdb.getTxt(id);
+              if (createHash('sha256').update(remote).digest('hex') !== sourceHash) changed.add(id);
+            } catch { /* unreachable song — keep last result */ }
+          }
+        }
+      } catch { /* login or library failure — report stale data */ }
+      updates = { at: Date.now(), changed: [...changed], checking: false };
+    })();
+  }
+  res.json({ updates: updates.changed, checkedAt: updates.at, checking: updates.checking });
+});
 app.get('/api/store/artists', async (_req, res) => {
   try {
     if (!(await store.ensureLogin())) {
@@ -210,6 +247,7 @@ app.post('/api/store/revision', d.requirePin, async (req, res) => {
     if (action !== 'check') {
       library.scan();
       d.broadcastParty();
+      updates.at = 0; // re-check after an upgrade replaces the chart
     }
     res.json(result);
   } catch (e) { res.status(409).json({ error: (e as Error).message }); }

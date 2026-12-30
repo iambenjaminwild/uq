@@ -10326,6 +10326,18 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
 
   const [review, setReview] = useState<StoreSong | null>(null);
   const installedIds = useMemo(() => new Set(songs.map(s => s.usdbId).filter(Boolean)), [songs]);
+  const [updates, setUpdates] = useState<Set<number>>(new Set());
+  useEffect(() => {
+    if (!status?.loggedIn) return;
+    let live = true;
+    const tick = () => api.storeUpdates().then(r => {
+      if (!live) return;
+      setUpdates(new Set(r.updates));
+      if (r.checking) setTimeout(tick, 5000);
+    }).catch(() => {});
+    void tick();
+    return () => { live = false; };
+  }, [status?.loggedIn, songs]);
   const download = async (id: number, song?: StoreSong) => {
     if (song && (installedIds.has(id) || owns(song.artist, song.title))) { setReview(song); return; }
     try { await api.storeDownload(id, song); await refreshStatus(); }
@@ -10345,7 +10357,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
   const jobFor = (id: number) => allJobs.find(j => j.id === id);
   const searchGroups = useMemo(() => groupVersions(result?.songs ?? []), [result]);
   const renderGroup = ({ key, versions }: ReturnType<typeof groupVersions>[number]) => (
-    <StoreSongRow key={key} versions={versions} jobFor={jobFor} installedIds={installedIds} owns={owns} pv={pv} download={download} />
+    <StoreSongRow key={key} versions={versions} jobFor={jobFor} installedIds={installedIds} owns={owns} pv={pv} download={download} updates={updates} />
   );
   const jobs = [...allJobs].sort((a, b) => {
     const rank = (s: string) => ({ downloading: 0, fetching: 1, waiting: 2, queued: 3, done: 4, error: 5, cancelled: 6 }[s] ?? 7);
@@ -11387,16 +11399,17 @@ function StoreHero({ slides, jobFor, owns, pv, onArtist, onDownload }: {
   );
 }
 
-function StoreSongRow({ versions, jobFor, installedIds, owns, pv, download }: {
+function StoreSongRow({ versions, jobFor, installedIds, owns, pv, download, updates }: {
   installedIds: Set<number | undefined>;
   versions: StoreSong[]; jobFor: (id: number) => StoreJob | undefined;
   owns: (artist: string, title: string) => boolean; pv: ReturnType<typeof useStorePreview>;
-  download: (id: number, song: StoreSong) => void;
+  download: (id: number, song: StoreSong) => void; updates?: Set<number>;
 }) {
   const [selected, setSelected] = useState<number>();
   const song = versions.find(s => s.id === selected) ?? versions[0];
   const job = jobFor(song.id);
   const installed = installedIds.has(song.id);
+  const updatable = installed && versions.some(v => updates?.has(v.id));
   const owned = installed || owns(song.artist, song.title);
   const downloading = job && !['done', 'error', 'cancelled'].includes(job.status);
   return (
@@ -11419,9 +11432,12 @@ function StoreSongRow({ versions, jobFor, installedIds, owns, pv, download }: {
         {job && <div className="s">{job.message}{job.progress != null ? ` ${job.progress}%` : ''}</div>}
       </div>
       {owned && !downloading ? (
-        <button className="btn small" onClick={() => download(song.id, song)}>
-          {installed ? 'Check updates' : 'Keep both'}
-        </button>
+        <>
+          {updatable && <span className="badge update"><i className="bi bi-arrow-up-circle-fill" /> Update</span>}
+          <button className="btn small" onClick={() => download(song.id, song)}>
+            {installed ? 'Check updates' : 'Keep both'}
+          </button>
+        </>
       ) : (
         <button className="btn small primary"
           disabled={!!downloading || job?.status === 'done'}
