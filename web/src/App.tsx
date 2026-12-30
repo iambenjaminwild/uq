@@ -10772,6 +10772,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
               key={id}
               type="button"
               className={`store-nav-chip${!result && !chartPage && storePage === id ? ' active' : ''}`}
+              aria-current={!result && !chartPage && storePage === id ? 'page' : undefined}
               onClick={() => goStorePage(id)}
             >
               <i className={`bi ${icon}`} /> {label}
@@ -11555,8 +11556,12 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
           )}
           <div className="filter-row">
             <span className="count-label">
-              {visibleGroups.length} {visibleGroups.length === 1 ? 'song' : 'songs'}
-              {visibleGroups.length !== searchGroups.length ? ` of ${searchGroups.length}` : ''} on page {result.page + 1}
+              {(() => {
+                const lo = result.songs.length ? result.page * result.pageSize + 1 : 0;
+                const hi = lo ? lo + result.songs.length - 1 : 0;
+                return <>{lo}–{hi}{result.total ? ` of ${result.total}` : ''} · {visibleGroups.length} shown
+                  {visibleGroups.length !== searchGroups.length ? ` of ${searchGroups.length}` : ''}</>;
+              })()}
             </span>
             {([['duet', 'Duet'], ['golden', 'Golden notes'], ['video', 'Video']] as const).map(([k, label]) => (
               <button key={k} type="button" className={`chip${chips[k] ? ' active' : ''}`}
@@ -11587,6 +11592,21 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
           </div>
           {visibleGroups.map(renderGroup)}
           {result.songs.length === 0 && <div className="empty">No songs found.</div>}
+          {result.songs.length > 0 && (
+            <div className="store-pager">
+              <button className="btn small" disabled={result.page === 0 || searching}
+                onClick={() => artistPage ? fetchArtistPage(artistPage, artistSort, result.page - 1) : search(result.page - 1)}>← Prev</button>
+              <span className="count-label" aria-live="polite">
+                {(() => {
+                  const lo = result.page * result.pageSize + 1;
+                  const hi = lo + result.songs.length - 1;
+                  return `${lo}–${hi}${result.total ? ` of ${result.total}` : ''}`;
+                })()}
+              </span>
+              <button className="btn small" disabled={searching || !(result.more ?? result.songs.length >= result.pageSize)}
+                onClick={() => artistPage ? fetchArtistPage(artistPage, artistSort, result.page + 1) : search(result.page + 1)}>Next →</button>
+            </div>
+          )}
         </div>
       )}
 
