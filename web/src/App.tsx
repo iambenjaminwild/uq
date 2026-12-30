@@ -10563,7 +10563,22 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
     };
   }, []);
 
-  const refreshStatus = () => api.storeStatus().then(setStatus).catch(() => {});
+  const [jobAnnounce, setJobAnnounce] = useState('');
+  const prevJobStatusRef = useRef<Map<number, string>>(new Map());
+  const refreshStatus = () => api.storeStatus().then(st => {
+    /* live-region announcements on job transitions (done / needs attention) */
+    const prev = prevJobStatusRef.current;
+    const msgs: string[] = [];
+    for (const j of st.jobs) {
+      const was = prev.get(j.id);
+      const name = j.song ? `${j.song.artist} - ${j.song.title}` : `USDB #${j.id}`;
+      if (j.status === 'done' && was !== 'done') msgs.push(`${name} finished downloading`);
+      else if (j.status === 'error' && was !== 'error') msgs.push(`${name} needs attention: ${j.message}`);
+      prev.set(j.id, j.status);
+    }
+    if (msgs.length) setJobAnnounce(msgs.join('. '));
+    setStatus(st);
+  }).catch(() => {});
 
   // downloads tapped while this device is offline are held here and sent on reconnect
   const PENDING_KEY = 'uq-store-pending';
@@ -11051,8 +11066,24 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
     return rank(a.status) - rank(b.status);
   });
   const activeJobs = jobs.filter(j => !['done', 'error', 'cancelled'].includes(j.status));
+  const dlJobs = jobs.filter(j => j.status === 'downloading' || j.status === 'fetching');
+  const waitJobs = jobs.filter(j => j.status === 'queued' || j.status === 'waiting');
+  const attnJobs = jobs.filter(j => j.status === 'error');
+  const doneJobs = jobs.filter(j => j.status === 'done' || j.status === 'cancelled').slice(0, 8);
   const finishedJobs = jobs.filter(j => ['done', 'error', 'cancelled'].includes(j.status)).slice(0, 8);
   const hasJobs = activeJobs.length > 0 || finishedJobs.length > 0;
+
+  /* step label derived from the server-side status message — the pipeline is
+     chart → cover → audio → timing check */
+  const jobStep = (j: StoreJob): { idx: number; label: string } => {
+    const m = (j.message || '').toLowerCase();
+    if (m.includes('chart')) return { idx: 1, label: 'Chart' };
+    if (m.includes('cover')) return { idx: 2, label: 'Cover' };
+    if (m.includes('timing') || m.includes('checking')) return { idx: 4, label: 'Check' };
+    if (m.includes('audio') || m.includes('youtube') || j.status === 'downloading') return { idx: 3, label: 'Audio' };
+    return { idx: 0, label: j.status === 'waiting' ? 'Waiting' : 'Preparing' };
+  };
+
 
   const cancelJob = (id: number) => {
     if (pendingRef.current.some(p => p.id === id)) savePending(pendingRef.current.filter(p => p.id !== id));
@@ -11105,21 +11136,21 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
         )}
       </div>
       <div className="store-jobs" style={jobsOpen ? undefined : { display: 'none' }}>
-        {activeJobs.length > 0 && (
+        {dlJobs.length > 0 && (
           <div className="store-jobs-group active-group">
             <div className="store-jobs-subhead">
-              <span className="store-dl-pulse" /> Downloading now
+              <span className="store-dl-pulse" /> Downloading
             </div>
-            {activeJobs.map(j => (
+            {dlJobs.map(j => {
+              const step = jobStep(j);
+              return (
               <div className={`store-job active-job ${j.status}`} key={j.id}>
-                <div className="store-job-icon">
-                  {j.status === 'downloading' ? <span className="spinner" />
-                    : j.status === 'waiting' ? <span className="muted" title="Waiting for connection"><i className="bi bi-wifi-off" /></span>
-                    : <span className="muted"><i className="bi bi-hourglass-split" /></span>}
-                </div>
+                <div className="store-job-icon"><span className="spinner" /></div>
                 <div className="grow">
                   <div className="t" style={{ fontSize: '0.8125rem' }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `USDB #${j.id}`}</div>
-                  <div className="s muted small">{j.message}</div>
+                  <div className="s muted small">
+                    <span className="store-step-chip">Step {step.idx}/4 · {step.label}</span> {j.message}
+                  </div>
                   <div className="progress store-progress-anim">
                     <div
                       className={`progress-fill ${j.progress == null ? 'indeterminate' : ''}`}
@@ -11131,13 +11162,59 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
                   <i className="bi bi-x-circle-fill" />
                 </button>
               </div>
+              );
+            })}
+          </div>
+        )}
+        {waitJobs.length > 0 && (
+          <div className="store-jobs-group waiting-group">
+            <div className="store-jobs-subhead">
+              <i className="bi bi-hourglass-split" /> Waiting
+            </div>
+            {waitJobs.map(j => (
+              <div className={`store-job ${j.status}`} key={j.id}>
+                <div className="store-job-icon">
+                  {j.status === 'waiting' ? <span className="muted" title="Waiting for connection"><i className="bi bi-wifi-off" /></span>
+                    : <span className="muted"><i className="bi bi-hourglass-split" /></span>}
+                </div>
+                <div className="grow">
+                  <div className="t" style={{ fontSize: '0.8125rem' }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `USDB #${j.id}`}</div>
+                  <div className="s muted small">{j.message || 'In the download queue'}</div>
+                </div>
+                <button className="icon-btn store-cancel-btn" title="Cancel download" onClick={() => cancelJob(j.id)}>
+                  <i className="bi bi-x-circle-fill" />
+                </button>
+              </div>
             ))}
           </div>
         )}
-        {finishedJobs.length > 0 && (
+        {attnJobs.length > 0 && (
+          <div className="store-jobs-group attention-group">
+            <div className="store-jobs-subhead">
+              <i className="bi bi-exclamation-triangle-fill" /> Needs attention
+            </div>
+            {attnJobs.map(j => (
+              <div className="store-job error" key={j.id}>
+                <span className="store-status-chip error"><i className="bi bi-exclamation-circle-fill" />error</span>
+                <div className="grow">
+                  <div className="t" style={{ fontSize: '0.8125rem' }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `USDB #${j.id}`}</div>
+                  <div className="s muted small">{j.message}</div>
+                  {j.canRetrySearch && (
+                    <button className="btn small" onClick={async () => {
+                      if (!window.confirm('Search YouTube for this song and download the first result? It may be a different recording. Only download audio you have permission to use.')) return;
+                      try { await api.storeRetrySearch(j.id); await refreshStatus(); }
+                      catch (e) { setError((e as Error).message); }
+                    }}>Retry with YouTube search</button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {doneJobs.length > 0 && (
           <div className="store-jobs-group history-group">
-            <div className="store-jobs-subhead">Session download history</div>
-            {finishedJobs.map(j => {
+            <div className="store-jobs-subhead">Done</div>
+            {doneJobs.map(j => {
               const lib = j.song
                 ? songs.find(s => songMatchKey(s.artist, s.title) === songMatchKey(j.song!.artist, j.song!.title))
                 : undefined;
@@ -11396,6 +11473,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
 
   return (
     <div className="store-layout">
+      <div className="visually-hidden" aria-live="polite">{jobAnnounce}</div>
       <div className="store-main">
         {review && <StoreRevisionDialog song={review} copies={songs.filter(s => s.usdbId === review.id)}
           close={() => setReview(null)} refresh={() => { void refreshStatus(); onLibraryChanged?.(); }} />}
@@ -12386,7 +12464,12 @@ function StoreSongRow({ versions, jobFor, installedIds, owns, pv, download, upda
           }}>
           {versions.map(v => <option key={v.id} value={v.id}>{versionLabel(v)}</option>)}
         </select>}
-        {job && <div className="s">{job.message}{job.progress != null ? ` ${job.progress}%` : ''}</div>}
+        {job && (
+          <div className="s">
+            {downloading && <span className={`store-dl-badge ${job.status}`}><span className="spinner" /> {job.message || 'Downloading'}</span>}
+            {!downloading && <>{job.message}{job.progress != null ? ` ${job.progress}%` : ''}</>}
+          </div>
+        )}
       </div>
       {owned && !downloading ? (
         <>
