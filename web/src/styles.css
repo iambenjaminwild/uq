@@ -7465,6 +7465,18 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   margin: 0 0 2px;
   font-size: 1.15rem;
 }
+.artist-own {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+.artist-own-bar {
+  flex: 1;
+  max-width: 260px;
+  height: 6px;
+  margin: 0;
+}
 .store-subtabs {
   display: flex;
   flex-wrap: wrap;
@@ -7483,28 +7495,17 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .store-ranked-row .grow {
   min-width: 0;
 }
-.store-artist-search-bar {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.store-artist-search-bar input {
-  flex: 1 1 220px;
-  min-width: 0;
-  padding: 10px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--bg2);
-  color: var(--text);
-  font-size: 0.9375rem;
-}
 .store-alpha-bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
 }
 .store-alpha-btn {
   min-width: 30px;
+  flex-shrink: 0;
   height: 30px;
   padding: 0 8px;
   border-radius: 8px;
