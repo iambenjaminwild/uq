@@ -10512,6 +10512,29 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
   const [busy, setBusy] = useState(false);
   const [pillStuck, setPillStuck] = useState(false);
   const pillRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [recents, setRecents] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('uq-store-recent') || '[]') as string[]; }
+    catch { return []; }
+  });
+  const rememberSearch = (term: string) => {
+    const t = term.trim();
+    if (!t) return;
+    setRecents(prev => {
+      const next = [t, ...prev.filter(x => x.toLowerCase() !== t.toLowerCase())].slice(0, 6);
+      try { localStorage.setItem('uq-store-recent', JSON.stringify(next)); } catch { /* private mode */ }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || (e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return;
+      e.preventDefault(); searchInputRef.current?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     api.storeCountries().then(r => setCountries(r.countries)).catch(() => {});
