@@ -18,6 +18,8 @@ export interface StoreSong {
   year: string;
   edition: string;
   goldenNotes: string;
+  duet?: boolean;
+  video?: boolean;
   language: string;
   creator: string;
   rating: string;
@@ -53,6 +55,8 @@ function parseSongRows(html: string): StoreSong[] {
       id: Number(id),
       artist: cell(2), title: cell(3), genre: cell(4), year: cell(5), edition: cell(6),
       goldenNotes: cell(7), language: cell(8), creator: cell(9), rating: cell(10),
+      duet: /\[duet\]|\(duet\)/i.test(cell(3)) || /data-duet="(?:1|true)"/i.test(row),
+      video: /data-video="(?:1|true)"|(?:title|alt)="(?:music )?video"|<video\b/i.test(row),
       sampleUrl: /<img src="([^"]*)"/.exec(cells[1] ?? '')?.[1] ?? '',
       audioUrl: /<source src="([^"]*)"/.exec(cells[0] ?? '')?.[1] ?? '',
     });

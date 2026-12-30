@@ -9,6 +9,7 @@ import { loadVocalRange, saveVocalRange, clearVocalRange, songInRange, type Voca
 import { midiToNoteName, startMicCapture } from './stagePitch';
 import { ImportWizard } from './ImportWizard';
 import { CollectionsView } from './CollectionsView';
+import { groupVersions, versionLabel } from './storeVersions';
 import { SongEditorModal } from './SongEditorModal';
 // Studio is a heavy surface (~300 KB source incl. the clip timeline and
 // mixer) — keep it out of the entry chunk so the library page stays fast.
@@ -10322,6 +10323,10 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
     .map(p => ({ id: p.id, status: 'waiting', message: 'offline — will start when reconnected', progress: null, song: p.song }));
   const allJobs = [...(status?.jobs ?? []), ...heldJobs];
   const jobFor = (id: number) => allJobs.find(j => j.id === id);
+  const searchGroups = useMemo(() => groupVersions(result?.songs ?? []), [result]);
+  const renderGroup = ({ key, versions }: ReturnType<typeof groupVersions>[number]) => (
+    <StoreSongRow key={key} versions={versions} jobFor={jobFor} owns={owns} pv={pv} download={download} />
+  );
   const jobs = [...allJobs].sort((a, b) => {
     const rank = (s: string) => ({ downloading: 0, fetching: 1, waiting: 2, queued: 3, done: 4, error: 5, cancelled: 6 }[s] ?? 7);
     return rank(a.status) - rank(b.status);
@@ -10690,11 +10695,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
                 <button type="button" className="link-btn" onClick={() => goStorePage('new')}>See all new →</button>
               </div>
               <div className="store-results">
-                {featured.slice(0, 8).map(s => (
-                  <StoreSongRow key={s.id} song={s} job={jobFor(s.id)} owned={owns(s.artist, s.title)}
-                    preview={pv.stateFor(s.artist, s.title)} onPreview={() => pv.toggle(s.artist, s.title, s.audioUrl)}
-                    onDownload={() => download(s.id, s)} />
-                ))}
+                {groupVersions(featured).slice(0, 8).map(renderGroup)}
               </div>
             </div>
           )}
@@ -10829,13 +10830,11 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
           {chartTab === 'topRated' && (
             topRated === null ? <SkeletonStoreRows /> : (
               <div className="store-results chart-list">
-                {topRated.map((s, idx) => (
-                  <div key={s.id} className="store-ranked-row">
+                {groupVersions(topRated).map((group, idx) => (
+                  <div key={group.key} className="store-ranked-row">
                     <span className="uk-pos">{idx + 1}</span>
                     <div className="grow">
-                      <StoreSongRow song={s} job={jobFor(s.id)} owned={owns(s.artist, s.title)}
-                        preview={pv.stateFor(s.artist, s.title)} onPreview={() => pv.toggle(s.artist, s.title, s.audioUrl)}
-                        onDownload={() => download(s.id, s)} />
+                      {renderGroup(group)}
                     </div>
                   </div>
                 ))}
@@ -10846,13 +10845,11 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
           {chartTab === 'mostViewed' && (
             popularSongs === null ? <SkeletonStoreRows /> : (
               <div className="store-results chart-list">
-                {popularSongs.map((s, idx) => (
-                  <div key={s.id} className="store-ranked-row">
+                {groupVersions(popularSongs).map((group, idx) => (
+                  <div key={group.key} className="store-ranked-row">
                     <span className="uk-pos">{idx + 1}</span>
                     <div className="grow">
-                      <StoreSongRow song={s} job={jobFor(s.id)} owned={owns(s.artist, s.title)}
-                        preview={pv.stateFor(s.artist, s.title)} onPreview={() => pv.toggle(s.artist, s.title, s.audioUrl)}
-                        onDownload={() => download(s.id, s)} />
+                      {renderGroup(group)}
                     </div>
                   </div>
                 ))}
@@ -11011,11 +11008,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
                   ) : (
                     <>
                       <div className="store-results">
-                        {sec.usdb.songs.map(s => (
-                          <StoreSongRow key={s.id} song={s} job={jobFor(s.id)} owned={owns(s.artist, s.title)}
-                            preview={pv.stateFor(s.artist, s.title)} onPreview={() => pv.toggle(s.artist, s.title, s.audioUrl)}
-                            onDownload={() => download(s.id, s)} />
-                        ))}
+                        {groupVersions(sec.usdb.songs).map(renderGroup)}
                       </div>
                       {sec.usdb.songs.length >= sec.usdb.pageSize && (
                         <button className="btn small" style={{ marginTop: 10 }} onClick={() => loadCountryUsdb(c, (sec.usdb as StoreSearchResult).page + 1)}>
@@ -11127,11 +11120,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
                 ) : sec.songs.length === 0 ? <div className="empty">No songs for {y}.</div> : (
                   <>
                     <div className="store-results">
-                      {sec.songs.map(s => (
-                        <StoreSongRow key={s.id} song={s} job={jobFor(s.id)} owned={owns(s.artist, s.title)}
-                          preview={pv.stateFor(s.artist, s.title)} onPreview={() => pv.toggle(s.artist, s.title, s.audioUrl)}
-                          onDownload={() => download(s.id, s)} />
-                      ))}
+                      {groupVersions(sec.songs).map(renderGroup)}
                     </div>
                     {sec.songs.length >= sec.pageSize && (
                       <button className="btn small" style={{ marginTop: 10 }} onClick={() => loadYear(y, sec.page + 1)}>
@@ -11179,11 +11168,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
             if (!list.length) return <div className="empty">No tracks loaded yet.</div>;
             return (
               <div className="store-results">
-                {list.map(s => (
-                  <StoreSongRow key={s.id} song={s} job={jobFor(s.id)} owned={owns(s.artist, s.title)}
-                    preview={pv.stateFor(s.artist, s.title)} onPreview={() => pv.toggle(s.artist, s.title, s.audioUrl)}
-                    onDownload={() => download(s.id, s)} />
-                ))}
+                {groupVersions(list).map(renderGroup)}
               </div>
             );
           })()}
@@ -11198,8 +11183,8 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
               <div>
                 <h2 className="store-artist-page-title">{artistPage}</h2>
                 <span className="muted small">
-                  on USDB{result.total != null ? ` · ${result.total} song${result.total === 1 ? '' : 's'} in the catalog` : ''}
-                  {(() => { const n = result.songs.filter(s => owns(s.artist, s.title)).length;
+                  on USDB{result.total != null ? ` · ${result.total} charts in the catalog` : ''}
+                  {(() => { const n = searchGroups.filter(g => g.versions.some(s => owns(s.artist, s.title))).length;
                     return n > 0 ? ` · ${n} shown in your library` : ''; })()}
                 </span>
               </div>
@@ -11207,16 +11192,12 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
           )}
           <div className="filter-row">
             <span className="count-label">
-              {result.total != null ? `${result.total} results` : 'results'} — page {result.page + 1}
+              {searchGroups.length} {searchGroups.length === 1 ? 'song' : 'songs'} on page {result.page + 1}
             </span>
             <button className="btn small" disabled={result.page === 0 || searching} onClick={() => search(result.page - 1)}>← Prev</button>
-            <button className="btn small" disabled={searching || (result.songs.length < result.pageSize)} onClick={() => search(result.page + 1)}>Next →</button>
+            <button className="btn small" disabled={searching || !(result.more ?? result.songs.length >= result.pageSize)} onClick={() => search(result.page + 1)}>Next →</button>
           </div>
-          {result.songs.map(s => (
-            <StoreSongRow key={s.id} song={s} job={jobFor(s.id)} owned={owns(s.artist, s.title)}
-                    preview={pv.stateFor(s.artist, s.title)} onPreview={() => pv.toggle(s.artist, s.title, s.audioUrl)}
-              onDownload={() => download(s.id, s)} />
-          ))}
+          {searchGroups.map(renderGroup)}
           {result.songs.length === 0 && <div className="empty">No songs found.</div>}
         </div>
       )}
@@ -11375,21 +11356,33 @@ function StoreHero({ slides, jobFor, owns, pv, onArtist, onDownload }: {
   );
 }
 
-function StoreSongRow({ song, job, owned, preview, onPreview, onDownload }: {
-  song: StoreSong; job?: StoreJob; owned?: boolean; preview?: PreviewState; onPreview?: () => void; onDownload: () => void;
+function StoreSongRow({ versions, jobFor, owns, pv, download }: {
+  versions: StoreSong[]; jobFor: (id: number) => StoreJob | undefined;
+  owns: (artist: string, title: string) => boolean; pv: ReturnType<typeof useStorePreview>;
+  download: (id: number, song: StoreSong) => void;
 }) {
+  const [selected, setSelected] = useState<number>();
+  const song = versions.find(s => s.id === selected) ?? versions[0];
+  const job = jobFor(song.id);
+  const owned = owns(song.artist, song.title);
   const downloading = job && !['done', 'error', 'cancelled'].includes(job.status);
   return (
     <div className={`store-row${owned && !job ? ' owned' : ''}`}>
-      {onPreview
-        ? <PreviewCover src={api.storeCoverUrl(song.id)} seed={song.artist || song.title} state={preview} onClick={onPreview} />
-        : <FallbackCover className="store-cover" src={api.storeCoverUrl(song.id)} seed={song.artist || song.title} />}
+      <PreviewCover key={song.id} src={api.storeCoverUrl(song.id)} seed={song.artist || song.title}
+        state={pv.stateFor(song.artist, song.title)} onClick={() => pv.toggle(song.artist, song.title, song.audioUrl)} />
       <div className="grow">
         <div className="t">{song.artist} — {song.title}</div>
         <div className="s">
-          {[song.genre, song.year, song.language, song.edition, song.goldenNotes && 'golden notes', song.rating && `★${song.rating}`]
+          {[song.genre, song.year, song.edition, versions.length === 1 && versionLabel(song)]
             .filter(Boolean).join(' · ')}
         </div>
+        {versions.length > 1 && <select aria-label={`Version of ${song.title}`} value={song.id}
+          style={{ maxWidth: '100%', marginTop: 4 }} onChange={e => {
+            if (pv.stateFor(song.artist, song.title)) pv.toggle(song.artist, song.title, song.audioUrl);
+            setSelected(Number(e.target.value));
+          }}>
+          {versions.map(v => <option key={v.id} value={v.id}>{versionLabel(v)}</option>)}
+        </select>}
         {job && <div className="s">{job.message}{job.progress != null ? ` ${job.progress}%` : ''}</div>}
       </div>
       {owned && !job ? (
@@ -11397,7 +11390,7 @@ function StoreSongRow({ song, job, owned, preview, onPreview, onDownload }: {
       ) : (
         <button className="btn small primary"
           disabled={!!downloading || job?.status === 'done'}
-          onClick={onDownload}>
+          onClick={() => download(song.id, song)}>
           {job?.status === 'done' ? 'Downloaded' : downloading ? job!.status : 'Download'}
         </button>
       )}

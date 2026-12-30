@@ -33,7 +33,8 @@ app.get('/api/store/search', async (req, res) => {
       ]);
       const seen = new Set<number>();
       const songs = [...a.songs, ...t.songs].filter(x => !seen.has(x.id) && seen.add(x.id));
-      return res.json({ songs, total: (a.total ?? 0) + (t.total ?? 0), page, pageSize: 50,
+      // Artist and title queries can overlap beyond the current page.
+      return res.json({ songs, total: null, page, pageSize: 50,
         more: a.songs.length >= 50 || t.songs.length >= 50 });
     }
     const filters: Record<string, string> = {};
