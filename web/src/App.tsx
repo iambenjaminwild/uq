@@ -10430,6 +10430,13 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
                 <div className="grow">
                   <div className="t" style={{ fontSize: '0.8125rem' }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `usdb #${j.id}`}</div>
                   <div className="s muted small">{j.message}</div>
+                  {j.status === 'error' && j.canRetrySearch && (
+                    <button className="btn small" onClick={async () => {
+                      if (!window.confirm('Search YouTube for this song and download the first result? It may be a different recording. Only download audio you have permission to use.')) return;
+                      try { await api.storeRetrySearch(j.id); await refreshStatus(); }
+                      catch (e) { setError((e as Error).message); }
+                    }}>Retry with YouTube search</button>
+                  )}
                 </div>
               </div>
             ))}
