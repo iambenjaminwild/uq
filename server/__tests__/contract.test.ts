@@ -108,7 +108,7 @@ describe('stage contract', () => {
       'singersAdd',
       'trackMode',
       'tvTextScale',
-    ]);
+    ].concat(['autoplay']).sort());
   });
 
   it('emits a conforming fresh state on construction', () => {
@@ -358,5 +358,52 @@ describe('hitlist duel + typing + lobby names', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('party autoplay contract', () => {
+  it('pins the snapshot shape — fields clients gate on must not rename silently', async () => {
+    const { Party } = await import('../party.js');
+    const party = new Party();
+    const library = { song: () => undefined };
+    const snap = party.snapshot(library);
+    expect(snap.autoplay).toEqual({
+      enabled: false, source: null, order: null, repeat: null, upNext: [],
+    });
+  });
+
+  it('set/skip/previous/reshuffle drive the shared engine', async () => {
+    const { Party } = await import('../party.js');
+    const party = new Party();
+    const tracks = Array.from({ length: 6 }, (_, i) => ({ id: `t${i}`, artist: 'A' }));
+    party.resolveAutoplayTracks = src => src.id === 'p1' ? { tracks, fixedOrder: false } : { tracks: [], fixedOrder: false };
+    const bad = party.autoplaySet({ source: { kind: 'playlist', id: 'nope', label: 'x' }, enabled: true });
+    expect(bad).toBe('source has no playable songs');
+    party.autoplaySet({ source: { kind: 'playlist', id: 'p1', label: 'P1' }, order: 'sequential', enabled: true });
+    expect(party.state.autoplay.upNext.length).toBe(6);
+    const first = party.autoplayNext();
+    expect(first).toBe('t0');
+    expect(party.autoplayNext()).toBe('t1');
+    expect(party.autoplayPrevious()).toBe('t0');
+    expect(party.autoplayReshuffle()).toBe(true);
+    party.autoplaySet({ enabled: false });
+    expect(party.autoplayNext()).toBeNull();
+  });
+
+  it('FixedOrder playlists force sequential', async () => {
+    const { Party } = await import('../party.js');
+    const party = new Party();
+    party.resolveAutoplayTracks = () => ({
+      tracks: [{ id: 'a' }, { id: 'b' }], fixedOrder: true,
+    });
+    party.autoplaySet({ source: { kind: 'playlist', id: 'p', label: 'p' }, order: 'shuffle', enabled: true });
+    expect(party.state.autoplay.context?.order).toBe('sequential');
+  });
+
+  it('snapshot autoplay survives JSON round-trip (session persist shape)', async () => {
+    const { Party } = await import('../party.js');
+    const party = new Party();
+    const back = JSON.parse(JSON.stringify(party.state.autoplay));
+    expect(back).toEqual({ enabled: false, source: null, context: null, upNext: [] });
   });
 });

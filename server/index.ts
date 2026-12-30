@@ -291,6 +291,36 @@ const songHealth = new SongHealth(path.resolve(config.songsDir), UQ_DATA_DIR);
 }
 const party = new Party();
 party.fairness = state.savedQueueFairness;
+// Autoplay source resolution — playlists honour their FixedOrder flag
+// (a fixed list always plays sequentially), collections use the evaluated
+// songIds, artists the library's artist filter, library-filter everything
+// playable.
+party.resolveAutoplayTracks = source => {
+  const ref = (s: Song | null | undefined) => s && s.hasAudio ? { id: s.id, artist: s.artist } : null;
+  if (source.kind === 'playlist') {
+    const p = (library.playlists ?? []).find(pl => pl.file === source.id || pl.name === source.id);
+    if (!p) return { tracks: [], fixedOrder: false };
+    return {
+      tracks: p.songs.map(ref).filter((t): t is NonNullable<typeof t> => !!t),
+      fixedOrder: p.fixedOrder,
+    };
+  }
+  if (source.kind === 'collection') {
+    const col = evalCollections().find(c => c.id === source.id || c.name === source.id);
+    return {
+      tracks: (col?.songIds ?? []).map(id => ref(library.song(id))).filter((t): t is NonNullable<typeof t> => !!t),
+      fixedOrder: false,
+    };
+  }
+  if (source.kind === 'artist') {
+    return {
+      tracks: library.songs.filter(s => s.artist === source.id).map(ref).filter((t): t is NonNullable<typeof t> => !!t),
+      fixedOrder: false,
+    };
+  }
+  // library-filter — every playable song
+  return { tracks: library.songs.map(ref).filter((t): t is NonNullable<typeof t> => !!t), fixedOrder: false };
+};
 const players = new Players(config.songsDir, UQ_DATA_DIR);
 const usdxScores = new UsdxScores(config.songsDir, UQ_DATA_DIR);
 setImmediate(rebuildBestBySong);
@@ -453,6 +483,7 @@ function broadcastParty() {
   io.emit('party', partyPayload());
   checkPushAlerts();
   checkAutopilot();
+  persistStageSession(stageRoom.state);
 }
 party.onChange(broadcastParty);
 
@@ -2793,7 +2824,7 @@ function persistStageSession(st: StageState) {
   state.stageSessionTimer = setTimeout(() => {
     state.stageSessionTimer = null;
     try {
-      if (st.active) fs.writeFileSync(STAGE_SESSION_FILE, JSON.stringify({ savedAt: Date.now(), state: st }));
+      if (st.active) fs.writeFileSync(STAGE_SESSION_FILE, JSON.stringify({ savedAt: Date.now(), state: st, autoplay: party.state.autoplay }));
       else fs.rmSync(STAGE_SESSION_FILE, { force: true });
     } catch { /* non-fatal */ }
   }, 1500);
@@ -2820,6 +2851,14 @@ try {
   if (raw?.state?.active && Date.now() - (raw.savedAt ?? 0) < STAGE_SESSION_TTL_MS) {
     stageRoom.restore(raw.state as StageState);
     state.stageSessionRestored = true;
+    if (raw.autoplay && typeof raw.autoplay === 'object') {
+      party.state.autoplay = {
+        enabled: !!raw.autoplay.enabled,
+        source: raw.autoplay.source ?? null,
+        context: raw.autoplay.context ?? null,
+        upNext: Array.isArray(raw.autoplay.upNext) ? raw.autoplay.upNext : [],
+      };
+    }
   }
 } catch { /* absent/corrupt */ }
 
