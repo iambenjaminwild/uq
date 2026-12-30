@@ -4,6 +4,7 @@ import type { Song } from '../types.js';
 import { REPO_URL, checkUpdates, installUpdate, rollbackInfo, rollbackUpdate, updateJob } from '../updates.js';
 import fs from 'node:fs';
 import path from 'node:path';
+import { keychainDelete, keychainGet, keychainSet } from '../keychain.js';
 import type { RouteDeps } from '../index.js';
 
 export function registerSettingsRoutes(d: RouteDeps): void {
@@ -113,7 +114,8 @@ app.get('/api/diag', (_req, res) => {
 app.get('/api/settings', (_req, res) => {
   res.json({
     usdbUser: storeConfig.user ?? null,
-    usdbPassSet: !!storeConfig.pass,
+    usdbPassSet: !!storeConfig.pass || !!storeConfig.passProvider,
+    usdbKeychain: !!storeConfig.keychain,
     llm: {
       enabled: llmConfig.enabled,
       baseUrl: llmConfig.baseUrl,
@@ -137,7 +139,7 @@ app.get('/api/settings', (_req, res) => {
   });
 });
 
-app.put('/api/settings', requirePin, (req, res) => {
+app.put('/api/settings', requirePin, async (req, res) => {
   const { usdbUser, usdbPass, llm, elevenLabs, integrations: integ, labs: labCfg, queue: queueCfg, host: hostCfg, backup: backupCfg, updates: updatesCfg, usdx: usdxCfg, relay: relayCfg } = (req.body ?? {}) as {
     usdbUser?: string; usdbPass?: string;
     llm?: { enabled?: boolean; baseUrl?: string; model?: string; key?: string };
@@ -159,7 +161,20 @@ app.put('/api/settings', requirePin, (req, res) => {
   }
   if (usdbPass !== undefined) {
     storeConfig.pass = usdbPass || undefined;
-    saved.usdbPass = usdbPass;
+    storeConfig.passProvider = undefined;
+    storeConfig.keychain = false;
+    if (usdbPass && storeConfig.user && await keychainSet(storeConfig.user, usdbPass)) {
+      // Password lives in the OS keychain — keep only the marker on disk.
+      storeConfig.keychain = true;
+      storeConfig.pass = undefined;
+      storeConfig.passProvider = () => keychainGet(storeConfig.user ?? '').then(v => v ?? undefined);
+      saved.usdbPass = '';
+      saved.usdbKeychain = true;
+    } else {
+      if (storeConfig.user) void keychainDelete(storeConfig.user);
+      saved.usdbPass = usdbPass;
+      saved.usdbKeychain = false;
+    }
   }
   if (llm && typeof llm === 'object') {
     if (llm.enabled !== undefined) llmConfig.enabled = !!llm.enabled;

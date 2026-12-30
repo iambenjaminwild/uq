@@ -3765,7 +3765,9 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
                   {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`} style={{ marginTop: 10, marginBottom: 0 }}>{msg}</div>}
                   <div className="actions" style={{ margin: '12px 0 0', alignItems: 'center' }}>
                     <button type="button" className="btn small primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save & connect'}</button>
-                    {settings && <span className="muted small">Stored at <code>{settings.settingsPath}</code></span>}
+                    {settings && <span className="muted small">{settings.usdbKeychain
+                      ? <><i className="bi bi-shield-lock" /> Password stored in your OS keychain — username at <code>{settings.settingsPath}</code></>
+                      : <>Stored at <code>{settings.settingsPath}</code></>}</span>}
                   </div>
                 </div>
 
@@ -10362,6 +10364,19 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
       .catch(e => setError((e as Error).message));
   };
 
+  const [su, setSu] = useState('');
+  const [sp, setSp] = useState('');
+  const saveAndConnect = async () => {
+    if (!su.trim() || !sp || busy) return;
+    setBusy(true); setError('');
+    try {
+      await api.saveSettings({ usdbUser: su.trim(), usdbPass: sp });
+      const r = await api.storeLogin();
+      if (!r.ok) setError('USDB sign-in failed — check your username and password.');
+      await refreshStatus();
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  };
   const connect = async () => {
     if (!status?.configured) { onOpenSettings(); return; }
     setBusy(true); setError('');
@@ -10633,12 +10648,25 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
             <p className="muted">
               {status.configured
                 ? 'Log in to usdb.animux.de to browse the catalogue and download songs straight into your library.'
-                : 'Add your usdb.animux.de login in Settings to browse the catalogue and download songs straight into your library.'}
+                : 'Sign in with your usdb.animux.de account to browse the catalogue and download songs straight into your library.'}
             </p>
+            {!status.configured && (
+              <form className="store-signin" onSubmit={e => { e.preventDefault(); saveAndConnect(); }}>
+                <input value={su} onChange={e => setSu(e.target.value)} placeholder="USDB username"
+                  autoComplete="username" aria-label="USDB username" />
+                <input type="password" value={sp} onChange={e => setSp(e.target.value)} placeholder="USDB password"
+                  autoComplete="current-password" aria-label="USDB password" />
+                <button type="submit" className="btn primary" disabled={busy || !su.trim() || !sp}>
+                  {busy ? 'Connecting…' : <><i className="bi bi-plug" /> Save &amp; connect</>}
+                </button>
+              </form>
+            )}
             <div className="actions" style={{ justifyContent: 'center', marginBottom: 0 }}>
-              <button className="btn primary" onClick={connect} disabled={busy}>
-                {busy ? 'Connecting…' : <><i className="bi bi-plug" /> Connect to USDB</>}
-              </button>
+              {status.configured && (
+                <button className="btn primary" onClick={connect} disabled={busy}>
+                  {busy ? 'Connecting…' : <><i className="bi bi-plug" /> Connect to USDB</>}
+                </button>
+              )}
               <button className="btn" onClick={() => setImportOpen(true)}>
                 <i className="bi bi-youtube" style={{ color: '#f33' }} /> Import from YouTube
               </button>

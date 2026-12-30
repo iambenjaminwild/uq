@@ -21,6 +21,7 @@ import {
 } from './playlists.js';
 import { UsdbClient, Store, ytdlpAudio } from './usdb.js';
 import { Wants } from './wants.js';
+import { keychainGet } from './keychain.js';
 import * as importer from './importer.js';
 import QRCode from 'qrcode';
 import type { StoreSong } from './usdb.js';
@@ -97,6 +98,8 @@ interface StoreConfig {
   baseUrl: string;
   user?: string;
   pass?: string;
+  passProvider?: () => Promise<string | undefined>;
+  keychain?: boolean;
 }
 
 function loadStoreConfig(file: Record<string, unknown>): StoreConfig {
@@ -186,6 +189,11 @@ try {
   const saved = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
   if (typeof saved.usdbUser === 'string') storeConfig.user = saved.usdbUser;
   if (typeof saved.usdbPass === 'string') storeConfig.pass = saved.usdbPass;
+  if (saved.usdbKeychain === true && !storeConfig.pass) {
+    storeConfig.keychain = true;
+    storeConfig.passProvider = () =>
+      keychainGet(storeConfig.user ?? '').then(v => v ?? undefined);
+  }
   if (saved.integrations && typeof saved.integrations === 'object') {
     const i = saved.integrations as Record<string, unknown>;
     if (typeof i.musicbrainz === 'boolean') integrations.musicbrainz = i.musicbrainz;

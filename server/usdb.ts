@@ -10,6 +10,10 @@ export interface UsdbConfig {
   baseUrl: string;
   user?: string;
   pass?: string;
+  /** Resolves the password from the OS keychain when it isn't kept on disk. */
+  passProvider?: () => Promise<string | undefined>;
+  /** True when the password lives in the OS keychain rather than config. */
+  keychain?: boolean;
 }
 
 export interface StoreSong {
@@ -120,8 +124,9 @@ export class UsdbClient {
   }
 
   async login(signal?: AbortSignal): Promise<boolean> {
-    if (!this.cfg.user || !this.cfg.pass) return false;
-    const body = new URLSearchParams({ user: this.cfg.user, pass: this.cfg.pass, login: 'Login' });
+    const pass = this.cfg.pass ?? await this.cfg.passProvider?.().catch(() => undefined);
+    if (!this.cfg.user || !pass) return false;
+    const body = new URLSearchParams({ user: this.cfg.user, pass, login: 'Login' });
     const res = await this.req('/index.php?link=login', { signal, method: 'POST', body, headers: { 'content-type': 'application/x-www-form-urlencoded' } });
     const text = await res.text();
     this.loggedIn = !/login\s+(invalid|failed|incorrect)|incorrect/i.test(text) && this.cookies.size > 0;
@@ -456,7 +461,7 @@ export class Store {
 
   status() {
     return {
-      configured: !!this.client.cfg.user,
+      configured: !!this.client.cfg.user && (!!this.client.cfg.pass || !!this.client.cfg.passProvider),
       loggedIn: this.client.isLoggedIn(),
       jobs: [...this.jobs.values()],
     };
