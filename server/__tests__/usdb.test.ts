@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store, UsdbClient, upsertHeaderTag, verifyStoreAudio, type DownloadJob } from '../usdb.js';
 import { scanLibrary } from '../ult.js';
+import { storeRevision } from '../storeRevision.js';
 
 vi.mock('../importer', () => ({ decodeAudioPcm: async () => null }));
 
@@ -73,6 +74,44 @@ describe('Store queue', () => {
     });
     expect((await run()).status).toBe('cancelled');
     expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it('compares against upstream, not rewritten tags, and keeps edits as a playable version', async () => {
+    await run();
+    const song = scanLibrary(dir)[0];
+    expect(song.usdbId).toBe(42);
+    const file = path.join(dir, song.id);
+    expect(storeRevision(file, song, txt, 'check')).toMatchObject({ changed: false, edited: false });
+    const remote = txt.replace('480', '488').replace('Hi', 'New');
+    const stale = storeRevision(file, song, remote, 'check');
+    const edit = fs.readFileSync(file, 'utf8').replace('Hi', 'Studio');
+    fs.writeFileSync(file, edit);
+    expect(() => storeRevision(file, song, remote, 'replace', stale.revision)).toThrow('changed since review');
+    expect(fs.readFileSync(file, 'utf8')).toBe(edit);
+    const review = storeRevision(file, song, remote, 'check');
+    expect(review).toMatchObject({ changed: true, edited: true });
+    expect(review.changes).toContain('#BPM: 480 → 488');
+    storeRevision(file, song, remote, 'upgrade', review.revision);
+    const copies = scanLibrary(dir);
+    expect(copies).toHaveLength(2);
+    const original = copies.find(c => !c.usdbId)!;
+    expect(fs.readFileSync(path.join(dir, original.id), 'utf8')).toBe(edit);
+    expect(copies.every(c => c.audio === 'audio.mp3')).toBe(true);
+    expect(storeRevision(file, song, remote, 'check')).toMatchObject({ changed: false, edited: false });
+  });
+
+  it('rejects changed remote revisions and backs up an explicitly replaced chart', async () => {
+    await run();
+    const song = scanLibrary(dir)[0];
+    const file = path.join(dir, song.id);
+    const old = fs.readFileSync(file, 'utf8');
+    const next = txt.replace('Hi', 'Bye');
+    const check = storeRevision(file, song, next, 'check');
+    expect(() => storeRevision(file, song, txt, 'replace', check.revision)).toThrow('changed since review');
+    storeRevision(file, song, next, 'replace', check.revision);
+    const backup = fs.readdirSync(path.dirname(file)).find(f => f.endsWith('.bak'))!;
+    expect(fs.readFileSync(path.join(path.dirname(file), backup), 'utf8')).toBe(old);
+    expect(scanLibrary(dir)).toHaveLength(1);
   });
 
   it('checks cancellation again after a late media response', async () => {

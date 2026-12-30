@@ -1,4 +1,5 @@
 export interface Song {
+  usdbId?: number;
   /** unique id: path of the .ult/.txt file relative to songsDir */
   id: string;
   /** path of the song folder relative to songsDir, e.g. "/Artist - Title" */
