@@ -57,6 +57,7 @@ function targetFor(fromFile, rawPath) {
   const candidate = resolve(path);
   if (!candidate.startsWith(`${LANDING}/`) && candidate !== LANDING) return { file: null, docs: false };
   if (existsSync(candidate)) return { file: candidate, docs: false };
+  if (!extname(candidate) && existsSync(`${candidate}.html`)) return { file: `${candidate}.html`, docs: false };
   if (candidate.endsWith('/')) {
     const index = join(candidate, 'index.html');
     if (existsSync(index)) return { file: index, docs: false };
@@ -82,7 +83,7 @@ for (const [file, meta] of pageMeta) {
     }
     const target = targetFor(file, rawPath);
     // The public roadmap page is generated from ROADMAP.md during Pages deploy.
-    if (!target.file && /(?:^|\/)roadmap\.html$/.test(rawPath)) continue;
+    if (!target.file && /(?:^|\/)roadmap(?:\.html)?$/.test(rawPath)) continue;
     if (!target.file) {
       fail(`${source}: missing local target ${raw}`);
       continue;
