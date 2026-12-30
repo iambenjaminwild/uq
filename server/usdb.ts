@@ -220,9 +220,6 @@ export function upsertHeaderTag(txt: string, tagLine: string): string {
   return bom + lines.join(txt.includes('\r\n') ? '\r\n' : '\n');
 }
 
-/** Collision-safe install dir: the exact "Artist - Title" folder when free,
- *  else "Artist - Title (usdb-12345)" then -2, -3… so a second version by a
- *  different creator never overwrites the existing chart. */
 export interface AudioVerify {
   confidence: 'high' | 'ok' | 'low';
   /** audio first-sound − chart first-note time (ms); >0 = audio starts late */
@@ -231,6 +228,7 @@ export interface AudioVerify {
   tempoRatio: number;
   /** audio length ÷ expected chart span */
   durationRatio: number;
+  gapAdjustmentMs?: number;
   notes: string[];
 }
 
@@ -248,11 +246,16 @@ export function verifyStoreAudio(
   const tempoOk = (r: number) => (r > 0.95 && r < 1.05) || (r > 0.47 && r < 0.53) || (r > 1.9 && r < 2.1);
   const notes: string[] = [];
   if (!tempoOk(tempoRatio)) notes.push(`tempo ${Math.round(tempoRatio * 100)}% of chart`);
-  if (durationRatio < 0.8 || durationRatio > 1.6) notes.push(`length ${Math.round(durationRatio * 100)}% of chart span`);
+  if (analysis.durationS * 1000 + 1500 < chart.expectedLenMs || durationRatio > 1.6)
+    notes.push(`length ${Math.round(durationRatio * 100)}% of chart span`);
+  const mismatch = notes.length > 0;
   if (driftMs > 800) notes.push(`audio starts ${Math.round(driftMs)}ms late`);
-  else if (driftMs < -800) notes.push(`audio starts ${Math.round(-driftMs)}ms early`);
-  const confidence = notes.length === 0 ? 'high' : (tempoOk(tempoRatio) && durationRatio >= 0.8 && durationRatio <= 1.6) ? 'ok' : 'low';
-  return { confidence, driftMs, tempoRatio, durationRatio, notes };
+  else if (driftMs < -800) notes.push(`audio starts ${-driftMs}ms early (possible intro)`);
+  const confidence = mismatch || driftMs >= 30_000 ? 'low' : notes.length ? 'ok' : 'high';
+  // Sound before a vocal is normal. Silence covering a sung note is not.
+  const adjust = !mismatch && driftMs > 800 && driftMs < 30_000 &&
+    chart.expectedLenMs + driftMs <= analysis.durationS * 1000 + 1500;
+  return { confidence, driftMs, tempoRatio, durationRatio, notes, ...(adjust ? { gapAdjustmentMs: driftMs } : {}) };
 }
 
 export function uniqueInstallDir(songsDir: string, dirName: string, usdbId: number): string {
@@ -623,42 +626,35 @@ export class Store {
     txtOut = upsertHeaderTag(txtOut, `#MP3:${audioFile}`);
     if (headers['AUDIO']) txtOut = upsertHeaderTag(txtOut, `#AUDIO:${audioFile}`);
 
-    // --- timing sanity: USDB charts are timed to a specific source; if the audio we
-    // actually got starts its first sound after the chart expects vocals to start,
-    // the file lost the intro the chart was timed to — pull #GAP forward to match.
-    let timingNote = '';
+    let timingNote = ' · audio unverified';
     let audioCheck: AudioVerify | null = null;
-    if (audioFile) {
-      job.message = 'checking timing…';
-      try {
-        const pcm = await decodeAudioPcm(path.join(staging, audioFile), 16000, signal);
-        if (pcm) {
-          const a = analyzeTempoAndGap(pcm, 16000);
-          const parsed = parseUltToStructured(txtOut);
-          const beats = parsed.phrases.flatMap(p => p.notes.map(n => n.start));
-          const firstBeat = Math.min(...beats);
-          const lastEndBeat = Math.max(...parsed.phrases.flatMap(p => p.notes.map(n => n.start + n.duration)));
-          if (Number.isFinite(firstBeat)) {
-            const spbMs = 60000 / (Math.max(50, Math.min(300, parsed.bpm || 120)) * 16);
-            const firstNoteMs = parsed.gapMs + firstBeat * spbMs;
-            const expectedLenMs = parsed.gapMs + (Number.isFinite(lastEndBeat) ? lastEndBeat * spbMs : 0);
-            audioCheck = verifyStoreAudio(a, { bpm: parsed.bpm || 120, firstNoteMs, expectedLenMs });
-            const drift = audioCheck.driftMs;
-            if (Math.abs(drift) > 800 && Math.abs(drift) < 30_000) {
-              // late-starting audio lost the intro; early starts push #GAP negative (legal in USDX)
-              const newGap = Math.round(parsed.gapMs + drift);
-              txtOut = upsertHeaderTag(txtOut, `#GAP:${newGap}`);
-              timingNote = ` · GAP auto-fixed ${drift > 0 ? '+' : ''}${Math.round(drift)}ms`;
-            } else if (Math.abs(drift) >= 30_000) {
-              timingNote = ' · timing looks off — check in editor';
-            }
-            if (audioCheck.confidence === 'low') {
-              timingNote += ` · audio low confidence (${audioCheck.notes.join('; ')})`;
-            }
+    job.message = 'checking timing…';
+    try {
+      const pcm = await decodeAudioPcm(path.join(staging, audioFile), 16000, signal);
+      signal.throwIfAborted();
+      // The decoder caps PCM at ten minutes; truncated or silent data cannot verify a match.
+      if (pcm && pcm.length >= 32000 && pcm.length < 16000 * 600 && pcm.some(v => Math.abs(v) > 0.001)) {
+        const a = analyzeTempoAndGap(pcm, 16000);
+        const parsed = parseUltToStructured(txtOut, { durationS: a.durationS });
+        let first = Infinity, end = -Infinity;
+        for (const phrase of parsed.phrases) for (const n of phrase.notes) {
+          first = Math.min(first, n.start);
+          end = Math.max(end, n.start + n.duration);
+        }
+        if (Number.isFinite(first) && parsed.bpm > 0 && headers['BPM'] && !/^B\s/m.test(txtOut)) {
+          const beatMs = 60000 / (parsed.bpm * 16);
+          audioCheck = verifyStoreAudio(a, {
+            bpm: parsed.bpm, firstNoteMs: parsed.gapMs + first * beatMs, expectedLenMs: parsed.gapMs + end * beatMs,
+          });
+          timingNote = ` · audio confidence: ${audioCheck.confidence}`;
+          if (audioCheck.notes.length) timingNote += ` (${audioCheck.notes.join('; ')})`;
+          if (audioCheck.gapAdjustmentMs) {
+            txtOut = upsertHeaderTag(txtOut, `#GAP:${parsed.gapMs + audioCheck.gapAdjustmentMs}`);
+            timingNote += ` · GAP +${audioCheck.gapAdjustmentMs}ms`;
           }
         }
-      } catch { /* timing check is best-effort */ }
-    }
+      }
+    } catch { /* timing check is best-effort */ }
 
     signal.throwIfAborted();
     fs.writeFileSync(txtPath, txtOut, 'utf8');

@@ -125,5 +125,13 @@ describe('verifyStoreAudio', () => {
     expect(v.driftMs).toBe(-1500);
     expect(v.notes[0]).toContain('early');
     expect(v.confidence).toBe('ok');
+    expect(v.gapAdjustmentMs).toBeUndefined();
+  });
+  it('only shifts a late start when tempo and remaining duration support it', () => {
+    const late = { bpm: 120, gapMs: 5000, durationS: 220 };
+    expect(verifyStoreAudio(late, chart).gapAdjustmentMs).toBe(3000);
+    expect(verifyStoreAudio({ ...late, bpm: 99 }, chart).gapAdjustmentMs).toBeUndefined();
+    expect(verifyStoreAudio({ ...late, durationS: 210 }, chart).gapAdjustmentMs).toBeUndefined();
+    expect(verifyStoreAudio({ ...late, durationS: 200 }, chart).confidence).toBe('low');
   });
 });
