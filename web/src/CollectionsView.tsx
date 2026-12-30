@@ -119,8 +119,11 @@ export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: 
                   if (file) void save(async () => api.collectionCover(id, await readCover(file)));
                 }} />
             </label>
-            {aiCover && <button className="btn small" disabled={busy} title="Generate cover art with the AI assistant"
-              onClick={() => save(() => api.collectionCoverAi(id))}><i className="bi bi-stars" /> AI cover</button>}
+            {aiCover && <button className="btn small" disabled={busy}
+              title={item.coverVersion ? 'Replace the current image with a refreshed, high-contrast AI cover' : 'Generate a high-contrast AI cover'}
+              onClick={() => save(() => api.collectionCoverAi(id))}>
+              <i className="bi bi-stars" /> {item.coverVersion ? 'Replace with AI cover' : 'AI cover'}
+            </button>}
             {item.coverVersion && <button className="btn small" disabled={busy} onClick={() => save(() => api.collectionCover(id, null))}>Reset image</button>}
             <button className="btn small" disabled={busy} onClick={() => setName(item.name)}>Rename</button>
             <button className="btn small" disabled={busy} onClick={() => patch({ pinned: !item.pinned })}>{item.pinned ? 'Unpin' : 'Pin'}</button>

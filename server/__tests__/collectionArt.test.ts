@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bigToken, fallbackSpec, renderCover, sanitizeSpec, wrapName } from '../collectionArt.js';
+import { bigToken, coverTitle, fallbackSpec, isArtistCollection, renderCover, sanitizeSpec, wrapName } from '../collectionArt.js';
 
 describe('collectionArt', () => {
   it('fallbackSpec is deterministic per name', () => {
@@ -37,6 +37,18 @@ describe('collectionArt', () => {
     expect(bigToken('50 Songs')).toBe('50');
     expect(bigToken('Duets')).toBeNull();
     expect(bigToken('Rock Anthems')).toBeNull();
+  });
+
+  it('uses the decade/count as the hero and keeps a short supporting title', () => {
+    expect(coverTitle('1950s Classics')).toBe('Classics');
+    expect(coverTitle('Top 100 Party')).toBe('Party');
+    expect(coverTitle('Rock Anthems')).toBe('Rock Anthems');
+  });
+
+  it('uses artist photos only when the full artist name appears as a word in the collection name', () => {
+    expect(isArtistCollection('Elvis Essentials', 'Elvis')).toBe(true);
+    expect(isArtistCollection('1950s Classics', 'Elvis')).toBe(false);
+    expect(isArtistCollection('The Wholesome 50s', 'The Who')).toBe(false);
   });
 
   it('renders a themed 640×640 jpeg without an artist photo', async () => {
