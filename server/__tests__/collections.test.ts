@@ -196,7 +196,7 @@ describe('genre and language labels', () => {
     expect(languageLabel('eng')).toBe('English');
     expect(languageLabel('fr')).toBe('French');
     const songs = Array.from({ length: 5 }, () => song({ language: 'eng', languages: ['eng'] }));
-    expect(generatedCollections(ctx(songs)).find(c => c.id === 'auto:lang:english')?.name).toBe('Songs in English');
+    expect(generatedCollections(ctx(songs)).find(c => c.id === 'auto:lang:eng')?.name).toBe('Songs in English');
   });
 });
 

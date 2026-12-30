@@ -312,7 +312,7 @@ export function generatedCollections(ctx: CollectionCtx): Collection[] {
       rules: [{ field: 'genre', op: 'eq', value: g }],
     });
   }
-  for (const [l, n] of count(s => (s.languages.length ? s.languages : [s.language]).map(languageKey).filter(Boolean))) {
+  for (const [l, n] of count(s => (s.languages.length ? s.languages : [s.language]).map(normText).filter(Boolean))) {
     if (n < MIN_SONGS) continue;
     out.push({
       id: `auto:lang:${l}`, name: `Songs in ${languageLabel(l)}`, kind: 'auto', icon: ICONS.language,
