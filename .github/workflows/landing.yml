@@ -20,6 +20,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: npm ci
       - run: node scripts/build-landing.mjs --check
       - run: node scripts/gen-icons.mjs && git diff --exit-code -- landing/icons.css && test -z "$(git status --porcelain landing/fonts/)"
 
