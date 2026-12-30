@@ -197,6 +197,12 @@ app.get('/api/store/preview-audio', async (req, res) => {
   if (!url) return res.status(404).json({ error: 'no preview available' });
   res.redirect(302, url);
 });
+app.post('/api/store/jobs/:id/search-audio', d.requirePin, (req, res) => {
+  const previous = store.jobs.get(Number(req.params.id));
+  if (!previous?.canRetrySearch || previous.status !== 'error')
+    return res.status(409).json({ error: 'No failed audio download to retry' });
+  res.json({ job: store.enqueue(previous.id, previous.song, true) });
+});
 app.post('/api/store/revision', d.requirePin, async (req, res) => {
   const { id, action, revision } = req.body ?? {};
   const song = typeof id === 'string' ? library.song(id) : null;

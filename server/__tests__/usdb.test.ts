@@ -130,6 +130,15 @@ describe('Store queue', () => {
     expect(fs.readdirSync(dir)).toEqual(['._uq-dl-42-other']);
   });
 
+  it('offers an explicit search retry instead of installing a chart alone', async () => {
+    vi.mocked(client.getTxt).mockResolvedValue(txt.replace(/^#MP3:.*$/m, ''));
+    const requests = vi.fn(async () => new Response('online'));
+    vi.stubGlobal('fetch', requests);
+    expect(await run()).toMatchObject({ status: 'error', canRetrySearch: true, allowSearch: false });
+    expect(requests).toHaveBeenCalledTimes(1);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it('bounds offline waits and frees the queue for the next song', async () => {
     vi.useFakeTimers();
     vi.mocked(client.getTxt).mockRejectedValueOnce(new Error('network unavailable'));

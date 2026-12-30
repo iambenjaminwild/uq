@@ -28,6 +28,8 @@ export interface StoreSong {
 }
 
 export interface DownloadJob {
+  allowSearch?: boolean;
+  canRetrySearch?: boolean;
   id: number;
   status: 'queued' | 'fetching' | 'downloading' | 'waiting' | 'done' | 'error' | 'cancelled';
   message: string;
@@ -420,10 +422,10 @@ export class Store {
     return this.client.login();
   }
 
-  enqueue(id: number, song?: StoreSong) {
+  enqueue(id: number, song?: StoreSong, allowSearch = false) {
     const existing = this.jobs.get(id);
     if (existing && !FINISHED.includes(existing.status)) return existing;
-    const job: DownloadJob = { id, status: 'queued', message: 'queued', progress: null, song };
+    const job: DownloadJob = { id, status: 'queued', message: 'queued', progress: null, song, allowSearch };
     this.jobs.set(id, job);
     this.queue.push(id);
     this.persist();
@@ -614,8 +616,8 @@ export class Store {
 
     if (!audioFile && !signal.aborted && !(await this.online(signal))) throw new TransientError('connection lost');
 
-    // last resort: YouTube search (same trick ultrastar-cli uses)
-    if (!audioFile && !signal.aborted) {
+    // A chart link and a free-text search for an unrelated recording are different choices.
+    if (!audioFile && job.allowSearch && !signal.aborted) {
       job.message = 'searching YouTube…';
       const got = await ytdlpAudio(`ytsearch1:${artist} ${rawTitle}`, outBase, onProgress, signal);
       if (got) { audioFile = path.basename(got); audioSource = 'youtube-search'; }
@@ -623,7 +625,10 @@ export class Store {
     }
 
     signal.throwIfAborted();
-    if (!audioFile) throw new Error('No audio found; nothing installed');
+    if (!audioFile) {
+      job.canRetrySearch = !job.allowSearch;
+      throw new Error('No audio found; nothing installed');
+    }
     // Remove leftovers from unsuccessful media candidates before publication.
     for (const file of fs.readdirSync(staging)) {
       if (file !== audioFile && file !== coverName) fs.unlinkSync(path.join(staging, file));
