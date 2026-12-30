@@ -36,4 +36,14 @@ for (const f of ['package-lock.json', 'desktop/package-lock.json']) {
   });
   console.log(`✓ ${f}`);
 }
+
+// Landing-page JSON-LD must not drift behind the app version.
+{
+  const f = 'landing/index.html';
+  const p = path.join(root, f);
+  const html = fs.readFileSync(p, 'utf8');
+  const next = html.replace(/"softwareVersion": "[^"]+"/, `"softwareVersion": "${version}"`);
+  if (next === html) console.warn(`! ${f} — no softwareVersion found to update`);
+  else { fs.writeFileSync(p, next); console.log(`✓ ${f} (softwareVersion)`); }
+}
 console.log(`\nversion → ${version}`);

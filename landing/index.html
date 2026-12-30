@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>UltraQueue — the party companion for UltraStar Deluxe</title>
-<meta name="description" content="Self-hosted, mobile-first karaoke party app for UltraStar Deluxe. Browse the library, run the queue from every phone, and keep the night running.">
+<title>UltraQueue — karaoke night, every phone in the room</title>
+<meta name="description" content="Self-hosted karaoke party app — guests scan a code and sing with phone mics, browse the library, queue and vote. Runs standalone or alongside UltraStar Deluxe.">
 <link rel="canonical" href="https://ultraqueue.benjaminwild.co.uk/">
 <meta name="robots" content="index, follow">
 <meta name="author" content="iambenjaminwild">
@@ -14,15 +14,15 @@
 <meta name="keywords" content="UltraQueue, UQ, UltraStar Deluxe, USDX, karaoke, self-hosted, party app, sing-along, USDB">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="UltraQueue">
-<meta property="og:title" content="UltraQueue — the party companion for UltraStar Deluxe">
-<meta property="og:description" content="Guests scan a QR code, pick a name, browse the library, vote and queue songs — no app install, no accounts, everything on your LAN.">
+<meta property="og:title" content="UltraQueue — karaoke night, every phone in the room">
+<meta property="og:description" content="Scan a QR, pick a name, sing. Phone mics, party games, song store and the queue on every phone — no install, no accounts, all on your network.">
 <meta property="og:url" content="https://ultraqueue.benjaminwild.co.uk/">
 <meta property="og:image" content="https://ultraqueue.benjaminwild.co.uk/social-preview.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="UltraQueue — the party companion for UltraStar Deluxe">
-<meta name="twitter:description" content="Self-hosted karaoke party app for UltraStar Deluxe: queue, vote, store, stats — all from the phones in the room.">
+<meta name="twitter:title" content="UltraQueue — karaoke night, every phone in the room">
+<meta name="twitter:description" content="Self-hosted karaoke night: phone mics, party games, queue, store and stats — standalone, with optional UltraStar Deluxe support.">
 <meta name="twitter:image" content="https://ultraqueue.benjaminwild.co.uk/social-preview.png">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -33,12 +33,20 @@
   "@type": "SoftwareApplication",
   "name": "UltraQueue",
   "applicationCategory": "MultimediaApplication",
-  "operatingSystem": "Any",
-  "description": "Self-hosted, mobile-first karaoke party companion for UltraStar Deluxe — browse the library, vote, queue, download songs and keep the party running.",
+  "operatingSystem": "Windows, macOS, Linux, Android",
+  "description": "Self-hosted karaoke party app — guests join from a QR code or room code and sing with phone mics, browse the library, queue and vote. Runs standalone (UQ Stage) or as a companion for UltraStar Deluxe.",
   "url": "https://ultraqueue.benjaminwild.co.uk/",
+  "downloadUrl": "https://ultraqueue.benjaminwild.co.uk/download.html",
   "codeRepository": "https://github.com/iambenjaminwild/uq",
   "license": "https://github.com/iambenjaminwild/uq/blob/main/LICENSE",
-  "softwareVersion": "0.4.63",
+  "softwareVersion": "0.20.0",
+  "screenshot": [
+    "https://ultraqueue.benjaminwild.co.uk/docs/screenshots/stage-tv-lobby.jpg",
+    "https://ultraqueue.benjaminwild.co.uk/docs/screenshots/stage-tv-singing.jpg",
+    "https://ultraqueue.benjaminwild.co.uk/docs/screenshots/stage-tv-hitlist.jpg",
+    "https://ultraqueue.benjaminwild.co.uk/docs/screenshots/uq-collections.jpg",
+    "https://ultraqueue.benjaminwild.co.uk/docs/screenshots/studio-mix.jpg"
+  ],
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
   "author": { "@type": "Person", "url": "https://github.com/iambenjaminwild" }
 }
@@ -52,7 +60,27 @@
     { "@type": "SiteNavigationElement", "position": 2, "name": "Download UQ", "description": "Desktop app, patched UltraStar Deluxe builds, Android companion, or self-host with Docker.", "url": "https://ultraqueue.benjaminwild.co.uk/download.html" },
     { "@type": "SiteNavigationElement", "position": 3, "name": "Play Now", "description": "Join a UQ Stage karaoke room from your phone — no app, no install.", "url": "https://play.benjaminwild.co.uk/" },
     { "@type": "SiteNavigationElement", "position": 4, "name": "Documentation", "description": "Installation, self-hosting, UQ Stage and online-join guides.", "url": "https://ultraqueue.benjaminwild.co.uk/docs/" },
-    { "@type": "SiteNavigationElement", "position": 5, "name": "Support", "description": "FAQ and troubleshooting for common issues.", "url": "https://ultraqueue.benjaminwild.co.uk/support.html" }
+    { "@type": "SiteNavigationElement", "position": 5, "name": "UQ Studio", "description": "The multi-page chart editor — timing, pitch, lyrics, mix, video and publish.", "url": "https://ultraqueue.benjaminwild.co.uk/studio.html" },
+    { "@type": "SiteNavigationElement", "position": 6, "name": "Support", "description": "FAQ and troubleshooting for common issues.", "url": "https://ultraqueue.benjaminwild.co.uk/support.html" },
+    { "@type": "SiteNavigationElement", "position": 7, "name": "Roadmap", "description": "What is planned and in progress for UltraQueue.", "url": "https://ultraqueue.benjaminwild.co.uk/roadmap.html" }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    { "@type": "Question", "name": "Do guests need to install an app or make an account?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No. Guests scan the QR code on the TV — their phone browser becomes the mic, song browser and remote. Nothing to install, no accounts, no sign-ups." } },
+    { "@type": "Question", "name": "What song files does UQ use?",
+      "acceptedAnswer": { "@type": "Answer", "text": "UltraStar-format songs — a folder of .txt charts with their audio. Point UQ at an existing UltraStar Deluxe songs folder and it reads it directly, or fetch new songs from the built-in USDB browser. UQ does not supply any copyrighted music itself." } },
+    { "@type": "Question", "name": "Does it work offline?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes — UQ runs entirely on your own machine and guests join over Wi-Fi. Online join via the hosted relay is strictly opt-in for players who aren't in the room." } },
+    { "@type": "Question", "name": "Do I need UltraStar Deluxe installed?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No. UQ Stage is fully standalone — its own singing engine, phone mics and party games run without any game install. UltraStar Deluxe support is an optional extra for people who already use it." } },
+    { "@type": "Question", "name": "Is it free? Where does my data go?",
+      "acceptedAnswer": { "@type": "Answer", "text": "UQ is free and open source (MIT). It is self-hosted: your library, scores and settings stay on your machine — no analytics, nothing phoned home." } }
   ]
 }
 </script>
@@ -679,9 +707,9 @@
     <div class="wordmark" aria-label="UltraQueue"><span class="wm-uq">UQ</span><span class="wm-full">UltraQueue</span></div>
     <h1 aria-label="Your karaoke party, for every phone.">Your karaoke party,<br><span class="grad">for <span class="h1-typer" id="heroTyper" aria-hidden="true">every phone</span></span>.</h1>
     <p class="sub">
-      UltraQueue is a self-hosted karaoke party system — guests scan a QR code and
-      sing, browse, vote and queue songs from their phones. No app install, no
-      accounts, everything on your network.
+      UltraQueue is a self-hosted karaoke party system — open it on the TV and every
+      phone in the room becomes a mic, song browser and queue remote. Sing
+      standalone with UQ Stage, or plug it into UltraStar Deluxe you already have.
     </p>
     <div class="cta">
       <a class="btn btn-primary" href="#download"><i class="bi bi-download"></i>Download</a>
@@ -714,6 +742,10 @@
       <figure><img src="/docs/screenshots/stage-tv-bracket.jpg" alt="Duel bracket" loading="lazy"><figcaption>Duel bracket</figcaption></figure>
       <figure><img src="/docs/screenshots/stage-tv-results.jpg" alt="Results & missions" loading="lazy"><figcaption>Results & missions</figcaption></figure>
       <figure><img src="/docs/screenshots/stage-tv-spotle.jpg" alt="Trivia blitz" loading="lazy"><figcaption>Trivia blitz</figcaption></figure>
+      <figure><img src="/docs/screenshots/stage-tv-hitlist.jpg" alt="The Hit List — teams guess the chart songs" loading="lazy"><figcaption>The Hit List</figcaption></figure>
+      <figure><img src="/docs/screenshots/uq-collections.jpg" alt="Collections — shelves that organise the library" loading="lazy"><figcaption>Collections</figcaption></figure>
+      <figure><img src="/docs/screenshots/studio-mix.jpg" alt="UQ Studio — Mix page with stems" loading="lazy"><figcaption>Studio · Mix</figcaption></figure>
+      <figure><img src="/docs/screenshots/studio-video.jpg" alt="UQ Studio — Video page" loading="lazy"><figcaption>Studio · Video</figcaption></figure>
       <figure><img src="/docs/screenshots/stage-tv-awards.jpg" alt="Party awards" loading="lazy"><figcaption>Party awards</figcaption></figure>
       <figure aria-hidden="true"><img src="/docs/screenshots/stage-tv-lobby.jpg" alt="" loading="lazy"><figcaption>TV lobby — scan & join</figcaption></figure>
       <figure aria-hidden="true"><img src="/docs/screenshots/stage-tv-select.jpg" alt="" loading="lazy"><figcaption>Song select</figcaption></figure>
@@ -722,6 +754,10 @@
       <figure aria-hidden="true"><img src="/docs/screenshots/stage-tv-bracket.jpg" alt="" loading="lazy"><figcaption>Duel bracket</figcaption></figure>
       <figure aria-hidden="true"><img src="/docs/screenshots/stage-tv-results.jpg" alt="" loading="lazy"><figcaption>Results & missions</figcaption></figure>
       <figure aria-hidden="true"><img src="/docs/screenshots/stage-tv-spotle.jpg" alt="" loading="lazy"><figcaption>Trivia blitz</figcaption></figure>
+      <figure aria-hidden="true"><img src="/docs/screenshots/stage-tv-hitlist.jpg" alt="" loading="lazy"><figcaption>The Hit List</figcaption></figure>
+      <figure aria-hidden="true"><img src="/docs/screenshots/uq-collections.jpg" alt="" loading="lazy"><figcaption>Collections</figcaption></figure>
+      <figure aria-hidden="true"><img src="/docs/screenshots/studio-mix.jpg" alt="" loading="lazy"><figcaption>Studio · Mix</figcaption></figure>
+      <figure aria-hidden="true"><img src="/docs/screenshots/studio-video.jpg" alt="" loading="lazy"><figcaption>Studio · Video</figcaption></figure>
       <figure aria-hidden="true"><img src="/docs/screenshots/stage-tv-awards.jpg" alt="" loading="lazy"><figcaption>Party awards</figcaption></figure>
   </div></div>
 </section>
@@ -732,12 +768,12 @@
       <a href="https://usdx.eu/" target="_blank" rel="noopener" title="UltraStar Deluxe — usdx.eu"><img src="usdx-logo.png" alt="UltraStar Deluxe" loading="lazy"></a>
       <div>
         <span class="eyebrow">About UltraQueue</span>
-        <h2>Built for the <span class="grad">UltraStar</span> ecosystem</h2>
+        <h2>Standalone karaoke — with an <span class="grad">UltraStar</span> upgrade path</h2>
         <p>
-          UQ is a companion layer for <strong>UltraStar Deluxe</strong> — it reads your existing
-          <code>songs/</code> folder directly and writes the <code>Party Queue</code> playlist USDX
-          already watches. No import step, no lock-in — and UQ Stage's phone-mic karaoke works
-          completely standalone too.
+          UQ Stage is a complete karaoke night on its own: phone mics, party games,
+          scores and the queue, all in the browser. Already an <strong>UltraStar Deluxe</strong>
+          household? UQ reads your existing <code>songs/</code> folder and writes the
+          <code>Party Queue</code> playlist USDX watches — no import, no lock-in.
         </p>
         <div class="about-chips">
           <span><i class="bi bi-folder2-open"></i> UltraStar .txt charts</span>
@@ -766,6 +802,21 @@
         <p>Guests queue songs and up-vote in realtime — fair rotation, Up Next TV transitions, synced favourites &amp; smart playlists. Works standalone or alongside stock / patched USDX.</p>
       </div>
       <div class="card">
+        <div class="icon"><i class="bi bi-collection"></i></div>
+        <h3>Collections &amp; playlists</h3>
+        <p>Shelves that organise themselves — decade packs, mood lists, duets-only, kids' corner. Build your own rules or hand collections to the crowd.</p>
+      </div>
+      <div class="card">
+        <div class="icon"><i class="bi bi-boombox"></i></div>
+        <h3>Jukebox &amp; continue playing</h3>
+        <p>Let the library DJ itself — seeded shuffle, repeat and history, with a mini-player, Up next drawer and media-session controls on every phone.</p>
+      </div>
+      <div class="card">
+        <div class="icon"><i class="bi bi-award"></i></div>
+        <h3>The Hit List</h3>
+        <p>The crowd-vs-charts game show: teams buzz in to guess which songs topped the chart, powered by a collection you pick. Bragging rights included.</p>
+      </div>
+      <div class="card">
         <div class="icon"><i class="bi bi-bag"></i></div>
         <h3>Store &amp; YouTube import</h3>
         <p>USDB catalog with charts across 20 countries and 10-second previews — or turn any YouTube link into a chart with auto-metadata, synced lyrics &amp; pitch scan.</p>
@@ -777,8 +828,8 @@
       </div>
       <div class="card">
         <div class="icon"><i class="bi bi-soundwave"></i></div>
-        <h3>UQ Studio — piano-roll editor</h3>
-        <p>Fix and build charts note-by-note: drag, split &amp; merge syllables over the waveform, confidence heatmap, key detection &amp; quantize, and mic preview before you publish. <a href="studio.html">See UQ Studio &rarr;</a></p>
+        <h3>UQ Studio — chart editor</h3>
+        <p>A multi-page editor for UltraStar charts: pitch and timing lanes, lyrics and syllable tools, stem-aware Mix, video clip sync and a render queue to publish. <a href="studio.html">See UQ Studio &rarr;</a></p>
       </div>
     </div>
   </div>
