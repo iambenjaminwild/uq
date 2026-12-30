@@ -46,4 +46,14 @@ for (const f of ['package-lock.json', 'desktop/package-lock.json']) {
   if (next === html) console.warn(`! ${f} — no softwareVersion found to update`);
   else { fs.writeFileSync(p, next); console.log(`✓ ${f} (softwareVersion)`); }
 }
+
+// Service worker cache version must bump with releases so stale shells are pruned.
+{
+  const f = 'web/public/sw.js';
+  const p = path.join(root, f);
+  const sw = fs.readFileSync(p, 'utf8');
+  const next = sw.replace(/const CACHE_VERSION = '[^']+';/, `const CACHE_VERSION = 'v${version}';`);
+  if (next === sw) console.warn(`! ${f} — no CACHE_VERSION found to update`);
+  else { fs.writeFileSync(p, next); console.log(`✓ ${f} (CACHE_VERSION)`); }
+}
 console.log(`\nversion → ${version}`);
