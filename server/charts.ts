@@ -193,6 +193,18 @@ export const STORE_COUNTRIES: StoreCountry[] = [
 ];
 
 const countryChartCache = new Map<string, { at: number; result: ChartResult }>();
+const countryChartInflight = new Map<string, Promise<ChartResult>>();
+const entryMatchCache = new Map<string, { at: number; usdbId: number | null }>();
+
+async function matchUsdbCached(client: UsdbClient, artist: string, title: string): Promise<number | null> {
+  const key = `${norm(artist)}::${norm(title)}`;
+  const cached = entryMatchCache.get(key);
+  if (cached && Date.now() - cached.at < CACHE_MS) return cached.usdbId;
+  const usdbId = await matchUsdb(client, artist, title);
+  entryMatchCache.set(key, { at: Date.now(), usdbId });
+  if (entryMatchCache.size > 1000) entryMatchCache.delete(entryMatchCache.keys().next().value!);
+  return usdbId;
+}
 
 /** Live Top 25 chart for a country via Apple/iTunes RSS, matched against usdb. */
 export async function getCountryChart(client: UsdbClient, code: string): Promise<ChartResult> {
@@ -200,31 +212,42 @@ export async function getCountryChart(client: UsdbClient, code: string): Promise
   if (!c) throw new Error(`Unknown country code: ${code}`);
   const hit = countryChartCache.get(c.code);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.result;
+  const pending = countryChartInflight.get(c.code);
+  if (pending) return pending;
 
-  const feedUrl = `https://itunes.apple.com/${c.code}/rss/topsongs/limit=25/json`;
-  const res = await fetch(feedUrl, { headers: { 'user-agent': client.userAgent }, signal: AbortSignal.timeout(30_000) });
-  if (!res.ok) throw new Error(`${c.name} chart feed HTTP ${res.status}`);
-  const raw = parseFeed(await res.json());
+  const job = (async () => {
+    const feedUrl = `https://itunes.apple.com/${c.code}/rss/topsongs/limit=25/json`;
+    const res = await fetch(feedUrl, { headers: { 'user-agent': client.userAgent }, signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) throw new Error(`${c.name} chart feed HTTP ${res.status}`);
+    const raw = parseFeed(await res.json());
 
-  const matched = new Array<ChartEntry | undefined>(raw.length);
-  let next = 0;
-  const workers = Array.from({ length: 5 }, async () => {
-    while (next < raw.length) {
-      const i = next++;
-      const e = raw[i];
-      const usdbId = await matchUsdb(client, e.artist, e.title);
-      matched[i] = { ...e, usdbId };
-    }
-  });
-  await Promise.all(workers);
-  const entries = matched.filter((e): e is ChartEntry => !!e);
-  const result: ChartResult = {
-    id: `country-${c.code}`,
-    label: `${c.flag} ${c.name} Top 25`,
-    url: `https://music.apple.com/${c.code}/browse/top-charts`,
-    kind: 'song',
-    entries,
-  };
-  if (entries.length > 0) countryChartCache.set(c.code, { at: Date.now(), result });
-  return result;
+    const matched = new Array<ChartEntry | undefined>(raw.length);
+    let next = 0;
+    const workers = Array.from({ length: 8 }, async () => {
+      while (next < raw.length) {
+        const i = next++;
+        const e = raw[i];
+        const usdbId = await matchUsdbCached(client, e.artist, e.title);
+        matched[i] = { ...e, usdbId };
+      }
+    });
+    await Promise.all(workers);
+    const entries = matched.filter((e): e is ChartEntry => !!e);
+    const result: ChartResult = {
+      id: `country-${c.code}`,
+      label: `${c.flag} ${c.name} Top 25`,
+      url: `https://music.apple.com/${c.code}/browse/top-charts`,
+      kind: 'song',
+      entries,
+    };
+    if (entries.length > 0) countryChartCache.set(c.code, { at: Date.now(), result });
+    return result;
+  })();
+
+  countryChartInflight.set(c.code, job);
+  try {
+    return await job;
+  } finally {
+    countryChartInflight.delete(c.code);
+  }
 }
