@@ -275,6 +275,15 @@
     background: var(--line); padding: 1px 5px; border-radius: 5px;
     word-break: break-all;
   }
+  .mac-steps { margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card-2); padding: 12px 14px; }
+  .mac-steps summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text); }
+  .mac-steps summary i { color: #f59e0b; }
+  .mac-steps-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+  .mac-steps-list li { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .mac-steps-list .ms-n { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--card); border: 1px solid var(--line); color: var(--accent); font-size: 11.5px; font-weight: 700; }
+  .mac-steps-list .sh { margin-top: 6px; }
+  .mac-alt { margin-top: 12px; font-size: 12.5px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 10px; }
+
   .steps { display: grid; gap: 14px; counter-reset: step; }
   .step {
     display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 18px; align-items: start;
@@ -430,7 +439,16 @@
             <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest/download/UQ-Stage-mac-arm64.dmg"><i class="bi bi-download"></i>UQ-Stage-mac-arm64.dmg</a>
             <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/releases/latest/download/UQ-Stage-mac-arm64.zip"><i class="bi bi-file-earmark-zip"></i>.zip</a>
           </div>
-          <p class="dl-hint"><i class="bi bi-shield-exclamation"></i> Unsigned build — if macOS says it's "damaged", drag it to Applications, then run once in Terminal: <code>xattr -dr com.apple.quarantine /Applications/UQ\ Stage.app</code> (or open System Settings → Privacy &amp; Security → "Open Anyway" after the first failed launch).</p>
+          <details class="mac-steps">
+            <summary><i class="bi bi-shield-exclamation"></i> Unsigned build — macOS may say it&rsquo;s &ldquo;damaged&rdquo;. 4 quick fixes &rarr;</summary>
+            <ol class="mac-steps-list">
+              <li><span class="ms-n">1</span><div>Open the <code>.dmg</code> and drag <strong>UQ Stage</strong> into <code>/Applications</code>.</div></li>
+              <li><span class="ms-n">2</span><div>Launch it once from Applications — macOS blocks it and (on newer versions) may call it &ldquo;damaged&rdquo;.</div></li>
+              <li><span class="ms-n">3</span><div>Open <strong>Terminal</strong> and run:<div class="sh"><code>xattr -dr com.apple.quarantine /Applications/UQ\ Stage.app</code><button class="copy" data-copy="xattr -dr com.apple.quarantine /Applications/UQ\ Stage.app" title="Copy"><i class="bi bi-clipboard"></i></button></div></div></li>
+              <li><span class="ms-n">4</span><div>Open UQ Stage again — it starts normally from now on.</div></li>
+            </ol>
+            <p class="mac-alt">Prefer not to use Terminal? After step 2, open <strong>System Settings → Privacy &amp; Security</strong>, scroll to the bottom and click <strong>Open Anyway</strong> next to UQ Stage.</p>
+          </details>
         </div>
         <div class="dl-card">
           <h3><i class="bi bi-windows"></i> Windows</h3>
