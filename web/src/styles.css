@@ -651,7 +651,7 @@ audio { width: 100%; margin: 10px 0; }
   background: rgba(255,255,255,.4); background-clip: content-box; cursor: pointer;
   transition: background .2s, transform .2s;
 }
-.hero-dot.active { background: #fff; transform: scale(1.25); }
+.hero-dot.active { background-color: #fff; transform: scale(1.25); }
 .hero-dot:focus-visible, .hero-arrow:focus-visible, .hero-pause:focus-visible {
   outline: 2px solid #fff; outline-offset: 2px;
 }
@@ -742,7 +742,8 @@ audio { width: 100%; margin: 10px 0; }
 .shelf-arrow.prev { left: 4px; }
 .shelf-arrow.next { right: 4px; }
 .store-shelf-card {
-  flex: 0 0 128px; scroll-snap-align: start;
+  flex: 0 0 132px; width: 132px; max-width: 132px; min-width: 0; overflow: hidden;
+  scroll-snap-align: start;
   background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius);
   padding: 8px; cursor: pointer; color: var(--text); text-align: left;
   display: flex; flex-direction: column; gap: 4px;
@@ -751,7 +752,7 @@ audio { width: 100%; margin: 10px 0; }
 .store-shelf-card:hover { border-color: var(--accent); transform: translateY(-2px); }
 .store-shelf-img {
   display: block; /* reserves the square while the real cover loads */
-  width: 100%; aspect-ratio: 1; border-radius: 8px; object-fit: cover;
+  width: 100%; height: 100%; max-width: 100%; aspect-ratio: 1; border-radius: 8px; object-fit: cover;
   background: var(--bg3);
 }
 .shelf-card-title {
@@ -801,10 +802,10 @@ audio { width: 100%; margin: 10px 0; }
 .store-empty .empty-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; justify-content: center; }
 
 /* shelf card cover — hover/focus action overlay + owned badge */
-.shelf-cover { position: relative; }
+.shelf-cover { position: relative; width: 100%; aspect-ratio: 1; overflow: hidden; border-radius: 8px; background: var(--bg3); }
 .shelf-cover-open {
-  display: block; width: 100%; padding: 0; border: 0; background: none;
-  cursor: pointer; border-radius: 8px;
+  display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none;
+  cursor: pointer; border-radius: 8px; overflow: hidden;
 }
 .shelf-cover-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .shelf-actions {
@@ -897,9 +898,10 @@ audio { width: 100%; margin: 10px 0; }
   }
 }
 .store-side-head {
-  display: flex; align-items: center; justify-content: space-between;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
   font-weight: 600; font-size: 0.875rem; margin-bottom: 8px;
 }
+.store-side-head .btn { flex-shrink: 0; white-space: nowrap; }
 .store-side-head .bi { margin-right: 6px; color: var(--accent); }
 @media (max-width: 959px) {
   .store-side {
@@ -5134,6 +5136,8 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  white-space: nowrap;
+  text-align: left;
 }
 .store-dl-pulse {
   display: inline-block;

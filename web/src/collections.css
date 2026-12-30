@@ -97,12 +97,20 @@
 .uq-card-reason { min-height: 2.4em; }
 .uq-detail { margin: 20px 0 24px; gap: 22px; align-items: flex-start; }
 .uq-detail .uq-art { width: clamp(112px, 18vw, 188px); flex-shrink: 0; }
-.uq-detail h2 { font-size: clamp(1.4rem, 2.4vw, 1.9rem); margin-bottom: 4px; }
-.uq-sort-choice { margin: 0 4px 0 0; }
+.uq-detail-meta { display: flex; flex-direction: column; gap: 10px; min-width: 0; flex: 1; }
+.uq-detail-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.uq-detail h2 { font-size: clamp(1.4rem, 2.4vw, 1.9rem); margin: 0; }
+.uq-detail-sub { margin: -4px 0 2px; font-size: .9rem; }
+.uq-detail-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.uq-detail-actions-secondary { padding-top: 2px; }
+.uq-detail-actions label.btn { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.uq-sort-choice { margin: 0 2px 0 0; }
 .uq-detail label { position: relative; overflow: hidden; }
 .uq-detail label:focus-within { outline: 2px solid var(--text); }
 .uq-detail input[type=file] { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
-.uq-member { padding: 12px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.uq-member-toolbar { margin-bottom: 8px; }
+.uq-member { padding: 11px 10px; margin: 0 -10px; border-radius: 10px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; transition: background .12s ease; }
+.uq-member:hover { background: color-mix(in srgb, var(--bg2) 80%, transparent); }
 @media (max-width: 540px) {
   .uq-detail > div { flex-basis: 100%; }
   .uq-shelves { grid-template-columns: repeat(2, minmax(0, 1fr)); }

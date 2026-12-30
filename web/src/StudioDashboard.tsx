@@ -54,7 +54,7 @@ export function StudioDashboard({ songs, onClose }: { songs: Song[]; onClose: ()
           {(['projects', 'playlists', 'health', 'media', 'library'] as Tab[]).map(t => (
             <button key={t} type="button" role="tab" aria-selected={tab === t}
               className={`studio-dash-rail-item ${tab === t ? 'on' : ''}`} onClick={() => setTab(t)}>
-              <i className={`bi ${t === 'projects' ? 'bi-kanban' : t === 'playlists' ? 'bi-list-music' : t === 'health' ? 'bi-heart-pulse' : t === 'media' ? 'bi-collection-play' : 'bi-vinyl'}`} />
+              <i className={`bi ${t === 'projects' ? 'bi-kanban' : t === 'playlists' ? 'bi-music-note-list' : t === 'health' ? 'bi-heart-pulse' : t === 'media' ? 'bi-collection-play' : 'bi-vinyl'}`} />
               <span>{t === 'projects' ? 'Projects' : t === 'playlists' ? 'Playlists' : t === 'health' ? 'Health' : t === 'media' ? 'Media' : 'Song Library'}</span>
             </button>
           ))}
@@ -520,7 +520,7 @@ function PlaylistsTab({ songs }: { songs: Song[] }) {
     <div className="studio-dash-body">
       <div className="studio-dash-main studio-dash-wide">
         <div className="studio-dash-head">
-          <h3><i className="bi bi-list-music" /> Playlists</h3>
+          <h3><i className="bi bi-music-note-list" /> Playlists</h3>
           <button type="button" className="btn primary" onClick={() => void create()}>
             <i className="bi bi-plus-lg" /> New playlist
           </button>
@@ -1295,6 +1295,8 @@ function MediaTab({ songs }: { songs: Song[] }) {
             onClick={() => void run('all-bg', () => api.fetchBackgrounds(), 'Fetching backgrounds')}>
             <i className="bi bi-image" /> Fetch backgrounds
           </button>
+        </div>
+        <div className="studio-media-filters">
           {MEDIA_FILTERS.map(f => (
             <button key={f.id} type="button"
               className={`studio-hl-chip ${filter === f.id ? 'warn' : 'info'} studio-media-filter`}
@@ -1304,7 +1306,7 @@ function MediaTab({ songs }: { songs: Song[] }) {
         {rows.map(s => {
           const job = jobFor(s.id);
           return (
-            <div key={s.id} className="studio-hl-row">
+            <div key={s.id} className="studio-media-row">
               <span className="studio-hl-song">{s.artist} — {s.title}</span>
               <span className="studio-hl-chips">
                 {chip(!!s.hasAudio, 'audio', s.hasAudio ? 'Audio file present' : 'No audio — hidden from song select')}
