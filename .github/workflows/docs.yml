@@ -2,7 +2,7 @@ name: Deploy docs
 on:
   push:
     branches: [main]
-    paths: ['docs/**', 'landing/**', 'mkdocs.yml', 'ROADMAP.md', 'scripts/build-roadmap-page.mjs', '.github/workflows/docs.yml']
+    paths: ['docs/**', 'landing/**', 'mkdocs.yml', 'ROADMAP.md', 'scripts/build-roadmap-page.mjs', 'scripts/build-changelog-page.mjs', '.github/workflows/docs.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,6 +39,8 @@ jobs:
           rm -rf site/uq
           # public roadmap board — generated from ROADMAP.md on every deploy
           node scripts/build-roadmap-page.mjs site/roadmap.html
+          # changelog is rebuilt from GitHub releases on every deploy
+          node scripts/build-changelog-page.mjs site/changelog.html
           # keep the landing page's version strings in sync with the latest
           # GitHub release — no manual bump needed
           TAG=$(curl -sf -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
@@ -50,6 +52,8 @@ jobs:
           echo "latest release: $TAG"
           sed -i -E "s/\bv[0-9]{1,2}\.[0-9]+\.[0-9]+\b/$TAG/g; s|releases/tag/v[0-9]{1,2}\.[0-9]+\.[0-9]+|releases/tag/$TAG|g" site/index.html
           mv docs-site site/docs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

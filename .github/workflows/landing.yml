@@ -2,7 +2,7 @@ name: Landing
 
 on:
   pull_request:
-    paths: ['landing/**', 'scripts/build-landing.mjs', 'scripts/gen-icons.mjs', 'scripts/gen-sitemap.mjs', '.github/workflows/landing.yml']
+    paths: ['landing/**', 'scripts/build-landing.mjs', 'scripts/build-changelog-page.mjs', 'scripts/gen-icons.mjs', 'scripts/gen-sitemap.mjs', '.github/workflows/landing.yml']
   push:
     branches: [main]
     paths: ['landing/**']

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What&rsquo;s new — UltraQueue release notes</title>
+<meta name="description" content="The latest UltraQueue releases and what changed in each version.">
+<link rel="canonical" href="https://ultraqueue.benjaminwild.co.uk/changelog.html">
+<meta name="theme-color" content="#0c0913" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#faf8fe" media="(prefers-color-scheme: light)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="UltraQueue">
+<meta property="og:title" content="What&rsquo;s new — UltraQueue release notes">
+<meta property="og:description" content="Release notes from the UltraQueue GitHub project.">
+<meta property="og:url" content="https://ultraqueue.benjaminwild.co.uk/changelog.html">
+<meta property="og:image" content="https://ultraqueue.benjaminwild.co.uk/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="icons.css">
+<link rel="stylesheet" href="site.css">
+<style>
+.change-intro { max-width: 760px; padding-top: 34px; }
+.change-intro h1 { font-size: clamp(2.4rem,6vw,4.7rem); letter-spacing: -.055em; line-height: .98; margin: 10px 0 14px; }
+.change-intro p { color: var(--muted); font-size: 1.1rem; }
+.release-list { max-width: 760px; margin: 12px auto 40px; padding: 0 24px; display: grid; gap: 14px; }
+.release-card { border: 1px solid var(--line); border-radius: 16px; background: var(--card); overflow: hidden; }
+.release-card summary { list-style: none; cursor: pointer; }
+.release-card summary::-webkit-details-marker { display: none; }
+.release-card summary::after { content: "+"; color: var(--accent); font-size: 1.2rem; margin-left: auto; }
+.release-card[open] summary::after { content: "−"; }
+.release-head { padding: 16px 20px; display: flex; justify-content: space-between; gap: 14px; align-items: baseline; background: var(--bg-2); }
+.release-head h2 { font-size: 1.12rem; margin: 0; }
+.release-head a { color: var(--accent); text-decoration: none; }
+.release-head time { color: var(--muted); font-size: .84rem; white-space: nowrap; }
+.release-body { padding: 16px 22px 20px; color: var(--muted); overflow-wrap: anywhere; }
+.release-body h3 { color: var(--text); font-size: .98rem; margin: 12px 0 5px; }
+.release-body ul { padding-left: 20px; display: grid; gap: 6px; }
+.release-body p { margin: 0 0 8px; }
+.release-body code { color: var(--text); background: var(--bg-2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 4px; }
+.release-body a { text-decoration: underline; text-underline-offset: 2px; }
+.release-tag { color: var(--good); font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; }
+@media (max-width: 560px) { .release-head { align-items: flex-start; flex-direction: column; gap: 4px; } }
+</style>
+<script src="theme.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const drawer = document.getElementById('drawer'), scrim = document.getElementById('scrim');
+  const setDrawer = open => { drawer.classList.toggle('open', open); scrim.classList.toggle('open', open); drawer.setAttribute('aria-hidden', String(!open)); };
+  document.getElementById('burger')?.addEventListener('click', () => setDrawer(true));
+  document.getElementById('drawerClose')?.addEventListener('click', () => setDrawer(false));
+  scrim?.addEventListener('click', () => setDrawer(false));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
+});
+</script>
+</head>
+<body>
+{{NAV}}
+<div class="scrim" id="scrim"></div>
+{{DRAWER}}
+<main id="content">
+  <header class="hero"><div class="wrap change-intro"><span class="eyebrow">Release notes</span><h1>What&rsquo;s <span class="grad">new.</span></h1><p>Published from the <a href="https://github.com/iambenjaminwild/uq/releases" rel="noopener">UQ GitHub releases</a>. Latest versions first.</p></div></header>
+  <div class="release-list">{{RELEASES}}</div>
+</main>
+{{FOOTER}}
+{{MODAL}}
+<script>
+(() => {
+  const modal = document.getElementById('cookieModal');
+  document.getElementById('cookiesLink')?.addEventListener('click', () => { modal.hidden = false; });
+  document.getElementById('cookieModalClose')?.addEventListener('click', () => { modal.hidden = true; });
+  modal?.addEventListener('click', e => { if (e.target === modal) modal.hidden = true; });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && modal) modal.hidden = true; });
+})();
+</script>
+</body>
+</html>

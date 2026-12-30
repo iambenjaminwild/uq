@@ -40,6 +40,7 @@
 .bi-chat-dots::before { content: "\f24a"; }
 .bi-check-circle-fill::before { content: "\f26a"; }
 .bi-check-circle::before { content: "\f26b"; }
+.bi-check2-circle::before { content: "\f270"; }
 .bi-check2::before { content: "\f272"; }
 .bi-chevron-down::before { content: "\f282"; }
 .bi-clipboard::before { content: "\f290"; }
@@ -74,6 +75,7 @@
 .bi-moon-fill::before { content: "\f494"; }
 .bi-music-note-beamed::before { content: "\f49e"; }
 .bi-music-note-list::before { content: "\f49f"; }
+.bi-newspaper::before { content: "\f4a3"; }
 .bi-pause-fill::before { content: "\f4c3"; }
 .bi-pencil-square::before { content: "\f4ca"; }
 .bi-person-badge::before { content: "\f4d3"; }
@@ -104,6 +106,8 @@
 .bi-boombox::before { content: "\f684"; }
 .bi-qr-code-scan::before { content: "\f6ad"; }
 .bi-qr-code::before { content: "\f6ae"; }
+.bi-usb-plug::before { content: "\f6dc"; }
+.bi-router::before { content: "\f6ec"; }
 .bi-clipboard2-pulse::before { content: "\f730"; }
 .bi-filetype-txt::before { content: "\f766"; }
 .bi-house-heart::before { content: "\f776"; }

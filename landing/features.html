@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Features — UQ Stage, Collections, Hit List and Jukebox</title>
+<meta name="description" content="Explore UQ Stage's live karaoke party, The Hit List, shared song Collections, Jukebox, and UQ Studio's mix and video tools.">
+<link rel="canonical" href="https://ultraqueue.benjaminwild.co.uk/features.html">
+<meta name="theme-color" content="#0c0913" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#faf8fe" media="(prefers-color-scheme: light)">
+<meta property="og:type" content="website"><meta property="og:site_name" content="UltraQueue">
+<meta property="og:title" content="Features — UQ Stage, Collections, Hit List and Jukebox">
+<meta property="og:description" content="A closer look at the karaoke-night tools in UltraQueue.">
+<meta property="og:url" content="https://ultraqueue.benjaminwild.co.uk/features.html">
+<meta property="og:image" content="https://ultraqueue.benjaminwild.co.uk/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="icons.css"><link rel="stylesheet" href="site.css">
+<style>
+.feature-intro,.feature-grid,.feature-outro { max-width: 1100px; margin-left: auto; margin-right: auto; }
+.feature-intro { padding: 32px 24px 22px; }
+.feature-intro h1 { font-size: clamp(2.4rem, 6vw, 4.8rem); line-height: .98; letter-spacing: -.055em; margin: 10px 0 18px; }
+.feature-intro .lead { max-width: 700px; color: var(--muted); font-size: clamp(1rem, 2vw, 1.2rem); }
+.feature-grid { padding: 18px 24px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }
+.feature-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); background: var(--card); border-radius: 18px; }
+.feature-card img { display: block; width: 100%; aspect-ratio: 16/9; object-fit: cover; background: var(--bg-2); }
+.feature-copy { padding: 20px 22px 24px; }
+.feature-copy h2 { font-size: 1.25rem; margin: 5px 0 8px; }
+.feature-copy p { color: var(--muted); margin: 0; }
+.feature-outro { margin-top: 8px; margin-bottom: 32px; padding: 24px; background: linear-gradient(115deg,var(--glow),var(--card)); border: 1px solid var(--line); border-radius: 16px; }
+.feature-outro p { color: var(--muted); margin: 8px 0 16px; }
+@media (max-width: 720px) { .feature-grid { grid-template-columns: 1fr; } }
+</style>
+<script src="theme.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const drawer = document.getElementById('drawer'), scrim = document.getElementById('scrim');
+  const setDrawer = open => { drawer.classList.toggle('open', open); scrim.classList.toggle('open', open); drawer.setAttribute('aria-hidden', String(!open)); };
+  document.getElementById('burger')?.addEventListener('click', () => setDrawer(true));
+  document.getElementById('drawerClose')?.addEventListener('click', () => setDrawer(false));
+  scrim?.addEventListener('click', () => setDrawer(false));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
+});
+</script>
+</head>
+<body>
+<nav class="site-nav">
+  <a class="skip-link" href="#content">Skip to content</a>
+  <div class="wrap">
+    <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
+    <div class="nav-links">
+      <a href="./">Home</a>
+      <a href="features.html">Features</a>
+      <a href="studio.html">Studio</a>
+      <a href="/docs/">Docs</a>
+      <a href="https://play.benjaminwild.co.uk/" rel="noopener">Play Now</a>
+      <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode"><i class="bi bi-moon-fill"></i></button>
+      <a class="btn btn-primary" href="download.html">Download</a>
+      <button class="burger" id="burger" aria-label="Open menu" title="Menu"><i class="bi bi-list"></i></button>
+    </div>
+  </div>
+</nav>
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="d-head">
+    <button class="d-close" id="drawerClose" aria-label="Close menu"><i class="bi bi-x-lg"></i></button>
+  </div>
+  <nav class="d-links">
+    <a href="./"><i class="bi bi-house"></i>Home</a>
+    <a href="./#stage"><i class="bi bi-tv"></i>UQ Stage</a>
+    <a href="features.html"><i class="bi bi-stars"></i>Features</a>
+    <a href="hardware.html"><i class="bi bi-display"></i>Hardware setup</a>
+    <a href="changelog.html"><i class="bi bi-clock-history"></i>What&rsquo;s new</a>
+    <a href="press-kit.html"><i class="bi bi-newspaper"></i>Press kit</a>
+    <a href="studio.html"><i class="bi bi-soundwave"></i>Studio</a>
+    <a href="uq.html"><i class="bi bi-info-circle"></i>About</a>
+    <a href="support.html"><i class="bi bi-life-preserver"></i>Support</a>
+    <a href="/docs/"><i class="bi bi-book"></i>Documentation</a>
+    <a href="songs.html"><i class="bi bi-music-note-list"></i>Song sources</a>
+    <a href="roadmap.html"><i class="bi bi-map"></i>Roadmap</a>
+    <a href="download.html"><i class="bi bi-download"></i>Download</a>
+    <a href="https://play.benjaminwild.co.uk/" rel="noopener"><i class="bi bi-controller"></i>Play Now</a>
+    <button class="d-theme" id="themeBtnMobile" aria-label="Toggle dark / light mode"><i class="bi bi-moon-fill"></i><span>Dark mode</span></button>
+  </nav>
+  <div class="d-foot">UltraQueue · <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a> · MIT licensed</div>
+</aside>
+<main id="content">
+  <header class="hero feature-intro"><span class="eyebrow">The night, in one place</span><h1>More than a song list.<br><span class="grad">A room full of singers.</span></h1>
+    <p class="lead">UQ Stage is a standalone karaoke party: one screen runs the show, and every phone becomes a mic, song browser and queue remote. Collections, The Hit List and the Jukebox keep the room moving between songs.</p>
+  </header>
+  <section><div class="feature-grid">
+    <article class="feature-card"><img src="media/hit-list.webp" width="1280" height="720" loading="lazy" alt="UQ Stage The Hit List game shown on the TV display"><div class="feature-copy"><span class="eyebrow">The crowd game</span><h2>The Hit List</h2><p>Turn the library into a quick music challenge. Players guess, race and reveal together while the host keeps the game moving on the big screen.</p></div></article>
+    <article class="feature-card"><img src="media/collections.webp" width="1280" height="720" loading="lazy" alt="UQ library Collections page with shared song groups"><div class="feature-copy"><span class="eyebrow">Curate the night</span><h2>Collections</h2><p>Make sets for warm-ups, duets or the late-night singalong. Collections sync to Stage so the host can shape what appears on the room screen.</p></div></article>
+    <article class="feature-card"><img src="media/jukebox.webp" width="1280" height="720" loading="lazy" alt="UQ Jukebox showing song search and a party queue"><div class="feature-copy"><span class="eyebrow">Between turns</span><h2>The Jukebox</h2><p>Keep music in the room while singers decide what is next. Browse and queue tracks from a shared party screen; the host stays in control.</p></div></article>
+    <article class="feature-card"><img src="media/studio-mix.webp" width="1280" height="720" loading="lazy" alt="UQ Studio Mix editor with audio tracks and controls"><div class="feature-copy"><span class="eyebrow">Make it yours</span><h2>UQ Studio: Mix and Video</h2><p>Studio is a multi-page editor, not a piano roll. Build a mix with stems, attach video clips, check timing and send work through the render queue.</p></div></article>
+  </div></section>
+  <section><div class="feature-outro"><h2>Built around the way a room sings</h2><p>Run Stage on its own, or connect it to an UltraStar Deluxe setup you already use. You bring the songs; UQ brings the party layer.</p><a class="btn btn-primary" href="download.html">Get UQ Stage</a> <a class="btn btn-ghost" href="songs.html">Song sources</a></div></section>
+</main>
+<footer>
+  <div class="wrap foot">
+    <div class="foot-brand">
+      <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
+      <p>Self-hosted karaoke parties — on every phone in the room.</p>
+      <a class="foot-gh" href="https://github.com/iambenjaminwild/uq" aria-label="UltraQueue on GitHub" title="GitHub"><i class="bi bi-github"></i></a>
+      <a class="btn btn-primary" href="download.html"><i class="bi bi-download"></i>Download UQ Stage</a>
+    </div>
+    <div class="foot-cols">
+      <div>
+        <h3>Product</h3>
+        <a href="./#stage">UQ Stage</a>
+        <a href="features.html">Features</a>
+        <a href="hardware.html">Hardware setup</a>
+        <a href="download.html">Download</a>
+        <a href="changelog.html">What&rsquo;s new</a>
+        <a href="press-kit.html">Press kit</a>
+        <a href="https://github.com/iambenjaminwild/uq/releases">All releases</a>
+        <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
+      </div>
+      <div>
+        <h3>Docs &amp; help</h3>
+        <a href="/docs/">Documentation</a>
+        <a href="/docs/guide/stage/">UQ Stage guide</a>
+        <a href="/docs/guide/online-join/">Online join</a>
+        <a href="songs.html">Song sources</a>
+        <a href="support.html">Support</a>
+      </div>
+      <div>
+        <h3>Project</h3>
+        <a href="uq.html">About</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="https://github.com/iambenjaminwild/uq/blob/main/LICENSE">License</a>
+        <a href="https://github.com/iambenjaminwild/uq/blob/main/CONTACT.md">Contact</a>
+        <button type="button" class="flink" id="cookiesLink">Cookies &amp; storage</button>
+      </div>
+    </div>
+  </div>
+  <div class="wrap foot-base">
+    <span><i class="bi bi-tag-fill ver-i" style="color:var(--accent)"></i> © 2026 <a href="https://github.com/iambenjaminwild" style="color:var(--text);font-weight:600">@iambenjaminwild</a> · MIT licensed</span>
+    <span>
+      <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a>
+      <a href="/docs/licensing/">Licensing</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/iambenjaminwild/uq/blob/main/CODE_OF_CONDUCT.md">Conduct</a>
+    </span>
+  </div>
+</footer>
+<div class="cookie-modal-backdrop" id="cookieModal" hidden>
+  <div class="cookie-modal" role="dialog" aria-modal="true" aria-label="Cookies and local storage">
+    <h3>Cookies &amp; storage</h3>
+    <div class="cookie-row">
+      <div>
+        <strong>No cookies, no trackers</strong>
+        <p>This site sets zero cookies and runs no analytics — nothing you do here is sent anywhere.</p>
+      </div>
+    </div>
+<script>(()=>{const m=document.getElementById('cookieModal');document.getElementById('cookiesLink')?.addEventListener('click',()=>m.hidden=false);document.getElementById('cookieModalClose')?.addEventListener('click',()=>m.hidden=true);m?.addEventListener('click',e=>{if(e.target===m)m.hidden=true;});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&m)m.hidden=true;});})();</script>
+</body></html>

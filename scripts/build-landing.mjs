@@ -4,11 +4,10 @@
  *
  * Sources of truth:
  *   landing/site.css              — shared design tokens + nav/footer/modal CSS
- *   landing/_partials/*.html      — canonical nav, footer and storage modal markup
+ *   landing/_partials/*.html      — canonical nav, drawer, footer and storage modal markup
  *
  * For every landing/*.html it:
- *   1. swaps <nav class="site-nav">…</nav>, <footer>…</footer> and the storage
- *      modal for the canonical partials,
+ *   1. swaps the nav, drawer, footer and storage modal for canonical partials,
  *   2. links site.css right after icons.css if missing,
  *   3. strips top-level <style> rules identical to a site.css rule (page rules
  *      that differ stay put as overrides).
@@ -26,6 +25,7 @@ const CHECK = process.argv.includes('--check');
 
 const partial = n => readFileSync(join(LANDING, '_partials', `${n}.html`), 'utf8').trimEnd();
 const NAV = partial('nav');
+const DRAWER = partial('drawer');
 const FOOTER = partial('footer');
 const MODAL = partial('storage-modal');
 const SITE_CSS = readFileSync(join(LANDING, 'site.css'), 'utf8');
@@ -62,6 +62,7 @@ function processPage(src) {
 
   // 1. canonical chrome
   s = s.replace(/<nav class="site-nav">[\s\S]*?<\/nav>/, NAV);
+  s = s.replace(/<aside class="drawer" id="drawer"[\s\S]*?<\/aside>/, DRAWER);
   s = s.replace(/<footer>[\s\S]*?<\/footer>/, FOOTER);
   s = s.replace(/<div class="cookie-modal-backdrop"[\s\S]*?<\/div>\s*<\/div>/, MODAL);
 
