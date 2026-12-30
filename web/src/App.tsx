@@ -10708,25 +10708,26 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
 
   // free-text pill search (no "artist - title") matches either field
   const anyRef = useRef(false);
-  const search = async (p = page, a = artist, t = title) => {
+  const search = async (p = page, a = artist, t = title, f = filters) => {
     setSearching(true); setError('');
     try {
-      const r = !a.trim() && t.trim() && anyRef.current && !hasFilters(filters)
+      const r = !a.trim() && t.trim() && anyRef.current && !hasFilters(f)
         ? await api.storeSearchAny(t.trim(), p)
-        : await api.storeSearch(a.trim(), t.trim(), p, filters);
+        : await api.storeSearch(a.trim(), t.trim(), p, f);
       setResult(r); setPage(p);
     } catch (e) {
       setError((e as Error).message);
     } finally { setSearching(false); }
   };
 
-  const pillSearch = () => {
-    const m = q.trim();
+  const pillSearch = (term?: string) => {
+    const m = (term ?? q).trim();
     // on the artists page the one search box doubles as the artist finder
     if (storePage === 'artists' && !result && !chartPage) {
-      if (m) searchArtist(m);
+      if (m) { rememberSearch(m); searchArtist(m); }
       return;
     }
+    if (m) rememberSearch(m);
     setArtistPage(null);
     const sep = m.indexOf(' - ');
     const a = sep >= 0 ? m.slice(0, sep).trim() : '';
@@ -11213,14 +11214,21 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
           )}
         </div>
       )}
-      {(result || chartPage) && (
-        <button className="btn small store-back" onClick={() => { setResult(null); setArtistPage(null); setChartPage(null); setPage(0); setSelecting(false); setPicked(new Set()); }}>
-          <i className="bi bi-arrow-left" /> {chartPage ? 'Charts' : storePage === 'artists' ? 'Browse artists' : 'Back'}
-        </button>
+      {status?.loggedIn && (
+        <span className="store-pill-status" title="Connected to USDB — downloads go straight into your songs folder">
+          <i className="bi bi-check-circle-fill" /> <span className="store-pill-status-text">USDB</span>
+        </span>
       )}
       <div className="store-pill-search">
+        {(result || chartPage) && (
+          <button className="btn small store-back" title={chartPage ? 'Back to charts' : storePage === 'artists' ? 'Back to browse artists' : 'Back'}
+            onClick={() => { setResult(null); setArtistPage(null); setChartPage(null); setPage(0); setSelecting(false); setPicked(new Set()); }}>
+            <i className="bi bi-arrow-left" /> <span className="store-back-label">{chartPage ? 'Charts' : storePage === 'artists' ? 'Browse artists' : 'Back'}</span>
+          </button>
+        )}
         <i className="bi bi-search" />
-        <input placeholder={storePage === 'artists' && !result ? "Find an artist — filters below, Enter searches all USDB" : "Search USDB — title, artist, or 'artist - title'"}
+        <input ref={searchInputRef}
+          placeholder={storePage === 'artists' && !result ? "Find an artist — filters below, Enter searches all USDB" : "Search USDB — title, artist, or 'artist - title'  ( / )"}
           value={q} onChange={e => setQ(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && pillSearch()}
           aria-label="Search the USDB catalog" />
@@ -11229,10 +11237,25 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
           onClick={() => setFiltersOpen(v => !v)}>
           <i className="bi bi-funnel" />
         </button>
-        <button className="btn small primary" onClick={pillSearch} disabled={searching || !status?.loggedIn}>
+        <button className="btn small primary" onClick={() => pillSearch()} disabled={searching || !status?.loggedIn}>
           {searching ? '…' : 'Search'}
         </button>
       </div>
+      {!q.trim() && recents.length > 0 && (
+        <div className="store-recents">
+          <span className="muted small">Recent:</span>
+          {recents.map(t => (
+            <button key={t} type="button" className="chip"
+              onClick={() => { setQ(t); pillSearch(t); }}>
+              <i className="bi bi-clock-history" /> {t}
+            </button>
+          ))}
+          <button type="button" className="link-btn" title="Clear recent searches"
+            onClick={() => { setRecents([]); try { localStorage.removeItem('uq-store-recent'); } catch { /* private mode */ } }}>
+            Clear
+          </button>
+        </div>
+      )}
       {filtersOpen && (
         <div className="store-filters">
           {([['edition', 'Country / edition'], ['language', 'Language'], ['genre', 'Genre'],
@@ -11344,18 +11367,18 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
           close={() => setReview(null)} refresh={() => { void refreshStatus(); onLibraryChanged?.(); }} />}
       {pill}
       <div className="controls">
-        <div className="filter-row">
-          {!status ? <span className="count-label">Loading…</span> : !status.configured ? (
-            <span className="count-label">Store not configured — add <code>usdbUser</code>/<code>usdbPass</code> to config.json on the server.</span>
-          ) : !status.loggedIn ? (
-            <>
-              <span className="count-label">USDB credentials found but not logged in.</span>
-              <button className="btn small primary" onClick={connect} disabled={busy}>{busy ? 'Connecting…' : 'Connect to USDB'}</button>
-            </>
-          ) : (
-            <span className="count-label">Connected to USDB · downloads go straight into your songs folder</span>
-          )}
-        </div>
+        {(!status || !status.configured || !status.loggedIn) && (
+          <div className="filter-row">
+            {!status ? <span className="count-label">Loading…</span> : !status.configured ? (
+              <span className="count-label">Store not configured — add <code>usdbUser</code>/<code>usdbPass</code> to config.json on the server.</span>
+            ) : (
+              <>
+                <span className="count-label">USDB credentials found but not logged in.</span>
+                <button className="btn small primary" onClick={connect} disabled={busy}>{busy ? 'Connecting…' : 'Connect to USDB'}</button>
+              </>
+            )}
+          </div>
+        )}
         {error && <div className="notice error">{error}</div>}
         {notice && <div className="notice" role="status">{notice}</div>}
       </div>
@@ -11958,14 +11981,20 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
             </div>
           )}
           <div className="filter-row">
-            <span className="count-label">
-              {(() => {
-                const lo = result.songs.length ? result.page * result.pageSize + 1 : 0;
-                const hi = lo ? lo + result.songs.length - 1 : 0;
-                return <>{lo}–{hi}{result.total ? ` of ${result.total}` : ''} · {visibleGroups.length} shown
-                  {visibleGroups.length !== searchGroups.length ? ` of ${searchGroups.length}` : ''}</>;
-              })()}
-            </span>
+            {(() => {
+              const singlePage = result.page === 0 && !(result.more ?? result.songs.length >= result.pageSize);
+              const lo = result.songs.length ? result.page * result.pageSize + 1 : 0;
+              const hi = lo ? lo + result.songs.length - 1 : 0;
+              return (
+                <span className="count-label">
+                  {singlePage
+                    ? <>{visibleGroups.length} result{visibleGroups.length === 1 ? '' : 's'}
+                      {visibleGroups.length !== searchGroups.length ? ` shown of ${searchGroups.length}` : ''}</>
+                    : <>{lo}–{hi}{result.total ? ` of ${result.total}` : ''} · {visibleGroups.length} shown
+                      {visibleGroups.length !== searchGroups.length ? ` of ${searchGroups.length}` : ''}</>}
+                </span>
+              );
+            })()}
             {([['duet', 'Duet'], ['golden', 'Golden notes'], ['video', 'Video']] as const).map(([k, label]) => (
               <button key={k} type="button" className={`chip${chips[k] ? ' active' : ''}`}
                 onClick={() => setChips(c => ({ ...c, [k]: !c[k] }))}>{label}</button>
@@ -11988,14 +12017,34 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
                 </select>
               </label>
             )}
-            <button className="btn small" disabled={result.page === 0 || searching}
-              onClick={() => artistPage ? fetchArtistPage(artistPage, artistSort, result.page - 1) : search(result.page - 1)}>← Prev</button>
-            <button className="btn small" disabled={searching || !(result.more ?? result.songs.length >= result.pageSize)}
-              onClick={() => artistPage ? fetchArtistPage(artistPage, artistSort, result.page + 1) : search(result.page + 1)}>Next →</button>
+            {(result.page > 0 || (result.more ?? result.songs.length >= result.pageSize)) && (
+              <>
+                <button className="btn small" disabled={result.page === 0 || searching}
+                  onClick={() => artistPage ? fetchArtistPage(artistPage, artistSort, result.page - 1) : search(result.page - 1)}>← Prev</button>
+                <button className="btn small" disabled={searching || !(result.more ?? result.songs.length >= result.pageSize)}
+                  onClick={() => artistPage ? fetchArtistPage(artistPage, artistSort, result.page + 1) : search(result.page + 1)}>Next →</button>
+              </>
+            )}
           </div>
           {visibleGroups.map(renderGroup)}
-          {result.songs.length === 0 && <div className="empty">No songs found.</div>}
-          {result.songs.length > 0 && (
+          {result.songs.length === 0 && (
+            <div className="empty store-empty">
+              <i className="bi bi-search" />
+              <div><strong>No songs found on USDB</strong></div>
+              <div className="muted small">Check the spelling, try fewer words, or loosen the filters.</div>
+              <div className="empty-actions">
+                <button type="button" className="btn small" onClick={() => setImportOpen(true)}>
+                  <i className="bi bi-youtube" /> Import from YouTube instead
+                </button>
+                {hasFilters(filters) && (
+                  <button type="button" className="btn small" onClick={() => { setFilters({}); search(0, artist, title, {}); }}>
+                    Clear filters and retry
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          {result.songs.length > 0 && (result.page > 0 || (result.more ?? result.songs.length >= result.pageSize)) && (
             <div className="store-pager">
               <button className="btn small" disabled={result.page === 0 || searching}
                 onClick={() => artistPage ? fetchArtistPage(artistPage, artistSort, result.page - 1) : search(result.page - 1)}>← Prev</button>
@@ -12078,6 +12127,12 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
     </div>
   );
 }
+
+/** suppress raw/unlabelled noise (e.g. bare "aac", "unknown") in row metadata */
+const isKnownMeta = (v: string) => {
+  const t = (v ?? '').trim().toLowerCase();
+  return t !== '' && !['aac', 'mp3', 'flac', 'ogg', 'unknown', 'n/a', 'none', '-'].includes(t);
+};
 
 const hasFilters = (f: StoreFilters) => Object.values(f).some(v => v && v.trim());
 
@@ -12232,8 +12287,12 @@ function StoreSongRow({ versions, jobFor, installedIds, owns, pv, download, upda
       <div className="grow">
         <div className="t">{song.artist} — {song.title}</div>
         <div className="s">
-          {[song.genre, song.year, song.edition, song.creator, song.language]
-            .filter(Boolean).join(' · ')}
+          {([
+            ['Genre', song.genre], ['Year', song.year], ['Country', song.edition],
+            ['Creator', song.creator], ['Language', song.language],
+          ] as [string, string][]).filter(([, v]) => isKnownMeta(v)).map(([label, v]) => (
+            <span key={label} className="store-meta"><span className="store-meta-label">{label}</span> {v}</span>
+          ))}
         </div>
         <div className="store-row-badges">
           {song.rating && <span className="store-badge star" title={`Rated ${song.rating} on USDB`}>★{song.rating}</span>}
