@@ -783,6 +783,10 @@ export const api = {
     req<{ updates: number[]; checkedAt: number; checking: boolean }>('GET', '/api/store/updates'),
   storeRecommended: () =>
     req<{ songs: StoreSong[]; basedOn: string[] }>('GET', '/api/store/recommended'),
+  storeFitsRange: (lo: number, hi: number) =>
+    req<{ songs: StoreSong[] }>('GET', `/api/store/fits-range?lo=${lo}&hi=${hi}`),
+  storeGaps: () =>
+    req<{ songs: (StoreSong & { collection?: string })[]; missing: number }>('GET', '/api/store/gaps'),
   storeRetrySearch: (id: number) => req<{ job: StoreJob }>('POST', `/api/store/jobs/${id}/search-audio`),
   storeFeatured: (order: 'lastchange' | 'rating' | 'views' = 'lastchange', limit = 24) =>
     req<{ songs: StoreSong[] }>('GET', `/api/store/featured?order=${order}&limit=${limit}`),

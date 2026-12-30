@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { STORE_COUNTRIES, getChart, getCountryChart } from '../charts.js';
+import { missingPackEntries, songKey } from '../collections.js';
+import { chartPitchRange } from '../ult.js';
 import type { StoreSong } from '../usdb.js';
 import { storeRevision } from '../storeRevision.js';
 import { StoreCovers } from '../storeCovers.js';
@@ -10,7 +12,7 @@ import { StoreArtists } from '../storeArtists.js';
 import type { RouteDeps } from '../index.js';
 
 export function registerStoreRoutes(d: RouteDeps): void {
-const { UQ_DATA_DIR, app, findPreview, library, ownsSong, store, storeSearchLoose, usdb } = d;
+const { UQ_DATA_DIR, app, collectionCtx, collectionsRepo, findPreview, library, ownsSong, store, storeSearchLoose, usdb } = d;
 const covers = new StoreCovers(id => usdb.cover(id));
 const artistIndex = new StoreArtists(
   path.join(UQ_DATA_DIR, '.ultraqueue-artists.json'),
@@ -216,6 +218,78 @@ app.get('/api/store/recommended', async (_req, res) => {
     songs.sort((a, b) => score(b) - score(a));
     recommended = { at: Date.now(), scan: library.lastScan, songs: songs.slice(0, 24), basedOn };
     res.json({ songs: recommended.songs, basedOn });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+// "Fits your range" shelf — rate the catalog's top songs against the caller's
+// measured vocal range by fetching each chart and parsing its pitch bounds.
+// USDB listings carry no pitch data, so a small candidate set is txt-verified.
+let fitsCache: { at: number; key: string; scan: number; songs: StoreSong[] } =
+  { at: 0, key: '', scan: -1, songs: [] };
+app.get('/api/store/fits-range', async (req, res) => {
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    const lo = Number(req.query.lo), hi = Number(req.query.hi);
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo > hi) {
+      return res.status(400).json({ error: 'numeric lo/hi semitone bounds required' });
+    }
+    const key = `${lo}:${hi}`;
+    if (fitsCache.key === key && fitsCache.scan === library.lastScan
+      && Date.now() - fitsCache.at < 30 * 60_000) {
+      return res.json({ songs: fitsCache.songs });
+    }
+    const { songs: candidates } = await usdb.listSongs({ order: 'rating', limit: 20 });
+    const songs: StoreSong[] = [];
+    for (const s of candidates) {
+      if (songs.length >= 10) break;
+      if (ownsSong(s.artist, s.title)) continue;
+      try {
+        const { pitchLo, pitchHi } = chartPitchRange(await usdb.getTxt(s.id));
+        if (pitchLo != null && pitchHi != null && pitchLo >= lo && pitchHi <= hi) songs.push(s);
+      } catch { /* chart not fetchable — skip it */ }
+    }
+    fitsCache = { at: Date.now(), key, scan: library.lastScan, songs };
+    res.json({ songs });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
+// "Collection gaps" shelf — pack entries the library doesn't own, resolved to
+// a USDB download so The Hit List (and the shelf) can complete the collection.
+let gapsCache: { at: number; scan: number; missing: number; songs: (StoreSong & { collection?: string })[] } =
+  { at: 0, scan: -1, missing: 0, songs: [] };
+app.get('/api/store/gaps', async (_req, res) => {
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    if (gapsCache.scan === library.lastScan && Date.now() - gapsCache.at < 30 * 60_000) {
+      return res.json({ songs: gapsCache.songs, missing: gapsCache.missing });
+    }
+    const ctx = collectionCtx();
+    const missing: { artist: string; title: string; collection: string }[] = [];
+    for (const col of collectionsRepo.data.collections) {
+      if (col.kind !== 'pack') continue;
+      for (const m of missingPackEntries(col, ctx)) missing.push({ ...m, collection: col.name });
+    }
+    const seen = new Set<string>();
+    const songs: (StoreSong & { collection?: string })[] = [];
+    for (const m of missing) {
+      if (songs.length >= 10) break;
+      const k = songKey(m.artist, m.title);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      try {
+        const { songs: found } = await usdb.listSongs({ filters: { interpret: m.artist, title: m.title }, limit: 4 });
+        const hit = found.find(s => songKey(s.artist, s.title) === k) ?? found[0];
+        if (hit) songs.push({ ...hit, collection: m.collection });
+      } catch { /* search failed for this entry — keep going */ }
+    }
+    gapsCache = { at: Date.now(), scan: library.lastScan, missing: missing.length, songs };
+    res.json({ songs, missing: gapsCache.missing });
   } catch (e) {
     res.status(502).json({ error: (e as Error).message });
   }
