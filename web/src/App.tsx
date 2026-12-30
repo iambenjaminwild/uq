@@ -11,6 +11,7 @@ import { ImportWizard } from './ImportWizard';
 import { CollectionsView } from './CollectionsView';
 import { groupVersions, hasGoldenNotes, versionLabel } from './storeVersions';
 import { StoreRevisionDialog } from './StoreRevisionDialog';
+import { WantDialog } from './WantDialog';
 import { SongEditorModal } from './SongEditorModal';
 // Studio is a heavy surface (~300 KB source incl. the clip timeline and
 // mixer) — keep it out of the entry chunk so the library page stays fast.
@@ -253,6 +254,7 @@ export default function App() {
   const [integrations, setIntegrations] = useState({ musicbrainz: true, autoCover: true });
   const [hostCfg, setHostCfg] = useState<{ approval: boolean; songApproval: boolean; pinSet: boolean }>({ approval: false, songApproval: false, pinSet: false });
   const [showPending, setShowPending] = useState(false);
+  const [wantOpen, setWantOpen] = useState(false);
   const [labs, setLabs] = useState<Labs>({
     enabled: false, suggester: false, cleanup: false, remote: false,
     jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false,
@@ -1221,6 +1223,12 @@ export default function App() {
               <div className="songs-toolbar">
                 <span className="count-label">{filtered.length} songs</span>
                 <div className="songs-toolbar-actions">
+                  {query.trim() && (
+                    <button type="button" className="chip" title="Not in the library? Ask the host to download it"
+                      onClick={() => { ensureName(); setWantOpen(true); }}>
+                      <i className="bi bi-cloud-download" /> Request
+                    </button>
+                  )}
                   {viewMode === 'stack' && (
                     <button
                       type="button"
@@ -1608,6 +1616,10 @@ export default function App() {
       {showPending && (
         <PendingModal party={party} onClose={() => setShowPending(false)} />
       )}
+      {wantOpen && (
+        <WantDialog initial={query} by={voterName() || 'Guest'} close={() => setWantOpen(false)}
+          onSent={m => { showToast(m); }} />
+      )}
       {profileFor && <ProfileModal name={profileFor} onClose={() => setProfileFor(null)} />}
       {needPin && (
         <PinGateModal onClose={() => setNeedPin(false)} onGranted={() => setNeedPin(false)} />
@@ -1686,9 +1698,16 @@ function PendingModal({ party, onClose }: { party: PartyState | null; onClose: (
     load();
   };
   const requests = party?.pendingRequests ?? [];
+  const wants = party?.wants ?? [];
   const actRequest = async (id: string, approveIt: boolean) => {
     try { approveIt ? await api.approveRequest(id) : await api.rejectRequest(id); }
     catch (e) { setMsg((e as Error).message); }
+  };
+  const actWant = async (id: string, approveIt: boolean) => {
+    try {
+      if (approveIt) await api.approveWant(id);
+      else await api.deleteWant(id);
+    } catch (e) { setMsg((e as Error).message); }
   };
 
   return (
@@ -1743,6 +1762,34 @@ function PendingModal({ party, onClose }: { party: PartyState | null; onClose: (
                 </div>
               ))}
             </div>
+          )}
+          {wants.length > 0 && (
+            <>
+              <h2 style={{ marginTop: 18 }}><i className="bi bi-cloud-download" /> Download requests</h2>
+              <div className="list">
+                {wants.map(w => (
+                  <div className="list-item" key={w.id}>
+                    <div className="grow">
+                      <div className="t">{w.title}</div>
+                      <div className="s">{w.artist} · wanted by {w.requestedBy}
+                        {w.error ? ` · ${w.error}` : ''}</div>
+                    </div>
+                    {w.status === 'downloading' ? (
+                      <span className="count-label">Downloading…</span>
+                    ) : (
+                      <>
+                        <button className="btn small" onClick={() => actWant(w.id, false)}>
+                          <i className="bi bi-x-lg" /> Reject
+                        </button>
+                        <button className="btn small primary" onClick={() => actWant(w.id, true)}>
+                          <i className="bi bi-download" /> Download &amp; queue
+                        </button>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </>
           )}
         </div>
       </div>

@@ -20,6 +20,7 @@ import {
   listPlaylists, parsePlaylist, playlistFileName, serializePlaylist, writePlaylist,
 } from './playlists.js';
 import { UsdbClient, Store, ytdlpAudio } from './usdb.js';
+import { Wants } from './wants.js';
 import * as importer from './importer.js';
 import QRCode from 'qrcode';
 import type { StoreSong } from './usdb.js';
@@ -60,6 +61,7 @@ import { registerImportRoutes } from './routes/import.js';
 import { registerPlaylistsRoutes } from './routes/playlists.js';
 import { registerStudioRoutes } from './routes/studio.js';
 import { registerPartyRoutes } from './routes/party.js';
+import { registerWantsRoutes } from './routes/wants.js';
 import { registerMediaRoutes } from './routes/media.js';
 import { registerStageRoutes } from './routes/stage.js';
 import { registerRelayRoutes } from './routes/relay.js';
@@ -286,6 +288,7 @@ const usdxScores = new UsdxScores(config.songsDir, UQ_DATA_DIR);
 setImmediate(rebuildBestBySong);
 const usdb = new UsdbClient(storeConfig, APP_VERSION);
 const store = new Store(usdb, config.songsDir, path.join(UQ_DATA_DIR, '.ultraqueue-downloads.json'));
+const wants = new Wants(path.join(UQ_DATA_DIR, '.ultraqueue-wants.json'));
 const app = express();
 app.use(express.json({ limit: '25mb' })); // backups can carry avatars + history
 // LAN app: allow any origin — the Android app proxies its page through a
@@ -396,7 +399,9 @@ function teamTotals() {
 function partyPayload() {
   return {
     ...party.snapshot(library),
-    pendingCount: players.list().filter(p => p.pending).length + party.state.pendingRequests.length,
+    wants: wants.list(),
+    pendingCount: players.list().filter(p => p.pending).length + party.state.pendingRequests.length +
+      wants.list().filter(w => w.status === 'pending').length,
     // signatures are auto-owned: the player holding the highest score on a
     // track claims it — no manual picking, records break and badges move on
     signatures: Object.fromEntries(
@@ -3622,6 +3627,18 @@ store.onJob = (job) => {
     broadcastParty();
     setTimeout(() => void autoMedia(), 3000);
     console.log(`Store: downloaded usdb #${job.id} (${job.message}); library now ${r.songs} songs`);
+    // fulfilled wants → queue the fresh chart for its requester
+    for (const w of wants.list().filter(x => x.status === 'downloading' && x.usdbId === job.id)) {
+      const s = library.songs.find(x => x.usdbId === job.id);
+      if (s) { party.queueAdd(s, w.requestedBy); wants.remove(w.id); }
+      else wants.update(w.id, { status: 'pending', error: 'Download finished but the chart was not found' });
+    }
+    broadcastParty();
+  } else if (job.status === 'error' || job.status === 'cancelled') {
+    let touched = false;
+    for (const w of wants.list().filter(x => x.status === 'downloading' && x.usdbId === job.id))
+      touched = !!wants.update(w.id, { status: 'pending', error: job.message }) || touched;
+    if (touched) broadcastParty();
   }
 };
 
@@ -3668,7 +3685,7 @@ async function warmNarratorCache(): Promise<void> {
 }
 
 // ---------- route modules ----------
-const routeDeps = { ACHIEVEMENTS, APP_VERSION, AUDIO_EXTS, AVATARS_DIR, AVATAR_MIME, BACKUP_PARTS, CLOSE_MISS_FILE, COLLECTION_FIELDS, COLLECTION_OPS, EDITABLE_TAGS, ELEVENLABS_VOICES, ENCORE_WINDOW_MS, FEAT_RE, LAN_JOIN_ENABLED, MB, MEMORIES_DIR, REACTION_EMOJIS, STUDIO_PROJECTS_DIR, TONY_VOICE_SETTINGS, TRASH_DIR, TRASH_KEEP_MS, TTS_BUNDLE_DIR, TTS_CACHE_DIR, UQ_DATA_DIR, USDX_AVATAR_EXTS, VIDEO_EXTS, albumFill, app, applyAudioTagAndRescan, artistImageCache, artistInfoCache, audioJobs, audioSeconds, bgJobs, broadcastParty, buildBackupBundle, buildTriviaQuestions, chartFp, cleanName, collectionCtx, collectionsRepo, combinedHistory, config, crowdRatings, diagLog, elevenLabsConfig, elevenLabsTTS, emitBadge, encorePings, ensureCloseMissClip, evalCollections, fetchableVideos, fileSafe, findPreview, getElevenLabsApiKey, handleImportMeta, host, integrations, io, isLoopback, joinThrottle, labOn, labs, library, linkStagePlayer, listStudioProjects, llmChat, llmConfig, llmJson, llmLabOn, loadSavedTournament, lyricsCache, matchPhrasesToSynced, mbFetch, mbNorm, mediaHandler, medianNum, micStreamClients, normLyricWords, ownsSong, party, partyPayload, pickStageRandomSongs, pickSummary, pinOk, playerStats, players, primaryArtist, probeDurationSec, pruneMemories, publicPlaylist, publicSong, publicUrl, pushCollections, pushSubs, queueJobs, readStudioProject, readTournamentHistory, rebuildBestBySong, recordReaction, recordSung, relayConfig, requirePin, resolveBattle, result, revealTrivia, roulettePick, runAlbumFill, runAudioWorker, runAutoBackup, runBgWorker, runVideoWorker, saveAutoQueue, savePushSubs, saveTrashMeta, saveUqSettings, saveUsdxBase, saveVideoSpecs, sendUsdxCommand, sendUsdxSongCommand, server, settingsPath, shareCardSvg, songFileKind, songHealth, songSpec, songUltPath, spotleClose, stageCareers, stageRoom, standingsCardSvg, store, storeConfig, storeSearchLoose, studioIdFor, studioProjectPath, studioSlug, syncUsdxPlayers, themeMatches, trashFolders, trashMove, triviaPoints, ttsInflight, uqlBumperPath, usdb, usdxScores, videoJobs, videoSpecs, writeJoinFile, ytRef, ytSearch };
+const routeDeps = { ACHIEVEMENTS, APP_VERSION, AUDIO_EXTS, AVATARS_DIR, AVATAR_MIME, BACKUP_PARTS, CLOSE_MISS_FILE, COLLECTION_FIELDS, COLLECTION_OPS, EDITABLE_TAGS, ELEVENLABS_VOICES, ENCORE_WINDOW_MS, FEAT_RE, LAN_JOIN_ENABLED, MB, MEMORIES_DIR, REACTION_EMOJIS, STUDIO_PROJECTS_DIR, TONY_VOICE_SETTINGS, TRASH_DIR, TRASH_KEEP_MS, TTS_BUNDLE_DIR, TTS_CACHE_DIR, UQ_DATA_DIR, USDX_AVATAR_EXTS, VIDEO_EXTS, albumFill, app, applyAudioTagAndRescan, artistImageCache, artistInfoCache, audioJobs, audioSeconds, bgJobs, broadcastParty, buildBackupBundle, buildTriviaQuestions, chartFp, cleanName, collectionCtx, collectionsRepo, combinedHistory, config, crowdRatings, diagLog, elevenLabsConfig, elevenLabsTTS, emitBadge, encorePings, ensureCloseMissClip, evalCollections, fetchableVideos, fileSafe, findPreview, getElevenLabsApiKey, handleImportMeta, host, integrations, io, isLoopback, joinThrottle, labOn, labs, library, linkStagePlayer, listStudioProjects, llmChat, llmConfig, llmJson, llmLabOn, loadSavedTournament, lyricsCache, matchPhrasesToSynced, mbFetch, mbNorm, mediaHandler, medianNum, micStreamClients, normLyricWords, ownsSong, party, partyPayload, pickStageRandomSongs, pickSummary, pinOk, playerStats, players, primaryArtist, probeDurationSec, pruneMemories, publicPlaylist, publicSong, publicUrl, pushCollections, pushSubs, queueJobs, readStudioProject, readTournamentHistory, rebuildBestBySong, recordReaction, recordSung, relayConfig, requirePin, resolveBattle, result, revealTrivia, roulettePick, runAlbumFill, runAudioWorker, runAutoBackup, runBgWorker, runVideoWorker, saveAutoQueue, savePushSubs, saveTrashMeta, saveUqSettings, saveUsdxBase, saveVideoSpecs, sendUsdxCommand, sendUsdxSongCommand, server, settingsPath, shareCardSvg, songFileKind, songHealth, songSpec, songUltPath, spotleClose, stageCareers, stageRoom, standingsCardSvg, store, storeConfig, storeSearchLoose, studioIdFor, studioProjectPath, studioSlug, syncUsdxPlayers, themeMatches, trashFolders, trashMove, triviaPoints, ttsInflight, uqlBumperPath, usdb, usdxScores, videoJobs, videoSpecs, wants, writeJoinFile, ytRef, ytSearch };
 export type RouteDeps = typeof routeDeps;
 
 registerSettingsRoutes(routeDeps);
@@ -3678,6 +3695,7 @@ registerImportRoutes(routeDeps);
 registerPlaylistsRoutes(routeDeps);
 registerStudioRoutes(routeDeps);
 registerPartyRoutes(routeDeps);
+registerWantsRoutes(routeDeps);
 registerMediaRoutes(routeDeps);
 registerStageRoutes(routeDeps);
 registerRelayRoutes(routeDeps);
