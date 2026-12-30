@@ -832,6 +832,40 @@ audio { width: 100%; margin: 10px 0; }
 .store-dl-badge .spinner { width: 10px; height: 10px; border-width: 1.5px; }
 .attention-group .store-jobs-subhead { color: var(--warn, #d97706); }
 .store-status-chip.error { color: var(--warn, #d97706); }
+.store-audio-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+.store-audio-chip.high {
+  background: color-mix(in srgb, var(--good, #22c55e) 14%, var(--bg2));
+  color: var(--good, #22c55e);
+}
+.store-audio-chip.ok {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg2));
+  color: var(--accent);
+}
+.store-audio-chip.low {
+  background: color-mix(in srgb, var(--warn, #d97706) 16%, var(--bg2));
+  color: var(--warn, #d97706);
+}
+.store-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.store-audio-warn-text {
+  font-size: 0.75rem;
+  color: var(--warn, #d97706);
+}
 
 /* shelf card cover — hover/focus action overlay + owned badge */
 .shelf-cover { position: relative; width: 100%; aspect-ratio: 1; overflow: hidden; border-radius: 8px; background: var(--bg3); }

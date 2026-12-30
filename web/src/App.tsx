@@ -10980,6 +10980,32 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
       (owned ? ` · skipped ${owned} already in library` : '') + (failed ? ` · ${failed} failed` : ''));
     await refreshStatus();
   };
+  const selectedGroups = useMemo(
+    () => searchGroups.filter(g => picked.has(g.key)),
+    [searchGroups, picked],
+  );
+  const selectedOwnedLibSongs = useMemo(
+    () => selectedGroups
+      .map(g => g.versions[0])
+      .map(s => songs.find(l => l.usdbId === s.id || songMatchKey(l.artist, l.title) === songMatchKey(s.artist, s.title)))
+      .filter((s): s is Song => Boolean(s)),
+    [selectedGroups, songs],
+  );
+  const queueSelectedOwned = async () => {
+    if (!selectedOwnedLibSongs.length || batchBusy) return;
+    setBatchBusy(true);
+    try {
+      const r = await api.queueAddBulk(selectedOwnedLibSongs.map(s => s.id));
+      setNotice(`Added ${r.added} song${r.added === 1 ? '' : 's'} to the party queue.` +
+        (r.added < selectedOwnedLibSongs.length ? ` · ${selectedOwnedLibSongs.length - r.added} already queued` : ''));
+      setSelecting(false);
+      setPicked(new Set());
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBatchBusy(false);
+    }
+  };
   // Charts page: background-load each UK chart so cards can show match rate,
   // owned count and offer "Download missing" (server caches chart matches).
   const [chartStats, setChartStats] = useState<Partial<Record<'singles' | 'songs' | 'albums', StoreChart>>>({});
@@ -11199,13 +11225,19 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
                 <div className="grow">
                   <div className="t" style={{ fontSize: '0.8125rem' }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `USDB #${j.id}`}</div>
                   <div className="s muted small">{j.message}</div>
-                  {j.canRetrySearch && (
+                  <div className="store-recovery-actions">
                     <button className="btn small" onClick={async () => {
-                      if (!window.confirm('Search YouTube for this song and download the first result? It may be a different recording. Only download audio you have permission to use.')) return;
-                      try { await api.storeRetrySearch(j.id); await refreshStatus(); }
+                      try { await api.storeDownload(j.id, j.song, true); await refreshStatus(); }
                       catch (e) { setError((e as Error).message); }
-                    }}>Retry with YouTube search</button>
-                  )}
+                    }}><i className="bi bi-arrow-clockwise" /> Retry</button>
+                    {j.canRetrySearch && (
+                      <button className="btn small" onClick={async () => {
+                        if (!window.confirm('Search YouTube for this song and download the first result? It may be a different recording. Only download audio you have permission to use.')) return;
+                        try { await api.storeRetrySearch(j.id); await refreshStatus(); }
+                        catch (e) { setError((e as Error).message); }
+                      }}><i className="bi bi-youtube" /> Retry with YouTube search</button>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}
@@ -11220,15 +11252,41 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
                 : undefined;
               const durS = j.startedAt && j.finishedAt ? Math.max(0, Math.round((j.finishedAt - j.startedAt) / 1000)) : null;
               const dur = durS == null ? '' : durS >= 60 ? ` · ${Math.floor(durS / 60)}m ${durS % 60}s` : ` · ${durS}s`;
+              const ac = j.audioCheck;
+              const acTitle = ac
+                ? [`Confidence: ${ac.confidence}`, `Drift: ${ac.driftMs}ms`, ac.gapAdjustmentMs ? `Auto GAP +${ac.gapAdjustmentMs}ms` : '', ...ac.notes].filter(Boolean).join(' · ')
+                : '';
               return (
-                <div className="store-job done" key={j.id}>
+                <div className={`store-job done${ac?.confidence === 'low' ? ' audio-warn' : ''}`} key={j.id}>
                   <span className={`store-status-chip ${j.status}`}>
                     {j.status === 'done' ? <i className="bi bi-check-circle-fill" /> : j.status === 'cancelled' ? <i className="bi bi-slash-circle" /> : <i className="bi bi-exclamation-circle-fill" />}
                     {j.status}
                   </span>
                   <div className="grow">
-                    <div className="t" style={{ fontSize: '0.8125rem' }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `USDB #${j.id}`}</div>
+                    <div className="t" style={{ fontSize: '0.8125rem' }}>
+                      {j.song ? `${j.song.artist} - ${j.song.title}` : `USDB #${j.id}`}
+                      {j.status === 'done' && ac && (
+                        <span className={`store-audio-chip ${ac.confidence}`} title={acTitle}>
+                          <i className={`bi ${ac.confidence === 'high' ? 'bi-shield-check' : ac.confidence === 'ok' ? 'bi-info-circle' : 'bi-exclamation-triangle-fill'}`} />
+                          {ac.confidence === 'high' ? 'Timing OK' : ac.confidence === 'ok' ? 'Check timing' : 'Audio mismatch'}
+                        </span>
+                      )}
+                    </div>
                     <div className="s muted small">{j.message}{dur}</div>
+                    {j.status === 'done' && ac?.confidence === 'low' && (
+                      <div className="store-recovery-actions">
+                        <span className="store-audio-warn-text">Audio may not match the chart.</span>
+                        {onOpenStudio && lib && (
+                          <button type="button" className="btn small" onClick={() => onOpenStudio(lib.id)}>
+                            <i className="bi bi-soundwave" /> Fix timing
+                          </button>
+                        )}
+                        <button type="button" className="btn small" onClick={async () => {
+                          try { await api.storeDownload(j.id, j.song, true); await refreshStatus(); }
+                          catch (e) { setError((e as Error).message); }
+                        }}><i className="bi bi-arrow-clockwise" /> Re-download</button>
+                      </div>
+                    )}
                     {j.status === 'error' && j.canRetrySearch && (
                       <button className="btn small" onClick={async () => {
                         if (!window.confirm('Search YouTube for this song and download the first result? It may be a different recording. Only download audio you have permission to use.')) return;
@@ -12142,11 +12200,33 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
                 onClick={() => setChips(c => ({ ...c, [k]: !c[k] }))}>{label}</button>
             ))}
             <button type="button" className={`chip${selecting ? ' active' : ''}`}
-              onClick={() => { setSelecting(v => !v); setPicked(new Set()); }}>Select</button>
+              onClick={() => { setSelecting(v => !v); setPicked(new Set()); }}>{selecting ? 'Done' : 'Select'}</button>
+            {selecting && (
+              <>
+                <button type="button" className="btn small" disabled={batchBusy || !visibleGroups.length}
+                  onClick={() => setPicked(new Set(visibleGroups.map(g => g.key)))}>All shown</button>
+                <button type="button" className="btn small" disabled={batchBusy || !visibleGroups.length}
+                  onClick={() => setPicked(new Set(visibleGroups.filter(g => {
+                    const v = g.versions[0];
+                    return !installedIds.has(v.id) && !owns(v.artist, v.title);
+                  }).map(g => g.key)))}>Unowned</button>
+                {picked.size > 0 && (
+                  <button type="button" className="btn small ghost" disabled={batchBusy}
+                    onClick={() => setPicked(new Set())}>Clear</button>
+                )}
+              </>
+            )}
             {selecting && picked.size > 0 && (
-              <button type="button" className="btn small primary" disabled={batchBusy} onClick={downloadMany}>
-                {batchBusy ? 'Queueing…' : `Download ${picked.size}`}
-              </button>
+              <>
+                <button type="button" className="btn small primary" disabled={batchBusy} onClick={downloadMany}>
+                  {batchBusy ? 'Queueing…' : `Download ${picked.size}`}
+                </button>
+                {selectedOwnedLibSongs.length > 0 && (
+                  <button type="button" className="btn small" disabled={batchBusy} onClick={queueSelectedOwned}>
+                    <i className="bi bi-plus-lg" /> Queue {selectedOwnedLibSongs.length} owned
+                  </button>
+                )}
+              </>
             )}
             {artistPage && (
               <label className="store-sort">Sort

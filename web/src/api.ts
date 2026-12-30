@@ -549,6 +549,15 @@ export interface AudioStatus { missing: { id: string; artist: string; title: str
 export interface BackgroundStatus { total: number; withBackground: number; missing: number; jobs: MediaJob[] }
 export interface VideoCandidate { id: string; title: string; channel: string; duration: number | null; score: number; thumb: string }
 
+export interface StoreAudioCheck {
+  confidence: 'high' | 'ok' | 'low';
+  driftMs: number;
+  tempoRatio: number;
+  durationRatio: number;
+  gapAdjustmentMs?: number;
+  notes: string[];
+}
+
 export interface StoreJob {
   canRetrySearch?: boolean;
   id: number;
@@ -558,6 +567,8 @@ export interface StoreJob {
   song?: StoreSong;
   startedAt?: number;
   finishedAt?: number;
+  audioSource?: string | null;
+  audioCheck?: StoreAudioCheck | null;
 }
 
 export interface ArtistProfile {
