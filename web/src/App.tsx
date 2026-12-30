@@ -256,7 +256,7 @@ export default function App() {
   const [showPending, setShowPending] = useState(false);
   const [wantOpen, setWantOpen] = useState(false);
   const [labs, setLabs] = useState<Labs>({
-    enabled: false, suggester: false, cleanup: false, remote: false,
+    enabled: false, suggester: false, cleanup: false, coverart: false, remote: false,
     jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false,
     teams: false, sharecard: false, predict: false, autoplay: false,
   });
@@ -1346,7 +1346,7 @@ export default function App() {
           <HistoryView entries={historyEntries} songs={songs}
             onOpen={s => { ensureName(); setSelected(s); }} />
         )}
-        {tab === 'collections' && <CollectionsView songs={songs} />}
+        {tab === 'collections' && <CollectionsView songs={songs} aiCover={labs.enabled && labs.coverart} />}
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected}
           favorites={favorites} activePlayer={activePlayer} onToast={showToast} />}
         {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} shareCard={labs.enabled && labs.sharecard} crown={party?.crown} />}
@@ -2867,7 +2867,7 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
   onLibraryChanged?: () => void;
 }) {
   type SettingsPage = 'general' | 'stage' | 'studio' | 'party' | 'integrations' | 'usdx' | 'labs' | 'library' | 'a11y' | 'updates';
-  type LabId = 'ai' | 'jumbotron' | 'reactions' | 'photos' | 'remote' | 'mic' | 'suggester' | 'cleanup' | 'recap' | 'roulette' | 'teams' | 'sharecard' | 'predict' | 'autoplay';
+  type LabId = 'ai' | 'jumbotron' | 'reactions' | 'photos' | 'remote' | 'mic' | 'suggester' | 'cleanup' | 'coverart' | 'recap' | 'roulette' | 'teams' | 'sharecard' | 'predict' | 'autoplay';
   type LabCat = 'all' | 'display' | 'party' | 'controls' | 'ai';
 
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -3086,7 +3086,7 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
     setMobileMenu(false);
   };
 
-  const activeLabCount = (['suggester', 'cleanup', 'remote', 'jumbotron', 'reactions', 'recap', 'roulette', 'mic', 'photos', 'teams', 'sharecard', 'predict', 'autoplay'] as (keyof Labs)[])
+  const activeLabCount = (['suggester', 'cleanup', 'coverart', 'remote', 'jumbotron', 'reactions', 'recap', 'roulette', 'mic', 'photos', 'teams', 'sharecard', 'predict', 'autoplay'] as (keyof Labs)[])
     .filter(k => labs[k]).length + (llmOn ? 1 : 0);
 
   const navItems: { id: SettingsPage; icon: string; label: string; sub: string; badge?: string; hidden?: boolean }[] = [
@@ -3224,6 +3224,14 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
       on: labs.cleanup, disabled: !labs.enabled, hasSettings: true,
       depNote: !llmOn ? 'Needs AI assistant' : undefined,
       toggle: () => toggleLab('cleanup'),
+    },
+    {
+      id: 'coverart', cat: 'ai', icon: 'bi-stars', label: 'AI cover art',
+      short: 'Generate cover art for collections',
+      desc: 'Adds an AI cover button to Collections — artist shelves get the artist photo plus the collection name, other shelves get themed art with the name on it.',
+      on: labs.coverart, disabled: !labs.enabled, hasSettings: false,
+      depNote: !llmOn ? 'Needs AI assistant' : undefined,
+      toggle: () => toggleLab('coverart'),
     },
   ];
 

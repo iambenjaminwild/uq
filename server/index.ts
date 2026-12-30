@@ -180,7 +180,7 @@ function getElevenLabsApiKey(): string {
   return '';
 }
 const integrations = { musicbrainz: true, autoCover: true, autoAudio: false, autoVideo: false, autoBackground: false };
-const labs = { enabled: false, suggester: false, cleanup: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false, teams: false, sharecard: false, predict: false, autoplay: false };
+const labs = { enabled: false, suggester: false, cleanup: false, coverart: false, remote: false, jumbotron: false, reactions: false, recap: false, roulette: false, mic: false, photos: false, teams: false, sharecard: false, predict: false, autoplay: false };
 const host = { approval: false, songApproval: false, pin: '' };
 /** Max queued songs per singer (0 = unlimited) — set in Settings → Host controls. */
 /** Install new GitHub releases automatically — Settings → Updates toggle. */

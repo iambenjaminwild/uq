@@ -22,7 +22,7 @@ function readCover(file: File) {
   });
 }
 
-export function CollectionsView({ songs }: { songs: Song[] }) {
+export function CollectionsView({ songs, aiCover = false }: { songs: Song[]; aiCover?: boolean }) {
   const [items, setItems] = useState<StageCollectionMeta[]>([]);
   const [id, setId] = useState('');
   const [busy, setBusy] = useState(true);
@@ -107,6 +107,8 @@ export function CollectionsView({ songs }: { songs: Song[] }) {
                   if (file) void save(async () => api.collectionCover(id, await readCover(file)));
                 }} />
             </label>
+            {aiCover && <button className="btn small" disabled={busy} title="Generate cover art with the AI assistant"
+              onClick={() => save(() => api.collectionCoverAi(id))}><i className="bi bi-stars" /> AI cover</button>}
             {item.coverVersion && <button className="btn small" disabled={busy} onClick={() => save(() => api.collectionCover(id, null))}>Reset image</button>}
             <button className="btn small" disabled={busy} onClick={() => setName(item.name)}>Rename</button>
             <button className="btn small" disabled={busy} onClick={() => patch({ pinned: !item.pinned })}>{item.pinned ? 'Unpin' : 'Pin'}</button>
