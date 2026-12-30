@@ -494,6 +494,46 @@ async function main() {
       await storePg.close();
     }
 
+    // ---- Mini-player with continue-playing (dark + light) ----
+    // Play a full track from the Songs tab, then open Up next — controls,
+    // source chip and the queue/autoplay rows are the shot.
+    for (const theme of ['dark', 'light']) {
+      const mpPg = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      mpPg.setDefaultTimeout(20_000);
+      await mpPg.addInitScript(({ t, ctx }) => {
+        localStorage.setItem('usdx-theme', t);
+        localStorage.setItem('usdx-guest-ok', '1');
+        localStorage.setItem('uq-continue-playing', '1');
+        // deterministic play context — the shuffle seed is random per
+        // session, so we plant a fixed sequential plan (snapshot = the 4
+        // fixture songs, ids are their paths) or the shot would vary
+        localStorage.setItem('uq-play-context', JSON.stringify(ctx));
+      }, { t: theme, ctx: {
+        source: { kind: 'library-filter', id: 'library', label: 'Library' },
+        order: 'sequential', repeat: 'all', seed: 42, cycle: 0, live: false,
+        // play order starts on Golden Hour (the first card we click) so
+        // the other three land in Up next
+        seq: [3, 0, 1, 2], cursor: -1, history: [],
+        snapshot: SONGS.map(([artist, title]) => ({ id: `${artist} - ${title}/${artist} - ${title}.txt`, artist })),
+      }});
+      await mpPg.goto(BASE);
+      await mpPg.waitForSelector('.song-card, .song-row', { timeout: 15000 });
+      await mpPg.locator('.song-card, .song-row').first().click();
+      await mpPg.waitForSelector('.pp-btn', { timeout: 10000 });
+      await mpPg.locator('.pp-btn').click();
+      await mpPg.waitForSelector('.mini-player .mp-ctrl', { timeout: 10000 });
+      // close the song modal so the player row is clickable (backdrop edge)
+      await mpPg.locator('.modal-backdrop').click({ position: { x: 8, y: 8 } });
+      await mpPg.locator('.mp-source').click();
+      await mpPg.waitForSelector('.mp-upnext', { timeout: 8000 });
+      // park the audio so the clock is stable in the shot
+      await mpPg.evaluate(() => { document.querySelector('audio')?.pause(); });
+      await mpPg.waitForTimeout(400);
+      await freeze(mpPg);
+      await check(mpPg, `miniplayer-${theme}`);
+      await mpPg.close();
+    }
+
     await browser.close();
   } finally {
     // SIGKILL + destroy the stdout pipe — a surviving grandchild holding the
