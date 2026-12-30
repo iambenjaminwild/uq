@@ -2,7 +2,7 @@ import { Component, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef,
 import { createPortal } from 'react-dom';
 import { TEXT_SCALES, applyHighContrast, applyTextScale, migrateLegacyTextToggle, textScale as savedTextScale } from './a11y';
 import { io } from 'socket.io-client';
-import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerCareer, type CareerBadge, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type SongHealthReport, type SongIssueId, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters, type RelayStatus } from './api';
+import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerCareer, type CareerBadge, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type SongHealthReport, type SongIssueId, type StageCollectionMeta, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters, type RelayStatus } from './api';
 import { reportError, diagSummary, APP_VERSION } from './diag';
 import { ensurePreviewMix, setPreviewGainDb } from './previewMix';
 import { loadVocalRange, saveVocalRange, clearVocalRange, songInRange, type VocalRange } from './vocalRange';
@@ -10523,6 +10523,83 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
       (owned ? ` · skipped ${owned} already in library` : '') + (failed ? ` · ${failed} failed` : ''));
     await refreshStatus();
   };
+  // Charts page: background-load each UK chart so cards can show match rate,
+  // owned count and offer "Download missing" (server caches chart matches).
+  const [chartStats, setChartStats] = useState<Partial<Record<'singles' | 'songs' | 'albums', StoreChart>>>({});
+  useEffect(() => {
+    if (!status?.loggedIn || result || storePage !== 'charts' || chartTab !== 'uk') return;
+    for (const type of ['singles', 'songs', 'albums'] as const) {
+      if (chartStats[type]) continue;
+      api.storeChart(type)
+        .then(d => setChartStats(p => ({ ...p, [type]: d })))
+        .catch(() => {});
+    }
+  }, [status?.loggedIn, result, storePage, chartTab, chartStats]);
+
+  const [chartDlBusy, setChartDlBusy] = useState<string | null>(null);
+  const downloadMissing = async (label: string, entries: { usdbId: number | null; artist: string; title: string }[]) => {
+    if (chartDlBusy) return;
+    setChartDlBusy(label);
+    let queued = 0, failed = 0;
+    for (const e of entries) {
+      if (e.usdbId == null || owns(e.artist, e.title)) continue;
+      try { await api.storeDownload(e.usdbId, {
+        id: e.usdbId, artist: e.artist, title: e.title, genre: '', year: '', edition: '',
+        goldenNotes: '', language: '', creator: '', rating: '', sampleUrl: '',
+      }); queued++; } catch { failed++; }
+    }
+    setChartDlBusy(null);
+    setNotice(`Queued ${queued} missing download${queued === 1 ? '' : 's'}${failed ? ` · ${failed} failed` : ''}`);
+    await refreshStatus();
+  };
+
+  // Artist banner: queue the best version of each missing song on this page.
+  const downloadArtistMissing = async () => {
+    const missing = searchGroups.map(g => g.versions[0]).filter(s => !owns(s.artist, s.title));
+    if (!missing.length || chartDlBusy) return;
+    setChartDlBusy('artist');
+    let queued = 0, failed = 0;
+    for (const s of missing) {
+      try { await api.storeDownload(s.id, s); queued++; } catch { failed++; }
+    }
+    setChartDlBusy(null);
+    setNotice(`Queued ${queued} download${queued === 1 ? '' : 's'}${failed ? ` · ${failed} failed` : ''}`);
+    await refreshStatus();
+  };
+
+  // Artist banner: add every owned song by this artist to a chosen collection.
+  const [colPicker, setColPicker] = useState<StageCollectionMeta[] | null>(null);
+  const openAddToCollection = async () => {
+    setColPicker([]);
+    try { setColPicker((await api.manageCollections()).collections); }
+    catch (e) { setColPicker(null); setError((e as Error).message); }
+  };
+  const addArtistToCollection = async (col: StageCollectionMeta) => {
+    if (!artistPage) return;
+    const ids = songs.filter(s => artistMatches(artistPage, s.artist)).map(s => s.id);
+    try {
+      await api.collectionPatch(col.id, { add: ids });
+      setColPicker(null);
+      setNotice(`Added ${ids.length} ${artistPage} song${ids.length === 1 ? '' : 's'} to "${col.name}".`);
+    } catch (e) { setError((e as Error).message); }
+  };
+
+  // Persistent "+ Add songs" menu: YouTube import / paste a list / import a pack.
+  const [addOpen, setAddOpen] = useState(false);
+  const [addList, setAddList] = useState<{ name: string; text: string } | null>(null);
+  const [addBusy, setAddBusy] = useState(false);
+  const packFileRef = useRef<HTMLInputElement>(null);
+  const importList = async (name: string, text: string) => {
+    if (addBusy) return;
+    setAddBusy(true);
+    try {
+      const r = await api.collectionImport(name || 'Imported Pack', text);
+      setAddList(null);
+      setNotice(`Added "${r.collection.name}" — ${r.matched} of ${r.total} already in your library; missing entries appear under Hit List gaps.`);
+    } catch (e) { setError((e as Error).message); }
+    finally { setAddBusy(false); }
+  };
+
   const renderGroup = ({ key, versions }: ReturnType<typeof groupVersions>[number]) => (
     <StoreSongRow key={key} versions={versions} jobFor={jobFor} installedIds={installedIds} owns={owns} pv={pv}
       download={download} updates={updates} selecting={selecting} picked={picked.has(key)} onPick={() => togglePick(key)} />
@@ -10700,6 +10777,28 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
               <i className={`bi ${icon}`} /> {label}
             </button>
           ))}
+        </div>
+      )}
+      {status?.loggedIn && (
+        <div className="store-add">
+          <button type="button" className={`btn small store-add-btn${addOpen ? ' primary' : ''}`}
+            aria-haspopup="menu" aria-expanded={addOpen}
+            onClick={() => setAddOpen(v => !v)}>
+            <i className="bi bi-plus-lg" /> Add songs
+          </button>
+          {addOpen && (
+            <div className="store-add-menu" role="menu">
+              <button type="button" role="menuitem" onClick={() => { setAddOpen(false); setImportOpen(true); }}>
+                <i className="bi bi-youtube" /> Import from YouTube
+              </button>
+              <button type="button" role="menuitem" onClick={() => { setAddOpen(false); setAddList({ name: '', text: '' }); }}>
+                <i className="bi bi-card-list" /> Paste a list
+              </button>
+              <button type="button" role="menuitem" onClick={() => { setAddOpen(false); packFileRef.current?.click(); }}>
+                <i className="bi bi-file-earmark-arrow-up" /> Import a pack
+              </button>
+            </div>
+          )}
         </div>
       )}
       {(result || chartPage) && (
@@ -10965,34 +11064,40 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
           {chartTab === 'uk' && (
             <>
               <div className="chart-cards">
-                <button className="chart-card" onClick={() => openChart('singles')}>
-                  <i className="bi bi-trophy-fill" />
-                  <span className="chart-card-title">UK Top 10 Singles</span>
-                  <span className="chart-card-sub">This week&apos;s biggest official singles</span>
-                </button>
-                <button className="chart-card" onClick={() => openChart('songs')}>
-                  <i className="bi bi-music-note-beamed" />
-                  <span className="chart-card-title">UK Top 40 Songs</span>
-                  <span className="chart-card-sub">Full Top 40 matched to USDB downloads</span>
-                </button>
-                <button className="chart-card" onClick={() => openChart('albums')}>
-                  <i className="bi bi-collection-fill" />
-                  <span className="chart-card-title">UK Top Albums</span>
-                  <span className="chart-card-sub">This week&apos;s UK album chart</span>
-                </button>
+                {([
+                  ['singles', 'bi-trophy-fill', 'UK Top 10 Singles', "This week's biggest official singles"],
+                  ['songs', 'bi-music-note-beamed', 'UK Top 40 Songs', 'Full Top 40 matched to USDB downloads'],
+                  ['albums', 'bi-collection-fill', 'UK Top Albums', "This week's UK album chart"],
+                ] as const).map(([type, icon, title, sub]) => {
+                  const st = chartStats[type];
+                  const matched = st ? st.entries.filter(e => e.usdbId != null).length : null;
+                  const ownedN = st ? st.entries.filter(e => e.usdbId != null && owns(e.artist, e.title)).length : 0;
+                  const missing = matched != null && ownedN != null ? matched - ownedN : 0;
+                  return (
+                    <div key={type} className="chart-card" role="button" tabIndex={0}
+                      onClick={() => openChart(type)}
+                      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openChart(type); } }}>
+                      <i className={`bi ${icon}`} />
+                      <span className="chart-card-title">{title}</span>
+                      <span className="chart-card-sub">{sub}</span>
+                      {st && st.kind === 'song' && (
+                        <span className="chart-card-stats muted small">
+                          {matched} of {st.entries.length} on USDB{ownedN ? ` · ${ownedN} owned` : ''}
+                        </span>
+                      )}
+                      {st && st.kind === 'song' && missing > 0 && (
+                        <button type="button" className="btn small primary" disabled={chartDlBusy === type}
+                          onClick={e => { e.stopPropagation(); void downloadMissing(type, st.entries); }}>
+                          {chartDlBusy === type ? 'Queueing…' : `Download missing (${missing})`}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-              <div className="section-title" style={{ marginTop: 22 }}>Quick Global Top 25 Charts</div>
-              <div className="country-chips">
-                {countries.slice(0, 10).map(c => (
-                  <button
-                    key={c.code}
-                    type="button"
-                    className="chip country-chip"
-                    onClick={() => { setChartTab('global'); void loadGlobalChart(c.code); }}
-                  >
-                    <span className="country-flag">{c.flag}</span> {c.name} Top 25
-                  </button>
-                ))}
+              <div className="section-title" style={{ marginTop: 22, display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span>Global Top 25 Charts</span>
+                <button type="button" className="link-btn" style={{ marginLeft: 'auto' }} onClick={() => goStorePage('countries')}>Browse all 20 countries →</button>
               </div>
             </>
           )}
@@ -11031,6 +11136,23 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
                         Apple Music <i className="bi bi-box-arrow-up-right" />
                       </a>
                     </div>
+                    {(() => {
+                      const matched = cur.entries.filter(e => e.usdbId != null).length;
+                      const ownedN = cur.entries.filter(e => e.usdbId != null && owns(e.artist, e.title)).length;
+                      return (
+                        <div className="filter-row" style={{ marginBottom: 10 }}>
+                          <span className="count-label">
+                            {matched} of {cur.entries.length} on USDB{ownedN ? ` · ${ownedN} in your library` : ''}
+                          </span>
+                          {matched - ownedN > 0 && (
+                            <button type="button" className="btn small primary" disabled={chartDlBusy === `global-${globalChartCode}`}
+                              onClick={() => void downloadMissing(`global-${globalChartCode}`, cur.entries)}>
+                              {chartDlBusy === `global-${globalChartCode}` ? 'Queueing…' : `Download missing (${matched - ownedN})`}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div className="store-results chart-list">
                       {cur.entries.map(e => (
                         <ChartRow
@@ -11414,6 +11536,20 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
                     </div>
                   );
                 })()}
+                <div className="artist-actions">
+                  {(() => {
+                    const missing = searchGroups.map(g => g.versions[0]).filter(s => !owns(s.artist, s.title)).length;
+                    return missing > 0 && (
+                      <button type="button" className="btn small primary" disabled={chartDlBusy === 'artist'}
+                        onClick={() => void downloadArtistMissing()}>
+                        {chartDlBusy === 'artist' ? 'Queueing…' : `Download missing (${missing})`}
+                      </button>
+                    );
+                  })()}
+                  <button type="button" className="btn small" onClick={() => void openAddToCollection()}>
+                    <i className="bi bi-collection" /> Add to collection
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -11454,18 +11590,63 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
         </div>
       )}
 
-      <div className="import-card">
-        <div className="grow">
-          <div className="t"><i className="bi bi-youtube" /> Import from YouTube</div>
-          <div className="s muted small">
-            Turn a YouTube video into a karaoke song — metadata, cover art and a chart,
-            checked step by step. Needs yt-dlp on the server.
+      <input ref={packFileRef} type="file" accept=".upl,.txt" hidden
+        onChange={e => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (!f) return;
+          void f.text().then(text => {
+            const name = f.name.replace(/\.(upl|txt)$/i, '');
+            void importList(name, text);
+          });
+        }} />
+      {addList && (
+        <div className="modal-backdrop" onClick={() => setAddList(null)}>
+          <div className="modal" onClick={e => e.stopPropagation()}>
+            <h3>Paste a song list</h3>
+            <p className="muted small">
+              One <code>Artist : Title</code> per line — saved as a collection; songs you
+              don&apos;t own show up under Hit List gaps on the Featured page.
+            </p>
+            <input value={addList.name} onChange={e => setAddList(l => l && { ...l, name: e.target.value })}
+              placeholder="List name" aria-label="List name" />
+            <textarea rows={8} value={addList.text}
+              onChange={e => setAddList(l => l && { ...l, text: e.target.value })}
+              placeholder={'Artist : Title\nQueen : Bohemian Rhapsody'} aria-label="Song list" />
+            <div className="actions">
+              <button className="btn primary" disabled={addBusy || !addList.text.trim()}
+                onClick={() => void importList(addList.name.trim(), addList.text)}>
+                {addBusy ? 'Importing…' : 'Import as collection'}
+              </button>
+              <button className="btn" onClick={() => setAddList(null)}>Cancel</button>
+            </div>
           </div>
         </div>
-        <button className="btn primary" onClick={() => setImportOpen(true)}>
-          <i className="bi bi-magic" /> Import wizard
-        </button>
-      </div>
+      )}
+      {colPicker && (
+        <div className="modal-backdrop" onClick={() => setColPicker(null)}>
+          <div className="modal" onClick={e => e.stopPropagation()}>
+            <h3>Add {artistPage} to a collection</h3>
+            <p className="muted small">Every {artistPage} song in your library joins the chosen collection.</p>
+            {colPicker.length === 0 ? (
+              <div className="empty"><span className="spinner" /> Loading collections…</div>
+            ) : (
+              <div className="store-col-list">
+                {colPicker.map(c => (
+                  <button key={c.id} type="button" className="store-col-pick" onClick={() => void addArtistToCollection(c)}>
+                    <i className={`bi ${c.icon || 'bi-collection'}`} />
+                    <span className="grow">{c.name}</span>
+                    <span className="muted small">{c.songIds.length} songs</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="actions">
+              <button className="btn" onClick={() => setColPicker(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
       {importOpen && <ImportWizard onClose={() => setImportOpen(false)} onCreated={onLibraryChanged} />}
 
       </div>
