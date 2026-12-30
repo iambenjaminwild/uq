@@ -225,13 +225,16 @@ export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: 
       <button className="btn ghost" disabled={busy} onClick={() => open('')}><i className="bi bi-arrow-left" /> Collections</button>
       <div className="uq-collection-row uq-detail">
         <Artwork item={item} />
-        <div>
-          <h2>{item.name}</h2>
-          <p className="muted">{members.size} {members.size === 1 ? 'song' : 'songs'} / {
-            item.hidden ? 'Hidden' : item.onStage ? 'On Stage' : item.reason ?? 'Not on Stage'
-          }</p>
-          <div className="uq-collection-row">
-            <label className="uq-sort-choice">Song order
+        <div className="uq-detail-meta">
+          <div className="uq-detail-title-row">
+            <h2>{item.name}</h2>
+            <span className={`uq-status ${item.hidden ? 'hidden' : item.onStage ? 'on-stage' : ''}`}>
+              {item.hidden ? 'Hidden' : item.onStage ? 'On Stage' : item.reason ?? 'Not on Stage'}
+            </span>
+          </div>
+          <p className="muted uq-detail-sub">{members.size} {members.size === 1 ? 'song' : 'songs'}</p>
+          <div className="uq-detail-actions">
+            <label className="uq-sort-choice">Order
               <select aria-label="Song order" value={item.sort ?? ''} disabled={busy}
                 onChange={e => void patch({ sort: (e.target.value || null) as StageCollectionMeta['sort'] | null })}>
                 <option value="">Default</option>
@@ -245,7 +248,7 @@ export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: 
             </label>
             {onPlayAll && members.size > 0 && (
               <>
-                <button className="btn small" title="Play in order"
+                <button className="btn primary small" title="Play in order"
                   onClick={() => onPlayAll({ kind: 'collection', id: item.id, label: item.name }, songs.filter(s => members.has(s.id)), 'sequential')}>
                   <i className="bi bi-play-fill" /> Play
                 </button>
@@ -255,7 +258,15 @@ export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: 
                 </button>
               </>
             )}
-            <label className="btn small">Change image
+            <button className="btn small" disabled={busy} onClick={() => patch({ pinned: !item.pinned })}>
+              <i className={`bi bi-pin-angle${item.pinned ? '-fill' : ''}`} /> {item.pinned ? 'Unpin' : 'Pin'}
+            </button>
+            <button className="btn small" disabled={busy} onClick={() => patch({ hidden: !item.hidden })}>
+              <i className={`bi bi-eye${item.hidden ? '' : '-slash'}`} /> {item.hidden ? 'Show on Stage' : 'Hide from Stage'}
+            </button>
+          </div>
+          <div className="uq-detail-actions uq-detail-actions-secondary">
+            <label className="btn small"><i className="bi bi-image" /> Change image
               <input type="file" aria-label="Change image" accept="image/jpeg,image/png,image/webp" disabled={busy}
                 onChange={e => {
                   const file = e.target.files?.[0];
@@ -269,17 +280,15 @@ export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: 
               <i className="bi bi-stars" /> {item.coverVersion ? 'Replace with AI cover' : 'AI cover'}
             </button>}
             {item.coverVersion && <button className="btn small" disabled={busy} onClick={() => save(() => api.collectionCover(id, null))}>Reset image</button>}
-            <button className="btn small" disabled={busy} onClick={() => setName(item.name)}>Rename</button>
-            <button className="btn small" disabled={busy} onClick={() => patch({ pinned: !item.pinned })}>{item.pinned ? 'Unpin' : 'Pin'}</button>
-            <button className="btn small" disabled={busy} onClick={() => patch({ hidden: !item.hidden })}>{item.hidden ? 'Unhide' : 'Hide from Stage'}</button>
+            <button className="btn small" disabled={busy} onClick={() => setName(item.name)}><i className="bi bi-pencil" /> Rename</button>
             {item.custom && <button className="btn small" disabled={busy} onClick={() => {
               if (window.confirm(`Delete "${item.name}" and its artwork? Songs stay in your library.`))
                 void save(async () => { await api.collectionDelete(id); open(''); });
-            }}>Delete</button>}
+            }}><i className="bi bi-trash" /> Delete</button>}
           </div>
         </div>
       </div>
-      <div className="uq-collection-row">
+      <div className="uq-collection-row uq-member-toolbar">
         <input type="search" aria-label="Search songs" placeholder={adding ? 'Search the library' : 'Search this collection'}
           value={query} onChange={e => { setQuery(e.target.value); setLimit(60); }} />
         <button className="btn" onClick={() => open(id, !adding)}>{adding ? 'View collection' : 'Add songs'}</button>

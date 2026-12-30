@@ -29,8 +29,6 @@
 .bi-arrow-repeat::before { content: "\f130"; }
 .bi-arrow-right::before { content: "\f138"; }
 .bi-arrows-move::before { content: "\f14e"; }
-.bi-award::before { content: "\f154"; }
-.bi-bag::before { content: "\f179"; }
 .bi-book::before { content: "\f194"; }
 .bi-box-arrow-in-right::before { content: "\f1be"; }
 .bi-box-arrow-right::before { content: "\f1c3"; }
@@ -45,7 +43,6 @@
 .bi-chevron-down::before { content: "\f282"; }
 .bi-clipboard::before { content: "\f290"; }
 .bi-clock-history::before { content: "\f292"; }
-.bi-collection::before { content: "\f2cc"; }
 .bi-controller::before { content: "\f2d4"; }
 .bi-diagram-3::before { content: "\f2ee"; }
 .bi-display::before { content: "\f302"; }
@@ -76,20 +73,15 @@
 .bi-music-note-beamed::before { content: "\f49e"; }
 .bi-music-note-list::before { content: "\f49f"; }
 .bi-newspaper::before { content: "\f4a3"; }
-.bi-pause-fill::before { content: "\f4c3"; }
 .bi-pencil-square::before { content: "\f4ca"; }
 .bi-person-badge::before { content: "\f4d3"; }
-.bi-phone-fill::before { content: "\f4e2"; }
 .bi-phone::before { content: "\f4e7"; }
-.bi-play-circle::before { content: "\f4f3"; }
-.bi-play-fill::before { content: "\f4f4"; }
 .bi-scissors::before { content: "\f528"; }
 .bi-server::before { content: "\f52c"; }
 .bi-shield-check::before { content: "\f52f"; }
 .bi-shield-exclamation::before { content: "\f530"; }
 .bi-shop::before { content: "\f543"; }
 .bi-soundwave::before { content: "\f57c"; }
-.bi-star-fill::before { content: "\f586"; }
 .bi-stars::before { content: "\f589"; }
 .bi-sun-fill::before { content: "\f5a1"; }
 .bi-tag-fill::before { content: "\f5af"; }
@@ -103,9 +95,6 @@
 .bi-apple::before { content: "\f65b"; }
 .bi-windows::before { content: "\f65e"; }
 .bi-magic::before { content: "\f675"; }
-.bi-boombox::before { content: "\f684"; }
-.bi-qr-code-scan::before { content: "\f6ad"; }
-.bi-qr-code::before { content: "\f6ae"; }
 .bi-usb-plug::before { content: "\f6dc"; }
 .bi-router::before { content: "\f6ec"; }
 .bi-clipboard2-pulse::before { content: "\f730"; }
