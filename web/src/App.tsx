@@ -1379,7 +1379,7 @@ export default function App() {
         )}
         <InstallPrompt />
         {tab === 'songs' && (
-          <>
+          <div className="library-page-shell">
             <div className="controls">
               <div className="search-row">
                 <input
@@ -1546,18 +1546,24 @@ export default function App() {
               </div>
             )}
             {!scanning && filtered.length === 0 && <div className="empty"><i className="bi bi-search" />No songs match — try a different search or filter.</div>}
-          </>
+          </div>
         )}
 
-        {tab === 'artists' && <ArtistsView songs={songs} loading={scanning} onOpenArtist={setArtistView} />}
-        {tab === 'albums' && <AlbumsView songs={songs} loading={scanning} onOpen={setSelected} />}
+        {tab === 'artists' && <div className="library-page-shell"><ArtistsView songs={songs} loading={scanning} onOpenArtist={setArtistView} /></div>}
+        {tab === 'albums' && <div className="library-page-shell"><AlbumsView songs={songs} loading={scanning} onOpen={setSelected} /></div>}
         {tab === 'history' && (
-          <HistoryView entries={historyEntries} songs={songs}
-            onOpen={s => { ensureName(); setSelected(s); }} />
+          <div className="library-page-shell">
+            <HistoryView entries={historyEntries} songs={songs}
+              onOpen={s => { ensureName(); setSelected(s); }} />
+          </div>
         )}
         {tab === 'collections' && <CollectionsView songs={songs} aiCover={labs.enabled && labs.coverart} onPlayAll={startContext} />}
-        {tab === 'playlists' && <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected}
-          favorites={favorites} activePlayer={activePlayer} onToast={showToast} onPlayAll={startContext} />}
+        {tab === 'playlists' && (
+          <div className="library-page-shell">
+            <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected}
+              favorites={favorites} activePlayer={activePlayer} onToast={showToast} onPlayAll={startContext} />
+          </div>
+        )}
         {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} shareCard={labs.enabled && labs.sharecard} crown={party?.crown} />}
         {tab === 'store' && <StoreView songs={songs} onOpenSettings={() => { setSettingsFocus('usdb'); setShowSettings(true); }} onLibraryChanged={refreshLibrary} vocalRange={vocalRange} onOpenStudio={songId => setStudioView({ dash: false, songId, projectId: null })} />}
       </main>

@@ -52,6 +52,14 @@ body {
 .name-chip:hover, .player-chip:hover { color: var(--text); }
 
 .main { flex: 1; overflow-y: auto; padding: 16px 16px 150px; }
+.library-page-shell { width: 100%; }
+@media (min-width: 769px) {
+  .library-page-shell {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 12px 0 64px;
+  }
+}
 
 /* search & filters */
 .controls { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
