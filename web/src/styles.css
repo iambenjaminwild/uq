@@ -12241,3 +12241,24 @@ html.obs-mode, html.obs-mode body, html.obs-mode #root {
 .store-signin { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 .store-signin input { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg3); color: var(--text); }
 .store-signin input:focus { outline: none; border-color: var(--accent); }
+
+/* store row badges + job chips (PR4) */
+.store-row-badges { display: flex; gap: 5px; margin-top: 5px; flex-wrap: wrap; }
+.store-badge {
+  font-size: 0.6875rem; padding: 2px 8px; border-radius: 999px; font-weight: 600;
+  background: var(--bg3); border: 1px solid var(--border); color: var(--muted);
+  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+}
+.store-badge.star { color: #fbbf24; border-color: #fbbf2455; }
+.store-badge.golden { color: #f59e0b; border-color: #f59e0b55; }
+.store-badge.count { color: var(--text); }
+.badge.owned { color: var(--good); border-color: #22c55e55; display: inline-flex; align-items: center; gap: 4px; align-self: center; }
+.store-status-chip {
+  font-size: 0.6875rem; padding: 2px 8px; border-radius: 999px; font-weight: 700;
+  display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
+  text-transform: capitalize; background: var(--bg3); border: 1px solid var(--border); color: var(--muted);
+}
+.store-status-chip.done { color: var(--good); border-color: #22c55e55; }
+.store-status-chip.error { color: #ff8080; border-color: #80303055; }
+.store-status-chip.cancelled { color: var(--muted); }
+.store-job-actions { display: flex; gap: 2px; flex-shrink: 0; align-items: center; }
