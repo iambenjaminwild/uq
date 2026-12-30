@@ -4,7 +4,7 @@ import { autoFixPhrases, autoFixSummary, censorPhrases } from '../../web/src/cha
 import { normalizeBpmPlan, rescaleBeats } from '../../web/src/studioLogic.js';
 import { chartQuality } from '../chartQuality.js';
 import { fallbackSpec, renderCover, sanitizeSpec } from '../collectionArt.js';
-import { evalCollection, type Collection } from '../collections.js';
+import { evalCollection, isCollectionSort, type Collection } from '../collections.js';
 import { decodeUlt } from '../encoding.js';
 import * as importer from '../importer.js';
 import { cachedLoudness, measureLoudness, storeLoudness } from '../loudness.js';
@@ -1649,6 +1649,7 @@ app.post('/api/collections', requirePin, (req, res) => {
     ...(typeof b.icon === 'string' ? { icon: b.icon.slice(0, 40) } : {}),
     ...(b.match === 'any' ? { match: 'any' as const } : {}),
     ...(typeof b.minSongs === 'number' ? { minSongs: Math.max(0, Math.min(50, Math.round(b.minSongs))) } : {}),
+    ...(isCollectionSort(b.sort) ? { sort: b.sort } : {}),
   };
   if (kind === 'auto') {
     const rules = Array.isArray(b.rules) ? b.rules.filter((r: { field?: string; op?: string }) =>
@@ -1675,6 +1676,8 @@ app.patch('/api/collections/:id', requirePin, (req, res) => {
   const b = req.body ?? {};
   const custom = collectionsRepo.data.collections.find(c => c.id === req.params.id);
   const ov = collectionsRepo.data.overrides[req.params.id] ??= {};
+  if (b.sort === null) delete ov.sort;
+  else if (isCollectionSort(b.sort)) ov.sort = b.sort;
   if (typeof b.pinned === 'boolean') ov.pinned = b.pinned;
   if (typeof b.hidden === 'boolean') ov.hidden = b.hidden;
   if (typeof b.name === 'string' && b.name.trim()) ov.name = b.name.trim().slice(0, 60);
