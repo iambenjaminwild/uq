@@ -1305,8 +1305,14 @@ export const api = {
   },
   collectionCover: (id: string, image: string | null) =>
     req<{ ok: boolean }>('PUT', `/api/collections/${encodeURIComponent(id)}/cover`, { image }),
-  collectionCoverAi: (id: string) =>
-    req<{ ok: boolean; coverVersion: number; artist: string | null }>('POST', `/api/collections/${encodeURIComponent(id)}/cover/ai`),
+  collectionCoverAi: (id: string, template?: string) =>
+    req<{ ok: boolean; coverVersion: number; artist: string | null; quality?: { score: number; contrastRatio: number; warnings: string[] }; canRestore?: boolean }>(
+      'POST',
+      `/api/collections/${encodeURIComponent(id)}/cover/ai`,
+      template && template !== 'auto' ? { template } : undefined,
+    ),
+  collectionCoverRestore: (id: string) =>
+    req<{ ok: boolean; coverVersion: number }>('POST', `/api/collections/${encodeURIComponent(id)}/cover/restore`),
   collectionSongs: (id: string) =>
     req<{ collection: StageCollectionMeta; songs: Song[] }>('GET', `/api/collections/${encodeURIComponent(id)}/songs`),
   collectionCreate: (body: { name: string; kind?: 'auto' | 'pack' | 'manual'; rules?: unknown[]; entries?: string[]; songIds?: string[]; match?: 'all' | 'any'; minSongs?: number; icon?: string }) =>
