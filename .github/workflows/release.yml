@@ -66,6 +66,16 @@ jobs:
           gh workflow run android.yml -f tag="$TAG" || true
           gh workflow run usdx-patched.yml -f tag="$TAG" || true
 
+      - name: Verify and attach prebuilt WASM bundle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          test -f web/public/wasm/uq_core.js
+          test -f web/public/wasm/uq_core_bg.wasm
+          tar -czf uq-core-wasm.tar.gz -C web/public wasm
+          gh release upload "$TAG" uq-core-wasm.tar.gz --clobber
+
       # Instant nudge for uq-play's sync-uq.yml — needs a PAT secret
       # (UQ_PLAY_SYNC_TOKEN) with contents+PRs write on uq-play. Without it the
       # scheduled poll still picks the release up within ~6h.
