@@ -74,6 +74,13 @@ export const state = {
   autoUpdate: false,
   usdxAutoContinue: 30,
   usdxDeck: true,
+  // continue-playing bridge: seconds between a song ending in USDX and the
+  // autoplay play command (countdown is broadcast so the host can cancel)
+  usdxAutoplayDelay: 8,
+  usdxAutoplayNext: null as { songId: string; endsAt: number } | null,
+  usdxAutoplayNotice: null as string | null,
+  usdxAutoplayTimer: null as NodeJS.Timeout | null,
+  usdxAutoplayWatchdog: null as NodeJS.Timeout | null,
   joinCodeRequired: false,
   queueAutopilot: false,
   autopilotCooldownUntil: 0,

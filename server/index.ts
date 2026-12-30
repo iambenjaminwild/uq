@@ -244,6 +244,8 @@ try {
     const u = saved.usdx as Record<string, unknown>;
     if (typeof u.autoContinue === 'number')
       state.usdxAutoContinue = Math.max(0, Math.min(300, Math.round(u.autoContinue)));
+    if (typeof u.autoplayDelay === 'number')
+      state.usdxAutoplayDelay = Math.max(0, Math.min(60, Math.round(u.autoplayDelay)));
     if (typeof u.deck === 'boolean') state.usdxDeck = u.deck;
     if (typeof u.joinCode === 'boolean') state.joinCodeRequired = u.joinCode;
   }
@@ -437,6 +439,8 @@ function teamTotals() {
 function partyPayload() {
   return {
     ...party.snapshot(library),
+    autoplayNext: state.usdxAutoplayNext,
+    autoplayNotice: state.usdxAutoplayNotice,
     wants: wants.list(),
     pendingCount: players.list().filter(p => p.pending).length + party.state.pendingRequests.length +
       wants.list().filter(w => w.status === 'pending').length,
@@ -670,6 +674,7 @@ function readNowPlaying() {
     }
   }
   maybeAutoAdvance(prevState, npState);
+  maybeUsdxAutoplay(prevState, npState);
   if (prevState !== 'result' && npState === 'result' && result) {
     state.lastResult = { at: Date.now(), artist, title, songId, players: result.players };
     applyResultScores(result, songId, artist, title);
@@ -817,6 +822,91 @@ function maybeAutoAdvance(prevState: string | undefined, npState: string) {
     party.queueRemove(head.songId);
   }, AUTO_ADVANCE_DELAY_MS);
   state.autoAdvanceTimer.unref();
+}
+
+// ---------- USDX autoplay bridge ----------
+// When continue-playing is on (party.autoplay.enabled) and the singer queue
+// is empty, a finished USDX song arms a short countdown — broadcast in the
+// party payload so the host sees "next up" — then writes a play command for
+// the engine's pick. The queue always wins; intermission and the last-song
+// ritual pause it; a song that never starts stops autoplay with a notice.
+// ('continue' in the bridge = dismiss the score screen back to the browser —
+// it never starts a song itself, so a stuck result screen gets pressed past
+// first, then 'play' launches the pick.)
+
+function usdxAutoplayBlocked(): boolean {
+  const st = stageRoom.state;
+  return (!!st.intermission && st.intermission.endsAt > Date.now()) || !!st.lastSongTonight;
+}
+
+/** Host cancel/dismiss (or an internal abort): stops the countdown/watchdog,
+    clears the pending pick and acknowledges any stop notice. Autoplay stays
+    enabled — the next finished song arms a fresh countdown. */
+function cancelUsdxAutoplay() {
+  if (state.usdxAutoplayTimer) { clearTimeout(state.usdxAutoplayTimer); state.usdxAutoplayTimer = null; }
+  if (state.usdxAutoplayWatchdog) { clearTimeout(state.usdxAutoplayWatchdog); state.usdxAutoplayWatchdog = null; }
+  if (state.usdxAutoplayNext || state.usdxAutoplayNotice) {
+    state.usdxAutoplayNext = null;
+    state.usdxAutoplayNotice = null;
+    broadcastParty();
+  }
+}
+
+function failUsdxAutoplay(msg: string) {
+  cancelUsdxAutoplay();
+  state.usdxAutoplayNotice = msg;
+  party.autoplaySet({ enabled: false });
+  io.emit('toast', { text: msg });
+}
+
+function maybeUsdxAutoplay(prevState: string | undefined, npState: string) {
+  if (npState === 'playing') {
+    // a real start clears a pending countdown and the failed-start watchdog
+    if (state.usdxAutoplayWatchdog) { clearTimeout(state.usdxAutoplayWatchdog); state.usdxAutoplayWatchdog = null; }
+    if (state.usdxAutoplayNext) { state.usdxAutoplayNext = null; broadcastParty(); }
+    if (state.usdxAutoplayNotice) { state.usdxAutoplayNotice = null; broadcastParty(); }
+    return;
+  }
+  if (prevState !== 'playing' || (npState !== 'idle' && npState !== 'result')) return;
+  const ap = party.state.autoplay;
+  if (!ap.enabled || !ap.context || !ap.upNext.length) return;
+  if (party.snapshot(library).queue.length) return;   // singers always win
+  if (usdxAutoplayBlocked()) return;
+  cancelUsdxAutoplay();
+  const endsAt = Date.now() + state.usdxAutoplayDelay * 1000;
+  state.usdxAutoplayNext = { songId: ap.upNext[0], endsAt };
+  broadcastParty();
+  state.usdxAutoplayTimer = setTimeout(() => {
+    state.usdxAutoplayTimer = null;
+    void fireUsdxAutoplay();
+  }, Math.max(100, endsAt - Date.now()));
+  state.usdxAutoplayTimer.unref();
+}
+
+async function fireUsdxAutoplay() {
+  state.usdxAutoplayNext = null;
+  const np = state.lastNpPayload?.state;
+  if (np !== 'idle' && np !== 'result') return;
+  if (usdxAutoplayBlocked() || party.snapshot(library).queue.length) { broadcastParty(); return; }
+  // still parked on the score screen → press past it before the next pick
+  if (np === 'result') {
+    sendUsdxCommand('continue');
+    await new Promise(r => setTimeout(r, 1500));
+  }
+  const songId = party.autoplayNext();
+  const s = songId ? library.song(songId) : null;
+  if (!s) { failUsdxAutoplay('Autoplay stopped — no playable songs left in the source.'); return; }
+  state.usdxAutoplayNotice = null;
+  await sendUsdxSongCommand('play', s.artist, s.title, '', '', null, s.id);
+  broadcastParty();
+  // watch for the start — a song that never plays stops autoplay instead
+  // of silently marching on to the next pick
+  state.usdxAutoplayWatchdog = setTimeout(() => {
+    state.usdxAutoplayWatchdog = null;
+    if (state.lastNpPayload?.state !== 'playing')
+      failUsdxAutoplay(`Autoplay stopped — "${s.artist} – ${s.title}" didn't start in USDX.`);
+  }, 20_000);
+  state.usdxAutoplayWatchdog.unref();
 }
 
 // ---------- API ----------
@@ -3732,7 +3822,7 @@ async function warmNarratorCache(): Promise<void> {
 }
 
 // ---------- route modules ----------
-const routeDeps = { ACHIEVEMENTS, APP_VERSION, AUDIO_EXTS, AVATARS_DIR, AVATAR_MIME, BACKUP_PARTS, CLOSE_MISS_FILE, COLLECTION_FIELDS, COLLECTION_OPS, EDITABLE_TAGS, ELEVENLABS_VOICES, ENCORE_WINDOW_MS, FEAT_RE, LAN_JOIN_ENABLED, MB, MEMORIES_DIR, REACTION_EMOJIS, STUDIO_PROJECTS_DIR, TONY_VOICE_SETTINGS, TRASH_DIR, TRASH_KEEP_MS, TTS_BUNDLE_DIR, TTS_CACHE_DIR, UQ_DATA_DIR, USDX_AVATAR_EXTS, VIDEO_EXTS, albumFill, app, applyAudioTagAndRescan, artistImageCache, artistInfoCache, audioJobs, audioSeconds, bgJobs, broadcastParty, buildBackupBundle, buildTriviaQuestions, chartFp, cleanName, collectionCtx, collectionsRepo, combinedHistory, config, crowdRatings, diagLog, elevenLabsConfig, elevenLabsTTS, emitBadge, encorePings, ensureCloseMissClip, evalCollections, fetchableVideos, fileSafe, findPreview, getElevenLabsApiKey, handleImportMeta, host, integrations, io, isLoopback, joinThrottle, labOn, labs, library, linkStagePlayer, listStudioProjects, llmChat, llmConfig, llmJson, llmLabOn, loadSavedTournament, lyricsCache, matchPhrasesToSynced, mbFetch, mbNorm, mediaHandler, medianNum, micStreamClients, normLyricWords, ownsSong, party, partyPayload, pickStageRandomSongs, pickSummary, pinOk, playerStats, players, primaryArtist, probeDurationSec, pruneMemories, publicPlaylist, publicSong, publicUrl, pushCollections, pushSubs, queueJobs, readStudioProject, readTournamentHistory, rebuildBestBySong, recordReaction, recordSung, relayConfig, requirePin, resolveBattle, result, revealTrivia, roulettePick, runAlbumFill, runAudioWorker, runAutoBackup, runBgWorker, runVideoWorker, saveAutoQueue, savePushSubs, saveTrashMeta, saveUqSettings, saveUsdxBase, saveVideoSpecs, sendUsdxCommand, sendUsdxSongCommand, server, settingsPath, shareCardSvg, songFileKind, songHealth, songSpec, songUltPath, spotleClose, stageCareers, stageRoom, standingsCardSvg, store, storeConfig, storeSearchLoose, studioIdFor, studioProjectPath, studioSlug, syncUsdxPlayers, themeMatches, trashFolders, trashMove, triviaPoints, ttsInflight, uqlBumperPath, usdb, usdxScores, videoJobs, videoSpecs, wants, writeJoinFile, ytRef, ytSearch };
+const routeDeps = { ACHIEVEMENTS, APP_VERSION, AUDIO_EXTS, AVATARS_DIR, AVATAR_MIME, BACKUP_PARTS, CLOSE_MISS_FILE, COLLECTION_FIELDS, COLLECTION_OPS, EDITABLE_TAGS, ELEVENLABS_VOICES, ENCORE_WINDOW_MS, FEAT_RE, LAN_JOIN_ENABLED, MB, MEMORIES_DIR, REACTION_EMOJIS, STUDIO_PROJECTS_DIR, TONY_VOICE_SETTINGS, TRASH_DIR, TRASH_KEEP_MS, TTS_BUNDLE_DIR, TTS_CACHE_DIR, UQ_DATA_DIR, USDX_AVATAR_EXTS, VIDEO_EXTS, albumFill, app, applyAudioTagAndRescan, artistImageCache, artistInfoCache, audioJobs, audioSeconds, bgJobs, broadcastParty, buildBackupBundle, buildTriviaQuestions, chartFp, cleanName, collectionCtx, collectionsRepo, combinedHistory, config, cancelUsdxAutoplay, crowdRatings, diagLog, elevenLabsConfig, elevenLabsTTS, emitBadge, encorePings, ensureCloseMissClip, evalCollections, fetchableVideos, fileSafe, findPreview, getElevenLabsApiKey, handleImportMeta, host, integrations, io, isLoopback, joinThrottle, labOn, labs, library, linkStagePlayer, listStudioProjects, llmChat, llmConfig, llmJson, llmLabOn, loadSavedTournament, lyricsCache, matchPhrasesToSynced, mbFetch, mbNorm, mediaHandler, medianNum, micStreamClients, normLyricWords, ownsSong, party, partyPayload, pickStageRandomSongs, pickSummary, pinOk, playerStats, players, primaryArtist, probeDurationSec, pruneMemories, publicPlaylist, publicSong, publicUrl, pushCollections, pushSubs, queueJobs, readStudioProject, readTournamentHistory, rebuildBestBySong, recordReaction, recordSung, relayConfig, requirePin, resolveBattle, result, revealTrivia, roulettePick, runAlbumFill, runAudioWorker, runAutoBackup, runBgWorker, runVideoWorker, saveAutoQueue, savePushSubs, saveTrashMeta, saveUqSettings, saveUsdxBase, saveVideoSpecs, sendUsdxCommand, sendUsdxSongCommand, server, settingsPath, shareCardSvg, songFileKind, songHealth, songSpec, songUltPath, spotleClose, stageCareers, stageRoom, standingsCardSvg, store, storeConfig, storeSearchLoose, studioIdFor, studioProjectPath, studioSlug, syncUsdxPlayers, themeMatches, trashFolders, trashMove, triviaPoints, ttsInflight, uqlBumperPath, usdb, usdxScores, videoJobs, videoSpecs, wants, writeJoinFile, ytRef, ytSearch };
 export type RouteDeps = typeof routeDeps;
 
 registerSettingsRoutes(routeDeps);

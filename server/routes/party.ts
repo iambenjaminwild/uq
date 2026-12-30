@@ -11,7 +11,7 @@ import path from 'node:path';
 import type { RouteDeps } from '../index.js';
 
 export function registerPartyRoutes(d: RouteDeps): void {
-const { ACHIEVEMENTS, AVATAR_MIME, ENCORE_WINDOW_MS, REACTION_EMOJIS, USDX_AVATAR_EXTS, app, broadcastParty, combinedHistory, config, crowdRatings, emitBadge, encorePings, host, io, joinThrottle, labOn, library, llmChat, llmConfig, llmJson, party, partyPayload, pinOk, playerStats, players, rebuildBestBySong, recordReaction, recordSung, requirePin, resolveBattle, result, revealTrivia, saveAutoQueue, saveUsdxBase, sendUsdxCommand, sendUsdxSongCommand, shareCardSvg, songHealth, songUltPath, standingsCardSvg, syncUsdxPlayers, themeMatches, triviaPoints, usdxScores } = d;
+const { ACHIEVEMENTS, AVATAR_MIME, ENCORE_WINDOW_MS, REACTION_EMOJIS, USDX_AVATAR_EXTS, app, broadcastParty, cancelUsdxAutoplay, combinedHistory, config, crowdRatings, emitBadge, encorePings, host, io, joinThrottle, labOn, library, llmChat, llmConfig, llmJson, party, partyPayload, pinOk, playerStats, players, rebuildBestBySong, recordReaction, recordSung, requirePin, resolveBattle, result, revealTrivia, saveAutoQueue, saveUsdxBase, sendUsdxCommand, sendUsdxSongCommand, shareCardSvg, songHealth, songUltPath, standingsCardSvg, syncUsdxPlayers, themeMatches, triviaPoints, usdxScores } = d;
 
 app.get('/api/party', (_req, res) => res.json(partyPayload()));
 
@@ -466,6 +466,11 @@ app.post('/api/party/autoplay/previous', requirePin, (_req, res) => {
 
 app.post('/api/party/autoplay/reshuffle', requirePin, (_req, res) => {
   if (!party.autoplayReshuffle()) return res.status(409).json({ error: 'no autoplay context' });
+  res.json({ ok: true });
+});
+
+app.post('/api/party/autoplay/cancel', requirePin, (_req, res) => {
+  cancelUsdxAutoplay();
   res.json({ ok: true });
 });
 

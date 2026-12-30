@@ -12333,3 +12333,6 @@ html.obs-mode, html.obs-mode body, html.obs-mode #root {
   background: var(--bg2); color: var(--text); font-size: 0.875rem; text-align: left; cursor: pointer;
 }
 .store-col-pick:hover { border-color: var(--accent); }
+
+.autoplay-pill { display: inline-flex; align-items: center; gap: 10px; }
+.autoplay-pill .icon-btn { flex-shrink: 0; }

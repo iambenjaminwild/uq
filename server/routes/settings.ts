@@ -132,7 +132,7 @@ app.get('/api/settings', (_req, res) => {
     queue: { fairness: party.fairness, maxPerSinger: state.queueMaxPerSinger, autopilot: state.queueAutopilot },
     backup: { auto: state.autoBackup },
     updates: { auto: state.autoUpdate },
-    usdx: { autoContinue: state.usdxAutoContinue, deck: state.usdxDeck, joinCode: state.joinCodeRequired },
+    usdx: { autoContinue: state.usdxAutoContinue, autoplayDelay: state.usdxAutoplayDelay, deck: state.usdxDeck, joinCode: state.joinCodeRequired },
     host: { approval: host.approval, songApproval: host.songApproval, pinSet: !!host.pin },
     relay: state.relayHost?.status() ?? { ...relayConfig, status: 'idle', code: null, joinUrl: null, expiresAt: null, players: 0 },
     settingsPath,
@@ -150,7 +150,7 @@ app.put('/api/settings', requirePin, async (req, res) => {
     host?: { approval?: boolean; songApproval?: boolean; pin?: string };
     backup?: { auto?: boolean };
     updates?: { auto?: boolean };
-    usdx?: { autoContinue?: number; deck?: boolean; joinCode?: boolean };
+    usdx?: { autoContinue?: number; autoplayDelay?: number; deck?: boolean; joinCode?: boolean };
     relay?: { enabled?: boolean; url?: string; hostName?: string };
   };
   let saved: Record<string, unknown> = {};
@@ -228,9 +228,11 @@ app.put('/api/settings', requirePin, async (req, res) => {
   if (usdxCfg && typeof usdxCfg === 'object') {
     if (usdxCfg.autoContinue !== undefined)
       state.usdxAutoContinue = Math.max(0, Math.min(300, Math.round(Number(usdxCfg.autoContinue) || 0)));
+    if (usdxCfg.autoplayDelay !== undefined)
+      state.usdxAutoplayDelay = Math.max(0, Math.min(60, Math.round(Number(usdxCfg.autoplayDelay) || 0)));
     if (usdxCfg.deck !== undefined) state.usdxDeck = !!usdxCfg.deck;
     if (usdxCfg.joinCode !== undefined) { state.joinCodeRequired = !!usdxCfg.joinCode; writeJoinFile(); broadcastParty(); }
-    saved.usdx = { autoContinue: state.usdxAutoContinue, deck: state.usdxDeck, joinCode: state.joinCodeRequired };
+    saved.usdx = { autoContinue: state.usdxAutoContinue, autoplayDelay: state.usdxAutoplayDelay, deck: state.usdxDeck, joinCode: state.joinCodeRequired };
   }
   if (hostCfg && typeof hostCfg === 'object') {
     if (hostCfg.approval !== undefined) host.approval = !!hostCfg.approval;
