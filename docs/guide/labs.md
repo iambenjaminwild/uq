@@ -23,8 +23,16 @@ connection settings can be configured anytime).
 | **AI & Tools** | AI assistant | Connects Ollama, LM Studio, OpenAI or any OpenAI-compatible endpoint | Endpoint URL + model |
 | **AI & Tools** | Song suggester | Describe a mood or theme — AI picks playable songs from your library | AI assistant |
 | **AI & Tools** | Cleanup tool | AI metadata & featuring-artist scan with reviewable fixes | AI assistant |
+| **AI & Tools** | AI cover art | Generates crisp 640×640 collection covers with themed artwork (Britpop flag, Soundtracks film-strip, Rock bolt, Dance disco ball, Duets dual mics, retro decade grids) or artist photos, contrast-guarded accents, and animated loading shimmer | AI assistant |
 
 !!! note
     Phone sing-along graduated out of Labs — timed word-by-word lyrics are
     built into both the Song Info sheet (with audio previews) and the Now
     Playing stage (synced to either live USDX `pos=` or inline preview audio).
+
+!!! tip "Docker & AI cover fonts"
+    If AI collection covers show blank rectangles (`▯`) instead of text, rebuild
+    or recreate your Docker container (`docker compose pull && docker compose up -d`
+    or `docker compose up -d --build`) so the Alpine `fontconfig`, `font-dejavu`,
+    and `font-noto` packages from the `v0.21.1+` `Dockerfile` are installed. On
+    bare metal, install DejaVu/Noto fonts and run `fc-cache -f`.
