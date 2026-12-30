@@ -20,9 +20,16 @@ The Store tab browses and downloads songs without leaving the app.
 - Every result gets a **10-second preview** (one shared player — tap play,
   tap again to stop) plus ratings and your library status: songs you
   already have are marked *In library* and can't be downloaded twice.
-- Downloads run through an animated job queue — separate active downloads vs
-  session history, auto-hiding mobile drawer, red cancel button, and progress
-  per file. Audio pulls use `yt-dlp` + `ffmpeg` (bundled in the Docker image).
+- Downloads run through a grouped status panel (**Downloading**, **Waiting**,
+  **Needs attention**, **Done**) with live `Step N/4` chips, progress per
+  file, auto-hiding mobile drawer, and red cancel button.
+  - Completed jobs include structured **audio check confidence chips** (`Timing OK`,
+    `Check timing`, `Audio mismatch`) with drift/tempo/duration tooltips.
+  - Failed or low-confidence jobs expose one-tap **Retry**, **Fix timing**
+    (Open in Studio), **Re-download**, and **Retry with YouTube search**.
+  - **Select mode** supports **All shown**, **Unowned**, **Clear**,
+    **Download N**, and **Queue N owned** to batch-queue already-owned tracks.
+  Audio pulls use `yt-dlp` + `ffmpeg` (bundled in the Docker image).
 
 ## Resilient downloads
 
