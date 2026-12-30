@@ -756,6 +756,34 @@ audio { width: 100%; margin: 10px 0; }
 }
 .shelf-card-meta { font-size: 0.6875rem; }
 
+/* shelf card cover — hover/focus action overlay + owned badge */
+.shelf-cover { position: relative; }
+.shelf-cover-open {
+  display: block; width: 100%; padding: 0; border: 0; background: none;
+  cursor: pointer; border-radius: 8px;
+}
+.shelf-cover-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shelf-actions {
+  position: absolute; left: 6px; right: 6px; bottom: 6px; z-index: 1;
+  display: flex; gap: 6px; justify-content: flex-end;
+  opacity: 0; transition: opacity .15s;
+}
+.store-shelf-card:hover .shelf-actions,
+.store-shelf-card:focus-within .shelf-actions { opacity: 1; }
+.shelf-act {
+  width: 30px; height: 30px; border-radius: 8px; border: 1px solid rgba(255,255,255,.25);
+  background: rgba(0,0,0,.62); color: #fff; cursor: pointer; font-size: .8125rem;
+  display: flex; align-items: center; justify-content: center;
+  backdrop-filter: blur(4px);
+}
+.shelf-act:hover { border-color: var(--accent); }
+.shelf-owned {
+  position: absolute; top: 6px; left: 6px; z-index: 1;
+  background: rgba(0,0,0,.62); backdrop-filter: blur(4px);
+}
+.shelf-badges { display: flex; gap: 4px; flex-wrap: wrap; min-height: 4px; }
+.shelf-badges .store-badge { font-size: 0.625rem; padding: 1px 6px; }
+
 .chart-link {
   margin-left: auto; font-size: 0.75rem; color: var(--accent); font-weight: 600;
   text-decoration: none; display: inline-flex; align-items: center; gap: 4px;
