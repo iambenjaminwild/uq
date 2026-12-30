@@ -434,6 +434,41 @@ app.post('/api/party/queue/mystery-duet', (req, res) => {
   res.json({ ok: true, offTheme: !themeMatches(song) ? (item.offTheme = true, true) : false });
 });
 
+// ---------- continue playing (autoplay) ----------
+// Host-controlled: the plan fills in only when the singer queue runs dry.
+
+app.post('/api/party/autoplay', requirePin, (req, res) => {
+  const { enabled, source, order, repeat } = req.body ?? {};
+  if (order !== undefined && !['sequential', 'shuffle'].includes(order))
+    return res.status(400).json({ error: 'order must be sequential|shuffle' });
+  if (repeat !== undefined && !['off', 'all', 'one'].includes(repeat))
+    return res.status(400).json({ error: 'repeat must be off|all|one' });
+  if (source !== undefined && source !== null) {
+    const kinds = ['library-filter', 'playlist', 'collection', 'artist'];
+    if (typeof source !== 'object' || !kinds.includes(source.kind) || typeof source.id !== 'string')
+      return res.status(400).json({ error: 'source must be {kind, id, label}' });
+  }
+  const r = party.autoplaySet({ enabled, source, order, repeat });
+  if (typeof r === 'string') return res.status(400).json({ error: r });
+  res.json({ ok: true, autoplay: r });
+});
+
+app.post('/api/party/autoplay/skip', requirePin, (_req, res) => {
+  const id = party.autoplayNext();
+  res.json({ ok: true, songId: id });
+});
+
+app.post('/api/party/autoplay/previous', requirePin, (_req, res) => {
+  const id = party.autoplayPrevious();
+  if (!id) return res.status(409).json({ error: 'no previous track' });
+  res.json({ ok: true, songId: id });
+});
+
+app.post('/api/party/autoplay/reshuffle', requirePin, (_req, res) => {
+  if (!party.autoplayReshuffle()) return res.status(409).json({ error: 'no autoplay context' });
+  res.json({ ok: true });
+});
+
 app.post('/api/party/requests/:id/approve', requirePin, (req, res) => {
   const r = party.takeRequest(req.params.id);
   if (!r) return res.status(404).json({ error: 'request gone' });

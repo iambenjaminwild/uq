@@ -272,6 +272,20 @@ export interface Want {
   error?: string;
   at: number;
 }
+export interface AutoplaySource {
+  kind: 'library-filter' | 'playlist' | 'collection' | 'artist';
+  id: string;
+  label: string;
+}
+
+export interface AutoplayInfo {
+  enabled: boolean;
+  source: AutoplaySource | null;
+  order: 'sequential' | 'shuffle' | null;
+  repeat: 'off' | 'all' | 'one' | null;
+  upNext: { songId: string; song: Song | null }[];
+}
+
 export interface PartyState {
   queue: QueueItem[];
   votes: Record<string, VoteInfo>;
@@ -279,6 +293,7 @@ export interface PartyState {
   nowPlayingAt?: number | null;
   voters: Record<string, string>;
   pendingCount?: number;
+  autoplay?: AutoplayInfo;
   pendingRequests?: SongRequest[];
   wants?: Want[];
   swapRequests?: SwapRequest[];
@@ -1022,6 +1037,11 @@ export const api = {
     req('POST', `/api/party/queue/${encodeURIComponent(songId)}/move`, { index }),
   queueClear: () => req('POST', '/api/party/queue/clear'),
   nowPlaying: (songId: string | null) => req('POST', '/api/party/nowplaying', { songId, playerId: playerId() }),
+  autoplaySet: (cfg: { enabled?: boolean; source?: AutoplaySource | null; order?: 'sequential' | 'shuffle'; repeat?: 'off' | 'all' | 'one' }) =>
+    req<{ ok: boolean; autoplay: unknown }>('POST', '/api/party/autoplay', cfg),
+  autoplaySkip: () => req<{ ok: boolean; songId: string | null }>('POST', '/api/party/autoplay/skip'),
+  autoplayPrevious: () => req<{ ok: boolean; songId: string | null }>('POST', '/api/party/autoplay/previous'),
+  autoplayReshuffle: () => req<{ ok: boolean }>('POST', '/api/party/autoplay/reshuffle'),
   usdxCommand: (action: 'play' | 'stop' | 'pause' | 'skip' | 'continue' | 'restart' | 'deck' | 'start' | 'medley' | 'duetshuffle' | 'party' | 'tournament', songId?: string) =>
     req<{ ok: boolean }>('POST', '/api/usdx/command', { action, songId, playerId: playerId() }),
   lyrics: (songId: string) => req<{
