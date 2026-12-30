@@ -652,6 +652,7 @@ export interface LeaderboardData {
 export interface Settings {
   usdbUser: string | null;
   usdbPassSet: boolean;
+  usdbKeychain?: boolean;
   llm: { enabled: boolean; baseUrl: string; model: string; keySet: boolean };
   elevenLabs?: { keySet: boolean; voiceId: string; voices: { id: string; name: string }[] };
   integrations: { musicbrainz: boolean; autoCover: boolean; autoAudio?: boolean; autoVideo?: boolean; autoBackground?: boolean };
