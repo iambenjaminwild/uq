@@ -23,6 +23,18 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || '' }}
           fetch-depth: 0
+      - name: Verify tag matches package.json
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          PKG=$(node -p "require('./package.json').version")
+          TAGVER="${TAG#v}"
+          if [ "$PKG" != "$TAGVER" ]; then
+            echo "::error::package.json is $PKG but tag is $TAG — run 'node scripts/bump-version.mjs $TAGVER' and commit before tagging"
+            exit 1
+          fi
+          echo "version check ok: $PKG"
+
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
