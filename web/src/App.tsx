@@ -12137,7 +12137,17 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
           {result.stale && <p role="status">USDB is unavailable. Showing cached results from the last hour.</p>}
           {artistPage && (
             <div className="store-artist-page-head">
-              <i className="bi bi-person-badge" />
+              <div className="store-artist-avatar" aria-hidden="true">
+                <i className="bi bi-person-badge" />
+                <img
+                  key={artistPage}
+                  src={`/api/artist-image?name=${encodeURIComponent(artistPage)}`}
+                  alt=""
+                  loading="eager"
+                  onLoad={e => e.currentTarget.classList.add('loaded')}
+                  onError={e => { e.currentTarget.style.display = 'none'; }}
+                />
+              </div>
               <div className="grow">
                 <h2 className="store-artist-page-title">{artistPage}</h2>
                 <span className="muted small">on USDB</span>
