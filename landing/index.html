@@ -448,95 +448,98 @@
     .foot-cols { grid-template-columns: repeat(2, minmax(0,1fr)); }
   }
 
-  /* screenshots marquee — full-bleed, auto-scrolling */
-  .shot-strip { padding-top: 10px; }
-  .shot-marquee {
-    position: relative; overflow: hidden;
-    -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
-    mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+  /* PR1–PR4: Single spacing scale (96px desktop / 64px mobile) */
+  section { padding: 96px 0; }
+  .hero { padding: 84px 0 64px; text-align: center; position: relative; overflow: hidden; }
+  .hero-hint { margin: 16px 0 0; font-size: 14.5px; color: var(--muted); }
+  .hero-dl-hint { margin: 8px 0 0; font-size: 13px; color: var(--muted); min-height: 1.2em; }
+
+  /* accessible Stage screenshot showcase tabs */
+  .shot-strip { padding-top: 8px; }
+  .stage-tabs {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+    margin: 0 auto 22px; max-width: 720px;
   }
-  .shot-track { display: flex; gap: 16px; width: max-content; animation: shot-scroll 60s linear infinite; }
-  .shot-marquee:hover .shot-track,
-  .shot-marquee.paused .shot-track { animation-play-state: paused; }
-  .shot-marquee.paused { overflow-x: auto; -webkit-mask-image: none; mask-image: none; }
-  .shot-strip { position: relative; }
-  .marquee-pause {
-    position: absolute; top: 4px; right: 14px; z-index: 5;
-    display: inline-flex; align-items: center; gap: 6px;
+  .stage-tab {
+    appearance: none; font: inherit; font-size: 13.5px; font-weight: 600;
+    padding: 8px 16px; border-radius: 999px; cursor: pointer;
     background: var(--card); color: var(--muted); border: 1px solid var(--line);
-    border-radius: 999px; padding: 6px 13px; font-size: 12px; font-weight: 700;
-    cursor: pointer; transition: color .2s, border-color .2s;
+    transition: background .18s ease, color .18s ease, border-color .18s ease;
   }
-  .marquee-pause:hover { color: var(--text); border-color: var(--accent); }
-  .marquee-pause[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
-  .shot-track figure { margin: 0; flex: none; }
-  .shot-track img { display: block; height: 210px; border-radius: 12px; border: 1px solid var(--line); box-shadow: var(--shadow); }
-  .shot-track figcaption { text-align: center; font-size: 12px; color: var(--muted); margin-top: 8px; }
-  @keyframes shot-scroll { to { transform: translateX(-50%); } }
-  @media (prefers-reduced-motion: reduce) {
-    .shot-track { animation: none; }
-    .shot-marquee { overflow-x: auto; -webkit-mask-image: none; mask-image: none; }
+  .stage-tab:hover { color: var(--text); border-color: var(--accent); }
+  .stage-tab[aria-selected="true"] {
+    background: linear-gradient(110deg, var(--accent) 0%, #a900e8 55%, var(--accent-2) 100%);
+    color: #fff; border-color: transparent;
+  }
+  .stage-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .stage-panel {
+    max-width: 980px; margin: 0 auto;
+    border-radius: 18px; overflow: hidden;
+    border: 1px solid var(--line); background: var(--card);
+    box-shadow: var(--shadow);
+  }
+  .stage-panel img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
+  .stage-panel figcaption {
+    text-align: center; font-size: 13px; color: var(--muted);
+    padding: 11px 16px; border-top: 1px solid var(--line);
   }
 
-  /* about — basic row, the USDX logo sits loose */
-  .about-row { display: flex; align-items: center; gap: 48px; }
-  .about-row > a { flex: none; } .about-row img { width: 200px; height: auto; display: block; filter: drop-shadow(0 10px 26px rgba(20,30,80,.32)); }
-  .about-row h2 { font-size: clamp(24px, 3vw, 32px); font-weight: 800; letter-spacing: -0.015em; margin: 0 0 14px; }
-  .about-row p { color: var(--muted); margin: 0 0 14px; }
-  .about-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-  .about-chips span {
-    font-size: 12.5px; font-weight: 600; color: var(--text);
-    border: 1px solid var(--line); border-radius: 999px; padding: 6px 13px;
-    background: var(--card-2); display: inline-flex; align-items: center; gap: 7px;
+  /* 3-step How it works */
+  .how-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  @media (max-width: 820px) { .how-grid { grid-template-columns: 1fr; } }
+  .how-card {
+    border: 1px solid var(--line); border-radius: 16px; padding: 24px;
+    background: var(--card); display: flex; flex-direction: column; gap: 10px;
   }
-  .about-chips span i { color: var(--accent); }
-  @media (max-width: 760px) {
-    .about-row { flex-direction: column; text-align: center; gap: 24px; }
-    .about-row img { width: 170px; }
-    .about-chips { justify-content: center; }
+  .how-card .how-num {
+    display: inline-grid; place-items: center; width: 36px; height: 36px;
+    border-radius: 10px; font-weight: 800; font-size: 15px; color: #fff;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
   }
+  .how-card h3 { font-size: 18px; margin: 2px 0 0; }
+  .how-card p { font-size: 14px; color: var(--muted); margin: 0; line-height: 1.55; }
+
+  /* 3 alternating feature rows */
+  .feat-rows { display: flex; flex-direction: column; gap: 64px; }
+  .feat-row {
+    display: grid; grid-template-columns: 1.05fr .95fr; gap: 40px; align-items: center;
+  }
+  .feat-row.flip > :first-child { order: 2; }
+  .feat-row.flip > :last-child { order: 1; }
+  .feat-row h3 { font-size: clamp(22px, 2.8vw, 28px); margin: 8px 0 12px; letter-spacing: -0.015em; }
+  .feat-row p { font-size: 15.5px; color: var(--muted); margin: 0 0 16px; line-height: 1.6; }
+  .feat-row figure { margin: 0; }
+  .feat-row img {
+    display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover;
+    border-radius: 16px; border: 1px solid var(--line); box-shadow: var(--shadow);
+    background: var(--card);
+  }
+  .feat-more { text-align: center; margin-top: 40px; font-size: 15px; }
+  .feat-more a { font-weight: 700; }
+  @media (max-width: 820px) {
+    .feat-row { grid-template-columns: 1fr; gap: 22px; }
+    .feat-row.flip > :first-child, .feat-row.flip > :last-child { order: unset; }
+  }
+
+  /* compact USDX strip */
+  .usdx-strip {
+    margin-top: 48px; padding: 18px 22px;
+    border: 1px solid var(--line); border-radius: 16px; background: var(--card);
+    display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap;
+  }
+  .usdx-strip-brand { display: flex; align-items: center; gap: 16px; flex: 1 1 320px; min-width: 0; }
+  .usdx-logo-wrap {
+    flex: none; padding: 8px 12px; border-radius: 10px;
+    background: #141022; border: 1px solid rgba(255,255,255,.12);
+    display: inline-flex; align-items: center;
+  }
+  .usdx-logo-wrap img { width: 112px; height: auto; display: block; }
+  .usdx-strip p { margin: 2px 0 0; font-size: 13.5px; color: var(--muted); }
 
   /* alternating background strip (FAQ) */
   section.alt { background: var(--bg-2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
   .faq-more { text-align: center; margin-top: 24px; font-size: 14px; color: var(--muted); }
   .faq-more a { font-weight: 700; }
-
-  /* github star pill — gentle nudge, not a billboard */
-  .gh-star {
-    display: inline-flex; align-items: center; gap: 9px;
-    font-size: 13px; font-weight: 600; color: var(--text); text-decoration: none;
-    border: 1px solid var(--line); border-radius: 999px; padding: 7px 15px;
-    background: var(--card); margin-top: 22px;
-    transition: border-color .2s, transform .15s, box-shadow .2s;
-  }
-  .gh-star:hover { border-color: var(--accent); box-shadow: 0 4px 16px rgba(80,100,220,.14); }
-  .gh-star:active { transform: scale(.97); }
-  .gh-star .gh-mark { font-size: 15px; }
-  .gh-star .gh-ic {
-    color: #e8b32e; font-size: 13px; display: inline-block;
-    transition: transform .25s;
-  }
-  .gh-star:hover .gh-ic { transform: rotate(72deg) scale(1.15); }
-  .gh-star .gh-count {
-    font-variant-numeric: tabular-nums; color: var(--muted);
-    border-left: 1px solid var(--line); padding-left: 9px; min-width: 1.6em;
-    transition: opacity .3s;
-  }
-  .gh-star .gh-count.loading { opacity: 0; }
-  .gh-star .gh-burst { position: relative; display: inline-flex; }
-  .gh-star .gh-burst i.pi {
-    position: absolute; left: 50%; top: 50%; color: #e8b32e; font-size: 9px;
-    pointer-events: none; opacity: 0;
-  }
-  .gh-star .gh-burst i.pi.fly { animation: gh-pi .6s ease-out forwards; }
-  @keyframes gh-pi {
-    0% { opacity: 1; transform: translate(-50%,-50%) rotate(var(--r)) translateY(0) scale(.6); }
-    100% { opacity: 0; transform: translate(-50%,-50%) rotate(var(--r)) translateY(-22px) scale(1.1); }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .gh-star:hover .gh-ic { transform: none; }
-    .gh-star .gh-burst i.pi.fly { animation: none; }
-  }
 
   /* faq accordion */
   .faq { max-width: 780px; margin: 0 auto; }
@@ -560,12 +563,12 @@
   .faq-a > div { overflow: hidden; }
   .faq-a p {
     margin: 0; padding: 0 22px 18px; font-size: 14.5px; line-height: 1.65; color: var(--muted);
-    opacity: 0; filter: blur(2px); transition: opacity .3s .05s, filter .3s .05s;
+    opacity: 0; transition: opacity .25s ease;
   }
-  .faq-item.open .faq-a p { opacity: 1; filter: none; }
+  .faq-item.open .faq-a p { opacity: 1; }
   .faq-a a { color: var(--accent); }
   @media (prefers-reduced-motion: reduce) {
-    .faq-a { transition: none; }
+    .faq-a, .stage-tab { transition: none; }
     .faq-q .chev { transition: color .2s; }
   }
 
@@ -590,38 +593,15 @@
     border: 1px solid var(--line); border-radius: 14px;
     padding: 20px; box-shadow: var(--shadow), 0 18px 60px var(--glow-2);
   }
-  
   .cookie-row {
     display: flex; align-items: center; justify-content: space-between;
     gap: 14px; padding: 10px 0; border-top: 1px solid var(--line);
   }
-  
   .cookie-state {
     font-size: 11.5px; font-weight: 700; text-transform: uppercase;
     letter-spacing: 0.05em; padding: 4px 10px; border-radius: 20px;
     background: var(--card-2); color: var(--muted); white-space: nowrap;
   }
-  
-  
-  
-
-  /* UQ Stage highlight */
-  .stage-callout {
-    border: 1px solid rgba(168,85,247,.42); border-radius: 20px; padding: 30px;
-    background: linear-gradient(135deg, rgba(168,85,247,.14), rgba(236,72,153,.10) 55%, var(--card));
-    display: grid; grid-template-columns: 1.2fr .8fr; gap: 24px; align-items: center;
-    margin-bottom: 24px;
-  }
-  @media (max-width: 760px) { .stage-callout { grid-template-columns: 1fr; padding: 22px; } }
-  .stage-callout h3 { font-size: 22px; margin: 6px 0 10px; }
-  .stage-callout p { font-size: 14.5px; color: var(--muted); margin-bottom: 14px; }
-  .stage-pills { display: flex; flex-wrap: wrap; gap: 8px; }
-  .stage-pill {
-    display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
-    border-radius: 999px; font-size: 12.5px; font-weight: 600;
-    background: var(--card); border: 1px solid var(--line); color: var(--text);
-  }
-  .stage-pill i { color: var(--accent-2); }
 
   .dl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
   @media (max-width: 820px) { .dl-grid { grid-template-columns: 1fr; } }
@@ -631,37 +611,22 @@
   }
   .dl-card h3 { font-size: 18px; display: flex; align-items: center; gap: 10px; margin: 0; }
   .dl-card h3 i { color: var(--accent-2); font-size: 20px; }
-  .dl-card p { font-size: 13.5px; color: var(--muted); margin: 0; }
+  .dl-card p { font-size: 14px; color: var(--muted); margin: 0; line-height: 1.55; }
   .dl-btns { display: flex; flex-direction: column; gap: 8px; margin-top: auto; padding-top: 8px; }
   .dl-btns .btn { width: 100%; justify-content: center; font-size: 13.5px; padding: 10px 14px; }
   .dl-note {
     margin-top: 14px; font-size: 13px; color: var(--muted);
     padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--card);
   }
-  .dl-note a { color: var(--accent-2); text-decoration: none; font-weight: 600; }
+  .dl-note a { color: var(--accent); text-decoration: none; font-weight: 600; }
   .dl-note a:hover { text-decoration: underline; }
-  .dl-hint {
-    margin-top: 12px; font-size: 12px; line-height: 1.5; color: var(--muted);
-    padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
-    background: var(--card-2);
-  }
-  .dl-hint code {
-    font-family: ui-monospace, Menlo, monospace; font-size: 11px;
-    background: var(--line); padding: 1px 5px; border-radius: 5px;
-    word-break: break-all;
-  }
 
   @media (max-width: 640px) {
     .nav-links a:not(.btn) { display: none; }
     .nav-links .theme-btn { display: none; }
     .burger { display: grid; }
     .hero { padding: 56px 0 44px; }
-    .wordmark { margin-bottom: 26px; }
-    section { padding: 56px 0; }
-    .shots img { height: 320px; }
-    .step { grid-template-columns: 38px minmax(0, 1fr); padding: 18px; }
-    .step .num { width: 38px; height: 38px; }
-    .step .sh { font-size: 12px; padding: 9px 12px; }
+    section { padding: 64px 0; }
     footer .wrap { flex-direction: column; align-items: flex-start; }
     footer a { margin-left: 0; margin-right: 14px; }
   }
@@ -715,95 +680,65 @@
 
 <header class="hero">
   <div class="wrap">
-    <div class="wordmark" aria-label="UltraQueue"><span class="wm-uq">UQ</span><span class="wm-full">UltraQueue</span></div>
-    <h1 aria-label="Your karaoke party, for every phone.">Your karaoke party,<br><span class="grad">for <span class="h1-typer" id="heroTyper" aria-hidden="true">every phone</span></span>.</h1>
+    <h1>Your karaoke party,<br><span class="grad">for every phone.</span></h1>
     <p class="sub">
-      UltraQueue is a self-hosted karaoke party system — open it on the TV and every
-      phone in the room becomes a mic, song browser and queue remote. Sing
-      standalone with UQ Stage, or plug it into UltraStar Deluxe you already have.
+      Open UltraQueue on your TV and every phone in the room becomes a wireless mic, song browser and queue remote.
     </p>
     <div class="cta">
       <a class="btn btn-primary" id="heroDl" href="download.html"><i class="bi bi-download"></i><span id="heroDlLabel">Download UQ Stage</span></a>
       <a class="btn btn-ghost" href="https://play.benjaminwild.co.uk/" rel="noopener"><i class="bi bi-box-arrow-in-right"></i>Join a room</a>
-      <a class="btn btn-ghost" href="#gallery"><i class="bi bi-play-circle"></i>See it in action</a>
     </div>
-    <p class="hero-hint">All you need: a screen with a browser for the TV, and phones on the same Wi-Fi.</p>
-    <ol class="hero-steps" aria-label="How it works in three steps">
-      <li><i class="bi bi-tv"></i><span><b>Open UQ Stage</b> on the TV or projector — any browser works.</span></li>
-      <li><i class="bi bi-qr-code-scan"></i><span><b>Guests scan the QR</b> or type the 4-letter code — no app, no account.</span></li>
-      <li><i class="bi bi-mic-fill"></i><span><b>Every phone is a mic</b> — sing, queue and vote while the TV runs the show.</span></li>
-    </ol>
+    <p class="hero-hint">All you need is a browser on your TV and phones on the same Wi-Fi.</p>
     <p class="hero-dl-hint" id="heroDlHint"></p>
     <div class="badges">
-      <span class="badge"><b>UQ Stage</b> · built-in Jackbox-style karaoke engine</span>
-      <span class="badge"><b>Phone mics</b> · wireless mics + 5s calibration</span>
-      <span class="badge"><b>Self-hosted</b> · NAS, PC, Raspberry Pi · MIT</span>
+      <span class="badge"><b>UQ Stage</b> · standalone karaoke</span>
+      <span class="badge"><b>Phone mics</b> · no app required</span>
+      <span class="badge"><b>Self-hosted</b> · free &amp; MIT</span>
     </div>
-    <a class="gh-star" id="ghStar" href="https://github.com/iambenjaminwild/uq" rel="noopener">
-      <i class="bi bi-github gh-mark"></i>
-      <span>Enjoying UQ? Star it</span>
-      <span class="gh-burst" id="ghBurst"><i class="bi bi-star-fill gh-ic"></i></span>
-      <span class="gh-count loading" id="ghCount">–</span>
-    </a>
   </div>
 </header>
-<h2 class="visually-hidden">In this page</h2>
 
-<section class="reveal shot-strip" id="gallery">
-  <div class="wrap" style="text-align:center;margin-bottom:20px">
-    <span class="eyebrow">In the room</span>
-    <h2>The Stage, live</h2>
+<section class="reveal shot-strip" id="stage">
+  <div class="wrap">
+    <div class="section-head" style="margin-bottom:24px">
+      <span class="eyebrow">See it in action</span>
+      <h2>The Stage, live</h2>
+    </div>
+    <div class="stage-tabs" role="tablist" aria-label="UQ Stage screens">
+      <button type="button" class="stage-tab" role="tab" id="tab-lobby" aria-controls="panel-stage" aria-selected="true" data-src="/docs/screenshots/stage-tv-lobby.jpg" data-alt="UQ Stage TV lobby with join QR code and room code" data-caption="TV lobby — guests scan the QR code and join in seconds.">Lobby</button>
+      <button type="button" class="stage-tab" role="tab" id="tab-select" aria-controls="panel-stage" aria-selected="false" data-src="/docs/screenshots/stage-tv-select.jpg" data-alt="UQ Stage song select carousel" data-caption="Song select — browse covers and previews from the TV or any phone.">Song select</button>
+      <button type="button" class="stage-tab" role="tab" id="tab-modes" aria-controls="panel-stage" aria-selected="false" data-src="/docs/screenshots/stage-tv-modes.jpg" data-alt="UQ Stage game modes screen" data-caption="Game modes — solos, duets, duels, brackets and party mini-games.">Game modes</button>
+      <button type="button" class="stage-tab" role="tab" id="tab-singing" aria-controls="panel-stage" aria-selected="false" data-src="/docs/screenshots/stage-tv-singing.jpg" data-alt="UQ Stage singing view with live pitch bars and lyrics" data-caption="Singing — 60fps synced lyrics with live pitch bars and golden notes.">Singing</button>
+      <button type="button" class="stage-tab" role="tab" id="tab-results" aria-controls="panel-stage" aria-selected="false" data-src="/docs/screenshots/stage-tv-results.jpg" data-alt="UQ Stage results screen with scores and awards" data-caption="Results — live standings, ratings and end-of-night Party Awards.">Results</button>
+    </div>
+    <figure class="stage-panel" role="tabpanel" id="panel-stage" aria-labelledby="tab-lobby">
+      <img id="stageShotImg" src="/docs/screenshots/stage-tv-lobby.jpg" alt="UQ Stage TV lobby with join QR code and room code" width="1280" height="720" loading="eager">
+      <figcaption id="stageShotCap">TV lobby — guests scan the QR code and join in seconds.</figcaption>
+    </figure>
   </div>
-  <button type="button" class="marquee-pause" id="marqueePause" aria-pressed="false" aria-label="Pause the screenshot marquee"><i class="bi bi-pause-fill"></i>Pause</button>
-<div class="shot-marquee" tabindex="0" role="region" aria-label="Screenshots, auto-scrolling — Space or the Pause button to stop"><div class="shot-track">
-      <figure><img src="/docs/screenshots/stage-tv-lobby.jpg" alt="TV lobby — scan & join" loading="lazy"><figcaption>TV lobby — scan & join</figcaption></figure>
-      <figure><img src="/docs/screenshots/stage-tv-select.jpg" alt="Song select" loading="lazy"><figcaption>Song select</figcaption></figure>
-      <figure><img src="/docs/screenshots/stage-tv-modes.jpg" alt="Game modes" loading="lazy"><figcaption>Game modes</figcaption></figure>
-      <figure><img src="/docs/screenshots/stage-tv-singing.jpg" alt="Singing + live pitch" loading="lazy"><figcaption>Singing + live pitch</figcaption></figure>
-      <figure><img src="/docs/screenshots/stage-tv-bracket.jpg" alt="Duel bracket" loading="lazy"><figcaption>Duel bracket</figcaption></figure>
-      <figure><img src="/docs/screenshots/stage-tv-results.jpg" alt="Results & missions" loading="lazy"><figcaption>Results & missions</figcaption></figure>
-      <figure><img src="/docs/screenshots/stage-tv-spotle.jpg" alt="Trivia blitz" loading="lazy"><figcaption>Trivia blitz</figcaption></figure>
-      <figure><img src="/docs/screenshots/stage-tv-hitlist.jpg" alt="The Hit List — teams guess the chart songs" loading="lazy"><figcaption>The Hit List</figcaption></figure>
-      <figure><img src="/docs/screenshots/uq-collections.jpg" alt="Collections — shelves that organise the library" loading="lazy"><figcaption>Collections</figcaption></figure>
-      <figure><img src="/docs/screenshots/studio-mix.jpg" alt="UQ Studio — Mix page with stems" loading="lazy"><figcaption>Studio · Mix</figcaption></figure>
-      <figure><img src="/docs/screenshots/studio-video.jpg" alt="UQ Studio — Video page" loading="lazy"><figcaption>Studio · Video</figcaption></figure>
-      <figure><img src="/docs/screenshots/stage-tv-awards.jpg" alt="Party awards" loading="lazy"><figcaption>Party awards</figcaption></figure>
-      <figure aria-hidden="true"><img src="/docs/screenshots/stage-tv-lobby.jpg" alt="" loading="lazy"><figcaption>TV lobby — scan & join</figcaption></figure>
-      <figure aria-hidden="true"><img src="/docs/screenshots/stage-tv-select.jpg" alt="" loading="lazy"><figcaption>Song select</figcaption></figure>
-      <figure aria-hidden="true"><img src="/docs/screenshots/stage-tv-modes.jpg" alt="" loading="lazy"><figcaption>Game modes</figcaption></figure>
-      <figure aria-hidden="true"><img src="/docs/screenshots/stage-tv-singing.jpg" alt="" loading="lazy"><figcaption>Singing + live pitch</figcaption></figure>
-      <figure aria-hidden="true"><img src="/docs/screenshots/stage-tv-bracket.jpg" alt="" loading="lazy"><figcaption>Duel bracket</figcaption></figure>
-      <figure aria-hidden="true"><img src="/docs/screenshots/stage-tv-results.jpg" alt="" loading="lazy"><figcaption>Results & missions</figcaption></figure>
-      <figure aria-hidden="true"><img src="/docs/screenshots/stage-tv-spotle.jpg" alt="" loading="lazy"><figcaption>Trivia blitz</figcaption></figure>
-      <figure aria-hidden="true"><img src="/docs/screenshots/stage-tv-hitlist.jpg" alt="" loading="lazy"><figcaption>The Hit List</figcaption></figure>
-      <figure aria-hidden="true"><img src="/docs/screenshots/uq-collections.jpg" alt="" loading="lazy"><figcaption>Collections</figcaption></figure>
-      <figure aria-hidden="true"><img src="/docs/screenshots/studio-mix.jpg" alt="" loading="lazy"><figcaption>Studio · Mix</figcaption></figure>
-      <figure aria-hidden="true"><img src="/docs/screenshots/studio-video.jpg" alt="" loading="lazy"><figcaption>Studio · Video</figcaption></figure>
-      <figure aria-hidden="true"><img src="/docs/screenshots/stage-tv-awards.jpg" alt="" loading="lazy"><figcaption>Party awards</figcaption></figure>
-  </div></div>
 </section>
 
-<section class="reveal" id="about">
+<section class="reveal alt" id="how">
   <div class="wrap">
-    <div class="about-row">
-      <a href="https://usdx.eu/" target="_blank" rel="noopener" title="UltraStar Deluxe — usdx.eu"><img src="usdx-logo.webp" alt="UltraStar Deluxe" width="200" height="50" loading="lazy" decoding="async"></a>
-      <div>
-        <span class="eyebrow">About UltraQueue</span>
-        <h2>Standalone karaoke — with an <span class="grad">UltraStar</span> upgrade path</h2>
-        <p>
-          UQ Stage is a complete karaoke night on its own: phone mics, party games,
-          scores and the queue, all in the browser. Already an <strong>UltraStar Deluxe</strong>
-          household? UQ reads your existing <code>songs/</code> folder and writes the
-          <code>Party Queue</code> playlist USDX watches — no import, no lock-in.
-        </p>
-        <div class="about-chips">
-          <span><i class="bi bi-folder2-open"></i> UltraStar .txt charts</span>
-          <span><i class="bi bi-music-note-list"></i> .upl playlists</span>
-          <span><i class="bi bi-controller"></i> Stock &amp; patched USDX</span>
-          <span><i class="bi bi-shop"></i> USDB song store</span>
-          <span><i class="bi bi-mic"></i> Phone mics via UQ Stage</span>
-        </div>
-        <p style="margin-top:14px;font-size:14px"><a href="uq.html">How the USDX bridge works &rarr;</a></p>
+    <div class="section-head">
+      <span class="eyebrow">How it works</span>
+      <h2>Three steps to karaoke night</h2>
+    </div>
+    <div class="how-grid">
+      <div class="how-card">
+        <span class="how-num">1</span>
+        <h3>Open UQ Stage on the TV</h3>
+        <p>Launch the desktop app or open your self-hosted server in any browser on your TV or projector.</p>
+      </div>
+      <div class="how-card">
+        <span class="how-num">2</span>
+        <h3>Guests scan the QR code</h3>
+        <p>No app install and no account required — everyone types a name and joins straight from their phone.</p>
+      </div>
+      <div class="how-card">
+        <span class="how-num">3</span>
+        <h3>Sing, queue and play</h3>
+        <p>Phones act as wireless mics and remotes while the TV runs lyrics, scoring, mini-games and Tony Treble.</p>
       </div>
     </div>
   </div>
@@ -812,121 +747,101 @@
 <section class="reveal" id="features">
   <div class="wrap">
     <div class="section-head">
-      <span class="eyebrow">The party layer</span>
-      <h2>Everything else a karaoke night needs</h2>
-      <p>UQ reads the same songs and playlists folders UltraStar Deluxe uses.</p>
+      <span class="eyebrow">Built for the room</span>
+      <h2>Everything a karaoke night needs</h2>
     </div>
-    <div class="grid">
-      <div class="card">
-        <div class="icon"><i class="bi bi-music-note-list"></i></div>
-        <h3>Queue, voting &amp; the library</h3>
-        <p>Guests queue songs and up-vote in realtime — fair rotation, Up Next TV transitions, synced favourites &amp; smart playlists. Works standalone or alongside stock / patched USDX.</p>
+    <div class="feat-rows">
+      <div class="feat-row">
+        <div>
+          <span class="eyebrow">Sing together</span>
+          <h3>Stage &amp; The Hit List</h3>
+          <p>Host solos, duets, elimination brackets, Music Trivia and The Hit List chart game show right in your living room.</p>
+          <a href="/docs/guide/stage/">Read the UQ Stage guide &rarr;</a>
+        </div>
+        <figure>
+          <img src="media/hit-list.webp" alt="The Hit List game show screen" width="960" height="600" loading="lazy">
+        </figure>
       </div>
-      <div class="card">
-        <div class="icon"><i class="bi bi-collection"></i></div>
-        <h3>Collections &amp; playlists</h3>
-        <p>Shelves that organise themselves — decade packs, mood lists, duets-only, kids' corner. Build your own rules or hand collections to the crowd.</p>
+
+      <div class="feat-row flip">
+        <div>
+          <span class="eyebrow">Build your library</span>
+          <h3>Store, collections &amp; YouTube import</h3>
+          <p>Organise smart shelves and custom collections, fetch USDB charts across 20 countries, or turn any YouTube link into a playable song.</p>
+          <a href="songs.html">Explore song sources &rarr;</a>
+        </div>
+        <figure>
+          <img src="media/collections.webp" alt="Collections library shelves in UltraQueue" width="960" height="600" loading="lazy">
+        </figure>
       </div>
-      <div class="card">
-        <div class="icon"><i class="bi bi-boombox"></i></div>
-        <h3>Jukebox &amp; continue playing</h3>
-        <p>Let the library DJ itself — seeded shuffle, repeat and history, with a mini-player, Up next drawer and media-session controls on every phone.</p>
+
+      <div class="feat-row">
+        <div>
+          <span class="eyebrow">Make perfect charts</span>
+          <h3>UQ Studio chart editor</h3>
+          <p>Fine-tune lyrics, timing, pitch lanes, stem mixes and video clips in a dedicated multi-page editor with one-click rendering.</p>
+          <a href="studio.html">See UQ Studio &rarr;</a>
+        </div>
+        <figure>
+          <img src="media/studio-mix.webp" alt="UQ Studio Mix page with stem tracks" width="960" height="600" loading="lazy">
+        </figure>
       </div>
-      <div class="card">
-        <div class="icon"><i class="bi bi-award"></i></div>
-        <h3>The Hit List</h3>
-        <p>The crowd-vs-charts game show: teams buzz in to guess which songs topped the chart, powered by a collection you pick. Bragging rights included.</p>
+    </div>
+
+    <p class="feat-more"><a href="features.html">See all features &rarr;</a></p>
+
+    <div class="usdx-strip">
+      <div class="usdx-strip-brand">
+        <span class="usdx-logo-wrap">
+          <img src="usdx-logo.webp" alt="UltraStar Deluxe" width="112" height="28" loading="lazy" decoding="async">
+        </span>
+        <div>
+          <strong>Already use UltraStar Deluxe?</strong>
+          <p>UQ reads your existing <code>songs/</code> folder and writes playlists USDX watches — no import, no lock-in.</p>
+        </div>
       </div>
-      <div class="card">
-        <div class="icon"><i class="bi bi-bag"></i></div>
-        <h3>Store &amp; YouTube import</h3>
-        <p>USDB catalog with charts across 20 countries and 10-second previews — or turn any YouTube link into a chart with auto-metadata, synced lyrics &amp; pitch scan.</p>
-      </div>
-      <div class="card">
-        <div class="icon"><i class="bi bi-mic"></i></div>
-        <h3>Synced lyrics &amp; song editor</h3>
-        <p>60fps word-by-word karaoke highlighting, mobile Song Editor with Smart Timing Fix, 2-Point Anchor Sync, one-tap LRCLIB resync &amp; censor-tools.</p>
-      </div>
-      <div class="card">
-        <div class="icon"><i class="bi bi-soundwave"></i></div>
-        <h3>UQ Studio — chart editor</h3>
-        <p>A multi-page editor for UltraStar charts: pitch and timing lanes, lyrics and syllable tools, stem-aware Mix, video clip sync and a render queue to publish. <a href="studio.html">See UQ Studio &rarr;</a></p>
-      </div>
+      <a class="btn btn-ghost" href="uq.html">How the USDX bridge works &rarr;</a>
     </div>
   </div>
 </section>
 
-<section class="reveal" id="stage" style="padding-bottom:0">
-  <div class="wrap">
-    <div class="stage-callout">
-      <div>
-        <span class="eyebrow">UQ Stage · Jackbox Karaoke Engine</span>
-        <h3>Full karaoke &amp; party games right in the browser</h3>
-        <p>
-          Open <code>/#stage</code> on any TV — guests join by QR or 4-letter room code
-          (on your Wi-Fi, or from <strong>anywhere</strong> with optional online join).
-          Sing with wireless phone mics or USB / SingStar mics, vote on game modes,
-          battle through trivia and mini-games, and close the night with the
-          Party Awards — all hosted by <strong>Tony Treble</strong>.
-        </p>
-        <div class="stage-pills">
-          <span class="stage-pill"><i class="bi bi-qr-code"></i> Room code + QR join</span>
-          <span class="stage-pill"><i class="bi bi-phone-fill"></i> Wireless phone mics</span>
-          <span class="stage-pill"><i class="bi bi-controller"></i> 5 party mini-games</span>
-          <span class="stage-pill"><i class="bi bi-stars"></i> Tony Treble host</span>
-          <span class="stage-pill"><i class="bi bi-globe2"></i> Optional online join</span>
-        </div>
-        <div class="stage-cta">
-          <a class="btn btn-primary btn-stage" href="https://play.benjaminwild.co.uk"><i class="bi bi-box-arrow-in-right"></i>Enter the Stage</a>
-          <a class="btn btn-ghost" href="/docs/guide/stage/"><i class="bi bi-book"></i>UQ Stage guide</a>
-        </div>
-      </div>
-      <figure style="margin:0">
-        <img src="/docs/screenshots/stage-tv-lobby.jpg" alt="UQ Stage TV lobby with join QR and room code" loading="lazy"
-             style="width:100%;border-radius:16px;border:1px solid var(--line);box-shadow:var(--shadow)">
-        <figcaption style="text-align:center;font-size:12.5px;color:var(--muted);margin-top:10px">The TV lobby — guests scan &amp; sing</figcaption>
-      </figure>
-    </div>
-  </div>
-</section>
-
-<section class="reveal" id="download">
+<section class="reveal alt" id="download">
   <div class="wrap">
     <div class="section-head">
-      <span class="eyebrow">Get UltraQueue</span>
+      <span class="eyebrow">Get it</span>
       <h2>Free, self-hosted, MIT</h2>
-      <p>The UQ Stage desktop app is the easiest start — server and TV in one window. Or self-host the same software on a NAS, Docker or a Raspberry Pi.</p>
+      <p>Start with the desktop app for the fastest setup, or self-host on Docker, a NAS or a Raspberry Pi.</p>
     </div>
     <div class="dl-grid">
       <div class="dl-card">
         <h3><i class="bi bi-tv"></i> UQ Stage desktop</h3>
-        <p>Windows, macOS (Apple Silicon) — server, Stage TV and library in one window, with a first-run wizard and tray mode.</p>
+        <p>Server, Stage TV and library in one window for Windows and Apple Silicon macOS.</p>
         <div class="dl-btns">
           <a class="btn btn-primary" href="download.html"><i class="bi bi-download"></i>Download UQ Stage</a>
         </div>
       </div>
       <div class="dl-card">
         <h3><i class="bi bi-server"></i> Self-host the server</h3>
-        <p>Docker, NAS or bare metal — mount your <code>songs</code> folder and guests join over Wi-Fi. Same software as the desktop app.</p>
+        <p>Run in Docker or on bare metal alongside your existing songs folder.</p>
         <div class="dl-btns">
           <a class="btn btn-ghost" href="download.html"><i class="bi bi-file-earmark-code"></i>Docker &amp; install guide</a>
         </div>
       </div>
       <div class="dl-card">
-        <h3><i class="bi bi-music-note-beamed"></i> UltraStar Deluxe (optional)</h3>
-        <p>Already a USDX household? Patched builds add the live UQ bridge — stock USDX works with everything else out of the box.</p>
+        <h3><i class="bi bi-music-note-beamed"></i> UltraStar Deluxe</h3>
+        <p>Optional patched builds add the live UQ bridge; stock USDX works out of the box.</p>
         <div class="dl-btns">
           <a class="btn btn-ghost" href="download.html"><i class="bi bi-stars"></i>Patched &amp; stock builds</a>
         </div>
       </div>
     </div>
     <div class="dl-note">
-      <i class="bi bi-android2"></i> Guests never install anything — the optional Android companion app and every build, checksum and release note live on the <a href="download.html">download page</a>.
+      <i class="bi bi-android2"></i> Guests never install anything — the optional Android companion app, checksums and release notes are on the <a href="download.html">download page</a>.
     </div>
   </div>
 </section>
 
-<section class="reveal alt" id="faq">
+<section class="reveal" id="faq">
   <div class="wrap">
     <div class="section-head">
       <span class="eyebrow">FAQ</span>
@@ -985,8 +900,7 @@
         <div class="faq-a" id="faq-a-5"><div><p>
           UQ is free and <a href="https://github.com/iambenjaminwild/uq">open source (MIT)</a>.
           It's self-hosted: your library, scores and settings stay on your machine — there's
-          no analytics and nothing is phoned home. If it saves you a party,
-          <a href="https://github.com/iambenjaminwild/uq">a star on GitHub</a> is always appreciated.
+          no analytics and nothing is phoned home.
         </p></div></div>
       </div>
     </div>
@@ -1167,30 +1081,42 @@ const io = new IntersectionObserver(es => {
 }, { threshold: 0.08 });
 document.querySelectorAll('.reveal').forEach(el => io.observe(el));
 
-mountTyper(document.getElementById('heroTyper'), [
-  'every phone',
-  'every song',
-  'every screen',
-  'every person',
-  'everyone',
-], { holdMs: 2100 });
+// accessible Stage screenshot tabs (click + ArrowLeft/ArrowRight/Home/End)
+(function () {
+  const tabs = Array.from(document.querySelectorAll('.stage-tab'));
+  const panel = document.getElementById('panel-stage');
+  const img = document.getElementById('stageShotImg');
+  const cap = document.getElementById('stageShotCap');
+  if (!tabs.length || !panel || !img || !cap) return;
+  const activate = (tab, focus = false) => {
+    tabs.forEach(t => {
+      const sel = t === tab;
+      t.setAttribute('aria-selected', String(sel));
+      t.tabIndex = sel ? 0 : -1;
+    });
+    panel.setAttribute('aria-labelledby', tab.id);
+    img.src = tab.dataset.src;
+    img.alt = tab.dataset.alt;
+    cap.textContent = tab.dataset.caption;
+    if (focus) tab.focus();
+  };
+  tabs.forEach((tab, idx) => {
+    tab.tabIndex = idx === 0 ? 0 : -1;
+    tab.addEventListener('click', () => activate(tab));
+    tab.addEventListener('keydown', e => {
+      let next = idx;
+      if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = tabs.length - 1;
+      else return;
+      e.preventDefault();
+      activate(tabs[next], true);
+    });
+  });
+})();
 
 // faq accordion — one open at a time
-const marquee = document.querySelector('.shot-marquee');
-const marqueeBtn = document.getElementById('marqueePause');
-const setMarqueePaused = paused => {
-  marquee.classList.toggle('paused', paused);
-  marqueeBtn.setAttribute('aria-pressed', String(paused));
-  marqueeBtn.innerHTML = paused ? '<i class="bi bi-play-fill"></i>Play' : '<i class="bi bi-pause-fill"></i>Pause';
-};
-marqueeBtn.addEventListener('click', () => setMarqueePaused(!marquee.classList.contains('paused')));
-marquee.addEventListener('keydown', e => {
-  if (e.key === ' ') { e.preventDefault(); setMarqueePaused(!marquee.classList.contains('paused')); }
-  if (marquee.classList.contains('paused') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-    e.preventDefault(); marquee.scrollBy({ left: e.key === 'ArrowLeft' ? -240 : 240, behavior: 'smooth' });
-  }
-});
-
 document.querySelectorAll('.faq-item').forEach(item => {
   item.querySelector('.faq-q').addEventListener('click', () => {
     const open = item.classList.contains('open');
@@ -1204,47 +1130,6 @@ document.querySelectorAll('.faq-item').forEach(item => {
     }
   });
 });
-
-// github star count — fetched once, cached an hour to stay well under the API limit
-(function () {
-  const countEl = document.getElementById('ghCount');
-  const burst = document.getElementById('ghBurst');
-  const KEY = 'uq-gh-stars';
-  const fmt = n => n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n);
-  const show = n => {
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduce || n < 10) { countEl.textContent = fmt(n); countEl.classList.remove('loading'); return; }
-    const t0 = performance.now(), dur = 900;
-    const tick = t => {
-      const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3);
-      countEl.textContent = fmt(Math.round(n * e));
-      if (p < 1) requestAnimationFrame(tick); else countEl.classList.remove('loading');
-    };
-    countEl.classList.remove('loading');
-    requestAnimationFrame(tick);
-    for (let i = 0; i < 6; i++) {
-      const s = document.createElement('i');
-      s.className = 'bi bi-star-fill pi';
-      s.style.setProperty('--r', (i * 60 + 15) + 'deg');
-      burst.appendChild(s);
-      setTimeout(() => s.classList.add('fly'), 200 + i * 35);
-      setTimeout(() => s.remove(), 1200);
-    }
-  };
-  try {
-    const cached = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (cached && Date.now() - cached.at < 3600_000) { show(cached.n); return; }
-  } catch { /* fresh fetch */ }
-  fetch('https://api.github.com/repos/iambenjaminwild/uq')
-    .then(r => r.ok ? r.json() : null)
-    .then(d => {
-      const n = d && typeof d.stargazers_count === 'number' ? d.stargazers_count : null;
-      if (n == null) { countEl.textContent = '★'; countEl.classList.remove('loading'); return; }
-      try { localStorage.setItem(KEY, JSON.stringify({ n, at: Date.now() })); } catch { /* fine */ }
-      show(n);
-    })
-    .catch(() => { countEl.textContent = '★'; countEl.classList.remove('loading'); });
-})();
 </script>
 </body>
 </html>
