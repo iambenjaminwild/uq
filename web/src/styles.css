@@ -483,6 +483,35 @@ audio { width: 100%; margin: 10px 0; }
 .pp-hint { text-align: right; }
 .preview-bar.active { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
 .preview-hint { color: var(--muted); font-size: 0.75rem; }
+.mp-ctrl {
+  display: flex; align-items: center; gap: 6px; padding: 4px 10px 6px;
+}
+.mp-chip {
+  background: var(--bg3); border: 1px solid var(--border); color: var(--muted);
+  border-radius: 999px; padding: 3px 9px; font-size: 0.75rem; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.mp-chip.active { color: var(--accent-text); border-color: var(--accent-text); }
+.mp-source {
+  background: none; border: none; color: var(--muted); font-size: 0.75rem;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 4px; margin-left: auto;
+}
+.mp-source:hover { color: var(--text); }
+.mp-upnext {
+  border-top: 1px solid var(--border); max-height: 220px; overflow-y: auto;
+  padding: 4px 10px 8px;
+}
+.mp-upnext-head {
+  font-size: 0.6875rem; color: var(--muted); text-transform: uppercase;
+  letter-spacing: .06em; padding: 6px 0 2px;
+}
+.mp-upnext-row {
+  display: flex; align-items: center; gap: 6px; font-size: 0.7812rem;
+  padding: 3px 0;
+}
+.mp-upnext-row .icon-btn { padding: 2px 5px; font-size: 0.75rem; }
+.mp-btn:disabled { opacity: .45; cursor: default; }
 
 /* ---------- Icon-only tabs ---------- */
 .tab.icon-only { padding: 10px 12px; font-size: 1.0625rem; display: inline-flex; align-items: center; gap: 6px; }

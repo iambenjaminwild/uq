@@ -10,6 +10,7 @@ import { midiToNoteName, startMicCapture } from './stagePitch';
 import { ImportWizard } from './ImportWizard';
 import { CollectionsView } from './CollectionsView';
 import { artistMatches, groupVersions, hasGoldenNotes, versionLabel } from './storeVersions';
+import { createContext, nextTrack, peekNext, prevTrack, refreshContext, reshuffle, seekTo, type PlayContext, type PlayOrder, type PlaySource, type TrackRef } from './playContext';
 import { StoreRevisionDialog } from './StoreRevisionDialog';
 import { WantDialog } from './WantDialog';
 import { SongEditorModal } from './SongEditorModal';
@@ -366,6 +367,32 @@ export default function App() {
   const [mediaDur, setMediaDur] = useState(0);
   const previewRef = useRef<Song | null>(null);
   previewRef.current = preview;
+  // ---- continue-playing (autoplay) state ----
+  // Setting lives in localStorage; off by default. When a *full* playback
+  // ends naturally, the play context picks the next track — manual queue
+  // picks always win over the autoplay continuation.
+  const [continuePlaying] = useLocalPref('uq-continue-playing');
+  const continueRef = useRef(continuePlaying);
+  const [playCtx, setPlayCtx] = useState<PlayContext | null>(() => {
+    try {
+      const c = JSON.parse(localStorage.getItem('uq-play-context') ?? 'null');
+      return c && Array.isArray(c.snapshot) && Array.isArray(c.seq) ? c : null;
+    } catch { return null; }
+  });
+  const playCtxRef = useRef<PlayContext | null>(null);
+  const [playQueue, setPlayQueue] = useState<string[]>(() => {
+    try {
+      const q = JSON.parse(localStorage.getItem('uq-play-queue') ?? 'null');
+      return Array.isArray(q) ? q.filter((x: unknown) => typeof x === 'string') : [];
+    } catch { return []; }
+  });
+  const playQueueRef = useRef<string[]>([]);
+  const [upNextOpen, setUpNextOpen] = useState(false);
+  useLayoutEffect(() => {
+    continueRef.current = continuePlaying;
+    playCtxRef.current = playCtx;
+    playQueueRef.current = playQueue;
+  });
   // per-song loudness offset (dB) — measured once server-side via ffmpeg
   const lufsCache = useRef(new Map<string, number | null>());
   const modeRef = useRef<'snippet' | 'full'>('snippet');
@@ -437,7 +464,12 @@ export default function App() {
     });
     a.addEventListener('play', () => setPreviewPlaying(true));
     a.addEventListener('pause', () => setPreviewPlaying(false));
-    a.addEventListener('ended', () => setPreviewPlaying(false));
+    a.addEventListener('ended', () => {
+      setPreviewPlaying(false);
+      // continue-playing only fills after a *full* track ends naturally —
+      // snippets and manual stops never advance.
+      if (modeRef.current === 'full' && continueRef.current) advancePlayback();
+    });
     return () => a.pause();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -462,6 +494,7 @@ export default function App() {
       return;
     }
     loadTrack(s, 'full', true);
+    ensureContext(s);
   };
 
   // now playing preview: full track starting cleanly at 0:00 so lyrics start in sync from the top
@@ -473,6 +506,7 @@ export default function App() {
       return;
     }
     loadTrack(s, 'full', true, true);
+    ensureContext(s);
   };
 
   const togglePlayPause = () => {
@@ -504,6 +538,181 @@ export default function App() {
     setPreview(null);
     setPreviewPlaying(false);
   };
+
+  // ---- continue-playing helpers ----
+
+  const songOf = (id: string | null | undefined): Song | undefined =>
+    id == null ? undefined : songs.find(x => x.id === id && x.hasAudio);
+
+  /** Advance playback: manual queue first, then the autoplay context;
+    skips unplayable/removed tracks instead of stalling on them. Declared as
+    a function so the audio-element mount effect can close over it. */
+  function advancePlayback() {
+    for (;;) {
+      const q = [...playQueueRef.current];
+      if (q.length) {
+        const [id, ...rest] = q;
+        playQueueRef.current = rest;
+        setPlayQueue(rest);
+        const s = songOf(id);
+        if (!s) continue;
+        loadTrack(s, 'full', true);
+        return;
+      }
+      const ctx = playCtxRef.current;
+      if (!ctx) return;
+      const r = nextTrack(ctx);
+      playCtxRef.current = r.ctx;
+      setPlayCtx(r.ctx);
+      if (!r.track) return;
+      const s = songOf(r.track.id);
+      if (s) { loadTrack(s, 'full', true); return; }
+      // removed/unplayable — keep walking
+    }
+  };
+
+  const previousPlayback = () => {
+    const ctx = playCtxRef.current;
+    if (!ctx) return;
+    const r = prevTrack(ctx);
+    if (!r.track) return;
+    playCtxRef.current = r.ctx;
+    setPlayCtx(r.ctx);
+    const s = songOf(r.track.id);
+    if (s) loadTrack(s, 'full', true);
+  };
+
+  /** Explicit play entry — playlist/collection/artist play buttons. */
+  const startContext = (source: PlaySource, tracks: Song[], order: PlayOrder, startId?: string) => {
+    const refs: TrackRef[] = tracks.filter(s => s.hasAudio)
+      .map(s => ({ id: s.id, artist: s.artist }));
+    if (!refs.length) return;
+    let ctx = createContext(source, refs, { order, repeat: 'all', startId });
+    let track: TrackRef | null = startId ? refs.find(r => r.id === startId) ?? null : null;
+    if (!track) {
+      const r = nextTrack(ctx);
+      ctx = r.ctx;
+      track = r.track;
+    }
+    playCtxRef.current = ctx;
+    setPlayCtx(ctx);
+    const s = track && songOf(track.id);
+    if (s) loadTrack(s, 'full', true);
+  };
+
+  /** Implicit context when a full play starts — an existing context that
+    covers the song adopts it (cursor jumps); otherwise the current browse
+    view becomes the source (artist page, else the library filter). The
+    snapshot freezes the list: later search changes never alter up-next. */
+  const ensureContext = (s: Song) => {
+    if (!continueRef.current) return;
+    const ctx = playCtxRef.current;
+    if (ctx) {
+      const jumped = seekTo(ctx, s.id);
+      if (jumped) {
+        playCtxRef.current = jumped;
+        setPlayCtx(jumped);
+        return;
+      }
+    }
+    const source: PlaySource = artistView
+      ? { kind: 'artist', id: artistView, label: artistView }
+      : { kind: 'library-filter', id: 'library', label: 'Library' };
+    const tracks = artistView
+      ? songs.filter(x => x.artist === artistView)
+      : filtered;
+    const refs: TrackRef[] = tracks.filter(x => x.hasAudio)
+      .map(x => ({ id: x.id, artist: x.artist }));
+    if (!refs.some(r => r.id === s.id)) return;
+    const ctx2 = createContext(source, refs, { order: 'shuffle', repeat: 'all', startId: s.id });
+    playCtxRef.current = ctx2;
+    setPlayCtx(ctx2);
+  };
+
+  /** Row-menu picks — "Play next" unshifts, "Add to queue" appends. */
+  const enqueuePlayback = (songId: string, next = false) => {
+    const q = playQueueRef.current.filter(id => id !== songId);
+    if (next) q.unshift(songId); else q.push(songId);
+    playQueueRef.current = q;
+    setPlayQueue(q);
+  };
+
+  const reorderPlayQueue = (i: number, dir: -1 | 1) => {
+    const q = [...playQueueRef.current];
+    const j = i + dir;
+    if (j < 0 || j >= q.length) return;
+    [q[i], q[j]] = [q[j], q[i]];
+    playQueueRef.current = q;
+    setPlayQueue(q);
+  };
+
+  const removeFromPlayQueue = (i: number) => {
+    const q = [...playQueueRef.current];
+    q.splice(i, 1);
+    playQueueRef.current = q;
+    setPlayQueue(q);
+  };
+
+  const cycleRepeat = () => {
+    const ctx = playCtxRef.current;
+    if (!ctx) return;
+    const order = { off: 'all', all: 'one', one: 'off' } as const;
+    const next = { ...ctx, repeat: order[ctx.repeat] };
+    playCtxRef.current = next;
+    setPlayCtx(next);
+  };
+
+  const togglePlayOrder = () => {
+    const ctx = playCtxRef.current;
+    if (!ctx) return;
+    const next = ctx.order === 'shuffle'
+      ? { ...ctx, order: 'sequential' as const, seq: [...ctx.seq].sort((a, b) => a - b) }
+      : { ...reshuffle(ctx), order: 'shuffle' as const };
+    playCtxRef.current = next;
+    setPlayCtx(next);
+  };
+
+  // Persist the queue/context so a reload resumes the same playback plan;
+  // the restored context is reconciled against the live library on load.
+  useEffect(() => {
+    localStorage.setItem('uq-play-queue', JSON.stringify(playQueue));
+    localStorage.setItem('uq-play-context', JSON.stringify(playCtx));
+  }, [playQueue, playCtx]);
+  // Reconcile a restored context once the library arrives.
+  useEffect(() => {
+    const ctx = playCtxRef.current;
+    if (!ctx || !songs.length) return;
+    const live = ctx.snapshot
+      .map(t => songOf(t.id))
+      .filter((s): s is Song => !!s)
+      .map(s => ({ id: s.id, artist: s.artist }));
+    if (live.length === ctx.snapshot.length) return;
+    const next = refreshContext(ctx, live);
+    playCtxRef.current = next;
+    setPlayCtx(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [songs]);
+
+  // OS-level media keys — metadata + prev/next/play/pause handlers.
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !preview) return;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: preview.title,
+      artist: preview.artist,
+      album: preview.album ?? '',
+      artwork: preview.hasCover ? [{ src: mediaUrl(preview.id, 'cover'), sizes: '512x512' }] : [],
+    });
+    navigator.mediaSession.setActionHandler('play', () => { const a = audioRef.current; if (a && a.paused) a.play().catch(() => {}); });
+    navigator.mediaSession.setActionHandler('pause', () => audioRef.current?.pause());
+    navigator.mediaSession.setActionHandler('previoustrack', previousPlayback);
+    navigator.mediaSession.setActionHandler('nexttrack', advancePlayback);
+    return () => {
+      navigator.mediaSession.metadata = null;
+      for (const h of ['play', 'pause', 'previoustrack', 'nexttrack'] as const)
+        navigator.mediaSession.setActionHandler(h, null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview?.id]);
 
   // real USDX now-playing (patched build) takes priority over the manual marker
   const usdxSong = usdxNow?.state === 'playing' && usdxNow.songId
@@ -1346,9 +1555,9 @@ export default function App() {
           <HistoryView entries={historyEntries} songs={songs}
             onOpen={s => { ensureName(); setSelected(s); }} />
         )}
-        {tab === 'collections' && <CollectionsView songs={songs} aiCover={labs.enabled && labs.coverart} />}
+        {tab === 'collections' && <CollectionsView songs={songs} aiCover={labs.enabled && labs.coverart} onPlayAll={startContext} />}
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected}
-          favorites={favorites} activePlayer={activePlayer} onToast={showToast} />}
+          favorites={favorites} activePlayer={activePlayer} onToast={showToast} onPlayAll={startContext} />}
         {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} shareCard={labs.enabled && labs.sharecard} crown={party?.crown} />}
         {tab === 'store' && <StoreView songs={songs} onOpenSettings={() => { setSettingsFocus('usdb'); setShowSettings(true); }} onLibraryChanged={refreshLibrary} vocalRange={vocalRange} onOpenStudio={songId => setStudioView({ dash: false, songId, projectId: null })} />}
       </main>
@@ -1368,9 +1577,21 @@ export default function App() {
               <div className="mp-artist">{preview.artist}</div>
             </div>
             {previewPlaying && <span className="eq"><i /><i /><i /></span>}
+            {(playCtx || playQueue.length > 0) && (
+              <button className="mp-btn" onClick={previousPlayback}
+                disabled={!playCtx || playCtx.cursor <= 0}
+                title="Previous">
+                <i className="bi bi-skip-backward-fill" />
+              </button>
+            )}
             <button className="mp-btn" onClick={togglePlayPause}>
               <i className={`bi ${previewPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
             </button>
+            {(playCtx || playQueue.length > 0) && (
+              <button className="mp-btn" onClick={advancePlayback} title="Next">
+                <i className="bi bi-skip-forward-fill" />
+              </button>
+            )}
             <button className="mp-btn" onClick={stopPreview}><i className="bi bi-x-lg" /></button>
           </div>
           <input
@@ -1382,6 +1603,65 @@ export default function App() {
             value={Math.min(previewTime, previewDur)}
             onChange={e => seekPlayer(parseFloat(e.target.value))}
           />
+          {continuePlaying && (playCtx || playQueue.length > 0) && (
+            <div className="mp-ctrl">
+              {playCtx && (
+                <>
+                  <button type="button" className={`mp-chip${playCtx.order === 'shuffle' ? ' active' : ''}`}
+                    title={playCtx.order === 'shuffle' ? 'Shuffle on — play in order' : 'In order — shuffle'}
+                    onClick={togglePlayOrder}>
+                    <i className={`bi ${playCtx.order === 'shuffle' ? 'bi-shuffle' : 'bi-list-ol'}`} />
+                  </button>
+                  <button type="button" className={`mp-chip${playCtx.repeat !== 'off' ? ' active' : ''}`}
+                    title={`Repeat: ${playCtx.repeat}`} onClick={cycleRepeat}>
+                    <i className={`bi ${playCtx.repeat === 'one' ? 'bi-repeat-1' : 'bi-repeat'}`} />
+                  </button>
+                </>
+              )}
+              <button type="button" className="mp-source" onClick={() => setUpNextOpen(v => !v)}>
+                <i className="bi bi-music-note-list" />
+                {playCtx ? `Playing from ${playCtx.source.label}` : 'Play queue'}
+                {' '}· {playQueue.length + (playCtx ? peekNext(playCtx, 20).length : 0)} up next
+                <i className={`bi ${upNextOpen ? 'bi-chevron-down' : 'bi-chevron-up'}`} />
+              </button>
+            </div>
+          )}
+          {continuePlaying && upNextOpen && (playCtx || playQueue.length > 0) && (
+            <div className="mp-upnext">
+              {playQueue.length > 0 && (
+                <>
+                  <div className="mp-upnext-head">Queued</div>
+                  {playQueue.map((id, i) => {
+                    const s = songs.find(x => x.id === id);
+                    return (
+                      <div className="mp-upnext-row" key={`${id}-${i}`}>
+                        <span className="grow">{s ? `${s.title} — ${s.artist}` : id}</span>
+                        <button type="button" className="icon-btn" disabled={i === 0}
+                          title="Move up" onClick={() => reorderPlayQueue(i, -1)}><i className="bi bi-chevron-up" /></button>
+                        <button type="button" className="icon-btn" disabled={i === playQueue.length - 1}
+                          title="Move down" onClick={() => reorderPlayQueue(i, 1)}><i className="bi bi-chevron-down" /></button>
+                        <button type="button" className="icon-btn" title="Remove"
+                          onClick={() => removeFromPlayQueue(i)}><i className="bi bi-x" /></button>
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+              {playCtx && (
+                <>
+                  <div className="mp-upnext-head">Autoplay — {playCtx.source.label}</div>
+                  {peekNext(playCtx, 20).map(t => {
+                    const s = songs.find(x => x.id === t.id);
+                    return (
+                      <div className="mp-upnext-row muted" key={t.id}>
+                        <span className="grow">{s ? `${s.title} — ${s.artist}` : t.id}</span>
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1530,6 +1810,7 @@ export default function App() {
           party={party}
           onClose={() => setArtistView(null)}
           onOpen={s => { setArtistView(null); setSelected(s); }}
+          onPlayAll={startContext}
         />
       )}
       <UpdatePill onOpen={() => { setSettingsFocus('updates'); setShowSettings(true); }} />
@@ -1652,6 +1933,16 @@ export default function App() {
           }}
           onArtist={() => { setArtistView(lpSong.artist); setLpSong(null); }}
           onDetails={() => { ensureName(); setSelected(lpSong); setLpSong(null); }}
+          onPlayNext={continuePlaying && lpSong.hasAudio ? () => {
+            enqueuePlayback(lpSong.id, true);
+            showToast(`Plays next: "${lpSong.title}"`);
+            setLpSong(null);
+          } : undefined}
+          onEnqueue={continuePlaying && lpSong.hasAudio ? () => {
+            enqueuePlayback(lpSong.id);
+            showToast(`Added to play queue: "${lpSong.title}"`);
+            setLpSong(null);
+          } : undefined}
         />
       )}
       {showNowPlaying && (usdxNow?.state === 'playing' || usdxNow?.state === 'result' || nowSong) && (
@@ -3608,6 +3899,7 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
                     <LocalToggle k="usdx-hide-videos" label="Hide music video previews in song view" />
                     <LocalToggle k="uq-stack-autopreview" label="Auto-play song previews in carousel view" />
                     <LocalToggle k="uq-stack-video" label="Auto-play music videos over carousel covers" />
+                    <LocalToggle k="uq-continue-playing" label="Continue playing — the next song follows a full track (shuffle/repeat, up next in the player)" />
                   </div>
                 </div>
 
@@ -7668,12 +7960,14 @@ function ActionSheetRow({ icon, label, onClick, active }: { icon: string; label:
 }
 
 /** Bottom action sheet from long-pressing a carousel card. */
-function SongActionSheet({ song, fav, playlists, previewActive, previewPlaying, onQueue, onPreview, onPlaylist, onFav, onArtist, onDetails, onClose }: {
+function SongActionSheet({ song, fav, playlists, previewActive, previewPlaying, onQueue, onPreview, onPlaylist, onFav, onArtist, onDetails, onClose, onPlayNext, onEnqueue }: {
   song: Song; fav: boolean; playlists: Playlist[];
   previewActive: boolean; previewPlaying: boolean;
   onQueue: () => void; onPreview: () => void; onPlaylist: (file: string) => void;
   onFav: () => void; onArtist: () => void; onDetails: () => void;
   onClose: () => void;
+  /** continue-playing picks — only shown while the mini-player has a plan */
+  onPlayNext?: () => void; onEnqueue?: () => void;
 }) {
   const [plOpen, setPlOpen] = useState(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -7690,6 +7984,12 @@ function SongActionSheet({ song, fav, playlists, previewActive, previewPlaying, 
             <span className="muted small">{song.artist}</span>
           </div>
           <ActionSheetRow icon="bi-plus-circle" label="Add to queue" onClick={onQueue} />
+          {onPlayNext && (
+            <ActionSheetRow icon="bi-skip-forward-circle" label="Play next" onClick={onPlayNext} />
+          )}
+          {onEnqueue && (
+            <ActionSheetRow icon="bi-music-note-list" label="Add to play queue" onClick={onEnqueue} />
+          )}
           {song.hasAudio && (
             <ActionSheetRow icon={previewActive && previewPlaying ? 'bi-pause-circle' : 'bi-play-circle'}
               label={previewActive && previewPlaying ? 'Stop preview' : 'Preview'}
@@ -9356,10 +9656,11 @@ function BattleClock({ endsAt }: { endsAt: number }) {
   return <span className="battle-clock">{Math.ceil(left / 1000)}s</span>;
 }
 
-function PlaylistsView({ songs, party, history, onOpen, favorites, activePlayer, onToast }: {
+function PlaylistsView({ songs, party, history, onOpen, favorites, activePlayer, onToast, onPlayAll }: {
   songs: Song[]; party: PartyState | null; history: HistoryEntry[]; onOpen: (s: Song) => void;
   favorites?: Set<string>; activePlayer?: Player | null;
   onToast?: (msg: string) => void;
+  onPlayAll?: (source: PlaySource, tracks: Song[], order: PlayOrder) => void;
 }) {
   const [playlists, setPlaylists] = useState<Playlist[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -9546,6 +9847,18 @@ function PlaylistsView({ songs, party, history, onOpen, favorites, activePlayer,
                   {p.entries.length !== p.songs.filter(Boolean).length ? ' · some missing' : ''}
                 </div>
               </div>
+              {onPlayAll && p.songs.filter(Boolean).length > 0 && (
+                <>
+                  <button className="icon-btn" title="Play in order"
+                    onClick={e => { e.stopPropagation(); onPlayAll({ kind: 'playlist', id: p.file, label: p.name }, p.songs.filter((x): x is Song => !!x), 'sequential'); }}>
+                    <i className="bi bi-play-fill" />
+                  </button>
+                  <button className="icon-btn" title="Shuffle play"
+                    onClick={e => { e.stopPropagation(); onPlayAll({ kind: 'playlist', id: p.file, label: p.name }, p.songs.filter((x): x is Song => !!x), 'shuffle'); }}>
+                    <i className="bi bi-shuffle" />
+                  </button>
+                </>
+              )}
               <button className={`chip ${p.fixedOrder ? 'active' : ''}`} onClick={e => { e.stopPropagation(); toggleFixed(p); }}
                 title="Fixed order: USDX plays songs in playlist order">
                 {p.fixedOrder ? 'Ordered' : 'Shuffle'}
@@ -9903,9 +10216,10 @@ async function fetchWikiSummary(name: string): Promise<WikiSummary | null> {
   return scored[0]?.p ?? null;
 }
 
-function ArtistModal({ name: rawName, party, onClose, onOpen }: {
+function ArtistModal({ name: rawName, party, onClose, onOpen, onPlayAll }: {
   name: string; party: PartyState | null;
   onClose: () => void; onOpen: (s: Song) => void;
+  onPlayAll?: (source: PlaySource, tracks: Song[], order: PlayOrder) => void;
 }) {
   const name = primaryArtist(rawName);
   const [profile, setProfile] = useState<ArtistProfile | null>(null);
@@ -9988,6 +10302,18 @@ function ArtistModal({ name: rawName, party, onClose, onOpen }: {
                 {profile.singers?.map(s => <span key={s} className="achip">🎤 {s}</span>)}
               </div>
             ) : null}
+            {onPlayAll && profile && profile.songs.length > 0 && (
+              <div className="artist-chips">
+                <button type="button" className="btn small" title="Play all in order"
+                  onClick={() => onPlayAll({ kind: 'artist', id: name, label: name }, profile.songs, 'sequential')}>
+                  <i className="bi bi-play-fill" /> Play
+                </button>
+                <button type="button" className="btn small" title="Shuffle play"
+                  onClick={() => onPlayAll({ kind: 'artist', id: name, label: name }, profile.songs, 'shuffle')}>
+                  <i className="bi bi-shuffle" /> Shuffle
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
