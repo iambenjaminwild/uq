@@ -10766,17 +10766,45 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
     setArtistPage(null); setChartPage(null); setError(''); setPage(0);
     void search(0, s.artist, s.title);
   };
-  const shelfCard = (s: StoreSong & { collection?: string }) => (
-    <button key={s.id} type="button" className="store-shelf-card"
-      title={`${s.artist} — ${s.title}`} onClick={() => openSongVersions(s)}>
-      <FallbackCover className="store-shelf-img" src={api.storeCoverUrl(s.id)} seed={`${s.artist} ${s.title}`} />
-      <span className="shelf-card-title">{s.title}</span>
-      <span className="shelf-card-artist muted">{s.artist}</span>
-      <span className="shelf-card-meta muted small">
-        {s.rating ? `★${s.rating}` : ''}{s.collection ? ` · ${s.collection}` : ''}
-      </span>
-    </button>
-  );
+  const shelfCard = (s: StoreSong & { collection?: string }) => {
+    const owned = owns(s.artist, s.title);
+    const playing = pv.stateFor(s.artist, s.title) === 'playing';
+    return (
+      <div key={s.id} className="store-shelf-card" title={`${s.artist} — ${s.title}`}>
+        <div className="shelf-cover">
+          <button type="button" className="shelf-cover-open"
+            aria-label={`Versions of ${s.title} by ${s.artist}`}
+            onClick={() => openSongVersions(s)}>
+            <FallbackCover className="store-shelf-img" src={api.storeCoverUrl(s.id)} seed={`${s.artist} ${s.title}`} />
+          </button>
+          {owned && <span className="store-badge owned shelf-owned"><i className="bi bi-check-circle-fill" /> In library</span>}
+          <div className="shelf-actions">
+            {s.audioUrl && (
+              <button type="button" className="shelf-act" title={playing ? 'Stop preview' : 'Preview'}
+                aria-label={`${playing ? 'Stop' : 'Play'} preview of ${s.title}`}
+                onClick={() => pv.toggle(s.artist, s.title, s.audioUrl)}>
+                <i className={`bi ${playing ? 'bi-stop-fill' : 'bi-play-fill'}`} />
+              </button>
+            )}
+            <button type="button" className="shelf-act" title="Download"
+              aria-label={`Download ${s.title} by ${s.artist}`}
+              onClick={() => download(s.id, s)}>
+              <i className="bi bi-download" />
+            </button>
+          </div>
+        </div>
+        <span className="shelf-card-title" title={s.title}>{s.title}</span>
+        <span className="shelf-card-artist muted" title={s.artist}>{s.artist}</span>
+        <span className="shelf-badges">
+          {s.rating ? <span className="store-badge star" title={`Rated ${s.rating} on USDB`}>★{s.rating}</span> : null}
+          {s.duet ? <span className="store-badge" title="Duet"><i className="bi bi-people-fill" /></span> : null}
+          {s.video ? <span className="store-badge" title="Has video"><i className="bi bi-camera-video-fill" /></span> : null}
+          {hasGoldenNotes(s) ? <span className="store-badge golden" title="Golden notes"><i className="bi bi-star-fill" /></span> : null}
+          {s.collection ? <span className="store-badge" title={s.collection}>{s.collection}</span> : null}
+        </span>
+      </div>
+    );
+  };
   const shelf = (id: string, title: string, sub: string | null, list: (StoreSong & { collection?: string })[], onSeeAll: () => void) => {
     const scrollRow = (el: Element, dir: -1 | 1) =>
       el.scrollBy({ left: dir * Math.max(240, (el as HTMLElement).clientWidth * 0.7), behavior: 'smooth' });
