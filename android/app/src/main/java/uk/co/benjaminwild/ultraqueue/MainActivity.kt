@@ -68,6 +68,7 @@ class MainActivity : Activity() {
     private var pendingMediaRequest: PermissionRequest? = null
     private var updateReceiver: BroadcastReceiver? = null
     private var apkDownloadId = -1L
+    private var lastBackPressMs = 0L
 
     /** Real server base, e.g. "http://192.168.1.20:8484" — proxy target when in proxy mode. */
     @Volatile private var realBase = ""
@@ -701,7 +702,19 @@ return v.call(this,u,o);};}});
 
     override fun onBackPressed() {
         val wv = webView
-        if (wv != null && wv.canGoBack()) wv.goBack() else super.onBackPressed()
+        if (wv != null && wv.canGoBack()) {
+            wv.goBack()
+            return
+        }
+        if (isTvDevice() && wv != null) {
+            val now = System.currentTimeMillis()
+            if (now - lastBackPressMs > 2_500L) {
+                lastBackPressMs = now
+                toast("Press Back again to exit UQ Stage · Menu button changes server")
+                return
+            }
+        }
+        super.onBackPressed()
     }
 
     override fun onDestroy() {
