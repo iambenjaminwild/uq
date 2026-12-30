@@ -7576,10 +7576,30 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   cursor: pointer;
   transition: border-color 0.16s, background 0.16s;
 }
-.store-country-card.active,
+/* selected and hover are distinct: hover lifts the border only, active fills the card */
 .store-country-card:hover {
   border-color: var(--accent);
+}
+.store-country-card.active {
+  border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 14%, var(--bg2));
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.store-country-compact {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.store-country-compact select {
+  flex: 0 1 auto;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg2));
+  color: var(--text);
+  font: inherit;
+  min-width: 180px;
 }
 .store-country-flag {
   font-size: 1.5rem;
