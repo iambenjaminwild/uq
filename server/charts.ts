@@ -92,8 +92,8 @@ async function matchUsdb(client: UsdbClient, artist: string, title: string): Pro
 
 type RawType = 'songs' | 'albums';
 
-async function fetchRaw(type: RawType): Promise<Omit<ChartEntry, 'usdbId'>[]> {
-  const res = await fetch(CHART_URL[type], { headers: { 'user-agent': 'UltraQueue/0.1' } });
+async function fetchRaw(type: RawType, userAgent: string): Promise<Omit<ChartEntry, 'usdbId'>[]> {
+  const res = await fetch(CHART_URL[type], { headers: { 'user-agent': userAgent }, signal: AbortSignal.timeout(30_000) });
   if (!res.ok) throw new Error(`chart feed HTTP ${res.status}`);
   const entries = parseFeed(await res.json());
   if (type === 'albums') {
@@ -103,12 +103,12 @@ async function fetchRaw(type: RawType): Promise<Omit<ChartEntry, 'usdbId'>[]> {
   return entries;
 }
 
-async function getRaw(type: RawType): Promise<Omit<ChartEntry, 'usdbId'>[]> {
+async function getRaw(type: RawType, userAgent: string): Promise<Omit<ChartEntry, 'usdbId'>[]> {
   const now = Date.now();
   const hit = caches.get(type);
   if (hit && now - hit.at < CACHE_MS) return hit.entries;
   if (!inflight.has(type)) {
-    inflight.set(type, fetchRaw(type)
+    inflight.set(type, fetchRaw(type, userAgent)
       .then(entries => {
         if (entries.length > 0) caches.set(type, { at: Date.now(), entries });
         return entries;
@@ -130,7 +130,7 @@ export async function getChart(client: UsdbClient, type: 'singles' | 'songs' | '
     return { id: type, label: meta.label, url: CHART_PAGE[type], kind: meta.kind, entries: mc.entries };
   }
   // singles is the top 10 slice of the songs chart — share its fetch/match
-  const rawAll = await getRaw(type === 'singles' ? 'songs' : type);
+  const rawAll = await getRaw(type === 'singles' ? 'songs' : type, client.userAgent);
   const raw = type === 'singles' ? rawAll.slice(0, 10) : rawAll;
   let entries: ChartEntry[];
   if (meta.kind === 'song') {
@@ -202,7 +202,7 @@ export async function getCountryChart(client: UsdbClient, code: string): Promise
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.result;
 
   const feedUrl = `https://itunes.apple.com/${c.code}/rss/topsongs/limit=25/json`;
-  const res = await fetch(feedUrl, { headers: { 'user-agent': 'UltraQueue/0.1' } });
+  const res = await fetch(feedUrl, { headers: { 'user-agent': client.userAgent }, signal: AbortSignal.timeout(30_000) });
   if (!res.ok) throw new Error(`${c.name} chart feed HTTP ${res.status}`);
   const raw = parseFeed(await res.json());
 

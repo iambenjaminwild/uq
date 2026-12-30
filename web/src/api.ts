@@ -564,6 +564,7 @@ export interface StoreStatus {
 }
 
 export interface StoreSearchResult {
+  stale?: boolean;
   more?: boolean;
   songs: StoreSong[];
   total: number | null;
@@ -782,7 +783,7 @@ export const api = {
     req<StoreChart>('GET', `/api/store/chart?type=${type}`),
   storeCancel: (id: number) => req<{ ok: boolean }>('POST', `/api/store/cancel/${id}`),
   storeClearJobs: () => req<{ ok: boolean; jobs: StoreJob[] }>('DELETE', '/api/store/jobs'),
-  storeCoverUrl: (id: number) => `/api/store/cover/${id}`,
+  storeCoverUrl: (id: number, width: 160 | 640 = 160) => `/api/store/cover/${id}?w=${width}`,
   settings: () => req<Settings>('GET', '/api/settings'),
   saveSettings: (data: {
     usdbUser?: string; usdbPass?: string;

@@ -1683,7 +1683,7 @@ async function storeSearchLoose(filters: Record<string, string>, order: string |
       }
     }
     if (merged.length > first.songs.length) {
-      return { songs: merged, total: merged.length < 50 ? merged.length : Math.max(first.total ?? 0, r.total ?? 0) };
+      return { songs: merged, stale: first.stale || r.stale, total: merged.length < 50 ? merged.length : Math.max(first.total ?? 0, r.total ?? 0) };
     }
   }
   return first;
