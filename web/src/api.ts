@@ -769,6 +769,8 @@ export const api = {
     req<StoreRevision>('POST', '/api/store/revision', { id, action, revision }),
   storeUpdates: () =>
     req<{ updates: number[]; checkedAt: number; checking: boolean }>('GET', '/api/store/updates'),
+  storeRecommended: () =>
+    req<{ songs: StoreSong[]; basedOn: string[] }>('GET', '/api/store/recommended'),
   storeRetrySearch: (id: number) => req<{ job: StoreJob }>('POST', `/api/store/jobs/${id}/search-audio`),
   storeFeatured: (order: 'lastchange' | 'rating' | 'views' = 'lastchange', limit = 24) =>
     req<{ songs: StoreSong[] }>('GET', `/api/store/featured?order=${order}&limit=${limit}`),

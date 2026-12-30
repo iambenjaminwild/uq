@@ -21,8 +21,11 @@ export function groupVersions(songs: StoreSong[]) {
   }));
 }
 
+export const hasGoldenNotes = (song: StoreSong) =>
+  !!song.goldenNotes && !/^(?:0|no|false|none|-)$/i.test(song.goldenNotes.trim());
+
 export function versionLabel(song: StoreSong) {
-  const golden = song.goldenNotes && !/^(?:0|no|false|none|-)$/i.test(song.goldenNotes.trim());
+  const golden = hasGoldenNotes(song);
   return [song.creator, song.language, song.rating && `★${song.rating}`, golden && 'Golden notes',
     song.duet && 'Duet', song.video && 'Video', `#${song.id}`].filter(Boolean).join(' · ');
 }
