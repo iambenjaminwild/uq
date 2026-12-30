@@ -163,6 +163,22 @@ async function main() {
       await tv.goto(`${BASE}/#studio/proj/${encodeURIComponent(projId)}`);
       await tv.waitForTimeout(2500);
       blocking += await audit(tv, 'studio-pitch');
+
+      await api('/api/collections', { name: 'A11y Set', kind: 'manual', songIds: [song.id], minSongs: 1 });
+      for (const theme of ['dark', 'light']) {
+        const collectionsPg = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+        collectionsPg.setDefaultTimeout(20_000);
+        await collectionsPg.addInitScript(t => {
+          localStorage.setItem('usdx-theme', t);
+          localStorage.setItem('usdx-guest-ok', '1');
+        }, theme);
+        await collectionsPg.goto(BASE);
+        await collectionsPg.locator('button.tab[title="Collections"]').click();
+        await collectionsPg.waitForSelector('.uq-generator-controls', { timeout: 15000 });
+        await collectionsPg.waitForTimeout(350);
+        blocking += await audit(collectionsPg, `collections-list-${theme}`);
+        await collectionsPg.close();
+      }
     } else console.warn('  ! studio audit skipped — no songs in fixture library');
 
     // Store pages — same mocked-catalog approach as visual-regression:

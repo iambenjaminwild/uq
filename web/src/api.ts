@@ -696,11 +696,17 @@ export interface Labs {
 
 /** A selector shelf — builtin smart playlist, generated auto shelf, curated
  *  pack import, or host-made manual list. */
+export type CollectionGenerator = 'decades' | 'genres' | 'languages' | 'artists';
+export type CollectionGenerators = Record<CollectionGenerator, boolean>;
 export interface StageCollectionMeta {
   coverVersion?: number;
   sort?: 'curated' | 'title' | 'rating' | 'plays' | 'recent' | 'shuffle';
   hidden?: boolean;
   onStage?: boolean;
+  generator?: CollectionGenerator;
+  generatorEnabled?: boolean;
+  minSongs?: number;
+  reason?: string;
   id: string;
   name: string;
   kind: 'builtin' | 'auto' | 'pack' | 'manual';
@@ -1274,7 +1280,18 @@ export const api = {
   stageHitListNext: () => req<StageState>('POST', '/api/stage/hitlist/next', {}),
   stageMiniGameEnd: () => req<StageState>('POST', '/api/stage/minigame/end', {}),
   collections: () => req<{ collections: StageCollectionMeta[] }>('GET', '/api/collections'),
-  manageCollections: () => req<{ collections: StageCollectionMeta[] }>('GET', '/api/collections?manage=1'),
+  manageCollections: () => req<{ collections: StageCollectionMeta[]; generators: CollectionGenerators }>('GET', '/api/collections?manage=1'),
+  collectionGenerators: (body: Partial<CollectionGenerators> & { hideAllArtists?: boolean }) =>
+    req<{ ok: boolean; generators: CollectionGenerators }>('PATCH', '/api/collections/settings/generators', body),
+  collectionBulk: (action: 'hide' | 'pin' | 'delete' | 'merge', ids: string[], value?: boolean, name?: string) =>
+    req<{ ok: boolean; changed: number; skipped?: number; collection?: StageCollectionMeta | null }>(
+      'PATCH', '/api/collections/bulk', { action, ids, value, name },
+    ),
+  collectionBulkExportUrl: (ids: string[], name = 'UQ Collections') => {
+    const query = new URLSearchParams({ name });
+    ids.forEach(id => query.append('id', id));
+    return `/api/collections/bulk-export.upl?${query.toString()}`;
+  },
   collectionCover: (id: string, image: string | null) =>
     req<{ ok: boolean }>('PUT', `/api/collections/${encodeURIComponent(id)}/cover`, { image }),
   collectionCoverAi: (id: string) =>

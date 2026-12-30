@@ -494,6 +494,47 @@ async function main() {
       await storePg.close();
     }
 
+    // ---- Collections management list (dark + light, desktop + phone) ----
+    const fixtureIds = (libSongs ?? []).map(s => s.id);
+    if (fixtureIds.length) {
+      const featured = await api('/api/collections', {
+        name: 'Friday Set', kind: 'manual', songIds: fixtureIds, minSongs: 1,
+      });
+      await api('/api/collections', {
+        name: 'After Hours', kind: 'manual', songIds: fixtureIds.slice(0, 2), minSongs: 5,
+      });
+      const hidden = await api('/api/collections', {
+        name: 'Hidden Warmup', kind: 'manual', songIds: fixtureIds.slice(0, 2), minSongs: 1,
+      });
+      await fetch(`${BASE}/api/collections/${encodeURIComponent(featured.collection.id)}`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ pinned: true }),
+      });
+      await fetch(`${BASE}/api/collections/${encodeURIComponent(hidden.collection.id)}`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ hidden: true }),
+      });
+    }
+    for (const theme of ['dark', 'light']) {
+      const collectionPg = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      collectionPg.setDefaultTimeout(20_000);
+      await collectionPg.addInitScript(t => {
+        localStorage.setItem('usdx-theme', t);
+        localStorage.setItem('usdx-guest-ok', '1');
+      }, theme);
+      await collectionPg.goto(BASE);
+      await collectionPg.locator('button.tab[title="Collections"]').click();
+      await collectionPg.waitForSelector('.uq-generator-controls', { timeout: 15000 });
+      await collectionPg.waitForTimeout(500);
+      await freeze(collectionPg);
+      await check(collectionPg, `collections-list-${theme}-1440`);
+      await collectionPg.setViewportSize({ width: 390, height: 844 });
+      await collectionPg.waitForTimeout(350);
+      await freeze(collectionPg);
+      await check(collectionPg, `collections-list-${theme}-390`);
+      await collectionPg.close();
+    }
+
     // ---- Mini-player with continue-playing (dark + light) ----
     // Play a full track from the Songs tab, then open Up next — controls,
     // source chip and the queue/autoplay rows are the shot.

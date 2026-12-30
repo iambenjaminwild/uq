@@ -21,6 +21,16 @@ export type CollectionKind = 'builtin' | 'auto' | 'pack' | 'manual';
 export type CollectionSort = 'curated' | 'title' | 'rating' | 'plays' | 'recent' | 'shuffle';
 export const COLLECTION_SORTS: readonly CollectionSort[] =
   ['curated', 'title', 'rating', 'plays', 'recent', 'shuffle'];
+export type CollectionGenerator = 'decades' | 'genres' | 'languages' | 'artists';
+export interface CollectionGenerators {
+  decades: boolean;
+  genres: boolean;
+  languages: boolean;
+  artists: boolean;
+}
+export const DEFAULT_COLLECTION_GENERATORS: CollectionGenerators = {
+  decades: true, genres: true, languages: true, artists: true,
+};
 export const isCollectionSort = (value: unknown): value is CollectionSort =>
   typeof value === 'string' && COLLECTION_SORTS.includes(value as CollectionSort);
 
@@ -68,6 +78,10 @@ export interface EvaluatedCollection {
   sort?: CollectionSort;
   hidden?: boolean;
   onStage?: boolean;
+  generator?: CollectionGenerator;
+  generatorEnabled?: boolean;
+  minSongs: number;
+  reason?: string;
   id: string;
   name: string;
   kind: CollectionKind;
@@ -287,8 +301,8 @@ export function builtinCollections(): Collection[] {
   ];
 }
 
-/** Auto shelves generated from what's actually in the library. */
-export function generatedCollections(ctx: CollectionCtx): Collection[] {
+/** Auto shelves generated from the library; management views include undersized groups. */
+export function generatedCollections(ctx: CollectionCtx, includeSmall = false): Collection[] {
   const out: Collection[] = [];
   const count = <K extends string>(key: (s: Song) => K | K[] | null) => {
     const m = new Map<K, number>();
@@ -306,7 +320,7 @@ export function generatedCollections(ctx: CollectionCtx): Collection[] {
     });
   }
   for (const [g, n] of count(s => genreValues(s.genre || ''))) {
-    if (n < MIN_SONGS) continue;
+    if (!includeSmall && n < MIN_SONGS) continue;
     const label = genreLabel(g, ctx.songs);
     out.push({
       id: `auto:genre:${g}`, name: `${label}`, kind: 'auto', icon: ICONS.genre,
@@ -314,14 +328,15 @@ export function generatedCollections(ctx: CollectionCtx): Collection[] {
     });
   }
   for (const [l, n] of count(s => (s.languages.length ? s.languages : [s.language]).map(normText).filter(Boolean))) {
-    if (n < MIN_SONGS) continue;
+    if (!includeSmall && n < MIN_SONGS) continue;
     out.push({
       id: `auto:lang:${l}`, name: `Songs in ${languageLabel(l)}`, kind: 'auto', icon: ICONS.language,
       rules: [{ field: 'language', op: 'eq', value: l }],
     });
   }
   for (const [a, n] of count(s => normArtist(s.artist))) {
-    if (n < MIN_SONGS || !a) continue;
+    if (!includeSmall && n < MIN_SONGS) continue;
+    if (!a) continue;
     const label = ctx.songs.find(s => normArtist(s.artist) === a)?.artist.trim() ?? a;
     out.push({
       id: `auto:artist:${a}`, name: `${label} Essentials`, kind: 'auto', icon: ICONS.artist,
@@ -399,18 +414,34 @@ function sortSongs(songs: Song[], mode: CollectionSort, collectionId: string, ct
   });
 }
 
+function generatorFor(col: Collection): CollectionGenerator | undefined {
+  if (col.id.startsWith('auto:decade:')) return 'decades';
+  if (col.id.startsWith('auto:genre:')) return 'genres';
+  if (col.id.startsWith('auto:lang:')) return 'languages';
+  if (col.id.startsWith('auto:artist:')) return 'artists';
+  return undefined;
+}
+
+const GENERATOR_LABEL: Record<CollectionGenerator, string> = {
+  decades: 'Decade', genres: 'Genre', languages: 'Language', artists: 'Artist',
+};
+
 export function evaluateAll(
   custom: Collection[],
   overrides: Record<string, CollectionOverride>,
   ctx: CollectionCtx,
   manage = false,
+  generators: CollectionGenerators = DEFAULT_COLLECTION_GENERATORS,
 ): EvaluatedCollection[] {
-  const all = [...builtinCollections(), ...generatedCollections(ctx), ...custom];
+  const all = [...builtinCollections(), ...generatedCollections(ctx, manage), ...custom];
   const byId = new Map(ctx.songs.map(s => [s.id, s]));
   const out: EvaluatedCollection[] = [];
   for (const col of all) {
     const ov = overrides[col.id];
     if (ov?.hidden && !manage) continue;
+    const generator = generatorFor(col);
+    const generatorEnabled = !generator || generators[generator];
+    if (!generatorEnabled && !manage) continue;
     const { ids, matched } = evalCollection(col, ctx);
     for (const id of ov?.remove ?? []) ids.delete(id);
     for (const id of ov?.add ?? []) if (byId.has(id)) ids.add(id);
@@ -428,10 +459,21 @@ export function evaluateAll(
       ordered = sortFn ? ordered.sort((a, b) => sortFn(a, b, ctx)) : ordered.sort((a, b) => a.title.localeCompare(b.title));
     }
     if (col.id === 'auto:top20' || col.id === 'builtin:fresh-cuts') ordered = ordered.slice(0, col.id === 'auto:top20' ? 20 : 40);
-    const onStage = !ov?.hidden && ids.size >= min && ordered.length > 0;
+    const onStage = !ov?.hidden && generatorEnabled && ids.size >= min && ordered.length > 0;
     if (!onStage && !manage) continue;
+    const reason = onStage ? undefined
+      : ov?.hidden ? 'Hidden from Stage'
+        : !generatorEnabled ? `Automatic ${GENERATOR_LABEL[generator!]} shelves are turned off`
+          : ids.size < min ? `${ids.size} matching songs; ${min} required`
+            : 'No matching songs in your library';
     out.push({
-      ...(manage ? { hidden: !!ov?.hidden, onStage } : {}),
+      ...(manage ? {
+        hidden: !!ov?.hidden,
+        onStage,
+        ...(generator ? { generator, generatorEnabled } : {}),
+        minSongs: min,
+        ...(reason ? { reason } : {}),
+      } : { minSongs: min }),
       ...(ov?.coverVersion ? { coverVersion: ov.coverVersion } : {}),
       ...(sort ? { sort } : {}),
       id: col.id,
@@ -451,27 +493,38 @@ export function evaluateAll(
 // ---------- persistence ----------
 
 export interface CollectionsStore {
-  schemaVersion: 1;
+  schemaVersion: 2;
   collections: Collection[];
   overrides: Record<string, CollectionOverride>;
+  generators: CollectionGenerators;
 }
 
 export class CollectionsRepo {
   private file: string;
-  data: CollectionsStore = { schemaVersion: 1, collections: [], overrides: {} };
+  data: CollectionsStore = {
+    schemaVersion: 2,
+    collections: [],
+    overrides: {},
+    generators: { ...DEFAULT_COLLECTION_GENERATORS },
+  };
   constructor(dataDir: string) {
     this.file = path.join(dataDir, '.ultraqueue-collections.json');
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Partial<CollectionsStore>;
       if (Array.isArray(raw.collections)) this.data.collections = raw.collections.filter(c => c && typeof c.id === 'string' && typeof c.name === 'string');
       if (raw.overrides && typeof raw.overrides === 'object') this.data.overrides = raw.overrides;
+      if (raw.generators && typeof raw.generators === 'object') {
+        for (const key of Object.keys(DEFAULT_COLLECTION_GENERATORS) as CollectionGenerator[]) {
+          if (typeof raw.generators[key] === 'boolean') this.data.generators[key] = raw.generators[key]!;
+        }
+      }
     } catch { /* fresh */ }
   }
   save() {
     const temp = `${this.file}.tmp`;
     const backup = `${this.file}.bak`;
     const backupTemp = `${backup}.tmp`;
-    this.data.schemaVersion = 1;
+    this.data.schemaVersion = 2;
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       fs.writeFileSync(temp, JSON.stringify(this.data, null, 1));

@@ -4,7 +4,7 @@ import { autoFixPhrases, autoFixSummary, censorPhrases } from '../../web/src/cha
 import { normalizeBpmPlan, rescaleBeats } from '../../web/src/studioLogic.js';
 import { chartQuality } from '../chartQuality.js';
 import { fallbackSpec, isArtistCollection, renderCover, sanitizeSpec } from '../collectionArt.js';
-import { evalCollection, isCollectionSort, type Collection } from '../collections.js';
+import { evalCollection, genreKey, isCollectionSort, type Collection } from '../collections.js';
 import { decodeUlt } from '../encoding.js';
 import * as importer from '../importer.js';
 import { cachedLoudness, measureLoudness, storeLoudness } from '../loudness.js';
@@ -1625,12 +1625,29 @@ app.post('/api/collections/:id/cover/ai', requirePin, async (req, res) => {
   }
 });
 app.get('/api/collections', (req, res) => {
-  const cols = evalCollections(req.query.manage === '1').map(c => ({
+  const manage = req.query.manage === '1';
+  const cols = evalCollections(manage).map(c => ({
     ...c,
     count: c.songIds.length,
     covers: c.songIds.filter(id => library.song(id)?.hasCover).slice(0, 4),
   }));
-  res.json({ collections: cols });
+  res.json({ collections: cols, ...(manage ? { generators: collectionsRepo.data.generators } : {}) });
+});
+app.get('/api/collections/bulk-export.upl', (req, res) => {
+  const rawIds = Array.isArray(req.query.id) ? req.query.id : [req.query.id];
+  const ids = rawIds.map(id => String(id ?? '')).filter(Boolean);
+  if (!ids.length) return res.status(400).json({ error: 'select at least one collection' });
+  const byId = new Map(evalCollections(true).map(c => [c.id, c]));
+  const songIds = [...new Set(ids.flatMap(id => byId.get(id)?.songIds ?? []))];
+  const entries = songIds
+    .map(id => library.song(id))
+    .filter((s): s is NonNullable<typeof s> => !!s)
+    .map(s => ({ artist: s.artist, title: s.title }));
+  if (!entries.length) return res.status(400).json({ error: 'selected collections have no songs to export' });
+  const name = String(req.query.name ?? 'UQ Collections').trim().slice(0, 60) || 'UQ Collections';
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${playlistFileName(name)}"`);
+  res.send(serializePlaylist(name, true, entries));
 });
 app.get('/api/collections/:id/songs', (req, res) => {
   const col = evalCollections().find(c => c.id === req.params.id);
@@ -1671,6 +1688,71 @@ app.post('/api/collections', requirePin, (req, res) => {
   collectionsRepo.save();
   pushCollections();
   res.json({ ok: true, collection: evalCollections().find(c => c.id === col.id) ?? col });
+});
+app.patch('/api/collections/settings/generators', requirePin, (req, res) => {
+  const b = req.body ?? {};
+  for (const key of ['decades', 'genres', 'languages', 'artists'] as const) {
+    if (typeof b[key] === 'boolean') collectionsRepo.data.generators[key] = b[key];
+  }
+  if (typeof b.hideAllArtists === 'boolean') {
+    for (const col of evalCollections(true).filter(c => c.generator === 'artists')) {
+      const ov = collectionsRepo.data.overrides[col.id] ??= {};
+      ov.hidden = b.hideAllArtists;
+    }
+    collectionsRepo.data.generators.artists = !b.hideAllArtists;
+  }
+  collectionsRepo.save();
+  pushCollections();
+  res.json({ ok: true, generators: collectionsRepo.data.generators });
+});
+app.patch('/api/collections/bulk', requirePin, (req, res) => {
+  const b = req.body ?? {};
+  const ids: string[] = [...new Set<string>((Array.isArray(b.ids) ? b.ids : []).map((id: unknown) => String(id)))].slice(0, 200);
+  if (!ids.length) return res.status(400).json({ error: 'select at least one collection' });
+  const action = String(b.action ?? '');
+  const available = new Set(evalCollections(true).map(c => c.id));
+  const targets = ids.filter(id => available.has(id));
+
+  if (action === 'hide' || action === 'pin') {
+    const value = b.value !== false;
+    for (const id of targets) {
+      const ov = collectionsRepo.data.overrides[id] ??= {};
+      if (action === 'hide') ov.hidden = value;
+      else ov.pinned = value;
+    }
+  } else if (action === 'delete') {
+    let deleted = 0;
+    for (const id of targets) {
+      const index = collectionsRepo.data.collections.findIndex(c => c.id === id);
+      if (index < 0) continue;
+      if (collectionsRepo.data.overrides[id]?.coverVersion) fs.rmSync(coverFile(id), { force: true });
+      collectionsRepo.data.collections.splice(index, 1);
+      delete collectionsRepo.data.overrides[id];
+      deleted++;
+    }
+    collectionsRepo.save();
+    pushCollections();
+    return res.json({ ok: true, changed: deleted, skipped: targets.length - deleted });
+  } else if (action === 'merge') {
+    const name = String(b.name ?? '').trim().slice(0, 60);
+    if (!name) return res.status(400).json({ error: 'name required for merged collection' });
+    const selected = evalCollections(true).filter(c => targets.includes(c.id));
+    if (!selected.length) return res.status(404).json({ error: 'selected collections not found' });
+    const songIds = [...new Set(selected.flatMap(c => c.songIds))];
+    const merged: Collection = {
+      id: `custom:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      name, kind: 'manual', songIds, minSongs: 1, sort: 'curated',
+    };
+    collectionsRepo.data.collections.push(merged);
+    collectionsRepo.save();
+    pushCollections();
+    return res.json({ ok: true, changed: 1, collection: evalCollections(true).find(c => c.id === merged.id) ?? null });
+  } else {
+    return res.status(400).json({ error: 'unsupported bulk action' });
+  }
+  collectionsRepo.save();
+  pushCollections();
+  res.json({ ok: true, changed: targets.length, skipped: ids.length - targets.length });
 });
 app.patch('/api/collections/:id', requirePin, (req, res) => {
   const b = req.body ?? {};
@@ -1758,8 +1840,8 @@ app.get('/api/collections/suggest', (_req, res) => {
     }
     const a = normArtist(s.artist);
     if (a) { const e = byArtist.get(a) ?? { n: 0, label: s.artist.trim() }; e.n++; byArtist.set(a, e); }
-    for (const g of (s.genre || '').split(/[,;/]/).map(x => x.trim()).filter(Boolean)) {
-      const k = g.toLowerCase();
+    for (const g of (s.genre || '').split(/[,;]/).map(x => x.trim()).filter(Boolean)) {
+      const k = genreKey(g);
       const e = byGenre.get(k) ?? { n: 0, label: g }; e.n++; byGenre.set(k, e);
     }
   }

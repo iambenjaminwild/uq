@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Song } from '../types.js';
 import {
-  CollectionsRepo, evalCollection, evaluateAll, generatedCollections, genreKey, languageLabel, looseEq, matchRule,
+  CollectionsRepo, DEFAULT_COLLECTION_GENERATORS, evalCollection, evaluateAll, generatedCollections, genreKey, languageLabel, looseEq, matchRule,
   missingPackEntries, normArtist, normTitle, songKey, MIN_SONGS,
   type Collection, type CollectionCtx,
 } from '../collections.js';
@@ -207,20 +207,37 @@ describe('collection persistence', () => {
     try {
       const repo = new CollectionsRepo(dir);
       repo.data.collections.push({ id: 'manual:one', name: 'One', kind: 'manual', songIds: ['z', 'a'] });
+      repo.data.generators.genres = false;
       repo.save();
       const first = fs.readFileSync(file, 'utf8');
       repo.data.overrides['manual:one'] = { sort: 'curated', pinned: true };
       repo.save();
 
       expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({
-        schemaVersion: 1,
+        schemaVersion: 2,
+        generators: { genres: false },
         overrides: { 'manual:one': { sort: 'curated', pinned: true } },
       });
       expect(JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8'))).toEqual(JSON.parse(first));
       expect(new CollectionsRepo(dir).data).toMatchObject({
-        schemaVersion: 1,
+        schemaVersion: 2,
+        generators: { genres: false },
         collections: [{ id: 'manual:one', songIds: ['z', 'a'] }],
       });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('migrates v1 stores by enabling the new generators by default', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uq-collections-v1-'));
+    const file = path.join(dir, '.ultraqueue-collections.json');
+    try {
+      fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, collections: [], overrides: {} }));
+      const repo = new CollectionsRepo(dir);
+      expect(repo.data.generators).toEqual(DEFAULT_COLLECTION_GENERATORS);
+      repo.save();
+      expect(JSON.parse(fs.readFileSync(file, 'utf8')).schemaVersion).toBe(2);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -262,6 +279,21 @@ describe('evaluateAll', () => {
     };
     const out = evaluateAll([col], {}, ctx([s]));
     expect(out.find(c => c.id === 'custom:x')?.songIds).toEqual([s.id]);
+  });
+
+  it('shows undersized and disabled generated shelves in management mode only', () => {
+    const songs = [song({ artist: 'Small Band', title: 'One', genre: 'Rock' }), song({ artist: 'Small Band', title: 'Two', genre: 'Rock' })];
+    const c = ctx(songs);
+    expect(evaluateAll([], {}, c).some(item => item.id === 'auto:genre:rock')).toBe(false);
+
+    const managed = evaluateAll([], {}, c, true);
+    const small = managed.find(item => item.id === 'auto:genre:rock');
+    expect(small).toMatchObject({ onStage: false, minSongs: 5, reason: '2 matching songs; 5 required' });
+
+    const generators = { ...DEFAULT_COLLECTION_GENERATORS, genres: false };
+    expect(evaluateAll([], {}, c, false, generators).some(item => item.id === 'auto:genre:rock')).toBe(false);
+    expect(evaluateAll([], {}, c, true, generators).find(item => item.id === 'auto:genre:rock'))
+      .toMatchObject({ generator: 'genres', generatorEnabled: false, reason: 'Automatic Genre shelves are turned off' });
   });
 });
 
