@@ -11199,13 +11199,19 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
                 <div className="grow">
                   <div className="t" style={{ fontSize: '0.8125rem' }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `USDB #${j.id}`}</div>
                   <div className="s muted small">{j.message}</div>
-                  {j.canRetrySearch && (
+                  <div className="store-recovery-actions">
                     <button className="btn small" onClick={async () => {
-                      if (!window.confirm('Search YouTube for this song and download the first result? It may be a different recording. Only download audio you have permission to use.')) return;
-                      try { await api.storeRetrySearch(j.id); await refreshStatus(); }
+                      try { await api.storeDownload(j.id, j.song, true); await refreshStatus(); }
                       catch (e) { setError((e as Error).message); }
-                    }}>Retry with YouTube search</button>
-                  )}
+                    }}><i className="bi bi-arrow-clockwise" /> Retry</button>
+                    {j.canRetrySearch && (
+                      <button className="btn small" onClick={async () => {
+                        if (!window.confirm('Search YouTube for this song and download the first result? It may be a different recording. Only download audio you have permission to use.')) return;
+                        try { await api.storeRetrySearch(j.id); await refreshStatus(); }
+                        catch (e) { setError((e as Error).message); }
+                      }}><i className="bi bi-youtube" /> Retry with YouTube search</button>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}
@@ -11220,15 +11226,41 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
                 : undefined;
               const durS = j.startedAt && j.finishedAt ? Math.max(0, Math.round((j.finishedAt - j.startedAt) / 1000)) : null;
               const dur = durS == null ? '' : durS >= 60 ? ` · ${Math.floor(durS / 60)}m ${durS % 60}s` : ` · ${durS}s`;
+              const ac = j.audioCheck;
+              const acTitle = ac
+                ? [`Confidence: ${ac.confidence}`, `Drift: ${ac.driftMs}ms`, ac.gapAdjustmentMs ? `Auto GAP +${ac.gapAdjustmentMs}ms` : '', ...ac.notes].filter(Boolean).join(' · ')
+                : '';
               return (
-                <div className="store-job done" key={j.id}>
+                <div className={`store-job done${ac?.confidence === 'low' ? ' audio-warn' : ''}`} key={j.id}>
                   <span className={`store-status-chip ${j.status}`}>
                     {j.status === 'done' ? <i className="bi bi-check-circle-fill" /> : j.status === 'cancelled' ? <i className="bi bi-slash-circle" /> : <i className="bi bi-exclamation-circle-fill" />}
                     {j.status}
                   </span>
                   <div className="grow">
-                    <div className="t" style={{ fontSize: '0.8125rem' }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `USDB #${j.id}`}</div>
+                    <div className="t" style={{ fontSize: '0.8125rem' }}>
+                      {j.song ? `${j.song.artist} - ${j.song.title}` : `USDB #${j.id}`}
+                      {j.status === 'done' && ac && (
+                        <span className={`store-audio-chip ${ac.confidence}`} title={acTitle}>
+                          <i className={`bi ${ac.confidence === 'high' ? 'bi-shield-check' : ac.confidence === 'ok' ? 'bi-info-circle' : 'bi-exclamation-triangle-fill'}`} />
+                          {ac.confidence === 'high' ? 'Timing OK' : ac.confidence === 'ok' ? 'Check timing' : 'Audio mismatch'}
+                        </span>
+                      )}
+                    </div>
                     <div className="s muted small">{j.message}{dur}</div>
+                    {j.status === 'done' && ac?.confidence === 'low' && (
+                      <div className="store-recovery-actions">
+                        <span className="store-audio-warn-text">Audio may not match the chart.</span>
+                        {onOpenStudio && lib && (
+                          <button type="button" className="btn small" onClick={() => onOpenStudio(lib.id)}>
+                            <i className="bi bi-soundwave" /> Fix timing
+                          </button>
+                        )}
+                        <button type="button" className="btn small" onClick={async () => {
+                          try { await api.storeDownload(j.id, j.song, true); await refreshStatus(); }
+                          catch (e) { setError((e as Error).message); }
+                        }}><i className="bi bi-arrow-clockwise" /> Re-download</button>
+                      </div>
+                    )}
                     {j.status === 'error' && j.canRetrySearch && (
                       <button className="btn small" onClick={async () => {
                         if (!window.confirm('Search YouTube for this song and download the first result? It may be a different recording. Only download audio you have permission to use.')) return;

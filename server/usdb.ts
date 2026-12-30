@@ -43,6 +43,8 @@ export interface DownloadJob {
   song?: StoreSong;
   startedAt?: number;
   finishedAt?: number;
+  audioSource?: string | null;
+  audioCheck?: AudioVerify | null;
 }
 
 const stripTags = (s: string) =>
@@ -754,6 +756,8 @@ export class Store {
       ...(audioCheck ? { audioCheck } : {}),
     }, null, 1));
 
+    job.audioSource = audioSource;
+    job.audioCheck = audioCheck;
     return { dirName, message: `done: ${audioFile}` + timingNote };
   }
 }
