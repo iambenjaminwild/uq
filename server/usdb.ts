@@ -41,6 +41,8 @@ export interface DownloadJob {
   message: string;
   progress: number | null; // 0-100 while downloading media
   song?: StoreSong;
+  startedAt?: number;
+  finishedAt?: number;
 }
 
 const stripTags = (s: string) =>
@@ -506,6 +508,7 @@ export class Store {
       this.queue = this.queue.filter(q => q !== id);
       job.status = 'cancelled';
       job.message = 'cancelled';
+      job.finishedAt = Date.now();
       this.emit(job);
       return true;
     }
@@ -538,6 +541,7 @@ export class Store {
           job.status = 'fetching';
           job.message = 'fetching chart…';
           job.progress = null;
+          job.startedAt ??= Date.now();
           this.emit(job);
           try {
             await this.download(id, job, ac.signal);
@@ -562,6 +566,7 @@ export class Store {
       } finally {
         clearTimeout(jobTimer);
         job.progress = null;
+        if (FINISHED.includes(job.status)) job.finishedAt ??= Date.now();
       }
       this.aborts.delete(id);
       this.queue.shift();

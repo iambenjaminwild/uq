@@ -475,8 +475,10 @@ async function main() {
 
       storeJobs = [
         { id: 101, status: 'downloading', message: 'Downloading audio…', progress: 45, song: STORE_SONGS[0] },
-        { id: 103, status: 'done', message: 'Installed to library', progress: 100, song: STORE_SONGS[2] },
-        { id: 107, status: 'error', message: 'Audio not found', progress: null, song: STORE_SONGS[6], canRetrySearch: true },
+        { id: 103, status: 'done', message: 'Installed to library', progress: 100, song: STORE_SONGS[2],
+          startedAt: Date.now() - 12_000, finishedAt: Date.now() },
+        { id: 107, status: 'error', message: 'Audio not found', progress: null, song: STORE_SONGS[6],
+          startedAt: Date.now() - 30_000, finishedAt: Date.now() - 4_000, canRetrySearch: true },
       ];
       await storePg.locator('.store-nav-chip', { hasText: 'Featured' }).click();
       // status was fetched once at mount — 'online' triggers the refetch listener
