@@ -1,0 +1,31 @@
+name: usdb-canary
+
+# Nightly check that usdb.animux.de still matches what the Store scraper
+# expects. Anonymous checks always run; set repo secrets USDB_USER/USDB_PASS
+# (a throwaway account) to enable the authenticated listing/detail/chart
+# checks. Failures mean USDB markup drifted — update server/usdb.ts parsers
+# and the fixtures in server/__tests__/fixtures/.
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsx scripts/usdb-canary.ts
+        env:
+          USDB_USER: ${{ secrets.USDB_USER }}
+          USDB_PASS: ${{ secrets.USDB_PASS }}
+          UQ_VERSION: ${{ github.sha }}

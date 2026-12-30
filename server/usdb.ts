@@ -48,7 +48,7 @@ const stripTags = (s: string) =>
    .replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").trim();
 
 /** Parse usdb list rows cell by cell (one row with odd markup must not swallow or drop its neighbours). */
-function parseSongRows(html: string): StoreSong[] {
+export function parseSongRows(html: string): StoreSong[] {
   const out: StoreSong[] = [];
   for (const part of html.split(/<tr class="list_tr\d"/).slice(1)) {
     const end = part.search(/<\/tr>/i);
@@ -70,6 +70,39 @@ function parseSongRows(html: string): StoreSong[] {
     });
   }
   return out;
+}
+
+export function parseListingTotal(html: string): number | null {
+  const totalM = /There are\s+(\d+)\s+results?/i.exec(html) ?? /(\d+)\s+results?/i.exec(html);
+  return totalM ? Number(totalM[1]) : null;
+}
+
+export function isLoggedOutPage(html: string): boolean {
+  return /not logged in|Please login/i.test(html);
+}
+
+export function isLoginFailedPage(html: string, cookieCount: number): boolean {
+  return /login\s+(invalid|failed|incorrect)|incorrect/i.test(html) || cookieCount === 0;
+}
+
+export function parseDetailHtml(html: string, baseUrl: string): { coverUrl: string | null; pageUrls: string[] } {
+  const imgM = /<img src="([^"]*(?:cover|nocover)[^"]*)"/i.exec(html) ?? /<img src="([^"]+)"/.exec(html);
+  let coverUrl: string | null = null;
+  if (imgM && !/nocover/i.test(imgM[1])) {
+    coverUrl = imgM[1].startsWith('http') ? imgM[1] : baseUrl.replace(/\/$/, '') + imgM[1];
+  }
+  // collect comment video links (youtube/vimeo/dailymotion/direct media)
+  const pageUrls = [...html.matchAll(/href="(https?:\/\/[^"]+)"/g)]
+    .map(m => m[1])
+    .filter(u => /youtube|youtu\.be|vimeo|dailymotion|\.mp3|\.mp4|\.ogg|\.flac|drive\.google/i.test(u));
+  return { coverUrl, pageUrls: [...new Set(pageUrls)] };
+}
+
+export function extractChartTxt(html: string): string | null {
+  const m = /<textarea[^>]*>([\s\S]*?)<\/textarea>/i.exec(html);
+  if (!m) return null;
+  return m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"').replace(/&#0?39;/g, "'");
 }
 
 interface Listing {
@@ -129,7 +162,7 @@ export class UsdbClient {
     const body = new URLSearchParams({ user: this.cfg.user, pass, login: 'Login' });
     const res = await this.req('/index.php?link=login', { signal, method: 'POST', body, headers: { 'content-type': 'application/x-www-form-urlencoded' } });
     const text = await res.text();
-    this.loggedIn = !/login\s+(invalid|failed|incorrect)|incorrect/i.test(text) && this.cookies.size > 0;
+    this.loggedIn = !isLoginFailedPage(text, this.cookies.size);
     return this.loggedIn;
   }
 
@@ -183,46 +216,29 @@ export class UsdbClient {
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
     });
     const html = await res.text();
-    if (/not logged in|Please login/i.test(html)) {
+    if (isLoggedOutPage(html)) {
       this.reset();
       throw new StoreLoginError('USDB session expired. Please sign in again.');
     }
     const songs = parseSongRows(html);
-    const totalM = /There are\s+(\d+)\s+results?/i.exec(html) ?? /(\d+)\s+results?/i.exec(html);
+    const total = parseListingTotal(html);
     if (!songs.length && (/class="list_tr\d"/.test(html) ||
-        (!totalM && !/no (?:songs|matches|results)|nothing found|<table\b/i.test(html))))
+        (total === null && !/no (?:songs|matches|results)|nothing found|<table\b/i.test(html))))
       throw new Error('USDB returned an unreadable song list. Please retry later.');
-    return { songs, total: totalM ? Number(totalM[1]) : null };
+    return { songs, total };
   }
 
   /** GET ?link=detail&id=N → { coverUrl, comments: video page urls } */
   async detail(id: number, signal?: AbortSignal): Promise<{ coverUrl: string | null; pageUrls: string[] }> {
     const res = await this.req(`/index.php?link=detail&id=${id}`, { signal });
-    const html = await res.text();
-    const imgM = /<img src="([^"]*(?:cover|nocover)[^"]*)"/i.exec(html) ?? /<img src="([^"]+)"/.exec(html);
-    let coverUrl: string | null = null;
-    if (imgM && !/nocover/i.test(imgM[1])) {
-      coverUrl = imgM[1].startsWith('http') ? imgM[1] : this.cfg.baseUrl.replace(/\/$/, '') + imgM[1];
-    }
-    // collect comment video links (youtube/vimeo/dailymotion/direct media)
-    const pageUrls = [...html.matchAll(/href="(https?:\/\/[^"]+)"/g)]
-      .map(m => m[1])
-      .filter(u => /youtube|youtu\.be|vimeo|dailymotion|\.mp3|\.mp4|\.ogg|\.flac|drive\.google/i.test(u));
-    return { coverUrl, pageUrls: [...new Set(pageUrls)] };
+    return parseDetailHtml(await res.text(), this.cfg.baseUrl);
   }
 
   /** Fetch the song's .txt/.ult chart. Tries the editsongs page first (same
    *  textarea ulstar-cli uses), falls back to the gettxt endpoint. */
   async getTxt(id: number, signal?: AbortSignal): Promise<string> {
-    const decode = (s: string) =>
-      s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
-       .replace(/&quot;/g, '"').replace(/&#0?39;/g, "'");
-    const extract = (html: string) => {
-      const m = /<textarea[^>]*>([\s\S]*?)<\/textarea>/i.exec(html);
-      return m ? decode(m[1]) : null;
-    };
     const res = await this.req(`/?link=editsongs&id=${id}`, { signal });
-    const txt = extract(await res.text());
+    const txt = extractChartTxt(await res.text());
     if (txt && txt.includes(':')) return txt;
 
     const res2 = await this.req(`/index.php?link=gettxt&id=${id}`, {
@@ -231,7 +247,7 @@ export class UsdbClient {
       body: 'wd=1',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
     });
-    const txt2 = extract(await res2.text());
+    const txt2 = extractChartTxt(await res2.text());
     if (!txt2) throw new Error('usdb: no chart textarea in response (login required?)');
     return txt2;
   }
