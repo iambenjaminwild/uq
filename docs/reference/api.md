@@ -87,6 +87,9 @@ Socket.IO events: `stage:state`, `stage:pitch` (~35Hz wireless phone mic pitch f
 | `POST /api/stage/players/:id/role` | Flip a seat between `player` and `audience` |
 | `POST /api/stage/narrator-tts` · `GET /api/stage/closemiss-clip` | Tony Treble voice-over + close-miss clip |
 | `POST /api/stage/minigame/{select,end}` · `…/finish-lyric/{start,next}` · `…/medley/next` · `…/awards{,/next}` | Minigame & award-ceremony flow |
+| `POST /api/stage/hitlist/{team,name,buzz,answer,typing,skip,sing,reveal,next}` | The Hit List lobby picks, typed answers, buzzer timing, skips, sing-back scoring and round flow |
+| `GET /api/collections` · `GET …/:id/songs` · `GET …/:id/export.upl` · `GET /api/collections/bulk-export.upl` | Evaluated Stage shelves (add `?manage=1` for hidden/undersized shelves and generator settings), member songs and `.upl` export |
+| `POST /api/collections` · `POST …/import` · `PATCH/DELETE …/:id` · `PATCH …/bulk` · `PATCH …/settings/generators` · `PUT/POST …/:id/cover{,/ai}` | PIN-gated collection CRUD, bulk hide/pin/delete/merge, generator toggles, custom/AI cover art |
 | `GET /api/stage/career` · `POST …/career/frame` · `GET /api/stage/records/:songId` | Stage careers (avatar frames) + per-song records |
 | `POST /api/stage/trivia/{start,answer,guess,reveal,next}` | Stage trivia rounds (separate from the jumbotron `/api/trivia/*` family) |
 

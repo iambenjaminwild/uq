@@ -167,6 +167,18 @@ A **🔥 Crowd Hype** meter on the TV fills with every audience reaction and slo
 
 ---
 
+## Collections & The Hit List
+
+**Collections** are the Stage song-picker shelves. They are managed in the UQ app's **Collections** tab — see [Playlists & collections](playlists.md#collections) — and appear automatically on the TV and phone once they have enough songs. Hosts can hide a shelf, pin it, rename it, replace its cover, add or remove songs, and choose how its songs are ordered without changing the underlying library.
+
+During song select, the TV can show a collection mosaic; phones get matching collection chips. Choosing a collection narrows both pickers to that shelf, which is also how you choose the source for **The Hit List**.
+
+**The Hit List** is the collection-powered party game under Party Mini-Games. It needs a collection with at least **12 songs** and supports solo players, pairs, or named teams. The VIP picks the team format and chart length in Stage Settings or the game lobby; players then ready up together before the rounds start.
+
+Rounds include two five-second teases, buzzer and intro rounds with server-stamped latency handling, a Sing It Back round, and a Chart Rundown head-to-head. Wrong buzzer answers lock a team out briefly, and scores combine speed, song/artist accuracy and sing-back performance. See [Playlists & collections](playlists.md#collections) for how to build and export the shelves it uses.
+
+---
+
 ## End-of-Night "Party Awards & Recap" Ceremony
 
 Track session performance across the whole night and tap **🏆 Party Awards** (in the TV header, Results screen, or VIP phone) when winding down to launch a Jackbox-style awards ceremony announced by Tony Treble:

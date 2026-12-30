@@ -36,8 +36,9 @@ Think Jackbox-style onboarding for your karaoke nights.
   one-tap **LRCLIB resync**, and inline **Change Music Video**.
 - **Party queue & voting** — guests queue songs and up-vote what they want to
   sing. Dedicated 15-second **Up Next from the Queue** TV transition, fair-queue
-  ordering, and smart playlists (*Sung tonight*, *Top voted*, *Duets*, *Imported
-  tracks*, decades, *Never sung yet*).
+  ordering, smart playlists (*Sung tonight*, *Top voted*, *Duets*, *Imported
+  tracks*, decades, *Never sung yet*), and manageable Stage collections that
+  feed song select and The Hit List.
 - **Career profiles & social layer** — persistent lifetime player career stats,
   10 unlockable badges, 6 unlockable avatar frames, all-time **"Beat Record!"**
   callouts on Stage, unified UQ Stage + USDX score history, leaderboards, duet

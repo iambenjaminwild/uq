@@ -59,7 +59,7 @@ do in UQ shows up in the game. Full guides live on the [documentation site](http
 - **Comedic Host "Tony Treble"** — natural male voiceover powered by **ElevenLabs** (with disk caching + Web Speech fallback) with optional on-screen captions and separate voice volume and speed, for lobby banter, opening intro tutorial, 2-stage animated song intros, trivia hosting, audience twist callouts, and end-of-night awards.
 - **Wireless Phone Mics, TV USB/SingStar Mics & 5-Second Calibration Wizard** — sing directly into your phone (with iOS vocal boost) or plug USB / SingStar L+R mics into the TV, and run the interactive **5-second clap test** to measure and save exact mic latency automatically.
 - **Exact USDX 10,000-point scoring** — 60fps HTML5 Canvas pitch bars over `#VIDEO` (`#VIDEOGAP` synced), shimmering golden-note glitter & sparkles, milestone streak callouts, instrumental interval banners, and dedicated 15-second **Up Next from the Queue** TV transitions.
-- **Game Modes & 5 Party Mini-Games** — **One at a Time (Solos)**, **Duets Only** (`P1`/`P2`/`Both`), **1v1 Pitch Duel**, **Song Battles & 2–8 Player Tournament Brackets**, plus **6-Format Music Trivia Blitz** (Audio, True/False, Album Art, Silent Music Video, Spotle "What Artist Am I?" with typed artist guesses & Year), **Finish the Lyric**, **Medley Blitz** (4-song 30s chorus mashup), **Hot Potato: Pass the Mic**, and **Blind Bars**.
+- **Game Modes & Party Mini-Games** — **One at a Time (Solos)**, **Duets Only** (`P1`/`P2`/`Both`), **1v1 Pitch Duel**, **Song Battles & 2–8 Player Tournament Brackets**, plus **6-Format Music Trivia Blitz** (Audio, True/False, Album Art, Silent Music Video, Spotle "What Artist Am I?" with typed artist guesses & Year), **Finish the Lyric**, **Medley Blitz** (4-song 30s chorus mashup), **Hot Potato: Pass the Mic**, **Blind Bars**, and **The Hit List** collection game.
 - **Jukebox Mode** — a CSS-3D late-'50s jukebox on the main menu: records slide out of the window row onto the platter, the tonearm drops, and the disc spins with its album cover. Browse the vinyl-shelf catalogue — click, right-click to queue, or drag sleeves onto the box — plus COIN shuffle and REJECT.
 - **Live Audience Party Twists, End-of-Night Party Awards & Career Stats** — optional 10s audience twists (Blind Bars, Speed-Up, Confetti Hype), a 6-award **Party Awards & Recap** ceremony, plus persistent lifetime player career stats, 10 unlockable badges, 6 avatar frames, and all-time **"Beat Record!"** TV callouts.
 
@@ -69,6 +69,8 @@ do in UQ shows up in the game. Full guides live on the [documentation site](http
   or Settings toggle, with an inline mute/unmute button).
 - **Search, filters & smart playlists** — filter by language, genre, decade, tags and synced player favourites, or browse
   auto-updating smart playlists (*Sung tonight*, *Top voted*, *Duets*, *Imported tracks*, decades, and *Never sung yet*).
+- **Collections** — built-in, generated and hand-made Stage shelves with ordering, covers, pin/hide controls, bulk management,
+  `.upl` export and The Hit List readiness.
 - **Song pages, mobile Song Editor & Smart Timing Fix** — cover art, animated music-video switching, **60fps word-by-word
   synced karaoke lyrics**, and a mobile-optimized **Song & Lyrics Editor** with custom touch controls, **Smart Timing Fix**,
   **2-Point Anchor Sync**, one-tap **Resync from LRCLIB**, inline **Change Music Video**, and duet `P1`/`P2`/`Both` editing.
