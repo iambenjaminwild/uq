@@ -256,7 +256,22 @@
     -webkit-background-clip: text; background-clip: text; color: transparent;
   }
   .hero p.sub { max-width: 640px; margin: 20px auto 34px; font-size: 18px; color: var(--muted); }
-  .hero .cta { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+  .hero .cta { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; align-items: center; }
+  .join-room { display: flex; gap: 8px; align-items: center; }
+  .join-room input {
+    width: 7.2em; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); font: inherit; font-weight: 700;
+    letter-spacing: .32em; text-transform: uppercase; text-align: center;
+  }
+  .join-room input::placeholder { letter-spacing: .05em; text-transform: none; font-weight: 500; color: var(--muted); }
+  .join-room input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .hero-hint { margin: 16px 0 0; font-size: 14px; color: var(--muted); }
+  .hero-dl-hint { margin: 6px 0 0; font-size: 13px; color: var(--muted); min-height: 1.2em; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .hero-steps { list-style: none; display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; margin: 18px 0 0; padding: 0; }
+  .hero-steps li { display: flex; align-items: center; gap: 10px; max-width: 300px; text-align: left; font-size: 13.5px; color: var(--muted); line-height: 1.45; }
+  .hero-steps li b { color: var(--text); }
+  .hero-steps i { font-size: 22px; color: var(--accent); flex: none; }
 
   .badges { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 30px; }
   .badge {
@@ -597,28 +612,6 @@
   }
   .stage-pill i { color: var(--accent-2); }
 
-  /* USDX download toggle + cards */
-  .dl-tabs {
-    display: flex; gap: 6px; padding: 5px; border-radius: 14px;
-    background: var(--card); border: 1px solid var(--line); margin: 0 auto 22px;
-    width: fit-content; justify-content: center; flex-wrap: wrap;
-  }
-  .dl-tab {
-    border: 0; background: transparent; color: var(--muted); font: inherit;
-    font-size: 14px; font-weight: 600; padding: 9px 18px; border-radius: 10px;
-    cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
-    transition: background .18s, color .18s, box-shadow .18s;
-  }
-  .dl-tab.active {
-    background: linear-gradient(135deg, var(--accent), var(--accent-2));
-    color: #fff; box-shadow: 0 6px 18px rgba(139,92,246,.32);
-  }
-  .stage-cta { display: flex; align-items: center; gap: 14px; margin-top: 20px; flex-wrap: wrap; }
-  .btn-stage { font-size: 16px; padding: 13px 26px; }
-  .dl-subhead { font-size: 15px; font-weight: 700; margin: 0 0 14px; display: flex; align-items: center; gap: 8px; }
-  .dl-subhead i { color: var(--accent); }
-  .dl-pane { display: none; }
-  .dl-pane.active { display: block; }
   .dl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
   @media (max-width: 820px) { .dl-grid { grid-template-columns: 1fr; } }
   .dl-card {
@@ -712,9 +705,22 @@
       standalone with UQ Stage, or plug it into UltraStar Deluxe you already have.
     </p>
     <div class="cta">
-      <a class="btn btn-primary" href="#download"><i class="bi bi-download"></i>Download</a>
-      <a class="btn btn-ghost" href="/docs/"><i class="bi bi-book"></i>Docs</a>
+      <a class="btn btn-primary" id="heroDl" href="download.html"><i class="bi bi-download"></i><span id="heroDlLabel">Download UQ Stage</span></a>
+      <form class="join-room" id="joinRoom">
+        <label class="visually-hidden" for="roomCode">Join a room — 4-letter code</label>
+        <input id="roomCode" name="code" type="text" autocomplete="off" autocapitalize="characters"
+               maxlength="4" pattern="[A-Za-z]{4}" placeholder="Room code" aria-describedby="roomCodeHint">
+        <button class="btn btn-ghost" type="submit"><i class="bi bi-box-arrow-in-right"></i>Join</button>
+      </form>
+      <a class="btn btn-ghost" href="#gallery"><i class="bi bi-play-circle"></i>See it in action</a>
     </div>
+    <p class="hero-hint" id="roomCodeHint">All you need: a screen with a browser for the TV, and phones on the same Wi-Fi.</p>
+    <ol class="hero-steps" aria-label="How it works in three steps">
+      <li><i class="bi bi-tv"></i><span><b>Open UQ Stage</b> on the TV or projector — any browser works.</span></li>
+      <li><i class="bi bi-qr-code-scan"></i><span><b>Guests scan the QR</b> or type the 4-letter code — no app, no account.</span></li>
+      <li><i class="bi bi-mic-fill"></i><span><b>Every phone is a mic</b> — sing, queue and vote while the TV runs the show.</span></li>
+    </ol>
+    <p class="hero-dl-hint" id="heroDlHint"></p>
     <div class="badges">
       <span class="badge"><b>UQ Stage</b> · built-in Jackbox-style karaoke engine</span>
       <span class="badge"><b>Phone mics</b> · wireless mics + 5s calibration</span>
@@ -873,169 +879,34 @@
   <div class="wrap">
     <div class="section-head">
       <span class="eyebrow">Get UltraQueue</span>
-      <h2>Download &amp; deploy</h2>
-      <p>Pick what you need — the UQ server runs on anything with Node or Docker; patched USDX is optional.</p>
+      <h2>Free, self-hosted, MIT</h2>
+      <p>The UQ Stage desktop app is the easiest start — server and TV in one window. Or self-host the same software on a NAS, Docker or a Raspberry Pi.</p>
     </div>
-
-    <div class="dl-tabs" role="tablist" aria-label="Download options">
-      <button type="button" class="dl-tab active" data-dl-tab="uqstage" role="tab" aria-selected="true">
-        <i class="bi bi-tv"></i> UQ Stage
-      </button>
-      <button type="button" class="dl-tab" data-dl-tab="usdx" role="tab" aria-selected="false">
-        <i class="bi bi-music-note-beamed"></i> UltraStar Deluxe
-      </button>
-      <button type="button" class="dl-tab" data-dl-tab="server" role="tab" aria-selected="false">
-        <i class="bi bi-server"></i> Self-host the server
-      </button>
-    </div>
-
-    <!-- UltraQueue -->
-    <div class="dl-pane active" id="dl-pane-uqstage" role="tabpanel">
-      <div class="dl-grid">
-        <div class="dl-card">
-          <h3><i class="bi bi-apple"></i> macOS</h3>
-          <p>The desktop app — server + Stage TV in one window, first-run wizard, tray icon, TV mode. Apple Silicon only.</p>
-          <div class="dl-btns">
-            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest/download/UQ-Stage-mac-arm64.dmg"><i class="bi bi-download"></i>UQ-Stage-mac-arm64.dmg</a>
-            <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/releases/latest/download/UQ-Stage-mac-arm64.zip"><i class="bi bi-file-earmark-zip"></i>.zip</a>
-          </div>
-          <p class="dl-hint"><i class="bi bi-shield-exclamation"></i> Unsigned build — if macOS says it's "damaged", drag it to Applications, then run once in Terminal: <code>xattr -dr com.apple.quarantine /Applications/UQ\ Stage.app</code> (or open System Settings → Privacy &amp; Security → "Open Anyway" after the first failed launch).</p>
-        </div>
-        <div class="dl-card">
-          <h3><i class="bi bi-windows"></i> Windows</h3>
-          <p>NSIS installer — per-user or all-users, optional LAN firewall rule so phones can join. x64.</p>
-          <div class="dl-btns">
-            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest/download/UQ-Stage-win-x64.exe"><i class="bi bi-download"></i>UQ-Stage-win-x64.exe</a>
-          </div>
-        </div>
-        <div class="dl-card">
-          <h3><i class="bi bi-tag"></i> All formats &amp; notes</h3>
-          <p>Release notes, checksums and every build on GitHub — plus the Android companion app for guests' phones.</p>
-          <div class="dl-btns">
-            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest"><i class="bi bi-tag"></i>Latest release</a>
-            <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/releases/latest/download/ultraqueue.apk"><i class="bi bi-android2"></i>ultraqueue.apk</a>
-          </div>
+    <div class="dl-grid">
+      <div class="dl-card">
+        <h3><i class="bi bi-tv"></i> UQ Stage desktop</h3>
+        <p>Windows, macOS (Apple Silicon) — server, Stage TV and library in one window, with a first-run wizard and tray mode.</p>
+        <div class="dl-btns">
+          <a class="btn btn-primary" href="download.html"><i class="bi bi-download"></i>Download UQ Stage</a>
         </div>
       </div>
-      <div class="dl-note">
-        <i class="bi bi-info-circle"></i> On a NAS or always-on server instead? Use the <a href="#" data-dl-tab-link="server">self-host option</a> — the UQ Stage app and the server are the same software.
+      <div class="dl-card">
+        <h3><i class="bi bi-server"></i> Self-host the server</h3>
+        <p>Docker, NAS or bare metal — mount your <code>songs</code> folder and guests join over Wi-Fi. Same software as the desktop app.</p>
+        <div class="dl-btns">
+          <a class="btn btn-ghost" href="download.html"><i class="bi bi-file-earmark-code"></i>Docker &amp; install guide</a>
+        </div>
+      </div>
+      <div class="dl-card">
+        <h3><i class="bi bi-music-note-beamed"></i> UltraStar Deluxe (optional)</h3>
+        <p>Already a USDX household? Patched builds add the live UQ bridge — stock USDX works with everything else out of the box.</p>
+        <div class="dl-btns">
+          <a class="btn btn-ghost" href="download.html"><i class="bi bi-stars"></i>Patched &amp; stock builds</a>
+        </div>
       </div>
     </div>
-
-    <!-- UltraStar Deluxe: patched (recommended) + stock -->
-    <div class="dl-pane" id="dl-pane-usdx" role="tabpanel">
-      <h3 class="dl-subhead"><i class="bi bi-stars"></i> Patched build <span class="muted" style="font-weight:500">— recommended, adds the live UQ bridge</span></h3>
-      <div class="dl-grid">
-        <div class="dl-card">
-          <h3><i class="bi bi-windows"></i> Windows</h3>
-          <p>Pre-patched 64-bit Windows builds with live now-playing, remote control, roster sync &amp; Jackbox join card.</p>
-          <div class="dl-btns">
-            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest/download/UltraStarDeluxe-UQ-patched-windows-installer.exe"><i class="bi bi-download"></i>Windows Installer (.exe)</a>
-            <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/releases/latest/download/UltraStarDeluxe-UQ-patched-windows-portable.zip"><i class="bi bi-file-earmark-zip"></i>Portable Archive (.zip)</a>
-          </div>
-        </div>
-        <div class="dl-card">
-          <h3><i class="bi bi-apple"></i> macOS</h3>
-          <p>Pre-patched macOS disk images compiled against USDX v2026.12.0 for Apple Silicon and Intel Macs.</p>
-          <div class="dl-btns">
-            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest/download/UltraStarDeluxe-UQ-patched-mac-ARM.dmg"><i class="bi bi-download"></i>Apple Silicon (.dmg)</a>
-            <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/releases/latest/download/UltraStarDeluxe-UQ-patched-mac-x86.dmg"><i class="bi bi-download"></i>Intel Mac (.dmg)</a>
-          </div>
-        </div>
-        <div class="dl-card">
-          <h3><i class="bi bi-ubuntu"></i> Linux</h3>
-          <p>Self-contained patched Linux AppImage — mark executable and run on any modern distro.</p>
-          <div class="dl-btns">
-            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest/download/UltraStarDeluxe-UQ-patched-linux.AppImage"><i class="bi bi-download"></i>Linux AppImage</a>
-            <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/releases/latest"><i class="bi bi-tag"></i>All Release Assets</a>
-          </div>
-        </div>
-      </div>
-      <div class="dl-note">
-        <i class="bi bi-info-circle"></i> Patched binaries are compiled automatically on GitHub Actions from upstream <code>UltraStar-Deluxe/USDX v2026.12.0</code> + <code>usdx-bridge.patch</code> on every UQ release. Building USDX yourself? Grab just the patch from <a href="https://github.com/iambenjaminwild/uq/tree/main/tools/usdx-patch"><code>tools/usdx-patch</code></a>.
-      </div>
-
-      <h3 class="dl-subhead" style="margin-top:28px"><i class="bi bi-box-seam"></i> Stock build <span class="muted" style="font-weight:500">— unmodified upstream, works with everything except the live bridge</span></h3>
-      <div class="dl-grid">
-        <div class="dl-card">
-          <h3><i class="bi bi-windows"></i> Windows</h3>
-          <p>Official unmodified UltraStar Deluxe v2026.12.0 directly from the upstream USDX GitHub release.</p>
-          <div class="dl-btns">
-            <a class="btn btn-primary" href="https://github.com/UltraStar-Deluxe/USDX/releases/download/v2026.12.0/UltraStarDeluxe-windows-installer-2026.12.0.exe"><i class="bi bi-download"></i>Windows Installer (.exe)</a>
-            <a class="btn btn-ghost" href="https://github.com/UltraStar-Deluxe/USDX/releases/download/v2026.12.0/UltraStarDeluxe-windows-portable-2026.12.0.zip"><i class="bi bi-file-earmark-zip"></i>Portable Archive (.zip)</a>
-          </div>
-        </div>
-        <div class="dl-card">
-          <h3><i class="bi bi-apple"></i> macOS</h3>
-          <p>Official unmodified UltraStar Deluxe v2026.12.0 disk images for Apple Silicon and Intel Macs.</p>
-          <div class="dl-btns">
-            <a class="btn btn-primary" href="https://github.com/UltraStar-Deluxe/USDX/releases/download/v2026.12.0/UltraStarDeluxe-mac-ARM-2026.12.0.dmg"><i class="bi bi-download"></i>Apple Silicon (.dmg)</a>
-            <a class="btn btn-ghost" href="https://github.com/UltraStar-Deluxe/USDX/releases/download/v2026.12.0/UltraStarDeluxe-mac-x86-2026.12.0.dmg"><i class="bi bi-download"></i>Intel Mac (.dmg)</a>
-          </div>
-        </div>
-        <div class="dl-card">
-          <h3><i class="bi bi-ubuntu"></i> Linux</h3>
-          <p>Official unmodified UltraStar Deluxe v2026.12.0 AppImage from upstream.</p>
-          <div class="dl-btns">
-            <a class="btn btn-primary" href="https://github.com/UltraStar-Deluxe/USDX/releases/download/v2026.12.0/UltraStarDeluxe-linux-2026.12.0.AppImage"><i class="bi bi-download"></i>Linux AppImage</a>
-            <a class="btn btn-ghost" href="https://github.com/UltraStar-Deluxe/USDX/releases/latest"><i class="bi bi-github"></i>Upstream USDX Releases</a>
-          </div>
-        </div>
-      </div>
-      <div class="dl-note">
-        <i class="bi bi-check-circle"></i> Stock UltraStar Deluxe works out of the box with UltraQueue's library, voting, queue, Store, YouTube importer &amp; UQ Stage — the bridge patch is optional.
-      </div>
-    </div>
-
-    <!-- Self-host the server (NAS / Docker / bare metal) -->
-    <div class="dl-pane" id="dl-pane-server" role="tabpanel">
-      <div class="dl-grid" style="margin-bottom:22px">
-        <div class="dl-card">
-          <h3><i class="bi bi-docker"></i> Docker</h3>
-          <p>One container — mount your USDX <code>songs</code> folder and go. Best for NAS and always-on boxes.</p>
-          <div class="dl-btns">
-            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/blob/main/docker-compose.yml"><i class="bi bi-file-earmark-code"></i>docker-compose.yml</a>
-            <a class="btn btn-ghost" href="/docs/getting-started/installation/"><i class="bi bi-book"></i>Install guide</a>
-          </div>
-        </div>
-        <div class="dl-card">
-          <h3><i class="bi bi-tag"></i> Source &amp; releases</h3>
-          <p>Every release ships release notes, the APK and all patched USDX builds on GitHub.</p>
-          <div class="dl-btns">
-            <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest"><i class="bi bi-tag"></i>Latest release</a>
-            <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>Source on GitHub</a>
-          </div>
-        </div>
-      </div>
-      <div class="steps">
-        <div class="step">
-          <div class="num">1</div>
-          <div>
-            <h3>Clone the repo</h3>
-            <p>Server, web app, UQ Stage, USDX patch and docs — one repository, MIT licensed.</p>
-            <div class="sh"><code>git clone https://github.com/iambenjaminwild/uq.git && cd uq</code><button class="copy" data-copy="git clone https://github.com/iambenjaminwild/uq.git && cd uq" title="Copy"><i class="bi bi-clipboard"></i></button></div>
-          </div>
-        </div>
-        <div class="step">
-          <div class="num">2</div>
-          <div>
-            <h3>Run it</h3>
-            <p>Docker: mount your USDX <code>songs</code> + <code>playlists</code> folders. Or <code>npm install && npm run build && npm start</code> for a bare-metal install.</p>
-            <div class="sh"><code>docker compose up -d --build</code><button class="copy" data-copy="docker compose up -d --build" title="Copy"><i class="bi bi-clipboard"></i></button></div>
-          </div>
-        </div>
-        <div class="step">
-          <div class="num">3</div>
-          <div>
-            <h3>Invite the room</h3>
-            <p>Guests open the URL on their phones — or open <code>/#stage</code> on the TV for UQ Stage karaoke.</p>
-            <div class="sh"><code>http://&lt;your-host&gt;:8484</code><button class="copy" data-copy="http://<your-host>:8484" title="Copy"><i class="bi bi-clipboard"></i></button></div>
-          </div>
-        </div>
-      </div>
-      <div class="dl-note">
-        <i class="bi bi-info-circle"></i> Full setup walkthrough — prerequisites, NAS/Docker notes, first party — in the <a href="/docs/getting-started/installation/">installation guide</a>.
-      </div>
+    <div class="dl-note">
+      <i class="bi bi-android2"></i> Guests never install anything — the optional Android companion app and every build, checksum and release note live on the <a href="download.html">download page</a>.
     </div>
   </div>
 </section>
@@ -1229,27 +1100,54 @@ const waves = window.mountSlicedWaves
 window.uqThemeHook = t => waves?.set({ lightMode: t === 'light' });
 if (window.uqApplyTheme) uqApplyTheme(document.documentElement.getAttribute('data-theme'));
 
-document.querySelectorAll('.dl-tab').forEach(tab => {
-  tab.addEventListener('click', () => {
-    const target = tab.dataset.dlTab;
-    document.querySelectorAll('.dl-tab').forEach(b => {
-      const on = b.dataset.dlTab === target;
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-selected', String(on));
-    });
-    document.querySelectorAll('.dl-pane').forEach(p => {
-      p.classList.toggle('active', p.id === 'dl-pane-' + target);
-    });
-  });
+// Join a room — 4-letter code straight into the play site.
+document.getElementById('joinRoom').addEventListener('submit', e => {
+  e.preventDefault();
+  const code = document.getElementById('roomCode').value.trim().toUpperCase();
+  if (!/^[A-Z]{4}$/.test(code)) {
+    const input = document.getElementById('roomCode');
+    input.setAttribute('aria-invalid', 'true');
+    input.placeholder = '4 letters';
+    input.focus();
+    return;
+  }
+  location.href = 'https://play.benjaminwild.co.uk/#play?code=' + code;
 });
 
-document.querySelectorAll('[data-dl-tab-link]').forEach(a => {
-  a.addEventListener('click', e => {
-    e.preventDefault();
-    document.querySelector('.dl-tab[data-dl-tab="' + a.dataset.dlTabLink + '"]')?.click();
-    document.getElementById('download')?.scrollIntoView({ behavior: 'smooth' });
-  });
-});
+// Primary CTA points at the right UQ Stage build for this device (same
+// detection as download.html). Anything unknown just goes to the download page.
+(function () {
+  const GH = 'https://github.com/iambenjaminwild/uq/releases/latest/download/';
+  const ua = navigator.userAgent || '';
+  const plat = (navigator.userAgentData && navigator.userAgentData.platform) || '';
+  const is = re => re.test(plat) || re.test(ua);
+  let href = 'download.html', label = 'Download UQ Stage', hint = '', icon = 'bi-download';
+  if (is(/Android/i)) {
+    href = GH + 'ultraqueue.apk';
+    label = 'Get the Android companion app';
+    hint = 'For guests\' phones — the host still needs the desktop app or a self-hosted server.';
+    icon = 'bi-android2';
+  } else if (is(/iPhone|iPad|iOS/i)) {
+    label = 'Download UQ Stage for your computer';
+    hint = 'No install needed on iPhone — guests join from the browser. This button gets the host app.';
+  } else if (is(/Win/i)) {
+    href = GH + 'UQ-Stage-win-x64.exe';
+    label = 'Download for Windows';
+    hint = 'UQ Stage for Windows x64 — NSIS installer (.exe).';
+  } else if (is(/Mac/i)) {
+    href = GH + 'UQ-Stage-mac-arm64.dmg';
+    label = 'Download for macOS';
+    hint = 'UQ Stage for Apple Silicon (.dmg) — unsigned build, two extra clicks on first open.';
+  } else if (is(/Linux|X11|CrOS/i)) {
+    label = 'Self-host or grab a build';
+    hint = 'Docker / self-host works everywhere; see the download page for all options.';
+  }
+  const btn = document.getElementById('heroDl');
+  btn.href = href;
+  btn.querySelector('i').className = 'bi ' + icon;
+  document.getElementById('heroDlLabel').textContent = label;
+  document.getElementById('heroDlHint').textContent = hint;
+})();
 
 const drawer = document.getElementById('drawer');
 const scrim = document.getElementById('scrim');
