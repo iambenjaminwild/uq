@@ -274,7 +274,7 @@ pub fn serialize_ult(
     tags: Option<&str>,
     phrases: &[ChartPhrase],
 ) -> String {
-    let real_bpm = if bpm.is_nan() || bpm == 0.0 { 120.0 } else { bpm }.max(50.0).min(300.0);
+    let real_bpm = if bpm.is_nan() || bpm == 0.0 { 120.0 } else { bpm }.clamp(50.0, 300.0);
     let ult_bpm = js_round(real_bpm * 4.0 * 100.0) / 100.0;
     let mut header_lines: Vec<String> = vec![
         format!("#ARTIST:{artist}"),
@@ -324,6 +324,7 @@ pub fn serialize_ult(
 /// phrases while preserving untouched headers (#MP3, #AUDIO, #VIDEOGAP, ...).
 /// `meta` keys: artist/title/album/year/genre/language/edition/tags/creator/
 /// comment — a present key overrides (empty clears), absent leaves alone.
+#[allow(clippy::too_many_arguments)]
 pub fn merge_editable_ult(
     original_txt: &str,
     meta: &HashMap<String, Option<String>>,
@@ -351,7 +352,7 @@ pub fn merge_editable_ult(
         }
     }
 
-    let real_bpm = if bpm.is_nan() || bpm == 0.0 { 120.0 } else { bpm }.max(50.0).min(300.0);
+    let real_bpm = if bpm.is_nan() || bpm == 0.0 { 120.0 } else { bpm }.clamp(50.0, 300.0);
     let ult_bpm = js_round(real_bpm * 4.0 * 100.0) / 100.0;
     // Insertion order matters — JS Map preserves it, so build overrides in
     // the same order (BPM, GAP, DUETSINGERP1/2, then the meta field order).

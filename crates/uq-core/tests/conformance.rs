@@ -242,6 +242,46 @@ fn eval_manual_filters_unknown() {
 }
 
 #[test]
+fn library_index_matches_eval_collection() {
+    let songs = vec![
+        song("1", "Queen", "Bohemian Rhapsody", "1975", "Rock"),
+        song("2", "ABBA", "Waterloo", "1974", "Pop"),
+        song("3", "Daft Punk", "Get Lucky", "2013", "Hip Hop / Rap; R and B/Soul"),
+    ];
+    let c = ctx(songs);
+    let idx = uq_core::collections::LibraryIndex::new(c.clone());
+    assert_eq!(idx.len(), 3);
+    assert!(!idx.is_empty());
+
+    let pack = Collection {
+        kind: "pack".into(),
+        entries: Some(vec!["Daft Punk : Get Lucky".into(), "ABBA : Waterloo".into(), "Queen : Bohemian Rhapsody".into()]),
+        ..Default::default()
+    };
+    assert_eq!(idx.eval(&pack), eval_collection(&pack, &c));
+    assert_eq!(idx.eval(&pack).ids, vec!["3", "2", "1"]);
+
+    let manual = Collection {
+        kind: "manual".into(),
+        song_ids: Some(vec!["2".into(), "missing".into(), "1".into()]),
+        ..Default::default()
+    };
+    assert_eq!(idx.eval(&manual), eval_collection(&manual, &c));
+
+    let genre = Collection {
+        kind: "auto".into(),
+        rules: Some(vec![CollectionRule {
+            field: RuleField::Genre,
+            op: RuleOp::Eq,
+            value: serde_json::json!("r&b & soul"),
+        }]),
+        ..Default::default()
+    };
+    assert_eq!(idx.eval(&genre), eval_collection(&genre, &c));
+    assert_eq!(idx.eval(&genre).ids, vec!["3"]);
+}
+
+#[test]
 fn eval_rules_decade() {
     let songs = vec![
         song("a", "X", "T1", "1983", "Pop"),

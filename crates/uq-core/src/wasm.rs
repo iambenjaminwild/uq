@@ -71,3 +71,40 @@ pub fn match_rule_js(song: JsValue, ctx: JsValue, rule: JsValue) -> Result<bool,
         serde_wasm_bindgen::from_value(rule).map_err(|e| JsValue::from_str(&e.to_string()))?;
     Ok(crate::collections::match_rule(&s, &ctx, &r))
 }
+
+thread_local! {
+    static LIB_INDEX: std::cell::RefCell<Option<crate::collections::LibraryIndex>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[wasm_bindgen(js_name = loadLibraryIndex)]
+pub fn load_library_index_js(ctx: JsValue) -> Result<usize, JsValue> {
+    let ctx: crate::types::CollectionCtx =
+        serde_wasm_bindgen::from_value(ctx).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let idx = crate::collections::LibraryIndex::new(ctx);
+    let count = idx.len();
+    LIB_INDEX.with(|cell| {
+        *cell.borrow_mut() = Some(idx);
+    });
+    Ok(count)
+}
+
+#[wasm_bindgen(js_name = evalIndexed)]
+pub fn eval_indexed_js(col: JsValue) -> Result<JsValue, JsValue> {
+    let col: crate::types::Collection =
+        serde_wasm_bindgen::from_value(col).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    LIB_INDEX.with(|cell| {
+        let guard = cell.borrow();
+        let idx = guard
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("LibraryIndex not loaded"))?;
+        Ok(js(&idx.eval(&col)))
+    })
+}
+
+#[wasm_bindgen(js_name = clearLibraryIndex)]
+pub fn clear_library_index_js() {
+    LIB_INDEX.with(|cell| {
+        *cell.borrow_mut() = None;
+    });
+}

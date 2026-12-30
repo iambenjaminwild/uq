@@ -13,7 +13,7 @@ pub const HITLIST_TEAM_COLORS: [&str; 4] = ["#ec4899", "#f59e0b", "#22d3ee", "#a
 /// Fixed team shells players join in the lobby (2–4 teams by headcount).
 pub fn make_team_shells(count: f64) -> Vec<HitListTeamSeed> {
     const NAMES: [&str; 4] = ["The Trebles", "Golden Ears", "Chart Toppers", "One-Hit Wonders"];
-    let n = js_round(count).max(2.0).min(4.0) as usize;
+    let n = js_round(count).clamp(2.0, 4.0) as usize;
     NAMES[..n]
         .iter()
         .enumerate()
@@ -68,7 +68,7 @@ pub fn build_hit_list_teams(
         HitListTeamMode::Teams => {}
     }
     // Without explicit picks, pair players up — 4 players should make 2v2.
-    let shell_n = ((players.len() as f64 / 2.0).ceil()).max(1.0).min(4.0);
+    let shell_n = ((players.len() as f64 / 2.0).ceil()).clamp(1.0, 4.0);
     let mut shells = make_team_shells(shell_n);
     for p in players {
         let idx = match picks.get(&p.id) {
