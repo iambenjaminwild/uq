@@ -3,6 +3,7 @@ import type { ArtistInfo, StudioProject } from './types.js';
 import { autoFixPhrases, autoFixSummary, censorPhrases } from '../../web/src/chartUtils.js';
 import { normalizeBpmPlan, rescaleBeats } from '../../web/src/studioLogic.js';
 import { chartQuality } from '../chartQuality.js';
+import { fallbackSpec, renderCover, sanitizeSpec } from '../collectionArt.js';
 import { evalCollection, type Collection } from '../collections.js';
 import { decodeUlt } from '../encoding.js';
 import * as importer from '../importer.js';
@@ -25,7 +26,7 @@ import path from 'node:path';
 import type { RouteDeps } from '../index.js';
 
 export function registerLibraryRoutes(d: RouteDeps): void {
-const { AUDIO_EXTS, COLLECTION_FIELDS, COLLECTION_OPS, EDITABLE_TAGS, FEAT_RE, MB, MEMORIES_DIR, STUDIO_PROJECTS_DIR, TRASH_DIR, TRASH_KEEP_MS, UQ_DATA_DIR, VIDEO_EXTS, albumFill, app, applyAudioTagAndRescan, artistImageCache, artistInfoCache, audioJobs, audioSeconds, bgJobs, broadcastParty, cleanName, collectionCtx, collectionsRepo, combinedHistory, config, evalCollections, fetchableVideos, fileSafe, host, integrations, io, labOn, library, lyricsCache, matchPhrasesToSynced, mbFetch, mbNorm, medianNum, party, pinOk, primaryArtist, probeDurationSec, pruneMemories, publicSong, pushCollections, queueJobs, requirePin, runAlbumFill, runAudioWorker, runBgWorker, runVideoWorker, saveTrashMeta, saveUqSettings, saveVideoSpecs, songFileKind, songHealth, songSpec, songUltPath, studioProjectPath, studioSlug, trashFolders, trashMove, videoJobs, videoSpecs, ytRef, ytSearch } = d;
+const { AUDIO_EXTS, COLLECTION_FIELDS, COLLECTION_OPS, EDITABLE_TAGS, FEAT_RE, MB, MEMORIES_DIR, STUDIO_PROJECTS_DIR, TRASH_DIR, TRASH_KEEP_MS, UQ_DATA_DIR, VIDEO_EXTS, albumFill, app, applyAudioTagAndRescan, artistImageCache, artistInfoCache, audioJobs, audioSeconds, bgJobs, broadcastParty, cleanName, collectionCtx, collectionsRepo, combinedHistory, config, evalCollections, fetchableVideos, fileSafe, host, integrations, io, labOn, library, llmChat, llmJson, llmLabOn, lyricsCache, matchPhrasesToSynced, mbFetch, mbNorm, medianNum, party, pinOk, primaryArtist, probeDurationSec, pruneMemories, publicSong, pushCollections, queueJobs, requirePin, runAlbumFill, runAudioWorker, runBgWorker, runVideoWorker, saveTrashMeta, saveUqSettings, saveVideoSpecs, songFileKind, songHealth, songSpec, songUltPath, studioProjectPath, studioSlug, trashFolders, trashMove, videoJobs, videoSpecs, ytRef, ytSearch } = d;
 
 app.get('/api/library', (_req, res) => {
   res.json({ songs: library.songs.map(publicSong), scanning: library.scanning, scannedAt: library.lastScan });
@@ -1467,57 +1468,60 @@ app.get('/api/artists/:name', (req, res) => {
     genres,
   });
 });
-app.get('/api/artist-image', async (req, res) => {
-  const name = primaryArtist(String(req.query.name ?? '').trim().slice(0, 100));
-  if (!name) return res.status(400).json({ error: 'name required' });
+/** Artist photo lookup — Deezer first, then MusicBrainz → Wikipedia; cached. */
+async function lookupArtistImage(name: string): Promise<string | null> {
   const key = name.toLowerCase();
-  if (artistImageCache.has(key)) {
-    const c = artistImageCache.get(key);
-    return c ? res.json({ image: c }) : res.status(404).json({ error: 'no image' });
-  }
+  if (artistImageCache.has(key)) return artistImageCache.get(key) ?? null;
   const remember = (v: string | null) => {
     artistImageCache.set(key, v);
     if (artistImageCache.size > 500) artistImageCache.delete(artistImageCache.keys().next().value!);
+    return v;
   };
+  // 1) wiki thumbnail already resolved by the artist-info path
+  const info = artistInfoCache.get(key);
+  if (info?.thumbnail) return remember(info.thumbnail);
+  // 2) Deezer artist search — free, no key, square artist photos
   try {
-    // 1) wiki thumbnail already resolved by the artist-info path
-    const info = artistInfoCache.get(key);
-    if (info?.thumbnail) { remember(info.thumbnail); return res.json({ image: info.thumbnail }); }
-    // 2) Deezer artist search — free, no key, square artist photos
+    const dr = await fetch(`https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=3`);
+    if (dr.ok) {
+      const d = await dr.json() as { data?: { name?: string; picture_xl?: string; picture_medium?: string }[] };
+      const hit = (d.data ?? []).find(a => (a.name ?? '').toLowerCase() === key) ?? d.data?.[0];
+      const img = hit?.picture_xl ?? hit?.picture_medium;
+      if (img) return remember(img);
+    }
+  } catch { /* fall through */ }
+  // 3) MusicBrainz → Wikipedia thumbnail (reuse the info pipeline when integration is on)
+  if (integrations.musicbrainz) {
     try {
-      const dr = await fetch(`https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=3`);
-      if (dr.ok) {
-        const d = await dr.json() as { data?: { name?: string; picture_xl?: string; picture_medium?: string }[] };
-        const hit = (d.data ?? []).find(a => (a.name ?? '').toLowerCase() === key) ?? d.data?.[0];
-        const img = hit?.picture_xl ?? hit?.picture_medium;
-        if (img) { remember(img); return res.json({ image: img }); }
-      }
-    } catch { /* fall through */ }
-    // 3) MusicBrainz → Wikipedia thumbnail (reuse the info pipeline when integration is on)
-    if (integrations.musicbrainz) {
-      try {
-        const found = await mbFetch(`${MB}/artist/?query=${encodeURIComponent(`artist:"${name}"`)}&fmt=json&limit=3`) as {
-          artists?: { id: string; name: string }[];
+      const found = await mbFetch(`${MB}/artist/?query=${encodeURIComponent(`artist:"${name}"`)}&fmt=json&limit=3`) as {
+        artists?: { id: string; name: string }[];
+      };
+      const pick = (found.artists ?? []).find(a => a.name.toLowerCase() === key) ?? found.artists?.[0];
+      if (pick) {
+        const full = await mbFetch(`${MB}/artist/${pick.id}?fmt=json&inc=url-rels`) as {
+          relations?: { type?: string; url?: { resource?: string } }[];
         };
-        const pick = (found.artists ?? []).find(a => a.name.toLowerCase() === key) ?? found.artists?.[0];
-        if (pick) {
-          const full = await mbFetch(`${MB}/artist/${pick.id}?fmt=json&inc=url-rels`) as {
-            relations?: { type?: string; url?: { resource?: string } }[];
-          };
-          const wikiRel = (full.relations ?? []).find(r => r.type === 'wikipedia')?.url?.resource ?? '';
-          if (/wikipedia\.org\/wiki\//.test(wikiRel)) {
-            const page = decodeURIComponent(wikiRel.split('/wiki/')[1]);
-            const wr = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(page)}`);
-            if (wr.ok) {
-              const s = await wr.json() as { thumbnail?: { source: string } };
-              if (s.thumbnail?.source) { remember(s.thumbnail.source); return res.json({ image: s.thumbnail.source }); }
-            }
+        const wikiRel = (full.relations ?? []).find(r => r.type === 'wikipedia')?.url?.resource ?? '';
+        if (/wikipedia\.org\/wiki\//.test(wikiRel)) {
+          const page = decodeURIComponent(wikiRel.split('/wiki/')[1]);
+          const wr = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(page)}`);
+          if (wr.ok) {
+            const s = await wr.json() as { thumbnail?: { source: string } };
+            if (s.thumbnail?.source) return remember(s.thumbnail.source);
           }
         }
-      } catch { /* fall through */ }
-    }
-    remember(null);
-    res.status(404).json({ error: 'no image' });
+      }
+    } catch { /* fall through */ }
+  }
+  return remember(null);
+}
+
+app.get('/api/artist-image', async (req, res) => {
+  const name = primaryArtist(String(req.query.name ?? '').trim().slice(0, 100));
+  if (!name) return res.status(400).json({ error: 'name required' });
+  try {
+    const image = await lookupArtistImage(name);
+    return image ? res.json({ image }) : res.status(404).json({ error: 'no image' });
   } catch (e) {
     res.status(502).json({ error: `image lookup failed: ${(e as Error).message}` });
   }
@@ -1556,6 +1560,65 @@ app.put('/api/collections/:id/cover', requirePin, async (req, res) => {
   collectionsRepo.save();
   pushCollections();
   res.json({ ok: true });
+});
+/** Labs: AI-generated cover — LLM picks the palette/motif; artist-focused
+ *  collections composite the artist photo, others get themed gradient art. */
+app.post('/api/collections/:id/cover/ai', requirePin, async (req, res) => {
+  if (!llmLabOn('coverart')) return res.status(403).json({ error: 'Enable Labs → AI cover art and the AI assistant first' });
+  const col = evalCollections(true).find(c => c.id === req.params.id);
+  if (!col) return res.status(404).json({ error: 'Collection not found' });
+  // dominant artist / genre across member songs
+  const artists = new Map<string, number>();
+  const genres = new Map<string, number>();
+  for (const id of col.songIds) {
+    const s = library.song(id);
+    if (!s) continue;
+    const a = s.artist?.trim();
+    if (a) artists.set(a, (artists.get(a) ?? 0) + 1);
+    for (const g of (s.genre ?? '').split(/[,;/]/).map(g => g.trim()).filter(Boolean))
+      genres.set(g, (genres.get(g) ?? 0) + 1);
+  }
+  const top = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1])[0];
+  const [topArtist, artistCount] = top(artists) ?? [];
+  const genre = top(genres)?.[0];
+  const artist = topArtist && artistCount >= Math.max(3, Math.ceil(col.songIds.length * 0.5))
+    ? primaryArtist(topArtist) : null;
+
+  let spec = fallbackSpec(col.name);
+  try {
+    const reply = await llmChat([
+      { role: 'system', content: 'You design square cover art for karaoke song collections. Reply with ONLY a JSON object: {"bg1":"#rrggbb","bg2":"#rrggbb","accent":"#rrggbb","motif":"one or two glyphs like ♪ ★ ♥ ⚡","kicker":"short uppercase tag like COLLECTION or DUETS"}. Two-color gradient bg, accent for the motif.' },
+      { role: 'user', content: `Collection "${col.name}"${artist ? ` — songs by ${artist}` : ''}${genre ? ` — mostly ${genre}` : ''}${artist ? ' — palette should suit an artist-photo cover' : ''}.` },
+    ], 200);
+    spec = sanitizeSpec(llmJson(reply), col.name);
+  } catch { /* deterministic fallback still produces a cover */ }
+
+  let artistImage: Buffer | null = null;
+  if (artist) {
+    const url = await lookupArtistImage(artist).catch(() => null);
+    if (url) {
+      try {
+        const r = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+        if (r.ok && (r.headers.get('content-type') ?? '').startsWith('image/')) {
+          const buf = Buffer.from(await r.arrayBuffer());
+          if (buf.length > 500 && buf.length < 10_000_000) artistImage = buf;
+        }
+      } catch { /* themed cover instead */ }
+    }
+  }
+  try {
+    const jpg = await renderCover({ name: col.name, spec, artistImage });
+    fs.mkdirSync(coverDir, { recursive: true });
+    fs.writeFileSync(coverFile(col.id) + '.tmp', jpg);
+    fs.renameSync(coverFile(col.id) + '.tmp', coverFile(col.id));
+    const ov = collectionsRepo.data.overrides[col.id] ??= {};
+    ov.coverVersion = Date.now();
+    collectionsRepo.save();
+    pushCollections();
+    res.json({ ok: true, coverVersion: ov.coverVersion, artist: artist ?? null });
+  } catch (e) {
+    res.status(502).json({ error: `cover render failed: ${(e as Error).message}` });
+  }
 });
 app.get('/api/collections', (req, res) => {
   const cols = evalCollections(req.query.manage === '1').map(c => ({

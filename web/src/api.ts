@@ -668,7 +668,7 @@ export interface Settings {
 
 export interface Labs {
   enabled: boolean;
-  suggester: boolean; cleanup: boolean; remote: boolean;
+  suggester: boolean; cleanup: boolean; coverart: boolean; remote: boolean;
   jumbotron: boolean; reactions: boolean; recap: boolean; roulette: boolean;
   mic: boolean; photos: boolean; teams: boolean; sharecard: boolean; predict: boolean; autoplay: boolean;
 }
@@ -1245,6 +1245,8 @@ export const api = {
   manageCollections: () => req<{ collections: StageCollectionMeta[] }>('GET', '/api/collections?manage=1'),
   collectionCover: (id: string, image: string | null) =>
     req<{ ok: boolean }>('PUT', `/api/collections/${encodeURIComponent(id)}/cover`, { image }),
+  collectionCoverAi: (id: string) =>
+    req<{ ok: boolean; coverVersion: number; artist: string | null }>('POST', `/api/collections/${encodeURIComponent(id)}/cover/ai`),
   collectionSongs: (id: string) =>
     req<{ collection: StageCollectionMeta; songs: Song[] }>('GET', `/api/collections/${encodeURIComponent(id)}/songs`),
   collectionCreate: (body: { name: string; kind?: 'auto' | 'pack' | 'manual'; rules?: unknown[]; entries?: string[]; songIds?: string[]; match?: 'all' | 'any'; minSongs?: number; icon?: string }) =>
