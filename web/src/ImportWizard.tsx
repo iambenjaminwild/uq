@@ -38,7 +38,7 @@ const SOURCE_LABELS: Record<GeneratedChart['source'], string> = {
   blank: 'Blank chart',
 };
 
-export function ImportWizard({ onClose, onCreated }: { onClose: () => void; onCreated?: () => void }) {
+export function ImportWizard({ onClose, onCreated, prefill }: { onClose: () => void; onCreated?: () => void; prefill?: { artist?: string; title?: string } }) {
   type Step = 'url' | 'meta' | 'media' | 'chart' | 'review' | 'done';
   type DuetMode = 'solo' | 'duet' | 'both';
   const STEP_ORDER: Step[] = ['url', 'meta', 'media', 'chart', 'review', 'done'];
@@ -59,7 +59,7 @@ export function ImportWizard({ onClose, onCreated }: { onClose: () => void; onCr
   const [url, setUrl] = useState('');
   const [probe, setProbe] = useState<ImportProbe | null>(null);
   const [meta, setMeta] = useState({
-    artist: '', title: '', album: '', year: '', genre: '', language: '', edition: '',
+    artist: prefill?.artist ?? '', title: prefill?.title ?? '', album: '', year: '', genre: '', language: '', edition: '',
   });
   const [coverUrl, setCoverUrl] = useState('');
   const [metaBusy, setMetaBusy] = useState(false);

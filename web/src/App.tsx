@@ -10475,6 +10475,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
   const [filters, setFilters] = useState<StoreFilters>({});
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [importPrefill, setImportPrefill] = useState<{ artist?: string; title?: string } | undefined>(undefined);
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<StoreSearchResult | null>(null);
   const [artistPage, setArtistPage] = useState<string | null>(null);
@@ -11291,7 +11292,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
           </div>
         </div>
       </div>
-      {importOpen && <ImportWizard onClose={() => setImportOpen(false)} onCreated={onLibraryChanged} />}
+      {importOpen && <ImportWizard onClose={() => { setImportOpen(false); setImportPrefill(undefined); }} onCreated={onLibraryChanged} prefill={importPrefill} />}
     </div>
   );
 
@@ -11326,7 +11327,11 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
                       genre: '', year: '', edition: '', goldenNotes: '',
                       language: '', creator: '', rating: '', sampleUrl: '',
                     })}
-                    onSearchArtist={() => { setChartPage(null); searchArtist(e.artist); }} />
+                    onSearchArtist={() => { setChartPage(null); searchArtist(e.artist); }}
+                    onImport={() => { setImportPrefill({ artist: e.artist, title: e.title }); setImportOpen(true); }}
+                    onWishlist={() => api.addWant(e.artist, e.title, voterName() || 'Host')
+                      .then(() => setNotice(`${e.title} added to the party wishlist.`))
+                      .catch(err => setError((err as Error).message))} />
                 ))}
               </div>
             </>
@@ -11575,6 +11580,10 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
                             language: curCountry?.language ?? '', creator: '', rating: '', sampleUrl: '',
                           })}
                           onSearchArtist={() => searchArtist(e.artist)}
+                          onImport={() => { setImportPrefill({ artist: e.artist, title: e.title }); setImportOpen(true); }}
+                          onWishlist={() => api.addWant(e.artist, e.title, voterName() || 'Host')
+                            .then(() => setNotice(`${e.title} added to the party wishlist.`))
+                            .catch(err => setError((err as Error).message))}
                         />
                       ))}
                     </div>
@@ -11681,28 +11690,50 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
             </div>
           </div>
 
-          <div className="store-country-grid">
-            {countries.map(c => (
-              <button
-                key={c.code}
-                type="button"
-                className={`store-country-card${activeCountryCode === c.code ? ' active' : ''}`}
-                onClick={() => {
+          {activeCountryCode ? (
+            /* picked a market — collapse the grid to a compact selector so the
+               chart/catalog is above the fold */
+            <div className="store-country-compact">
+              <select aria-label="Chart market" value={activeCountryCode}
+                onChange={e => {
+                  const c = countries.find(x => x.code === e.target.value);
+                  if (!c) return;
                   setActiveCountryCode(c.code);
                   if (!countrySections[c.code]) {
                     if (c.language) void loadCountryUsdb(c, 0);
                     else void loadCountryChart(c);
                   }
-                }}
-              >
-                <span className="store-country-flag">{c.flag}</span>
-                <span className="store-country-meta">
-                  <strong>{c.name}</strong>
-                  <span className="muted small">{c.language || c.edition || 'Chart & Catalog'}</span>
-                </span>
+                }}>
+                {countries.map(c => <option key={c.code} value={c.code}>{c.flag} {c.name}</option>)}
+              </select>
+              <button type="button" className="btn small" onClick={() => setActiveCountryCode('')}>
+                <i className="bi bi-grid" /> All markets
               </button>
-            ))}
-          </div>
+            </div>
+          ) : (
+            <div className="store-country-grid">
+              {countries.map(c => (
+                <button
+                  key={c.code}
+                  type="button"
+                  className={`store-country-card${activeCountryCode === c.code ? ' active' : ''}`}
+                  onClick={() => {
+                    setActiveCountryCode(c.code);
+                    if (!countrySections[c.code]) {
+                      if (c.language) void loadCountryUsdb(c, 0);
+                      else void loadCountryChart(c);
+                    }
+                  }}
+                >
+                  <span className="store-country-flag">{c.flag}</span>
+                  <span className="store-country-meta">
+                    <strong>{c.name}</strong>
+                    <span className="muted small">{c.language || '—'}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {(() => {
             const sec = activeCountryCode ? countrySections[activeCountryCode] : undefined;
@@ -11769,7 +11800,11 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
                             genre: '', year: '', edition: c.edition ?? '', goldenNotes: '',
                             language: c.language ?? '', creator: '', rating: '', sampleUrl: '',
                           })}
-                          onSearchArtist={() => searchArtist(e.artist)} />
+                          onSearchArtist={() => searchArtist(e.artist)}
+                          onImport={() => { setImportPrefill({ artist: e.artist, title: e.title }); setImportOpen(true); }}
+                          onWishlist={() => api.addWant(e.artist, e.title, voterName() || 'Host')
+                            .then(() => setNotice(`${e.title} added to the party wishlist.`))
+                            .catch(err => setError((err as Error).message))} />
                       ))}
                     </div>
                   )
@@ -12070,7 +12105,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
           </div>
         </div>
       )}
-      {importOpen && <ImportWizard onClose={() => setImportOpen(false)} onCreated={onLibraryChanged} />}
+      {importOpen && <ImportWizard onClose={() => { setImportOpen(false); setImportPrefill(undefined); }} onCreated={onLibraryChanged} prefill={importPrefill} />}
 
       </div>
 
@@ -12081,10 +12116,12 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
 
 const hasFilters = (f: StoreFilters) => Object.values(f).some(v => v && v.trim());
 
-function ChartRow({ entry, owned, preview, onPreview, onDownload, onSearchArtist }: {
+function ChartRow({ entry, owned, preview, onPreview, onDownload, onSearchArtist, onImport, onWishlist }: {
   entry: StoreChartEntry; owned?: boolean; preview?: PreviewState; onPreview?: () => void;
   onDownload: () => void;
   onSearchArtist: () => void;
+  onImport?: () => void;
+  onWishlist?: () => void;
 }) {
   return (
     <div className="store-row uk-row">
@@ -12100,10 +12137,22 @@ function ChartRow({ entry, owned, preview, onPreview, onDownload, onSearchArtist
         <span className="badge owned"><i className="bi bi-check-circle-fill" /> In library</span>
       ) : entry.usdbId != null ? (
         <button className="btn small primary" onClick={onDownload}>
-          <i className="bi bi-download" /> usdb
+          <i className="bi bi-download" /> Download
         </button>
       ) : entry.kind === 'song' ? (
-        <span className="muted small">not on usdb</span>
+        <div className="uk-missing">
+          <span className="muted small">Not on USDB</span>
+          {onImport && (
+            <button className="btn small" onClick={onImport} title="Import this song from YouTube">
+              <i className="bi bi-youtube" /> Import from YouTube
+            </button>
+          )}
+          {onWishlist && (
+            <button className="btn small" onClick={onWishlist} title="Add to the party wishlist">
+              <i className="bi bi-heart" /> Wishlist
+            </button>
+          )}
+        </div>
       ) : (
         <button className="btn small" onClick={onSearchArtist}>
           <i className="bi bi-search" /> Artist
