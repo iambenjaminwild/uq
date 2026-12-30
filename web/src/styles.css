@@ -12262,3 +12262,30 @@ html.obs-mode, html.obs-mode body, html.obs-mode #root {
 .store-status-chip.error { color: #ff8080; border-color: #80303055; }
 .store-status-chip.cancelled { color: var(--muted); }
 .store-job-actions { display: flex; gap: 2px; flex-shrink: 0; align-items: center; }
+
+/* store PR5 — chart stats, add-songs menu, collection picker */
+.chart-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chart-card-stats { display: block; margin-top: 2px; }
+.chart-card .btn.small { margin-top: 6px; }
+.store-add { position: relative; margin-left: auto; }
+.store-add-menu {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 30;
+  min-width: 190px; padding: 6px;
+  background: var(--bg2); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.35);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.store-add-menu button {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 8px 10px; border: 0; border-radius: 8px;
+  background: none; color: var(--text); font-size: 0.8438rem; text-align: left; cursor: pointer;
+}
+.store-add-menu button:hover { background: var(--bg3); }
+.artist-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.store-col-list { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow-y: auto; }
+.store-col-pick {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg2); color: var(--text); font-size: 0.875rem; text-align: left; cursor: pointer;
+}
+.store-col-pick:hover { border-color: var(--accent); }

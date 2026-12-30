@@ -425,7 +425,10 @@ async function main() {
           return json({ artists: STORE_ARTISTS, artistCount: STORE_ARTISTS.length, complete: true, indexing: false, total: 500 });
         if (p === '/api/store/updates') return json({ updates: [105], checkedAt: 0, checking: false });
         if (p === '/api/store/countries') return json({ countries: STORE_COUNTRIES });
-        if (p === '/api/store/chart') return json(STORE_CHART);
+        if (p === '/api/store/chart') {
+          const type = url.searchParams.get('type') ?? 'songs';
+          return json({ ...STORE_CHART, id: type, kind: type === 'albums' ? 'album' : 'song' });
+        }
         if (p === '/api/store/browse-country') return json(STORE_CHART);
         if (p === '/api/store/search') {
           const artist = url.searchParams.get('artist') ?? '';
