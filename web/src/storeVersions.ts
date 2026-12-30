@@ -24,6 +24,18 @@ export function groupVersions(songs: StoreSong[]) {
 export const hasGoldenNotes = (song: StoreSong) =>
   !!song.goldenNotes && !/^(?:0|no|false|none|-)$/i.test(song.goldenNotes.trim());
 
+/** Whole-word artist match — USDB's loose LIKE search returns "Gabbani" for
+ *  "ABBA"; artist pages filter down to exact or word-boundary hits. */
+export function artistMatches(query: string, artist: string): boolean {
+  const fold = (s: string) =>
+    s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const q = fold(query), a = fold(artist);
+  if (!q || !a) return false;
+  if (a === q) return true;
+  const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${esc}([^\\p{L}\\p{N}]|$)`, 'u').test(a);
+}
+
 export function versionLabel(song: StoreSong) {
   const golden = hasGoldenNotes(song);
   return [song.creator, song.language, song.rating && `★${song.rating}`, golden && 'Golden notes',

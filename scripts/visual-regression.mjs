@@ -109,8 +109,12 @@ async function diffPct(actualBuf, baselinePath) {
 }
 
 const results = [];
+/** VREG_ONLY=store limits checks to shots whose name starts with it —
+ *  setup/navigation still runs, other snapshots are skipped. */
+const ONLY = process.env.VREG_ONLY;
 async function check(page, name) {
   const file = `${name}.png`;
+  if (ONLY && !file.startsWith(ONLY)) return;
   const buf = await snap(page);
   const baseline = path.join(OUT, file);
   if (UPDATE) {
@@ -367,6 +371,119 @@ async function main() {
       await freeze(phone);
       await check(phone, 'phone-controller');
     } catch (e) { console.warn(`  ! phone controller — ${e.message}`); }
+
+    // ---- Store pages (dark + light, mocked /api/store responses) ----
+    // Deterministic catalog: hero + featured/artist/chart/search covers all
+    // come from page.route mocks so shots stay stable without a USDB login.
+    const STORE_SONGS = [
+      { id: 101, artist: 'Queen', title: 'Bohemian Rhapsody', genre: 'Rock', year: '1975', edition: 'UK', goldenNotes: 'Yes', language: 'English', creator: 'chartmaster', rating: '4,9', sampleUrl: '', video: true },
+      { id: 102, artist: 'Queen', title: "Don't Stop Me Now", genre: 'Rock', year: '1978', edition: 'UK', goldenNotes: 'No', language: 'English', creator: 'hitmaker', rating: '4,7', sampleUrl: '' },
+      { id: 103, artist: 'ABBA', title: 'Dancing Queen', genre: 'Pop', year: '1976', edition: 'EU', goldenNotes: 'Yes', language: 'English', creator: 'disco Dan', rating: '4,8', sampleUrl: '' },
+      { id: 104, artist: 'ABBA', title: 'Waterloo [DUET]', genre: 'Pop', year: '1974', edition: 'EU', goldenNotes: 'No', language: 'English', creator: 'duetlover', rating: '4,4', sampleUrl: '', duet: true },
+      { id: 105, artist: 'Whitney Houston', title: 'I Wanna Dance with Somebody', genre: 'Pop', year: '1987', edition: 'US', goldenNotes: 'Yes', language: 'English', creator: 'singer99', rating: '4,6', sampleUrl: '' },
+      { id: 106, artist: 'Frank Sinatra', title: 'My Way', genre: 'Jazz', year: '1969', edition: 'US', goldenNotes: 'No', language: 'English', creator: 'oldies', rating: '4,2', sampleUrl: '' },
+      { id: 107, artist: 'Gabbani', title: 'Occidentali\'s Karma', genre: 'Pop', year: '2017', edition: 'IT', goldenNotes: 'No', language: 'Italian', creator: 'eurofan', rating: '3,9', sampleUrl: '' },
+    ];
+    const STORE_ARTISTS = [
+      { artist: 'Queen', count: 42, sampleId: 101 },
+      { artist: 'ABBA', count: 38, sampleId: 103 },
+      { artist: 'Whitney Houston', count: 21, sampleId: 105 },
+      { artist: 'Frank Sinatra', count: 17, sampleId: 106 },
+    ];
+    const STORE_COUNTRIES = [
+      { code: 'gb', name: 'United Kingdom', flag: '🇬🇧', language: 'English', edition: 'UK' },
+      { code: 'de', name: 'Germany', flag: '🇩🇪', language: 'German', edition: 'DE' },
+      { code: 'us', name: 'United States', flag: '🇺🇸', language: 'English', edition: 'US' },
+    ];
+    const STORE_CHART = {
+      id: 'singles', label: 'UK Top 10 Singles', url: 'https://example.org/chart', kind: 'song',
+      entries: STORE_SONGS.slice(0, 4).map((s, i) => ({
+        position: i + 1, artist: s.artist, title: s.title.replace(' [DUET]', ''),
+        kind: 'song', usdbId: s.id, image: `/api/store/cover/${s.id}`,
+      })),
+    };
+    const coverBuf = await sharp({
+      create: { width: 320, height: 320, channels: 3, background: { r: 70, g: 40, b: 140 } },
+    }).jpeg().toBuffer();
+
+    let storeJobs = [];
+    const storeRoutes = async pg => {
+      // the socket pushes the fixture's real (logged-out) status on connect —
+      // keep it out so the mocked catalog stays on screen
+      await pg.route('**/socket.io/**', route => route.abort());
+      await pg.route('**/api/store/**', route => {
+        const url = new URL(route.request().url());
+        const p = url.pathname;
+        const json = body => route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+        if (p === '/api/store/status') return json({ configured: true, loggedIn: true, jobs: storeJobs });
+        if (p === '/api/store/featured') return json({ songs: STORE_SONGS.slice(0, 8) });
+        if (p === '/api/store/recommended') return json({ songs: STORE_SONGS.slice(0, 4), basedOn: ['Queen'] });
+        if (p === '/api/store/artists')
+          return json({ artists: STORE_ARTISTS, artistCount: STORE_ARTISTS.length, complete: true, indexing: false, total: 500 });
+        if (p === '/api/store/updates') return json({ updates: [105], checkedAt: 0, checking: false });
+        if (p === '/api/store/countries') return json({ countries: STORE_COUNTRIES });
+        if (p === '/api/store/chart') return json(STORE_CHART);
+        if (p === '/api/store/browse-country') return json(STORE_CHART);
+        if (p === '/api/store/search') {
+          const artist = url.searchParams.get('artist') ?? '';
+          const songs = STORE_SONGS.filter(s => s.artist.toLowerCase().includes(artist.toLowerCase()));
+          return json({ songs, page: 0, pageSize: 50, more: false, total: artist ? 24 : null });
+        }
+        if (p.startsWith('/api/store/cover/')) return route.fulfill({ contentType: 'image/jpeg', body: coverBuf });
+        return json({});
+      });
+    };
+
+    for (const theme of ['dark', 'light']) {
+      const storePg = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      storePg.setDefaultTimeout(20_000);
+      await storePg.addInitScript(t => {
+        localStorage.setItem('usdx-theme', t);
+        localStorage.setItem('usdx-guest-ok', '1');
+      }, theme);
+      await storeRoutes(storePg);
+      await storePg.goto(BASE);
+      // the socket block is mock plumbing — hide the reconnect bar it triggers
+      await storePg.addStyleTag({ content: '.offline-bar{display:none!important}' }).catch(() => {});
+      await storePg.locator('button.tab[title="Store"]').click();
+      await storePg.waitForSelector('.store-hero-slider', { timeout: 15000 });
+      await storePg.waitForTimeout(600);
+      await freeze(storePg);
+      await check(storePg, `store-featured-${theme}`);
+
+      await storePg.locator('.store-nav-chip', { hasText: 'Charts' }).click();
+      await storePg.waitForSelector('.store-page-wrap');
+      await storePg.waitForTimeout(400);
+      await freeze(storePg);
+      await check(storePg, `store-charts-${theme}`);
+
+      await storePg.locator('.store-nav-chip', { hasText: 'Artists' }).click();
+      await storePg.waitForSelector('.store-artists-grid');
+      await storePg.waitForTimeout(400);
+      await freeze(storePg);
+      await check(storePg, `store-artists-${theme}`);
+
+      await storePg.locator('.store-artists-grid .store-artist').first().click();
+      await storePg.waitForSelector('.store-artist-page-head');
+      await storePg.waitForTimeout(400);
+      await freeze(storePg);
+      await check(storePg, `store-artist-page-${theme}`);
+
+      storeJobs = [
+        { id: 101, status: 'downloading', message: 'Downloading audio…', progress: 45, song: STORE_SONGS[0] },
+        { id: 103, status: 'done', message: 'Installed to library', progress: 100, song: STORE_SONGS[2] },
+        { id: 107, status: 'error', message: 'Audio not found', progress: null, song: STORE_SONGS[6], canRetrySearch: true },
+      ];
+      await storePg.locator('.store-nav-chip', { hasText: 'Featured' }).click();
+      // status was fetched once at mount — 'online' triggers the refetch listener
+      await storePg.evaluate(() => window.dispatchEvent(new Event('online')));
+      await storePg.waitForSelector('.store-side');
+      await storePg.waitForTimeout(500);
+      await freeze(storePg);
+      await check(storePg, `store-downloads-${theme}`);
+      storeJobs = [];
+      await storePg.close();
+    }
 
     await browser.close();
   } finally {

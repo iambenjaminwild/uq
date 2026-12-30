@@ -768,9 +768,9 @@ export const api = {
   importCreate: (body: Record<string, unknown>) =>
     req<{ ok: boolean; id: string }>('POST', '/api/import/create', body),
   storeLogin: () => req<{ ok: boolean }>('POST', '/api/store/login'),
-  storeSearch: (artist: string, title: string, page = 0, filters: StoreFilters = {}) =>
+  storeSearch: (artist: string, title: string, page = 0, filters: StoreFilters = {}, order = '') =>
     req<StoreSearchResult>('GET',
-      `/api/store/search?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}&start=${page}`
+      `/api/store/search?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}&start=${page}${order ? `&order=${encodeURIComponent(order)}` : ''}`
       + Object.entries(filters).filter(([, v]) => v)
         .map(([k, v]) => `&${k}=${encodeURIComponent(v as string)}`).join('')),
   storeSearchAny: (q: string, page = 0) =>
