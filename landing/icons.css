@@ -54,6 +54,7 @@
 .bi-file-earmark-zip::before { content: "\f391"; }
 .bi-folder::before { content: "\f3d7"; }
 .bi-folder2-open::before { content: "\f3d8"; }
+.bi-fonts::before { content: "\f3da"; }
 .bi-gear::before { content: "\f3e5"; }
 .bi-github::before { content: "\f3ed"; }
 .bi-globe2::before { content: "\f3ef"; }
@@ -68,6 +69,7 @@
 .bi-list::before { content: "\f479"; }
 .bi-map::before { content: "\f47f"; }
 .bi-mic-fill::before { content: "\f48d"; }
+.bi-mic-mute::before { content: "\f48f"; }
 .bi-mic::before { content: "\f490"; }
 .bi-moon-fill::before { content: "\f494"; }
 .bi-music-note-beamed::before { content: "\f49e"; }
