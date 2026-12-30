@@ -1468,29 +1468,68 @@ app.get('/api/artists/:name', (req, res) => {
     genres,
   });
 });
-/** Artist photo lookup — Deezer first, then MusicBrainz → Wikipedia; cached. */
+/** Artist photo lookup — Deezer, TheAudioDB, direct Wikipedia, MusicBrainz→Wikipedia; caches hits. */
+const ARTIST_UA = 'UltraQueue/1.0 (https://github.com/iambenjaminwild/uq)';
 async function lookupArtistImage(name: string): Promise<string | null> {
-  const key = name.toLowerCase();
-  if (artistImageCache.has(key)) return artistImageCache.get(key) ?? null;
+  const key = name.trim().toLowerCase();
+  if (!key) return null;
+  if (artistImageCache.has(key)) {
+    const cached = artistImageCache.get(key);
+    if (cached) return cached;
+  }
   const remember = (v: string | null) => {
-    artistImageCache.set(key, v);
-    if (artistImageCache.size > 500) artistImageCache.delete(artistImageCache.keys().next().value!);
+    if (v) {
+      artistImageCache.set(key, v);
+      if (artistImageCache.size > 500) artistImageCache.delete(artistImageCache.keys().next().value!);
+    }
     return v;
   };
+  const hdrs = { 'User-Agent': ARTIST_UA, Accept: 'application/json' };
   // 1) wiki thumbnail already resolved by the artist-info path
   const info = artistInfoCache.get(key);
   if (info?.thumbnail) return remember(info.thumbnail);
   // 2) Deezer artist search — free, no key, square artist photos
   try {
-    const dr = await fetch(`https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=3`);
+    const dr = await fetch(`https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=5`, {
+      headers: hdrs, signal: AbortSignal.timeout(8_000),
+    });
     if (dr.ok) {
-      const d = await dr.json() as { data?: { name?: string; picture_xl?: string; picture_medium?: string }[] };
-      const hit = (d.data ?? []).find(a => (a.name ?? '').toLowerCase() === key) ?? d.data?.[0];
-      const img = hit?.picture_xl ?? hit?.picture_medium;
+      const d = await dr.json() as { data?: { name?: string; picture_xl?: string; picture_big?: string; picture_medium?: string }[] };
+      const exact = (d.data ?? []).find(a => (a.name ?? '').trim().toLowerCase() === key);
+      const hit = exact ?? (d.data ?? []).find(a => (a.name ?? '').toLowerCase().includes(key)) ?? d.data?.[0];
+      const img = hit?.picture_xl ?? hit?.picture_big ?? hit?.picture_medium;
+      if (img && !/\/artist\/\/\d+x\d+/.test(img)) return remember(img);
+    }
+  } catch { /* fall through */ }
+  // 3) TheAudioDB public free search (handles pop groups like BTS & S Club 7 reliably)
+  try {
+    const ar = await fetch(`https://www.theaudiodb.com/api/v1/json/2/search.php?s=${encodeURIComponent(name)}`, {
+      headers: hdrs, signal: AbortSignal.timeout(8_000),
+    });
+    if (ar.ok) {
+      const ad = await ar.json() as { artists?: { strArtist?: string; strArtistThumb?: string; strArtistFanart?: string }[] | null };
+      const list = ad.artists ?? [];
+      const pick = list.find(a => (a.strArtist ?? '').trim().toLowerCase() === key) ?? list[0];
+      const img = pick?.strArtistThumb || pick?.strArtistFanart;
       if (img) return remember(img);
     }
   } catch { /* fall through */ }
-  // 3) MusicBrainz → Wikipedia thumbnail (reuse the info pipeline when integration is on)
+  // 4) Direct Wikipedia REST summary lookup (works even when MusicBrainz integration is off)
+  for (const title of [name, `${name} (band)`, `${name} (group)`]) {
+    try {
+      const wr = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/\s+/g, '_'))}`, {
+        headers: hdrs, signal: AbortSignal.timeout(8_000),
+      });
+      if (wr.ok) {
+        const s = await wr.json() as { type?: string; thumbnail?: { source: string }; originalimage?: { source: string } };
+        if (s.type !== 'disambiguation') {
+          const img = s.thumbnail?.source ?? s.originalimage?.source;
+          if (img) return remember(img);
+        }
+      }
+    } catch { /* fall through */ }
+  }
+  // 5) MusicBrainz → Wikipedia thumbnail (when integration is on)
   if (integrations.musicbrainz) {
     try {
       const found = await mbFetch(`${MB}/artist/?query=${encodeURIComponent(`artist:"${name}"`)}&fmt=json&limit=3`) as {
@@ -1504,7 +1543,9 @@ async function lookupArtistImage(name: string): Promise<string | null> {
         const wikiRel = (full.relations ?? []).find(r => r.type === 'wikipedia')?.url?.resource ?? '';
         if (/wikipedia\.org\/wiki\//.test(wikiRel)) {
           const page = decodeURIComponent(wikiRel.split('/wiki/')[1]);
-          const wr = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(page)}`);
+          const wr = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(page)}`, {
+            headers: hdrs, signal: AbortSignal.timeout(8_000),
+          });
           if (wr.ok) {
             const s = await wr.json() as { thumbnail?: { source: string } };
             if (s.thumbnail?.source) return remember(s.thumbnail.source);
@@ -1513,7 +1554,7 @@ async function lookupArtistImage(name: string): Promise<string | null> {
       }
     } catch { /* fall through */ }
   }
-  return remember(null);
+  return null;
 }
 
 app.get('/api/artist-image', async (req, res) => {
@@ -1574,19 +1615,20 @@ app.post('/api/collections/:id/cover/ai', requirePin, async (req, res) => {
     const s = library.song(id);
     if (!s) continue;
     const a = s.artist?.trim();
-    if (a) artists.set(a, (artists.get(a) ?? 0) + 1);
+    if (a) {
+      const p = primaryArtist(a);
+      artists.set(p, (artists.get(p) ?? 0) + 1);
+    }
     for (const g of (s.genre ?? '').split(/[,;/]/).map(g => g.trim()).filter(Boolean))
       genres.set(g, (genres.get(g) ?? 0) + 1);
   }
   const top = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1])[0];
-  const [topArtist, artistCount] = top(artists) ?? [];
+  const [topArtist, artistCount = 0] = top(artists) ?? [];
   const genre = top(genres)?.[0];
-  const dominant = topArtist && artistCount >= Math.max(3, Math.ceil(col.songIds.length * 0.5))
-    ? primaryArtist(topArtist) : null;
-  // photo covers only for collections actually named after the artist —
-  // a decade/genre collection whose songs happen to share an artist gets
-  // themed art instead (and can't end up duplicating another cover's photo)
-  const artist = dominant && isArtistCollection(col.name, dominant) ? dominant : null;
+  // photo covers for collections actually named after the artist — even 1–2 song
+  // artist shelves like "BTS" or "S Club 7" qualify when the name matches
+  const artist = topArtist && artistCount >= Math.max(1, Math.ceil(col.songIds.length * 0.4)) && isArtistCollection(col.name, topArtist)
+    ? topArtist : null;
 
   let spec = fallbackSpec(col.name);
   try {
@@ -1602,7 +1644,10 @@ app.post('/api/collections/:id/cover/ai', requirePin, async (req, res) => {
     const url = await lookupArtistImage(artist).catch(() => null);
     if (url) {
       try {
-        const r = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+        const r = await fetch(url, {
+          headers: { 'User-Agent': ARTIST_UA, Accept: 'image/*' },
+          signal: AbortSignal.timeout(15_000),
+        });
         if (r.ok && (r.headers.get('content-type') ?? '').startsWith('image/')) {
           const buf = Buffer.from(await r.arrayBuffer());
           if (buf.length > 500 && buf.length < 10_000_000) artistImage = buf;

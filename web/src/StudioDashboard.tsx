@@ -1303,55 +1303,59 @@ function MediaTab({ songs }: { songs: Song[] }) {
               onClick={() => setFilter(f.id)}>{f.label}</button>
           ))}
         </div>
-        {rows.map(s => {
-          const job = jobFor(s.id);
-          return (
-            <div key={s.id} className="studio-media-row">
-              <span className="studio-hl-song">{s.artist} — {s.title}</span>
-              <span className="studio-hl-chips">
-                {chip(!!s.hasAudio, 'audio', s.hasAudio ? 'Audio file present' : 'No audio — hidden from song select')}
-                {chip(!!s.hasVideo, 'video', s.hasVideo ? 'Music video attached' : fetchableVideo.has(s.id) ? 'Video reference available — fetch to attach' : 'No music video')}
-                {chip(!!s.hasCover, 'cover', s.hasCover ? 'Cover art present' : 'No cover art')}
-                {chip(!!s.hasBackground, 'bg', s.hasBackground ? 'Background present' : 'No background image')}
-              </span>
-              <span className="studio-hl-actions">
-                {job && <span className="muted small"><i className="bi bi-arrow-repeat spinning" /> {job.status}</span>}
-                {!s.hasAudio && !job && (
-                  <button type="button" className="btn small" disabled={!!busyKey}
-                    onClick={() => void run(`a:${s.id}`, () => api.fetchAudio([s.id]), `${s.title}: audio fetch queued`)}>
-                    {busyKey === `a:${s.id}` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-cloud-download" />} Audio
-                  </button>
-                )}
-                {!s.hasVideo && fetchableVideo.has(s.id) && !job && (
-                  <button type="button" className="btn small" disabled={!!busyKey}
-                    onClick={() => void run(`v:${s.id}`, () => api.fetchVideos([s.id]), `${s.title}: video fetch queued`)}>
-                    {busyKey === `v:${s.id}` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-film" />} Video
-                  </button>
-                )}
-                {!s.hasCover && (
-                  <button type="button" className="btn small" disabled={!!busyKey}
-                    onClick={() => void run(`c:${s.id}`, () => api.fixCover(s.id), `${s.title}: cover fixed`)}>
-                    {busyKey === `c:${s.id}` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-image-alt" />} Cover
-                  </button>
-                )}
-                {!s.hasBackground && !job && (
-                  <button type="button" className="btn small" disabled={!!busyKey}
-                    onClick={() => void run(`b:${s.id}`, () => api.fetchBackgrounds([s.id]), `${s.title}: background fetch queued`)}>
-                    {busyKey === `b:${s.id}` ? <i className="bi bi-arrow-repeat spinning" /> : <i className="bi bi-image" />} BG
-                  </button>
-                )}
-                <button type="button" className="btn small" title="Browse this song's folder — add images, audio or other assets"
-                  onClick={() => setFilesSong(s)}>
-                  <i className="bi bi-folder2-open" /> Files
+        <div className="studio-fm">
+          <div className="studio-fm-list" role="listbox" aria-label="Song folders">
+            {rows.map(s => {
+              const active = filesSong?.id === s.id;
+              const job = jobFor(s.id);
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  className={`studio-fm-item${active ? ' active' : ''}`}
+                  onClick={() => setFilesSong(s)}
+                >
+                  <i className={`bi ${active ? 'bi-folder2-open' : 'bi-folder-fill'} studio-fm-item-icon`} />
+                  <span className="studio-fm-item-meta">
+                    <span className="studio-fm-item-title">{s.title}</span>
+                    <span className="studio-fm-item-sub">{s.artist}{job ? ` · ${job.status}…` : ''}</span>
+                  </span>
+                  <span className="studio-fm-dots" title="Audio · Video · Cover · BG">
+                    <span className={`studio-fm-dot${s.hasAudio ? ' ok' : ''}`} title={s.hasAudio ? 'Audio OK' : 'Missing audio'} />
+                    <span className={`studio-fm-dot${s.hasVideo ? ' ok' : ''}`} title={s.hasVideo ? 'Video OK' : 'Missing video'} />
+                    <span className={`studio-fm-dot${s.hasCover ? ' ok' : ''}`} title={s.hasCover ? 'Cover OK' : 'Missing cover'} />
+                    <span className={`studio-fm-dot${s.hasBackground ? ' ok' : ''}`} title={s.hasBackground ? 'BG OK' : 'Missing background'} />
+                  </span>
                 </button>
-                <button type="button" className="btn small" title="Open in the editor — video/audio tools live there"
-                  onClick={() => openSongInStudio(s)}>
-                  <i className="bi bi-soundwave" /> Edit
-                </button>
-              </span>
-            </div>
-          );
-        })}
+              );
+            })}
+            {!rows.length && <div className="studio-fm-empty"><i className="bi bi-folder-x" /><span>No matching song folders.</span></div>}
+          </div>
+          <div className="studio-fm-inspector">
+            {filesSong ? (
+              <SongFilesInline
+                song={filesSong}
+                busyKey={busyKey}
+                canFetchVideo={fetchableVideo.has(filesSong.id)}
+                job={jobFor(filesSong.id)}
+                onFetchAudio={() => void run(`a:${filesSong.id}`, () => api.fetchAudio([filesSong.id]), `${filesSong.title}: audio fetch queued`)}
+                onFetchVideo={() => void run(`v:${filesSong.id}`, () => api.fetchVideos([filesSong.id]), `${filesSong.title}: video fetch queued`)}
+                onFixCover={() => void run(`c:${filesSong.id}`, () => api.fixCover(filesSong.id), `${filesSong.title}: cover fixed`)}
+                onFetchBg={() => void run(`b:${filesSong.id}`, () => api.fetchBackgrounds([filesSong.id]), `${filesSong.title}: background fetch queued`)}
+                onEdit={() => openSongInStudio(filesSong)}
+                onChanged={load}
+              />
+            ) : (
+              <div className="studio-fm-empty">
+                <i className="bi bi-folder2-open" />
+                <strong>Select a song folder</strong>
+                <span>Inspect, preview, tag, upload, or delete audio, video, cover, and background files directly here.</span>
+              </div>
+            )}
+          </div>
+        </div>
         {songs.length > 400 && rows.length === 400 && (
           <div className="muted small" style={{ padding: '6px 10px' }}>Showing first 400 matches — refine the filter.</div>
         )}
@@ -1398,9 +1402,128 @@ function MediaTab({ songs }: { songs: Song[] }) {
             ))}
           </>
         )}
-        {filesSong && <SongFilesModal song={filesSong} onClose={() => setFilesSong(null)} />}
       </div>
     </div>
+  );
+}
+
+/** Inline right-hand file inspector for the Media tab's two-pane File Manager. */
+function SongFilesInline({
+  song, busyKey, canFetchVideo, job,
+  onFetchAudio, onFetchVideo, onFixCover, onFetchBg, onEdit, onChanged,
+}: {
+  song: Song;
+  busyKey: string | null;
+  canFetchVideo: boolean;
+  job: { status: string } | undefined;
+  onFetchAudio: () => void;
+  onFetchVideo: () => void;
+  onFixCover: () => void;
+  onFetchBg: () => void;
+  onEdit: () => void;
+  onChanged: () => void;
+}) {
+  const [files, setFiles] = useState<SongFileEntry[]>([]);
+  const [tags, setTags] = useState<Record<string, string | null>>({});
+  const [dir, setDir] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const upRef = useRef<HTMLInputElement | null>(null);
+
+  const load = useCallback(() => {
+    setErr('');
+    api.songFiles(song.id).then(r => { setFiles(r.files); setTags(r.tags); setDir(r.dir); })
+      .catch(e => setErr((e as Error).message));
+  }, [song.id]);
+  useEffect(load, [load]);
+
+  const act = async (fn: () => Promise<unknown>) => {
+    if (busy) return;
+    setBusy(true); setErr('');
+    try { await fn(); load(); onChanged(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+
+  const fmtSize = (n: number) => n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n > 1e3 ? `${(n / 1e3).toFixed(0)} KB` : `${n} B`;
+  const kindIcon = (k: SongFileEntry['kind']) =>
+    k === 'audio' ? 'bi-file-earmark-music' : k === 'video' ? 'bi-file-earmark-play'
+    : k === 'image' ? 'bi-file-earmark-image' : k === 'chart' ? 'bi-file-earmark-text' : 'bi-file-earmark';
+  const tagFor = (name: string) =>
+    Object.entries(tags).find(([, v]) => v === name)?.[0]?.toUpperCase();
+  const tagBtn = (f: SongFileEntry, tag: 'COVER' | 'BACKGROUND' | 'VIDEO' | 'MP3', label: string) => (
+    <button key={tag} type="button" className="studio-bin-mini" disabled={busy}
+      title={`Set as #${tag}`} onClick={() => void act(() => api.songFileTag(song.id, f.name, tag))}>
+      {label}
+    </button>
+  );
+
+  return (
+    <>
+      <div className="studio-fm-head">
+        <div style={{ minWidth: 0 }}>
+          <h4><i className="bi bi-folder2-open" /> {song.artist} — {song.title}</h4>
+          <div className="studio-fm-path">{dir || 'Loading folder…'}</div>
+        </div>
+        <div className="studio-fm-actions">
+          <button type="button" className="btn small" disabled={busy} onClick={() => upRef.current?.click()}>
+            <i className="bi bi-upload" /> Upload
+          </button>
+          <input ref={upRef} type="file" hidden accept="audio/*,video/*,image/*,.txt,.ult"
+            onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void act(() => api.songFileUpload(song.id, f)); }} />
+          <button type="button" className="btn primary small" onClick={onEdit}>
+            <i className="bi bi-soundwave" /> Open in Editor
+          </button>
+        </div>
+      </div>
+
+      <div className="studio-fm-actions">
+        {job && <span className="muted small"><i className="bi bi-arrow-repeat spinning" /> {job.status}</span>}
+        {!song.hasAudio && !job && (
+          <button type="button" className="btn small" disabled={!!busyKey} onClick={onFetchAudio}>
+            <i className="bi bi-cloud-download" /> Fetch audio
+          </button>
+        )}
+        {!song.hasVideo && canFetchVideo && !job && (
+          <button type="button" className="btn small" disabled={!!busyKey} onClick={onFetchVideo}>
+            <i className="bi bi-film" /> Fetch video
+          </button>
+        )}
+        {!song.hasCover && (
+          <button type="button" className="btn small" disabled={!!busyKey} onClick={onFixCover}>
+            <i className="bi bi-image-alt" /> Fix cover
+          </button>
+        )}
+        {!song.hasBackground && !job && (
+          <button type="button" className="btn small" disabled={!!busyKey} onClick={onFetchBg}>
+            <i className="bi bi-image" /> Fetch BG
+          </button>
+        )}
+      </div>
+
+      {err && <div className="studio-err">{err}</div>}
+      <div className="studio-files-list">
+        {files.map(f => (
+          <div key={f.name} className="studio-files-row">
+            <MediaThumb songId={song.id} f={f} />
+            <i className={`bi ${kindIcon(f.kind)}`} />
+            <span className="studio-files-name" title={f.name}>{f.name}</span>
+            {tagFor(f.name) && <span className="studio-hl-chip ok">{tagFor(f.name)}</span>}
+            <span className="muted small">{fmtSize(f.size)}</span>
+            <span className="studio-files-ops">
+              {f.kind === 'image' && <>{tagBtn(f, 'COVER', 'Cover')}{tagBtn(f, 'BACKGROUND', 'BG')}</>}
+              {f.kind === 'video' && tagBtn(f, 'VIDEO', 'Video')}
+              {f.kind === 'audio' && tagBtn(f, 'MP3', 'Audio')}
+              {f.kind !== 'chart' && (
+                <button type="button" className="icon-btn danger" disabled={busy} title="Delete file"
+                  onClick={() => { if (window.confirm(`Delete ${f.name}?`)) void act(() => api.songFileDelete(song.id, f.name)); }}>
+                  <i className="bi bi-trash" />
+                </button>
+              )}
+            </span>
+          </div>
+        ))}
+        {!files.length && <div className="studio-bin-empty">Empty folder.</div>}
+      </div>
+    </>
   );
 }
 
