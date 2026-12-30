@@ -410,6 +410,11 @@ export function scanLibrary(songsDir: string): Song[] {
       continue;
     }
     const subdirs: string[] = [];
+    let source: { chartFile?: string; usdbId?: number } | null = null;
+    if (entries.some(e => e.isFile() && e.name === '.ultraqueue-store.json')) {
+      try { source = JSON.parse(fs.readFileSync(path.join(dir, '.ultraqueue-store.json'), 'utf8')); }
+      catch { /* unreadable provenance never prevents library loading */ }
+    }
     for (const e of entries) {
       const full = path.join(dir, e.name);
       if (e.isDirectory()) {
@@ -418,7 +423,10 @@ export function scanLibrary(songsDir: string): Song[] {
         const ext = path.extname(e.name).toLowerCase();
         if (ULT_EXTENSIONS.has(ext) && !e.name.startsWith('._')) {
           const song = parseUltFile(full, songsDir);
-          if (song) songs.push(song);
+          if (song) {
+            if (source?.chartFile === e.name && Number.isSafeInteger(source.usdbId)) song.usdbId = source.usdbId;
+            songs.push(song);
+          }
         }
       }
     }

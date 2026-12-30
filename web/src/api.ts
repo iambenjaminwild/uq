@@ -1,6 +1,7 @@
 import { playerId, voterId, voterName } from './voter';
 
 export interface Song {
+  usdbId?: number;
   id: string;
   path: string;
   file: string;
@@ -371,6 +372,14 @@ export interface UpdateCheck {
   rollback?: { available: boolean; sha?: string; version?: string; at?: number; reason?: string };
   /** Auto-install new releases (host toggle on this page). */
   auto?: boolean;
+}
+
+export interface StoreRevision {
+  changed: boolean;
+  edited: boolean;
+  revision: string;
+  changes: string[];
+  preserved?: string;
 }
 
 export interface StoreSong {
@@ -752,8 +761,10 @@ export const api = {
         .map(([k, v]) => `&${k}=${encodeURIComponent(v as string)}`).join('')),
   storeSearchAny: (q: string, page = 0) =>
     req<StoreSearchResult>('GET', `/api/store/search?q=${encodeURIComponent(q)}&start=${page}`),
-  storeDownload: (id: number, song?: StoreSong) =>
-    req<{ job: StoreJob }>('POST', `/api/store/download/${id}`, song ? { song } : {}),
+  storeDownload: (id: number, song?: StoreSong, keepBoth = false) =>
+    req<{ job: StoreJob }>('POST', `/api/store/download/${id}`, { song, force: keepBoth }),
+  storeRevision: (id: string, action: 'check' | 'upgrade' | 'replace', revision?: string) =>
+    req<StoreRevision>('POST', '/api/store/revision', { id, action, revision }),
   storeFeatured: (order: 'lastchange' | 'rating' | 'views' = 'lastchange', limit = 24) =>
     req<{ songs: StoreSong[] }>('GET', `/api/store/featured?order=${order}&limit=${limit}`),
   storeBrowse: (year: number, page = 0) =>

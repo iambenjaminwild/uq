@@ -1,6 +1,7 @@
 // Routes extracted from server/index.ts — verbatim move, no functional change.
 import { STORE_COUNTRIES, getChart, getCountryChart } from '../charts.js';
 import type { StoreSong } from '../usdb.js';
+import { storeRevision } from '../storeRevision.js';
 import type { RouteDeps } from '../index.js';
 
 export function registerStoreRoutes(d: RouteDeps): void {
@@ -196,8 +197,27 @@ app.get('/api/store/preview-audio', async (req, res) => {
   if (!url) return res.status(404).json({ error: 'no preview available' });
   res.redirect(302, url);
 });
+app.post('/api/store/revision', d.requirePin, async (req, res) => {
+  const { id, action, revision } = req.body ?? {};
+  const song = typeof id === 'string' ? library.song(id) : null;
+  const file = song && d.songUltPath(id);
+  if (!file || !song?.usdbId) return res.status(404).json({ error: 'No Store history for this chart' });
+  if (action !== 'check' && action !== 'upgrade' && action !== 'replace')
+    return res.status(400).json({ error: 'Choose a revision action' });
+  try {
+    if (!await store.ensureLogin()) return res.status(401).json({ error: 'USDB login required' });
+    const remote = await usdb.getTxt(song.usdbId);
+    const result = storeRevision(file, song, remote, action, revision);
+    if (action !== 'check') {
+      library.scan();
+      d.broadcastParty();
+    }
+    res.json(result);
+  } catch (e) { res.status(409).json({ error: (e as Error).message }); }
+});
 app.post('/api/store/download/:id', async (req, res) => {
   const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid USDB id' });
   const body = (req.body ?? {}) as { song?: StoreSong; force?: boolean };
   if (body.song && !body.force && ownsSong(body.song.artist ?? '', body.song.title ?? '')) {
     return res.status(409).json({ error: 'Already in your library' });

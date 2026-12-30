@@ -421,7 +421,8 @@ export class Store {
   }
 
   enqueue(id: number, song?: StoreSong) {
-    if (this.jobs.has(id)) return this.jobs.get(id);
+    const existing = this.jobs.get(id);
+    if (existing && !FINISHED.includes(existing.status)) return existing;
     const job: DownloadJob = { id, status: 'queued', message: 'queued', progress: null, song };
     this.jobs.set(id, job);
     this.queue.push(id);
@@ -666,6 +667,8 @@ export class Store {
     // Provenance sidecar — owned-match, upgrades and update checks all read it.
     fs.writeFileSync(path.join(staging, '.ultraqueue-store.json'), JSON.stringify({
       usdbId: id,
+      chartFile: txtName,
+      sourceChart: txt,
       creator: job.song?.creator || headers['CREATOR'] || headers['AUTHOR'] || '',
       sourceHash: createHash('sha256').update(txt).digest('hex'),
       installedHash: createHash('sha256').update(txtOut).digest('hex'),

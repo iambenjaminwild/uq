@@ -10,6 +10,7 @@ import { midiToNoteName, startMicCapture } from './stagePitch';
 import { ImportWizard } from './ImportWizard';
 import { CollectionsView } from './CollectionsView';
 import { groupVersions, versionLabel } from './storeVersions';
+import { StoreRevisionDialog } from './StoreRevisionDialog';
 import { SongEditorModal } from './SongEditorModal';
 // Studio is a heavy surface (~300 KB source incl. the clip timeline and
 // mixer) — keep it out of the entry chunk so the library page stays fast.
@@ -10307,7 +10308,10 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
     finally { setBusy(false); }
   };
 
+  const [review, setReview] = useState<StoreSong | null>(null);
+  const installedIds = useMemo(() => new Set(songs.map(s => s.usdbId).filter(Boolean)), [songs]);
   const download = async (id: number, song?: StoreSong) => {
+    if (song && (installedIds.has(id) || owns(song.artist, song.title))) { setReview(song); return; }
     try { await api.storeDownload(id, song); await refreshStatus(); }
     catch (e) {
       if (e instanceof TypeError) {
@@ -10325,7 +10329,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
   const jobFor = (id: number) => allJobs.find(j => j.id === id);
   const searchGroups = useMemo(() => groupVersions(result?.songs ?? []), [result]);
   const renderGroup = ({ key, versions }: ReturnType<typeof groupVersions>[number]) => (
-    <StoreSongRow key={key} versions={versions} jobFor={jobFor} owns={owns} pv={pv} download={download} />
+    <StoreSongRow key={key} versions={versions} jobFor={jobFor} installedIds={installedIds} owns={owns} pv={pv} download={download} />
   );
   const jobs = [...allJobs].sort((a, b) => {
     const rank = (s: string) => ({ downloading: 0, fetching: 1, waiting: 2, queued: 3, done: 4, error: 5, cancelled: 6 }[s] ?? 7);
@@ -10577,6 +10581,8 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
   return (
     <div className="store-layout">
       <div className="store-main">
+        {review && <StoreRevisionDialog song={review} copies={songs.filter(s => s.usdbId === review.id)}
+          close={() => setReview(null)} refresh={() => { void refreshStatus(); onLibraryChanged?.(); }} />}
       {pill}
       <div className="controls">
         <div className="filter-row">
@@ -11356,7 +11362,8 @@ function StoreHero({ slides, jobFor, owns, pv, onArtist, onDownload }: {
   );
 }
 
-function StoreSongRow({ versions, jobFor, owns, pv, download }: {
+function StoreSongRow({ versions, jobFor, installedIds, owns, pv, download }: {
+  installedIds: Set<number | undefined>;
   versions: StoreSong[]; jobFor: (id: number) => StoreJob | undefined;
   owns: (artist: string, title: string) => boolean; pv: ReturnType<typeof useStorePreview>;
   download: (id: number, song: StoreSong) => void;
@@ -11364,7 +11371,8 @@ function StoreSongRow({ versions, jobFor, owns, pv, download }: {
   const [selected, setSelected] = useState<number>();
   const song = versions.find(s => s.id === selected) ?? versions[0];
   const job = jobFor(song.id);
-  const owned = owns(song.artist, song.title);
+  const installed = installedIds.has(song.id);
+  const owned = installed || owns(song.artist, song.title);
   const downloading = job && !['done', 'error', 'cancelled'].includes(job.status);
   return (
     <div className={`store-row${owned && !job ? ' owned' : ''}`}>
@@ -11385,8 +11393,10 @@ function StoreSongRow({ versions, jobFor, owns, pv, download }: {
         </select>}
         {job && <div className="s">{job.message}{job.progress != null ? ` ${job.progress}%` : ''}</div>}
       </div>
-      {owned && !job ? (
-        <span className="badge owned" title="You already have this song"><i className="bi bi-check-circle-fill" /> In library</span>
+      {owned && !downloading ? (
+        <button className="btn small" onClick={() => download(song.id, song)}>
+          {installed ? 'Check updates' : 'Keep both'}
+        </button>
       ) : (
         <button className="btn small primary"
           disabled={!!downloading || job?.status === 'done'}
