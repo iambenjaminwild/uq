@@ -166,6 +166,21 @@ export function matchRule(s: Song, ctx: CollectionCtx, r: CollectionRule): boole
   }
 }
 
+/** Pack entries that don't resolve to a library song — "collection gaps". */
+export function missingPackEntries(col: Collection, ctx: CollectionCtx): { artist: string; title: string }[] {
+  if (col.kind !== 'pack') return [];
+  const owned = new Set(ctx.songs.map(s => songKey(s.artist, s.title)));
+  const out: { artist: string; title: string }[] = [];
+  for (const e of col.entries ?? []) {
+    const i = e.indexOf(':');
+    if (i === -1) continue;
+    const artist = e.slice(0, i).trim();
+    const title = e.slice(i + 1).trim();
+    if (artist && title && !owned.has(songKey(artist, title))) out.push({ artist, title });
+  }
+  return out;
+}
+
 /** Evaluate one collection definition to a set of song ids (overrides applied by caller). */
 export function evalCollection(col: Collection, ctx: CollectionCtx): { ids: Set<string>; matched?: number } {
   if (col.kind === 'pack') {

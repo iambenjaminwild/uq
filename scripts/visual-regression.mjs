@@ -418,6 +418,9 @@ async function main() {
         if (p === '/api/store/status') return json({ configured: true, loggedIn: true, jobs: storeJobs });
         if (p === '/api/store/featured') return json({ songs: STORE_SONGS.slice(0, 8) });
         if (p === '/api/store/recommended') return json({ songs: STORE_SONGS.slice(0, 4), basedOn: ['Queen'] });
+        if (p === '/api/store/fits-range') return json({ songs: STORE_SONGS.slice(2, 6) });
+        if (p === '/api/store/gaps')
+          return json({ songs: STORE_SONGS.slice(0, 3).map(s => ({ ...s, collection: 'Party Pack' })), missing: 7 });
         if (p === '/api/store/artists')
           return json({ artists: STORE_ARTISTS, artistCount: STORE_ARTISTS.length, complete: true, indexing: false, total: 500 });
         if (p === '/api/store/updates') return json({ updates: [105], checkedAt: 0, checking: false });
@@ -440,6 +443,7 @@ async function main() {
       await storePg.addInitScript(t => {
         localStorage.setItem('usdx-theme', t);
         localStorage.setItem('usdx-guest-ok', '1');
+        localStorage.setItem('uq-vocal-range', JSON.stringify({ lo: 45, hi: 65, at: 1 }));
       }, theme);
       await storeRoutes(storePg);
       await storePg.goto(BASE);
