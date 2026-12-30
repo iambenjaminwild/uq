@@ -10303,8 +10303,11 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
   const connect = async () => {
     if (!status?.configured) { onOpenSettings(); return; }
     setBusy(true); setError('');
-    try { await api.storeLogin(); await refreshStatus(); }
-    catch { setError('usdb login failed — check your username and password.'); onOpenSettings(); }
+    try {
+      const result = await api.storeLogin();
+      if (!result.ok) { setError('USDB sign-in failed. Check your username and password.'); onOpenSettings(); }
+      await refreshStatus();
+    } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   };
 
@@ -11190,6 +11193,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
 
       {result && (
         <div className="store-results">
+          {result.stale && <p role="status">USDB is unavailable. Showing cached results from the last hour.</p>}
           {artistPage && (
             <div className="store-artist-page-head">
               <i className="bi bi-person-badge" />
@@ -11319,7 +11323,7 @@ function StoreHero({ slides, jobFor, owns, pv, onArtist, onDownload }: {
         </div>
       ) : (
         <div key={sl.id} className={`hero-slide ${i === idx ? 'active' : ''}`}
-          style={{ backgroundImage: `url("${api.storeCoverUrl(sl.id)}")` }} />
+          style={{ backgroundImage: `url("${api.storeCoverUrl(sl.id, 640)}")` }} />
       ))}
       {slide !== 'welcome' && <div className="hero-overlay" />}
       {slide !== 'welcome' && (() => {

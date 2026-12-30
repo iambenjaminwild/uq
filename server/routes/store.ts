@@ -2,10 +2,12 @@
 import { STORE_COUNTRIES, getChart, getCountryChart } from '../charts.js';
 import type { StoreSong } from '../usdb.js';
 import { storeRevision } from '../storeRevision.js';
+import { StoreCovers } from '../storeCovers.js';
 import type { RouteDeps } from '../index.js';
 
 export function registerStoreRoutes(d: RouteDeps): void {
-const { app, config, findPreview, library, ownsSong, store, storeSearchLoose, usdb } = d;
+const { app, findPreview, library, ownsSong, store, storeSearchLoose, usdb } = d;
+const covers = new StoreCovers(id => usdb.cover(id));
 
 app.get('/api/store/status', async (_req, res) => {
   res.json(store.status());
@@ -35,7 +37,7 @@ app.get('/api/store/search', async (req, res) => {
       const seen = new Set<number>();
       const songs = [...a.songs, ...t.songs].filter(x => !seen.has(x.id) && seen.add(x.id));
       // Artist and title queries can overlap beyond the current page.
-      return res.json({ songs, total: null, page, pageSize: 50,
+      return res.json({ songs, stale: a.stale || t.stale, total: null, page, pageSize: 50,
         more: a.songs.length >= 50 || t.songs.length >= 50 });
     }
     const filters: Record<string, string> = {};
@@ -71,9 +73,11 @@ app.get('/api/store/song/:id', async (req, res) => {
   }
 });
 app.get('/api/store/cover/:id', async (req, res) => {
-  const buf = await usdb.cover(Number(req.params.id));
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.sendStatus(400);
+  const buf = await covers.get(id, req.query.w === '160' ? 160 : 640);
   if (!buf) return res.status(404).end();
-  res.set('content-type', 'image/jpeg').send(buf);
+  res.set('Cache-Control', 'private, max-age=3600').type('image/jpeg').send(buf);
 });
 app.get('/api/store/featured', async (req, res) => {
   try {

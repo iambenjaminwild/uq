@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { decodeAudioPcm, analyzeTempoAndGap, parseUltToStructured } from './importer';
+import { dedupe } from './asyncDedupe.js';
+import { StoreLoginError, StoreRequests } from './storeRequests.js';
 
 export interface UsdbConfig {
   baseUrl: string;
@@ -66,9 +68,19 @@ function parseSongRows(html: string): StoreSong[] {
   return out;
 }
 
+interface Listing {
+  songs: StoreSong[];
+  total: number | null;
+  stale?: boolean;
+}
+
 export class UsdbClient {
   private cookies = new Map<string, string>();
   private loggedIn = false;
+  private requests = new StoreRequests();
+  private listings = new Map<string, { at: number; value: Listing }>();
+  private pending = new Map<string, Promise<Listing>>();
+  private generation = 0;
 
   constructor(public cfg: UsdbConfig, private version = process.env.UQ_VERSION ?? 'dev') {}
 
@@ -91,13 +103,18 @@ export class UsdbClient {
   }
 
   private async req(path: string, init: RequestInit = {}): Promise<Response> {
+    const generation = this.generation;
     const headers = new Headers(init.headers);
     if (this.cookies.size) headers.set('cookie', this.cookieHeader());
     headers.set('user-agent', this.userAgent);
-    const res = await fetch(this.cfg.baseUrl + path, {
+    const res = await this.requests.fetch(this.cfg.baseUrl + path, {
       ...init, headers, redirect: 'follow',
       signal: AbortSignal.any([...(init.signal ? [init.signal] : []), AbortSignal.timeout(30_000)]),
+    }).catch(error => {
+      if (generation === this.generation && error instanceof StoreLoginError && !path.startsWith('/data/cover/')) this.reset();
+      throw error;
     });
+    if (generation !== this.generation) throw new Error('Store settings changed. Please retry.');
     this.storeCookies(res);
     return res;
   }
@@ -114,6 +131,9 @@ export class UsdbClient {
   isLoggedIn() { return this.loggedIn; }
 
   reset() {
+    this.generation++;
+    this.listings.clear();
+    this.pending = new Map();
     this.cookies.clear();
     this.loggedIn = false;
   }
@@ -122,7 +142,7 @@ export class UsdbClient {
   async listSongs(opts: {
     order?: string; start?: number; limit?: number;
     filters?: Record<string, string>;
-  } = {}): Promise<{ songs: StoreSong[]; total: number | null }> {
+  } = {}): Promise<Listing> {
     const payload: Record<string, string> = {
       order: opts.order ?? 'id',
       ud: 'desc',
@@ -131,17 +151,42 @@ export class UsdbClient {
       details: '1',
       ...(opts.filters ?? {}),
     };
+    const key = new URLSearchParams(payload).toString();
+    const hit = this.listings.get(key);
+    if (hit && Date.now() - hit.at < 60_000) return hit.value;
+    const generation = this.generation;
+    return dedupe(this.pending, key, async () => {
+      try {
+        const value = await this.fetchListing(payload);
+        if (generation !== this.generation) throw new Error('Store settings changed. Please retry.');
+        this.listings.delete(key);
+        if (this.listings.size >= 128) this.listings.delete(this.listings.keys().next().value!);
+        this.listings.set(key, { at: Date.now(), value });
+        return value;
+      } catch (error) {
+        if (hit && generation === this.generation && Date.now() - hit.at < 3_600_000 &&
+            !(error instanceof StoreLoginError)) return { ...hit.value, stale: true };
+        throw error;
+      }
+    });
+  }
+
+  private async fetchListing(payload: Record<string, string>): Promise<Listing> {
     const res = await this.req('/index.php?link=list', {
       method: 'POST',
       body: new URLSearchParams(payload),
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
     });
     const html = await res.text();
-    if (/not logged in|Please login/i.test(html) && !this.loggedIn) {
-      throw new Error('usdb: not logged in — check credentials');
+    if (/not logged in|Please login/i.test(html)) {
+      this.reset();
+      throw new StoreLoginError('USDB session expired. Please sign in again.');
     }
     const songs = parseSongRows(html);
     const totalM = /There are\s+(\d+)\s+results?/i.exec(html) ?? /(\d+)\s+results?/i.exec(html);
+    if (!songs.length && (/class="list_tr\d"/.test(html) ||
+        (!totalM && !/no (?:songs|matches|results)|nothing found|<table\b/i.test(html))))
+      throw new Error('USDB returned an unreadable song list. Please retry later.');
     return { songs, total: totalM ? Number(totalM[1]) : null };
   }
 
