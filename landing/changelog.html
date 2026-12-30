@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What&rsquo;s new — UltraQueue release notes</title>
+<meta name="description" content="The latest UltraQueue releases and what changed in each version.">
+<link rel="canonical" href="https://ultraqueue.benjaminwild.co.uk/changelog.html">
+<meta name="theme-color" content="#0c0913" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#faf8fe" media="(prefers-color-scheme: light)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="UltraQueue">
+<meta property="og:title" content="What&rsquo;s new — UltraQueue release notes">
+<meta property="og:description" content="Release notes from the UltraQueue GitHub project.">
+<meta property="og:url" content="https://ultraqueue.benjaminwild.co.uk/changelog.html">
+<meta property="og:image" content="https://ultraqueue.benjaminwild.co.uk/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="icons.css">
+<link rel="stylesheet" href="site.css">
+<style>
+.change-intro { max-width: 760px; padding-top: 34px; }
+.change-intro h1 { font-size: clamp(2.4rem,6vw,4.7rem); letter-spacing: -.055em; line-height: .98; margin: 10px 0 14px; }
+.change-intro p { color: var(--muted); font-size: 1.1rem; }
+.release-list { max-width: 760px; margin: 12px auto 40px; padding: 0 24px; display: grid; gap: 14px; }
+.release-card { border: 1px solid var(--line); border-radius: 16px; background: var(--card); overflow: hidden; }
+.release-card summary { list-style: none; cursor: pointer; }
+.release-card summary::-webkit-details-marker { display: none; }
+.release-card summary::after { content: "+"; color: var(--accent); font-size: 1.2rem; margin-left: auto; }
+.release-card[open] summary::after { content: "−"; }
+.release-head { padding: 16px 20px; display: flex; justify-content: space-between; gap: 14px; align-items: baseline; background: var(--bg-2); }
+.release-head h2 { font-size: 1.12rem; margin: 0; }
+.release-head a { color: var(--accent); text-decoration: none; }
+.release-head time { color: var(--muted); font-size: .84rem; white-space: nowrap; }
+.release-body { padding: 16px 22px 20px; color: var(--muted); overflow-wrap: anywhere; }
+.release-body h3 { color: var(--text); font-size: .98rem; margin: 12px 0 5px; }
+.release-body ul { padding-left: 20px; display: grid; gap: 6px; }
+.release-body p { margin: 0 0 8px; }
+.release-body code { color: var(--text); background: var(--bg-2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 4px; }
+.release-body a { text-decoration: underline; text-underline-offset: 2px; }
+.release-tag { color: var(--good); font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; }
+@media (max-width: 560px) { .release-head { align-items: flex-start; flex-direction: column; gap: 4px; } }
+</style>
+<script src="theme.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const drawer = document.getElementById('drawer'), scrim = document.getElementById('scrim');
+  const setDrawer = open => { drawer.classList.toggle('open', open); scrim.classList.toggle('open', open); drawer.setAttribute('aria-hidden', String(!open)); };
+  document.getElementById('burger')?.addEventListener('click', () => setDrawer(true));
+  document.getElementById('drawerClose')?.addEventListener('click', () => setDrawer(false));
+  scrim?.addEventListener('click', () => setDrawer(false));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
+});
+</script>
+</head>
+<body>
+<nav class="site-nav">
+  <a class="skip-link" href="#content">Skip to content</a>
+  <div class="wrap">
+    <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
+    <div class="nav-links">
+      <a href="./">Home</a>
+      <a href="features.html">Features</a>
+      <a href="studio.html">Studio</a>
+      <a href="/docs/">Docs</a>
+      <a href="https://play.benjaminwild.co.uk/" rel="noopener">Play Now</a>
+      <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode"><i class="bi bi-moon-fill"></i></button>
+      <a class="btn btn-primary" href="download.html">Download</a>
+      <button class="burger" id="burger" aria-label="Open menu" title="Menu"><i class="bi bi-list"></i></button>
+    </div>
+  </div>
+</nav>
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="d-head">
+    <button class="d-close" id="drawerClose" aria-label="Close menu"><i class="bi bi-x-lg"></i></button>
+  </div>
+  <nav class="d-links">
+    <a href="./"><i class="bi bi-house"></i>Home</a>
+    <a href="./#stage"><i class="bi bi-tv"></i>UQ Stage</a>
+    <a href="features.html"><i class="bi bi-stars"></i>Features</a>
+    <a href="hardware.html"><i class="bi bi-display"></i>Hardware setup</a>
+    <a href="changelog.html"><i class="bi bi-clock-history"></i>What&rsquo;s new</a>
+    <a href="press-kit.html"><i class="bi bi-newspaper"></i>Press kit</a>
+    <a href="studio.html"><i class="bi bi-soundwave"></i>Studio</a>
+    <a href="uq.html"><i class="bi bi-info-circle"></i>About</a>
+    <a href="support.html"><i class="bi bi-life-preserver"></i>Support</a>
+    <a href="/docs/"><i class="bi bi-book"></i>Documentation</a>
+    <a href="songs.html"><i class="bi bi-music-note-list"></i>Song sources</a>
+    <a href="roadmap.html"><i class="bi bi-map"></i>Roadmap</a>
+    <a href="download.html"><i class="bi bi-download"></i>Download</a>
+    <a href="https://play.benjaminwild.co.uk/" rel="noopener"><i class="bi bi-controller"></i>Play Now</a>
+    <button class="d-theme" id="themeBtnMobile" aria-label="Toggle dark / light mode"><i class="bi bi-moon-fill"></i><span>Dark mode</span></button>
+  </nav>
+  <div class="d-foot">UltraQueue · <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a> · MIT licensed</div>
+</aside>
+<main id="content">
+  <header class="hero"><div class="wrap change-intro"><span class="eyebrow">Release notes</span><h1>What&rsquo;s <span class="grad">new.</span></h1><p>Published from the <a href="https://github.com/iambenjaminwild/uq/releases" rel="noopener">UQ GitHub releases</a>. Latest versions first.</p></div></header>
+  <div class="release-list"><details class="release-card">
+  <summary class="release-head"><h2><a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.20.1" rel="noopener">UQ v0.20.1 — Continue playing &amp; Store overhaul (version fix)</a></h2><time datetime="2026-12-30">2026-12-30</time></summary>
+  <div class="release-body"><ul><li>Fixes the missing 0.20.0 version bump — self-hosted installs updated but kept reporting 0.19.0</li><li>Continue playing: seeded-shuffle play engine, mini-player controls + Up next, Play split buttons, row queue actions, mediaSession</li><li>Party autoplay on the server + Jukebox rewired onto the engine + USDX bridge countdown→play</li><li>UQ Store: artist matching/sort fixes, sticky header, featured shelves, row badges + version picker, chart stats + Add songs menu, a11y pass</li><li>AI collection covers (Labs), OS-keychain credentials + in-app store sign-in</li><li>Landing site: standalone-first copy, truthful structured data, conversion hero, honest storage note, song-sources page</li></ul>
+<p><strong>Full Changelog</strong>: https://github.com/iambenjaminwild/uq/compare/v0.20.0...v0.20.1</p></div>
+</details>
+<details class="release-card">
+  <summary class="release-head"><h2><a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.20.0" rel="noopener">UQ v0.20.0 — Continue playing &amp; Store overhaul</a></h2><time datetime="2026-12-30">2026-12-30</time></summary>
+  <div class="release-body"><p>Autoplay / continue playing</p>
+<ul><li>Play-context engine: seeded shuffle (no repeats until all played), sequential order, repeat all/one, history for previous; snapshot vs live collections; skips removed/unplayable songs</li><li>Library mini-player: prev/next, shuffle, repeat, &quot;Playing from&quot; chip, Up next drawer (manual queue first, then labelled autoplay picks); Play next / Add to queue row menus; Play split button on playlists, collections and artist pages; mediaSession metadata</li><li>Continue playing setting (off by default): a song ending naturally starts the next track from the context</li><li>Party autoplay on the server: persisted + broadcast state, autoplay/skip/previous/reshuffle endpoints, &#39;autoplay&#39; stage cap</li><li>Jukebox rewired onto the engine: Play from picker (library/playlist/collection), seeded shuffle, history previous, queue/context survive reload</li><li>USDX bridge: when a song ends and no singer is queued, a countdown (configurable, default 8s, Cancel on screen) plays the next context track; pauses during intermission and last-song ritual; stops with a notice if a song fails to start</li><li>E2E: Playwright flows + mini-player visual shots in both themes, new <code>flows</code> CI job</li></ul>
+<p>UQ Store</p>
+<ul><li>Bug fixes: exact artist matching, artist sort control, opaque sticky store header, hero pause + accessible dots/carousel, full-width consistent search</li><li>Consistency: honest artist counts, &quot;You own X of Y&quot; banner + progress bar, unified naming, Browse artists tab, single artist search, one-row A–Z</li><li>Featured: song shelves (New uploads, Top rated, Fits your range, Because you sing…, Hit List gaps) replace the welcome slide + category tiles</li><li>Rows: In library badge + Get another version, star/duet/video/golden-notes badges, version picker, session-download rows with status/duration/actions</li><li>Charts + Add songs: chart match stats + Download missing, collection picker on artist banners, persistent + Add songs menu (YouTube import, paste a list, import a pack)</li><li>A11y: contrast fixes, 24px controls, focus-visible rings, &quot;1–50 of N&quot; pagination + bottom pager, axe checks on all store pages</li><li>AI collection covers (Labs): generated cover art from the LLM — artist photo or themed art, composited locally</li></ul>
+<p>Store core</p>
+<ul><li>OS-keychain credential storage (macOS security / Linux secret-tool / Windows PasswordVault), in-app Store sign-in</li><li>Scraper fixture tests + nightly USDB canary (authenticated when USDB_USER/USDB_PASS secrets exist)</li></ul>
+<p><strong>Full Changelog</strong>: https://github.com/iambenjaminwild/uq/compare/v0.19.0...v0.20.0</p></div>
+</details>
+<details class="release-card">
+  <summary class="release-head"><h2><a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.19.0" rel="noopener">UQ v0.19.0 — UQ Store epic</a></h2><time datetime="2026-12-30">2026-12-30</time></summary>
+  <div class="release-body"><ul><li>Atomic installs: downloads stage into a temp dir and publish into the library only on success; cancel-safe, no more half-finished song folders</li><li>Collision-safe folder names: a second version or re-download never overwrites an existing chart</li><li>Provenance sidecar (.ultraqueue-store.json): USDB id, creator, rating, download date, audio source</li><li>Audio verification: duration + tempo checked against the chart, confidence label, early-start and speed-mismatch warnings, safer late-GAP correction</li><li>Version picker: one card per song, best-rated version by default, creator/language/golden/duet/video flags</li><li>Owned-song updates: revision comparison, Replace / Keep both / Upgrade — Studio edits preserved as Studio.txt</li><li>YouTube search fallback is now opt-in: explicit &#39;Retry with YouTube search&#39; per job instead of automatic last-resort</li><li>Catalogue reliability: request pacing, shared inflight dedup, circuit-breaker cooldown, labelled stale last-good cache, bounded cover thumbnail cache</li><li>Correct header placement for injected #COVER/#TAGS (USDX-compatible)</li></ul>
+<p><strong>Full Changelog</strong>: https://github.com/iambenjaminwild/uq/compare/v0.18.0...v0.19.0</p></div>
+</details>
+<details class="release-card">
+  <summary class="release-head"><h2><a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.18.0" rel="noopener">UQ v0.18.0 — Stage collections, Hit List narrator fix, Studio load/save epic</a></h2><time datetime="2026-12-29">2026-12-29</time></summary>
+  <div class="release-body"><ul><li>Collections tab in UQ: create, rename, pin/hide shelves, add/remove songs, custom artwork — synced to Stage instantly</li><li>Hit List: Tony no longer talks over guessing clips (silent while playing, prompts after the clip)</li><li>Studio: line editing ops (ripple/retime/slip), onset snap + pitch-curve assists, review ghosts + test-sing + LUFS normalise, video proxy warm-up</li><li>Fix: concurrent proxy requests shared one temp file and raced on publish</li><li>Version sync: desktop + lockfiles aligned at 0.18.0</li></ul>
+<p><strong>Full Changelog</strong>: https://github.com/iambenjaminwild/uq/compare/v0.17.0...v0.18.0</p></div>
+</details>
+<details class="release-card">
+  <summary class="release-head"><h2><a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.17.0" rel="noopener">v0.17.0 — Studio load/save epic</a></h2><time datetime="2026-12-29">2026-12-29</time></summary>
+  <div class="release-body"><p>The whole loading and saving lifecycle in UQ Studio is now explicit,<br>typed and recoverable.</p>
+<p>Loading</p>
+<ul><li>Load state machine {phase, steps} driving a skeleton shell that</li></ul>
+<p>mirrors the real page layout — nothing shifts when the editor lands</p>
+<ul><li>Dashboard→editor prefetch handoff; parallel chart/audio/waveform</li></ul>
+<p>fetches; per-step footer chips with screen-reader announcements</p>
+<ul><li>Playwright shots for loading/error/empty/draft-found/save-failed</li></ul>
+<p>in both themes</p>
+<p>Errors &amp; empty states</p>
+<ul><li>Typed load errors: not-found, corrupt file (with fix hint), offline</li></ul>
+<p>with auto-reconnect, newer-version (read-only), PIN</p>
+<ul><li>Empty-chart card with Auto-chart / Import TXT / Paste lyrics /</li></ul>
+<p>Start blank; no-pitch and no-audio banners with real actions</p>
+<ul><li>Other-tab detection via BroadcastChannel with Take over</li></ul>
+<p>Saving</p>
+<ul><li>Saving/Saved/failed states; failed saves offer Retry and surface</li></ul>
+<p>IndexedDB draft fallback; beforeunload guard while edits are unsaved</p>
+<ul><li>Race fixed: edits during an in-flight save keep their marker</li></ul>
+<p>Draft recovery</p>
+<ul><li>Content-hash compare (phrasesFp) — no more false &quot;draft found&quot;</li><li>&quot;N notes changed&quot; diff + side-by-side Compare modal,</li></ul>
+<p>Restore / Discard</p>
+<p>Loader performance &amp; reliability</p>
+<ul><li>decodePeaks AudioContext leak fixed (OfflineAudioContext) — also in</li></ul>
+<p>fit-pitch</p>
+<ul><li>GET /api/studio/peaks: one ffmpeg decode → cached 4096-bucket record,</li></ul>
+<p>lower resolutions max-pool down; stems ride the same endpoint</p>
+<ul><li>Failed load steps are retry chips that re-run just that step</li></ul>
+<p>Jobs tray</p>
+<ul><li>One tray over renders, stem separation, auto-chart and section</li></ul>
+<p>loudness — progress, stage text and real Cancel (kills ffmpeg/demucs,<br>aborts between pipeline stages), visible on every Studio page</p>
+<p><strong>Full Changelog</strong>: https://github.com/iambenjaminwild/uq/compare/v0.16.0...v0.17.0</p></div>
+</details>
+<details class="release-card">
+  <summary class="release-head"><h2><a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.16.0" rel="noopener">Release v0.16.0 — Hit List arc (#332)</a></h2><time datetime="2026-12-28">2026-12-28</time></summary>
+  <div class="release-body"><p><strong>Full Changelog</strong>: https://github.com/iambenjaminwild/uq/compare/v0.15.0...v0.16.0</p></div>
+</details>
+<details class="release-card">
+  <summary class="release-head"><h2><a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.15.0" rel="noopener">- **Render queue on publish**: ffmpeg flattens multi-clip video edits into a single `*-uqedit.mp4` (gaps → cover fill, `fallback:cover` → fill, real clips → trim/setpts windows) and attaches it as `#VIDEO` with `VIDEOGAP:0` - **Instrumental render**: loudness-normalised mp3 to the Master bus target (default −14 LUFS) - Live job queue with progress on the Publish page — &quot;Flattened video&quot; + &quot;Instrumental&quot; presets - `flattenPlan` segment math covered by 8 unit tests</a></h2><time datetime="2026-12-28">2026-12-28</time></summary>
+  <div class="release-body"><ul><li><strong>Instrumental render</strong>: loudness-normalised mp3 to the Master bus target (default −14 LUFS)</li><li>Live job queue with progress on the Publish page — &quot;Flattened video&quot; + &quot;Instrumental&quot; presets</li><li><code>flattenPlan</code> segment math covered by 8 unit tests</li></ul>
+<ul><li><strong>Per-page layouts</strong>: each page (Lyrics/Pitch/Timing/Video/Mix/Review) remembers its own bin/inspector/viewer sizes; Reset layout clears just the current page</li><li><strong>Markers → video cuts</strong>: scissors button on the VTL markers rail splits the spanning video clip at every section boundary</li><li><strong>Section loudness</strong>: <code>GET /api/studio/section-loudness</code> measures integrated LUFS per marker region; Mix page table shows Δ vs the Master target</li><li><strong>Markers → practice loops</strong>: Stage practice mode gets labelled &quot;Loop: Verse/Chorus&quot; chips from the project&#39;s markers</li></ul>
+<ul><li><strong>Stage view</strong> (#324): music video renders as the background layer behind lyrics — dimmed under the scrim, pitch lanes + HUD on top, exactly like the TV</li><li><strong>Dashboard fix</strong> (#323): studio.css loads eagerly with the dashboard (v0.14.0 regression from lazy-loading)</li><li><strong>Bug-check pass</strong> (#325): live markers on the VTL, <code>#VIDEOGAP</code> fallback, disabled section check on song editors</li></ul>
+<p>Full changelog: v0.14.0...v0.15.0</p>
+<p><strong>Full Changelog</strong>: https://github.com/iambenjaminwild/uq/compare/v0.14.0...v0.15.0</p></div>
+</details>
+<details class="release-card">
+  <summary class="release-head"><h2><a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.14.0" rel="noopener">v0.14.0 — UQ Studio becomes a real editor</a></h2><time datetime="2026-12-28">2026-12-28</time></summary>
+  <div class="release-body"><p>The Studio pages now behave like one shared timeline seen through<br>different lenses (the Resolve model), and the Video page is a proper<br>clip editor instead of a single VIDEOGAP number.</p>
+<p>Studio — shared project timeline (epic PR1, #315)</p>
+<ul><li>New project.timeline: typed tracks (lyrics/pitch/vocalStem/</li></ul>
+<p>instrumental/original/video/markers) with name, colour, mute,<br>solo, lock and height; clips with start/in/out/offset; markers;<br>and a mix of strips + buses.</p>
+<ul><li>Migrated on load, sanitised, round-trips through .uqsp export.</li></ul>
+<p>Studio — shared state (epic PR2, #316)</p>
+<ul><li>Playhead, visible range, selection and undo history persist across</li></ul>
+<p>page switches. Track headers are the single control surface.</p>
+<ul><li>Selecting a note surfaces its lyric and its video time.</li></ul>
+<p>Studio — Mix page (epic PR3, #317)</p>
+<ul><li>New Mix tab with channel strips mirroring the track headers</li></ul>
+<p>(fader, pan, mute/solo, 6-band EQ folded to the monitor graph) and<br>Singer / Preview / Master buses with a LUFS target.</p>
+<ul><li>Mini-mixer popover on Pitch and Video; Stage reads the saved</li></ul>
+<p>Singer-bus guide-vocal level via /api/studio/track-mix.</p>
+<p>Studio — Video page clip editor (epic PR4, #318)</p>
+<ul><li>Multi-track clip timeline: drag-move, edge-trim, alt-drag slip,</li></ul>
+<p>split at playhead (S), snapping to markers, phrase edges and the<br>beat grid; per-clip VIDEOGAP badge.</p>
+<ul><li>J/K/L shuttle, arrow frame-step, I/O loop marks.</li><li>TV safe-area guides, Stage-parity lyric overlay, poster-frame</li></ul>
+<p>capture to the song cover, and waveform auto-sync that<br>cross-correlates the video audio against the MP3.</p>
+<ul><li>Blurred-cover fallback clip when a song has no video.</li><li>Publishing folds the primary video clip into #VIDEOGAP.</li><li>Edits stay non-destructive in the project; ffmpeg flattening on</li></ul>
+<p>publish arrives with the render-queue PR.</p>
+<p>Also in this release</p>
+<ul><li>Workspaces are layout presets and the Video page keeps the viewer</li></ul>
+<p>docked as the main pane instead of popping it out (#313).</p>
+<ul><li>Hit List clip-note copy is driven by round state on the TV (#314).</li><li>StudioPage now lazy-loads, keeping the entry bundle under budget.</li><li>Visual baselines regenerated for the new layouts (#319).</li></ul>
+<p><strong>Full Changelog</strong>: https://github.com/iambenjaminwild/uq/compare/v0.13.0...v0.14.0</p></div>
+</details>
+<details class="release-card">
+  <summary class="release-head"><h2><a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.13.0" rel="noopener">v0.13.0</a></h2><time datetime="2026-12-28">2026-12-28</time></summary>
+  <div class="release-body"><p>Highlights</p>
+<ul><li>Fix: Hit List countdown ring + footer clock no longer freeze — the</li></ul>
+<p>&#39;hitlist&#39; and &#39;minigame-pick&#39; phases were missing from the clock ticker,<br>so the timer stayed at its mount-time value (#304)</p>
+<ul><li>Fix: update rollback now works on Docker / tarball installs — the</li></ul>
+<p>pre-update snapshot was only written when a git binary was present, so<br>non-git installs could never roll back. Snapshots now always record the<br>release tag and roll back via the release tarball when there&#39;s no git<br>checkout (#311)</p>
+<ul><li>Rust: new crates/uq-core port of the core domain logic — UltraStar</li></ul>
+<p>parse/serialize, answer matching, Hit List + trivia scoring, collection<br>rules — with wasm-bindgen exports (#306)</p>
+<ul><li>Rust: conformance suite — the fuzz corpus plus a cross-implementation</li></ul>
+<p>differential harness proves the Rust port byte-identical to TS on all<br>264 cases (#307)</p>
+<ul><li>Web: uq-core WASM ships in the bundle behind the opt-in ?core=wasm flag</li></ul>
+<p>(492 KB gz, budget-tracked); chart parsing routes through Rust when<br>enabled, &amp;bench prints TS-vs-wasm timings (#310)</p>
+<ul><li>Server: index.ts split from 8,361 lines into focused route modules —</li></ul>
+<p>library/stage/party/settings/store/import/studio/playlists/media/relay —<br>with shared state extracted to server/state.ts (#305)</p>
+<ul><li>Site: download page hero now has a primary button that detects your</li></ul>
+<p>device (Windows exe / macOS dmg / Android apk) and links straight to the<br>right UQ Stage artifact (#309)</p>
+<ul><li>Site: roadmap board drops the standing-backlog column and aligns to the</li></ul>
+<p>hero width (#308)</p>
+<p><strong>Full Changelog</strong>: https://github.com/iambenjaminwild/uq/compare/v0.12.0...v0.13.0</p></div>
+</details>
+<details class="release-card">
+  <summary class="release-head"><h2><a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.12.0" rel="noopener">chore: bump version to 0.12.0 (#303)</a></h2><time datetime="2026-12-28">2026-12-28</time></summary>
+  <div class="release-body"><p>Co-authored-by: Benjamin &lt;ben@enhancedmediagroup.co.uk&gt;</p>
+<p><strong>Full Changelog</strong>: https://github.com/iambenjaminwild/uq/compare/v0.11.0...v0.12.0</p></div>
+</details>
+<details class="release-card">
+  <summary class="release-head"><h2><a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.11.0" rel="noopener">chore: bump version to 0.11.0 (#290)</a></h2><time datetime="2026-12-28">2026-12-28</time></summary>
+  <div class="release-body"><p>Feature batch: Hit List TV redesign (points tower, buzzed screen, duel<br>final round, narrator lines, editable team names, optional teams),<br>crowd guess-along, Collections selector screen, update-reload toast,<br>Hit List pad accent fix.</p>
+<p><strong>Full Changelog</strong>: https://github.com/iambenjaminwild/uq/compare/v0.10.1...v0.11.0</p></div>
+</details>
+<details class="release-card">
+  <summary class="release-head"><h2><a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.10.1" rel="noopener">v0.10.1</a></h2><time datetime="2026-12-27">2026-12-27</time></summary>
+  <div class="release-body"><p>Patch: relay phone-mic pitch frames reach the TV room (socket.to shim) + conf forwarded as clarity/rms.</p>
+<p><strong>Full Changelog</strong>: https://github.com/iambenjaminwild/uq/compare/v0.10.0...v0.10.1</p></div>
+</details>
+<details class="release-card">
+  <summary class="release-head"><h2><a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.10.0" rel="noopener">v0.10.0 — Collections + The Hit List</a></h2><time datetime="2026-12-27">2026-12-27</time></summary>
+  <div class="release-body"><ul><li>Collections: auto/pack/manual shelves with rules engine, host overrides,</li></ul>
+<p>.upl export/import; mosaic shelf on the TV selector + phone chips</p>
+<ul><li>The Hit List mini-game: team picks, 5-Second/Buzzer/Intros/Chart Rundown</li></ul>
+<p>rounds over a collection, latency-adjusted buzzes, spoiler-safe TV</p>
+<ul><li>Roadmap page: public-safe cards</li></ul>
+<p><strong>Full Changelog</strong>: https://github.com/iambenjaminwild/uq/compare/v0.9.2...v0.10.0</p></div>
+</details>
+<details class="release-card">
+  <summary class="release-head"><h2><a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.9.2" rel="noopener">UQ v0.9.2 — Trivia Blitz polish &amp; Studio monitor fixes</a></h2><time datetime="2026-12-27">2026-12-27</time></summary>
+  <div class="release-body"><ul><li>Trivia Blitz: photo avatars in player chips, instant tap feedback +</li></ul>
+<p>haptics on the controller, host End control mid-round, looping<br>background music that ducks under clips and Tony</p>
+<ul><li>Name-that-tune plays backwards sometimes on medium/hard difficulty</li><li>Spotle decade clue clarified as the song&#39;s era</li><li>ElevenLabs narrator picker is now the UQ LIVE! character cast</li><li>Studio: resizable floating monitor, karaoke lyric sweep, playback</li></ul>
+<p>stops at song end</p>
+<ul><li>Weekly challenge banner dropped from the library surface</li></ul>
+<p><strong>Full Changelog</strong>: https://github.com/iambenjaminwild/uq/compare/v0.9.1...v0.9.2</p></div>
+</details>
+<details class="release-card">
+  <summary class="release-head"><h2><a href="https://github.com/iambenjaminwild/uq/releases/tag/v0.9.1" rel="noopener">UQ v0.9.1 — Reliability &amp; studio depth</a></h2><time datetime="2026-12-27">2026-12-27</time></summary>
+  <div class="release-body"><p>Reliability</p>
+<ul><li>Host reconnect grace — the party survives a host restart: seats are restored and re-claimed automatically</li><li>Loudness measurement fixed (was always reading silence) + cache invalidates when audio is replaced</li><li>Pitch-frame drop fix — short wifi gaps no longer erase held notes mid-song</li><li>Accessibility floor — axe-core WCAG 2.2 gate in CI, all blocking findings fixed</li></ul>
+<p>Studio</p>
+<ul><li>Demucs ML stems — real vocal/instrumental separation powers layer cuts, M/S lanes and key shift</li><li>Lane M/S/lock controls, scale lock, per-note confidence readout</li><li>Spacing/padding polish pass + theming token layer</li></ul>
+<p>Library &amp; internals</p>
+<ul><li>Chromaprint dedupe — identical recordings grouped in Library Health</li><li>Visual regression gate + bundle budgets + oxlint + a11y checks all enforced in CI</li><li>Stage wire-contract conformance tests keep uq and uq-play in sync</li></ul>
+<p><strong>Full Changelog</strong>: https://github.com/iambenjaminwild/uq/compare/v0.9.0...v0.9.1</p></div>
+</details></div>
+</main>
+<footer>
+  <div class="wrap foot">
+    <div class="foot-brand">
+      <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
+      <p>Self-hosted karaoke parties — on every phone in the room.</p>
+      <a class="foot-gh" href="https://github.com/iambenjaminwild/uq" aria-label="UltraQueue on GitHub" title="GitHub"><i class="bi bi-github"></i></a>
+      <a class="btn btn-primary" href="download.html"><i class="bi bi-download"></i>Download UQ Stage</a>
+    </div>
+    <div class="foot-cols">
+      <div>
+        <h3>Product</h3>
+        <a href="./#stage">UQ Stage</a>
+        <a href="features.html">Features</a>
+        <a href="hardware.html">Hardware setup</a>
+        <a href="download.html">Download</a>
+        <a href="changelog.html">What&rsquo;s new</a>
+        <a href="press-kit.html">Press kit</a>
+        <a href="https://github.com/iambenjaminwild/uq/releases">All releases</a>
+        <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
+      </div>
+      <div>
+        <h3>Docs &amp; help</h3>
+        <a href="/docs/">Documentation</a>
+        <a href="/docs/guide/stage/">UQ Stage guide</a>
+        <a href="/docs/guide/online-join/">Online join</a>
+        <a href="songs.html">Song sources</a>
+        <a href="support.html">Support</a>
+      </div>
+      <div>
+        <h3>Project</h3>
+        <a href="uq.html">About</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="https://github.com/iambenjaminwild/uq/blob/main/LICENSE">License</a>
+        <a href="https://github.com/iambenjaminwild/uq/blob/main/CONTACT.md">Contact</a>
+        <button type="button" class="flink" id="cookiesLink">Cookies &amp; storage</button>
+      </div>
+    </div>
+  </div>
+  <div class="wrap foot-base">
+    <span><i class="bi bi-tag-fill ver-i" style="color:var(--accent)"></i> © 2026 <a href="https://github.com/iambenjaminwild" style="color:var(--text);font-weight:600">@iambenjaminwild</a> · MIT licensed</span>
+    <span>
+      <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a>
+      <a href="/docs/licensing/">Licensing</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/iambenjaminwild/uq/blob/main/CODE_OF_CONDUCT.md">Conduct</a>
+    </span>
+  </div>
+</footer>
+<div class="cookie-modal-backdrop" id="cookieModal" hidden>
+  <div class="cookie-modal" role="dialog" aria-modal="true" aria-label="Cookies and local storage">
+    <h3>Cookies &amp; storage</h3>
+    <div class="cookie-row">
+      <div>
+        <strong>No cookies, no trackers</strong>
+        <p>This site sets zero cookies and runs no analytics — nothing you do here is sent anywhere.</p>
+      </div>
+    </div>
+<script>
+(() => {
+  const modal = document.getElementById('cookieModal');
+  document.getElementById('cookiesLink')?.addEventListener('click', () => { modal.hidden = false; });
+  document.getElementById('cookieModalClose')?.addEventListener('click', () => { modal.hidden = true; });
+  modal?.addEventListener('click', e => { if (e.target === modal) modal.hidden = true; });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && modal) modal.hidden = true; });
+})();
+</script>
+</body>
+</html>

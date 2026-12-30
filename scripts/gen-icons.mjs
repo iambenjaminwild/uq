@@ -19,7 +19,7 @@ const SRC_FALLBACK = '/tmp/bi-full.css';
 const used = new Set([
   // icons used by pages generated at deploy time (roadmap.html is gitignored
   // so the scan can't see it — keep this list in sync with its template)
-  'map', 'check-lg',
+  'map', 'check-lg', 'grid',
 ]);
 // HTML and JS — theme.js swaps icons at runtime (e.g. bi-sun-fill).
 for (const f of readdirSync(LANDING).filter(f => f.endsWith('.html') || f.endsWith('.js'))) {

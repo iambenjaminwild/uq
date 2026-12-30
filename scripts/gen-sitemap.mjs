@@ -17,8 +17,12 @@ const BASE = 'https://ultraqueue.benjaminwild.co.uk';
 // Add a row when adding a landing page — alphabetical by loc.
 const PAGES = [
   { loc: '/',            file: 'index.html',    priority: '1.0', changefreq: 'weekly'  },
+  { loc: '/changelog.html', file: 'package.json', raw: true, priority: '0.7', changefreq: 'weekly' },
   { loc: '/docs/',       file: 'docs mkdocs.yml', isDir: true,  priority: '0.8', changefreq: 'weekly' },
   { loc: '/download.html', file: 'download.html', priority: '0.9', changefreq: 'weekly' },
+  { loc: '/features.html', file: 'features.html', priority: '0.8', changefreq: 'monthly' },
+  { loc: '/hardware.html', file: 'hardware.html', priority: '0.7', changefreq: 'monthly' },
+  { loc: '/press-kit.html', file: 'press-kit.html', priority: '0.4', changefreq: 'yearly' },
   { loc: '/privacy.html',  file: 'privacy.html',  priority: '0.4', changefreq: 'yearly'  },
   // generated from ROADMAP.md in the docs workflow — lastmod tracks the md itself
   { loc: '/roadmap.html',  file: 'ROADMAP.md', raw: true, priority: '0.6', changefreq: 'weekly' },
