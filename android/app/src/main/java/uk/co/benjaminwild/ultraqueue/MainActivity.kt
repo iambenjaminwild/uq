@@ -5,11 +5,13 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.DownloadManager
+import android.app.UiModeManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Shader
@@ -460,7 +462,18 @@ return v.call(this,u,o);};}});
         }
         webView = wv
         setContentView(wv)
-        wv.loadUrl(if (proxyMode) "$PROXY_ORIGIN/" else url)
+        val startUrl = if (proxyMode) "$PROXY_ORIGIN/" else url
+        val targetUrl = if (isTvDevice() && !startUrl.contains("#")) {
+            startUrl.trimEnd('/') + "/#stage"
+        } else startUrl
+        wv.loadUrl(targetUrl)
+    }
+
+    /** True on Android TV / Google TV (Leanback) devices — boots straight into UQ Stage. */
+    private fun isTvDevice(): Boolean {
+        val uiMode = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        return uiMode?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+            || packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     }
 
     /** Forward a GET/HEAD from the virtual origin to the real server. */

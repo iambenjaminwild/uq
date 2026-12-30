@@ -22,6 +22,11 @@ describe('collectionArt', () => {
     expect(sanitizeSpec(null, 'x')).toEqual(fallbackSpec('x'));
   });
 
+  it('sanitizeSpec replaces unreadable dark accent colors', () => {
+    const s = sanitizeSpec({ accent: '#1a1100' }, 'Crowd Pleasers');
+    expect(s.accent).toBe(fallbackSpec('Crowd Pleasers').accent);
+  });
+
   it('wrapName caps at two lines', () => {
     expect(wrapName('Short')).toEqual(['Short']);
     const lines = wrapName('A Very Long Collection Name That Keeps Going And Going');
