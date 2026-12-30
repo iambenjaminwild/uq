@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Store, UsdbClient, upsertHeaderTag, type DownloadJob } from '../usdb.js';
+import { Store, UsdbClient, upsertHeaderTag, verifyStoreAudio, type DownloadJob } from '../usdb.js';
 import { scanLibrary } from '../ult.js';
 
 vi.mock('../importer', () => ({ decodeAudioPcm: async () => null }));
@@ -101,5 +101,37 @@ describe('Store queue', () => {
     vi.spyOn(client, 'login').mockResolvedValue(true);
     vi.stubGlobal('fetch', async () => new Response('audio'));
     expect((await run(43)).status).toBe('done');
+  });
+});
+
+describe('verifyStoreAudio', () => {
+  const chart = { bpm: 120, firstNoteMs: 2000, expectedLenMs: 210_000 };
+  it('is high confidence when length, tempo and start all line up', () => {
+    const v = verifyStoreAudio({ bpm: 120, gapMs: 2100, durationS: 220 }, chart);
+    expect(v.confidence).toBe('high');
+  });
+  it('flags a wrong recording (live cut: tempo + length off) as low', () => {
+    const v = verifyStoreAudio({ bpm: 96, gapMs: 40_000, durationS: 360 }, chart);
+    expect(v.confidence).toBe('low');
+    expect(v.notes.join(' ')).toContain('tempo');
+    expect(v.notes.join(' ')).toContain('length');
+  });
+  it('accepts half-time detector readings as a tempo match', () => {
+    const v = verifyStoreAudio({ bpm: 60, gapMs: 2000, durationS: 220 }, chart);
+    expect(v.confidence).toBe('high');
+  });
+  it('reports early starts, not just late ones', () => {
+    const v = verifyStoreAudio({ bpm: 120, gapMs: 500, durationS: 220 }, chart);
+    expect(v.driftMs).toBe(-1500);
+    expect(v.notes[0]).toContain('early');
+    expect(v.confidence).toBe('ok');
+    expect(v.gapAdjustmentMs).toBeUndefined();
+  });
+  it('only shifts a late start when tempo and remaining duration support it', () => {
+    const late = { bpm: 120, gapMs: 5000, durationS: 220 };
+    expect(verifyStoreAudio(late, chart).gapAdjustmentMs).toBe(3000);
+    expect(verifyStoreAudio({ ...late, bpm: 99 }, chart).gapAdjustmentMs).toBeUndefined();
+    expect(verifyStoreAudio({ ...late, durationS: 210 }, chart).gapAdjustmentMs).toBeUndefined();
+    expect(verifyStoreAudio({ ...late, durationS: 200 }, chart).confidence).toBe('low');
   });
 });
