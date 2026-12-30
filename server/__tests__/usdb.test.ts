@@ -1,105 +1,105 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { Store, uniqueInstallDir, upsertHeaderTag, type DownloadJob } from '../usdb.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Store, UsdbClient, upsertHeaderTag, type DownloadJob } from '../usdb.js';
+import { scanLibrary } from '../ult.js';
 
-const TXT = [
-  '#ARTIST:A-ha',
-  '#TITLE:Take On Me',
-  '#BPM:169',
-  '#GAP:0',
-  ': 0 4 60 ~',
-  '-',
-  ': 100 4 62 ~',
-  'E',
-].join('\n');
+vi.mock('../importer', () => ({ decodeAudioPcm: async () => null }));
 
-const fakeClient = (over: Record<string, unknown> = {}) => ({
-  cfg: { baseUrl: 'http://usdb.test' },
-  isLoggedIn: () => true,
-  login: async () => true,
-  reset: () => {},
-  getTxt: async () => TXT,
-  cover: async () => Buffer.alloc(1000, 7),
-  detail: async () => ({ coverUrl: null, pageUrls: [] }),
-  ...over,
-}) as never;
+const txt = '#ARTIST:A-ha\n#TITLE:Take On Me\n#BPM:480\n#MP3:https://example.org/test.mp3\n: 0 4 60 Hi\nE';
+const name = 'A-ha - Take On Me';
 
-const mkStore = (dir: string) => {
-  const store = new Store(fakeClient(), dir);
-  // hermetic: pretend usdb is reachable and never hit the network
-  (store as unknown as { online: () => Promise<boolean> }).online = async () => true;
-  return store;
-};
-
-const job = (id: number): DownloadJob => ({ id, status: 'queued', message: '', progress: null });
-
-const run = (store: Store, id: number, aborted = true) =>
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (store as any).download(id, job(id), new AbortController()[aborted ? 'signal' : 'signal']) as Promise<void>;
-
-describe('upsertHeaderTag', () => {
-  it('replaces an existing tag in place', () => {
-    expect(upsertHeaderTag(TXT, '#GAP:1200')).toContain('#GAP:1200\n: 0 4 60 ~');
-  });
-  it('inserts a missing tag with the headers, before the note body', () => {
-    const out = upsertHeaderTag(TXT, '#COVER:cover.jpg');
-    const lines = out.split('\n');
-    expect(lines.indexOf('#COVER:cover.jpg')).toBe(4);
-    expect(lines.indexOf('#COVER:cover.jpg')).toBeLessThan(lines.indexOf(': 0 4 60 ~'));
-  });
+it('moves stray cover tags before notes without duplicating tags or changing line endings', () => {
+  const body = '\uFEFF#TITLE:Test\r\nP1\r\n: 0 4 60 Hi\r\nE';
+  expect(upsertHeaderTag(body + '\r\n#cover:old.jpg', '#COVER:cover.jpg'))
+    .toBe(body.replace('P1', '#COVER:cover.jpg\r\nP1'));
 });
 
-describe('uniqueInstallDir', () => {
-  it('uses the plain name when free, else a collision-safe suffix', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uq-dl-'));
-    try {
-      expect(uniqueInstallDir(dir, 'A - B', 7)).toBe(path.join(dir, 'A - B'));
-      fs.mkdirSync(path.join(dir, 'A - B'));
-      expect(uniqueInstallDir(dir, 'A - B', 7)).toBe(path.join(dir, 'A - B (usdb-7)'));
-      fs.mkdirSync(path.join(dir, 'A - B (usdb-7)'));
-      expect(uniqueInstallDir(dir, 'A - B', 7)).toBe(path.join(dir, 'A - B (usdb-7-2)'));
-    } finally {
-      fs.rmSync(dir, { recursive: true });
-    }
+describe('Store queue', () => {
+  let dir: string;
+  let store: Store;
+  let client: UsdbClient;
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uq-store-'));
+    client = new UsdbClient({ baseUrl: 'https://example.org' }, '1.2.3');
+    vi.spyOn(client, 'isLoggedIn').mockReturnValue(true);
+    vi.spyOn(client, 'getTxt').mockResolvedValue(txt);
+    vi.spyOn(client, 'cover').mockResolvedValue(Buffer.alloc(1024));
+    vi.spyOn(client, 'detail').mockResolvedValue({ coverUrl: null, pageUrls: [] });
+    vi.stubGlobal('fetch', async () => new Response('mock audio'));
+    store = new Store(client, dir);
   });
-});
-
-describe('Store.download install', () => {
-  it('installs atomically with headers on top and a provenance sidecar', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uq-dl-'));
-    try {
-      const store = mkStore(dir);
-      const j = job(42);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await (store as any).download(42, j, AbortSignal.abort());
-      const dest = path.join(dir, 'Aha - Take On Me');
-      expect(fs.readdirSync(dir).sort()).toEqual(['Aha - Take On Me']);
-      const txt = fs.readFileSync(path.join(dest, 'Aha - Take On Me.txt'), 'utf8');
-      expect(txt.indexOf('#COVER:cover.jpg')).toBeLessThan(txt.indexOf(': 0 4 60 ~'));
-      const sidecar = JSON.parse(fs.readFileSync(path.join(dest, '.ultraqueue-store.json'), 'utf8'));
-      expect(sidecar).toMatchObject({ usdbId: 42, audioSource: null });
-      expect(fs.existsSync(path.join(dest, 'cover.jpg'))).toBe(true);
-      expect(j.status).toBe('done');
-      expect(run).toBeDefined();
-    } finally {
-      fs.rmSync(dir, { recursive: true });
-    }
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('leaves no half-finished folder when the download fails', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uq-dl-'));
-    try {
-      const store = mkStore(dir);
-      (store as unknown as { client: { cover: () => Promise<null> } }).client.cover = async () => null;
-      (store as unknown as { online: () => Promise<boolean> }).online = async () => false;
-      await expect((store as never as { download: (i: number, j: DownloadJob, s: AbortSignal) => Promise<void> })
-        .download(42, job(42), new AbortController().signal)).rejects.toThrow();
-      // nothing visible and no hidden staging dir left behind
-      expect(fs.readdirSync(dir)).toEqual([]);
-    } finally {
-      fs.rmSync(dir, { recursive: true });
-    }
+  function run(id = 42) {
+    return new Promise<DownloadJob>(resolve => {
+      store.onJob = job => {
+        if (job.id === id && ['error', 'done', 'cancelled'].includes(job.status)) resolve(job);
+      };
+      store.enqueue(id);
+    });
+  }
+
+  it('publishes a complete chart and sidecar without touching the edited original', async () => {
+    fs.mkdirSync(path.join(dir, name));
+    const original = path.join(dir, name, 'edited.txt');
+    fs.writeFileSync(original, 'local edit');
+    const dest = path.join(dir, `${name} (usdb-42)`);
+    const visible: string[][] = [];
+    vi.stubGlobal('fetch', async () => {
+      visible.push(fs.readdirSync(dir).filter(entry => !entry.startsWith('._')));
+      return new Response('audio');
+    });
+    expect((await run()).status).toBe('done');
+    expect(visible).toEqual([[name]]);
+    expect(fs.readFileSync(original, 'utf8')).toBe('local edit');
+    expect(fs.readdirSync(dest).sort()).toEqual(['.ultraqueue-store.json', `${name}.txt`, 'audio.mp3', 'cover.jpg']);
+    expect(fs.readFileSync(path.join(dest, `${name}.txt`), 'utf8')).toContain('#COVER:cover.jpg\n#MP3:audio.mp3\n:');
+    expect(JSON.parse(fs.readFileSync(path.join(dest, '.ultraqueue-store.json'), 'utf8')))
+      .toMatchObject({ usdbId: 42, audioSource: 'https://example.org/test.mp3', installedHash: expect.any(String) });
+    expect(scanLibrary(dir).find(s => s.title === 'Take On Me')?.cover).toBe('cover.jpg');
+  });
+
+  it('never publishes when cancelled while fetching the cover', async () => {
+    vi.mocked(client.cover).mockImplementation(async () => {
+      store.cancel(42);
+      return Buffer.alloc(1024);
+    });
+    expect((await run()).status).toBe('cancelled');
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it('checks cancellation again after a late media response', async () => {
+    vi.stubGlobal('fetch', async () => {
+      store.cancel(42);
+      return new Response('late audio');
+    });
+    expect((await run()).status).toBe('cancelled');
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it('removes only this attempt on failure', async () => {
+    fs.mkdirSync(path.join(dir, '._uq-dl-42-other'));
+    vi.mocked(client.cover).mockRejectedValue(new Error('broken cover'));
+    expect((await run()).status).toBe('error');
+    expect(fs.readdirSync(dir)).toEqual(['._uq-dl-42-other']);
+  });
+
+  it('bounds offline waits and frees the queue for the next song', async () => {
+    vi.useFakeTimers();
+    vi.mocked(client.getTxt).mockRejectedValueOnce(new Error('network unavailable'));
+    vi.stubGlobal('fetch', async () => { throw new Error('offline'); });
+    const result = run();
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    expect(await result).toMatchObject({ status: 'error', message: expect.stringContaining('timed out') });
+    vi.spyOn(client, 'login').mockResolvedValue(true);
+    vi.stubGlobal('fetch', async () => new Response('audio'));
+    expect((await run(43)).status).toBe('done');
   });
 });
