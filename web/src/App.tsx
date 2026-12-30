@@ -9,7 +9,7 @@ import { loadVocalRange, saveVocalRange, clearVocalRange, songInRange, type Voca
 import { midiToNoteName, startMicCapture } from './stagePitch';
 import { ImportWizard } from './ImportWizard';
 import { CollectionsView } from './CollectionsView';
-import { groupVersions, versionLabel } from './storeVersions';
+import { groupVersions, hasGoldenNotes, versionLabel } from './storeVersions';
 import { StoreRevisionDialog } from './StoreRevisionDialog';
 import { SongEditorModal } from './SongEditorModal';
 // Studio is a heavy surface (~300 KB source incl. the clip timeline and
@@ -10062,6 +10062,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
   const [featured, setFeatured] = useState<StoreSong[] | null>(null);
   const [topRated, setTopRated] = useState<StoreSong[] | null>(null);
   const [popularSongs, setPopularSongs] = useState<StoreSong[] | null>(null);
+  const [recommended, setRecommended] = useState<{ songs: StoreSong[]; basedOn: string[] } | null>(null);
   const [chartPage, setChartPage] = useState<{ type: 'singles' | 'songs' | 'albums'; data: StoreChart | null; loading: boolean; error: string } | null>(null);
   const [storeArtists, setStoreArtists] = useState<{ artist: string; count: number; sampleId: number }[] | null>(null);
   const [artistIndexing, setArtistIndexing] = useState(false);
@@ -10164,6 +10165,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
       api.storeFeatured('rating', 20).then(r => setTopRated(r.songs)).catch(() => setTopRated([]));
       api.storeFeatured('views', 20).then(r => setPopularSongs(r.songs)).catch(() => setPopularSongs([]));
       api.storeArtists().then(r => { setStoreArtists(r.artists); setArtistIndexing(!r.complete); }).catch(() => setStoreArtists([]));
+      api.storeRecommended().then(setRecommended).catch(() => setRecommended(null));
     }
   }, [status?.loggedIn, result]);
 
@@ -10355,7 +10357,14 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
     .map(p => ({ id: p.id, status: 'waiting', message: 'offline — will start when reconnected', progress: null, song: p.song }));
   const allJobs = [...(status?.jobs ?? []), ...heldJobs];
   const jobFor = (id: number) => allJobs.find(j => j.id === id);
+  const [chips, setChips] = useState<{ duet: boolean; golden: boolean; video: boolean }>({ duet: false, golden: false, video: false });
   const searchGroups = useMemo(() => groupVersions(result?.songs ?? []), [result]);
+  const visibleGroups = useMemo(() => {
+    if (!chips.duet && !chips.golden && !chips.video) return searchGroups;
+    const match = (s: StoreSong) =>
+      (!chips.duet || s.duet) && (!chips.golden || hasGoldenNotes(s)) && (!chips.video || s.video);
+    return searchGroups.filter(g => g.versions.some(match));
+  }, [searchGroups, chips]);
   const renderGroup = ({ key, versions }: ReturnType<typeof groupVersions>[number]) => (
     <StoreSongRow key={key} versions={versions} jobFor={jobFor} installedIds={installedIds} owns={owns} pv={pv} download={download} updates={updates} />
   );
@@ -10723,6 +10732,18 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
                     <span className="artist-count">{a.count} track{a.count === 1 ? '' : 's'}</span>
                   </button>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {recommended && recommended.songs.length > 0 && (
+            <div id="store-recs-sec">
+              <div className="store-sec-head">
+                <div className="section-title" style={{ marginBottom: 0 }}>Recommended for you</div>
+                <span className="muted small">top rated by {recommended.basedOn.slice(0, 3).join(', ')}</span>
+              </div>
+              <div className="store-results">
+                {groupVersions(recommended.songs).slice(0, 8).map(renderGroup)}
               </div>
             </div>
           )}
@@ -11235,12 +11256,17 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
           )}
           <div className="filter-row">
             <span className="count-label">
-              {searchGroups.length} {searchGroups.length === 1 ? 'song' : 'songs'} on page {result.page + 1}
+              {visibleGroups.length} {visibleGroups.length === 1 ? 'song' : 'songs'}
+              {visibleGroups.length !== searchGroups.length ? ` of ${searchGroups.length}` : ''} on page {result.page + 1}
             </span>
+            {([['duet', 'Duet'], ['golden', 'Golden notes'], ['video', 'Video']] as const).map(([k, label]) => (
+              <button key={k} type="button" className={`chip${chips[k] ? ' active' : ''}`}
+                onClick={() => setChips(c => ({ ...c, [k]: !c[k] }))}>{label}</button>
+            ))}
             <button className="btn small" disabled={result.page === 0 || searching} onClick={() => search(result.page - 1)}>← Prev</button>
             <button className="btn small" disabled={searching || !(result.more ?? result.songs.length >= result.pageSize)} onClick={() => search(result.page + 1)}>Next →</button>
           </div>
-          {searchGroups.map(renderGroup)}
+          {visibleGroups.map(renderGroup)}
           {result.songs.length === 0 && <div className="empty">No songs found.</div>}
         </div>
       )}

@@ -186,6 +186,40 @@ app.get('/api/store/updates', (_req, res) => {
   }
   res.json({ updates: updates.changed, checkedAt: updates.at, checking: updates.checking });
 });
+// Top-rated USDB songs by the library's favourite artists that aren't owned.
+let recommended: { at: number; scan: number; songs: StoreSong[]; basedOn: string[] } =
+  { at: 0, scan: 0, songs: [], basedOn: [] };
+app.get('/api/store/recommended', async (_req, res) => {
+  try {
+    if (!(await store.ensureLogin())) {
+      return res.status(401).json({ error: 'usdb login required' });
+    }
+    if (Date.now() - recommended.at < 15 * 60_000 && recommended.scan === library.lastScan)
+      return res.json({ songs: recommended.songs, basedOn: recommended.basedOn });
+    const counts = new Map<string, number>();
+    for (const s of library.songs) {
+      const key = s.artist.trim();
+      if (key && !/[&+]|\bduet\b|\bvs\.?\b|feat\.?/i.test(key)) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const basedOn = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([a]) => a);
+    const seen = new Set<number>();
+    const songs: StoreSong[] = [];
+    for (const artist of basedOn) {
+      const { songs: found } = await usdb.listSongs({ order: 'rating', limit: 8, filters: { interpret: artist } });
+      for (const s of found) {
+        if (seen.has(s.id) || ownsSong(s.artist, s.title)) continue;
+        seen.add(s.id);
+        songs.push(s);
+      }
+    }
+    const score = (s: StoreSong) => Number.parseFloat(s.rating.replace(',', '.').replace(/^[^\d]+/, '')) || 0;
+    songs.sort((a, b) => score(b) - score(a));
+    recommended = { at: Date.now(), scan: library.lastScan, songs: songs.slice(0, 24), basedOn };
+    res.json({ songs: recommended.songs, basedOn });
+  } catch (e) {
+    res.status(502).json({ error: (e as Error).message });
+  }
+});
 app.get('/api/store/artists', async (_req, res) => {
   try {
     if (!(await store.ensureLogin())) {
