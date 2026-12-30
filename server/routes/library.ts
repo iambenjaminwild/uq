@@ -1581,8 +1581,12 @@ app.post('/api/collections/:id/cover/ai', requirePin, async (req, res) => {
   const top = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1])[0];
   const [topArtist, artistCount] = top(artists) ?? [];
   const genre = top(genres)?.[0];
-  const artist = topArtist && artistCount >= Math.max(3, Math.ceil(col.songIds.length * 0.5))
+  const dominant = topArtist && artistCount >= Math.max(3, Math.ceil(col.songIds.length * 0.5))
     ? primaryArtist(topArtist) : null;
+  // photo covers only for collections actually named after the artist —
+  // a decade/genre collection whose songs happen to share an artist gets
+  // themed art instead (and can't end up duplicating another cover's photo)
+  const artist = dominant && col.name.toLowerCase().includes(dominant.toLowerCase()) ? dominant : null;
 
   let spec = fallbackSpec(col.name);
   try {
