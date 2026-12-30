@@ -2355,6 +2355,7 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 
 /* ---------- Store: songs already in the library ---------- */
 .badge.owned { color: var(--good); border-color: #22c55e55; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.badge.update { color: var(--accent, #818cf8); border-color: color-mix(in srgb, var(--accent, #818cf8) 35%, transparent); display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; align-self: center; }
 .store-row.owned .store-cover { opacity: .7; }
 .store-row.owned .t { color: var(--muted); }
 
