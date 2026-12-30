@@ -87,6 +87,7 @@
 .bi-soundwave::before { content: "\f57c"; }
 .bi-star-fill::before { content: "\f586"; }
 .bi-stars::before { content: "\f589"; }
+.bi-sun-fill::before { content: "\f5a1"; }
 .bi-tag-fill::before { content: "\f5af"; }
 .bi-tag::before { content: "\f5b0"; }
 .bi-thermometer-half::before { content: "\f5cd"; }

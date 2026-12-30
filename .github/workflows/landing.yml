@@ -1,0 +1,35 @@
+name: Landing
+
+on:
+  pull_request:
+    paths: ['landing/**', 'scripts/build-landing.mjs', 'scripts/gen-icons.mjs', 'scripts/gen-sitemap.mjs', '.github/workflows/landing.yml']
+  push:
+    branches: [main]
+    paths: ['landing/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/build-landing.mjs --check
+      - run: node scripts/gen-icons.mjs && git diff --exit-code -- landing/icons.css && test -z "$(git status --porcelain landing/fonts/)"
+
+  lighthouse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: cd landing && npx @lhci/cli@0.14.0 autorun --config=lighthouserc.json
