@@ -46,20 +46,18 @@ jobs:
           # message. Force-fetch the real tag object first — without '+' git
           # refuses to clobber the existing (rewritten) ref.
           git fetch --depth=1 origin "+refs/tags/$TAG:refs/tags/$TAG" 2>/dev/null || true
-          git for-each-ref "refs/tags/$TAG" --format='%(contents)' | tail -n +2 | sed '/Generated with \[Devin\]/,$d' > notes.md
-          # fallback: lightweight tag or rewritten ref → try the commit body
-          if [ ! -s notes.md ]; then
-            git log -1 --format=%B "$TAG" | tail -n +2 | sed '/Generated with \[Devin\]/,$d' > notes.md
-          fi
-          PREV=$(git tag --sort=-creatordate | grep -v "^${TAG}$" | head -1 || true)
-          if [ -n "$PREV" ]; then
-            printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "${GITHUB_REPOSITORY}" "$PREV" "$TAG" >> notes.md
-          fi
+          node scripts/generate-release-notes.mjs "$TAG" > notes.md
           # release title = tag annotation subject ("UQ v0.4.44 — …"), else the tag
           TITLE=$(git for-each-ref "refs/tags/$TAG" --format='%(subject)')
           TITLE=${TITLE:-$TAG}
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "$TITLE" --notes-file notes.md
+            # Preserve richer manually-written notes if the release already exists
+            EXISTING=$(gh release view "$TAG" --json body --jq '.body // ""' 2>/dev/null || true)
+            if [ "${#EXISTING}" -lt 80 ]; then
+              gh release edit "$TAG" --title "$TITLE" --notes-file notes.md
+            else
+              echo "existing release notes kept (${#EXISTING} chars)"
+            fi
           else
             gh release create "$TAG" --title "$TITLE" --notes-file notes.md --latest
           fi
