@@ -2,8 +2,9 @@
 // API calls always go to the network; only the shell + hashed assets are cached.
 // "Offline mode" additionally caches the library list + covers so browsing
 // survives a dropped signal (warmed via the PRECACHE message).
-const CACHE = 'uq-shell-v1';
-const DATA_CACHE = 'uq-data-v1';
+const CACHE_VERSION = 'v0.22.0';
+const CACHE = `uq-shell-${CACHE_VERSION}`;
+const DATA_CACHE = `uq-data-${CACHE_VERSION}`;
 const SHELL = '/';
 const MAX_COVERS = 300;
 
@@ -15,7 +16,11 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== DATA_CACHE).map(k => caches.delete(k))))
+      .then(ks => Promise.all(
+        ks
+          .filter(k => (k.startsWith('uq-shell-') || k.startsWith('uq-data-')) && k !== CACHE && k !== DATA_CACHE)
+          .map(k => caches.delete(k))
+      ))
       .then(() => self.clients.claim())
   );
 });
@@ -23,6 +28,12 @@ self.addEventListener('activate', e => {
 // "Offline mode" warm-up: pull the library + recent covers into DATA_CACHE
 self.addEventListener('message', e => {
   if (e.data?.type === 'PRECACHE') e.waitUntil(warmCache(e.ports?.[0]));
+  if (e.data?.type === 'CLEAR_CACHE') {
+    e.waitUntil(
+      caches.keys()
+        .then(ks => Promise.all(ks.filter(k => k.startsWith('uq-shell-') || k.startsWith('uq-data-')).map(k => caches.delete(k))))
+    );
+  }
 });
 
 async function warmCache(port) {
