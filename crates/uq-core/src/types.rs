@@ -164,6 +164,7 @@ pub struct CollectionSong {
     pub est_length_ms: Option<f64>,
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for CollectionSong {
     fn default() -> Self {
         CollectionSong {
@@ -286,6 +287,7 @@ pub struct Collection {
     pub sort: Option<CollectionSort>,
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for Collection {
     fn default() -> Self {
         Collection {

@@ -29,7 +29,7 @@ pub struct HitListBuzz {
 /// hitlist.buzzAt — adjusted receipt time, crediting calibrated phone latency.
 pub fn buzz_at(server_now: f64, latency_ms: Option<f64>) -> f64 {
     let lat = match latency_ms {
-        Some(l) if l.is_finite() => l.max(0.0).min(HITLIST_MAX_LATENCY_MS),
+        Some(l) if l.is_finite() => l.clamp(0.0, HITLIST_MAX_LATENCY_MS),
         _ => 0.0,
     };
     server_now - lat
@@ -39,7 +39,7 @@ pub fn buzz_at(server_now: f64, latency_ms: Option<f64>) -> f64 {
 pub fn buzz_winner(buzzes: &[HitListBuzz]) -> Option<HitListBuzz> {
     let mut best: Option<&HitListBuzz> = None;
     for b in buzzes {
-        if best.map_or(true, |w| b.at < w.at) {
+        if best.is_none_or(|w| b.at < w.at) {
             best = Some(b);
         }
     }
@@ -51,7 +51,7 @@ pub fn buzz_winner(buzzes: &[HitListBuzz]) -> Option<HitListBuzz> {
 /// hitlist.buzzerPoints — decays with how long the clip ran before the win.
 pub fn buzzer_points(elapsed_ms: f64, clip_ms: f64, max: f64, floor: f64) -> i64 {
     let frac = if clip_ms > 0.0 {
-        (elapsed_ms / clip_ms).max(0.0).min(1.0)
+        (elapsed_ms / clip_ms).clamp(0.0, 1.0)
     } else {
         0.0
     };
@@ -67,7 +67,7 @@ pub fn chart_points(elapsed_ms: f64) -> i64 {
 /// hitlist.singPoints — Sing It Back: straight slice of the max by pitch accuracy.
 pub fn sing_points(accuracy_pct: f64, max: f64) -> i64 {
     let acc = if accuracy_pct.is_finite() {
-        accuracy_pct.max(0.0).min(100.0)
+        accuracy_pct.clamp(0.0, 100.0)
     } else {
         0.0
     };

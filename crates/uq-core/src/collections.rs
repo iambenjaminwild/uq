@@ -108,7 +108,7 @@ fn rule_values(s: &CollectionSong, ctx: &CollectionCtx, field: RuleField) -> Vec
         RuleField::Duet => vec![Val::B(s.duet)],
         RuleField::NeverSung => vec![Val::B(ctx.plays.get(&s.id).copied().unwrap_or(0.0) == 0.0)],
         RuleField::SungTonight => {
-            vec![Val::B(ctx.now - ctx.last_sung_at.get(&s.id).copied().unwrap_or(0.0) < 16.0 * 3600_000.0)]
+            vec![Val::B(ctx.now - ctx.last_sung_at.get(&s.id).copied().unwrap_or(0.0) < 16.0 * 3_600_000.0)]
         }
         RuleField::Plays => vec![Val::N(ctx.plays.get(&s.id).copied().unwrap_or(0.0))],
         RuleField::BestScore => vec![Val::N(
@@ -232,4 +232,80 @@ pub fn eval_collection(col: &Collection, ctx: &CollectionCtx) -> EvalResult {
         }
     }
     EvalResult { ids, matched: None }
+}
+
+/// Stateful library index keeping CollectionCtx and lookup maps resident in
+/// memory so repeated eval calls avoid re-marshalling 20k+ song objects across
+/// the JS<->WASM boundary.
+pub struct LibraryIndex {
+    ctx: CollectionCtx,
+    by_song_key: std::collections::HashMap<String, String>,
+    known_ids: HashSet<String>,
+}
+
+impl LibraryIndex {
+    pub fn new(ctx: CollectionCtx) -> Self {
+        let mut by_song_key = std::collections::HashMap::with_capacity(ctx.songs.len());
+        let mut known_ids = HashSet::with_capacity(ctx.songs.len());
+        for s in &ctx.songs {
+            by_song_key.insert(song_key(&s.artist, &s.title), s.id.clone());
+            known_ids.insert(s.id.clone());
+        }
+        Self { ctx, by_song_key, known_ids }
+    }
+
+    pub fn len(&self) -> usize {
+        self.ctx.songs.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ctx.songs.is_empty()
+    }
+
+    pub fn eval(&self, col: &Collection) -> EvalResult {
+        if col.kind == "pack" {
+            let mut seen = HashSet::new();
+            let mut ids = Vec::new();
+            let mut matched = 0;
+            for e in col.entries.as_deref().unwrap_or(&[]) {
+                let Some(i) = e.find(':') else { continue };
+                let key = song_key(e[..i].trim(), e[i + 1..].trim());
+                if let Some(id) = self.by_song_key.get(&key) {
+                    if seen.insert(id.clone()) {
+                        ids.push(id.clone());
+                    }
+                    matched += 1;
+                }
+            }
+            return EvalResult { ids, matched: Some(matched as f64) };
+        }
+        if col.kind == "manual" {
+            let ids: Vec<String> = col
+                .song_ids
+                .as_deref()
+                .unwrap_or(&[])
+                .iter()
+                .filter(|id| self.known_ids.contains(id.as_str()))
+                .cloned()
+                .collect();
+            return EvalResult { ids, matched: None };
+        }
+        let rules = col.rules.as_deref().unwrap_or(&[]);
+        if rules.is_empty() {
+            return EvalResult { ids: vec![], matched: None };
+        }
+        let any = col.match_mode.as_deref() == Some("any");
+        let mut ids = Vec::new();
+        for s in &self.ctx.songs {
+            let hit = if any {
+                rules.iter().any(|r| match_rule(s, &self.ctx, r))
+            } else {
+                rules.iter().all(|r| match_rule(s, &self.ctx, r))
+            };
+            if hit {
+                ids.push(s.id.clone());
+            }
+        }
+        EvalResult { ids, matched: None }
+    }
 }
