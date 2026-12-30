@@ -37,7 +37,8 @@
   }
   [data-theme="light"] {
     --bg: #faf8fe; --bg-2: #f1edfc; --card: #ffffff; --card-2: #f3eefb;
-    --line: #e2d9f2; --text: #171021; --muted: #5e547d;
+    --line: #e2d9f2; --text: #171021;
+    --accent: #c2188b; --muted: #5e547d;
     --nav-bg: rgba(250,248,254,.72); --shadow: 0 18px 45px rgba(60,30,110,.14);
     --glow: rgba(237,41,181,.09); --glow-2: rgba(122,0,232,.12);
     --code-bg: #f3eefb; color-scheme: light;
@@ -351,6 +352,7 @@
 <body>
 
 <nav class="site-nav">
+  <a class="skip-link" href="#content">Skip to content</a>
   <div class="wrap">
     <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
     <div class="nav-links">
@@ -386,15 +388,18 @@
   <div class="d-foot">UltraQueue · <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a> · MIT licensed</div>
 </aside>
 
+<main id="content">
+
 <header class="hero">
   <div class="wrap">
     <span class="eyebrow">Privacy</span>
     <h1>The party's data stays <span class="grad">at the party.</span></h1>
     <p class="sub">UQ is self-hosted karaoke — the app runs on the host's own machine, so almost everything stays in the room. Here's the plain version of what touches what: this site, the app, and the few outside services it can call.</p>
-    <div class="kin-wrap"><div id="kinLine"></div></div>
+    <div class="kin-wrap" aria-hidden="true"><div id="kinLine"></div></div>
     <div class="kin-tag">Privacy in four lines</div>
   </div>
 </header>
+<h2 class="visually-hidden">In this page</h2>
 
 <section>
   <div class="wrap">
@@ -492,6 +497,8 @@
   </div>
 </section>
 
+</main>
+
 <footer>
   <div class="wrap foot">
     <div class="foot-brand">
@@ -502,14 +509,14 @@
     </div>
     <div class="foot-cols">
       <div>
-        <h4>Product</h4>
+        <h3>Product</h3>
         <a href="./#stage">UQ Stage</a>
         <a href="download.html">Download</a>
         <a href="https://github.com/iambenjaminwild/uq/releases">Releases</a>
         <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
       </div>
       <div>
-        <h4>Docs &amp; help</h4>
+        <h3>Docs &amp; help</h3>
         <a href="/docs/">Documentation</a>
         <a href="/docs/guide/stage/">UQ Stage guide</a>
         <a href="/docs/guide/online-join/">Online join</a>
@@ -517,7 +524,7 @@
         <a href="support.html">Support</a>
       </div>
       <div>
-        <h4>Project</h4>
+        <h3>Project</h3>
         <a href="uq.html">About</a>
         <a href="roadmap.html">Roadmap</a>
         <a href="https://github.com/iambenjaminwild/uq/blob/main/LICENSE">License</a>

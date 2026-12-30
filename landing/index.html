@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<script>if(localStorage.getItem('uq-plain-cursor')==='1')document.documentElement.setAttribute('data-plain-cursor','');</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>UltraQueue — karaoke night, every phone in the room</title>
@@ -111,6 +112,7 @@
     --card-2: #f3eefb;
     --line: #e2d9f2;
     --text: #171021;
+    --accent: #c2188b;
     --muted: #5e547d;
     --nav-bg: rgba(250,248,254,.72);
     --glow: rgba(237,41,181,.09);
@@ -128,10 +130,24 @@
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
     transition: background .25s ease, color .25s ease;
-    cursor: url("cursor.svg") 4 4, auto;
   }
   a, button, .btn, .copy, .theme-btn, input, select, textarea, summary, [role="button"] {
+    cursor: pointer;
+  }
+  /* custom cursor — off when the user picks the standard one */
+  html:not([data-plain-cursor]) body { cursor: url("cursor.svg") 4 4, auto; }
+  html:not([data-plain-cursor]) :is(a, button, .btn, .copy, .theme-btn, input, select, textarea, summary, [role="button"], .faq-q) {
     cursor: url("cursor.svg") 4 4, pointer;
+  }
+  html[data-plain-cursor] body { cursor: auto; }
+  html[data-plain-cursor] :is(a, button, .btn, .copy, .theme-btn, input, select, textarea, summary, [role="button"], .faq-q) { cursor: pointer; }
+  
+
+  .skip-link {
+    position: fixed; top: -60px; left: 12px; z-index: 300;
+    background: var(--accent); color: #fff; padding: 10px 16px;
+    border-radius: 8px; font-weight: 700; text-decoration: none;
+    transition: top .2s;
   }
   
 
@@ -185,7 +201,7 @@
   .drawer .d-close {
     background: var(--bg-2); border: 1px solid var(--line); color: var(--text);
     width: 36px; height: 36px; border-radius: 10px; font-size: 17px;
-    display: grid; place-items: center; cursor: url("cursor.svg") 4 4, pointer;
+    display: grid; place-items: center; cursor: pointer;
   }
   
   .drawer a {
@@ -202,7 +218,7 @@
     color: var(--text); background: none; border: none; font: inherit;
     font-size: 15px; font-weight: 600; padding: 10px 0;
     opacity: .93; transition: opacity .15s, padding-left .15s;
-    cursor: url("cursor.svg") 4 4, pointer; text-align: left;
+    cursor: pointer; text-align: left;
   }
   .drawer .d-theme i { font-size: 14px; color: var(--muted); }
   .drawer .d-theme:hover { opacity: 1; padding-left: 6px; color: var(--accent); }
@@ -258,14 +274,6 @@
   }
   .hero p.sub { max-width: 640px; margin: 20px auto 34px; font-size: 18px; color: var(--muted); }
   .hero .cta { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; align-items: center; }
-  .join-room { display: flex; gap: 8px; align-items: center; }
-  .join-room input {
-    width: 7.2em; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line);
-    background: var(--card); color: var(--text); font: inherit; font-weight: 700;
-    letter-spacing: .32em; text-transform: uppercase; text-align: center;
-  }
-  .join-room input::placeholder { letter-spacing: .05em; text-transform: none; font-weight: 500; color: var(--muted); }
-  .join-room input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .hero-hint { margin: 16px 0 0; font-size: 14px; color: var(--muted); }
   .hero-dl-hint { margin: 6px 0 0; font-size: 13px; color: var(--muted); min-height: 1.2em; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -448,7 +456,19 @@
     mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
   }
   .shot-track { display: flex; gap: 16px; width: max-content; animation: shot-scroll 60s linear infinite; }
-  .shot-marquee:hover .shot-track { animation-play-state: paused; }
+  .shot-marquee:hover .shot-track,
+  .shot-marquee.paused .shot-track { animation-play-state: paused; }
+  .shot-marquee.paused { overflow-x: auto; -webkit-mask-image: none; mask-image: none; }
+  .shot-strip { position: relative; }
+  .marquee-pause {
+    position: absolute; top: 4px; right: 14px; z-index: 5;
+    display: inline-flex; align-items: center; gap: 6px;
+    background: var(--card); color: var(--muted); border: 1px solid var(--line);
+    border-radius: 999px; padding: 6px 13px; font-size: 12px; font-weight: 700;
+    cursor: pointer; transition: color .2s, border-color .2s;
+  }
+  .marquee-pause:hover { color: var(--text); border-color: var(--accent); }
+  .marquee-pause[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
   .shot-track figure { margin: 0; flex: none; }
   .shot-track img { display: block; height: 210px; border-radius: 12px; border: 1px solid var(--line); box-shadow: var(--shadow); }
   .shot-track figcaption { text-align: center; font-size: 12px; color: var(--muted); margin-top: 8px; }
@@ -649,8 +669,8 @@
 <script src="theme.js"></script>
 </head>
 <body>
-
 <nav class="site-nav">
+  <a class="skip-link" href="#content">Skip to content</a>
   <div class="wrap">
     <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
     <div class="nav-links">
@@ -686,6 +706,8 @@
   <div class="d-foot">UltraQueue · <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a> · MIT licensed</div>
 </aside>
 
+<main id="content">
+
 <header class="hero">
   <div class="wrap">
     <div class="wordmark" aria-label="UltraQueue"><span class="wm-uq">UQ</span><span class="wm-full">UltraQueue</span></div>
@@ -697,15 +719,10 @@
     </p>
     <div class="cta">
       <a class="btn btn-primary" id="heroDl" href="download.html"><i class="bi bi-download"></i><span id="heroDlLabel">Download UQ Stage</span></a>
-      <form class="join-room" id="joinRoom">
-        <label class="visually-hidden" for="roomCode">Join a room — 4-letter code</label>
-        <input id="roomCode" name="code" type="text" autocomplete="off" autocapitalize="characters"
-               maxlength="4" pattern="[A-Za-z]{4}" placeholder="Room code" aria-describedby="roomCodeHint">
-        <button class="btn btn-ghost" type="submit"><i class="bi bi-box-arrow-in-right"></i>Join</button>
-      </form>
+      <a class="btn btn-ghost" href="https://play.benjaminwild.co.uk/" rel="noopener"><i class="bi bi-box-arrow-in-right"></i>Join a room</a>
       <a class="btn btn-ghost" href="#gallery"><i class="bi bi-play-circle"></i>See it in action</a>
     </div>
-    <p class="hero-hint" id="roomCodeHint">All you need: a screen with a browser for the TV, and phones on the same Wi-Fi.</p>
+    <p class="hero-hint">All you need: a screen with a browser for the TV, and phones on the same Wi-Fi.</p>
     <ol class="hero-steps" aria-label="How it works in three steps">
       <li><i class="bi bi-tv"></i><span><b>Open UQ Stage</b> on the TV or projector — any browser works.</span></li>
       <li><i class="bi bi-qr-code-scan"></i><span><b>Guests scan the QR</b> or type the 4-letter code — no app, no account.</span></li>
@@ -717,7 +734,7 @@
       <span class="badge"><b>Phone mics</b> · wireless mics + 5s calibration</span>
       <span class="badge"><b>Self-hosted</b> · NAS, PC, Raspberry Pi · MIT</span>
     </div>
-    <a class="gh-star" id="ghStar" href="https://github.com/iambenjaminwild/uq" rel="noopener" aria-label="Star UltraQueue on GitHub">
+    <a class="gh-star" id="ghStar" href="https://github.com/iambenjaminwild/uq" rel="noopener">
       <i class="bi bi-github gh-mark"></i>
       <span>Enjoying UQ? Star it</span>
       <span class="gh-burst" id="ghBurst"><i class="bi bi-star-fill gh-ic"></i></span>
@@ -725,13 +742,15 @@
     </a>
   </div>
 </header>
+<h2 class="visually-hidden">In this page</h2>
 
 <section class="reveal shot-strip" id="gallery">
   <div class="wrap" style="text-align:center;margin-bottom:20px">
     <span class="eyebrow">In the room</span>
     <h2>The Stage, live</h2>
   </div>
-  <div class="shot-marquee"><div class="shot-track">
+  <button type="button" class="marquee-pause" id="marqueePause" aria-pressed="false" aria-label="Pause the screenshot marquee"><i class="bi bi-pause-fill"></i>Pause</button>
+<div class="shot-marquee" tabindex="0" role="region" aria-label="Screenshots, auto-scrolling — Space or the Pause button to stop"><div class="shot-track">
       <figure><img src="/docs/screenshots/stage-tv-lobby.jpg" alt="TV lobby — scan & join" loading="lazy"><figcaption>TV lobby — scan & join</figcaption></figure>
       <figure><img src="/docs/screenshots/stage-tv-select.jpg" alt="Song select" loading="lazy"><figcaption>Song select</figcaption></figure>
       <figure><img src="/docs/screenshots/stage-tv-modes.jpg" alt="Game modes" loading="lazy"><figcaption>Game modes</figcaption></figure>
@@ -910,21 +929,21 @@
     </div>
     <div class="faq">
       <div class="faq-item">
-        <button type="button" class="faq-q" aria-expanded="false">
+        <button type="button" class="faq-q" aria-expanded="false" aria-controls="faq-a-1">
           Do guests need to install an app or make an account?
           <i class="bi bi-chevron-down chev"></i>
         </button>
-        <div class="faq-a"><div><p>
+        <div class="faq-a" id="faq-a-1"><div><p>
           No. Guests scan the QR code on the TV — their phone browser becomes the mic,
           song browser and remote. Nothing to install, no accounts, no sign-ups.
         </p></div></div>
       </div>
       <div class="faq-item">
-        <button type="button" class="faq-q" aria-expanded="false">
+        <button type="button" class="faq-q" aria-expanded="false" aria-controls="faq-a-2">
           What song files does UQ use?
           <i class="bi bi-chevron-down chev"></i>
         </button>
-        <div class="faq-a"><div><p>
+        <div class="faq-a" id="faq-a-2"><div><p>
           UltraStar-format songs — a folder of <code>.txt</code> charts with their audio.
           Point UQ at your existing UltraStar Deluxe / USDX <code>songs/</code> folder and it
           reads it directly, or grab new songs from the built-in USDB browser — details on
@@ -932,33 +951,33 @@
         </p></div></div>
       </div>
       <div class="faq-item">
-        <button type="button" class="faq-q" aria-expanded="false">
+        <button type="button" class="faq-q" aria-expanded="false" aria-controls="faq-a-3">
           Does it work offline?
           <i class="bi bi-chevron-down chev"></i>
         </button>
-        <div class="faq-a"><div><p>
+        <div class="faq-a" id="faq-a-3"><div><p>
           Yes — UQ runs entirely on your own machine and guests join over Wi-Fi. Online
           join via the hosted relay is strictly opt-in for players who aren't in the room,
           and the desktop app lets you pick Offline, Online or Both at first run.
         </p></div></div>
       </div>
       <div class="faq-item">
-        <button type="button" class="faq-q" aria-expanded="false">
+        <button type="button" class="faq-q" aria-expanded="false" aria-controls="faq-a-4">
           Do I need UltraStar Deluxe installed?
           <i class="bi bi-chevron-down chev"></i>
         </button>
-        <div class="faq-a"><div><p>
+        <div class="faq-a" id="faq-a-4"><div><p>
           No. UQ Stage is fully standalone — its own singing engine, phone mics and party
           games run without any game install. If you <em>do</em> have USDX, UQ plugs into it
           as a companion (queue, now-playing, remote control) instead of replacing it.
         </p></div></div>
       </div>
       <div class="faq-item">
-        <button type="button" class="faq-q" aria-expanded="false">
+        <button type="button" class="faq-q" aria-expanded="false" aria-controls="faq-a-5">
           Is it free? Where does my data go?
           <i class="bi bi-chevron-down chev"></i>
         </button>
-        <div class="faq-a"><div><p>
+        <div class="faq-a" id="faq-a-5"><div><p>
           UQ is free and <a href="https://github.com/iambenjaminwild/uq">open source (MIT)</a>.
           It's self-hosted: your library, scores and settings stay on your machine — there's
           no analytics and nothing is phoned home. If it saves you a party,
@@ -971,6 +990,8 @@
 </section>
 
 <div class="waves-band" id="footWaves" aria-hidden="true"><span class="waves-tag">Karaoke, as it should be.</span></div>
+</main>
+
 <footer>
   <div class="wrap foot">
     <div class="foot-brand">
@@ -981,14 +1002,14 @@
     </div>
     <div class="foot-cols">
       <div>
-        <h4>Product</h4>
+        <h3>Product</h3>
         <a href="./#stage">UQ Stage</a>
         <a href="download.html">Download</a>
         <a href="https://github.com/iambenjaminwild/uq/releases">Releases</a>
         <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
       </div>
       <div>
-        <h4>Docs &amp; help</h4>
+        <h3>Docs &amp; help</h3>
         <a href="/docs/">Documentation</a>
         <a href="/docs/guide/stage/">UQ Stage guide</a>
         <a href="/docs/guide/online-join/">Online join</a>
@@ -996,7 +1017,7 @@
         <a href="support.html">Support</a>
       </div>
       <div>
-        <h4>Project</h4>
+        <h3>Project</h3>
         <a href="uq.html">About</a>
         <a href="roadmap.html">Roadmap</a>
         <a href="https://github.com/iambenjaminwild/uq/blob/main/LICENSE">License</a>
@@ -1030,7 +1051,7 @@
     <div class="cookie-row">
       <div>
         <strong>Local storage on this device</strong>
-        <p>Your browser remembers your dark / light theme choice (<code>uq-theme</code>). That's the only thing stored, and it never leaves your device.</p>
+        <p>Your browser remembers your dark / light theme choice (<code>uq-theme</code>) and your cursor preference (<code>uq-plain-cursor</code>). That's all that is stored, and it never leaves your device.</p>
       </div>
     </div>
     <div class="cookie-actions">
@@ -1046,7 +1067,16 @@
   const modal = document.getElementById('cookieModal');
   const open = () => { modal.hidden = false; };
   const close = () => { modal.hidden = true; };
-  document.getElementById('cookiesLink')?.addEventListener('click', open);
+  const cursorLink = document.getElementById('cursorLink');
+const refreshCursorLabel = () => cursorLink.textContent = document.documentElement.hasAttribute('data-plain-cursor') ? 'Custom cursor' : 'Standard cursor';
+cursorLink.addEventListener('click', () => {
+  const plain = document.documentElement.toggleAttribute('data-plain-cursor');
+  if (plain) localStorage.setItem('uq-plain-cursor', '1'); else localStorage.removeItem('uq-plain-cursor');
+  refreshCursorLabel();
+});
+refreshCursorLabel();
+
+document.getElementById('cookiesLink')?.addEventListener('click', open);
   document.getElementById('cookieModalClose')?.addEventListener('click', close);
   modal?.addEventListener('click', e => { if (e.target === modal) close(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
@@ -1064,20 +1094,6 @@ const waves = window.mountSlicedWaves
   : null;
 window.uqThemeHook = t => waves?.set({ lightMode: t === 'light' });
 if (window.uqApplyTheme) uqApplyTheme(document.documentElement.getAttribute('data-theme'));
-
-// Join a room — 4-letter code straight into the play site.
-document.getElementById('joinRoom').addEventListener('submit', e => {
-  e.preventDefault();
-  const code = document.getElementById('roomCode').value.trim().toUpperCase();
-  if (!/^[A-Z]{4}$/.test(code)) {
-    const input = document.getElementById('roomCode');
-    input.setAttribute('aria-invalid', 'true');
-    input.placeholder = '4 letters';
-    input.focus();
-    return;
-  }
-  location.href = 'https://play.benjaminwild.co.uk/#play?code=' + code;
-});
 
 // Primary CTA points at the right UQ Stage build for this device (same
 // detection as download.html). Anything unknown just goes to the download page.
@@ -1151,6 +1167,21 @@ mountTyper(document.getElementById('heroTyper'), [
 ], { holdMs: 2100 });
 
 // faq accordion — one open at a time
+const marquee = document.querySelector('.shot-marquee');
+const marqueeBtn = document.getElementById('marqueePause');
+const setMarqueePaused = paused => {
+  marquee.classList.toggle('paused', paused);
+  marqueeBtn.setAttribute('aria-pressed', String(paused));
+  marqueeBtn.innerHTML = paused ? '<i class="bi bi-play-fill"></i>Play' : '<i class="bi bi-pause-fill"></i>Pause';
+};
+marqueeBtn.addEventListener('click', () => setMarqueePaused(!marquee.classList.contains('paused')));
+marquee.addEventListener('keydown', e => {
+  if (e.key === ' ') { e.preventDefault(); setMarqueePaused(!marquee.classList.contains('paused')); }
+  if (marquee.classList.contains('paused') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.preventDefault(); marquee.scrollBy({ left: e.key === 'ArrowLeft' ? -240 : 240, behavior: 'smooth' });
+  }
+});
+
 document.querySelectorAll('.faq-item').forEach(item => {
   item.querySelector('.faq-q').addEventListener('click', () => {
     const open = item.classList.contains('open');

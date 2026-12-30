@@ -37,7 +37,8 @@
   }
   [data-theme="light"] {
     --bg: #faf8fe; --bg-2: #f1edfc; --card: #ffffff; --card-2: #f3eefb;
-    --line: #e2d9f2; --text: #171021; --muted: #5e547d;
+    --line: #e2d9f2; --text: #171021;
+    --accent: #c2188b; --muted: #5e547d;
     --nav-bg: rgba(250,248,254,.72); --shadow: 0 18px 45px rgba(60,30,110,.14);
     --glow: rgba(237,41,181,.09); --glow-2: rgba(122,0,232,.12);
     --code-bg: #f3eefb; color-scheme: light;
@@ -351,6 +352,7 @@
 <body>
 
 <nav class="site-nav">
+  <a class="skip-link" href="#content">Skip to content</a>
   <div class="wrap">
     <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
     <div class="nav-links">
@@ -386,6 +388,8 @@
   <div class="d-foot">UltraQueue · <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a> · MIT licensed</div>
 </aside>
 
+<main id="content">
+
 <header class="hero">
   <div class="wrap">
     <span class="eyebrow">Song sources</span>
@@ -393,6 +397,7 @@
     <p class="sub">UQ is the party engine, not a music service. It plays UltraStar-format songs you supply — here's exactly where they can come from and what UQ itself never provides.</p>
   </div>
 </header>
+<h2 class="visually-hidden">In this page</h2>
 
 <section>
   <div class="wrap">
@@ -456,6 +461,8 @@
   </div>
 </section>
 
+</main>
+
 <footer>
   <div class="wrap foot">
     <div class="foot-brand">
@@ -466,14 +473,14 @@
     </div>
     <div class="foot-cols">
       <div>
-        <h4>Product</h4>
+        <h3>Product</h3>
         <a href="./#stage">UQ Stage</a>
         <a href="download.html">Download</a>
         <a href="https://github.com/iambenjaminwild/uq/releases">Releases</a>
         <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
       </div>
       <div>
-        <h4>Docs &amp; help</h4>
+        <h3>Docs &amp; help</h3>
         <a href="/docs/">Documentation</a>
         <a href="/docs/guide/stage/">UQ Stage guide</a>
         <a href="/docs/guide/online-join/">Online join</a>
@@ -481,7 +488,7 @@
         <a href="support.html">Support</a>
       </div>
       <div>
-        <h4>Project</h4>
+        <h3>Project</h3>
         <a href="uq.html">About</a>
         <a href="roadmap.html">Roadmap</a>
         <a href="https://github.com/iambenjaminwild/uq/blob/main/LICENSE">License</a>
