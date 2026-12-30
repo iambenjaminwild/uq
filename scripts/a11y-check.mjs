@@ -165,6 +165,60 @@ async function main() {
       blocking += await audit(tv, 'studio-pitch');
     } else console.warn('  ! studio audit skipped — no songs in fixture library');
 
+    // Store pages — same mocked-catalog approach as visual-regression:
+    // deterministic /api/store responses so the audit runs without a USDB login.
+    const STORE_SONGS = [
+      { id: 101, artist: 'Queen', title: 'Bohemian Rhapsody', genre: 'Rock', year: '1975', edition: 'UK', goldenNotes: 'Yes', language: 'English', creator: 'chartmaster', rating: '4,9', sampleUrl: '', video: true },
+      { id: 103, artist: 'ABBA', title: 'Dancing Queen', genre: 'Pop', year: '1976', edition: 'EU', goldenNotes: 'Yes', language: 'English', creator: 'disco Dan', rating: '4,8', sampleUrl: '' },
+      { id: 105, artist: 'Whitney Houston', title: 'I Wanna Dance with Somebody', genre: 'Pop', year: '1987', edition: 'US', goldenNotes: 'Yes', language: 'English', creator: 'singer99', rating: '4,6', sampleUrl: '' },
+    ];
+    const coverBuf = await sharp({
+      create: { width: 320, height: 320, channels: 3, background: { r: 70, g: 40, b: 140 } },
+    }).jpeg().toBuffer();
+    const storePg = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    storePg.setDefaultTimeout(20_000);
+    await storePg.addInitScript(() => {
+      localStorage.setItem('usdx-guest-ok', '1');
+      localStorage.setItem('uq-vocal-range', JSON.stringify({ lo: 45, hi: 65, at: 1 }));
+    });
+    // the socket pushes the fixture's real (logged-out) status — keep it out
+    await storePg.route('**/socket.io/**', route => route.abort());
+    await storePg.route('**/api/store/**', route => {
+      const url = new URL(route.request().url());
+      const p = url.pathname;
+      const json = body => route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+      if (p === '/api/store/status') return json({ configured: true, loggedIn: true, jobs: [] });
+      if (p === '/api/store/featured') return json({ songs: STORE_SONGS });
+      if (p === '/api/store/recommended') return json({ songs: STORE_SONGS.slice(0, 2), basedOn: ['Queen'] });
+      if (p === '/api/store/fits-range') return json({ songs: STORE_SONGS.slice(1) });
+      if (p === '/api/store/gaps') return json({ songs: STORE_SONGS.map(s => ({ ...s, collection: 'Party Pack' })), missing: 3 });
+      if (p === '/api/store/artists')
+        return json({ artists: [{ artist: 'Queen', count: 42, sampleId: 101 }, { artist: 'ABBA', count: 38, sampleId: 103 }], artistCount: 2, complete: true, indexing: false, total: 500 });
+      if (p === '/api/store/updates') return json({ updates: [], checkedAt: 0, checking: false });
+      if (p === '/api/store/search') {
+        const artist = url.searchParams.get('artist') ?? '';
+        return json({ songs: STORE_SONGS.filter(s => s.artist.toLowerCase().includes(artist.toLowerCase())), page: 0, pageSize: 50, more: false, total: artist ? 24 : null });
+      }
+      if (p.startsWith('/api/store/cover/')) return route.fulfill({ contentType: 'image/jpeg', body: coverBuf });
+      return json({});
+    });
+    await storePg.goto(BASE);
+    await storePg.addStyleTag({ content: '.offline-bar{display:none!important}' }).catch(() => {});
+    await storePg.locator('button.tab[title="Store"]').click();
+    await storePg.waitForSelector('.store-hero-slider', { timeout: 15000 });
+    await storePg.waitForTimeout(600);
+    blocking += await audit(storePg, 'store-featured');
+
+    await storePg.locator('.store-nav-chip', { hasText: 'Artists' }).click();
+    await storePg.waitForSelector('.store-artists-grid');
+    await storePg.waitForTimeout(400);
+    blocking += await audit(storePg, 'store-artists');
+
+    await storePg.locator('.store-artists-grid .store-artist').first().click();
+    await storePg.waitForSelector('.store-artist-page-head');
+    await storePg.waitForTimeout(400);
+    blocking += await audit(storePg, 'store-artist-page');
+
     await browser.close();
   } finally {
     try { server.stdout?.destroy(); } catch { /* noop */ }

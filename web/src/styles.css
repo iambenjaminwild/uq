@@ -4,8 +4,11 @@
   --bg3: #1c2029;
   --border: #2a2f3d;
   --text: #e8eaf0;
-  --muted: #b4bacb;
+  --muted: #c0c7d8;
   --accent: #8b5cf6;
+  --accent-strong: #7c3aed;
+  --accent-text: #a78bfa;
+  --gold-text: #fbbf24;
   --accent2: #ec4899;
   --good: #22c55e;
   --bad: #ef4444;
@@ -60,12 +63,19 @@ body {
 }
 .search-row input:focus { outline: none; border-color: var(--accent); }
 .filter-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.store-pager { display: flex; gap: 10px; align-items: center; justify-content: center; padding: 14px 0 6px; }
+
+/* Keyboard focus must be visible — buttons, chips and nav chips previously had none. */
+button:focus-visible, [role="tab"]:focus-visible, [role="menuitem"]:focus-visible,
+a:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
 .chip {
   background: var(--bg3); border: 1px solid var(--border);
   color: var(--muted); border-radius: 999px;
   padding: 5px 12px; font-size: 0.8125rem; cursor: pointer;
 }
-.chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.chip.active { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; }
 select.chip { appearance: none; }
 .count-label { color: var(--muted); font-size: 0.8125rem; margin-left: auto; }
 
@@ -167,7 +177,7 @@ select.chip { appearance: none; }
   display: inline-flex; align-items: center; gap: 6px;
 }
 .btn:hover { border-color: var(--accent); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; }
 .btn.danger { color: var(--bad); }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn.small { padding: 6px 10px; font-size: 0.8125rem; }
@@ -346,7 +356,7 @@ audio { width: 100%; margin: 10px 0; }
 }
 .queue-fab {
   display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0;
-  background: var(--accent); color: #fff; border: none;
+  background: var(--accent-strong); color: #fff; border: none;
   border-radius: 999px; padding: 12px 22px; font-size: 0.9375rem; font-weight: 600;
   cursor: pointer; box-shadow: 0 4px 18px rgba(0,0,0,.5);
 }
@@ -576,7 +586,7 @@ audio { width: 100%; margin: 10px 0; }
 }
 .hero-meta-lg { font-size: 0.8125rem; color: rgba(255,255,255,.85); margin-bottom: 12px; }
 .hero-dl-btn {
-  align-self: flex-start; background: var(--accent); color: #fff; border: none;
+  align-self: flex-start; background: var(--accent-strong); color: #fff; border: none;
   border-radius: 999px; padding: 10px 22px; font-size: 0.875rem; font-weight: 700;
   cursor: pointer; display: inline-flex; align-items: center; gap: 7px;
 }
@@ -598,8 +608,10 @@ audio { width: 100%; margin: 10px 0; }
   padding: 4px 8px;
 }
 .hero-dot {
-  width: 8px; height: 8px; border-radius: 50%; border: none;
-  background: rgba(255,255,255,.4); cursor: pointer; padding: 0;
+  /* 8px visual dot inside a 24px hit target (WCAG 2.2 target-size);
+     border-box sizing means width must be the full 24px */
+  width: 24px; height: 24px; padding: 8px; border-radius: 50%; border: none;
+  background: rgba(255,255,255,.4); background-clip: content-box; cursor: pointer;
   transition: background .2s, transform .2s;
 }
 .hero-dot.active { background: #fff; transform: scale(1.25); }
@@ -607,7 +619,7 @@ audio { width: 100%; margin: 10px 0; }
   outline: 2px solid #fff; outline-offset: 2px;
 }
 .hero-pause {
-  width: 18px; height: 18px; font-size: 0.75rem; color: #fff;
+  min-width: 24px; min-height: 24px; font-size: 0.75rem; color: #fff;
   display: flex; align-items: center; justify-content: center;
   background: rgba(255,255,255,.18);
 }
@@ -1135,7 +1147,10 @@ audio { width: 100%; margin: 10px 0; }
   --bg3: #e8eaf0;
   --border: #d4d8e2;
   --text: #1b1e26;
-  --muted: #5a6070;
+  --muted: #4a5161;
+  --accent-strong: #6d28d9;
+  --accent-text: #6d28d9;
+  --gold-text: #854d0e;
 }
 [data-theme="light"] .notice {
   background: #eef1f6; border-color: #cfd5e0; color: #3a4150;
@@ -2182,7 +2197,7 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 .memory:hover { border-color: var(--accent); }
 
 /* ---- inline link buttons (section headers) ---- */
-.link-btn { background: none; border: none; color: var(--accent); font-size: 0.8125rem; font-weight: 600; cursor: pointer; padding: 0; display: inline-flex; align-items: center; gap: 4px; }
+.link-btn { background: none; border: none; color: var(--accent-text); font-size: 0.8125rem; font-weight: 600; cursor: pointer; padding: 0; display: inline-flex; align-items: center; gap: 4px; }
 .link-btn:hover { text-decoration: underline; }
 
 /* ── artist chips (genres + singers) ────────────────────────── */
@@ -7388,7 +7403,7 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   gap: 5px;
 }
 .store-nav-chip.active {
-  background: var(--accent);
+  background: var(--accent-strong);
   color: #fff;
   border-color: transparent;
   box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 40%, transparent);
@@ -7487,7 +7502,7 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   cursor: pointer;
 }
 .store-alpha-btn.active {
-  background: var(--accent);
+  background: var(--accent-strong);
   color: #fff;
   border-color: transparent;
 }
@@ -8675,7 +8690,7 @@ body:has(.modal-backdrop) .install-banner { display: none; }
   --bg3: #1c2029;
   --border: #2a2f3d;
   --text: #e8eaf0;
-  --muted: #b4bacb;
+  --muted: #c0c7d8;
   color-scheme: dark;
 }
 html.a11y-contrast[data-theme="light"] .stage-tv-root { --text: #ffffff; --muted: #d3d7e3; --border: #586078; }
@@ -12249,8 +12264,8 @@ html.obs-mode, html.obs-mode body, html.obs-mode #root {
   background: var(--bg3); border: 1px solid var(--border); color: var(--muted);
   display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
 }
-.store-badge.star { color: #fbbf24; border-color: #fbbf2455; }
-.store-badge.golden { color: #f59e0b; border-color: #f59e0b55; }
+.store-badge.star { color: var(--gold-text); border-color: color-mix(in srgb, var(--gold-text) 33%, transparent); }
+.store-badge.golden { color: var(--gold-text); border-color: color-mix(in srgb, var(--gold-text) 33%, transparent); }
 .store-badge.count { color: var(--text); }
 .badge.owned { color: var(--good); border-color: #22c55e55; display: inline-flex; align-items: center; gap: 4px; align-self: center; }
 .store-status-chip {
