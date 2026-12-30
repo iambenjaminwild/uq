@@ -6927,7 +6927,6 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 }
 
 .stage-hl-ring .prog {
-  stroke:url(#hlRingGrad, #ec4899);
   stroke:#ec4899;
   stroke-linecap:round;
   transition:stroke-dashoffset .25s linear;
