@@ -16,8 +16,10 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.text.SpannableString
@@ -141,11 +143,39 @@ return v.call(this,u,o);};}});
         webView = null
         val d = resources.displayMetrics.density
         val pad = (28 * d).toInt()
-        val layout = LinearLayout(this).apply {
+        val tv = isTvDevice()
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(pad, pad, pad, pad)
             setBackgroundColor(Color.parseColor("#0e0b14"))
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                if (tv) (520 * d).toInt() else ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        root.addView(layout)
+
+        fun focusRingBg(fillColor: Int, strokeColor: Int, focusedFill: Int = fillColor): StateListDrawable {
+            val normal = GradientDrawable().apply {
+                setColor(fillColor)
+                cornerRadius = 12 * d
+                setStroke((1 * d).toInt(), strokeColor)
+            }
+            val focused = GradientDrawable().apply {
+                setColor(focusedFill)
+                cornerRadius = 12 * d
+                setStroke((3 * d).toInt(), Color.parseColor("#f472b6"))
+            }
+            return StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), focused)
+                addState(intArrayOf(android.R.attr.state_pressed), focused)
+                addState(intArrayOf(), normal)
+            }
         }
 
         // UQ wordmark — gradient text matching the landing page brand
@@ -165,7 +195,7 @@ return v.call(this,u,o);};}});
             }
         }
         val caption = TextView(this).apply {
-            text = if (BuildConfig.UQ_STAGE_ONLY) "U Q   S T A G E   ·   T V" else "U L T R A Q U E U E"
+            text = if (tv) "U Q   S T A G E   ·   T V" else "U L T R A Q U E U E"
             textSize = 13f
             setTextColor(Color.parseColor("#a99ecb"))
             gravity = Gravity.CENTER
@@ -173,18 +203,17 @@ return v.call(this,u,o);};}});
         }
 
         val hint = TextView(this).apply {
-            text = errorNote ?: "Enter your UltraQueue server address"
+            text = errorNote ?: if (tv) {
+                "Find your UltraQueue server on Wi-Fi or enter its address with the remote"
+            } else {
+                "Enter your UltraQueue server address"
+            }
             textSize = 14f
             setTextColor(Color.parseColor(if (errorNote != null) "#ff8fa3" else "#a99ecb"))
             gravity = Gravity.CENTER
             setPadding(0, (8 * d).toInt(), 0, (16 * d).toInt())
         }
 
-        val inputBg = GradientDrawable().apply {
-            setColor(Color.parseColor("#1a1526"))
-            cornerRadius = 12 * d
-            setStroke((1 * d).toInt(), Color.parseColor("#352c4a"))
-        }
         val input = EditText(this).apply {
             setHint(R.string.server_hint)
             setText(serverUrl ?: "")
@@ -192,7 +221,7 @@ return v.call(this,u,o);};}});
             setSingleLine()
             setTextColor(Color.parseColor("#f2edfa"))
             setHintTextColor(Color.parseColor("#7b7198"))
-            background = inputBg
+            background = focusRingBg(Color.parseColor("#1a1526"), Color.parseColor("#352c4a"))
             setPadding((16 * d).toInt(), (14 * d).toInt(), (16 * d).toInt(), (14 * d).toInt())
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -200,31 +229,24 @@ return v.call(this,u,o);};}});
             ).apply { bottomMargin = (12 * d).toInt() }
         }
 
-        val btnBg = GradientDrawable().apply {
-            setColor(Color.parseColor("#c7226b"))
-            cornerRadius = 12 * d
-        }
         val go = Button(this).apply {
-            text = "Connect"
-            background = btnBg
+            text = if (tv) "Launch UQ Stage" else "Connect"
+            background = focusRingBg(Color.parseColor("#c7226b"), Color.TRANSPARENT, Color.parseColor("#db2777"))
             setTextColor(Color.WHITE)
             isAllCaps = false
+            isFocusable = true
             textSize = 16f
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 (48 * d).toInt(),
             )
         }
-        val scanBg = GradientDrawable().apply {
-            setColor(Color.TRANSPARENT)
-            cornerRadius = 12 * d
-            setStroke((1 * d).toInt(), Color.parseColor("#4a3d68"))
-        }
         val scan = Button(this).apply {
             text = "Find my server on Wi-Fi"
-            background = scanBg
+            background = focusRingBg(Color.TRANSPARENT, Color.parseColor("#4a3d68"), Color.parseColor("#241b35"))
             setTextColor(Color.parseColor("#c9bce8"))
             isAllCaps = false
+            isFocusable = true
             textSize = 15f
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -260,7 +282,11 @@ return v.call(this,u,o);};}});
         }
 
         val foot = TextView(this).apply {
-            text = "LAN: http://192.168.x.x:8484 · Tailscale: https://host.tailnet.ts.net:8443"
+            text = if (tv) {
+                "Tip: Press Menu on the remote anytime to switch servers · Double-press Back to exit"
+            } else {
+                "LAN: http://192.168.x.x:8484 · Tailscale: https://host.tailnet.ts.net:8443"
+            }
             textSize = 12f
             setTextColor(Color.parseColor("#6a5f8a"))
             gravity = Gravity.CENTER
@@ -278,15 +304,23 @@ return v.call(this,u,o);};}});
         if (canCancel && !serverUrl.isNullOrBlank()) {
             val cancel = Button(this).apply {
                 text = "Cancel"
-                setBackgroundColor(Color.TRANSPARENT)
+                background = focusRingBg(Color.TRANSPARENT, Color.TRANSPARENT, Color.parseColor("#241b35"))
                 setTextColor(Color.parseColor("#a99ecb"))
                 isAllCaps = false
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = (10 * d).toInt() }
                 setOnClickListener { serverUrl?.let { showWeb(it) } }
             }
             layout.addView(cancel)
         }
 
-        setContentView(layout)
+        setContentView(root)
+        if (tv) {
+            if (serverUrl.isNullOrBlank()) scan.requestFocus() else go.requestFocus()
+        }
     }
 
     /** Scan the local /24 subnet for a UQ server on port 8484 (~300ms per host, parallel). */
@@ -348,6 +382,9 @@ return v.call(this,u,o);};}});
 
         @JavascriptInterface
         fun isTv(): Boolean = isTvDevice()
+
+        @JavascriptInterface
+        fun getApkAsset(): String = APK_ASSET
 
         @JavascriptInterface
         fun setKeepScreenOn(on: Boolean) {
@@ -575,9 +612,12 @@ return v.call(this,u,o);};}});
         return false
     }
 
-    /** Fetch the latest GitHub release; if it carries a newer ultraqueue.apk, offer install. */
+    /** Human-readable name for this build flavour ("UQ Stage" on TV, "UltraQueue" on phone). */
+    private val appLabel: String get() = if (isTvDevice()) "UQ Stage" else "UltraQueue"
+
+    /** Fetch the latest GitHub release; if it carries a newer matching APK asset, offer install. */
     private fun checkAppUpdate() {
-        Toast.makeText(this, "Checking for updates…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Checking for $appLabel updates…", Toast.LENGTH_SHORT).show()
         Thread {
             var latestTag = ""
             var apkUrl: String? = null
@@ -607,8 +647,8 @@ return v.call(this,u,o);};}});
             runOnUiThread {
                 when {
                     tag.isEmpty() -> toast("Couldn't check for updates — try again later")
-                    !tagNewer(tag, BuildConfig.UQ_TAG) -> toast("UltraQueue app is up to date ($tag)")
-                    url == null -> toast("Release $tag has no app download yet — try again soon")
+                    !tagNewer(tag, BuildConfig.UQ_TAG) -> toast("$appLabel is up to date ($tag)")
+                    url == null -> toast("Release $tag has no $APK_ASSET download yet — try again soon")
                     else -> promptInstall(tag, url)
                 }
             }
@@ -618,7 +658,7 @@ return v.call(this,u,o);};}});
     private fun promptInstall(tag: String, url: String) {
         AlertDialog.Builder(this)
             .setTitle("Update available: $tag")
-            .setMessage("Download and install the latest UltraQueue app? (This build: ${BuildConfig.UQ_TAG})")
+            .setMessage("Download and install the latest $appLabel app? (This build: ${BuildConfig.UQ_TAG})")
             .setPositiveButton("Update") { _, _ -> downloadApk(tag, url) }
             .setNegativeButton("Later", null)
             .show()
@@ -627,12 +667,13 @@ return v.call(this,u,o);};}});
     private fun downloadApk(tag: String, url: String) {
         try {
             val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val localName = APK_ASSET.removeSuffix(".apk") + "-$tag.apk"
             val req = DownloadManager.Request(Uri.parse(url))
-                .setTitle("UltraQueue $tag")
+                .setTitle("$appLabel $tag")
                 .setDescription("Downloading app update…")
                 .setMimeType("application/vnd.android.package-archive")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalFilesDir(this, null, "ultraqueue-$tag.apk")
+                .setDestinationInExternalFilesDir(this, null, localName)
             apkDownloadId = dm.enqueue(req)
             val rec = object : BroadcastReceiver() {
                 override fun onReceive(ctx: Context, intent: Intent) {
@@ -644,7 +685,12 @@ return v.call(this,u,o);};}});
                 }
             }
             updateReceiver = rec
-            registerReceiver(rec, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE))
+            val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(rec, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                registerReceiver(rec, filter)
+            }
         } catch (e: Exception) {
             toast("Download couldn't start: ${e.message}")
         }
