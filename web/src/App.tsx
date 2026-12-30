@@ -1350,7 +1350,7 @@ export default function App() {
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected}
           favorites={favorites} activePlayer={activePlayer} onToast={showToast} />}
         {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} shareCard={labs.enabled && labs.sharecard} crown={party?.crown} />}
-        {tab === 'store' && <StoreView songs={songs} onOpenSettings={() => { setSettingsFocus('usdb'); setShowSettings(true); }} onLibraryChanged={refreshLibrary} />}
+        {tab === 'store' && <StoreView songs={songs} onOpenSettings={() => { setSettingsFocus('usdb'); setShowSettings(true); }} onLibraryChanged={refreshLibrary} vocalRange={vocalRange} />}
       </main>
 
       {preview && preview.hasAudio && (
@@ -10102,7 +10102,7 @@ function ArtistTrackRow({ song, index, playlists, menuOpen, onToggleMenu, onOpen
 
 // ---------- Store (usdb.animux.de catalog) ----------
 
-function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[]; onOpenSettings: () => void; onLibraryChanged?: () => void }) {
+function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange }: { songs: Song[]; onOpenSettings: () => void; onLibraryChanged?: () => void; vocalRange?: VocalRange | null }) {
   const ownedKeys = useMemo(() => new Set(songs.map(s => songMatchKey(s.artist, s.title))), [songs]);
   const owns = (artist: string, title: string) => ownedKeys.has(songMatchKey(artist, title));
   const pv = useStorePreview();
@@ -10120,6 +10120,9 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
   const [topRated, setTopRated] = useState<StoreSong[] | null>(null);
   const [popularSongs, setPopularSongs] = useState<StoreSong[] | null>(null);
   const [recommended, setRecommended] = useState<{ songs: StoreSong[]; basedOn: string[] } | null>(null);
+  const [rangeSongs, setRangeSongs] = useState<StoreSong[] | null>(null);
+  const [gapSongs, setGapSongs] = useState<(StoreSong & { collection?: string })[] | null>(null);
+  const [gapTotal, setGapTotal] = useState(0);
   const [chartPage, setChartPage] = useState<{ type: 'singles' | 'songs' | 'albums'; data: StoreChart | null; loading: boolean; error: string } | null>(null);
   const [storeArtists, setStoreArtists] = useState<{ artist: string; count: number; sampleId: number }[] | null>(null);
   const [artistIndexing, setArtistIndexing] = useState(false);
@@ -10222,8 +10225,12 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
       api.storeFeatured('views', 20).then(r => setPopularSongs(r.songs)).catch(() => setPopularSongs([]));
       api.storeArtists().then(r => { setStoreArtists(r.artists); setArtistIndexing(!r.complete); }).catch(() => setStoreArtists([]));
       api.storeRecommended().then(setRecommended).catch(() => setRecommended(null));
+      api.storeGaps().then(r => { setGapSongs(r.songs); setGapTotal(r.missing); }).catch(() => setGapSongs([]));
+      if (vocalRange) {
+        api.storeFitsRange(vocalRange.lo, vocalRange.hi).then(r => setRangeSongs(r.songs)).catch(() => setRangeSongs([]));
+      }
     }
-  }, [status?.loggedIn, result]);
+  }, [status?.loggedIn, result, vocalRange]);
 
   // The server-side artist index builds incrementally — poll while it fills in.
   useEffect(() => {
@@ -10384,6 +10391,41 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
     setArtistSort(sort);
     if (artistPage) { setResult(null); setError(''); void fetchArtistPage(artistPage, sort); }
   };
+
+  // A shelf "See all" that has no dedicated page shows its songs as result rows.
+  const openShelf = (list: (StoreSong & { collection?: string })[]) => {
+    setArtistPage(null); setChartPage(null); setError(''); setPage(0);
+    setSelecting(false); setPicked(new Set());
+    setResult({ songs: list, total: list.length, page: 0, pageSize: Math.max(list.length, 1), more: false });
+  };
+  // A shelf card opens the song's version-picker rows.
+  const openSongVersions = (s: StoreSong) => {
+    setQ(`${s.artist} - ${s.title}`); setArtist(s.artist); setTitle(s.title);
+    setArtistPage(null); setChartPage(null); setError(''); setPage(0);
+    void search(0, s.artist, s.title);
+  };
+  const shelfCard = (s: StoreSong & { collection?: string }) => (
+    <button key={s.id} type="button" className="store-shelf-card"
+      title={`${s.artist} — ${s.title}`} onClick={() => openSongVersions(s)}>
+      <FallbackCover className="store-shelf-img" src={api.storeCoverUrl(s.id)} seed={`${s.artist} ${s.title}`} />
+      <span className="shelf-card-title">{s.title}</span>
+      <span className="shelf-card-artist muted">{s.artist}</span>
+      <span className="shelf-card-meta muted small">
+        {s.rating ? `★${s.rating}` : ''}{s.collection ? ` · ${s.collection}` : ''}
+      </span>
+    </button>
+  );
+  const shelf = (id: string, title: string, sub: string | null, list: (StoreSong & { collection?: string })[], onSeeAll: () => void) => (
+    <div className="store-shelf" id={id} key={id}>
+      <div className="store-sec-head">
+        <div className="section-title" style={{ marginBottom: 0 }}>
+          {title}{sub ? <span className="muted small" style={{ fontWeight: 400 }}> · {sub}</span> : null}
+        </div>
+        <button type="button" className="link-btn" onClick={onSeeAll}>See all →</button>
+      </div>
+      <div className="store-shelf-row">{list.map(shelfCard)}</div>
+    </div>
+  );
 
   const [su, setSu] = useState('');
   const [sp, setSp] = useState('');
@@ -10785,8 +10827,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
           {(() => {
             const featuredIds = new Set((topRated ?? []).slice(0, 3).map(s => s.id));
             const popularPicks = (popularSongs ?? []).filter(s => !featuredIds.has(s.id)).slice(0, 2);
-            const slides: (StoreSong | 'welcome')[] = [
-              'welcome',
+            const slides: StoreSong[] = [
               ...(topRated ?? []).slice(0, 3),
               ...popularPicks,
             ];
@@ -10798,34 +10839,19 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
             ) : null;
           })()}
 
-          {/* Quick explore page cards */}
-          <div className="store-hub-grid">
-            <button type="button" className="store-hub-card" onClick={() => goStorePage('charts')}>
-              <i className="bi bi-trophy-fill" />
-              <strong>Charts</strong>
-              <span>UK Official, Global Top 25 &amp; USDB rankings</span>
-            </button>
-            <button type="button" className="store-hub-card" onClick={() => goStorePage('artists')}>
-              <i className="bi bi-mic-fill" />
-              <strong>Artists</strong>
-              <span>Browse popular singers &amp; search any artist</span>
-            </button>
-            <button type="button" className="store-hub-card" onClick={() => goStorePage('countries')}>
-              <i className="bi bi-globe2" />
-              <strong>By Country</strong>
-              <span>20 karaoke markets &amp; regional charts</span>
-            </button>
-            <button type="button" className="store-hub-card" onClick={() => goStorePage('years')}>
-              <i className="bi bi-calendar3" />
-              <strong>By Year</strong>
-              <span>Explore decades from the 60s to today</span>
-            </button>
-            <button type="button" className="store-hub-card" onClick={() => goStorePage('new')}>
-              <i className="bi bi-lightning-charge-fill" />
-              <strong>New &amp; Trending</strong>
-              <span>Fresh uploads, top rated &amp; most played</span>
-            </button>
-          </div>
+          {/* Song shelves — horizontal cover rows with a See-all target each */}
+          {featured && featured.length > 0 && shelf('store-shelf-new', 'New uploads', 'fresh on USDB', featured.slice(0, 12),
+            () => { setNewTab('latest'); goStorePage('new'); })}
+          {topRated && topRated.length > 0 && shelf('store-shelf-rated', 'Top rated', 'all-time USDB ratings', topRated.slice(0, 12),
+            () => { setNewTab('rated'); goStorePage('new'); })}
+          {vocalRange && rangeSongs && rangeSongs.length > 0 && shelf('store-shelf-range', 'Fits your range',
+            `${midiToNoteName(vocalRange.lo + 48)}–${midiToNoteName(vocalRange.hi + 48)}`, rangeSongs.slice(0, 12),
+            () => openShelf(rangeSongs))}
+          {recommended && recommended.songs.length > 0 && shelf('store-shelf-recs',
+            `Because you sing ${recommended.basedOn.slice(0, 2).join(' & ') || 'these artists'}`, null,
+            recommended.songs.slice(0, 12), () => openShelf(recommended.songs))}
+          {gapSongs && gapSongs.length > 0 && shelf('store-shelf-gaps', 'Hit List collection gaps',
+            `${gapTotal} missing`, gapSongs.slice(0, 12), () => openShelf(gapSongs))}
 
           <div id="store-charts-sec">
             <div className="store-sec-head">
@@ -10869,31 +10895,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged }: { songs: Song[];
             </div>
           )}
 
-          {recommended && recommended.songs.length > 0 && (
-            <div id="store-recs-sec">
-              <div className="store-sec-head">
-                <div className="section-title" style={{ marginBottom: 0 }}>Recommended for you</div>
-                <span className="muted small">top rated by {recommended.basedOn.slice(0, 3).join(', ')}</span>
-              </div>
-              <div className="store-results">
-                {groupVersions(recommended.songs).slice(0, 8).map(renderGroup)}
-              </div>
-            </div>
-          )}
-
-          {featured === null && status?.loggedIn ? (
-            <SkeletonStoreRows />
-          ) : featured && featured.length > 0 && (
-            <div id="store-new-sec">
-              <div className="store-sec-head">
-                <div className="section-title" style={{ marginBottom: 0 }}>New on USDB</div>
-                <button type="button" className="link-btn" onClick={() => goStorePage('new')}>See all new →</button>
-              </div>
-              <div className="store-results">
-                {groupVersions(featured).slice(0, 8).map(renderGroup)}
-              </div>
-            </div>
-          )}
+          {featured === null && status?.loggedIn && <SkeletonStoreRows />}
         </>
       ) : !result && storePage === 'charts' ? (
         /* ---------- DEDICATED CHARTS PAGE ---------- */
@@ -11478,7 +11480,7 @@ function ChartRow({ entry, owned, preview, onPreview, onDownload, onSearchArtist
 }
 
 function StoreHero({ slides, jobFor, owns, pv, onArtist, onDownload }: {
-  slides: (StoreSong | 'welcome')[];
+  slides: StoreSong[];
   pv: ReturnType<typeof useStorePreview>;
   owns: (artist: string, title: string) => boolean;
   jobFor: (id: number) => StoreJob | undefined;
@@ -11510,35 +11512,19 @@ function StoreHero({ slides, jobFor, owns, pv, onArtist, onDownload }: {
         }
       }}
     >
-      {slides.map((sl, i) => sl === 'welcome' ? (
-        <div key="welcome" className={`hero-slide hero-welcome ${i === idx ? 'active' : ''}`}>
-          <div className="welcome-inner">
-            <div className="hero-kicker"><i className="bi bi-stars" /> UQ Store</div>
-            <div className="hero-title-lg welcome-title">Welcome to the UQ Store</div>
-            <div className="hero-meta-lg welcome-sub">
-              Browse the USDB catalog — top rated, newest uploads, UK chart and
-              popular artists. Download straight into your karaoke library.
-            </div>
-            <div className="welcome-chips">
-              <span className="welcome-chip"><i className="bi bi-stars" /> Top rated</span>
-              <span className="welcome-chip"><i className="bi bi-clock-history" /> New uploads</span>
-              <span className="welcome-chip"><i className="bi bi-trophy" /> UK chart</span>
-            </div>
-          </div>
-        </div>
-      ) : (
+      {slides.map((sl, i) => (
         <div key={sl.id} className={`hero-slide ${i === idx ? 'active' : ''}`}
           style={{ backgroundImage: `url("${api.storeCoverUrl(sl.id, 640)}")` }} />
       ))}
-      {slide !== 'welcome' && <div className="hero-overlay" />}
-      {slide !== 'welcome' && (() => {
-        const s = slide as StoreSong;
+      <div className="hero-overlay" />
+      {(() => {
+        const s = slide;
         const job = jobFor(s.id);
         const downloading = job && !['done', 'error', 'cancelled'].includes(job.status);
         const meta = [s.year, s.genre, s.language, s.rating && `★${s.rating}`].filter(Boolean).join(' · ');
         return (
           <div className="hero-content">
-            <div className="hero-kicker"><i className="bi bi-stars" /> Featured on usdb</div>
+            <div className="hero-kicker"><i className="bi bi-stars" /> Featured on USDB</div>
             <button className="hero-artist-link" onClick={() => onArtist(s.artist)}>{s.artist}</button>
             <div className="hero-title-lg">{s.title}</div>
             <div className="hero-meta-lg">{meta}</div>
@@ -11573,7 +11559,7 @@ function StoreHero({ slides, jobFor, owns, pv, onArtist, onDownload }: {
               <i className={`bi ${paused ? 'bi-play-fill' : 'bi-pause-fill'}`} />
             </button>
             {slides.map((sl, i) => (
-              <button key={sl === 'welcome' ? 'w' : sl.id} className={`hero-dot ${i === idx ? 'active' : ''}`}
+              <button key={sl.id} className={`hero-dot ${i === idx ? 'active' : ''}`}
                 onClick={() => setIdx(i)} aria-label={`Slide ${i + 1}`}
                 aria-current={i === idx || undefined} />
             ))}

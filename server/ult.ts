@@ -113,6 +113,12 @@ function parseNotes(rest: string): { count: number; lyrics: string[]; lastBeat: 
   return { count, lyrics, lastBeat, pitchLo: Number.isFinite(pitchLo) ? pitchLo : null, pitchHi: Number.isFinite(pitchHi) ? pitchHi : null };
 }
 
+/** Pitch bounds of a raw chart txt (header lines are skipped by parseNotes). */
+export function chartPitchRange(txt: string): { pitchLo: number | null; pitchHi: number | null } {
+  const { pitchLo, pitchHi } = parseNotes(txt);
+  return { pitchLo, pitchHi };
+}
+
 export function parseUltFile(ultPath: string, songsDir: string): Song | null {
   let buf: Buffer;
   try {

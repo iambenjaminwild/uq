@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Song } from '../types.js';
 import {
   evalCollection, evaluateAll, generatedCollections, looseEq, matchRule,
-  normArtist, normTitle, songKey, MIN_SONGS,
+  missingPackEntries, normArtist, normTitle, songKey, MIN_SONGS,
   type Collection, type CollectionCtx,
 } from '../collections.js';
 
@@ -163,5 +163,27 @@ describe('songKey stability', () => {
   });
   it('MIN_SONGS default is 5', () => {
     expect(MIN_SONGS).toBe(5);
+  });
+});
+
+describe('missingPackEntries', () => {
+  const pack: Collection = {
+    id: 'pack:1', name: 'Party Pack', kind: 'pack',
+    entries: ['Queen : Bohemian Rhapsody', 'ABBA : Waterloo', 'Broken line without colon'],
+  };
+  it('returns only entries that do not resolve to a library song', () => {
+    const c = ctx([song({ artist: 'Queen', title: 'Bohemian Rhapsody' })]);
+    expect(missingPackEntries(pack, c)).toEqual([{ artist: 'ABBA', title: 'Waterloo' }]);
+  });
+  it('is empty for non-pack collections and a fully matched pack', () => {
+    const c = ctx([song({ artist: 'Queen', title: 'Bohemian Rhapsody' }),
+      song({ artist: 'ABBA', title: 'Waterloo' })]);
+    expect(missingPackEntries(pack, c)).toEqual([]);
+    const auto: Collection = { id: 'auto:x', kind: 'auto', name: 'x', rules: [] };
+    expect(missingPackEntries(auto, c)).toEqual([]);
+  });
+  it('honours feat./bracket/case equivalence', () => {
+    const c = ctx([song({ artist: 'Queen feat. Brian May', title: 'Bohemian Rhapsody (Remastered)' })]);
+    expect(missingPackEntries({ ...pack, entries: ['Queen : Bohemian Rhapsody'] }, c)).toEqual([]);
   });
 });
