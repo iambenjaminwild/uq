@@ -22,7 +22,7 @@ function readCover(file: File) {
   });
 }
 
-export function CollectionsView({ songs, aiCover = false }: { songs: Song[]; aiCover?: boolean }) {
+export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: Song[]; aiCover?: boolean; onPlayAll?: (source: import('./playContext').PlaySource, tracks: Song[], order: import('./playContext').PlayOrder) => void }) {
   const [items, setItems] = useState<StageCollectionMeta[]>([]);
   const [id, setId] = useState('');
   const [busy, setBusy] = useState(true);
@@ -99,6 +99,18 @@ export function CollectionsView({ songs, aiCover = false }: { songs: Song[]; aiC
           <h2>{item.name}</h2>
           <p className="muted">{members.size} {members.size === 1 ? 'song' : 'songs'} / {item.hidden ? 'Hidden' : item.onStage ? 'On Stage' : 'Not enough matching songs for Stage'}</p>
           <div className="uq-collection-row">
+            {onPlayAll && members.size > 0 && (
+              <>
+                <button className="btn small" title="Play in order"
+                  onClick={() => onPlayAll({ kind: 'collection', id: item.id, label: item.name }, songs.filter(s => members.has(s.id)), 'sequential')}>
+                  <i className="bi bi-play-fill" /> Play
+                </button>
+                <button className="btn small" title="Shuffle play"
+                  onClick={() => onPlayAll({ kind: 'collection', id: item.id, label: item.name }, songs.filter(s => members.has(s.id)), 'shuffle')}>
+                  <i className="bi bi-shuffle" /> Shuffle
+                </button>
+              </>
+            )}
             <label className="btn small">Change image
               <input type="file" aria-label="Change image" accept="image/jpeg,image/png,image/webp" disabled={busy}
                 onChange={e => {

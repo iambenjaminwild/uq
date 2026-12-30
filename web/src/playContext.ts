@@ -211,6 +211,14 @@ export function prevTrack(ctx: PlayContext): StepResult {
   return { ctx: { ...ctx, cursor: pos, history }, track };
 }
 
+/** Jump the cursor to a track in the snapshot (manual pick inside a context). */
+export function seekTo(ctx: PlayContext, trackId: string): PlayContext | null {
+  const idx = ctx.snapshot.findIndex(t => t.id === trackId);
+  if (idx < 0) return null;
+  const pos = ctx.seq.indexOf(idx);
+  return pos < 0 ? null : { ...ctx, cursor: pos };
+}
+
 /** Re-permute the unplayed remainder (cursor and history keep working). */
 export function reshuffle(ctx: PlayContext, seed?: number): PlayContext {
   const s = seed ?? Math.floor(Math.random() * 2 ** 31);
