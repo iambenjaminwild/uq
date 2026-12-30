@@ -30,13 +30,14 @@
   :root {
     --bg: #0c0913; --bg-2: #130f1f; --card: #181126; --card-2: #201637;
     --line: #2d2249; --text: #f4f0fd; --muted: #a99ecb;
-    --accent: #ed29b5; --accent-2: #7100e8; --good: #34d399;
+    --accent: #ed29b5; --accent-2: #7100e8; --link: #a78bfa; --good: #34d399;
     --nav-bg: rgba(12,9,19,.72); --shadow: 0 18px 50px rgba(0,0,0,.45);
     --code-bg: #150f20; color-scheme: dark;
   }
   [data-theme="light"] {
     --bg: #faf8fe; --bg-2: #f1edfc; --card: #ffffff; --card-2: #f3eefb;
-    --line: #e2d9f2; --text: #171021; --muted: #5e547d;
+    --line: #e2d9f2; --text: #171021;
+    --accent: #c2188b; --link: #7100e8; --muted: #5e547d;
     --nav-bg: rgba(250,248,254,.72); --shadow: 0 18px 45px rgba(60,30,110,.14);
     --code-bg: #f3eefb; color-scheme: light;
   }
@@ -254,7 +255,7 @@
     margin-top: 14px; font-size: 13px; color: var(--muted);
     padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--card);
   }
-  .dl-note a { color: var(--accent-2); text-decoration: none; font-weight: 600; }
+  .dl-note a { color: var(--link, var(--accent-2)); text-decoration: none; font-weight: 600; }
   .dl-note a:hover { text-decoration: underline; }
   .dl-hint {
     margin-top: 12px; font-size: 12px; line-height: 1.5; color: var(--muted);
@@ -353,6 +354,7 @@
 <body>
 
 <nav class="site-nav">
+  <a class="skip-link" href="#content">Skip to content</a>
   <div class="wrap">
     <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
     <div class="nav-links">
@@ -388,6 +390,8 @@
   <div class="d-foot">UltraQueue · <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a> · MIT licensed</div>
 </aside>
 
+<main id="content">
+
 <header class="hero">
   <div class="wrap">
     <span class="eyebrow">Get UltraQueue</span>
@@ -404,6 +408,7 @@
     </div>
   </div>
 </header>
+<h2 class="visually-hidden">In this page</h2>
 
 <section style="padding-top:8px">
   <div class="wrap">
@@ -581,6 +586,8 @@
   </div>
 </section>
 
+</main>
+
 <footer>
   <div class="wrap foot">
     <div class="foot-brand">
@@ -591,14 +598,14 @@
     </div>
     <div class="foot-cols">
       <div>
-        <h4>Product</h4>
+        <h3>Product</h3>
         <a href="./#stage">UQ Stage</a>
         <a href="download.html">Download</a>
         <a href="https://github.com/iambenjaminwild/uq/releases">Releases</a>
         <a href="https://github.com/iambenjaminwild/uq">GitHub</a>
       </div>
       <div>
-        <h4>Docs &amp; help</h4>
+        <h3>Docs &amp; help</h3>
         <a href="/docs/">Documentation</a>
         <a href="/docs/guide/stage/">UQ Stage guide</a>
         <a href="/docs/guide/online-join/">Online join</a>
@@ -606,7 +613,7 @@
         <a href="support.html">Support</a>
       </div>
       <div>
-        <h4>Project</h4>
+        <h3>Project</h3>
         <a href="uq.html">About</a>
         <a href="roadmap.html">Roadmap</a>
         <a href="https://github.com/iambenjaminwild/uq/blob/main/LICENSE">License</a>

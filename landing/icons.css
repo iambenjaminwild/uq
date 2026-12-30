@@ -74,11 +74,13 @@
 .bi-moon-fill::before { content: "\f494"; }
 .bi-music-note-beamed::before { content: "\f49e"; }
 .bi-music-note-list::before { content: "\f49f"; }
+.bi-pause-fill::before { content: "\f4c3"; }
 .bi-pencil-square::before { content: "\f4ca"; }
 .bi-person-badge::before { content: "\f4d3"; }
 .bi-phone-fill::before { content: "\f4e2"; }
 .bi-phone::before { content: "\f4e7"; }
 .bi-play-circle::before { content: "\f4f3"; }
+.bi-play-fill::before { content: "\f4f4"; }
 .bi-scissors::before { content: "\f528"; }
 .bi-server::before { content: "\f52c"; }
 .bi-shield-check::before { content: "\f52f"; }
