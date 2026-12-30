@@ -144,6 +144,7 @@ const html = `<!DOCTYPE html>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="icons.css">
+<link rel="stylesheet" href="site.css">
 <style>
   :root {
     --bg: #0c0913;
@@ -249,50 +250,7 @@ const html = `<!DOCTYPE html>
   .btn-ghost { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--line); }
   .btn-ghost:hover { box-shadow: inset 0 0 0 1.5px var(--accent); }
 
-  /* side drawer */
-  .scrim {
-    position: fixed; inset: 0; z-index: 90;
-    background: rgba(10,6,18,.55);
-    opacity: 0; pointer-events: none; transition: opacity .25s;
-  }
-  .scrim.open { opacity: 1; pointer-events: auto; }
-  .drawer {
-    position: fixed; top: 0; right: 0; bottom: 0; z-index: 100;
-    width: min(320px, 84vw);
-    background: var(--bg); border-left: 1px solid var(--line);
-    transform: translateX(105%);
-    transition: transform .32s cubic-bezier(.32,.72,.28,1);
-    padding: 26px 28px 30px;
-    box-shadow: -18px 0 50px rgba(0,0,0,.35);
-    display: flex; flex-direction: column;
-  }
-  .drawer.open { transform: translateX(0); }
-  .drawer .d-head { display: flex; justify-content: flex-end; margin-bottom: 20px; }
-  .drawer .d-close {
-    background: var(--bg-2); border: 1px solid var(--line); color: var(--text);
-    width: 36px; height: 36px; border-radius: 10px; font-size: 17px;
-    display: grid; place-items: center;
-  }
-  .drawer nav.d-links { display: flex; flex-direction: column; }
-  .drawer a {
-    display: flex; align-items: center; gap: 12px;
-    color: var(--text); text-decoration: none;
-    font-size: 15px; font-weight: 600; padding: 10px 0;
-    opacity: .93; transition: opacity .15s, padding-left .15s;
-  }
-  .drawer a i { font-size: 14px; color: var(--muted); }
-  .drawer a:hover { opacity: 1; padding-left: 6px; color: var(--accent); }
-  .drawer .d-foot { margin-top: auto; font-size: 12.5px; color: var(--muted); }
-  .drawer .d-foot a { display: inline; font-size: 12.5px; font-weight: 600; padding: 2px 0; color: var(--accent); }
-  .drawer .d-theme {
-    display: flex; align-items: center; gap: 12px;
-    color: var(--text); background: none; border: none; font: inherit;
-    font-size: 15px; font-weight: 600; padding: 10px 0;
-    opacity: .93; transition: opacity .15s, padding-left .15s;
-    text-align: left;
-  }
-  .drawer .d-theme i { font-size: 14px; color: var(--muted); }
-  .drawer .d-theme:hover { opacity: 1; padding-left: 6px; color: var(--accent); }
+  /* side drawer — shared styles live in landing/site.css */
 
   /* hero — board-specific */
   .hero { padding: 56px 0 10px; position: relative; overflow: hidden; }
@@ -427,41 +385,10 @@ const html = `<!DOCTYPE html>
 <script src="theme.js"></script>
 </head>
 <body>
-<nav class="site-nav">
-  <div class="wrap">
-    <a class="brand" href="./"><span class="brand-mark">UQ</span><span class="brand-name">UltraQueue</span></a>
-    <div class="nav-links">
-      <a href="./">Home</a>
-      <a href="uq.html">About</a>
-      <a href="studio.html">Studio</a>
-      <a href="/docs/">Docs</a>
-      <a href="support.html">Support</a>
-      <a href="https://play.benjaminwild.co.uk/" rel="noopener">Play Now</a>
-      <button class="theme-btn" id="themeBtn" aria-label="Toggle dark / light mode" title="Toggle dark / light mode"><i class="bi bi-moon-fill"></i></button>
-      <a class="btn btn-primary" href="download.html">Download</a>
-      <button class="burger" id="burger" aria-label="Open menu" title="Menu"><i class="bi bi-list"></i></button>
-    </div>
-  </div>
-</nav>
+${readFileSync(join(ROOT, 'landing', '_partials', 'nav.html'), 'utf8').trim()}
 
 <div class="scrim" id="scrim"></div>
-<aside class="drawer" id="drawer" aria-hidden="true">
-  <div class="d-head">
-    <button class="d-close" id="drawerClose" aria-label="Close menu"><i class="bi bi-x-lg"></i></button>
-  </div>
-  <nav class="d-links">
-    <a href="./"><i class="bi bi-house"></i>Home</a>
-    <a href="./#stage"><i class="bi bi-tv"></i>UQ Stage</a>
-    <a href="studio.html"><i class="bi bi-soundwave"></i>Studio</a>
-    <a href="uq.html"><i class="bi bi-info-circle"></i>About</a>
-    <a href="support.html"><i class="bi bi-life-preserver"></i>Support</a>
-    <a href="/docs/"><i class="bi bi-book"></i>Documentation</a>
-    <a href="roadmap.html"><i class="bi bi-map"></i>Roadmap</a>
-    <a href="https://play.benjaminwild.co.uk/" rel="noopener"><i class="bi bi-controller"></i>Play Now</a>
-    <button class="d-theme" id="themeBtnMobile" aria-label="Toggle dark / light mode"><i class="bi bi-moon-fill"></i><span>Dark mode</span></button>
-  </nav>
-  <div class="d-foot">UltraQueue · <a href="https://github.com/iambenjaminwild/uq/releases/latest">Latest release</a> · MIT licensed</div>
-</aside>
+${readFileSync(join(ROOT, 'landing', '_partials', 'drawer.html'), 'utf8').trim()}
 
 <header class="hero">
   <div class="wrap">

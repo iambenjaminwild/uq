@@ -72,48 +72,6 @@
     transition: color .15s, border-color .15s;
   }
   .theme-btn:hover { color: var(--text); border-color: var(--accent); }
-  .burger {
-    display: none; place-items: center; width: 36px; height: 36px;
-    border: 1px solid var(--line); border-radius: 10px; background: transparent;
-    color: var(--muted); font-size: 19px; line-height: 1; cursor: pointer;
-    transition: color .15s, border-color .15s;
-  }
-  .burger:hover { color: var(--text); border-color: var(--accent); }
-  .scrim {
-    position: fixed; inset: 0; z-index: 90;
-    background: rgba(10,6,18,.55);
-    opacity: 0; pointer-events: none; transition: opacity .25s;
-  }
-  
-  .drawer {
-    position: fixed; top: 0; right: 0; bottom: 0; z-index: 100;
-    width: min(320px, 84vw);
-    background: var(--bg); border-left: 1px solid var(--line);
-    transform: translateX(105%);
-    transition: transform .32s cubic-bezier(.32,.72,.28,1);
-    padding: 26px 28px 30px;
-    box-shadow: -18px 0 50px rgba(0,0,0,.35);
-    display: flex; flex-direction: column;
-  }
-  
-  
-  .drawer .d-close {
-    background: var(--bg-2); border: 1px solid var(--line); color: var(--text);
-    width: 36px; height: 36px; border-radius: 10px; font-size: 17px;
-    display: grid; place-items: center; cursor: pointer;
-  }
-  
-  .drawer a, .drawer .d-theme {
-    display: flex; align-items: center; gap: 12px;
-    color: var(--text); text-decoration: none; background: none; border: none; font: inherit;
-    font-size: 15px; font-weight: 600; padding: 10px 0;
-    opacity: .93; transition: opacity .15s, padding-left .15s;
-    cursor: pointer; text-align: left;
-  }
-  .drawer a i, .drawer .d-theme i { font-size: 14px; color: var(--muted); }
-  .drawer a:hover, .drawer .d-theme:hover { opacity: 1; padding-left: 6px; color: var(--accent); }
-  
-  
   header.hero { padding: 72px 0 32px; }
   .eyebrow { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .14em;
              text-transform: uppercase; color: var(--accent); margin-bottom: 10px; }
@@ -312,7 +270,6 @@
   @media (max-width: 760px) {
     .nav-links a:not(.btn) { display: none; }
     .nav-links .theme-btn { display: none; }
-    .burger { display: grid; }
     header.hero { padding: 52px 0 24px; }
     h1 { font-size: clamp(27px, 8vw, 34px); }
     .sub { font-size: 15px; }
