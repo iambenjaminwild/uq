@@ -35,15 +35,26 @@ export function fallbackSpec(name: string): CoverSpec {
   return { bg1, bg2, accent, motif: '♪', kicker: 'COLLECTION' };
 }
 
-/** Validate an LLM-supplied spec; any bad field falls back. */
+function hexLuminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const chan = (c: number) => {
+    const s = (c & 255) / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * chan(n >> 16) + 0.7152 * chan(n >> 8) + 0.0722 * chan(n);
+}
+
+/** Validate an LLM-supplied spec; any bad or unreadable field falls back. */
 export function sanitizeSpec(raw: unknown, name: string): CoverSpec {
   const base = fallbackSpec(name);
   if (!raw || typeof raw !== 'object') return base;
   const o = raw as Record<string, unknown>;
+  const rawAccent = typeof o.accent === 'string' && HEX.test(o.accent) ? o.accent : null;
+  const accent = rawAccent && hexLuminance(rawAccent) >= 0.22 ? rawAccent : base.accent;
   return {
     bg1: typeof o.bg1 === 'string' && HEX.test(o.bg1) ? o.bg1 : base.bg1,
     bg2: typeof o.bg2 === 'string' && HEX.test(o.bg2) ? o.bg2 : base.bg2,
-    accent: typeof o.accent === 'string' && HEX.test(o.accent) ? o.accent : base.accent,
+    accent,
     motif: typeof o.motif === 'string' && [...o.motif].length <= 2 ? o.motif : base.motif,
     kicker: typeof o.kicker === 'string' && o.kicker.trim()
       ? o.kicker.trim().toUpperCase().slice(0, 16) : base.kicker,
