@@ -33,6 +33,14 @@ const SONGS = [
   ['Milo Kane', 'Golden Hour', 42, 66],
   ['DJ Pressure', 'Bassline Fever', 330, 70],
   ['Nova & the Comets', 'Gravity', 210, 60],
+  ['Saffron Hill', 'Paper Moons', 96, 68],
+  ['The Lanterns', 'Harbour Lights', 152, 61],
+  ['Echo Parade', 'Silver Rain', 280, 65],
+  ['June Marlow', 'Wildflower', 84, 71],
+  ['The Drift', 'Night Drive', 248, 59],
+  ['Koda Lane', 'Highwire', 312, 67],
+  ['Ruby Wren', 'Chasing Fire', 12, 63],
+  ['The Satellites', 'Orbit', 176, 70],
 ];
 
 const PLAYERS = [
@@ -195,6 +203,53 @@ async function main() {
       }
       await shot(phone, 'stage-phone-controller.jpg');
     } catch (e) { console.warn(`  ! phone controller — ${e.message}`); failed.push('stage-phone-controller.jpg'); }
+
+    // ---- Hit List (needs a 12+ song collection) ----
+    try {
+      const { songs: lib } = await api('/api/library');
+      const songIds = (lib ?? []).map(s => s.id).filter(Boolean);
+      const col = await api('/api/collections', { name: 'Party Starters', kind: 'manual', songIds });
+      const colId = col?.collection?.id;
+      await api('/api/stage/minigame/select', { kind: 'hitlist' });
+      for (const pid of ids) await api('/api/stage/minigame/ready', { playerId: pid }).catch(() => {});
+      await api('/api/stage/minigame/begin', { collectionId: colId });
+      await tv.waitForTimeout(3000);
+      await shot(tv, 'stage-tv-hitlist.jpg');
+      await api('/api/stage/minigame/select', { kind: null }).catch(() => {});
+      await api('/api/stage/phase', { phase: 'lobby' }).catch(() => {});
+    } catch (e) { console.warn(`  ! hitlist — ${e.message}`); failed.push('stage-tv-hitlist.jpg'); }
+
+    // ---- Library collections view ----
+    try {
+      await tv.addInitScript(() => localStorage.setItem('usdx-guest-ok', '1'));
+      await tv.goto(`${BASE}/`);
+      await tv.waitForTimeout(2000);
+      await tv.locator('button.tab[title="Collections"]').click();
+      await tv.waitForTimeout(1800);
+      await shot(tv, 'uq-collections.jpg');
+    } catch (e) { console.warn(`  ! collections — ${e.message}`); failed.push('uq-collections.jpg'); }
+
+    // ---- UQ Studio (Mix + Video pages of the multi-page editor) ----
+    try {
+      const { songs: lib } = await api('/api/library');
+      const sng = (lib ?? []).find(s => s.hasAudio) ?? lib?.[0];
+      if (!sng?.id) throw new Error('no fixture song');
+      const proj = await api('/api/studio/projects', { name: 'Friday Night', songId: sng.id });
+      const projId = proj?.id;
+      await tv.goto(`${BASE}/#studio/proj/${encodeURIComponent(projId)}`);
+      await tv.waitForTimeout(4000);
+      await tv.getByRole('tab', { name: 'Mix', exact: true }).click();
+      await tv.waitForTimeout(1500);
+      await shot(tv, 'studio-mix.jpg');
+      await tv.getByRole('tab', { name: 'Video', exact: true }).click();
+      await tv.waitForTimeout(1500);
+      const coverBtn = tv.getByRole('button', { name: /use cover as background/i });
+      if (await coverBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
+        await coverBtn.click();
+        await tv.waitForTimeout(1500);
+      }
+      await shot(tv, 'studio-video.jpg');
+    } catch (e) { console.warn(`  ! studio — ${e.message}`); failed.push('studio-mix.jpg', 'studio-video.jpg'); }
 
     await browser.close();
   } finally {
