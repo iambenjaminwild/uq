@@ -2,7 +2,7 @@ name: Landing
 
 on:
   pull_request:
-    paths: ['landing/**', 'scripts/build-landing.mjs', 'scripts/build-changelog-page.mjs', 'scripts/gen-icons.mjs', 'scripts/gen-sitemap.mjs', '.github/workflows/landing.yml']
+    paths: ['landing/**', 'scripts/build-landing.mjs', 'scripts/build-changelog-page.mjs', 'scripts/check-landing.mjs', 'scripts/gen-icons.mjs', 'scripts/gen-sitemap.mjs', '.github/workflows/landing.yml']
   push:
     branches: [main]
     paths: ['landing/**']
@@ -22,6 +22,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/build-landing.mjs --check
+      - run: node scripts/check-landing.mjs
       - run: node scripts/gen-icons.mjs && git diff --exit-code -- landing/icons.css && test -z "$(git status --porcelain landing/fonts/)"
 
   a11y:
