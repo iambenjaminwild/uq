@@ -16,7 +16,11 @@ const LANDING = join(ROOT, 'landing');
 const SRC = join(ROOT, 'node_modules/bootstrap-icons/font/bootstrap-icons.css');
 const SRC_FALLBACK = '/tmp/bi-full.css';
 
-const used = new Set();
+const used = new Set([
+  // icons used by pages generated at deploy time (roadmap.html is gitignored
+  // so the scan can't see it — keep this list in sync with its template)
+  'map', 'check-lg',
+]);
 // HTML and JS — theme.js swaps icons at runtime (e.g. bi-sun-fill).
 for (const f of readdirSync(LANDING).filter(f => f.endsWith('.html') || f.endsWith('.js'))) {
   for (const m of readFileSync(join(LANDING, f), 'utf8').matchAll(/\bbi-([a-z0-9-]+)/g)) {
