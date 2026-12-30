@@ -2283,6 +2283,9 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   // Collections screen — D-pad grid nav (arrows move, Enter picks, Esc/Back returns)
   const [collScreen, setCollScreen] = useState(false);
   const [collFocusIdx, setCollFocusIdx] = useState(0);
+  const [collView, setCollView] = useState<'carousel' | 'grid'>(() => {
+    try { return localStorage.getItem('uq-stage-coll-view') === 'grid' ? 'grid' : 'carousel'; } catch { return 'carousel'; }
+  });
   const collectionsCount = stage?.collections?.length ?? 0;
   useEffect(() => {
     if (stage?.phase !== 'select' || !collectionsCount) setCollScreen(false);
@@ -4929,11 +4932,29 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
             <div className="stage-coll-screen">
               <div className="stage-coll-screen-head">
                 <span className="stage-eyebrow">COLLECTIONS — PICK A SHELF</span>
-                <button type="button" className="stage-shelf-chip" onClick={() => setCollScreen(false)}>
-                  <i className="bi bi-x-lg" /> Back to all songs
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div className="stage-coll-view-toggle" role="group" aria-label="Collections layout">
+                    <button
+                      type="button"
+                      className={collView === 'carousel' ? 'active' : ''}
+                      onClick={() => { setCollView('carousel'); try { localStorage.setItem('uq-stage-coll-view', 'carousel'); } catch {} }}
+                    >
+                      <i className="bi bi-view-list" /> Carousel
+                    </button>
+                    <button
+                      type="button"
+                      className={collView === 'grid' ? 'active' : ''}
+                      onClick={() => { setCollView('grid'); try { localStorage.setItem('uq-stage-coll-view', 'grid'); } catch {} }}
+                    >
+                      <i className="bi bi-grid-3x3-gap" /> Grid
+                    </button>
+                  </div>
+                  <button type="button" className="stage-shelf-chip" onClick={() => setCollScreen(false)}>
+                    <i className="bi bi-x-lg" /> Back to all songs
+                  </button>
+                </div>
               </div>
-              <div className="stage-coll-grid" role="listbox" aria-label="Collections">
+              <div className={collView === 'carousel' ? 'stage-coll-vcarousel' : 'stage-coll-grid'} role="listbox" aria-label="Collections">
                 {collections.map((c, i) => {
                   const on = activeCollection?.id === c.id;
                   const covers = (c.covers ?? []).slice(0, 4);
