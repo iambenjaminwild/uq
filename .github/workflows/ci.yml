@@ -55,13 +55,26 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --manifest-path crates/Cargo.toml
       - name: Rust tests
         run: cargo test --workspace --manifest-path crates/Cargo.toml
       - name: WASM build
         run: cargo build -p uq-core --target wasm32-unknown-unknown --features wasm --release --manifest-path crates/Cargo.toml
+      - name: WASM size budget (≤ 520 KB gz)
+        run: |
+          node -e "
+            const fs = require('node:fs'), zlib = require('node:zlib');
+            const p = 'web/public/wasm/uq_core_bg.wasm';
+            const raw = fs.readFileSync(p);
+            const gz = zlib.gzipSync(raw).length;
+            console.log(p + ': ' + (raw.length/1024).toFixed(1) + ' KB raw, ' + (gz/1024).toFixed(1) + ' KB gz');
+            if (gz > 520 * 1024) process.exit(1);
+          "
       - name: Install deps for diff scripts
         run: npm ci
       - name: Build conformance CLI
