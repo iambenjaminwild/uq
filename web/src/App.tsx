@@ -10777,17 +10777,38 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
       </span>
     </button>
   );
-  const shelf = (id: string, title: string, sub: string | null, list: (StoreSong & { collection?: string })[], onSeeAll: () => void) => (
-    <div className="store-shelf" id={id} key={id}>
-      <div className="store-sec-head">
-        <div className="section-title" style={{ marginBottom: 0 }}>
-          {title}{sub ? <span className="muted small" style={{ fontWeight: 400 }}> · {sub}</span> : null}
+  const shelf = (id: string, title: string, sub: string | null, list: (StoreSong & { collection?: string })[], onSeeAll: () => void) => {
+    const scrollRow = (el: Element, dir: -1 | 1) =>
+      el.scrollBy({ left: dir * Math.max(240, (el as HTMLElement).clientWidth * 0.7), behavior: 'smooth' });
+    return (
+      <div className="store-shelf" id={id} key={id}>
+        <div className="store-sec-head">
+          <div className="section-title" style={{ marginBottom: 0 }}>
+            {title}{sub ? <span className="muted small" style={{ fontWeight: 400 }}> · {sub}</span> : null}
+          </div>
+          <button type="button" className="link-btn" onClick={onSeeAll}>See all →</button>
         </div>
-        <button type="button" className="link-btn" onClick={onSeeAll}>See all →</button>
+        <div className="shelf-wrap">
+          <button type="button" className="shelf-arrow prev" aria-label={`Scroll ${title} back`}
+            onClick={e => scrollRow(e.currentTarget.parentElement!.querySelector('.store-shelf-row')!, -1)}>
+            <i className="bi bi-chevron-left" />
+          </button>
+          <div className="store-shelf-row" role="region" aria-label={title} tabIndex={0}
+            onKeyDown={e => {
+              if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+              e.preventDefault();
+              scrollRow(e.currentTarget, e.key === 'ArrowLeft' ? -1 : 1);
+            }}>
+            {list.map(shelfCard)}
+          </div>
+          <button type="button" className="shelf-arrow next" aria-label={`Scroll ${title} forward`}
+            onClick={e => scrollRow(e.currentTarget.parentElement!.querySelector('.store-shelf-row')!, 1)}>
+            <i className="bi bi-chevron-right" />
+          </button>
+        </div>
       </div>
-      <div className="store-shelf-row">{list.map(shelfCard)}</div>
-    </div>
-  );
+    );
+  };
 
   const [su, setSu] = useState('');
   const [sp, setSp] = useState('');

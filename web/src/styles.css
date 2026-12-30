@@ -531,8 +531,8 @@ audio { width: 100%; margin: 10px 0; }
 .store-pill {
   position: sticky; top: 0; z-index: 9;
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  /* full-bleed opaque bar anchored under the main tab bar — nothing shows through */
-  margin: -16px -16px 12px; padding: 10px 16px;
+  /* content-column width, opaque — anchors directly under the main tab bar */
+  margin: 0 0 12px; padding: 10px 0;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
   transition: box-shadow .15s;
@@ -712,11 +712,27 @@ audio { width: 100%; margin: 10px 0; }
 
 /* featured shelves — horizontal cover rows */
 .store-shelf { margin: 18px 0 22px; }
+.shelf-wrap { position: relative; }
 .store-shelf-row {
   display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 8px;
-  scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;
+  align-items: flex-start; /* cards keep their own height — no stretched gaps */
+  scroll-snap-type: x proximity; scroll-padding-inline: 2px;
+  -webkit-overflow-scrolling: touch;
+  mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
 }
 .store-shelf-row::-webkit-scrollbar { height: 6px; }
+.shelf-arrow {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 2;
+  width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border);
+  background: var(--bg2); color: var(--text); font-size: 1rem; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 4px 14px rgba(0,0,0,.28);
+  opacity: .92; transition: border-color .15s, opacity .15s;
+}
+.shelf-arrow:hover { border-color: var(--accent); opacity: 1; }
+.shelf-arrow.prev { left: 4px; }
+.shelf-arrow.next { right: 4px; }
 .store-shelf-card {
   flex: 0 0 128px; scroll-snap-align: start;
   background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius);
@@ -726,6 +742,7 @@ audio { width: 100%; margin: 10px 0; }
 }
 .store-shelf-card:hover { border-color: var(--accent); transform: translateY(-2px); }
 .store-shelf-img {
+  display: block; /* reserves the square while the real cover loads */
   width: 100%; aspect-ratio: 1; border-radius: 8px; object-fit: cover;
   background: var(--bg3);
 }
