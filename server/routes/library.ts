@@ -3,7 +3,7 @@ import type { ArtistInfo, StudioProject } from './types.js';
 import { autoFixPhrases, autoFixSummary, censorPhrases } from '../../web/src/chartUtils.js';
 import { normalizeBpmPlan, rescaleBeats } from '../../web/src/studioLogic.js';
 import { chartQuality } from '../chartQuality.js';
-import { fallbackSpec, renderCover, sanitizeSpec } from '../collectionArt.js';
+import { fallbackSpec, isArtistCollection, renderCover, sanitizeSpec } from '../collectionArt.js';
 import { evalCollection, isCollectionSort, type Collection } from '../collections.js';
 import { decodeUlt } from '../encoding.js';
 import * as importer from '../importer.js';
@@ -1586,7 +1586,7 @@ app.post('/api/collections/:id/cover/ai', requirePin, async (req, res) => {
   // photo covers only for collections actually named after the artist —
   // a decade/genre collection whose songs happen to share an artist gets
   // themed art instead (and can't end up duplicating another cover's photo)
-  const artist = dominant && col.name.toLowerCase().includes(dominant.toLowerCase()) ? dominant : null;
+  const artist = dominant && isArtistCollection(col.name, dominant) ? dominant : null;
 
   let spec = fallbackSpec(col.name);
   try {
