@@ -4,13 +4,19 @@ import './collections.css';
 
 const DEFAULT_GENERATORS: CollectionGenerators = { decades: true, genres: true, languages: true, artists: true };
 
-function Artwork({ item }: { item: StageCollectionMeta }) {
+function Artwork({ item, generating = false }: { item: StageCollectionMeta; generating?: boolean }) {
   const images = item.coverVersion
     ? [`/api/collections/${encodeURIComponent(item.id)}/cover?v=${item.coverVersion}`]
     : (item.covers ?? []).map(id => mediaUrl(id, 'cover', 200));
-  return <span className={`uq-art${images.length === 4 ? ' mosaic' : ''}`}>
+  return <span className={`uq-art${images.length === 4 ? ' mosaic' : ''}${generating ? ' is-generating' : ''}`} aria-busy={generating || undefined}>
     {images.length ? images.slice(0, images.length === 4 ? 4 : 1).map(src =>
       <img key={src} src={src} alt="" loading="lazy" />) : <i className={`bi ${item.icon ?? 'bi-collection'}`} />}
+    {generating && (
+      <span className="uq-art-generating" role="status" aria-live="polite">
+        <i className="bi bi-stars" aria-hidden="true" />
+        <span>Generating…</span>
+      </span>
+    )}
   </span>;
 }
 
@@ -29,6 +35,7 @@ export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: 
   const [generators, setGenerators] = useState<CollectionGenerators>(DEFAULT_GENERATORS);
   const [id, setId] = useState('');
   const [busy, setBusy] = useState(true);
+  const [generatingCoverId, setGeneratingCoverId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [listQuery, setListQuery] = useState('');
@@ -224,7 +231,7 @@ export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: 
     </> : <>
       <button className="btn ghost" disabled={busy} onClick={() => open('')}><i className="bi bi-arrow-left" /> Collections</button>
       <div className="uq-collection-row uq-detail">
-        <Artwork item={item} />
+        <Artwork item={item} generating={generatingCoverId === item.id} />
         <div className="uq-detail-meta">
           <div className="uq-detail-title-row">
             <h2>{item.name}</h2>
@@ -276,8 +283,12 @@ export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: 
             </label>
             {aiCover && <button className="btn small" disabled={busy}
               title={item.coverVersion ? 'Replace the current image with a refreshed, high-contrast AI cover' : 'Generate a high-contrast AI cover'}
-              onClick={() => save(() => api.collectionCoverAi(id))}>
-              <i className="bi bi-stars" /> {item.coverVersion ? 'Replace with AI cover' : 'AI cover'}
+              onClick={() => save(async () => {
+                setGeneratingCoverId(id);
+                try { await api.collectionCoverAi(id); }
+                finally { setGeneratingCoverId(cur => (cur === id ? null : cur)); }
+              })}>
+              <i className="bi bi-stars" /> {generatingCoverId === item.id ? 'Generating…' : item.coverVersion ? 'Replace with AI cover' : 'AI cover'}
             </button>}
             {item.coverVersion && <button className="btn small" disabled={busy} onClick={() => save(() => api.collectionCover(id, null))}>Reset image</button>}
             <button className="btn small" disabled={busy} onClick={() => setName(item.name)}><i className="bi bi-pencil" /> Rename</button>
