@@ -22,6 +22,7 @@ const PAGES = [
   { loc: '/privacy.html',  file: 'privacy.html',  priority: '0.4', changefreq: 'yearly'  },
   // generated from ROADMAP.md in the docs workflow — lastmod tracks the md itself
   { loc: '/roadmap.html',  file: 'ROADMAP.md', raw: true, priority: '0.6', changefreq: 'weekly' },
+  { loc: '/songs.html',    file: 'songs.html',    priority: '0.7', changefreq: 'monthly' },
   { loc: '/studio.html',   file: 'studio.html',   priority: '0.8', changefreq: 'monthly' },
   { loc: '/support.html',  file: 'support.html',  priority: '0.6', changefreq: 'monthly' },
   { loc: '/uq.html',       file: 'uq.html',       priority: '0.8', changefreq: 'monthly' },
