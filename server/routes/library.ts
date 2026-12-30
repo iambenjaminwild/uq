@@ -1557,6 +1557,33 @@ async function lookupArtistImage(name: string): Promise<string | null> {
   return null;
 }
 
+const artistLogoCache = new Map<string, string>();
+/** Transparent PNG artist logo lookup via TheAudioDB public API; caches hits only. */
+async function lookupArtistLogo(name: string): Promise<string | null> {
+  const key = name.trim().toLowerCase();
+  if (!key) return null;
+  const cached = artistLogoCache.get(key);
+  if (cached) return cached;
+  try {
+    const ar = await fetch(`https://www.theaudiodb.com/api/v1/json/2/search.php?s=${encodeURIComponent(name)}`, {
+      headers: { 'User-Agent': ARTIST_UA, Accept: 'application/json' },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (ar.ok) {
+      const ad = await ar.json() as { artists?: { strArtist?: string; strArtistLogo?: string; strArtistClearart?: string }[] | null };
+      const list = ad.artists ?? [];
+      const pick = list.find(a => (a.strArtist ?? '').trim().toLowerCase() === key) ?? list[0];
+      const logo = pick?.strArtistLogo || null;
+      if (logo) {
+        artistLogoCache.set(key, logo);
+        if (artistLogoCache.size > 500) artistLogoCache.delete(artistLogoCache.keys().next().value!);
+        return logo;
+      }
+    }
+  } catch { /* fall through to text title */ }
+  return null;
+}
+
 app.get('/api/artist-image', async (req, res) => {
   const name = primaryArtist(String(req.query.name ?? '').trim().slice(0, 100));
   if (!name) return res.status(400).json({ error: 'name required' });
@@ -1646,23 +1673,31 @@ app.post('/api/collections/:id/cover/ai', requirePin, async (req, res) => {
   const quality = scoreCoverSpec(spec);
 
   let artistImage: Buffer | null = null;
+  let artistLogo: Buffer | null = null;
   if (artist) {
-    const url = await lookupArtistImage(artist).catch(() => null);
-    if (url) {
-      try {
-        const r = await fetch(url, {
-          headers: { 'User-Agent': ARTIST_UA, Accept: 'image/*' },
-          signal: AbortSignal.timeout(15_000),
-        });
-        if (r.ok && (r.headers.get('content-type') ?? '').startsWith('image/')) {
-          const buf = Buffer.from(await r.arrayBuffer());
-          if (buf.length > 500 && buf.length < 10_000_000) artistImage = buf;
-        }
-      } catch { /* themed cover instead */ }
-    }
+    const [imgUrl, logoUrl] = await Promise.all([
+      lookupArtistImage(artist).catch(() => null),
+      lookupArtistLogo(artist).catch(() => null),
+    ]);
+    await Promise.all([
+      imgUrl ? fetch(imgUrl, { headers: { 'User-Agent': ARTIST_UA, Accept: 'image/*' }, signal: AbortSignal.timeout(15_000) })
+        .then(async r => {
+          if (r.ok && (r.headers.get('content-type') ?? '').startsWith('image/')) {
+            const buf = Buffer.from(await r.arrayBuffer());
+            if (buf.length > 500 && buf.length < 10_000_000) artistImage = buf;
+          }
+        }).catch(() => {}) : Promise.resolve(),
+      logoUrl ? fetch(logoUrl, { headers: { 'User-Agent': ARTIST_UA, Accept: 'image/*' }, signal: AbortSignal.timeout(10_000) })
+        .then(async r => {
+          if (r.ok && (r.headers.get('content-type') ?? '').startsWith('image/')) {
+            const buf = Buffer.from(await r.arrayBuffer());
+            if (buf.length > 500 && buf.length < 5_000_000) artistLogo = buf;
+          }
+        }).catch(() => {}) : Promise.resolve(),
+    ]);
   }
   try {
-    const jpg = await renderCover({ name: col.name, spec, artistImage });
+    const jpg = await renderCover({ name: col.name, spec, artistImage, artistLogo });
     fs.mkdirSync(coverDir, { recursive: true });
     const target = coverFile(col.id);
     if (fs.existsSync(target)) {
@@ -1674,7 +1709,7 @@ app.post('/api/collections/:id/cover/ai', requirePin, async (req, res) => {
     ov.coverVersion = Date.now();
     collectionsRepo.save();
     pushCollections();
-    res.json({ ok: true, coverVersion: ov.coverVersion, artist: artist ?? null, quality, canRestore: fs.existsSync(target + '.prev') });
+    res.json({ ok: true, coverVersion: ov.coverVersion, artist: artist ?? null, hasLogo: Boolean(artistLogo), quality, canRestore: fs.existsSync(target + '.prev') });
   } catch (e) {
     res.status(502).json({ error: `cover render failed: ${(e as Error).message}` });
   }
