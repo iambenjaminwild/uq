@@ -62,7 +62,8 @@ and the **patched build** from `tools/usdx-patch`.
 | UQ Stage — Jackbox lobby, Manual Mode & phone controller (`/#play`) | — | — | 4-letter room code + QR, VIP crown, Tony Treble (ElevenLabs), 15s Up Next queue |
 | UQ Stage — wireless phone mics, TV USB/SingStar mics & 5s Calibration | — | — | Browser YIN pitch streaming, iOS boost, stereo L+R split, 5s clap sync wizard |
 | UQ Stage — Duets, 1v1 Pitch Duels, Song Battles & Brackets | — | — | Crowd song vote showdowns + 2–8 player elimination brackets |
-| UQ Stage — 5 Party Mini-Games | — | — | 6-Format Music Trivia Blitz, Finish the Lyric, Medley Blitz, Pass the Mic, Blind Bars |
+| UQ Stage — Party Mini-Games & The Hit List | — | — | Music Trivia Blitz, Finish the Lyric, Medley Blitz, Pass the Mic, Blind Bars + collection-powered team guessing game |
+| UQ Stage — Collections selector shelves | — | — | Smart/manual shelves, generator controls, ordering, covers, bulk management and `.upl` export |
 | UQ Stage — UQ LIVE! game show | — | — | Tony-hosted prize wheel, Casting Call character select (7 characters + Random), single-player + computer contestants, lifelines & Sing for the Jackpot finale |
 | UQ Stage — Jukebox mode | — | — | Fullscreen real-footage jukebox: mechanism clips play under crossfading zone views (window/speaker/selector/arch), COIN shuffle & REJECT |
 | UQ Studio — chart editor | — | — | Dashboard at `#studio` (projects, playlist manager, catalog **Health** tab with measurable chart metrics, song library with list/grid/metadata views) + piano-roll editor: waveform + ghost pitch, drag/split/merge/quantize, smart tools (auto-gap check, LRCLIB resync, normalize/rescale BPM, chart shift), audio/video preview + local file drop, lyrics-lines view, own light/dark theme, resizable project bin + inspector panel, lyric-check vs synced reference lyrics, drafts + publish to any library song, `.uqsp` project export/import bundles, per-song file manager. See [UQ Studio](guide/studio.md) |

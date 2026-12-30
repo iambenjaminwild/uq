@@ -2091,7 +2091,13 @@ function collectionCtx(): CollectionCtx {
 }
 
 function evalCollections(manage = false) {
-  return evaluateAll(collectionsRepo.data.collections, collectionsRepo.data.overrides, collectionCtx(), manage);
+  return evaluateAll(
+    collectionsRepo.data.collections,
+    collectionsRepo.data.overrides,
+    collectionCtx(),
+    manage,
+    collectionsRepo.data.generators,
+  );
 }
 
 /** Re-evaluate the shelves and push them into the shared StageState so TV and
