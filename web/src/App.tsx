@@ -1350,7 +1350,7 @@ export default function App() {
         {tab === 'playlists' && <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected}
           favorites={favorites} activePlayer={activePlayer} onToast={showToast} />}
         {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} shareCard={labs.enabled && labs.sharecard} crown={party?.crown} />}
-        {tab === 'store' && <StoreView songs={songs} onOpenSettings={() => { setSettingsFocus('usdb'); setShowSettings(true); }} onLibraryChanged={refreshLibrary} vocalRange={vocalRange} />}
+        {tab === 'store' && <StoreView songs={songs} onOpenSettings={() => { setSettingsFocus('usdb'); setShowSettings(true); }} onLibraryChanged={refreshLibrary} vocalRange={vocalRange} onOpenStudio={songId => setStudioView({ dash: false, songId, projectId: null })} />}
       </main>
 
       {preview && preview.hasAudio && (
@@ -10102,7 +10102,7 @@ function ArtistTrackRow({ song, index, playlists, menuOpen, onToggleMenu, onOpen
 
 // ---------- Store (usdb.animux.de catalog) ----------
 
-function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange }: { songs: Song[]; onOpenSettings: () => void; onLibraryChanged?: () => void; vocalRange?: VocalRange | null }) {
+function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpenStudio }: { songs: Song[]; onOpenSettings: () => void; onLibraryChanged?: () => void; vocalRange?: VocalRange | null; onOpenStudio?: (songId: string) => void }) {
   const ownedKeys = useMemo(() => new Set(songs.map(s => songMatchKey(s.artist, s.title))), [songs]);
   const owns = (artist: string, title: string) => ownedKeys.has(songMatchKey(artist, title));
   const pv = useStorePreview();
@@ -10618,24 +10618,54 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange }: { so
         {finishedJobs.length > 0 && (
           <div className="store-jobs-group history-group">
             <div className="store-jobs-subhead">Session download history</div>
-            {finishedJobs.map(j => (
-              <div className="store-job done" key={j.id}>
-                <span className={j.status === 'done' ? 'ok-txt' : 'err-txt'}>
-                  {j.status === 'done' ? <i className="bi bi-check-circle-fill" /> : j.status === 'cancelled' ? <i className="bi bi-slash-circle" /> : <i className="bi bi-exclamation-circle-fill" />}
-                </span>
-                <div className="grow">
-                  <div className="t" style={{ fontSize: '0.8125rem' }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `USDB #${j.id}`}</div>
-                  <div className="s muted small">{j.message}</div>
-                  {j.status === 'error' && j.canRetrySearch && (
-                    <button className="btn small" onClick={async () => {
-                      if (!window.confirm('Search YouTube for this song and download the first result? It may be a different recording. Only download audio you have permission to use.')) return;
-                      try { await api.storeRetrySearch(j.id); await refreshStatus(); }
-                      catch (e) { setError((e as Error).message); }
-                    }}>Retry with YouTube search</button>
+            {finishedJobs.map(j => {
+              const lib = j.song
+                ? songs.find(s => songMatchKey(s.artist, s.title) === songMatchKey(j.song!.artist, j.song!.title))
+                : undefined;
+              const durS = j.startedAt && j.finishedAt ? Math.max(0, Math.round((j.finishedAt - j.startedAt) / 1000)) : null;
+              const dur = durS == null ? '' : durS >= 60 ? ` · ${Math.floor(durS / 60)}m ${durS % 60}s` : ` · ${durS}s`;
+              return (
+                <div className="store-job done" key={j.id}>
+                  <span className={`store-status-chip ${j.status}`}>
+                    {j.status === 'done' ? <i className="bi bi-check-circle-fill" /> : j.status === 'cancelled' ? <i className="bi bi-slash-circle" /> : <i className="bi bi-exclamation-circle-fill" />}
+                    {j.status}
+                  </span>
+                  <div className="grow">
+                    <div className="t" style={{ fontSize: '0.8125rem' }}>{j.song ? `${j.song.artist} - ${j.song.title}` : `USDB #${j.id}`}</div>
+                    <div className="s muted small">{j.message}{dur}</div>
+                    {j.status === 'error' && j.canRetrySearch && (
+                      <button className="btn small" onClick={async () => {
+                        if (!window.confirm('Search YouTube for this song and download the first result? It may be a different recording. Only download audio you have permission to use.')) return;
+                        try { await api.storeRetrySearch(j.id); await refreshStatus(); }
+                        catch (e) { setError((e as Error).message); }
+                      }}>Retry with YouTube search</button>
+                    )}
+                  </div>
+                  {j.status === 'done' && lib && (
+                    <div className="store-job-actions">
+                      <button type="button" className="icon-btn" title="Play" aria-label={`Play ${lib.title}`}
+                        onClick={() => pv.toggle(lib.artist, lib.title, mediaUrl(lib.id, 'audio'))}>
+                        <i className={`bi ${pv.stateFor(lib.artist, lib.title) === 'playing' ? 'bi-stop-fill' : 'bi-play-fill'}`} />
+                      </button>
+                      {onOpenStudio && (
+                        <button type="button" className="icon-btn" title="Open in Studio" aria-label={`Open ${lib.title} in Studio`}
+                          onClick={() => onOpenStudio(lib.id)}>
+                          <i className="bi bi-soundwave" />
+                        </button>
+                      )}
+                      <button type="button" className="icon-btn" title="Add to queue" aria-label={`Add ${lib.title} to queue`}
+                        onClick={() => {
+                          api.queueAddBulk([lib.id])
+                            .then(r => setNotice(r.added ? `${lib.title} added to the queue.` : 'Already queued.'))
+                            .catch(e => setError((e as Error).message));
+                        }}>
+                        <i className="bi bi-plus-lg" />
+                      </button>
+                    </div>
                   )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -11598,8 +11628,15 @@ function StoreSongRow({ versions, jobFor, installedIds, owns, pv, download, upda
       <div className="grow">
         <div className="t">{song.artist} — {song.title}</div>
         <div className="s">
-          {[song.genre, song.year, song.edition, versions.length === 1 && versionLabel(song)]
+          {[song.genre, song.year, song.edition, song.creator, song.language]
             .filter(Boolean).join(' · ')}
+        </div>
+        <div className="store-row-badges">
+          {song.rating && <span className="store-badge star" title={`Rated ${song.rating} on USDB`}>★{song.rating}</span>}
+          {hasGoldenNotes(song) && <span className="store-badge golden"><i className="bi bi-star-fill" /> Golden notes</span>}
+          {song.duet && <span className="store-badge"><i className="bi bi-people-fill" /> Duet</span>}
+          {song.video && <span className="store-badge"><i className="bi bi-camera-video-fill" /> Video</span>}
+          {versions.length > 1 && <span className="store-badge count">{versions.length} versions</span>}
         </div>
         {versions.length > 1 && <select aria-label={`Version of ${song.title}`} value={song.id}
           style={{ maxWidth: '100%', marginTop: 4 }} onChange={e => {
@@ -11612,9 +11649,10 @@ function StoreSongRow({ versions, jobFor, installedIds, owns, pv, download, upda
       </div>
       {owned && !downloading ? (
         <>
+          <span className="badge owned"><i className="bi bi-check-circle-fill" /> In library</span>
           {updatable && <span className="badge update"><i className="bi bi-arrow-up-circle-fill" /> Update</span>}
           <button className="btn small" onClick={() => download(song.id, song)}>
-            {installed ? 'Check updates' : 'Keep both'}
+            {installed ? 'Check updates' : 'Get another version'}
           </button>
         </>
       ) : (

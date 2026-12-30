@@ -537,6 +537,8 @@ export interface StoreJob {
   message: string;
   progress: number | null;
   song?: StoreSong;
+  startedAt?: number;
+  finishedAt?: number;
 }
 
 export interface ArtistProfile {
