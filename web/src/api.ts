@@ -262,6 +262,16 @@ export interface TrashItem {
   title: string; artist: string; deletedAt: number; daysLeft: number;
 }
 
+export interface Want {
+  id: string;
+  artist: string;
+  title: string;
+  requestedBy: string;
+  usdbId?: number;
+  status: 'pending' | 'downloading';
+  error?: string;
+  at: number;
+}
 export interface PartyState {
   queue: QueueItem[];
   votes: Record<string, VoteInfo>;
@@ -270,6 +280,7 @@ export interface PartyState {
   voters: Record<string, string>;
   pendingCount?: number;
   pendingRequests?: SongRequest[];
+  wants?: Want[];
   swapRequests?: SwapRequest[];
   duetRequests?: DuetRequest[];
   battle?: BattleState | null;
@@ -980,6 +991,10 @@ export const api = {
   queueAdd: (voterId: string, name: string, songId: string, partner?: string, mystery?: boolean) =>
     req<{ ok: boolean; pending?: boolean }>(
       'POST', '/api/party/queue', { voterId, name, songId, playerId: playerId(), partner, mystery }),
+  addWant: (artist: string, title: string, requestedBy: string) =>
+    req<{ want: Want }>('POST', '/api/wants', { artist, title, requestedBy }),
+  approveWant: (id: string) => req<{ job: StoreJob }>('POST', `/api/wants/${encodeURIComponent(id)}/approve`),
+  deleteWant: (id: string) => req<{ ok: boolean }>('DELETE', `/api/wants/${encodeURIComponent(id)}`),
   approveRequest: (id: string) => req('POST', `/api/party/requests/${encodeURIComponent(id)}/approve`),
   rejectRequest: (id: string) => req('DELETE', `/api/party/requests/${encodeURIComponent(id)}`),
   trash: () => req<{ items: TrashItem[] }>('GET', '/api/trash'),
