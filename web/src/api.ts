@@ -698,6 +698,7 @@ export interface Labs {
  *  pack import, or host-made manual list. */
 export interface StageCollectionMeta {
   coverVersion?: number;
+  sort?: 'curated' | 'title' | 'rating' | 'plays' | 'recent' | 'shuffle';
   hidden?: boolean;
   onStage?: boolean;
   id: string;
@@ -1282,7 +1283,7 @@ export const api = {
     req<{ collection: StageCollectionMeta; songs: Song[] }>('GET', `/api/collections/${encodeURIComponent(id)}/songs`),
   collectionCreate: (body: { name: string; kind?: 'auto' | 'pack' | 'manual'; rules?: unknown[]; entries?: string[]; songIds?: string[]; match?: 'all' | 'any'; minSongs?: number; icon?: string }) =>
     req<{ ok: boolean; collection: StageCollectionMeta }>('POST', '/api/collections', body),
-  collectionPatch: (id: string, body: { pinned?: boolean; hidden?: boolean; name?: string; add?: string[]; remove?: string[]; unremove?: string[]; unadd?: string[]; rules?: unknown[]; songIds?: string[]; entries?: string[] }) =>
+  collectionPatch: (id: string, body: { pinned?: boolean; hidden?: boolean; name?: string; sort?: StageCollectionMeta['sort'] | null; add?: string[]; remove?: string[]; unremove?: string[]; unadd?: string[]; rules?: unknown[]; songIds?: string[]; entries?: string[] }) =>
     req<{ ok: boolean; collection: StageCollectionMeta | null }>('PATCH', `/api/collections/${encodeURIComponent(id)}`, body),
   collectionDelete: (id: string) => req<{ ok: boolean }>('DELETE', `/api/collections/${encodeURIComponent(id)}`),
   collectionImport: (name: string, text: string) =>

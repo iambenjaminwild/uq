@@ -18,6 +18,11 @@ import type { Song } from './types.js';
  */
 
 export type CollectionKind = 'builtin' | 'auto' | 'pack' | 'manual';
+export type CollectionSort = 'curated' | 'title' | 'rating' | 'plays' | 'recent' | 'shuffle';
+export const COLLECTION_SORTS: readonly CollectionSort[] =
+  ['curated', 'title', 'rating', 'plays', 'recent', 'shuffle'];
+export const isCollectionSort = (value: unknown): value is CollectionSort =>
+  typeof value === 'string' && COLLECTION_SORTS.includes(value as CollectionSort);
 
 export type RuleField =
   | 'year' | 'decade' | 'artist' | 'genre' | 'language' | 'tag' | 'album'
@@ -45,10 +50,12 @@ export interface Collection {
   songIds?: string[];
   /** minimum size before the shelf shows — default 5 */
   minSongs?: number;
+  sort?: CollectionSort;
 }
 
 export interface CollectionOverride {
   coverVersion?: number;
+  sort?: CollectionSort;
   pinned?: boolean;
   hidden?: boolean;
   name?: string;
@@ -58,6 +65,7 @@ export interface CollectionOverride {
 
 export interface EvaluatedCollection {
   coverVersion?: number;
+  sort?: CollectionSort;
   hidden?: boolean;
   onStage?: boolean;
   id: string;
@@ -96,6 +104,48 @@ export function normText(s: string): string {
     .trim();
 }
 
+const GENRE_ALIASES: Record<string, string> = {
+  'r and b/soul': 'r&b/soul',
+  'r&b & soul': 'r&b/soul',
+  'hip hop/rap': 'hip-hop/rap',
+};
+const GENRE_LABELS: Record<string, string> = {
+  'r&b/soul': 'R&B/Soul',
+  'hip-hop/rap': 'Hip-Hop/Rap',
+};
+
+export function genreKey(value: string): string {
+  const normalized = normText(value).replace(/\s*\/\s*/g, '/').replace(/\s*-\s*/g, '-');
+  return GENRE_ALIASES[normalized] ?? normalized;
+}
+
+function genreValues(value: string): string[] {
+  return value.split(/[,;]/).map(genreKey).filter(Boolean);
+}
+
+function genreLabel(key: string, songs: Song[]): string {
+  if (GENRE_LABELS[key]) return GENRE_LABELS[key];
+  const raw = songs.flatMap(s => s.genre.split(/[,;]/))
+    .map(value => value.trim()).find(value => genreKey(value) === key);
+  return raw || key.replace(/\b[a-z]/g, char => char.toUpperCase());
+}
+
+export function languageLabel(value: string): string {
+  const raw = value.trim();
+  if (!raw) return '';
+  if (/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(raw)) {
+    try {
+      const label = new Intl.DisplayNames(['en'], { type: 'language' }).of(raw);
+      if (label && label.toLowerCase() !== raw.toLowerCase()) return label;
+    } catch { /* retain the source label for unknown codes */ }
+  }
+  return raw.replace(/\b[a-z]/g, char => char.toUpperCase());
+}
+
+function languageKey(value: string): string {
+  return normText(languageLabel(value));
+}
+
 const FEAT_SPLIT = /\s+(?:feat\.?|featuring|ft\.?|with|duet with)\s+/i;
 const BRACKET_TAIL = /\s*[\[({][^\])}]*[\])}]\s*$/;
 const DUET_TAG = /\s*[\[(-]\s*duet\s*[\])-]?\s*$/i;
@@ -131,8 +181,8 @@ function ruleValues(s: Song, ctx: CollectionCtx, field: RuleField): (string | nu
     case 'year': return /^\d{4}$/.test(s.year || '') ? [Number(s.year)] : [];
     case 'decade': { const d = decadeOf(s); return d ? [d] : []; }
     case 'artist': return [normArtist(s.artist)];
-    case 'genre': return (s.genre || '').split(/[,;/]/).map(g => normText(g)).filter(Boolean);
-    case 'language': return (s.languages.length ? s.languages : [s.language]).map(l => normText(l)).filter(Boolean);
+    case 'genre': return genreValues(s.genre || '');
+    case 'language': return (s.languages.length ? s.languages : [s.language]).map(languageKey).filter(Boolean);
     case 'tag': return (s.tags || []).map(t => normText(t)).filter(Boolean);
     case 'album': return s.album ? [normText(s.album)] : [];
     case 'duet': return [!!s.duet];
@@ -150,7 +200,9 @@ export function matchRule(s: Song, ctx: CollectionCtx, r: CollectionRule): boole
   const vals = ruleValues(s, ctx, r.field);
   if (!vals.length) return r.op === 'ne';
   const want = Array.isArray(r.value) ? r.value : [r.value];
-  const wants = want.map(v => typeof v === 'string' ? normText(v) : v);
+  const wants = want.map(v => typeof v === 'string'
+    ? r.field === 'genre' ? genreKey(v) : r.field === 'language' ? languageKey(v) : normText(v)
+    : v);
   switch (r.op) {
     case 'eq': return vals.some(v => wants.some(w => v === w));
     case 'ne': return !vals.some(v => wants.some(w => v === w));
@@ -253,19 +305,18 @@ export function generatedCollections(ctx: CollectionCtx): Collection[] {
       rules: [{ field: 'decade', op: 'eq', value: dec }],
     });
   }
-  for (const [g, n] of count(s => (s.genre || '').split(/[,;/]/).map(x => normText(x)).filter(Boolean))) {
+  for (const [g, n] of count(s => genreValues(s.genre || ''))) {
     if (n < MIN_SONGS) continue;
-    const label = [...ctx.songs.map(s => (s.genre || '').split(/[,;/]/)).flat()]
-      .map(x => x.trim()).find(x => normText(x) === g) ?? g;
+    const label = genreLabel(g, ctx.songs);
     out.push({
       id: `auto:genre:${g}`, name: `${label}`, kind: 'auto', icon: ICONS.genre,
       rules: [{ field: 'genre', op: 'eq', value: g }],
     });
   }
-  for (const [l, n] of count(s => (s.languages.length ? s.languages : [s.language]).map(x => normText(x)).filter(Boolean))) {
+  for (const [l, n] of count(s => (s.languages.length ? s.languages : [s.language]).map(normText).filter(Boolean))) {
     if (n < MIN_SONGS) continue;
     out.push({
-      id: `auto:lang:${l}`, name: `Songs in ${l[0].toUpperCase() + l.slice(1)}`, kind: 'auto', icon: ICONS.language,
+      id: `auto:lang:${l}`, name: `Songs in ${languageLabel(l)}`, kind: 'auto', icon: ICONS.language,
       rules: [{ field: 'language', op: 'eq', value: l }],
     });
   }
@@ -311,6 +362,43 @@ const SORTED_KIND: Record<string, (a: Song, b: Song, ctx: CollectionCtx) => numb
   'builtin:sung-tonight': (a, b, c) => (c.lastSungAt.get(b.id) ?? 0) - (c.lastSungAt.get(a.id) ?? 0),
 };
 
+function defaultSort(col: Collection): CollectionSort | undefined {
+  if (col.kind === 'manual' || col.kind === 'pack') return 'curated';
+  if (col.id === 'builtin:top-voted' || col.id === 'builtin:fresh-cuts') return undefined;
+  if (col.id === 'auto:crowd') return 'plays';
+  if (col.id === 'builtin:sung-tonight') return 'recent';
+  if (col.id === 'builtin:top-rated' || col.id === 'auto:top20' || col.id.startsWith('auto:artist:')) return 'rating';
+  return 'title';
+}
+
+function scoreOf(song: Song, ctx: CollectionCtx): number {
+  return ctx.best.get(songKey(song.artist, song.title))?.score ?? 0;
+}
+
+function shuffleRank(seed: string, id: string): number {
+  let hash = 2166136261;
+  for (const char of `${seed}:${id}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return hash >>> 0;
+}
+
+function sortSongs(songs: Song[], mode: CollectionSort, collectionId: string, ctx: CollectionCtx): Song[] {
+  if (mode === 'curated') return songs;
+  if (mode === 'shuffle') {
+    const seed = `${collectionId}:${Math.floor(ctx.now / 1000)}`;
+    return songs.sort((a, b) => shuffleRank(seed, a.id) - shuffleRank(seed, b.id));
+  }
+  return songs.sort((a, b) => {
+    if (mode === 'title') return a.title.localeCompare(b.title) || a.artist.localeCompare(b.artist);
+    if (mode === 'rating') return scoreOf(b, ctx) - scoreOf(a, ctx)
+      || (ctx.plays.get(b.id) ?? 0) - (ctx.plays.get(a.id) ?? 0)
+      || a.title.localeCompare(b.title);
+    if (mode === 'plays') return (ctx.plays.get(b.id) ?? 0) - (ctx.plays.get(a.id) ?? 0)
+      || a.title.localeCompare(b.title);
+    return (ctx.lastSungAt.get(b.id) ?? 0) - (ctx.lastSungAt.get(a.id) ?? 0)
+      || a.title.localeCompare(b.title);
+  });
+}
+
 export function evaluateAll(
   custom: Collection[],
   overrides: Record<string, CollectionOverride>,
@@ -328,9 +416,12 @@ export function evaluateAll(
     for (const id of ov?.add ?? []) if (byId.has(id)) ids.add(id);
     const min = col.minSongs ?? MIN_SONGS;
     if (ids.size < min && !manage) continue;
-    // votes override for top-voted; sorted kinds get their order, rest alphabetical
+    // Manual and pack collections default to their source order; all others keep
+    // their existing smart-shelf order unless a host explicitly selects a sort.
     let ordered: Song[] = [...ids].map(id => byId.get(id)!).filter(Boolean);
-    if (col.id === 'builtin:top-voted') ordered = ordered.filter(s => (ctx.votes.get(s.id) ?? 0) > 0)
+    const sort = ov?.sort ?? col.sort ?? defaultSort(col);
+    if (sort) ordered = sortSongs(ordered, sort, col.id, ctx);
+    else if (col.id === 'builtin:top-voted') ordered = ordered.filter(s => (ctx.votes.get(s.id) ?? 0) > 0)
       .sort((a, b) => (ctx.votes.get(b.id) ?? 0) - (ctx.votes.get(a.id) ?? 0));
     else {
       const sortFn = SORTED_KIND[col.id];
@@ -342,6 +433,7 @@ export function evaluateAll(
     out.push({
       ...(manage ? { hidden: !!ov?.hidden, onStage } : {}),
       ...(ov?.coverVersion ? { coverVersion: ov.coverVersion } : {}),
+      ...(sort ? { sort } : {}),
       id: col.id,
       name: ov?.name || col.name,
       kind: col.kind,
@@ -359,23 +451,39 @@ export function evaluateAll(
 // ---------- persistence ----------
 
 export interface CollectionsStore {
+  schemaVersion: 1;
   collections: Collection[];
   overrides: Record<string, CollectionOverride>;
 }
 
 export class CollectionsRepo {
   private file: string;
-  data: CollectionsStore = { collections: [], overrides: {} };
+  data: CollectionsStore = { schemaVersion: 1, collections: [], overrides: {} };
   constructor(dataDir: string) {
     this.file = path.join(dataDir, '.ultraqueue-collections.json');
     try {
-      const raw = JSON.parse(fs.readFileSync(this.file, 'utf8')) as CollectionsStore;
+      const raw = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Partial<CollectionsStore>;
       if (Array.isArray(raw.collections)) this.data.collections = raw.collections.filter(c => c && typeof c.id === 'string' && typeof c.name === 'string');
       if (raw.overrides && typeof raw.overrides === 'object') this.data.overrides = raw.overrides;
     } catch { /* fresh */ }
   }
   save() {
-    try { fs.writeFileSync(this.file, JSON.stringify(this.data, null, 1)); } catch { /* ignore */ }
+    const temp = `${this.file}.tmp`;
+    const backup = `${this.file}.bak`;
+    const backupTemp = `${backup}.tmp`;
+    this.data.schemaVersion = 1;
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      fs.writeFileSync(temp, JSON.stringify(this.data, null, 1));
+      if (fs.existsSync(this.file)) {
+        fs.copyFileSync(this.file, backupTemp);
+        fs.renameSync(backupTemp, backup);
+      }
+      fs.renameSync(temp, this.file);
+    } catch {
+      try { fs.rmSync(temp, { force: true }); } catch { /* keep the prior file intact */ }
+      try { fs.rmSync(backupTemp, { force: true }); } catch { /* keep the prior backup intact */ }
+    }
   }
 }
 

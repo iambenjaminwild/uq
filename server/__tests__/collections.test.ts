@@ -1,7 +1,10 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Song } from '../types.js';
 import {
-  evalCollection, evaluateAll, generatedCollections, looseEq, matchRule,
+  CollectionsRepo, evalCollection, evaluateAll, generatedCollections, genreKey, languageLabel, looseEq, matchRule,
   missingPackEntries, normArtist, normTitle, songKey, MIN_SONGS,
   type Collection, type CollectionCtx,
 } from '../collections.js';
@@ -115,6 +118,112 @@ describe('pack + manual evaluation', () => {
     const a = song({});
     const col: Collection = { id: 'm', name: 'Mine', kind: 'manual', songIds: [a.id, 'gone/x.txt'] };
     expect([...evalCollection(col, ctx([a])).ids]).toEqual([a.id]);
+  });
+
+  it('preserves manual songIds and pack entry order when evaluating shelves', () => {
+    const z = song({ id: 'z', artist: 'Band', title: 'Zed' });
+    const a = song({ id: 'a', artist: 'Band', title: 'Alpha' });
+    const m = song({ id: 'm', artist: 'Band', title: 'Middle' });
+    const manualCol: Collection = { id: 'manual:order', name: 'Manual order', kind: 'manual', songIds: [z.id, a.id, m.id] };
+    const packCol: Collection = {
+      id: 'pack:order', name: 'Pack order', kind: 'pack',
+      entries: ['Band : Middle', 'Band : Zed', 'Band : Alpha'],
+    };
+    const out = evaluateAll([manualCol, packCol], {}, ctx([a, z, m]), true);
+    expect(out.find(c => c.id === manualCol.id)?.songIds).toEqual([z.id, a.id, m.id]);
+    expect(out.find(c => c.id === packCol.id)?.songIds).toEqual([m.id, z.id, a.id]);
+  });
+});
+
+describe('collection sorting', () => {
+  const a = song({ id: 'a', artist: 'Band', title: 'Alpha' });
+  const b = song({ id: 'b', artist: 'Band', title: 'Bravo' });
+  const z = song({ id: 'z', artist: 'Band', title: 'Zulu' });
+  const manualCol: Collection = { id: 'manual:sort', name: 'Sorted', kind: 'manual', songIds: [z.id, a.id, b.id], minSongs: 1 };
+  const stats = ctx([a, b, z], {
+    plays: new Map([[a.id, 2], [b.id, 8], [z.id, 4]]),
+    lastSungAt: new Map([[a.id, 30], [b.id, 10], [z.id, 20]]),
+    best: new Map([
+      [songKey(a.artist, a.title), { score: 80, player: 'A', date: 1 }],
+      [songKey(b.artist, b.title), { score: 100, player: 'B', date: 1 }],
+    ]),
+  });
+  const order = (sort: Collection['sort']) => evaluateAll(
+    [{ ...manualCol, sort }], {}, stats, true,
+  ).find(c => c.id === manualCol.id)?.songIds;
+
+  it('supports curated, title, rating, plays and recent order', () => {
+    expect(order('curated')).toEqual([z.id, a.id, b.id]);
+    expect(order('title')).toEqual([a.id, b.id, z.id]);
+    expect(order('rating')).toEqual([b.id, a.id, z.id]);
+    expect(order('plays')).toEqual([b.id, z.id, a.id]);
+    expect(order('recent')).toEqual([a.id, z.id, b.id]);
+    expect(evaluateAll([manualCol], { [manualCol.id]: { sort: 'plays' } }, stats, true)
+      .find(c => c.id === manualCol.id)?.songIds).toEqual([b.id, z.id, a.id]);
+  });
+
+  it('supports shuffle and defaults artist Essentials to rating then plays', () => {
+    const shuffled = order('shuffle')!;
+    expect(shuffled).toHaveLength(3);
+    expect(new Set(shuffled)).toEqual(new Set([a.id, b.id, z.id]));
+
+    const artists = Array.from({ length: 5 }, (_, i) => song({ artist: 'Queen', title: `Song ${i}` }));
+    const artistCtx = ctx(artists, {
+      plays: new Map(artists.map((s, i) => [s.id, i])),
+      best: new Map([
+        [songKey(artists[0].artist, artists[0].title), { score: 50, player: 'A', date: 1 }],
+        [songKey(artists[1].artist, artists[1].title), { score: 90, player: 'B', date: 1 }],
+      ]),
+    });
+    expect(evaluateAll([], {}, artistCtx).find(c => c.id === 'auto:artist:queen')?.songIds)
+      .toEqual([artists[1].id, artists[0].id, artists[4].id, artists[3].id, artists[2].id]);
+  });
+});
+
+describe('genre and language labels', () => {
+  it('keeps slash genres intact while normalizing the supported aliases', () => {
+    expect(genreKey('R&B/Soul')).toBe('r&b/soul');
+    expect(genreKey('Hip Hop/Rap')).toBe('hip-hop/rap');
+    const combined = song({ genre: 'R&B/Soul; Hip-Hop/Rap' });
+    expect(matchRule(combined, ctx([combined]), { field: 'genre', op: 'eq', value: 'R&B/Soul' })).toBe(true);
+    expect(matchRule(combined, ctx([combined]), { field: 'genre', op: 'eq', value: 'Soul' })).toBe(false);
+    const repeated = Array.from({ length: 5 }, () => song({ genre: 'R&B/Soul' }));
+    expect(generatedCollections(ctx(repeated)).filter(c => c.id.startsWith('auto:genre:')).map(c => c.id))
+      .toEqual(['auto:genre:r&b/soul']);
+  });
+
+  it('uses human-readable names for ISO language codes and generated shelves', () => {
+    expect(languageLabel('eng')).toBe('English');
+    expect(languageLabel('fr')).toBe('French');
+    const songs = Array.from({ length: 5 }, () => song({ language: 'eng', languages: ['eng'] }));
+    expect(generatedCollections(ctx(songs)).find(c => c.id === 'auto:lang:eng')?.name).toBe('Songs in English');
+  });
+});
+
+describe('collection persistence', () => {
+  it('round-trips schemaVersion and atomically backs up the previous file', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uq-collections-'));
+    const file = path.join(dir, '.ultraqueue-collections.json');
+    try {
+      const repo = new CollectionsRepo(dir);
+      repo.data.collections.push({ id: 'manual:one', name: 'One', kind: 'manual', songIds: ['z', 'a'] });
+      repo.save();
+      const first = fs.readFileSync(file, 'utf8');
+      repo.data.overrides['manual:one'] = { sort: 'curated', pinned: true };
+      repo.save();
+
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({
+        schemaVersion: 1,
+        overrides: { 'manual:one': { sort: 'curated', pinned: true } },
+      });
+      expect(JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8'))).toEqual(JSON.parse(first));
+      expect(new CollectionsRepo(dir).data).toMatchObject({
+        schemaVersion: 1,
+        collections: [{ id: 'manual:one', songIds: ['z', 'a'] }],
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
