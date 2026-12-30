@@ -272,7 +272,7 @@ jobs:
           ./dockerenv.sh --dockerfile > Dockerfile
 
       - name: Build container
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: usdx/dists/linux
           cache-from: type=gha
