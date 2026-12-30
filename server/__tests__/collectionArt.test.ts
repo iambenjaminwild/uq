@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bigToken, coverTitle, fallbackSpec, isArtistCollection, renderCover, sanitizeSpec, wrapName } from '../collectionArt.js';
+import { bigToken, coverTitle, detectCoverTheme, fallbackSpec, isArtistCollection, renderCover, sanitizeSpec, wrapName } from '../collectionArt.js';
 
 describe('collectionArt', () => {
   it('fallbackSpec is deterministic per name', () => {
@@ -25,6 +25,17 @@ describe('collectionArt', () => {
   it('sanitizeSpec replaces unreadable dark accent colors', () => {
     const s = sanitizeSpec({ accent: '#1a1100' }, 'Crowd Pleasers');
     expect(s.accent).toBe(fallbackSpec('Crowd Pleasers').accent);
+  });
+
+  it('detectCoverTheme recognizes Britpop, Soundtracks, Rock, Dance, Duets, and decades', () => {
+    expect(detectCoverTheme('Britpop')).toBe('britpop');
+    expect(detectCoverTheme('90s British Anthems')).toBe('britpop');
+    expect(detectCoverTheme('Movie & Musical Soundtracks')).toBe('soundtrack');
+    expect(detectCoverTheme('Classic Rock')).toBe('rock');
+    expect(detectCoverTheme('Dance Floor')).toBe('dance');
+    expect(detectCoverTheme('Duets')).toBe('duet');
+    expect(detectCoverTheme('1980s Classics')).toBe('decade');
+    expect(detectCoverTheme('Crowd Pleasers')).toBe('default');
   });
 
   it('wrapName caps at two lines', () => {

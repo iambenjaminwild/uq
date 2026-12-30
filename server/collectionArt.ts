@@ -1,6 +1,8 @@
 /** AI collection cover art — an LLM picks a palette + motif, sharp renders
  *  the 640×640 JPEG. Artist-focused collections composite the artist photo;
- *  everything else gets a themed gradient with vector artwork and crisp type. */
+ *  genres and themes get bespoke artwork (Union Jack for Britpop, film strips
+ *  for Soundtracks, disco ball for Dance/Party, lightning bolt for Rock,
+ *  synthwave sun/grid for decades, etc.) with crisp, high-contrast typography. */
 import sharp from 'sharp';
 
 export interface CoverSpec {
@@ -10,6 +12,15 @@ export interface CoverSpec {
   motif: string;
   kicker: string;
 }
+
+export type CoverTheme =
+  | 'britpop'
+  | 'soundtrack'
+  | 'rock'
+  | 'dance'
+  | 'duet'
+  | 'decade'
+  | 'default';
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const FONT = 'DejaVu Sans, Noto Sans, Liberation Sans, sans-serif';
@@ -30,7 +41,25 @@ function hashName(name: string): number {
   return h;
 }
 
+/** Detect an iconic visual theme from the collection name (and optional genre hint). */
+export function detectCoverTheme(name: string): CoverTheme {
+  const s = name.toLowerCase();
+  if (/\b(britpop|british|uk\b|england|english|london|manchester|madchester|oasis|blur|pulp|verve|suede|kinks|beatles)\b/.test(s)) return 'britpop';
+  if (/\b(soundtrack|soundtracks|movie|movies|film|musical|musicals|cinema|disney|broadway|ost|score)\b/.test(s)) return 'soundtrack';
+  if (/\b(rock|metal|punk|grunge|alternative|alt-rock|hard rock|guitar|classic rock|indie rock)\b/.test(s)) return 'rock';
+  if (/\b(dance|disco|club|electronic|edm|house|techno|rave|party|floor|eurodance|funk)\b/.test(s)) return 'dance';
+  if (/\b(duet|duets|love|ballad|ballads|romance|romantic|slow|wedding)\b/.test(s)) return 'duet';
+  if (bigToken(name)) return 'decade';
+  return 'default';
+}
+
 export function fallbackSpec(name: string): CoverSpec {
+  const theme = detectCoverTheme(name);
+  if (theme === 'britpop') return { bg1: '#012169', bg2: '#0b1533', accent: '#ffccd5', motif: 'UK', kicker: 'BRITPOP' };
+  if (theme === 'soundtrack') return { bg1: '#1c1208', bg2: '#3b2408', accent: '#ffd166', motif: '★', kicker: 'SOUNDTRACK' };
+  if (theme === 'rock') return { bg1: '#18090c', bg2: '#6b0f1a', accent: '#ff6b6b', motif: '⚡', kicker: 'ROCK' };
+  if (theme === 'dance') return { bg1: '#140533', bg2: '#0b5d7a', accent: '#72efdd', motif: '♪', kicker: 'DANCE FLOOR' };
+  if (theme === 'duet') return { bg1: '#2d0b28', bg2: '#7a1c4b', accent: '#ffb3c6', motif: '♥', kicker: 'DUETS' };
   const [bg1, bg2, accent] = PALETTES[hashName(name) % PALETTES.length];
   return { bg1, bg2, accent, motif: '♪', kicker: 'COLLECTION' };
 }
@@ -107,11 +136,105 @@ export function isArtistCollection(name: string, artist: string): boolean {
   return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}([^\\p{L}\\p{N}]|$)`, 'iu').test(name.normalize('NFKC'));
 }
 
-/** Vector artwork motif — never depends on emoji/symbol font coverage. */
+/** Stylized Union Jack backdrop for Britpop / British / UK collections. */
+function britpopArtwork(): string {
+  return `<g>
+    <rect width="640" height="640" fill="#012169"/>
+    <g opacity="0.92">
+      <path d="M0 0 L640 640 M640 0 L0 640" stroke="#ffffff" stroke-width="116"/>
+      <path d="M0 0 L640 640 M640 0 L0 640" stroke="#c8102e" stroke-width="58"/>
+      <path d="M320 0 V640 M0 320 H640" stroke="#ffffff" stroke-width="156"/>
+      <path d="M320 0 V640 M0 320 H640" stroke="#c8102e" stroke-width="92"/>
+    </g>
+    <rect width="640" height="640" fill="#070d1f" fill-opacity="0.16"/>
+  </g>`;
+}
+
+/** Cinema film-strip + warm stage spotlight beams for Soundtracks / Movies / Musicals. */
+function soundtrackArtwork(accent: string): string {
+  const holes = Array.from({ length: 10 }, (_, i) => {
+    const y = 26 + i * 62;
+    return `<rect x="24" y="${y}" width="26" height="36" rx="6" fill="#080603" fill-opacity="0.8"/>`
+      + `<rect x="590" y="${y}" width="26" height="36" rx="6" fill="#080603" fill-opacity="0.8"/>`;
+  }).join('');
+  return `<g>
+    <polygon points="80,0 260,0 440,640 160,640" fill="${accent}" fill-opacity="0.11"/>
+    <polygon points="380,0 560,0 480,640 200,640" fill="${accent}" fill-opacity="0.09"/>
+    <rect x="0" y="0" width="74" height="640" fill="#0b0804" fill-opacity="0.58"/>
+    <rect x="566" y="0" width="74" height="640" fill="#0b0804" fill-opacity="0.58"/>
+    ${holes}
+    <g transform="translate(320 228)">
+      <circle r="112" fill="${accent}" fill-opacity="0.16"/>
+      <polygon points="0,-84 22,-24 86,-22 35,16 54,78 0,40 -54,78 -35,16 -86,-22 -22,-24" fill="${accent}" fill-opacity="0.92"/>
+    </g>
+  </g>`;
+}
+
+/** High-energy lightning bolt + concentric rings for Rock / Metal / Punk. */
+function rockArtwork(accent: string): string {
+  return `<g transform="translate(320 232)">
+    <circle r="158" fill="none" stroke="${accent}" stroke-opacity="0.16" stroke-width="3"/>
+    <circle r="122" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="2"/>
+    <polygon points="18,-122 -78,18 -4,18 -26,124 82,-22 8,-22" fill="${accent}" fill-opacity="0.94" stroke="#ffffff" stroke-opacity="0.35" stroke-width="4" stroke-linejoin="round"/>
+  </g>`;
+}
+
+/** Faceted disco sphere + neon glow rings for Dance / Club / Party. */
+function danceArtwork(accent: string): string {
+  const facets = Array.from({ length: 5 }, (_, row) => {
+    const y = -80 + row * 38;
+    const cols = row === 0 || row === 4 ? 4 : 6;
+    const w = row === 0 || row === 4 ? 26 : 30;
+    return Array.from({ length: cols }, (_, c) => {
+      const x = -(cols * w) / 2 + c * w + 2;
+      const op = (0.28 + ((row + c) % 3) * 0.28).toFixed(2);
+      return `<rect x="${x}" y="${y}" width="${w - 4}" height="32" rx="4" fill="${(row + c) % 4 === 0 ? accent : '#ffffff'}" fill-opacity="${op}"/>`;
+    }).join('');
+  }).join('');
+  return `<g transform="translate(320 226)">
+    <circle r="156" fill="${accent}" fill-opacity="0.12"/>
+    <line x1="0" y1="-226" x2="0" y2="-106" stroke="#ffffff" stroke-opacity="0.45" stroke-width="4"/>
+    <clipPath id="disco"><circle r="106"/></clipPath>
+    <circle r="106" fill="#0d0b1a" stroke="#ffffff" stroke-opacity="0.28" stroke-width="3"/>
+    <g clip-path="url(#disco)">${facets}</g>
+  </g>`;
+}
+
+/** Twin intersecting spotlights & dual mic motif for Duets / Love / Ballads. */
+function duetArtwork(accent: string): string {
+  return `<g transform="translate(320 232)">
+    <circle cx="-54" cy="-6" r="92" fill="${accent}" fill-opacity="0.22"/>
+    <circle cx="54" cy="-6" r="92" fill="#ffffff" fill-opacity="0.14"/>
+    <g transform="translate(-52 4) rotate(-14)">
+      <rect x="-22" y="-62" width="44" height="72" rx="22" fill="#ffffff" fill-opacity="0.94"/>
+      <path d="M-36 -18 A36 36 0 0 0 36 -18" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>
+      <line x1="0" y1="18" x2="0" y2="62" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(52 4) rotate(14)">
+      <rect x="-22" y="-62" width="44" height="72" rx="22" fill="${accent}" fill-opacity="0.95"/>
+      <path d="M-36 -18 A36 36 0 0 0 36 -18" fill="none" stroke="${accent}" stroke-width="8" stroke-linecap="round"/>
+      <line x1="0" y1="18" x2="0" y2="62" stroke="${accent}" stroke-width="8" stroke-linecap="round"/>
+    </g>
+  </g>`;
+}
+
+/** Retro horizon sun + perspective grid lines behind giant decade/count tokens. */
+function decadeBackdrop(accent: string): string {
+  const lines = Array.from({ length: 7 }, (_, i) => {
+    const x = 60 + i * 86;
+    return `<line x1="320" y1="360" x2="${x * 2 - 320}" y2="640" stroke="${accent}" stroke-opacity="0.18" stroke-width="2"/>`;
+  }).join('');
+  return `<g>
+    <circle cx="320" cy="246" r="168" fill="${accent}" fill-opacity="0.22"/>
+    <line x1="0" y1="360" x2="640" y2="360" stroke="${accent}" stroke-opacity="0.32" stroke-width="2"/>
+    ${lines}
+  </g>`;
+}
+
+/** Default vector artwork motif — never depends on emoji/symbol font coverage. */
 function vectorMotif(name: string, accent: string): string {
   const kind = hashName(name) % 4;
   if (kind === 0) {
-    // Stylized vinyl disc
     return `<g transform="translate(320 238)" opacity="0.92">
       <circle r="132" fill="#0b0b12" fill-opacity="0.45" stroke="#fff" stroke-opacity="0.22" stroke-width="3"/>
       <circle r="102" fill="none" stroke="#fff" stroke-opacity="0.12" stroke-width="2"/>
@@ -121,7 +244,6 @@ function vectorMotif(name: string, accent: string): string {
     </g>`;
   }
   if (kind === 1) {
-    // Equalizer bars
     const heights = [62, 128, 178, 108, 198, 146, 84];
     const bars = heights.map((h, i) => {
       const x = 194 + i * 40;
@@ -132,7 +254,6 @@ function vectorMotif(name: string, accent: string): string {
     return `<g>${bars}</g>`;
   }
   if (kind === 2) {
-    // Stage spotlight + microphone silhouette
     return `<g transform="translate(320 232)">
       <circle r="118" fill="${accent}" fill-opacity="0.18"/>
       <rect x="-34" y="-86" width="68" height="106" rx="34" fill="#ffffff" fill-opacity="0.94"/>
@@ -141,7 +262,6 @@ function vectorMotif(name: string, accent: string): string {
       <line x1="-38" y1="92" x2="38" y2="92" stroke="${accent}" stroke-width="12" stroke-linecap="round"/>
     </g>`;
   }
-  // Double music note
   return `<g transform="translate(320 238)" fill="#ffffff" fill-opacity="0.92">
     <ellipse cx="-52" cy="64" rx="34" ry="26" transform="rotate(-18 -52 64)"/>
     <ellipse cx="52" cy="40" rx="34" ry="26" transform="rotate(-18 52 40)"/>
@@ -172,14 +292,24 @@ function titleBandSvg(lines: string[], kicker: string, accent: string): string {
   ${textEls}`;
 }
 
-/** Genre/themed art: rich gradient + vector artwork (or giant decade/count token) + crisp title. */
+/** Genre/themed art: rich gradient + bespoke genre artwork (or giant decade/count token) + crisp title. */
 function themedSvg(name: string, spec: CoverSpec): string {
+  const theme = detectCoverTheme(name);
   const title = coverTitle(name);
   const lines = title ? wrapName(title, 16) : [];
   const token = bigToken(name);
-  const hero = token
-    ? `<text x="320" y="330" text-anchor="middle" font-family="${FONT}" font-size="250" font-weight="900" fill="#ffffff" fill-opacity="0.96" letter-spacing="-8">${esc(token)}</text>`
-    : vectorMotif(name, spec.accent);
+  let artwork = '';
+  if (theme === 'britpop') artwork = britpopArtwork();
+  else if (theme === 'soundtrack') artwork = soundtrackArtwork(spec.accent);
+  else if (theme === 'rock') artwork = rockArtwork(spec.accent);
+  else if (theme === 'dance') artwork = danceArtwork(spec.accent);
+  else if (theme === 'duet') artwork = duetArtwork(spec.accent);
+  else if (token) {
+    artwork = decadeBackdrop(spec.accent)
+      + `<text x="320" y="330" text-anchor="middle" font-family="${FONT}" font-size="250" font-weight="900" fill="#ffffff" fill-opacity="0.96" letter-spacing="-8">${esc(token)}</text>`;
+  } else {
+    artwork = vectorMotif(name, spec.accent);
+  }
   const band = lines.length
     ? titleBandSvg(lines, spec.kicker, spec.accent)
     : '';
@@ -189,20 +319,18 @@ function themedSvg(name: string, spec: CoverSpec): string {
     <stop offset="0" stop-color="${spec.bg1}"/><stop offset="1" stop-color="${spec.bg2}"/>
   </linearGradient>
   <radialGradient id="glow" cx="0.82" cy="0.16" r="0.65">
-    <stop offset="0" stop-color="${spec.accent}" stop-opacity="0.35"/>
+    <stop offset="0" stop-color="${spec.accent}" stop-opacity="0.32"/>
     <stop offset="1" stop-color="${spec.accent}" stop-opacity="0"/>
   </radialGradient>
   <linearGradient id="scrim" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0.38" stop-color="${spec.bg1}" stop-opacity="0"/>
-    <stop offset="0.72" stop-color="#05070d" stop-opacity="0.72"/>
-    <stop offset="1" stop-color="#05070d" stop-opacity="0.92"/>
+    <stop offset="0.36" stop-color="${spec.bg1}" stop-opacity="0"/>
+    <stop offset="0.68" stop-color="#05070d" stop-opacity="0.78"/>
+    <stop offset="1" stop-color="#05070d" stop-opacity="0.94"/>
   </linearGradient>
 </defs>
 <rect width="640" height="640" fill="url(#g)"/>
 <rect width="640" height="640" fill="url(#glow)"/>
-<circle cx="96" cy="548" r="180" fill="#ffffff" fill-opacity="0.06"/>
-<circle cx="520" cy="110" r="140" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="2"/>
-${hero}
+${artwork}
 ${band}
 </svg>`;
 }
