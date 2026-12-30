@@ -11393,7 +11393,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
         )}
         <i className="bi bi-search" />
         <input ref={searchInputRef}
-          placeholder={storePage === 'artists' && !result ? "Find an artist — filters below, Enter searches all USDB" : "Search USDB — title, artist, or 'artist - title'  ( / )"}
+          placeholder={storePage === 'artists' && !result ? "Find an artist…" : "Search USDB — title or artist"}
           value={q} onChange={e => setQ(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && pillSearch()}
           aria-label="Search the USDB catalog" />
