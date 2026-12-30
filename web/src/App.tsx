@@ -10980,6 +10980,32 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
       (owned ? ` · skipped ${owned} already in library` : '') + (failed ? ` · ${failed} failed` : ''));
     await refreshStatus();
   };
+  const selectedGroups = useMemo(
+    () => searchGroups.filter(g => picked.has(g.key)),
+    [searchGroups, picked],
+  );
+  const selectedOwnedLibSongs = useMemo(
+    () => selectedGroups
+      .map(g => g.versions[0])
+      .map(s => songs.find(l => l.usdbId === s.id || songMatchKey(l.artist, l.title) === songMatchKey(s.artist, s.title)))
+      .filter((s): s is Song => Boolean(s)),
+    [selectedGroups, songs],
+  );
+  const queueSelectedOwned = async () => {
+    if (!selectedOwnedLibSongs.length || batchBusy) return;
+    setBatchBusy(true);
+    try {
+      const r = await api.queueAddBulk(selectedOwnedLibSongs.map(s => s.id));
+      setNotice(`Added ${r.added} song${r.added === 1 ? '' : 's'} to the party queue.` +
+        (r.added < selectedOwnedLibSongs.length ? ` · ${selectedOwnedLibSongs.length - r.added} already queued` : ''));
+      setSelecting(false);
+      setPicked(new Set());
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBatchBusy(false);
+    }
+  };
   // Charts page: background-load each UK chart so cards can show match rate,
   // owned count and offer "Download missing" (server caches chart matches).
   const [chartStats, setChartStats] = useState<Partial<Record<'singles' | 'songs' | 'albums', StoreChart>>>({});
@@ -12174,11 +12200,33 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
                 onClick={() => setChips(c => ({ ...c, [k]: !c[k] }))}>{label}</button>
             ))}
             <button type="button" className={`chip${selecting ? ' active' : ''}`}
-              onClick={() => { setSelecting(v => !v); setPicked(new Set()); }}>Select</button>
+              onClick={() => { setSelecting(v => !v); setPicked(new Set()); }}>{selecting ? 'Done' : 'Select'}</button>
+            {selecting && (
+              <>
+                <button type="button" className="btn small" disabled={batchBusy || !visibleGroups.length}
+                  onClick={() => setPicked(new Set(visibleGroups.map(g => g.key)))}>All shown</button>
+                <button type="button" className="btn small" disabled={batchBusy || !visibleGroups.length}
+                  onClick={() => setPicked(new Set(visibleGroups.filter(g => {
+                    const v = g.versions[0];
+                    return !installedIds.has(v.id) && !owns(v.artist, v.title);
+                  }).map(g => g.key)))}>Unowned</button>
+                {picked.size > 0 && (
+                  <button type="button" className="btn small ghost" disabled={batchBusy}
+                    onClick={() => setPicked(new Set())}>Clear</button>
+                )}
+              </>
+            )}
             {selecting && picked.size > 0 && (
-              <button type="button" className="btn small primary" disabled={batchBusy} onClick={downloadMany}>
-                {batchBusy ? 'Queueing…' : `Download ${picked.size}`}
-              </button>
+              <>
+                <button type="button" className="btn small primary" disabled={batchBusy} onClick={downloadMany}>
+                  {batchBusy ? 'Queueing…' : `Download ${picked.size}`}
+                </button>
+                {selectedOwnedLibSongs.length > 0 && (
+                  <button type="button" className="btn small" disabled={batchBusy} onClick={queueSelectedOwned}>
+                    <i className="bi bi-plus-lg" /> Queue {selectedOwnedLibSongs.length} owned
+                  </button>
+                )}
+              </>
             )}
             {artistPage && (
               <label className="store-sort">Sort
