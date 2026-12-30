@@ -683,13 +683,13 @@ function lineToSyllables(line: string): string[] {
 }
 
 /** Decode staged audio to 16 kHz mono float32 PCM via ffmpeg for BPM & YIN pitch analysis. */
-export async function decodeAudioPcm(audioPath: string, sampleRate = 16000): Promise<Float32Array | null> {
+export async function decodeAudioPcm(audioPath: string, sampleRate = 16000, signal?: AbortSignal): Promise<Float32Array | null> {
   if (!audioPath || !fs.existsSync(audioPath)) return null;
   return new Promise((resolve) => {
     const child = spawn('ffmpeg', [
       '-v', 'error', '-i', audioPath,
       '-ac', '1', '-ar', String(sampleRate), '-f', 'f32le', 'pipe:1',
-    ]);
+    ], { signal, timeout: 45_000, killSignal: 'SIGKILL' });
     const chunks: Buffer[] = [];
     let total = 0;
     const MAX_BYTES = sampleRate * 4 * 600; // cap at 10 min
@@ -706,7 +706,6 @@ export async function decodeAudioPcm(audioPath: string, sampleRate = 16000): Pro
       resolve(new Float32Array(buf.buffer, buf.byteOffset, aligned / 4));
     });
     child.on('error', () => resolve(null));
-    setTimeout(() => { child.kill('SIGKILL'); resolve(null); }, 45_000).unref();
   });
 }
 
