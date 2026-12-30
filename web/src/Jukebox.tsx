@@ -5,8 +5,12 @@
  * web/src/JukeboxCabinet.tsx (?jbcss=1). Catalogue drawer slides over the
  * left of the stage.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { mediaUrl, type Song } from './api';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { api, mediaUrl, type Playlist, type Song, type StageCollectionMeta } from './api';
+import {
+  createContext, nextTrack, peekNext, prevTrack, refreshContext, reshuffle, seekTo,
+  type PlayContext, type PlayOrder, type PlaySource, type TrackRef,
+} from './playContext';
 import JukeboxCabinet from './JukeboxCabinet';
 import JukeboxPhoto from './JukeboxPhoto';
 import {
@@ -84,10 +88,35 @@ export default function Jukebox({ songs, onExit }: Props) {
   }, []);
   const [playing, setPlaying] = useState(false);
   const [needsTap, setNeedsTap] = useState(false);
-  const [queue, setQueue] = useState<string[]>([]);
+  // manual picks ahead of the autoplay continuation — persisted across reloads
+  const [queue, setQueue] = useState<string[]>(() => {
+    try {
+      const q = JSON.parse(localStorage.getItem('uq-jb-queue') ?? 'null');
+      return Array.isArray(q) ? q.filter((x: unknown) => typeof x === 'string') : [];
+    } catch { return []; }
+  });
+  const queueRef = useRef<string[]>(queue);
   const [catalogueOpen, setCatalogueOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [shuffle, setShuffle] = useState(false);
+  // the play context — owned by web/src/playContext (seeded shuffle,
+  // history, wrap). Persisted across reloads; the snapshot freezes the
+  // list so a changed search never alters the computed up-next.
+  const [ctx, setCtx] = useState<PlayContext | null>(() => {
+    try {
+      const c = JSON.parse(localStorage.getItem('uq-jb-context') ?? 'null');
+      return c && Array.isArray(c.snapshot) && Array.isArray(c.seq) ? c : null;
+    } catch { return null; }
+  });
+  const ctxRef = useRef<PlayContext | null>(ctx);
+  const [playFromOpen, setPlayFromOpen] = useState(false);
+  const [playSources, setPlaySources] = useState<{ playlists: Playlist[]; collections: StageCollectionMeta[] }>({ playlists: [], collections: [] });
+  useLayoutEffect(() => {
+    queueRef.current = queue;
+    ctxRef.current = ctx;
+    localStorage.setItem('uq-jb-queue', JSON.stringify(queue));
+    localStorage.setItem('uq-jb-context', JSON.stringify(ctx));
+  }, [queue, ctx]);
   const [coinAir, setCoinAir] = useState(false);
   const [vol, setVol] = useState(() => {
     const v = parseFloat(localStorage.getItem(VOL_KEY) ?? '');
@@ -136,6 +165,14 @@ export default function Jukebox({ songs, onExit }: Props) {
     setAudioStarted(false);
     rejectPendingRef.current = false;
     if (!keepQueue) setQueue([]);
+    // manual pick — if the record is in the current plan, sync the
+    // cursor so prev/next stay consistent; outside the plan the context
+    // is kept so autoplay continues after this one-off
+    const c = ctxRef.current;
+    if (c) {
+      const j = seekTo(c, song.id);
+      if (j) { setCtx(j); ctxRef.current = j; }
+    }
     setCurrent(song);
     /* video window: pick → load (or swap over a playing record); the audio
        fires when the clip reaches `play`, not on a fixed timer — on a cold
@@ -157,53 +194,94 @@ export default function Jukebox({ songs, onExit }: Props) {
   }, []);
   const dequeue = useCallback((id: string) => setQueue(q => q.filter(x => x !== id)), []);
 
-  const pickNext = useCallback((): Song | null => {
-    if (shuffle && shelf.length) {
-      const pool = shelf.filter(x => x.id !== current?.id);
-      return pool[Math.floor(Math.random() * pool.length)] ?? null;
-    }
-    if (!current) return shelf[0] ?? null;
-    const idx = shelf.findIndex(x => x.id === current.id);
-    return (idx >= 0 && idx + 1 < shelf.length ? shelf[idx + 1] : shelf[0]) ?? null;
-  }, [current, shelf, shuffle]);
+  // ---- play context helpers ----
+
+  const refs = useCallback((list: Song[]): TrackRef[] =>
+    list.filter(s => !!s.audio).map(s => ({ id: s.id, artist: s.artist })), []);
+
+  /** Create the context for a "Play from" source and start it. */
+  const startFrom = useCallback((source: PlaySource, list: Song[], order: PlayOrder) => {
+    const t = refs(list);
+    if (!t.length) return;
+    let c = createContext(source, t, { order, repeat: 'all' });
+    const r = nextTrack(c);
+    c = r.ctx;
+    setCtx(c); ctxRef.current = c;
+    const s = r.track && songById.get(r.track.id);
+    if (s) playSong(s);
+  }, [refs, songById]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Lazily adopt a context: the visible shelf at that moment, frozen —
+    a later search change never alters the already-computed next songs. */
+  const adoptContext = useCallback((): PlayContext | null => {
+    let c = ctxRef.current;
+    if (c) return c;
+    const t = refs(shelf);
+    if (!t.length) return null;
+    c = createContext(
+      { kind: 'library-filter', id: 'catalogue', label: 'The catalogue' },
+      t, { order: shuffle ? 'shuffle' : 'sequential', repeat: 'all' });
+    setCtx(c); ctxRef.current = c;
+    return c;
+  }, [refs, shelf, shuffle]);
+
+  /** Consume the next track from the context (adopted lazily). */
+  const nextFromCtx = useCallback((): Song | null => {
+    const c = adoptContext();
+    if (!c) return null;
+    const r = nextTrack(c);
+    setCtx(r.ctx); ctxRef.current = r.ctx;
+    return r.track ? songById.get(r.track.id) ?? null : null;
+  }, [adoptContext, songById]);
 
   const advance = useCallback(() => {
-    const [nextId, ...rest] = queue;
+    const [nextId, ...rest] = queueRef.current;
     if (nextId) {
       const s = songById.get(nextId);
       setQueue(rest);
       if (s) { playSong(s, true); return; }
     }
-    const nxt = pickNext();
+    const nxt = nextFromCtx();
     if (nxt) playSong(nxt);
-  }, [queue, songById, pickNext, playSong]);
+  }, [songById, nextFromCtx, playSong]);
 
   const prev = useCallback(() => {
     const a = audioRef.current;
     if (a && a.currentTime > 4) { a.currentTime = 0; return; }
+    // previous steps back through played history — the context's own
+    // record, not the shelf order
+    const c = ctxRef.current;
+    if (c) {
+      const r = prevTrack(c);
+      if (r.track) {
+        setCtx(r.ctx); ctxRef.current = r.ctx;
+        const s = songById.get(r.track.id);
+        if (s) { playSong(s); return; }
+      }
+    }
     if (!current) return;
     const idx = shelf.findIndex(x => x.id === current.id);
     const prv = idx > 0 ? shelf[idx - 1] : shelf[shelf.length - 1];
     if (prv) playSong(prv);
-  }, [current, shelf, playSong]);
+  }, [current, shelf, playSong, songById]);
 
   const togglePlay = useCallback(() => {
     const a = audioRef.current;
     if (!a) return;
-    if (!current) { const s = pickNext(); if (s) playSong(s); return; }
+    if (!current) { const s = nextFromCtx(); if (s) playSong(s); return; }
     if (a.paused) void a.play().then(() => { setNeedsTap(false); if (a.src) setAudioStarted(true); }).catch(() => setNeedsTap(true));
     else a.pause();
-  }, [current, pickNext, playSong]);
+  }, [current, nextFromCtx, playSong]);
 
   const tapStart = useCallback(() => {
     const a = audioRef.current;
     if (a && current) {
       void a.play().then(() => { setNeedsTap(false); if (a.src) setAudioStarted(true); }).catch(() => {});
     } else {
-      const s = pickNext();
+      const s = nextFromCtx();
       if (s) playSong(s);
     }
-  }, [current, pickNext, playSong]);
+  }, [current, nextFromCtx, playSong]);
 
   const reject = useCallback(() => {
     clearTimers();
@@ -225,6 +303,45 @@ export default function Jukebox({ songs, onExit }: Props) {
       later(() => setCurrent(null), 700);
     }
   }, [clipEvent]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggleShuffle = useCallback(() => {
+    const on = !shuffle;
+    setShuffle(on);
+    const c = ctxRef.current;
+    if (!c) return;
+    // turning shuffle off rebuilds the plan in the source's own order and
+    // continues after the current track, keeping played history
+    const curIdx = c.seq[c.cursor];
+    const cur = curIdx !== undefined ? c.snapshot[curIdx] : null;
+    let next = on
+      ? reshuffle(c)
+      : { ...createContext(c.source, c.snapshot.filter(t => !!t),
+          { order: 'sequential', repeat: c.repeat }), history: c.history };
+    if (!on && cur) next = seekTo(next, cur.id) ?? next;
+    setCtx(next); ctxRef.current = next;
+  }, [shuffle]);
+
+  /* reconcile a restored context once the songs prop arrives — removed
+     tracks fall out, playlist/collection sources refresh at wrap */
+  const reconciledRef = useRef(false);
+  useEffect(() => {
+    if (reconciledRef.current || !ctxRef.current) return;
+    reconciledRef.current = true;
+    const live = refs(songs);
+    setCtx(c => {
+      const next = c ? refreshContext(c, live) : c;
+      ctxRef.current = next;
+      return next;
+    });
+  }, [songs, refs]);
+
+  const openPlayFrom = useCallback(() => {
+    setPlayFromOpen(o => !o);
+    void Promise.all([
+      api.playlists().catch(() => ({ playlists: [] })),
+      api.collections().catch(() => ({ collections: [] })),
+    ]).then(([p, c]) => setPlaySources({ playlists: p.playlists, collections: c.collections }));
+  }, []);
 
   const dropCoin = useCallback(() => {
     if (coinAir || shelf.length < 2) return;
@@ -293,7 +410,7 @@ export default function Jukebox({ songs, onExit }: Props) {
       if (e.key === ' ') { togglePlay(); e.preventDefault(); }
       else if (e.key === 'n' || e.key === 'N') advance();
       else if (e.key === 'p' || e.key === 'P') prev();
-      else if (e.key === 's' || e.key === 'S') setShuffle(v => !v);
+      else if (e.key === 's' || e.key === 'S') toggleShuffle();
       else if (e.key === 'f' || e.key === 'F') toggleFs();
       else if (e.key === 'PageUp') { setPage(pg => jbxClampPage(pg - 1, shelf.length, pageSize)); e.preventDefault(); }
       else if (e.key === 'PageDown') { setPage(pg => jbxClampPage(pg + 1, shelf.length, pageSize)); e.preventDefault(); }
@@ -301,7 +418,7 @@ export default function Jukebox({ songs, onExit }: Props) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [catalogueOpen, togglePlay, advance, prev, toggleFs, shelf.length, pageSize]);
+  }, [catalogueOpen, togglePlay, advance, prev, toggleShuffle, toggleFs, shelf.length, pageSize]);
 
   /* stop audio + timers on unmount */
   useEffect(() => () => {
@@ -311,6 +428,10 @@ export default function Jukebox({ songs, onExit }: Props) {
   }, []);
 
   const upNext = queue.map(id => songById.get(id)).filter(Boolean) as Song[];
+  // what the autoplay continuation will spin after the manual queue —
+  // labelled separately so guests can tell picks from picks-for-them
+  const autoNext = (ctx ? peekNext(ctx, Math.max(0, 5 - upNext.length)) : [])
+    .map(t => songById.get(t.id)).filter((s): s is Song => !!s);
   /* song audio paused → the record visibly stops: label spin off and the
      `play` clip frozen mid-frame (other clips keep running). Requires
      audioStarted so the pre-cue window doesn't freeze the first frame. */
@@ -501,7 +622,7 @@ export default function Jukebox({ songs, onExit }: Props) {
             <i className={`bi ${playing ? 'bi-pause-fill' : 'bi-play-fill'}`} />
           </button>
           <button type="button" className="jb3-chip" onClick={advance} title="Next (N)" aria-label="Next record"><i className="bi bi-skip-forward-fill" /></button>
-          <button type="button" className={`jb3-chip${shuffle ? ' active' : ''}`} onClick={() => setShuffle(s => !s)} title="Shuffle (S)" aria-label="Shuffle" aria-pressed={shuffle}><i className="bi bi-shuffle" /></button>
+          <button type="button" className={`jb3-chip${shuffle ? ' active' : ''}`} onClick={toggleShuffle} title="Shuffle (S)" aria-label="Shuffle" aria-pressed={shuffle}><i className="bi bi-shuffle" /></button>
           <button type="button" className="jb3-chip" onClick={reject} title="Lift the needle" aria-label="Lift the needle"><i className="bi bi-eject-fill" /></button>
           <button type="button" className="jb3-chip" onClick={dropCoin} title="Random record" aria-label="Coin — play a random record"><i className="bi bi-coin" /></button>
           <div className="jb3-vol">
@@ -519,7 +640,38 @@ export default function Jukebox({ songs, onExit }: Props) {
           </div>
         </div>
 
-        {upNext.length > 0 && (
+        <div className="jb3-playfrom">
+          <button type="button" className="jb3-chip jb3-playfrom-btn" onClick={openPlayFrom} aria-expanded={playFromOpen}>
+            <i className="bi bi-collection-play" /> {ctx ? (ctx.source.label ?? 'The catalogue') : 'Play from…'} <i className="bi bi-chevron-down" />
+          </button>
+          {playFromOpen && (
+            <div className="jb3-playfrom-menu" role="menu">
+              <button type="button" role="menuitem" onClick={() => { setPlayFromOpen(false); startFrom({ kind: 'library-filter', id: 'catalogue', label: 'The catalogue' }, shelf, shuffle ? 'shuffle' : 'sequential'); }}>
+                The catalogue <span className="muted">{shelf.length} records</span>
+              </button>
+              {playSources.playlists.map(p => (
+                <button key={p.file} type="button" role="menuitem" onClick={() => {
+                  setPlayFromOpen(false);
+                  startFrom({ kind: 'playlist', id: p.file, label: p.name }, p.songs.filter((s): s is Song => !!s), p.fixedOrder ? 'sequential' : (shuffle ? 'shuffle' : 'sequential'));
+                }}>
+                  {p.name} <span className="muted">playlist{p.fixedOrder ? ' · in order' : ''}</span>
+                </button>
+              ))}
+              {playSources.collections.map(c => (
+                <button key={c.id} type="button" role="menuitem" onClick={() => {
+                  setPlayFromOpen(false);
+                  void api.collectionSongs(c.id)
+                    .then(r => startFrom({ kind: 'collection', id: c.id, label: c.name }, r.songs, shuffle ? 'shuffle' : 'sequential'))
+                    .catch(() => {});
+                }}>
+                  {c.name} <span className="muted">collection</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {(upNext.length > 0 || autoNext.length > 0) && (
           <div className="jb3-upnext">
             <span className="jb3-upnext-lbl">Up next{upNext.length > 5 ? ` · ${upNext.length} queued` : ''}</span>
             {upNext.slice(0, 5).map(s => (
@@ -530,9 +682,21 @@ export default function Jukebox({ songs, onExit }: Props) {
                 </button>
               </div>
             ))}
-            <button type="button" className="jb3-upnext-x" style={{ alignSelf: 'flex-start' }} onClick={() => setQueue([])}>
-              <i className="bi bi-trash3" /> Clear queue
-            </button>
+            {upNext.length > 0 && (
+              <button type="button" className="jb3-upnext-x" style={{ alignSelf: 'flex-start' }} onClick={() => setQueue([])}>
+                <i className="bi bi-trash3" /> Clear queue
+              </button>
+            )}
+            {autoNext.length > 0 && (
+              <>
+                <span className="jb3-upnext-lbl jb3-upnext-auto">Autoplay{ctx?.order === 'shuffle' ? ' · shuffle' : ''}{ctx?.source.label ? ` · ${ctx.source.label}` : ''}</span>
+                {autoNext.map(s => (
+                  <div key={s.id} className="jb3-upnext-row auto">
+                    <b>{s.title}</b><span className="muted">{s.artist}</span>
+                  </div>
+                ))}
+              </>
+            )}
           </div>
         )}
 
