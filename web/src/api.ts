@@ -294,6 +294,10 @@ export interface PartyState {
   voters: Record<string, string>;
   pendingCount?: number;
   autoplay?: AutoplayInfo;
+  /** pending USDX autoplay launch — host sees the countdown and can cancel */
+  autoplayNext?: { songId: string; endsAt: number } | null;
+  /** set when the bridge stops autoplay (e.g. a song failed to start) */
+  autoplayNotice?: string | null;
   pendingRequests?: SongRequest[];
   wants?: Want[];
   swapRequests?: SwapRequest[];
@@ -677,7 +681,7 @@ export interface Settings {
   queue: { fairness: boolean; maxPerSinger: number; autopilot?: boolean };
   backup?: { auto: boolean };
   updates?: { auto: boolean };
-  usdx?: { autoContinue: number; deck: boolean; joinCode?: boolean };
+  usdx?: { autoContinue: number; autoplayDelay?: number; deck: boolean; joinCode?: boolean };
   host: { approval: boolean; songApproval: boolean; pinSet: boolean };
   relay?: RelayStatus;
   settingsPath: string;
@@ -834,7 +838,7 @@ export const api = {
     queue?: { fairness?: boolean; maxPerSinger?: number; autopilot?: boolean };
     backup?: { auto?: boolean };
     updates?: { auto?: boolean };
-    usdx?: { autoContinue?: number; deck?: boolean; joinCode?: boolean };
+    usdx?: { autoContinue?: number; autoplayDelay?: number; deck?: boolean; joinCode?: boolean };
     host?: { approval?: boolean; songApproval?: boolean; pin?: string };
     relay?: { enabled?: boolean; url?: string; hostName?: string };
   }) =>
@@ -1042,6 +1046,7 @@ export const api = {
   autoplaySkip: () => req<{ ok: boolean; songId: string | null }>('POST', '/api/party/autoplay/skip'),
   autoplayPrevious: () => req<{ ok: boolean; songId: string | null }>('POST', '/api/party/autoplay/previous'),
   autoplayReshuffle: () => req<{ ok: boolean }>('POST', '/api/party/autoplay/reshuffle'),
+  autoplayCancel: () => req<{ ok: boolean }>('POST', '/api/party/autoplay/cancel'),
   usdxCommand: (action: 'play' | 'stop' | 'pause' | 'skip' | 'continue' | 'restart' | 'deck' | 'start' | 'medley' | 'duetshuffle' | 'party' | 'tournament', songId?: string) =>
     req<{ ok: boolean }>('POST', '/api/usdx/command', { action, songId, playerId: playerId() }),
   lyrics: (songId: string) => req<{

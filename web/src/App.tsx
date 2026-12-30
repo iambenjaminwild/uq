@@ -1720,9 +1720,21 @@ export default function App() {
       {rouletteOpen && activePlayer && (
         <RouletteModal name={activePlayer.name} onQueued={showToast} onClose={() => setRouletteOpen(false)} />
       )}
+      {party?.autoplayNotice && (
+        <div className="install-banner">
+          <i className="bi bi-exclamation-triangle" />
+          <div className="grow">
+            <strong>Autoplay stopped</strong>
+            <span className="muted">{party.autoplayNotice}</span>
+          </div>
+          <button className="icon-btn" onClick={() => api.autoplayCancel().catch(() => {})} title="Dismiss"><i className="bi bi-x-lg" /></button>
+        </div>
+      )}
+
       <div className="fab-row">
         {labs.enabled && labs.remote ? (
           <div className="remote-wrap">
+            {party?.autoplayNext && <AutoplayCountdown next={party.autoplayNext} songs={songs} />}
             {npPill}
             <div className="remote-row">
               <div className="remote-cluster">
@@ -1746,6 +1758,7 @@ export default function App() {
           </div>
         ) : (
           <>
+            {party?.autoplayNext && <AutoplayCountdown next={party.autoplayNext} songs={songs} />}
             {npPill}
             {rouletteFab}
             <button className="queue-fab" onClick={() => setQueueOpen(true)}>
@@ -3269,7 +3282,7 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
     api.saveSettings({ queue: { maxPerSinger: n } }).catch(() => {});
   };
 
-  const setUsdx = (patch: { autoContinue?: number; deck?: boolean; joinCode?: boolean }) => {
+  const setUsdx = (patch: { autoContinue?: number; autoplayDelay?: number; deck?: boolean; joinCode?: boolean }) => {
     setSettings(s => s ? { ...s, usdx: { autoContinue: 30, deck: true, joinCode: false, ...s.usdx, ...patch } } : s);
     api.saveSettings({ usdx: patch }).catch(() => {});
   };
@@ -3595,6 +3608,16 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
             <input type="number" min={0} max={300} className="settings-num-input"
               value={settings?.usdx?.autoContinue ?? 30}
               onChange={e => setUsdx({ autoContinue: Math.max(0, Math.min(300, Number(e.target.value) || 0)) })}
+              disabled={!!settings?.host.pinSet && !isHost} />
+          </div>
+          <div className="settings-inline-row">
+            <div className="grow">
+              <strong>Autoplay delay</strong>
+              <span className="muted small">Seconds before continue-playing starts the next song in USDX</span>
+            </div>
+            <input type="number" min={0} max={60} className="settings-num-input"
+              value={settings?.usdx?.autoplayDelay ?? 8}
+              onChange={e => setUsdx({ autoplayDelay: Math.max(0, Math.min(60, Number(e.target.value) || 0)) })}
               disabled={!!settings?.host.pinSet && !isHost} />
           </div>
         </div>
@@ -12383,6 +12406,31 @@ function RangeTestModal({ range, onSaved, onCleared, onClose }: {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** USDX autoplay countdown chip — host sees what's starting next and can
+    cancel. Ticks every 250ms against the server-provided endsAt. */
+function AutoplayCountdown({ next, songs }: { next: { songId: string; endsAt: number }; songs: Song[] }) {
+  const [secs, setSecs] = useState<number | null>(null);
+  useEffect(() => {
+    const iv = window.setInterval(() =>
+      setSecs(Math.max(0, Math.ceil((next.endsAt - Date.now()) / 1000))), 250);
+    return () => window.clearInterval(iv);
+  }, [next.endsAt]);
+  const song = songs.find(s => s.id === next.songId);
+  return (
+    <div className="np-pill autoplay-pill" role="status">
+      <i className="bi bi-magic" />
+      <span className="np-text">
+        <span className="np-label">Autoplay in {secs == null ? '…' : `${secs}s`}</span>
+        <span className="np-title">{song ? `${song.title} — ${song.artist}` : 'Next song'}</span>
+      </span>
+      <button className="icon-btn" title="Cancel this autoplay" aria-label="Cancel this autoplay"
+        onClick={() => api.autoplayCancel().catch(() => {})}>
+        <i className="bi bi-x-lg" />
+      </button>
     </div>
   );
 }
