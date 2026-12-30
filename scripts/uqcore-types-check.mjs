@@ -18,6 +18,7 @@ const MAP = [
   ['HitListRoundPlan', 'server/hitlist.ts', 'HitListRoundPlan'],
   ['HitListRoundKind', 'server/hitlist.ts', 'HitListRoundKind'],
   ['CollectionRule', 'server/collections.ts', 'CollectionRule'],
+  ['CollectionSort', 'server/collections.ts', 'CollectionSort'],
   ['Collection', 'server/collections.ts', 'Collection'],
 ];
 

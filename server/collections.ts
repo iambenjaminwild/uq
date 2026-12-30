@@ -18,8 +18,9 @@ import type { Song } from './types.js';
  */
 
 export type CollectionKind = 'builtin' | 'auto' | 'pack' | 'manual';
-export const COLLECTION_SORTS = ['curated', 'title', 'rating', 'plays', 'recent', 'shuffle'] as const;
-export type CollectionSort = typeof COLLECTION_SORTS[number];
+export type CollectionSort = 'curated' | 'title' | 'rating' | 'plays' | 'recent' | 'shuffle';
+export const COLLECTION_SORTS: readonly CollectionSort[] =
+  ['curated', 'title', 'rating', 'plays', 'recent', 'shuffle'];
 export const isCollectionSort = (value: unknown): value is CollectionSort =>
   typeof value === 'string' && COLLECTION_SORTS.includes(value as CollectionSort);
 

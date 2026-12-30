@@ -243,6 +243,19 @@ pub struct CollectionRule {
     pub value: serde_json::Value,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(TS))]
+#[cfg_attr(test, ts(export, export_to = "./"))]
+#[serde(rename_all = "lowercase")]
+pub enum CollectionSort {
+    Curated,
+    Title,
+    Rating,
+    Plays,
+    Recent,
+    Shuffle,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(TS))]
 #[cfg_attr(test, ts(export, export_to = "./"))]
@@ -269,6 +282,8 @@ pub struct Collection {
     pub song_ids: Option<Vec<String>>,
     #[cfg_attr(test, ts(optional))]
     pub min_songs: Option<f64>,
+    #[cfg_attr(test, ts(optional))]
+    pub sort: Option<CollectionSort>,
 }
 
 impl Default for Collection {
@@ -276,7 +291,7 @@ impl Default for Collection {
         Collection {
             id: String::new(), name: String::new(), kind: String::new(),
             icon: None, match_mode: None, rules: None, entries: None,
-            song_ids: None, min_songs: None,
+            song_ids: None, min_songs: None, sort: None,
         }
     }
 }
