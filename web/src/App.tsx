@@ -8398,6 +8398,19 @@ function FallbackCover({ src, seed, className }: { src?: string | null; seed: st
   return <img className={className} src={src} alt="" loading="lazy" onError={() => setFailed(true)} />;
 }
 
+/** Store artist tile: lazy artist photo (Wikipedia via /api/artist-image) once the
+ * card scrolls into view, falling back to the sampled song cover, then initials. */
+function StoreArtistTile({ artist, count, sampleId, indexing, onClick }: { artist: string; count: number; sampleId?: number; indexing?: boolean; onClick: () => void }) {
+  const { ref, img } = useArtistImage(artist);
+  return (
+    <button ref={ref as React.Ref<HTMLButtonElement>} className="store-artist" onClick={onClick}>
+      <FallbackCover className="store-artist-img" src={img ?? (sampleId != null ? api.storeCoverUrl(sampleId) : null)} seed={artist} />
+      <span className="artist-name">{artist}</span>
+      <span className="artist-count">{indexing ? `${count} so far` : `${count} track${count === 1 ? '' : 's'}`}</span>
+    </button>
+  );
+}
+
 /** Deterministic gradient + initials placeholder for songs without cover art. */
 function coverPh(seed: string): { style: React.CSSProperties; initials: string } {
   const s = seed.trim() || '?';
@@ -11364,11 +11377,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
               </div>
               <div className="store-artists">
                 {storeArtists.slice(0, 10).map(a => (
-                  <button key={a.artist} className="store-artist" onClick={() => searchArtist(a.artist)}>
-                    <FallbackCover className="store-artist-img" src={api.storeCoverUrl(a.sampleId)} seed={a.artist} />
-                    <span className="artist-name">{a.artist}</span>
-                    <span className="artist-count">{artistIndexing ? `${a.count} so far` : `${a.count} track${a.count === 1 ? '' : 's'}`}</span>
-                  </button>
+                  <StoreArtistTile key={a.artist} artist={a.artist} count={a.count} sampleId={a.sampleId} indexing={artistIndexing} onClick={() => searchArtist(a.artist)} />
                 ))}
               </div>
             </div>
@@ -11605,11 +11614,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
             ) : (
               <div className="store-artists store-artists-grid">
                 {list.map(a => (
-                  <button key={a.artist} className="store-artist" onClick={() => searchArtist(a.artist)}>
-                    <FallbackCover className="store-artist-img" src={api.storeCoverUrl(a.sampleId)} seed={a.artist} />
-                    <span className="artist-name">{a.artist}</span>
-                    <span className="artist-count">{artistIndexing ? `${a.count} so far` : `${a.count} track${a.count === 1 ? '' : 's'}`}</span>
-                  </button>
+                  <StoreArtistTile key={a.artist} artist={a.artist} count={a.count} sampleId={a.sampleId} indexing={artistIndexing} onClick={() => searchArtist(a.artist)} />
                 ))}
               </div>
             );
