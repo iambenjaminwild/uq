@@ -208,6 +208,7 @@ const SONGS = [
   { id: '1', artist: 'Queen', title: 'Bohemian Rhapsody', year: '1975', genre: 'Rock', noteCount: 300, languages: [], language: 'English', tags: ['classic'], album: 'A Night at the Opera', bpm: 480, lengthMs: 354000 },
   { id: '2', artist: 'ABBA', title: 'Waterloo', year: '1974', genre: 'Pop', noteCount: 120, languages: [], language: 'English', tags: [], album: 'Waterloo', bpm: 100, lengthMs: 168000 },
   { id: '3', artist: 'Beyoncé', title: 'Halo', year: '2008', genre: 'R&B, Soul', noteCount: 800, languages: ['English', 'Spanish'], language: 'English', tags: ['soundtrack'], album: 'I Am... Sasha Fierce', bpm: 0, lengthMs: 260000 },
+  { id: '4', artist: 'Daft Punk', title: 'Get Lucky', year: '2013', genre: 'Hip Hop / Rap; R and B/Soul', noteCount: 240, languages: ['fr'], language: 'fr', tags: ['party'], album: 'Random Access Memories', bpm: 116, lengthMs: 248000 },
 ];
 const CTX = {
   songs: SONGS,
@@ -245,12 +246,22 @@ const COLLECTIONS = [
   { kind: 'auto', rules: [{ field: 'tag', op: 'contains', value: 'sound' }] },
   { kind: 'auto', rules: [{ field: 'album', op: 'contains', value: 'opera' }] },
   { kind: 'auto', rules: [{ field: 'year', op: 'ne', value: '1974' }] }, // string want vs number val — strict
+  // v0.21.0 parity cases:
+  { kind: 'auto', rules: [{ field: 'genre', op: 'eq', value: 'r&b & soul' }] },
+  { kind: 'auto', rules: [{ field: 'genre', op: 'eq', value: 'hip-hop/rap' }] },
+  { kind: 'auto', rules: [{ field: 'language', op: 'eq', value: 'French' }] },
 ];
 for (const [i, col] of COLLECTIONS.entries()) {
   const ts = evalCollection(col as never, CTX as never);
-  check(`collection ${i} ${JSON.stringify(col.rules ?? col.kind)}`, { ids: [...ts.ids].sort(), matched: ts.matched },
+  const tsIds = col.kind === 'pack' || col.kind === 'manual' ? [...ts.ids] : [...ts.ids].sort();
+  check(`collection ${i} ${JSON.stringify(col.rules ?? col.kind)}`, { ids: tsIds, matched: ts.matched },
     rust({ op: 'evalCollection', collection: col, ctx: RS_CTX }));
 }
+// Curated order check for pack (must NOT sort!)
+const curatedPack = { kind: 'pack', entries: ['Beyoncé : Halo', 'ABBA : Waterloo', 'Queen : Bohemian Rhapsody'] };
+const tsCurated = evalCollection(curatedPack as never, CTX as never);
+check('collection pack curated order', { ids: [...tsCurated.ids], matched: tsCurated.matched },
+  rust({ op: 'evalCollection', collection: curatedPack, ctx: RS_CTX }));
 
 // ---------- cross-impl fuzz: TS-serialise → Rust-parse AND back ----------
 // Same seeded generator as server/fuzz.test.ts — charts serialized by one

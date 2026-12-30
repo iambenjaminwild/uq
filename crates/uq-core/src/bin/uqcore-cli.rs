@@ -129,7 +129,9 @@ fn main() {
             let ctx: CollectionCtx = serde_json::from_value(op["ctx"].clone()).expect("ctx");
             let r = eval_collection(&col, &ctx);
             let mut ids = r.ids.clone();
-            ids.sort(); // TS returns a Set — order isn't contractual
+            if col.kind != "pack" && col.kind != "manual" {
+                ids.sort();
+            }
             json!({ "ids": ids, "matched": r.matched })
         }
         "normText" => json!(norm_text(op["s"].as_str().unwrap_or(""))),

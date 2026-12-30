@@ -33,9 +33,54 @@ enum Val {
     B(bool),
 }
 
+fn genre_key(value: &str) -> String {
+    static SLASH_WS: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s*/\s*").unwrap());
+    static DASH_WS: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s*-\s*").unwrap());
+    let n = norm_text(value);
+    let n = SLASH_WS.replace_all(&n, "/");
+    let n = DASH_WS.replace_all(&n, "-");
+    match n.as_ref() {
+        "r and b/soul" | "r&b & soul" => "r&b/soul".to_string(),
+        "hip hop/rap" => "hip-hop/rap".to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn language_key(value: &str) -> String {
+    let raw = value.trim();
+    if raw.is_empty() {
+        return String::new();
+    }
+    let lower = raw.to_ascii_lowercase();
+    let mapped = match lower.as_str() {
+        "en" | "eng" => "english",
+        "es" | "spa" => "spanish",
+        "fr" | "fra" | "fre" => "french",
+        "de" | "deu" | "ger" => "german",
+        "ja" | "jpn" => "japanese",
+        "ko" | "kor" => "korean",
+        "it" | "ita" => "italian",
+        "pt" | "por" => "portuguese",
+        "nl" | "nld" | "dut" => "dutch",
+        "sv" | "swe" => "swedish",
+        "no" | "nor" => "norwegian",
+        "da" | "dan" => "danish",
+        "fi" | "fin" => "finnish",
+        "pl" | "pol" => "polish",
+        "ru" | "rus" => "russian",
+        "zh" | "zho" | "chi" => "chinese",
+        "ar" | "ara" => "arabic",
+        "hi" | "hin" => "hindi",
+        "tr" | "tur" => "turkish",
+        "el" | "ell" | "gre" => "greek",
+        _ => return norm_text(raw),
+    };
+    mapped.to_string()
+}
+
 fn rule_values(s: &CollectionSong, ctx: &CollectionCtx, field: RuleField) -> Vec<Val> {
     static YEAR: Lazy<Regex> = Lazy::new(|| Regex::new(r"^\d{4}$").unwrap());
-    static GENRE_SPLIT: Lazy<Regex> = Lazy::new(|| Regex::new(r"[,;/]").unwrap());
+    static GENRE_SPLIT: Lazy<Regex> = Lazy::new(|| Regex::new(r"[,;]").unwrap());
     match field {
         RuleField::Year => {
             if YEAR.is_match(&s.year) {
@@ -48,13 +93,13 @@ fn rule_values(s: &CollectionSong, ctx: &CollectionCtx, field: RuleField) -> Vec
         RuleField::Artist => vec![Val::S(norm_artist(&s.artist))],
         RuleField::Genre => GENRE_SPLIT
             .split(&s.genre)
-            .map(|g| norm_text(g))
+            .map(genre_key)
             .filter(|g| !g.is_empty())
             .map(Val::S)
             .collect(),
         RuleField::Language => {
             let src = if s.languages.is_empty() { vec![s.language.clone()] } else { s.languages.clone() };
-            src.iter().map(|l| norm_text(l)).filter(|l| !l.is_empty()).map(Val::S).collect()
+            src.iter().map(|l| language_key(l)).filter(|l| !l.is_empty()).map(Val::S).collect()
         }
         RuleField::Tag => s.tags.iter().map(|t| norm_text(t)).filter(|t| !t.is_empty()).map(Val::S).collect(),
         RuleField::Album => {
@@ -103,7 +148,11 @@ pub fn match_rule(s: &CollectionSong, ctx: &CollectionCtx, r: &crate::types::Col
     let wants: Vec<Val> = want
         .iter()
         .map(|w| match w {
-            serde_json::Value::String(s) => Val::S(norm_text(s)),
+            serde_json::Value::String(s) => match r.field {
+                RuleField::Genre => Val::S(genre_key(s)),
+                RuleField::Language => Val::S(language_key(s)),
+                _ => Val::S(norm_text(s)),
+            },
             serde_json::Value::Number(n) => Val::N(n.as_f64().unwrap_or(f64::NAN)),
             serde_json::Value::Bool(b) => Val::B(*b),
             _ => Val::S(String::new()),
@@ -137,24 +186,27 @@ pub fn match_rule(s: &CollectionSong, ctx: &CollectionCtx, r: &crate::types::Col
     }
 }
 
-/// evalCollection — pack (entry keys), manual (id intersection) or rules.
+/// evalCollection — pack (entry keys, curated order), manual (id intersection) or rules.
 pub fn eval_collection(col: &Collection, ctx: &CollectionCtx) -> EvalResult {
     if col.kind == "pack" {
         let mut wanted = std::collections::HashMap::new();
         for s in &ctx.songs {
             wanted.insert(song_key(&s.artist, &s.title), s.id.clone());
         }
-        let mut ids = HashSet::new();
+        let mut seen = HashSet::new();
+        let mut ids = Vec::new();
         let mut matched = 0;
         for e in col.entries.clone().unwrap_or_default() {
             let Some(i) = e.find(':') else { continue };
             let key = song_key(e[..i].trim(), e[i + 1..].trim());
             if let Some(id) = wanted.get(&key) {
-                ids.insert(id.clone());
+                if seen.insert(id.clone()) {
+                    ids.push(id.clone());
+                }
                 matched += 1;
             }
         }
-        return EvalResult { ids: ids.into_iter().collect(), matched: Some(matched as f64) };
+        return EvalResult { ids, matched: Some(matched as f64) };
     }
     if col.kind == "manual" {
         let known: HashSet<&str> = ctx.songs.iter().map(|s| s.id.as_str()).collect();
