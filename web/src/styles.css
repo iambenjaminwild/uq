@@ -762,11 +762,11 @@ audio { width: 100%; margin: 10px 0; }
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--accent);
+  color: var(--text);
   font-size: 0.75rem;
   white-space: nowrap;
 }
-.store-pill-status .bi { font-size: 0.8125rem; }
+.store-pill-status .bi { color: var(--accent); font-size: 0.8125rem; }
 @media (max-width: 640px) { .store-pill-status-text { display: none; } }
 .store-pill-search .store-back { flex: none; }
 @media (max-width: 560px) { .store-back-label { display: none; } }
