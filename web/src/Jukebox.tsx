@@ -309,13 +309,14 @@ export default function Jukebox({ songs, onExit }: Props) {
     setShuffle(on);
     const c = ctxRef.current;
     if (!c) return;
-    const cur = c.seq[c.cursor] ?? null;
+    // turning shuffle off rebuilds the plan in the source's own order and
+    // continues after the current track, keeping played history
+    const curIdx = c.seq[c.cursor];
+    const cur = curIdx !== undefined ? c.snapshot[curIdx] : null;
     let next = on
       ? reshuffle(c)
-      : createContext(c.source, c.snapshot.filter((t): t is TrackRef => !!t)
-          .sort((a, b) => a.pos - b.pos)
-          .map(t => ({ id: t.id, artist: t.artist })),
-        { order: 'sequential', repeat: c.repeat, history: c.history });
+      : { ...createContext(c.source, c.snapshot.filter(t => !!t),
+          { order: 'sequential', repeat: c.repeat }), history: c.history };
     if (!on && cur) next = seekTo(next, cur.id) ?? next;
     setCtx(next); ctxRef.current = next;
   }, [shuffle]);
