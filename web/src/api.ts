@@ -381,6 +381,8 @@ export interface StoreSong {
   year: string;
   edition: string;
   goldenNotes: string;
+  duet?: boolean;
+  video?: boolean;
   language: string;
   creator: string;
   rating: string;
@@ -552,6 +554,7 @@ export interface StoreStatus {
 }
 
 export interface StoreSearchResult {
+  more?: boolean;
   songs: StoreSong[];
   total: number | null;
   page: number;
