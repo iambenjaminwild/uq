@@ -45,7 +45,7 @@ jobs:
           # the tag object), so %(contents) would return the "v0.4.x" commit
           # message. Force-fetch the real tag object first — without '+' git
           # refuses to clobber the existing (rewritten) ref.
-          git fetch --depth=1 origin "+refs/tags/$TAG:refs/tags/$TAG" 2>/dev/null || true
+          git fetch origin "+refs/tags/$TAG:refs/tags/$TAG" 2>/dev/null || true
           node scripts/generate-release-notes.mjs "$TAG" > notes.md
           # release title = tag annotation subject ("UQ v0.4.44 — …"), else the tag
           TITLE=$(git for-each-ref "refs/tags/$TAG" --format='%(subject)')

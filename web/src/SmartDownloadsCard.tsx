@@ -14,6 +14,7 @@ import {
 export function SmartDownloadsCard({ songs, favoriteIds }: { songs: readonly Song[]; favoriteIds: ReadonlySet<string> }) {
   const [settings, setSettings] = useState<SmartDownloadSettings>(loadSmartSettings);
   const [summary, setSummary] = useState<OfflineSummary | null>(null);
+  const [persisted, setPersisted] = useState<boolean | null>(null);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number; title: string } | null>(null);
   const [note, setNote] = useState('');
@@ -21,7 +22,23 @@ export function SmartDownloadsCard({ songs, favoriteIds }: { songs: readonly Son
 
   const refresh = useCallback(async () => {
     setSummary(await getOfflineSummary());
+    try {
+      if (navigator.storage?.persisted) setPersisted(await navigator.storage.persisted());
+    } catch { /* unsupported */ }
   }, []);
+
+  const requestPersist = async () => {
+    try {
+      if (!navigator.storage?.persist) { setNote('Persistent storage is not supported on this browser.'); return; }
+      const ok = await navigator.storage.persist();
+      setPersisted(ok);
+      setNote(ok
+        ? 'Persistent storage granted — the browser will avoid evicting offline songs.'
+        : 'Browser kept storage as best-effort (common on iOS Safari).');
+    } catch {
+      setNote('Could not request persistent storage.');
+    }
+  };
 
   useEffect(() => {
     void refresh();
@@ -136,8 +153,20 @@ export function SmartDownloadsCard({ songs, favoriteIds }: { songs: readonly Son
           <div style={{ height: 6, borderRadius: 999, background: 'rgba(255,255,255,0.12)', overflow: 'hidden' }}>
             <div style={{ width: `${pct}%`, height: '100%', background: 'var(--accent, #c7226b)', transition: 'width 0.2s ease' }} />
           </div>
+          {summary.quota != null && (
+            <div className="muted small" style={{ marginTop: 4 }}>
+              Device storage: {fmtBytes(summary.usage ?? usedBytes)} used of {fmtBytes(summary.quota)} quota
+              {persisted !== null && (
+                <> · <strong>{persisted ? 'Persistent' : 'Best-effort'}</strong></>
+              )}
+            </div>
+          )}
         </div>
       )}
+
+      <p className="muted small" style={{ margin: '8px 0 0', opacity: 0.85 }}>
+        <strong>iOS Safari limit:</strong> Safari may evict cached audio if device storage runs low or the app isn&apos;t opened for a while.
+      </p>
 
       {progress && (
         <p className="muted small" style={{ margin: '8px 0 0' }}>
@@ -150,6 +179,11 @@ export function SmartDownloadsCard({ songs, favoriteIds }: { songs: readonly Son
         {settings.enabled && (
           <button type="button" className="btn small primary" disabled={running} onClick={() => void syncNow()}>
             {running ? 'Syncing…' : 'Sync now'}
+          </button>
+        )}
+        {persisted === false && (
+          <button type="button" className="btn small" onClick={() => void requestPersist()}>
+            Keep storage persistent
           </button>
         )}
         {running && (
