@@ -32,7 +32,7 @@ app.get('/media/audio/:id/render', async (req, res) => {
   // Real ML stems beat the mid/side cut when this audio was separated —
   // feed the stem wav through the same render pipeline (key shift still works).
   let src = file, effLayer = layer;
-  if (layer !== 'mix') {
+  if (layer === 'vocals' || layer === 'instrumental') {
     const stems = stemSet(UQ_DATA_DIR, song.id, file);
     if (stems) { src = layer === 'vocals' ? stems.vocals : stems.instrumental; effLayer = 'mix'; }
   }
