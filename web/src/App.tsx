@@ -696,26 +696,43 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [songs]);
 
-  // OS-level media keys — metadata + prev/next/play/pause handlers.
+  // OS-level media keys & lock-screen/background playback — metadata + controls.
   useEffect(() => {
     if (!('mediaSession' in navigator) || !preview) return;
-    navigator.mediaSession.metadata = new MediaMetadata({
+    const ms = navigator.mediaSession;
+    const artUrl = preview.hasCover ? new URL(mediaUrl(preview.id, 'cover'), location.href).href : '';
+    ms.metadata = new MediaMetadata({
       title: preview.title,
       artist: preview.artist,
       album: preview.album ?? '',
-      artwork: preview.hasCover ? [{ src: mediaUrl(preview.id, 'cover'), sizes: '512x512' }] : [],
+      artwork: artUrl ? [{ src: artUrl, sizes: '512x512', type: 'image/jpeg' }] : [],
     });
-    navigator.mediaSession.setActionHandler('play', () => { const a = audioRef.current; if (a && a.paused) a.play().catch(() => {}); });
-    navigator.mediaSession.setActionHandler('pause', () => audioRef.current?.pause());
-    navigator.mediaSession.setActionHandler('previoustrack', previousPlayback);
-    navigator.mediaSession.setActionHandler('nexttrack', advancePlayback);
+    const setH = (h: MediaSessionAction, fn: MediaSessionActionHandler | null) => {
+      try { ms.setActionHandler(h, fn); } catch { /* unsupported action */ }
+    };
+    setH('play', () => { const a = audioRef.current; if (a && a.paused) void a.play().catch(() => {}); });
+    setH('pause', () => audioRef.current?.pause());
+    setH('previoustrack', previousPlayback);
+    setH('nexttrack', advancePlayback);
+    setH('seekto', d => { if (typeof d.seekTime === 'number') seekPlayer(d.seekTime); });
     return () => {
-      navigator.mediaSession.metadata = null;
-      for (const h of ['play', 'pause', 'previoustrack', 'nexttrack'] as const)
-        navigator.mediaSession.setActionHandler(h, null);
+      ms.metadata = null;
+      ms.playbackState = 'none';
+      for (const h of ['play', 'pause', 'previoustrack', 'nexttrack', 'seekto'] as const) setH(h, null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preview?.id]);
+
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !preview) return;
+    const ms = navigator.mediaSession;
+    ms.playbackState = previewPlaying ? 'playing' : 'paused';
+    if (previewDur > 0 && 'setPositionState' in ms) {
+      try {
+        ms.setPositionState({ duration: previewDur, playbackRate: 1, position: Math.min(previewTime, previewDur) });
+      } catch { /* ignore out-of-range */ }
+    }
+  }, [preview, previewPlaying, previewTime, previewDur]);
 
   // real USDX now-playing (patched build) takes priority over the manual marker
   const usdxSong = usdxNow?.state === 'playing' && usdxNow.songId
@@ -7269,7 +7286,7 @@ function JumboView({ party, usdxNow, songs, history, reactionsEnabled, photos, o
       </div>
 
       <div className="jumbo-clock">{new Date(clock).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
-      <audio ref={audioRef} onEnded={nextTrack} style={{ display: 'none' }} />
+      <audio ref={audioRef} preload="auto" playsInline onEnded={nextTrack} style={{ display: 'none' }} />
 
       {showReel && reel && (
         <div className="jumbo-reel-overlay" key={reel.id}>
