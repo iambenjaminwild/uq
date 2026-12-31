@@ -29,65 +29,102 @@ export interface FullScreenPlayerProps {
   onOpenArtist: () => void;
   onAddQueue: () => void;
   onMoreActions: () => void;
+  fav: boolean;
+  onToggleFav: () => void;
 }
 
 export function FullScreenPlayer(p: FullScreenPlayerProps) {
-  const { song, coverUrl, playing, mode, time, duration, playCtx, hasQueue, upNextCount, continuePlaying, placeholder, fmtTime, queueNode } = p;
+  const { song, coverUrl, playing, mode, time, duration, playCtx, hasQueue, upNextCount, continuePlaying, placeholder, fmtTime, queueNode, fav } = p;
   const [dragY, setDragY] = useState(0);
+  const [dragX, setDragX] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [hiRes, setHiRes] = useState<string | null>(null);
-  const touchRef = useRef<{ y: number; t: number } | null>(null);
+  const [artCandidates, setArtCandidates] = useState<string[]>([]);
+  const [artIdx, setArtIdx] = useState(0);
+  const touchRef = useRef<{ x: number; y: number; t: number; onArt: boolean; axis: 'x' | 'y' | null } | null>(null);
   const queueRef = useRef<HTMLDivElement | null>(null);
   const pct = duration > 0 ? Math.min(100, (Math.min(time, duration) / duration) * 100) : 0;
-  const effCover = hiRes || coverUrl;
+  const canPrev = !!playCtx && playCtx.cursor > 0;
+  const canNext = hasQueue;
+  const effCover = artCandidates[artIdx] || null;
 
   useEffect(() => {
-    setHiRes(null);
+    const base = coverUrl ? [coverUrl] : [];
+    setArtCandidates(base);
+    setArtIdx(0);
     let alive = true;
-    const term = encodeURIComponent(`${cleanName(song.artist) || song.artist} ${song.title}`);
-    fetch(`https://itunes.apple.com/search?media=music&entity=song&limit=1&term=${term}`)
+    const artistClean = cleanName(song.artist) || song.artist;
+    const term = encodeURIComponent(`${artistClean} ${song.title}`);
+    fetch(`https://itunes.apple.com/search?media=music&entity=song&limit=3&term=${term}`)
       .then(r => (r.ok ? r.json() : null))
-      .then((d: { results?: { artworkUrl100?: string }[] } | null) => {
-        const u = d?.results?.[0]?.artworkUrl100;
-        if (alive && u) setHiRes(u.replace('100x100bb', '600x600bb'));
+      .then((d: { results?: { artistName?: string; trackName?: string; artworkUrl100?: string }[] } | null) => {
+        if (!alive || !d?.results?.length) return;
+        const lowA = artistClean.toLowerCase();
+        const best = d.results.find(r => r.artistName?.toLowerCase().includes(lowA)) ?? d.results[0];
+        const u = best?.artworkUrl100;
+        if (!u) return;
+        const next = [u.replace('100x100bb', '1200x1200bb'), u.replace('100x100bb', '600x600bb'), ...base];
+        setArtCandidates(next);
+        setArtIdx(0);
       })
       .catch(() => {});
     return () => { alive = false; };
-  }, [song.id, song.artist, song.title]);
+  }, [song.id, song.artist, song.title, coverUrl]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (menuOpen) setMenuOpen(false); else p.onClose(); } };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { if (menuOpen) setMenuOpen(false); else p.onClose(); }
+      else if (e.key === 'ArrowRight' && canNext && !menuOpen) p.onNext();
+      else if (e.key === 'ArrowLeft' && canPrev && !menuOpen) p.onPrev();
+    };
     window.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
-  }, [p.onClose, menuOpen]);
+  }, [p.onClose, p.onNext, p.onPrev, canNext, canPrev, menuOpen]);
 
   const onTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     const t = e.target as HTMLElement | null;
     if (menuOpen || t?.closest('input[type="range"]') || (queueRef.current && t?.closest('.fs-queue') && queueRef.current.scrollTop > 0)) return;
-    touchRef.current = { y: e.touches[0].clientY, t: Date.now() };
+    touchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), onArt: !queueOpen && !!t?.closest('.fs-art-wrap'), axis: null };
     setDragging(true);
   };
   const onTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (!touchRef.current) return;
-    const dy = e.touches[0].clientY - touchRef.current.y;
-    setDragY(dy > 0 ? dy : 0);
+    const tr = touchRef.current;
+    if (!tr) return;
+    const dx = e.touches[0].clientX - tr.x;
+    const dy = e.touches[0].clientY - tr.y;
+    if (!tr.axis && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
+      tr.axis = tr.onArt && Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    }
+    if (tr.axis === 'x') setDragX(dx);
+    else if (tr.axis === 'y') setDragY(dy > 0 ? dy : 0);
   };
   const onTouchEnd = () => {
-    if (!touchRef.current) return;
-    const v = dragY / Math.max(1, Date.now() - touchRef.current.t);
+    const tr = touchRef.current;
+    if (!tr) return;
+    const dt = Math.max(1, Date.now() - tr.t);
     touchRef.current = null;
     setDragging(false);
-    if (dragY > 110 || (dragY > 45 && v > 0.45)) {
+    if (tr.axis === 'x') {
+      const vx = dragX / dt;
+      if ((dragX < -70 || (dragX < -35 && vx < -0.45)) && canNext) p.onNext();
+      else if ((dragX > 70 || (dragX > 35 && vx > 0.45)) && canPrev) p.onPrev();
+      setDragX(0);
+      return;
+    }
+    const vy = dragY / dt;
+    if (dragY > 110 || (dragY > 45 && vy > 0.45)) {
       setDragY(window.innerHeight);
       window.setTimeout(p.onClose, 180);
     } else setDragY(0);
   };
 
   const opacity = Math.max(0.45, 1 - dragY / (window.innerHeight * 0.9));
+  const artStyle: CSSProperties = effCover
+    ? { transform: `translateX(${dragX}px) rotate(${dragX * 0.025}deg) scale(${playing ? 1 : 0.94})`, opacity: Math.max(0.55, 1 - Math.abs(dragX) / 420) }
+    : { ...placeholder.style, transform: `translateX(${dragX}px) rotate(${dragX * 0.025}deg) scale(${playing ? 1 : 0.94})` };
   const act = (fn: () => void) => () => { setMenuOpen(false); fn(); };
 
   return (
@@ -116,8 +153,13 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
 
         {!queueOpen ? (
           <div className="fs-art-wrap">
-            <div className={`fs-art${playing ? ' is-playing' : ''}`} style={effCover ? { backgroundImage: `url("${effCover}")` } : placeholder.style}>
-              {!effCover && <span className="fs-art-ph">{placeholder.initials}</span>}
+            <div className={`fs-art${playing ? ' is-playing' : ''}${dragX !== 0 ? ' is-swiping' : ''}`} style={artStyle}>
+              {effCover ? (
+                <img className="fs-art-img" src={effCover} alt="" decoding="async" draggable={false}
+                  onError={() => setArtIdx(i => (i + 1 < artCandidates.length ? i + 1 : artCandidates.length))} />
+              ) : (
+                <span className="fs-art-ph">{placeholder.initials}</span>
+              )}
             </div>
           </div>
         ) : (
@@ -131,8 +173,10 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
               {song.artist} <i className="bi bi-chevron-right" />
             </button>
           </div>
-          <button type="button" className="fs-icon-btn" aria-label="Close player" onClick={p.onClose}>
-            <i className="bi bi-x-lg" />
+          <button type="button" className={`fs-icon-btn fs-fav-btn${fav ? ' active' : ''}`}
+            aria-label={fav ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={fav}
+            onClick={p.onToggleFav}>
+            <i className={`bi ${fav ? 'bi-heart-fill' : 'bi-heart'}`} />
           </button>
         </div>
 
@@ -148,13 +192,13 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
             <button type="button" className={`fs-ctl-sub${playCtx.order === 'shuffle' ? ' active' : ''}`}
               aria-label="Toggle shuffle" onClick={p.onToggleOrder}><i className="bi bi-shuffle" /></button>
           ) : <span className="fs-ctl-spacer" />}
-          <button type="button" className="fs-ctl-skip" aria-label="Previous" disabled={!playCtx || playCtx.cursor <= 0} onClick={p.onPrev}>
+          <button type="button" className="fs-ctl-skip" aria-label="Previous" disabled={!canPrev} onClick={p.onPrev}>
             <i className="bi bi-skip-backward-fill" />
           </button>
           <button type="button" className="fs-ctl-play" aria-label={playing ? 'Pause' : 'Play'} onClick={p.onTogglePlay}>
             <i className={`bi ${playing ? 'bi-pause-fill' : 'bi-play-fill'}`} />
           </button>
-          <button type="button" className="fs-ctl-skip" aria-label="Next" disabled={!hasQueue} onClick={p.onNext}>
+          <button type="button" className="fs-ctl-skip" aria-label="Next" disabled={!canNext} onClick={p.onNext}>
             <i className="bi bi-skip-forward-fill" />
           </button>
           {continuePlaying && playCtx ? (

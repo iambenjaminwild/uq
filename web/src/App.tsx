@@ -438,6 +438,12 @@ export default function App() {
   useEffect(() => {
     const a = new Audio();
     a.preload = 'auto';
+    a.setAttribute('playsinline', '');
+    a.setAttribute('webkit-playsinline', '');
+    try {
+      const as = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+      if (as) as.type = 'playback';
+    } catch { /* unsupported */ }
     audioRef.current = a;
     a.addEventListener('loadedmetadata', () => {
       const dur = a.duration || 0;
@@ -1716,6 +1722,8 @@ export default function App() {
                       .catch(e => showToast((e as Error).message));
                   }}
                   onMoreActions={() => { setPlayerExpanded(false); setLpSong(preview); }}
+                  fav={favorites.has(preview.id)}
+                  onToggleFav={() => toggleFav(preview.id)}
                 />
               </Suspense>
             )}
