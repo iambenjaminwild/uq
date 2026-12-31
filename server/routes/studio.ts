@@ -625,7 +625,7 @@ app.get('/api/studio/render-jobs', (_req, res) => {
 });
 
 app.post('/api/studio/projects/:id/render', requirePin, async (req, res) => {
-  const filePath = studioProjectPath(req.params.id);
+  const filePath = studioProjectPath(String(req.params.id));
   if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'project not found' });
   const proj = readStudioProject(filePath);
   if (!proj) return res.status(500).json({ error: 'corrupt project' });
@@ -640,7 +640,7 @@ app.post('/api/studio/projects/:id/render', requirePin, async (req, res) => {
   proj.timeline = migrateTimeline(proj.timeline, {});
   seedTimelineMedia(proj); // fold song media in for projects never opened on Video
   const tl = proj.timeline;
-  const job = newRenderJob(kind, req.params.id, songId,
+  const job = newRenderJob(kind, String(req.params.id), songId,
     `${proj.name} — ${kind === 'video' ? 'flattened video' : 'instrumental mp3'}`);
   const emit = (j: RenderJob) => io.emit('studio:render', j);
   res.status(202).json({ ok: true, job });

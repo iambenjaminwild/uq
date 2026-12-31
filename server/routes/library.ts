@@ -219,8 +219,8 @@ app.post('/api/library/:id/analyze-lyrics', async (req, res) => {
   }
 });
 app.post('/api/library/:id/auto-chart', requirePin, async (req, res) => {
-  const s = library.song(req.params.id);
-  const ultPath = songUltPath(req.params.id);
+  const s = library.song(String(req.params.id));
+  const ultPath = songUltPath(String(req.params.id));
   if (!s || !ultPath) return res.status(404).json({ error: 'not found' });
   const audioPath = s.hasAudio && s.audio ? path.join(path.dirname(ultPath), s.audio) : null;
   if (!audioPath || !fs.existsSync(audioPath)) return res.status(400).json({ error: 'song has no audio file' });
@@ -466,8 +466,8 @@ app.post('/api/library/:id/auto-gap', async (req, res) => {
   }
 });
 app.post('/api/library/:id/chart-fix', requirePin, async (req, res) => {
-  const ultPath = songUltPath(req.params.id);
-  const s = library.song(req.params.id);
+  const ultPath = songUltPath(String(req.params.id));
+  const s = library.song(String(req.params.id));
   if (!ultPath || !s) return res.status(404).json({ error: 'song not found' });
   const b = (req.body ?? {}) as Record<string, unknown>;
   const op = String(b.op ?? '');
@@ -522,7 +522,7 @@ app.post('/api/library/:id/chart-fix', requirePin, async (req, res) => {
       phrases,
     });
     fs.writeFileSync(ultPath, (hadBom ? '\uFEFF' : '') + nextTxt, 'utf8');
-    if (touchedTiming) songHealth.markReviewed(req.params.id);
+    if (touchedTiming) songHealth.markReviewed(String(req.params.id));
     lyricsCache.delete(String(req.params.id));
     library.scan();
     broadcastParty();
@@ -946,8 +946,8 @@ app.get('/api/library/:id/video-search', async (req, res) => {
   res.json({ results: scored, current: ytRef(songSpec(s), 'v'), audioSeconds: secs });
 });
 app.post('/api/library/:id/video', requirePin, (req, res) => {
-  const s = library.song(req.params.id);
-  const ult = songUltPath(req.params.id);
+  const s = library.song(String(req.params.id));
+  const ult = songUltPath(String(req.params.id));
   const ytid = String(req.body?.ytid ?? '');
   if (!s || !ult) return res.status(404).json({ error: 'not found' });
   if (!/^[A-Za-z0-9_-]{6,}$/.test(ytid)) return res.status(400).json({ error: 'valid ytid required' });
@@ -1094,7 +1094,7 @@ app.delete('/api/library/:id/variants', (req, res) => {
   res.json({ ok: true, variantIds: library.song(a.id)!.variantIds ?? [] });
 });
 app.delete('/api/library/:id', requirePin, (req, res) => {
-  const song = library.song(req.params.id);
+  const song = library.song(String(req.params.id));
   if (!song) return res.status(404).json({ error: 'not found' });
   const songDir = path.resolve(config.songsDir, path.dirname(song.id));
   const root = path.resolve(config.songsDir);
@@ -1183,7 +1183,7 @@ app.post('/api/trash/restore', requirePin, (req, res) => {
   res.json({ ok: true });
 });
 app.delete('/api/trash/:folder', requirePin, (req, res) => {
-  const folder = req.params.folder;
+  const folder = String(req.params.folder);
   if (folder.includes('..') || folder.includes('/') || folder.includes('\\')) {
     return res.status(400).json({ error: 'invalid folder' });
   }
@@ -1428,8 +1428,8 @@ app.get('/api/artist-info', async (req, res) => {
   }
 });
 app.post('/api/library/:id/normalize-artist', requirePin, (req, res) => {
-  const song = library.song(req.params.id);
-  const ultPath = songUltPath(req.params.id);
+  const song = library.song(String(req.params.id));
+  const ultPath = songUltPath(String(req.params.id));
   if (!song || !ultPath) return res.status(404).json({ error: 'not found' });
   const m = FEAT_RE.exec(song.artist.trim());
   if (!m) return res.status(400).json({ error: 'artist has no featuring part' });
@@ -1601,7 +1601,7 @@ app.get('/api/collections/:id/cover', (req, res) => {
   res.sendFile(coverFile(req.params.id));
 });
 app.put('/api/collections/:id/cover', requirePin, async (req, res) => {
-  const id = req.params.id;
+  const id = String(req.params.id);
   const image = req.body?.image;
   let jpg: Buffer | undefined;
   if (image !== null) {
@@ -1715,7 +1715,7 @@ app.post('/api/collections/:id/cover/ai', requirePin, async (req, res) => {
   }
 });
 app.post('/api/collections/:id/cover/restore', requirePin, (req, res) => {
-  const id = req.params.id;
+  const id = String(req.params.id);
   const target = coverFile(id);
   const prev = target + '.prev';
   if (!fs.existsSync(prev)) return res.status(404).json({ error: 'No previous cover to restore' });
@@ -1860,37 +1860,39 @@ app.patch('/api/collections/bulk', requirePin, (req, res) => {
   res.json({ ok: true, changed: targets.length, skipped: ids.length - targets.length });
 });
 app.patch('/api/collections/:id', requirePin, (req, res) => {
+  const id = String(req.params.id);
   const b = req.body ?? {};
-  const custom = collectionsRepo.data.collections.find(c => c.id === req.params.id);
-  const ov = collectionsRepo.data.overrides[req.params.id] ??= {};
+  const custom = collectionsRepo.data.collections.find(c => c.id === id);
+  const ov = collectionsRepo.data.overrides[id] ??= {};
   if (b.sort === null) delete ov.sort;
   else if (isCollectionSort(b.sort)) ov.sort = b.sort;
   if (typeof b.pinned === 'boolean') ov.pinned = b.pinned;
   if (typeof b.hidden === 'boolean') ov.hidden = b.hidden;
   if (typeof b.name === 'string' && b.name.trim()) ov.name = b.name.trim().slice(0, 60);
-  if (Array.isArray(b.add)) ov.add = [...new Set([...(ov.add ?? []), ...b.add.map((x: unknown) => String(x))])].filter(id => library.song(id)).slice(0, 500);
+  if (Array.isArray(b.add)) ov.add = [...new Set([...(ov.add ?? []), ...b.add.map((x: unknown) => String(x))])].filter(sid => library.song(sid)).slice(0, 500);
   if (Array.isArray(b.remove)) ov.remove = [...new Set([...(ov.remove ?? []), ...b.remove.map((x: unknown) => String(x))])].slice(0, 500);
-  if (Array.isArray(b.unremove)) ov.remove = (ov.remove ?? []).filter(id => !b.unremove.includes(id));
-  if (Array.isArray(b.unadd)) ov.add = (ov.add ?? []).filter(id => !b.unadd.includes(id));
+  if (Array.isArray(b.unremove)) ov.remove = (ov.remove ?? []).filter(sid => !b.unremove.includes(sid));
+  if (Array.isArray(b.unadd)) ov.add = (ov.add ?? []).filter(sid => !b.unadd.includes(sid));
   if (custom) {
     if (b.rules && custom.kind === 'auto') {
       const rules = b.rules.filter((r: { field?: string; op?: string }) => r && COLLECTION_FIELDS.has(String(r.field)) && COLLECTION_OPS.has(String(r.op)));
       if (rules.length) custom.rules = rules;
     }
-    if (Array.isArray(b.songIds) && custom.kind === 'manual') custom.songIds = b.songIds.map((x: unknown) => String(x)).filter((id: string) => library.song(id));
+    if (Array.isArray(b.songIds) && custom.kind === 'manual') custom.songIds = b.songIds.map((x: unknown) => String(x)).filter((sid: string) => library.song(sid));
     if (Array.isArray(b.entries) && custom.kind === 'pack') custom.entries = b.entries.map((e: unknown) => String(e).slice(0, 220)).filter((e: string) => e.includes(':'));
     if (typeof b.name === 'string' && b.name.trim()) { custom.name = b.name.trim().slice(0, 60); delete ov.name; }
   }
   collectionsRepo.save();
   pushCollections();
-  res.json({ ok: true, collection: evalCollections().find(c => c.id === req.params.id) ?? null });
+  res.json({ ok: true, collection: evalCollections().find(c => c.id === id) ?? null });
 });
 app.delete('/api/collections/:id', requirePin, (req, res) => {
-  const i = collectionsRepo.data.collections.findIndex(c => c.id === req.params.id);
+  const id = String(req.params.id);
+  const i = collectionsRepo.data.collections.findIndex(c => c.id === id);
   if (i === -1) return res.status(404).json({ error: 'only custom collections can be deleted — hide generated ones instead' });
-  if (collectionsRepo.data.overrides[req.params.id]?.coverVersion) fs.rmSync(coverFile(req.params.id), { force: true });
+  if (collectionsRepo.data.overrides[id]?.coverVersion) fs.rmSync(coverFile(id), { force: true });
   collectionsRepo.data.collections.splice(i, 1);
-  delete collectionsRepo.data.overrides[req.params.id];
+  delete collectionsRepo.data.overrides[id];
   collectionsRepo.save();
   pushCollections();
   res.json({ ok: true });

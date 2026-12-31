@@ -26,13 +26,13 @@ app.post('/api/wants', (req, res) => {
 });
 
 app.delete('/api/wants/:id', requirePin, (req, res) => {
-  if (!wants.remove(req.params.id)) return res.status(404).json({ error: 'Request not found' });
+  if (!wants.remove(String(req.params.id))) return res.status(404).json({ error: 'Request not found' });
   broadcastParty();
   res.json({ ok: true });
 });
 
 app.post('/api/wants/:id/approve', requirePin, async (req, res) => {
-  const w = wants.get(req.params.id);
+  const w = wants.get(String(req.params.id));
   if (!w) return res.status(404).json({ error: 'Request not found' });
   if (w.status === 'downloading') return res.status(409).json({ error: 'Already downloading' });
   try {
