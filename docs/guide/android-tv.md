@@ -12,16 +12,24 @@ Android TV / Google TV has its **own separate APK** — **`uqstage-tv.apk`**
 ## What's included in `uqstage-tv.apk`
 
 - **Leanback launcher & banner:** declares `LEANBACK_LAUNCHER` with a 320×180 TV
-  banner so **UQ Stage** appears cleanly in the TV home-screen app row.
-- **UQ Stage-only fullscreen boot:** opens `/#stage` directly in immersive
-  fullscreen mode with `FLAG_KEEP_SCREEN_ON` so the display never dims or sleeps
-  mid-song.
-- **D-pad remote support:**
+  banner so **UQ Stage** appears cleanly in the TV home-screen app row (while
+  keeping `LAUNCHER` merged for Fire TV and sideload launchers).
+- **Landscape UQ Stage-only fullscreen boot:** locked to `landscape` orientation
+  and opens `/#stage` directly in immersive fullscreen mode with
+  `FLAG_KEEP_SCREEN_ON` so the display never dims or sleeps mid-song.
+- **TV-tuned setup & D-pad remote support:**
+  - Constrained `520dp` setup form with high-contrast D-pad focus rings on
+    inputs and buttons, auto-focusing **Find my server on Wi-Fi** on first run.
   - Press **`Menu`** on the TV remote at any time to open the server setup
-    screen and switch UltraQueue servers.
+    screen and switch UltraQueue servers. Press **`Back`** inside setup to
+    cancel and return to your saved server without exiting.
   - Pressing **`Back`** when at the top level requires a **double-press within
     2.5 seconds** to exit, preventing stray remote taps from ending a party.
-- **WebView bridge:** `window.UQAndroid.isTv()` returns `true` on the TV build.
+- **Self-updating per flavour:** checks GitHub releases specifically for
+  `uqstage-tv.apk` (separate from `ultraqueue.apk`) with Android 13+/14+
+  broadcast receiver support.
+- **WebView bridge:** `window.UQAndroid.isTv()` returns `true` and
+  `window.UQAndroid.getApkAsset()` returns `"uqstage-tv.apk"` on the TV build.
 
 ## Installing (`uqstage-tv.apk`)
 

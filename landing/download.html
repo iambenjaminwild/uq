@@ -428,11 +428,19 @@
         </div>
         <div class="dl-card">
           <h3><i class="bi bi-tv"></i> Android TV / Google TV (UQ Stage)</h3>
-          <p>Separate UQ Stage-only TV build — Leanback TV banner, fullscreen Stage launch, D-pad remote support &amp; Back exit guard.</p>
+          <p>Separate UQ Stage-only TV build — Leanback TV banner, landscape fullscreen launch, D-pad focus rings &amp; Back exit guard.</p>
           <div class="dl-btns">
             <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest/download/uqstage-tv.apk"><i class="bi bi-download"></i>uqstage-tv.apk</a>
-            <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq/releases/latest"><i class="bi bi-tag"></i>All builds</a>
+            <a class="btn btn-ghost" href="/docs/guide/android-tv/"><i class="bi bi-book"></i>TV guide</a>
           </div>
+          <details class="mac-help">
+            <summary><i class="bi bi-terminal"></i> Sideload via ADB or Downloader</summary>
+            <ol class="mac-steps">
+              <li><span class="ms-n">1</span><div>Enable <strong>Install unknown apps</strong> for your Downloader/file manager app or enable ADB debugging on your TV.</div></li>
+              <li><span class="ms-n">2</span><div>Install over ADB from your computer: <div class="sh" style="margin-top:6px"><code>adb install -r uqstage-tv.apk</code><button class="copy" data-copy="adb install -r uqstage-tv.apk" title="Copy"><i class="bi bi-clipboard"></i></button></div></div></li>
+              <li><span class="ms-n">3</span><div>Launch <strong>UQ Stage</strong> from the TV home row, pick <strong>Find my server on Wi-Fi</strong>, and press <strong>Menu</strong> anytime to switch servers.</div></li>
+            </ol>
+          </details>
         </div>
       </div>
       <div class="dl-note">
@@ -518,7 +526,7 @@
         </div>
         <div class="dl-card">
           <h3><i class="bi bi-tag"></i> Source &amp; releases</h3>
-          <p>Every release ships release notes, the APK and all patched USDX builds on GitHub.</p>
+          <p>Every release ships release notes, both Android APKs (<code>ultraqueue.apk</code> &amp; <code>uqstage-tv.apk</code>), and all patched USDX builds on GitHub.</p>
           <div class="dl-btns">
             <a class="btn btn-primary" href="https://github.com/iambenjaminwild/uq/releases/latest"><i class="bi bi-tag"></i>Latest release</a>
             <a class="btn btn-ghost" href="https://github.com/iambenjaminwild/uq"><i class="bi bi-github"></i>Source on GitHub</a>
