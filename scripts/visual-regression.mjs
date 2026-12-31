@@ -577,6 +577,38 @@ async function main() {
       await mpPg.close();
     }
 
+    // FullScreenPlayer mobile shots (390x844, dark & light themes)
+    for (const theme of ['dark', 'light']) {
+      const fsPg = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      fsPg.setDefaultTimeout(20_000);
+      await fsPg.route('https://itunes.apple.com/**', route => route.abort());
+      await fsPg.addInitScript(({ t, ctx }) => {
+        localStorage.setItem('usdx-theme', t);
+        localStorage.setItem('usdx-guest-ok', '1');
+        localStorage.setItem('uq-continue-playing', '1');
+        localStorage.setItem('uq-play-context', JSON.stringify(ctx));
+      }, { t: theme, ctx: {
+        source: { kind: 'library-filter', id: 'library', label: 'Library' },
+        order: 'sequential', repeat: 'all', seed: 42, cycle: 0, live: false,
+        seq: [3, 0, 1, 2], cursor: -1, history: [],
+        snapshot: SONGS.map(([artist, title]) => ({ id: `${artist} - ${title}/${artist} - ${title}.txt`, artist })),
+      }});
+      await fsPg.goto(BASE);
+      await fsPg.waitForSelector('.song-card, .song-row', { timeout: 15000 });
+      await fsPg.locator('.song-card, .song-row').first().click();
+      await fsPg.waitForSelector('.pp-btn', { timeout: 10000 });
+      await fsPg.locator('.pp-btn').click();
+      await fsPg.waitForSelector('.mini-player .mp-info', { timeout: 10000 });
+      await fsPg.locator('.modal-backdrop').click({ position: { x: 8, y: 8 } });
+      await fsPg.locator('.mini-player .mp-info').click();
+      await fsPg.waitForSelector('.fs-player', { timeout: 10000 });
+      await fsPg.evaluate(() => { document.querySelector('audio')?.pause(); });
+      await fsPg.waitForTimeout(450);
+      await freeze(fsPg);
+      await check(fsPg, `fsplayer-${theme}-390`);
+      await fsPg.close();
+    }
+
     await browser.close();
   } finally {
     // SIGKILL + destroy the stdout pipe — a surviving grandchild holding the
