@@ -583,7 +583,8 @@ audio { width: 100%; margin: 10px 0; }
 .store-back { border-radius: 999px; }
 @media (max-width: 700px) {
   .store-pill {
-    margin: -12px -12px 10px; padding: 8px 12px;
+    top: -12px;
+    margin: -12px -12px 10px; padding: 12px 12px 8px;
     row-gap: 6px;
   }
   .store-brand { font-size: 0.9375rem; }
@@ -990,6 +991,9 @@ audio { width: 100%; margin: 10px 0; }
   }
 }
 @media (max-width: 640px) {
+  .store-layout { padding-bottom: 96px; }
+  .store-row .s { gap: 2px 10px; }
+  .store-meta + .store-meta::before { content: none; }
   .uk-row { flex-wrap: wrap; }
   .uk-missing { flex: 0 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 }
