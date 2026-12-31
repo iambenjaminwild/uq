@@ -8,7 +8,7 @@ Card copy conventions: `  - public: …` gives a plain-language summary shown on
 
 - [ ] Stem separation + per-stem rights/licensing flow
   - internal: yes
-- [ ] PR D permissions pass
+- [~] PR D permissions pass — `ci.yml` locked to `contents: read` (#429); remaining workflow audit still open.
   - internal: yes
 - [ ] `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets for the uq-play deploy job
   - internal: yes
@@ -190,7 +190,7 @@ editor users, not a bespoke toy.
 - [x] **Upload hardening.** MIME sniffed from bytes, decompressed-size cap, reject SVG covers. **Shipped** — `server/sniff.ts` magic-byte sniffer (audio/video/image/markup/archive kinds); audio+video uploads 415 on mismatched kinds and prefer the sniffed extension; generic file uploads reject SVG/HTML markup (cover XSS vector); `unzipEntries` enforces 256 MB/entry + 512 MB/total decompressed caps both declared (`usize`) and actual (`maxOutputLength`).
 - [ ] **Studio access control.** Auth + CSRF + roles if Studio is ever reachable beyond localhost.
   - public: Login and permissions for the Studio editor before it can ever be reached from outside your machine.
-- [ ] **Perf budgets in CI.** Bundle per route, video bytes, Lighthouse floor on TV + phone. *Partially shipped: `perf-budgets.json` + `scripts/check-bundle-budgets.mjs` gate gzip sizes per chunk (entry ≤470K, lazy ≤360K, CSS ≤115K, JS total ≤820K) + video bytes ≤34 MB — wired into CI after the build; `npm run budgets` locally. Still open: per-route splitting, Lighthouse floor.*
+- [~] **Perf budgets in CI.** Bundle per route, video bytes, Lighthouse floor on TV + phone. *Partially shipped: `scripts/check-bundle-budgets.mjs` gates gzip sizes per chunk (entry ≤480K, lazy ≤360K, CSS ≤115K, JS total ≤830K, video ≤34 MB, uq-core wasm ≤520K) — wired into CI; `CollectionsView` and `FullScreenPlayer` now lazy-split out of entry bundles. Still open: per-route CSS splitting for `styles.css`, Lighthouse floor on TV + phone.*
   - public: Automatic size and speed checks on every change so the app never gets heavier or slower without noticing.
 
 ## Site & docs
@@ -203,3 +203,34 @@ editor users, not a bespoke toy.
   - public: The chart editor gets a full redesign — cleaner top bars, proper track lanes, smarter pitch view, and fixes so auto-charts flag fewer false problems.
 - [x] **Hit List buzz button styling (uq Stage controller + uq-play).** The phone's BUZZ IN button renders as a purple/shiny button instead of the intended amber/orange alert style — check `.stage-hl-buzz` against the stage-phone light theme and any global `.stage-big-btn` gradients leaking through on both surfaces.
   - public: Fixed the buzz-in button looking wrong on phones.
+
+## Shipped (v0.21–v0.24)
+
+- [x] **Separate Android Phone & Android TV APKs.** Split Android into `ultraqueue.apk` (**UltraQueue** phone companion, `uk.co.benjaminwild.ultraqueue`) and `uqstage-tv.apk` (**UQ Stage** TV-only display app, `uk.co.benjaminwild.ultraqueue.tv`) with Leanback banner, landscape lock, `520dp` D-pad setup form with `#f472b6` focus rings, `Back`-to-cancel server setup, double-press `Back` exit guard, Android 13+/14+ `RECEIVER_EXPORTED` self-updater fix, and dual-APK GitHub release uploads. **Shipped v0.23.0–v0.23.1 (#436, #439)**
+  - public: Dedicated UQ Stage Android TV app (`uqstage-tv.apk`) separate from the phone app (`ultraqueue.apk`), with remote focus highlights and landscape fullscreen launch.
+- [x] **Full-Screen Now Playing Player.** Tap the mini player on mobile, web, or Android to open a touch-friendly full-screen player (`FullScreenPlayer.tsx`, lazy-loaded `2 KB gz` JS + `2 KB gz` CSS) with blurred album-art backdrop, cover art, seek bar, shuffle/prev/play-pause/next/repeat controls, Up Next queue toggle, Stop, close/collapse buttons, and swipe-down-to-close gesture. **Shipped v0.24.0 (#442)**
+  - public: Tap the mini player to expand into a full-screen player with album art, controls, queue preview, and swipe-down to close.
+- [x] **UQ Store mobile & discovery overhaul.** Fixed artist profile photos (`api.artistImage` JSON fetch), faster cached country charts, mobile bottom-right Downloads corner pill + expandable sheet, sticky Store header gap fix, bottom FAB clearance, row/chart wrapping, shortened search placeholder, audio-check/WIP recovery, and bulk Select actions. **Shipped v0.22.0–v0.24.0 (#397, #417, #433, #437, #441, #443)**
+  - public: Real artist photos on Store artist pages, faster country charts, a floating mobile Downloads pill, and cleaner phone layouts.
+- [x] **Collections v2 & mobile polish.** Curated order preservation, sort modes, management list, bulk actions, create/edit wizard, cover templates & version history, quality scoring, transparent PNG artist logo covers, animated AI cover generation, mobile `2×2` shelves & side-by-side detail header, and lazy-loaded chunk splitting (`collections.css` out of entry CSS). **Shipped v0.21.0–v0.24.0 (#404, #405, #418, #427, #441)**
+  - public: Better collection sorting, editing, artist logo/AI covers, and a cleaner mobile layout.
+- [x] **Rust `crates/uq-core` (PRs 1–5).** 20k-song benchmark & `docs/rust-plan.md` (opt-in `?core=wasm`, NO-GO for default flip due to marshalling), v0.21.0 differential parity (278/278), `UQ_RUST_COLLECTIONS=1` server spike, WASM size/clippy CI gate (`507 KB gz / 520 KB gz`), stateful `LibraryIndex`, and release `uq-core-wasm.tar.gz`. **Shipped v0.22.0 (#420–#425)**
+  - internal: yes
+- [x] **Landing, press kit & docs consistency.** Unified `site.css` & mobile drawer menu across all pages (including generated `roadmap.html`), clean URLs, expanded `download.html` trust & ADB sideload steps, Android TV flip card on `support.html`, expanded `press-kit.html` + `uq-press-kit.zip` (pending #445), PWA `sw.js` `CACHE_VERSION`, and automated release notes. **Shipped v0.22.0–v0.24.0 (#414, #416, #419, #428, #431, #432, #435, #439)**
+  - public: Consistent mobile menu across the site, clearer Android TV download/support guides, and an expanded press kit.
+
+## Up next (recommended)
+
+- [ ] **Refresh visual regression baselines & fix tag-push Screenshots hang.** `Visual regression/check` has been failing on stale baselines since `#408`/`#411`; re-seed baselines and guard the tag-push `Screenshots` workflow with a timeout.
+  - internal: yes
+- [ ] **Split giant stylesheets & components (`styles.css`, `App.tsx`, `StageTV.tsx`).** Entry JS total is right at `830 KB gz / 830 KB gz` and `index.css` is `113 KB gz / 115 KB gz` — follow the `CollectionsView`/`FullScreenPlayer` lazy-split pattern for remaining tabs and Stage screens.
+  - internal: yes
+- [ ] **Triage Vite 8 (#170) & Express 5 (#171) upgrades.** Both Dependabot major bumps fail CI and need dedicated migration branches.
+  - internal: yes
+- [ ] **TV Cast receiver & mirroring polish.** Mirroring calibration, lite mode, Chromium sender, AirPlay/Remote Playback, and troubleshooting docs.
+  - public: Easier ways to beam UQ Stage to your TV without extra cables or apps.
+- [ ] **uq-play sync & release push.** Push the prepared `sync/uq-v0.22.0-and-fixes` branch and `v0.3.24` tag to `iambenjaminwild/uq-play` (requires repo write token) and add `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets.
+  - internal: yes
+- [ ] **True offline mode & 50k-song scale.** Cache library + covers + last N songs offline, and benchmark scan/index performance on large libraries.
+  - public: Keep singing smoothly with huge song libraries or no internet connection.
+
