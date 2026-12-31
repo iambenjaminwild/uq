@@ -3,12 +3,17 @@ import { api, cleanName, type Song } from './api';
 import { beatToSec } from './chartUtils';
 import type { FsLyricLine, FsLyricWord } from './FullScreenLyrics';
 import type { PlayContext } from './playContext';
+import { EQ_PRESETS, type EqPreset } from './previewMix';
 import './fullscreen-player.css';
 
 const FullScreenLyrics = lazy(() => import('./FullScreenLyrics'));
 
 type FsTab = 'artwork' | 'lyrics' | 'queue';
 export type VocalsMode = 'on' | 'guide' | 'off';
+
+function haptic(ms = 10) {
+  try { navigator.vibrate?.(ms); } catch { /* unsupported */ }
+}
 
 interface ChartInfo {
   score: number;
@@ -43,9 +48,15 @@ export interface FullScreenPlayerProps {
   isOffline: boolean;
   sleepLabel: string | null;
   vocalsMode: VocalsMode;
+  keyShift?: number;
+  tempo?: number;
+  eqPreset?: EqPreset;
   nextTrackLabel?: string | null;
   outputLabel?: string | null;
   onSetVocalsMode: (mode: VocalsMode) => void;
+  onSetKeyShift?: (n: number) => void;
+  onSetTempo?: (n: number) => void;
+  onSetEqPreset?: (p: EqPreset) => void;
   onClose: () => void;
   onTogglePlay: () => void;
   onPrev: () => void;
@@ -72,7 +83,7 @@ export interface FullScreenPlayerProps {
 }
 
 export function FullScreenPlayer(p: FullScreenPlayerProps) {
-  const { song, coverUrl, playing, time, duration, playCtx, hasQueue, upNextCount, continuePlaying, placeholder, fmtTime, queueNode, fav, isOffline, sleepLabel, vocalsMode, nextTrackLabel, outputLabel } = p;
+  const { song, coverUrl, playing, time, duration, playCtx, hasQueue, upNextCount, continuePlaying, placeholder, fmtTime, queueNode, fav, isOffline, sleepLabel, vocalsMode, keyShift = 0, tempo = 100, eqPreset = 'flat', nextTrackLabel, outputLabel } = p;
   const [tab, setTab] = useState<FsTab>('artwork');
   const [dragY, setDragY] = useState(0);
   const [dragX, setDragX] = useState(0);
@@ -86,12 +97,14 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
   const [showRemaining, setShowRemaining] = useState(false);
   const [scrubVal, setScrubVal] = useState<number | null>(null);
   const [favPop, setFavPop] = useState(false);
+  const [heartBurst, setHeartBurst] = useState(false);
   const [lyrics, setLyrics] = useState<FsLyricLine[] | null>(null);
   const [hasGolden, setHasGolden] = useState(false);
   const [chartInfo, setChartInfo] = useState<ChartInfo | null>(null);
   const [artCandidates, setArtCandidates] = useState<string[]>(() => hiResCache.get(song.id) ?? (coverUrl ? [coverUrl] : []));
   const [artIdx, setArtIdx] = useState(0);
   const touchRef = useRef<{ x: number; y: number; t: number; onArt: boolean; axis: 'x' | 'y' | null } | null>(null);
+  const lastTapRef = useRef(0);
   const queueRef = useRef<HTMLDivElement | null>(null);
 
   const displayTime = scrubVal ?? time;
@@ -294,10 +307,24 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
   };
 
   const handleFav = () => {
+    haptic(12);
     p.onToggleFav();
     setFavPop(true);
     window.setTimeout(() => setFavPop(false), 320);
     p.onToast(fav ? `Removed "${song.title}" from favourites` : `Added "${song.title}" to favourites`);
+  };
+
+  const handleArtTap = () => {
+    const now = Date.now();
+    if (now - lastTapRef.current < 320) {
+      lastTapRef.current = 0;
+      if (!fav) handleFav();
+      else haptic(10);
+      setHeartBurst(true);
+      window.setTimeout(() => setHeartBurst(false), 560);
+      return;
+    }
+    lastTapRef.current = now;
   };
 
   const handleShare = async () => {
@@ -358,207 +385,223 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
           </button>
         </header>
 
-        <div className="fs-seg" role="tablist" aria-label="Player view">
-          {([
-            ['artwork', 'Artwork'],
-            ['lyrics', 'Lyrics'],
-            ['queue', `Up next${upNextCount > 0 ? ` (${upNextCount})` : ''}`],
-          ] as const).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              className={`fs-seg-btn${tab === id ? ' active' : ''}`}
-              onClick={() => setTab(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {tab === 'artwork' && (
-          <div className="fs-art-wrap">
-            <div className={`fs-art${playing ? ' is-playing' : ''}${dragX !== 0 ? ' is-swiping' : ''}`} style={artStyle}>
-              {effCover ? (
-                <img className="fs-art-img" src={effCover} alt="" decoding="async" draggable={false}
-                  onError={() => setArtIdx(i => (i + 1 < artCandidates.length ? i + 1 : artCandidates.length))} />
-              ) : (
-                <span className="fs-art-ph">{placeholder.initials}</span>
-              )}
+        <div className="fs-body">
+          <div className="fs-col-media">
+            <div className="fs-seg" role="tablist" aria-label="Player view">
+              {([
+                ['artwork', 'Artwork'],
+                ['lyrics', 'Lyrics'],
+                ['queue', `Up next${upNextCount > 0 ? ` (${upNextCount})` : ''}`],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === id}
+                  className={`fs-seg-btn${tab === id ? ' active' : ''}`}
+                  onClick={() => { haptic(6); setTab(id); }}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-          </div>
-        )}
-        {tab === 'lyrics' && (
-          <Suspense fallback={<div className="fs-queue-empty muted small">Loading lyrics…</div>}>
-            <FullScreenLyrics
-              lyrics={lyrics}
-              time={time}
-              onSeek={p.onSeek}
-              onOpenStore={p.onOpenStore ?? (() => { p.onGoToSource(); })}
-              onOpenImport={p.onOpenImport ?? (() => { p.onOpenDetails(); })}
-              scrollRef={queueRef}
-            />
-          </Suspense>
-        )}
-        {tab === 'queue' && (
-          <div className="fs-queue" ref={queueRef}>{queueNode}</div>
-        )}
 
-        <div className="fs-info-row">
-          <div className="fs-info">
-            <h2 className="fs-title">{song.title}</h2>
-            <button type="button" className="fs-artist-btn" onClick={p.onOpenArtist}>
-              {song.artist} <i className="bi bi-chevron-right" />
-            </button>
+            {tab === 'artwork' && (
+              <div className="fs-art-wrap" onClick={handleArtTap}>
+                <div className={`fs-art${playing ? ' is-playing' : ''}${dragX !== 0 ? ' is-swiping' : ''}`} style={artStyle}>
+                  {effCover ? (
+                    <img className="fs-art-img" src={effCover} alt="" decoding="async" draggable={false}
+                      onError={() => setArtIdx(i => (i + 1 < artCandidates.length ? i + 1 : artCandidates.length))} />
+                  ) : (
+                    <span className="fs-art-ph">{placeholder.initials}</span>
+                  )}
+                  {heartBurst && (
+                    <span className="fs-heart-burst" aria-hidden="true">
+                      <i className="bi bi-heart-fill" />
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+            {tab === 'lyrics' && (
+              <Suspense fallback={<div className="fs-queue-empty muted small">Loading lyrics…</div>}>
+                <FullScreenLyrics
+                  lyrics={lyrics}
+                  time={time}
+                  onSeek={p.onSeek}
+                  onOpenStore={p.onOpenStore ?? (() => { p.onGoToSource(); })}
+                  onOpenImport={p.onOpenImport ?? (() => { p.onOpenDetails(); })}
+                  scrollRef={queueRef}
+                />
+              </Suspense>
+            )}
+            {tab === 'queue' && (
+              <div className="fs-queue" ref={queueRef}>{queueNode}</div>
+            )}
           </div>
-          <button type="button" className={`fs-icon-btn fs-fav-btn${fav ? ' active' : ''}${favPop ? ' is-pop' : ''}`}
-            aria-label={fav ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={fav}
-            onClick={handleFav}>
-            <i className={`bi ${fav ? 'bi-heart-fill' : 'bi-heart'}`} />
-          </button>
-        </div>
 
-        <div className="fs-sing-row">
-          <button type="button" className="fs-sing-btn" onClick={p.onAddQueue}>
-            <i className="bi bi-mic-fill" aria-hidden="true" /> Sing this next
-          </button>
-          <div className="fs-sing-chips">
-            {chartInfo !== null && (
+          <div className="fs-col-controls">
+            <div className="fs-info-row">
+              <div className="fs-info">
+                <h2 className="fs-title">{song.title}</h2>
+                <button type="button" className="fs-artist-btn" onClick={p.onOpenArtist}>
+                  {song.artist} <i className="bi bi-chevron-right" />
+                </button>
+              </div>
+              <button type="button" className={`fs-icon-btn fs-fav-btn${fav ? ' active' : ''}${favPop ? ' is-pop' : ''}`}
+                aria-label={fav ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={fav}
+                onClick={handleFav}>
+                <i className={`bi ${fav ? 'bi-heart-fill' : 'bi-heart'}`} />
+              </button>
+            </div>
+
+            <div className="fs-sing-row">
+              <button type="button" className="fs-sing-btn" onClick={() => { haptic(10); p.onAddQueue(); }}>
+                <i className="bi bi-mic-fill" aria-hidden="true" /> Sing this next
+              </button>
+              <div className="fs-sing-chips">
+                {chartInfo !== null && (
+                  <button
+                    type="button"
+                    className={`fs-chip fs-chip-btn ${chartInfo.score >= 80 ? 'fs-chip-ok' : chartInfo.score >= 55 ? 'fs-chip-warn' : 'fs-chip-low'}`}
+                    onClick={() => setInfoOpen(true)}
+                    aria-label={`Chart quality ${chartInfo.score} out of 100 — tap for breakdown`}
+                  >
+                    Chart {chartInfo.score} <i className="bi bi-info-circle" aria-hidden="true" />
+                  </button>
+                )}
+                {hasGolden && (
+                  <span className="fs-chip fs-chip-gold" aria-label="Contains golden notes">
+                    <i className="bi bi-star-fill" aria-hidden="true" /> Golden
+                  </span>
+                )}
+                {song.duet && (
+                  <span className="fs-chip fs-chip-duet" aria-label="Two-player duet chart">
+                    <i className="bi bi-people-fill" aria-hidden="true" /> Duet
+                  </span>
+                )}
+                {song.hasVideo && (
+                  <span className="fs-chip fs-chip-video" aria-label="Includes music video">
+                    <i className="bi bi-film" aria-hidden="true" /> Video
+                  </span>
+                )}
+                {(vocalsMode !== 'on' || keyShift !== 0 || tempo !== 100 || eqPreset !== 'flat') && (
+                  <button
+                    type="button"
+                    className="fs-chip fs-chip-vocals"
+                    onClick={() => setVocalsOpen(true)}
+                    aria-label="Active practice settings — tap to adjust"
+                  >
+                    <i className="bi bi-sliders" aria-hidden="true" />
+                    {[
+                      vocalsMode !== 'on' ? (vocalsMode === 'off' ? 'No vocals' : 'Guide') : null,
+                      keyShift !== 0 ? `Key ${keyShift > 0 ? `+${keyShift}` : keyShift}` : null,
+                      tempo !== 100 ? `${tempo}%` : null,
+                      eqPreset !== 'flat' ? EQ_PRESETS[eqPreset].label : null,
+                    ].filter(Boolean).join(' · ')}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="fs-progress">
+              <div className="fs-scrub-wrap">
+                {scrubVal !== null && (
+                  <div className="fs-time-bubble" style={{ left: `${pct}%` }}>{fmtTime(scrubVal)}</div>
+                )}
+                <input
+                  className="fs-scrub"
+                  type="range"
+                  aria-label="Seek position"
+                  min={0}
+                  max={duration || 0.1}
+                  step={0.1}
+                  value={Math.min(displayTime, duration || 0.1)}
+                  style={{ '--fs-pct': `${pct}%` } as CSSProperties}
+                  onInput={e => setScrubVal(parseFloat((e.target as HTMLInputElement).value))}
+                  onChange={e => { const v = parseFloat(e.target.value); setScrubVal(null); p.onSeek(v); }}
+                  onTouchEnd={() => { if (scrubVal !== null) { p.onSeek(scrubVal); setScrubVal(null); } }}
+                  onMouseUp={() => { if (scrubVal !== null) { p.onSeek(scrubVal); setScrubVal(null); } }}
+                />
+              </div>
+              <div className="fs-times">
+                <span>{fmtTime(displayTime)}</span>
+                <button type="button" className="fs-time-toggle" onClick={() => setShowRemaining(v => !v)} title="Toggle remaining time">
+                  {showRemaining ? `-${fmtTime(Math.max(0, duration - displayTime))}` : fmtTime(duration)}
+                </button>
+              </div>
+            </div>
+
+            <div className="fs-controls">
+              {continuePlaying && playCtx ? (
+                <button type="button" className={`fs-ctl-sub${playCtx.order === 'shuffle' ? ' active' : ''}`}
+                  aria-label="Toggle shuffle" onClick={() => { haptic(8); p.onToggleOrder(); }}><i className="bi bi-shuffle" /></button>
+              ) : <span className="fs-ctl-spacer" />}
+              <button type="button" className="fs-ctl-skip" aria-label="Previous" disabled={!canPrev} onClick={() => { haptic(10); p.onPrev(); }}>
+                <i className="bi bi-skip-backward-fill" />
+              </button>
+              <button type="button" className="fs-ctl-play" aria-label={playing ? 'Pause' : 'Play'} onClick={() => { haptic(12); p.onTogglePlay(); }}>
+                <i className={`bi ${playing ? 'bi-pause-fill' : 'bi-play-fill'}`} />
+              </button>
+              <button type="button" className="fs-ctl-skip" aria-label="Next" disabled={!canNext} onClick={() => { haptic(10); p.onNext(); }}>
+                <i className="bi bi-skip-forward-fill" />
+              </button>
+              {continuePlaying && playCtx ? (
+                <button type="button" className={`fs-ctl-sub fs-repeat-btn${repeatMode !== 'off' ? ' active' : ''}`}
+                  aria-label={`Repeat: ${repeatMode}`} onClick={() => { haptic(8); p.onCycleRepeat(); }}>
+                  <i className={`bi ${repeatMode === 'one' ? 'bi-repeat-1' : 'bi-repeat'}`} />
+                  {repeatMode === 'one' && <span className="fs-repeat-badge">1</span>}
+                </button>
+              ) : <span className="fs-ctl-spacer" />}
+            </div>
+
+            {nextTrackLabel && (
               <button
                 type="button"
-                className={`fs-chip fs-chip-btn ${chartInfo.score >= 80 ? 'fs-chip-ok' : chartInfo.score >= 55 ? 'fs-chip-warn' : 'fs-chip-low'}`}
-                onClick={() => setInfoOpen(true)}
-                aria-label={`Chart quality ${chartInfo.score} out of 100 — tap for breakdown`}
+                className="fs-next-line"
+                onClick={() => setTab('queue')}
+                title="Open Up next queue"
               >
-                Chart {chartInfo.score} <i className="bi bi-info-circle" aria-hidden="true" />
+                <i className="bi bi-music-note-list" aria-hidden="true" />
+                <span>Next: {nextTrackLabel}</span>
               </button>
             )}
-            {hasGolden && (
-              <span className="fs-chip fs-chip-gold" aria-label="Contains golden notes">
-                <i className="bi bi-star-fill" aria-hidden="true" /> Golden
-              </span>
-            )}
-            {song.duet && (
-              <span className="fs-chip fs-chip-duet" aria-label="Two-player duet chart">
-                <i className="bi bi-people-fill" aria-hidden="true" /> Duet
-              </span>
-            )}
-            {song.hasVideo && (
-              <span className="fs-chip fs-chip-video" aria-label="Includes music video">
-                <i className="bi bi-film" aria-hidden="true" /> Video
-              </span>
-            )}
-            {vocalsMode !== 'on' && (
+
+            <footer className="fs-foot">
               <button
                 type="button"
-                className="fs-chip fs-chip-vocals"
-                onClick={() => setVocalsOpen(true)}
-                aria-label={`Rehearsal vocals mode: ${vocalsMode}`}
+                className={`fs-foot-btn${vocalsMode !== 'on' || keyShift !== 0 || tempo !== 100 || eqPreset !== 'flat' ? ' active' : ''}`}
+                onClick={() => { haptic(8); setVocalsOpen(true); }}
+                aria-label="Practice controls: vocals, key, tempo, EQ"
               >
-                <i className={`bi ${vocalsMode === 'off' ? 'bi-mic-mute-fill' : 'bi-soundwave'}`} aria-hidden="true" />
-                {vocalsMode === 'off' ? 'Vocals off' : 'Guide vocals'}
+                <i className="bi bi-sliders" aria-hidden="true" />
+                <span>Practice</span>
               </button>
-            )}
+              <button
+                type="button"
+                className={`fs-foot-btn${sleepLabel ? ' active' : ''}`}
+                onClick={() => { haptic(8); setSleepOpen(true); }}
+                aria-label={sleepLabel ? `Sleep timer: ${sleepLabel}` : 'Sleep timer'}
+              >
+                <i className={`bi ${sleepLabel ? 'bi-moon-stars-fill' : 'bi-moon-stars'}`} aria-hidden="true" />
+                <span>{sleepLabel ?? 'Sleep'}</span>
+              </button>
+              <button type="button" className="fs-foot-btn" onClick={() => { haptic(8); p.onShowOutput(); }} aria-label={`Audio output: ${outputLabel || 'Output'}`}>
+                <i className="bi bi-broadcast-pin" aria-hidden="true" />
+                <span className="fs-foot-trunc">{outputLabel || 'Output'}</span>
+              </button>
+              <button
+                type="button"
+                className={`fs-foot-btn fs-foot-icon${isOffline ? ' active' : ''}`}
+                onClick={() => { haptic(8); p.onToggleOffline(); }}
+                aria-label={isOffline ? 'Saved offline — tap to remove' : 'Download for offline'}
+                title={isOffline ? 'Saved offline' : 'Download for offline'}
+              >
+                <i className={`bi ${isOffline ? 'bi-cloud-check-fill' : 'bi-cloud-arrow-down'}`} aria-hidden="true" />
+              </button>
+            </footer>
           </div>
         </div>
-
-        <div className="fs-progress">
-          <div className="fs-scrub-wrap">
-            {scrubVal !== null && (
-              <div className="fs-time-bubble" style={{ left: `${pct}%` }}>{fmtTime(scrubVal)}</div>
-            )}
-            <input
-              className="fs-scrub"
-              type="range"
-              aria-label="Seek position"
-              min={0}
-              max={duration || 0.1}
-              step={0.1}
-              value={Math.min(displayTime, duration || 0.1)}
-              style={{ '--fs-pct': `${pct}%` } as CSSProperties}
-              onInput={e => setScrubVal(parseFloat((e.target as HTMLInputElement).value))}
-              onChange={e => { const v = parseFloat(e.target.value); setScrubVal(null); p.onSeek(v); }}
-              onTouchEnd={() => { if (scrubVal !== null) { p.onSeek(scrubVal); setScrubVal(null); } }}
-              onMouseUp={() => { if (scrubVal !== null) { p.onSeek(scrubVal); setScrubVal(null); } }}
-            />
-          </div>
-          <div className="fs-times">
-            <span>{fmtTime(displayTime)}</span>
-            <button type="button" className="fs-time-toggle" onClick={() => setShowRemaining(v => !v)} title="Toggle remaining time">
-              {showRemaining ? `-${fmtTime(Math.max(0, duration - displayTime))}` : fmtTime(duration)}
-            </button>
-          </div>
-        </div>
-
-        <div className="fs-controls">
-          {continuePlaying && playCtx ? (
-            <button type="button" className={`fs-ctl-sub${playCtx.order === 'shuffle' ? ' active' : ''}`}
-              aria-label="Toggle shuffle" onClick={p.onToggleOrder}><i className="bi bi-shuffle" /></button>
-          ) : <span className="fs-ctl-spacer" />}
-          <button type="button" className="fs-ctl-skip" aria-label="Previous" disabled={!canPrev} onClick={p.onPrev}>
-            <i className="bi bi-skip-backward-fill" />
-          </button>
-          <button type="button" className="fs-ctl-play" aria-label={playing ? 'Pause' : 'Play'} onClick={p.onTogglePlay}>
-            <i className={`bi ${playing ? 'bi-pause-fill' : 'bi-play-fill'}`} />
-          </button>
-          <button type="button" className="fs-ctl-skip" aria-label="Next" disabled={!canNext} onClick={p.onNext}>
-            <i className="bi bi-skip-forward-fill" />
-          </button>
-          {continuePlaying && playCtx ? (
-            <button type="button" className={`fs-ctl-sub fs-repeat-btn${repeatMode !== 'off' ? ' active' : ''}`}
-              aria-label={`Repeat: ${repeatMode}`} onClick={p.onCycleRepeat}>
-              <i className={`bi ${repeatMode === 'one' ? 'bi-repeat-1' : 'bi-repeat'}`} />
-              {repeatMode === 'one' && <span className="fs-repeat-badge">1</span>}
-            </button>
-          ) : <span className="fs-ctl-spacer" />}
-        </div>
-
-        {nextTrackLabel && (
-          <button
-            type="button"
-            className="fs-next-line"
-            onClick={() => setTab('queue')}
-            title="Open Up next queue"
-          >
-            <i className="bi bi-music-note-list" aria-hidden="true" />
-            <span>Next: {nextTrackLabel}</span>
-          </button>
-        )}
-
-        <footer className="fs-foot">
-          <button
-            type="button"
-            className={`fs-foot-btn${vocalsMode !== 'on' ? ' active' : ''}`}
-            onClick={() => setVocalsOpen(true)}
-            aria-label={`Vocals: ${vocalsMode}`}
-          >
-            <i className={`bi ${vocalsMode === 'off' ? 'bi-mic-mute-fill' : 'bi-soundwave'}`} aria-hidden="true" />
-            <span>{vocalsMode === 'on' ? 'Vocals' : vocalsMode === 'guide' ? 'Guide' : 'No vocals'}</span>
-          </button>
-          <button
-            type="button"
-            className={`fs-foot-btn${sleepLabel ? ' active' : ''}`}
-            onClick={() => setSleepOpen(true)}
-            aria-label={sleepLabel ? `Sleep timer: ${sleepLabel}` : 'Sleep timer'}
-          >
-            <i className={`bi ${sleepLabel ? 'bi-moon-stars-fill' : 'bi-moon-stars'}`} aria-hidden="true" />
-            <span>{sleepLabel ?? 'Sleep'}</span>
-          </button>
-          <button type="button" className="fs-foot-btn" onClick={p.onShowOutput} aria-label={`Audio output: ${outputLabel || 'Output'}`}>
-            <i className="bi bi-broadcast-pin" aria-hidden="true" />
-            <span className="fs-foot-trunc">{outputLabel || 'Output'}</span>
-          </button>
-          <button
-            type="button"
-            className={`fs-foot-btn fs-foot-icon${isOffline ? ' active' : ''}`}
-            onClick={p.onToggleOffline}
-            aria-label={isOffline ? 'Saved offline — tap to remove' : 'Download for offline'}
-            title={isOffline ? 'Saved offline' : 'Download for offline'}
-          >
-            <i className={`bi ${isOffline ? 'bi-cloud-check-fill' : 'bi-cloud-arrow-down'}`} aria-hidden="true" />
-          </button>
-        </footer>
       </div>
 
       {menuOpen && (
@@ -617,60 +660,122 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
 
       {vocalsOpen && (
         <div className="fs-menu-backdrop fs-backdrop-center" onClick={() => setVocalsOpen(false)}>
-          <div className="fs-menu fs-popover" role="dialog" aria-label="Vocal rehearsal mode" onClick={e => e.stopPropagation()}>
-            <div className="fs-menu-title">Vocals</div>
-            <div className="fs-vocals-seg fs-vocals-seg-full" role="group" aria-label="Vocal track level">
-              {([
-                ['on', 'On'],
-                ['guide', 'Guide'],
-                ['off', 'Off'],
-              ] as const).map(([val, label]) => {
-                const disabled = val !== 'on' && stems.loaded && !stems.ready;
-                return (
-                  <button
-                    key={val}
-                    type="button"
-                    disabled={disabled}
-                    className={`fs-vocals-btn${vocalsMode === val ? ' active' : ''}`}
-                    aria-pressed={vocalsMode === val}
-                    onClick={() => { p.onSetVocalsMode(val); setVocalsOpen(false); }}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-            {!stems.loaded && <div className="fs-info-sub">Checking separated stems…</div>}
-            {stems.loaded && stems.ready && (
-              <div className="fs-info-sub">Using separated vocal &amp; instrumental stems for clean rehearsal.</div>
-            )}
-            {stems.loaded && !stems.ready && (
-              <div className="fs-stems-box">
-                <div className="fs-info-sub">
-                  {stemsJobActive
-                    ? `Separating stems (${stems.job?.status})…`
-                    : stems.available
-                      ? 'Separated stems are missing for this song. Guide and Off modes unlock once separated.'
-                      : 'Demucs stem separation is not installed on this host.'}
-                </div>
-                {stemsJobActive && (
-                  <div className="fs-stem-progress" role="progressbar" aria-label="Stem separation progress">
-                    <i />
+          <div className="fs-menu fs-popover fs-practice-sheet" role="dialog" aria-label="Practice controls" onClick={e => e.stopPropagation()}>
+            <div className="fs-menu-title">Practice</div>
+
+            <div className="fs-prac-sec">
+              <div className="fs-prac-head">
+                <span>Vocals</span>
+                <span className="fs-prac-val">{vocalsMode === 'on' ? 'On' : vocalsMode === 'guide' ? 'Guide' : 'Off'}</span>
+              </div>
+              <div className="fs-vocals-seg fs-vocals-seg-full" role="group" aria-label="Vocal track level">
+                {([
+                  ['on', 'On'],
+                  ['guide', 'Guide'],
+                  ['off', 'Off'],
+                ] as const).map(([val, label]) => {
+                  const disabled = val !== 'on' && stems.loaded && !stems.ready;
+                  return (
+                    <button
+                      key={val}
+                      type="button"
+                      disabled={disabled}
+                      className={`fs-vocals-btn${vocalsMode === val ? ' active' : ''}`}
+                      aria-pressed={vocalsMode === val}
+                      onClick={() => { haptic(8); p.onSetVocalsMode(val); }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              {!stems.loaded && <div className="fs-info-sub">Checking separated stems…</div>}
+              {stems.loaded && !stems.ready && (
+                <div className="fs-stems-box">
+                  <div className="fs-info-sub">
+                    {stemsJobActive
+                      ? `Separating stems (${stems.job?.status})…`
+                      : stems.available
+                        ? 'Separate stems to unlock Guide & Off modes.'
+                        : 'Demucs stem separation is not installed on this host.'}
                   </div>
-                )}
-                {stems.available && !stemsJobActive && (
-                  <button
-                    type="button"
-                    className="fs-stem-cta"
-                    disabled={stemsBusy}
-                    onClick={() => void startSeparateStems()}
-                  >
-                    <i className="bi bi-magic" aria-hidden="true" />
-                    {stemsBusy ? 'Starting…' : 'Separate stems'}
-                  </button>
-                )}
+                  {stemsJobActive && (
+                    <div className="fs-stem-progress" role="progressbar" aria-label="Stem separation progress">
+                      <i />
+                    </div>
+                  )}
+                  {stems.available && !stemsJobActive && (
+                    <button
+                      type="button"
+                      className="fs-stem-cta"
+                      disabled={stemsBusy}
+                      onClick={() => void startSeparateStems()}
+                    >
+                      <i className="bi bi-magic" aria-hidden="true" />
+                      {stemsBusy ? 'Starting…' : 'Separate stems'}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {p.onSetKeyShift && (
+              <div className="fs-prac-sec">
+                <div className="fs-prac-head">
+                  <span>Key shift</span>
+                  <span className="fs-prac-val">{keyShift > 0 ? `+${keyShift}` : keyShift} st</span>
+                </div>
+                <div className="fs-stepper" role="group" aria-label="Key shift in semitones">
+                  <button type="button" className="fs-step-btn" disabled={keyShift <= -6} aria-label="Lower key by 1 semitone" onClick={() => { haptic(8); p.onSetKeyShift?.(Math.max(-6, keyShift - 1)); }}>−</button>
+                  <button type="button" className="fs-step-reset" disabled={keyShift === 0} onClick={() => { haptic(6); p.onSetKeyShift?.(0); }}>Reset</button>
+                  <button type="button" className="fs-step-btn" disabled={keyShift >= 6} aria-label="Raise key by 1 semitone" onClick={() => { haptic(8); p.onSetKeyShift?.(Math.min(6, keyShift + 1)); }}>+</button>
+                </div>
               </div>
             )}
+
+            {p.onSetTempo && (
+              <div className="fs-prac-sec">
+                <div className="fs-prac-head">
+                  <span>Tempo</span>
+                  <span className="fs-prac-val">{tempo}%</span>
+                </div>
+                <input
+                  type="range"
+                  className="fs-scrub"
+                  min={80}
+                  max={110}
+                  step={5}
+                  value={tempo}
+                  aria-label={`Tempo ${tempo} percent`}
+                  style={{ '--fs-pct': `${((tempo - 80) / 30) * 100}%` } as CSSProperties}
+                  onChange={e => p.onSetTempo?.(Number(e.target.value))}
+                />
+                <div className="fs-prac-ticks"><span>80%</span><span>100%</span><span>110%</span></div>
+              </div>
+            )}
+
+            {p.onSetEqPreset && (
+              <div className="fs-prac-sec">
+                <div className="fs-prac-head">
+                  <span>EQ preset</span>
+                  <span className="fs-prac-val">{EQ_PRESETS[eqPreset].label}</span>
+                </div>
+                <div className="fs-eq-grid" role="group" aria-label="EQ presets">
+                  {(Object.keys(EQ_PRESETS) as EqPreset[]).map(k => (
+                    <button
+                      key={k}
+                      type="button"
+                      className={`fs-eq-btn${eqPreset === k ? ' active' : ''}`}
+                      aria-pressed={eqPreset === k}
+                      onClick={() => { haptic(6); p.onSetEqPreset?.(k); }}
+                    >
+                      {EQ_PRESETS[k].label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <button type="button" onClick={() => setVocalsOpen(false)}>Done</button>
           </div>
         </div>

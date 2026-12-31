@@ -939,3 +939,165 @@ button.fs-lyric-line.active {
   border-color: var(--fs-accent-strong);
   background: var(--fs-accent-strong);
 }
+
+/* ---------- PR 5: Practice sheet, feel, heart burst & landscape/iPad layout ---------- */
+.fs-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.fs-col-media {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.fs-col-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.fs-art {
+  position: relative;
+  transform: scale(0.91);
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease, box-shadow 0.35s ease;
+}
+.fs-art.is-playing {
+  transform: scale(1);
+}
+.fs-heart-burst {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  font-size: 5rem;
+  color: #fff;
+  filter: drop-shadow(0 8px 24px rgba(244, 63, 94, 0.65));
+  animation: fs-heart-pop 0.56s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes fs-heart-pop {
+  0% { opacity: 0; transform: scale(0.45); }
+  28% { opacity: 0.96; transform: scale(1.16); }
+  65% { opacity: 0.92; transform: scale(0.96); }
+  100% { opacity: 0; transform: scale(1.3); }
+}
+
+.fs-practice-sheet {
+  width: min(360px, 100%);
+  padding: 14px;
+  gap: 12px;
+}
+.fs-prac-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.fs-prac-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #fff;
+}
+.fs-prac-val {
+  color: var(--fs-accent-text);
+  font-variant-numeric: tabular-nums;
+}
+.fs-stepper {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 1fr;
+  gap: 8px;
+}
+.fs-menu .fs-step-btn,
+.fs-menu .fs-step-reset {
+  justify-content: center;
+  border: 1px solid var(--fs-border);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-weight: 700;
+  padding: 8px 10px;
+  border-radius: 999px;
+}
+.fs-menu .fs-step-btn:disabled,
+.fs-menu .fs-step-reset:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+.fs-prac-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  color: var(--fs-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.fs-eq-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.fs-menu .fs-eq-btn {
+  justify-content: center;
+  padding: 8px 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--fs-text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.fs-menu .fs-eq-btn.active {
+  background: var(--fs-accent-strong);
+  border-color: var(--fs-accent-strong);
+  color: #fff;
+}
+
+/* Landscape phone & iPad side-by-side layout */
+@media (orientation: landscape) and (min-width: 640px), (min-width: 768px) {
+  .fs-inner {
+    width: min(960px, 100%);
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 28px calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+  .fs-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 32px;
+  }
+  .fs-col-media {
+    height: 100%;
+    justify-content: center;
+  }
+  .fs-art {
+    max-width: min(100%, 60vh);
+  }
+  .fs-col-controls {
+    justify-content: center;
+    gap: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-heart-burst {
+    animation: none;
+    opacity: 0.9;
+  }
+  .fs-art,
+  .fs-art.is-playing {
+    transform: none;
+    transition: none;
+  }
+  .fs-sing-btn,
+  .fs-fav-btn.is-pop {
+    transform: none;
+    transition: none;
+  }
+}
