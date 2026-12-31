@@ -855,6 +855,35 @@ export default function App() {
       ? `${sleepChoice}m`
       : null;
 
+  const [outputDeviceLabel, setOutputDeviceLabel] = useState<string | null>(null);
+
+  useEffect(() => {
+    const a = audioRef.current as (HTMLAudioElement & {
+      sinkId?: string;
+      remote?: { state?: string; addEventListener?: (e: string, cb: () => void) => void; removeEventListener?: (e: string, cb: () => void) => void };
+    }) | null;
+    if (!a) return;
+    const refresh = () => {
+      if (a.remote?.state === 'connected') { setOutputDeviceLabel('TV / Cast'); return; }
+      const sid = a.sinkId;
+      if (sid && navigator.mediaDevices?.enumerateDevices) {
+        navigator.mediaDevices.enumerateDevices().then(list => {
+          const match = list.find(d => d.kind === 'audiooutput' && d.deviceId === sid);
+          setOutputDeviceLabel(match?.label ? match.label.replace(/\s*\(.*?\)\s*/g, '').trim() : null);
+        }).catch(() => {});
+      } else {
+        setOutputDeviceLabel(null);
+      }
+    };
+    refresh();
+    a.remote?.addEventListener?.('connect', refresh);
+    a.remote?.addEventListener?.('disconnect', refresh);
+    return () => {
+      a.remote?.removeEventListener?.('connect', refresh);
+      a.remote?.removeEventListener?.('disconnect', refresh);
+    };
+  }, [preview?.id]);
+
   const handleShowOutput = () => {
     const a = audioRef.current as (HTMLAudioElement & {
       webkitShowPlaybackTargetPicker?: () => void;
@@ -1963,6 +1992,12 @@ export default function App() {
                   isOffline={offlineIds.has(preview.id)}
                   sleepLabel={sleepLabel}
                   vocalsMode={vocalsMode}
+                  nextTrackLabel={(() => {
+                    const nextId = playQueue[0] ?? (playCtx ? peekNext(playCtx, 1)[0]?.id : null);
+                    const ns = nextId ? songs.find(x => x.id === nextId) : null;
+                    return ns ? `${ns.title} — ${ns.artist}` : null;
+                  })()}
+                  outputLabel={outputDeviceLabel}
                   onSetVocalsMode={handleSetVocalsMode}
                   onClose={() => setPlayerExpanded(false)}
                   onTogglePlay={togglePlayPause}

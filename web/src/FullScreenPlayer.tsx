@@ -45,6 +45,8 @@ export interface FullScreenPlayerProps {
   isOffline: boolean;
   sleepLabel: string | null;
   vocalsMode: VocalsMode;
+  nextTrackLabel?: string | null;
+  outputLabel?: string | null;
   onSetVocalsMode: (mode: VocalsMode) => void;
   onClose: () => void;
   onTogglePlay: () => void;
@@ -70,14 +72,17 @@ export interface FullScreenPlayerProps {
 }
 
 export function FullScreenPlayer(p: FullScreenPlayerProps) {
-  const { song, coverUrl, playing, time, duration, playCtx, hasQueue, upNextCount, continuePlaying, placeholder, fmtTime, queueNode, fav, isOffline, sleepLabel, vocalsMode } = p;
+  const { song, coverUrl, playing, time, duration, playCtx, hasQueue, upNextCount, continuePlaying, placeholder, fmtTime, queueNode, fav, isOffline, sleepLabel, vocalsMode, nextTrackLabel, outputLabel } = p;
   const [tab, setTab] = useState<FsTab>('artwork');
   const [dragY, setDragY] = useState(0);
   const [dragX, setDragX] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [sleepOpen, setSleepOpen] = useState(false);
+  const [vocalsOpen, setVocalsOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [stems, setStems] = useState<{ loaded: boolean; available: boolean; ready: boolean; job: { status: string; error?: string } | null }>({ loaded: false, available: false, ready: false, job: null });
+  const [stemsBusy, setStemsBusy] = useState(false);
   const [showRemaining, setShowRemaining] = useState(false);
   const [scrubVal, setScrubVal] = useState<number | null>(null);
   const [favPop, setFavPop] = useState(false);
@@ -205,24 +210,63 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
   }, [tab, activeLyricIdx]);
 
   useEffect(() => {
+    setStems({ loaded: false, available: false, ready: false, job: null });
+  }, [song.id]);
+
+  useEffect(() => {
+    if (!vocalsOpen) return;
+    let alive = true;
+    let timer: number | undefined;
+    const poll = () => {
+      api.studioStems(song.id)
+        .then(r => {
+          if (!alive) return;
+          setStems({ loaded: true, available: r.available, ready: r.ready, job: r.job });
+          if (r.job && (r.job.status === 'queued' || r.job.status === 'running')) {
+            timer = window.setTimeout(poll, 2500);
+          }
+        })
+        .catch(() => { if (alive) setStems(s => ({ ...s, loaded: true })); });
+    };
+    poll();
+    return () => { alive = false; if (timer) window.clearTimeout(timer); };
+  }, [vocalsOpen, song.id]);
+
+  const startSeparateStems = async () => {
+    setStemsBusy(true);
+    try {
+      const r = await api.studioSeparateStems(song.id);
+      setStems(s => ({ ...s, job: r.job }));
+      p.onToast('Started separating stems…');
+    } catch (e) {
+      p.onToast((e as Error).message || 'Could not start stem separation.');
+    } finally {
+      setStemsBusy(false);
+    }
+  };
+
+  const stemsJobActive = stems.job?.status === 'queued' || stems.job?.status === 'running';
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (infoOpen) setInfoOpen(false);
         else if (sleepOpen) setSleepOpen(false);
+        else if (vocalsOpen) setVocalsOpen(false);
         else if (menuOpen) setMenuOpen(false);
         else p.onClose();
-      } else if (e.key === 'ArrowRight' && canNext && !menuOpen) p.onNext();
-      else if (e.key === 'ArrowLeft' && canPrev && !menuOpen) p.onPrev();
+      } else if (e.key === 'ArrowRight' && canNext && !menuOpen && !vocalsOpen) p.onNext();
+      else if (e.key === 'ArrowLeft' && canPrev && !menuOpen && !vocalsOpen) p.onPrev();
     };
     window.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
-  }, [p.onClose, p.onNext, p.onPrev, canNext, canPrev, menuOpen, sleepOpen, infoOpen]);
+  }, [p.onClose, p.onNext, p.onPrev, canNext, canPrev, menuOpen, sleepOpen, vocalsOpen, infoOpen]);
 
   const onTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     const t = e.target as HTMLElement | null;
-    if (menuOpen || infoOpen || sleepOpen || t?.closest('input[type="range"]') || (tab === 'queue' && t?.closest('.upq-swipe-wrap')) || (queueRef.current && t?.closest('.fs-queue,.fs-lyrics') && queueRef.current.scrollTop > 0)) return;
+    if (menuOpen || infoOpen || sleepOpen || vocalsOpen || t?.closest('input[type="range"]') || (tab === 'queue' && t?.closest('.upq-swipe-wrap')) || (queueRef.current && t?.closest('.fs-queue,.fs-lyrics') && queueRef.current.scrollTop > 0)) return;
     touchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), onArt: tab === 'artwork' && !!t?.closest('.fs-art-wrap'), axis: null };
     setDragging(true);
   };
@@ -483,17 +527,49 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
           ) : <span className="fs-ctl-spacer" />}
         </div>
 
-        <footer className="fs-foot">
-          <button type="button" className="fs-foot-btn" onClick={p.onShowOutput} aria-label="Audio output / AirPlay">
-            <i className="bi bi-broadcast-pin" /><span>Output</span>
+        {nextTrackLabel && (
+          <button
+            type="button"
+            className="fs-next-line"
+            onClick={() => setTab('queue')}
+            title="Open Up next queue"
+          >
+            <i className="bi bi-music-note-list" aria-hidden="true" />
+            <span>Next: {nextTrackLabel}</span>
           </button>
-          {sleepLabel && (
-            <button type="button" className="fs-foot-btn active" onClick={() => setSleepOpen(true)}>
-              <i className="bi bi-moon-stars-fill" /><span>{sleepLabel}</span>
-            </button>
-          )}
-          <button type="button" className="fs-foot-btn" onClick={p.onStop}>
-            <i className="bi bi-stop-circle" /><span>Stop</span>
+        )}
+
+        <footer className="fs-foot">
+          <button
+            type="button"
+            className={`fs-foot-btn${vocalsMode !== 'on' ? ' active' : ''}`}
+            onClick={() => setVocalsOpen(true)}
+            aria-label={`Vocals: ${vocalsMode}`}
+          >
+            <i className={`bi ${vocalsMode === 'off' ? 'bi-mic-mute-fill' : 'bi-soundwave'}`} aria-hidden="true" />
+            <span>{vocalsMode === 'on' ? 'Vocals' : vocalsMode === 'guide' ? 'Guide' : 'No vocals'}</span>
+          </button>
+          <button
+            type="button"
+            className={`fs-foot-btn${sleepLabel ? ' active' : ''}`}
+            onClick={() => setSleepOpen(true)}
+            aria-label={sleepLabel ? `Sleep timer: ${sleepLabel}` : 'Sleep timer'}
+          >
+            <i className={`bi ${sleepLabel ? 'bi-moon-stars-fill' : 'bi-moon-stars'}`} aria-hidden="true" />
+            <span>{sleepLabel ?? 'Sleep'}</span>
+          </button>
+          <button type="button" className="fs-foot-btn" onClick={p.onShowOutput} aria-label={`Audio output: ${outputLabel || 'Output'}`}>
+            <i className="bi bi-broadcast-pin" aria-hidden="true" />
+            <span className="fs-foot-trunc">{outputLabel || 'Output'}</span>
+          </button>
+          <button
+            type="button"
+            className={`fs-foot-btn fs-foot-icon${isOffline ? ' active' : ''}`}
+            onClick={p.onToggleOffline}
+            aria-label={isOffline ? 'Saved offline — tap to remove' : 'Download for offline'}
+            title={isOffline ? 'Saved offline' : 'Download for offline'}
+          >
+            <i className={`bi ${isOffline ? 'bi-cloud-check-fill' : 'bi-cloud-arrow-down'}`} aria-hidden="true" />
           </button>
         </footer>
       </div>
@@ -536,7 +612,68 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
             <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setInfoOpen(true); }}><i className="bi bi-info-circle" /> Song info &amp; badges</button>
             <button type="button" role="menuitem" onClick={act(p.onOpenDetails)}><i className="bi bi-pencil-square" /> View / edit song</button>
             <button type="button" role="menuitem" onClick={act(p.onMoreActions)}><i className="bi bi-music-note-list" /> Playlist / more…</button>
-            <button type="button" role="menuitem" onClick={act(p.onStop)}><i className="bi bi-stop-circle" /> Stop playback</button>
+            <button type="button" role="menuitem" className="fs-menu-danger" onClick={act(p.onStop)}><i className="bi bi-stop-circle" /> Stop playback</button>
+          </div>
+        </div>
+      )}
+
+      {vocalsOpen && (
+        <div className="fs-menu-backdrop fs-backdrop-center" onClick={() => setVocalsOpen(false)}>
+          <div className="fs-menu fs-popover" role="dialog" aria-label="Vocal rehearsal mode" onClick={e => e.stopPropagation()}>
+            <div className="fs-menu-title">Vocals</div>
+            <div className="fs-vocals-seg fs-vocals-seg-full" role="group" aria-label="Vocal track level">
+              {([
+                ['on', 'On'],
+                ['guide', 'Guide'],
+                ['off', 'Off'],
+              ] as const).map(([val, label]) => {
+                const disabled = val !== 'on' && stems.loaded && !stems.ready;
+                return (
+                  <button
+                    key={val}
+                    type="button"
+                    disabled={disabled}
+                    className={`fs-vocals-btn${vocalsMode === val ? ' active' : ''}`}
+                    aria-pressed={vocalsMode === val}
+                    onClick={() => { p.onSetVocalsMode(val); setVocalsOpen(false); }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            {!stems.loaded && <div className="fs-info-sub">Checking separated stems…</div>}
+            {stems.loaded && stems.ready && (
+              <div className="fs-info-sub">Using separated vocal &amp; instrumental stems for clean rehearsal.</div>
+            )}
+            {stems.loaded && !stems.ready && (
+              <div className="fs-stems-box">
+                <div className="fs-info-sub">
+                  {stemsJobActive
+                    ? `Separating stems (${stems.job?.status})…`
+                    : stems.available
+                      ? 'Separated stems are missing for this song. Guide and Off modes unlock once separated.'
+                      : 'Demucs stem separation is not installed on this host.'}
+                </div>
+                {stemsJobActive && (
+                  <div className="fs-stem-progress" role="progressbar" aria-label="Stem separation progress">
+                    <i />
+                  </div>
+                )}
+                {stems.available && !stemsJobActive && (
+                  <button
+                    type="button"
+                    className="fs-stem-cta"
+                    disabled={stemsBusy}
+                    onClick={() => void startSeparateStems()}
+                  >
+                    <i className="bi bi-magic" aria-hidden="true" />
+                    {stemsBusy ? 'Starting…' : 'Separate stems'}
+                  </button>
+                )}
+              </div>
+            )}
+            <button type="button" onClick={() => setVocalsOpen(false)}>Done</button>
           </div>
         </div>
       )}
