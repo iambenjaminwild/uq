@@ -15,6 +15,37 @@ function haptic(ms = 10) {
   try { navigator.vibrate?.(ms); } catch { /* unsupported */ }
 }
 
+const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+function useFocusTrap(containerRef: React.RefObject<HTMLElement | null>, active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const prev = document.activeElement as HTMLElement | null;
+    const el = containerRef.current;
+    const first = el?.querySelector<HTMLElement>(FOCUSABLE);
+    first?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !el) return;
+      const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(n => n.offsetParent !== null);
+      if (!items.length) return;
+      const head = items[0];
+      const tail = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === head) {
+        e.preventDefault();
+        tail.focus();
+      } else if (!e.shiftKey && document.activeElement === tail) {
+        e.preventDefault();
+        head.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      prev?.focus?.();
+    };
+  }, [containerRef, active]);
+}
+
 interface ChartInfo {
   score: number;
   notes: number;
@@ -106,6 +137,19 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
   const touchRef = useRef<{ x: number; y: number; t: number; onArt: boolean; axis: 'x' | 'y' | null } | null>(null);
   const lastTapRef = useRef(0);
   const queueRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const vocalsRef = useRef<HTMLDivElement | null>(null);
+  const sleepRef = useRef<HTMLDivElement | null>(null);
+  const infoRef = useRef<HTMLDivElement | null>(null);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const subOpen = menuOpen || vocalsOpen || sleepOpen || infoOpen;
+
+  useFocusTrap(dialogRef, !subOpen);
+  useFocusTrap(menuRef, menuOpen);
+  useFocusTrap(vocalsRef, vocalsOpen);
+  useFocusTrap(sleepRef, sleepOpen);
+  useFocusTrap(infoRef, infoOpen);
 
   const displayTime = scrubVal ?? time;
   const pct = duration > 0 ? Math.min(100, (Math.min(displayTime, duration) / duration) * 100) : 0;
@@ -260,14 +304,21 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
         else if (vocalsOpen) setVocalsOpen(false);
         else if (menuOpen) setMenuOpen(false);
         else p.onClose();
-      } else if (e.key === 'ArrowRight' && canNext && !menuOpen && !vocalsOpen) p.onNext();
-      else if (e.key === 'ArrowLeft' && canPrev && !menuOpen && !vocalsOpen) p.onPrev();
+      } else if (e.key === 'ArrowRight' && canNext && !subOpen) {
+        const t = e.target as HTMLElement | null;
+        if (t?.closest('[role="tablist"]') || t?.tagName === 'INPUT') return;
+        p.onNext();
+      } else if (e.key === 'ArrowLeft' && canPrev && !subOpen) {
+        const t = e.target as HTMLElement | null;
+        if (t?.closest('[role="tablist"]') || t?.tagName === 'INPUT') return;
+        p.onPrev();
+      }
     };
     window.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
-  }, [p.onClose, p.onNext, p.onPrev, canNext, canPrev, menuOpen, sleepOpen, vocalsOpen, infoOpen]);
+  }, [p.onClose, p.onNext, p.onPrev, canNext, canPrev, menuOpen, sleepOpen, vocalsOpen, infoOpen, subOpen]);
 
   const onTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     const t = e.target as HTMLElement | null;
@@ -361,8 +412,29 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
   if (isOffline) badges.push({ label: 'Offline', desc: 'Saved in this device’s offline cache for playback without Wi-Fi.' });
   if (song.genre) badges.push({ label: song.genre, desc: 'Genre tag from the song’s UltraStar chart header.' });
 
+  const tabsList = [
+    ['artwork', 'Artwork'],
+    ['lyrics', 'Lyrics'],
+    ['queue', `Up next${upNextCount > 0 ? ` (${upNextCount})` : ''}`],
+  ] as const;
+
+  const onTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabsList.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabsList.length) % tabsList.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = tabsList.length - 1;
+    if (nextIdx >= 0) {
+      e.preventDefault();
+      const [id] = tabsList[nextIdx];
+      setTab(id);
+      tabRefs.current[nextIdx]?.focus();
+    }
+  };
+
   return (
     <div
+      ref={dialogRef}
       className={`fs-player${dragging ? ' is-dragging' : ''}`}
       role="dialog" aria-modal="true" aria-label={`Now playing ${song.title} by ${song.artist}`}
       style={{ transform: `translateY(${dragY}px)`, opacity }}
@@ -374,32 +446,40 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
         <div className="fs-grab" aria-hidden="true" />
         <header className="fs-head">
           <button type="button" className="fs-icon-btn" onClick={p.onClose} aria-label="Collapse player">
-            <i className="bi bi-chevron-down" />
+            <i className="bi bi-chevron-down" aria-hidden="true" />
           </button>
-          <button type="button" className="fs-source-chip" onClick={p.onGoToSource} title="Jump to list">
+          <button type="button" className="fs-source-chip" onClick={p.onGoToSource} aria-label={`Jump to ${sourceLabel}`}>
             <span>{sourceLabel}</span>
-            <i className="bi bi-chevron-right" />
+            <i className="bi bi-chevron-right" aria-hidden="true" />
           </button>
-          <button type="button" className="fs-icon-btn" onClick={() => setMenuOpen(true)} aria-label="More options">
-            <i className="bi bi-three-dots-vertical" />
+          <button
+            type="button"
+            className="fs-icon-btn"
+            onClick={() => setMenuOpen(true)}
+            aria-label="More options"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+          >
+            <i className="bi bi-three-dots-vertical" aria-hidden="true" />
           </button>
         </header>
 
         <div className="fs-body">
           <div className="fs-col-media">
             <div className="fs-seg" role="tablist" aria-label="Player view">
-              {([
-                ['artwork', 'Artwork'],
-                ['lyrics', 'Lyrics'],
-                ['queue', `Up next${upNextCount > 0 ? ` (${upNextCount})` : ''}`],
-              ] as const).map(([id, label]) => (
+              {tabsList.map(([id, label], idx) => (
                 <button
                   key={id}
+                  ref={el => { tabRefs.current[idx] = el; }}
+                  id={`fs-tab-${id}`}
                   type="button"
                   role="tab"
                   aria-selected={tab === id}
+                  aria-controls={`fs-panel-${id}`}
+                  tabIndex={tab === id ? 0 : -1}
                   className={`fs-seg-btn${tab === id ? ' active' : ''}`}
                   onClick={() => { haptic(6); setTab(id); }}
+                  onKeyDown={e => onTabKeyDown(e, idx)}
                 >
                   {label}
                 </button>
@@ -407,13 +487,19 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
             </div>
 
             {tab === 'artwork' && (
-              <div className="fs-art-wrap" onClick={handleArtTap}>
+              <div
+                id="fs-panel-artwork"
+                role="tabpanel"
+                aria-labelledby="fs-tab-artwork"
+                className="fs-art-wrap"
+                onClick={handleArtTap}
+              >
                 <div className={`fs-art${playing ? ' is-playing' : ''}${dragX !== 0 ? ' is-swiping' : ''}`} style={artStyle}>
                   {effCover ? (
-                    <img className="fs-art-img" src={effCover} alt="" decoding="async" draggable={false}
+                    <img className="fs-art-img" src={effCover} alt={`Album cover for ${song.title} by ${song.artist}`} decoding="async" draggable={false}
                       onError={() => setArtIdx(i => (i + 1 < artCandidates.length ? i + 1 : artCandidates.length))} />
                   ) : (
-                    <span className="fs-art-ph">{placeholder.initials}</span>
+                    <span className="fs-art-ph" aria-hidden="true">{placeholder.initials}</span>
                   )}
                   {heartBurst && (
                     <span className="fs-heart-burst" aria-hidden="true">
@@ -424,19 +510,21 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
               </div>
             )}
             {tab === 'lyrics' && (
-              <Suspense fallback={<div className="fs-queue-empty muted small">Loading lyrics…</div>}>
-                <FullScreenLyrics
-                  lyrics={lyrics}
-                  time={time}
-                  onSeek={p.onSeek}
-                  onOpenStore={p.onOpenStore ?? (() => { p.onGoToSource(); })}
-                  onOpenImport={p.onOpenImport ?? (() => { p.onOpenDetails(); })}
-                  scrollRef={queueRef}
-                />
-              </Suspense>
+              <div id="fs-panel-lyrics" role="tabpanel" aria-labelledby="fs-tab-lyrics" className="fs-tabpanel-fill">
+                <Suspense fallback={<div className="fs-queue-empty muted small">Loading lyrics…</div>}>
+                  <FullScreenLyrics
+                    lyrics={lyrics}
+                    time={time}
+                    onSeek={p.onSeek}
+                    onOpenStore={p.onOpenStore ?? (() => { p.onGoToSource(); })}
+                    onOpenImport={p.onOpenImport ?? (() => { p.onOpenDetails(); })}
+                    scrollRef={queueRef}
+                  />
+                </Suspense>
+              </div>
             )}
             {tab === 'queue' && (
-              <div className="fs-queue" ref={queueRef}>{queueNode}</div>
+              <div id="fs-panel-queue" role="tabpanel" aria-labelledby="fs-tab-queue" className="fs-queue" ref={queueRef}>{queueNode}</div>
             )}
           </div>
 
@@ -444,14 +532,14 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
             <div className="fs-info-row">
               <div className="fs-info">
                 <h2 className="fs-title">{song.title}</h2>
-                <button type="button" className="fs-artist-btn" onClick={p.onOpenArtist}>
-                  {song.artist} <i className="bi bi-chevron-right" />
+                <button type="button" className="fs-artist-btn" onClick={p.onOpenArtist} aria-label={`Open artist profile for ${song.artist}`}>
+                  {song.artist} <i className="bi bi-chevron-right" aria-hidden="true" />
                 </button>
               </div>
               <button type="button" className={`fs-icon-btn fs-fav-btn${fav ? ' active' : ''}${favPop ? ' is-pop' : ''}`}
                 aria-label={fav ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={fav}
                 onClick={handleFav}>
-                <i className={`bi ${fav ? 'bi-heart-fill' : 'bi-heart'}`} />
+                <i className={`bi ${fav ? 'bi-heart-fill' : 'bi-heart'}`} aria-hidden="true" />
               </button>
             </div>
 
@@ -471,17 +559,17 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
                   </button>
                 )}
                 {hasGolden && (
-                  <span className="fs-chip fs-chip-gold" aria-label="Contains golden notes">
+                  <span className="fs-chip fs-chip-gold" role="note" aria-label="Contains golden notes">
                     <i className="bi bi-star-fill" aria-hidden="true" /> Golden
                   </span>
                 )}
                 {song.duet && (
-                  <span className="fs-chip fs-chip-duet" aria-label="Two-player duet chart">
+                  <span className="fs-chip fs-chip-duet" role="note" aria-label="Two-player duet chart">
                     <i className="bi bi-people-fill" aria-hidden="true" /> Duet
                   </span>
                 )}
                 {song.hasVideo && (
-                  <span className="fs-chip fs-chip-video" aria-label="Includes music video">
+                  <span className="fs-chip fs-chip-video" role="note" aria-label="Includes music video">
                     <i className="bi bi-film" aria-hidden="true" /> Video
                   </span>
                 )}
@@ -507,12 +595,16 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
             <div className="fs-progress">
               <div className="fs-scrub-wrap">
                 {scrubVal !== null && (
-                  <div className="fs-time-bubble" style={{ left: `${pct}%` }}>{fmtTime(scrubVal)}</div>
+                  <div className="fs-time-bubble" aria-hidden="true" style={{ left: `${pct}%` }}>{fmtTime(scrubVal)}</div>
                 )}
                 <input
                   className="fs-scrub"
                   type="range"
                   aria-label="Seek position"
+                  aria-valuemin={0}
+                  aria-valuemax={Math.round(duration || 0)}
+                  aria-valuenow={Math.round(displayTime)}
+                  aria-valuetext={`${fmtTime(displayTime)} of ${fmtTime(duration)}`}
                   min={0}
                   max={duration || 0.1}
                   step={0.1}
@@ -525,8 +617,13 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
                 />
               </div>
               <div className="fs-times">
-                <span>{fmtTime(displayTime)}</span>
-                <button type="button" className="fs-time-toggle" onClick={() => setShowRemaining(v => !v)} title="Toggle remaining time">
+                <span aria-label={`Elapsed ${fmtTime(displayTime)}`}>{fmtTime(displayTime)}</span>
+                <button
+                  type="button"
+                  className="fs-time-toggle"
+                  onClick={() => setShowRemaining(v => !v)}
+                  aria-label={showRemaining ? `Remaining time ${fmtTime(Math.max(0, duration - displayTime))} — tap for total duration` : `Total duration ${fmtTime(duration)} — tap for remaining time`}
+                >
                   {showRemaining ? `-${fmtTime(Math.max(0, duration - displayTime))}` : fmtTime(duration)}
                 </button>
               </div>
@@ -606,7 +703,7 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
 
       {menuOpen && (
         <div className="fs-menu-backdrop" onClick={() => setMenuOpen(false)}>
-          <div className="fs-menu fs-menu-grouped" role="menu" aria-label="Player options" onClick={e => e.stopPropagation()}>
+          <div ref={menuRef} className="fs-menu fs-menu-grouped" role="menu" aria-label="Player options" onClick={e => e.stopPropagation()}>
             <div className="fs-menu-group" role="group" aria-labelledby="fs-grp-playback">
               <div className="fs-menu-title" id="fs-grp-playback">Playback</div>
               <button type="button" role="menuitem" onClick={act(p.onPlayNext)}>
@@ -660,7 +757,7 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
 
       {vocalsOpen && (
         <div className="fs-menu-backdrop fs-backdrop-center" onClick={() => setVocalsOpen(false)}>
-          <div className="fs-menu fs-popover fs-practice-sheet" role="dialog" aria-label="Practice controls" onClick={e => e.stopPropagation()}>
+          <div ref={vocalsRef} className="fs-menu fs-popover fs-practice-sheet" role="dialog" aria-modal="true" aria-label="Practice controls" onClick={e => e.stopPropagation()}>
             <div className="fs-menu-title">Practice</div>
 
             <div className="fs-prac-sec">
@@ -746,11 +843,12 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
                   max={110}
                   step={5}
                   value={tempo}
-                  aria-label={`Tempo ${tempo} percent`}
+                  aria-label="Playback tempo"
+                  aria-valuetext={`${tempo} percent`}
                   style={{ '--fs-pct': `${((tempo - 80) / 30) * 100}%` } as CSSProperties}
                   onChange={e => p.onSetTempo?.(Number(e.target.value))}
                 />
-                <div className="fs-prac-ticks"><span>80%</span><span>100%</span><span>110%</span></div>
+                <div className="fs-prac-ticks" aria-hidden="true"><span>80%</span><span>100%</span><span>110%</span></div>
               </div>
             )}
 
@@ -783,7 +881,7 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
 
       {sleepOpen && (
         <div className="fs-menu-backdrop" onClick={() => setSleepOpen(false)}>
-          <div className="fs-menu" role="menu" onClick={e => e.stopPropagation()}>
+          <div ref={sleepRef} className="fs-menu" role="dialog" aria-modal="true" aria-label="Sleep timer" onClick={e => e.stopPropagation()}>
             <div className="fs-menu-title">Sleep timer</div>
             {([
               [null, 'Off'],
@@ -793,8 +891,8 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
               [60, '1 hour'],
               ['track', 'End of this song'],
             ] as const).map(([val, label]) => (
-              <button key={String(val)} type="button" role="menuitem" onClick={() => { p.onSetSleep(val); setSleepOpen(false); }}>
-                <i className="bi bi-moon-stars" /> {label}
+              <button key={String(val)} type="button" onClick={() => { p.onSetSleep(val); setSleepOpen(false); }}>
+                <i className="bi bi-moon-stars" aria-hidden="true" /> {label}
               </button>
             ))}
           </div>
@@ -803,7 +901,7 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
 
       {infoOpen && (
         <div className="fs-menu-backdrop" onClick={() => setInfoOpen(false)}>
-          <div className="fs-menu fs-info-sheet" role="dialog" aria-label="Song info and badges" onClick={e => e.stopPropagation()}>
+          <div ref={infoRef} className="fs-menu fs-info-sheet" role="dialog" aria-modal="true" aria-label="Song info and chart quality breakdown" onClick={e => e.stopPropagation()}>
             <div className="fs-menu-title">{song.title}</div>
             <div className="fs-info-sub">{song.artist}{song.album ? ` · ${song.album}` : ''}{song.year ? ` · ${song.year}` : ''}</div>
             {badges.length > 0 ? badges.map(b => (
@@ -812,7 +910,7 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
                 <span>{b.desc}</span>
               </div>
             )) : <div className="fs-info-sub">Standard karaoke track with no special warnings.</div>}
-            <button type="button" role="menuitem" onClick={() => setInfoOpen(false)}>Done</button>
+            <button type="button" onClick={() => setInfoOpen(false)}>Done</button>
           </div>
         </div>
       )}

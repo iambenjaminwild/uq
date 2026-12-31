@@ -1101,3 +1101,68 @@ button.fs-lyric-line.active {
     transition: none;
   }
 }
+
+/* ---------- PR 6: Accessibility — 44px targets, focus-visible & tabpanel ---------- */
+.fs-tabpanel-fill {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.fs-player button:focus-visible,
+.fs-player input:focus-visible {
+  outline: 2px solid var(--fs-accent-text);
+  outline-offset: 2px;
+}
+.fs-icon-btn {
+  width: 44px;
+  height: 44px;
+}
+.fs-source-chip {
+  min-height: 44px;
+}
+.fs-seg-btn {
+  min-height: 44px;
+}
+.fs-ctl-sub {
+  width: 44px;
+  height: 44px;
+}
+.fs-sing-btn {
+  min-height: 44px;
+}
+.fs-chip-btn {
+  min-height: 44px;
+}
+.fs-time-toggle {
+  min-width: 44px;
+  min-height: 44px;
+  margin-top: -10px;
+  margin-bottom: -10px;
+}
+.fs-next-line {
+  min-height: 44px;
+}
+.fs-foot-btn {
+  min-height: 44px;
+}
+.fs-foot-icon {
+  min-width: 44px;
+  justify-content: center;
+}
+.fs-menu button {
+  min-height: 44px;
+}
+.fs-size-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+.fs-empty-btn {
+  min-height: 44px;
+}
+.fs-lyric-line {
+  color: rgba(255, 255, 255, 0.72);
+}
+.fs-lyric-line.past {
+  color: rgba(255, 255, 255, 0.56);
+}
