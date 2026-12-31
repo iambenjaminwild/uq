@@ -484,7 +484,7 @@ export default function App() {
     setMediaDur(0);
     startRef.current = 0;
     setPreviewPlaying(autoplay);
-    const src = mode === 'full' && vocalsModeRef.current !== 'on'
+    const src = mode === 'full' && vocalsModeRef.current !== 'on' && navigator.onLine
       ? `/media/audio/${encodeURIComponent(s.id)}/render?layer=${vocalsModeRef.current === 'guide' ? 'guide' : 'instrumental'}`
       : mediaUrl(s.id, 'audio');
     a.src = src;
@@ -807,6 +807,10 @@ export default function App() {
   };
 
   const handleSetVocalsMode = (mode: 'on' | 'guide' | 'off') => {
+    if (mode !== 'on' && !navigator.onLine) {
+      showToast('Vocal rehearsal modes require a connection to the host.');
+      return;
+    }
     setVocalsMode(mode);
     vocalsModeRef.current = mode;
     const label = mode === 'on' ? 'Vocals on' : mode === 'guide' ? 'Guide vocals (rehearsal)' : 'Vocals off (instrumental)';
