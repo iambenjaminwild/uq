@@ -2,7 +2,7 @@
 // API calls always go to the network; only the shell + hashed assets are cached.
 // "Offline mode" additionally caches the library list + covers so browsing
 // survives a dropped signal (warmed via the PRECACHE message).
-const CACHE_VERSION = 'v0.24.0';
+const CACHE_VERSION = 'v0.25.0';
 const CACHE = `uq-shell-${CACHE_VERSION}`;
 const DATA_CACHE = `uq-data-${CACHE_VERSION}`;
 const SHELL = '/';
