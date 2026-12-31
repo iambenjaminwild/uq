@@ -802,3 +802,25 @@
 .fs-menu .fs-menu-danger:hover {
   background: rgba(239, 68, 68, 0.16);
 }
+
+/* ---------- PR 3: Grouped menu sections ---------- */
+.fs-menu-grouped {
+  padding: 6px 6px 8px;
+  gap: 0;
+}
+.fs-menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-bottom: 6px;
+}
+.fs-menu-group + .fs-menu-group {
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.fs-menu-group-danger {
+  padding-bottom: 0;
+}
+.fs-menu-group-danger .fs-menu-title {
+  color: #fca5a5;
+}
