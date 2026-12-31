@@ -5,6 +5,8 @@
 const CACHE_VERSION = 'v0.26.1';
 const CACHE = `uq-shell-${CACHE_VERSION}`;
 const DATA_CACHE = `uq-data-${CACHE_VERSION}`;
+// Persistent across app updates so upgrading UQ never wipes downloaded songs.
+const OFFLINE_AUDIO_CACHE = 'uq-offline-audio-v1';
 const SHELL = '/';
 const MAX_COVERS = 300;
 
@@ -63,6 +65,34 @@ async function trimCovers(cache) {
   for (const k of covers.slice(0, covers.length - MAX_COVERS)) await cache.delete(k);
 }
 
+async function serveCachedAudio(request) {
+  const c = await caches.open(OFFLINE_AUDIO_CACHE);
+  const url = new URL(request.url);
+  const hit = await c.match(url.pathname);
+  if (!hit) return fetch(request);
+  const range = request.headers.get('range');
+  if (!range) return hit;
+  // iOS Safari / AVPlayer requires 206 Partial Content for local audio playback
+  // and scrubbing when served from Cache Storage.
+  const buf = await hit.arrayBuffer();
+  const total = buf.byteLength;
+  const m = /bytes=(\d+)-(\d*)/.exec(range);
+  if (!m) return hit;
+  const start = Math.min(Number(m[1]), Math.max(0, total - 1));
+  const end = m[2] ? Math.min(Number(m[2]), total - 1) : total - 1;
+  const slice = buf.slice(start, end + 1);
+  return new Response(slice, {
+    status: 206,
+    statusText: 'Partial Content',
+    headers: {
+      'Content-Type': hit.headers.get('Content-Type') || 'audio/mpeg',
+      'Content-Length': String(slice.byteLength),
+      'Content-Range': `bytes ${start}-${end}/${total}`,
+      'Accept-Ranges': 'bytes',
+    },
+  });
+}
+
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
@@ -108,6 +138,12 @@ self.addEventListener('fetch', e => {
     return;
   }
 
+  // offline downloaded song audio: cache-first with Range support, network fallback
+  if (/^\/media\/audio\//.test(url.pathname)) {
+    e.respondWith(serveCachedAudio(e.request));
+    return;
+  }
+
   // hashed build assets + icons/fonts: cache-first, they're immutable
   if (/^\/assets\//.test(url.pathname) || /\.(woff2?|svg|png|webmanifest)$/.test(url.pathname)) {
     e.respondWith(
@@ -120,7 +156,7 @@ self.addEventListener('fetch', e => {
       }))
     );
   }
-  // everything else (/api/*, /socket.io/*, /media/audio|video) — always network
+  // everything else (/api/*, /socket.io/*, /media/video) — always network
 });
 
 // ---------- web push: turn alerts on the lock screen ----------

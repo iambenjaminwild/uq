@@ -10,6 +10,8 @@ import { midiToNoteName, startMicCapture } from './stagePitch';
 import { ImportWizard } from './ImportWizard';
 const CollectionsView = lazy(() => import('./CollectionsView').then(m => ({ default: m.CollectionsView })));
 const FullScreenPlayer = lazy(() => import('./FullScreenPlayer').then(m => ({ default: m.FullScreenPlayer })));
+const SmartDownloadsCard = lazy(() => import('./SmartDownloadsCard').then(m => ({ default: m.SmartDownloadsCard })));
+import { recordOfflineRecent } from './offlineDownloads';
 import { artistMatches, groupVersions, hasGoldenNotes, versionLabel } from './storeVersions';
 import { createContext, nextTrack, peekNext, prevTrack, refreshContext, reshuffle, seekTo, type PlayContext, type PlayOrder, type PlaySource, type TrackRef } from './playContext';
 import { StoreRevisionDialog } from './StoreRevisionDialog';
@@ -444,6 +446,7 @@ export default function App() {
   const loadTrack = (s: Song, mode: 'snippet' | 'full', autoplay: boolean, fromZero = false) => {
     const a = audioRef.current;
     if (!a || !s.hasAudio) return;
+    recordOfflineRecent(s.id);
     assertPlaybackSession();
     previewRef.current = s;
     modeRef.current = mode;
@@ -4449,7 +4452,7 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
                   <h2>UQ Stage</h2>
                   <p className="muted small">Configure Tony Treble (narrator), game mode voting, stage mic monitoring and TV launch.</p>
                 </div>
-                <SettingsStagePanel />
+                <SettingsStagePanel songs={songs} />
               </div>
             )}
 
@@ -4492,7 +4495,7 @@ function SettingsModal({ theme, onTheme, amoled, onAmoledChange, onClose, focus,
   );
 }
 
-function SettingsStagePanel() {
+function SettingsStagePanel({ songs = [] }: { songs?: Song[] }) {
   const [st, setSt] = useState<StageState | null>(null);
   const [saving, setSaving] = useState(false);
   const [elKeySet, setElKeySet] = useState(false);
@@ -4845,7 +4848,7 @@ function SettingsStagePanel() {
         </div>
       </div>
 
-      {'serviceWorker' in navigator && <OfflineModeCard />}
+      {'serviceWorker' in navigator && <OfflineModeCard songs={songs} />}
 
       {androidBridge && (
         <div className="settings-card">
@@ -4951,10 +4954,14 @@ function RelaySettingsCard() {
 
 /** Per-device offline mode — caches the app shell, song list and covers so
   browsing keeps working when the server or Wi-Fi drops out. */
-function OfflineModeCard() {
+function OfflineModeCard({ songs = [] }: { songs?: Song[] }) {
   const [on, setOn] = useState(() => localStorage.getItem('uq-offline-mode') === '1');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  const favSet = useMemo(() => {
+    try { return new Set<string>(JSON.parse(localStorage.getItem('usdx-favorites') ?? '[]')); }
+    catch { return new Set<string>(); }
+  }, []);
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
@@ -4998,6 +5005,9 @@ function OfflineModeCard() {
         <input type="checkbox" checked={on} disabled={busy} onChange={e => void toggle(e.target.checked)} />
       </label>
       {note && <p className="muted small">{note}</p>}
+      <Suspense fallback={null}>
+        <SmartDownloadsCard songs={songs} favoriteIds={favSet} />
+      </Suspense>
     </div>
   );
 }

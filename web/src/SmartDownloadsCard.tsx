@@ -1,0 +1,168 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Song } from './api';
+import {
+  clearOfflineAudio,
+  fmtBytes,
+  getOfflineSummary,
+  loadSmartSettings,
+  runSmartDownloads,
+  saveSmartSettings,
+  type OfflineSummary,
+  type SmartDownloadSettings,
+} from './offlineDownloads';
+
+export function SmartDownloadsCard({ songs, favoriteIds }: { songs: readonly Song[]; favoriteIds: ReadonlySet<string> }) {
+  const [settings, setSettings] = useState<SmartDownloadSettings>(loadSmartSettings);
+  const [summary, setSummary] = useState<OfflineSummary | null>(null);
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number; title: string } | null>(null);
+  const [note, setNote] = useState('');
+  const abortRef = useRef<AbortController | null>(null);
+
+  const refresh = useCallback(async () => {
+    setSummary(await getOfflineSummary());
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    return () => { abortRef.current?.abort(); };
+  }, [refresh]);
+
+  const update = (patch: Partial<SmartDownloadSettings>) => {
+    const next = { ...settings, ...patch };
+    setSettings(next);
+    saveSmartSettings(next);
+  };
+
+  const syncNow = async (override?: SmartDownloadSettings) => {
+    const cfg = override ?? settings;
+    if (!cfg.enabled || running) return;
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
+    setRunning(true);
+    setProgress(null);
+    setNote('Checking songs for offline playback…');
+    try {
+      const res = await runSmartDownloads(
+        songs,
+        favoriteIds,
+        cfg,
+        (done, total, title) => setProgress({ done, total, title }),
+        ac.signal,
+      );
+      if (res.blockedNetwork) setNote('Waiting for Wi-Fi (Wi-Fi only is on).');
+      else if (res.skippedCap > 0) setNote(`Downloaded ${res.downloaded} song(s). Reached ${cfg.maxMB} MB limit (${res.skippedCap} skipped).`);
+      else if (res.downloaded > 0) setNote(`Downloaded ${res.downloaded} song(s) for offline listening.`);
+      else setNote('All eligible songs are already saved offline.');
+    } catch (e) {
+      setNote(`Download error: ${(e as Error).message}`);
+    } finally {
+      setRunning(false);
+      setProgress(null);
+      await refresh();
+    }
+  };
+
+  const clearAll = async () => {
+    abortRef.current?.abort();
+    await clearOfflineAudio();
+    setNote('Cleared downloaded offline audio.');
+    await refresh();
+  };
+
+  const capBytes = settings.maxMB * 1024 * 1024;
+  const usedBytes = summary?.totalBytes ?? 0;
+  const pct = capBytes > 0 ? Math.min(100, Math.round((usedBytes / capBytes) * 100)) : 0;
+
+  return (
+    <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border, rgba(255,255,255,0.1))' }}>
+      <label className="setting-row toggle" style={{ borderTop: 'none', paddingTop: 0 }}>
+        <div>
+          <strong>Smart Downloads</strong>
+          <div className="muted small">Auto-save favourites &amp; recent songs for offline playback</div>
+        </div>
+        <input
+          type="checkbox"
+          checked={settings.enabled}
+          onChange={e => {
+            const next = { ...settings, enabled: e.target.checked };
+            update({ enabled: e.target.checked });
+            if (e.target.checked) void syncNow(next);
+          }}
+        />
+      </label>
+
+      {settings.enabled && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+          <label className="setting-row toggle" style={{ borderTop: 'none', padding: '2px 0' }}>
+            <span className="small">Include favourites</span>
+            <input type="checkbox" checked={settings.includeFavorites} onChange={e => update({ includeFavorites: e.target.checked })} />
+          </label>
+          <label className="setting-row toggle" style={{ borderTop: 'none', padding: '2px 0' }}>
+            <span className="small">Include recently played</span>
+            <input type="checkbox" checked={settings.includeRecent} onChange={e => update({ includeRecent: e.target.checked })} />
+          </label>
+          {settings.includeRecent && (
+            <label className="setting-row" style={{ borderTop: 'none', padding: '2px 0' }}>
+              <span className="small">Recent songs to keep</span>
+              <select value={settings.recentCount} onChange={e => update({ recentCount: Number(e.target.value) })}>
+                {[10, 15, 25, 50].map(n => <option key={n} value={n}>Last {n}</option>)}
+              </select>
+            </label>
+          )}
+          <label className="setting-row" style={{ borderTop: 'none', padding: '2px 0' }}>
+            <span className="small">Storage limit</span>
+            <select value={settings.maxMB} onChange={e => update({ maxMB: Number(e.target.value) })}>
+              <option value={100}>100 MB</option>
+              <option value={250}>250 MB</option>
+              <option value={500}>500 MB</option>
+              <option value={1000}>1 GB</option>
+            </select>
+          </label>
+          <label className="setting-row toggle" style={{ borderTop: 'none', padding: '2px 0' }}>
+            <span className="small">Wi-Fi only</span>
+            <input type="checkbox" checked={settings.wifiOnly} onChange={e => update({ wifiOnly: e.target.checked })} />
+          </label>
+        </div>
+      )}
+
+      {summary && (
+        <div style={{ marginTop: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', opacity: 0.8, marginBottom: 4 }}>
+            <span>{summary.count} song{summary.count === 1 ? '' : 's'} offline · {fmtBytes(usedBytes)}</span>
+            <span>Cap {settings.maxMB >= 1000 ? '1 GB' : `${settings.maxMB} MB`}</span>
+          </div>
+          <div style={{ height: 6, borderRadius: 999, background: 'rgba(255,255,255,0.12)', overflow: 'hidden' }}>
+            <div style={{ width: `${pct}%`, height: '100%', background: 'var(--accent, #c7226b)', transition: 'width 0.2s ease' }} />
+          </div>
+        </div>
+      )}
+
+      {progress && (
+        <p className="muted small" style={{ margin: '8px 0 0' }}>
+          Downloading {progress.done}/{progress.total}: {progress.title}
+        </p>
+      )}
+      {note && <p className="muted small" style={{ margin: '6px 0 0' }}>{note}</p>}
+
+      <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+        {settings.enabled && (
+          <button type="button" className="btn small primary" disabled={running} onClick={() => void syncNow()}>
+            {running ? 'Syncing…' : 'Sync now'}
+          </button>
+        )}
+        {running && (
+          <button type="button" className="btn small" onClick={() => abortRef.current?.abort()}>
+            Cancel
+          </button>
+        )}
+        {(summary?.count ?? 0) > 0 && !running && (
+          <button type="button" className="btn small" onClick={() => void clearAll()}>
+            Clear downloads
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
