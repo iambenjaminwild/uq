@@ -25,4 +25,7 @@ services:
     volumes:
       # Edit the left side to wherever your songs folder lives on the NAS.
       # Songs and playlists must be writable for playlist editing to work.
+      # This volume also persists UQ data files (including .ultraqueue-collections.json,
+      # .ultraqueue-collection-art/, .ultraqueue-avatars/, and .ultraqueue-backups/)
+      # unless UQ_DATA_DIR is mounted separately.
       - /volume1/docker/ultrastar:/music/ultrastar

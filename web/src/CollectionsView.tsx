@@ -6,12 +6,40 @@ import './collections.css';
 const DEFAULT_GENERATORS: CollectionGenerators = { decades: true, genres: true, languages: true, artists: true };
 
 function Artwork({ item, generating = false }: { item: StageCollectionMeta; generating?: boolean }) {
-  const images = item.coverVersion
+  const [customFailed, setCustomFailed] = useState(false);
+  const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    setCustomFailed(false);
+    setFailedCovers({});
+  }, [item.id, item.coverVersion]);
+
+  const useCustom = Boolean(item.coverVersion && !customFailed);
+  const mosaicSrcs = (item.covers ?? [])
+    .map(id => mediaUrl(id, 'cover', 200))
+    .filter(src => !failedCovers[src]);
+  const images = useCustom
     ? [`/api/collections/${encodeURIComponent(item.id)}/cover?v=${item.coverVersion}`]
-    : (item.covers ?? []).map(id => mediaUrl(id, 'cover', 200));
-  return <span className={`uq-art${images.length === 4 ? ' mosaic' : ''}${generating ? ' is-generating' : ''}`} aria-busy={generating || undefined}>
-    {images.length ? images.slice(0, images.length === 4 ? 4 : 1).map(src =>
-      <img key={src} src={src} alt="" loading="lazy" />) : <i className={`bi ${item.icon ?? 'bi-collection'}`} />}
+    : mosaicSrcs;
+  const shown = images.slice(0, images.length >= 4 ? 4 : 1);
+  const hue = [...item.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 0);
+
+  return <span
+    className={`uq-art${shown.length === 4 ? ' mosaic' : ''}${generating ? ' is-generating' : ''}`}
+    aria-busy={generating || undefined}
+    style={!shown.length ? { background: `linear-gradient(150deg, hsl(${hue} 72% 46%), hsl(${(hue + 42) % 360} 74% 26%))` } : undefined}
+  >
+    {shown.length ? shown.map(src => (
+      <img
+        key={src}
+        src={src}
+        alt=""
+        loading="lazy"
+        onError={() => {
+          if (useCustom) setCustomFailed(true);
+          else setFailedCovers(prev => (prev[src] ? prev : { ...prev, [src]: true }));
+        }}
+      />
+    )) : <i className={`bi ${item.icon ?? 'bi-collection'}`} />}
     {generating && (
       <span className="uq-art-generating" role="status" aria-live="polite">
         <i className="bi bi-stars" aria-hidden="true" />
