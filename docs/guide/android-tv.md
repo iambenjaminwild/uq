@@ -54,6 +54,20 @@ Or open the APK directly via a USB drive / Downloader app on the TV.
    automatically on every subsequent launch.
 3. Guests scan the QR code or open the room join URL on their phones as usual.
 
+## TV remote button guide
+
+You can view this guide directly on the TV inside **UQ Stage Settings → Remote**.
+
+| Button | Action |
+| --- | --- |
+| **D-pad (`↑ ↓ ← →`)** | Move focus between controls, browse songs, and pick game modes |
+| **OK / Select (`Enter`)** | Confirm the highlighted button, launch a song, or open a mode |
+| **Back (`Esc`)** | Close menus/settings or step back; double-press on TV home to exit |
+| **Menu (`≡`) / Settings** | Open Android TV server setup & Wi-Fi discovery |
+| **Info (`i`) / Guide** | Open the in-app **TV Remote Button Guide** |
+| **Play / Pause / Skip** | Forwarded as media controls where supported by your remote |
+| **Gamepad (optional)** | D-pad or left stick to move focus, A / Cross to confirm |
+
 ## Troubleshooting
 
 - **TV cannot reach the server:** make sure the TV and host are on the same

@@ -31,7 +31,11 @@ export function dpadNext(dir: 'up' | 'down' | 'left' | 'right', root: ParentNode
   if (!els.length) return false;
   const cur = document.activeElement as HTMLElement | null;
   if (!cur || !els.includes(cur)) {
-    els[0].focus({ preventScroll: true });
+    const first = els.find(el => el.hasAttribute('data-dpad-default'))
+      ?? els.find(el => el.classList.contains('primary'))
+      ?? els[0];
+    first.focus({ preventScroll: true });
+    first.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     return true;
   }
   const from = cur.getBoundingClientRect();

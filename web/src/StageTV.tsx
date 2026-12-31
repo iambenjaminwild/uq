@@ -573,7 +573,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     }
   };
   useEffect(() => () => window.clearTimeout(uTimer.current), []);
-  const [settingsTab, setSettingsTab] = useState<'host' | 'party' | 'display' | 'audio' | 'advanced'>('host');
+  const [settingsTab, setSettingsTab] = useState<'host' | 'party' | 'display' | 'audio' | 'remote' | 'advanced'>('host');
   const applyStagePreset = (preset: 'family' | 'party' | 'competitive') => {
     const base = {
       narratorEnabled: true,
@@ -2342,11 +2342,17 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
     return () => window.removeEventListener('keydown', onKey);
   }, [stage?.phase, playableSongs, carouselIdx, frontSong, launchSelectedSong]);
 
-  // 10-foot D-pad nav — arrows / remote / gamepad move real DOM focus in the
-  // phases that don't own arrow keys (mode-select + select handle their own).
-  const dpadPhase = !!stage && ['menu', 'lobby', 'minigame-pick', 'minigame-lobby', 'battle-vote', 'bracket', 'results', 'awards', 'trivia'].includes(stage.phase);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => installStageDpad(dpadPhase, () => rootRef.current ?? document), [dpadPhase]);
+
+  // Android TV remote Info / Guide / Help button opens the TV Remote Guide tab.
+  useEffect(() => {
+    const onTvHelp = () => {
+      setSettingsTab('remote');
+      setShowSettingsModal(true);
+    };
+    window.addEventListener('uq-tv-help', onTvHelp);
+    return () => window.removeEventListener('uq-tv-help', onTvHelp);
+  }, []);
 
   const playingSong = useMemo(
     () => (stage?.playingSongId ? songs.find(s => s.id === stage.playingSongId) ?? null : null),
@@ -2383,6 +2389,18 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
   };
 
   const [modeOpts, setModeOpts] = useState<ModeOptionsTab | null>(null);
+  // 10-foot D-pad nav — arrows / remote / gamepad move real DOM focus in the
+  // phases that don't own arrow keys (mode-select + select handle their own).
+  // When Settings or Mode Options is open, always enable D-pad and trap focus
+  // inside that overlay so remote presses never jump behind the dialog.
+  const overlayOpen = showSettingsModal || !!modeOpts || showCalibration;
+  const dpadPhase = overlayOpen || (!!stage && ['menu', 'lobby', 'minigame-pick', 'minigame-lobby', 'battle-vote', 'bracket', 'results', 'awards', 'trivia'].includes(stage.phase));
+  useEffect(() => installStageDpad(dpadPhase, () => {
+    if (showCalibration) return document.querySelector('.stage-cal-modal') ?? rootRef.current ?? document;
+    if (showSettingsModal) return document.querySelector('.stage-settings-modal') ?? rootRef.current ?? document;
+    if (modeOpts) return document.querySelector('.stage-mo-drawer') ?? rootRef.current ?? document;
+    return rootRef.current ?? document;
+  }), [dpadPhase, showSettingsModal, modeOpts, showCalibration]);
   const [trnSetupOpen, setTrnSetupOpen] = useState(false);
   const [trnResumable, setTrnResumable] = useState<{ name: string; done: number; total: number } | null>(null);
   useEffect(() => {
@@ -6291,6 +6309,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   ['party', 'bi-trophy', 'Party'],
                   ['display', 'bi-display', 'Display'],
                   ['audio', 'bi-mic-fill', 'Audio'],
+                  ['remote', 'bi-controller', 'Remote'],
                   ['advanced', 'bi-wrench-adjustable', 'Advanced'],
                 ] as const).map(([id, icon, label]) => (
                   <button
@@ -6752,6 +6771,44 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                   ) : !uqStageApi ? (
                     <div className="notice">No bridge-connected engines detected — nothing advanced to configure right now.</div>
                   ) : null}
+                </div>
+              )}
+
+              {settingsTab === 'remote' && (
+                <div className="stage-settings-group">
+                  <div className="stage-settings-group-title"><i className="bi bi-controller" /> TV Remote Button Guide</div>
+                  <p className="muted small" style={{ marginTop: 0 }}>
+                    Drive UQ Stage on Android TV, Google TV, Fire TV, or with a Bluetooth gamepad — no mouse or keyboard needed.
+                  </p>
+                  {([
+                    ['D-pad (↑ ↓ ← →)', 'Move focus between buttons, browse songs in the carousel, and switch game modes.'],
+                    ['OK / Select (Enter)', 'Confirm the highlighted option, launch a song, or open a mode.'],
+                    ['Back (Esc)', 'Close the current drawer/menu or go back one screen. Double-press Back on the TV home screen to exit UQ Stage.'],
+                    ['Menu (≡) / Settings', 'Open Android TV server setup to switch UltraQueue hosts or scan Wi-Fi.'],
+                    ['Info (i) / Guide', 'Open this TV Remote Button Guide from anywhere in UQ Stage.'],
+                    ['Play / Pause / Skip', 'Control playback where supported by your remote.'],
+                    ['Gamepad (Optional)', 'Use D-pad or left stick to move focus and A / Cross (button 0) to confirm.'],
+                  ] as const).map(([btn, desc]) => (
+                    <div className="setting-row" key={btn} style={{ alignItems: 'flex-start', gap: 12 }}>
+                      <strong style={{ minWidth: 165, flexShrink: 0 }}>{btn}</strong>
+                      <span className="muted small" style={{ flex: 1 }}>{desc}</span>
+                    </div>
+                  ))}
+                  {typeof window !== 'undefined' && (window as Window & { UQAndroid?: { isTv?: () => boolean; openServerSettings?: () => void } }).UQAndroid?.isTv?.() && (
+                    <div className="setting-row" style={{ marginTop: 6 }}>
+                      <div>
+                        <strong>Android TV Connection</strong>
+                        <div className="muted small">Change server URL or re-scan your local network</div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn small primary"
+                        onClick={() => (window as Window & { UQAndroid?: { openServerSettings?: () => void } }).UQAndroid?.openServerSettings?.()}
+                      >
+                        <i className="bi bi-hdd-network" /> Server Setup
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

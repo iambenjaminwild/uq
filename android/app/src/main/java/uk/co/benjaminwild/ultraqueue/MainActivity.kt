@@ -422,9 +422,44 @@ return v.call(this,u,o);};}});
     }
 
     override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
-        if (isTvDevice() && keyCode == android.view.KeyEvent.KEYCODE_MENU) {
-            showSetup(canCancel = true)
-            return true
+        if (isTvDevice()) {
+            when (keyCode) {
+                android.view.KeyEvent.KEYCODE_MENU,
+                android.view.KeyEvent.KEYCODE_SETTINGS -> {
+                    showSetup(canCancel = true)
+                    return true
+                }
+                android.view.KeyEvent.KEYCODE_INFO,
+                android.view.KeyEvent.KEYCODE_GUIDE,
+                android.view.KeyEvent.KEYCODE_HELP -> {
+                    webView?.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('uq-tv-help'))",
+                        null,
+                    )
+                    return true
+                }
+                android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                    webView?.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('uq-tv-media',{detail:'toggle'}))",
+                        null,
+                    )
+                    return true
+                }
+                android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    webView?.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('uq-tv-media',{detail:'next'}))",
+                        null,
+                    )
+                    return true
+                }
+                android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                    webView?.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('uq-tv-media',{detail:'prev'}))",
+                        null,
+                    )
+                    return true
+                }
+            }
         }
         return super.onKeyDown(keyCode, event)
     }
