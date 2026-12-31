@@ -400,14 +400,56 @@ export default function App() {
   const modeRef = useRef<'snippet' | 'full'>('snippet');
   const forceZeroRef = useRef(false);
   const startRef = useRef(0);
+  const resumeAtRef = useRef<number | null>(null);
+  const lastMediaTimeRef = useRef(0);
+  const mediaHandlersRef = useRef<{ prev: () => void; next: () => void; seek: (t: number) => void }>({
+    prev: () => {}, next: () => {}, seek: () => {},
+  });
   const PREVIEW_MS = 30000;
+
+  const assertPlaybackSession = () => {
+    try {
+      const as = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+      if (as) as.type = 'playback';
+    } catch { /* unsupported */ }
+  };
+
+  const reloadAndPlay = (a: HTMLAudioElement, s: Song, atSec: number) => {
+    assertPlaybackSession();
+    resumeAtRef.current = Math.max(0, atSec);
+    a.src = mediaUrl(s.id, 'audio');
+    a.load();
+    a.play().catch(() => setPreviewPlaying(false));
+  };
+
+  const resumeAudio = () => {
+    const a = audioRef.current;
+    const s = previewRef.current;
+    if (!a) return;
+    assertPlaybackSession();
+    // On iOS PWAs paused in the background, WebKit often drops the range stream
+    // (readyState 0 or error). Reload the track at the saved position so Play
+    // always recovers instead of failing silently.
+    if (s && (a.error || a.readyState === 0 || !a.currentSrc)) {
+      reloadAndPlay(a, s, a.currentTime || lastMediaTimeRef.current);
+      return;
+    }
+    const targetTime = a.currentTime || lastMediaTimeRef.current;
+    a.play().catch(() => {
+      if (s) reloadAndPlay(a, s, targetTime);
+      else setPreviewPlaying(false);
+    });
+  };
 
   const loadTrack = (s: Song, mode: 'snippet' | 'full', autoplay: boolean, fromZero = false) => {
     const a = audioRef.current;
     if (!a || !s.hasAudio) return;
+    assertPlaybackSession();
     previewRef.current = s;
     modeRef.current = mode;
     forceZeroRef.current = fromZero;
+    resumeAtRef.current = null;
+    lastMediaTimeRef.current = 0;
     setPlayerMode(mode);
     setPreview(s);
     setPreviewTime(0);
@@ -436,24 +478,26 @@ export default function App() {
   };
 
   useEffect(() => {
-    const a = new Audio();
+    const a = document.createElement('audio');
     a.preload = 'auto';
     a.setAttribute('playsinline', '');
     a.setAttribute('webkit-playsinline', '');
-    try {
-      const as = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
-      if (as) as.type = 'playback';
-    } catch { /* unsupported */ }
+    a.hidden = true;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    assertPlaybackSession();
     audioRef.current = a;
     a.addEventListener('loadedmetadata', () => {
       const dur = a.duration || 0;
       setMediaDur(dur);
+      const restoreAt = resumeAtRef.current;
+      resumeAtRef.current = null;
       if (modeRef.current === 'snippet') {
         // 30s snippet centered on the middle of the track
         const start = dur > PREVIEW_MS / 1000 ? Math.max(0, dur / 2 - PREVIEW_MS / 2000) : 0;
         startRef.current = start;
         setPreviewDur(Math.max(1, Math.min(30, dur - start)));
-        a.currentTime = start;
+        a.currentTime = restoreAt != null ? Math.min(restoreAt, Math.max(0, dur - 0.5)) : start;
       } else {
         // full song from 0:00 (when forced for Now Playing) or #PREVIEWSTART
         const start = forceZeroRef.current
@@ -461,10 +505,12 @@ export default function App() {
           : Math.min((previewRef.current?.previewStartMs ?? 0) / 1000, Math.max(0, dur - 1));
         startRef.current = start;
         setPreviewDur(Math.max(1, dur - start));
-        a.currentTime = start;
+        a.currentTime = restoreAt != null ? Math.min(restoreAt, Math.max(0, dur - 0.5)) : start;
       }
+      lastMediaTimeRef.current = a.currentTime;
     });
     a.addEventListener('timeupdate', () => {
+      if (a.currentTime > 0) lastMediaTimeRef.current = a.currentTime;
       setMediaTime(a.currentTime);
       const pos = Math.max(0, a.currentTime - startRef.current);
       setPreviewTime(pos);
@@ -478,7 +524,7 @@ export default function App() {
       // snippets and manual stops never advance.
       if (modeRef.current === 'full' && continueRef.current) advancePlayback();
     });
-    return () => a.pause();
+    return () => { a.pause(); a.remove(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -487,7 +533,7 @@ export default function App() {
     const a = audioRef.current;
     if (!a || !s.hasAudio) return;
     if (preview?.id === s.id) {
-      if (a.paused) a.play().catch(() => {}); else a.pause();
+      if (a.paused) resumeAudio(); else a.pause();
       return;
     }
     loadTrack(s, 'snippet', true);
@@ -498,7 +544,7 @@ export default function App() {
     const a = audioRef.current;
     if (!a || !s.hasAudio) return;
     if (preview?.id === s.id && modeRef.current === 'full') {
-      if (a.paused) a.play().catch(() => {}); else a.pause();
+      if (a.paused) resumeAudio(); else a.pause();
       return;
     }
     loadTrack(s, 'full', true);
@@ -510,7 +556,7 @@ export default function App() {
     const a = audioRef.current;
     if (!a || !s.hasAudio) return;
     if (preview?.id === s.id && modeRef.current === 'full') {
-      if (a.paused) a.play().catch(() => {}); else a.pause();
+      if (a.paused) resumeAudio(); else a.pause();
       return;
     }
     loadTrack(s, 'full', true, true);
@@ -520,7 +566,7 @@ export default function App() {
   const togglePlayPause = () => {
     const a = audioRef.current;
     if (!a) return;
-    if (a.paused) a.play().catch(() => {}); else a.pause();
+    if (a.paused) resumeAudio(); else a.pause();
   };
 
   const seekPlayer = (posSec: number) => {
@@ -702,7 +748,13 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [songs]);
 
-  // OS-level media keys & lock-screen/background playback — metadata + controls.
+  useLayoutEffect(() => {
+    mediaHandlersRef.current = { prev: previousPlayback, next: advancePlayback, seek: seekPlayer };
+  });
+
+  // OS-level media keys & lock-screen/background playback — update metadata per
+  // track without tearing down action handlers or resetting playbackState to
+  // 'none' between songs (which makes iOS drop the app from Control Center).
   useEffect(() => {
     if (!('mediaSession' in navigator) || !preview) return;
     const ms = navigator.mediaSession;
@@ -713,21 +765,29 @@ export default function App() {
       album: preview.album ?? '',
       artwork: artUrl ? [{ src: artUrl, sizes: '512x512', type: 'image/jpeg' }] : [],
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview?.id]);
+
+  const hasPreview = !!preview;
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
     const setH = (h: MediaSessionAction, fn: MediaSessionActionHandler | null) => {
       try { ms.setActionHandler(h, fn); } catch { /* unsupported action */ }
     };
-    setH('play', () => { const a = audioRef.current; if (a && a.paused) void a.play().catch(() => {}); });
-    setH('pause', () => audioRef.current?.pause());
-    setH('previoustrack', previousPlayback);
-    setH('nexttrack', advancePlayback);
-    setH('seekto', d => { if (typeof d.seekTime === 'number') seekPlayer(d.seekTime); });
-    return () => {
+    if (!hasPreview) {
       ms.metadata = null;
       ms.playbackState = 'none';
       for (const h of ['play', 'pause', 'previoustrack', 'nexttrack', 'seekto'] as const) setH(h, null);
-    };
+      return;
+    }
+    setH('play', () => resumeAudio());
+    setH('pause', () => audioRef.current?.pause());
+    setH('previoustrack', () => mediaHandlersRef.current.prev());
+    setH('nexttrack', () => mediaHandlersRef.current.next());
+    setH('seekto', d => { if (typeof d.seekTime === 'number') mediaHandlersRef.current.seek(d.seekTime); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preview?.id]);
+  }, [hasPreview]);
 
   useEffect(() => {
     if (!('mediaSession' in navigator) || !preview) return;
