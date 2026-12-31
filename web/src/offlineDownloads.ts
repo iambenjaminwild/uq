@@ -4,7 +4,15 @@ export const OFFLINE_AUDIO_CACHE = 'uq-offline-audio-v1';
 const META_KEY = 'uq-offline-meta-v1';
 const SETTINGS_KEY = 'uq-smart-dl-v1';
 const RECENT_KEY = 'uq-recent-played-v1';
+const PINS_KEY = 'uq-offline-pins-v1';
 const MAX_RECENT = 50;
+
+export interface OfflinePin {
+  kind: 'playlist' | 'collection';
+  name: string;
+  songIds: string[];
+  pinnedAt: number;
+}
 
 export interface SmartDownloadSettings {
   enabled: boolean;
@@ -88,6 +96,44 @@ export function recordOfflineRecent(songId: string): void {
   localStorage.setItem(RECENT_KEY, JSON.stringify(next));
 }
 
+export function loadOfflinePins(): Record<string, OfflinePin> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PINS_KEY) ?? '{}');
+    return raw && typeof raw === 'object' ? raw as Record<string, OfflinePin> : {};
+  } catch {
+    return {};
+  }
+}
+
+export function isOfflinePinned(key: string): boolean {
+  return Boolean(loadOfflinePins()[key]);
+}
+
+export function pinOfflineGroup(key: string, kind: 'playlist' | 'collection', name: string, songIds: readonly string[]): OfflinePin {
+  const pins = loadOfflinePins();
+  const pin: OfflinePin = { kind, name, songIds: [...new Set(songIds.filter(Boolean))], pinnedAt: Date.now() };
+  pins[key] = pin;
+  localStorage.setItem(PINS_KEY, JSON.stringify(pins));
+  return pin;
+}
+
+export function unpinOfflineGroup(key: string): void {
+  const pins = loadOfflinePins();
+  delete pins[key];
+  localStorage.setItem(PINS_KEY, JSON.stringify(pins));
+}
+
+export function getPinnedSongIds(): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const pin of Object.values(loadOfflinePins())) {
+    for (const id of pin.songIds ?? []) {
+      if (id && !seen.has(id)) { seen.add(id); out.push(id); }
+    }
+  }
+  return out;
+}
+
 /** Pure selector: returns ordered, deduplicated song IDs to download for Smart Downloads. */
 export function pickSmartDownloads(
   songs: readonly Pick<Song, 'id' | 'hasAudio'>[],
@@ -95,8 +141,8 @@ export function pickSmartDownloads(
   recentIds: readonly string[],
   alreadyCachedIds: ReadonlySet<string>,
   settings: SmartDownloadSettings,
+  pinnedIds: readonly string[] = [],
 ): string[] {
-  if (!settings.enabled) return [];
   const playable = new Set(songs.filter(s => s.hasAudio).map(s => s.id));
   const picked: string[] = [];
   const seen = new Set<string>();
@@ -105,6 +151,9 @@ export function pickSmartDownloads(
     seen.add(id);
     picked.push(id);
   };
+  // Pinned playlists/collections always sync even if general Smart Downloads is off.
+  for (const id of pinnedIds) add(id);
+  if (!settings.enabled) return picked;
   if (settings.includeFavorites) {
     for (const id of favoriteIds) add(id);
   }
@@ -192,6 +241,31 @@ export async function clearOfflineAudio(): Promise<void> {
   saveOfflineMeta({});
 }
 
+export async function downloadOfflineGroup(
+  songs: readonly Song[],
+  songIds: readonly string[],
+  onProgress?: (done: number, total: number, title: string) => void,
+  signal?: AbortSignal,
+): Promise<{ downloaded: number; alreadyCached: number }> {
+  if (!('caches' in window)) return { downloaded: 0, alreadyCached: 0 };
+  const meta = loadOfflineMeta();
+  const byId = new Map(songs.map(s => [s.id, s]));
+  const playable = [...new Set(songIds)].filter(id => byId.get(id)?.hasAudio);
+  const missing = playable.filter(id => !meta[id]);
+  let downloaded = 0;
+  for (let i = 0; i < missing.length; i++) {
+    if (signal?.aborted) break;
+    const s = byId.get(missing[i]);
+    if (!s) continue;
+    onProgress?.(i + 1, missing.length, s.title);
+    try {
+      const entry = await downloadSongAudio(s, 'manual');
+      if (entry) downloaded++;
+    } catch { /* skip failed track and continue */ }
+  }
+  return { downloaded, alreadyCached: playable.length - missing.length };
+}
+
 export async function runSmartDownloads(
   songs: readonly Song[],
   favoriteIds: ReadonlySet<string>,
@@ -199,14 +273,15 @@ export async function runSmartDownloads(
   onProgress?: (done: number, total: number, title: string) => void,
   signal?: AbortSignal,
 ): Promise<{ downloaded: number; skippedCap: number; blockedNetwork: boolean }> {
-  if (!settings.enabled || !navigator.onLine || !isWifiAllowed(settings.wifiOnly)) {
+  const pinnedIds = getPinnedSongIds();
+  if ((!settings.enabled && pinnedIds.length === 0) || !navigator.onLine || !isWifiAllowed(settings.wifiOnly)) {
     return { downloaded: 0, skippedCap: 0, blockedNetwork: !isWifiAllowed(settings.wifiOnly) };
   }
   const meta = loadOfflineMeta();
   let usedBytes = Object.values(meta).reduce((sum, e) => sum + (e.bytes || 0), 0);
   const capBytes = settings.maxMB * 1024 * 1024;
   const cachedIds = new Set(Object.keys(meta));
-  const ids = pickSmartDownloads(songs, favoriteIds, loadOfflineRecent(), cachedIds, settings);
+  const ids = pickSmartDownloads(songs, favoriteIds, loadOfflineRecent(), cachedIds, settings, pinnedIds);
   const byId = new Map(songs.map(s => [s.id, s]));
 
   let downloaded = 0;
