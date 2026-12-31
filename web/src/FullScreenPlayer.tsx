@@ -6,7 +6,7 @@ import './fullscreen-player.css';
 export interface FullScreenPlayerProps {
   song: Song;
   playing: boolean;
-  mode: 'preview' | 'full';
+  mode: 'snippet' | 'full';
   time: number;
   duration: number;
   playCtx: PlayContext | null;
@@ -24,7 +24,7 @@ export interface FullScreenPlayerProps {
   onToggleOrder: () => void;
   onCycleRepeat: () => void;
   onOpenDetails: () => void;
-  onReorderQueue: (index: number, delta: number) => void;
+  onReorderQueue: (index: number, delta: -1 | 1) => void;
   onRemoveQueue: (index: number) => void;
 }
 
