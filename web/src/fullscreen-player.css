@@ -696,3 +696,109 @@
   background: var(--fs-accent-strong);
   color: #fff;
 }
+.fs-menu .fs-vocals-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+/* ---------- PR 2: Next line, footer chips, stem popover, danger item ---------- */
+.fs-next-line {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 28px;
+  margin: -4px auto 0;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--fs-text-muted);
+  font: 600 0.78rem/1.2 inherit;
+  cursor: pointer;
+}
+.fs-next-line span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fs-next-line i { color: var(--fs-accent-text); flex-shrink: 0; }
+.fs-foot {
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.fs-foot-btn {
+  min-width: 0;
+  padding: 9px 12px;
+  white-space: nowrap;
+}
+.fs-foot-trunc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 96px;
+}
+.fs-foot-icon {
+  padding: 9px 11px;
+  flex-shrink: 0;
+}
+.fs-backdrop-center {
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.fs-popover {
+  width: min(340px, 100%);
+  padding: 12px;
+  gap: 8px;
+}
+.fs-vocals-seg-full {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 100%;
+}
+.fs-stems-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 6px;
+}
+.fs-stem-progress {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.fs-stem-progress i {
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  border-radius: 999px;
+  background: var(--fs-accent);
+  animation: fs-indeterminate 1.2s ease-in-out infinite;
+}
+@keyframes fs-indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fs-stem-progress i { animation: none; width: 60%; }
+}
+.fs-menu .fs-stem-cta {
+  justify-content: center;
+  background: var(--fs-accent-strong);
+  color: #fff;
+  font-weight: 700;
+}
+.fs-menu .fs-stem-cta i { color: #fff; }
+.fs-menu .fs-stem-cta:disabled { opacity: 0.6; }
+.fs-menu .fs-menu-danger {
+  color: #fca5a5;
+}
+.fs-menu .fs-menu-danger i {
+  color: #f87171;
+}
+.fs-menu .fs-menu-danger:hover {
+  background: rgba(239, 68, 68, 0.16);
+}
