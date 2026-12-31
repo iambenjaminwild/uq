@@ -2108,6 +2108,10 @@ html { background: var(--bg); }
   animation: totop-in .2s ease-out;
 }
 .to-top:hover { border-color: var(--accent); color: var(--accent); }
+@media (max-width: 760px) {
+  .to-top.with-player { bottom: calc(212px + env(safe-area-inset-bottom, 0px)); width: 38px; height: 38px; font-size: 1rem; }
+  .mini-player .eq, .mini-player .mp-prev, .mini-player .mp-expand { display: none; }
+}
 @keyframes totop-in { from { transform: translateY(8px); opacity: 0; } }
 
 /* ---------- Robustness & polish ---------- */

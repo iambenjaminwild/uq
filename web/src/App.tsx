@@ -1642,7 +1642,7 @@ export default function App() {
                 </div>
                 {previewPlaying && <span className="eq"><i /><i /><i /></span>}
                 {hasQ && (
-                  <button className="mp-btn" onClick={previousPlayback} disabled={!playCtx || playCtx.cursor <= 0} title="Previous">
+                  <button className="mp-btn mp-prev" onClick={previousPlayback} disabled={!playCtx || playCtx.cursor <= 0} title="Previous">
                     <i className="bi bi-skip-backward-fill" />
                   </button>
                 )}
@@ -1654,7 +1654,7 @@ export default function App() {
                     <i className="bi bi-skip-forward-fill" />
                   </button>
                 )}
-                <button className="mp-btn" onClick={() => setPlayerExpanded(true)} title="Expand player" aria-label="Expand player">
+                <button className="mp-btn mp-expand" onClick={() => setPlayerExpanded(true)} title="Expand player" aria-label="Expand player">
                   <i className="bi bi-chevron-up" />
                 </button>
                 <button className="mp-btn" onClick={stopPreview} title="Close player" aria-label="Close player"><i className="bi bi-x-lg" /></button>
@@ -1709,6 +1709,13 @@ export default function App() {
                   onToggleOrder={togglePlayOrder}
                   onCycleRepeat={cycleRepeat}
                   onOpenDetails={() => { setPlayerExpanded(false); ensureName(); setSelected(preview); }}
+                  onOpenArtist={() => { setPlayerExpanded(false); setArtistView(preview.artist); }}
+                  onAddQueue={() => {
+                    api.queueAddBulk([preview.id])
+                      .then(r => showToast(r.added ? `${preview.title} added to the queue.` : 'Already queued.'))
+                      .catch(e => showToast((e as Error).message));
+                  }}
+                  onMoreActions={() => { setPlayerExpanded(false); setLpSong(preview); }}
                 />
               </Suspense>
             )}
@@ -1716,8 +1723,8 @@ export default function App() {
         );
       })()}
 
-      {mainScrolled && (
-        <button className="to-top" title="Back to top"
+      {mainScrolled && !playerExpanded && (
+        <button className={`to-top${preview && preview.hasAudio ? ' with-player' : ''}`} title="Back to top"
           onClick={() => mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}>
           <i className="bi bi-arrow-up" />
         </button>
