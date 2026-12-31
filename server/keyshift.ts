@@ -7,8 +7,8 @@ import path from 'node:path';
 export const KEY_SHIFT_RANGE = 6;
 
 /** Approximate layer split via mid/side — no ML stems, but a real karaoke cut. */
-export type AudioLayer = 'mix' | 'instrumental' | 'vocals';
-export const AUDIO_LAYERS: AudioLayer[] = ['mix', 'instrumental', 'vocals'];
+export type AudioLayer = 'mix' | 'instrumental' | 'guide' | 'vocals';
+export const AUDIO_LAYERS: AudioLayer[] = ['mix', 'instrumental', 'guide', 'vocals'];
 
 const probeStream = (file: string): Promise<{ rate: number; channels: number } | null> => new Promise((resolve) => {
   const child = spawn('ffprobe', [
@@ -28,10 +28,12 @@ const render = (srcFile: string, n: number, layer: AudioLayer, rate: number, cha
   new Promise((resolve) => {
     const filters: string[] = [];
     // Mid/side layer cut: L−R drops centre content (lead vocal, kick, bass)
-    // for an instrumental pass; the mono sum keeps it for a vocal pass.
+    // for an instrumental pass; the mono sum keeps it for a vocal pass;
+    // guide blends full stereo side with a gentle ~20% centre vocal.
     // Mono sources have no stereo field — the cut degenerates, so skip it.
     if (channels >= 2) {
       if (layer === 'instrumental') filters.push('pan=stereo|c0=c0-c1|c1=c1-c0');
+      else if (layer === 'guide') filters.push('pan=stereo|c0=0.9*c0-0.7*c1|c1=0.9*c1-0.7*c0');
       else if (layer === 'vocals') filters.push('pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1');
     }
     if (n !== 0) {

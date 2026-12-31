@@ -451,3 +451,137 @@
 }
 .fs-menu button:hover { background: rgba(255, 255, 255, 0.1); }
 .fs-menu button i { color: #f472b6; font-size: 1rem; }
+
+/* ---------- Karaoke synced syllables ---------- */
+.fs-syl {
+  display: inline;
+  background-image: linear-gradient(90deg, #f472b6 var(--syl-pct, 0%), rgba(255, 255, 255, 0.42) var(--syl-pct, 0%));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  white-space: pre-wrap;
+}
+.fs-syl.is-sung {
+  background-image: none;
+  color: #fff;
+}
+.fs-syl.is-gold {
+  background-image: linear-gradient(90deg, #ffd166 var(--syl-pct, 0%), rgba(255, 209, 102, 0.38) var(--syl-pct, 0%));
+}
+.fs-syl.is-gold.is-sung {
+  background-image: none;
+  color: #ffd166;
+  text-shadow: 0 0 12px rgba(255, 209, 102, 0.45);
+}
+
+/* ---------- Sing it row + chips ---------- */
+.fs-sing-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.fs-sing-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 15px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--accent, #c7226b);
+  color: #fff;
+  font: 700 0.8125rem/1 inherit;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(199, 34, 107, 0.35);
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+.fs-sing-btn:hover { filter: brightness(1.08); }
+.fs-sing-btn:active { transform: scale(0.95); }
+.fs-sing-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.fs-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.9);
+  font: 700 0.7rem/1.1 inherit;
+  letter-spacing: 0.02em;
+}
+.fs-chip-gold {
+  border-color: rgba(255, 209, 102, 0.55);
+  background: rgba(255, 209, 102, 0.16);
+  color: #ffd166;
+}
+.fs-chip-duet {
+  border-color: rgba(125, 211, 252, 0.45);
+  background: rgba(125, 211, 252, 0.14);
+  color: #7dd3fc;
+}
+.fs-chip-ok {
+  border-color: rgba(74, 222, 128, 0.45);
+  background: rgba(74, 222, 128, 0.14);
+  color: #86efac;
+}
+.fs-chip-warn {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.14);
+  color: #fde68a;
+}
+.fs-chip-low {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.14);
+  color: #fca5a5;
+}
+.fs-chip-vocals {
+  border-color: rgba(244, 114, 182, 0.55);
+  background: rgba(244, 114, 182, 0.2);
+  color: #fbcfe8;
+  cursor: pointer;
+}
+
+/* ---------- Vocals On / Guide / Off inside 3-dots menu ---------- */
+.fs-menu-vocals {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.fs-menu-vocals-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 700 0.85rem/1 inherit;
+  color: rgba(255, 255, 255, 0.9);
+}
+.fs-menu-vocals-lbl i { color: #f472b6; }
+.fs-vocals-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.fs-menu .fs-vocals-btn {
+  width: auto;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font: 700 0.75rem/1 inherit;
+  color: rgba(255, 255, 255, 0.72);
+  text-align: center;
+}
+.fs-menu .fs-vocals-btn.active {
+  background: var(--accent, #c7226b);
+  color: #fff;
+}

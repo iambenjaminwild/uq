@@ -409,6 +409,8 @@ export default function App() {
   const [sleepChoice, setSleepChoice] = useState<number | 'track' | null>(null);
   const [sleepEndsAt, setSleepEndsAt] = useState<number | null>(null);
   const sleepChoiceRef = useRef<number | 'track' | null>(null);
+  const [vocalsMode, setVocalsMode] = useState<'on' | 'guide' | 'off'>('on');
+  const vocalsModeRef = useRef<'on' | 'guide' | 'off'>('on');
   const [miniDrag, setMiniDrag] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const miniTouchRef = useRef<{ x: number; y: number; axis: 'x' | 'y' | null } | null>(null);
   useLayoutEffect(() => {
@@ -416,6 +418,7 @@ export default function App() {
     playCtxRef.current = playCtx;
     playQueueRef.current = playQueue;
     sleepChoiceRef.current = sleepChoice;
+    vocalsModeRef.current = vocalsMode;
   });
   // per-song loudness offset (dB) — measured once server-side via ffmpeg
   const lufsCache = useRef(new Map<string, number | null>());
@@ -481,7 +484,10 @@ export default function App() {
     setMediaDur(0);
     startRef.current = 0;
     setPreviewPlaying(autoplay);
-    a.src = mediaUrl(s.id, 'audio');
+    const src = mode === 'full' && vocalsModeRef.current !== 'on'
+      ? `/media/audio/${encodeURIComponent(s.id)}/render?layer=${vocalsModeRef.current === 'guide' ? 'guide' : 'instrumental'}`
+      : mediaUrl(s.id, 'audio');
+    a.src = src;
     // Force WebKit/iOS to reset the media pipeline cleanly when swapping src
     // during background `ended` -> next track transitions.
     a.load();
@@ -797,6 +803,32 @@ export default function App() {
     } else {
       setSleepEndsAt(null);
       showToast('Sleep timer cleared');
+    }
+  };
+
+  const handleSetVocalsMode = (mode: 'on' | 'guide' | 'off') => {
+    setVocalsMode(mode);
+    vocalsModeRef.current = mode;
+    const label = mode === 'on' ? 'Vocals on' : mode === 'guide' ? 'Guide vocals (rehearsal)' : 'Vocals off (instrumental)';
+    showToast(label);
+    const a = audioRef.current;
+    const s = previewRef.current;
+    if (!a || !s || !s.hasAudio) return;
+    const wasPlaying = !a.paused;
+    const resumeAt = a.currentTime || lastMediaTimeRef.current || 0;
+    resumeAtRef.current = resumeAt > 0.5 ? resumeAt : null;
+    a.src = mode === 'on'
+      ? mediaUrl(s.id, 'audio')
+      : `/media/audio/${encodeURIComponent(s.id)}/render?layer=${mode === 'guide' ? 'guide' : 'instrumental'}`;
+    a.load();
+    if (wasPlaying) {
+      a.play().catch(() => {
+        const onReady = () => {
+          if (previewRef.current?.id !== s.id) return;
+          a.play().catch(() => setPreviewPlaying(false));
+        };
+        a.addEventListener('canplay', onReady, { once: true });
+      });
     }
   };
 
@@ -1926,6 +1958,8 @@ export default function App() {
                   queueNode={upNextList}
                   isOffline={offlineIds.has(preview.id)}
                   sleepLabel={sleepLabel}
+                  vocalsMode={vocalsMode}
+                  onSetVocalsMode={handleSetVocalsMode}
                   onClose={() => setPlayerExpanded(false)}
                   onTogglePlay={togglePlayPause}
                   onPrev={previousPlayback}
@@ -1943,8 +1977,15 @@ export default function App() {
                     showToast(`${preview.title} will play next.`);
                   }}
                   onAddQueue={() => {
-                    api.queueAddBulk([preview.id])
-                      .then(r => showToast(r.added ? `${preview.title} added to the Sing queue.` : 'Already in Sing queue.'))
+                    const singer = voterName() || 'Guest';
+                    api.queueAdd(voterId(), singer, preview.id)
+                      .then(r => showToast(
+                        r.pending
+                          ? `${preview.title} sent to host for approval.`
+                          : r.ok
+                            ? `${preview.title} added to Sing queue for ${singer}.`
+                            : 'Could not queue song.',
+                      ))
                       .catch(e => showToast((e as Error).message));
                   }}
                   onToggleOffline={() => toggleSongOffline(preview)}
