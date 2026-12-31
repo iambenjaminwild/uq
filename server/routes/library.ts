@@ -1596,13 +1596,89 @@ app.get('/api/artist-image', async (req, res) => {
 });
 const coverDir = path.join(UQ_DATA_DIR, '.ultraqueue-collection-art');
 const coverFile = (id: string) => path.join(coverDir, createHash('sha256').update(id).digest('hex') + '.jpg');
-app.get('/api/collections/:id/cover', (req, res) => {
+
+function inspectCollectionArt() {
+  const all = evalCollections(true);
+  const byId = new Map(all.map(c => [c.id, c]));
+  const missing: { id: string; name: string; coverVersion: number; exists: boolean }[] = [];
+  let tracked = 0;
+  for (const [id, ov] of Object.entries(collectionsRepo.data.overrides ?? {})) {
+    if (!ov?.coverVersion) continue;
+    tracked++;
+    if (!fs.existsSync(coverFile(id))) {
+      const col = byId.get(id);
+      missing.push({ id, name: col?.name ?? id, coverVersion: ov.coverVersion, exists: Boolean(col) });
+    }
+  }
+  let files = 0;
+  try { files = fs.readdirSync(coverDir).filter(f => f.endsWith('.jpg')).length; } catch { /* none */ }
+  return { tracked, files, missing };
+}
+
+async function healCollectionCover(id: string): Promise<string | null> {
+  const col = evalCollections(true).find(c => c.id === id);
+  const ov = collectionsRepo.data.overrides[id];
+  if (!col) {
+    if (ov?.coverVersion) {
+      delete ov.coverVersion;
+      collectionsRepo.save();
+      pushCollections();
+    }
+    return null;
+  }
+  try {
+    const jpg = await renderCover({ name: col.name, spec: fallbackSpec(col.name) });
+    fs.mkdirSync(coverDir, { recursive: true });
+    const target = coverFile(id);
+    const tmp = `${target}.tmp`;
+    fs.writeFileSync(tmp, jpg);
+    fs.renameSync(tmp, target);
+    return target;
+  } catch {
+    if (ov?.coverVersion) {
+      delete ov.coverVersion;
+      collectionsRepo.save();
+      pushCollections();
+    }
+    return null;
+  }
+}
+
+app.get('/api/collections/art/health', (_req, res) => {
+  res.json(inspectCollectionArt());
+});
+
+app.post('/api/collections/art/repair', requirePin, async (_req, res) => {
+  const { missing } = inspectCollectionArt();
+  let repaired = 0;
+  let pruned = 0;
+  let failed = 0;
+  for (const m of missing) {
+    if (!m.exists) {
+      const ov = collectionsRepo.data.overrides[m.id];
+      if (ov?.coverVersion) { delete ov.coverVersion; pruned++; }
+      continue;
+    }
+    const target = await healCollectionCover(m.id);
+    if (target) repaired++;
+    else failed++;
+  }
+  if (pruned > 0) collectionsRepo.save();
+  if (repaired > 0 || pruned > 0) pushCollections();
+  res.json({ ok: true, repaired, pruned, failed, ...inspectCollectionArt() });
+});
+
+app.get('/api/collections/:id/cover', async (req, res) => {
   const id = String(req.params.id);
-  if (!collectionsRepo.data.overrides[id]?.coverVersion) return res.sendStatus(404);
+  const ov = collectionsRepo.data.overrides[id];
+  if (!ov?.coverVersion) return res.sendStatus(404);
   const file = coverFile(id);
-  if (!fs.existsSync(file)) return res.sendStatus(404);
+  if (!fs.existsSync(file)) {
+    const healed = await healCollectionCover(id);
+    if (!healed) return res.sendStatus(404);
+  }
   res.setHeader('Cache-Control', 'public, max-age=86400');
-  res.sendFile(file);
+  res.sendFile(file, { dotfiles: 'allow' });
 });
 app.put('/api/collections/:id/cover', requirePin, async (req, res) => {
   const id = String(req.params.id);

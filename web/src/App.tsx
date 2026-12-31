@@ -5694,7 +5694,8 @@ function UpdatesPanel({ isHost, pinSet }: { isHost: boolean; pinSet: boolean }) 
 function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
   const [trash, setTrash] = useState<TrashItem[] | null>(null);
   const [parts, setParts] = useState<{ key: string; size: number }[] | null>(null);
-  const [picked, setPicked] = useState<Set<string>>(new Set(['settings', 'players', 'history', 'avatars']));
+  const [artHealth, setArtHealth] = useState<{ tracked: number; files: number; missing: { id: string; name: string; coverVersion: number; exists: boolean }[] } | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set(['settings', 'players', 'history', 'collections', 'avatars', 'collectionArt']));
   const [auto, setAuto] = useState<boolean | null>(null);
   const [videos, setVideos] = useState<VideoStatus | null>(null);
   const [audioSt, setAudioSt] = useState<AudioStatus | null>(null);
@@ -5710,6 +5711,7 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
   const load = () => api.trash().then(r => setTrash(r.items)).catch(() => setTrash([]));
   const loadRollback = () => api.updates().then(u => setRollback(u.rollback ?? null)).catch(() => setRollback(null));
   const loadVideos = () => api.libraryVideos().then(setVideos).catch(() => setVideos(null));
+  const loadArtHealth = () => api.collectionArtHealth().then(setArtHealth).catch(() => setArtHealth(null));
   const loadMedia = () => {
     api.libraryAudio().then(setAudioSt).catch(() => {});
     api.libraryBackgrounds().then(setBgSt).catch(() => {});
@@ -5719,6 +5721,7 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
     load();
     loadVideos();
     loadMedia();
+    loadArtHealth();
     api.backupParts().then(r => setParts(r.parts)).catch(() => setParts([]));
     api.settings().then(s => { setAuto(s.backup?.auto ?? false); setInteg(s.integrations); }).catch(() => setAuto(false));
     loadRollback();
@@ -6018,9 +6021,38 @@ function SettingsLibrary({ onChanged }: { onChanged?: () => void }) {
               <input type="checkbox" checked={picked.has(p.key)} onChange={() => togglePart(p.key)} />
               <i className="bi bi-file-json" />
               <span className="grow">{BACKUP_LABELS[p.key]}</span>
-              <span className="muted small">{p.key === 'avatars' ? `${p.size} files` : p.size ? `${Math.round(p.size / 1024)} KB` : '—'}</span>
+              <span className="muted small">{p.key === 'avatars' || p.key === 'collectionArt' ? `${p.size} file${p.size === 1 ? '' : 's'}` : p.size ? `${Math.round(p.size / 1024)} KB` : '—'}</span>
             </label>
           ))}
+        </div>
+      )}
+      {artHealth && (
+        <div className="list" style={{ marginTop: 10 }}>
+          <div className="list-item">
+            <div className="grow">
+              <div className="t">Collection cover art</div>
+              <div className="s" style={{ whiteSpace: 'normal' }}>
+                {artHealth.missing.length === 0
+                  ? `${artHealth.files} cover file${artHealth.files === 1 ? '' : 's'} verified in .ultraqueue-collection-art.`
+                  : `${artHealth.missing.length} collection${artHealth.missing.length === 1 ? '' : 's'} missing cover files: ${artHealth.missing.slice(0, 4).map(m => m.name).join(', ')}${artHealth.missing.length > 4 ? ` +${artHealth.missing.length - 4}` : ''}`}
+              </div>
+            </div>
+            {artHealth.missing.length > 0 && (
+              <button
+                type="button"
+                className="btn small primary"
+                disabled={busy}
+                onClick={() => act(async () => {
+                  const r = await api.repairCollectionArt();
+                  setArtHealth({ tracked: r.tracked, files: r.files, missing: r.missing });
+                  api.backupParts().then(bp => setParts(bp.parts)).catch(() => {});
+                  setMsg(`Repaired ${r.repaired} cover${r.repaired === 1 ? '' : 's'}${r.pruned ? `, pruned ${r.pruned} stale` : ''}${r.failed ? `, ${r.failed} failed` : ''}.`);
+                })}
+              >
+                <i className="bi bi-wrench-adjustable" /> Repair
+              </button>
+            )}
+          </div>
         </div>
       )}
       <div className="actions" style={{ marginTop: 8 }}>

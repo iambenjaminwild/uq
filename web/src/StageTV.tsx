@@ -4975,7 +4975,6 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
               <div className={collView === 'carousel' ? 'stage-coll-vcarousel' : 'stage-coll-grid'} role="listbox" aria-label="Collections">
                 {collections.map((c, i) => {
                   const on = activeCollection?.id === c.id;
-                  const covers = (c.covers ?? []).slice(0, 4);
                   const hue = [...c.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 0);
                   return (
                     <button
@@ -4986,14 +4985,7 @@ export function StageTV({ songs, onClose, usdxNow = null, usdxRemote = false, re
                       className={`stage-coll-tile${on ? ' active' : ''}${i === collFocusIdx ? ' focus' : ''}`}
                       onClick={() => { void api.stageCarousel({ collection: on ? null : c.id }); setCollScreen(false); playConfirmClick(); }}
                     >
-                      <span
-                        className={`stage-coll-tile-art${c.coverVersion || covers.length === 1 ? ' single' : ''}`}
-                        style={{ background: `linear-gradient(150deg, hsl(${hue} 72% 46%), hsl(${(hue + 42) % 360} 74% 26%))` }}
-                      >
-                        {c.coverVersion ? <img src={`/api/collections/${encodeURIComponent(c.id)}/cover?v=${c.coverVersion}`} alt="" loading="lazy" /> : covers.length
-                          ? covers.map(id => <img key={id} src={mediaUrl(id, 'cover', 200)} alt="" loading="lazy" />)
-                          : <i className={`bi ${c.icon ?? 'bi-collection'}`} />}
-                      </span>
+                      <StageCollectionArt collection={c} hue={hue} />
                       <span className="stage-coll-tile-meta">
                         <span className="stage-coll-tile-name">
                           {c.pinned && <i className="bi bi-pin-angle-fill" />}
@@ -6950,4 +6942,46 @@ function ArtistPhoto({ name }: { name: string }) {
   }, [name]);
   if (!src) return null;
   return <img src={src} alt={name} className="stage-spotle-artist-img" />;
+}
+
+/** Collection tile art with automatic fallback to song mosaic or gradient+icon on load error. */
+function StageCollectionArt({ collection: c, hue }: { collection: { id: string; coverVersion?: number; covers?: string[]; icon?: string }; hue: number }) {
+  const [customFailed, setCustomFailed] = useState(false);
+  const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    setCustomFailed(false);
+    setFailedCovers({});
+  }, [c.id, c.coverVersion]);
+
+  const useCustom = Boolean(c.coverVersion && !customFailed);
+  const mosaicIds = (c.covers ?? []).slice(0, 4).filter(id => !failedCovers[id]);
+  const single = useCustom || mosaicIds.length === 1;
+
+  return (
+    <span
+      className={`stage-coll-tile-art${single ? ' single' : ''}`}
+      style={{ background: `linear-gradient(150deg, hsl(${hue} 72% 46%), hsl(${(hue + 42) % 360} 74% 26%))` }}
+    >
+      {useCustom ? (
+        <img
+          src={`/api/collections/${encodeURIComponent(c.id)}/cover?v=${c.coverVersion}`}
+          alt=""
+          loading="lazy"
+          onError={() => setCustomFailed(true)}
+        />
+      ) : mosaicIds.length ? (
+        mosaicIds.map(id => (
+          <img
+            key={id}
+            src={mediaUrl(id, 'cover', 200)}
+            alt=""
+            loading="lazy"
+            onError={() => setFailedCovers(prev => (prev[id] ? prev : { ...prev, [id]: true }))}
+          />
+        ))
+      ) : (
+        <i className={`bi ${c.icon ?? 'bi-collection'}`} />
+      )}
+    </span>
+  );
 }

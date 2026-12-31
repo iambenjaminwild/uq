@@ -5,10 +5,11 @@ import { REPO_URL, checkUpdates, installUpdate, rollbackInfo, rollbackUpdate, up
 import fs from 'node:fs';
 import path from 'node:path';
 import { keychainDelete, keychainGet, keychainSet } from '../keychain.js';
+import { createHash } from 'node:crypto';
 import type { RouteDeps } from '../index.js';
 
 export function registerSettingsRoutes(d: RouteDeps): void {
-const { APP_VERSION, AVATARS_DIR, BACKUP_PARTS, COLLECTION_ART_DIR, ELEVENLABS_VOICES, LAN_JOIN_ENABLED, UQ_DATA_DIR, app, broadcastParty, buildBackupBundle, diagLog, elevenLabsConfig, getElevenLabsApiKey, host, integrations, io, labOn, labs, library, llmChat, llmConfig, llmJson, llmLabOn, party, pickSummary, players, publicSong, pushSubs, relayConfig, requirePin, roulettePick, runAutoBackup, saveAutoQueue, savePushSubs, server, settingsPath, stageRoom, store, storeConfig, usdb, usdxScores, writeJoinFile } = d;
+const { APP_VERSION, AVATARS_DIR, BACKUP_PARTS, COLLECTION_ART_DIR, ELEVENLABS_VOICES, LAN_JOIN_ENABLED, UQ_DATA_DIR, app, broadcastParty, buildBackupBundle, collectionsRepo, diagLog, elevenLabsConfig, evalCollections, getElevenLabsApiKey, host, integrations, io, labOn, labs, library, llmChat, llmConfig, llmJson, llmLabOn, party, pickSummary, players, publicSong, pushSubs, relayConfig, requirePin, roulettePick, runAutoBackup, saveAutoQueue, savePushSubs, server, settingsPath, stageRoom, store, storeConfig, usdb, usdxScores, writeJoinFile } = d;
 
 app.get('/api/updates', async (req, res) => {
   const check = await checkUpdates(req.query.force === '1');
@@ -27,6 +28,17 @@ app.post('/api/updates/rollback', requirePin, async (_req, res) => {
 
 app.get('/api/diagnostics', (_req, res) => {
   const snap = stageRoom.snapshot();
+  const byId = new Map(evalCollections(true).map(c => [c.id, c]));
+  const missingArt: { id: string; name: string; coverVersion: number }[] = [];
+  let artTracked = 0;
+  for (const [id, ov] of Object.entries(collectionsRepo.data.overrides ?? {})) {
+    if (!ov?.coverVersion) continue;
+    artTracked++;
+    const file = path.join(COLLECTION_ART_DIR, createHash('sha256').update(id).digest('hex') + '.jpg');
+    if (!fs.existsSync(file)) missingArt.push({ id, name: byId.get(id)?.name ?? id, coverVersion: ov.coverVersion });
+  }
+  let artFiles = 0;
+  try { artFiles = fs.readdirSync(COLLECTION_ART_DIR).filter(f => f.endsWith('.jpg')).length; } catch { /* none */ }
   res.json({
     version: APP_VERSION,
     uptimeSec: Math.floor(process.uptime()),
@@ -36,6 +48,7 @@ app.get('/api/diagnostics', (_req, res) => {
     scanning: library.scanning,
     lanJoin: LAN_JOIN_ENABLED,
     relay: state.relayHost?.status() ?? { enabled: relayConfig.enabled, status: 'idle' },
+    collectionArt: { tracked: artTracked, files: artFiles, missing: missingArt },
     stage: {
       active: snap.active, phase: snap.phase, code: snap.code,
       mode: snap.mode, players: snap.players.length,

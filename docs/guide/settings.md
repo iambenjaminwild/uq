@@ -69,7 +69,14 @@ persistent sidebar on desktop and a smooth drill-down menu on mobile:
   videos), **Song health** report (short audio files, empty charts, missing
   videos, unchecked lyric timing, orphan folders), per-song and bulk video
   show/hide, featuring-artist scanner, 30-day song trash restore, and
-  settings/player/history backups & export.
+  settings/player/history/collections backups & export.
+- **Collection cover art persistence & repair**: generated/uploaded covers
+  live in `.ultraqueue-collection-art/` inside your persisted `UQ_DATA_DIR`
+  data volume (alongside `.ultraqueue-collections.json`, `.ultraqueue-avatars/`,
+  and `.ultraqueue-backups/`). Both manual exports and daily auto-backups
+  include `collections` and `collectionArt`; if a file is missing, UQ
+  self-heals on request with a deterministic themed cover and surfaces a
+  **Repair** button under **Settings → Library & Backup**.
 
 <p class="shot-row">
   <img src="../../screenshots/desktop-settings-media.jpg" alt="Library and backup settings with media jobs" width="420">

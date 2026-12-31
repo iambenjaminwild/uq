@@ -1313,6 +1313,10 @@ export const api = {
     ),
   collectionCoverRestore: (id: string) =>
     req<{ ok: boolean; coverVersion: number }>('POST', `/api/collections/${encodeURIComponent(id)}/cover/restore`),
+  collectionArtHealth: () =>
+    req<{ tracked: number; files: number; missing: { id: string; name: string; coverVersion: number; exists: boolean }[] }>('GET', '/api/collections/art/health'),
+  repairCollectionArt: () =>
+    req<{ ok: boolean; repaired: number; pruned: number; failed: number; tracked: number; files: number; missing: { id: string; name: string; coverVersion: number; exists: boolean }[] }>('POST', '/api/collections/art/repair', {}),
   collectionSongs: (id: string) =>
     req<{ collection: StageCollectionMeta; songs: Song[] }>('GET', `/api/collections/${encodeURIComponent(id)}/songs`),
   collectionCreate: (body: { name: string; kind?: 'auto' | 'pack' | 'manual'; rules?: unknown[]; entries?: string[]; songIds?: string[]; match?: 'all' | 'any'; minSongs?: number; icon?: string }) =>
