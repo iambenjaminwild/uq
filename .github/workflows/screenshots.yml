@@ -30,6 +30,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: node scripts/screenshots.mjs
+        timeout-minutes: 8
       - name: Open PR with regenerated screenshots
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

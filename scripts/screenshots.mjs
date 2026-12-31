@@ -122,6 +122,7 @@ async function main() {
       UQ_RELAY_ENABLED: 'false',
       UQ_VERSION: 'shots',
     },
+    detached: true,
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   server.stdout.on('data', () => {});
@@ -140,6 +141,8 @@ async function main() {
     const browser = await chromium.launch();
     const tv = await browser.newPage({ viewport: { width: 1600, height: 900 } });
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    tv.setDefaultTimeout(20_000);
+    phone.setDefaultTimeout(20_000);
 
     // ---- TV screens ----
     await api('/api/stage/phase', { phase: 'lobby' });
@@ -253,10 +256,17 @@ async function main() {
 
     await browser.close();
   } finally {
-    server.kill('SIGTERM');
+    // SIGKILL + destroy the stdout pipe — a surviving grandchild holding the
+    // pipe open would otherwise keep this process alive (hung tag-push CI jobs).
+    try { server.stdout?.destroy(); } catch { /* noop */ }
+    // detached:true made a process group — kill the whole npx->tsx->node tree,
+    // not just the wrapper.
+    try { process.kill(-server.pid, 'SIGKILL'); } catch { /* noop */ }
+    try { server.kill('SIGKILL'); } catch { /* noop */ }
   }
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(failed.length ? `\ndone — ${failed.length} shot(s) failed: ${failed.join(', ')}` : '\ndone — all shots captured');
 }
 
-main().catch(e => { console.error(e); process.exit(1); });
+main().then(() => process.exit(0)).catch(e => { console.error(e); process.exit(1); });
+// process.exit forces teardown even if a spawned handle lingers.
