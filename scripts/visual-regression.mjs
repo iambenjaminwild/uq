@@ -562,10 +562,12 @@ async function main() {
       await mpPg.locator('.song-card, .song-row').first().click();
       await mpPg.waitForSelector('.pp-btn', { timeout: 10000 });
       await mpPg.locator('.pp-btn').click();
-      await mpPg.waitForSelector('.mini-player .mp-ctrl', { timeout: 10000 });
+      await mpPg.waitForSelector('.mini-player .mp-info', { timeout: 10000 });
       // close the song modal so the player row is clickable (backdrop edge)
       await mpPg.locator('.modal-backdrop').click({ position: { x: 8, y: 8 } });
-      await mpPg.locator('.mp-source').click();
+      await mpPg.locator('.mini-player .mp-info').click();
+      await mpPg.waitForSelector('.fs-seg-btn', { timeout: 8000 });
+      await mpPg.locator('.fs-seg-btn', { hasText: 'Up next' }).click();
       await mpPg.waitForSelector('.mp-upnext', { timeout: 8000 });
       // park the audio so the clock is stable in the shot
       await mpPg.evaluate(() => { document.querySelector('audio')?.pause(); });
