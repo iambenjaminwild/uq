@@ -134,6 +134,38 @@ fn main() {
             }
             json!({ "ids": ids, "matched": r.matched })
         }
+        "evalCollectionIndexed" => {
+            let col: Collection = serde_json::from_value(op["collection"].clone()).expect("collection");
+            let ctx: CollectionCtx = serde_json::from_value(op["ctx"].clone()).expect("ctx");
+            let idx = uq_core::collections::LibraryIndex::new(ctx);
+            let r = idx.eval(&col);
+            let mut ids = r.ids.clone();
+            if col.kind != "pack" && col.kind != "manual" {
+                ids.sort();
+            }
+            json!({ "ids": ids, "matched": r.matched })
+        }
+        "benchCollections" => {
+            let ctx: CollectionCtx = serde_json::from_value(op["ctx"].clone()).expect("ctx");
+            let cols: Vec<Collection> = serde_json::from_value(op["collections"].clone()).expect("collections");
+            let iters = op["iters"].as_u64().unwrap_or(10).max(1) as usize;
+            let t_build = std::time::Instant::now();
+            let idx = uq_core::collections::LibraryIndex::new(ctx);
+            let build_ms = t_build.elapsed().as_secs_f64() * 1000.0;
+            let mut results = Vec::with_capacity(cols.len());
+            for c in &cols {
+                // warmup
+                let _ = idx.eval(c);
+                let t0 = std::time::Instant::now();
+                let mut last_count = 0usize;
+                for _ in 0..iters {
+                    last_count = idx.eval(c).ids.len();
+                }
+                let avg_ms = (t0.elapsed().as_secs_f64() * 1000.0) / iters as f64;
+                results.push(json!({ "id": c.id, "avgMs": avg_ms, "count": last_count }));
+            }
+            json!({ "buildMs": build_ms, "iters": iters, "results": results })
+        }
         "normText" => json!(norm_text(op["s"].as_str().unwrap_or(""))),
         "normArtist" => json!(norm_artist(op["s"].as_str().unwrap_or(""))),
         "normTitle" => json!(norm_title(op["s"].as_str().unwrap_or(""))),

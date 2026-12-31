@@ -256,12 +256,16 @@ for (const [i, col] of COLLECTIONS.entries()) {
   const tsIds = col.kind === 'pack' || col.kind === 'manual' ? [...ts.ids] : [...ts.ids].sort();
   check(`collection ${i} ${JSON.stringify(col.rules ?? col.kind)}`, { ids: tsIds, matched: ts.matched },
     rust({ op: 'evalCollection', collection: col, ctx: RS_CTX }));
+  check(`collection-indexed ${i} ${JSON.stringify(col.rules ?? col.kind)}`, { ids: tsIds, matched: ts.matched },
+    rust({ op: 'evalCollectionIndexed', collection: col, ctx: RS_CTX }));
 }
 // Curated order check for pack (must NOT sort!)
 const curatedPack = { kind: 'pack', entries: ['Beyoncé : Halo', 'ABBA : Waterloo', 'Queen : Bohemian Rhapsody'] };
 const tsCurated = evalCollection(curatedPack as never, CTX as never);
 check('collection pack curated order', { ids: [...tsCurated.ids], matched: tsCurated.matched },
   rust({ op: 'evalCollection', collection: curatedPack, ctx: RS_CTX }));
+check('collection-indexed pack curated order', { ids: [...tsCurated.ids], matched: tsCurated.matched },
+  rust({ op: 'evalCollectionIndexed', collection: curatedPack, ctx: RS_CTX }));
 
 // ---------- cross-impl fuzz: TS-serialise → Rust-parse AND back ----------
 // Same seeded generator as server/fuzz.test.ts — charts serialized by one

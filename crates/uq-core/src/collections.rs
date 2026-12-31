@@ -234,32 +234,334 @@ pub fn eval_collection(col: &Collection, ctx: &CollectionCtx) -> EvalResult {
     EvalResult { ids, matched: None }
 }
 
-/// Stateful library index keeping CollectionCtx and lookup maps resident in
-/// memory so repeated eval calls avoid re-marshalling 20k+ song objects across
-/// the JS<->WASM boundary.
+/// Pre-normalized per-song values cached inside `LibraryIndex` so repeated
+/// collection evaluations avoid regexes, Unicode folding, and HashMap lookups.
+struct SongMeta {
+    id: String,
+    year: Option<f64>,
+    decade: Option<String>,
+    artist: String,
+    genres: Vec<String>,
+    languages: Vec<String>,
+    tags: Vec<String>,
+    album: Option<String>,
+    duet: bool,
+    never_sung: bool,
+    sung_tonight: bool,
+    plays: f64,
+    best_score: f64,
+    bpm: Option<f64>,
+    difficulty: Option<f64>,
+    length_s: Option<f64>,
+}
+
+struct CompiledRule {
+    field: RuleField,
+    op: RuleOp,
+    wants: Vec<Val>,
+    lo: f64,
+    hi: f64,
+}
+
+impl CompiledRule {
+    fn from_rule(r: &crate::types::CollectionRule) -> Self {
+        let want: Vec<&serde_json::Value> = match &r.value {
+            serde_json::Value::Array(a) => a.iter().collect(),
+            v => vec![v],
+        };
+        let wants = want
+            .iter()
+            .map(|w| match w {
+                serde_json::Value::String(s) => match r.field {
+                    RuleField::Genre => Val::S(genre_key(s)),
+                    RuleField::Language => Val::S(language_key(s)),
+                    _ => Val::S(norm_text(s)),
+                },
+                serde_json::Value::Number(n) => Val::N(n.as_f64().unwrap_or(f64::NAN)),
+                serde_json::Value::Bool(b) => Val::B(*b),
+                _ => Val::S(String::new()),
+            })
+            .collect();
+        let to_num = |w: &serde_json::Value| match w {
+            serde_json::Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
+            serde_json::Value::String(s) => crate::util::parse_float(s),
+            serde_json::Value::Bool(b) => if *b { 1.0 } else { 0.0 },
+            _ => f64::NAN,
+        };
+        let lo = want.first().copied().map(to_num).unwrap_or(f64::NAN);
+        let hi = want.get(1).copied().map(to_num).unwrap_or(f64::NAN);
+        Self { field: r.field, op: r.op, wants, lo, hi }
+    }
+
+    fn matches(&self, m: &SongMeta) -> bool {
+        let has_val = match self.field {
+            RuleField::Year => m.year.is_some(),
+            RuleField::Decade => m.decade.is_some(),
+            RuleField::Artist => true,
+            RuleField::Genre => !m.genres.is_empty(),
+            RuleField::Language => !m.languages.is_empty(),
+            RuleField::Tag => !m.tags.is_empty(),
+            RuleField::Album => m.album.is_some(),
+            RuleField::Duet | RuleField::NeverSung | RuleField::SungTonight | RuleField::Plays | RuleField::BestScore => true,
+            RuleField::Bpm => m.bpm.is_some(),
+            RuleField::Difficulty => m.difficulty.is_some(),
+            RuleField::Length => m.length_s.is_some(),
+        };
+        if !has_val {
+            return self.op == RuleOp::Ne;
+        }
+        let check_num = |vn: f64| match self.op {
+            RuleOp::Eq | RuleOp::In => self.wants.iter().any(|w| matches!(w, Val::N(wn) if *wn == vn)),
+            RuleOp::Ne => !self.wants.iter().any(|w| matches!(w, Val::N(wn) if *wn == vn)),
+            RuleOp::Gte => self.wants.iter().any(|w| matches!(w, Val::N(wn) if vn >= *wn)),
+            RuleOp::Lte => self.wants.iter().any(|w| matches!(w, Val::N(wn) if vn <= *wn)),
+            RuleOp::Range => vn >= self.lo && vn <= self.hi,
+            RuleOp::Contains => false,
+        };
+        let check_bool = |vb: bool| match self.op {
+            RuleOp::Eq | RuleOp::In => self.wants.iter().any(|w| matches!(w, Val::B(wb) if *wb == vb)),
+            RuleOp::Ne => !self.wants.iter().any(|w| matches!(w, Val::B(wb) if *wb == vb)),
+            _ => false,
+        };
+        let check_str = |vs: &str| match self.op {
+            RuleOp::Eq | RuleOp::In => self.wants.iter().any(|w| matches!(w, Val::S(ws) if ws == vs)),
+            RuleOp::Ne => !self.wants.iter().any(|w| matches!(w, Val::S(ws) if ws == vs)),
+            RuleOp::Contains => self.wants.iter().any(|w| matches!(w, Val::S(ws) if vs.contains(ws.as_str()))),
+            _ => false,
+        };
+        let check_strs = |list: &[String]| match self.op {
+            RuleOp::Eq | RuleOp::In => list.iter().any(|vs| self.wants.iter().any(|w| matches!(w, Val::S(ws) if ws == vs))),
+            RuleOp::Ne => !list.iter().any(|vs| self.wants.iter().any(|w| matches!(w, Val::S(ws) if ws == vs))),
+            RuleOp::Contains => list.iter().any(|vs| self.wants.iter().any(|w| matches!(w, Val::S(ws) if vs.contains(ws.as_str())))),
+            _ => false,
+        };
+        match self.field {
+            RuleField::Year => check_num(m.year.unwrap()),
+            RuleField::Decade => check_str(m.decade.as_deref().unwrap()),
+            RuleField::Artist => check_str(&m.artist),
+            RuleField::Genre => check_strs(&m.genres),
+            RuleField::Language => check_strs(&m.languages),
+            RuleField::Tag => check_strs(&m.tags),
+            RuleField::Album => check_str(m.album.as_deref().unwrap()),
+            RuleField::Duet => check_bool(m.duet),
+            RuleField::NeverSung => check_bool(m.never_sung),
+            RuleField::SungTonight => check_bool(m.sung_tonight),
+            RuleField::Plays => check_num(m.plays),
+            RuleField::BestScore => check_num(m.best_score),
+            RuleField::Bpm => check_num(m.bpm.unwrap()),
+            RuleField::Difficulty => check_num(m.difficulty.unwrap()),
+            RuleField::Length => check_num(m.length_s.unwrap()),
+        }
+    }
+}
+
+/// Stateful library index keeping pre-normalized song metadata and inverted
+/// posting lists resident in memory so repeated eval calls avoid both
+/// re-marshalling 20k+ song objects and redundant per-call regex/text folding.
 pub struct LibraryIndex {
-    ctx: CollectionCtx,
+    songs: Vec<SongMeta>,
     by_song_key: std::collections::HashMap<String, String>,
     known_ids: HashSet<String>,
+    by_decade: std::collections::HashMap<String, Vec<usize>>,
+    by_genre: std::collections::HashMap<String, Vec<usize>>,
+    by_language: std::collections::HashMap<String, Vec<usize>>,
+    by_artist: std::collections::HashMap<String, Vec<usize>>,
+    by_tag: std::collections::HashMap<String, Vec<usize>>,
+    duet_true: Vec<usize>,
+    duet_false: Vec<usize>,
+    never_sung_true: Vec<usize>,
+    never_sung_false: Vec<usize>,
+    sung_tonight_true: Vec<usize>,
+    sung_tonight_false: Vec<usize>,
 }
 
 impl LibraryIndex {
     pub fn new(ctx: CollectionCtx) -> Self {
-        let mut by_song_key = std::collections::HashMap::with_capacity(ctx.songs.len());
-        let mut known_ids = HashSet::with_capacity(ctx.songs.len());
-        for s in &ctx.songs {
-            by_song_key.insert(song_key(&s.artist, &s.title), s.id.clone());
+        static YEAR: Lazy<Regex> = Lazy::new(|| Regex::new(r"^\d{4}$").unwrap());
+        static GENRE_SPLIT: Lazy<Regex> = Lazy::new(|| Regex::new(r"[,;]").unwrap());
+
+        let n = ctx.songs.len();
+        let mut songs = Vec::with_capacity(n);
+        let mut by_song_key = std::collections::HashMap::with_capacity(n);
+        let mut known_ids = HashSet::with_capacity(n);
+        let mut by_decade: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+        let mut by_genre: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+        let mut by_language: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+        let mut by_artist: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+        let mut by_tag: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+        let mut duet_true = Vec::new();
+        let mut duet_false = Vec::new();
+        let mut never_sung_true = Vec::new();
+        let mut never_sung_false = Vec::new();
+        let mut sung_tonight_true = Vec::new();
+        let mut sung_tonight_false = Vec::new();
+
+        for (i, s) in ctx.songs.iter().enumerate() {
+            let sk = song_key(&s.artist, &s.title);
+            by_song_key.insert(sk.clone(), s.id.clone());
             known_ids.insert(s.id.clone());
+
+            let year = if YEAR.is_match(&s.year) { s.year.parse::<f64>().ok() } else { None };
+            let decade = year.map(|y| format!("{}s", (y / 10.0).floor() * 10.0));
+            if let Some(ref d) = decade {
+                by_decade.entry(d.clone()).or_default().push(i);
+            }
+
+            let artist = norm_artist(&s.artist);
+            by_artist.entry(artist.clone()).or_default().push(i);
+
+            let genres: Vec<String> = GENRE_SPLIT
+                .split(&s.genre)
+                .map(genre_key)
+                .filter(|g| !g.is_empty())
+                .collect();
+            for g in &genres {
+                let list = by_genre.entry(g.clone()).or_default();
+                if list.last().copied() != Some(i) {
+                    list.push(i);
+                }
+            }
+
+            let lang_src = if s.languages.is_empty() {
+                std::slice::from_ref(&s.language)
+            } else {
+                s.languages.as_slice()
+            };
+            let languages: Vec<String> = lang_src
+                .iter()
+                .map(|l| language_key(l))
+                .filter(|l| !l.is_empty())
+                .collect();
+            for l in &languages {
+                let list = by_language.entry(l.clone()).or_default();
+                if list.last().copied() != Some(i) {
+                    list.push(i);
+                }
+            }
+
+            let tags: Vec<String> = s
+                .tags
+                .iter()
+                .map(|t| norm_text(t))
+                .filter(|t| !t.is_empty())
+                .collect();
+            for t in &tags {
+                let list = by_tag.entry(t.clone()).or_default();
+                if list.last().copied() != Some(i) {
+                    list.push(i);
+                }
+            }
+
+            let album = if s.album.is_empty() { None } else { Some(norm_text(&s.album)) };
+            let plays = ctx.plays.get(&s.id).copied().unwrap_or(0.0);
+            let never_sung = plays == 0.0;
+            let sung_tonight = ctx.now - ctx.last_sung_at.get(&s.id).copied().unwrap_or(0.0) < 16.0 * 3_600_000.0;
+            let best_score = ctx.best.get(&sk).map(|b| b.score).unwrap_or(0.0);
+            let b = real_bpm(s);
+            let bpm = if b != 0.0 { Some(b) } else { None };
+            let difficulty = if s.note_count != 0 {
+                Some(js_round(s.note_count as f64 / 120.0).min(5.0))
+            } else {
+                None
+            };
+            let length_s = match s.length_ms.or(s.est_length_ms) {
+                Some(ms) if ms != 0.0 => Some(ms / 1000.0),
+                _ => None,
+            };
+
+            if s.duet { duet_true.push(i); } else { duet_false.push(i); }
+            if never_sung { never_sung_true.push(i); } else { never_sung_false.push(i); }
+            if sung_tonight { sung_tonight_true.push(i); } else { sung_tonight_false.push(i); }
+
+            songs.push(SongMeta {
+                id: s.id.clone(),
+                year,
+                decade,
+                artist,
+                genres,
+                languages,
+                tags,
+                album,
+                duet: s.duet,
+                never_sung,
+                sung_tonight,
+                plays,
+                best_score,
+                bpm,
+                difficulty,
+                length_s,
+            });
         }
-        Self { ctx, by_song_key, known_ids }
+
+        Self {
+            songs,
+            by_song_key,
+            known_ids,
+            by_decade,
+            by_genre,
+            by_language,
+            by_artist,
+            by_tag,
+            duet_true,
+            duet_false,
+            never_sung_true,
+            never_sung_false,
+            sung_tonight_true,
+            sung_tonight_false,
+        }
     }
 
     pub fn len(&self) -> usize {
-        self.ctx.songs.len()
+        self.songs.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.ctx.songs.is_empty()
+        self.songs.is_empty()
+    }
+
+    /// Return sorted unique posting list for an `Eq`/`In` rule when indexable.
+    fn lookup_posting(&self, rule: &CompiledRule) -> Option<Vec<usize>> {
+        if !matches!(rule.op, RuleOp::Eq | RuleOp::In) {
+            return None;
+        }
+        let map = match rule.field {
+            RuleField::Decade => Some(&self.by_decade),
+            RuleField::Genre => Some(&self.by_genre),
+            RuleField::Language => Some(&self.by_language),
+            RuleField::Artist => Some(&self.by_artist),
+            RuleField::Tag => Some(&self.by_tag),
+            _ => None,
+        };
+        if let Some(m) = map {
+            let mut out: Vec<usize> = Vec::new();
+            for w in &rule.wants {
+                if let Val::S(ref k) = w {
+                    if let Some(list) = m.get(k) {
+                        out.extend_from_slice(list);
+                    }
+                }
+            }
+            if rule.wants.len() > 1 {
+                out.sort_unstable();
+                out.dedup();
+            }
+            return Some(out);
+        }
+        let (t_list, f_list) = match rule.field {
+            RuleField::Duet => (&self.duet_true, &self.duet_false),
+            RuleField::NeverSung => (&self.never_sung_true, &self.never_sung_false),
+            RuleField::SungTonight => (&self.sung_tonight_true, &self.sung_tonight_false),
+            _ => return None,
+        };
+        let want_true = rule.wants.iter().any(|w| matches!(w, Val::B(true)));
+        let want_false = rule.wants.iter().any(|w| matches!(w, Val::B(false)));
+        let out = match (want_true, want_false) {
+            (true, true) => (0..self.songs.len()).collect(),
+            (true, false) => t_list.clone(),
+            (false, true) => f_list.clone(),
+            (false, false) => Vec::new(),
+        };
+        Some(out)
     }
 
     pub fn eval(&self, col: &Collection) -> EvalResult {
@@ -290,22 +592,70 @@ impl LibraryIndex {
                 .collect();
             return EvalResult { ids, matched: None };
         }
-        let rules = col.rules.as_deref().unwrap_or(&[]);
-        if rules.is_empty() {
+        let raw_rules = col.rules.as_deref().unwrap_or(&[]);
+        if raw_rules.is_empty() {
             return EvalResult { ids: vec![], matched: None };
         }
+        let compiled: Vec<CompiledRule> = raw_rules.iter().map(CompiledRule::from_rule).collect();
         let any = col.match_mode.as_deref() == Some("any");
-        let mut ids = Vec::new();
-        for s in &self.ctx.songs {
-            let hit = if any {
-                rules.iter().any(|r| match_rule(s, &self.ctx, r))
-            } else {
-                rules.iter().all(|r| match_rule(s, &self.ctx, r))
-            };
-            if hit {
-                ids.push(s.id.clone());
+
+        if any {
+            // If every rule has a posting list, union directly without scanning all songs.
+            let mut postings: Vec<Vec<usize>> = Vec::with_capacity(compiled.len());
+            let mut all_indexed = true;
+            for r in &compiled {
+                if let Some(p) = self.lookup_posting(r) {
+                    postings.push(p);
+                } else {
+                    all_indexed = false;
+                    break;
+                }
+            }
+            if all_indexed {
+                let mut merged: Vec<usize> = postings.into_iter().flatten().collect();
+                merged.sort_unstable();
+                merged.dedup();
+                let ids = merged.into_iter().map(|i| self.songs[i].id.clone()).collect();
+                return EvalResult { ids, matched: None };
+            }
+            let ids = self
+                .songs
+                .iter()
+                .filter(|m| compiled.iter().any(|r| r.matches(m)))
+                .map(|m| m.id.clone())
+                .collect();
+            return EvalResult { ids, matched: None };
+        }
+
+        // match == "all": seed from the smallest indexable posting list if any.
+        let mut best_seed: Option<(usize, Vec<usize>)> = None;
+        for (ri, r) in compiled.iter().enumerate() {
+            if let Some(p) = self.lookup_posting(r) {
+                if p.is_empty() {
+                    return EvalResult { ids: vec![], matched: None };
+                }
+                if best_seed.as_ref().is_none_or(|(_, cur)| p.len() < cur.len()) {
+                    best_seed = Some((ri, p));
+                }
             }
         }
+        if let Some((seed_idx, candidates)) = best_seed {
+            let mut ids = Vec::new();
+            for i in candidates {
+                let m = &self.songs[i];
+                if compiled.iter().enumerate().all(|(ri, r)| ri == seed_idx || r.matches(m)) {
+                    ids.push(m.id.clone());
+                }
+            }
+            return EvalResult { ids, matched: None };
+        }
+
+        let ids = self
+            .songs
+            .iter()
+            .filter(|m| compiled.iter().all(|r| r.matches(m)))
+            .map(|m| m.id.clone())
+            .collect();
         EvalResult { ids, matched: None }
     }
 }
