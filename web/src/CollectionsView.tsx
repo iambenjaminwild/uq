@@ -31,10 +31,22 @@ function readCover(file: File) {
   });
 }
 
-export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: Song[]; aiCover?: boolean; onPlayAll?: (source: import('./playContext').PlaySource, tracks: Song[], order: import('./playContext').PlayOrder) => void }) {
+export function CollectionsView({ songs, aiCover = false, onPlayAll, initialId, onClearInitialId }: { songs: Song[]; aiCover?: boolean; onPlayAll?: (source: import('./playContext').PlaySource, tracks: Song[], order: import('./playContext').PlayOrder) => void; initialId?: string | null; onClearInitialId?: () => void }) {
   const [items, setItems] = useState<StageCollectionMeta[]>([]);
   const [generators, setGenerators] = useState<CollectionGenerators>(DEFAULT_GENERATORS);
   const [id, setId] = useState('');
+  useEffect(() => {
+    if (!initialId || !items.length) return;
+    if (items.some(c => c.id === initialId)) {
+      setId(initialId);
+      setQuery('');
+      setAdding(false);
+      setLimit(60);
+      setError('');
+      setName(null);
+    }
+    onClearInitialId?.();
+  }, [initialId, items, onClearInitialId]);
   const [busy, setBusy] = useState(true);
   const [generatingCoverId, setGeneratingCoverId] = useState<string | null>(null);
   const [error, setError] = useState('');

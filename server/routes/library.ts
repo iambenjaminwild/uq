@@ -26,7 +26,7 @@ import path from 'node:path';
 import type { RouteDeps } from '../index.js';
 
 export function registerLibraryRoutes(d: RouteDeps): void {
-const { AUDIO_EXTS, COLLECTION_FIELDS, COLLECTION_OPS, EDITABLE_TAGS, FEAT_RE, MB, MEMORIES_DIR, STUDIO_PROJECTS_DIR, TRASH_DIR, TRASH_KEEP_MS, UQ_DATA_DIR, VIDEO_EXTS, albumFill, app, applyAudioTagAndRescan, artistImageCache, artistInfoCache, audioJobs, audioSeconds, bgJobs, broadcastParty, cleanName, collectionCtx, collectionsRepo, combinedHistory, config, evalCollections, fetchableVideos, fileSafe, host, integrations, io, labOn, library, llmChat, llmJson, llmLabOn, lyricsCache, matchPhrasesToSynced, mbFetch, mbNorm, medianNum, party, pinOk, primaryArtist, probeDurationSec, pruneMemories, publicSong, pushCollections, queueJobs, requirePin, runAlbumFill, runAudioWorker, runBgWorker, runVideoWorker, saveTrashMeta, saveUqSettings, saveVideoSpecs, songFileKind, songHealth, songSpec, songUltPath, studioProjectPath, studioSlug, trashFolders, trashMove, videoJobs, videoSpecs, ytRef, ytSearch } = d;
+const { AUDIO_EXTS, COLLECTION_FIELDS, COLLECTION_OPS, EDITABLE_TAGS, FEAT_RE, MB, MEMORIES_DIR, STUDIO_PROJECTS_DIR, TRASH_DIR, TRASH_KEEP_MS, UQ_DATA_DIR, VIDEO_EXTS, albumFill, app, applyAudioTagAndRescan, artistImageCache, artistInfoCache, audioJobs, audioSeconds, bgJobs, broadcastParty, cleanName, collectionCtx, collectionsRepo, combinedHistory, config, evalCollections, fetchableVideos, fileSafe, host, integrations, io, labOn, library, llmChat, llmJson, llmLabOn, lyricsCache, matchPhrasesToSynced, mbFetch, mbNorm, medianNum, party, pinOk, players, primaryArtist, probeDurationSec, pruneMemories, publicSong, pushCollections, queueJobs, requirePin, runAlbumFill, runAudioWorker, runBgWorker, runVideoWorker, saveTrashMeta, saveUqSettings, saveVideoSpecs, songFileKind, songHealth, songSpec, songUltPath, studioProjectPath, studioSlug, trashFolders, trashMove, videoJobs, videoSpecs, ytRef, ytSearch } = d;
 
 app.get('/api/library', (_req, res) => {
   res.json({ songs: library.songs.map(publicSong), scanning: library.scanning, scannedAt: library.lastScan });
@@ -1442,30 +1442,229 @@ app.post('/api/library/:id/normalize-artist', requirePin, (req, res) => {
   broadcastParty();
   res.json({ ok: true });
 });
+// ---------- Artist profile overrides (photo & alias merge) ----------
+interface ArtistOverride {
+  canonical?: string;
+  photoUrl?: string;
+  photoVersion?: number;
+  aliases?: string[];
+}
+const artistOverridesFile = path.join(UQ_DATA_DIR, '.ultraqueue-artists.json');
+const artistArtDir = path.join(UQ_DATA_DIR, '.ultraqueue-artist-art');
+const artistArtFile = (key: string) => path.join(artistArtDir, createHash('sha256').update(key).digest('hex') + '.jpg');
+const loadArtistOverrides = (): Record<string, ArtistOverride> => {
+  try {
+    const raw = JSON.parse(fs.readFileSync(artistOverridesFile, 'utf8'));
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch { return {}; }
+};
+const saveArtistOverrides = (data: Record<string, ArtistOverride>) => {
+  fs.mkdirSync(UQ_DATA_DIR, { recursive: true });
+  const tmp = `${artistOverridesFile}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  fs.renameSync(tmp, artistOverridesFile);
+};
+const resolveArtistOverride = (rawName: string): { key: string; override: ArtistOverride | null } => {
+  const map = loadArtistOverrides();
+  const target = primaryArtist(rawName).trim().toLowerCase();
+  if (map[target]) return { key: target, override: map[target] };
+  for (const [k, ov] of Object.entries(map)) {
+    if (ov.aliases?.some(a => a.trim().toLowerCase() === target)) return { key: k, override: ov };
+  }
+  return { key: target, override: null };
+};
+const artistCustomPhotoUrl = (key: string, ov: ArtistOverride | null): string | null => {
+  if (!ov) return null;
+  if (ov.photoVersion && fs.existsSync(artistArtFile(key))) {
+    return `/api/artists/${encodeURIComponent(key)}/photo?v=${ov.photoVersion}`;
+  }
+  if (ov.photoUrl && /^https?:\/\//i.test(ov.photoUrl)) return ov.photoUrl;
+  return null;
+};
+const chartQualityMemo = new Map<string, { mtimeMs: number; score: number }>();
+function quickChartQuality(songId: string, lengthMs: number | null, explicit: boolean): number | null {
+  try {
+    const ultPath = songUltPath(songId);
+    if (!ultPath) return null;
+    const mtimeMs = fs.statSync(ultPath).mtimeMs;
+    const cached = chartQualityMemo.get(songId);
+    if (cached && cached.mtimeMs === mtimeMs) return cached.score;
+    const score = chartQuality(decodeUlt(fs.readFileSync(ultPath)), lengthMs, explicit).score;
+    chartQualityMemo.set(songId, { mtimeMs, score });
+    if (chartQualityMemo.size > 2000) chartQualityMemo.delete(chartQualityMemo.keys().next().value!);
+    return score;
+  } catch { return null; }
+}
+
+app.get('/api/artists/:name/photo', (req, res) => {
+  const raw = decodeURIComponent(String(req.params.name));
+  const { key } = resolveArtistOverride(raw);
+  const file = artistArtFile(key);
+  if (!fs.existsSync(file)) return res.sendStatus(404);
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.sendFile(file, { dotfiles: 'allow' });
+});
+
+app.put('/api/artists/:name', requirePin, async (req, res) => {
+  const raw = primaryArtist(decodeURIComponent(String(req.params.name))).trim();
+  if (!raw) return res.status(400).json({ error: 'Artist name required' });
+  const { key } = resolveArtistOverride(raw);
+  const all = loadArtistOverrides();
+  const ov: ArtistOverride = { ...(all[key] ?? {}), canonical: all[key]?.canonical || raw };
+  const body = (req.body ?? {}) as { photoUrl?: string | null; aliases?: string[]; refreshImage?: boolean };
+
+  if (body.photoUrl === null || body.photoUrl === '') {
+    delete ov.photoUrl;
+    delete ov.photoVersion;
+    fs.rmSync(artistArtFile(key), { force: true });
+  } else if (typeof body.photoUrl === 'string') {
+    const trimmed = body.photoUrl.trim();
+    if (/^data:image\/(?:jpeg|png|webp);base64,/.test(trimmed)) {
+      if (trimmed.length > 12_000_000) return res.status(400).json({ error: 'Invalid image size' });
+      const data = /^data:image\/(?:jpeg|png|webp);base64,(.+)$/.exec(trimmed)!;
+      try {
+        const input = sharp(Buffer.from(data[1], 'base64'), { limitInputPixels: 40_000_000 });
+        if (!['jpeg', 'png', 'webp'].includes((await input.metadata()).format)) throw new Error();
+        const jpg = await input.rotate().resize(640, 640, { fit: 'cover' }).jpeg({ quality: 88 }).toBuffer();
+        fs.mkdirSync(artistArtDir, { recursive: true });
+        const target = artistArtFile(key);
+        fs.writeFileSync(`${target}.tmp`, jpg);
+        fs.renameSync(`${target}.tmp`, target);
+        ov.photoVersion = Date.now();
+        delete ov.photoUrl;
+      } catch { return res.status(400).json({ error: 'Cannot read this image' }); }
+    } else if (/^https?:\/\/\S+$/i.test(trimmed)) {
+      ov.photoUrl = trimmed.slice(0, 1000);
+      delete ov.photoVersion;
+      fs.rmSync(artistArtFile(key), { force: true });
+    } else {
+      return res.status(400).json({ error: 'Enter an http(s) URL or upload an image' });
+    }
+  }
+
+  if (Array.isArray(body.aliases)) {
+    const seen = new Set<string>([key]);
+    const cleanAliases: string[] = [];
+    for (const a of body.aliases) {
+      if (typeof a !== 'string') continue;
+      const t = a.trim().slice(0, 100);
+      const lk = t.toLowerCase();
+      if (!t || seen.has(lk)) continue;
+      seen.add(lk);
+      cleanAliases.push(t);
+    }
+    if (cleanAliases.length) ov.aliases = cleanAliases;
+    else delete ov.aliases;
+  }
+
+  if (!ov.photoUrl && !ov.photoVersion && !ov.aliases?.length) delete all[key];
+  else all[key] = ov;
+  saveArtistOverrides(all);
+
+  let image = artistCustomPhotoUrl(key, all[key] ?? null);
+  if (body.refreshImage) {
+    artistImageCache.delete(key);
+    for (const a of ov.aliases ?? []) artistImageCache.delete(a.toLowerCase());
+    if (!image) image = await lookupArtistImage(ov.canonical || raw);
+  }
+  res.json({ ok: true, key, aliases: ov.aliases ?? [], customPhoto: artistCustomPhotoUrl(key, all[key] ?? null), image });
+});
+
 app.get('/api/artists/:name', (req, res) => {
-  const name = primaryArtist(decodeURIComponent(req.params.name)).toLowerCase();
-  const songs = library.songs.filter(s => primaryArtist(s.artist).toLowerCase() === name);
+  const decoded = primaryArtist(decodeURIComponent(req.params.name)).trim();
+  const { key, override } = resolveArtistOverride(decoded);
+  const aliases = override?.aliases ?? [];
+  const nameSet = new Set<string>([key, decoded.toLowerCase(), ...aliases.map(a => a.trim().toLowerCase())]);
+  const songs = library.songs.filter(s => nameSet.has(primaryArtist(s.artist).toLowerCase()));
+  const songIds = new Set(songs.map(s => s.id));
+  const songTitleKeys = new Set(songs.map(s => `${primaryArtist(s.artist).toLowerCase()}::${cleanName(s.title).toLowerCase()}`));
+
   const votes = party.state.votes;
   const voteCount = (id: string) => votes[id]?.length ?? 0;
-  const withVotes = songs.map(s => ({
-    ...publicSong(s)!,
-    votes: voteCount(s.id),
-  })).sort((a, b) => b.votes - a.votes || cleanName(a.title ?? '').localeCompare(cleanName(b.title ?? '')));
 
-  const sung = combinedHistory().filter(e => primaryArtist(e.artist).toLowerCase() === name);
-  const best = sung.reduce((n, e) => Math.max(n, e.score ?? 0), 0);
-  const singers = [...new Set(sung.map(e => e.singer))].slice(0, 8);
+  // Match history rows by artist/alias set OR owned song id
+  const sung = combinedHistory().filter(e =>
+    (e.songId && songIds.has(e.songId)) ||
+    nameSet.has(primaryArtist(e.artist).toLowerCase()) ||
+    songTitleKeys.has(`${primaryArtist(e.artist).toLowerCase()}::${cleanName(e.title ?? '').toLowerCase()}`));
+
+  // Aggregate per-song plays & best score
+  const perSongPlays = new Map<string, number>();
+  const perSongBest = new Map<string, number>();
+  const bumpSong = (songKey: string, score: number) => {
+    perSongPlays.set(songKey, (perSongPlays.get(songKey) ?? 0) + 1);
+    if (score > (perSongBest.get(songKey) ?? 0)) perSongBest.set(songKey, score);
+  };
+  let best = 0;
+  let totalScore = 0;
+  const singerMap = new Map<string, { name: string; count: number }>();
+  const bumpSinger = (rawSinger?: string) => {
+    const trimmed = rawSinger?.trim();
+    if (!trimmed) return;
+    const canonicalName = (players.canonical(trimmed)?.name ?? trimmed).trim();
+    const sKey = canonicalName.toLowerCase();
+    const prev = singerMap.get(sKey);
+    if (prev) prev.count += 1;
+    else singerMap.set(sKey, { name: canonicalName, count: 1 });
+  };
+  for (const e of sung) {
+    const s1 = typeof e.score === 'number' ? e.score : 0;
+    const s2 = typeof e.score2 === 'number' ? e.score2 : 0;
+    const top = Math.max(s1, s2);
+    if (top > best) best = top;
+    totalScore += s1 + s2;
+    bumpSinger(e.singer);
+    if (e.partner) bumpSinger(e.partner);
+    const k = e.songId || `${primaryArtist(e.artist).toLowerCase()}::${cleanName(e.title ?? '').toLowerCase()}`;
+    bumpSong(k, top);
+  }
+  const singerCounts = [...singerMap.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+  const enriched = songs.map(s => {
+    const pub = publicSong(s)!;
+    const fallbackKey = `${primaryArtist(s.artist).toLowerCase()}::${cleanName(s.title).toLowerCase()}`;
+    const timesSung = (perSongPlays.get(s.id) ?? 0) + (perSongPlays.get(fallbackKey) ?? 0);
+    const bestScore = Math.max(perSongBest.get(s.id) ?? 0, perSongBest.get(fallbackKey) ?? 0, pub.best?.score ?? 0);
+    return {
+      ...pub,
+      votes: voteCount(s.id),
+      timesSung,
+      bestScore,
+      chartQuality: quickChartQuality(s.id, pub.lengthMs ?? null, !!pub.explicit),
+    };
+  }).sort((a, b) =>
+    (b.timesSung - a.timesSung) ||
+    (b.bestScore - a.bestScore) ||
+    (b.votes - a.votes) ||
+    cleanName(a.title ?? '').localeCompare(cleanName(b.title ?? '')));
+
+  const topTracks = enriched
+    .filter(s => s.timesSung > 0 || s.bestScore > 0 || s.votes > 0)
+    .slice(0, 5);
   const genres = [...new Set(songs.map(s => s.genre).filter(Boolean))].slice(0, 6);
 
+  // Locate matching Essentials collection if generated or manually created
+  const allCols = evalCollections(false);
+  const essentials = allCols.find(c =>
+    (c.id.startsWith('auto:artist:') && nameSet.has(c.id.slice('auto:artist:'.length).trim().toLowerCase())) ||
+    nameSet.has(c.name.replace(/\s+(essentials|hits|classics|best of|collection)$/i, '').trim().toLowerCase())
+  ) ?? null;
+
+  const displayName = override?.canonical || (songs[0] ? primaryArtist(songs[0].artist) : decoded);
   res.json({
-    artist: songs[0] ? primaryArtist(songs[0].artist) : primaryArtist(decodeURIComponent(req.params.name)),
+    artist: displayName,
     count: songs.length,
-    songs: withVotes,
-    topTracks: withVotes.filter(s => s.votes > 0).slice(0, 5),
+    songs: enriched,
+    topTracks,
     sung: sung.length,
+    totalScore,
     best,
-    singers,
+    singers: singerCounts.slice(0, 8).map(s => s.name),
+    singerCounts,
     genres,
+    aliases,
+    customPhoto: artistCustomPhotoUrl(key, override),
+    essentialsCollection: essentials ? { id: essentials.id, name: essentials.name, count: essentials.songIds.length } : null,
   });
 });
 /** Artist photo lookup — Deezer, TheAudioDB, direct Wikipedia, MusicBrainz→Wikipedia; caches hits. */
@@ -1587,9 +1786,17 @@ async function lookupArtistLogo(name: string): Promise<string | null> {
 app.get('/api/artist-image', async (req, res) => {
   const name = primaryArtist(String(req.query.name ?? '').trim().slice(0, 100));
   if (!name) return res.status(400).json({ error: 'name required' });
+  const refresh = req.query.refresh === '1';
+  const { key, override } = resolveArtistOverride(name);
+  const custom = artistCustomPhotoUrl(key, override);
+  if (custom) return res.json({ image: custom, source: 'custom' });
+  if (refresh) {
+    artistImageCache.delete(key);
+    for (const a of override?.aliases ?? []) artistImageCache.delete(a.toLowerCase());
+  }
   try {
-    const image = await lookupArtistImage(name);
-    return image ? res.json({ image }) : res.status(404).json({ error: 'no image' });
+    const image = await lookupArtistImage(override?.canonical || name);
+    return image ? res.json({ image, source: 'remote' }) : res.status(404).json({ error: 'no image' });
   } catch (e) {
     res.status(502).json({ error: `image lookup failed: ${(e as Error).message}` });
   }
