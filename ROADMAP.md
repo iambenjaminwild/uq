@@ -204,29 +204,35 @@ editor users, not a bespoke toy.
 - [x] **Hit List buzz button styling (uq Stage controller + uq-play).** The phone's BUZZ IN button renders as a purple/shiny button instead of the intended amber/orange alert style — check `.stage-hl-buzz` against the stage-phone light theme and any global `.stage-big-btn` gradients leaking through on both surfaces.
   - public: Fixed the buzz-in button looking wrong on phones.
 
-## Shipped (v0.21–v0.24)
+## Shipped (v0.21–v0.25)
 
 - [x] **Separate Android Phone & Android TV APKs.** Split Android into `ultraqueue.apk` (**UltraQueue** phone companion, `uk.co.benjaminwild.ultraqueue`) and `uqstage-tv.apk` (**UQ Stage** TV-only display app, `uk.co.benjaminwild.ultraqueue.tv`) with Leanback banner, landscape lock, `520dp` D-pad setup form with `#f472b6` focus rings, `Back`-to-cancel server setup, double-press `Back` exit guard, Android 13+/14+ `RECEIVER_EXPORTED` self-updater fix, and dual-APK GitHub release uploads. **Shipped v0.23.0–v0.23.1 (#436, #439)**
   - public: Dedicated UQ Stage Android TV app (`uqstage-tv.apk`) separate from the phone app (`ultraqueue.apk`), with remote focus highlights and landscape fullscreen launch.
-- [x] **Full-Screen Now Playing Player.** Tap the mini player on mobile, web, or Android to open a touch-friendly full-screen player (`FullScreenPlayer.tsx`, lazy-loaded `2 KB gz` JS + `2 KB gz` CSS) with blurred album-art backdrop, cover art, seek bar, shuffle/prev/play-pause/next/repeat controls, Up Next queue toggle, Stop, close/collapse buttons, and swipe-down-to-close gesture. **Shipped v0.24.0 (#442)**
-  - public: Tap the mini player to expand into a full-screen player with album art, controls, queue preview, and swipe-down to close.
+- [x] **Full-Screen Now Playing Player & mobile background audio.** Tap the mini player to expand into a full-screen player (`FullScreenPlayer.tsx`, lazy-loaded) with blurred album-art backdrop, high-res `600×600` artwork upgrade, clickable artist profile link, 3-dot action menu, Up Next queue list, swipe-down-to-close gesture, improved lock-screen/background playback (`MediaSession` artwork, `playbackState`, `setPositionState`, `seekto`), and non-overlapping mobile back-to-top button. **Shipped v0.24.0–v0.25.0 (#442, #448, #449)**
+  - public: Full-screen player with high-res artwork, lock-screen controls, Up Next queue, artist links, and a 3-dot song menu.
+- [x] **Condensed Mobile Studio shell.** Dedicated 3-tab mobile layout (`Review` / `Lyrics` / `More`) with sticky bottom transport controls and a desktop-editor opt-out. **Shipped v0.25.0 (#447)**
+  - public: A tighter, touch-friendly UQ Studio layout designed for phones.
 - [x] **UQ Store mobile & discovery overhaul.** Fixed artist profile photos (`api.artistImage` JSON fetch), faster cached country charts, mobile bottom-right Downloads corner pill + expandable sheet, sticky Store header gap fix, bottom FAB clearance, row/chart wrapping, shortened search placeholder, audio-check/WIP recovery, and bulk Select actions. **Shipped v0.22.0–v0.24.0 (#397, #417, #433, #437, #441, #443)**
   - public: Real artist photos on Store artist pages, faster country charts, a floating mobile Downloads pill, and cleaner phone layouts.
 - [x] **Collections v2 & mobile polish.** Curated order preservation, sort modes, management list, bulk actions, create/edit wizard, cover templates & version history, quality scoring, transparent PNG artist logo covers, animated AI cover generation, mobile `2×2` shelves & side-by-side detail header, and lazy-loaded chunk splitting (`collections.css` out of entry CSS). **Shipped v0.21.0–v0.24.0 (#404, #405, #418, #427, #441)**
   - public: Better collection sorting, editing, artist logo/AI covers, and a cleaner mobile layout.
 - [x] **Rust `crates/uq-core` (PRs 1–5).** 20k-song benchmark & `docs/rust-plan.md` (opt-in `?core=wasm`, NO-GO for default flip due to marshalling), v0.21.0 differential parity (278/278), `UQ_RUST_COLLECTIONS=1` server spike, WASM size/clippy CI gate (`507 KB gz / 520 KB gz`), stateful `LibraryIndex`, and release `uq-core-wasm.tar.gz`. **Shipped v0.22.0 (#420–#425)**
   - internal: yes
-- [x] **Landing, press kit & docs consistency.** Unified `site.css` & mobile drawer menu across all pages (including generated `roadmap.html`), clean URLs, expanded `download.html` trust & ADB sideload steps, Android TV flip card on `support.html`, expanded `press-kit.html` + `uq-press-kit.zip` (pending #445), PWA `sw.js` `CACHE_VERSION`, and automated release notes. **Shipped v0.22.0–v0.24.0 (#414, #416, #419, #428, #431, #432, #435, #439)**
+- [x] **Landing, press kit & docs consistency.** Unified `site.css` & mobile drawer menu across all pages (including generated `roadmap.html`), clean URLs, expanded `download.html` trust & ADB sideload steps, Android TV flip card on `support.html`, expanded `press-kit.html` + `uq-press-kit.zip` with text-only **UQ Stage** wordmarks & Android TV banner, PWA `sw.js` `CACHE_VERSION`, and automated release notes. **Shipped v0.22.0–v0.25.0 (#414, #416, #419, #428, #431, #432, #435, #439, #445)**
   - public: Consistent mobile menu across the site, clearer Android TV download/support guides, and an expanded press kit.
 
 ## Up next (recommended)
 
-- [ ] **Refresh visual regression baselines & fix tag-push Screenshots hang.** `Visual regression/check` has been failing on stale baselines since `#408`/`#411`; re-seed baselines and guard the tag-push `Screenshots` workflow with a timeout.
+- [x] **Fix tag-push Screenshots hang.** Added detached process-group teardown, Playwright 20s timeouts, `process.exit(0)`, and step `timeout-minutes: 8` matching `visual-regression.mjs`. **Shipped v0.26.0 (#451)**
   - internal: yes
-- [ ] **Split giant stylesheets & components (`styles.css`, `App.tsx`, `StageTV.tsx`).** Entry JS total is right at `830 KB gz / 830 KB gz` and `index.css` is `113 KB gz / 115 KB gz` — follow the `CollectionsView`/`FullScreenPlayer` lazy-split pattern for remaining tabs and Stage screens.
+- [x] **Refresh visual regression baselines.** All 25 baselines regenerated on the Ubuntu CI runner and merged — `Visual regression/check` is green again. **Shipped v0.26.0 (#455)**
   - internal: yes
-- [ ] **Triage Vite 8 (#170) & Express 5 (#171) upgrades.** Both Dependabot major bumps fail CI and need dedicated migration branches.
+- [~] **Split giant stylesheets & components (`styles.css`, `App.tsx`, `StageTV.tsx`).** `CollectionsView`, `FullScreenPlayer`, and `StudioDashboard` (`studio.css` 16 KB gz + 13 KB gz JS) are now lazy-loaded; remaining targets are `App.tsx` and `StageTV.tsx` / `StageScreens.tsx`. **Partial (#441, #442, #454)**
   - internal: yes
+- [x] **Migrate to Express 5 & Vite 8.** Merged Express 5.3 + `@types/express` 5.0 (#452) and Vite 8.4 + `@vitejs/plugin-react` 6.4 (#453, cutting all JS by 50 KB gz and removing 60 packages). **Shipped v0.26.0 (#452, #453)**
+  - internal: yes
+- [x] **iOS PWA background audio & Full-Screen Player gestures.** Bypassed WebAudio `createMediaElementSource` on iOS/iPadOS so lock-screen/background audio uses native AVPlayer with `audioSession.type = 'playback'`; upgraded artwork to `1200×1200` `<img>` with fallbacks; added swipe left/right on album art (+ arrow keys) for Next/Previous; replaced `×` with a love heart favourite toggle. **Shipped v0.26.0 (#456)**
+  - public: Fixed iOS PWA lock-screen/background audio, sharper 1200px album art, swipe left/right to skip songs, and a heart button to favourite songs.
 - [ ] **TV Cast receiver & mirroring polish.** Mirroring calibration, lite mode, Chromium sender, AirPlay/Remote Playback, and troubleshooting docs.
   - public: Easier ways to beam UQ Stage to your TV without extra cables or apps.
 - [ ] **uq-play sync & release push.** Push the prepared `sync/uq-v0.22.0-and-fixes` branch and `v0.3.24` tag to `iambenjaminwild/uq-play` (requires repo write token) and add `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` secrets.
