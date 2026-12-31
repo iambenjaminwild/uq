@@ -4,7 +4,7 @@ import { TEXT_SCALES, applyHighContrast, applyTextScale, migrateLegacyTextToggle
 import { io } from 'socket.io-client';
 import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerCareer, type CareerBadge, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type SongHealthReport, type SongIssueId, type StageCollectionMeta, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters, type RelayStatus } from './api';
 import { reportError, diagSummary, APP_VERSION } from './diag';
-import { ensurePreviewMix, setPreviewGainDb } from './previewMix';
+import { ensurePreviewMix, setPreviewEq, setPreviewGainDb, type EqPreset } from './previewMix';
 import { loadVocalRange, saveVocalRange, clearVocalRange, songInRange, type VocalRange } from './vocalRange';
 import { midiToNoteName, startMicCapture } from './stagePitch';
 import { ImportWizard } from './ImportWizard';
@@ -411,6 +411,11 @@ export default function App() {
   const sleepChoiceRef = useRef<number | 'track' | null>(null);
   const [vocalsMode, setVocalsMode] = useState<'on' | 'guide' | 'off'>('on');
   const vocalsModeRef = useRef<'on' | 'guide' | 'off'>('on');
+  const [keyShift, setKeyShift] = useState(0);
+  const keyShiftRef = useRef(0);
+  const [tempo, setTempo] = useState(100);
+  const tempoRef = useRef(100);
+  const [eqPreset, setEqPreset] = useState<EqPreset>('flat');
   const [miniDrag, setMiniDrag] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const miniTouchRef = useRef<{ x: number; y: number; axis: 'x' | 'y' | null } | null>(null);
   useLayoutEffect(() => {
@@ -419,6 +424,8 @@ export default function App() {
     playQueueRef.current = playQueue;
     sleepChoiceRef.current = sleepChoice;
     vocalsModeRef.current = vocalsMode;
+    keyShiftRef.current = keyShift;
+    tempoRef.current = tempo;
   });
   // per-song loudness offset (dB) — measured once server-side via ffmpeg
   const lufsCache = useRef(new Map<string, number | null>());
@@ -484,10 +491,14 @@ export default function App() {
     setMediaDur(0);
     startRef.current = 0;
     setPreviewPlaying(autoplay);
-    const src = mode === 'full' && vocalsModeRef.current !== 'on' && navigator.onLine
-      ? `/media/audio/${encodeURIComponent(s.id)}/render?layer=${vocalsModeRef.current === 'guide' ? 'guide' : 'instrumental'}`
+    const layer = vocalsModeRef.current === 'guide' ? 'guide' : vocalsModeRef.current === 'off' ? 'instrumental' : 'mix';
+    const semi = keyShiftRef.current;
+    const src = mode === 'full' && (layer !== 'mix' || semi !== 0) && navigator.onLine
+      ? `/media/audio/${encodeURIComponent(s.id)}/render?layer=${layer}&semitones=${semi}`
       : mediaUrl(s.id, 'audio');
     a.src = src;
+    a.playbackRate = mode === 'full' ? tempoRef.current / 100 : 1;
+    (a as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true;
     // Force WebKit/iOS to reset the media pipeline cleanly when swapping src
     // during background `ended` -> next track transitions.
     a.load();
@@ -806,24 +817,19 @@ export default function App() {
     }
   };
 
-  const handleSetVocalsMode = (mode: 'on' | 'guide' | 'off') => {
-    if (mode !== 'on' && !navigator.onLine) {
-      showToast('Vocal rehearsal modes require a connection to the host.');
-      return;
-    }
-    setVocalsMode(mode);
-    vocalsModeRef.current = mode;
-    const label = mode === 'on' ? 'Vocals on' : mode === 'guide' ? 'Guide vocals (rehearsal)' : 'Vocals off (instrumental)';
-    showToast(label);
+  const reloadRenderSrc = (mode: 'on' | 'guide' | 'off', semi: number) => {
     const a = audioRef.current;
     const s = previewRef.current;
     if (!a || !s || !s.hasAudio) return;
     const wasPlaying = !a.paused;
     const resumeAt = a.currentTime || lastMediaTimeRef.current || 0;
     resumeAtRef.current = resumeAt > 0.5 ? resumeAt : null;
-    a.src = mode === 'on'
+    const layer = mode === 'guide' ? 'guide' : mode === 'off' ? 'instrumental' : 'mix';
+    a.src = layer === 'mix' && semi === 0
       ? mediaUrl(s.id, 'audio')
-      : `/media/audio/${encodeURIComponent(s.id)}/render?layer=${mode === 'guide' ? 'guide' : 'instrumental'}`;
+      : `/media/audio/${encodeURIComponent(s.id)}/render?layer=${layer}&semitones=${semi}`;
+    a.playbackRate = tempoRef.current / 100;
+    (a as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true;
     a.load();
     if (wasPlaying) {
       a.play().catch(() => {
@@ -834,6 +840,48 @@ export default function App() {
         a.addEventListener('canplay', onReady, { once: true });
       });
     }
+  };
+
+  const handleSetVocalsMode = (mode: 'on' | 'guide' | 'off') => {
+    if (mode !== 'on' && !navigator.onLine) {
+      showToast('Vocal rehearsal modes require a connection to the host.');
+      return;
+    }
+    setVocalsMode(mode);
+    vocalsModeRef.current = mode;
+    const label = mode === 'on' ? 'Vocals on' : mode === 'guide' ? 'Guide vocals (rehearsal)' : 'Vocals off (instrumental)';
+    showToast(label);
+    reloadRenderSrc(mode, keyShiftRef.current);
+  };
+
+  const handleSetKeyShift = (n: number) => {
+    const clamped = Math.max(-6, Math.min(6, Math.round(n)));
+    if (clamped !== 0 && !navigator.onLine) {
+      showToast('Key shift requires a connection to the host.');
+      return;
+    }
+    setKeyShift(clamped);
+    keyShiftRef.current = clamped;
+    showToast(clamped === 0 ? 'Key reset to original' : `Key shifted ${clamped > 0 ? `+${clamped}` : clamped} semitones`);
+    reloadRenderSrc(vocalsModeRef.current, clamped);
+  };
+
+  const handleSetTempo = (pct: number) => {
+    const clamped = Math.max(80, Math.min(110, Math.round(pct)));
+    setTempo(clamped);
+    tempoRef.current = clamped;
+    const a = audioRef.current;
+    if (a) {
+      a.playbackRate = clamped / 100;
+      (a as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true;
+    }
+  };
+
+  const handleSetEqPreset = (preset: EqPreset) => {
+    setEqPreset(preset);
+    const a = audioRef.current;
+    if (a) setPreviewEq(a, preset);
+    showToast(`EQ: ${preset[0].toUpperCase()}${preset.slice(1)}`);
   };
 
   useEffect(() => {
@@ -1992,6 +2040,9 @@ export default function App() {
                   isOffline={offlineIds.has(preview.id)}
                   sleepLabel={sleepLabel}
                   vocalsMode={vocalsMode}
+                  keyShift={keyShift}
+                  tempo={tempo}
+                  eqPreset={eqPreset}
                   nextTrackLabel={(() => {
                     const nextId = playQueue[0] ?? (playCtx ? peekNext(playCtx, 1)[0]?.id : null);
                     const ns = nextId ? songs.find(x => x.id === nextId) : null;
@@ -1999,6 +2050,9 @@ export default function App() {
                   })()}
                   outputLabel={outputDeviceLabel}
                   onSetVocalsMode={handleSetVocalsMode}
+                  onSetKeyShift={handleSetKeyShift}
+                  onSetTempo={handleSetTempo}
+                  onSetEqPreset={handleSetEqPreset}
                   onClose={() => setPlayerExpanded(false)}
                   onTogglePlay={togglePlayPause}
                   onPrev={previousPlayback}
