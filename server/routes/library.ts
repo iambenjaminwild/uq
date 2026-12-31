@@ -1597,8 +1597,12 @@ app.get('/api/artist-image', async (req, res) => {
 const coverDir = path.join(UQ_DATA_DIR, '.ultraqueue-collection-art');
 const coverFile = (id: string) => path.join(coverDir, createHash('sha256').update(id).digest('hex') + '.jpg');
 app.get('/api/collections/:id/cover', (req, res) => {
-  if (!collectionsRepo.data.overrides[req.params.id]?.coverVersion) return res.sendStatus(404);
-  res.sendFile(coverFile(req.params.id));
+  const id = String(req.params.id);
+  if (!collectionsRepo.data.overrides[id]?.coverVersion) return res.sendStatus(404);
+  const file = coverFile(id);
+  if (!fs.existsSync(file)) return res.sendStatus(404);
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.sendFile(file);
 });
 app.put('/api/collections/:id/cover', requirePin, async (req, res) => {
   const id = String(req.params.id);
@@ -1654,8 +1658,12 @@ app.post('/api/collections/:id/cover/ai', requirePin, async (req, res) => {
   const genre = top(genres)?.[0];
   // photo covers for collections actually named after the artist — even 1–2 song
   // artist shelves like "BTS" or "S Club 7" qualify when the name matches
+  const fallbackArtist = col.id.startsWith('auto:artist:')
+    ? col.name.replace(/\s+(essentials|hits|classics|best of|collection)$/i, '').trim()
+    : null;
   const artist = topArtist && artistCount >= Math.max(1, Math.ceil(col.songIds.length * 0.4)) && isArtistCollection(col.name, topArtist)
-    ? topArtist : null;
+    ? topArtist
+    : fallbackArtist || null;
 
   let spec = fallbackSpec(col.name);
   try {
@@ -1675,9 +1683,10 @@ app.post('/api/collections/:id/cover/ai', requirePin, async (req, res) => {
   let artistImage: Buffer | null = null;
   let artistLogo: Buffer | null = null;
   if (artist) {
+    const altArtist = /^the\s+/i.test(artist) ? artist.replace(/^the\s+/i, '').trim() : `The ${artist}`;
     const [imgUrl, logoUrl] = await Promise.all([
-      lookupArtistImage(artist).catch(() => null),
-      lookupArtistLogo(artist).catch(() => null),
+      lookupArtistImage(artist).catch(() => null).then(u => u ?? lookupArtistImage(altArtist).catch(() => null)),
+      lookupArtistLogo(artist).catch(() => null).then(u => u ?? lookupArtistLogo(altArtist).catch(() => null)),
     ]);
     await Promise.all([
       imgUrl ? fetch(imgUrl, { headers: { 'User-Agent': ARTIST_UA, Accept: 'image/*' }, signal: AbortSignal.timeout(15_000) })

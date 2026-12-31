@@ -75,6 +75,8 @@ describe('collectionArt', () => {
 
   it('uses artist photos only when the full artist name appears as a word in the collection name', () => {
     expect(isArtistCollection('Elvis Essentials', 'Elvis')).toBe(true);
+    expect(isArtistCollection('Black Eyed Peas Essentials', 'The Black Eyed Peas')).toBe(true);
+    expect(isArtistCollection('The Black Eyed Peas Essentials', 'Black Eyed Peas')).toBe(true);
     expect(isArtistCollection('1950s Classics', 'Elvis')).toBe(false);
     expect(isArtistCollection('The Wholesome 50s', 'The Who')).toBe(false);
   });

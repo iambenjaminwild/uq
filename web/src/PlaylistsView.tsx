@@ -154,6 +154,18 @@ export function PlaylistsView({ songs, party, history, onOpen, favorites, active
                 <div className="t">Starred songs</div>
                 <div className="s">{favSongs.length} {favSongs.length === 1 ? 'song' : 'songs'}</div>
               </div>
+              {onPlayAll && (
+                <>
+                  <button className="icon-btn" title="Play favourites"
+                    onClick={e => { e.stopPropagation(); onPlayAll({ kind: 'playlist', id: 'pl:favs', label: 'Favourites' }, favSongs, 'sequential'); }}>
+                    <i className="bi bi-play-fill" />
+                  </button>
+                  <button className="icon-btn" title="Shuffle favourites"
+                    onClick={e => { e.stopPropagation(); onPlayAll({ kind: 'playlist', id: 'pl:favs', label: 'Favourites' }, favSongs, 'shuffle'); }}>
+                    <i className="bi bi-shuffle" />
+                  </button>
+                </>
+              )}
               <button className="icon-btn" title={pins['pl:favs'] ? 'Remove offline pin' : 'Download favourites for offline'}
                 disabled={dlKey === 'pl:favs'}
                 onClick={e => { e.stopPropagation(); void toggleOfflinePin('pl:favs', 'Favourites', favSongs); }}>
@@ -194,6 +206,18 @@ export function PlaylistsView({ songs, party, history, onOpen, favorites, active
                     <div className="t">{sp.name}</div>
                     <div className="s">{sp.songs.length} songs · auto</div>
                   </div>
+                  {onPlayAll && (
+                    <>
+                      <button className="icon-btn" title={`Play ${sp.name}`}
+                        onClick={e => { e.stopPropagation(); onPlayAll({ kind: 'playlist', id: `smart:${sp.key}`, label: sp.name }, sp.songs, 'sequential'); }}>
+                        <i className="bi bi-play-fill" />
+                      </button>
+                      <button className="icon-btn" title={`Shuffle ${sp.name}`}
+                        onClick={e => { e.stopPropagation(); onPlayAll({ kind: 'playlist', id: `smart:${sp.key}`, label: sp.name }, sp.songs, 'shuffle'); }}>
+                        <i className="bi bi-shuffle" />
+                      </button>
+                    </>
+                  )}
                   <span style={{ color: 'var(--muted)' }}>{openSmart === sp.key ? <i className="bi bi-chevron-down" /> : <i className="bi bi-chevron-right" />}</span>
                 </div>
                 {openSmart === sp.key && (

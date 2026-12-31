@@ -190,10 +190,11 @@ export function coverTitle(name: string): string {
 
 /** Require a whole artist-name match; substring matches can put the wrong photo on a themed collection. */
 export function isArtistCollection(name: string, artist: string): boolean {
-  const normalized = artist.trim().normalize('NFKC');
+  const stripThe = (s: string) => s.trim().normalize('NFKC').replace(/^the\s+/i, '');
+  const normalized = stripThe(artist);
   if (!normalized) return false;
   const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}([^\\p{L}\\p{N}]|$)`, 'iu').test(name.normalize('NFKC'));
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}([^\\p{L}\\p{N}]|$)`, 'iu').test(stripThe(name));
 }
 
 /** Stylized Union Jack backdrop for Britpop / British / UK collections. */

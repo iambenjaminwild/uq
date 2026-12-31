@@ -1439,8 +1439,10 @@ const BACKUP_PARTS: Record<string, string> = {
   autoqueue: '.ultraqueue-autoqueue.json',
   videoSpecs: '.ultraqueue-video-specs.json',
   trashMeta: '.ultraqueue-trash.json',
+  collections: '.ultraqueue-collections.json',
 };
 const AVATARS_DIR = path.join(UQ_DATA_DIR, '.ultraqueue-avatars');
+const COLLECTION_ART_DIR = path.join(UQ_DATA_DIR, '.ultraqueue-collection-art');
 
 /** Per-chart quality score for a song + its linked variant copies. */
 
@@ -1464,6 +1466,17 @@ function buildBackupBundle(want: Set<string>) {
     } catch { /* none */ }
     parts.avatars = avatars;
   }
+  if (want.has('collectionArt')) {
+    const art: Record<string, string> = {};
+    try {
+      for (const f of fs.readdirSync(COLLECTION_ART_DIR)) {
+        if (!f.endsWith('.jpg')) continue;
+        const p = path.join(COLLECTION_ART_DIR, f);
+        if (fs.statSync(p).isFile()) art[f] = fs.readFileSync(p).toString('base64');
+      }
+    } catch { /* none */ }
+    parts.collectionArt = art;
+  }
   return { app: 'ultraqueue', format: 1, exportedAt: Date.now(), parts };
 }
 
@@ -1477,7 +1490,7 @@ function runAutoBackup() {
     fs.mkdirSync(AUTO_BACKUP_DIR, { recursive: true });
     const file = path.join(AUTO_BACKUP_DIR, `ultraqueue-${new Date().toISOString().slice(0, 10)}.json`);
     if (fs.existsSync(file)) return; // today's dump already exists
-    const bundle = buildBackupBundle(new Set([...Object.keys(BACKUP_PARTS), 'avatars']));
+    const bundle = buildBackupBundle(new Set([...Object.keys(BACKUP_PARTS), 'avatars', 'collectionArt']));
     fs.writeFileSync(file, JSON.stringify(bundle));
     const files = fs.readdirSync(AUTO_BACKUP_DIR)
       .filter(f => f.startsWith('ultraqueue-') && f.endsWith('.json')).sort();
@@ -3828,7 +3841,7 @@ async function warmNarratorCache(): Promise<void> {
 }
 
 // ---------- route modules ----------
-const routeDeps = { ACHIEVEMENTS, APP_VERSION, AUDIO_EXTS, AVATARS_DIR, AVATAR_MIME, BACKUP_PARTS, CLOSE_MISS_FILE, COLLECTION_FIELDS, COLLECTION_OPS, EDITABLE_TAGS, ELEVENLABS_VOICES, ENCORE_WINDOW_MS, FEAT_RE, LAN_JOIN_ENABLED, MB, MEMORIES_DIR, REACTION_EMOJIS, STUDIO_PROJECTS_DIR, TONY_VOICE_SETTINGS, TRASH_DIR, TRASH_KEEP_MS, TTS_BUNDLE_DIR, TTS_CACHE_DIR, UQ_DATA_DIR, USDX_AVATAR_EXTS, VIDEO_EXTS, albumFill, app, applyAudioTagAndRescan, artistImageCache, artistInfoCache, audioJobs, audioSeconds, bgJobs, broadcastParty, buildBackupBundle, buildTriviaQuestions, chartFp, cleanName, collectionCtx, collectionsRepo, combinedHistory, config, cancelUsdxAutoplay, crowdRatings, diagLog, elevenLabsConfig, elevenLabsTTS, emitBadge, encorePings, ensureCloseMissClip, evalCollections, fetchableVideos, fileSafe, findPreview, getElevenLabsApiKey, handleImportMeta, host, integrations, io, isLoopback, joinThrottle, labOn, labs, library, linkStagePlayer, listStudioProjects, llmChat, llmConfig, llmJson, llmLabOn, loadSavedTournament, lyricsCache, matchPhrasesToSynced, mbFetch, mbNorm, mediaHandler, medianNum, micStreamClients, normLyricWords, ownsSong, party, partyPayload, pickStageRandomSongs, pickSummary, pinOk, playerStats, players, primaryArtist, probeDurationSec, pruneMemories, publicPlaylist, publicSong, publicUrl, pushCollections, pushSubs, queueJobs, readStudioProject, readTournamentHistory, rebuildBestBySong, recordReaction, recordSung, relayConfig, requirePin, resolveBattle, result, revealTrivia, roulettePick, runAlbumFill, runAudioWorker, runAutoBackup, runBgWorker, runVideoWorker, saveAutoQueue, savePushSubs, saveTrashMeta, saveUqSettings, saveUsdxBase, saveVideoSpecs, sendUsdxCommand, sendUsdxSongCommand, server, settingsPath, shareCardSvg, songFileKind, songHealth, songSpec, songUltPath, spotleClose, stageCareers, stageRoom, standingsCardSvg, store, storeConfig, storeSearchLoose, studioIdFor, studioProjectPath, studioSlug, syncUsdxPlayers, themeMatches, trashFolders, trashMove, triviaPoints, ttsInflight, uqlBumperPath, usdb, usdxScores, videoJobs, videoSpecs, wants, writeJoinFile, ytRef, ytSearch };
+const routeDeps = { ACHIEVEMENTS, APP_VERSION, AUDIO_EXTS, AVATARS_DIR, AVATAR_MIME, BACKUP_PARTS, CLOSE_MISS_FILE, COLLECTION_ART_DIR, COLLECTION_FIELDS, COLLECTION_OPS, EDITABLE_TAGS, ELEVENLABS_VOICES, ENCORE_WINDOW_MS, FEAT_RE, LAN_JOIN_ENABLED, MB, MEMORIES_DIR, REACTION_EMOJIS, STUDIO_PROJECTS_DIR, TONY_VOICE_SETTINGS, TRASH_DIR, TRASH_KEEP_MS, TTS_BUNDLE_DIR, TTS_CACHE_DIR, UQ_DATA_DIR, USDX_AVATAR_EXTS, VIDEO_EXTS, albumFill, app, applyAudioTagAndRescan, artistImageCache, artistInfoCache, audioJobs, audioSeconds, bgJobs, broadcastParty, buildBackupBundle, buildTriviaQuestions, chartFp, cleanName, collectionCtx, collectionsRepo, combinedHistory, config, cancelUsdxAutoplay, crowdRatings, diagLog, elevenLabsConfig, elevenLabsTTS, emitBadge, encorePings, ensureCloseMissClip, evalCollections, fetchableVideos, fileSafe, findPreview, getElevenLabsApiKey, handleImportMeta, host, integrations, io, isLoopback, joinThrottle, labOn, labs, library, linkStagePlayer, listStudioProjects, llmChat, llmConfig, llmJson, llmLabOn, loadSavedTournament, lyricsCache, matchPhrasesToSynced, mbFetch, mbNorm, mediaHandler, medianNum, micStreamClients, normLyricWords, ownsSong, party, partyPayload, pickStageRandomSongs, pickSummary, pinOk, playerStats, players, primaryArtist, probeDurationSec, pruneMemories, publicPlaylist, publicSong, publicUrl, pushCollections, pushSubs, queueJobs, readStudioProject, readTournamentHistory, rebuildBestBySong, recordReaction, recordSung, relayConfig, requirePin, resolveBattle, result, revealTrivia, roulettePick, runAlbumFill, runAudioWorker, runAutoBackup, runBgWorker, runVideoWorker, saveAutoQueue, savePushSubs, saveTrashMeta, saveUqSettings, saveUsdxBase, saveVideoSpecs, sendUsdxCommand, sendUsdxSongCommand, server, settingsPath, shareCardSvg, songFileKind, songHealth, songSpec, songUltPath, spotleClose, stageCareers, stageRoom, standingsCardSvg, store, storeConfig, storeSearchLoose, studioIdFor, studioProjectPath, studioSlug, syncUsdxPlayers, themeMatches, trashFolders, trashMove, triviaPoints, ttsInflight, uqlBumperPath, usdb, usdxScores, videoJobs, videoSpecs, wants, writeJoinFile, ytRef, ytSearch };
 export type RouteDeps = typeof routeDeps;
 
 registerSettingsRoutes(routeDeps);
