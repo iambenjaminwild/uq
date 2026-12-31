@@ -824,3 +824,118 @@
 .fs-menu-group-danger .fs-menu-title {
   color: #fca5a5;
 }
+
+/* ---------- PR 4: Chart/Video chips & lazy Lyrics panel ---------- */
+.fs-chip-btn {
+  cursor: pointer;
+  min-height: 28px;
+}
+.fs-chip-btn:hover { filter: brightness(1.12); }
+.fs-chip-video {
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.1);
+  color: #f3f4f6;
+}
+.fs-lyrics-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fs-lyrics-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.fs-size-btn {
+  min-width: 38px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--fs-border);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: 700 0.78rem/1 inherit;
+  cursor: pointer;
+}
+.fs-size-btn:disabled { opacity: 0.35; cursor: default; }
+.fs-size-lbl {
+  min-width: 40px;
+  text-align: center;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--fs-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.fs-lyrics-wrap .fs-lyrics {
+  flex: 1;
+  padding: 6px 4px 20px;
+}
+button.fs-lyric-line {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 4px 0;
+  text-align: left;
+  font-family: inherit;
+  font-size: var(--fs-lyric-size, 1.15rem);
+  font-weight: 700;
+  line-height: 1.35;
+}
+button.fs-lyric-line.active {
+  font-size: calc(var(--fs-lyric-size, 1.15rem) * 1.12);
+}
+.fs-lyrics-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  padding: 20px 12px;
+}
+.fs-lyrics-empty > i {
+  font-size: 2.4rem;
+  color: var(--fs-accent-text);
+}
+.fs-lyrics-empty h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: #fff;
+}
+.fs-lyrics-empty p {
+  margin: 0;
+  max-width: 280px;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--fs-text-muted);
+}
+.fs-lyrics-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.fs-empty-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--fs-border);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font: 700 0.82rem/1 inherit;
+  cursor: pointer;
+}
+.fs-empty-btn.primary {
+  border-color: var(--fs-accent-strong);
+  background: var(--fs-accent-strong);
+}

@@ -1,24 +1,22 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { api, cleanName, type Song } from './api';
 import { beatToSec } from './chartUtils';
+import type { FsLyricLine, FsLyricWord } from './FullScreenLyrics';
 import type { PlayContext } from './playContext';
 import './fullscreen-player.css';
+
+const FullScreenLyrics = lazy(() => import('./FullScreenLyrics'));
 
 type FsTab = 'artwork' | 'lyrics' | 'queue';
 export type VocalsMode = 'on' | 'guide' | 'off';
 
-interface LyricWord {
-  t: number;
-  end: number;
-  text: string;
-  golden: boolean;
-}
-
-interface LyricLine {
-  t: number;
-  end: number;
-  text: string;
-  words: LyricWord[];
+interface ChartInfo {
+  score: number;
+  notes: number;
+  lyricPct: number;
+  coverage: number | null;
+  overlaps: number;
+  explicit: boolean;
 }
 
 const hiResCache = new Map<string, string[]>();
@@ -65,6 +63,8 @@ export interface FullScreenPlayerProps {
   onToggleOffline: () => void;
   onSetSleep: (choice: number | 'track' | null) => void;
   onOpenStudio: () => void;
+  onOpenStore?: () => void;
+  onOpenImport?: () => void;
   onShowOutput: () => void;
   onMoreActions: () => void;
   onToggleFav: () => void;
@@ -86,14 +86,13 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
   const [showRemaining, setShowRemaining] = useState(false);
   const [scrubVal, setScrubVal] = useState<number | null>(null);
   const [favPop, setFavPop] = useState(false);
-  const [lyrics, setLyrics] = useState<LyricLine[] | null>(null);
+  const [lyrics, setLyrics] = useState<FsLyricLine[] | null>(null);
   const [hasGolden, setHasGolden] = useState(false);
-  const [qualityScore, setQualityScore] = useState<number | null>(null);
+  const [chartInfo, setChartInfo] = useState<ChartInfo | null>(null);
   const [artCandidates, setArtCandidates] = useState<string[]>(() => hiResCache.get(song.id) ?? (coverUrl ? [coverUrl] : []));
   const [artIdx, setArtIdx] = useState(0);
   const touchRef = useRef<{ x: number; y: number; t: number; onArt: boolean; axis: 'x' | 'y' | null } | null>(null);
   const queueRef = useRef<HTMLDivElement | null>(null);
-  const lyricRowRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   const displayTime = scrubVal ?? time;
   const pct = duration > 0 ? Math.min(100, (Math.min(displayTime, duration) / duration) * 100) : 0;
@@ -150,16 +149,16 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
   useEffect(() => {
     setLyrics(null);
     setHasGolden(false);
-    setQualityScore(null);
+    setChartInfo(null);
     let alive = true;
     api.songChart(song.id)
       .then(ch => {
         if (!alive) return;
         let foundGolden = false;
-        const lines: LyricLine[] = ch.phrases
+        const lines: FsLyricLine[] = ch.phrases
           .filter(ph => ph.notes.length)
           .map(ph => {
-            const words: LyricWord[] = ph.notes.map(n => {
+            const words: FsLyricWord[] = ph.notes.map(n => {
               const golden = n.type === '*';
               if (golden) foundGolden = true;
               return {
@@ -186,28 +185,21 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
       .then(r => {
         if (!alive) return;
         const match = r.charts.find(c => c.id === song.id) ?? r.charts[0];
-        if (match && Number.isFinite(match.score)) setQualityScore(Math.round(match.score));
+        if (match && Number.isFinite(match.score)) {
+          setChartInfo({
+            score: Math.round(match.score),
+            notes: match.notes,
+            lyricPct: Math.round(match.lyricPct),
+            coverage: match.coverage == null ? null : Math.round(match.coverage),
+            overlaps: match.overlaps,
+            explicit: match.explicit,
+          });
+        }
       })
       .catch(() => {});
 
     return () => { alive = false; };
   }, [song.id]);
-
-  const activeLyricIdx = useMemo(() => {
-    if (!lyrics?.length) return -1;
-    let idx = -1;
-    for (let i = 0; i < lyrics.length; i++) {
-      if (time >= lyrics[i].t - 0.15) idx = i;
-      else break;
-    }
-    return idx;
-  }, [lyrics, time]);
-
-  useEffect(() => {
-    if (tab === 'lyrics' && activeLyricIdx >= 0) {
-      lyricRowRefs.current[activeLyricIdx]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }
-  }, [tab, activeLyricIdx]);
 
   useEffect(() => {
     setStems({ loaded: false, available: false, ready: false, job: null });
@@ -325,11 +317,20 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
   const sourceLabel = playCtx ? `Playing from ${playCtx.source.label}` : (cleanName(song.artist) || 'Library');
 
   const badges: { label: string; desc: string }[] = [];
+  if (chartInfo !== null) {
+    const parts = [
+      `${chartInfo.notes} notes`,
+      `${chartInfo.lyricPct}% lyrics`,
+      chartInfo.coverage !== null ? `${chartInfo.coverage}% coverage` : null,
+      chartInfo.overlaps > 0 ? `${chartInfo.overlaps} overlaps` : '0 overlaps',
+    ].filter(Boolean).join(' · ');
+    badges.push({ label: `Chart ${chartInfo.score}/100`, desc: `Automated quality check: ${parts}.` });
+  }
   if (hasGolden) badges.push({ label: 'Golden notes', desc: 'Features bonus golden note sections for extra points on Stage.' });
-  if (song.lengthMs && song.lengthMs < 90_000) badges.push({ label: 'Short file', desc: 'Audio is under 90 seconds — this may be a snippet, intro, or TV edit.' });
   if (song.duet) badges.push({ label: 'Duet', desc: 'Includes separate P1 and P2 vocal tracks for two singers.' });
-  if (qualityScore !== null) badges.push({ label: `Chart quality ${qualityScore}/100`, desc: 'Automated check of lyric coverage, overlaps, and timing integrity.' });
   if (song.hasVideo) badges.push({ label: 'Video', desc: 'Music video file is stored locally with this chart.' });
+  if (song.lengthMs && song.lengthMs < 90_000) badges.push({ label: 'Short file', desc: 'Audio is under 90 seconds — this may be a snippet, intro, or TV edit.' });
+  if (chartInfo?.explicit) badges.push({ label: 'Explicit', desc: 'Lyrics contain explicit words.' });
   if (isOffline) badges.push({ label: 'Offline', desc: 'Saved in this device’s offline cache for playback without Wi-Fi.' });
   if (song.genre) badges.push({ label: song.genre, desc: 'Genre tag from the song’s UltraStar chart header.' });
 
@@ -389,37 +390,16 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
           </div>
         )}
         {tab === 'lyrics' && (
-          <div className="fs-lyrics" ref={queueRef}>
-            {lyrics === null && <div className="fs-queue-empty muted small">Loading lyrics…</div>}
-            {lyrics?.length === 0 && <div className="fs-queue-empty muted small">No timed lyrics available for this song.</div>}
-            {lyrics && lyrics.length > 0 && lyrics.map((l, i) => {
-              const isActive = i === activeLyricIdx;
-              const isPast = i < activeLyricIdx;
-              return (
-                <div
-                  key={i}
-                  ref={el => { lyricRowRefs.current[i] = el; }}
-                  className={`fs-lyric-line${isActive ? ' active' : isPast ? ' past' : ''}`}
-                  onClick={() => p.onSeek(Math.max(0, l.t))}
-                  title="Tap to seek here"
-                >
-                  {isActive ? l.words.map((w, wi) => {
-                    const span = Math.max(0.05, w.end - w.t);
-                    const pctW = time >= w.end ? 100 : time <= w.t ? 0 : Math.min(100, Math.round(((time - w.t) / span) * 100));
-                    return (
-                      <span
-                        key={wi}
-                        className={`fs-syl${w.golden ? ' is-gold' : ''}${pctW >= 100 ? ' is-sung' : ''}`}
-                        style={{ '--syl-pct': `${pctW}%` } as CSSProperties}
-                      >
-                        {w.text}
-                      </span>
-                    );
-                  }) : l.text}
-                </div>
-              );
-            })}
-          </div>
+          <Suspense fallback={<div className="fs-queue-empty muted small">Loading lyrics…</div>}>
+            <FullScreenLyrics
+              lyrics={lyrics}
+              time={time}
+              onSeek={p.onSeek}
+              onOpenStore={p.onOpenStore ?? (() => { p.onGoToSource(); })}
+              onOpenImport={p.onOpenImport ?? (() => { p.onOpenDetails(); })}
+              scrollRef={queueRef}
+            />
+          </Suspense>
         )}
         {tab === 'queue' && (
           <div className="fs-queue" ref={queueRef}>{queueNode}</div>
@@ -441,35 +421,42 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
 
         <div className="fs-sing-row">
           <button type="button" className="fs-sing-btn" onClick={p.onAddQueue}>
-            <i className="bi bi-mic-fill" /> Sing this next
+            <i className="bi bi-mic-fill" aria-hidden="true" /> Sing this next
           </button>
           <div className="fs-sing-chips">
+            {chartInfo !== null && (
+              <button
+                type="button"
+                className={`fs-chip fs-chip-btn ${chartInfo.score >= 80 ? 'fs-chip-ok' : chartInfo.score >= 55 ? 'fs-chip-warn' : 'fs-chip-low'}`}
+                onClick={() => setInfoOpen(true)}
+                aria-label={`Chart quality ${chartInfo.score} out of 100 — tap for breakdown`}
+              >
+                Chart {chartInfo.score} <i className="bi bi-info-circle" aria-hidden="true" />
+              </button>
+            )}
             {hasGolden && (
-              <span className="fs-chip fs-chip-gold" title="Contains Golden Notes">
-                <i className="bi bi-star-fill" /> Golden
+              <span className="fs-chip fs-chip-gold" aria-label="Contains golden notes">
+                <i className="bi bi-star-fill" aria-hidden="true" /> Golden
               </span>
             )}
             {song.duet && (
-              <span className="fs-chip fs-chip-duet" title="2-player duet chart">
-                <i className="bi bi-people-fill" /> Duet
+              <span className="fs-chip fs-chip-duet" aria-label="Two-player duet chart">
+                <i className="bi bi-people-fill" aria-hidden="true" /> Duet
               </span>
             )}
-            {qualityScore !== null && (
-              <span
-                className={`fs-chip ${qualityScore >= 80 ? 'fs-chip-ok' : qualityScore >= 55 ? 'fs-chip-warn' : 'fs-chip-low'}`}
-                title={`Chart quality score: ${qualityScore}/100`}
-              >
-                Q {qualityScore}
+            {song.hasVideo && (
+              <span className="fs-chip fs-chip-video" aria-label="Includes music video">
+                <i className="bi bi-film" aria-hidden="true" /> Video
               </span>
             )}
             {vocalsMode !== 'on' && (
               <button
                 type="button"
                 className="fs-chip fs-chip-vocals"
-                onClick={() => p.onSetVocalsMode(vocalsMode === 'guide' ? 'off' : 'on')}
-                title="Tap to change rehearsal vocal level"
+                onClick={() => setVocalsOpen(true)}
+                aria-label={`Rehearsal vocals mode: ${vocalsMode}`}
               >
-                <i className={`bi ${vocalsMode === 'off' ? 'bi-mic-mute-fill' : 'bi-soundwave'}`} />
+                <i className={`bi ${vocalsMode === 'off' ? 'bi-mic-mute-fill' : 'bi-soundwave'}`} aria-hidden="true" />
                 {vocalsMode === 'off' ? 'Vocals off' : 'Guide vocals'}
               </button>
             )}
