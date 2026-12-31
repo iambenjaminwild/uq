@@ -48,6 +48,17 @@ describe('pickSmartDownloads', () => {
       includeRecent: false,
     })).toEqual(['a']);
   });
+
+  it('includes pinned playlist/collection IDs first even when disabled', () => {
+    expect(pickSmartDownloads(songs, new Set(['a']), ['b'], new Set(), {
+      ...DEFAULT_SMART_SETTINGS,
+      enabled: false,
+    }, ['e', 'c', 'd'])).toEqual(['e', 'd']);
+    expect(pickSmartDownloads(songs, new Set(['a']), ['b'], new Set(['d']), {
+      ...DEFAULT_SMART_SETTINGS,
+      enabled: true,
+    }, ['e', 'd'])).toEqual(['e', 'a', 'b']);
+  });
 });
 
 describe('fmtBytes', () => {

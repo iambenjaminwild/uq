@@ -11,7 +11,8 @@ import { ImportWizard } from './ImportWizard';
 const CollectionsView = lazy(() => import('./CollectionsView').then(m => ({ default: m.CollectionsView })));
 const FullScreenPlayer = lazy(() => import('./FullScreenPlayer').then(m => ({ default: m.FullScreenPlayer })));
 const SmartDownloadsCard = lazy(() => import('./SmartDownloadsCard').then(m => ({ default: m.SmartDownloadsCard })));
-import { recordOfflineRecent } from './offlineDownloads';
+const PlaylistsView = lazy(() => import('./PlaylistsView').then(m => ({ default: m.PlaylistsView })));
+import { getPinnedSongIds, loadSmartSettings, recordOfflineRecent, runSmartDownloads } from './offlineDownloads';
 import { artistMatches, groupVersions, hasGoldenNotes, versionLabel } from './storeVersions';
 import { createContext, nextTrack, peekNext, prevTrack, refreshContext, reshuffle, seekTo, type PlayContext, type PlayOrder, type PlaySource, type TrackRef } from './playContext';
 import { StoreRevisionDialog } from './StoreRevisionDialog';
@@ -876,6 +877,24 @@ export default function App() {
     };
   }, []);
 
+  // Quietly auto-sync Smart Downloads (and any pinned playlists/collections)
+  // on initial library load and whenever the device comes back online.
+  const autoSyncBusy = useRef(false);
+  useEffect(() => {
+    if (!songs.length) return;
+    let alive = true;
+    const trigger = () => {
+      if (!alive || autoSyncBusy.current || !navigator.onLine) return;
+      const cfg = loadSmartSettings();
+      if (!cfg.enabled && getPinnedSongIds().length === 0) return;
+      autoSyncBusy.current = true;
+      void runSmartDownloads(songs, favorites, cfg).finally(() => { autoSyncBusy.current = false; });
+    };
+    const t = window.setTimeout(trigger, 4000);
+    window.addEventListener('online', trigger);
+    return () => { alive = false; window.clearTimeout(t); window.removeEventListener('online', trigger); };
+  }, [songs, favorites]);
+
   useEffect(() => {
     api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
     api.settings().then(s => {
@@ -1649,8 +1668,20 @@ export default function App() {
         {tab === 'collections' && <Suspense fallback={null}><CollectionsView songs={songs} aiCover={labs.enabled && labs.coverart} onPlayAll={startContext} /></Suspense>}
         {tab === 'playlists' && (
           <div className="library-page-shell">
-            <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected}
-              favorites={favorites} activePlayer={activePlayer} onToast={showToast} onPlayAll={startContext} />
+            <Suspense fallback={<SkeletonRows count={5} />}>
+              <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected}
+                favorites={favorites} activePlayer={activePlayer} onToast={showToast} onPlayAll={startContext}
+                skeleton={<SkeletonRows count={5} />}
+                confirmDialog={(p, onConfirm, onCancel) => (
+                  <ConfirmDialog
+                    title="Delete playlist?"
+                    message={`This deletes "${p.name}" (.upl file) from your playlists folder.`}
+                    confirmLabel="Delete"
+                    onConfirm={onConfirm}
+                    onCancel={onCancel}
+                  />
+                )} />
+            </Suspense>
           </div>
         )}
         {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} shareCard={labs.enabled && labs.sharecard} crown={party?.crown} />}
@@ -9835,255 +9866,6 @@ function BattleClock({ endsAt }: { endsAt: number }) {
     return () => clearInterval(t);
   }, [endsAt]);
   return <span className="battle-clock">{Math.ceil(left / 1000)}s</span>;
-}
-
-function PlaylistsView({ songs, party, history, onOpen, favorites, activePlayer, onToast, onPlayAll }: {
-  songs: Song[]; party: PartyState | null; history: HistoryEntry[]; onOpen: (s: Song) => void;
-  favorites?: Set<string>; activePlayer?: Player | null;
-  onToast?: (msg: string) => void;
-  onPlayAll?: (source: PlaySource, tracks: Song[], order: PlayOrder) => void;
-}) {
-  const [playlists, setPlaylists] = useState<Playlist[] | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
-  const [openSmart, setOpenSmart] = useState('');
-  const [openFavs, setOpenFavs] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [msg, setMsg] = useState('');
-  const [confirmPl, setConfirmPl] = useState<Playlist | null>(null);
-
-  const favSongs = useMemo(() =>
-    [...(favorites ?? [])].map(id => songs.find(s => s.id === id)).filter((s): s is Song => !!s),
-    [favorites, songs]);
-  const queueFav = (songId: string, forName: string) => {
-    api.queueAdd(voterId(), forName, songId)
-      .then(() => onToast?.(`Queued for ${forName}!`))
-      .catch(e => setMsg(`Error: ${(e as Error).message}`));
-  };
-
-  const smart = useMemo<{ key: string; icon: string; name: string; songs: Song[] }[]>(() => {
-    const out: { key: string; icon: string; name: string; songs: Song[] }[] = [];
-    const since = Date.now() - 16 * 3600 * 1000;
-    const counts = new Map<string, number>();
-    for (const e of history) if (e.at >= since && e.songId) counts.set(e.songId, (counts.get(e.songId) ?? 0) + 1);
-    const tonight = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12)
-      .map(([id]) => songs.find(s => s.id === id)).filter((s): s is Song => !!s);
-    if (tonight.length) out.push({ key: 'tonight', icon: 'bi-moon-stars', name: 'Sung tonight', songs: tonight });
-    const voted = Object.entries(party?.votes ?? {})
-      .sort((a, b) => b[1].count - a[1].count).slice(0, 12)
-      .map(([id]) => songs.find(s => s.id === id)).filter((s): s is Song => !!s);
-    if (voted.length) out.push({ key: 'voted', icon: 'bi-hand-thumbs-up', name: 'Top voted', songs: voted });
-    const duets = songs.filter(s => s.duet);
-    if (duets.length) out.push({ key: 'duets', icon: 'bi-people', name: 'Duets', songs: duets });
-    const imported = songs
-      .filter(s =>
-        s.tags.some(t => t.toLowerCase() === 'imported' || t.toLowerCase() === 'youtube-import') ||
-        /ultraqueue importer/i.test(s.creator || ''))
-      .sort((a, b) => b.modified - a.modified);
-    if (imported.length) out.push({ key: 'imported', icon: 'bi-youtube', name: 'Imported tracks', songs: imported });
-    const sungIds = new Set(history.filter(e => e.songId).map(e => e.songId!));
-    const decades = new Map<string, Song[]>();
-    for (const s of songs) {
-      const y = parseInt(s.year, 10);
-      if (y >= 1950 && y < 2100) {
-        const d = `${Math.floor(y / 10) * 10}s`;
-        const a = decades.get(d) ?? []; a.push(s); decades.set(d, a);
-      }
-    }
-    for (const d of [...decades.keys()].sort())
-      out.push({ key: `d-${d}`, icon: 'bi-vinyl', name: `${d}`, songs: decades.get(d)! });
-    const fresh = songs.filter(s => !sungIds.has(s.id));
-    if (fresh.length) out.push({ key: 'never', icon: 'bi-sparkles', name: 'Never sung yet', songs: fresh });
-    return out;
-  }, [songs, history, party]);
-
-  const load = () => api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
-  useEffect(() => { load(); }, []);
-
-  const act = async (fn: () => Promise<unknown>, okMsg = '') => {
-    try { await fn(); if (okMsg) setMsg(okMsg); await load(); }
-    catch (e) { setMsg(`Error: ${(e as Error).message}`); }
-  };
-
-  const create = () => {
-    const n = newName.trim();
-    if (!n) return;
-    act(() => api.createPlaylist(n), `Created "${n}"`);
-    setNewName('');
-  };
-
-  const toggleFixed = (p: Playlist) =>
-    act(() => api.updatePlaylist(p.file, { fixedOrder: !p.fixedOrder }), 'Saved');
-
-  const removeSong = (p: Playlist, artist: string, title: string) =>
-    act(() => api.removeFromPlaylist(p.file, artist, title));
-
-  const renamePlaylist = (p: Playlist) => {
-    const n = window.prompt('Playlist name:', p.name)?.trim();
-    if (n && n !== p.name) act(() => api.updatePlaylist(p.file, { name: n }), 'Renamed');
-  };
-
-  const moveSong = (p: Playlist, index: number, dir: -1 | 1) =>
-    act(() => api.movePlaylistSongs(p.file, index, dir));
-
-  const removePlaylist = (p: Playlist) => setConfirmPl(p);
-
-  // map artistTitle -> song for quick lookup
-  const byArtistTitle = useMemo(() => {
-    const m = new Map<string, Song>();
-    for (const s of songs) if (!m.has(s.artistTitle)) m.set(s.artistTitle, s);
-    return m;
-  }, [songs]);
-
-  if (!playlists) return <SkeletonRows count={5} />;
-
-  return (
-    <>
-      <div className="notice">
-        Playlists are real <code>.upl</code> files in your USDX playlists folder — changes are
-        picked up by USDX (the active playlist reloads automatically; new files need a restart).
-      </div>
-      {msg && <div className={`notice${msg.startsWith('Error') ? ' err' : ''}`}>{msg}</div>}
-
-      <div className="search-row" style={{ marginBottom: 14 }}>
-        <input placeholder="New playlist name…" value={newName} onChange={e => setNewName(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && create()} />
-        <button className="btn primary" onClick={create}>Create</button>
-      </div>
-
-      {favSongs.length > 0 && (
-        <>
-          <div className="section-title">Your favourites{activePlayer ? ` — ${activePlayer.name}` : ''}</div>
-          <div className="list" style={{ marginBottom: 18 }}>
-            <div className="list-item playlist-head" onClick={() => setOpenFavs(v => !v)}>
-              <i className="bi bi-star-fill" style={{ color: '#facc15' }} />
-              <div className="grow">
-                <div className="t">Starred songs</div>
-                <div className="s">{favSongs.length} {favSongs.length === 1 ? 'song' : 'songs'}</div>
-              </div>
-              <span style={{ color: 'var(--muted)' }}>{openFavs ? <i className="bi bi-chevron-down" /> : <i className="bi bi-chevron-right" />}</span>
-            </div>
-            {openFavs && (
-              <div className="playlist-body">
-                {favSongs.slice(0, 40).map(s => (
-                  <div className="mini-song" key={s.id}>
-                    <div className="grow" style={{ cursor: 'pointer' }} onClick={() => onOpen(s)}>
-                      <div className="t">{s.title}</div>
-                      <div className="s">{s.artist}{s.year ? ` · ${s.year}` : ''}</div>
-                    </div>
-                    <button className="btn small" onClick={() => activePlayer && queueFav(s.id, activePlayer.name)}>
-                      <i className="bi bi-plus-lg" /> Queue
-                    </button>
-                  </div>
-                ))}
-                {favSongs.length > 40 && <div className="empty" style={{ padding: '8px 0' }}>…and {favSongs.length - 40} more</div>}
-              </div>
-            )}
-          </div>
-        </>
-      )}
-
-      {smart.length > 0 && (
-        <>
-          <div className="section-title">Smart playlists</div>
-          <div className="list" style={{ marginBottom: 18 }}>
-            {smart.map(sp => (
-              <div key={sp.key}>
-                <div className="list-item playlist-head" onClick={() => setOpenSmart(openSmart === sp.key ? '' : sp.key)}>
-                  <i className={`bi ${sp.icon}`} style={{ color: 'var(--accent)' }} />
-                  <div className="grow">
-                    <div className="t">{sp.name}</div>
-                    <div className="s">{sp.songs.length} songs · auto</div>
-                  </div>
-                  <span style={{ color: 'var(--muted)' }}>{openSmart === sp.key ? <i className="bi bi-chevron-down" /> : <i className="bi bi-chevron-right" />}</span>
-                </div>
-                {openSmart === sp.key && (
-                  <div className="playlist-body">
-                    {sp.songs.slice(0, 40).map(s => (
-                      <div className="mini-song" key={s.id}>
-                        <div className="grow" style={{ cursor: 'pointer' }} onClick={() => onOpen(s)}>
-                          <div className="t">{s.title}</div>
-                          <div className="s">{s.artist}{s.year ? ` · ${s.year}` : ''}</div>
-                        </div>
-                      </div>
-                    ))}
-                    {sp.songs.length > 40 && <div className="empty" style={{ padding: '8px 0' }}>…and {sp.songs.length - 40} more</div>}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-          <div className="section-title">Your playlists</div>
-        </>
-      )}
-
-      {playlists.length === 0 && <div className="empty"><i className="bi bi-music-note-list" />No playlists found.</div>}
-      <div className="list">
-        {playlists.map(p => (
-          <div key={p.file}>
-            <div className="list-item playlist-head" onClick={() => setOpen(open === p.file ? null : p.file)}>
-              <div className="grow">
-                <div className="t">{p.name}</div>
-                <div className="s">
-                  {p.entries.length} songs{p.fixedOrder ? ' · fixed order' : ''}
-                  {p.entries.length !== p.songs.filter(Boolean).length ? ' · some missing' : ''}
-                </div>
-              </div>
-              {onPlayAll && p.songs.filter(Boolean).length > 0 && (
-                <>
-                  <button className="icon-btn" title="Play in order"
-                    onClick={e => { e.stopPropagation(); onPlayAll({ kind: 'playlist', id: p.file, label: p.name }, p.songs.filter((x): x is Song => !!x), 'sequential'); }}>
-                    <i className="bi bi-play-fill" />
-                  </button>
-                  <button className="icon-btn" title="Shuffle play"
-                    onClick={e => { e.stopPropagation(); onPlayAll({ kind: 'playlist', id: p.file, label: p.name }, p.songs.filter((x): x is Song => !!x), 'shuffle'); }}>
-                    <i className="bi bi-shuffle" />
-                  </button>
-                </>
-              )}
-              <button className={`chip ${p.fixedOrder ? 'active' : ''}`} onClick={e => { e.stopPropagation(); toggleFixed(p); }}
-                title="Fixed order: USDX plays songs in playlist order">
-                {p.fixedOrder ? 'Ordered' : 'Shuffle'}
-              </button>
-              <button className="icon-btn" title="Rename" onClick={e => { e.stopPropagation(); renamePlaylist(p); }}><i className="bi bi-pencil" /></button>
-              <button className="icon-btn" title="Delete playlist" onClick={e => { e.stopPropagation(); removePlaylist(p); }}><i className="bi bi-trash" /></button>
-              <span style={{ color: 'var(--muted)' }}>{open === p.file ? <i className="bi bi-chevron-down" /> : <i className="bi bi-chevron-right" />}</span>
-            </div>
-            {open === p.file && (
-              <div className="playlist-body">
-                {p.entries.length === 0 && <div className="empty" style={{ padding: '8px 0' }}>Empty playlist</div>}
-                {p.entries.map((e, i) => {
-                  const key = `${e.artist} : ${e.title}`;
-                  const song = byArtistTitle.get(key) ?? p.songs[i];
-                  return (
-                    <div className="mini-song" key={i}>
-                      <span style={{ color: 'var(--muted)', minWidth: 20, textAlign: 'center', fontSize: '0.75rem' }}>{i + 1}</span>
-                      <div className="grow" style={song ? { cursor: 'pointer' } : undefined}
-                        onClick={() => song && onOpen(song)}>
-                        <div className="t">{e.title || '(untitled)'}</div>
-                        <div className="s">{e.artist}{!song && <span className="missing"> · not in library</span>}</div>
-                      </div>
-                      <button className="icon-btn" title="Move up" onClick={() => moveSong(p, i, -1)} disabled={i === 0}><i className="bi bi-chevron-up" /></button>
-                      <button className="icon-btn" title="Move down" onClick={() => moveSong(p, i, 1)} disabled={i === p.entries.length - 1}><i className="bi bi-chevron-down" /></button>
-                      <button className="icon-btn" title="Remove" onClick={() => removeSong(p, e.artist, e.title)}><i className="bi bi-x-lg" /></button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-      {confirmPl && (
-        <ConfirmDialog
-          title="Delete playlist?"
-          message={`This deletes "${confirmPl.name}" (.upl file) from your playlists folder.`}
-          confirmLabel="Delete"
-          onConfirm={() => { const p = confirmPl; setConfirmPl(null); act(() => api.deletePlaylist(p.file), 'Deleted'); }}
-          onCancel={() => setConfirmPl(null)}
-        />
-      )}
-    </>
-  );
 }
 
 // ---------- Artists & Albums browsing ----------

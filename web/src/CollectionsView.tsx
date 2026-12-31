@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, mediaUrl, type CollectionGenerator, type CollectionGenerators, type Song, type StageCollectionMeta } from './api';
+import { downloadOfflineGroup, loadOfflinePins, pinOfflineGroup, unpinOfflineGroup } from './offlineDownloads';
 import './collections.css';
 
 const DEFAULT_GENERATORS: CollectionGenerators = { decades: true, genres: true, languages: true, artists: true };
@@ -50,8 +51,31 @@ export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: 
   const [coverQuality, setCoverQuality] = useState<Record<string, { score: number; contrastRatio: number; warnings: string[] }>>({});
   const [canRestore, setCanRestore] = useState<Record<string, boolean>>({});
   const [batchProgress, setBatchProgress] = useState<string>('');
+  const [offlinePins, setOfflinePins] = useState<Record<string, unknown>>(() => loadOfflinePins());
+  const [offlineBusy, setOfflineBusy] = useState(false);
   const item = items.find(c => c.id === id);
   const members = useMemo(() => new Set(item?.songIds), [item]);
+  async function toggleOfflinePin() {
+    if (!item || offlineBusy) return;
+    const key = `col:${item.id}`;
+    if (offlinePins[key]) {
+      unpinOfflineGroup(key);
+      setOfflinePins(loadOfflinePins());
+      return;
+    }
+    const ids = item.songIds.filter(sid => songs.some(s => s.id === sid && s.hasAudio));
+    if (!ids.length) { setError('No playable audio tracks in this collection.'); return; }
+    pinOfflineGroup(key, 'collection', item.name, ids);
+    setOfflinePins(loadOfflinePins());
+    if (!('caches' in window)) return;
+    setOfflineBusy(true);
+    try {
+      await downloadOfflineGroup(songs, ids, (done, total) => setBatchProgress(`Offline ${done}/${total}…`));
+    } finally {
+      setBatchProgress('');
+      setOfflineBusy(false);
+    }
+  }
   const needle = query.trim().toLowerCase();
   const matches = item ? songs.filter(s => members.has(s.id) !== adding &&
     `${s.artist} ${s.title}`.toLowerCase().includes(needle)) : [];
@@ -323,6 +347,10 @@ export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: 
                 </button>
               </>
             )}
+            <button className="btn small" disabled={busy || offlineBusy} onClick={() => void toggleOfflinePin()}>
+              <i className={`bi ${offlinePins[`col:${item.id}`] ? 'bi-cloud-check-fill' : 'bi-cloud-arrow-down'}`} />{' '}
+              {offlineBusy ? (batchProgress || 'Saving…') : offlinePins[`col:${item.id}`] ? 'Saved offline' : 'Save offline'}
+            </button>
             <button className="btn small" disabled={busy} onClick={() => patch({ pinned: !item.pinned })}>
               <i className={`bi bi-pin-angle${item.pinned ? '-fill' : ''}`} /> {item.pinned ? 'Unpin' : 'Pin'}
             </button>
