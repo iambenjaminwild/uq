@@ -2030,6 +2030,8 @@ export default function App() {
                   onToggleOffline={() => toggleSongOffline(preview)}
                   onSetSleep={handleSetSleep}
                   onOpenStudio={() => { setPlayerExpanded(false); setStudioView({ dash: false, songId: preview.id, projectId: null }); }}
+                  onOpenStore={() => { setPlayerExpanded(false); setTab('store'); }}
+                  onOpenImport={() => { setPlayerExpanded(false); setTab('songs'); ensureName(); setSelected(preview); }}
                   onShowOutput={handleShowOutput}
                   onMoreActions={() => { setPlayerExpanded(false); setLpSong(preview); }}
                   fav={favorites.has(preview.id)}
