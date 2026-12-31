@@ -1,4 +1,5 @@
-import type { StageMode } from './api';
+import { memo, useState } from 'react';
+import { api, type StageMode } from './api';
 import type { SelectSong } from './stageSongs';
 
 /** Shared constants + tiny components used by both StagePhone (chrome: bars,
@@ -63,3 +64,99 @@ export function AvMedia({ url, emoji, name, videoClass }: { url?: string | null;
   if (url) return <img src={url} alt={name} />;
   return <span>{emoji || name.slice(0, 2).toUpperCase()}</span>;
 }
+
+/** VIP "End" — two-tap confirm that force-closes the session for everyone:
+ *  wipes the room and shuts the TV stage (closeTV → fresh lobby on reopen). */
+export function EndSessionButton({ onEnd }: { onEnd: () => void }) {
+  const [armed, setArmed] = useState(false);
+  return (
+    <button
+      type="button"
+      className={`btn small${armed ? ' danger' : ''}`}
+      title="End the session for everyone — wipes the room and closes the TV stage"
+      onClick={() => {
+        if (!armed) { setArmed(true); window.setTimeout(() => setArmed(false), 3500); return; }
+        onEnd();
+      }}
+    >
+      {armed ? 'End session?' : <><i className="bi bi-power" /> End</>}
+    </button>
+  );
+}
+
+/* Host player-management row — rename, kick, seat moves. Local state keeps the
+ * inline name editor + the two-tap kick confirm off the big screen's props. */
+export const SeatRow = memo(function SeatRow({ id, avatar, name, vip, aud, isSelf, canStepUp, readOnly, onRole, onError }: {
+  id: string;
+  avatar: string;
+  name: string;
+  vip?: boolean;
+  aud?: boolean;
+  isSelf?: boolean;
+  canStepUp?: boolean;
+  /** non-VIP guests get a view-only roster — no rename/kick/role controls */
+  readOnly?: boolean;
+  onRole: (role: 'player' | 'audience') => void;
+  onError: (msg: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(name);
+  const [armKick, setArmKick] = useState(false);
+  const save = async () => {
+    const n = draft.trim().slice(0, 24);
+    setEditing(false);
+    if (!n || n === name) return;
+    try { await api.stagePlayer(id, { name: n }); } catch (e) { onError((e as Error).message); }
+  };
+  return (
+    <div className="stage-seat-row">
+      {editing ? (
+        <span className="stage-seat-rename">
+          <input
+            type="text"
+            value={draft}
+            maxLength={24}
+            autoFocus
+            onChange={e => setDraft(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') setEditing(false); }}
+          />
+          <button type="button" className="icon-btn" title="Save name" onClick={() => void save()}><i className="bi bi-check-lg" /></button>
+          <button type="button" className="icon-btn" title="Cancel" onClick={() => { setEditing(false); setDraft(name); }}><i className="bi bi-x-lg" /></button>
+        </span>
+      ) : (
+        <span>{avatar || '🎤'} <strong>{name}</strong>{isSelf ? ' (you)' : ''}{vip ? ' 👑' : ''}{aud ? <em className="muted small"> Audience</em> : null}</span>
+      )}
+      <span className="stage-seat-actions">
+        {!readOnly && (
+          <button type="button" className="icon-btn" title="Rename" onClick={() => { setDraft(name); setEditing(true); }}>
+            <i className="bi bi-pencil" />
+          </button>
+        )}
+        {!isSelf && !readOnly && (
+          <button
+            type="button"
+            className={`icon-btn${armKick ? ' danger' : ''}`}
+            title={armKick ? 'Tap again to remove' : 'Remove from room'}
+            onClick={() => {
+              if (!armKick) { setArmKick(true); window.setTimeout(() => setArmKick(false), 3000); return; }
+              setArmKick(false);
+              void api.stageLeave(id).catch(e => onError((e as Error).message));
+            }}
+          >
+            <i className={`bi ${armKick ? 'bi-person-x-fill' : 'bi-person-x'}`} />
+          </button>
+        )}
+        {!isSelf && !readOnly && (
+          <button
+            type="button"
+            className={`btn small${aud ? ' primary' : ''}`}
+            disabled={aud ? !canStepUp : false}
+            onClick={() => onRole(aud ? 'player' : 'audience')}
+          >
+            {aud ? (canStepUp ? 'Step Up →' : 'Full') : 'Move to Audience'}
+          </button>
+        )}
+      </span>
+    </div>
+  );
+});
