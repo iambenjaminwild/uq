@@ -249,3 +249,35 @@ export function skipUnplayable(ctx: PlayContext, isPlayable: (t: TrackRef) => bo
   const curIdx = ctx.seq[ctx.cursor];
   return { ...ctx, seq, cursor: curIdx == null ? ctx.cursor : seq.indexOf(curIdx) };
 }
+
+/** Remove an upcoming track by id from the autoplay sequence after cursor. */
+export function removeFromUpNext(ctx: PlayContext, trackId: string): PlayContext {
+  const after = ctx.seq.slice(ctx.cursor + 1);
+  const pos = after.findIndex(i => ctx.snapshot[i]?.id === trackId);
+  if (pos >= 0) {
+    const seq = [...ctx.seq];
+    seq.splice(ctx.cursor + 1 + pos, 1);
+    return { ...ctx, seq };
+  }
+  if (ctx.repeat === 'all') {
+    const before = ctx.seq.slice(0, Math.max(0, ctx.cursor));
+    const bpos = before.findIndex(i => ctx.snapshot[i]?.id === trackId);
+    if (bpos >= 0) {
+      const seq = [...ctx.seq];
+      seq.splice(bpos, 1);
+      return { ...ctx, seq, cursor: Math.max(-1, ctx.cursor - 1) };
+    }
+  }
+  return ctx;
+}
+
+/** Swap an upcoming track at `offset` (0-based from cursor+1) up or down. */
+export function moveInUpNext(ctx: PlayContext, offset: number, dir: -1 | 1): PlayContext {
+  const start = ctx.cursor + 1;
+  const a = start + offset;
+  const b = a + dir;
+  if (a < start || b < start || a >= ctx.seq.length || b >= ctx.seq.length) return ctx;
+  const seq = [...ctx.seq];
+  [seq[a], seq[b]] = [seq[b], seq[a]];
+  return { ...ctx, seq };
+}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createContext, currentTrack, mulberry32, nextTrack, peekNext, prevTrack,
-  refreshContext, reshuffle, skipUnplayable,
+  createContext, currentTrack, moveInUpNext, mulberry32, nextTrack, peekNext, prevTrack,
+  refreshContext, removeFromUpNext, reshuffle, skipUnplayable,
   type TrackRef,
 } from './playContext';
 
@@ -171,5 +171,29 @@ describe('playContext engine', () => {
   it('mulberry32 is deterministic', () => {
     const a = mulberry32(123), b = mulberry32(123);
     for (let i = 0; i < 10; i++) expect(a()).toBe(b());
+  });
+
+  it('removeFromUpNext drops an upcoming autoplay track without disturbing current', () => {
+    const t = tracks(5);
+    let ctx = createContext(src, t, { order: 'sequential', repeat: 'off' });
+    ctx = nextTrack(ctx).ctx; // current t0
+    ctx = removeFromUpNext(ctx, 't2');
+    expect(currentTrack(ctx)?.id).toBe('t0');
+    expect(peekNext(ctx, 5).map(x => x.id)).toEqual(['t1', 't3', 't4']);
+    // removing an unknown id is a no-op
+    expect(removeFromUpNext(ctx, 'missing')).toBe(ctx);
+  });
+
+  it('moveInUpNext reorders upcoming autoplay tracks within bounds', () => {
+    const t = tracks(5);
+    let ctx = createContext(src, t, { order: 'sequential', repeat: 'off' });
+    ctx = nextTrack(ctx).ctx; // current t0, up next: t1, t2, t3, t4
+    ctx = moveInUpNext(ctx, 1, -1); // swap t2 and t1
+    expect(peekNext(ctx, 5).map(x => x.id)).toEqual(['t2', 't1', 't3', 't4']);
+    ctx = moveInUpNext(ctx, 2, 1); // swap t3 and t4
+    expect(peekNext(ctx, 5).map(x => x.id)).toEqual(['t2', 't1', 't4', 't3']);
+    // out-of-bounds swaps are no-ops
+    expect(moveInUpNext(ctx, 0, -1)).toBe(ctx);
+    expect(moveInUpNext(ctx, 3, 1)).toBe(ctx);
   });
 });

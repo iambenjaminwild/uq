@@ -134,11 +134,13 @@ async function main() {
       await page.locator('button.tab[title="Playlists"]').click();
       await page.waitForSelector('button[title="Shuffle play"]', { timeout: 10000 });
       await page.locator('button[title="Shuffle play"]').first().click();
-      await page.waitForSelector('.mini-player .mp-source', { timeout: 10000 });
-      const src = await page.locator('.mp-source').innerText();
+      await page.waitForSelector('.mini-player .mp-info', { timeout: 10000 });
+      await page.locator('.mini-player .mp-info').click();
+      await page.waitForSelector('.fs-source-chip', { timeout: 10000 });
+      const src = await page.locator('.fs-source-chip').innerText();
       ok(src.includes('Flow Test'), `source chip: ${src}`);
-      const shuffled = await page.locator('.mp-chip.active i.bi-shuffle').count();
-      ok(shuffled > 0, 'shuffle chip not active');
+      const shuffled = await page.locator('.fs-ctl-sub.active i.bi-shuffle').count();
+      ok(shuffled > 0, 'shuffle button not active');
     });
 
     const titleOf = () => page.locator('.mini-player .mp-title').innerText();
@@ -146,24 +148,30 @@ async function main() {
 
     // ---- 2. skip / previous ----
     await check('next advances to a different song', async () => {
-      await page.locator('.mp-btn[title="Next"]').click();
+      await page.locator('.fs-ctl-skip[aria-label="Next"]').click();
       await page.waitForFunction(t => document.querySelector('.mini-player .mp-title')?.textContent !== t, firstTitle);
       const t2 = await titleOf();
       ok(t2 !== firstTitle, 'title did not change');
     });
     await check('previous returns through history', async () => {
-      await page.locator('.mp-btn[title="Previous"]').click();
+      await page.locator('.fs-ctl-skip[aria-label="Previous"]').click();
       await page.waitForFunction(t => document.querySelector('.mini-player .mp-title')?.textContent === t, firstTitle);
       eq(await titleOf(), firstTitle, 'previous title');
     });
 
-    // ---- 3. queue jump ----
-    const jumpTitle = await page.evaluate(() => {
-      const cards = [...document.querySelectorAll('.song-card .title, .song-row .title')].map(e => e.textContent);
-      return cards.find(t => t !== document.querySelector('.mini-player .mp-title')?.textContent);
+    // ---- 3. repeat (while Full-Screen Player is open) ----
+    await check('repeat cycles', async () => {
+      const btn = page.locator('.fs-repeat-btn');
+      await btn.click(); // all -> one
+      ok(await btn.getAttribute('class').then(c => c.includes('active')), 'repeat not active after click');
+      const icon = await btn.locator('i').getAttribute('class');
+      ok(/bi-repeat/.test(icon), `unexpected icon ${icon}`);
     });
+
+    // ---- 4. queue jump ----
     await check('manual queue jumps ahead of autoplay', async () => {
-      // back to the Songs tab for the stack carousel
+      // close Full-Screen Player and return to Songs tab
+      await page.locator('.fs-head .fs-icon-btn').first().click();
       await page.locator('button.tab', { hasText: /^Songs$/ }).click();
       await page.waitForSelector('.stack-card.front', { timeout: 15000 });
       // long-press the front card to open the action sheet
@@ -177,41 +185,35 @@ async function main() {
       const addBtn = page.locator('text=Add to play queue');
       await addBtn.waitFor({ timeout: 8000 });
       await addBtn.click();
-      // open Up next and confirm the queued section has a row
-      await page.locator('.mp-source').click();
+      // open Full-Screen Player → Up next tab
+      await page.locator('.mini-player .mp-info').click();
+      await page.locator('.fs-seg-btn', { hasText: 'Up next' }).click();
       await page.waitForSelector('.mp-upnext', { timeout: 8000 });
       const queued = await page.locator('.mp-upnext-head', { hasText: 'Queued' }).count();
       ok(queued > 0, 'no Queued section in Up next');
-      // Next should play the queued song (queue wins over autoplay)
-      const queuedTitle = await page.locator('.mp-upnext-row .grow').first().innerText();
-      await page.locator('.mp-btn[title="Next"]').click();
+      const queuedTitle = await page.locator('.mp-upnext-row .upq-title').first().innerText();
+      // ensure repeat=one doesn't hold the track — cycle one -> off -> all
+      await page.locator('.fs-repeat-btn').click();
+      await page.locator('.fs-repeat-btn').click();
+      await page.locator('.fs-ctl-skip[aria-label="Next"]').click();
       await page.waitForTimeout(800);
       const now = await titleOf();
-      eq(now, queuedTitle.split(' — ')[0], 'queue did not jump ahead');
-    });
-
-    // ---- 4. repeat ----
-    await check('repeat cycles', async () => {
-      const chip = page.locator('.mp-chip').nth(1); // repeat chip
-      await chip.click();
-      ok(await chip.getAttribute('class').then(c => c.includes('active')), 'repeat not active after click');
-      const icon = await chip.locator('i').getAttribute('class');
-      ok(/bi-repeat/.test(icon), `unexpected icon ${icon}`);
+      eq(now, queuedTitle, 'queue did not jump ahead');
     });
 
     // ---- 5. persistence across reload ----
     await check('context survives reload', async () => {
       await page.reload();
-      // the mini-player itself starts empty — the context restores from
-      // localStorage when playback resumes (ensureContext adopts it)
       await page.waitForSelector('.stack-card.front', { timeout: 15000 });
-      // if we're still on playlists after reload, head back to Songs
       await page.locator('button.tab', { hasText: /^Songs$/ }).click().catch(() => {});
       await page.locator('.stack-card.front').first().click();
       await page.waitForSelector('.pp-btn', { timeout: 10000 });
       await page.locator('.pp-btn').click();
-      await page.waitForSelector('.mini-player .mp-source', { timeout: 10000 });
-      const src = await page.locator('.mp-source').innerText();
+      await page.waitForSelector('.mini-player .mp-info', { timeout: 10000 });
+      await page.locator('.modal-backdrop').click({ position: { x: 8, y: 8 } });
+      await page.locator('.mini-player .mp-info').click();
+      await page.waitForSelector('.fs-source-chip', { timeout: 10000 });
+      const src = await page.locator('.fs-source-chip').innerText();
       ok(src.includes('Flow Test'), `after reload: ${src}`);
     });
 
