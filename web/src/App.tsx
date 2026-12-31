@@ -17,7 +17,7 @@ import { WantDialog } from './WantDialog';
 import { SongEditorModal } from './SongEditorModal';
 // Studio is a heavy surface (~300 KB source incl. the clip timeline and
 // mixer) — keep it out of the entry chunk so the library page stays fast.
-import { StudioDashboard } from './StudioDashboard';
+const StudioDashboard = lazy(() => import('./StudioDashboard').then(m => ({ default: m.StudioDashboard })));
 import { StudioLoadShell } from './StudioShell';
 const StudioPage = lazy(() => import('./StudioPage').then(m => ({ default: m.StudioPage })));
 import { StreamerOverlay } from './StreamerOverlay';
@@ -1925,13 +1925,15 @@ export default function App() {
       )}
       {showMic && <MicPage />}
       {studioView.dash && (
-        <StudioDashboard
-          songs={songs ?? []}
-          onClose={() => {
-            setStudioView(v => ({ ...v, dash: false }));
-            if (location.hash === '#studio') history.replaceState(null, '', location.pathname + location.search);
-          }}
-        />
+        <Suspense fallback={<StudioLoadShell />}>
+          <StudioDashboard
+            songs={songs ?? []}
+            onClose={() => {
+              setStudioView(v => ({ ...v, dash: false }));
+              if (location.hash === '#studio') history.replaceState(null, '', location.pathname + location.search);
+            }}
+          />
+        </Suspense>
       )}
       {(studioView.songId || studioView.projectId) && (
         <Suspense fallback={<StudioLoadShell />}>
