@@ -22,8 +22,8 @@ import { StudioLoadShell } from './StudioShell';
 const StudioPage = lazy(() => import('./StudioPage').then(m => ({ default: m.StudioPage })));
 import { StreamerOverlay } from './StreamerOverlay';
 import { StudioSongPicker } from './StudioSongPicker';
-import { StageTV } from './StageTV';
-import { StagePhone } from './StagePhone';
+const StageTV = lazy(() => import('./StageTV').then(m => ({ default: m.StageTV })));
+const StagePhone = lazy(() => import('./StagePhone').then(m => ({ default: m.StagePhone })));
 import { ensureName, playerId as storedPlayerId, setPlayerId, setVoterName, voterId, voterName } from './voter';
 import { getSocket, useParty, useUsdxNowPlaying, useHost, type UsdxNow } from './useParty';
 import 'bootstrap-icons/font/bootstrap-icons.css';
@@ -1907,29 +1907,33 @@ export default function App() {
           onClose={() => setShowJumbo(false)} />
       )}
       {showStage && (
-        <StageTV
-          songs={songs}
-          usdxNow={usdxNow}
-          usdxRemote={labs.enabled && labs.remote}
-          renderUsdxLive={onBack => (
-            <JumboView party={party} usdxNow={usdxNow} songs={songs} history={historyEntries}
-              reactionsEnabled={labs.enabled && labs.reactions} photos={labs.enabled && labs.photos}
-              onClose={onBack} />
-          )}
-          onClose={() => {
-            setShowStage(false);
-            if (location.hash === '#stage') history.replaceState(null, '', location.pathname + location.search);
-          }}
-        />
+        <Suspense fallback={null}>
+          <StageTV
+            songs={songs}
+            usdxNow={usdxNow}
+            usdxRemote={labs.enabled && labs.remote}
+            renderUsdxLive={onBack => (
+              <JumboView party={party} usdxNow={usdxNow} songs={songs} history={historyEntries}
+                reactionsEnabled={labs.enabled && labs.reactions} photos={labs.enabled && labs.photos}
+                onClose={onBack} />
+            )}
+            onClose={() => {
+              setShowStage(false);
+              if (location.hash === '#stage') history.replaceState(null, '', location.pathname + location.search);
+            }}
+          />
+        </Suspense>
       )}
       {showPlay && (
-        <StagePhone
-          songs={songs}
-          onClose={() => {
-            setShowPlay(false);
-            if (/^#play\b/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
-          }}
-        />
+        <Suspense fallback={null}>
+          <StagePhone
+            songs={songs}
+            onClose={() => {
+              setShowPlay(false);
+              if (/^#play\b/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+            }}
+          />
+        </Suspense>
       )}
       {showMic && <MicPage />}
       {studioView.dash && (
