@@ -114,7 +114,7 @@ export interface FullScreenPlayerProps {
 }
 
 export function FullScreenPlayer(p: FullScreenPlayerProps) {
-  const { song, coverUrl, playing, time, duration, playCtx, hasQueue, upNextCount, continuePlaying, placeholder, fmtTime, queueNode, fav, isOffline, sleepLabel, vocalsMode, keyShift = 0, tempo = 100, eqPreset = 'flat', nextTrackLabel, outputLabel } = p;
+  const { song, coverUrl, playing, time, duration, playCtx, hasQueue, upNextCount, continuePlaying, placeholder, fmtTime, queueNode, fav, isOffline, sleepLabel, vocalsMode, keyShift = 0, tempo = 100, eqPreset = 'flat', outputLabel } = p;
   const [tab, setTab] = useState<FsTab>('artwork');
   const [dragY, setDragY] = useState(0);
   const [dragX, setDragX] = useState(0);
@@ -533,7 +533,7 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
               <div className="fs-info">
                 <h2 className="fs-title">{song.title}</h2>
                 <button type="button" className="fs-artist-btn" onClick={p.onOpenArtist} aria-label={`Open artist profile for ${song.artist}`}>
-                  {song.artist} <i className="bi bi-chevron-right" aria-hidden="true" />
+                  <span>{song.artist}</span> <i className="bi bi-chevron-right" aria-hidden="true" />
                 </button>
               </div>
               <button type="button" className={`fs-icon-btn fs-fav-btn${fav ? ' active' : ''}${favPop ? ' is-pop' : ''}`}
@@ -547,49 +547,35 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
               <button type="button" className="fs-sing-btn" onClick={() => { haptic(10); p.onAddQueue(); }}>
                 <i className="bi bi-mic-fill" aria-hidden="true" /> Sing this next
               </button>
-              <div className="fs-sing-chips">
-                {chartInfo !== null && (
-                  <button
-                    type="button"
-                    className={`fs-chip fs-chip-btn ${chartInfo.score >= 80 ? 'fs-chip-ok' : chartInfo.score >= 55 ? 'fs-chip-warn' : 'fs-chip-low'}`}
-                    onClick={() => setInfoOpen(true)}
-                    aria-label={`Chart quality ${chartInfo.score} out of 100 — tap for breakdown`}
-                  >
-                    Chart {chartInfo.score} <i className="bi bi-info-circle" aria-hidden="true" />
-                  </button>
-                )}
-                {hasGolden && (
-                  <span className="fs-chip fs-chip-gold" role="note" aria-label="Contains golden notes">
-                    <i className="bi bi-star-fill" aria-hidden="true" /> Golden
-                  </span>
-                )}
-                {song.duet && (
-                  <span className="fs-chip fs-chip-duet" role="note" aria-label="Two-player duet chart">
-                    <i className="bi bi-people-fill" aria-hidden="true" /> Duet
-                  </span>
-                )}
-                {song.hasVideo && (
-                  <span className="fs-chip fs-chip-video" role="note" aria-label="Includes music video">
-                    <i className="bi bi-film" aria-hidden="true" /> Video
-                  </span>
-                )}
-                {(vocalsMode !== 'on' || keyShift !== 0 || tempo !== 100 || eqPreset !== 'flat') && (
-                  <button
-                    type="button"
-                    className="fs-chip fs-chip-vocals"
-                    onClick={() => setVocalsOpen(true)}
-                    aria-label="Active practice settings — tap to adjust"
-                  >
-                    <i className="bi bi-sliders" aria-hidden="true" />
-                    {[
-                      vocalsMode !== 'on' ? (vocalsMode === 'off' ? 'No vocals' : 'Guide') : null,
-                      keyShift !== 0 ? `Key ${keyShift > 0 ? `+${keyShift}` : keyShift}` : null,
-                      tempo !== 100 ? `${tempo}%` : null,
-                      eqPreset !== 'flat' ? EQ_PRESETS[eqPreset].label : null,
-                    ].filter(Boolean).join(' · ')}
-                  </button>
-                )}
-              </div>
+              {(chartInfo !== null || vocalsMode !== 'on' || keyShift !== 0 || tempo !== 100 || eqPreset !== 'flat') && (
+                <div className="fs-meta-line">
+                  {chartInfo !== null && (
+                    <button
+                      type="button"
+                      className={`fs-q-btn ${chartInfo.score >= 80 ? 'ok' : chartInfo.score >= 55 ? 'warn' : 'low'}`}
+                      onClick={() => setInfoOpen(true)}
+                      aria-label={`Chart quality ${chartInfo.score} out of 100 — tap for breakdown${hasGolden ? ', golden notes' : ''}${song.duet ? ', duet' : ''}${song.hasVideo ? ', video' : ''}`}
+                    >
+                      Q {chartInfo.score}
+                    </button>
+                  )}
+                  {(vocalsMode !== 'on' || keyShift !== 0 || tempo !== 100 || eqPreset !== 'flat') && (
+                    <button
+                      type="button"
+                      className="fs-q-btn practice"
+                      onClick={() => setVocalsOpen(true)}
+                      aria-label="Active practice settings — tap to adjust"
+                    >
+                      {[
+                        vocalsMode !== 'on' ? (vocalsMode === 'off' ? 'No vocals' : 'Guide') : null,
+                        keyShift !== 0 ? `Key ${keyShift > 0 ? `+${keyShift}` : keyShift}` : null,
+                        tempo !== 100 ? `${tempo}%` : null,
+                        eqPreset !== 'flat' ? EQ_PRESETS[eqPreset].label : null,
+                      ].filter(Boolean).join(' · ')}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="fs-progress">
@@ -651,54 +637,42 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
                 </button>
               ) : <span className="fs-ctl-spacer" />}
             </div>
-
-            {nextTrackLabel && (
-              <button
-                type="button"
-                className="fs-next-line"
-                onClick={() => setTab('queue')}
-                title="Open Up next queue"
-              >
-                <i className="bi bi-music-note-list" aria-hidden="true" />
-                <span>Next: {nextTrackLabel}</span>
-              </button>
-            )}
-
-            <footer className="fs-foot">
-              <button
-                type="button"
-                className={`fs-foot-btn${vocalsMode !== 'on' || keyShift !== 0 || tempo !== 100 || eqPreset !== 'flat' ? ' active' : ''}`}
-                onClick={() => { haptic(8); setVocalsOpen(true); }}
-                aria-label="Practice controls: vocals, key, tempo, EQ"
-              >
-                <i className="bi bi-sliders" aria-hidden="true" />
-                <span>Practice</span>
-              </button>
-              <button
-                type="button"
-                className={`fs-foot-btn${sleepLabel ? ' active' : ''}`}
-                onClick={() => { haptic(8); setSleepOpen(true); }}
-                aria-label={sleepLabel ? `Sleep timer: ${sleepLabel}` : 'Sleep timer'}
-              >
-                <i className={`bi ${sleepLabel ? 'bi-moon-stars-fill' : 'bi-moon-stars'}`} aria-hidden="true" />
-                <span>{sleepLabel ?? 'Sleep'}</span>
-              </button>
-              <button type="button" className="fs-foot-btn" onClick={() => { haptic(8); p.onShowOutput(); }} aria-label={`Audio output: ${outputLabel || 'Output'}`}>
-                <i className="bi bi-broadcast-pin" aria-hidden="true" />
-                <span className="fs-foot-trunc">{outputLabel || 'Output'}</span>
-              </button>
-              <button
-                type="button"
-                className={`fs-foot-btn fs-foot-icon${isOffline ? ' active' : ''}`}
-                onClick={() => { haptic(8); p.onToggleOffline(); }}
-                aria-label={isOffline ? 'Saved offline — tap to remove' : 'Download for offline'}
-                title={isOffline ? 'Saved offline' : 'Download for offline'}
-              >
-                <i className={`bi ${isOffline ? 'bi-cloud-check-fill' : 'bi-cloud-arrow-down'}`} aria-hidden="true" />
-              </button>
-            </footer>
           </div>
         </div>
+
+        <footer className="fs-foot" aria-label="Player tools">
+          <button type="button" className="fs-foot-btn" onClick={() => { haptic(8); p.onShowOutput(); }} aria-label={`Audio output: ${outputLabel || 'Output'}`}>
+            <i className="bi bi-broadcast-pin" aria-hidden="true" />
+            <span className="fs-foot-trunc">{outputLabel || 'Output'}</span>
+          </button>
+          <button
+            type="button"
+            className={`fs-foot-btn${vocalsMode !== 'on' || keyShift !== 0 || tempo !== 100 || eqPreset !== 'flat' ? ' active' : ''}`}
+            onClick={() => { haptic(8); setVocalsOpen(true); }}
+            aria-label="Vocals and practice controls"
+          >
+            <i className="bi bi-soundwave" aria-hidden="true" />
+            <span>Vocals</span>
+          </button>
+          <button
+            type="button"
+            className={`fs-foot-btn${sleepLabel ? ' active' : ''}`}
+            onClick={() => { haptic(8); setSleepOpen(true); }}
+            aria-label={sleepLabel ? `Sleep timer: ${sleepLabel}` : 'Sleep timer'}
+          >
+            <i className={`bi ${sleepLabel ? 'bi-moon-fill' : 'bi-moon'}`} aria-hidden="true" />
+            <span>{sleepLabel ?? 'Sleep'}</span>
+          </button>
+          <button
+            type="button"
+            className={`fs-foot-btn${tab === 'queue' ? ' active' : ''}`}
+            onClick={() => { haptic(8); setTab(t => (t === 'queue' ? 'artwork' : 'queue')); }}
+            aria-label={tab === 'queue' ? 'Show artwork' : 'Show Up next queue'}
+          >
+            <i className="bi bi-list-ul" aria-hidden="true" />
+            <span>Up next</span>
+          </button>
+        </footer>
       </div>
 
       {menuOpen && (
