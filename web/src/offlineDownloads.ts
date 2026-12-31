@@ -241,6 +241,50 @@ export async function clearOfflineAudio(): Promise<void> {
   saveOfflineMeta({});
 }
 
+/** Pure selector: returns unpinned offline entries ordered oldest-first until
+ *  `bytesNeeded` is satisfied. Smart downloads are evicted before manual ones;
+ *  manual entries are only considered when `includeManual` is true. */
+export function selectEvictionCandidates(
+  meta: Record<string, OfflineEntry>,
+  pinnedIds: ReadonlySet<string>,
+  bytesNeeded: number,
+  includeManual = false,
+): OfflineEntry[] {
+  if (bytesNeeded <= 0) return [];
+  const smart = Object.values(meta)
+    .filter(e => !pinnedIds.has(e.songId) && e.source === 'smart')
+    .sort((a, b) => a.addedAt - b.addedAt);
+  const pool = includeManual
+    ? [...smart, ...Object.values(meta).filter(e => !pinnedIds.has(e.songId) && e.source !== 'smart').sort((a, b) => a.addedAt - b.addedAt)]
+    : smart;
+  const out: OfflineEntry[] = [];
+  let freed = 0;
+  for (const e of pool) {
+    out.push(e);
+    freed += e.bytes || 0;
+    if (freed >= bytesNeeded) break;
+  }
+  return out;
+}
+
+/** List cached offline entries newest-first for the storage manager UI. */
+export function listOfflineEntries(): OfflineEntry[] {
+  return Object.values(loadOfflineMeta()).sort((a, b) => b.addedAt - a.addedAt);
+}
+
+/** Remove up to `count` oldest unpinned offline songs to free device space. */
+export async function evictOldestOffline(count = 5, includeManual = false): Promise<{ evicted: number; freedBytes: number }> {
+  const pinnedIds = new Set(getPinnedSongIds());
+  const meta = loadOfflineMeta();
+  const candidates = selectEvictionCandidates(meta, pinnedIds, Number.POSITIVE_INFINITY, includeManual).slice(0, Math.max(0, count));
+  let freedBytes = 0;
+  for (const entry of candidates) {
+    await removeSongAudio(entry.songId);
+    freedBytes += entry.bytes || 0;
+  }
+  return { evicted: candidates.length, freedBytes };
+}
+
 export async function downloadOfflineGroup(
   songs: readonly Song[],
   songIds: readonly string[],
@@ -272,10 +316,11 @@ export async function runSmartDownloads(
   settings: SmartDownloadSettings,
   onProgress?: (done: number, total: number, title: string) => void,
   signal?: AbortSignal,
-): Promise<{ downloaded: number; skippedCap: number; blockedNetwork: boolean }> {
+): Promise<{ downloaded: number; evicted: number; skippedCap: number; blockedNetwork: boolean }> {
   const pinnedIds = getPinnedSongIds();
+  const pinnedSet = new Set(pinnedIds);
   if ((!settings.enabled && pinnedIds.length === 0) || !navigator.onLine || !isWifiAllowed(settings.wifiOnly)) {
-    return { downloaded: 0, skippedCap: 0, blockedNetwork: !isWifiAllowed(settings.wifiOnly) };
+    return { downloaded: 0, evicted: 0, skippedCap: 0, blockedNetwork: !isWifiAllowed(settings.wifiOnly) };
   }
   const meta = loadOfflineMeta();
   let usedBytes = Object.values(meta).reduce((sum, e) => sum + (e.bytes || 0), 0);
@@ -285,10 +330,21 @@ export async function runSmartDownloads(
   const byId = new Map(songs.map(s => [s.id, s]));
 
   let downloaded = 0;
+  let evicted = 0;
   let skippedCap = 0;
   for (let i = 0; i < ids.length; i++) {
     if (signal?.aborted) break;
-    if (usedBytes >= capBytes) { skippedCap += ids.length - i; break; }
+    if (usedBytes >= capBytes) {
+      // Auto-evict oldest unpinned smart downloads to keep the cache rotating.
+      const toEvict = selectEvictionCandidates(loadOfflineMeta(), pinnedSet, Math.max(1, usedBytes - capBytes + 5 * 1024 * 1024), false);
+      if (toEvict.length === 0) { skippedCap += ids.length - i; break; }
+      for (const old of toEvict) {
+        await removeSongAudio(old.songId);
+        usedBytes = Math.max(0, usedBytes - (old.bytes || 0));
+        evicted++;
+      }
+      if (usedBytes >= capBytes) { skippedCap += ids.length - i; break; }
+    }
     const s = byId.get(ids[i]);
     if (!s) continue;
     onProgress?.(i + 1, ids.length, s.title);
@@ -297,5 +353,5 @@ export async function runSmartDownloads(
       if (entry) { usedBytes += entry.bytes; downloaded++; }
     } catch { /* skip failed track and continue */ }
   }
-  return { downloaded, skippedCap, blockedNetwork: false };
+  return { downloaded, evicted, skippedCap, blockedNetwork: false };
 }
