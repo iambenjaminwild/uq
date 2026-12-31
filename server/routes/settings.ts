@@ -8,7 +8,7 @@ import { keychainDelete, keychainGet, keychainSet } from '../keychain.js';
 import type { RouteDeps } from '../index.js';
 
 export function registerSettingsRoutes(d: RouteDeps): void {
-const { APP_VERSION, AVATARS_DIR, BACKUP_PARTS, ELEVENLABS_VOICES, LAN_JOIN_ENABLED, UQ_DATA_DIR, app, broadcastParty, buildBackupBundle, diagLog, elevenLabsConfig, getElevenLabsApiKey, host, integrations, io, labOn, labs, library, llmChat, llmConfig, llmJson, llmLabOn, party, pickSummary, players, publicSong, pushSubs, relayConfig, requirePin, roulettePick, runAutoBackup, saveAutoQueue, savePushSubs, server, settingsPath, stageRoom, store, storeConfig, usdb, usdxScores, writeJoinFile } = d;
+const { APP_VERSION, AVATARS_DIR, BACKUP_PARTS, COLLECTION_ART_DIR, ELEVENLABS_VOICES, LAN_JOIN_ENABLED, UQ_DATA_DIR, app, broadcastParty, buildBackupBundle, diagLog, elevenLabsConfig, getElevenLabsApiKey, host, integrations, io, labOn, labs, library, llmChat, llmConfig, llmJson, llmLabOn, party, pickSummary, players, publicSong, pushSubs, relayConfig, requirePin, roulettePick, runAutoBackup, saveAutoQueue, savePushSubs, server, settingsPath, stageRoom, store, storeConfig, usdb, usdxScores, writeJoinFile } = d;
 
 app.get('/api/updates', async (req, res) => {
   const check = await checkUpdates(req.query.force === '1');
@@ -57,6 +57,9 @@ app.get('/api/backup/parts', (_req, res) => {
   let avatarCount = 0;
   try { avatarCount = fs.readdirSync(AVATARS_DIR).filter(f => !f.startsWith('.')).length; } catch { /* none */ }
   parts.push({ key: 'avatars', size: avatarCount });
+  let artCount = 0;
+  try { artCount = fs.readdirSync(COLLECTION_ART_DIR).filter(f => f.endsWith('.jpg')).length; } catch { /* none */ }
+  parts.push({ key: 'collectionArt', size: artCount });
   res.json({ parts });
 });
 
@@ -86,6 +89,14 @@ app.post('/api/backup/restore', requirePin, (req, res) => {
       try { fs.writeFileSync(path.join(AVATARS_DIR, name), Buffer.from(b64, 'base64')); } catch { /* skip */ }
     }
     restored.push('avatars');
+  }
+  if (parts.collectionArt && typeof parts.collectionArt === 'object') {
+    fs.mkdirSync(COLLECTION_ART_DIR, { recursive: true });
+    for (const [name, b64] of Object.entries(parts.collectionArt as Record<string, string>)) {
+      if (/[/\\]|\.\./.test(name) || !name.endsWith('.jpg') || typeof b64 !== 'string') continue;
+      try { fs.writeFileSync(path.join(COLLECTION_ART_DIR, name), Buffer.from(b64, 'base64')); } catch { /* skip */ }
+    }
+    restored.push('collectionArt');
   }
   // in-memory state loads at boot — exit so the container restarts onto the restored files
   res.json({ ok: true, restored, restarting: true });

@@ -306,6 +306,17 @@ export function CollectionsView({ songs, aiCover = false, onPlayAll }: { songs: 
                 <span className="uq-card-count">{count} {count === 1 ? 'song' : 'songs'}</span>
                 {c.reason && <span className="uq-card-reason">{c.reason}</span>}
               </button>
+              {onPlayAll && count > 0 && (
+                <button type="button" className="icon-btn uq-card-play" title={`Play ${c.name}`}
+                  aria-label={`Play ${c.name}`}
+                  onClick={e => {
+                    e.stopPropagation();
+                    const ids = new Set(c.songIds);
+                    onPlayAll({ kind: 'collection', id: c.id, label: c.name }, songs.filter(s => ids.has(s.id)), 'sequential');
+                  }}>
+                  <i className="bi bi-play-fill" />
+                </button>
+              )}
             </article>;
           })}
         </div>

@@ -5052,7 +5052,9 @@ const BACKUP_LABELS: Record<string, string> = {
   autoqueue: 'Auto-queue flag',
   videoSpecs: 'Video-spec cache',
   trashMeta: 'Trash list',
+  collections: 'Collections & overrides',
   avatars: 'Player avatar images',
+  collectionArt: 'Collection cover art',
 };
 
 /** Per-device web-push toggle — "you're up next" alerts on the lock screen. */

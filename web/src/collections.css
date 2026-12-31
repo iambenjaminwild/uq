@@ -52,6 +52,20 @@
   border-color: var(--accent);
 }
 .uq-select-collection input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.uq-card-play {
+  position: absolute; z-index: 2; top: 8px; right: 8px;
+  display: grid; place-items: center;
+  width: 30px; height: 30px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.32);
+  background: rgba(10, 10, 18, .7);
+  color: #fff;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  opacity: .88;
+  transition: transform .15s ease, background .15s ease, opacity .15s ease;
+}
+.uq-card-play:hover, .uq-card-play:focus-visible { opacity: 1; background: var(--accent); border-color: var(--accent); transform: scale(1.06); }
 .uq-art {
   position: relative;
   width: 100%; aspect-ratio: 1; display: grid; overflow: hidden;
