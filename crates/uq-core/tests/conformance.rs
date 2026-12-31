@@ -282,6 +282,128 @@ fn library_index_matches_eval_collection() {
 }
 
 #[test]
+fn library_index_full_rule_parity() {
+    let mut s1 = song("1", "The Beatles", "Hey Jude", "1968", "Rock, Pop");
+    s1.language = "en".into();
+    s1.tags = vec!["Classic".into(), "Anthem".into()];
+    s1.album = "Past Masters".into();
+    s1.bpm = Some(296.0);
+    s1.note_count = 360;
+    s1.length_ms = Some(431_000.0);
+
+    let mut s2 = song("2", "BTS", "Dynamite", "2020", "Pop; Hip Hop / Rap");
+    s2.languages = vec!["ko".into(), "en".into()];
+    s2.duet = true;
+    s2.bpm = Some(114.0);
+    s2.note_count = 240;
+    s2.est_length_ms = Some(199_000.0);
+
+    let mut s3 = song("3", "Mystery", "No Year", "nope", "");
+    s3.tags = vec!["party".into()];
+
+    let mut s4 = song("4", "Daft Punk", "One More Time", "2000", "R and B/Soul");
+    s4.language = "French".into();
+    s4.bpm = Some(123.0);
+    s4.note_count = 600;
+    s4.length_ms = Some(320_000.0);
+
+    let mut c = ctx(vec![s1, s2, s3, s4]);
+    c.now = 2_000_000_000_000.0;
+    c.plays.insert("1".into(), 4.0);
+    c.plays.insert("4".into(), 1.0);
+    c.last_sung_at.insert("1".into(), c.now - 3_600_000.0);
+    c.best.insert(song_key("The Beatles", "Hey Jude"), BestScore { score: 9400.0, player: "Ben".into(), date: 1.0 });
+
+    let idx = uq_core::collections::LibraryIndex::new(c.clone());
+    let cases = vec![
+        // Indexed Eq/In all-mode intersection with numeric rule
+        Collection {
+            kind: "auto".into(),
+            match_mode: Some("all".into()),
+            rules: Some(vec![
+                CollectionRule { field: RuleField::Genre, op: RuleOp::Eq, value: serde_json::json!("pop") },
+                CollectionRule { field: RuleField::Bpm, op: RuleOp::Gte, value: serde_json::json!(100) },
+            ]),
+            ..Default::default()
+        },
+        // Indexed In on language ISO mapping
+        Collection {
+            kind: "auto".into(),
+            rules: Some(vec![
+                CollectionRule { field: RuleField::Language, op: RuleOp::In, value: serde_json::json!(["korean", "fr"]) },
+            ]),
+            ..Default::default()
+        },
+        // All-indexed match:any union
+        Collection {
+            kind: "auto".into(),
+            match_mode: Some("any".into()),
+            rules: Some(vec![
+                CollectionRule { field: RuleField::Decade, op: RuleOp::Eq, value: serde_json::json!("1960s") },
+                CollectionRule { field: RuleField::Duet, op: RuleOp::Eq, value: serde_json::json!(true) },
+                CollectionRule { field: RuleField::Tag, op: RuleOp::Eq, value: serde_json::json!("party") },
+            ]),
+            ..Default::default()
+        },
+        // Mixed indexed + non-indexed match:any fallback
+        Collection {
+            kind: "auto".into(),
+            match_mode: Some("any".into()),
+            rules: Some(vec![
+                CollectionRule { field: RuleField::Artist, op: RuleOp::Eq, value: serde_json::json!("daft punk") },
+                CollectionRule { field: RuleField::BestScore, op: RuleOp::Gte, value: serde_json::json!(9000) },
+            ]),
+            ..Default::default()
+        },
+        // Boolean In ([true, false]) and empty-value Ne
+        Collection {
+            kind: "auto".into(),
+            match_mode: Some("all".into()),
+            rules: Some(vec![
+                CollectionRule { field: RuleField::NeverSung, op: RuleOp::In, value: serde_json::json!([true, false]) },
+                CollectionRule { field: RuleField::Decade, op: RuleOp::Ne, value: serde_json::json!("2000s") },
+            ]),
+            ..Default::default()
+        },
+        // Range on year, difficulty, length, plays
+        Collection {
+            kind: "auto".into(),
+            match_mode: Some("all".into()),
+            rules: Some(vec![
+                CollectionRule { field: RuleField::Year, op: RuleOp::Range, value: serde_json::json!([1960, 2020]) },
+                CollectionRule { field: RuleField::Difficulty, op: RuleOp::Gte, value: serde_json::json!(2) },
+                CollectionRule { field: RuleField::Length, op: RuleOp::Lte, value: serde_json::json!(450) },
+            ]),
+            ..Default::default()
+        },
+        // Contains on album + sungTonight true
+        Collection {
+            kind: "auto".into(),
+            match_mode: Some("all".into()),
+            rules: Some(vec![
+                CollectionRule { field: RuleField::Album, op: RuleOp::Contains, value: serde_json::json!("masters") },
+                CollectionRule { field: RuleField::SungTonight, op: RuleOp::Eq, value: serde_json::json!(true) },
+            ]),
+            ..Default::default()
+        },
+        // Non-matching indexed rule short-circuits cleanly
+        Collection {
+            kind: "auto".into(),
+            match_mode: Some("all".into()),
+            rules: Some(vec![
+                CollectionRule { field: RuleField::Decade, op: RuleOp::Eq, value: serde_json::json!("1950s") },
+            ]),
+            ..Default::default()
+        },
+        // Empty rules -> empty
+        Collection { kind: "auto".into(), rules: Some(vec![]), ..Default::default() },
+    ];
+    for (i, col) in cases.iter().enumerate() {
+        assert_eq!(idx.eval(col), eval_collection(col, &c), "mismatch on case {i}");
+    }
+}
+
+#[test]
 fn eval_rules_decade() {
     let songs = vec![
         song("a", "X", "T1", "1983", "Pop"),

@@ -9,14 +9,43 @@ import { evalCollection, type Collection, type CollectionCtx } from './collectio
 interface UqCoreServerWasm {
   default: (input?: BufferSource | { module_or_path: BufferSource }) => Promise<unknown>;
   evalCollection: (col: unknown, ctx: unknown) => { ids: string[]; matched?: number };
+  loadLibraryIndex?: (ctx: unknown) => number;
+  evalIndexed?: (col: unknown) => { ids: string[]; matched?: number };
+  clearLibraryIndex?: () => void;
 }
 
 let cached: UqCoreServerWasm | null = null;
 let loadAttempted = false;
 let lastLoadMs = 0;
+let indexedCount = 0;
+let indexedReady = false;
 
 export function rustCollectionsEnabled(): boolean {
   return process.env.UQ_RUST_COLLECTIONS === '1';
+}
+
+export function hasIndexedSupport(): boolean {
+  return Boolean(cached?.loadLibraryIndex && cached?.evalIndexed);
+}
+
+/** Serialize a TS CollectionCtx into the plain-object shape expected by Rust serde. */
+export function toRustCollectionCtx(ctx: CollectionCtx) {
+  return {
+    songs: ctx.songs,
+    plays: Object.fromEntries(ctx.plays),
+    lastSungAt: Object.fromEntries(ctx.lastSungAt),
+    votes: Object.fromEntries(ctx.votes),
+    best: Object.fromEntries(ctx.best),
+    now: ctx.now,
+  };
+}
+
+/** For tests: inject a mock or custom WASM module (pass null to reset). */
+export function _setRustCollectionsModuleForTest(mod: UqCoreServerWasm | null): void {
+  cached = mod;
+  loadAttempted = mod !== null;
+  indexedReady = false;
+  indexedCount = 0;
 }
 
 export async function loadRustCollections(): Promise<UqCoreServerWasm | null> {
@@ -34,7 +63,7 @@ export async function loadRustCollections(): Promise<UqCoreServerWasm | null> {
     await mod.default({ module_or_path: bytes });
     lastLoadMs = performance.now() - t0;
     cached = mod;
-    console.info(`[uq-core] server collections WASM ready in ${lastLoadMs.toFixed(1)}ms`);
+    console.info(`[uq-core] server collections WASM ready in ${lastLoadMs.toFixed(1)}ms (indexed: ${hasIndexedSupport()})`);
     return cached;
   } catch (err) {
     console.warn('[uq-core] server WASM load failed; falling back to TS:', (err as Error).message);
@@ -42,8 +71,64 @@ export async function loadRustCollections(): Promise<UqCoreServerWasm | null> {
   }
 }
 
+/** Load or refresh the resident WASM `LibraryIndex` once per library scan. */
+export function syncLibraryIndex(ctx: CollectionCtx): { ok: boolean; count: number; elapsedMs: number } {
+  const t0 = performance.now();
+  if (!rustCollectionsEnabled() || !cached?.loadLibraryIndex) {
+    return { ok: false, count: 0, elapsedMs: performance.now() - t0 };
+  }
+  try {
+    indexedCount = cached.loadLibraryIndex(toRustCollectionCtx(ctx));
+    indexedReady = true;
+    return { ok: true, count: indexedCount, elapsedMs: performance.now() - t0 };
+  } catch {
+    indexedReady = false;
+    indexedCount = 0;
+    return { ok: false, count: 0, elapsedMs: performance.now() - t0 };
+  }
+}
+
+export function clearLibraryIndex(): void {
+  try {
+    cached?.clearLibraryIndex?.();
+  } finally {
+    indexedReady = false;
+    indexedCount = 0;
+  }
+}
+
 export function rustCollectionsStats() {
-  return { enabled: rustCollectionsEnabled(), loaded: Boolean(cached), loadMs: lastLoadMs };
+  return {
+    enabled: rustCollectionsEnabled(),
+    loaded: Boolean(cached),
+    indexedSupport: hasIndexedSupport(),
+    indexedReady,
+    indexedCount,
+    loadMs: lastLoadMs,
+  };
+}
+
+/** Evaluate a collection using the resident Rust `LibraryIndex` when loaded,
+ *  falling back to stateless WASM `evalCollection`, and finally TypeScript. */
+export function evalCollectionIndexedWithFallback(
+  col: Collection,
+  ctx: CollectionCtx,
+): { ids: Set<string>; matched?: number; engine: 'rust-indexed' | 'rust' | 'ts'; elapsedMs: number } {
+  const t0 = performance.now();
+  if (rustCollectionsEnabled() && indexedReady && cached?.evalIndexed) {
+    try {
+      const out = cached.evalIndexed(col);
+      return {
+        ids: new Set(out.ids),
+        ...(out.matched != null ? { matched: out.matched } : {}),
+        engine: 'rust-indexed',
+        elapsedMs: performance.now() - t0,
+      };
+    } catch {
+      /* fall through to stateless WASM / TS */
+    }
+  }
+  return evalCollectionWithFallback(col, ctx);
 }
 
 /** Evaluate a collection using Rust WASM when UQ_RUST_COLLECTIONS=1 and loaded;
@@ -55,15 +140,7 @@ export function evalCollectionWithFallback(
   const t0 = performance.now();
   if (rustCollectionsEnabled() && cached) {
     try {
-      const rsCtx = {
-        songs: ctx.songs,
-        plays: Object.fromEntries(ctx.plays),
-        lastSungAt: Object.fromEntries(ctx.lastSungAt),
-        votes: Object.fromEntries(ctx.votes),
-        best: Object.fromEntries(ctx.best),
-        now: ctx.now,
-      };
-      const out = cached.evalCollection(col, rsCtx);
+      const out = cached.evalCollection(col, toRustCollectionCtx(ctx));
       return {
         ids: new Set(out.ids),
         ...(out.matched != null ? { matched: out.matched } : {}),
