@@ -235,6 +235,34 @@ async function main() {
     await storePg.waitForTimeout(400);
     blocking += await audit(storePg, 'store-artist-page');
 
+    // FullScreenPlayer mobile axe audits (390x844, dark & light themes)
+    if (song?.id) {
+      for (const theme of ['dark', 'light']) {
+        const fsPg = await browser.newPage({ viewport: { width: 390, height: 844 } });
+        fsPg.setDefaultTimeout(20_000);
+        await fsPg.route('https://itunes.apple.com/**', route => route.abort());
+        await fsPg.addInitScript(t => {
+          localStorage.setItem('usdx-theme', t);
+          localStorage.setItem('usdx-guest-ok', '1');
+          localStorage.setItem('uq-continue-playing', '1');
+        }, theme);
+        await fsPg.goto(BASE);
+        await fsPg.addStyleTag({ content: '.offline-bar{display:none!important}' }).catch(() => {});
+        await fsPg.waitForSelector('.song-card, .song-row', { timeout: 15000 });
+        await fsPg.locator('.song-card, .song-row').first().click();
+        await fsPg.waitForSelector('.pp-btn', { timeout: 10000 });
+        await fsPg.locator('.pp-btn').click();
+        await fsPg.waitForSelector('.mini-player .mp-info', { timeout: 10000 });
+        await fsPg.locator('.modal-backdrop').click({ position: { x: 8, y: 8 } });
+        await fsPg.locator('.mini-player .mp-info').click();
+        await fsPg.waitForSelector('.fs-player', { timeout: 10000 });
+        await fsPg.evaluate(() => { document.querySelector('audio')?.pause(); });
+        await fsPg.waitForTimeout(450);
+        blocking += await audit(fsPg, `fsplayer-${theme}-390`);
+        await fsPg.close();
+      }
+    }
+
     await browser.close();
   } finally {
     try { server.stdout?.destroy(); } catch { /* noop */ }
