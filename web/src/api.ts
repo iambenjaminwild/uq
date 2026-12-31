@@ -571,15 +571,27 @@ export interface StoreJob {
   audioCheck?: StoreAudioCheck | null;
 }
 
+export interface ArtistProfileSong extends Song {
+  votes: number;
+  timesSung?: number;
+  bestScore?: number;
+  chartQuality?: number | null;
+}
+
 export interface ArtistProfile {
   artist: string;
   count: number;
-  songs: (Song & { votes: number })[];
-  topTracks: (Song & { votes: number })[];
+  songs: ArtistProfileSong[];
+  topTracks: ArtistProfileSong[];
   sung?: number;
+  totalScore?: number;
   best?: number;
   singers?: string[];
+  singerCounts?: { name: string; count: number }[];
   genres?: string[];
+  aliases?: string[];
+  customPhoto?: string | null;
+  essentialsCollection?: { id: string; name: string; count: number } | null;
 }
 
 /** Strip lint/decorator prefixes (★, *, !) used as markers — display name stays raw elsewhere. */
@@ -931,7 +943,11 @@ export const api = {
   unlinkVariant: (id: string, otherId: string) =>
     req<{ ok: boolean; variantIds: string[] }>('DELETE', `/api/library/${encodeURIComponent(id)}/variants`, { songId: otherId }),
   artist: (name: string) => req<ArtistProfile>('GET', `/api/artists/${encodeURIComponent(name)}`),
-  artistImage: (name: string) => req<{ image: string }>('GET', `/api/artist-image?name=${encodeURIComponent(name)}`),
+  artistImage: (name: string, refresh = false) =>
+    req<{ image: string; source?: string }>('GET', `/api/artist-image?name=${encodeURIComponent(name)}${refresh ? '&refresh=1' : ''}`),
+  updateArtist: (name: string, body: { photoUrl?: string | null; aliases?: string[]; refreshImage?: boolean }) =>
+    req<{ ok: boolean; key: string; aliases: string[]; customPhoto: string | null; image: string | null }>(
+      'PUT', `/api/artists/${encodeURIComponent(name)}`, body),
   artistInfo: (name: string) =>
     req<{ title: string; extract: string; thumbnail?: string; artist: string }>(
       'GET', `/api/artist-info?name=${encodeURIComponent(name)}`),

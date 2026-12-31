@@ -2,12 +2,13 @@ import { Component, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef,
 import { createPortal } from 'react-dom';
 import { TEXT_SCALES, applyHighContrast, applyTextScale, migrateLegacyTextToggle, textScale as savedTextScale } from './a11y';
 import { io } from 'socket.io-client';
-import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type ArtistProfile, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerCareer, type CareerBadge, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type SongHealthReport, type SongIssueId, type StageCollectionMeta, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters, type RelayStatus } from './api';
+import { api, cleanName, primaryArtist, songMatchKey, mediaUrl, type AlbumFillStatus, type CleanupIssue, type FeatProposal, type HistoryEntry, type Labs, type PartyState, type Player, type PlayerCareer, type CareerBadge, type PlayerProfile, type Playlist, type SessionRecap, type Settings, type Song, type SongHealthReport, type SongIssueId, type StageCollectionMeta, type StageState, type StoreSearchResult, type StoreJob, type StoreSong, type StoreStatus, type StoreChart, type StoreChartEntry, type StoreCountry, type TrashItem, type RoulettePick, type UsdxStatus, type LeaderboardEntry, type LeaderboardData, type Achievement, type VideoStatus, type VideoJob, type AudioStatus, type BackgroundStatus, type MediaJob, type VideoCandidate, type UpdateCheck, type StoreFilters, type RelayStatus } from './api';
 import { reportError, diagSummary, APP_VERSION } from './diag';
 import { ensurePreviewMix, setPreviewEq, setPreviewGainDb, type EqPreset } from './previewMix';
 import { loadVocalRange, saveVocalRange, clearVocalRange, songInRange, type VocalRange } from './vocalRange';
 import { midiToNoteName, startMicCapture } from './stagePitch';
 import { ImportWizard } from './ImportWizard';
+const ArtistModal = lazy(() => import('./ArtistModal').then(m => ({ default: m.ArtistModal })));
 const CollectionsView = lazy(() => import('./CollectionsView').then(m => ({ default: m.CollectionsView })));
 const FullScreenPlayer = lazy(() => import('./FullScreenPlayer').then(m => ({ default: m.FullScreenPlayer })));
 const SmartDownloadsCard = lazy(() => import('./SmartDownloadsCard').then(m => ({ default: m.SmartDownloadsCard })));
@@ -1194,6 +1195,8 @@ export default function App() {
   }, []);
 
   const [artistView, setArtistView] = useState<string | null>(null);
+  const [storeArtistPrefill, setStoreArtistPrefill] = useState<string | null>(null);
+  const [collectionJumpId, setCollectionJumpId] = useState<string | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     (localStorage.getItem('usdx-view') as ViewMode) || 'grid');
@@ -1906,7 +1909,7 @@ export default function App() {
               onOpen={s => { ensureName(); setSelected(s); }} />
           </div>
         )}
-        {tab === 'collections' && <Suspense fallback={null}><CollectionsView songs={songs} aiCover={labs.enabled && labs.coverart} onPlayAll={startContext} /></Suspense>}
+        {tab === 'collections' && <Suspense fallback={null}><CollectionsView songs={songs} aiCover={labs.enabled && labs.coverart} onPlayAll={startContext} initialId={collectionJumpId} onClearInitialId={() => setCollectionJumpId(null)} /></Suspense>}
         {tab === 'playlists' && (
           <div className="library-page-shell">
             <Suspense fallback={<SkeletonRows count={5} />}>
@@ -1926,7 +1929,7 @@ export default function App() {
           </div>
         )}
         {tab === 'boards' && <LeaderboardView onProfile={setProfileFor} shareCard={labs.enabled && labs.sharecard} crown={party?.crown} />}
-        {tab === 'store' && <StoreView songs={songs} onOpenSettings={() => { setSettingsFocus('usdb'); setShowSettings(true); }} onLibraryChanged={refreshLibrary} vocalRange={vocalRange} onOpenStudio={songId => setStudioView({ dash: false, songId, projectId: null })} />}
+        {tab === 'store' && <StoreView songs={songs} initialArtist={storeArtistPrefill} onClearInitialArtist={() => setStoreArtistPrefill(null)} onOpenSettings={() => { setSettingsFocus('usdb'); setShowSettings(true); }} onLibraryChanged={refreshLibrary} vocalRange={vocalRange} onOpenStudio={songId => setStudioView({ dash: false, songId, projectId: null })} />}
       </main>
 
       {preview && preview.hasAudio && (() => {
@@ -2253,13 +2256,19 @@ export default function App() {
         />
       )}
       {artistView && (
-        <ArtistModal
-          name={artistView}
-          party={party}
-          onClose={() => setArtistView(null)}
-          onOpen={s => { setArtistView(null); setSelected(s); }}
-          onPlayAll={startContext}
-        />
+        <Suspense fallback={null}>
+          <ArtistModal
+            name={artistView}
+            party={party}
+            voterId={voterId()}
+            voterName={voterName()}
+            onClose={() => setArtistView(null)}
+            onOpen={s => { setArtistView(null); setSelected(s); }}
+            onPlayAll={startContext}
+            onOpenStore={a => { setArtistView(null); setStoreArtistPrefill(a); setTab('store'); }}
+            onOpenCollection={id => { setArtistView(null); setCollectionJumpId(id); setTab('collections'); }}
+          />
+        </Suspense>
       )}
       <UpdatePill onOpen={() => { setSettingsFocus('updates'); setShowSettings(true); }} />
       {showSettings && (
@@ -10437,270 +10446,9 @@ function AlbumsView({ songs, loading, onOpen }: {
   );
 }
 
-// ---------- Artist profile ----------
-
-interface WikiSummary { title?: string; extract?: string; thumbnail?: { source: string }; type?: string }
-
-const MUSIC_RE = /singer|band|musician|rapper|songwriter|record producer|\bDJ\b|duo|group|symphony|album|song/i;
-const SKIP_TITLE_RE = /^(list of|category|template|file|portal|draft)/i;
-
-/** Resolve an artist name to the best Wikipedia page, disambiguating music acts. */
-async function fetchWikiSummary(name: string): Promise<WikiSummary | null> {
-  // MusicBrainz-backed lookup first: the artist's own Wikipedia/Wikidata link,
-  // which beats guessing at search results for ambiguous names
-  try {
-    const d = await api.artistInfo(name);
-    if (d?.extract) {
-      return { title: d.title, extract: d.extract, thumbnail: d.thumbnail ? { source: d.thumbnail } : undefined };
-    }
-  } catch { /* integration off or no match — fall back to wiki search */ }
-
-  const titles = [name];
-  try {
-    const q = `"${name}" band OR singer OR musician OR group OR rapper OR duo`;
-    const r = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=6&format=json&origin=*`);
-    if (r.ok) {
-      const d = await r.json();
-      for (const h of d?.query?.search ?? []) {
-        if (h.title && !SKIP_TITLE_RE.test(h.title)) titles.push(h.title);
-      }
-    }
-  } catch { /* search is best-effort */ }
-
-  const pages = await Promise.all(titles.slice(0, 8).map(async t => {
-    try {
-      const r = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t)}`);
-      if (!r.ok) return null;
-      const d = (await r.json()) as WikiSummary;
-      return d && d.type !== 'disambiguation' ? d : null;
-    } catch { return null; }
-  }));
-
-  const scored = pages
-    .map((p, i) => {
-      if (!p) return null;
-      // prefer pages that actually describe a music act; plain name wins ties
-      const score = (MUSIC_RE.test(p.extract ?? '') ? 2 : 0) + (i === 0 ? 0.5 : 0);
-      return { p, score };
-    })
-    .filter((x): x is { p: WikiSummary; score: number } => !!x)
-    .sort((a, b) => b.score - a.score);
-  return scored[0]?.p ?? null;
-}
-
-function ArtistModal({ name: rawName, party, onClose, onOpen, onPlayAll }: {
-  name: string; party: PartyState | null;
-  onClose: () => void; onOpen: (s: Song) => void;
-  onPlayAll?: (source: PlaySource, tracks: Song[], order: PlayOrder) => void;
-}) {
-  const name = primaryArtist(rawName);
-  const [profile, setProfile] = useState<ArtistProfile | null>(null);
-  const [wiki, setWiki] = useState<WikiSummary | null>(null);
-  const [wikiDone, setWikiDone] = useState(false);
-  const [artImg, setArtImg] = useState<string | null>(null);
-  const [playlists, setPlaylists] = useState<Playlist[]>([]);
-  const [error, setError] = useState('');
-  const [menuFor, setMenuFor] = useState<string | null>(null);
-  const [plMsg, setPlMsg] = useState('');
-  const bodyRef = useRef<HTMLDivElement | null>(null);
-  const swipe = useSwipeDown(onClose, 90, e =>
-    (e.target as HTMLElement).closest('.sheet-grip-zone') != null ||
-    !bodyRef.current || bodyRef.current.scrollTop <= 0);
-
-  useEffect(() => {
-    setProfile(null); setWiki(null); setWikiDone(false); setArtImg(null); setMenuFor(null); setPlMsg('');
-    api.artist(name).then(setProfile).catch(e => setError((e as Error).message));
-    api.playlists().then(r => setPlaylists(r.playlists)).catch(() => {});
-    api.artistImage(name).then(d => setArtImg(d.image)).catch(() => {});
-    fetchWikiSummary(name).then(setWiki).catch(() => {}).finally(() => setWikiDone(true));
-  }, [name]);
-
-  const voteCount = (id: string) => party?.votes[id]?.count ?? 0;
-  const img = artImg ?? wiki?.thumbnail?.source ?? null;
-
-  const addToQueue = (s: Song & { votes: number }) =>
-    api.queueAdd(voterId(), voterName() || 'Guest', s.id).catch(() => {});
-
-  const addToPlaylist = (s: Song & { votes: number }, file: string) => {
-    api.addToPlaylist(file, s.artist, s.title)
-      .then(() => { setPlMsg(`Added "${s.title}" to ${file.replace(/\.upl$/i, '')}`); setTimeout(() => setPlMsg(''), 3000); })
-      .catch(e => setPlMsg(`Error: ${(e as Error).message}`));
-    setMenuFor(null);
-  };
-
-  // group discography by album where album tags exist
-  const albumGroups = useMemo(() => {
-    if (!profile) return [] as { name: string; songs: (Song & { votes: number })[] }[];
-    const m = new Map<string, (Song & { votes: number })[]>();
-    for (const s of profile.songs) {
-      const key = s.album || '';
-      const g = m.get(key);
-      if (g) g.push(s); else m.set(key, [s]);
-    }
-    return [...m.entries()]
-      .sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)))
-      .map(([album, songs]) => ({ name: album || 'Singles & loose tracks', songs }));
-  }, [profile]);
-
-  const albumCount = albumGroups.filter(g => g.name !== 'Singles & loose tracks').length;
-  const totalVotes = profile?.songs.reduce((n, s) => n + voteCount(s.id), 0) ?? 0;
-
-  const ph = coverPh(name);
-  return (
-    <div className="modal-backdrop" style={swipe.backdropStyle} onClick={onClose}>
-      <div className="modal artist-modal" style={swipe.sheetStyle} ref={bodyRef}
-        onClick={e => e.stopPropagation()} {...swipe.handlers}>
-        <div className="sheet-grip-zone"><div className="sheet-grip" /></div>
-        <button className="close" onClick={onClose}><i className="bi bi-x-lg" /></button>
-
-        <div className="artist-hero" style={img ? { backgroundImage: `url("${img}")` } : ph.style}>
-          <div className="artist-hero-img">
-            {img ? <img src={img} alt={name} draggable={false} /> : <span className="cover-ph">{ph.initials}</span>}
-          </div>
-          <div className="artist-hero-text">
-            <h2>{name}</h2>
-            {profile && (
-              <div className="artist-stats">
-                <span><strong>{profile.count}</strong> songs</span>
-                {albumCount > 0 && <span><strong>{albumCount}</strong> album{albumCount === 1 ? '' : 's'}</span>}
-                {totalVotes > 0 && <span><strong>{totalVotes}</strong> votes</span>}
-                {(profile.sung ?? 0) > 0 && <span><strong>{profile.sung}</strong> sung</span>}
-                {(profile.best ?? 0) > 0 && <span>🏆 <strong>{profile.best!.toLocaleString()}</strong></span>}
-              </div>
-            )}
-            {(profile?.genres?.length || profile?.singers?.length) ? (
-              <div className="artist-chips">
-                {profile.genres?.map(g => <span key={g} className="achip genre">{g}</span>)}
-                {profile.singers?.map(s => <span key={s} className="achip">🎤 {s}</span>)}
-              </div>
-            ) : null}
-            {onPlayAll && profile && profile.songs.length > 0 && (
-              <div className="artist-chips">
-                <button type="button" className="btn small" title="Play all in order"
-                  onClick={() => onPlayAll({ kind: 'artist', id: name, label: name }, profile.songs, 'sequential')}>
-                  <i className="bi bi-play-fill" /> Play
-                </button>
-                <button type="button" className="btn small" title="Shuffle play"
-                  onClick={() => onPlayAll({ kind: 'artist', id: name, label: name }, profile.songs, 'shuffle')}>
-                  <i className="bi bi-shuffle" /> Shuffle
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="body">
-          {error && <div className="notice error">{error}</div>}
-          {plMsg && <div className="notice">{plMsg}</div>}
-
-          {!wikiDone && (
-            <div className="artist-about-skel">
-              <div className="skel skel-line" /><div className="skel skel-line" />
-              <div className="skel skel-line" /><div className="skel skel-line w60" />
-            </div>
-          )}
-          {wiki?.extract && (
-            <>
-              <p className="artist-about muted">{wiki.extract}</p>
-              {wiki.title && wiki.title !== name && (
-                <a className="wiki-link" href={`https://en.wikipedia.org/wiki/${encodeURIComponent(wiki.title)}`} target="_blank" rel="noreferrer">
-                  Wikipedia: {wiki.title} <i className="bi bi-box-arrow-up-right" />
-                </a>
-              )}
-            </>
-          )}
-
-          {profile && profile.topTracks.length > 0 && (
-            <>
-              <div className="section-title"><i className="bi bi-trophy" /> Top tracks</div>
-              <div className="list">
-                {profile.topTracks.map((s, i) => (
-                  <ArtistTrackRow key={s.id} song={s} index={i + 1}
-                    playlists={playlists} menuOpen={menuFor === s.id}
-                    onToggleMenu={() => setMenuFor(menuFor === s.id ? null : s.id)}
-                    onOpen={() => onOpen(s)}
-                    onQueue={() => addToQueue(s)}
-                    onPlaylist={f => addToPlaylist(s, f)} />
-                ))}
-              </div>
-            </>
-          )}
-
-          <div className="section-title">Discography{profile ? ` · ${profile.count} songs` : ''}</div>
-          {!profile && !error && <SkeletonRows count={5} />}
-          {profile && profile.songs.length === 0 && (
-            <div className="empty">No songs by {name} in your library yet — find them in the Store tab.</div>
-          )}
-          {albumGroups.map(g => (
-            <div key={g.name} className="album-group">
-              <div className="album-group-name">
-                <i className="bi bi-vinyl" /> {g.name}
-                <span className="muted small"> · {g.songs.length}</span>
-              </div>
-              <div className="list">
-                {g.songs.map(s => (
-                  <ArtistTrackRow key={s.id} song={s}
-                    playlists={playlists} menuOpen={menuFor === s.id}
-                    onToggleMenu={() => setMenuFor(menuFor === s.id ? null : s.id)}
-                    onOpen={() => onOpen(s)}
-                    onQueue={() => addToQueue(s)}
-                    onPlaylist={f => addToPlaylist(s, f)} />
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ArtistTrackRow({ song, index, playlists, menuOpen, onToggleMenu, onOpen, onQueue, onPlaylist }: {
-  song: Song & { votes: number }; index?: number;
-  playlists: Playlist[]; menuOpen: boolean;
-  onToggleMenu: () => void; onOpen: () => void;
-  onQueue: () => void; onPlaylist: (file: string) => void;
-}) {
-  const cover = song.hasCover ? mediaUrl(song.id, 'cover') : undefined;
-  return (
-    <div className="list-item artist-track">
-      {index != null && <span className="track-index">{index}</span>}
-      <div className="track-thumb" style={cover ? { backgroundImage: `url("${cover}")` } : coverPh(cleanName(song.artist) || song.title).style}
-        onClick={onOpen}>
-        {!cover && <span className="cover-ph sm">{coverPh(cleanName(song.artist) || song.title).initials}</span>}
-      </div>
-      <div className="grow" style={{ cursor: 'pointer' }} onClick={onOpen}>
-        <div className="t">
-          {song.title}
-          {song.duet && <span className="badge duet" style={{ marginLeft: 6 }}><i className="bi bi-people-fill" /> DUET</span>}
-          {song.explicit && <span className="badge explicit" style={{ marginLeft: 6 }}>EXPLICIT</span>}
-        </div>
-        <div className="s">
-          {[song.year, song.language, song.genre, song.votes > 0 ? `${song.votes} votes` : '']
-            .filter(Boolean).join(' · ')}
-        </div>
-      </div>
-      <button className="icon-btn" title="Add to queue" onClick={onQueue}><i className="bi bi-plus-lg" /></button>
-      <div className="track-menu-wrap">
-        <button className="icon-btn" title="Add to playlist" onClick={onToggleMenu}>
-          <i className="bi bi-music-note-list" />
-        </button>
-        {menuOpen && (
-          <div className="track-menu">
-            {playlists.length === 0 && <div className="track-menu-empty">No playlists yet</div>}
-            {playlists.map(p => (
-              <button key={p.file} onClick={() => onPlaylist(p.file)}>{p.name}</button>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 // ---------- Store (usdb.animux.de catalog) ----------
 
-function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpenStudio }: { songs: Song[]; onOpenSettings: () => void; onLibraryChanged?: () => void; vocalRange?: VocalRange | null; onOpenStudio?: (songId: string) => void }) {
+function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpenStudio, initialArtist, onClearInitialArtist }: { songs: Song[]; onOpenSettings: () => void; onLibraryChanged?: () => void; vocalRange?: VocalRange | null; onOpenStudio?: (songId: string) => void; initialArtist?: string | null; onClearInitialArtist?: () => void }) {
   const ownedKeys = useMemo(() => new Set(songs.map(s => songMatchKey(s.artist, s.title))), [songs]);
   const owns = (artist: string, title: string) => ownedKeys.has(songMatchKey(artist, title));
   const pv = useStorePreview();
@@ -11035,6 +10783,12 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
     setArtist(name); setTitle(''); setResult(null); setPage(0); setError('');
     void fetchArtistPage(name, artistSort);
   };
+  useEffect(() => {
+    if (!initialArtist) return;
+    setStorePage('artists');
+    searchArtist(initialArtist);
+    onClearInitialArtist?.();
+  }, [initialArtist]);
   const changeArtistSort = (sort: typeof artistSort) => {
     setArtistSort(sort);
     if (artistPage) { setResult(null); setError(''); void fetchArtistPage(artistPage, sort); }
