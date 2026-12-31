@@ -512,17 +512,18 @@ audio { width: 100%; margin: 10px 0; }
 .mp-source:hover { color: var(--text); }
 .mp-upnext {
   border-top: 1px solid var(--border); max-height: 220px; overflow-y: auto;
-  padding: 4px 10px 8px;
+  padding: 4px 10px 8px; -webkit-overflow-scrolling: touch;
 }
 .mp-upnext-head {
   font-size: 0.6875rem; color: var(--muted); text-transform: uppercase;
-  letter-spacing: .06em; padding: 6px 0 2px;
+  letter-spacing: .06em; padding: 8px 0 4px;
 }
 .mp-upnext-row {
-  display: flex; align-items: center; gap: 6px; font-size: 0.7812rem;
-  padding: 3px 0;
+  display: flex; align-items: center; gap: 6px; font-size: 0.84rem;
+  min-height: 38px; padding: 6px 0; border-bottom: 1px solid var(--border);
 }
-.mp-upnext-row .icon-btn { padding: 2px 5px; font-size: 0.75rem; }
+.mp-upnext-row:last-child { border-bottom: 0; }
+.mp-upnext-row .icon-btn { padding: 4px 6px; font-size: 0.85rem; }
 .mp-btn:disabled { opacity: .45; cursor: default; }
 
 /* ---------- Icon-only tabs ---------- */
@@ -2107,6 +2108,10 @@ html { background: var(--bg); }
   animation: totop-in .2s ease-out;
 }
 .to-top:hover { border-color: var(--accent); color: var(--accent); }
+@media (max-width: 760px) {
+  .to-top.with-player { bottom: calc(212px + env(safe-area-inset-bottom, 0px)); width: 38px; height: 38px; font-size: 1rem; }
+  .mini-player .eq, .mini-player .mp-prev, .mini-player .mp-expand { display: none; }
+}
 @keyframes totop-in { from { transform: translateY(8px); opacity: 0; } }
 
 /* ---------- Robustness & polish ---------- */

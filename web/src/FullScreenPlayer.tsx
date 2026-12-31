@@ -26,6 +26,9 @@ export interface FullScreenPlayerProps {
   onToggleOrder: () => void;
   onCycleRepeat: () => void;
   onOpenDetails: () => void;
+  onOpenArtist: () => void;
+  onAddQueue: () => void;
+  onMoreActions: () => void;
 }
 
 export function FullScreenPlayer(p: FullScreenPlayerProps) {
@@ -33,21 +36,38 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
   const [dragY, setDragY] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [hiRes, setHiRes] = useState<string | null>(null);
   const touchRef = useRef<{ y: number; t: number } | null>(null);
   const queueRef = useRef<HTMLDivElement | null>(null);
   const pct = duration > 0 ? Math.min(100, (Math.min(time, duration) / duration) * 100) : 0;
+  const effCover = hiRes || coverUrl;
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') p.onClose(); };
+    setHiRes(null);
+    let alive = true;
+    const term = encodeURIComponent(`${cleanName(song.artist) || song.artist} ${song.title}`);
+    fetch(`https://itunes.apple.com/search?media=music&entity=song&limit=1&term=${term}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then((d: { results?: { artworkUrl100?: string }[] } | null) => {
+        const u = d?.results?.[0]?.artworkUrl100;
+        if (alive && u) setHiRes(u.replace('100x100bb', '600x600bb'));
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [song.id, song.artist, song.title]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (menuOpen) setMenuOpen(false); else p.onClose(); } };
     window.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
-  }, [p.onClose]);
+  }, [p.onClose, menuOpen]);
 
   const onTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     const t = e.target as HTMLElement | null;
-    if (t?.closest('input[type="range"]') || (queueRef.current && t?.closest('.fs-queue') && queueRef.current.scrollTop > 0)) return;
+    if (menuOpen || t?.closest('input[type="range"]') || (queueRef.current && t?.closest('.fs-queue') && queueRef.current.scrollTop > 0)) return;
     touchRef.current = { y: e.touches[0].clientY, t: Date.now() };
     setDragging(true);
   };
@@ -68,6 +88,7 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
   };
 
   const opacity = Math.max(0.45, 1 - dragY / (window.innerHeight * 0.9));
+  const act = (fn: () => void) => () => { setMenuOpen(false); fn(); };
 
   return (
     <div
@@ -76,7 +97,7 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
       style={{ transform: `translateY(${dragY}px)`, opacity }}
       onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}
     >
-      <div className="fs-bg" aria-hidden="true" style={coverUrl ? { backgroundImage: `url("${coverUrl}")` } : undefined} />
+      <div className="fs-bg" aria-hidden="true" style={effCover ? { backgroundImage: `url("${effCover}")` } : undefined} />
       <div className="fs-bg-scrim" aria-hidden="true" />
       <div className="fs-inner">
         <div className="fs-grab" aria-hidden="true" />
@@ -88,15 +109,15 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
             <span className="fs-mode">{mode === 'full' ? 'Playing' : 'Preview'}</span>
             <span className="fs-source">{playCtx ? playCtx.source.label : cleanName(song.artist) || 'UltraQueue'}</span>
           </div>
-          <button type="button" className="fs-icon-btn" onClick={p.onClose} aria-label="Close player">
-            <i className="bi bi-x-lg" />
+          <button type="button" className="fs-icon-btn" onClick={() => setMenuOpen(v => !v)} aria-label="More options">
+            <i className="bi bi-three-dots-vertical" />
           </button>
         </header>
 
         {!queueOpen ? (
           <div className="fs-art-wrap">
-            <div className={`fs-art${playing ? ' is-playing' : ''}`} style={coverUrl ? { backgroundImage: `url("${coverUrl}")` } : placeholder.style}>
-              {!coverUrl && <span className="fs-art-ph">{placeholder.initials}</span>}
+            <div className={`fs-art${playing ? ' is-playing' : ''}`} style={effCover ? { backgroundImage: `url("${effCover}")` } : placeholder.style}>
+              {!effCover && <span className="fs-art-ph">{placeholder.initials}</span>}
             </div>
           </div>
         ) : (
@@ -106,10 +127,12 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
         <div className="fs-info-row">
           <div className="fs-info">
             <h2 className="fs-title">{song.title}</h2>
-            <p className="fs-artist">{song.artist}</p>
+            <button type="button" className="fs-artist-btn" onClick={p.onOpenArtist}>
+              {song.artist} <i className="bi bi-chevron-right" />
+            </button>
           </div>
-          <button type="button" className="fs-icon-btn" aria-label="Song details" onClick={p.onOpenDetails}>
-            <i className="bi bi-info-circle" />
+          <button type="button" className="fs-icon-btn" aria-label="Close player" onClick={p.onClose}>
+            <i className="bi bi-x-lg" />
           </button>
         </div>
 
@@ -154,6 +177,18 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
           </button>
         </footer>
       </div>
+
+      {menuOpen && (
+        <div className="fs-menu-backdrop" onClick={() => setMenuOpen(false)}>
+          <div className="fs-menu" role="menu" onClick={e => e.stopPropagation()}>
+            <button type="button" role="menuitem" onClick={act(p.onOpenDetails)}><i className="bi bi-info-circle" /> View / edit song</button>
+            <button type="button" role="menuitem" onClick={act(p.onOpenArtist)}><i className="bi bi-person-badge" /> Artist profile</button>
+            <button type="button" role="menuitem" onClick={act(p.onAddQueue)}><i className="bi bi-plus-circle" /> Add to queue</button>
+            <button type="button" role="menuitem" onClick={act(p.onMoreActions)}><i className="bi bi-music-note-list" /> Playlist / more…</button>
+            <button type="button" role="menuitem" onClick={act(p.onStop)}><i className="bi bi-stop-circle" /> Stop playback</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

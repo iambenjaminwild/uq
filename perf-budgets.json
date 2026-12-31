@@ -21,7 +21,7 @@
     {
       "label": "all JS (gzipped total)",
       "match": "^assets/.*\\.js$",
-      "gzipKb": 830
+      "gzipKb": 835
     },
     {
       "label": "video bytes",

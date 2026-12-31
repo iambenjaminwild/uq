@@ -1822,7 +1822,13 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
     mq.addEventListener('change', on);
     return () => mq.removeEventListener('change', on);
   }, []);
-  const mobileReview = phoneW || cfg.mobileReview === true;
+  const [forceDesktop, setForceDesktop] = useState(false);
+  const mobileReview = (phoneW && !forceDesktop) || cfg.mobileReview === true;
+  const bindDrag = (mv: (ev: PointerEvent) => void) => {
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+    window.addEventListener('pointermove', mv);
+    window.addEventListener('pointerup', up);
+  };
 
   /** Direct syllable patch for the mobile review rows — no stepping. */
   const patchNoteText = (r: { phrase: number; note: number }, text: string) => {
@@ -3571,7 +3577,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
   const stepsRunning = STUDIO_STEP_ORDER.some(k => loadSt.steps[k] === 'run' || loadSt.steps[k] === 'err');
 
   return (
-    <div className={`studio-root ${cfg.theme === 'light' ? 'light' : ''} ${cfg.density === 'compact' ? 'compact' : ''} ${dragOver ? 'dropping' : ''} ${cfg.focus ? 'focus' : ''}`}
+    <div className={`studio-root ${cfg.theme === 'light' ? 'light' : ''} ${cfg.density === 'compact' ? 'compact' : ''} ${dragOver ? 'dropping' : ''} ${cfg.focus ? 'focus' : ''} ${mobileReview ? 'mobile' : ''}`}
       aria-busy={stepsRunning || undefined}
       onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragOver(true); } }}
       onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(false); }}
@@ -4223,10 +4229,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               onPointerDown={e => {
                 e.preventDefault();
                 const x0 = e.clientX, w0 = cfg.binW ?? 230;
-                const mv = (ev: PointerEvent) => setCfgP({ binW: Math.max(160, Math.min(520, w0 + ev.clientX - x0)) });
-                const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
-                window.addEventListener('pointermove', mv);
-                window.addEventListener('pointerup', up);
+                bindDrag(ev => setCfgP({ binW: Math.max(160, Math.min(520, w0 + ev.clientX - x0)) }));
               }} />
           </>
         )}
@@ -4253,13 +4256,10 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                   const card = (e.currentTarget as HTMLElement).closest('.studio-viewer') as HTMLElement;
                   const r = card.getBoundingClientRect();
                   const ox = e.clientX - r.left, oy = e.clientY - r.top;
-                  const mv = (ev: PointerEvent) => setFloatPos({
+                  bindDrag(ev => setFloatPos({
                     x: Math.max(0, Math.min(window.innerWidth - 120, ev.clientX - ox)),
                     y: Math.max(0, Math.min(window.innerHeight - 60, ev.clientY - oy)),
-                  });
-                  const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
-                  window.addEventListener('pointermove', mv);
-                  window.addEventListener('pointerup', up);
+                  }));
                 }}>
                 <button type="button" className={`sv-tab${cfg.preview === 'stage' ? ' on' : ''}`}
                   onClick={() => setCfgP({ preview: 'stage' })} title="Stage — exactly what the player sees">
@@ -4493,9 +4493,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
           ) : cfg.view === 'roll' && mobileReview ? (
             <MobileReview
               flat={flat}
+              phrases={phrases}
               flags={reviewQueue}
-              bpm={bpm} gapMs={gapMs} playT={playT} playing={playing}
+              bpm={bpm} gapMs={gapMs} playT={playT}
+              duration={audioRef.current?.duration || 0}
+              playing={playing}
               hasAudio={!!audioSrc} explicitCount={explicitCount} dirty={dirty}
+              canUndo={past.length > 0} canRedo={future.length > 0}
+              onUndo={undo} onRedo={redo}
               onTogglePlay={togglePlay}
               onSeek={sec => seek(sec)}
               onPlayFrom={sec => playFromSec(sec)}
@@ -4503,6 +4508,7 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
               onUploadMedia={() => mediaInputRef.current?.click()}
               onCensor={doCensor}
               onPublish={() => void publish()}
+              onSwitchDesktop={() => { setForceDesktop(true); setCfgP({ mobileReview: false }); }}
             />
           ) : cfg.view === 'roll' ? (
             <div className="studio-main">
@@ -4707,20 +4713,14 @@ export function StudioPage({ songId, projectId, onClose }: { songId?: string; pr
                 onPointerDown={e => {
                   e.preventDefault();
                   const y0 = e.clientY, h0 = cfg.inspH ?? 220;
-                  const mv = (ev: PointerEvent) => setCfgP({ inspH: Math.max(140, Math.min(480, h0 - (ev.clientY - y0))) });
-                  const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
-                  window.addEventListener('pointermove', mv);
-                  window.addEventListener('pointerup', up);
+                  bindDrag(ev => setCfgP({ inspH: Math.max(140, Math.min(480, h0 - (ev.clientY - y0))) }));
                 }} />
             ) : (
               <div className="studio-grip-v" role="separator" aria-orientation="vertical" title="Drag to resize inspector"
                 onPointerDown={e => {
                   e.preventDefault();
                   const x0 = e.clientX, w0 = cfg.inspW ?? 260;
-                  const mv = (ev: PointerEvent) => setCfgP({ inspW: Math.max(180, Math.min(560, w0 - (ev.clientX - x0))) });
-                  const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
-                  window.addEventListener('pointermove', mv);
-                  window.addEventListener('pointerup', up);
+                  bindDrag(ev => setCfgP({ inspW: Math.max(180, Math.min(560, w0 - (ev.clientX - x0))) }));
                 }} />
             )}
             <StudioInspector
@@ -5168,69 +5168,120 @@ function StudioSettings({ cfg, onPatch, onClose, onShowShortcuts }: {
 
 /** Phone review surface — no piano roll: play the chart, walk the flagged
  *  notes, fix syllables inline, censor, upload media, approve + publish. */
-function MobileReview({ flat, flags, bpm, gapMs, playT, playing, hasAudio, explicitCount, dirty, onTogglePlay, onSeek, onPlayFrom, onPatchText, onUploadMedia, onCensor, onPublish }: {
+function MobileReview(p: {
   flat: FlatNote[];
+  phrases: ChartPhrase[];
   flags: { phrase: number; note: number; id: string; reason: string }[];
-  bpm: number; gapMs: number; playT: number; playing: boolean; hasAudio: boolean;
-  explicitCount: number; dirty: boolean;
+  bpm: number; gapMs: number; playT: number; duration: number; playing: boolean; hasAudio: boolean;
+  explicitCount: number; dirty: boolean; canUndo: boolean; canRedo: boolean;
+  onUndo: () => void; onRedo: () => void;
   onTogglePlay: () => void; onSeek: (sec: number) => void; onPlayFrom: (sec: number) => void;
   onPatchText: (r: { phrase: number; note: number }, text: string) => void;
-  onUploadMedia: () => void; onCensor: () => void; onPublish: () => void;
+  onUploadMedia: () => void; onCensor: () => void; onPublish: () => void; onSwitchDesktop: () => void;
 }) {
+  const { flat, phrases, flags, bpm, gapMs, playT, duration, playing, hasAudio, explicitCount, dirty } = p;
+  const [mTab, setMTab] = useState<'review' | 'lyrics' | 'more'>('review');
   const [showAll, setShowAll] = useState(false);
   const flagKey = new Set(flags.map(f => f.id));
   const reasonOf = new Map(flags.map(f => [f.id, f.reason]));
   const rows = showAll ? flat : flat.filter(n => n.id && flagKey.has(n.id));
+  const tabs: ['review' | 'lyrics' | 'more', string, string][] = [
+    ['review', 'bi-check2-circle', `Review${flags.length ? ` (${flags.length})` : ''}`],
+    ['lyrics', 'bi-card-text', 'Lyrics'],
+    ['more', 'bi-sliders', 'More'],
+  ];
   return (
-    <div className="studio-main studio-mreview" role="region" aria-label="Mobile review">
-      <div className="mreview-head">
-        <button type="button" className="btn small primary" disabled={!hasAudio} onClick={onTogglePlay}>
-          <i className={`bi ${playing ? 'bi-pause-fill' : 'bi-play-fill'}`} /> {playing ? 'Pause' : 'Play'}
+    <div className="studio-main studio-mreview" role="region" aria-label="UQ Studio Mobile">
+      <div className="mstudio-tabs" role="tablist">
+        {tabs.map(([id, ic, lbl]) => (
+          <button key={id} type="button" role="tab" aria-selected={mTab === id}
+            className={`mstudio-tab${mTab === id ? ' active' : ''}`} onClick={() => setMTab(id)}>
+            <i className={`bi ${ic}`} /> {lbl}
+          </button>
+        ))}
+      </div>
+
+      {mTab === 'review' && (
+        <>
+          <div className="mreview-head">
+            <span className="mreview-flags">{flags.length ? `${flags.length} flagged` : 'Clean chart'}</span>
+            <div className="mreview-head-actions">
+              <button type="button" className="icon-btn" aria-label="Undo" disabled={!p.canUndo} onClick={p.onUndo}><i className="bi bi-arrow-counterclockwise" /></button>
+              <button type="button" className="icon-btn" aria-label="Redo" disabled={!p.canRedo} onClick={p.onRedo}><i className="bi bi-arrow-clockwise" /></button>
+              <button type="button" className="btn small ghost" onClick={() => setShowAll(v => !v)}>{showAll ? 'Flagged' : 'All'}</button>
+            </div>
+          </div>
+          <div className="mreview-list">
+            {rows.map(n => {
+              const t = beatToSec(n.start, bpm, gapMs);
+              const now = playT >= t && playT < beatToSec(n.start + n.duration, bpm, gapMs);
+              return (
+                <div key={n.id ?? `${n.phrase}-${n.note}`} className={`mreview-row ${now ? 'now' : ''}`} onClick={() => p.onSeek(t)}>
+                  <span className="mreview-time">{fmtSec(t)}</span>
+                  <input key={`${n.id}:${n.text}`} className="mreview-syl" defaultValue={n.text.replace(/^~/, '')}
+                    onClick={e => e.stopPropagation()}
+                    onKeyDown={e => { if (e.key === 'Enter') { p.onPatchText(n, e.currentTarget.value); e.currentTarget.blur(); } }}
+                    onBlur={e => p.onPatchText(n, e.currentTarget.value)} />
+                  <span className="mreview-note">{pitchName(n.pitch)}</span>
+                  {n.id && reasonOf.has(n.id) && <span className="mreview-reason">{reasonOf.get(n.id)}</span>}
+                  <button type="button" className="icon-btn" aria-label="Play" onClick={e => { e.stopPropagation(); p.onPlayFrom(t); }}><i className="bi bi-play-fill" /></button>
+                </div>
+              );
+            })}
+            {!rows.length && <div className="mreview-empty muted">Nothing flagged.</div>}
+          </div>
+        </>
+      )}
+
+      {mTab === 'lyrics' && (
+        <div className="mreview-list mstudio-lyrics">
+          {phrases.map((ph, i) => {
+            if (!ph.notes.length) return null;
+            const s = beatToSec(ph.notes[0].start, bpm, gapMs);
+            const l = ph.notes[ph.notes.length - 1];
+            const active = playT >= s && playT <= beatToSec(l.start + l.duration, bpm, gapMs);
+            return (
+              <button key={i} type="button" className={`mstudio-line${active ? ' now' : ''}`} onClick={() => p.onPlayFrom(s)}>
+                <span className="mreview-time">{fmtSec(s)}</span>
+                <span className="mstudio-line-txt">{ph.notes.map(n => n.text.replace(/^~/, '')).join('') || '—'}</span>
+              </button>
+            );
+          })}
+          {!phrases.length && <div className="mreview-empty muted">No lyrics yet.</div>}
+        </div>
+      )}
+
+      {mTab === 'more' && (
+        <div className="mstudio-more">
+          <div className="mstudio-stats">
+            {([['BPM', Math.round(bpm * 10) / 10], ['GAP', `${Math.round(gapMs)}ms`], ['Notes', flat.length], ['Flags', flags.length]] as const).map(([k, v]) => (
+              <div key={k}><span>{k}</span><strong>{v}</strong></div>
+            ))}
+          </div>
+          <div className="mstudio-actions">
+            <button type="button" className="btn" onClick={p.onUploadMedia}><i className="bi bi-file-earmark-arrow-up" /> Media</button>
+            <button type="button" className="btn" disabled={!explicitCount} onClick={p.onCensor}><i className="bi bi-eye-slash" /> Censor{explicitCount ? ` (${explicitCount})` : ''}</button>
+          </div>
+          <div className="mstudio-note">
+            <i className="bi bi-display" />
+            <div>
+              <strong>Mobile Studio</strong>
+              <p>Piano roll, stems, video timeline &amp; MIDI are desktop-only.</p>
+              <button type="button" className="btn small ghost" onClick={p.onSwitchDesktop}>Desktop editor</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="mstudio-transport">
+        <button type="button" className="btn small primary mstudio-play" disabled={!hasAudio} onClick={p.onTogglePlay} aria-label={playing ? 'Pause' : 'Play'}>
+          <i className={`bi ${playing ? 'bi-pause-fill' : 'bi-play-fill'}`} />
         </button>
         <span className="mreview-pos">{fmtSec(playT)}</span>
-        <span className="mreview-flags">
-          {flags.length} flagged note{flags.length === 1 ? '' : 's'}
-          {!flags.length && ' — chart looks clean'}
-        </span>
-        {flags.length > 0 && (
-          <button type="button" className="btn small ghost" onClick={() => setShowAll(v => !v)}>
-            {showAll ? 'Flagged only' : 'All notes'}
-          </button>
-        )}
-      </div>
-      <div className="mreview-list">
-        {rows.map(n => {
-          const t = beatToSec(n.start, bpm, gapMs);
-          const now = playT >= t && playT < beatToSec(n.start + n.duration, bpm, gapMs);
-          return (
-            <div key={n.id ?? `${n.phrase}-${n.note}`} className={`mreview-row ${now ? 'now' : ''}`}
-              onClick={() => onSeek(t)}>
-              <span className="mreview-time">{fmtSec(t)}</span>
-              <input key={`${n.id}:${n.text}`} className="mreview-syl" defaultValue={n.text.replace(/^~/, '')}
-                onClick={e => e.stopPropagation()}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') { onPatchText(n, e.currentTarget.value); e.currentTarget.blur(); }
-                }}
-                onBlur={e => onPatchText(n, e.currentTarget.value)} />
-              <span className="mreview-note">{pitchName(n.pitch)}</span>
-              {n.id && reasonOf.has(n.id) && <span className="mreview-reason">{reasonOf.get(n.id)}</span>}
-              <button type="button" className="icon-btn" title="Play from here"
-                onClick={e => { e.stopPropagation(); onPlayFrom(t); }}>
-                <i className="bi bi-play" />
-              </button>
-            </div>
-          );
-        })}
-        {!rows.length && <div className="mreview-empty muted">Nothing flagged — every note passes the checks.</div>}
-      </div>
-      <div className="mreview-foot">
-        <button type="button" className="btn small ghost" onClick={onUploadMedia}>
-          <i className="bi bi-file-earmark-arrow-up" /> Media
-        </button>
-        <button type="button" className="btn small ghost" disabled={!explicitCount} onClick={onCensor}>
-          <i className="bi bi-eye-slash" /> Censor{explicitCount ? ` ${explicitCount}` : ''}
-        </button>
-        <button type="button" className="btn small primary" onClick={onPublish}>
+        <input className="mstudio-scrub" type="range" min={0} max={duration > 0 ? duration : 0.1} step={0.1}
+          disabled={!hasAudio || duration <= 0} value={Math.min(playT, duration > 0 ? duration : 0.1)}
+          onChange={e => p.onSeek(parseFloat(e.target.value))} />
+        <button type="button" className="btn small primary" onClick={p.onPublish}>
           <i className="bi bi-cloud-arrow-up" /> {dirty ? 'Publish…' : 'Publish'}
         </button>
       </div>
