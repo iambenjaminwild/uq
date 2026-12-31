@@ -1686,16 +1686,53 @@ export default function App() {
         <Suspense fallback={null}>
           <FullScreenPlayer
             song={preview}
+            coverUrl={preview.hasCover ? mediaUrl(preview.id, 'cover') : null}
             playing={previewPlaying}
             mode={playerMode}
             time={previewTime}
             duration={previewDur}
             playCtx={playCtx}
-            playQueue={playQueue}
-            songs={songs}
+            hasQueue={playCtx != null || playQueue.length > 0}
+            upNextCount={playQueue.length + (playCtx ? peekNext(playCtx, 20).length : 0)}
             continuePlaying={continuePlaying}
             placeholder={coverPh(cleanName(preview.artist) || preview.title)}
             fmtTime={fmtTime}
+            queueNode={
+              <div className="mp-upnext" style={{ maxHeight: 'none', border: 0, background: 'transparent' }}>
+                {playQueue.length > 0 && (
+                  <>
+                    <div className="mp-upnext-head">Queued</div>
+                    {playQueue.map((id, i) => {
+                      const s = songs.find(x => x.id === id);
+                      return (
+                        <div className="mp-upnext-row" key={`${id}-${i}`}>
+                          <span className="grow">{s ? `${s.title} — ${s.artist}` : id}</span>
+                          <button type="button" className="icon-btn" disabled={i === 0}
+                            title="Move up" onClick={() => reorderPlayQueue(i, -1)}><i className="bi bi-chevron-up" /></button>
+                          <button type="button" className="icon-btn" disabled={i === playQueue.length - 1}
+                            title="Move down" onClick={() => reorderPlayQueue(i, 1)}><i className="bi bi-chevron-down" /></button>
+                          <button type="button" className="icon-btn" title="Remove"
+                            onClick={() => removeFromPlayQueue(i)}><i className="bi bi-x" /></button>
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+                {playCtx && (
+                  <>
+                    <div className="mp-upnext-head">Autoplay — {playCtx.source.label}</div>
+                    {peekNext(playCtx, 20).map(t => {
+                      const s = songs.find(x => x.id === t.id);
+                      return (
+                        <div className="mp-upnext-row muted" key={t.id}>
+                          <span className="grow">{s ? `${s.title} — ${s.artist}` : t.id}</span>
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+              </div>
+            }
             onClose={() => setPlayerExpanded(false)}
             onTogglePlay={togglePlayPause}
             onPrev={previousPlayback}
@@ -1705,8 +1742,6 @@ export default function App() {
             onToggleOrder={togglePlayOrder}
             onCycleRepeat={cycleRepeat}
             onOpenDetails={() => { setPlayerExpanded(false); ensureName(); setSelected(preview); }}
-            onReorderQueue={reorderPlayQueue}
-            onRemoveQueue={removeFromPlayQueue}
           />
         </Suspense>
       )}
