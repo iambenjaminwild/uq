@@ -1734,6 +1734,188 @@ button.studio-crumb:hover { color: #fff; text-decoration: underline; }
   border-top: 1px solid var(--st-border); justify-content: flex-end;
 }
 
+/* Condensed Mobile Studio shell — hides desktop-only DAW chrome on phones */
+.studio-root.mobile .studio-pages,
+.studio-root.mobile .studio-transport,
+.studio-root.mobile .studio-toolstrip,
+.studio-root.mobile .studio-toolrail,
+.studio-root.mobile .studio-bin,
+.studio-root.mobile .studio-foot {
+  display: none !important;
+}
+.studio-root.mobile .studio-head {
+  min-height: 48px;
+  padding: 6px 10px;
+  gap: 6px;
+}
+.studio-root.mobile .studio-crumb:not(.current),
+.studio-root.mobile .studio-crumbs > .bi-chevron-right {
+  display: none;
+}
+.studio-root.mobile .studio-crumb.current {
+  font-size: 14px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mstudio-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--st-border);
+  background: var(--st-panel);
+  flex-shrink: 0;
+}
+.mstudio-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 6px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--st-muted);
+  font: 700 13px/1 inherit;
+  cursor: pointer;
+}
+.mstudio-tab.active {
+  background: color-mix(in srgb, var(--st-accent) 18%, transparent);
+  border-color: color-mix(in srgb, var(--st-accent) 45%, transparent);
+  color: var(--st-text);
+}
+.mreview-head {
+  justify-content: space-between;
+  flex-wrap: nowrap;
+}
+.mreview-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.mstudio-lyrics {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mstudio-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--st-panel);
+  color: var(--st-text);
+  font: inherit;
+  cursor: pointer;
+}
+.mstudio-line.now {
+  border-color: var(--st-accent);
+  background: color-mix(in srgb, var(--st-accent) 14%, var(--st-panel));
+}
+.mstudio-line-txt {
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.mstudio-more {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.mstudio-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.mstudio-stats > div {
+  background: var(--st-panel);
+  border: 1px solid var(--st-border);
+  border-radius: 10px;
+  padding: 10px 8px;
+  text-align: center;
+}
+.mstudio-stats span {
+  display: block;
+  font-size: 11px;
+  color: var(--st-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.mstudio-stats strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.mstudio-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.mstudio-actions .btn {
+  justify-content: center;
+}
+.mstudio-note {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--st-border);
+  background: var(--st-panel);
+  font-size: 13px;
+  color: var(--st-muted);
+}
+.mstudio-note > i {
+  font-size: 20px;
+  color: var(--st-accent);
+  margin-top: 2px;
+}
+.mstudio-note strong {
+  display: block;
+  color: var(--st-text);
+  margin-bottom: 4px;
+}
+.mstudio-note p {
+  margin: 0 0 10px;
+  line-height: 1.45;
+}
+.mstudio-transport {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--st-border);
+  background: var(--st-panel);
+  flex-shrink: 0;
+}
+.mstudio-play {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.mstudio-scrub {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--st-accent);
+}
+
 /* ---- publish page ---- */
 .studio-publish {
   flex: 1 1 auto;

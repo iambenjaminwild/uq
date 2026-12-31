@@ -1571,180 +1571,133 @@ export default function App() {
         {tab === 'store' && <StoreView songs={songs} onOpenSettings={() => { setSettingsFocus('usdb'); setShowSettings(true); }} onLibraryChanged={refreshLibrary} vocalRange={vocalRange} onOpenStudio={songId => setStudioView({ dash: false, songId, projectId: null })} />}
       </main>
 
-      {preview && preview.hasAudio && (
-        <div className="mini-player">
-          <div className="mp-top">
-            <span className="mp-label"><i className="bi bi-earbuds" /> {playerMode === 'full' ? 'Playing' : 'Preview'}</span>
-            <span className="mp-time">{fmtTime(previewTime)} / {fmtTime(previewDur)}</span>
-          </div>
-          <div className="mp-row">
-            <div className="mp-thumb" role="button" tabIndex={0} aria-label="Open full-screen player"
-              onClick={() => setPlayerExpanded(true)}
-              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPlayerExpanded(true); } }}
-              style={preview.hasCover ? { backgroundImage: `url("${mediaUrl(preview.id, 'cover')}")` } : coverPh(cleanName(preview.artist) || preview.title).style}>
-              {!preview.hasCover && <span className="cover-ph sm">{coverPh(cleanName(preview.artist) || preview.title).initials}</span>}
-            </div>
-            <div className="mp-info" role="button" tabIndex={0} aria-label="Open full-screen player"
-              onClick={() => setPlayerExpanded(true)}
-              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPlayerExpanded(true); } }}>
-              <div className="mp-title">{preview.title}</div>
-              <div className="mp-artist">{preview.artist}</div>
-            </div>
-            {previewPlaying && <span className="eq"><i /><i /><i /></span>}
-            {(playCtx || playQueue.length > 0) && (
-              <button className="mp-btn" onClick={previousPlayback}
-                disabled={!playCtx || playCtx.cursor <= 0}
-                title="Previous">
-                <i className="bi bi-skip-backward-fill" />
-              </button>
+      {preview && preview.hasAudio && (() => {
+        const upNextList = (
+          <div className="mp-upnext">
+            {playQueue.length > 0 && (
+              <>
+                <div className="mp-upnext-head">Queued</div>
+                {playQueue.map((id, i) => {
+                  const s = songs.find(x => x.id === id);
+                  return (
+                    <div className="mp-upnext-row" key={`${id}-${i}`}>
+                      <span className="grow">{s ? `${s.title} — ${s.artist}` : id}</span>
+                      <button type="button" className="icon-btn" disabled={i === 0} title="Move up" onClick={() => reorderPlayQueue(i, -1)}><i className="bi bi-chevron-up" /></button>
+                      <button type="button" className="icon-btn" disabled={i === playQueue.length - 1} title="Move down" onClick={() => reorderPlayQueue(i, 1)}><i className="bi bi-chevron-down" /></button>
+                      <button type="button" className="icon-btn" title="Remove" onClick={() => removeFromPlayQueue(i)}><i className="bi bi-x" /></button>
+                    </div>
+                  );
+                })}
+              </>
             )}
-            <button className="mp-btn" onClick={togglePlayPause}>
-              <i className={`bi ${previewPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
-            </button>
-            {(playCtx || playQueue.length > 0) && (
-              <button className="mp-btn" onClick={advancePlayback} title="Next">
-                <i className="bi bi-skip-forward-fill" />
-              </button>
+            {playCtx && (
+              <>
+                <div className="mp-upnext-head">Autoplay — {playCtx.source.label}</div>
+                {peekNext(playCtx, 20).map(t => {
+                  const s = songs.find(x => x.id === t.id);
+                  return <div className="mp-upnext-row muted" key={t.id}><span className="grow">{s ? `${s.title} — ${s.artist}` : t.id}</span></div>;
+                })}
+              </>
             )}
-            <button className="mp-btn" onClick={() => setPlayerExpanded(true)} title="Expand player" aria-label="Expand player">
-              <i className="bi bi-chevron-up" />
-            </button>
-            <button className="mp-btn" onClick={stopPreview} title="Close player" aria-label="Close player"><i className="bi bi-x-lg" /></button>
           </div>
-          <input
-            className="mp-scrub"
-            type="range"
-            min={0}
-            max={previewDur || 0.1}
-            step={0.1}
-            value={Math.min(previewTime, previewDur)}
-            onChange={e => seekPlayer(parseFloat(e.target.value))}
-          />
-          {continuePlaying && (playCtx || playQueue.length > 0) && (
-            <div className="mp-ctrl">
-              {playCtx && (
-                <>
-                  <button type="button" className={`mp-chip${playCtx.order === 'shuffle' ? ' active' : ''}`}
-                    title={playCtx.order === 'shuffle' ? 'Shuffle on — play in order' : 'In order — shuffle'}
-                    onClick={togglePlayOrder}>
-                    <i className={`bi ${playCtx.order === 'shuffle' ? 'bi-shuffle' : 'bi-list-ol'}`} />
-                  </button>
-                  <button type="button" className={`mp-chip${playCtx.repeat !== 'off' ? ' active' : ''}`}
-                    title={`Repeat: ${playCtx.repeat}`} onClick={cycleRepeat}>
-                    <i className={`bi ${playCtx.repeat === 'one' ? 'bi-repeat-1' : 'bi-repeat'}`} />
-                  </button>
-                </>
-              )}
-              <button type="button" className="mp-source" onClick={() => setUpNextOpen(v => !v)}>
-                <i className="bi bi-music-note-list" />
-                {playCtx ? `Playing from ${playCtx.source.label}` : 'Play queue'}
-                {' '}· {playQueue.length + (playCtx ? peekNext(playCtx, 20).length : 0)} up next
-                <i className={`bi ${upNextOpen ? 'bi-chevron-down' : 'bi-chevron-up'}`} />
-              </button>
-            </div>
-          )}
-          {continuePlaying && upNextOpen && (playCtx || playQueue.length > 0) && (
-            <div className="mp-upnext">
-              {playQueue.length > 0 && (
-                <>
-                  <div className="mp-upnext-head">Queued</div>
-                  {playQueue.map((id, i) => {
-                    const s = songs.find(x => x.id === id);
-                    return (
-                      <div className="mp-upnext-row" key={`${id}-${i}`}>
-                        <span className="grow">{s ? `${s.title} — ${s.artist}` : id}</span>
-                        <button type="button" className="icon-btn" disabled={i === 0}
-                          title="Move up" onClick={() => reorderPlayQueue(i, -1)}><i className="bi bi-chevron-up" /></button>
-                        <button type="button" className="icon-btn" disabled={i === playQueue.length - 1}
-                          title="Move down" onClick={() => reorderPlayQueue(i, 1)}><i className="bi bi-chevron-down" /></button>
-                        <button type="button" className="icon-btn" title="Remove"
-                          onClick={() => removeFromPlayQueue(i)}><i className="bi bi-x" /></button>
-                      </div>
-                    );
-                  })}
-                </>
-              )}
-              {playCtx && (
-                <>
-                  <div className="mp-upnext-head">Autoplay — {playCtx.source.label}</div>
-                  {peekNext(playCtx, 20).map(t => {
-                    const s = songs.find(x => x.id === t.id);
-                    return (
-                      <div className="mp-upnext-row muted" key={t.id}>
-                        <span className="grow">{s ? `${s.title} — ${s.artist}` : t.id}</span>
-                      </div>
-                    );
-                  })}
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {playerExpanded && preview && preview.hasAudio && (
-        <Suspense fallback={null}>
-          <FullScreenPlayer
-            song={preview}
-            coverUrl={preview.hasCover ? mediaUrl(preview.id, 'cover') : null}
-            playing={previewPlaying}
-            mode={playerMode}
-            time={previewTime}
-            duration={previewDur}
-            playCtx={playCtx}
-            hasQueue={playCtx != null || playQueue.length > 0}
-            upNextCount={playQueue.length + (playCtx ? peekNext(playCtx, 20).length : 0)}
-            continuePlaying={continuePlaying}
-            placeholder={coverPh(cleanName(preview.artist) || preview.title)}
-            fmtTime={fmtTime}
-            queueNode={
-              <div className="mp-upnext" style={{ maxHeight: 'none', border: 0, background: 'transparent' }}>
-                {playQueue.length > 0 && (
-                  <>
-                    <div className="mp-upnext-head">Queued</div>
-                    {playQueue.map((id, i) => {
-                      const s = songs.find(x => x.id === id);
-                      return (
-                        <div className="mp-upnext-row" key={`${id}-${i}`}>
-                          <span className="grow">{s ? `${s.title} — ${s.artist}` : id}</span>
-                          <button type="button" className="icon-btn" disabled={i === 0}
-                            title="Move up" onClick={() => reorderPlayQueue(i, -1)}><i className="bi bi-chevron-up" /></button>
-                          <button type="button" className="icon-btn" disabled={i === playQueue.length - 1}
-                            title="Move down" onClick={() => reorderPlayQueue(i, 1)}><i className="bi bi-chevron-down" /></button>
-                          <button type="button" className="icon-btn" title="Remove"
-                            onClick={() => removeFromPlayQueue(i)}><i className="bi bi-x" /></button>
-                        </div>
-                      );
-                    })}
-                  </>
-                )}
-                {playCtx && (
-                  <>
-                    <div className="mp-upnext-head">Autoplay — {playCtx.source.label}</div>
-                    {peekNext(playCtx, 20).map(t => {
-                      const s = songs.find(x => x.id === t.id);
-                      return (
-                        <div className="mp-upnext-row muted" key={t.id}>
-                          <span className="grow">{s ? `${s.title} — ${s.artist}` : t.id}</span>
-                        </div>
-                      );
-                    })}
-                  </>
-                )}
+        );
+        const hasQ = playCtx != null || playQueue.length > 0;
+        const qCount = playQueue.length + (playCtx ? peekNext(playCtx, 20).length : 0);
+        return (
+          <>
+            <div className="mini-player">
+              <div className="mp-top">
+                <span className="mp-label"><i className="bi bi-earbuds" /> {playerMode === 'full' ? 'Playing' : 'Preview'}</span>
+                <span className="mp-time">{fmtTime(previewTime)} / {fmtTime(previewDur)}</span>
               </div>
-            }
-            onClose={() => setPlayerExpanded(false)}
-            onTogglePlay={togglePlayPause}
-            onPrev={previousPlayback}
-            onNext={advancePlayback}
-            onSeek={seekPlayer}
-            onStop={stopPreview}
-            onToggleOrder={togglePlayOrder}
-            onCycleRepeat={cycleRepeat}
-            onOpenDetails={() => { setPlayerExpanded(false); ensureName(); setSelected(preview); }}
-          />
-        </Suspense>
-      )}
+              <div className="mp-row">
+                <div className="mp-thumb" role="button" tabIndex={0} aria-label="Open full-screen player"
+                  onClick={() => setPlayerExpanded(true)}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPlayerExpanded(true); } }}
+                  style={preview.hasCover ? { backgroundImage: `url("${mediaUrl(preview.id, 'cover')}")` } : coverPh(cleanName(preview.artist) || preview.title).style}>
+                  {!preview.hasCover && <span className="cover-ph sm">{coverPh(cleanName(preview.artist) || preview.title).initials}</span>}
+                </div>
+                <div className="mp-info" role="button" tabIndex={0} aria-label="Open full-screen player"
+                  onClick={() => setPlayerExpanded(true)}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPlayerExpanded(true); } }}>
+                  <div className="mp-title">{preview.title}</div>
+                  <div className="mp-artist">{preview.artist}</div>
+                </div>
+                {previewPlaying && <span className="eq"><i /><i /><i /></span>}
+                {hasQ && (
+                  <button className="mp-btn" onClick={previousPlayback} disabled={!playCtx || playCtx.cursor <= 0} title="Previous">
+                    <i className="bi bi-skip-backward-fill" />
+                  </button>
+                )}
+                <button className="mp-btn" onClick={togglePlayPause}>
+                  <i className={`bi ${previewPlaying ? 'bi-pause-fill' : 'bi-play-fill'}`} />
+                </button>
+                {hasQ && (
+                  <button className="mp-btn" onClick={advancePlayback} title="Next">
+                    <i className="bi bi-skip-forward-fill" />
+                  </button>
+                )}
+                <button className="mp-btn" onClick={() => setPlayerExpanded(true)} title="Expand player" aria-label="Expand player">
+                  <i className="bi bi-chevron-up" />
+                </button>
+                <button className="mp-btn" onClick={stopPreview} title="Close player" aria-label="Close player"><i className="bi bi-x-lg" /></button>
+              </div>
+              <input className="mp-scrub" type="range" min={0} max={previewDur || 0.1} step={0.1}
+                value={Math.min(previewTime, previewDur)} onChange={e => seekPlayer(parseFloat(e.target.value))} />
+              {continuePlaying && hasQ && (
+                <div className="mp-ctrl">
+                  {playCtx && (
+                    <>
+                      <button type="button" className={`mp-chip${playCtx.order === 'shuffle' ? ' active' : ''}`}
+                        title={playCtx.order === 'shuffle' ? 'Shuffle on — play in order' : 'In order — shuffle'} onClick={togglePlayOrder}>
+                        <i className={`bi ${playCtx.order === 'shuffle' ? 'bi-shuffle' : 'bi-list-ol'}`} />
+                      </button>
+                      <button type="button" className={`mp-chip${playCtx.repeat !== 'off' ? ' active' : ''}`}
+                        title={`Repeat: ${playCtx.repeat}`} onClick={cycleRepeat}>
+                        <i className={`bi ${playCtx.repeat === 'one' ? 'bi-repeat-1' : 'bi-repeat'}`} />
+                      </button>
+                    </>
+                  )}
+                  <button type="button" className="mp-source" onClick={() => setUpNextOpen(v => !v)}>
+                    <i className="bi bi-music-note-list" />
+                    {playCtx ? `Playing from ${playCtx.source.label}` : 'Play queue'} · {qCount} up next
+                    <i className={`bi ${upNextOpen ? 'bi-chevron-down' : 'bi-chevron-up'}`} />
+                  </button>
+                </div>
+              )}
+              {continuePlaying && upNextOpen && hasQ && upNextList}
+            </div>
+            {playerExpanded && (
+              <Suspense fallback={null}>
+                <FullScreenPlayer
+                  song={preview}
+                  coverUrl={preview.hasCover ? mediaUrl(preview.id, 'cover') : null}
+                  playing={previewPlaying}
+                  mode={playerMode}
+                  time={previewTime}
+                  duration={previewDur}
+                  playCtx={playCtx}
+                  hasQueue={hasQ}
+                  upNextCount={qCount}
+                  continuePlaying={continuePlaying}
+                  placeholder={coverPh(cleanName(preview.artist) || preview.title)}
+                  fmtTime={fmtTime}
+                  queueNode={upNextList}
+                  onClose={() => setPlayerExpanded(false)}
+                  onTogglePlay={togglePlayPause}
+                  onPrev={previousPlayback}
+                  onNext={advancePlayback}
+                  onSeek={seekPlayer}
+                  onStop={stopPreview}
+                  onToggleOrder={togglePlayOrder}
+                  onCycleRepeat={cycleRepeat}
+                  onOpenDetails={() => { setPlayerExpanded(false); ensureName(); setSelected(preview); }}
+                />
+              </Suspense>
+            )}
+          </>
+        );
+      })()}
 
       {mainScrolled && (
         <button className="to-top" title="Back to top"
