@@ -209,7 +209,7 @@ app.post('/api/players', (req, res) => {
 });
 
 app.post('/api/players/:id/approve', requirePin, (req, res) => {
-  const p = players.approve(req.params.id);
+  const p = players.approve(String(req.params.id));
   if (!p) return res.status(404).json({ error: 'not found' });
   syncUsdxPlayers();
   broadcastParty();
@@ -217,7 +217,7 @@ app.post('/api/players/:id/approve', requirePin, (req, res) => {
 });
 
 app.post('/api/players/:id/host', requirePin, (req, res) => {
-  const p = players.setHost(req.params.id, req.body?.on !== false);
+  const p = players.setHost(String(req.params.id), req.body?.on !== false);
   if (!p) return res.status(404).json({ error: 'not found' });
   syncUsdxPlayers();
   broadcastParty();
@@ -285,8 +285,8 @@ app.post('/api/players/merge', requirePin, (req, res) => {
 });
 
 app.delete('/api/players/:id', requirePin, (req, res) => {
-  players.removeAvatar(req.params.id);
-  const ok = players.remove(req.params.id);
+  players.removeAvatar(String(req.params.id));
+  const ok = players.remove(String(req.params.id));
   syncUsdxPlayers();
   broadcastParty();
   res.json({ ok });
@@ -475,7 +475,7 @@ app.post('/api/party/autoplay/cancel', requirePin, (_req, res) => {
 });
 
 app.post('/api/party/requests/:id/approve', requirePin, (req, res) => {
-  const r = party.takeRequest(req.params.id);
+  const r = party.takeRequest(String(req.params.id));
   if (!r) return res.status(404).json({ error: 'request gone' });
   const song = library.song(r.songId);
   if (song) party.queueAdd(song, r.addedBy, r.duetPartner);
@@ -483,7 +483,7 @@ app.post('/api/party/requests/:id/approve', requirePin, (req, res) => {
 });
 
 app.delete('/api/party/requests/:id', requirePin, (req, res) => {
-  const ok = party.takeRequest(req.params.id);
+  const ok = party.takeRequest(String(req.params.id));
   res.json({ ok });
 });
 

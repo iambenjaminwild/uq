@@ -2856,7 +2856,7 @@ async function getCompatVideo(srcFile: string): Promise<string> {
 
 function mediaHandler(kind: 'audio' | 'cover' | 'background' | 'video') {
   return async (req: express.Request, res: express.Response) => {
-    const song = library.song(req.params.id);
+    const song = library.song(String(req.params.id));
     if (!song) return res.status(404).json({ error: 'song not found' });
     const file = resolveMedia(config.songsDir, song, kind);
     if (!file) return res.status(404).json({ error: 'file not found' });
