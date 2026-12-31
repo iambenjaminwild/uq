@@ -969,8 +969,25 @@ audio { width: 100%; margin: 10px 0; }
 }
 .store-side-head .btn { flex-shrink: 0; white-space: nowrap; }
 .store-side-head .bi { margin-right: 6px; color: var(--accent); }
+.store-dl-fab, .store-dl-close, .store-dl-backdrop { display: none; }
 @media (max-width: 959px) {
-  .store-side { position: static; margin-bottom: 12px; background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; max-height: 44vh; overflow-y: auto; }
+  .store-dl-fab {
+    display: inline-flex; align-items: center; gap: 6px;
+    position: fixed; right: 14px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 46;
+    padding: 9px 14px; border-radius: 999px; border: 1px solid var(--border);
+    background: var(--bg2); color: var(--text); font: 700 0.8125rem/1 inherit;
+    box-shadow: 0 6px 20px #0008; cursor: pointer;
+  }
+  .store-dl-fab.active { border-color: var(--accent); background: var(--accent); color: #fff; }
+  .store-dl-fab .spinner { width: 12px; height: 12px; border-width: 2px; border-top-color: #fff; }
+  .store-dl-close { display: inline-flex; }
+  .store-dl-backdrop { display: block; position: fixed; inset: 0; z-index: 47; background: #0009; }
+  .store-side { display: none; }
+  .store-side.mobile-open {
+    display: block; position: fixed; left: 12px; right: 12px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 48;
+    background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 12px; max-height: 62vh; overflow-y: auto; box-shadow: 0 -8px 28px #000b;
+  }
 }
 @media (max-width: 640px) {
   .uk-row { flex-wrap: wrap; }
@@ -2686,7 +2703,6 @@ body:has(.modal-backdrop) .install-banner { display: none; }
 
 .restart-overlay { position: fixed; inset: 0; z-index: 200; background: rgba(8,6,14,.92); backdrop-filter: blur(8px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; font-size: 1.125rem; }
 .restart-overlay .upd-icon { font-size: 2.5rem; animation: spin 1.4s linear infinite; color: var(--accent); }
-@keyframes spin { to { transform: rotate(360deg); } }
 .store-side-toggle { background: none; border: none; color: inherit; font: inherit; font-weight: 700; display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 0; }
 .store-side-toggle .bi-chevron-up, .store-side-toggle .bi-chevron-down { font-size: 0.75rem; }
 
@@ -9631,11 +9647,7 @@ html.a11y-contrast .stage-mo-label span {
   padding: 12px 4px 8px; flex: 1; min-height: 0;
 }
 .stage-modesel-grid .stage-mode-bigcard { flex: 1; min-height: 0; }
-.stage-mode-bigcard.rfocus {
-  transform: translateY(-6px) scale(1.03);
-  border-color: var(--mcol, var(--accent));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mcol, var(--accent)) 55%, transparent), 0 18px 44px rgba(0,0,0,.5);
-}
+.stage-mode-bigcard.rfocus { transform: translateY(-6px) scale(1.03); }
 .stage-mode-bigcard.rfocus .stage-clipart { transform: scale(1.12); }
 .stage-mode-bigcard.gold {
   border-color: rgba(251, 191, 36, .65);
@@ -10483,16 +10495,9 @@ html.a11y-contrast .stage-mo-label span {
 .stage-light .stage-next-singer { background: #fff; border-color: var(--st-line); color: var(--st-text); }
 
 /* Slim select header: hidden actions pop into "…" */
-.stage-filter-pop .stage-select-filter { width: 100%; }
-.stage-mode-bigcard.rfocus {
-  box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--mcol, #f472b6) 70%, transparent), 0 14px 34px rgba(0,0,0,.35);
-}
 
 /* v0.2.5b: flat-icon mode cards (mockup) */
-.stage-mode-bigcard {
-  display: flex; align-items: center; gap: 20px;
-  padding: 24px 28px; text-align: left;
-}
+.stage-mode-bigcard { display: flex; align-items: center; text-align: left; }
 .stage-mode-bigcard .stage-mode-art-top { display: none; }
 .stage-mode-ic {
   flex-shrink: 0; width: 58px; height: 58px;
@@ -10520,7 +10525,6 @@ html.a11y-contrast .stage-mo-label span {
 .stage-modesel-grid { grid-auto-rows: min-content; align-content: space-evenly; }
 .stage-mode-bigcard {
   flex-direction: row; min-height: 0;
-  padding: 20px 28px;
   clip-path: polygon(3.2% 0, 100% 0, 96.8% 100%, 0 100%);
 }
 .stage-mode-ic { width: 52px; height: 52px; font-size: 1.45rem; }
@@ -10888,45 +10892,22 @@ html.a11y-contrast .stage-mo-label span {
 }
 
 /* ---- Mode cards: thinner slabs + accent-gradient fill on hover/focus ---- */
-.stage-mode-bigcard { padding: 14px 22px; }
-.stage-mode-ic { font-size: 1.7rem; padding: 4px 18px 4px 0; }
+.stage-mode-bigcard { clip-path: polygon(3% 0, 100% 0, 97% 100%, 0 100%); padding: 18px 30px; }
+.stage-mode-ic { font-size: 1.9rem; color: #7d6f96; padding: 4px 18px 4px 0; }
 .stage-mode-bigcard .stage-mode-txt { padding-left: 18px; }
-.stage-mode-bigcard .stage-mode-txt h3 { font-size: 1.125rem; }
+.stage-mode-bigcard .stage-mode-txt h3 { font-size: 1.3rem; font-weight: 900; font-style: italic; letter-spacing: -.3px; }
 .stage-mode-bigcard .stage-mode-tagline { font-size: .875rem; }
-.stage-mode-bigcard p { font-size: .85rem; }
-
-/* Hover / remote-focus = fill with the mode's own accent gradient */
+.stage-mode-bigcard p, .stage-mode-bigcard .stage-mode-cap-pill { display: none !important; }
 .stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) {
-  background: linear-gradient(115deg,
-    color-mix(in srgb, var(--mcol, #7900e8) 72%, #ffffff),
-    var(--mcol, #7900e8));
+  background: linear-gradient(115deg, color-mix(in srgb, var(--mcol, #7900e8) 72%, #fff), var(--mcol, #7900e8));
   border-color: transparent;
   color: #fff;
 }
-.stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) .stage-mode-ic {
-  color: #fff; border-right-color: rgba(255,255,255,.45);
-}
-.stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) .stage-mode-tagline,
-.stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) p {
-  color: rgba(255,255,255,.9);
-}
-.stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) .stage-mode-cap-pill {
-  background: rgba(255,255,255,.18); color: #fff; border-color: rgba(255,255,255,.35);
-}
-.stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) .stage-mode-txt .stage-mode-badge {
-  background: rgba(255,255,255,.2); color: #fff;
-}
+.stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) .stage-mode-ic { color: #fff; border-right-color: rgba(255,255,255,.45); }
+.stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) :is(.stage-mode-tagline, p) { color: rgba(255,255,255,.9); }
+.stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) .stage-mode-cap-pill { background: rgba(255,255,255,.18); color: #fff; border-color: rgba(255,255,255,.35); }
+.stage-mode-bigcard:not(.active):is(:hover, .rfocus, :focus-visible) .stage-mode-txt .stage-mode-badge { background: rgba(255,255,255,.2); color: #fff; }
 .stage-mode-bigcard.rfocus { box-shadow: 0 14px 36px rgba(38,10,61,.25); }
-
-/* ---- Mode cards → mock: always thin, signature slant + gradient ---- */
-.stage-mode-bigcard {
-  clip-path: polygon(3% 0, 100% 0, 97% 100%, 0 100%);
-  padding: 18px 30px;
-}
-/* mock shows title+tagline only — no desc/pill expansion */
-.stage-mode-bigcard p, .stage-mode-bigcard .stage-mode-cap-pill { display: none !important; }
-.stage-mode-bigcard .stage-mode-txt h3 { font-size: 1.3rem; font-weight: 900; font-style: italic; letter-spacing: -.3px; }
-.stage-mode-ic { font-size: 1.9rem; color: #7d6f96; }
 .stage-mode-bigcard.active { background: var(--uq-grad); }
 .stage-mode-bigcard.active .stage-mode-ic { color: #fff; }
 
