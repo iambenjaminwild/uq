@@ -9,6 +9,7 @@ import { loadVocalRange, saveVocalRange, clearVocalRange, songInRange, type Voca
 import { midiToNoteName, startMicCapture } from './stagePitch';
 import { ImportWizard } from './ImportWizard';
 const CollectionsView = lazy(() => import('./CollectionsView').then(m => ({ default: m.CollectionsView })));
+const FullScreenPlayer = lazy(() => import('./FullScreenPlayer').then(m => ({ default: m.FullScreenPlayer })));
 import { artistMatches, groupVersions, hasGoldenNotes, versionLabel } from './storeVersions';
 import { createContext, nextTrack, peekNext, prevTrack, refreshContext, reshuffle, seekTo, type PlayContext, type PlayOrder, type PlaySource, type TrackRef } from './playContext';
 import { StoreRevisionDialog } from './StoreRevisionDialog';
@@ -388,6 +389,7 @@ export default function App() {
   });
   const playQueueRef = useRef<string[]>([]);
   const [upNextOpen, setUpNextOpen] = useState(false);
+  const [playerExpanded, setPlayerExpanded] = useState(false);
   useLayoutEffect(() => {
     continueRef.current = continuePlaying;
     playCtxRef.current = playCtx;
@@ -537,6 +539,7 @@ export default function App() {
     if (a) { a.pause(); a.removeAttribute('src'); a.load(); }
     setPreview(null);
     setPreviewPlaying(false);
+    setPlayerExpanded(false);
   };
 
   // ---- continue-playing helpers ----
@@ -1575,10 +1578,15 @@ export default function App() {
             <span className="mp-time">{fmtTime(previewTime)} / {fmtTime(previewDur)}</span>
           </div>
           <div className="mp-row">
-            <div className="mp-thumb" style={preview.hasCover ? { backgroundImage: `url("${mediaUrl(preview.id, 'cover')}")` } : coverPh(cleanName(preview.artist) || preview.title).style}>
+            <div className="mp-thumb" role="button" tabIndex={0} aria-label="Open full-screen player"
+              onClick={() => setPlayerExpanded(true)}
+              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPlayerExpanded(true); } }}
+              style={preview.hasCover ? { backgroundImage: `url("${mediaUrl(preview.id, 'cover')}")` } : coverPh(cleanName(preview.artist) || preview.title).style}>
               {!preview.hasCover && <span className="cover-ph sm">{coverPh(cleanName(preview.artist) || preview.title).initials}</span>}
             </div>
-            <div className="mp-info" onClick={() => { ensureName(); setSelected(preview); }}>
+            <div className="mp-info" role="button" tabIndex={0} aria-label="Open full-screen player"
+              onClick={() => setPlayerExpanded(true)}
+              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPlayerExpanded(true); } }}>
               <div className="mp-title">{preview.title}</div>
               <div className="mp-artist">{preview.artist}</div>
             </div>
@@ -1598,7 +1606,10 @@ export default function App() {
                 <i className="bi bi-skip-forward-fill" />
               </button>
             )}
-            <button className="mp-btn" onClick={stopPreview}><i className="bi bi-x-lg" /></button>
+            <button className="mp-btn" onClick={() => setPlayerExpanded(true)} title="Expand player" aria-label="Expand player">
+              <i className="bi bi-chevron-up" />
+            </button>
+            <button className="mp-btn" onClick={stopPreview} title="Close player" aria-label="Close player"><i className="bi bi-x-lg" /></button>
           </div>
           <input
             className="mp-scrub"
@@ -1669,6 +1680,70 @@ export default function App() {
             </div>
           )}
         </div>
+      )}
+
+      {playerExpanded && preview && preview.hasAudio && (
+        <Suspense fallback={null}>
+          <FullScreenPlayer
+            song={preview}
+            coverUrl={preview.hasCover ? mediaUrl(preview.id, 'cover') : null}
+            playing={previewPlaying}
+            mode={playerMode}
+            time={previewTime}
+            duration={previewDur}
+            playCtx={playCtx}
+            hasQueue={playCtx != null || playQueue.length > 0}
+            upNextCount={playQueue.length + (playCtx ? peekNext(playCtx, 20).length : 0)}
+            continuePlaying={continuePlaying}
+            placeholder={coverPh(cleanName(preview.artist) || preview.title)}
+            fmtTime={fmtTime}
+            queueNode={
+              <div className="mp-upnext" style={{ maxHeight: 'none', border: 0, background: 'transparent' }}>
+                {playQueue.length > 0 && (
+                  <>
+                    <div className="mp-upnext-head">Queued</div>
+                    {playQueue.map((id, i) => {
+                      const s = songs.find(x => x.id === id);
+                      return (
+                        <div className="mp-upnext-row" key={`${id}-${i}`}>
+                          <span className="grow">{s ? `${s.title} — ${s.artist}` : id}</span>
+                          <button type="button" className="icon-btn" disabled={i === 0}
+                            title="Move up" onClick={() => reorderPlayQueue(i, -1)}><i className="bi bi-chevron-up" /></button>
+                          <button type="button" className="icon-btn" disabled={i === playQueue.length - 1}
+                            title="Move down" onClick={() => reorderPlayQueue(i, 1)}><i className="bi bi-chevron-down" /></button>
+                          <button type="button" className="icon-btn" title="Remove"
+                            onClick={() => removeFromPlayQueue(i)}><i className="bi bi-x" /></button>
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+                {playCtx && (
+                  <>
+                    <div className="mp-upnext-head">Autoplay — {playCtx.source.label}</div>
+                    {peekNext(playCtx, 20).map(t => {
+                      const s = songs.find(x => x.id === t.id);
+                      return (
+                        <div className="mp-upnext-row muted" key={t.id}>
+                          <span className="grow">{s ? `${s.title} — ${s.artist}` : t.id}</span>
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+              </div>
+            }
+            onClose={() => setPlayerExpanded(false)}
+            onTogglePlay={togglePlayPause}
+            onPrev={previousPlayback}
+            onNext={advancePlayback}
+            onSeek={seekPlayer}
+            onStop={stopPreview}
+            onToggleOrder={togglePlayOrder}
+            onCycleRepeat={cycleRepeat}
+            onOpenDetails={() => { setPlayerExpanded(false); ensureName(); setSelected(preview); }}
+          />
+        </Suspense>
       )}
 
       {mainScrolled && (
