@@ -192,6 +192,17 @@ export class ErrorBoundary extends Component<
   static getDerivedStateFromError(error: Error) { return { error }; }
   componentDidCatch(err: Error, info: ErrorInfo) {
     console.error('UltraQueue render error:', err, info.componentStack);
+    const msg = String(err?.message ?? err ?? '');
+    if (/ChunkLoadError|Failed to fetch dynamically imported module|Importing a module script failed|Loading (CSS )?chunk \S+ failed/i.test(msg)) {
+      try {
+        const last = Number(sessionStorage.getItem('uq-chunk-reload-at') || 0);
+        if (Date.now() - last >= 30_000) {
+          sessionStorage.setItem('uq-chunk-reload-at', String(Date.now()));
+          location.reload();
+          return;
+        }
+      } catch { /* fall through to error UI */ }
+    }
     reportError('render', err, { componentStack: info.componentStack?.slice(0, 2000) });
   }
   render() {

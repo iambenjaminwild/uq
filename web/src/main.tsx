@@ -5,8 +5,32 @@ import { reportError } from './diag';
 import { initUqCore, benchCore, wasmCoreWanted } from './uqCore';
 import { parseUltClient } from './chartUtils';
 
+const CHUNK_RELOAD_KEY = 'uq-chunk-reload-at';
+export function isChunkLoadError(err: unknown): boolean {
+  const msg = String((err as { message?: unknown })?.message ?? err ?? '');
+  return /ChunkLoadError|Failed to fetch dynamically imported module|Importing a module script failed|Loading (CSS )?chunk \S+ failed/i.test(msg);
+}
+export function reloadOnceForChunkError(err: unknown): boolean {
+  if (!isChunkLoadError(err)) return false;
+  try {
+    const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0);
+    if (Date.now() - last < 30_000) return false;
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+  } catch { /* proceed with reload */ }
+  location.reload();
+  return true;
+}
+
+window.addEventListener('vite:preloadError', e => {
+  if (reloadOnceForChunkError(e.payload ?? 'Failed to fetch dynamically imported module')) {
+    e.preventDefault();
+  }
+});
 window.addEventListener('error', e => reportError('window', e.error ?? e.message));
-window.addEventListener('unhandledrejection', e => reportError('unhandledrejection', e.reason));
+window.addEventListener('unhandledrejection', e => {
+  if (reloadOnceForChunkError(e.reason)) return;
+  reportError('unhandledrejection', e.reason);
+});
 
 // service worker: cache the app shell so the page survives NAS hiccups
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
