@@ -576,43 +576,54 @@ export function FullScreenPlayer(p: FullScreenPlayerProps) {
 
       {menuOpen && (
         <div className="fs-menu-backdrop" onClick={() => setMenuOpen(false)}>
-          <div className="fs-menu" role="menu" onClick={e => e.stopPropagation()}>
-            <div className="fs-menu-vocals">
-              <span className="fs-menu-vocals-lbl"><i className="bi bi-soundwave" /> Vocals</span>
-              <div className="fs-vocals-seg" role="group" aria-label="Vocal rehearsal mode">
-                {([
-                  ['on', 'On'],
-                  ['guide', 'Guide'],
-                  ['off', 'Off'],
-                ] as const).map(([val, label]) => (
-                  <button
-                    key={val}
-                    type="button"
-                    className={`fs-vocals-btn${vocalsMode === val ? ' active' : ''}`}
-                    aria-pressed={vocalsMode === val}
-                    onClick={() => { p.onSetVocalsMode(val); setMenuOpen(false); }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+          <div className="fs-menu fs-menu-grouped" role="menu" aria-label="Player options" onClick={e => e.stopPropagation()}>
+            <div className="fs-menu-group" role="group" aria-labelledby="fs-grp-playback">
+              <div className="fs-menu-title" id="fs-grp-playback">Playback</div>
+              <button type="button" role="menuitem" onClick={act(p.onPlayNext)}>
+                <i className="bi bi-skip-end-circle" aria-hidden="true" /> Play next
+              </button>
+              <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setVocalsOpen(true); }}>
+                <i className="bi bi-soundwave" aria-hidden="true" /> Vocals ({vocalsMode === 'on' ? 'On' : vocalsMode === 'guide' ? 'Guide' : 'Off'})
+              </button>
+              <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setSleepOpen(true); }}>
+                <i className="bi bi-moon-stars" aria-hidden="true" /> Sleep timer{sleepLabel ? ` (${sleepLabel})` : ''}
+              </button>
+              <button type="button" role="menuitem" onClick={act(p.onToggleOffline)}>
+                <i className={`bi ${isOffline ? 'bi-cloud-check-fill' : 'bi-cloud-arrow-down'}`} aria-hidden="true" />
+                {isOffline ? 'Remove offline copy' : 'Download for offline'}
+              </button>
             </div>
-            <button type="button" role="menuitem" onClick={act(p.onPlayNext)}><i className="bi bi-skip-end-circle" /> Play next</button>
-            <button type="button" role="menuitem" onClick={act(p.onAddQueue)}><i className="bi bi-mic-fill" /> Sing this next</button>
-            <button type="button" role="menuitem" onClick={act(p.onOpenArtist)}><i className="bi bi-person-badge" /> Artist profile</button>
-            {song.album && <button type="button" role="menuitem" onClick={act(p.onGoToAlbum)}><i className="bi bi-disc" /> Go to album</button>}
-            <button type="button" role="menuitem" onClick={act(p.onToggleOffline)}>
-              <i className={`bi ${isOffline ? 'bi-cloud-check-fill' : 'bi-cloud-arrow-down'}`} /> {isOffline ? 'Remove offline copy' : 'Download for offline'}
-            </button>
-            <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setSleepOpen(true); }}>
-              <i className="bi bi-moon-stars" /> Sleep timer{sleepLabel ? ` (${sleepLabel})` : ''}
-            </button>
-            <button type="button" role="menuitem" onClick={act(p.onOpenStudio)}><i className="bi bi-sliders" /> Open in Studio</button>
-            <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void handleShare(); }}><i className="bi bi-share" /> Share</button>
-            <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setInfoOpen(true); }}><i className="bi bi-info-circle" /> Song info &amp; badges</button>
-            <button type="button" role="menuitem" onClick={act(p.onOpenDetails)}><i className="bi bi-pencil-square" /> View / edit song</button>
-            <button type="button" role="menuitem" onClick={act(p.onMoreActions)}><i className="bi bi-music-note-list" /> Playlist / more…</button>
-            <button type="button" role="menuitem" className="fs-menu-danger" onClick={act(p.onStop)}><i className="bi bi-stop-circle" /> Stop playback</button>
+
+            <div className="fs-menu-group" role="group" aria-labelledby="fs-grp-song">
+              <div className="fs-menu-title" id="fs-grp-song">Song</div>
+              <button type="button" role="menuitem" onClick={act(p.onOpenArtist)}>
+                <i className="bi bi-person-badge" aria-hidden="true" /> Artist profile
+              </button>
+              {song.album && (
+                <button type="button" role="menuitem" onClick={act(p.onGoToAlbum)}>
+                  <i className="bi bi-disc" aria-hidden="true" /> Go to album
+                </button>
+              )}
+              <button type="button" role="menuitem" onClick={act(p.onOpenDetails)}>
+                <i className="bi bi-info-circle" aria-hidden="true" /> Song details
+              </button>
+              <button type="button" role="menuitem" onClick={act(p.onOpenStudio)}>
+                <i className="bi bi-sliders" aria-hidden="true" /> Edit in Studio
+              </button>
+              <button type="button" role="menuitem" onClick={act(p.onMoreActions)}>
+                <i className="bi bi-music-note-list" aria-hidden="true" /> Add to playlist or collection
+              </button>
+              <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void handleShare(); }}>
+                <i className="bi bi-share" aria-hidden="true" /> Share
+              </button>
+            </div>
+
+            <div className="fs-menu-group fs-menu-group-danger" role="group" aria-labelledby="fs-grp-danger">
+              <div className="fs-menu-title" id="fs-grp-danger">Danger</div>
+              <button type="button" role="menuitem" className="fs-menu-danger" onClick={act(p.onStop)}>
+                <i className="bi bi-stop-circle" aria-hidden="true" /> Stop playback
+              </button>
+            </div>
           </div>
         </div>
       )}
