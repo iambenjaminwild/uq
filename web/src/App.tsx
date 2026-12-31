@@ -8,7 +8,7 @@ import { ensurePreviewMix, setPreviewGainDb } from './previewMix';
 import { loadVocalRange, saveVocalRange, clearVocalRange, songInRange, type VocalRange } from './vocalRange';
 import { midiToNoteName, startMicCapture } from './stagePitch';
 import { ImportWizard } from './ImportWizard';
-import { CollectionsView } from './CollectionsView';
+const CollectionsView = lazy(() => import('./CollectionsView').then(m => ({ default: m.CollectionsView })));
 import { artistMatches, groupVersions, hasGoldenNotes, versionLabel } from './storeVersions';
 import { createContext, nextTrack, peekNext, prevTrack, refreshContext, reshuffle, seekTo, type PlayContext, type PlayOrder, type PlaySource, type TrackRef } from './playContext';
 import { StoreRevisionDialog } from './StoreRevisionDialog';
@@ -1557,7 +1557,7 @@ export default function App() {
               onOpen={s => { ensureName(); setSelected(s); }} />
           </div>
         )}
-        {tab === 'collections' && <CollectionsView songs={songs} aiCover={labs.enabled && labs.coverart} onPlayAll={startContext} />}
+        {tab === 'collections' && <Suspense fallback={null}><CollectionsView songs={songs} aiCover={labs.enabled && labs.coverart} onPlayAll={startContext} /></Suspense>}
         {tab === 'playlists' && (
           <div className="library-page-shell">
             <PlaylistsView songs={songs} party={party} history={historyEntries} onOpen={setSelected}
@@ -10488,6 +10488,16 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<StoreSearchResult | null>(null);
   const [artistPage, setArtistPage] = useState<string | null>(null);
+  const [artistPageImg, setArtistPageImg] = useState<string | null>(null);
+  useEffect(() => {
+    setArtistPageImg(null);
+    if (!artistPage) return;
+    let alive = true;
+    api.artistImage(artistPage)
+      .then(d => { if (alive && d?.image) setArtistPageImg(d.image); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [artistPage]);
   const [featured, setFeatured] = useState<StoreSong[] | null>(null);
   const [topRated, setTopRated] = useState<StoreSong[] | null>(null);
   const [popularSongs, setPopularSongs] = useState<StoreSong[] | null>(null);
@@ -11128,6 +11138,7 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
   };
 
   const [jobsOpen, setJobsOpen] = useState(true);
+  const [mobileJobsOpen, setMobileJobsOpen] = useState(false);
   const autoHideTimerRef = useRef<number | null>(null);
   const prevActiveCountRef = useRef(0);
 
@@ -11149,7 +11160,18 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
   }, [activeJobs.length]);
 
   const jobsAside = hasJobs && (
-    <aside className={`store-side ${activeJobs.length > 0 ? 'has-active' : ''} ${!jobsOpen ? 'collapsed' : ''}`}>
+    <>
+      <button
+        type="button"
+        className={`store-dl-fab${activeJobs.length > 0 ? ' active' : ''}`}
+        aria-label={activeJobs.length > 0 ? `${activeJobs.length} active downloads` : `${finishedJobs.length} downloads`}
+        onClick={() => { setMobileJobsOpen(v => !v); setJobsOpen(true); }}
+      >
+        {activeJobs.length > 0 ? <span className="spinner" /> : <i className="bi bi-download" />}
+        <span>{activeJobs.length > 0 ? `${activeJobs.length}` : finishedJobs.length}</span>
+      </button>
+      {mobileJobsOpen && <div className="store-dl-backdrop" onClick={() => setMobileJobsOpen(false)} />}
+      <aside className={`store-side ${activeJobs.length > 0 ? 'has-active' : ''} ${!jobsOpen ? 'collapsed' : ''}${mobileJobsOpen ? ' mobile-open' : ''}`}>
       <div className="store-side-head">
         <button className="store-side-toggle" onClick={() => setJobsOpen(v => !v)}>
           <i className={`bi bi-chevron-${jobsOpen ? 'up' : 'down'}`} />
@@ -11163,6 +11185,9 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
         {finishedJobs.length > 0 && (
           <button className="btn small" onClick={clearJobs}>Clear history</button>
         )}
+        <button type="button" className="icon-btn store-dl-close" aria-label="Close downloads" onClick={() => setMobileJobsOpen(false)}>
+          <i className="bi bi-x-lg" />
+        </button>
       </div>
       <div className="store-jobs" style={jobsOpen ? undefined : { display: 'none' }}>
         {dlJobs.length > 0 && (
@@ -11326,7 +11351,8 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
           </div>
         )}
       </div>
-    </aside>
+      </aside>
+    </>
   );
 
   const pill = (
@@ -12142,14 +12168,16 @@ function StoreView({ songs, onOpenSettings, onLibraryChanged, vocalRange, onOpen
             <div className="store-artist-page-head">
               <div className="store-artist-avatar" aria-hidden="true">
                 <i className="bi bi-person-badge" />
-                <img
-                  key={artistPage}
-                  src={`/api/artist-image?name=${encodeURIComponent(artistPage)}`}
-                  alt=""
-                  loading="eager"
-                  onLoad={e => e.currentTarget.classList.add('loaded')}
-                  onError={e => { e.currentTarget.style.display = 'none'; }}
-                />
+                {artistPageImg && (
+                  <img
+                    key={artistPageImg}
+                    src={artistPageImg}
+                    alt=""
+                    loading="eager"
+                    onLoad={e => e.currentTarget.classList.add('loaded')}
+                    onError={e => { e.currentTarget.style.display = 'none'; }}
+                  />
+                )}
               </div>
               <div className="grow">
                 <h2 className="store-artist-page-title">{artistPage}</h2>
